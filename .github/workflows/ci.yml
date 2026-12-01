@@ -236,7 +236,17 @@ jobs:
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libmpv-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+            libasound2-dev libpipewire-0.3-dev
+
+      # rinch-video loads libmpv at run time and needs nothing of it to build
+      # (#3116). Its tests play real files with it, so every shard that can run
+      # them has the library, and `RINCH_REQUIRE_LIBMPV` below makes them fail
+      # rather than skip without it.
+      - name: Install libmpv (rinch-video's tests)
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libmpv2
 
       # rinch-rtc's `media` feature (#1916). Every shard builds it: the
       # feature-gated one names it (`cargo test -p rinch-rtc --features
@@ -286,6 +296,7 @@ jobs:
 
       - name: Run tests
         env:
+          RINCH_REQUIRE_LIBMPV: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
         run: ${{ matrix.run }}
 
@@ -346,7 +357,8 @@ jobs:
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libmpv-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+            libasound2-dev libpipewire-0.3-dev
             mesa-vulkan-drivers vulkan-tools
 
       - name: Check the Vulkan device is lavapipe
@@ -536,7 +548,8 @@ jobs:
           # libvpx-dev: the rinch-rtc `media-vp8` lines below (VP8, #1916).
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libmpv-dev libvpx-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+            libasound2-dev libpipewire-0.3-dev libvpx-dev
 
       - name: Install Rust toolchain
         id: rust

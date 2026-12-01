@@ -353,10 +353,14 @@ gated test, add its feature combination to the "Run feature-gated tests" step; d
 assume the workspace run covers it. (`--all-features` is not an option — it pulls a
 transitive `ashpd` that fails to build.)
 
-**System deps (Linux):** GTK3, GLib, ATK, Cairo, Pango, gdk-pixbuf, libxdo, libmpv
-development packages. All but libmpv come with muda (`native-menus`, in `desktop`):
+**System deps (Linux):** GTK3, GLib, ATK, Cairo, Pango, gdk-pixbuf, libxdo
+development packages. They come with muda (`native-menus`, in `desktop`):
 GTK 3 brings GLib, ATK, Cairo, Pango and gdk-pixbuf with it, and muda adds libxdo. A
-`windowing` build without the native menus needs none of them (#2435).
+`windowing` build without the native menus needs none of them (#2435). The whole
+workspace also needs ALSA (`rinch-av`) and PipeWire (`rinch-screen-capture`).
+rinch-video loads libmpv at run time and needs nothing of it to build (#3116); its
+tests run with the library, and skip without it (`RINCH_REQUIRE_LIBMPV=1`, as in CI,
+makes that a failure).
 
 **No `[patch]` lines at all.** rinch depends on crates.io wgpu 30, on Vello
 0.11 from `joeleaver/vello-fork` and on winit 0.31.0-beta.4 from

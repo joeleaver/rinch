@@ -3,7 +3,7 @@
 //! Provides [`use_video_player`] for creating and managing a video player
 //! instance within a component.
 
-use crate::VideoPlayer;
+use crate::{PlaybackState, PlayerOptions, VideoError, VideoPlayer};
 
 /// Create a video player for the given source.
 ///
@@ -28,7 +28,7 @@ use crate::VideoPlayer;
 /// }
 /// ```
 pub fn use_video_player(src: &str) -> VideoPlayer {
-    use_video_player_impl(src, false)
+    use_video_player_with(src, &PlayerOptions::new())
 }
 
 /// Create a video player that starts paused (no autoplay).
@@ -36,13 +36,44 @@ pub fn use_video_player(src: &str) -> VideoPlayer {
 /// The user must call `player.play()` to begin playback.
 /// Useful when multiple players exist and only one should play at a time.
 pub fn use_video_player_paused(src: &str) -> VideoPlayer {
-    use_video_player_impl(src, true)
+    use_video_player_with(src, &PlayerOptions::new().paused(true))
 }
 
-fn use_video_player_impl(src: &str, start_paused: bool) -> VideoPlayer {
-    // Component functions run once, so just create the player directly.
-    let player = create_platform_player(src, start_paused);
+/// Create a video player with `options`.
+///
+/// If it cannot be created, the player returned plays nothing and is in the
+/// state [`PlaybackState::Error`]. [`try_use_video_player_with`] answers the
+/// error instead.
+pub fn use_video_player_with(src: &str, options: &PlayerOptions) -> VideoPlayer {
+    let player = create_platform_player(src, options).unwrap_or_else(|e| {
+        tracing::error!("Failed to create video player: {e}");
+        // Return a player with error state
+        let player = VideoPlayer::new(Box::new(crate::viewport::NoopBackend));
+        player.state.set(PlaybackState::Error(e.to_string()));
+        player
+    });
+    clean_up_with_the_component(player)
+}
 
+/// Create a video player with `options`, or answer why it cannot be created.
+///
+/// ```ignore
+/// use rinch_video::{PlayerOptions, UntrustedOptions, try_use_video_player_with};
+///
+/// let options = PlayerOptions::new().untrusted(UntrustedOptions::new());
+/// match try_use_video_player_with("/home/me/Downloads/clip.mp4", &options) {
+///     Ok(player) => rsx! { VideoViewport { player: player, style: "flex: 1;" } },
+///     Err(e) => rsx! { p { {e.to_string()} } },
+/// }
+/// ```
+pub fn try_use_video_player_with(
+    src: &str,
+    options: &PlayerOptions,
+) -> Result<VideoPlayer, VideoError> {
+    create_platform_player(src, options).map(clean_up_with_the_component)
+}
+
+fn clean_up_with_the_component(player: VideoPlayer) -> VideoPlayer {
     // Unregister the player when the component that created it is unmounted
     // (issue #141).
     //
@@ -63,25 +94,14 @@ fn use_video_player_impl(src: &str, start_paused: bool) -> VideoPlayer {
 
 /// Create a platform-appropriate video player.
 #[cfg(not(target_arch = "wasm32"))]
-fn create_platform_player(src: &str, start_paused: bool) -> VideoPlayer {
-    let result = if start_paused {
-        crate::native::create_mpv_player_paused(src)
-    } else {
-        crate::native::create_mpv_player(src)
-    };
-    match result {
-        Ok(player) => player,
-        Err(e) => {
-            tracing::error!("Failed to create mpv player: {e}");
-            // Return a player with error state
-            let player = VideoPlayer::new(Box::new(crate::viewport::NoopBackend));
-            player.state.set(crate::PlaybackState::Error(e.to_string()));
-            player
-        }
-    }
+fn create_platform_player(src: &str, options: &PlayerOptions) -> Result<VideoPlayer, VideoError> {
+    crate::native::mpv_player::create(src, options)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn create_platform_player(src: &str, _start_paused: bool) -> VideoPlayer {
-    crate::web::create_web_player(src)
+fn create_platform_player(src: &str, options: &PlayerOptions) -> Result<VideoPlayer, VideoError> {
+    if options.untrusted.is_some() {
+        return Err(VideoError::UntrustedUnsupported);
+    }
+    Ok(crate::web::create_web_player(src))
 }

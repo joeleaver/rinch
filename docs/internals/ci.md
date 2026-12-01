@@ -139,6 +139,11 @@ silently. The integration shards split by the first letter of the target name,
 one of them whatever it is called. A new feature-gated combination goes in the
 `feature-gated` shard. `ci.yml` has the full reasoning.
 
+rinch-video's tests need libmpv at run time (nothing needs it to build, #3116): the
+shards install `libmpv2` and set `RINCH_REQUIRE_LIBMPV`, which turns their skip into a
+failure. libmpv-dev used to bring in the ALSA and PipeWire development packages that
+`rinch-av` and `rinch-screen-capture` build against; the jobs now name those themselves.
+
 ## The GPU pixel tests (`test-gpu (lavapipe)`)
 
 The `#[ignore]`d fixtures that need a GPU adapter (they render Vello scenes and

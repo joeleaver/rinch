@@ -9,6 +9,14 @@
 //! This crate provides video playback capability for rinch using libmpv
 //! on desktop and `<video>` elements on WASM.
 //!
+//! libmpv is loaded at run time: an app using this crate builds and starts
+//! without it. [`available`] says whether there is one, [`load_from`] loads the
+//! app's own copy, and without one a player is in the state
+//! [`PlaybackState::Error`].
+//!
+//! For files from strangers, create the player with
+//! [`PlayerOptions::untrusted`].
+//!
 //! # Architecture
 //!
 //! - **Desktop**: libmpv handles decoding, A/V sync, and audio output.
@@ -44,7 +52,10 @@ pub mod core {
 }
 
 mod controls;
+mod error;
 mod hooks;
+mod libmpv_error;
+mod options;
 mod player;
 pub(crate) mod viewport;
 
@@ -55,11 +66,85 @@ pub mod native;
 mod web;
 
 pub use controls::VideoControls;
-pub use hooks::{use_video_player, use_video_player_paused};
+pub use error::VideoError;
+pub use hooks::{
+    try_use_video_player_with, use_video_player, use_video_player_paused, use_video_player_with,
+};
+pub use libmpv_error::{LibmpvError, LibmpvVersion};
+pub use options::{PlayerOptions, UntrustedOptions};
 pub use player::{PlaybackState, VideoPlayer, VideoPlayerBackend};
 pub use viewport::VideoViewport;
 
 use std::cell::{Cell, RefCell};
+use std::path::Path;
+
+/// Whether video can be played: on the desktop, whether libmpv is loaded or
+/// can be loaded now from the system (which this does). Always true on the
+/// web, where the browser plays it.
+///
+/// `false` is not remembered: ask again after installing libmpv, or after
+/// [`load_from`].
+pub fn available() -> bool {
+    cfg!(target_arch = "wasm32") || load().is_ok()
+}
+
+/// Load libmpv from the system if it is not loaded yet, and answer its version
+/// or why it cannot be loaded. Creating a player does this by itself.
+///
+/// Where the system's copy is looked for, never in the current directory:
+///
+/// - Linux and other Unixes: `libmpv.so.2`, then `libmpv.so.1`, as the dynamic
+///   loader finds them.
+/// - macOS: the app bundle's `Frameworks` folder, `/opt/homebrew/lib`,
+///   `/usr/local/lib`, `/opt/local/lib`.
+/// - Windows: `libmpv-2.dll`, then `mpv-2.dll`, in the program's own folder,
+///   then in `System32`. Never on `PATH`.
+/// - Android: the app's own `libmpv.so`.
+///
+/// A library is checked before it is accepted: its client API must be 1.109 or
+/// newer and of major version 1 or 2, and it must have every function this
+/// crate calls. Once one is accepted it stays loaded for the life of the
+/// process. A failure is not remembered.
+///
+/// Any thread may call this, and [`available`] and [`load_from`]: when several
+/// do at once, one loads and the others wait for its answer.
+///
+/// An error on the web ([`LibmpvError::Unsupported`]).
+pub fn load() -> Result<LibmpvVersion, LibmpvError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return native::libmpv::loader::loader()
+        .get()
+        .map(|lib| lib.version);
+    #[cfg(target_arch = "wasm32")]
+    Err(LibmpvError::Unsupported)
+}
+
+/// Load libmpv from `path`, for an app that brings its own copy. The path must
+/// be absolute. The checks are those of [`load`].
+///
+/// **Once a library is loaded it stays**, whether it was loaded by this,
+/// [`load`], [`available`] or a player, and whether or not any player is alive:
+/// it is never swapped or unloaded. So with one loaded, this is `Ok` if `path`
+/// is that same file and [`LibmpvError::AlreadyLoaded`] if it is another. Call
+/// it before anything that loads the system's.
+///
+/// A failure is not remembered: any later load, from here or elsewhere, starts
+/// over. The one thing the operating system may remember is a library that
+/// opened and was then refused, if it asks not to be unloaded: after replacing
+/// that file in place, loading the same path can answer the old one. Put a
+/// newer copy at another path.
+///
+/// On Windows the library's own DLLs are looked for beside it and in
+/// `System32`, not in the current directory or on `PATH`.
+pub fn load_from(path: &Path) -> Result<(), LibmpvError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return native::libmpv::loader::loader().load_from(path).map(|_| ());
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        Err(LibmpvError::Unsupported)
+    }
+}
 
 /// Register a factory that creates frame sinks for video players.
 ///
