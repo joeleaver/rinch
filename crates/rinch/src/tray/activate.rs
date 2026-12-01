@@ -3,7 +3,7 @@
 use rinch_core::reactive::Owner;
 use std::rc::Rc;
 
-/// What [`TrayIconBuilder::on_activate`] was given.
+/// What [`TrayIconBuilder::on_activate`](super::TrayIconBuilder::on_activate) was given.
 pub(super) struct ActivateCallback {
     pub(super) cb: Rc<dyn Fn()>,
     pub(super) owner: Option<Owner>,
@@ -32,7 +32,7 @@ pub(super) fn register_activate(
 }
 
 /// Run what a primary click on the icon does, on the main thread: the
-/// [`on_activate`](TrayIconBuilder::on_activate) callback registered under
+/// [`on_activate`](super::TrayIconBuilder::on_activate) callback registered under
 /// `id`, or — with none — show the window, which is what a tray did before the
 /// option existed.
 pub(super) fn run_activate(id: Option<String>) {

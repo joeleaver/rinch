@@ -2,9 +2,9 @@
 
 use super::service::TrayService;
 
-/// How long [`TrayIconBuilder::build`] waits on Linux for ksni to register the
+/// How long [`TrayIconBuilder::build`](super::TrayIconBuilder::build) waits on Linux for ksni to register the
 /// item with the StatusNotifierWatcher before it gives up with
-/// [`TrayError::CreateFailed`].
+/// [`TrayError::CreateFailed`](super::TrayError::CreateFailed).
 ///
 /// A healthy session registers in about 10 ms. Long enough for a watcher that
 /// is merely slow (a desktop still starting up), short enough that one that
@@ -101,7 +101,7 @@ pub(super) fn run_bounded<T: Send + 'static>(
 }
 
 /// Run a tray service's setup (`work`, ksni's `spawn`) on a thread of its own
-/// and wait up to `wait` for it, as [`TrayIconBuilder::build`] does.
+/// and wait up to `wait` for it, as [`TrayIconBuilder::build`](super::TrayIconBuilder::build) does.
 ///
 /// A setup that finishes after the wait gave up is shut down again at once:
 /// the build has already failed and released the menu's callbacks, so the icon

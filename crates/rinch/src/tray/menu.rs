@@ -9,7 +9,7 @@ use std::rc::Rc;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct KsniToggle {
     /// Which entry this is, for the check-mark updates
-    /// ([`KsniPending::checks`]). Unique across builds.
+    /// ([`KsniPending::checks`](super::update::KsniPending::checks)). Unique across builds.
     pub(super) key: u64,
     /// `Some(group)` for a radio option, `None` for a checkbox.
     pub(super) radio_group: Option<(u32, u32)>,

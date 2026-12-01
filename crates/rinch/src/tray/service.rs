@@ -2,7 +2,7 @@
 
 use super::item::RinchKsniTray;
 
-/// The running Linux tray service, as [`TrayIcon`] needs it: something to shut
+/// The running Linux tray service, as [`TrayIcon`](super::TrayIcon) needs it: something to shut
 /// down. A trait rather than the ksni handle itself only so the drop order can
 /// be pinned without a D-Bus session.
 pub(super) trait TrayService {

@@ -28,7 +28,7 @@ pub(super) struct RinchKsniTray {
     pub(super) tooltip: String,
     pub(super) icon_pixmap: Vec<ksni::Icon>,
     pub(super) menu_entries: Vec<KsniMenuEntry>,
-    /// The registry id of the [`TrayIconBuilder::on_activate`] callback;
+    /// The registry id of the [`TrayIconBuilder::on_activate`](super::TrayIconBuilder::on_activate) callback;
     /// `None` shows the window.
     pub(super) activate_id: Option<String>,
     /// Told whether the item is registered, for [`TrayIcon::available`].

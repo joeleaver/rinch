@@ -3,7 +3,7 @@
 use super::{TrayError, TrayResult};
 use std::sync::Arc;
 
-/// A decoded tray icon image, for [`TrayIcon::set_icon`].
+/// A decoded tray icon image, for [`TrayIcon::set_icon`](super::TrayIcon::set_icon).
 ///
 /// Decode each image once and keep it: an app that swaps its icon several
 /// times a second (a recording indicator, a progress glyph) then pays no PNG
