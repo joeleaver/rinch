@@ -27,6 +27,42 @@ use crate::{PlaybackState, PlayerOptions, VideoError, VideoPlayer};
 ///     }
 /// }
 /// ```
+///
+/// # When libmpv is loaded
+///
+/// Here, by every function that creates a player, on the desktop: libmpv is
+/// loaded unless it is already, and an mpv core with its threads is started,
+/// also when `src` is empty and when the player starts paused. (An untrusted
+/// source that cannot be opened is an error before that.)
+/// [`VideoViewport`](crate::VideoViewport) and
+/// [`VideoControls`](crate::VideoControls) load nothing, and
+/// [`available`](crate::available), [`load`](crate::load) and
+/// [`load_from`](crate::load_from) load the library without keeping a core.
+///
+/// So that a page with a video on it loads nothing until it is played, create
+/// the player in a component that is rendered only then:
+///
+/// ```ignore
+/// #[component]
+/// fn Clip(path: String) -> NodeHandle {
+///     let player = use_video_player(&path);
+///     rsx! { VideoViewport { player: player, style: "flex: 1;" } }
+/// }
+///
+/// #[component]
+/// fn app() -> NodeHandle {
+///     let playing = Signal::new(false);
+///     rsx! {
+///         div {
+///             if playing.get() {
+///                 Clip { path: "my_video.mp4" }
+///             } else {
+///                 button { onclick: move || playing.set(true), "Play" }
+///             }
+///         }
+///     }
+/// }
+/// ```
 pub fn use_video_player(src: &str) -> VideoPlayer {
     use_video_player_with(src, &PlayerOptions::new())
 }
@@ -35,6 +71,8 @@ pub fn use_video_player(src: &str) -> VideoPlayer {
 ///
 /// The user must call `player.play()` to begin playback.
 /// Useful when multiple players exist and only one should play at a time.
+///
+/// It loads libmpv and starts a core all the same (see [`use_video_player`]).
 pub fn use_video_player_paused(src: &str) -> VideoPlayer {
     use_video_player_with(src, &PlayerOptions::new().paused(true))
 }
@@ -43,7 +81,7 @@ pub fn use_video_player_paused(src: &str) -> VideoPlayer {
 ///
 /// If it cannot be created, the player returned plays nothing and is in the
 /// state [`PlaybackState::Error`]. [`try_use_video_player_with`] answers the
-/// error instead.
+/// error instead. Either loads libmpv, as [`use_video_player`] says.
 pub fn use_video_player_with(src: &str, options: &PlayerOptions) -> VideoPlayer {
     let player = create_platform_player(src, options).unwrap_or_else(|e| {
         tracing::error!("Failed to create video player: {e}");
@@ -56,6 +94,7 @@ pub fn use_video_player_with(src: &str, options: &PlayerOptions) -> VideoPlayer 
 }
 
 /// Create a video player with `options`, or answer why it cannot be created.
+/// libmpv is loaded as [`use_video_player`] says.
 ///
 /// ```ignore
 /// use rinch_video::{PlayerOptions, UntrustedOptions, try_use_video_player_with};

@@ -27,7 +27,11 @@ use super::local_stream::{LocalStream, open_regular_file};
 use super::untrusted;
 use crate::error::VideoError;
 use crate::options::PlayerOptions;
-use crate::player::{PlaybackState, VideoPlayer, VideoPlayerBackend};
+use crate::player::{PlaybackState, Polling, VideoPlayer, VideoPlayerBackend};
+
+mod refusal;
+
+use refusal::UntrustedSource;
 
 /// libmpv-based video player with software frame rendering.
 pub struct MpvPlayer {
@@ -54,18 +58,6 @@ pub struct MpvPlayer {
     finished: Cell<bool>,
     /// Optional frame sink for delivering frames to the RenderSurface pipeline.
     frame_sink: RefCell<Option<crate::player::FrameSink>>,
-}
-
-/// The state only an untrusted player has.
-struct UntrustedSource {
-    stream: Arc<LocalStream>,
-    /// The source's playlist entry.
-    entry: Cell<Option<i64>>,
-    /// Whether mpv has opened that entry. Until then what it says of sizes may
-    /// be about the last one.
-    loaded: Cell<bool>,
-    /// Why the source was refused, until another is set.
-    rejected: RefCell<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -203,11 +195,16 @@ impl VideoPlayerBackend for MpvPlayer {
         }
         if let Some(untrusted) = &self.untrusted {
             untrusted.stream.withdraw();
+            untrusted.settled.set(true);
         }
         // The sink owns this player's render surface; dropping it unregisters
         // the surface and the last frame it holds (issue #363).
         self.frame_sink.borrow_mut().take();
         // Note: render context is freed in Drop
+    }
+
+    fn polling(&self) -> Polling {
+        self.untrusted_polling()
     }
 
     fn set_frame_sink(&self, sink: crate::player::FrameSink) {
@@ -251,14 +248,23 @@ impl MpvPlayer {
                     self.signals.state.set(PlaybackState::Playing);
                 }
             }
-            MpvUpdate::FileLoaded { entry, video } => {
+            MpvUpdate::FileLoaded {
+                entry,
+                video,
+                cover,
+            } => {
                 if let Some(untrusted) = &self.untrusted {
                     if untrusted.entry.get() != Some(entry) {
                         return; // about a file played before this one
                     }
                     untrusted.loaded.set(true);
+                    untrusted.undecoded.set(video.is_some() && !cover);
                 }
-                self.signals.state.set(PlaybackState::Playing);
+                self.signals.state.set(if self.is_paused_untrusted() {
+                    PlaybackState::Paused
+                } else {
+                    PlaybackState::Playing
+                });
                 if let Some((w, h)) = video.filter(|&(w, h)| w > 0 && h > 0)
                     && self.limits.check(w, h).is_none()
                 {
@@ -268,6 +274,7 @@ impl MpvPlayer {
                     );
                 }
             }
+            MpvUpdate::PlaybackRestart { entry } => self.settle(entry),
             MpvUpdate::EndFile => self.end(),
             MpvUpdate::Error { reason, entry } => match &self.untrusted {
                 None => self.signals.state.set(PlaybackState::Error(reason)),
@@ -296,9 +303,20 @@ impl MpvPlayer {
 
     /// The end of the file was reached.
     fn end(&self) {
+        if self
+            .untrusted
+            .as_ref()
+            .is_some_and(|u| u.entry.get().is_some() && !u.loaded.get())
+        {
+            return; // of the file played before this one
+        }
         self.signals.playing.set(false);
         self.signals.state.set(PlaybackState::Ended);
         self.finished.set(true);
+        if let Some(untrusted) = &self.untrusted {
+            untrusted.settled.set(true);
+            self.refuse_undecoded();
+        }
         // Active state derived from ACTIVE_PLAYERS list
     }
 
@@ -382,89 +400,6 @@ impl MpvPlayer {
         self.render.borrow_mut().render(&mut scratch, w, h);
     }
 
-    /// Offer `file` to the core and play it. An error unless this player is
-    /// untrusted.
-    pub(super) fn load_untrusted(&self, file: std::fs::File) -> Result<(), VideoError> {
-        let Some(untrusted) = &self.untrusted else {
-            return Err(VideoError::Source("not an untrusted player".into()));
-        };
-        // Whatever is known of the last file is not true of this one.
-        self.forget_video();
-        // The last source's end is not this one's, so a refusal is reported.
-        self.finished.set(false);
-        untrusted.rejected.take();
-        let url = untrusted.stream.offer(file);
-        untrusted.entry.set(None);
-        untrusted.loaded.set(false);
-        let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-        core.command(&["loadfile", &url])?;
-        untrusted.entry.set(core.get_int("playlist/0/id"));
-        Ok(())
-    }
-
-    fn forget_video(&self) {
-        *self.render_buffer.borrow_mut() = Vec::new();
-        self.video_size.set((0, 0));
-    }
-
-    /// A frame or a file of a size over the limits was seen. The report may be
-    /// out of date (about the last file, or half of a size change), so the file
-    /// is refused once it is known to be the one open, and by what mpv says
-    /// now. `width` and `height` are the properties it
-    /// came from.
-    ///
-    /// Either way nothing is rendered at the size reported.
-    fn refuse_size(&self, width: &str, height: &str) {
-        let (w, h) = {
-            let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-            (
-                core.get_int(width).unwrap_or(0),
-                core.get_int(height).unwrap_or(0),
-            )
-        };
-        let stale = self.untrusted.as_ref().is_some_and(|u| !u.loaded.get());
-        if stale || w <= 0 || h <= 0 || self.limits.check(w, h).is_some() {
-            self.video_size.set((0, 0));
-            return;
-        }
-        tracing::error!("rinch-video: a {w}x{h} video is over the size limit");
-        self.reject(format!("the video is too large ({w}x{h})"));
-    }
-
-    /// Stop playing the source and stay in an error state until another is
-    /// set. Only for an untrusted player; a trusted one carries on.
-    fn reject(&self, reason: String) {
-        let Some(untrusted) = &self.untrusted else {
-            return;
-        };
-        untrusted.stream.withdraw();
-        self.forget_video();
-        untrusted.rejected.replace(Some(reason));
-        {
-            let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-            let _ = core.command(&["stop"]);
-        }
-        self.hold_rejection();
-    }
-
-    /// Whether the source was refused. If so, discard what mpv says of it and
-    /// keep the error state, which `play()` overwrites.
-    fn hold_rejection(&self) -> bool {
-        let Some(reason) = self
-            .untrusted
-            .as_ref()
-            .and_then(|untrusted| untrusted.rejected.borrow().clone())
-        else {
-            return false;
-        };
-        while self.update_rx.try_recv().is_ok() {}
-        self.signals.playing.set_if_changed(false);
-        self.signals
-            .state
-            .set_if_changed(PlaybackState::Error(reason));
-        true
-    }
-
     /// Create a core with `options` and no source. `before_init` is called on
     /// it after its options are set, before it is initialized.
     pub(super) fn new(
@@ -507,6 +442,8 @@ impl MpvPlayer {
                     stream,
                     entry: Cell::default(),
                     loaded: Cell::default(),
+                    undecoded: Cell::default(),
+                    settled: Cell::new(true),
                     rejected: RefCell::default(),
                 };
                 (FrameLimits::untrusted(limits), Some(source))
@@ -616,6 +553,8 @@ pub(crate) fn create(src: &str, options: &PlayerOptions) -> Result<VideoPlayer, 
         // Don't register — play() will register when user starts playback.
         player.playing.set(false);
         player.state.set(PlaybackState::Paused);
+        // Nor does an untrusted one wait for that to say its file is refused.
+        crate::poll_as_needed(&player);
     } else {
         // Register as active so the event loop polls for updates.
         // mpv auto-plays on loadfile, so we need polling right away.

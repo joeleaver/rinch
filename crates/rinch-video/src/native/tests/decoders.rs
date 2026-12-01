@@ -1,0 +1,190 @@
+//! Which decoders an untrusted player may try.
+//!
+//! **Nothing here may open a device.** FFmpeg's wrapper decoders (`*_qsv`,
+//! `*_cuvid`, `*_v4l2m2m`) do, the last kind by opening every `/dev/video*`.
+//! So a core is given a file that leads to them only once it is seen to have a
+//! list that keeps them out, and the control has FFmpeg refuse them before
+//! they are initialized.
+
+use std::ffi::{CStr, CString};
+
+use super::*;
+use crate::native::untrusted::{AUDIO_DECODERS, VIDEO_DECODERS};
+
+/// What ends the names of decoders that hand the file to hardware, to a
+/// driver, or to a service of the operating system.
+const WRAPPERS: &[&str] = &[
+    "_qsv",
+    "_cuvid",
+    "_v4l2m2m",
+    "_mediacodec",
+    "_mmal",
+    "_rkmpp",
+    "_crystalhd",
+    "_amf",
+    "_vda",
+    "_nvmpi",
+    "_at",
+    "_mf",
+    "_oh",
+    "_d3d11va",
+    "_vaapi",
+    "_videotoolbox",
+];
+
+fn is_wrapper(decoder: &str) -> bool {
+    WRAPPERS.iter().any(|end| decoder.ends_with(end))
+}
+
+#[test]
+fn the_lists_hold_no_wrapper() {
+    assert!(is_wrapper("vc1_qsv") && is_wrapper("aac_at"), "control");
+    for name in VIDEO_DECODERS.iter().chain(AUDIO_DECODERS) {
+        assert!(!is_wrapper(name), "{name}");
+        // FFmpeg's "av1" decodes with hardware only.
+        assert_ne!(name, &"av1");
+        // Nothing that separates or excludes names.
+        let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b);
+        assert!(name.len() > 1 && name.bytes().all(plain), "{name}");
+        assert!(!name.starts_with('-'), "{name}");
+    }
+}
+
+/// Of the codecs the containers are played for, each has a decoder in the
+/// lists, if this FFmpeg has one at all that is not a wrapper.
+#[test]
+fn each_usual_codec_has_a_decoder() {
+    let lib = libmpv_or_skip!();
+    let decoders = Player::new(lib, &untrusted()).decoders();
+    let mut found = 0;
+    for codec in "h264 hevc vp8 vp9 av1 theora mpeg1video mpeg2video mpeg4 msmpeg4v1 msmpeg4v2 \
+                  msmpeg4v3 h263 flv1 vp6 vp6f wmv1 wmv2 wmv3 vc1 mjpeg png prores dnxhd dvvideo \
+                  cinepak svq1 svq3 rawvideo ffv1 huffyuv aac aac_latm mp3 mp2 mp1 ac3 eac3 dts \
+                  truehd opus vorbis flac alac wmav1 wmav2 wmapro wmalossless wavpack speex \
+                  amr_nb amr_wb adpcm_ms adpcm_ima_wav adpcm_swf nellymoser pcm_s16le pcm_s16be \
+                  pcm_s24le pcm_s32le pcm_f32le pcm_u8 pcm_mulaw pcm_alaw pcm_bluray pcm_dvd"
+        .split_whitespace()
+    {
+        let of_codec: Vec<_> = decoders
+            .iter()
+            .filter(|d| d.0 == codec)
+            .map(|d| d.1.as_str())
+            .filter(|d| !is_wrapper(d) && *d != "av1")
+            .collect();
+        found += usize::from(!of_codec.is_empty());
+        let allowed = |d: &&str| VIDEO_DECODERS.contains(d) || AUDIO_DECODERS.contains(d);
+        assert!(
+            of_codec.is_empty() || of_codec.iter().any(allowed),
+            "{codec}: {of_codec:?}"
+        );
+    }
+    assert!(found > 40, "{found}");
+}
+
+/// A VC-1 video without the codec's setup data: the software decoder cannot
+/// open it, so mpv goes on to whatever other decoder there is.
+fn vc1() -> Vec<u8> {
+    media::avi_of_codec(*b"WVC1", 64, 48, &vec![vec![0; 100]; 10])
+}
+
+/// The decoders mpv tried for [`vc1`], and those it selected, from its log.
+fn vc1_decoders(lib: &'static Libmpv, set: &[(&CStr, &CStr)]) -> (Vec<String>, usize) {
+    let dir = folder(&[("a.avi", &vc1())]);
+    let log = dir.path().join("log");
+    let log_option = CString::new(log.to_str().unwrap()).unwrap();
+    let player = Player::with(lib, &untrusted(), |core| {
+        assert!(core.set_option(c"log-file", &log_option) >= 0);
+        for (name, value) in set {
+            assert!(core.set_option(name, value) >= 0, "{name:?}");
+        }
+    });
+    // Not given to a core that could reach a device.
+    let vd = player.get("options/vd").unwrap();
+    let whitelist = player.get("options/vd-lavc-o").unwrap();
+    assert!(
+        vd.ends_with(",-") || whitelist.contains("codec_whitelist="),
+        "nothing keeps wrappers out: {vd:?} {whitelist:?}"
+    );
+    for wrapper in WRAPPERS {
+        assert!(!vd.contains(wrapper) && !whitelist.contains(wrapper));
+    }
+    player.play(&dir.path().join("a.avi"));
+    player.run();
+    drop(player);
+    let log = std::fs::read_to_string(&log).unwrap();
+    let tried = log
+        .lines()
+        .filter_map(|line| line.split_once("Opening decoder "))
+        .map(|(_, name)| name.trim().to_owned())
+        .collect();
+    // "Selected codec" before 0.41.
+    let selected =
+        log.matches("Selected codec:").count() + log.matches("Selected decoder:").count();
+    (tried, selected)
+}
+
+#[test]
+fn no_other_decoder_is_tried_when_the_software_one_fails() {
+    let lib = libmpv_or_skip!();
+    let only_vc1 = (vec!["vc1".to_owned()], 0);
+    assert_eq!(vc1_decoders(lib, &[]), only_vc1);
+    // mpv's list, without FFmpeg's.
+    assert_eq!(vc1_decoders(lib, &[(c"vd-lavc-o", c"")]), only_vc1);
+    // FFmpeg's, without mpv's: the control, which tries every VC-1 decoder
+    // there is, and the half that stops each before it is initialized.
+    let (tried, selected) = vc1_decoders(lib, &[(c"vd", c"")]);
+    let all = Player::new(lib, &untrusted()).decoders();
+    let mut of_codec: Vec<_> = all
+        .into_iter()
+        .filter(|d| d.0 == "vc1")
+        .map(|d| d.1)
+        .collect();
+    let mut sorted = tried.clone();
+    sorted.sort();
+    of_codec.sort();
+    assert_eq!(sorted, of_codec);
+    assert_eq!(selected, 0);
+    if tried.len() == 1 {
+        eprintln!("this FFmpeg has no second VC-1 decoder: the control showed nothing");
+    }
+}
+
+/// `vd-lavc-o` and `ad-lavc-o` reach the decoders: mpv does not fail on a
+/// whitelist FFmpeg does not take, so this shows that it takes ours. With
+/// software decoders only.
+#[test]
+fn ffmpegs_whitelists_hold_without_mpvs_lists() {
+    let lib = libmpv_or_skip!();
+    let files = [
+        ("a.avi", media::small_avi()),
+        ("a.wav", media::silent_wav()),
+    ];
+    for (name, data) in &files {
+        let dir = folder(&[(name, data)]);
+        for (whitelist, opens) in [
+            (None, true),
+            (Some(c"codec_whitelist=mp2"), false),
+            (Some(c"codec_whitelist=[png,pcm_s16le,pcm_u8]"), true),
+        ] {
+            let player = Player::with(lib, &untrusted(), |core| {
+                assert!(core.set_option(c"vd", c"png,-") >= 0);
+                assert!(core.set_option(c"ad", c"") >= 0);
+                if let Some(whitelist) = whitelist {
+                    let bytes = whitelist.to_str().unwrap().replace(['[', ']'], "");
+                    let value = bytes.split_once('=').unwrap().1;
+                    let quoted = format!("codec_whitelist=%{}%{value}", value.len());
+                    let quoted = CString::new(quoted).unwrap();
+                    assert!(core.set_option(c"vd-lavc-o", &quoted) >= 0);
+                    assert!(core.set_option(c"ad-lavc-o", &quoted) >= 0);
+                }
+            });
+            player.play(&dir.path().join(name));
+            let opened = match player.run() {
+                PlaybackState::Ended => true,
+                PlaybackState::Error(_) => false,
+                state => panic!("{state:?}"),
+            };
+            assert_eq!(opened, opens, "{name} {whitelist:?}");
+        }
+    }
+}

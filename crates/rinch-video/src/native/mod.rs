@@ -7,6 +7,7 @@ pub mod frame_upload;
 pub(crate) mod libmpv;
 mod local_stream;
 pub mod mpv_player;
+mod software_decoders;
 #[cfg(test)]
 mod tests;
 mod untrusted;

@@ -12,15 +12,23 @@
 //!   sequences), and `protocol_whitelist` leaves it no protocol to open
 //!   anything with.
 //!
+//! - `vd`, `ad` and FFmpeg's `codec_whitelist` leave it the software decoders
+//!   of `software_decoders`, each of the two on its own.
+//!
 //! The limits on size are applied in three places: to what the container
 //! declares, by FFmpeg before it decodes a picture, and before a frame's
-//! buffer is allocated (`frame_size`).
+//! buffer is allocated (`frame_size`). They are limits on **one picture**.
+//! There is none on a file's memory in total: a decoder keeps as many pictures
+//! as the file has it keep, and FFmpeg's index of a file is as large as the
+//! file says. A hostile file can make the process use gigabytes (#3121).
 //!
 //! [`local_stream`]: super::local_stream
 
 use std::ffi::CString;
 
-use super::libmpv::ffi::MPV_ERROR_OPTION_NOT_FOUND;
+pub(super) use super::software_decoders::{AUDIO_DECODERS, VIDEO_DECODERS};
+
+use super::libmpv::ffi::{MPV_ERROR_INVALID_PARAMETER, MPV_ERROR_OPTION_NOT_FOUND};
 use super::libmpv::handle::Uninitialized;
 use crate::error::VideoError;
 use crate::options::UntrustedOptions;
@@ -55,7 +63,12 @@ pub(super) const OPTIONS: &[(Need, &str, &str)] = &[
     (Lua, "osc", "no"),
     (Lua, "load-stats-overlay", "no"),
     (Lua, "load-auto-profiles", "no"),
-    (IfPresent, "load-osd-console", "no"), // renamed in 0.40
+    // Scripts of mpv's own that only draw or wait for keys an untrusted player
+    // has none of. `IfPresent`, because each came or went with a version. The
+    // limit of that: were one renamed, the new name would go unnoticed, as
+    // `load-osd-console` (until 0.39) would have when it became `load-console`.
+    // `load-scripts` does not switch these off.
+    (IfPresent, "load-osd-console", "no"),
     (IfPresent, "load-console", "no"),
     (IfPresent, "load-select", "no"),
     (IfPresent, "load-positioning", "no"),
@@ -99,9 +112,13 @@ pub(super) const OPTIONS: &[(Need, &str, &str)] = &[
     (Required, "demuxer-lavf-propagate-opts", "yes"),
     (Required, "cookies", "no"),
     // No hardware decoder: they parse the file in drivers, outside the limits.
+    // This is the acceleration of FFmpeg's own decoders; `vd` and `ad` (see
+    // `ffmpeg_options`) keep out the decoders that are hardware's themselves.
     (Required, "hwdec", "no"),
+    (Required, "audio-spdif", ""),
     (Required, "vd-lavc-threads", "8"),
-    // A bounded amount of the file in memory, and none of it on disk.
+    // At most this much of the file read ahead, and none of it on disk. Not a
+    // bound on memory: the index and the decoders are not in it.
     (Required, "cache", "no"),
     (Required, "cache-on-disk", "no"),
     (Required, "demuxer-max-bytes", "33554432"),
@@ -145,7 +162,7 @@ fn pair(key: &str, value: &str) -> String {
 }
 
 /// The options that limit FFmpeg: `(name, value)`.
-pub(super) fn ffmpeg_options(limits: &UntrustedOptions) -> [(&'static str, String); 2] {
+pub(super) fn ffmpeg_options(limits: &UntrustedOptions) -> [(&'static str, String); 5] {
     let formats = [
         // Nothing is called "none". FFmpeg reads the file through mpv's own
         // I/O, which is not a protocol.
@@ -158,9 +175,18 @@ pub(super) fn ffmpeg_options(limits: &UntrustedOptions) -> [(&'static str, Strin
         pair("codec_whitelist", "none"),
     ];
     let max_pixels = pair("max_pixels", &decoder_pixels(limits).to_string());
+    let (video, audio) = (VIDEO_DECODERS.join(","), AUDIO_DECODERS.join(","));
+    // Twice, because mpv calls the `-` that ends its list deprecated: one that
+    // ignored it would go on to every other decoder, and FFmpeg refuse them.
     [
         ("demuxer-lavf-o", formats.join(",")),
-        ("vd-lavc-o", max_pixels),
+        (
+            "vd-lavc-o",
+            format!("{max_pixels},{}", pair("codec_whitelist", &video)),
+        ),
+        ("ad-lavc-o", pair("codec_whitelist", &audio)),
+        ("vd", format!("{video},-")),
+        ("ad", format!("{audio},-")),
     ]
 }
 
@@ -189,7 +215,7 @@ pub(super) fn lock_down(core: &Uninitialized, limits: &UntrustedOptions) -> Resu
         fixed.chain(ffmpeg),
         |name, value| {
             let (Ok(name), Ok(value)) = (CString::new(name), CString::new(value)) else {
-                return MPV_ERROR_OPTION_NOT_FOUND;
+                return MPV_ERROR_INVALID_PARAMETER;
             };
             core.set_option(&name, &value)
         },
@@ -286,8 +312,8 @@ mod tests {
     #[test]
     fn an_option_that_refuses_its_value_fails_the_player() {
         for &(_, name, _) in OPTIONS {
-            // MPV_ERROR_OPTION_FORMAT, MPV_ERROR_OPTION_ERROR
-            for code in [-6, -7] {
+            // Every error of mpv's but the one that says there is no such option.
+            for code in (-20..0).filter(|&c| c != MPV_ERROR_OPTION_NOT_FOUND) {
                 match with_failing(&[name], code) {
                     Err(VideoError::RequiredOption { name: failed, .. }) => {
                         assert_eq!(failed, name)
@@ -317,7 +343,24 @@ mod tests {
         assert_eq!(with_failing(&both, missing), Ok(()));
         // Lua without what turns scripts off.
         assert!(with_failing(&scripting, missing).is_err());
-        assert!(with_failing(&lua[1..], missing).is_err());
+        for group in [&lua, &scripting] {
+            for &present in group {
+                let mut all_but_one = both.clone();
+                all_but_one.retain(|name| *name != present);
+                assert!(with_failing(&all_but_one, missing).is_err(), "{present}");
+            }
+        }
+        // Absent is "no such option", and no other answer.
+        for code in (-20..0).filter(|&c| c != missing) {
+            assert!(with_failing(&both, code).is_err(), "{code}");
+        }
+        // Nothing else may be missing with them.
+        for &(_, name, _) in OPTIONS.iter().filter(|o| o.0 == Required) {
+            assert!(
+                with_failing(&[&both[..], &[name]].concat(), missing).is_err(),
+                "{name}"
+            );
+        }
     }
 
     #[test]
@@ -346,7 +389,9 @@ mod tests {
     /// FFmpeg drops a `max_pixels` it cannot take, which would be no limit.
     #[test]
     fn max_pixels_stays_in_ffmpegs_range() {
-        let [_, (_, value)] = ffmpeg_options(&UntrustedOptions::new().max_pixels(u32::MAX));
-        assert_eq!(value, "max_pixels=%10%2147483647");
+        let options = ffmpeg_options(&UntrustedOptions::new().max_pixels(u32::MAX));
+        let (name, value) = &options[1];
+        assert_eq!(*name, "vd-lavc-o");
+        assert!(value.starts_with("max_pixels=%10%2147483647,"), "{value}");
     }
 }

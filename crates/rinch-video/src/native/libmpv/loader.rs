@@ -5,15 +5,17 @@
 //! own threads run its code. A library that fails one is closed again and
 //! nothing is remembered, so the next attempt starts over.
 
+use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use super::ffi::{ClientApiVersionFn, Symbols};
-use super::search;
+use super::{release, search};
 use crate::libmpv_error::{LibmpvError, LibmpvVersion};
 
 /// The oldest client API with everything used here: the software renderer
-/// came with 1.109 (mpv 0.33).
+/// came with 1.109 (mpv 0.33). mpv 0.34 has the same, so `release` tells them
+/// apart.
 pub(crate) const MINIMUM: LibmpvVersion = LibmpvVersion::new(1, 109);
 
 /// The newest major version whose ABI `ffi` describes.
@@ -25,7 +27,7 @@ pub(crate) struct Libmpv {
     pub version: LibmpvVersion,
     /// The path or name it was opened by.
     pub path: PathBuf,
-    /// The canonical path, if it was opened by an absolute one.
+    /// Its file's real path, whatever it was opened by.
     canonical: Option<PathBuf>,
     /// Keeps `symbols` pointing at code. A `Libmpv` in use is `'static`, so
     /// this is never dropped.
@@ -91,15 +93,21 @@ impl Loader {
         let tried = (self.candidates)();
         // A library that is there but unusable says more than one that is not.
         let mut unusable = None;
-        let mut reason = String::new();
+        let mut reasons = Vec::new();
         for path in &tried {
             match open(path) {
                 Ok(lib) => return Ok(self.keep(lib)),
-                Err(LibmpvError::CannotOpen { reason: why, .. }) => reason = why,
-                Err(error) => unusable = unusable.or(Some(error)),
+                Err(error @ LibmpvError::CannotOpen { .. }) => reasons.push(error.to_string()),
+                Err(error) => {
+                    tracing::warn!("rinch-video: {error}");
+                    unusable = unusable.or(Some(error));
+                }
             }
         }
-        Err(unusable.unwrap_or(LibmpvError::NotFound { tried, reason }))
+        Err(unusable.unwrap_or_else(|| LibmpvError::NotFound {
+            tried,
+            reason: reasons.join("; "),
+        }))
     }
 
     /// Load the library at an absolute path. See [`crate::load_from`].
@@ -143,7 +151,7 @@ fn open(path: &Path) -> Result<Libmpv, LibmpvError> {
         path: path.to_owned(),
         reason: e.to_string(),
     })?;
-    let found = {
+    let (found, file) = {
         // SAFETY: the type is the function's declaration, the same in every
         // version of the API.
         let version = unsafe { library.get::<ClientApiVersionFn>(b"mpv_client_api_version\0") }
@@ -154,7 +162,8 @@ fn open(path: &Path) -> Result<Libmpv, LibmpvError> {
         // SAFETY: takes nothing, touches no state, returns a constant.
         let raw = unsafe { version() };
         let (major, minor) = ((raw >> 16) as u16, raw as u16);
-        LibmpvVersion::new(major.into(), minor.into())
+        let found = LibmpvVersion::new(major.into(), minor.into());
+        (found, search::file_of(*version as *const c_void))
     };
     if found < MINIMUM || found.major > NEWEST_MAJOR {
         return Err(LibmpvError::UnsupportedVersion {
@@ -166,14 +175,24 @@ fn open(path: &Path) -> Result<Libmpv, LibmpvError> {
     // SAFETY: the version just checked is one `ffi` describes, and the
     // `Library` is stored beside the result.
     let symbols = unsafe { Symbols::resolve(&library, path) }?;
+    if found.major < 2 {
+        let mpv = release::ask(&symbols)?.unwrap_or_else(|| "mpv of an unknown version".into());
+        if !release::is_supported(&mpv) {
+            return Err(LibmpvError::UnsupportedRelease {
+                path: path.to_owned(),
+                found: mpv,
+                minimum: release::OLDEST,
+            });
+        }
+    }
+    let absolute = path.is_absolute().then(|| path.to_owned());
     Ok(Libmpv {
         symbols,
         version: found,
         path: path.to_owned(),
-        canonical: path
-            .is_absolute()
-            .then(|| path.canonicalize().ok())
-            .flatten(),
+        // Now: a path the dynamic loader made of a relative folder is only
+        // right until the current directory changes.
+        canonical: file.or(absolute).and_then(|file| file.canonicalize().ok()),
         _library: library,
     })
 }

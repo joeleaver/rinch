@@ -25,6 +25,13 @@ pub(super) enum MpvUpdate {
         /// Its playlist entry.
         entry: i64,
         video: Option<(i64, i64)>,
+        /// Whether that track is a cover picture, of a file of sound.
+        cover: bool,
+    },
+    /// The first of a file has been decoded, or could not be.
+    PlaybackRestart {
+        /// Its playlist entry.
+        entry: i64,
     },
     EndFile,
     /// The file could not be played.
@@ -116,11 +123,16 @@ pub(super) fn run(core: Arc<Mutex<Handle>>, running: Arc<AtomicBool>, tx: mpsc::
                         let _ = tx.send(MpvUpdate::VideoHeight(h));
                     }
                     let declared = |name| core.get_int(name);
+                    let picture = core.get_str("current-tracks/video/albumart");
                     let _ = tx.send(MpvUpdate::FileLoaded {
                         entry: started,
                         video: declared("current-tracks/video/demux-w")
                             .zip(declared("current-tracks/video/demux-h")),
+                        cover: picture.as_deref() == Some("yes"),
                     });
+                }
+                Event::PlaybackRestart => {
+                    let _ = tx.send(MpvUpdate::PlaybackRestart { entry: started });
                 }
                 Event::EndFile => {
                     let _ = tx.send(MpvUpdate::EndFile);

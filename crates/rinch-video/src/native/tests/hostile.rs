@@ -21,10 +21,10 @@ use rustix::fs::inotify;
 use super::*;
 
 /// Sees whether a file is opened.
-struct Watch(rustix::fd::OwnedFd);
+pub(super) struct Watch(rustix::fd::OwnedFd);
 
 impl Watch {
-    fn new(file: &Path) -> Self {
+    pub(super) fn new(file: &Path) -> Self {
         let fd = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC);
         let fd = fd.unwrap();
         inotify::add_watch(&fd, file, inotify::WatchFlags::OPEN).unwrap();
@@ -32,7 +32,7 @@ impl Watch {
     }
 
     /// Whether it was opened since this was last asked.
-    fn opened(&self) -> bool {
+    pub(super) fn opened(&self) -> bool {
         rustix::io::read(&self.0, &mut [0u8; 4096][..]).is_ok_and(|n| n > 0)
     }
 }

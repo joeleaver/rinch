@@ -15,7 +15,14 @@ a frame is composited is in `game-engine.md`.
   library lacks some, and its version is the better answer). An accepted
   library is leaked: mpv's own threads run its code, and there is no moment at
   which it is known that nothing does. A process has one `Loader`; the tests
-  make their own.
+  make their own. Two paths are the same library by the loaded file's real path
+  (`search::file_of`, from the address of one of its functions), so a library
+  found by its soname can be named by path afterwards.
+- `release.rs`: mpv 0.33 and 0.34 have one client API version, and only
+  `mpv-version` tells them apart, which needs an initialized core.
+- `locale.rs`: `mpv_create` answers null unless `LC_NUMERIC` is "C" or
+  "C.UTF-8" (it compares the name, so "C.utf8" is refused, which is what
+  `tests/locale.rs` uses). The locale is asked for afterwards, never set.
 - `handle.rs`, `render.rs`: safe wrappers. A `RenderContext` holds the core it
   renders, and is freed first. `Uninitialized` is a core before
   `mpv_initialize`, the only thing options can be set on.
@@ -38,13 +45,23 @@ Three layers, each of which is tested to hold alone where it can be:
    once. mpv has no path to look beside or to resolve a reference against.
 2. **`untrusted.rs`.** Options set before `mpv_initialize`. Read its module
    comment before changing a value. An option is `Required`, or `IfPresent`
-   (newer than the oldest mpv, or not on every platform), or part of a group
+   (newer than the oldest mpv, or not on every platform: were such an option
+   renamed, its new name would go unnoticed), or part of a group
    that a build without scripting lacks as a whole (`Lua`, `Scripting`). One
    that exists and refuses its value always fails the player. Which versions
    lack which is printed by
    `every_option_is_set_after_the_core_is_initialized`.
-3. **`frame_size.rs`** and the two refusals in `mpv_player.rs`
-   (`FileLoaded`, `render_sw_frame`), for what is decoded all the same.
+   `software_decoders.rs` has the decoders, by name.
+3. **`frame_size.rs`** and the refusals in `mpv_player.rs` (`FileLoaded`,
+   `render_sw_frame`) and `mpv_player/refusal.rs` (`settle`), for what is
+   decoded all the same.
+
+None of them bounds memory: each limit is of one picture (#3121).
+
+**A paused player is polled until its file is settled**: until the first of it
+is decoded (PLAYBACK_RESTART), it ended or it was refused.
+`VideoPlayerBackend::polling` says so, and `poll_active_players` drops a player
+whose answer is `Done`.
 
 Traps found while making it:
 
@@ -53,6 +70,20 @@ Traps found while making it:
   opening, before mpv had chosen a decoder. `codec_whitelist=none` in
   `demuxer-lavf-o` stops those decoders and not mpv's
   (`tests/decoder_memory.rs`).
+- **`hwdec=no` does not stop hardware decoders.** It is about FFmpeg's own
+  decoders. The wrappers (`*_qsv`, `*_cuvid`, `*_v4l2m2m`) are decoders of
+  their own, and mpv tries each decoder of a codec until one opens, so a WVC1
+  without setup data, which `vc1` cannot open, went on to `vc1_qsv` and then to
+  `vc1_v4l2m2m`, which opens every `/dev/video*`. `vd` and `ad` end in `-`
+  (mpv calls that deprecated; 0.34 to 0.42 do it), and `codec_whitelist` in
+  `vd-lavc-o` and `ad-lavc-o` is the same list a second time. **Run an
+  experiment with those options off only where `/dev` is private** (`bwrap
+  --dev /dev`).
+- **A decoder that refuses every picture is, for mpv, a video that has ended.**
+  `width` still answers what the file declared. `video-params/pixelformat` does
+  not, and tells (`refuse_undecoded`).
+- **The last file's end can come after a new source is set**, and ended the new
+  one: reports of it are dropped until the new file is loaded.
 - **`max_pixels` is compared with the padded picture** (200 is 256 for PNG), so
   the decoder's limit has to allow for it.
 - **mpv does not fail on a bad entry of a key-value option** such as
@@ -72,6 +103,12 @@ Traps found while making it:
 `src/native/tests/` plays files built byte by byte (`media.rs`). Each hostile
 file is also played by a trusted player, which must fall for it: without that, a
 file that does nothing would pass. `ao=null` is set on every core.
+
+`pinned.rs` writes every option and value out a second time: a test that walks
+`OPTIONS` cannot see that a row is gone. `each_alone.rs` sets one option on a
+trusted player, where an untrusted one has several that overlap. `decoders.rs`
+reads which decoders were tried from mpv's log, and refuses to run a core that
+could reach a device. `paused.rs` goes through the public API.
 
 They need a libmpv, and print `SKIPPED` without one. `RINCH_REQUIRE_LIBMPV=1`
 makes that a failure; CI's `test` shards set it and install `libmpv2`.

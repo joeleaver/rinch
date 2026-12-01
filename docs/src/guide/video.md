@@ -47,22 +47,61 @@ if !video::available() {
 | `load() -> Result<LibmpvVersion, LibmpvError>` | The same, with the client API version or the reason. |
 | `load_from(&Path) -> Result<(), LibmpvError>` | Loads the app's own copy, from an absolute path. |
 
-Creating a player calls `load()` by itself.
+**When it is loaded.** Creating a player calls `load()` by itself and starts an
+mpv core: every `use_video_player` variant does, also with an empty source and
+also paused. (An untrusted source that cannot be opened fails before that.)
+`available()`, `load()` and `load_from` load the library and keep no core
+running. `VideoViewport` and `VideoControls` load nothing. On the web nothing is
+loaded. To load nothing until a person presses Play, render the component that
+creates the player only then:
+
+```rust,ignore
+#[component]
+fn Clip(path: String) -> NodeHandle {
+    let player = use_video_player(&path);
+    rsx! { VideoViewport { player: player, style: "flex: 1;" } }
+}
+
+#[component]
+fn app() -> NodeHandle {
+    let playing = Signal::new(false);
+    rsx! {
+        div {
+            if playing.get() {
+                Clip { path: "/home/me/clip.mp4" }
+            } else {
+                button { onclick: move || playing.set(true), "Play" }
+            }
+        }
+    }
+}
+```
 
 **Which versions.** The client API must be 1.109 or newer, of major version 1 or
-2 (mpv 0.33 is the first with 1.109; 0.34 to 0.42 are tested, and an mpv without
-an option an untrusted player needs refuses to make one). The version is
-checked, and every function rinch
+2, and mpv 0.34 or newer (0.34 to 0.42 are tested). mpv 0.33 has the client API
+of 0.34, so a library of major version 1 is asked for its `mpv-version`; one
+that says 0.33, or no release at all, is `LibmpvError::UnsupportedRelease`,
+which says what it answered. The version is checked, and every function rinch
 calls is looked up, before a library is accepted. One that is too old is
 `LibmpvError::UnsupportedVersion`, which says its version; one that is
-incomplete is `LibmpvError::MissingSymbol`.
+incomplete is `LibmpvError::MissingSymbol`. If none can be opened,
+`LibmpvError::NotFound` has the dynamic loader's reason for each. An mpv without
+an option an untrusted player needs refuses to make one; a build without
+scripting is not such a one.
 
-**Where the system's copy is looked for.** Never in the current directory.
+**`LC_NUMERIC` must be "C".** mpv creates no core otherwise. A Rust program
+starts with it and keeps it until something calls `setlocale(LC_ALL, "")`, as
+GTK and Qt do. Then a player is `LibmpvError::NumericLocale`, which says what it
+is (on Windows, a `VideoError::Mpv` that names this as a possible reason). Set it
+back with `setlocale(LC_NUMERIC, "C")` at the program's start, before it has
+other threads. rinch does not: `setlocale` is not safe beside other threads.
+
+**Where the system's copy is looked for.**
 
 | | Looked for |
 |---|---|
-| Linux, other Unixes | `libmpv.so.2`, then `libmpv.so.1`, as the dynamic loader finds them |
-| macOS | `libmpv.2.dylib`, then `libmpv.1.dylib`, in the app bundle's `Frameworks`, `/opt/homebrew/lib`, `/usr/local/lib`, `/opt/local/lib` |
+| Linux, other Unixes | `libmpv.so.2`, then `libmpv.so.1`, as the dynamic loader finds them; in the current directory only if `LD_LIBRARY_PATH` or the program's rpath has an empty or relative element |
+| macOS | `libmpv.2.dylib`, then `libmpv.1.dylib`, in the app bundle's `Frameworks` (of a program in `*.app/Contents/MacOS`), `/opt/homebrew/lib`, `/usr/local/lib`, `/opt/local/lib` |
 | Windows | `libmpv-2.dll`, then `mpv-2.dll`, in the program's own folder, then `System32`; never on `PATH` |
 | Android | the app's own `libmpv.so` |
 
@@ -103,7 +142,9 @@ match try_use_video_player_with("/home/me/Downloads/clip.mp4", &options) {
 ```
 
 - It plays a regular local file and nothing else: no URL, pipe, device or
-  Windows network path.
+  Windows network path. On Windows a drive letter mapped to a network share, and
+  a link or junction to one, are taken for local: opening them reaches the
+  network.
 - That file is the only one it opens. Nothing in it (a playlist, EDL, cue
   sheet, HLS or DASH manifest, concat script, Matroska ordered chapters) can
   name another, and none beside it (subtitles, audio, covers, settings) is
@@ -113,13 +154,24 @@ match try_use_video_player_with("/home/me/Downloads/clip.mp4", &options) {
   Matroska/WebM, Ogg, AVI, FLV, MPEG-TS, MPEG-PS, ASF/WMV, MP3, AAC, FLAC, WAV,
   AIFF and AMR.
 - It shows no subtitles and uses no fonts from the file.
-- It uses no hardware decoder.
+- It uses FFmpeg's software decoders and nothing else: no hardware, no driver
+  and no decoder of the operating system. They are listed by name, so an
+  unusual codec in one of those containers may not play. Surround sound is
+  decoded, not passed through.
 - It reads at most 32 MB ahead, and writes nothing: no resume position, history
   or cache.
-- A frame is at most 8192 pixels on a side and 8192 × 4320 in area. Change it
+- A picture is at most 8192 pixels on a side and 8192 × 4320 in area. Change it
   with `UntrustedOptions::max_side` and `max_pixels`. A file over the limit is
   refused, before a frame of it is allocated, whether it says so at the start,
-  turns out to, changes size later, or gets there by its pixel aspect ratio.
+  turns out to, changes size later, or gets there by its pixel aspect ratio. A
+  player that starts paused says so too, without being played.
+
+**A file can still exhaust the process's memory.** The limits are of one decoded
+picture. A decoder keeps as many as the file has it keep, and the index of a
+file is as large as the file says: a few hundred bytes can make the process use
+gigabytes, and the system end it. Open an untrusted file only when the user asks
+for that file, never by itself for a preview. Decoding in a separate,
+memory-capped process is issue #3121.
 
 If any of that cannot be set up, there is no player but an error. Nothing a
 player can be asked to do afterwards changes it: `set_source` takes another

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::ffi::{self, MpvEvent, MpvEventEndFile, MpvEventProperty, MpvEventStartFile, MpvHandle};
 use super::loader::Libmpv;
+use super::locale;
 use crate::error::VideoError;
 use crate::native::local_stream::LocalStream;
 
@@ -46,6 +47,9 @@ pub(crate) enum Event {
     /// This playlist entry (`playlist/N/id`) is about to be opened.
     StartFile(i64),
     FileLoaded,
+    /// Playback begins, or would if it were not paused: what is first shown has
+    /// been decoded, or could not be. Also after a seek.
+    PlaybackRestart,
     EndFile,
     /// The file could not be played.
     Failed {
@@ -69,9 +73,12 @@ impl Uninitialized {
         // SAFETY: mpv_create has no preconditions; it answers null when out of
         // memory or when LC_NUMERIC is not "C".
         let ctx = unsafe { (lib.symbols.mpv_create)() };
-        let ctx = NonNull::new(ctx).ok_or_else(|| VideoError::Mpv {
-            action: "create a player",
-            message: "mpv_create failed (out of memory, or LC_NUMERIC is not \"C\")".into(),
+        let ctx = NonNull::new(ctx).ok_or_else(|| match locale::refused() {
+            Some(error) => VideoError::Libmpv(error),
+            None => VideoError::Mpv {
+                action: "create a player",
+                message: locale::OTHERWISE.into(),
+            },
         })?;
         Ok(Self(Handle {
             lib,
@@ -286,6 +293,7 @@ impl Handle {
                 Event::StartFile(start.playlist_entry_id)
             }
             ffi::MPV_EVENT_FILE_LOADED => Event::FileLoaded,
+            ffi::MPV_EVENT_PLAYBACK_RESTART => Event::PlaybackRestart,
             ffi::MPV_EVENT_END_FILE if !event.data.is_null() => {
                 // SAFETY: an END_FILE event's data is an mpv_event_end_file.
                 let end = unsafe { *event.data.cast::<MpvEventEndFile>() };

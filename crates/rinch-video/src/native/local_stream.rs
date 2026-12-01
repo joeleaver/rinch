@@ -153,6 +153,10 @@ unsafe extern "C" fn close(cookie: *mut c_void) {
 ///
 /// A pipe, a device (a camera is one), a directory, a Windows network share or
 /// device path is refused, and so is any URL: `path` is only ever a path.
+///
+/// On Windows that is judged by the path as written. A drive letter mapped to
+/// a network share, and a link or a junction to a UNC path, look like a local
+/// disk: they are accepted, and opening them reaches the network.
 pub(crate) fn open_regular_file(path: &str) -> Result<File, VideoError> {
     let error = |message: &str| VideoError::Source(message.to_owned());
     if path.contains("://") {

@@ -6,11 +6,16 @@
 //!
 //! Every player here has `ao=null`: no test makes a sound.
 
+mod decoders;
+#[cfg(target_os = "linux")]
+mod each_alone;
 #[cfg(target_os = "linux")]
 mod hostile;
 mod limits;
 mod media;
 mod options;
+mod paused;
+mod pinned;
 mod untrusted_player;
 
 use std::cell::RefCell;
@@ -68,6 +73,17 @@ struct Frame {
     width: u32,
     height: u32,
     middle: [u8; 4],
+}
+
+/// Whether this mpv is built with Lua, as far as its options tell.
+fn has_lua(lib: &'static Libmpv) -> bool {
+    let has = Player::new(lib, &PlayerOptions::new())
+        .get("options/ytdl")
+        .is_some();
+    if !has {
+        eprintln!("SKIPPED: what needs an mpv with Lua");
+    }
+    has
 }
 
 impl Player {
@@ -163,6 +179,17 @@ impl Player {
         let mut sizes: Vec<_> = self.frames().iter().map(|f| (f.width, f.height)).collect();
         sizes.dedup();
         sizes
+    }
+
+    /// Every decoder this libmpv has, as `(codec, decoder)`.
+    fn decoders(&self) -> Vec<(String, String)> {
+        let count = self.get("decoder-list/count").unwrap().parse().unwrap();
+        (0..count)
+            .map(|i: usize| {
+                let field = |name| self.get(&format!("decoder-list/{i}/{name}")).unwrap();
+                (field("codec"), field("driver"))
+            })
+            .collect()
     }
 
     fn get(&self, property: &str) -> Option<String> {

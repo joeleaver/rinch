@@ -81,14 +81,14 @@ fn le32(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_le_bytes()).collect()
 }
 
-/// A BITMAPINFOHEADER for PNG pictures.
-fn bitmap_info(width: u32, height: u32) -> Vec<u8> {
+/// A BITMAPINFOHEADER, with no codec data after it.
+fn bitmap_info(fourcc: [u8; 4], width: u32, height: u32) -> Vec<u8> {
     le32(&[
         40,
         width,
         height,
         1 | 24 << 16,
-        u32::from_le_bytes(*b"MPNG"),
+        u32::from_le_bytes(fourcc),
         0,
         0,
         0,
@@ -106,7 +106,13 @@ pub fn avi(width: u32, height: u32, pictures: &[Picture]) -> Vec<u8> {
 
 /// [`avi`], of PNG files.
 pub fn avi_of(width: u32, height: u32, pngs: &[Vec<u8>]) -> Vec<u8> {
-    let frames: Vec<_> = pngs.iter().map(|png| chunk(b"00dc", png)).collect();
+    avi_of_codec(*b"MPNG", width, height, pngs)
+}
+
+/// An AVI that declares its video to be of the codec `fourcc`, whatever its
+/// `packets` are.
+pub fn avi_of_codec(fourcc: [u8; 4], width: u32, height: u32, packets: &[Vec<u8>]) -> Vec<u8> {
+    let frames: Vec<_> = packets.iter().map(|png| chunk(b"00dc", png)).collect();
     let mut index = Vec::new();
     let mut offset = 4;
     for frame in &frames {
@@ -119,7 +125,8 @@ pub fn avi_of(width: u32, height: u32, pngs: &[Vec<u8>]) -> Vec<u8> {
         40_000, 0, 0, 0x10, count, 0, 1, 0, width, height, 0, 0, 0, 0,
     ]);
     let stream = [
-        b"vidsMPNG".to_vec(),
+        b"vids".to_vec(),
+        fourcc.to_vec(),
         le32(&[0, 0, 0, 1, 25, 0, count, 0, 0, 0, 0, 0]),
     ]
     .concat();
@@ -131,7 +138,7 @@ pub fn avi_of(width: u32, height: u32, pngs: &[Vec<u8>]) -> Vec<u8> {
                 b"strl",
                 &[
                     chunk(b"strh", &stream),
-                    chunk(b"strf", &bitmap_info(width, height)),
+                    chunk(b"strf", &bitmap_info(fourcc, width, height)),
                 ],
             ),
         ],
@@ -196,7 +203,7 @@ pub fn mkv(uid: u8, count: usize, linked: Option<u8>) -> Vec<u8> {
                 number(0x73C5, 1),
                 number(0x83, 1),
                 element(0x86, b"V_MS/VFW/FOURCC"),
-                element(0x63A2, &bitmap_info(width, height)),
+                element(0x63A2, &bitmap_info(*b"MPNG", width, height)),
                 element(
                     0xE0,
                     &[number(0xB0, width.into()), number(0xBA, height.into())].concat(),

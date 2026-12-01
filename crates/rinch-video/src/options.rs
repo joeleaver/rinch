@@ -27,8 +27,8 @@ impl PlayerOptions {
     /// It plays one kind of source: the path of a regular local file. That
     /// file is the only thing it opens. It reads no configuration, scripts or
     /// neighbouring files, and nothing inside the file can make it open
-    /// another file or a URL. There is no hardware decoding, no embedded
-    /// subtitles, and the size of a frame is limited. Whatever cannot be set
+    /// another file or a URL. Only FFmpeg's software decoders are used, there are
+    /// no embedded subtitles, and the size of a picture is limited. Whatever cannot be set
     /// up as required is an error: there is no partly locked-down player.
     ///
     /// The choice is made here and cannot be changed on the player: every
@@ -37,7 +37,16 @@ impl PlayerOptions {
     /// rules.
     ///
     /// This limits what a file can reach, not what a bug in a decoder could
-    /// do: decoding still happens in the app's own process.
+    /// do: decoding still happens in the app's own process. **Nor is the
+    /// file's use of memory limited**: the limits are of one decoded picture, and a
+    /// hostile file of a few hundred bytes can make the process use gigabytes
+    /// and so end it (issue #3121). Open one only when the user asks for that
+    /// file, never by itself to show a preview.
+    ///
+    /// A paused player also says when its file is refused, without being
+    /// played. On Windows, a drive letter mapped to a network share, and a
+    /// link or junction to one, count as local: opening such a path reaches
+    /// the network.
     ///
     /// Desktop only. On the web, creating one is an error
     /// ([`VideoError::UntrustedUnsupported`](crate::VideoError::UntrustedUnsupported)).
@@ -47,7 +56,8 @@ impl PlayerOptions {
     }
 }
 
-/// The limits of an untrusted player.
+/// The limits of an untrusted player, each of them on one picture. They do not
+/// add up to a limit on memory (see [`PlayerOptions::untrusted`]).
 ///
 /// Files that exceed one are refused: the player's state becomes
 /// [`PlaybackState::Error`](crate::PlaybackState::Error).
@@ -81,8 +91,8 @@ impl UntrustedOptions {
     }
 
     /// The most pixels a frame may have, both as coded and as displayed. A
-    /// frame takes four bytes of memory for each, and the decoder's own
-    /// copies.
+    /// frame takes four bytes of memory for each. The decoder's own copies
+    /// come on top, as many at once as the file has it keep.
     pub fn max_pixels(mut self, pixels: u32) -> Self {
         self.max_pixels = pixels;
         self

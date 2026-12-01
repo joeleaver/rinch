@@ -20,6 +20,7 @@ pub struct MpvRenderContext {
     _private: [u8; 0],
 }
 
+pub const MPV_ERROR_INVALID_PARAMETER: c_int = -4;
 pub const MPV_ERROR_OPTION_NOT_FOUND: c_int = -5;
 pub const MPV_ERROR_LOADING_FAILED: c_int = -13;
 
@@ -36,6 +37,7 @@ pub const MPV_EVENT_SHUTDOWN: c_int = 1;
 pub const MPV_EVENT_START_FILE: c_int = 6;
 pub const MPV_EVENT_END_FILE: c_int = 7;
 pub const MPV_EVENT_FILE_LOADED: c_int = 8;
+pub const MPV_EVENT_PLAYBACK_RESTART: c_int = 21;
 pub const MPV_EVENT_PROPERTY_CHANGE: c_int = 22;
 
 pub const MPV_RENDER_PARAM_INVALID: c_int = 0;

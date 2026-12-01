@@ -5,7 +5,7 @@ use crate::native::untrusted::{Need, OPTIONS, ffmpeg_options};
 
 /// An option's value as mpv reads it back, without `%n%` quoting (which some
 /// versions keep and some do not).
-fn unquoted(value: &str) -> String {
+pub(super) fn unquoted(value: &str) -> String {
     let mut out = String::new();
     for (i, part) in value.split('%').enumerate() {
         // Between two `%` is a length.
@@ -118,12 +118,17 @@ fn no_script_or_configuration_is_read() {
     assert!(!ran.exists(), "a script ran");
     assert_ne!(player.get("volume-max").as_deref(), Some("321.000000"));
 
-    // Control: the same folder, with configuration allowed.
+    // Control: the same folder, with configuration allowed. An mpv without Lua
+    // runs no script.
+    let lua = has_lua(lib);
     let player = Player::with(lib, &PlayerOptions::new(), |core| {
         assert!(core.set_option(c"config-dir", &config_dir) >= 0);
         assert!(core.set_option(c"config", c"yes") >= 0);
-        assert!(core.set_option(c"load-scripts", c"yes") >= 0);
+        assert!(!lua || core.set_option(c"load-scripts", c"yes") >= 0);
     });
     assert_eq!(player.get("volume-max").as_deref(), Some("321.000000"));
-    assert!(player.until(|_| ran.exists()), "the control's script ran");
+    assert!(
+        !lua || player.until(|_| ran.exists()),
+        "the control's script ran"
+    );
 }

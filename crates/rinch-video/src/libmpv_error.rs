@@ -42,7 +42,8 @@ pub enum LibmpvError {
     NotFound {
         /// The names and paths tried, in order.
         tried: Vec<PathBuf>,
-        /// What the dynamic loader answered for the last of them.
+        /// What the dynamic loader answered for each of them: one can be
+        /// there, and lack a library it needs.
         reason: String,
     },
     /// The library could not be opened: no such file, not a library, built for
@@ -73,6 +74,17 @@ pub enum LibmpvError {
         /// The oldest client API version supported.
         minimum: LibmpvVersion,
     },
+    /// The client API is one that several releases of mpv have, and this is
+    /// not one of those supported, or does not say which it is.
+    #[non_exhaustive]
+    UnsupportedRelease {
+        /// The library.
+        path: PathBuf,
+        /// What it says of its version (mpv's `mpv-version`).
+        found: String,
+        /// The oldest release supported, `(0, 34)` for mpv 0.34.
+        minimum: (u32, u32),
+    },
     /// Another libmpv is already loaded in this process, and stays: a library
     /// is never swapped or unloaded, whether or not a player is using it.
     #[non_exhaustive]
@@ -81,6 +93,21 @@ pub enum LibmpvError {
         loaded: PathBuf,
         /// The library asked for.
         requested: PathBuf,
+    },
+    /// The process's `LC_NUMERIC` is not "C", and mpv works in no other: it
+    /// reads and writes numbers with a decimal point. From creating a player,
+    /// and from loading an mpv 0.34. Only Unix tells; on Windows it is a
+    /// [`VideoError::Mpv`](crate::VideoError::Mpv).
+    ///
+    /// A Rust program starts in the "C" locale and keeps it, until something
+    /// calls `setlocale` (GTK and Qt do when they start). The application then
+    /// sets it back with `setlocale(LC_NUMERIC, "C")`, at its start and before
+    /// it has other threads: `setlocale` is not safe beside them, which is why
+    /// this crate does not call it.
+    #[non_exhaustive]
+    NumericLocale {
+        /// What `LC_NUMERIC` is.
+        found: String,
     },
     /// This platform does not use libmpv (the web).
     Unsupported,
@@ -115,11 +142,25 @@ impl fmt::Display for LibmpvError {
                  {minimum})",
                 path.display()
             ),
+            Self::UnsupportedRelease {
+                path,
+                found,
+                minimum: (major, minor),
+            } => write!(
+                f,
+                "{} is {found}, which is not supported (the oldest that is: mpv {major}.{minor})",
+                path.display()
+            ),
             Self::AlreadyLoaded { loaded, requested } => write!(
                 f,
                 "cannot load {}: libmpv is already loaded from {}",
                 requested.display(),
                 loaded.display()
+            ),
+            Self::NumericLocale { found } => write!(
+                f,
+                "mpv needs LC_NUMERIC to be \"C\", and it is \"{found}\": set it at the \
+                 program's start, before it has threads"
             ),
             Self::Unsupported => write!(f, "libmpv is not used on this platform"),
         }
