@@ -13,3 +13,7 @@ proc-macro = true
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
+
+[dev-dependencies]
+# `tests/rinch_web_programs` reads rinch-web's `[features]`.
+toml = "1"

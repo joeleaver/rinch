@@ -206,12 +206,21 @@ thrown away and the module's next test gets a new one. A test that waits for eve
 after 60 s, and its frame goes too. A test that blocks the thread for good cannot be interrupted
 from inside: the runner kills the program at `WASM_BINDGEN_TEST_TIMEOUT`, and then
 `tests/support/wasm_test_runner.sh`, the cargo runner of the two suite steps, runs each module of
-that program alone, so the others report and the log names the one that did not. `--no-fail-fast`
+that program alone (with the tests the run chose in it, a module skipping another whose name ends
+with its own), so the others report and the log names the one that did not. It sets
+`WASM_BINDGEN_TEST_TIMEOUT` to 180 s when unset, as the job does. `--no-fail-fast`
 does the same between programs.
 
-**No file can be forgotten.** `crates/rinch-web-test-macro/tests/rinch_web_programs.rs` (on the
-host, in the `test` shards) reads the `mod` lines and fails for a file under `tests/` no program
-reaches, for a plain test in a merged program, and for a program that does not say why it is one.
+**No file or test can be forgotten.** `crates/rinch-web-test-macro/tests/rinch_web_programs/` (on
+the host, in the `test` shards) reads the `mod` lines and fails for a file under `tests/` no program
+reaches, for a plain test in a merged program (inline and `cfg`'d modules included), and for a
+program that does not say why it is one. It also reads `ci.yml`'s `cargo test -p rinch-web --target
+wasm32-unknown-unknown` lines and fails for a test that is not `#[ignore]`d and that no line runs in
+Chrome and in Firefox: its program, its name against the line's filter and `--skip`s, and every
+`cfg` it sits under against the line's features (defaults included). A test behind a feature no
+line turns on (`rv6_frozen_keys`, and `editor_scroll_into_view`'s collaboration test, before
+#3124) is the bug it exists for. A line it cannot read fails it too, so teach `ci_steps.rs` a new
+form rather than write around it.
 
 ## `test-wasm`'s echo ports
 

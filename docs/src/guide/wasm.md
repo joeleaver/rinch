@@ -444,7 +444,10 @@ WebDriver, and which driver it finds decides the browser:
 ```bash
 # Once: the runner, at the wasm-bindgen version Cargo.lock pins.
 cargo install wasm-bindgen-cli --version "$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -o '[0-9.]*')" --locked
-export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+# The cargo runner CI uses, around it (below). An absolute path.
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="$PWD/crates/rinch-web/tests/support/wasm_test_runner.sh"
+# Only if that wasm-bindgen-test-runner is not the one on PATH:
+export WASM_BINDGEN_TEST_RUNNER=/path/to/wasm-bindgen-test-runner
 
 # Chrome: a chromedriver of the same version as the installed Chrome.
 CHROMEDRIVER=/path/to/chromedriver \
@@ -459,9 +462,13 @@ GECKODRIVER=/path/to/geckodriver \
 GECKODRIVER=/path/to/geckodriver \
   cargo test -p rinch-web --target wasm32-unknown-unknown --test focus trap_focus::
 
-# One program, and the tests behind the `collaboration` feature:
+# One program, and the tests behind the `collaboration` feature (CI runs every
+# such test: `crates/rinch-web-test-macro/tests/rinch_web_programs` fails for a
+# test no command of ci.yml runs, in either browser):
 GECKODRIVER=/path/to/geckodriver \
   cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test editor_read_only
+GECKODRIVER=/path/to/geckodriver \
+  cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test editor -- editor_scroll_into_view::
 
 # And the half of the editor's word-segmentation test behind `word-dictionary`:
 GECKODRIVER=/path/to/geckodriver \
@@ -475,16 +482,20 @@ on `PATH`, put a `webdriver.json` in `crates/rinch-web/` (do not commit it):
 { "moz:firefoxOptions": { "binary": "/path/to/firefox", "args": ["-headless"] } }
 ```
 
-CI uses `crates/rinch-web/tests/support/wasm_test_runner.sh` (by absolute path)
-as the cargo runner. It is `wasm-bindgen-test-runner`, except that when a
-program hangs it runs that program's modules one by one, so the others report.
+`crates/rinch-web/tests/support/wasm_test_runner.sh` is
+`wasm-bindgen-test-runner`, except that when a program hangs it runs that
+program's modules one by one, each with the tests the run chose in it (a name
+filter, `--skip` and `--exact` included), so the others report.
 
-Set `WASM_BINDGEN_TEST_TIMEOUT=180` (seconds) as CI does. The test runner
-(wasm-bindgen 0.2.127 and later) gives each test binary that long in all, and
-each poll of the page waits for its main thread: a binary that keeps the thread
-busy past the default 20 s (`review_1449_caret_point` takes about 40 s in
-Firefox) is killed with `webdriver POST …/execute/sync timed out`, which reads
-like a hang and is not one.
+It also sets `WASM_BINDGEN_TEST_TIMEOUT=180` (seconds) when the variable is
+unset, as CI does; set it yourself if you call `wasm-bindgen-test-runner`
+directly. The test runner (wasm-bindgen 0.2.127 and later) gives each test
+binary that long in all, and each poll of the page waits for its main thread:
+a binary that keeps the thread busy past the runner's default 20 s (a merged
+program; `review_1449_caret_point` takes about 40 s in Firefox) is killed with
+`webdriver POST …/execute/sync timed out`, which reads like a hang and is not
+one. That default is also under the 60 s after which a merged program's test
+that waits for ever fails by name (`tests/support/page_frame.js`).
 
 Two things to know when a test passes in one engine only:
 

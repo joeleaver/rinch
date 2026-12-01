@@ -8,8 +8,11 @@ const GLUE = "/wasm-bindgen-test.js";
 const WASM = "/wasm-bindgen-test_bg.wasm";
 
 // How long the frame may take to load, and one test to finish. Both well under
-// the runner's budget for the whole program (WASM_BINDGEN_TEST_TIMEOUT, 180 s
-// in CI), so a test that waits for ever fails by name and the rest still run.
+// the runner's budget for the whole program (WASM_BINDGEN_TEST_TIMEOUT, which
+// support/wasm_test_runner.sh, the cargo runner in CI and in the guide, makes
+// 180 s when it is unset), so a test that waits for ever fails by name and the
+// rest still run. Under the bare runner's own default of 20 s the runner gives
+// up on the whole program first.
 const LOAD_TIMEOUT_MS = 60000;
 const TEST_TIMEOUT_MS = 60000;
 
