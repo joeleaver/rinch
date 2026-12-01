@@ -174,6 +174,59 @@ cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tes
 `a_later_window_presents_with_the_shared_device`, which opens a window, and
 `gpu_hover_probe`, a timing printout.
 
+## rinch-web's test programs
+
+A wasm test program costs a wasm-bindgen pass over its wasm, a WebDriver session and a page load
+before its first test, in each browser. Until 2026-12-01 every file of `crates/rinch-web/tests/`
+was one. In main run 46594479589 (399 of the 403 program runs, every crate of `test-wasm`):
+
+| | programs | wasm-bindgen | session start | page load | in the tests | teardown |
+|---|---|---|---|---|---|---|
+| Chrome | 200 | 328 s | 68 s | 44 s | 142 s | 63 s |
+| Firefox | 199 | 269 s | 322 s | 146 s | 213 s | 113 s |
+
+So most files are now modules of a program per area (`tests/<area>/main.rs`, which cargo discovers
+without a `[[test]]` section). The rest are programs of their own, and each says why in its header
+(`**A program of its own**`).
+
+**Each module has its own page.** A file could rely on a page and a wasm instance nothing had used:
+rinch has dozens of thread-locals not keyed by document, listeners installed once per page, and
+answers looked up once. A shared teardown could not be shown to reset all of them. Instead
+`#[page_test]` (`crates/rinch-web-test-macro`) runs the test in an **iframe** made for its module
+(`tests/support/page_frame.{rs,js}`, `page.html`), with a fresh document and a fresh instance of the
+same wasm, under that instance's own `WasmBindgenTestContext`. What to know:
+
+- The frame is keyed by `module_path!()`, so a submodule (`keyboard_activation::keys`) has its own
+  page too.
+- A plain `#[wasm_bindgen_test]` in a merged program would run in the page all the frames share. A
+  test refuses it (below).
+- **What an iframe cannot be is the top-level document.** `autofocus` is processed once, there, and
+  not at all once something has the focus (`focus_events_2731`); the trusted-input helper reads
+  that page's title. Such a file stays a program.
+- The glue also runs in Web Workers (`worker_1772`), so `page_frame.js` may not touch `window`
+  while it loads.
+
+**A test that goes wrong hides no other.** A panic is a trap with no unwinding, so the frame is
+thrown away and the module's next test gets a new one. A test that waits for ever fails by name
+after 60 s, and its frame goes too. A test that blocks the thread for good cannot be interrupted
+from inside: the runner kills the program at `WASM_BINDGEN_TEST_TIMEOUT`, and then
+`tests/support/wasm_test_runner.sh`, the cargo runner of the two suite steps, runs each module of
+that program alone (with the tests the run chose in it, a module skipping another whose name ends
+with its own), so the others report and the log names the one that did not. It sets
+`WASM_BINDGEN_TEST_TIMEOUT` to 180 s when unset, as the job does. `--no-fail-fast`
+does the same between programs.
+
+**No file or test can be forgotten.** `crates/rinch-web-test-macro/tests/rinch_web_programs/` (on
+the host, in the `test` shards) reads the `mod` lines and fails for a file under `tests/` no program
+reaches, for a plain test in a merged program (inline and `cfg`'d modules included), and for a
+program that does not say why it is one. It also reads `ci.yml`'s `cargo test -p rinch-web --target
+wasm32-unknown-unknown` lines and fails for a test that is not `#[ignore]`d and that no line runs in
+Chrome and in Firefox: its program, its name against the line's filter and `--skip`s, and every
+`cfg` it sits under against the line's features (defaults included). A test behind a feature no
+line turns on (`rv6_frozen_keys`, and `editor_scroll_into_view`'s collaboration test, before
+#3124) is the bug it exists for. A line it cannot read fails it too, so teach `ci_steps.rs` a new
+form rather than write around it.
+
 ## `test-wasm`'s echo ports
 
 `test-wasm` runs three rinch-rtc echo peers on loopback: `lite_echo` on 27811, `media_echo` on

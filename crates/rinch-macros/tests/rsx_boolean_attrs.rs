@@ -13,7 +13,7 @@
 //! output verbatim, with no backend policy in between. The browser half of the
 //! same claim (that a present `disabled` really does disable, and that a
 //! presence-form write really does un-disable) is
-//! `crates/rinch-web/tests/boolean_attributes.rs`, which runs in Chrome; the
+//! `crates/rinch-web/tests/document/boolean_attributes.rs`, which runs in Chrome; the
 //! desktop readers that need the *removal* are pinned in
 //! `crates/rinch-dom/tests/boolean_attribute_readers.rs`.
 //!

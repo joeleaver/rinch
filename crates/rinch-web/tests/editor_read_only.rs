@@ -30,6 +30,9 @@
 //! Every fixture mounts a real editor through `rinch_web::mount_into`, focuses it
 //! with a genuine `mousedown`, and checks that the capture textarea exists and
 //! holds focus before asserting anything.
+//!
+//! **A program of its own**, not a module of a merged one: CI runs it a second
+//! time with `collaboration`.
 #![cfg(target_arch = "wasm32")]
 
 use rinch_core::dom::RenderScope;

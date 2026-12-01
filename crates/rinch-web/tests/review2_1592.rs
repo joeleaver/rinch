@@ -1,5 +1,8 @@
 //! Round-2 review probes for PR #1592 (drag auto-scroll on the web): the end
 //! and slow bands at a fractional devicePixelRatio, and the lock bookkeeping.
+//!
+//! **A program of its own**, not a module of a merged one: CI runs it a second
+//! time at a device pixel ratio of 1.5.
 #![cfg(target_arch = "wasm32")]
 
 use rinch_core::dom::RenderScope;

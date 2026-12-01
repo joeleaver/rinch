@@ -463,7 +463,7 @@ text not drawn), `crates/rinch/src/app/spellcheck_tests.rs` (press / Tab /
 script focus, inheritance, types, the switch, an edit re-checking only its
 word, an unconfigured app doing nothing),
 `crates/rinch-components/tests/spellcheck_prop_2862.rs`,
-`crates/rinch-web/tests/spellcheck_2862.rs` (the browser's resolved
+`crates/rinch-web/tests/document/spellcheck_2862.rs` (the browser's resolved
 `HTMLElement.spellcheck`), `crates/rinch-editor-view/src/spellcheck.rs`
 tests (marks through unrelated edits, a stale result dropped, the container's
 inherited attribute; on the web's path: a long document in slices ending
@@ -471,7 +471,7 @@ with the desktop's marks, an edit between slices, dictionaries arriving
 later), `crates/rinch/src/app/editor_spellcheck_tests.rs`
 (a press marks the words as red waves over the right IFC bytes, a script
 focus marks nothing, the custom properties, the prop) and
-`crates/rinch-web/tests/editor_spellcheck_2862.rs` (in the browser: a
+`crates/rinch-web/tests/editor/editor_spellcheck_2862.rs` (in the browser: a
 genuine press marks the words after the press, the computed wavy red
 underline and the custom properties, read-only and the switch clearing,
 `spellcheck="false"`, no dictionaries no slices, a late `configure`, and

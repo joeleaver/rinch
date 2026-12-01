@@ -1,7 +1,7 @@
 //! #1796: desktop `query_selector` matches the CSS selectors the web does.
 //!
 //! The table (`support/query_selector_table.rs`) is shared with the browser
-//! twin `crates/rinch-web/tests/query_selector_1796.rs`, which checks every
+//! twin `crates/rinch-web/tests/document/query_selector_1796.rs`, which checks every
 //! row against Chrome's own `Element.querySelectorAll` first: the browser is
 //! the oracle for the expectations. Before #1796 desktop matched one simple
 //! selector (`#id`, `.class`, `[attr]`, `[attr=value]`, a tag), searched the
