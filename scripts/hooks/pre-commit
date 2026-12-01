@@ -2,9 +2,9 @@
 #
 # Pre-commit hook: formatting, and a check that the workspace compiles.
 #
-# Not a copy of CI. Clippy (warnings as errors) runs on every pull request, and
-# the ui-zoo-web wasm build and the tests run on every batch pull request, so
-# nothing merges without them (docs/internals/ci.md). Run
+# Not a copy of CI. Clippy (warnings as errors) runs on every pull request into
+# main, and the ui-zoo-web wasm build and the tests run on every batch pull
+# request, so nothing merges without them (docs/internals/ci.md). Run
 # `cargo clippy --workspace --all-targets -- -D warnings` before pushing.
 #
 # Install: ./scripts/setup-hooks.sh

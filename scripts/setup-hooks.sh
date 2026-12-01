@@ -6,13 +6,13 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# Git's own answer, not "$REPO_ROOT/.git/hooks": in a worktree `.git` is a file,
-# and all the worktrees of a repository share one hooks directory.
+# Git's own answer, not "$REPO_ROOT/.git/hooks": in a worktree `.git` is a file.
 HOOKS_DIR="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-path hooks)"
 
 echo "Installing git hooks..."
 
 # Copy pre-commit hook
+mkdir -p "$HOOKS_DIR"
 cp "$SCRIPT_DIR/hooks/pre-commit" "$HOOKS_DIR/pre-commit"
 chmod +x "$HOOKS_DIR/pre-commit"
 

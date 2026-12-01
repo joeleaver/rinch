@@ -321,8 +321,8 @@ WASM: `cargo check --target wasm32-unknown-unknown`, or
 `./examples/hello-android/build-apk.sh`.
 
 **CI is the correctness gate; the pre-commit hook is a quick check.**
-`./scripts/setup-hooks.sh` installs a hook (shared by every worktree) that runs fmt and
-`cargo check --workspace`. Clippy (`-D warnings`) runs on every pull request, and the tests and
+`./scripts/setup-hooks.sh` installs a hook that runs fmt and `cargo check --workspace`.
+Clippy (`-D warnings`) runs on every pull request into `main`, and the tests and
 the `ui-zoo-web` wasm build on every batch pull request, so a clean hook run does not mean a
 clean CI run. Run the clippy command above before pushing.
 
