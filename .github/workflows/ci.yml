@@ -892,8 +892,27 @@ jobs:
       # 35), and review2_1592 and web_media take 19-20 s. Steps that set their own
       # (rinch-rtc's 180) keep theirs.
       WASM_BINDGEN_TEST_TIMEOUT: "180"
+      # rinch-rtc's echo peers. Fixed, because the tests bake the URLs in at
+      # build time and the Firefox step reuses the Chrome step's binaries. Below
+      # the kernel's ephemeral range (32768-60999 on the runner), which the step
+      # "Check the echo ports" holds them to: inside it, any outgoing loopback
+      # connection can be given the port first (docs/internals/ci.md).
+      LITE_ECHO_PORT: "27811"
+      MEDIA_ECHO_PORT: "27812"
+      MEDIA_ECHO_H264_PORT: "27813"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the echo ports
+        run: |
+          read -r low high < /proc/sys/net/ipv4/ip_local_port_range
+          echo "ephemeral ports: $low-$high"
+          for port in "$LITE_ECHO_PORT" "$MEDIA_ECHO_PORT" "$MEDIA_ECHO_H264_PORT"; do
+            if [ "$port" -ge "$low" ] && [ "$port" -le "$high" ]; then
+              echo "::error::echo port $port is inside the ephemeral range $low-$high: a connection can hold it"
+              exit 1
+            fi
+          done
 
       - name: Install Rust toolchain
         id: rust
@@ -952,17 +971,17 @@ jobs:
           # echo peer behind `lite_echo`'s HTTP signalling. Its URL is baked in
           # at build time, and RINCH_RTC_REQUIRE_LIVE makes the live test FAIL
           # rather than skip if it is missing: a skip must not read as a pass.
-          # The URL is fixed (port 47811), so the Firefox step below builds
+          # The URL is fixed (LITE_ECHO_PORT), so the Firefox step below builds
           # the same test binaries and rebuilds nothing.
           # The runner's timeout is set here, not only inherited from the job:
           # web_live_lite's whole run is held to 12 s, and a timed-out wait
           # then spends at most 4 s reading lite_echo's /stats, so its report
           # prints well inside 180 s (and inside the runner's default 20 s).
           cargo build -p rinch-rtc --example lite_echo
-          target/debug/examples/lite_echo --port 47811 --url-file lite_echo.url &
+          target/debug/examples/lite_echo --port $LITE_ECHO_PORT --url-file lite_echo.url &
           for i in $(seq 1 50); do [ -s lite_echo.url ] && break; sleep 0.2; done
-          test "$(cat lite_echo.url)" = http://127.0.0.1:47811
-          RINCH_RTC_TEST_URL=http://127.0.0.1:47811 RINCH_RTC_REQUIRE_LIVE=1 \
+          test "$(cat lite_echo.url)" = http://127.0.0.1:$LITE_ECHO_PORT
+          RINCH_RTC_TEST_URL=http://127.0.0.1:$LITE_ECHO_PORT RINCH_RTC_REQUIRE_LIVE=1 \
             WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown
           # rinch-rtc's audio and video (#1916), behind its `media` feature:
           # two peers in the page, synthetic sources only (no getUserMedia).
@@ -977,21 +996,21 @@ jobs:
           # Browser <-> native media (#1916, design record section 6): the
           # browser sends a box to media_echo, a native rinch-rtc peer that
           # decodes it and sends it back re-encoded. Two echoes, two builds:
-          # `media,media-vp8` on 47812 (a browser offers VP8 first: VP8
+          # `media,media-vp8` on MEDIA_ECHO_PORT (a browser offers VP8 first: VP8
           # through libvpx; Firefox without OpenH264 needs it), and plain
-          # `media` on 47813, an app's default build: H.264 alone, through
+          # `media` on MEDIA_ECHO_H264_PORT, an app's default build: H.264 alone, through
           # openh264, which a browser's VP8-first offer must still reach. The
           # `media` build is kept as media_echo_h264. The URLs are fixed so
           # the Firefox step reuses these binaries.
           cargo build -p rinch-rtc --features media --example media_echo
           cp target/debug/examples/media_echo target/debug/examples/media_echo_h264
           cargo build -p rinch-rtc --features media,media-vp8 --example media_echo
-          target/debug/examples/media_echo --port 47812 --url-file media_echo.url &
-          target/debug/examples/media_echo_h264 --port 47813 --url-file media_echo_h264.url &
+          target/debug/examples/media_echo --port $MEDIA_ECHO_PORT --url-file media_echo.url &
+          target/debug/examples/media_echo_h264 --port $MEDIA_ECHO_H264_PORT --url-file media_echo_h264.url &
           for i in $(seq 1 100); do [ -s media_echo.url ] && [ -s media_echo_h264.url ] && break; sleep 0.2; done
-          test "$(cat media_echo.url)" = http://127.0.0.1:47812
-          test "$(cat media_echo_h264.url)" = http://127.0.0.1:47813
-          RINCH_RTC_MEDIA_URL=http://127.0.0.1:47812 RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:47813 \
+          test "$(cat media_echo.url)" = http://127.0.0.1:$MEDIA_ECHO_PORT
+          test "$(cat media_echo_h264.url)" = http://127.0.0.1:$MEDIA_ECHO_H264_PORT
+          RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
             RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
             --target wasm32-unknown-unknown --features media --test web_media_native
           # The editor's read-only collaboration fixture is
@@ -1141,23 +1160,23 @@ jobs:
           # The Chrome step's lite_echo, or a new one on the same port if that
           # one did not outlive its step: the same URL keeps the test binaries
           # the Chrome step built (no rebuild).
-          if ! curl -s -o /dev/null -X OPTIONS http://127.0.0.1:47811/offer; then
+          if ! curl -s -o /dev/null -X OPTIONS http://127.0.0.1:$LITE_ECHO_PORT/offer; then
             rm -f lite_echo_ff.url
-            target/debug/examples/lite_echo --port 47811 --url-file lite_echo_ff.url &
+            target/debug/examples/lite_echo --port $LITE_ECHO_PORT --url-file lite_echo_ff.url &
             for i in $(seq 1 50); do [ -s lite_echo_ff.url ] && break; sleep 0.2; done
-            test "$(cat lite_echo_ff.url)" = http://127.0.0.1:47811
+            test "$(cat lite_echo_ff.url)" = http://127.0.0.1:$LITE_ECHO_PORT
           fi
-          RINCH_RTC_TEST_URL=http://127.0.0.1:47811 RINCH_RTC_REQUIRE_LIVE=1 \
+          RINCH_RTC_TEST_URL=http://127.0.0.1:$LITE_ECHO_PORT RINCH_RTC_REQUIRE_LIVE=1 \
             WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown
           WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown \
             --features media --test web_media
           # Browser <-> native media in Firefox. The runner's Firefox has no
           # OpenH264 plugin and encodes no H.264 at all, so its video is VP8
-          # (M2, 2026-10-27), which is why media_echo on 47812 is built with
-          # `media-vp8`; the test logs that it skips the H.264 half (47813)
-          # and why. The Chrome step's media_echo peers, or new ones on the
+          # (M2, 2026-10-27), which is why the echo on MEDIA_ECHO_PORT is built
+          # with `media-vp8`; the test logs that it skips the H.264 half
+          # (MEDIA_ECHO_H264_PORT) and why. The Chrome step's media_echo peers, or new ones on the
           # same ports.
-          for spec in "47812:media_echo" "47813:media_echo_h264"; do
+          for spec in "$MEDIA_ECHO_PORT:media_echo" "$MEDIA_ECHO_H264_PORT:media_echo_h264"; do
             port=${spec%%:*}; bin=${spec#*:}
             if ! curl -s -o /dev/null -X OPTIONS "http://127.0.0.1:$port/offer"; then
               rm -f "media_echo_ff_$port.url"
@@ -1165,7 +1184,7 @@ jobs:
               for i in $(seq 1 100); do [ -s "media_echo_ff_$port.url" ] && break; sleep 0.2; done
             fi
           done
-          RINCH_RTC_MEDIA_URL=http://127.0.0.1:47812 RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:47813 \
+          RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
             RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
             --target wasm32-unknown-unknown --features media --test web_media_native
 
