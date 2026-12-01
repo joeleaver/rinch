@@ -13,8 +13,7 @@ rinch-tabler-icons.workspace = true
 tracing.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-libmpv2 = "5"
-libmpv2-sys = "4"
+libloading = "0.8"
 wgpu = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
 
@@ -32,3 +31,20 @@ web-sys = { version = "0.3", features = [
 ] }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The path of a loaded library. The version `rinch` uses.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+] }
+
+[dev-dependencies]
+png = "0.18"
+tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1", features = ["fs"] }

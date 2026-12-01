@@ -1,0 +1,328 @@
+//! Media files made byte by byte, so that a test can make them lie.
+//!
+//! Every video is PNG pictures (decoded by FFmpeg everywhere, each carrying
+//! its own size) in an AVI or a Matroska file.
+
+/// The pictures of a test video: solid red, each shown for 40 ms.
+#[derive(Clone)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    /// The size it says it has, if that is a lie.
+    pub claims: Option<(u32, u32)>,
+    /// Pixels per unit across and down, when they differ.
+    pub density: Option<(u32, u32)>,
+}
+
+/// `count` pictures of one size.
+pub fn pictures(count: usize, width: u32, height: u32) -> Vec<Picture> {
+    vec![
+        Picture {
+            width,
+            height,
+            claims: None,
+            density: None,
+        };
+        count
+    ]
+}
+
+impl Picture {
+    fn png(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        if let Some((xppu, yppu)) = self.density {
+            encoder.set_pixel_dims(Some(png::PixelDimensions {
+                xppu,
+                yppu,
+                unit: png::Unit::Unspecified,
+            }));
+        }
+        let pixels = [255u8, 0, 0].repeat((self.width * self.height) as usize);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+        if let Some((width, height)) = self.claims {
+            // After the signature, the first chunk's length and its name.
+            out[16..20].copy_from_slice(&width.to_be_bytes());
+            out[20..24].copy_from_slice(&height.to_be_bytes());
+            let crc = crc32(&out[12..29]).to_be_bytes();
+            out[29..33].copy_from_slice(&crc);
+        }
+        out
+    }
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |crc, &byte| {
+        (0..8).fold(crc ^ u32::from(byte), |crc, _| {
+            (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg())
+        })
+    })
+}
+
+fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = id.to_vec();
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    if !data.len().is_multiple_of(2) {
+        out.push(0);
+    }
+    out
+}
+
+fn list(kind: &[u8; 4], children: &[Vec<u8>]) -> Vec<u8> {
+    chunk(b"LIST", &[kind.to_vec(), children.concat()].concat())
+}
+
+fn le32(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_le_bytes()).collect()
+}
+
+/// A BITMAPINFOHEADER, with no codec data after it.
+fn bitmap_info(fourcc: [u8; 4], width: u32, height: u32) -> Vec<u8> {
+    le32(&[
+        40,
+        width,
+        height,
+        1 | 24 << 16,
+        u32::from_le_bytes(fourcc),
+        0,
+        0,
+        0,
+        0,
+        0,
+    ])
+}
+
+/// An AVI that declares its video to be `width` x `height`, whatever the size
+/// of its pictures.
+pub fn avi(width: u32, height: u32, pictures: &[Picture]) -> Vec<u8> {
+    let pngs: Vec<_> = pictures.iter().map(Picture::png).collect();
+    avi_of(width, height, &pngs)
+}
+
+/// [`avi`], of PNG files.
+pub fn avi_of(width: u32, height: u32, pngs: &[Vec<u8>]) -> Vec<u8> {
+    avi_of_codec(*b"MPNG", width, height, pngs)
+}
+
+/// An AVI that declares its video to be of the codec `fourcc`, whatever its
+/// `packets` are.
+pub fn avi_of_codec(fourcc: [u8; 4], width: u32, height: u32, packets: &[Vec<u8>]) -> Vec<u8> {
+    let frames: Vec<_> = packets.iter().map(|png| chunk(b"00dc", png)).collect();
+    let mut index = Vec::new();
+    let mut offset = 4;
+    for frame in &frames {
+        index.extend(b"00dc");
+        index.extend(le32(&[0x10, offset, frame.len() as u32 - 8]));
+        offset += frame.len() as u32;
+    }
+    let count = frames.len() as u32;
+    let header = le32(&[
+        40_000, 0, 0, 0x10, count, 0, 1, 0, width, height, 0, 0, 0, 0,
+    ]);
+    let stream = [
+        b"vids".to_vec(),
+        fourcc.to_vec(),
+        le32(&[0, 0, 0, 1, 25, 0, count, 0, 0, 0, 0, 0]),
+    ]
+    .concat();
+    let headers = list(
+        b"hdrl",
+        &[
+            chunk(b"avih", &header),
+            list(
+                b"strl",
+                &[
+                    chunk(b"strh", &stream),
+                    chunk(b"strf", &bitmap_info(fourcc, width, height)),
+                ],
+            ),
+        ],
+    );
+    let body = [
+        b"AVI ".to_vec(),
+        headers,
+        list(b"movi", &frames),
+        chunk(b"idx1", &index),
+    ]
+    .concat();
+    chunk(b"RIFF", &body)
+}
+
+/// An AVI of 10 pictures of 64 x 48.
+pub fn small_avi() -> Vec<u8> {
+    avi(64, 48, &pictures(10, 64, 48))
+}
+
+/// An EBML element with an eight-byte length.
+fn element(id: u32, data: &[u8]) -> Vec<u8> {
+    let id = id.to_be_bytes();
+    let first = id.iter().position(|&b| b != 0).unwrap();
+    let mut out = id[first..].to_vec();
+    out.extend((1u64 << 56 | data.len() as u64).to_be_bytes());
+    out.extend(data);
+    out
+}
+
+fn number(id: u32, value: u64) -> Vec<u8> {
+    element(id, &value.to_be_bytes())
+}
+
+/// A Matroska file of `count` pictures whose segment is `uid`. With `linked`,
+/// it has an ordered chapter taken from the file whose segment that is.
+pub fn mkv(uid: u8, count: usize, linked: Option<u8>) -> Vec<u8> {
+    let (width, height) = (64, 48);
+    let head = element(
+        0x1A45DFA3,
+        &[
+            element(0x4282, b"matroska"),
+            number(0x4287, 4),
+            number(0x4285, 2),
+        ]
+        .concat(),
+    );
+    let info = element(
+        0x1549A966,
+        &[
+            element(0x73A4, &[uid; 16]),
+            number(0x2AD7B1, 1_000_000),
+            element(0x4489, &(count as f64 * 40.0).to_be_bytes()),
+        ]
+        .concat(),
+    );
+    let tracks = element(
+        0x1654AE6B,
+        &element(
+            0xAE,
+            &[
+                number(0xD7, 1),
+                number(0x73C5, 1),
+                number(0x83, 1),
+                element(0x86, b"V_MS/VFW/FOURCC"),
+                element(0x63A2, &bitmap_info(*b"MPNG", width, height)),
+                element(
+                    0xE0,
+                    &[number(0xB0, width.into()), number(0xBA, height.into())].concat(),
+                ),
+            ]
+            .concat(),
+        ),
+    );
+    let chapters = linked.map(|other| {
+        let chapter = |n: u64, start: u64, end: u64, segment: Option<u8>| {
+            let segment = segment.map(|uid| element(0x6E67, &[uid; 16]));
+            element(
+                0xB6,
+                &[
+                    number(0x73C4, n),
+                    number(0x91, start * 1_000_000),
+                    number(0x92, end * 1_000_000),
+                    segment.unwrap_or_default(),
+                ]
+                .concat(),
+            )
+        };
+        element(
+            0x1043A770,
+            &element(
+                0x45B9,
+                &[
+                    number(0x45DD, 1), // ordered
+                    number(0x45DB, 1), // default
+                    chapter(1, 0, 200, None),
+                    chapter(2, 0, 200, Some(other)),
+                ]
+                .concat(),
+            ),
+        )
+    });
+    let blocks = pictures(count, width, height)
+        .iter()
+        .enumerate()
+        .flat_map(|(i, picture)| {
+            let time = (i as u16 * 40).to_be_bytes();
+            element(
+                0xA3,
+                &[vec![0x81, time[0], time[1], 0x80], picture.png()].concat(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let cluster = element(0x1F43B675, &[number(0xE7, 0), blocks].concat());
+    let segment = element(
+        0x18538067,
+        &[info, tracks, chapters.unwrap_or_default(), cluster].concat(),
+    );
+    [head, segment].concat()
+}
+
+/// A tenth of a second of silence.
+pub fn silent_wav() -> Vec<u8> {
+    let format = [le32(&[1 | 1 << 16, 8000, 8000]), le32(&[1 | 8 << 16])].concat();
+    let body = [
+        b"WAVE".to_vec(),
+        chunk(b"fmt ", &format),
+        chunk(b"data", &[128; 800]),
+    ]
+    .concat();
+    chunk(b"RIFF", &body)
+}
+
+/// A black PNG of any size, made without its pixels: one repeated deflate
+/// match. Only the checksum at the end of them is left out.
+pub fn blank_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bits = Bits::default();
+    bits.push(0b011, 3); // the last block, with the fixed codes
+    let literal_zero = 0b0000_1100; // 0x30, sent from its high bit
+    bits.push(literal_zero, 8);
+    let bytes = u64::from(height) * (1 + 3 * u64::from(width));
+    for _ in 0..bytes / 258 {
+        bits.push(0b1010_0011, 8); // length 258 (0xC5, from its high bit)
+        bits.push(0, 5); // distance 1
+    }
+    for _ in 0..bytes % 258 {
+        bits.push(literal_zero, 8);
+    }
+    bits.push(0, 7); // end of block
+    let data = [vec![0x78, 0x01], bits.bytes].concat();
+    let chunk = |name: &[u8], data: &[u8]| {
+        let body = [name, data].concat();
+        let length = (data.len() as u32).to_be_bytes().to_vec();
+        [length, body.clone(), crc32(&body).to_be_bytes().to_vec()].concat()
+    };
+    let header = [
+        &width.to_be_bytes()[..],
+        &height.to_be_bytes(),
+        &[8, 2, 0, 0, 0],
+    ];
+    [
+        b"\x89PNG\r\n\x1a\n".to_vec(),
+        chunk(b"IHDR", &header.concat()),
+        chunk(b"IDAT", &data),
+        chunk(b"IEND", b""),
+    ]
+    .concat()
+}
+
+/// Bits, the low one of each byte first.
+#[derive(Default)]
+struct Bits {
+    bytes: Vec<u8>,
+    used: u32,
+}
+
+impl Bits {
+    fn push(&mut self, value: u32, count: u32) {
+        for i in 0..count {
+            if self.used.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            let bit = (value >> i & 1) as u8;
+            *self.bytes.last_mut().unwrap() |= bit << (self.used % 8);
+            self.used += 1;
+        }
+    }
+}
