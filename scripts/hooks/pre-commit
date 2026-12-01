@@ -1,21 +1,25 @@
 #!/bin/sh
 #
-# Pre-commit hook: Runs the same checks as CI (fmt, clippy, wasm, test).
-# Catches issues before they reach GitHub Actions.
+# Pre-commit hook: formatting, and a check that the workspace compiles.
+#
+# Not a copy of CI. Clippy (warnings as errors) runs on every pull request into
+# main, and the ui-zoo-web wasm build and the tests run on every batch pull
+# request, so nothing merges without them (docs/internals/ci.md). Run
+# `cargo clippy --workspace --all-targets -- -D warnings` before pushing.
 #
 # Install: ./scripts/setup-hooks.sh
 #
 # Toolchain: rust-toolchain.toml pins one exact Rust version and CI installs
-# the version that file names (#736), so `cargo` below is the compiler and the
-# clippy CI runs. rustup downloads it on first use; there is nothing to update
-# by hand. Do not add a `+toolchain` here: it would override the pin.
+# the version that file names (#736), so `cargo` below is the compiler CI runs.
+# rustup downloads it on first use; there is nothing to update by hand. Do not
+# add a `+toolchain` here: it would override the pin.
 
 set -e
 
 echo "=== Pre-commit checks ==="
 
 # 1. Formatting
-echo "[1/4] Checking formatting..."
+echo "[1/2] Checking formatting..."
 if ! cargo fmt --all -- --check 2>&1; then
     echo ""
     echo "ERROR: Formatting check failed!"
@@ -25,35 +29,12 @@ if ! cargo fmt --all -- --check 2>&1; then
 fi
 echo "  OK"
 
-# 2. Clippy (warnings as errors, matching CI)
-echo "[2/4] Running clippy..."
-if ! cargo clippy --workspace --all-targets -- -D warnings 2>&1; then
+# 2. The workspace's libraries and binaries compile
+echo "[2/2] Checking that the workspace compiles..."
+if ! cargo check --workspace 2>&1; then
     echo ""
-    echo "ERROR: Clippy found warnings/errors!"
-    echo "Fix the issues above before committing."
-    echo ""
-    exit 1
-fi
-echo "  OK"
-
-# 3. WASM check (ui-zoo-web is excluded from the workspace, so it's not
-# covered by the workspace-wide clippy/test runs above).
-echo "[3/4] Checking WASM build (ui-zoo-web)..."
-if ! (cd examples/ui-zoo-web && cargo check --target wasm32-unknown-unknown) 2>&1; then
-    echo ""
-    echo "ERROR: WASM build check failed!"
-    echo "ui-zoo-web must compile for wasm32-unknown-unknown."
-    echo ""
-    exit 1
-fi
-echo "  OK"
-
-# 4. Tests
-echo "[4/4] Running tests..."
-if ! cargo test --workspace 2>&1; then
-    echo ""
-    echo "ERROR: Tests failed!"
-    echo "Fix failing tests before committing."
+    echo "ERROR: The workspace does not compile!"
+    echo "Fix the errors above before committing."
     echo ""
     exit 1
 fi

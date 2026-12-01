@@ -320,9 +320,11 @@ WASM: `cargo check --target wasm32-unknown-unknown`, or
 `cd examples/ui-zoo-web && trunk serve --release`. Android:
 `./examples/hello-android/build-apk.sh`.
 
-**The pre-commit hook is the correctness gate.** `./scripts/setup-hooks.sh` installs a
-hook that runs fmt → clippy (`-D warnings`) → the `ui-zoo-web` wasm check → the full
-workspace test suite. It mirrors CI, so a clean hook run means a clean CI run.
+**CI is the correctness gate; the pre-commit hook is a quick check.**
+`./scripts/setup-hooks.sh` installs a hook that runs fmt and `cargo check --workspace`.
+Clippy (`-D warnings`) runs on every pull request into `main`, and the tests and
+the `ui-zoo-web` wasm build on every batch pull request, so a clean hook run does not mean a
+clean CI run. Run the clippy command above before pushing.
 
 **CI jobs** (`.github/workflows/ci.yml`): `test` (workspace tests **plus** an explicit
 feature-gated set), `clippy`, `clippy-wasm` (per-crate `wasm32` lint for
