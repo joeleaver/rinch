@@ -408,7 +408,7 @@ impl Default for Menu {
 }
 
 /// Decomposed menu entry for consumption by platform backends (e.g., ksni on Linux).
-#[cfg(feature = "system-tray")]
+#[cfg(all(feature = "system-tray", target_os = "linux"))]
 pub(crate) enum MenuEntryKind {
     Item {
         label: String,
@@ -429,7 +429,7 @@ pub(crate) enum MenuEntryKind {
     },
 }
 
-#[cfg(feature = "system-tray")]
+#[cfg(all(feature = "system-tray", target_os = "linux"))]
 impl Menu {
     /// Consume the menu and return its entries for platform-specific conversion.
     pub(crate) fn take_entries(self) -> Vec<MenuEntryKind> {
@@ -2720,7 +2720,7 @@ mod tests {
         assert_eq!(shortcut_count(), shortcuts);
     }
 
-    /// The ksni shape, which is the worst case: `tray.rs` mints a fresh
+    /// The ksni shape, which is the worst case: the tray mints a fresh
     /// `ksni-{N}` id from a monotonic counter for every item on every build, so
     /// a rebuilt tray never reuses a key and cannot overwrite its own previous
     /// entries. Only releasing the previous build's token bounds it.

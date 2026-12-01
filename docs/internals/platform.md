@@ -1352,7 +1352,24 @@ let tray = TrayIconBuilder::new()
   keys a notification icon by executable + `uID` (tray-icon sets no GUID) and
   macOS a status item by the app, and tray-icon's `TrayIconId` is an
   in-process counter, so neither had the shared-constant problem. Pin:
-  `tray::tests::the_tray_item_id_is_the_apps_own`.
+  `tray::tests::item::the_tray_item_id_is_the_apps_own`.
+- **Whether the icon has somewhere to be shown** (#3114): `TrayIcon::available()`
+  reads a signal (owned by a `Scope` in the `TrayIcon`, so it outlives the
+  component that built the tray and dies with the tray). On Linux
+  `tray::availability::linux` has a `rinch-tray-watch` thread, with a bus
+  connection of its own, that follows the owners of `org.kde.StatusNotifierWatcher`
+  and `org.kde.StatusNotifierHost-*`; ksni's `watcher_online`/`watcher_offline`
+  add whether the item registered. ksni alone is not enough: on Plasma the
+  watcher is kded's and the host plasmashell's, so a panel that died leaves the
+  watcher, and `IsStatusNotifierHostRegistered` is always true there and on
+  GNOME. A host name is asked for on Plasma only (`XDG_CURRENT_DESKTOP`):
+  GNOME's extension owns none. `build()` waits up to 1 s for the bus's first
+  answer, so `available()` is right when it returns. On Windows
+  `tray::availability::windows` has a hidden top-level window (a message-only
+  one gets no broadcasts) that hears `TaskbarCreated`, looks 500 ms later (a
+  `NIM_MODIFY` of the tooltip fails with no icon) and adds the icon again until
+  it holds; `tray-icon` adds it once and does not look. Pinned on a private bus
+  by `tray::tests::availability`; the Windows half has no test.
 - **Dropping the `TrayIcon` removes the icon, then releases its callbacks** (#377).
   On Linux, ksni's own `Handle` does not stop the service when dropped (its loop
   ignores a closed request channel), so `TrayIcon`'s `Drop` sends ksni's
@@ -1369,7 +1386,7 @@ let tray = TrayIconBuilder::new()
   released by the next tray build or drop on the thread once the helper reports
   or disconnects — because an icon that may still be shown should keep working
   items; the cost is their memory meanwhile. Pinned by
-  `tray::tests::dropping_the_tray_shuts_the_service_down_before_releasing_the_callbacks`,
+  `tray::tests::shutdown::dropping_the_tray_shuts_the_service_down_before_releasing_the_callbacks`,
   `a_shutdown_that_outlasts_the_bound_keeps_the_callbacks_until_it_closes`, and
   two `#[ignore]`d live ones: `live_a_dropped_tray_leaves_the_status_notifier_watcher`
   (session bus) and `live_dropping_a_tray_under_a_hung_watcher_is_bounded`
@@ -1388,8 +1405,7 @@ let tray = TrayIconBuilder::new()
   ksni's default `false`, so an app started before its panel, or in an isolated
   session, got `CreateFailed(ServiceUnknown)` and ui-zoo-desktop panicked on its
   `expect`. `wait_for_host(false)` keeps the old spawn and maps `WontShow` and
-  the `ServiceUnknown` (matched by its D-Bus error name: rinch does not depend
-  on ksni's zbus) to `TrayError::NoHost`. Pinned on a private `dbus-daemon` by
+  the `ServiceUnknown` to `TrayError::NoHost`. Pinned on a private `dbus-daemon` by
   child processes (ksni reads `DBUS_SESSION_BUS_ADDRESS`):
   `a_tray_builds_without_a_watcher_and_registers_when_one_appears` (the late
   watcher is `hung_sni_watcher.py` without `--hang-first`; skipped, said on

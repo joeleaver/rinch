@@ -2,12 +2,12 @@
 # then gives up its name and takes it back, and never answers again: a hung
 # watcher. ksni re-registers on the owner change and waits on that call with
 # no timeout, where it cannot see a shutdown request (#377, review of #1054).
-# Used by tray::tests::live_dropping_a_tray_under_a_hung_watcher_is_bounded;
+# Used by tray::tests::shutdown::live_dropping_a_tray_under_a_hung_watcher_is_bounded;
 # needs python3-gi. See that test for the recipe.
 #
 # With --hang-first it answers no RegisterStatusNotifierItem at all, so the
 # very first registration ksni makes, inside TrayIconBuilder::build(), hangs
-# (#1057). Used by tray::tests::live_building_a_tray_under_a_hung_watcher_is_bounded.
+# (#1057). Used by tray::tests::bounded::live_building_a_tray_under_a_hung_watcher_is_bounded.
 import sys
 from gi.repository import Gio, GLib
 XML = """<node><interface name="org.kde.StatusNotifierWatcher">
