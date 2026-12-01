@@ -84,7 +84,8 @@ runs:
         # Keep what was downloaded, whatever the image's apt config says, so
         # it can be copied out for the cache below.
         # No recommended packages: the build needs only the -dev packages and
-        # what they depend on. With recommends, libmpv-dev alone pulled in
+        # what they depend on. With recommends, libmpv-dev (no longer
+        # installed) alone pulled in
         # speech and codec data (pocketsphinx, flite, ...) and the install was
         # 141–156 MB, about 45 minutes on a slow mirror in batch 6's first
         # cold-cache run. (`norec` in the cache key keeps those fat entries

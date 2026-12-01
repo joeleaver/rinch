@@ -60,6 +60,12 @@ pub trait VideoPlayerBackend {
     /// and apply them to signals. Default is a no-op.
     fn poll_updates(&self) {}
 
+    /// When [`poll_updates`](Self::poll_updates) is needed. Asked after each
+    /// change of the player, and after each poll.
+    fn polling(&self) -> Polling {
+        Polling::WhilePlaying
+    }
+
     /// Set a frame sink callback that receives decoded RGBA frames.
     ///
     /// The sink is called from the main thread during `poll_updates()` with
@@ -67,6 +73,18 @@ pub trait VideoPlayerBackend {
     /// to a `SurfaceWriter` for compositing.
     #[cfg(not(target_arch = "wasm32"))]
     fn set_frame_sink(&self, _sink: FrameSink) {}
+}
+
+/// When a backend is to be polled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Polling {
+    /// From [`VideoPlayer::play`] to [`VideoPlayer::pause`] or the end.
+    WhilePlaying,
+    /// Now, paused or not: it is about to learn something to report, such as
+    /// that its source is refused.
+    Needed,
+    /// Not until it is played or given another source.
+    Done,
 }
 
 /// Handle to a video player instance.
@@ -158,6 +176,7 @@ impl VideoPlayer {
         self.playing.set(false);
         self.state.set(PlaybackState::Paused);
         crate::unregister_active_player(self);
+        crate::poll_as_needed(self);
     }
 
     /// Toggle between play and pause.
@@ -200,6 +219,7 @@ impl VideoPlayer {
         self.has_frame.set_if_changed(false);
         self.inner.borrow().set_source(src);
         crate::increment_video_loaded();
+        crate::poll_as_needed(self);
     }
 
     /// Poll the backend for updates (position, duration, state, etc.).

@@ -43,6 +43,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 | `rsx-control-flow-and-props.md` | `if`/`for`/`match` in rsx, keyed reconciliation, `_fn` bindings and the echo guard, undo/caret keys in fields, `onsubmit`, rsx prop transformation rules, boolean attributes, merged `style:`/`class:`, root attributes on components |
 | `common-issues.md` | a rendering surprise: inline-level flex/grid, UA stylesheet defaults (headings, lists, `<hr>`, form controls, `<select>`), CSS tables, unsupported selectors, sizing keywords, empty blocks |
 | `rtc.md` | `rinch-rtc` (WebRTC data channels): the native webrtc-rs worker, the web backend, the main-thread registry rules, exit handling, the str0m interop tests |
+| `video.md` | `rinch-video` on the desktop: libmpv loaded at run time (#3116), the untrusted player's layers and options, mpv traps, running its tests against other versions |
 | `spellcheck.md` | `rinch-spell` (#2862): the `SpellChecker` trait, the spellbook Hunspell backend, dictionary loading and system discovery, word segmentation and skip rules, the personal dictionary and session ignores |
 | `html-cleaning.md` | `rinch-html`'s `clean` pipeline, `Policy::allow`/`AllowList`, carried attributes and why they are renamed after ammonia, `<pre>` newlines through re-serializing |
 | `ci.md` | GitHub Actions workflows, which checks a PR gets, batched merges and the batch procedure, a red batch, the `test` shards, retargets |
@@ -594,6 +595,7 @@ Documentation locations:
 - `docs/src/guide/rsx-syntax.md` - RSX macro syntax
 - `docs/src/guide/platform.md` - File dialogs, clipboard, system tray, notifications
 - `docs/src/guide/game-engine.md` - Game engine integration (embed API)
+- `docs/src/guide/video.md` - Video playback, loading libmpv, untrusted players
 - `docs/src/guide/theming.md` - Theme system and CSS variables
 - `docs/src/guide/components.md` - Component library
 - `docs/src/guide/contenteditable.md` - Using the rich-text editor (Editor component, EditorHandle, commands)
