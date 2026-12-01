@@ -169,6 +169,25 @@ cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tes
 `a_later_window_presents_with_the_shared_device`, which opens a window, and
 `gpu_hover_probe`, a timing printout.
 
+## `test-wasm`'s echo ports
+
+`test-wasm` runs three rinch-rtc echo peers on loopback: `lite_echo` on 27811, `media_echo` on
+27812 and `media_echo_h264` on 27813 (`LITE_ECHO_PORT`, `MEDIA_ECHO_PORT` and
+`MEDIA_ECHO_H264_PORT` in the job's `env`). The ports are fixed because the tests bake the URLs in
+at build time, so the Firefox step reuses the Chrome step's binaries and peers and rebuilds
+nothing. `--port 0` would lose that.
+
+**They must lie below the kernel's ephemeral range** (`net.ipv4.ip_local_port_range`,
+32768–60999). Until 2026-12-01 they were 47811–47813, inside it, and main run 46575928386
+(attempt 1) failed when `media_echo` could not bind 47812 (`AddrInUse`). Linux gives `connect()`
+the even ports of the range first and `bind(0)` the odd ones, so 47812, the one even port, could
+go to any client connection. Every wasm test binary opens loopback connections (runner,
+chromedriver, browser) before the echo starts. Reproduced in a network namespace: 400 of 400
+loopback `connect()`s got an even port, and a listener's bind to such a port fails while the
+connection is open and through its TIME_WAIT (60 s, when the client closed first), even with
+`SO_REUSEADDR`, which Rust's `TcpListener` sets. The job did not record which process held 47812.
+The "Check the echo ports" step prints the range and fails if a port is inside it.
+
 ## The batch procedure
 
 1. Review each component PR as usual; its fast checks must be green.

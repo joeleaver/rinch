@@ -168,6 +168,8 @@ There are no cargo features for the backends: the target picks one.
   - `web_live_lite` talks to `examples/lite_echo.rs`, which CI starts. It
     advertises the primary IPv4, because Chrome offers no loopback
     candidates. The URL is baked in at build time as `RINCH_RTC_TEST_URL`.
+    (CI's echo ports, and why they are fixed and below the ephemeral range:
+    `ci.md`, "`test-wasm`'s echo ports".)
     With `RINCH_RTC_REQUIRE_LIVE=1`, the test fails rather than skips when
     the URL is missing.
     - **The `tick` channel loses messages, and the test allows for it
@@ -472,8 +474,8 @@ valid combinations (without that, `media-core` alone fails with E0599 on
   - CI runs `web_media` in Firefox after a null PulseAudio sink is started.
     CI also runs `web_media_native` (a desktop peer, `media_echo`, against
     the browser) in Chrome over VP8 and over H.264, and in Firefox over VP8
-    (CI's Firefox has no OpenH264 plugin). The VP8 echo (47812) is built
-    with `media,media-vp8`; the H.264 echo (47813) is a plain `media` build
+    (CI's Firefox has no OpenH264 plugin). The VP8 echo (27812) is built
+    with `media,media-vp8`; the H.264 echo (27813) is a plain `media` build
     copied to `media_echo_h264`, the build an app gets by default.
     It passed without one too, but rinch-av's capture needs it. A Chrome
     step without the autoplay flag pins `WaitingForGesture`
