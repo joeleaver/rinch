@@ -82,6 +82,9 @@ pub struct TrayIcon {
     /// On non-Linux: the tray-icon handle (must be kept alive).
     #[cfg(not(target_os = "linux"))]
     pub(super) _tray: Option<tray_icon::TrayIcon>,
+    /// Whether the icon has somewhere to be shown. Before the callbacks: on
+    /// Windows it holds a handle to the icon, which goes first.
+    pub(super) availability: Availability,
     /// The menu callbacks this tray registered.
     ///
     /// Dropping the tray releases them (issue #183). Without this the registry
@@ -105,8 +108,6 @@ pub struct TrayIcon {
     /// writes again to find out whether the icon is there.
     #[cfg(target_os = "windows")]
     pub(super) tooltip: std::rc::Rc<RefCell<Option<String>>>,
-    /// Whether the icon has somewhere to be shown.
-    pub(super) availability: Availability,
 }
 
 impl TrayIcon {
@@ -121,8 +122,8 @@ impl TrayIcon {
     /// panel that only restarts is gone for a few seconds, so wait a little.
     ///
     /// - **Linux**: false with no StatusNotifierWatcher on the session bus,
-    ///   when the item could not register with it, and on Plasma
-    ///   (`XDG_CURRENT_DESKTOP` names `KDE`) also with no
+    ///   until that has answered once, when the item could not register with
+    ///   it, and on Plasma (`XDG_CURRENT_DESKTOP` names `KDE`) also with no
     ///   `org.kde.StatusNotifierHost-*`: kded keeps the watcher when
     ///   plasmashell, which shows the icons, is gone. A tray built before
     ///   there was a watcher ([`TrayIconBuilder::wait_for_host`]) turns

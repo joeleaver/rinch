@@ -28,13 +28,17 @@ fn becomes(tray: &TrayIcon, want: bool) {
     }
 }
 
-/// `available()` is `want` and stays so while the watch has had time to hear
-/// of what was just done.
-fn stays(tray: &TrayIcon, want: bool) {
-    let deadline = Instant::now() + Duration::from_millis(300);
-    while Instant::now() < deadline {
+/// Wait for `tray` to say `want` for a while on end. (It may say otherwise
+/// just before: ksni tells of a watcher before it has registered with it.)
+fn settles(tray: &TrayIcon, want: bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut since = Instant::now();
+    while since.elapsed() < Duration::from_millis(300) {
         rinch_core::drain_main_callbacks();
-        assert_eq!(tray.available(), want);
+        if tray.available() != want {
+            since = Instant::now();
+        }
+        assert!(Instant::now() < deadline, "available() never stayed {want}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -72,6 +76,7 @@ fn child() {
     // zbus starts tasks outside `block_on` too.
     let _entered = rt.enter();
     let conn = rt.block_on(zbus::Connection::session()).unwrap();
+    let frozen = rt.block_on(zbus::Connection::session()).unwrap();
     // From here on calls are answered, if only with an error.
     let server = conn.object_server();
     let own = |name: &'static str| {
@@ -92,11 +97,14 @@ fn child() {
         let read = Rc::clone(&tray);
         let effect = rinch_core::Effect::new(move || theirs.borrow_mut().push(read.available()));
 
+        // A frozen one: it has the name and answers nothing.
+        rt.block_on(frozen.request_name(WATCHER)).unwrap();
+        settles(&tray, false);
+        rt.block_on(frozen.close()).unwrap();
+
         // A watcher that has no object to register with.
         own(WATCHER);
-        std::thread::sleep(Duration::from_millis(300));
-        becomes(&tray, false);
-        stays(&tray, false);
+        settles(&tray, false);
         lose(WATCHER);
 
         // One that takes the item.
@@ -104,16 +112,16 @@ fn child() {
             .unwrap();
         own(WATCHER);
         becomes(&tray, true);
-        stays(&tray, true);
+        settles(&tray, true);
         lose(WATCHER);
         becomes(&tray, false);
         own(WATCHER);
         becomes(&tray, true);
         assert!(heard.borrow().ends_with(&[false, true, false, true]));
 
-        // Built while there is one: right from the start.
+        // Built while there is one: true without a change.
         let second = TrayIconBuilder::new().build().expect("the tray builds");
-        assert!(second.available());
+        becomes(&second, true);
         effect.dispose();
         drop(second);
     } else {

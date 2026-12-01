@@ -8,21 +8,13 @@ use std::sync::Arc;
 /// only the newest value asked for.
 #[derive(Default)]
 pub(super) struct KsniPending {
-    pub(super) icon: Option<Vec<ksni_icon::Icon>>,
+    pub(super) icon: Option<Vec<ksni::Icon>>,
     pub(super) tooltip: Option<String>,
     pub(super) menu: Option<Vec<KsniMenuEntry>>,
     /// The newest state of each check mark that changed, by entry key.
     pub(super) checks: std::collections::HashMap<u64, bool>,
 }
 
-/// `ksni::Icon` on Linux; a stand-in elsewhere so the coalescing logic (which
-/// has no platform in it) compiles and is tested on every host.
-pub(super) mod ksni_icon {
-    pub(super) use ksni::Icon;
-    #[cfg(not(target_os = "linux"))]
-    #[allow(dead_code)]
-    pub(super) struct Icon;
-}
 impl KsniPending {
     pub(super) fn is_empty(&self) -> bool {
         self.icon.is_none()

@@ -58,7 +58,7 @@ impl Watched {
 /// The hidden window. Destroyed on drop.
 pub(in crate::tray) struct Watch {
     hwnd: HWND,
-    watched: *mut Watched,
+    watched: *const Watched,
 }
 
 impl Watch {
@@ -101,13 +101,13 @@ impl Watch {
             tracing::warn!("tray: cannot watch for a new taskbar: {e}");
             return None;
         }
-        let watched = Box::into_raw(Box::new(Watched {
+        let watched = Rc::into_raw(Rc::new(Watched {
             tray,
             tooltip,
             tell: Box::new(tell),
         }));
-        // SAFETY: our own window, on its thread; the pointer is freed only
-        // after the window is destroyed.
+        // SAFETY: our own window, on its thread; the count the
+        // pointer holds is given up only after the window is destroyed.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, watched as _) };
         Some(Self { hwnd, watched })
     }
@@ -116,12 +116,13 @@ impl Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         // SAFETY: `Watch` is not `Send`, so this is the window's thread. The
-        // procedure sees no pointer from here on, and the box was made by
-        // `start`.
+        // procedure sees no pointer from here on, and the count given up is
+        // the one `start` took; a call of the procedure further down the
+        // stack has its own.
         unsafe {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
             DestroyWindow(self.hwnd);
-            drop(Box::from_raw(self.watched));
+            drop(Rc::from_raw(self.watched));
         }
     }
 }
@@ -132,23 +133,35 @@ unsafe extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    // SAFETY: null, or the pointer `Watch::start` stored, which lives until
-    // `Watch::drop` (on this thread) has cleared it. Nothing called here drops
-    // the tray: `tell` only queues.
-    let watched = unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Watched).as_ref() };
-    if let Some(watched) = watched {
+    let watched = || {
+        // SAFETY: null, or the pointer `Watch::start` stored, whose count is
+        // held until `Watch::drop` (on this thread) has cleared it.
+        unsafe {
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Watched;
+            (!ptr.is_null()).then(|| {
+                Rc::increment_strong_count(ptr);
+                Rc::from_raw(ptr)
+            })
+        }
+    };
+    // Counted: talking to Explorer lets messages sent to this thread in, and
+    // the app can drop the tray in one of them.
+    if let Some(this) = watched() {
         if msg == taskbar_created() {
             // SAFETY: our own window.
             unsafe { SetTimer(hwnd, LOOK, LOOK_MS, None) };
             return 0;
         }
         if msg == WM_TIMER && wparam == LOOK {
-            let shown = watched.settle();
+            let shown = this.settle();
+            if watched().is_none() {
+                return 0;
+            }
             if shown {
                 // SAFETY: our own window's timer.
                 unsafe { KillTimer(hwnd, LOOK) };
             }
-            (watched.tell)(shown);
+            (this.tell)(shown);
             return 0;
         }
     }
