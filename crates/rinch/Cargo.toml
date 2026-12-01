@@ -423,7 +423,12 @@ embed = [
 file-dialogs = ["rfd", "dep:tokio", "tokio/rt-multi-thread"]
 clipboard = ["dep:rinch-clipboard"]
 # The tray's menus are muda's, so the tray brings the native menus with it.
-system-tray = ["native-menus", "tray-icon", "gtk", "ksni"]
+# zbus, tokio and futures-lite follow the tray's names on Linux (#3114,
+# `tray::availability`); ksni already brings zbus and tokio there.
+system-tray = [
+    "native-menus", "tray-icon", "gtk", "ksni",
+    "dep:zbus", "dep:futures-lite", "dep:tokio", "tokio/rt", "tokio/sync",
+]
 memory-profile = ["memory-stats"]
 theme = ["dep:rinch-theme", "rinch-core/theme"]
 components = ["theme", "dep:rinch-components"]

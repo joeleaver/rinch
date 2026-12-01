@@ -343,7 +343,7 @@ leftovers. Never `dbus-run-session`, `dbus-launch`, a bare `kwin_wayland
 sessions started the desktop portals and the secret service with the real
 session's environment (its runtime directory, Wayland display and home); one
 of them crashed 391 times, and orphans were left running. The recipes in the code (`hide_show_geometry.rs`,
-`tray.rs`, `hotkey/backend/portal.rs`) use it.
+`tray/`, `hotkey/backend/portal.rs`) use it.
 
 **Feature-gated tests are a trap.** A test file whose `cfg` is false compiles to an
 *empty* binary that still prints `Running tests/x.rs` — only the test **count** reveals

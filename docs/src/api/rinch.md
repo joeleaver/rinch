@@ -273,4 +273,4 @@ Clipboard operations.
 
 ### `rinch::tray` (system-tray feature)
 
-System tray support.
+System tray support. `TrayIcon::available()` says, reactively, whether the icon has somewhere to be shown: an app that hides its window to the tray brings it back when that turns false.
