@@ -116,28 +116,29 @@ rinch-clipboard = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
+rinch-web-test-macro = { path = "../rinch-web-test-macro" }
 # Awaiting a macrotask in the keyboard-activation tests (#240): the pointer-gesture
 # flag clears at the end of the task that consumed the trailing click.
 wasm-bindgen-futures = "0.4"
-# `fetch_async` awaited inside a `spawn_local` task (tests/spawn_local_1767.rs).
+# `fetch_async` awaited inside a `spawn_local` task (tests/document/spawn_local_1767.rs).
 rinch-http = { workspace = true }
 # The freeze fixture (rv6_frozen_keys) forges a peer's oversized-table update through
 # the collab adapter's test seam rather than linking yrs here.
 rinch-editor-collab = { workspace = true, features = ["test-util"] }
 # A synthetic `drop` carrying a `File`, and a `File` to put on a `paste`
-# (tests/editor_image_input.rs); `HTMLImageElement.decode()` / `naturalWidth`
-# in tests/image_sources.rs: that the browser really decodes what an app's
+# (tests/editor/editor_image_input.rs); `HTMLImageElement.decode()` / `naturalWidth`
+# in tests/document/image_sources.rs: that the browser really decodes what an app's
 # image loader answered with. A same-origin `<iframe>` whose permissions policy
 # refuses `clipboard-write` (tests/clipboard_copy_then.rs, #1780). A
-# `BroadcastChannel` (tests/worker_1772.rs).
+# `BroadcastChannel` (tests/document/worker_1772.rs).
 web-sys = { version = "0.3", features = ["DragEventInit", "FilePropertyBag", "HtmlImageElement", "HtmlIFrameElement", "Clipboard", "BroadcastChannel"] }
-# `rinch::worker` in a real browser (tests/worker_1772.rs). The browser's
-# message dialogs (tests/confirm_dialog_1773.rs) need no feature on wasm32
+# `rinch::worker` in a real browser (tests/document/worker_1772.rs). The browser's
+# message dialogs (tests/document/confirm_dialog_1773.rs) need no feature on wasm32
 # (#1821): `file-dialogs` stays off here so that test pins it.
 rinch = { workspace = true, default-features = false, features = ["components", "theme", "worker", "html"] }
-# The node-graph canvas's wheel over scrollable node bodies (tests/graph_canvas_wheel.rs).
+# The node-graph canvas's wheel over scrollable node bodies (tests/pointer/graph_canvas_wheel.rs).
 rinch-graph-view = { workspace = true }
-# Emitting events at `rinch::init_logging`'s console writer (tests/init_logging_1773.rs).
+# Emitting events at `rinch::init_logging`'s console writer (tests/document/init_logging_1773.rs).
 tracing.workspace = true
 log = "0.4"
 

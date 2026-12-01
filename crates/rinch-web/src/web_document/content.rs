@@ -71,7 +71,7 @@ impl DomContent for WebDocument {
                     // attribute's *presence*, whatever that string says (issue
                     // #622). That is the browser's own rule for raw markup —
                     // `<input checked="false">` is checked, measured in
-                    // `tests/boolean_attributes.rs` — and desktop's, whose
+                    // `tests/document/boolean_attributes.rs` — and desktop's, whose
                     // `:checked` and `<option selected>` readers look at presence
                     // alone.
                     //

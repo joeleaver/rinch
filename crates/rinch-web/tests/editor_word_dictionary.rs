@@ -14,6 +14,9 @@
 //! The delete arrives as the browser sends it, a `beforeinput`
 //! `deleteWordBackward` on the capture textarea, after a genuine press focused
 //! the editor (mounted through `rinch_web::mount_into`).
+//!
+//! **A program of its own**, not a module of a merged one: CI runs it a second
+//! time with `word-dictionary`.
 #![cfg(target_arch = "wasm32")]
 
 use rinch_core::dom::RenderScope;

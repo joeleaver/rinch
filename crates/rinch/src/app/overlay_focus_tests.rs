@@ -1128,7 +1128,7 @@ fn editor_modal_page(
 /// `trap_focus` modal goes back to the opener when the modal closes, and the
 /// editor lets it go. Desktop's arbiter names the editor's container as the
 /// claim (`claim_node_or_dom_focus`), so this held before the web was fixed;
-/// the twin is `rinch-web/tests/overlay_editor_focus_1126.rs`.
+/// the twin is `rinch-web/tests/focus/overlay_editor_focus_1126.rs`.
 #[test]
 #[cfg(feature = "windowing")]
 fn closing_a_modal_hands_the_keyboard_from_its_editor_to_the_opener() {

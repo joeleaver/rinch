@@ -9,6 +9,9 @@
 //! CHROMEDRIVER=/path/to/chromedriver \
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test drag_auto_scroll
 //! ```
+//!
+//! **A program of its own**, not a module of a merged one: CI runs it a second
+//! time at a device pixel ratio of 1.5.
 #![cfg(target_arch = "wasm32")]
 
 use rinch_core::dom::RenderScope;

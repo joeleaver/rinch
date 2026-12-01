@@ -5899,7 +5899,7 @@ pub fn node_is_disabled(node: &Node) -> bool {
 /// disables whatever string it holds, so `disabled="false"` is disabled.
 /// Measured in Chrome 150 rather than recalled — `<button disabled="false">`
 /// answers `.disabled === true` and matches `:disabled`
-/// (`crates/rinch-web/tests/boolean_attributes.rs::html_reads_a_present_boolean_attribute_as_true_whatever_its_value`).
+/// (`crates/rinch-web/tests/document/boolean_attributes.rs::html_reads_a_present_boolean_attribute_as_true_whatever_its_value`).
 /// `rinch-web` inherits that for free by handing the attribute to the browser,
 /// so reading it any other way here is a pure desktop/web divergence (#612).
 ///

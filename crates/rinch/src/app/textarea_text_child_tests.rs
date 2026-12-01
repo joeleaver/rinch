@@ -522,7 +522,7 @@ mod review1208 {
 
 // ── #1222: where the dirty value flag lives must agree with rinch-web ──────
 //
-// The twins are `crates/rinch-web/tests/textarea_text_child.rs`'s
+// The twins are `crates/rinch-web/tests/document/textarea_text_child.rs`'s
 // `*_1222` fixtures (Chrome 153). The rule both backends follow: a `value`
 // write — equal to the shown text or not — sets the flag, and removing the
 // attribute is a write of `""` that leaves it set. Nothing a page can do

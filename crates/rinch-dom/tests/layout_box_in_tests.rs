@@ -1,7 +1,7 @@
 //! `DomLayout::layout_box_in` on rinch-dom (#3065): a node's border box as
 //! laid out, before any transform, in a container's padding-box frame, and
 //! `None` wherever the web's `offsetParent` chain would not reach the
-//! container. The twin of `rinch-web/tests/layout_box_in_3065.rs`, on the
+//! container. The twin of `rinch-web/tests/document/layout_box_in_3065.rs`, on the
 //! same fixture.
 //!
 //! The container is bordered (wider on the left) and padded, and offset in
@@ -102,7 +102,7 @@ fn a_nested_positioned_box_and_transforms() {
 
 /// At a fractional offset (8.25px) with a fractional width (20.5px), whole
 /// pixels: the layout is rounded to the pixel grid, and the web's `offset*`
-/// answer the same (`rinch-web/tests/layout_box_in_3065.rs`).
+/// answer the same (`rinch-web/tests/document/layout_box_in_3065.rs`).
 #[test]
 fn a_fractional_box_answers_whole_pixels_as_on_the_web() {
     let f = Fixture::new();
@@ -140,7 +140,7 @@ fn a_transformed_container_is_an_offset_parent() {
 /// for these declarations. The engines also count `translate`, `rotate`,
 /// `scale`, `offset-path`, `transform-style: preserve-3d` and
 /// `content-visibility: auto`/`hidden`, which rinch does not implement. The
-/// twin of the web test's list (`rinch-web/tests/layout_box_in_3065.rs`).
+/// twin of the web test's list (`rinch-web/tests/document/layout_box_in_3065.rs`).
 const OFFSET_PARENTS: &[&str] = &[
     "position: relative",
     "transform: translateX(1px)",

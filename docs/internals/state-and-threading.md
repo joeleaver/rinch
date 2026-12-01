@@ -287,7 +287,7 @@ has no frame loop, so `poll_signal` calls a waker hook
 keeps one drain scheduled (rAF while `polls_want_every_frame()`, else
 `setTimeout(next_poll_due())`, nothing when the registry is empty), each drain
 inside a `batch`. Pins: `timer::tests` (`an_interval_*`, the two rate tests),
-`poll::waker_tests`, `rinch-web/tests/poll_signal_1773.rs`.
+`poll::waker_tests`, `rinch-web/tests/document/poll_signal_1773.rs`.
 
 ### One clock for timers and `rinch::time::now()` (#2839)
 
@@ -370,7 +370,7 @@ above. They are in `rinch`, not `rinch-web`, because `rinch-web` depends on
 
 A `set_timeout` armed before any install is lost (the backend-less branch of
 `timer::schedule` warns and drops it); a task spawned before is picked up.
-Pins: `rinch-web/tests/install_runtime_1956.rs` (no mount: control, install
+Pins: `rinch-web/tests/document/install_runtime_1956.rs` (no mount: control, install
 twice, no DOM, timers, `sleep`, polls, then a mount). The `RinchContext` call
 has no committed browser test: `rinch-web`'s tests build `rinch` without
 `embed`, and turning it on there would change every test's `rinch`.
@@ -584,7 +584,7 @@ first poll and clears it on drop. `rinch_http::fetch_async` and
 registered `unowned`: the future's holder decides the lifetime). Pins:
 `rinch-core/tests/task_1767.rs`, `task_default_wake_1767.rs`,
 `rinch-http/tests/fetch_async_1767.rs`, `rinch-ws/tests/stream_1767.rs`,
-`rinch-web/tests/spawn_local_1767.rs` (Chrome 155).
+`rinch-web/tests/document/spawn_local_1767.rs` (Chrome 155).
 
 `rinch_ws::WsRequest` (#1773) is what `connect(url)` builds: the subprotocols
 are validated by the browser's rule in `lib.rs` (`validate_protocols`) on both
@@ -674,8 +674,8 @@ or a failed start posts `{rinchFailed}` and closes the worker, and the worker's
 `Failed` too. `terminate` is `Worker.terminate()`: Firefox stops a busy
 worker at once, Chrome after its ~2 s forcible-termination delay (measured: a
 1.5 s busy loop runs to its end, a 5 s one does not). Pins:
-`crates/rinch/tests/worker_1772.rs` (desktop), `crates/rinch-web/tests/worker_1772.rs`
+`crates/rinch/tests/worker_1772.rs` (desktop), `crates/rinch-web/tests/document/worker_1772.rs`
 (Chrome 155 and Firefox 155; a `BroadcastChannel` shows whether a terminated
-handler reached its end), `crates/rinch-web/tests/worker_start_failure_1772.rs`
+handler reached its end), `crates/rinch-web/tests/document/worker_start_failure_1772.rs`
 (a failed start before any mount). CI runs the desktop file through its own
 line in the feature-gated step (`[[test]] required-features = ["worker"]`).

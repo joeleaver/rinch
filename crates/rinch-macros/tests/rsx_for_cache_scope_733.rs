@@ -11,7 +11,7 @@
 //!
 //! Over `MockDomDocument`, which retires a discarded node as `rinch-web` does.
 //! The helper-level fixtures are `rinch_core::reinsertion_tests::lazy_memo_733`
-//! and, in Chrome, `rinch-web/tests/for_memo_733.rs`; what this adds is that
+//! and, in Chrome, `rinch-web/tests/document/for_memo_733.rs`; what this adds is that
 //! the recipe as written compiles and that `rsx!` inside `build_cached` is
 //! owned by the entry (its reactive text, and a `Signal` made beside it).
 

@@ -253,8 +253,8 @@ With no fallback the error is the other way, a missed chord, and that is the
 safer one: the command still has its menu entry or button, the swallowed
 character has no other way in. The fallback is kept for the case that needs
 it (review of #3074: German and Polish right-Alt+1 report AltGraph with `key`
-`"1"` and are the chord). Pins: `rinch-web/tests/menu_bar_bare_chord.rs`,
-`rinch-web/tests/editor_mod_key_3062.rs`, `rinch-web/tests/key_layout_map_3062.rs`,
+`"1"` and are the chord). Pins: `rinch-web/tests/components/menu_bar_bare_chord.rs`,
+`rinch-web/tests/editor/editor_mod_key_3062.rs`, `rinch-web/tests/focus/key_layout_map_3062.rs`,
 `rinch-web/src/key_layout_tests.rs`. The `<input>` type list is one function,
 `rinch::menu::input_type_takes_text`.
 
@@ -277,7 +277,7 @@ offers bare key equivalents ahead of `keyDown:` (assumed yes), and the Windows
 label rendering. Pins: `app/menu_chord_text_focus_1169_tests.rs`,
 `app/menu_chord_owner_tests.rs`, `menu/mod.rs`'s
 `each_owner_keeps_its_own_bare_keys_…` and
-`native_accelerators_are_withheld_…`, `rinch-web/tests/menu_bar_bare_chord.rs`.
+`native_accelerators_are_withheld_…`, `rinch-web/tests/components/menu_bar_bare_chord.rs`.
 
 **The chords a web bar arms come back down when its root unmounts** (issue #805).
 `register_menu_shortcuts` returns a `MenuBarChords` token that
@@ -436,7 +436,7 @@ past its last item closes it and goes on, as the WAI-ARIA menu button does;
 `node_type()`, which rinch-web does not implement.
 
 Pins: `rinch/src/app/menu_sub_2214_tests.rs` (desktop, real layout, manual timer
-backend), `rinch-web/tests/menu_sub_2214.rs` (Chrome and Firefox),
+backend), `rinch-web/tests/components/menu_sub_2214.rs` (Chrome and Firefox),
 `dropdown_menu_sub::tests` (`decide`).
 
 ## Keyboard Shortcuts (built-in)

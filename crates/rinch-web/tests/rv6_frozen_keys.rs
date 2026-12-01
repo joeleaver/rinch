@@ -2,6 +2,10 @@
 //! large to read) owns its keys and its capture field the way a read-only one does —
 //! Space and letters consumed, the capture `<textarea>` `readonly` — and the cure
 //! gives them back.
+//!
+//! **A program of its own**, not a module of a merged one: it needs the
+//! `collaboration` feature, which CI turns on for it and `editor_read_only`
+//! alone.
 #![cfg(all(target_arch = "wasm32", feature = "collaboration"))]
 
 use rinch_core::dom::RenderScope;

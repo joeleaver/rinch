@@ -12,6 +12,9 @@
 //! CHROMEDRIVER=/path/to/chromedriver cargo test -p rinch-web --features web-gpu \
 //!   --target wasm32-unknown-unknown --test render_surface_gpu_1768
 //! ```
+//!
+//! **A program of its own**, not a module of a merged one: it needs the
+//! `web-gpu` feature, which CI turns on for it alone.
 #![cfg(all(target_arch = "wasm32", feature = "web-gpu"))]
 
 use std::cell::{Cell, RefCell};

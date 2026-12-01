@@ -426,10 +426,18 @@ wasm-bindgen target/wasm32-unknown-unknown/release/my_app_web.wasm --out-dir pkg
 
 The browser backend is tested in **Chrome and Firefox**: CI runs
 `crates/rinch-web`'s browser tests (and `rinch-storage`'s IndexedDB tests) in
-both, headless, on every pull request (`test-wasm` in
+both, headless, on every batch and every push to `main` (`test-wasm` in
 `.github/workflows/ci.yml`). Safari is not run anywhere.
 
-The tests are ordinary `wasm-bindgen-test` files under `crates/rinch-web/tests/`.
+The tests are `wasm-bindgen-test` tests under `crates/rinch-web/tests/`. Most
+files are modules of a few programs grouped by area (`focus`, `pointer`,
+`components`, `document`, `editor_caret`, `editor`), because each program costs
+a wasm-bindgen pass and a browser start. A module's tests are marked
+`#[page_test]`, and run in an iframe with a fresh document and a fresh instance
+of the wasm, which no other module touches (`tests/support/page_frame.rs`). A
+new test file goes in an area's directory with a `mod` line in its `main.rs`; a
+test on the host fails for a file no program names.
+
 `wasm-bindgen-test-runner` loads each in a real browser through that browser's
 WebDriver, and which driver it finds decides the browser:
 
@@ -447,7 +455,11 @@ CHROMEDRIVER=/path/to/chromedriver \
 GECKODRIVER=/path/to/geckodriver \
   cargo test -p rinch-web --target wasm32-unknown-unknown
 
-# One file, and the tests behind the `collaboration` feature:
+# One module of a merged program:
+GECKODRIVER=/path/to/geckodriver \
+  cargo test -p rinch-web --target wasm32-unknown-unknown --test focus trap_focus::
+
+# One program, and the tests behind the `collaboration` feature:
 GECKODRIVER=/path/to/geckodriver \
   cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test editor_read_only
 
@@ -462,6 +474,10 @@ on `PATH`, put a `webdriver.json` in `crates/rinch-web/` (do not commit it):
 ```json
 { "moz:firefoxOptions": { "binary": "/path/to/firefox", "args": ["-headless"] } }
 ```
+
+CI uses `crates/rinch-web/tests/support/wasm_test_runner.sh` (by absolute path)
+as the cargo runner. It is `wasm-bindgen-test-runner`, except that when a
+program hangs it runs that program's modules one by one, so the others report.
 
 Set `WASM_BINDGEN_TEST_TIMEOUT=180` (seconds) as CI does. The test runner
 (wasm-bindgen 0.2.127 and later) gives each test binary that long in all, and

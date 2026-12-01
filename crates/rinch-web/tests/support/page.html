@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta content="text/html;charset=utf-8" http-equiv="Content-Type"/>
+  </head>
+  <body>
+    <pre id="output" style="display:none"></pre>
+    <pre id="console_output" style="display:none"></pre>
+    <script>
+      // One test module's page (`page_frame.js`): what wasm-bindgen-test-runner's
+      // own page has (its `index-headless.html`), less the script that runs tests.
+      window.__rinch_test_frame = true;
+      window.__wbg_test_invoke = f => f();
+      // Here, so that the glue, its wasm instance and every object they share
+      // are this page's: the glue tells its arguments apart by prototype.
+      window.__rinch_load_program = async (url, module) => {
+        const glue = await import(url);
+        return { glue, wasm: await glue.default({ module_or_path: module }) };
+      };
+      for (const method of ["debug", "log", "info", "warn", "error"]) {
+        console[method] = (...args) => {
+          const log = document.getElementById("console_output");
+          for (const arg of args) {
+            log.appendChild(document.createTextNode(String(arg) + "\n"));
+          }
+          const record = window[`on_console_${method}`];
+          if (record) {
+            record(args);
+          }
+        };
+      }
+    </script>
+  </body>
+</html>

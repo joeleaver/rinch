@@ -85,7 +85,7 @@ thread_local! {
     /// "everything a caller has not said it is finished with" — and every
     /// unbounded churn source in the workspace says so: `for_each_dom_typed`,
     /// `virtual_list`, `reactive_component_dom` and the editor's `ViewDesc` diff
-    /// all call `discard_node`. `crates/rinch-web/tests/node_registry_pruning.rs`
+    /// all call `discard_node`. `crates/rinch-web/tests/document/node_registry_pruning.rs`
     /// is the pin, `churning_a_for_loop_does_not_grow_the_registry` the
     /// end-to-end one.
     ///
@@ -595,7 +595,7 @@ fn sync_reflected_property(node: &web_sys::Node, name: &str, value: &str) {
 /// What it is told is the attribute's **presence**, never its string. A present
 /// `checked` checks the box whatever it holds, `"false"` included — the
 /// browser's own rule for raw markup, measured in
-/// `tests/boolean_attributes.rs::html_reads_a_present_boolean_attribute_as_true_whatever_its_value`
+/// `tests/document/boolean_attributes.rs::html_reads_a_present_boolean_attribute_as_true_whatever_its_value`
 /// — and absence is the only off state (issue #622). The truthiness mapping that
 /// used to sit here belongs to the *writer*,
 /// [`rinch_core::dom::NodeHandle::write_attribute`], which removes the attribute
