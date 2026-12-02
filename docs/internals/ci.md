@@ -116,9 +116,11 @@ correctness resting on mtimes again.
   dispatch-only, saves on `refs/heads/main`). A PR or batch run reads `main`'s entry (the
   cache scope falls back to the base branch) and never writes its own, which used to put an
   entry of up to 1.3 GB per job per PR into the repository's 10 GB budget and evict `main`'s.
-- Each job has its own `shared-key` (`clippy`, `clippy-wasm`, `clippy-android`, `test-wasm`,
-  `android`, `macos`, `test`, `test-gpu`, `docs`, `perf`, `visual`). The key also hashes the
-  toolchain, every `Cargo.toml`/`Cargo.lock` and the `CARGO_*`/`RUST*` environment.
+- Each job has its own `shared-key` (`clippy`, `clippy-wasm`, `clippy-android`,
+  `test-wasm-deps-opt1`, `android`, `macos`, `test-deps-opt1`, `test-gpu-deps-opt1`, `docs`,
+  `perf`, `visual`). The key also hashes the toolchain, every `Cargo.toml`/`Cargo.lock` and the
+  `CARGO_*`/`RUST*` environment. The `-deps-opt1` suffix names the dependencies' opt-level, which
+  rust-cache cannot see (next section).
 
 **Cost.** None in the steady state: workspace crates were already rebuilt on every run that got
 the cache the ordinary way round, which is every run but the unlucky ones. The first run of each
@@ -132,6 +134,53 @@ with `gh cache delete`: until they expired they used the 10 GB budget and could 
 new entries. A `workflow_dispatch` run of CI never saves, and a runner-image update to its
 preinstalled stable toolchain changes the key (rust-cache hashes every installed toolchain)
 until `main` saves again.
+
+## Dependencies at opt-level 1
+
+The jobs that build and run tests (the `test (…)` shards, `test-gpu (lavapipe)` and `test-wasm`)
+compile every **third-party dependency at `opt-level = 1`**; the workspace crates stay at the
+profile's 0. The step "Build dependencies at opt-level 1" (`.github/actions/deps-opt-level`)
+appends this to `$CARGO_HOME/config.toml`, before the cache restore:
+
+```toml
+[profile.dev.package."*"]
+opt-level = 1
+```
+
+`"*"` means every package outside the workspace (registry and git dependencies, the forks
+included). The `test` profile inherits from `dev`, so `cargo test` gets it. An environment
+variable cannot set it (`CARGO_PROFILE_DEV_PACKAGE_<name>_…` names one package, never `"*"`),
+and `$CARGO_HOME/config.toml` reaches every later `cargo` in the job without a `--config` on each.
+
+**Why.** The tests spend much of their time inside dependencies (Stylo, Taffy, Parley, Vello,
+wgpu, yrs). Trial PR #3134 measured the native test jobs, summed over jobs: running the tests
+took 2,875 s at opt-level 0, 2,112 s with dependencies at 1 (−27%), and 1,244 s with everything
+at 1 (−57%, but every workspace crate then compiles at 1 on every run: 3,980 s of compiling cold
+against 1,121 s warm at 0). Dependencies come from the rust-cache entry, so with them alone at 1 a
+warm build compiles what it compiled before. `test-wasm` gained less (its browser time is mostly
+the browser's: 242 → 215 s over the Chrome binaries both runs finished, 255 → 248 s in Firefox)
+and is included because the steady-state cost is the same nothing.
+
+**Not elsewhere.** `clippy*`, `check-*` and `fmt` run no code; `perf.yml` builds in `release`
+(and its `seed-cache` job's key is unaffected, as `profile.dev` does not reach `release`); the
+docs build (`cargo doc`) runs no code. **Local builds are unchanged**: there is no
+`.cargo/config.toml` in the repository and the `Cargo.toml` profiles are untouched. To build or
+test the way CI does:
+
+```bash
+cargo test --config 'profile.dev.package."*".opt-level=1' --workspace
+```
+
+**The cache key.** rust-cache does not see the setting: it hashes the `CARGO*`/`RUST*`
+environment and the workspace's `.cargo/config.toml`, `rust-toolchain*`, `Cargo.toml` and
+`Cargo.lock` files, never `$CARGO_HOME/config.toml`, and with `shared-key` set it ignores its
+`key` input. So the action outputs `cache-key` (`deps-opt1`) and each job puts it into its
+`shared-key` (`test-deps-opt1`, `test-gpu-deps-opt1`, `test-wasm-deps-opt1`): an entry built at
+one level is never restored into a build at another, and changing the action's level changes
+the key by itself. The first `main` push after a change misses that key in its batch's run, so
+`tested-tree` (rule 4 below) runs the tests there and `main` saves the new entries; the action's
+directory is also in `tested_tree.py`'s `CACHE_KEY_PATHS`, so a merge that edits it never skips
+them.
 
 ## Skipping a tested tree
 
@@ -164,7 +213,8 @@ all 35 passed. So `ci.yml`'s first job, `tested-tree`
 4. The skipped jobs would save nothing `main` lacks. Only `main` writes the
    caches (see "The cargo caches"), so a skipped job's save never happens. The
    merge must change no input of the cargo cache key (`Cargo.lock`, a
-   `Cargo.toml`, `rust-toolchain.toml`, `.github/actions/rust-toolchain`), and
+   `Cargo.toml`, `rust-toolchain.toml`, `.github/actions/rust-toolchain`,
+   `.github/actions/deps-opt-level`), and
    every cache restore of every gated job in that run (cargo and apt) must have
    found its exact key. A restore through the restore-key prefix (rust-cache's
    `full match: false`, or an apt `Cache restored from key:` other than the

@@ -1,0 +1,76 @@
+name: Build dependencies optimized (CI test jobs)
+description: >-
+  Sets `[profile.dev.package."*"] opt-level` in `$CARGO_HOME/config.toml`, so
+  every third-party dependency of a debug or test build is compiled at that
+  level while the workspace crates stay at the profile's own (0). Outputs the
+  rust-cache key part that names the setting.
+
+# Why (docs/internals/ci.md, "Dependencies at opt-level 1"). The tests spend
+# much of their time inside dependencies (Stylo, Taffy, Parley, Vello, wgpu,
+# yrs, ...), which an unoptimized build runs slowly. Trial PR #3134 measured the
+# native test jobs, summed: running tests took 2,875 s with everything at
+# opt-level 0 and 2,112 s with dependencies at 1 (-27%). Dependencies come from
+# the rust-cache entry, so a warm build compiles only the workspace crates, at
+# 0, as before.
+#
+# CI-only on purpose: local builds keep the repository's profiles, so there is
+# no `.cargo/config.toml` in the repository and `Cargo.toml` is unchanged. To
+# build the way CI does, pass the same setting on the command line:
+#   cargo test --config 'profile.dev.package."*".opt-level=1' ...
+#
+# The `[profile.dev]` override reaches the `test` profile too, which inherits
+# from `dev`. It applies to every later `cargo` in the job, whatever directory
+# it runs in: cargo reads `$CARGO_HOME/config.toml` everywhere, at the lowest
+# precedence, and the repository has no config file of its own to override it.
+# A release build (`cargo install`) is unaffected.
+#
+# THE CACHE KEY. Artifacts built at one level must never be restored into a
+# build at another: cargo would rebuild them (the level is in the fingerprint),
+# which is correct but cold, and the entry `main` saves would then flip between
+# levels. rust-cache does not see this file: it hashes the `CARGO*`/`RUST*`
+# environment and the `.cargo/config.toml`, `Cargo.toml`, `Cargo.lock` and
+# `rust-toolchain*` files of the workspace, not `$CARGO_HOME`. And with
+# `shared-key` set it ignores its `key` input. So each job puts this action's
+# `cache-key` output into its `shared-key` (`test-deps-opt1`, ...), and a
+# different level is a different entry. This directory is also in
+# `tested_tree.py`'s `CACHE_KEY_PATHS`: a merge that edits it cannot skip the
+# test jobs, whose saves would otherwise never happen.
+
+inputs:
+  level:
+    description: The opt-level for every non-workspace package (`0`-`3`, `s`, `z`).
+    default: "1"
+
+outputs:
+  cache-key:
+    description: A rust-cache key part naming the setting, e.g. `deps-opt1`.
+    value: ${{ steps.write.outputs.cache-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set dependencies' opt-level in $CARGO_HOME/config.toml
+      id: write
+      shell: bash
+      env:
+        LEVEL: ${{ inputs.level }}
+      run: |
+        case "$LEVEL" in
+          0|1|2|3) value=$LEVEL ;;
+          s|z) value="\"$LEVEL\"" ;;
+          *) echo "::error::deps-opt-level: level is '$LEVEL'; it must be 0-3, s or z"; exit 1 ;;
+        esac
+        config="${CARGO_HOME:-$HOME/.cargo}/config.toml"
+        mkdir -p "$(dirname "$config")"
+        # Appending a second copy of the table would make the file invalid
+        # TOML; a copy already there came from something this action does not
+        # know about, so stop rather than guess which level wins.
+        if [ -f "$config" ] && grep -q '^\[profile\.dev\.package\."\*"\]' "$config"; then
+          echo "::error file=$config::already sets [profile.dev.package.\"*\"]"
+          cat "$config"
+          exit 1
+        fi
+        printf '\n# .github/actions/deps-opt-level\n[profile.dev.package."*"]\nopt-level = %s\n' "$value" >> "$config"
+        echo "$config:"
+        cat "$config"
+        echo "cache-key=deps-opt$LEVEL" >> "$GITHUB_OUTPUT"

@@ -344,10 +344,16 @@ jobs:
         id: rust
         uses: ./.github/actions/rust-toolchain
 
+      # Dependencies at opt-level 1, CI only; the key names the level
+      # (.github/actions/deps-opt-level, docs/internals/ci.md).
+      - name: Build dependencies at opt-level 1
+        id: deps-opt
+        uses: ./.github/actions/deps-opt-level
+
       - name: Cache cargo (dependencies)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test
+          shared-key: test-${{ steps.deps-opt.outputs.cache-key }}
           save-if: ${{ github.event_name == 'push' && matrix.shard == 'unit' }}
 
       - name: Run tests
@@ -440,10 +446,16 @@ jobs:
         id: rust
         uses: ./.github/actions/rust-toolchain
 
+      # Dependencies at opt-level 1, CI only; the key names the level
+      # (.github/actions/deps-opt-level, docs/internals/ci.md).
+      - name: Build dependencies at opt-level 1
+        id: deps-opt
+        uses: ./.github/actions/deps-opt-level
+
       - name: Cache cargo (dependencies)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test-gpu
+          shared-key: test-gpu-${{ steps.deps-opt.outputs.cache-key }}
           save-if: ${{ github.event_name == 'push' }}
 
       - name: Run the GPU tests
@@ -1034,10 +1046,16 @@ jobs:
 
       # Dependency artifacts only (see the `clippy` job, and
       # docs/internals/ci.md "The cargo caches").
+      # Dependencies at opt-level 1, CI only; the key names the level
+      # (.github/actions/deps-opt-level, docs/internals/ci.md).
+      - name: Build dependencies at opt-level 1
+        id: deps-opt
+        uses: ./.github/actions/deps-opt-level
+
       - name: Cache cargo (dependencies)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test-wasm
+          shared-key: test-wasm-${{ steps.deps-opt.outputs.cache-key }}
           save-if: ${{ github.event_name == 'push' }}
 
       - name: Run wasm tests (headless Chrome)
