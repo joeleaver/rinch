@@ -5615,6 +5615,7 @@ dependencies = [
  "bytemuck",
  "cssparser",
  "euclid",
+ "harfrust",
  "icu_properties",
  "icu_segmenter",
  "image",

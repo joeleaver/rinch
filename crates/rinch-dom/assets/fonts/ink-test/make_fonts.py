@@ -3,7 +3,7 @@
     uv run --no-project --with fonttools==4.67.0 python -I make_fonts.py
 
 Writes `RinchInkTest.ttf`, `RinchInkTestBoxed.ttf`, `RinchInkTestCbdt.ttf`,
-`RinchInkTestSbix.ttf` and `RinchInkTestCcmp.ttf` next to this file. They are generated rather than
+`RinchInkTestSbix.ttf`, `RinchInkTestCcmp.ttf` and `RinchInkTestVs.ttf` next to this file. They are generated rather than
 subset from a real font, so every glyph's ink is known by construction and no
 host font can stand in for one.
 
@@ -91,6 +91,27 @@ and a 32-bit strike that claims 0 ppem, the only strike holding its glyph:
   both.
 - `f_i`: a box, the `liga` ligature of `f` and `i` (ink, as a real "fi"
   ligature draws both letters).
+
+"Rinch Ink Test Vs" (a glyph is a box unless it says otherwise), a face that
+blanks a base character with the very glyph a shaper hides a
+default-ignorable with:
+
+- `space`: EMPTY with a ZERO advance, so it is the glyph the shaper puts in
+  place of a default-ignorable it hides, and nothing tells the two apart.
+- `a`, `b`, `e`, `f`, `i`, `vs1` (U+FE00), `zwj` (U+200D), `wj` (U+2060),
+  and U+05D0 HEBREW LETTER ALEF, for right-to-left text.
+- U+0301 COMBINING ACUTE ACCENT: a box (an inked mark), zero advance.
+- cmap14 maps `a` + U+FE00 to `space`: the selector blanks `a`. It maps
+  `e` + U+FE00 to `evar`, a box (an ordinary inked variant).
+- `ccmp` ligates `b` + U+200D into `space`: GSUB blanks `b`.
+- `ccmp` swaps `c` before U+200D for `space`, then the U+200D after it for
+  `zwjink`, a box: the joiner, substituted, is drawn and not hidden, and its
+  ink is all that `c` + U+200D draws.
+- `liga` ligates `f` + `i` into `f_i`, a box.
+- The emoji ways of using them, every glyph a box: U+2764 + U+FE0F is
+  `heartemoji` through cmap14; `ccmp` ligates U+1F468 U+200D U+1F469 into
+  `family` and U+1F3F3 U+FE0F U+200D U+1F308 into `rainbowflag`, as an emoji
+  face ligates a ZWJ sequence.
 """
 
 import os
@@ -369,9 +390,55 @@ def build_ccmp(path):
     fb.save(path)
 
 
+def build_vs(path):
+    order = [
+        ".notdef", "space", "a", "b", "e", "f", "i", "acutecomb", "vs1",
+        "zwj", "wj", "evar", "f_i", "vs16", "heart", "heartemoji", "man",
+        "woman", "family", "flag", "rainbow", "rainbowflag", "alef",
+        "c", "zwjink",
+    ]
+    cmap = {
+        0x20: "space", 0x61: "a", 0x62: "b", 0x65: "e", 0x66: "f", 0x69: "i",
+        0x301: "acutecomb", 0xFE00: "vs1", 0x200D: "zwj", 0x2060: "wj",
+        0xFE0F: "vs16", 0x2764: "heart", 0x1F468: "man", 0x1F469: "woman",
+        0x1F3F3: "flag", 0x1F308: "rainbow", 0x5D0: "alef",
+        0x63: "c",
+    }
+    metrics = {name: (600, 50) for name in order}
+    metrics["acutecomb"] = (0, 0)
+    metrics["space"] = (0, 0)
+    fb = FontBuilder(1000, isTTF=True)
+    common_tables(fb, "Rinch Ink Test Vs", order, cmap,
+                  set(order) - {".notdef", "space"}, metrics)
+    fb.setupCharacterMap(cmap, uvs=[
+        (0x61, 0xFE00, "space"),
+        (0x65, 0xFE00, "evar"),
+        (0x2764, 0xFE0F, "heartemoji"),
+    ])
+    fb.addOpenTypeFeatures(
+        "languagesystem DFLT dflt;\n"
+        "languagesystem latn dflt;\n"
+        "lookup Ligatures {\n"
+        "  sub b zwj by space;\n"
+        "  sub man zwj woman by family;\n"
+        "  sub flag vs16 zwj rainbow by rainbowflag;\n"
+        "} Ligatures;\n"
+        "lookup BlankC { sub c' zwj by space; } BlankC;\n"
+        "lookup InkJoiner { sub space zwj' by zwjink; } InkJoiner;\n"
+        "feature ccmp {\n"
+        "  lookup Ligatures;\n"
+        "  lookup BlankC;\n"
+        "  lookup InkJoiner;\n"
+        "} ccmp;\n"
+        "feature liga { sub f i by f_i; } liga;\n"
+    )
+    fb.save(path)
+
+
 here = os.path.dirname(os.path.abspath(__file__))
 build(os.path.join(here, "RinchInkTest.ttf"), "Rinch Ink Test", False)
 build(os.path.join(here, "RinchInkTestBoxed.ttf"), "Rinch Ink Test Boxed", True)
 build_cbdt(os.path.join(here, "RinchInkTestCbdt.ttf"))
 build_sbix(os.path.join(here, "RinchInkTestSbix.ttf"))
 build_ccmp(os.path.join(here, "RinchInkTestCcmp.ttf"))
+build_vs(os.path.join(here, "RinchInkTestVs.ttf"))

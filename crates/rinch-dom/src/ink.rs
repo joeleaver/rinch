@@ -24,28 +24,52 @@
 //!
 //! A cluster can hold several characters (a base and its combining marks, an
 //! emoji and its variation selector), and an inked base must not hide a blank
-//! mark beside it, so the answer is **per character, not per cluster**:
+//! mark beside it, so the answer is **per character, not per cluster**.
+//!
+//! **The units judged.** A unit is one of parley's clusters (a ligature's
+//! clusters together), or several where a hidden default-ignorable joins
+//! them, and its glyphs are the ones the shaper drew for its characters **but
+//! for the glyphs that stand in for the default-ignorables it hid**
+//! (`ink/drawn.rs`). The shaper (harfrust, as HarfBuzz) hides a
+//! default-ignorable that no lookup substituted by giving it the face's space
+//! glyph at zero advance, and a face can give a base character that very
+//! glyph (cmap14 mapping `a` + U+FE00 to it, a GSUB ligature of `b` + U+200D
+//! into it), so no rule that reads the glyphs parley drew can tell which is
+//! which. The run is shaped again, by harfrust with parley's inputs, with
+//! `REMOVE_DEFAULT_IGNORABLES`, which deletes exactly the glyphs it would
+//! have hidden and changes no other; the glyphs left are what the characters
+//! drew. The same shaping without the flag must match what parley drew,
+//! glyph for glyph, and each cluster with the flag must be whole clusters
+//! without it less only space glyphs; where either fails, nothing is set
+//! apart and every glyph parley drew counts, a stricter judgment, never a
+//! looser one.
 //!
 //! - **A default-ignorable code point** (`Default_Ignorable_Code_Point`: the
 //!   variation selectors, ZWJ and ZWNJ, U+200B, the bidi controls, U+2060,
-//!   U+FEFF, the tags, ...) is inkless. The shaper (harfrust, as HarfBuzz)
-//!   hides one that no lookup substituted, whether or not the face maps it, and
-//!   one that a lookup did substitute has no glyph of its own.
-//! - **A cluster of one character, not part of a ligature**, is judged by the
-//!   glyphs the shaper actually gave it: inked if any of them has ink. That
+//!   U+FEFF, the tags, ...) is inkless. The shaper hides one that no lookup
+//!   substituted, whether or not the face maps it, and one that a lookup did
+//!   substitute has no glyph of its own.
+//! - **A unit drawing no glyph** draws nothing: every character in it is
+//!   inkless.
+//! - **A unit of one character that is not default-ignorable, whose
+//!   default-ignorables (if any) were all hidden**, is judged by the glyphs
+//!   left, every one of them that character's: inked if any has ink. That
 //!   covers what a cmap does not say: a control character, a space the shaper
-//!   synthesised, a character decomposed into several glyphs.
-//! - **Any other character** (in a cluster of several, or in a ligature) must
-//!   pass two checks. Every glyph the shaper gave its cluster (a ligature's
-//!   clusters together) must have ink, but for the space glyph at zero
-//!   advance the shaper puts in place of each default-ignorable it hides; one
-//!   blank glyph makes every character of the cluster inkless, since which
-//!   character it stands for is not known. A `ccmp` that swaps a base for a
-//!   blank glyph before a mark is caught here: the cluster draws only the
-//!   mark. And the character's own glyph, through the cmap of the face
-//!   chosen for its cluster, must have ink; a character the face does not
-//!   map is its `.notdef`.
-//! - A character no cluster holds (nothing drew it) is inkless.
+//!   synthesised, a character decomposed into several glyphs. Each hidden
+//!   ignorable gave exactly one glyph, so the count of glyphs set apart
+//!   equalling the count of ignorables means no ignorable's ink is among
+//!   the glyphs left.
+//! - **Any other character** (beside another character that is not
+//!   default-ignorable, in a ligature, or beside an ignorable a lookup
+//!   substituted) must pass two checks. Every glyph left in its unit must
+//!   have ink; one blank glyph makes every character of the unit inkless,
+//!   since which character it stands for is not known. A `ccmp` that swaps a
+//!   base for a blank glyph before a mark is caught here (the unit draws only
+//!   the mark), and so is a variation selector or a joiner a lookup turns,
+//!   with its base, into a blank glyph. And the character's own glyph,
+//!   through the cmap of the face chosen for its unit, must have ink; a
+//!   character the face does not map is its `.notdef`.
+//! - A character no unit holds (nothing drew it) is inkless.
 //!
 //! **Not caught: a ligature that draws ink, but none of one of its
 //! characters** (`ab` drawn as a glyph showing only `a`). Each character's
@@ -82,7 +106,13 @@
 //!
 //! - the **outline** (Vello): a bounding box that can cover some pixel to
 //!   that alpha at the size asked (skrifa, unhinted, at the run's variation
-//!   coordinates); a box under a third of a pixel on both sides cannot;
+//!   coordinates); a box under a third of a pixel on both sides cannot. The
+//!   box is an upper bound on the outline's coverage, not the coverage: an
+//!   outline whose contours enclose no area, or too little, inside a large
+//!   box passes it. With the `glyph-atlas` feature (on in `rinch`'s desktop
+//!   and embed builds) the software painter's mask of the same outline is
+//!   asked as well and decides; **without it, this bound is the only outline check, and
+//!   such a glyph is reported inked**;
 //! - a **bitmap** (Vello): a pixel of the image Vello decodes of at least
 //!   that alpha, placed at a finite scale (a bitmap Vello does not decode
 //!   draws nothing);
@@ -99,6 +129,7 @@
 //! `.notdef` is no exception: an empty `.notdef` is inkless, a boxed one inked.
 
 mod colr;
+mod drawn;
 mod painters;
 mod readers;
 #[cfg(all(test, feature = "filter-raster"))]
@@ -159,25 +190,9 @@ pub fn inkless_chars(
                 data: font,
                 coords: raw_coords,
             };
-            // A ligature's glyphs are its first cluster's, so a group is a
-            // cluster and the continuations that follow it.
-            let mut group: Option<(Range<usize>, Vec<parley::Glyph>)> = None;
-            for cluster in run.clusters() {
-                let range = cluster.text_range();
-                match &mut group {
-                    Some((r, _)) if cluster.is_ligature_continuation() => {
-                        r.end = r.end.max(range.end);
-                    }
-                    _ => {
-                        if let Some((r, glyphs)) = group.take() {
-                            judge(text, r, &glyphs, &face, &mut painters, &mut inked);
-                        }
-                        group = Some((range, cluster.glyphs().collect()));
-                    }
-                }
-            }
-            if let Some((r, glyphs)) = group {
-                judge(text, r, &glyphs, &face, &mut painters, &mut inked);
+            let space = face.font.charmap().map(' ').map(|g| g.to_u32());
+            for unit in drawn::units(text, run, &coords, space) {
+                judge(text, &unit, &face, &mut painters, &mut inked);
             }
         }
     }
@@ -187,47 +202,41 @@ pub fn inkless_chars(
         .collect()
 }
 
-/// Record the verdict of each character of the cluster (with its ligature
-/// continuations) at `range`, whose shaped glyphs are `glyphs` (the module
-/// docs, "The rule, per character").
+/// Record the verdict of each character of `unit` (the module docs, "The
+/// rule, per character").
 fn judge(
     text: &str,
-    range: Range<usize>,
-    glyphs: &[parley::layout::Glyph],
+    unit: &drawn::Unit,
     face: &Face<'_>,
     painters: &mut painters::Painters,
     inked: &mut [Option<bool>],
 ) {
-    let Some(chars) = text.get(range.clone()) else {
+    let Some(chars) = text.get(unit.range.clone()) else {
         return;
     };
-    if chars.chars().nth(1).is_none() {
-        let verdict = !chars.chars().any(is_default_ignorable)
-            && glyphs
-                .iter()
-                .any(|g| painters.glyph_has_ink(face, GlyphId::new(g.id)));
-        inked[range.start] = Some(verdict);
-        return;
-    }
-    // Every glyph the cluster draws must have ink, but for the ones the
-    // shaper put in place of the default-ignorables it hid: harfrust (as
-    // HarfBuzz) gives each the face's space glyph at zero advance. At most
-    // one per default-ignorable character is passed over; a blank glyph the
-    // shaper put anywhere else still counts.
-    let mut hidden = chars.chars().filter(|c| is_default_ignorable(*c)).count();
-    let space = face.font.charmap().map(' ');
-    let drawn_inked = glyphs.iter().all(|g| {
-        if hidden > 0 && Some(GlyphId::new(g.id)) == space && g.advance == 0.0 {
-            hidden -= 1;
-            return true;
+    let ignorables = chars.chars().filter(|c| is_default_ignorable(*c)).count();
+    let others = chars.chars().count() - ignorables;
+    // Every glyph left is one character's when the unit holds one character
+    // that is not default-ignorable and each ignorable's glyph was set apart.
+    let one_character = others == 1 && ignorables == unit.hidden;
+    let mut drawn_inked = !unit.glyphs.is_empty();
+    if drawn_inked {
+        let mut any = false;
+        for glyph in &unit.glyphs {
+            let ink = painters.glyph_has_ink(face, GlyphId::new(*glyph));
+            any |= ink;
+            if !ink && !one_character {
+                drawn_inked = false;
+                break;
+            }
         }
-        painters.glyph_has_ink(face, GlyphId::new(g.id))
-    });
+        drawn_inked &= any;
+    }
     for (offset, ch) in chars.char_indices() {
         let verdict = !is_default_ignorable(ch)
             && drawn_inked
-            && painters.glyph_has_ink(face, face.glyph_for(ch));
-        inked[range.start + offset] = Some(verdict);
+            && (one_character || painters.glyph_has_ink(face, face.glyph_for(ch)));
+        inked[unit.range.start + offset] = Some(verdict);
     }
 }
 

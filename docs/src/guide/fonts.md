@@ -333,7 +333,12 @@ fn rule_is_visible(rule_field: &NodeHandle, proposed: &str) -> bool {
   too, so filter out the ones your field allows. In a cluster of several
   characters (a letter and its accents, a ligature), every glyph the font
   draws for the cluster must have ink, or the whole cluster is reported: a
-  font can swap a letter for a blank glyph when an accent follows it.
+  font can swap a letter for a blank glyph when an accent follows it. The
+  invisible glyph the shaper draws in place of a variation selector or ZWJ
+  is told apart from the letters' own glyphs exactly, so an emoji with VS16,
+  a ZWJ emoji sequence or a letter with a variation selector stays inked,
+  while a font that uses a variation selector or a joiner to blank the
+  letter before it has that letter reported.
 - **Not caught:** a ligature that draws ink, but none for one of its letters.
   No font table says which strokes stand for which letter. The fonts are the
   system's and your app's, so text typed into a field can't add such a

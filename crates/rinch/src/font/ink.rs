@@ -61,8 +61,12 @@ use super::registry::{FontRegistry, REGISTRY};
 /// must have ink too, or every character of it is reported: a face whose
 /// `ccmp` swaps a base for a blank glyph before a mark draws only the mark. A
 /// default-ignorable code point (a variation selector, ZWJ, U+200B, a bidi
-/// control) is always reported, since the shaper hides it. Spaces are
-/// reported too (U+0020 draws no ink), so an app filters the ones it allows.
+/// control) is always reported, since the shaper hides it. The glyph the
+/// shaper hides one with (the face's space glyph) is set apart by shaping the
+/// text again with hidden ignorables removed, not by its id, so a face that
+/// blanks a base with that same glyph (a variation selector's cmap14 entry,
+/// a ligature with a joiner) has the base reported. Spaces are reported too
+/// (U+0020 draws no ink), so an app filters the ones it allows.
 /// Ink is a pixel of at least 1/8 opacity; fainter glyphs are reported. The
 /// rule in full, and what counts as ink: [`rinch_dom::ink`].
 ///

@@ -1855,18 +1855,36 @@ masks. Blank at any of them is blank. Ink on Vello's source: a pixel of the
 decoded image of at least that alpha, placed at a finite scale (a strike
 claiming 0 ppem is not), and an outline whose box can cover a pixel to that
 alpha at the size asked (`min(w, 1) * min(h, 1)` in pixels bounds an
-area-coverage rasteriser). Per character: a default-ignorable is inkless
-(harfrust hides it), a one-char non-ligature cluster is judged by its shaped
-glyphs. Any other character (a cluster of several, or a ligature's clusters
-together) needs both every shaped glyph of its cluster inked, but for the
-space glyph at zero advance harfrust puts in place of each hidden
-default-ignorable (at most one per default-ignorable character), and its own
-glyph through the cluster face's cmap (`.notdef` where unmapped). The shaped
-check is the fourth review's: a `ccmp` that swaps a base for a blank glyph
-before a mark drew only the mark while the cmap said "inked". Left open, and
-documented: a ligature that draws ink but none for one of its characters
-(`ab` drawn as `a` alone), which no table can tell; the faces are the
-system's and the app's, so typed text cannot add one. Off the UI thread it sets the
+area-coverage rasteriser). The box is an upper bound, not the coverage: an
+outline enclosing no area inside a large box passes it. With `glyph-atlas`
+swash's mask decides; without it the box is the only outline check and such
+a glyph is "inked", a documented limit of builds without the software
+painter. **Per character** (`ink/drawn.rs`): a default-ignorable is inkless
+(harfrust hides it). The units judged are parley's clusters (a ligature's
+clusters together), joined where a hidden ignorable joins them, and their
+glyphs exclude the ones standing in for hidden ignorables. Those are found
+by shaping the run again with harfrust (parley's inputs: the run's text with
+the rest as context, monotone-characters clusters, the run's coordinates,
+size and direction, a guessed script) with `REMOVE_DEFAULT_IGNORABLES`,
+which deletes exactly the glyphs harfrust would replace with the space glyph
+and nothing else. The same shaping without the flag must equal what parley
+drew per unit (glyphs compared as a multiset: parley gathers an RTL unit's
+clusters in visual order), and each flagged cluster must be whole unflagged
+clusters less only space glyphs; otherwise (a newline parley elides, an
+explicit script) the run's units are parley's with nothing set apart, which
+only judges more strictly. A unit with no glyph left is inkless. A unit of
+one non-ignorable character whose ignorables were all set apart (one glyph
+each) is inked if any glyph left has ink. Any other character needs every
+glyph left in its unit inked and its own glyph through the face's cmap
+(`.notdef` where unmapped). The fifth review found the earlier rule, which
+passed over "the space glyph at zero advance" once per default-ignorable
+character, unsound: a face whose cmap14 maps `a` + U+FE00 to an empty,
+zero-advance space glyph drew nothing for `a` and the rule skipped that
+glyph as the selector's (`Rinch Ink Test Vs` pins it, with the GSUB form
+`b` + U+200D and a joiner substituted to an inked glyph beside a blanked
+base). Left open, and documented: a ligature that draws ink but none for one
+of its characters (`ab` drawn as `a` alone), which no table can tell; the
+faces are the system's and the app's, so typed text cannot add one. Off the UI thread it sets the
 app's defaults on the calling thread for the call (`AdoptedDefaults`) and
 restores them, because `finish_stack` and `new_font_context` read the
 thread-local ones. Pins:

@@ -15,7 +15,9 @@
 //! formats (U+E010 to U+E019, U+E020 to U+E023; the script lists each), and
 //! glyphs on both sides of the least alpha that counts as ink (U+E006 to
 //! U+E008, U+E018, U+E019). "Rinch Ink Test Ccmp" draws `a` + U+0301 as a
-//! blank glyph and the accent, and `fi` as an inked ligature. The
+//! blank glyph and the accent, and `fi` as an inked ligature. "Rinch Ink
+//! Test Vs" blanks a base with the glyph a shaper hides a default-ignorable
+//! with (the `ignorables` tests). The
 //! emoji face is a one-glyph CBDT subset of Noto Color Emoji (U+1F600), and
 //! "Rinch Colr Test" is the software COLR painter's fixture
 //! (`assets/fonts/colr-test/make_colr_font.py`, #3151).
@@ -24,6 +26,8 @@
 //! tests' default features) both draw ink, each asked through its own code
 //! (`rinch_dom::ink::painters`; that it stays their own code is guarded by
 //! `rinch_dom::ink::tests` and the vello fork's `glyph_source::tests`).
+
+mod ignorables;
 
 use std::ops::Range;
 
@@ -39,6 +43,7 @@ const EMOJI: &[u8] = include_bytes!("../../assets/fonts/NotoColorEmoji-U1F600.tt
 const COLR: &[u8] = include_bytes!("../../assets/fonts/colr-test/RinchColrTest.ttf");
 const CCMP: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestCcmp.ttf");
 const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
+const VS: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestVs.ttf");
 
 const STACK: &str = "'Rinch Ink Test'";
 const CCMP_STACK: &str = "'Rinch Ink Test Ccmp'";
@@ -52,7 +57,7 @@ const COLR_STACK: &str = "'Rinch Colr Test'";
 fn context() -> parley::FontContext {
     use parley::fontique::Blob;
     let mut font_cx = rinch_dom::fonts::new_font_context();
-    for face in [INK, BOXED, CBDT, SBIX, EMOJI, COLR, CCMP, INTER] {
+    for face in [INK, BOXED, CBDT, SBIX, EMOJI, COLR, CCMP, INTER, VS] {
         let families = font_cx
             .collection
             .register_fonts(Blob::new(std::sync::Arc::new(face)), None);
