@@ -1044,14 +1044,14 @@ jobs:
         with:
           packages: libasound2-dev libvpx-dev nasm
 
-      # Dependency artifacts only (see the `clippy` job, and
-      # docs/internals/ci.md "The cargo caches").
       # Dependencies at opt-level 1, CI only; the key names the level
       # (.github/actions/deps-opt-level, docs/internals/ci.md).
       - name: Build dependencies at opt-level 1
         id: deps-opt
         uses: ./.github/actions/deps-opt-level
 
+      # Dependency artifacts only (see the `clippy` job, and
+      # docs/internals/ci.md "The cargo caches").
       - name: Cache cargo (dependencies)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
