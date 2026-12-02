@@ -121,6 +121,13 @@ pub struct VideoPlayer {
     /// window (issue #186). Monotonic within a source; reset by
     /// [`VideoPlayer::set_source`].
     pub has_frame: Signal<bool>,
+    /// Whether a seek is in progress: from [`VideoPlayer::seek`] until the
+    /// player has the picture it lands on, or the seek failed. Meanwhile
+    /// `position` is where it was asked to go.
+    ///
+    /// Only the built-in players set it; with a backend of your own
+    /// ([`VideoPlayer::new`]) it stays `false`.
+    pub seeking: Signal<bool>,
     /// Whether the frame-sink factory has already given this player its sink.
     ///
     /// The sink owns the player's render surface (issue #363), so it is made
@@ -144,6 +151,7 @@ impl VideoPlayer {
             buffered: Signal::new(0.0),
             state: Signal::new(PlaybackState::Idle),
             has_frame: Signal::new(false),
+            seeking: Signal::new(false),
             frame_sink_installed: Rc::new(Cell::new(false)),
         }
     }
@@ -188,10 +196,13 @@ impl VideoPlayer {
         }
     }
 
-    /// Seek to a position in seconds.
+    /// Seek to a position in seconds. Paused or not, the picture there is
+    /// shown; [`seeking`](Self::seeking) is true until it is.
     pub fn seek(&self, seconds: f64) {
         self.inner.borrow().seek(seconds);
         self.position.set(seconds);
+        // A paused player is polled until it has the picture.
+        crate::poll_as_needed(self);
     }
 
     /// Set the volume (0.0 to 1.0).
@@ -217,6 +228,7 @@ impl VideoPlayer {
         // loaded before the first frame would otherwise flush the viewport
         // effect a second time for a value that did not move.
         self.has_frame.set_if_changed(false);
+        self.seeking.set_if_changed(false);
         self.inner.borrow().set_source(src);
         crate::increment_video_loaded();
         crate::poll_as_needed(self);

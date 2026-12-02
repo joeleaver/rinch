@@ -100,10 +100,8 @@ fn a_size_change_over_the_limit_is_refused_in_mid_stream() {
 fn a_size_stretched_by_the_pixel_aspect_is_refused() {
     let lib = libmpv_or_skip!();
     let wide = Picture {
-        width: 64,
-        height: 48,
-        claims: None,
         density: Some((1, 20)),
+        ..pictures(1, 64, 48)[0]
     };
     let file = avi(64, 48, &vec![wide; 10]);
     let player = play(lib, &untrusted(), &file);

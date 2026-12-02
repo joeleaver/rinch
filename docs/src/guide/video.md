@@ -25,6 +25,26 @@ fn app() -> NodeHandle {
 
 On the web the browser plays the video. On the desktop libmpv does.
 
+## Seeking
+
+`player.seek(seconds)` sets `player.position` to `seconds` at once, and the
+picture there is shown whether the player is playing, paused, or stopped at the
+end (where it stays paused, now at the new place). `player.seeking` is `true`
+from the call until the player has that picture, or the seek failed. Until then
+`position` stays where the seek put it: a report from before the seek does not
+move it back.
+
+```rust,ignore
+let player = use_video_player("/home/me/clip.mp4");
+let seeking = player.seeking;
+rsx! {
+    span { {move || if seeking.get() { "Seeking…" } else { "" }} }
+}
+```
+
+`seeking` is set by the built-in players only; with a backend of your own
+(`VideoPlayer::new`) it stays `false`.
+
 ## libmpv is loaded at run time
 
 Nothing links libmpv. An app with the `video` feature builds without any libmpv

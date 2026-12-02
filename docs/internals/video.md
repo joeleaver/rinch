@@ -36,6 +36,35 @@ An END_FILE event whose reason is STOP is ignored: it is about a file that was
 stopped or replaced. It used to be taken for the end of the new file, so that a
 source set while another played was never shown.
 
+## Seeking (#3133)
+
+`mpv_player/seek.rs`. A seek is run with `mpv_command_async`, numbered. Its
+reply follows every event from before it ran, and mpv sends PLAYBACK_RESTART
+once a seek has shown where it landed (`write_video` waits for the VO to draw
+the first frame after a seek, `vo_wait_frame`, before the restart). So the
+event thread takes a PLAYBACK_RESTART after a seek's reply as that seek's end
+(`MpvUpdate::SeekDone`); a refused seek ends at its reply. A restart from before
+the reply is an earlier seek's, and a seek queued while another finishes is
+taken in before that one restarts (`handle_playback_restart`), so a stale
+restart cannot end a newer seek.
+
+While a seek is in progress (`VideoPlayer::seeking`):
+
+- **`time-pos` reports are dropped.** Those from before the seek are queued
+  behind it and would move `position` back. At its end `time-pos` is read from
+  mpv, which is where it landed.
+- **The player is polled** (`Polling::Needed`), paused or not, and it renders
+  whenever mpv's update callback says there is a frame, paused included. Before
+  #3133 a paused player was neither polled nor rendered, so a paused seek kept
+  the old picture until play. mpv's `flip_page` waits up to 200 ms for the
+  frame to be rendered, so rendering while paused also ends the seek sooner.
+- A trusted player then answers `Done` once mpv is paused before the end of the
+  file (`paused_before_the_end`; at the end mpv pauses itself before
+  `eof-reached` is reported, and must still be polled to report it).
+
+A seek after the end clears `finished` and leaves the state `Paused`, as mpv
+is; if mpv is still at the end when the seek is over, it is `Ended` again.
+
 ## Untrusted players
 
 Three layers, each of which is tested to hold alone where it can be:

@@ -16,6 +16,7 @@ mod media;
 mod options;
 mod paused;
 mod pinned;
+mod seek;
 mod untrusted_player;
 
 use std::cell::RefCell;

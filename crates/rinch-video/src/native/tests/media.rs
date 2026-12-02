@@ -3,11 +3,13 @@
 //! Every video is PNG pictures (decoded by FFmpeg everywhere, each carrying
 //! its own size) in an AVI or a Matroska file.
 
-/// The pictures of a test video: solid red, each shown for 40 ms.
+/// The pictures of a test video: each of one colour, shown for 40 ms.
 #[derive(Clone)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
+    /// Its colour, as RGB. Red unless a test tells pictures apart.
+    pub color: [u8; 3],
     /// The size it says it has, if that is a lie.
     pub claims: Option<(u32, u32)>,
     /// Pixels per unit across and down, when they differ.
@@ -20,6 +22,7 @@ pub fn pictures(count: usize, width: u32, height: u32) -> Vec<Picture> {
         Picture {
             width,
             height,
+            color: [255, 0, 0],
             claims: None,
             density: None,
         };
@@ -40,7 +43,7 @@ impl Picture {
                 unit: png::Unit::Unspecified,
             }));
         }
-        let pixels = [255u8, 0, 0].repeat((self.width * self.height) as usize);
+        let pixels = self.color.repeat((self.width * self.height) as usize);
         let mut writer = encoder.write_header().unwrap();
         writer.write_image_data(&pixels).unwrap();
         writer.finish().unwrap();
@@ -151,6 +154,22 @@ pub fn avi_of_codec(fourcc: [u8; 4], width: u32, height: u32, packets: &[Vec<u8>
     ]
     .concat();
     chunk(b"RIFF", &body)
+}
+
+/// An AVI of `width` x `height` pictures, `per_color` of each of `colors` in
+/// turn: a second of each with 25.
+pub fn colored_avi(width: u32, height: u32, colors: &[[u8; 3]], per_color: usize) -> Vec<u8> {
+    let pictures: Vec<_> = colors
+        .iter()
+        .flat_map(|&color| {
+            let picture = Picture {
+                color,
+                ..pictures(1, width, height)[0]
+            };
+            std::iter::repeat_n(picture, per_color)
+        })
+        .collect();
+    avi(width, height, &pictures)
 }
 
 /// An AVI of 10 pictures of 64 x 48.
