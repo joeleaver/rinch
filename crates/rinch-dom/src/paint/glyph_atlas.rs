@@ -60,6 +60,9 @@ use peniko::{Blob, FontData, ImageAlphaType, ImageData, ImageFormat};
 
 use super::text_rasterization::{LcdFilter, SubpixelOrder};
 
+mod colour_bitmap;
+use colour_bitmap::color_bitmap_glyph;
+
 /// Horizontal sub-pixel positions a glyph is rasterised at: `0`, `0.25`,
 /// `0.5`, `0.75` of a pixel (upstream glifo's `SUBPIXEL_BUCKETS`).
 pub const SUBPIXEL_BUCKETS: u8 = 4;
@@ -251,6 +254,26 @@ struct RunKey {
     coords: Box<[i16]>,
     /// Subpixel (LCD) masks in this mode, or grey ones.
     lcd: Option<LcdMode>,
+    /// The face has COLR glyphs (#3151), whose foreground layers are drawn
+    /// in `foreground`, the text colour: keyed by it. Other faces ignore it.
+    colr: bool,
+    foreground: [u8; 3],
+}
+
+impl RunKey {
+    /// Whether this run holds `spec`'s masks.
+    fn matches(&self, spec: &RunSpec<'_>) -> bool {
+        self.font_id == spec.font.data.id()
+            && self.font_index == spec.font.index
+            && self.size_bits == spec.size.to_bits()
+            && self.hint == spec.hint
+            && self.embolden_bits == spec.embolden.to_bits()
+            && self.synthetic_bold_bits == spec.synthetic_bold.to_bits()
+            && self.skew_bits == spec.skew.to_bits()
+            && *self.coords == *spec.coords
+            && self.lcd == spec.lcd
+            && (!self.colr || self.foreground == spec.foreground)
+    }
 }
 
 /// One cached glyph: its mask (`None` for a glyph with no pixels, a space)
@@ -276,8 +299,10 @@ pub enum Looked<'a> {
     Mask(&'a GlyphMask),
     /// The glyph has no pixels (a space).
     Empty,
-    /// swash could not rasterise it: a painter with another way to draw it
-    /// (Vello's outlines) should.
+    /// swash could not rasterise it, or it is a COLR glyph past the COLR
+    /// painter's limits (`colr::MAX_PIXELS`, `colr::MAX_LIVE_BYTES`): a
+    /// painter with another way to draw it (Vello's outlines) should. Never
+    /// a statement that the glyph has no ink: that is [`Looked::Empty`].
     Failed,
 }
 
@@ -391,6 +416,10 @@ pub struct RunSpec<'a> {
     /// Rasterise subpixel (LCD) masks in this mode (#2286 stage 3); `None`
     /// for grey ones. A colour glyph is the same either way.
     pub lcd: Option<LcdMode>,
+    /// The text colour, opaque: a COLR glyph's foreground layers (palette
+    /// index 0xFFFF) are drawn in it (#3151). The text colour's alpha is
+    /// the blit's, over the whole glyph.
+    pub foreground: [u8; 3],
 }
 
 /// Where a glyph lands on the device grid.
@@ -482,18 +511,9 @@ impl GlyphAtlas {
     /// Whether the mask for `id` at `bucket` in the run `spec` is held, with
     /// no lookup (nothing counted, nothing rasterised).
     pub fn holds(&self, spec: &RunSpec<'_>, id: u32, bucket: u8) -> bool {
-        self.runs.iter().any(|r| {
-            r.key.font_id == spec.font.data.id()
-                && r.key.font_index == spec.font.index
-                && r.key.size_bits == spec.size.to_bits()
-                && r.key.hint == spec.hint
-                && r.key.embolden_bits == spec.embolden.to_bits()
-                && r.key.synthetic_bold_bits == spec.synthetic_bold.to_bits()
-                && r.key.skew_bits == spec.skew.to_bits()
-                && *r.key.coords == *spec.coords
-                && r.key.lcd == spec.lcd
-                && r.glyphs.contains_key(&key(id, bucket))
-        })
+        self.runs
+            .iter()
+            .any(|r| r.key.matches(spec) && r.glyphs.contains_key(&key(id, bucket)))
     }
 
     /// The runs held, in the order they were first drawn: `(device size,
@@ -619,22 +639,7 @@ impl GlyphAtlas {
     }
 
     fn run_index(&mut self, spec: &RunSpec<'_>) -> usize {
-        let font_id = spec.font.data.id();
-        let size_bits = spec.size.to_bits();
-        let embolden_bits = spec.embolden.to_bits();
-        let synthetic_bold_bits = spec.synthetic_bold.to_bits();
-        let skew_bits = spec.skew.to_bits();
-        let matches = |k: &RunKey| {
-            k.font_id == font_id
-                && k.font_index == spec.font.index
-                && k.size_bits == size_bits
-                && k.hint == spec.hint
-                && k.embolden_bits == embolden_bits
-                && k.synthetic_bold_bits == synthetic_bold_bits
-                && k.skew_bits == skew_bits
-                && *k.coords == *spec.coords
-                && k.lcd == spec.lcd
-        };
+        let matches = |k: &RunKey| k.matches(spec);
         let generation = self.generation;
         if let Some(r) = self.runs.get_mut(self.last).filter(|r| matches(&r.key)) {
             r.used = generation;
@@ -647,15 +652,17 @@ impl GlyphAtlas {
         }
         self.runs.push(Run {
             key: RunKey {
-                font_id,
+                font_id: spec.font.data.id(),
                 font_index: spec.font.index,
-                size_bits,
+                size_bits: spec.size.to_bits(),
                 hint: spec.hint,
-                embolden_bits,
-                synthetic_bold_bits,
-                skew_bits,
+                embolden_bits: spec.embolden.to_bits(),
+                synthetic_bold_bits: spec.synthetic_bold.to_bits(),
+                skew_bits: spec.skew.to_bits(),
                 coords: spec.coords.into(),
                 lcd: spec.lcd,
+                colr: super::colr::face_has_colr(spec.font.data.as_ref(), spec.font.index),
+                foreground: spec.foreground,
             },
             glyphs: Default::default(),
             outlines: Default::default(),
@@ -1045,10 +1052,11 @@ impl Kept<'_> {
     }
 }
 
-/// Rasterise `id` at sub-pixel `bucket`: a colour outline or bitmap strike
-/// as colour, else the outline as coverage (subpixel coverage for an LCD
-/// run, [`lcd_mask`]). The order is swash's own, as the software painter has
-/// always asked (#804).
+/// Rasterise `id` at sub-pixel `bucket`: a COLR glyph or bitmap strike as
+/// colour, else the outline as coverage (subpixel coverage for an LCD run,
+/// [`lcd_mask`]). The order is swash's own, as the software painter has
+/// always asked (#804); COLR (v0 and v1) is skrifa's paint graph (#3151,
+/// [`super::colr`]), not emboldened, on an LCD run as on a grey one.
 fn rasterise(
     scaler: &mut swash::scale::Scaler<'_>,
     bitmap_scale: &mut swash::scale::ScaleContext,
@@ -1072,19 +1080,14 @@ fn rasterise(
     let em = spec.embolden + spec.synthetic_bold;
     let skew = skew_transform(spec.skew);
     let x = bucket as f32 / SUBPIXEL_BUCKETS as f32;
+    if scaler.has_color_outlines()
+        && let Some(r) = colr_glyph(spec, id, x)
+    {
+        return r;
+    }
     if let Some(mode) = spec.lcd {
         return rasterise_lcd(scaler, bitmap_scale, kept, font, spec, id, x, mode);
     }
-    let render = |sources: &[Source], s: &mut swash::scale::Scaler<'_>, darken: bool| {
-        let mut r = Render::new(sources);
-        r.transform(skew);
-        if darken && em > 0.0 {
-            r.embolden(em).offset(embolden_offset(x, em, spec.skew));
-        } else {
-            r.offset(swash::zeno::Vector::new(x, 0.0));
-        }
-        r.render(s, id as u16)
-    };
     // A face with no colour glyphs, the common case: the hinted outline is
     // kept per glyph, and each bucket only rasterises it. The same steps as
     // swash's `Render` for `Source::Outline` (embolden, then a bottom-left
@@ -1138,25 +1141,58 @@ fn rasterise(
             gpu: None,
         });
     }
-    // A darkened run on a face with colour outlines asks for the colour glyph
-    // on its own first: the re-centring offset is the whole `Render`'s, and a
-    // COLR glyph is not emboldened.
-    if !scaler.has_color_bitmaps() && (em == 0.0 || !scaler.has_color_outlines()) {
-        return Raster::from(render(
-            &[Source::ColorOutline(0), Source::Outline],
-            scaler,
-            true,
-        ));
-    }
-    if let Some(image) = render(&[Source::ColorOutline(0)], scaler, false) {
-        return Raster::from(Some(image));
-    }
     if scaler.has_color_bitmaps()
         && let Some(g) = color_bitmap_glyph(bitmap_scale, font, spec.size, id as u16)
     {
         return Raster::Mask(g);
     }
-    Raster::from(render(&[Source::Outline], scaler, true))
+    let mut r = Render::new(&[Source::Outline]);
+    r.transform(skew);
+    if em > 0.0 {
+        r.embolden(em).offset(embolden_offset(x, em, spec.skew));
+    } else {
+        r.offset(swash::zeno::Vector::new(x, 0.0));
+    }
+    Raster::from(r.render(scaler, id as u16))
+}
+
+/// Glyph `id` of `spec`'s face as a COLR colour glyph at sub-pixel `x`
+/// ([`super::colr`]); `None` when it has no COLR record, so another source
+/// draws it.
+///
+/// A colour glyph past the COLR painter's limits (`Colr::OverLimit`: a
+/// raster over its pixel cap, or a graph whose layers and clips pass its
+/// byte budget) is [`Raster::Failed`], with no fallback to the base outline
+/// (which is not the glyph's picture): the software painter draws nothing
+/// for it, and [`Looked::Failed`] tells a reader of the atlas that this is
+/// "could not rasterise", never "no ink" ([`Raster::Empty`]).
+fn colr_glyph(spec: &RunSpec<'_>, id: u32, x: f32) -> Option<Raster> {
+    use super::colr::{Colr, ColrSpec, rasterise};
+    let colr = ColrSpec {
+        size: spec.size,
+        coords: spec.coords,
+        skew: spec.skew,
+        x,
+        foreground: spec.foreground,
+    };
+    Some(
+        match rasterise(spec.font.data.as_ref(), spec.font.index, id as u16, &colr) {
+            Colr::NotColour => return None,
+            Colr::Empty => Raster::Empty,
+            Colr::OverLimit => Raster::Failed,
+            Colr::Image(i) => Raster::Mask(GlyphMask {
+                left: i.left,
+                top: i.top,
+                width: i.width,
+                height: i.height,
+                kind: MaskKind::Color {
+                    premultiplied: true,
+                },
+                data: i.data,
+                gpu: None,
+            }),
+        },
+    )
 }
 
 /// The offset a mask emboldened by `em` (px per side) at sub-pixel `x` is
@@ -1193,13 +1229,6 @@ fn rasterise_lcd(
     mode: LcdMode,
 ) -> Raster {
     use swash::scale::{Render, Source};
-    if scaler.has_color_outlines()
-        && let Some(image) = Render::new(&[Source::ColorOutline(0)])
-            .offset(swash::zeno::Vector::new(x, 0.0))
-            .render(scaler, id as u16)
-    {
-        return Raster::from(Some(image));
-    }
     if scaler.has_color_bitmaps()
         && let Some(g) = color_bitmap_glyph(bitmap_scale, font, spec.size, id as u16)
     {
@@ -1386,7 +1415,8 @@ enum Raster {
     Mask(GlyphMask),
     /// An image with no pixels: the glyph is empty (a space).
     Empty,
-    /// No image at all: swash could not render the glyph.
+    /// No image at all: swash could not render the glyph, or a COLR glyph is
+    /// past the COLR painter's limits ([`colr_glyph`]).
     Failed,
 }
 
@@ -1431,201 +1461,6 @@ fn to_mask(image: swash::scale::image::Image) -> Option<GlyphMask> {
     })
 }
 
-/// A colour bitmap glyph (CBDT/CBLC, sbix) at `font_size` (#804), or `None`
-/// when the face has no strike holding `glyph`.
-///
-/// The strike is the smallest whose ppem is at least the font size (shrinking
-/// keeps detail), else the largest. It is decoded at its own size — a scaler
-/// at exactly the strike's ppem, so swash does not resample it — then
-/// premultiplied and only then scaled, by area averaging: swash's own resize
-/// filters straight alpha, which drags the colour of the transparent pixels
-/// (black, in Noto Color Emoji) into every edge.
-pub(crate) fn color_bitmap_glyph(
-    cx: &mut swash::scale::ScaleContext,
-    font: swash::FontRef<'_>,
-    font_size: f32,
-    glyph: u16,
-) -> Option<GlyphMask> {
-    let best = pick_strike(
-        font.color_strikes()
-            .filter(|strike| strike.contains(glyph))
-            .map(|strike| strike.ppem()),
-        font_size,
-    );
-    let ppem = best.filter(|&p| p > 0)?;
-    let mut scaler = cx.builder(font).size(ppem as f32).build();
-    let image = scaler.scale_color_bitmap(glyph, swash::scale::StrikeWith::ExactSize)?;
-    let (sw, sh) = (image.placement.width, image.placement.height);
-    if sw == 0 || sh == 0 || image.content != swash::scale::image::Content::Color {
-        return None;
-    }
-    let scale = font_size / ppem as f32;
-    let dw = ((sw as f32 * scale).round() as u32).max(1);
-    let dh = ((sh as f32 * scale).round() as u32).max(1);
-    let mut data = image.data;
-    data.truncate((sw * sh * 4) as usize);
-    let data = scale_strike(data, sw, sh, dw, dh);
-    Some(GlyphMask {
-        left: (image.placement.left as f32 * scale).round() as i32,
-        top: (image.placement.top as f32 * scale).round() as i32,
-        width: dw,
-        height: dh,
-        kind: MaskKind::Color {
-            premultiplied: true,
-        },
-        data,
-        gpu: None,
-    })
-}
-
-#[inline]
-fn premultiply_channel(c: u8, alpha: u8) -> u8 {
-    ((c as u16 * alpha as u16 + 127) / 255) as u8
-}
-
-/// A strike's straight-alpha RGBA, premultiplied and then scaled from
-/// `sw`x`sh` to `dw`x`dh` (#804). Premultiplying FIRST is the point: the colour
-/// under a transparent pixel is arbitrary, and averaging straight alpha would
-/// blend it into the edge.
-pub(crate) fn scale_strike(mut rgba: Vec<u8>, sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
-    for px in rgba.as_chunks_mut::<4>().0 {
-        let a = px[3];
-        if a < 255 {
-            px[0] = premultiply_channel(px[0], a);
-            px[1] = premultiply_channel(px[1], a);
-            px[2] = premultiply_channel(px[2], a);
-        }
-    }
-    if (dw, dh) == (sw, sh) {
-        rgba
-    } else {
-        resample_area(&rgba, sw, sh, dw, dh)
-    }
-}
-
-/// The strike a colour bitmap glyph is read from, among the `ppems` of the
-/// strikes holding it, for a physical `font_size`: the smallest at least the
-/// font size (shrinking keeps detail), else the largest.
-pub(crate) fn pick_strike(ppems: impl Iterator<Item = u16>, font_size: f32) -> Option<u16> {
-    let mut best: Option<u16> = None;
-    for ppem in ppems {
-        best = Some(match best {
-            None => ppem,
-            Some(b) if (b as f32) < font_size => b.max(ppem),
-            Some(b) if (ppem as f32) >= font_size => b.min(ppem),
-            Some(b) => b,
-        });
-    }
-    best
-}
-
-/// Resize premultiplied RGBA from `sw`x`sh` to `dw`x`dh` by area averaging:
-/// each output pixel is the mean of the source area it covers (fractional
-/// pixels weighted by how much of them it covers). Separable: rows, then
-/// columns.
-pub(crate) fn resample_area(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
-    // The source spans `[lo, hi)` of one axis that output pixel `i` covers,
-    // as (index, weight) pairs summing to 1.
-    fn taps(n_src: u32, n_dst: u32) -> Vec<Vec<(usize, f32)>> {
-        let step = n_src as f32 / n_dst as f32;
-        (0..n_dst)
-            .map(|i| {
-                let (lo, hi) = (i as f32 * step, (i as f32 + 1.0) * step);
-                let mut out = Vec::new();
-                let mut j = lo.floor() as u32;
-                while (j as f32) < hi && j < n_src {
-                    let w = (hi.min(j as f32 + 1.0) - lo.max(j as f32)).max(0.0);
-                    if w > 0.0 {
-                        out.push((j as usize, w / step));
-                    }
-                    j += 1;
-                }
-                out
-            })
-            .collect()
-    }
-    let (sw_u, dw_u) = (sw as usize, dw as usize);
-    let xt = taps(sw, dw);
-    let yt = taps(sh, dh);
-    // Rows: sh x dw, as f32.
-    let mut mid = vec![0f32; sh as usize * dw_u * 4];
-    for y in 0..sh as usize {
-        for (x, t) in xt.iter().enumerate() {
-            for &(j, w) in t {
-                let s = (y * sw_u + j) * 4;
-                let d = (y * dw_u + x) * 4;
-                for c in 0..4 {
-                    mid[d + c] += src[s + c] as f32 * w;
-                }
-            }
-        }
-    }
-    let mut out = vec![0u8; dh as usize * dw_u * 4];
-    for (y, t) in yt.iter().enumerate() {
-        for x in 0..dw_u {
-            let mut acc = [0f32; 4];
-            for &(j, w) in t {
-                let s = (j * dw_u + x) * 4;
-                for c in 0..4 {
-                    acc[c] += mid[s + c] * w;
-                }
-            }
-            let d = (y * dw_u + x) * 4;
-            let a = acc[3].round().clamp(0.0, 255.0);
-            out[d + 3] = a as u8;
-            for c in 0..3 {
-                // A premultiplied channel never exceeds its alpha.
-                out[d + c] = acc[c].round().clamp(0.0, a) as u8;
-            }
-        }
-    }
-    out
-}
-
-/// #804: a colour bitmap strike is premultiplied before it is scaled, so the
-/// colour under a transparent pixel never reaches the scaled edge, and the
-/// area filter weighs each source pixel by how much of it an output covers.
-#[cfg(test)]
-mod strike_scale_tests {
-    use super::{pick_strike, resample_area, scale_strike};
-
-    /// The smallest strike at least the physical size, else the largest —
-    /// in any table order (the bundled face has one strike, so only this
-    /// pins the choice).
-    #[test]
-    fn the_strike_is_the_smallest_at_least_the_size_else_the_largest() {
-        let strikes = [64u16, 160, 20, 109, 32];
-        let pick = |size: f32| pick_strike(strikes.iter().copied(), size);
-        assert_eq!(pick(16.0), Some(20));
-        assert_eq!(pick(32.0), Some(32));
-        assert_eq!(pick(40.0), Some(64));
-        assert_eq!(pick(100.0), Some(109));
-        assert_eq!(pick(120.0), Some(160));
-        assert_eq!(pick(400.0), Some(160));
-        assert_eq!(pick_strike(std::iter::empty(), 16.0), None);
-    }
-
-    /// Opaque green beside a transparent pixel whose (arbitrary) straight
-    /// colour is red, halved: the result is green at half alpha. Scaled
-    /// straight, half the red would bleed in.
-    #[test]
-    fn transparent_colour_does_not_bleed_into_the_edge() {
-        let src = vec![0, 255, 0, 255, 255, 0, 0, 0];
-        assert_eq!(scale_strike(src, 2, 1, 1, 1), vec![0, 128, 0, 128]);
-    }
-
-    /// A 3-to-2 shrink: the middle source pixel is split half and half
-    /// between the two outputs (off the 2:1 fixed point where every source
-    /// pixel goes whole to one output).
-    #[test]
-    fn a_fractional_shrink_splits_the_shared_pixel() {
-        let px = |v: u8| [v, v, v, 255];
-        let src: Vec<u8> = [px(0), px(150), px(255)].concat();
-        // out0 = (0 + 150/2) / 1.5 = 50; out1 = (150/2 + 255) / 1.5 = 220.
-        assert_eq!(resample_area(&src, 3, 1, 2, 1), [px(50), px(220)].concat());
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1645,6 +1480,7 @@ mod tests {
 
     fn spec(f: &FontData, size: f32) -> RunSpec<'_> {
         RunSpec {
+            foreground: [0; 3],
             font: f,
             size,
             hint: true,
@@ -2213,6 +2049,7 @@ mod tests {
         let f = font(INTER);
         let mut churn = SizeChurn::default();
         let run = |size: f32| RunSpec {
+            foreground: [0; 3],
             font: &f,
             size,
             hint: true,
@@ -2274,6 +2111,7 @@ mod tests {
             (13.0, 0.0, false),
         ] {
             let s = RunSpec {
+                foreground: [0; 3],
                 font: &f,
                 size,
                 hint,
@@ -2320,6 +2158,7 @@ mod tests {
         let mut masks = Vec::new();
         for (embolden, synthetic_bold, skew) in runs {
             let s = RunSpec {
+                foreground: [0; 3],
                 font: &f,
                 size: 13.0,
                 hint: true,
@@ -2400,6 +2239,7 @@ mod kept_outline_tests {
             (6.0 / 64.0, 0.27, 0.25, lcd(SubpixelOrder::VBgr)),
         ]) {
             let spec = RunSpec {
+                foreground: [0; 3],
                 font: &f,
                 size: 13.0,
                 hint: true,

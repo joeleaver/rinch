@@ -2028,6 +2028,9 @@ impl Painter for TinySkiaPainter {
             } else {
                 None
             },
+            // A COLR glyph's foreground layers (#3151); the alpha is the
+            // blit's.
+            foreground: [rgba[0], rgba[1], rgba[2]],
         };
         let mut keys = std::mem::take(&mut self.glyph_keys);
         keys.clear();
