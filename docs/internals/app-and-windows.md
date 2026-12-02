@@ -2919,8 +2919,8 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`96069281776729611b5a9d222ce27a3c50da3634`, joeleaver/vello-fork#15's glyph
-sources (#3148) on branch `rinch-patch` at `b800513d`: joeleaver/vello-fork#11's
+(`867255c7769bec6c43cf4c8eda177edada43cb94`, the merge of joeleaver/vello-fork#15's
+glyph sources (#3148) into branch `rinch-patch` at `b800513d`: joeleaver/vello-fork#11's
 bilinear taps (#2528) merged with #13's bump reports and #14, over #10, #9 and #8):
 the vello `v0.11.0` tag plus the image atlas below, **Bump buffers**, the **Blend
 stack**, **Tinted alpha-mask images**, **Subpixel (LCD) mask images**, **Shaders
