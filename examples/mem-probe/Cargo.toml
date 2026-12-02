@@ -1,0 +1,19 @@
+[package]
+name = "mem-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Measures rinch's memory while it draws: heap, RSS and the allocator's retained memory per scene step"
+
+[dependencies]
+rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme"] }
+ui-zoo = { path = "../ui-zoo", features = ["desktop"] }
+libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+dhat = { version = "0.3", optional = true }
+
+[features]
+# Heap attribution: dhat's allocator in place of the counting one; writes
+# dhat-heap.json (open with dh_view.html, or `scripts/dhat-top.py`).
+dhat-heap = ["dep:dhat"]
