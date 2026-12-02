@@ -1049,6 +1049,10 @@ impl Kept<'_> {
 /// as colour, else the outline as coverage (subpixel coverage for an LCD
 /// run, [`lcd_mask`]). The order is swash's own, as the software painter has
 /// always asked (#804).
+///
+/// `inkless_chars` (#3148) mirrors which source this draws a glyph from
+/// (`crate::ink::painters`, "The software painter": COLRv0 only, a colour
+/// strike only in PNG or 32-bit, else the outline). Change one, change both.
 fn rasterise(
     scaler: &mut swash::scale::Scaler<'_>,
     bitmap_scale: &mut swash::scale::ScaleContext,
@@ -1440,6 +1444,10 @@ fn to_mask(image: swash::scale::image::Image) -> Option<GlyphMask> {
 /// premultiplied and only then scaled, by area averaging: swash's own resize
 /// filters straight alpha, which drags the colour of the transparent pixels
 /// (black, in Noto Color Emoji) into every edge.
+///
+/// A mask-format strike gives `None` here, and the caller draws the outline:
+/// `inkless_chars` (#3148, `crate::ink::painters`) counts on that, and on
+/// which tables this reads. Change one, change both.
 pub(crate) fn color_bitmap_glyph(
     cx: &mut swash::scale::ScaleContext,
     font: swash::FontRef<'_>,

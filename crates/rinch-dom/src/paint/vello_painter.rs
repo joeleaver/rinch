@@ -576,7 +576,8 @@ impl VelloPainter {
         };
         // A colour face is Vello's to draw (COLR, bitmaps): not rasterised
         // here just to be thrown away. A run whose size is animating draws
-        // as outlines until it settles.
+        // as outlines until it settles. `inkless_chars` (#3148,
+        // `crate::ink::painters`) mirrors which faces go where: change both.
         if self.atlas.borrow_mut().face_has_color(font) || self.churn.animating(&spec) {
             return false;
         }

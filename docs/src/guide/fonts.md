@@ -326,6 +326,11 @@ fn rule_is_visible(rule_field: &NodeHandle, proposed: &str) -> bool {
   too, so filter out the ones your field allows.
 - **What counts as ink:** an outline with a non-empty box, or a colour
   glyph (COLR) or colour bitmap (CBDT, sbix) that paints something visible.
+  A character counts as inked only if every renderer in your build draws it
+  with ink. The software renderer, on every desktop build, reads COLRv0 colour
+  glyphs only, so a COLRv1-only glyph whose plain outline is empty is
+  reported. A colour bitmap must be visible in every size the font stores,
+  because which size gets drawn depends on the window's scale.
 - **Which stack to pass.** Use `NodeHandle::computed_font_family()` on the
   element that shows the text, such as a `TextInput`'s `<input>`. It returns
   that element's computed `font-family`: the theme's `--rinch-font-family` as
@@ -335,6 +340,8 @@ fn rule_is_visible(rule_field: &NodeHandle, proposed: &str) -> bool {
   proposal arrives over a socket. Calls take turns on one shared font context,
   never a window's. The faces of every live app or window in the process
   count. A face registered since the last call is picked up on the next one.
+  If live apps have different `font_defaults`, the most recently made one's
+  apply; a dropped app's never do.
 - **Not on the web.** The browser picks the faces there, and a page can't read
   its glyphs. `inkless_chars` exists on desktop, Android and embed builds.
 

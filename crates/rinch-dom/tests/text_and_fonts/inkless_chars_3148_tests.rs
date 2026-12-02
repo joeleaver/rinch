@@ -8,8 +8,16 @@
 //! Test Boxed" a boxed one; both draw `A` and `B` as boxes and U+1D159, U+0301
 //! and `x` as empty glyphs, and carry COLRv0 glyphs at U+E000 (a box layer),
 //! U+E001 (an empty layer over a boxed outline) and U+E002 (a box layer in a
-//! transparent palette colour over a boxed outline). The colour-bitmap face is
-//! a one-glyph CBDT subset of Noto Color Emoji (U+1F600).
+//! transparent palette colour over a boxed outline), and COLRv1-only glyphs at
+//! U+E003 (an opaque box over an empty base outline) and U+E004 (the same over
+//! a boxed one). "Rinch Ink Test Cbdt" and "Rinch Ink Test Sbix" hold bitmap
+//! glyphs whose ink differs between strikes and formats (U+E010 to U+E015,
+//! U+E020 to U+E022; the script lists each). The emoji face is a one-glyph
+//! CBDT subset of Noto Color Emoji (U+1F600).
+//!
+//! What each painter draws a glyph from, and so what these pin, is
+//! `rinch_dom::ink::painters`: a glyph is inked only if Vello and the
+//! software painter (on in these tests' default features) both draw ink.
 
 use std::ops::Range;
 
@@ -19,17 +27,21 @@ use rinch_dom::ink::inkless_chars;
 
 const INK: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTest.ttf");
 const BOXED: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestBoxed.ttf");
+const CBDT: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestCbdt.ttf");
+const SBIX: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestSbix.ttf");
 const EMOJI: &[u8] = include_bytes!("../../assets/fonts/NotoColorEmoji-U1F600.ttf");
 
 const STACK: &str = "'Rinch Ink Test'";
 const BOXED_STACK: &str = "'Rinch Ink Test Boxed'";
+const CBDT_STACK: &str = "'Rinch Ink Test Cbdt'";
+const SBIX_STACK: &str = "'Rinch Ink Test Sbix'";
 
 /// A document's kind of context (the system fonts, the generic repair, the
 /// defaults) with the fixture faces registered by their own family names.
 fn context() -> parley::FontContext {
     use parley::fontique::Blob;
     let mut font_cx = rinch_dom::fonts::new_font_context();
-    for face in [INK, BOXED, EMOJI] {
+    for face in [INK, BOXED, CBDT, SBIX, EMOJI] {
         let families = font_cx
             .collection
             .register_fonts(Blob::new(std::sync::Arc::new(face)), None);
@@ -121,6 +133,68 @@ fn a_colr_glyph_is_judged_by_its_layers() {
     assert_eq!(inkless("\u{E000}", STACK), Vec::<Range<usize>>::new());
     assert_eq!(inkless("\u{E001}", STACK), vec![0..3]);
     assert_eq!(inkless("\u{E002}", STACK), vec![0..3]);
+}
+
+/// A COLRv1-only glyph is drawn by Vello from its v1 paint and by the
+/// software painter (swash, which reads COLRv0 only) from its base outline,
+/// so its ink needs both. Over an empty base outline it is blank in every
+/// desktop build's software painter; over a boxed one both painters draw ink.
+/// A COLRv0 glyph is drawn from its layers by both.
+#[test]
+fn a_colrv1_glyph_is_inked_only_where_the_software_painter_draws_ink_too() {
+    let mut font_cx = context();
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E003}", STACK),
+        vec![0..3],
+        "COLRv1 paint over an empty base outline"
+    );
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E004}", STACK),
+        Vec::<Range<usize>>::new(),
+        "COLRv1 paint over a boxed base outline"
+    );
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E000}", STACK),
+        Vec::<Range<usize>>::new(),
+        "COLRv0 layer"
+    );
+}
+
+/// The strike a painter draws a bitmap glyph from depends on the device size,
+/// which a query does not know, so a glyph is inked only if every strike
+/// holding it is: blank in one strike (U+E011 at 64 ppem) is blank. A bitmap
+/// with no opaque pixel (U+E012) is blank in every one.
+#[test]
+fn a_cbdt_glyph_needs_ink_in_every_strike() {
+    let mut font_cx = context();
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E010}\u{E011}\u{E012}", CBDT_STACK),
+        vec![3..6, 6..9]
+    );
+}
+
+/// A mask-format CBDT strike: Vello draws the mask in the text colour, and
+/// the software painter rejects it and draws the outline. Ink in the mask
+/// over an empty outline (U+E013) is blank there; over a boxed outline
+/// (U+E014) both draw ink; an all-zero mask over a boxed outline (U+E015) is
+/// blank in Vello.
+#[test]
+fn a_mask_strike_is_judged_as_each_painter_draws_it() {
+    let mut font_cx = context();
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E013}\u{E014}\u{E015}", CBDT_STACK),
+        vec![0..3, 6..9]
+    );
+}
+
+/// `sbix`, as CBDT: every strike holding the glyph must have ink.
+#[test]
+fn an_sbix_glyph_needs_ink_in_every_strike() {
+    let mut font_cx = context();
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E020}\u{E021}\u{E022}", SBIX_STACK),
+        vec![3..6, 6..9]
+    );
 }
 
 /// A CBDT emoji has no outline at all; its bitmap is its ink.

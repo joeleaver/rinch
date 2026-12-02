@@ -2,17 +2,19 @@
 //! ink (#3148).
 
 use std::ops::Range;
-use std::sync::Mutex;
 
 use super::FontDefaults;
-use super::registry::AppFonts;
+use super::registry::{FontRegistry, REGISTRY};
 
 /// The byte ranges of the characters in `text` that, laid out under the CSS
 /// `font_family` stack as an inline formatting context lays it out, are drawn
-/// with no ink: their glyph in the face chosen for their cluster has an empty
-/// outline and no colour or bitmap glyph with content (`.notdef` included,
-/// when that face's `.notdef` is empty). One range per such character, in
-/// text order; empty when every character draws ink.
+/// with no ink by some painter of this build: their glyph in the face chosen
+/// for their cluster, drawn from the source that painter draws it from (a
+/// colour glyph, a bitmap strike, the outline), shows nothing (`.notdef`
+/// included, when that face's `.notdef` is empty). A character is inked only
+/// if every painter that can draw it draws ink: the software painter on every
+/// desktop build, which reads COLRv0 only, and Vello. One range per such
+/// character, in text order; empty when every character draws ink.
 ///
 /// The question an app asks before it shows a value for a person to approve
 /// (a mail rule an agent proposes, a name, a URL): a value whose characters
@@ -65,7 +67,9 @@ use super::registry::AppFonts;
 /// own, built from the process's list of the app's faces and shared by every
 /// caller (one at a time), never in a document's. Off the UI thread it
 /// adopts the app's [`FontDefaults`] for the call and puts the thread's own
-/// back afterwards. A face registered or an app dropped since the last call,
+/// back afterwards: those of the most recently made live app, when several
+/// with different defaults are live, and the calling thread's own when none
+/// is. A face registered or an app dropped since the last call,
 /// or a refreshed system-font scan
 /// ([`refresh_system_fonts`](super::refresh_system_fonts)), rebuilds that
 /// context on the next call (a clone of the shared system-font scan plus the
@@ -74,13 +78,20 @@ use super::registry::AppFonts;
 /// On the web there is no such function: the browser chooses the faces, and
 /// its glyphs are not readable from the page.
 pub fn inkless_chars(text: &str, font_family: &str) -> Vec<Range<usize>> {
+    inkless_chars_in(&REGISTRY, text, font_family)
+}
+
+/// [`inkless_chars`] with the faces and defaults of `registry`, in its
+/// context.
+fn inkless_chars_in(registry: &FontRegistry, text: &str, font_family: &str) -> Vec<Range<usize>> {
     if text.is_empty() {
         return Vec::new();
     }
-    let mut cached = CONTEXT
+    let mut cached = registry
+        .context
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let snapshot = AppFonts::snapshot();
+    let snapshot = registry.snapshot();
     let defaults = snapshot
         .defaults
         .clone()
@@ -108,25 +119,14 @@ pub fn inkless_chars(text: &str, font_family: &str) -> Vec<Range<usize>> {
     rinch_dom::ink::inkless_chars(&mut cached.font_cx, text, font_family)
 }
 
-/// Drop the context [`inkless_chars`] answers in, and with it the app's
-/// faces it holds: called when an app's faces leave the list, so owned bytes
-/// live no longer than their app (#2101). The next call builds it again.
-pub(super) fn forget_context() {
-    CONTEXT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
-}
-
-/// The context [`inkless_chars`] answers in, and what it was built from.
-struct Cached {
+/// The context [`inkless_chars`] answers in, and what it was built from
+/// (a [`FontRegistry`] holds it).
+pub(super) struct Cached {
     generation: u64,
     system: u64,
     defaults: FontDefaults,
     font_cx: parley::FontContext,
 }
-
-static CONTEXT: Mutex<Option<Cached>> = Mutex::new(None);
 
 /// The app's [`FontDefaults`] on this thread for as long as this lives, and
 /// the thread's own back afterwards. Nothing changes where they are already

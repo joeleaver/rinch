@@ -6,11 +6,13 @@
 //! answers in — gets the app's faces through [`PendingFont::register_on`], so
 //! they cannot resolve a stack differently.
 //!
-//! The process also keeps a list of every face a live app holds
-//! ([`AppFontList`]), for [`inkless_chars`], which answers with "the app's
-//! fonts" without a document: an app's list joins it when the app registers a
-//! face and leaves it when the app is dropped, so owned bytes still live no
-//! longer than the app that registered them (#2101).
+//! The process also keeps a [`FontRegistry`] of every face a live app holds
+//! and of each live app's [`FontDefaults`], for [`inkless_chars`], which
+//! answers with "the app's fonts" without a document: an app's faces join it
+//! when the app registers them ([`AppFontList`]) and leave, with its
+//! defaults, when the app is dropped, so owned bytes still live no longer than
+//! the app that registered them (#2101) and a dropped app's defaults never
+//! answer.
 //!
 //! [`inkless_chars`]: super::inkless_chars
 
@@ -97,35 +99,44 @@ impl PendingFont {
     }
 }
 
-/// The faces one app registered, in order, and its place in the process's
-/// list of them ([`AppFonts::snapshot`]): pushing a face here adds it there,
-/// and dropping the list (with its app) takes the app's faces out.
+/// The faces one app registered, in order, and the app's place in a
+/// [`FontRegistry`] (the process's, [`REGISTRY`]): made, it records the app's
+/// [`FontDefaults`] there; pushing a face here adds it there; dropping the
+/// list (with its app) takes both out.
 pub(crate) struct AppFontList {
     id: u64,
     fonts: Vec<PendingFont>,
+    registry: &'static FontRegistry,
 }
 
 impl AppFontList {
-    /// An empty list, for an app made on this thread. Records this thread's
-    /// [`FontDefaults`] as the app's: an app is made after they are set
-    /// (`App::font_defaults`, or an embedder's
+    /// An empty list, for an app made on this thread, in the process's
+    /// registry. Records this thread's [`FontDefaults`] as the app's: an app
+    /// is made after they are set (`App::font_defaults`, or an embedder's
     /// [`set_font_defaults`](super::set_font_defaults)), on the thread that
     /// lays its text out.
     pub(crate) fn new() -> Self {
+        Self::new_in(&REGISTRY)
+    }
+
+    /// [`new`](Self::new), in `registry`.
+    pub(crate) fn new_in(registry: &'static FontRegistry) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut fonts = lock();
-        fonts.defaults = Some(rinch_dom::fonts::font_defaults());
-        fonts.generation += 1;
+        registry
+            .lock()
+            .defaults
+            .push((id, rinch_dom::fonts::font_defaults()));
         Self {
             id,
             fonts: Vec::new(),
+            registry,
         }
     }
 
-    /// Append `font`, here and to the process's list.
+    /// Append `font`, here and to the registry.
     pub(crate) fn push(&mut self, font: PendingFont) {
-        let mut fonts = lock();
+        let mut fonts = self.registry.lock();
         fonts.entries.push((self.id, font.clone()));
         fonts.generation += 1;
         self.fonts.push(font);
@@ -134,17 +145,22 @@ impl AppFontList {
 
 impl Drop for AppFontList {
     fn drop(&mut self) {
-        if self.fonts.is_empty() {
-            return;
-        }
+        let had_fonts = !self.fonts.is_empty();
         {
-            let mut fonts = lock();
-            fonts.entries.retain(|(id, _)| *id != self.id);
-            fonts.generation += 1;
+            let mut fonts = self.registry.lock();
+            fonts.defaults.retain(|(id, _)| *id != self.id);
+            if had_fonts {
+                fonts.entries.retain(|(id, _)| *id != self.id);
+                fonts.generation += 1;
+            }
         }
-        // After the list's lock is released: `inkless_chars` takes the
-        // context's lock and then the list's.
-        super::ink::forget_context();
+        // After the registry's lock is released: `inkless_chars` takes the
+        // context's lock and then the registry's. The context compares the
+        // defaults it was built with on every call, so only faces leaving
+        // need it dropped.
+        if had_fonts {
+            self.registry.forget_context();
+        }
     }
 }
 
@@ -163,30 +179,59 @@ impl<'a> IntoIterator for &'a AppFontList {
     }
 }
 
-/// Every face a live app holds, and the defaults its apps were made with.
-pub(crate) struct AppFonts {
+/// Every live app's faces and [`FontDefaults`], and the font context
+/// [`inkless_chars`] answers in. The process has one, [`REGISTRY`]; a test
+/// makes its own.
+///
+/// [`inkless_chars`]: super::inkless_chars
+pub(crate) struct FontRegistry {
+    fonts: Mutex<AppFonts>,
+    /// Built from a [`snapshot`](Self::snapshot) of `fonts`. Lock order: this,
+    /// then `fonts`.
+    pub(super) context: Mutex<Option<super::ink::Cached>>,
+}
+
+/// The process's registry: every app's [`AppFontList::new`] joins it.
+pub(crate) static REGISTRY: FontRegistry = FontRegistry::new();
+
+/// The faces and defaults of a [`FontRegistry`].
+struct AppFonts {
     /// `(app, face)`, in registration order across apps.
     entries: Vec<(u64, PendingFont)>,
-    /// The [`FontDefaults`] of the thread the last app was made on.
-    defaults: Option<FontDefaults>,
-    /// Bumped on every change, so a context built from a snapshot knows it is
-    /// stale.
+    /// `(app, the defaults of the thread it was made on)`, for every live
+    /// app, in the order the apps were made.
+    defaults: Vec<(u64, FontDefaults)>,
+    /// Bumped whenever `entries` changes, so a context built from a snapshot
+    /// knows it is stale.
     generation: u64,
 }
 
 /// What a font context answering for "the app" is built from: the faces of
 /// every live app, each distinct face once (in its first registration's
-/// place), and the defaults.
+/// place), and the defaults of the most recently made live app (none when no
+/// app is live).
 pub(crate) struct AppFontsSnapshot {
     pub(crate) fonts: Vec<PendingFont>,
     pub(crate) defaults: Option<FontDefaults>,
     pub(crate) generation: u64,
 }
 
-impl AppFonts {
-    /// The list as it stands; see [`AppFontsSnapshot`].
-    pub(crate) fn snapshot() -> AppFontsSnapshot {
-        let state = lock();
+impl FontRegistry {
+    /// An empty registry.
+    pub(crate) const fn new() -> Self {
+        Self {
+            fonts: Mutex::new(AppFonts {
+                entries: Vec::new(),
+                defaults: Vec::new(),
+                generation: 0,
+            }),
+            context: Mutex::new(None),
+        }
+    }
+
+    /// The registry as it stands; see [`AppFontsSnapshot`].
+    pub(crate) fn snapshot(&self) -> AppFontsSnapshot {
+        let state = self.lock();
         let mut fonts: Vec<PendingFont> = Vec::new();
         for (_, font) in &state.entries {
             if !fonts.iter().any(|f| f.is_same(font)) {
@@ -195,23 +240,28 @@ impl AppFonts {
         }
         AppFontsSnapshot {
             fonts,
-            defaults: state.defaults.clone(),
+            defaults: state.defaults.last().map(|(_, d)| d.clone()),
             generation: state.generation,
         }
     }
-}
 
-static APP_FONTS: Mutex<AppFonts> = Mutex::new(AppFonts {
-    entries: Vec::new(),
-    defaults: None,
-    generation: 0,
-});
+    /// Drop the context [`inkless_chars`](super::inkless_chars) answers in,
+    /// and with it the app faces it holds: called when an app's faces leave,
+    /// so owned bytes live no longer than their app (#2101). The next call
+    /// builds it again.
+    fn forget_context(&self) {
+        self.context
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
 
-/// The process's list, whatever a panic elsewhere left in it: every write to
-/// it is a single push, retain or assignment, so a poisoned lock still holds
-/// a whole list.
-fn lock() -> std::sync::MutexGuard<'static, AppFonts> {
-    APP_FONTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// The faces and defaults, whatever a panic elsewhere left in them: every
+    /// write is a single push, retain or increment, so a poisoned lock still
+    /// holds whole lists.
+    fn lock(&self) -> std::sync::MutexGuard<'_, AppFonts> {
+        self.fonts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }

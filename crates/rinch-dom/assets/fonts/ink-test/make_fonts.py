@@ -1,10 +1,14 @@
-"""Build the two fixture faces of the ink tests (#3148).
+"""Build the fixture faces of the ink tests (#3148).
 
     uv run --no-project --with fonttools==4.67.0 python -I make_fonts.py
 
-Writes `RinchInkTest.ttf` and `RinchInkTestBoxed.ttf` next to this file.
-They are generated rather than subset from a real font, so every glyph's ink
-is known by construction and no host font can stand in for one:
+Writes `RinchInkTest.ttf`, `RinchInkTestBoxed.ttf`, `RinchInkTestCbdt.ttf`
+and `RinchInkTestSbix.ttf` next to this file. They are generated rather than
+subset from a real font, so every glyph's ink is known by construction and no
+host font can stand in for one.
+
+"Rinch Ink Test" and "Rinch Ink Test Boxed" (a version 1 COLR table, holding
+v0 base glyph records beside the v1 ones):
 
 - `.notdef`: empty in "Rinch Ink Test", a box in "Rinch Ink Test Boxed".
 - `A`, `B`: a box (ink).
@@ -18,13 +22,54 @@ is known by construction and no host font can stand in for one:
   a box, which a renderer does not draw, as the colour glyph wins.
 - U+E002: a COLRv0 glyph whose layer is a box painted in a fully
   transparent palette colour (no ink); its own outline is a box.
+- U+E003: a COLRv1-only glyph (no v0 record) painting a box in an opaque
+  colour, over an EMPTY base outline. Vello draws the v1 paint (ink); the
+  software painter's swash reads COLRv0 only and draws the empty base outline
+  (no ink).
+- U+E004: the same COLRv1 paint over a boxed base outline (ink in both).
 - space: empty.
+
+"Rinch Ink Test Cbdt" (CBDT/CBLC; a bitmap glyph's outline is EMPTY unless
+it says otherwise). Two 32-bit strikes of PNGs, at 16 and 64 ppem:
+
+- U+E010: an opaque PNG in both strikes (ink).
+- U+E011: an opaque PNG at 16 ppem, a fully transparent one at 64 (no ink at
+  64; which strike a painter takes depends on the size it draws at).
+- U+E012: a fully transparent PNG in both strikes (no ink).
+
+and an 8-bit strike at 20 ppem of byte-aligned masks (image format 1), a
+format Vello draws in the text colour and swash's colour path rejects:
+
+- U+E013: an opaque mask over an empty outline (Vello draws ink; the
+  software painter falls back to the empty outline, no ink).
+- U+E014: an opaque mask over a boxed outline (ink in both).
+- U+E015: an all-zero mask over a boxed outline (Vello draws no ink).
+
+"Rinch Ink Test Sbix" (sbix PNGs at 16 and 64 ppem; every outline empty):
+
+- U+E020: an opaque PNG in both strikes (ink).
+- U+E021: opaque at 16 ppem, fully transparent at 64 (no ink at 64).
+- U+E022: fully transparent in both (no ink).
 """
 
 import os
+import struct
+import zlib
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import newTable
+from fontTools.ttLib.tables import otTables as ot
+from fontTools.ttLib.tables.BitmapGlyphMetrics import SmallGlyphMetrics
+from fontTools.ttLib.tables.C_B_D_T_ import cbdt_bitmap_format_17
+from fontTools.ttLib.tables.E_B_D_T_ import ebdt_bitmap_format_1
+from fontTools.ttLib.tables.E_B_L_C_ import (
+    SbitLineMetrics,
+    Strike,
+    eblc_index_sub_table_1,
+)
+from fontTools.ttLib.tables.sbixGlyph import Glyph as SbixGlyph
+from fontTools.ttLib.tables.sbixStrike import Strike as SbixStrike
 
 
 def box(pen):
@@ -42,38 +87,176 @@ def glyph(draw=None):
     return pen.glyph()
 
 
-def build(path, family, notdef_inked):
-    order = [
-        ".notdef", "space", "A", "B", "x", "acutecomb", "nullnotehead",
-        "colorbox", "colorblank", "colorclear", "layerbox", "layerblank",
-    ]
-    fb = FontBuilder(1000, isTTF=True)
+def common_tables(fb, family, order, cmap, inked, metrics=None):
+    """The tables every face shares: outlines (`inked` drawn as a box, the
+    rest empty), metrics and names."""
     fb.setupGlyphOrder(order)
-    fb.setupCharacterMap({
-        0x20: "space", 0x41: "A", 0x42: "B", 0x78: "x",
-        0x301: "acutecomb", 0x1D159: "nullnotehead",
-        0xE000: "colorbox", 0xE001: "colorblank", 0xE002: "colorclear",
-    })
-    inked = {"A", "B", "colorbox", "colorblank", "colorclear", "layerbox"}
-    if notdef_inked:
-        inked.add(".notdef")
+    fb.setupCharacterMap(cmap)
     fb.setupGlyf({name: glyph(box if name in inked else None) for name in order})
-    metrics = {name: (600, 50) for name in order}
-    metrics["acutecomb"] = (0, 0)
-    fb.setupHorizontalMetrics(metrics)
+    fb.setupHorizontalMetrics(metrics or {name: (600, 50) for name in order})
     fb.setupHorizontalHeader(ascent=800, descent=-200)
     fb.setupNameTable({"familyName": family, "styleName": "Regular"})
     fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200)
     fb.setupPost()
+    # Fixed timestamps, so a rerun writes the same bytes.
+    fb.updateHead(created=0, modified=0)
+    fb.font.recalcTimestamp = False
+
+
+def build(path, family, notdef_inked):
+    order = [
+        ".notdef", "space", "A", "B", "x", "acutecomb", "nullnotehead",
+        "colorbox", "colorblank", "colorclear", "layerbox", "layerblank",
+        "colrv1blank", "colrv1boxed",
+    ]
+    inked = {
+        "A", "B", "colorbox", "colorblank", "colorclear", "layerbox",
+        "colrv1boxed",
+    }
+    if notdef_inked:
+        inked.add(".notdef")
+    metrics = {name: (600, 50) for name in order}
+    metrics["acutecomb"] = (0, 0)
+    fb = FontBuilder(1000, isTTF=True)
+    common_tables(fb, family, order, {
+        0x20: "space", 0x41: "A", 0x42: "B", 0x78: "x",
+        0x301: "acutecomb", 0x1D159: "nullnotehead",
+        0xE000: "colorbox", 0xE001: "colorblank", 0xE002: "colorclear",
+        0xE003: "colrv1blank", 0xE004: "colrv1boxed",
+    }, inked, metrics)
     fb.setupCPAL([[(1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 0.0)]])
+    opaque_box = {
+        "Format": ot.PaintFormat.PaintGlyph,
+        "Paint": {"Format": ot.PaintFormat.PaintSolid, "PaletteIndex": 0, "Alpha": 1.0},
+        "Glyph": "layerbox",
+    }
     fb.setupCOLR({
         "colorbox": [("layerbox", 0)],
         "colorblank": [("layerblank", 0)],
         "colorclear": [("layerbox", 1)],
-    }, version=0)
+        "colrv1blank": opaque_box,
+        "colrv1boxed": opaque_box,
+    })
+    fb.save(path)
+
+
+def png(size, alpha):
+    """A square RGBA PNG of one colour: red at `alpha`."""
+    row = b"\x00" + bytes([255, 0, 0, alpha]) * size
+
+    def chunk(kind, data):
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(row * size, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def line_metrics(ppem):
+    m = SbitLineMetrics()
+    m.ascender, m.descender, m.widthMax = ppem, 0, ppem
+    m.caretSlopeNumerator, m.caretSlopeDenominator, m.caretOffset = 1, 0, 0
+    m.minOriginSB, m.minAdvanceSB, m.maxBeforeBL, m.minAfterBL = 0, 0, 0, 0
+    m.pad1, m.pad2 = 0, 0
+    return m
+
+
+def small_metrics(size):
+    m = SmallGlyphMetrics()
+    m.height, m.width, m.BearingX, m.BearingY, m.Advance = size, size, 0, size, size
+    return m
+
+
+def cbdt_strike(font, ppem, bit_depth, image_format, bitmaps):
+    """One CBLC strike of `bitmaps` (glyph name to bitmap) in one index
+    subtable of `image_format`, and its CBDT glyphs."""
+    strike = Strike()
+    size = strike.bitmapSizeTable
+    size.colorRef = 0
+    size.hori, size.vert = line_metrics(ppem), line_metrics(ppem)
+    size.ppemX = size.ppemY = ppem
+    size.bitDepth = bit_depth
+    size.flags = 1
+    sub = eblc_index_sub_table_1(None, font)
+    sub.indexFormat, sub.imageFormat = 1, image_format
+    sub.names = sorted(bitmaps, key=font.getGlyphID)
+    strike.indexSubTables = [sub]
+    return strike, bitmaps
+
+
+def png_glyph(font, size, alpha):
+    g = cbdt_bitmap_format_17(None, font)
+    g.metrics, g.imageData = small_metrics(size), png(size, alpha)
+    return g
+
+
+def mask_glyph(font, size, value):
+    g = ebdt_bitmap_format_1(None, font)
+    g.metrics, g.imageData = small_metrics(size), bytes([value]) * (size * size)
+    return g
+
+
+def build_cbdt(path):
+    order = [
+        ".notdef", "space", "cbink", "cbhalf", "cbclear",
+        "cbmask", "cbmaskboxed", "cbmaskclear",
+    ]
+    fb = FontBuilder(1000, isTTF=True)
+    common_tables(fb, "Rinch Ink Test Cbdt", order, {
+        0x20: "space", 0xE010: "cbink", 0xE011: "cbhalf", 0xE012: "cbclear",
+        0xE013: "cbmask", 0xE014: "cbmaskboxed", 0xE015: "cbmaskclear",
+    }, {"cbmaskboxed", "cbmaskclear"})
+    font = fb.font
+    strikes = [
+        cbdt_strike(font, 16, 32, 17, {
+            "cbink": png_glyph(font, 16, 255),
+            "cbhalf": png_glyph(font, 16, 255),
+            "cbclear": png_glyph(font, 16, 0),
+        }),
+        cbdt_strike(font, 64, 32, 17, {
+            "cbink": png_glyph(font, 64, 255),
+            "cbhalf": png_glyph(font, 64, 0),
+            "cbclear": png_glyph(font, 64, 0),
+        }),
+        cbdt_strike(font, 20, 8, 1, {
+            "cbmask": mask_glyph(font, 20, 255),
+            "cbmaskboxed": mask_glyph(font, 20, 255),
+            "cbmaskclear": mask_glyph(font, 20, 0),
+        }),
+    ]
+    cblc, cbdt = newTable("CBLC"), newTable("CBDT")
+    cblc.version = cbdt.version = 3.0
+    cblc.strikes = [strike for strike, _ in strikes]
+    cbdt.strikeData = [data for _, data in strikes]
+    font["CBLC"], font["CBDT"] = cblc, cbdt
+    fb.save(path)
+
+
+def build_sbix(path):
+    order = [".notdef", "space", "sbink", "sbhalf", "sbclear"]
+    fb = FontBuilder(1000, isTTF=True)
+    common_tables(fb, "Rinch Ink Test Sbix", order, {
+        0x20: "space", 0xE020: "sbink", 0xE021: "sbhalf", 0xE022: "sbclear",
+    }, set())
+    sbix = newTable("sbix")
+    for ppem, half_alpha in [(16, 255), (64, 0)]:
+        strike = SbixStrike(ppem=ppem, resolution=72)
+        for name, alpha in [("sbink", 255), ("sbhalf", half_alpha), ("sbclear", 0)]:
+            strike.glyphs[name] = SbixGlyph(
+                glyphName=name, graphicType="png ", imageData=png(ppem, alpha)
+            )
+        sbix.strikes[ppem] = strike
+    fb.font["sbix"] = sbix
     fb.save(path)
 
 
 here = os.path.dirname(os.path.abspath(__file__))
 build(os.path.join(here, "RinchInkTest.ttf"), "Rinch Ink Test", False)
 build(os.path.join(here, "RinchInkTestBoxed.ttf"), "Rinch Ink Test Boxed", True)
+build_cbdt(os.path.join(here, "RinchInkTestCbdt.ttf"))
+build_sbix(os.path.join(here, "RinchInkTestSbix.ttf"))

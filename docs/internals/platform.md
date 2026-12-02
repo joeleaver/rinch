@@ -1784,16 +1784,31 @@ app, before and after a later partial frame; the GPU frame's rects).
 `rinch_dom::ink`, #3148). One registration path: `PendingFont::register_on`
 (`crates/rinch/src/font/registry.rs`, moved out of `RinchApp`) puts a face on
 every context — each document's, the hit-test one, and the query's. An app's
-`pending_fonts` is an `AppFontList`, which also records each face in a
-process-wide list (`AppFonts`) and takes them out when it drops, so owned bytes
-still die with their app (#2101); the drop also clears the query's cached
+`pending_fonts` is an `AppFontList`, which also records each face in the
+process's `FontRegistry` (`REGISTRY`) and takes them out when it drops, so owned
+bytes still die with their app (#2101); the drop also clears the query's cached
 context. It records the creating thread's `FontDefaults` (set before any app is
-made) for queries off that thread. The query keeps one context behind a
-`Mutex` (parley's `FontContext` is `Send`): `new_font_context` plus the list's
-distinct faces in order, rebuilt when the list's generation, the system-font
-generation or the defaults change. It shapes with `parley_text_family` (stack
-finishing, #1204's emoji stack) and reads each glyph through skrifa: COLR fill
-under non-empty clips, else sbix/CBDT pixels, else the outline box. Per
+made) per app, and takes them out on drop: a query answers with the defaults of
+the most recently made live app, so a dropped app's never answer. The registry
+also holds the query's context behind a `Mutex` (parley's `FontContext` is
+`Send`): `new_font_context` plus the distinct faces in order, rebuilt when the
+faces' generation, the system-font generation or the defaults change. A test
+makes its own `FontRegistry` (`AppFontList::new_in`), since every `RinchApp`
+any test makes joins the process's. It shapes with `parley_text_family` (stack
+finishing, #1204's emoji stack) and reads each glyph through skrifa.
+
+A glyph is inked only if **every painter compiled in that can draw it draws
+ink** (`rinch_dom::ink::painters`, which states each painter's source order
+and must change with them; `rasterise`, `color_bitmap_glyph` and the Vello
+painter's `face_has_color` point to it). Vello (fork rev `b800513`, `scene.rs`
+`DrawGlyphs::draw`): COLRv1, else COLRv0, else the first of sbix/CBDT/EBDT
+(masks included), else the outline. The software painter (swash 0.2.6, on
+every desktop build): COLRv0 only, so a COLRv1-only glyph is its base outline,
+often empty; else an sbix or CBDT strike in PNG or 32-bit (a mask strike falls
+back to the outline); else the outline. The strike depends on the device size,
+which a query does not know, so every strike holding the glyph must have ink.
+What counts as ink: a COLR fill under non-empty clips, a non-transparent
+pixel, an outline box with area. Per
 character: a default-ignorable is inkless (harfrust hides it), a one-char
 non-ligature cluster is judged by its shaped glyphs, anything else through the
 cluster face's cmap (`.notdef` where unmapped). Off the UI thread it sets the
@@ -1801,10 +1816,11 @@ app's defaults on the calling thread for the call (`AdoptedDefaults`) and
 restores them, because `finish_stack` and `new_font_context` read the
 thread-local ones. Pins:
 `crates/rinch-dom/tests/text_and_fonts/inkless_chars_3148_tests.rs` (generated
-faces, `assets/fonts/ink-test/make_fonts.py`) and
-`crates/rinch/src/font/ink/tests.rs`
-(an app's face, off thread, gone with the app). Not on the web: the browser's
-glyphs are not readable.
+faces, `assets/fonts/ink-test/make_fonts.py`: COLRv0 and COLRv1 glyphs, CBDT
+PNG and mask strikes, sbix strikes) and `crates/rinch/src/font/ink/tests.rs`
+(an app's face, off thread, gone with the app; the rebuild after a face is
+pushed; adopting and restoring defaults; a dropped app's defaults). Not on the
+web: the browser's glyphs are not readable.
 
 **The watch (#2537)** is kernel notification, not polling. Its paths are the
 scan's own: `rinch_dom::fonts::system_font_paths()` reads fontique's
