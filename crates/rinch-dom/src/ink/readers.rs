@@ -1,8 +1,7 @@
 //! Whether one source of a glyph has ink: its outline, a COLR glyph painted
-//! into nothing, a bitmap's pixels. Which sources a glyph is drawn from is
-//! [`super::painters`]' question.
+//! into nothing. Which source a glyph is drawn from is the painters' own
+//! answer ([`super::painters`]).
 
-use skrifa::bitmap::{BitmapData, BitmapGlyph};
 use skrifa::color::{Brush, ColorGlyph, ColorPainter, ColorStop, CompositeMode, Transform};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -45,24 +44,6 @@ impl Face<'_> {
             .get(0)
             .and_then(|palette| palette.colors().get(usize::from(index)).copied())
             .map_or(1.0, |color| f32::from(color.alpha) / 255.0)
-    }
-}
-
-/// Whether a bitmap has a pixel that is not fully transparent. A PNG is
-/// decoded to look; one that cannot be decoded draws nothing. A mask is
-/// coverage, drawn in the text colour.
-pub(super) fn bitmap_has_ink(bitmap: &BitmapGlyph<'_>) -> bool {
-    if bitmap.width == 0 || bitmap.height == 0 {
-        return false;
-    }
-    match &bitmap.data {
-        BitmapData::Png(data) => image::load_from_memory_with_format(data, image::ImageFormat::Png)
-            .is_ok_and(|img| img.to_rgba8().pixels().any(|p| p.0[3] != 0)),
-        // Premultiplied BGRA: the fourth byte of each pixel.
-        BitmapData::Bgra(data) => data.as_chunks::<4>().0.iter().any(|px| px[3] != 0),
-        BitmapData::Mask(mask) => mask
-            .decode(bitmap.width, bitmap.height)
-            .is_ok_and(|alpha| alpha.iter().any(|a| *a != 0)),
     }
 }
 

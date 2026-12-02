@@ -1,158 +1,244 @@
-//! What each painter draws a glyph from, and so which of the glyph's sources
-//! must have ink (#3148).
+//! Whether the painters draw a glyph with ink, asked of the painters' own
+//! code (#3148).
 //!
-//! **A glyph is inked only if every painter compiled into this build that can
-//! draw it draws ink.** The painters read different sources of one glyph, so
-//! a glyph either of them draws blank is reported. This module mirrors the
-//! painters' own choice of source, and **is to change with them**: the sites
-//! below carry a comment pointing here.
+//! **A glyph is inked only if every painter compiled into this build that
+//! can draw it draws ink.** Nothing here models a painter: each is asked
+//! through the function it draws with, so a change to a painter changes the
+//! answer with it.
 //!
 //! # Vello (`paint::vello_painter`, always compiled)
 //!
-//! A run in a face with COLR and CPAL, or with bitmap strikes, is Vello's
-//! `DrawGlyphs::draw` (`scene.rs` of the pinned vello fork, rev `b800513`);
-//! the glyph atlas declines such a face (`GlyphAtlas::face_has_color`).
-//! Per glyph, the first that applies:
+//! `DrawGlyphs::draw` (the pinned vello fork) takes each glyph from the
+//! source [`vello::GlyphSources::get`] names for the run's font size: its
+//! COLR glyph, a bitmap strike's glyph, or its outline; a bitmap is drawn as
+//! the image [`vello::bitmap_image`] decodes, and not at all where that gives
+//! none. `draw` calls both, and so does this module. What it measures on the
+//! source is in `ink/readers.rs` (a COLR paint's visible fills, the outline's
+//! box) and [`image_has_ink`] (a pixel that is not fully transparent).
 //!
-//! 1. skrifa's `color_glyphs().get`: the glyph's **COLRv1** record, else its
-//!    **COLRv0** one, painted through skrifa's `ColorPainter`. Vello draws
-//!    COLRv1 in full (gradients, clips, composites).
-//! 2. skrifa's `bitmap_strikes().glyph_for_size`: the strikes of the first
-//!    table the face has of `sbix`, `CBDT`, `EBDT`; the strike of the run's
-//!    size, else the nearest larger, else the nearest smaller. PNG and BGRA
-//!    are drawn as images, a **mask** (1 to 8 bits a pixel) in the text
-//!    colour.
-//! 3. The outline.
+//! With the `glyph-atlas` feature the Vello painter draws a face without
+//! colour tables from the glyph atlas instead (swash, below), and still
+//! through `draw` where the atlas declines a run (too big, a gradient brush,
+//! a faux italic, a size animating). So Vello's own source is judged for
+//! every face, and the atlas's too where it can take the face.
 //!
-//! Any other face's glyphs are Vello's outlines, or masks from the glyph
-//! atlas (swash's outline; the software rule below, which for such a face is
-//! the outline) where the atlas takes the run.
+//! # The software painter (`glyph-atlas`: swash)
 //!
-//! # The software painter (swash 0.2.6)
+//! Every glyph the tiny-skia painter draws, and every one the Vello painter
+//! takes from the atlas, is a mask [`GlyphAtlas::lookup`] rasterised (its
+//! `rasterise`: a COLRv0 glyph, else a colour strike's bitmap, else the
+//! outline). This module rasterises the glyph through that same `lookup`,
+//! into an atlas of its own, and the glyph has ink there if a mask has a
+//! pixel of non-zero coverage (or alpha, for a colour mask). Swash draws a
+//! face when the software painter is compiled (`filter-raster`, every desktop
+//! build), or when only the atlas is and [`GlyphAtlas::face_has_color`] (the
+//! Vello painter's own test) leaves the face to it.
 //!
-//! `rasterise` in `paint/glyph_atlas.rs`, which
-//! the tiny-skia painter draws every glyph through: compiled with
-//! `filter-raster`, so on every desktop build (tiny-skia is always on there)
-//! and wherever a `filter` is rasterised. Per glyph:
+//! # The sizes
 //!
-//! 1. A **COLRv0** glyph (`Source::ColorOutline`), where the face has both
-//!    `COLR` and `CPAL`. swash reads the v0 base glyph records and nothing of
-//!    COLRv1: **a COLRv1-only glyph falls through**, usually to an empty base
-//!    outline.
-//! 2. A colour bitmap (`color_bitmap_glyph`): the `sbix` strikes if the face
-//!    has that table, else `CBDT`'s (never `EBDT`), the strike `pick_strike`
-//!    takes for the size. Only a PNG or a 32-bit bitmap (`Content::Color`) is
-//!    drawn; **a mask-format strike falls through to the outline**.
-//! 3. The outline.
+//! Which strike each painter takes depends on the size it draws at (Vello:
+//! the run's font size; the software painter: the device size), which a
+//! query does not know. Both choices change only at a strike's ppem
+//! (`BitmapStrikes::glyph_for_size` and the atlas's `pick_strike` compare the
+//! size with strike ppems and nothing else), so the glyph is asked at every
+//! ppem of a strike either painter reads (and each bitmap's own `ppem_y`),
+//! one above the largest, and at 16px, the size the text is shaped at. A
+//! glyph that draws blank at any of them is blank: at those sizes, and at
+//! every size that takes the same strike.
 //!
-//! # The size
-//!
-//! Which strike either painter takes depends on the size it draws at: the
-//! field's font size times the window's scale factor and zoom, none of which
-//! a query knows. So **every strike holding the glyph must give ink**: a
-//! glyph blank in one strike is blank at the sizes that strike is drawn for.
-//!
-//! The COLRv0 layers and the COLRv1 paint are judged at the run's variation
-//! coordinates, as both painters draw them.
+//! The software painter is asked at each of those sizes hinted and
+//! unhinted (the thread's policy decides which a frame uses), at every
+//! sub-pixel position ([`SUBPIXEL_BUCKETS`]), with no stem darkening, faux
+//! bold or faux italic (each only adds ink or moves it) and in grey, not
+//! subpixel, masks.
 
-use skrifa::bitmap::{BitmapData, BitmapFormat, BitmapGlyph, BitmapStrikes};
-use skrifa::color::ColorGlyphFormat;
-use skrifa::raw::TableProvider;
-use skrifa::raw::types::Tag;
 use skrifa::{GlyphId, MetadataProvider};
 
 use super::Face;
-use super::readers::bitmap_has_ink;
 
-/// Whether every painter that can draw `glyph` in this build draws it with
-/// ink (the module docs).
-pub(super) fn glyph_has_ink(face: &Face<'_>, glyph: GlyphId) -> bool {
-    vello_draws_ink(face, glyph) && (!swash_draws(face) || swash_draws_ink(face, glyph))
+/// The size the text is shaped at, and the outline's representative size.
+const SHAPED_SIZE: f32 = 16.0;
+
+/// The painters this build draws with, and what a query keeps between
+/// glyphs: the software painter's scratch atlas.
+pub(super) struct Painters {
+    #[cfg(feature = "glyph-atlas")]
+    software: software::Software,
 }
 
-/// Whether swash rasterises this face's glyphs in this build: in the software
-/// painter (`filter-raster`), and in the glyph atlas the Vello painter draws
-/// a face without colour tables from (`glyph-atlas`).
-fn swash_draws(face: &Face<'_>) -> bool {
-    cfg!(feature = "filter-raster") || (cfg!(feature = "glyph-atlas") && !face.has_color_tables())
-}
-
-/// Vello's choice: COLR (v1, else v0), else a bitmap strike of the first
-/// table of `sbix`, `CBDT`, `EBDT`, else the outline.
-fn vello_draws_ink(face: &Face<'_>, glyph: GlyphId) -> bool {
-    if face.font.colr().is_ok()
-        && face.font.cpal().is_ok()
-        && let Some(color) = face.font.color_glyphs().get(glyph)
-    {
-        return face.color_glyph_has_ink(&color);
-    }
-    let strikes = BitmapStrikes::new(&face.font);
-    if let Some(ink) = every_strike(&strikes, glyph, bitmap_has_ink) {
-        return ink;
-    }
-    face.outline_has_ink(glyph)
-}
-
-/// swash's choice, as `paint::glyph_atlas::rasterise` asks for it: COLRv0
-/// only, else a colour bitmap (`sbix`, else `CBDT`) whose strike is PNG or
-/// 32-bit (a mask strike is drawn as the outline), else the outline.
-fn swash_draws_ink(face: &Face<'_>, glyph: GlyphId) -> bool {
-    if face.has_table(b"COLR")
-        && face.has_table(b"CPAL")
-        && let Some(v0) = face
-            .font
-            .color_glyphs()
-            .get_with_format(glyph, ColorGlyphFormat::ColrV0)
-    {
-        return face.color_glyph_has_ink(&v0);
-    }
-    let format = if face.has_table(b"sbix") {
-        Some(BitmapFormat::Sbix)
-    } else if face.has_table(b"CBLC") && face.has_table(b"CBDT") {
-        Some(BitmapFormat::Cbdt)
-    } else {
-        None
-    };
-    if let Some(strikes) = format.and_then(|f| BitmapStrikes::with_format(&face.font, f))
-        && let Some(ink) = every_strike(&strikes, glyph, |bitmap| match bitmap.data {
-            BitmapData::Png(_) | BitmapData::Bgra(_) => bitmap_has_ink(bitmap),
-            BitmapData::Mask(_) => face.outline_has_ink(glyph),
-        })
-    {
-        return ink;
-    }
-    face.outline_has_ink(glyph)
-}
-
-/// `None` when no strike of `strikes` holds `glyph`; else whether `ink` holds
-/// for every strike that does (the module docs, "The size").
-fn every_strike(
-    strikes: &BitmapStrikes<'_>,
-    glyph: GlyphId,
-    ink: impl Fn(&BitmapGlyph<'_>) -> bool,
-) -> Option<bool> {
-    let mut held = false;
-    for strike in strikes.iter() {
-        if let Some(bitmap) = strike.get(glyph) {
-            held = true;
-            if !ink(&bitmap) {
-                return Some(false);
-            }
+impl Painters {
+    pub(super) fn new() -> Self {
+        Self {
+            #[cfg(feature = "glyph-atlas")]
+            software: software::Software::new(),
         }
     }
-    held.then_some(true)
-}
 
-impl Face<'_> {
-    fn has_table(&self, tag: &[u8; 4]) -> bool {
-        self.font.table_data(Tag::new(tag)).is_some()
+    /// Whether every painter that can draw `glyph` in this build draws it
+    /// with ink (the module docs).
+    pub(super) fn glyph_has_ink(&mut self, face: &Face<'_>, glyph: GlyphId) -> bool {
+        let sizes = self.sizes(face, glyph);
+        if !vello_draws_ink(face, glyph, &sizes) {
+            return false;
+        }
+        #[cfg(feature = "glyph-atlas")]
+        if self.software.draws(face) && !self.software.draws_ink(face, glyph, &sizes) {
+            return false;
+        }
+        true
     }
 
-    /// Whether the glyph atlas leaves this face to Vello: it has `COLR`,
-    /// `CBDT` or `sbix`, as `GlyphAtlas::face_has_color` asks.
-    fn has_color_tables(&self) -> bool {
-        [b"COLR", b"CBDT", b"sbix"]
-            .into_iter()
-            .any(|tag| self.has_table(tag))
+    /// The sizes `glyph` is asked at (the module docs, "The sizes").
+    fn sizes(&mut self, face: &Face<'_>, glyph: GlyphId) -> Vec<f32> {
+        let mut sizes = vec![SHAPED_SIZE];
+        for strike in face.font.bitmap_strikes().iter() {
+            sizes.push(strike.ppem());
+            if let Some(bitmap) = strike.get(glyph) {
+                sizes.push(bitmap.ppem_y);
+            }
+        }
+        #[cfg(feature = "glyph-atlas")]
+        sizes.extend(software::strike_sizes(face));
+        let largest = sizes.iter().copied().fold(SHAPED_SIZE, f32::max);
+        if largest > SHAPED_SIZE {
+            sizes.push(largest + 1.0);
+        }
+        sizes.retain(|s| s.is_finite() && *s > 0.0);
+        sizes.sort_by(f32::total_cmp);
+        sizes.dedup();
+        sizes
+    }
+}
+
+/// Whether Vello draws `glyph` with ink at every one of `sizes`, from the
+/// source its `DrawGlyphs::draw` takes.
+fn vello_draws_ink(face: &Face<'_>, glyph: GlyphId, sizes: &[f32]) -> bool {
+    use vello::GlyphSource;
+    let sources = vello::GlyphSources::new(&face.font);
+    sizes.iter().all(|size| match sources.get(glyph, *size) {
+        GlyphSource::Outline => face.outline_has_ink(glyph),
+        GlyphSource::Colr(color) => face.color_glyph_has_ink(&color),
+        GlyphSource::Bitmap(bitmap) => {
+            vello::bitmap_image(&bitmap).is_some_and(|image| image_has_ink(&image))
+        }
+    })
+}
+
+/// Whether an RGBA8 image (as [`vello::bitmap_image`] gives one) has a pixel
+/// that is not fully transparent.
+fn image_has_ink(image: &vello::peniko::ImageData) -> bool {
+    image.width > 0
+        && image.height > 0
+        && image
+            .data
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|px| px[3] != 0)
+}
+
+#[cfg(feature = "glyph-atlas")]
+mod software {
+    use skrifa::GlyphId;
+
+    use super::Face;
+    use crate::paint::glyph_atlas::{
+        AtlasStats, GlyphAtlas, GlyphMask, MaskKind, RunSpec, SUBPIXEL_BUCKETS,
+    };
+
+    /// The software painter's rasteriser, asked through an atlas of the
+    /// query's own (never a painter's: a query must not evict or count in a
+    /// frame's).
+    pub(super) struct Software {
+        atlas: GlyphAtlas,
+        /// The lookups' counts; the guard test reads the misses to see that
+        /// the query rasterised through [`GlyphAtlas::lookup`].
+        pub(super) stats: AtlasStats,
+    }
+
+    impl Software {
+        pub(super) fn new() -> Self {
+            Self {
+                atlas: GlyphAtlas::default(),
+                stats: AtlasStats::default(),
+            }
+        }
+
+        /// Whether swash draws this face's glyphs in this build: always with
+        /// the software painter (`filter-raster`); with the atlas alone, where
+        /// the Vello painter does not leave the face to Vello.
+        pub(super) fn draws(&mut self, face: &Face<'_>) -> bool {
+            cfg!(feature = "filter-raster") || !self.atlas.face_has_color(face.data)
+        }
+
+        /// Whether every mask `lookup` rasterises for `glyph` at `sizes`,
+        /// hinted and not, at every sub-pixel position, has a pixel of ink. A
+        /// face swash cannot read draws nothing.
+        pub(super) fn draws_ink(&mut self, face: &Face<'_>, glyph: GlyphId, sizes: &[f32]) -> bool {
+            let keys: Vec<(u32, u8)> = (0..SUBPIXEL_BUCKETS)
+                .map(|bucket| (glyph.to_u32(), bucket))
+                .collect();
+            for &size in sizes {
+                for hint in [true, false] {
+                    let spec = RunSpec {
+                        font: face.data,
+                        size,
+                        hint,
+                        embolden: 0.0,
+                        synthetic_bold: 0.0,
+                        skew: 0.0,
+                        coords: face.coords,
+                        lcd: None,
+                    };
+                    let mut inked = true;
+                    let read =
+                        self.atlas
+                            .lookup(&spec, &keys, false, &mut self.stats, |_, looked| {
+                                inked &= looked.mask().is_some_and(mask_has_ink);
+                            });
+                    if !read || !inked {
+                        return false;
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    /// Whether a mask covers any pixel: a coverage byte, or a colour pixel's
+    /// alpha, that is not zero.
+    fn mask_has_ink(mask: &GlyphMask) -> bool {
+        match mask.kind {
+            MaskKind::Coverage | MaskKind::Subpixel => mask.data.iter().any(|c| *c != 0),
+            MaskKind::Color { .. } => mask.data.as_chunks::<4>().0.iter().any(|px| px[3] != 0),
+        }
+    }
+
+    /// The ppem of every colour strike swash reads in the face (`sbix`, else
+    /// `CBDT`): where the atlas's choice of strike changes.
+    pub(super) fn strike_sizes(face: &Face<'_>) -> Vec<f32> {
+        let data: &[u8] = face.data.data.as_ref();
+        swash::FontRef::from_index(data, face.data.index as usize)
+            .map(|font| font.color_strikes().map(|s| f32::from(s.ppem())).collect())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(all(test, feature = "filter-raster"))]
+impl Painters {
+    /// The atlas misses the software check has rasterised so far.
+    pub(super) fn software_misses(&self) -> u64 {
+        self.software.stats.misses
+    }
+
+    /// The software painter's verdict alone, at one size.
+    pub(super) fn software_draws_ink(
+        &mut self,
+        face: &Face<'_>,
+        glyph: GlyphId,
+        size: f32,
+    ) -> bool {
+        self.software.draws_ink(face, glyph, &[size])
     }
 }

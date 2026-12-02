@@ -11,13 +11,14 @@
 //! transparent palette colour over a boxed outline), and COLRv1-only glyphs at
 //! U+E003 (an opaque box over an empty base outline) and U+E004 (the same over
 //! a boxed one). "Rinch Ink Test Cbdt" and "Rinch Ink Test Sbix" hold bitmap
-//! glyphs whose ink differs between strikes and formats (U+E010 to U+E015,
-//! U+E020 to U+E022; the script lists each). The emoji face is a one-glyph
+//! glyphs whose ink differs between strikes and formats (U+E010 to U+E016,
+//! U+E020 to U+E023; the script lists each). The emoji face is a one-glyph
 //! CBDT subset of Noto Color Emoji (U+1F600).
 //!
-//! What each painter draws a glyph from, and so what these pin, is
-//! `rinch_dom::ink::painters`: a glyph is inked only if Vello and the
-//! software painter (on in these tests' default features) both draw ink.
+//! A glyph is inked only if Vello and the software painter (on in these
+//! tests' default features) both draw ink, each asked through its own code
+//! (`rinch_dom::ink::painters`; that it stays their own code is guarded by
+//! `rinch_dom::ink::tests` and the vello fork's `glyph_source::tests`).
 
 use std::ops::Range;
 
@@ -173,17 +174,32 @@ fn a_cbdt_glyph_needs_ink_in_every_strike() {
     );
 }
 
-/// A mask-format CBDT strike: Vello draws the mask in the text colour, and
-/// the software painter rejects it and draws the outline. Ink in the mask
-/// over an empty outline (U+E013) is blank there; over a boxed outline
-/// (U+E014) both draw ink; an all-zero mask over a boxed outline (U+E015) is
-/// blank in Vello.
+/// A mask-format CBDT strike: Vello draws a bit-aligned mask in the text
+/// colour, and the software painter rejects it and draws the outline. Ink in
+/// the mask over an empty outline (U+E013) is blank there; over a boxed
+/// outline (U+E014) both draw ink; an all-zero mask over a boxed outline
+/// (U+E015) is blank in Vello. A byte-aligned mask (U+E016) Vello does not
+/// draw at all, so the boxed outline the software painter draws does not
+/// make it inked.
 #[test]
 fn a_mask_strike_is_judged_as_each_painter_draws_it() {
     let mut font_cx = context();
     assert_eq!(
-        inkless_chars(&mut font_cx, "\u{E013}\u{E014}\u{E015}", CBDT_STACK),
-        vec![0..3, 6..9]
+        inkless_chars(&mut font_cx, "\u{E013}\u{E014}\u{E015}\u{E016}", CBDT_STACK),
+        vec![0..3, 6..9, 9..12]
+    );
+}
+
+/// An sbix `dupe` (U+E023) of a fully transparent PNG, over a boxed outline.
+/// skrifa reads no bitmap for a `dupe`, so Vello draws the box; swash follows
+/// the `dupe` to the transparent PNG, and the software painter draws nothing.
+/// Blank in one painter is blank.
+#[test]
+fn an_sbix_dupe_of_a_blank_bitmap_is_reported_over_an_inked_outline() {
+    let mut font_cx = context();
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E020}\u{E023}", SBIX_STACK),
+        vec![3..6]
     );
 }
 

@@ -37,19 +37,29 @@ it says otherwise). Two 32-bit strikes of PNGs, at 16 and 64 ppem:
   64; which strike a painter takes depends on the size it draws at).
 - U+E012: a fully transparent PNG in both strikes (no ink).
 
-and an 8-bit strike at 20 ppem of byte-aligned masks (image format 1), a
-format Vello draws in the text colour and swash's colour path rejects:
+an 8-bit strike at 20 ppem of bit-aligned masks (image format 2), a format
+Vello draws in the text colour and swash's colour path rejects:
 
 - U+E013: an opaque mask over an empty outline (Vello draws ink; the
   software painter falls back to the empty outline, no ink).
 - U+E014: an opaque mask over a boxed outline (ink in both).
 - U+E015: an all-zero mask over a boxed outline (Vello draws no ink).
 
+and an 8-bit strike at 24 ppem of byte-aligned masks (image format 1),
+which Vello does not draw at all ("unpacked mask data"):
+
+- U+E016: an opaque mask over a boxed outline (Vello draws nothing; the
+  software painter draws the box).
+
 "Rinch Ink Test Sbix" (sbix PNGs at 16 and 64 ppem; every outline empty):
 
 - U+E020: an opaque PNG in both strikes (ink).
 - U+E021: opaque at 16 ppem, fully transparent at 64 (no ink at 64).
 - U+E022: fully transparent in both (no ink).
+- U+E023: a `dupe` of U+E022's glyph in both strikes, over a BOXED outline.
+  skrifa reads no bitmap for a `dupe`, so Vello draws the box (ink); swash
+  follows the `dupe` to the transparent PNG and the software painter draws
+  that (no ink).
 """
 
 import os
@@ -62,7 +72,10 @@ from fontTools.ttLib import newTable
 from fontTools.ttLib.tables import otTables as ot
 from fontTools.ttLib.tables.BitmapGlyphMetrics import SmallGlyphMetrics
 from fontTools.ttLib.tables.C_B_D_T_ import cbdt_bitmap_format_17
-from fontTools.ttLib.tables.E_B_D_T_ import ebdt_bitmap_format_1
+from fontTools.ttLib.tables.E_B_D_T_ import (
+    ebdt_bitmap_format_1,
+    ebdt_bitmap_format_2,
+)
 from fontTools.ttLib.tables.E_B_L_C_ import (
     SbitLineMetrics,
     Strike,
@@ -195,8 +208,10 @@ def png_glyph(font, size, alpha):
     return g
 
 
-def mask_glyph(font, size, value):
-    g = ebdt_bitmap_format_1(None, font)
+def mask_glyph(font, size, value, bit_aligned=True):
+    """An 8-bit mask, one byte a pixel: bit-aligned (format 2) or
+    byte-aligned (format 1), the same bytes at this depth."""
+    g = (ebdt_bitmap_format_2 if bit_aligned else ebdt_bitmap_format_1)(None, font)
     g.metrics, g.imageData = small_metrics(size), bytes([value]) * (size * size)
     return g
 
@@ -204,13 +219,14 @@ def mask_glyph(font, size, value):
 def build_cbdt(path):
     order = [
         ".notdef", "space", "cbink", "cbhalf", "cbclear",
-        "cbmask", "cbmaskboxed", "cbmaskclear",
+        "cbmask", "cbmaskboxed", "cbmaskclear", "cbunpacked",
     ]
     fb = FontBuilder(1000, isTTF=True)
     common_tables(fb, "Rinch Ink Test Cbdt", order, {
         0x20: "space", 0xE010: "cbink", 0xE011: "cbhalf", 0xE012: "cbclear",
         0xE013: "cbmask", 0xE014: "cbmaskboxed", 0xE015: "cbmaskclear",
-    }, {"cbmaskboxed", "cbmaskclear"})
+        0xE016: "cbunpacked",
+    }, {"cbmaskboxed", "cbmaskclear", "cbunpacked"})
     font = fb.font
     strikes = [
         cbdt_strike(font, 16, 32, 17, {
@@ -223,10 +239,13 @@ def build_cbdt(path):
             "cbhalf": png_glyph(font, 64, 0),
             "cbclear": png_glyph(font, 64, 0),
         }),
-        cbdt_strike(font, 20, 8, 1, {
+        cbdt_strike(font, 20, 8, 2, {
             "cbmask": mask_glyph(font, 20, 255),
             "cbmaskboxed": mask_glyph(font, 20, 255),
             "cbmaskclear": mask_glyph(font, 20, 0),
+        }),
+        cbdt_strike(font, 24, 8, 1, {
+            "cbunpacked": mask_glyph(font, 24, 255, bit_aligned=False),
         }),
     ]
     cblc, cbdt = newTable("CBLC"), newTable("CBDT")
@@ -238,11 +257,12 @@ def build_cbdt(path):
 
 
 def build_sbix(path):
-    order = [".notdef", "space", "sbink", "sbhalf", "sbclear"]
+    order = [".notdef", "space", "sbink", "sbhalf", "sbclear", "sbdupe"]
     fb = FontBuilder(1000, isTTF=True)
     common_tables(fb, "Rinch Ink Test Sbix", order, {
         0x20: "space", 0xE020: "sbink", 0xE021: "sbhalf", 0xE022: "sbclear",
-    }, set())
+        0xE023: "sbdupe",
+    }, {"sbdupe"})
     sbix = newTable("sbix")
     for ppem, half_alpha in [(16, 255), (64, 0)]:
         strike = SbixStrike(ppem=ppem, resolution=72)
@@ -250,6 +270,10 @@ def build_sbix(path):
             strike.glyphs[name] = SbixGlyph(
                 glyphName=name, graphicType="png ", imageData=png(ppem, alpha)
             )
+        # A `dupe` names the glyph it repeats (its data is that glyph's id).
+        strike.glyphs["sbdupe"] = SbixGlyph(
+            glyphName="sbdupe", graphicType="dupe", referenceGlyphName="sbclear"
+        )
         sbix.strikes[ppem] = strike
     fb.font["sbix"] = sbix
     fb.save(path)

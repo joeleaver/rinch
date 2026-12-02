@@ -2919,11 +2919,17 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`b800513d819ab7e7d78f0ac0501893280b6394cc` on branch `rinch-patch`: joeleaver/vello-fork#11's
+(`96069281776729611b5a9d222ce27a3c50da3634`, joeleaver/vello-fork#15's glyph
+sources (#3148) on branch `rinch-patch` at `b800513d`: joeleaver/vello-fork#11's
 bilinear taps (#2528) merged with #13's bump reports and #14, over #10, #9 and #8):
 the vello `v0.11.0` tag plus the image atlas below, **Bump buffers**, the **Blend
 stack**, **Tinted alpha-mask images**, **Subpixel (LCD) mask images**, **Shaders
-from build-time naga IR** and **Bind groups reused** after it. The
+from build-time naga IR** and **Bind groups reused** after it, and the public
+**glyph sources**: `vello::GlyphSources::get` (a glyph's COLR glyph, else the
+bitmap `glyph_for_size` picks for the run's font size, else its outline) and
+`vello::bitmap_image` (a bitmap's decoded pixels, `None` where `draw` skips
+it), which `DrawGlyphs::draw` calls and `rinch_dom::ink` asks (see
+`platform.md`, "Which characters draw no ink"). The
 fork's `vello` takes `vello_encoding` and `vello_shaders` by path, so all three
 come from the fork.
 It is a dependency, not a `[patch.crates-io]` entry, so an app on rinch gets it

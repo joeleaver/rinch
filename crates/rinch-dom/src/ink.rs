@@ -46,21 +46,26 @@
 //! can draw its glyph draws ink**: Vello on a GPU window, and the software
 //! painter (tiny-skia, its glyphs rasterised by swash) on every desktop build
 //! and inside a `filter` on either. The painters read different sources of
-//! one glyph, so a glyph one of them draws blank is blank. What each painter
-//! draws a glyph from, and the rule built on it, is in `ink/painters.rs`: a COLR
-//! glyph, a bitmap strike, or the outline, with the facts about each painter
-//! that decide which (swash reads COLRv0 only; the strike depends on the size
-//! drawn at, which a query does not know; a mask strike is drawn by Vello and
-//! not by swash).
+//! one glyph, so a glyph one of them draws blank is blank.
 //!
-//! What counts as ink in each source (`ink/readers.rs`):
+//! Each painter is asked through its own code, not a model of it
+//! (`ink/painters.rs`): Vello through the fork's `GlyphSources::get` and
+//! `bitmap_image`, which its `DrawGlyphs::draw` calls to choose a glyph's
+//! source (COLR, a bitmap strike, the outline) and decode a bitmap; the
+//! software painter by rasterising the glyph through the glyph atlas's
+//! `lookup`, the function both painters draw text masks from, and looking for
+//! a pixel of coverage. The strike either takes depends on the size drawn at,
+//! which a query does not know, so the glyph is asked at every size where
+//! that choice changes, and blank at any of them is blank.
+//!
+//! What counts as ink in Vello's source (`ink/readers.rs`, `ink/painters.rs`):
 //!
 //! - a **COLR** glyph: some fill that is not fully transparent (its brush
 //!   alpha and its `CPAL` colour's alpha, the text colour counting as opaque)
 //!   inside clips that are all non-empty (a clip glyph's outline box, a clip
 //!   box);
-//! - a **bitmap**: non-zero size and a pixel that is not fully transparent
-//!   (a PNG that does not decode has none);
+//! - a **bitmap**: a pixel of the image Vello decodes that is not fully
+//!   transparent (a bitmap Vello does not decode draws nothing);
 //! - the **outline**: a bounding box of non-zero width and height (skrifa,
 //!   unhinted, at the run's variation coordinates).
 //!
@@ -68,6 +73,8 @@
 
 mod painters;
 mod readers;
+#[cfg(all(test, feature = "filter-raster"))]
+mod tests;
 
 use std::ops::Range;
 
@@ -101,6 +108,7 @@ pub fn inkless_chars(
     let mut layout = builder.build(text);
     layout.break_all_lines(None);
 
+    let mut painters = painters::Painters::new();
     // Each character's verdict, at its first byte: `None` until a cluster
     // holds it.
     let mut inked: Vec<Option<bool>> = vec![None; text.len()];
@@ -115,9 +123,14 @@ pub fn inkless_chars(
                 // A face skrifa cannot read is one no painter can draw.
                 continue;
             };
-            let coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
-            let coords: Vec<F2Dot14> = coords.iter().map(|c| F2Dot14::from_bits(*c)).collect();
-            let face = Face::new(font_ref, &coords);
+            let raw_coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
+            let coords: Vec<F2Dot14> = raw_coords.iter().map(|c| F2Dot14::from_bits(*c)).collect();
+            let face = Face {
+                font: font_ref,
+                location: LocationRef::new(&coords),
+                data: font,
+                coords: raw_coords,
+            };
             for cluster in run.clusters() {
                 let range = cluster.text_range();
                 let Some(chars) = text.get(range.clone()) else {
@@ -132,9 +145,9 @@ pub fn inkless_chars(
                     } else if single {
                         cluster
                             .glyphs()
-                            .any(|g| face.glyph_has_ink(GlyphId::new(g.id)))
+                            .any(|g| painters.glyph_has_ink(&face, GlyphId::new(g.id)))
                     } else {
-                        face.glyph_has_ink(face.glyph_for(ch))
+                        painters.glyph_has_ink(&face, face.glyph_for(ch))
                     };
                     inked[range.start + offset] = Some(verdict);
                 }
@@ -156,26 +169,22 @@ fn is_default_ignorable(ch: char) -> bool {
 
 /// One face of a run, at the run's variation coordinates.
 struct Face<'a> {
+    /// The face, as skrifa (and Vello) read it.
     font: FontRef<'a>,
+    /// The run's variation coordinates, as skrifa takes them.
     location: LocationRef<'a>,
+    /// The face, as a painter is handed it (read by the swash check, so
+    /// only with `glyph-atlas`).
+    #[cfg_attr(not(feature = "glyph-atlas"), allow(dead_code))]
+    data: &'a parley::FontData,
+    /// The run's variation coordinates, as a painter is handed them.
+    #[cfg_attr(not(feature = "glyph-atlas"), allow(dead_code))]
+    coords: &'a [i16],
 }
 
-impl<'a> Face<'a> {
-    fn new(font: FontRef<'a>, coords: &'a [F2Dot14]) -> Self {
-        Self {
-            font,
-            location: LocationRef::new(coords),
-        }
-    }
-
+impl Face<'_> {
     /// `ch`'s glyph through this face's cmap; `.notdef` where it has none.
     fn glyph_for(&self, ch: char) -> GlyphId {
         self.font.charmap().map(ch).unwrap_or(GlyphId::NOTDEF)
-    }
-
-    /// Whether every painter that can draw `glyph` draws it with ink
-    /// (`ink/painters.rs`).
-    fn glyph_has_ink(&self, glyph: GlyphId) -> bool {
-        painters::glyph_has_ink(self, glyph)
     }
 }

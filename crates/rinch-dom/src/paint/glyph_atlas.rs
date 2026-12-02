@@ -1016,7 +1016,6 @@ fn key(id: u32, bucket: u8) -> u32 {
     (id << 2) | (bucket as u32 & 3)
 }
 
-/// Rasterise `id` at sub-pixel `bucket`: a colour outline or bitmap strike
 /// A run's kept outlines, and the byte counts they are charged to.
 struct Kept<'a> {
     outlines: &'a mut rustc_hash::FxHashMap<u16, Option<swash::scale::outline::Outline>>,
@@ -1050,9 +1049,7 @@ impl Kept<'_> {
 /// run, [`lcd_mask`]). The order is swash's own, as the software painter has
 /// always asked (#804).
 ///
-/// `inkless_chars` (#3148) mirrors which source this draws a glyph from
-/// (`crate::ink::painters`, "The software painter": COLRv0 only, a colour
-/// strike only in PNG or 32-bit, else the outline). Change one, change both.
+/// `crate::ink` (#3148) rasterises through this too, by [`GlyphAtlas::lookup`].
 fn rasterise(
     scaler: &mut swash::scale::Scaler<'_>,
     bitmap_scale: &mut swash::scale::ScaleContext,
@@ -1445,9 +1442,7 @@ fn to_mask(image: swash::scale::image::Image) -> Option<GlyphMask> {
 /// filters straight alpha, which drags the colour of the transparent pixels
 /// (black, in Noto Color Emoji) into every edge.
 ///
-/// A mask-format strike gives `None` here, and the caller draws the outline:
-/// `inkless_chars` (#3148, `crate::ink::painters`) counts on that, and on
-/// which tables this reads. Change one, change both.
+/// A mask-format strike gives `None` here, and the caller draws the outline.
 pub(crate) fn color_bitmap_glyph(
     cx: &mut swash::scale::ScaleContext,
     font: swash::FontRef<'_>,

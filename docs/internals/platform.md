@@ -1798,17 +1798,26 @@ any test makes joins the process's. It shapes with `parley_text_family` (stack
 finishing, #1204's emoji stack) and reads each glyph through skrifa.
 
 A glyph is inked only if **every painter compiled in that can draw it draws
-ink** (`rinch_dom::ink::painters`, which states each painter's source order
-and must change with them; `rasterise`, `color_bitmap_glyph` and the Vello
-painter's `face_has_color` point to it). Vello (fork rev `b800513`, `scene.rs`
-`DrawGlyphs::draw`): COLRv1, else COLRv0, else the first of sbix/CBDT/EBDT
-(masks included), else the outline. The software painter (swash 0.2.6, on
-every desktop build): COLRv0 only, so a COLRv1-only glyph is its base outline,
-often empty; else an sbix or CBDT strike in PNG or 32-bit (a mask strike falls
-back to the outline); else the outline. The strike depends on the device size,
-which a query does not know, so every strike holding the glyph must have ink.
-What counts as ink: a COLR fill under non-empty clips, a non-transparent
-pixel, an outline box with area. Per
+ink**, and each painter is asked through its own code, never a model of it
+(`rinch_dom::ink::painters`). Two review rounds of #3150 found a copy of the
+painters' source choice that had drifted (COLRv1 under swash, an sbix `dupe`),
+and the shared code then showed a third (a byte-aligned CBDT mask, which Vello
+skips). **Vello:** the fork's `GlyphSources::get` (COLR, else the bitmap
+`glyph_for_size` picks for the run's font size, else the outline) and
+`bitmap_image` (`None` where `draw` skips a bitmap), which `DrawGlyphs::draw`
+itself calls (joeleaver/vello-fork#15; the fork's `glyph_source::tests` pins
+that `draw` follows `get`). **The software painter** (swash, every desktop
+build, and the Vello painter's atlas for a face without colour tables, as
+`GlyphAtlas::face_has_color` decides): the glyph is rasterised through
+`GlyphAtlas::lookup` on a private atlas, the painters' own entry to
+`rasterise`, and has ink if a mask has a non-zero pixel
+(`ink::tests` pins that this matches what `TinySkiaPainter` paints, glyph by
+glyph). **Sizes:** each painter's strike choice changes only at a strike's ppem,
+so the glyph is asked at 16px, at every strike ppem either painter reads (and
+each bitmap's `ppem_y`), and above the largest; swash hinted and not, at all
+four sub-pixel buckets, with no darkening or synthesis, grey masks. Blank at any
+of them is blank. Ink on Vello's source: a COLR fill under non-empty clips, a non-transparent
+pixel of the decoded image, an outline box with area. Per
 character: a default-ignorable is inkless (harfrust hides it), a one-char
 non-ligature cluster is judged by its shaped glyphs, anything else through the
 cluster face's cmap (`.notdef` where unmapped). Off the UI thread it sets the
@@ -1817,7 +1826,7 @@ restores them, because `finish_stack` and `new_font_context` read the
 thread-local ones. Pins:
 `crates/rinch-dom/tests/text_and_fonts/inkless_chars_3148_tests.rs` (generated
 faces, `assets/fonts/ink-test/make_fonts.py`: COLRv0 and COLRv1 glyphs, CBDT
-PNG and mask strikes, sbix strikes) and `crates/rinch/src/font/ink/tests.rs`
+PNG and bit- and byte-aligned mask strikes, sbix strikes and a `dupe`) and `crates/rinch/src/font/ink/tests.rs`
 (an app's face, off thread, gone with the app; the rebuild after a face is
 pushed; adopting and restoring defaults; a dropped app's defaults). Not on the
 web: the browser's glyphs are not readable.
