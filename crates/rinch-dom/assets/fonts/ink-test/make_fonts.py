@@ -23,10 +23,13 @@ v0 base glyph records beside the v1 ones):
 - U+E002: a COLRv0 glyph whose layer is a box painted in a fully
   transparent palette colour (no ink); its own outline is a box.
 - U+E003: a COLRv1-only glyph (no v0 record) painting a box in an opaque
-  colour, over an EMPTY base outline. Vello draws the v1 paint (ink); the
-  software painter's swash reads COLRv0 only and draws the empty base outline
-  (no ink).
+  colour, over an EMPTY base outline. Both painters draw the v1 paint (ink;
+  the software painter through its COLR painter, #3151).
 - U+E004: the same COLRv1 paint over a boxed base outline (ink in both).
+- U+E005: a COLRv1-only glyph painting `hugebox`, a 3 em square, in an
+  opaque colour, over an EMPTY base outline. Ink at 16px; at 512px its
+  raster (1536 x 1536) is past the software COLR painter's pixel cap, which
+  then draws nothing (`Colr::OverLimit`).
 - space: empty.
 
 "Rinch Ink Test Cbdt" (CBDT/CBLC; a bitmap glyph's outline is EMPTY unless
@@ -50,6 +53,12 @@ which Vello does not draw at all ("unpacked mask data"):
 
 - U+E016: an opaque mask over a boxed outline (Vello draws nothing; the
   software painter draws the box).
+
+and a 32-bit strike that claims 0 ppem, the only strike holding its glyph:
+
+- U+E017: an opaque PNG over a boxed outline. Vello takes the bitmap and
+  scales it by `font_size / 0` (no ink it can be held to); the software
+  painter skips a 0 ppem strike and draws the box.
 
 "Rinch Ink Test Sbix" (sbix PNGs at 16 and 64 ppem; every outline empty):
 
@@ -93,6 +102,14 @@ def box(pen):
     pen.closePath()
 
 
+def huge_box(pen):
+    pen.moveTo((0, 0))
+    pen.lineTo((0, 3000))
+    pen.lineTo((3000, 3000))
+    pen.lineTo((3000, 0))
+    pen.closePath()
+
+
 def glyph(draw=None):
     pen = TTGlyphPen(None)
     if draw is not None:
@@ -120,7 +137,7 @@ def build(path, family, notdef_inked):
     order = [
         ".notdef", "space", "A", "B", "x", "acutecomb", "nullnotehead",
         "colorbox", "colorblank", "colorclear", "layerbox", "layerblank",
-        "colrv1blank", "colrv1boxed",
+        "colrv1blank", "colrv1boxed", "colrhuge", "hugebox",
     ]
     inked = {
         "A", "B", "colorbox", "colorblank", "colorclear", "layerbox",
@@ -135,8 +152,10 @@ def build(path, family, notdef_inked):
         0x20: "space", 0x41: "A", 0x42: "B", 0x78: "x",
         0x301: "acutecomb", 0x1D159: "nullnotehead",
         0xE000: "colorbox", 0xE001: "colorblank", 0xE002: "colorclear",
-        0xE003: "colrv1blank", 0xE004: "colrv1boxed",
+        0xE003: "colrv1blank", 0xE004: "colrv1boxed", 0xE005: "colrhuge",
     }, inked, metrics)
+    # `hugebox` replaces the box `common_tables` drew: a 3 em square.
+    fb.font["glyf"]["hugebox"] = glyph(huge_box)
     fb.setupCPAL([[(1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 0.0)]])
     opaque_box = {
         "Format": ot.PaintFormat.PaintGlyph,
@@ -149,6 +168,7 @@ def build(path, family, notdef_inked):
         "colorclear": [("layerbox", 1)],
         "colrv1blank": opaque_box,
         "colrv1boxed": opaque_box,
+        "colrhuge": dict(opaque_box, Glyph="hugebox"),
     })
     fb.save(path)
 
@@ -219,14 +239,14 @@ def mask_glyph(font, size, value, bit_aligned=True):
 def build_cbdt(path):
     order = [
         ".notdef", "space", "cbink", "cbhalf", "cbclear",
-        "cbmask", "cbmaskboxed", "cbmaskclear", "cbunpacked",
+        "cbmask", "cbmaskboxed", "cbmaskclear", "cbunpacked", "cbzero",
     ]
     fb = FontBuilder(1000, isTTF=True)
     common_tables(fb, "Rinch Ink Test Cbdt", order, {
         0x20: "space", 0xE010: "cbink", 0xE011: "cbhalf", 0xE012: "cbclear",
         0xE013: "cbmask", 0xE014: "cbmaskboxed", 0xE015: "cbmaskclear",
-        0xE016: "cbunpacked",
-    }, {"cbmaskboxed", "cbmaskclear", "cbunpacked"})
+        0xE016: "cbunpacked", 0xE017: "cbzero",
+    }, {"cbmaskboxed", "cbmaskclear", "cbunpacked", "cbzero"})
     font = fb.font
     strikes = [
         cbdt_strike(font, 16, 32, 17, {
@@ -246,6 +266,9 @@ def build_cbdt(path):
         }),
         cbdt_strike(font, 24, 8, 1, {
             "cbunpacked": mask_glyph(font, 24, 255, bit_aligned=False),
+        }),
+        cbdt_strike(font, 0, 32, 17, {
+            "cbzero": png_glyph(font, 16, 255),
         }),
     ]
     cblc, cbdt = newTable("CBLC"), newTable("CBDT")

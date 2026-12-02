@@ -334,12 +334,14 @@ fn rule_is_visible(rule_field: &NodeHandle, proposed: &str) -> bool {
 - **What counts as ink:** an outline with a non-empty box, or a colour
   glyph (COLR) or colour bitmap (CBDT, sbix) that paints something visible.
   A character counts as inked only if every renderer in your build draws it
-  with ink, and each renderer is asked through the code it draws with. The
-  software renderer, on every desktop build, reads COLRv0 colour glyphs
-  only, so a COLRv1-only glyph whose plain outline is empty is reported; a
-  bitmap the GPU renderer can't decode is reported too. A colour bitmap must
-  be visible in every size the font stores, because which size gets drawn
-  depends on the font size and the window's scale.
+  with ink, and each renderer is asked through the code it draws with. When
+  the answer is uncertain, the character is reported: a bitmap the GPU
+  renderer can't decode or place, a colour glyph too large for the software
+  renderer to draw, and a COLR glyph whose drawing the GPU renderer does
+  differently from the software one (blend modes, composites, sweep
+  gradients). Plain COLR emoji (solid, linear and radial fills) count as ink.
+  A colour bitmap must be visible in every size the font stores, because
+  which size gets drawn depends on the font size and the window's scale.
 - **Which stack to pass.** Use `NodeHandle::computed_font_family()` on the
   element that shows the text, such as a `TextInput`'s `<input>`. It returns
   that element's computed `font-family`: the theme's `--rinch-font-family` as

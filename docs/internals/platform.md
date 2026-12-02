@@ -1798,8 +1798,11 @@ any test makes joins the process's. It shapes with `parley_text_family` (stack
 finishing, #1204's emoji stack) and reads each glyph through skrifa.
 
 A glyph is inked only if **every painter compiled in that can draw it draws
-ink**, and each painter is asked through its own code, never a model of it
-(`rinch_dom::ink::painters`). Two review rounds of #3150 found a copy of the
+ink**, and each painter is asked through its own code where it can be
+(`rinch_dom::ink::painters`). Every verdict can only take ink away: a glyph a
+painter cannot be asked about, or could not rasterise, is inkless, because
+the caller (Postrinch's rule field) refuses inkless characters, and a false
+"inked" would let hidden text through. Two review rounds of #3150 found a copy of the
 painters' source choice that had drifted (COLRv1 under swash, an sbix `dupe`),
 and the shared code then showed a third (a byte-aligned CBDT mask, which Vello
 skips). **Vello:** the fork's `GlyphSources::get` (COLR, else the bitmap
@@ -1812,12 +1815,37 @@ build, and the Vello painter's atlas for a face without colour tables, as
 `GlyphAtlas::lookup` on a private atlas, the painters' own entry to
 `rasterise`, and has ink if a mask has a non-zero pixel
 (`ink::tests` pins that this matches what `TinySkiaPainter` paints, glyph by
-glyph). **Sizes:** each painter's strike choice changes only at a strike's ppem,
-so the glyph is asked at 16px, at every strike ppem either painter reads (and
-each bitmap's `ppem_y`), and above the largest; swash hinted and not, at all
-four sub-pixel buckets, with no darkening or synthesis, grey masks. Blank at any
-of them is blank. Ink on Vello's source: a COLR fill under non-empty clips, a non-transparent
-pixel of the decoded image, an outline box with area. Per
+glyph). `Looked::Failed` (swash failed, or the COLR painter's `Colr::OverLimit`
+past its 1024² pixel cap or 64 MiB byte budget) is "could not judge" and so
+inkless. **COLR (v0 and v1)** is never read from the table any more: the
+third review of #3150 found the table model ignored transforms, composites
+and clip intersection (a `clear` composite, a `PaintScale(0, 0)`, a clip box
+missing its clip glyph were all "inked"). A COLR glyph is judged by the
+software COLR painter's pixels (#3151, through `lookup`, whether or not
+swash draws that face in the build); Vello's COLR drawing departs from the
+spec (#3153: blend modes as source-over, mirrored sweeps, an untransformed
+`fill` rectangle) and is not modelled. `ink/colr.rs` only vouches that Vello
+inks every pixel the software painter inks, for graphs made of finite
+transforms, clip boxes and `fill_glyph`s whose brush is uniformly visible
+(every stop at least 1/255 as Vello resolves the palette; a linear gradient
+with distinct ends, a radial one whose circles nest, an invertible brush
+transform) or invisible to both: every COLRv0 glyph and the usual COLRv1
+emoji shapes. A composite, a bare clip glyph, a sweep or a paint error is not
+vouched for, and the glyph is inkless; so is every COLR glyph in a build
+without `glyph-atlas` (no software painter to ask). **Sizes:** a strike is
+taken from just above the next smaller ppem up to its own, so the glyph is
+asked at 16px, at every strike ppem either painter reads (and each bitmap's
+`ppem_y`, which `glyph_for_size` also compares), above the largest, and, for a
+COLR glyph, at 512px (`COLR_CAP_SIZE`: the COLR painter's caps grow with the
+size). That covers each painter's choice of source at every size, not how a
+source scales between those sizes (a faint, sparse bitmap averaged down can
+round to nothing; a COLR graph above 512 device px can pass the caps). Swash
+is asked hinted and not at all four sub-pixel buckets for an outline, at the
+four buckets only for a COLR glyph (never hinted), and once for a colour
+strike's bitmap (drawn from the size alone); no darkening or synthesis, grey
+masks. Blank at any of them is blank. Ink on Vello's source: a
+non-transparent pixel of the decoded image placed at a finite scale (a strike
+claiming 0 ppem is not), an outline box with area. Per
 character: a default-ignorable is inkless (harfrust hides it), a one-char
 non-ligature cluster is judged by its shaped glyphs, anything else through the
 cluster face's cmap (`.notdef` where unmapped). Off the UI thread it sets the
@@ -1826,7 +1854,9 @@ restores them, because `finish_stack` and `new_font_context` read the
 thread-local ones. Pins:
 `crates/rinch-dom/tests/text_and_fonts/inkless_chars_3148_tests.rs` (generated
 faces, `assets/fonts/ink-test/make_fonts.py`: COLRv0 and COLRv1 glyphs, CBDT
-PNG and bit- and byte-aligned mask strikes, sbix strikes and a `dupe`) and `crates/rinch/src/font/ink/tests.rs`
+PNG, 0 ppem, and bit- and byte-aligned mask strikes, sbix strikes and a
+`dupe`; and #3151's `colr-test` face), `crates/rinch-dom/src/ink/tests/colr_glyphs.rs`
+(each COLR verdict, a refused raster, the 0 ppem strike) and `crates/rinch/src/font/ink/tests.rs`
 (an app's face, off thread, gone with the app; the rebuild after a face is
 pushed; adopting and restoring defaults; a dropped app's defaults). Not on the
 web: the browser's glyphs are not readable.

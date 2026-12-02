@@ -1,11 +1,10 @@
-//! Whether one source of a glyph has ink: its outline, a COLR glyph painted
-//! into nothing. Which source a glyph is drawn from is the painters' own
-//! answer ([`super::painters`]).
+//! Whether a glyph's outline has ink, as Vello draws it. Which source a
+//! glyph is drawn from is the painters' own answer ([`super::painters`]); a
+//! COLR glyph is judged by the software painter's pixels, with Vello held to
+//! them by [`super::colr`].
 
-use skrifa::color::{Brush, ColorGlyph, ColorPainter, ColorStop, CompositeMode, Transform};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
-use skrifa::raw::types::BoundingBox;
 use skrifa::{GlyphId, MetadataProvider};
 
 use super::Face;
@@ -25,25 +24,6 @@ impl Face<'_> {
             )
             .is_ok()
             && pen.has_area()
-    }
-
-    /// Whether `color`, painted, fills anything that is seen.
-    pub(super) fn color_glyph_has_ink(&self, color: &ColorGlyph<'_>) -> bool {
-        let mut painter = InkPainter::new(self);
-        color.paint(self.location, &mut painter).is_ok() && painter.ink
-    }
-
-    /// The alpha (0 to 1) of palette entry `index` in the face's first
-    /// palette; the text colour (`0xFFFF`) and a face without one are opaque.
-    fn palette_alpha(&self, index: u16) -> f32 {
-        if index == 0xFFFF {
-            return 1.0;
-        }
-        self.font
-            .color_palettes()
-            .get(0)
-            .and_then(|palette| palette.colors().get(usize::from(index)).copied())
-            .map_or(1.0, |color| f32::from(color.alpha) / 255.0)
     }
 }
 
@@ -84,63 +64,4 @@ impl OutlinePen for BoundsPen {
         self.point(x, y);
     }
     fn close(&mut self) {}
-}
-
-/// Paints a COLR glyph into nothing, noting whether any fill would be seen:
-/// one that is not fully transparent, inside clips that all have area.
-struct InkPainter<'f, 'a> {
-    face: &'f Face<'a>,
-    /// For each clip pushed and not yet popped, whether it has area.
-    clips: Vec<bool>,
-    ink: bool,
-}
-
-impl<'f, 'a> InkPainter<'f, 'a> {
-    fn new(face: &'f Face<'a>) -> Self {
-        Self {
-            face,
-            clips: Vec::new(),
-            ink: false,
-        }
-    }
-
-    fn stops_visible(&self, stops: &[ColorStop]) -> bool {
-        stops
-            .iter()
-            .any(|s| s.alpha * self.face.palette_alpha(s.palette_index) > 0.0)
-    }
-
-    fn brush_visible(&self, brush: &Brush<'_>) -> bool {
-        match brush {
-            Brush::Solid {
-                palette_index,
-                alpha,
-            } => *alpha * self.face.palette_alpha(*palette_index) > 0.0,
-            Brush::LinearGradient { color_stops, .. }
-            | Brush::RadialGradient { color_stops, .. }
-            | Brush::SweepGradient { color_stops, .. } => self.stops_visible(color_stops),
-        }
-    }
-}
-
-impl ColorPainter for InkPainter<'_, '_> {
-    fn push_transform(&mut self, _transform: Transform) {}
-    fn pop_transform(&mut self) {}
-    fn push_clip_glyph(&mut self, glyph_id: GlyphId) {
-        let area = self.face.outline_has_ink(glyph_id);
-        self.clips.push(area);
-    }
-    fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
-        self.clips
-            .push(clip_box.x_max > clip_box.x_min && clip_box.y_max > clip_box.y_min);
-    }
-    fn pop_clip(&mut self) {
-        self.clips.pop();
-    }
-    fn fill(&mut self, brush: Brush<'_>) {
-        if self.clips.iter().all(|c| *c) && self.brush_visible(&brush) {
-            self.ink = true;
-        }
-    }
-    fn push_layer(&mut self, _composite_mode: CompositeMode) {}
 }

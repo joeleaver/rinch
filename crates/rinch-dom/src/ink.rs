@@ -44,11 +44,14 @@
 //!
 //! A character is inked only if **every painter compiled into this build that
 //! can draw its glyph draws ink**: Vello on a GPU window, and the software
-//! painter (tiny-skia, its glyphs rasterised by swash) on every desktop build
-//! and inside a `filter` on either. The painters read different sources of
-//! one glyph, so a glyph one of them draws blank is blank.
+//! painter (tiny-skia, its glyphs rasterised by the glyph atlas) on every
+//! desktop build and inside a `filter` on either. The painters read
+//! different sources of one glyph, so a glyph one of them draws blank is
+//! blank, and a glyph a painter cannot be asked about, or that it could not
+//! rasterise, is blank too: a false "inked" would let a caller show text
+//! that hides, while a false "inkless" only refuses a value.
 //!
-//! Each painter is asked through its own code, not a model of it
+//! Each painter is asked through its own code where it can be
 //! (`ink/painters.rs`): Vello through the fork's `GlyphSources::get` and
 //! `bitmap_image`, which its `DrawGlyphs::draw` calls to choose a glyph's
 //! source (COLR, a bitmap strike, the outline) and decode a bitmap; the
@@ -58,19 +61,24 @@
 //! which a query does not know, so the glyph is asked at every size where
 //! that choice changes, and blank at any of them is blank.
 //!
-//! What counts as ink in Vello's source (`ink/readers.rs`, `ink/painters.rs`):
+//! What counts as ink:
 //!
-//! - a **COLR** glyph: some fill that is not fully transparent (its brush
-//!   alpha and its `CPAL` colour's alpha, the text colour counting as opaque)
-//!   inside clips that are all non-empty (a clip glyph's outline box, a clip
-//!   box);
-//! - a **bitmap**: a pixel of the image Vello decodes that is not fully
-//!   transparent (a bitmap Vello does not decode draws nothing);
-//! - the **outline**: a bounding box of non-zero width and height (skrifa,
-//!   unhinted, at the run's variation coordinates).
+//! - the **outline** (Vello): a bounding box of non-zero width and height
+//!   (skrifa, unhinted, at the run's variation coordinates);
+//! - a **bitmap** (Vello): a pixel of the image Vello decodes that is not
+//!   fully transparent, placed at a finite scale (a bitmap Vello does not
+//!   decode draws nothing);
+//! - a **COLR** glyph, v0 or v1: a pixel the software painter's COLR painter
+//!   draws (`paint::colr`). Vello's COLR drawing departs from the spec
+//!   (#3153) and is not modelled; it counts only for a paint graph Vello can
+//!   be held to the software painter's pixels for (`ink/colr.rs`), and any
+//!   other COLR glyph is inkless;
+//! - any **mask** the software painter rasterises: a pixel of non-zero
+//!   coverage or alpha.
 //!
 //! `.notdef` is no exception: an empty `.notdef` is inkless, a boxed one inked.
 
+mod colr;
 mod painters;
 mod readers;
 #[cfg(all(test, feature = "filter-raster"))]

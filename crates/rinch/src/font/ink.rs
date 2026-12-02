@@ -13,8 +13,11 @@ use super::registry::{FontRegistry, REGISTRY};
 /// colour glyph, a bitmap strike, the outline), shows nothing (`.notdef`
 /// included, when that face's `.notdef` is empty). A character is inked only
 /// if every painter that can draw it draws ink: the software painter on every
-/// desktop build, which reads COLRv0 only, and Vello. One range per such
-/// character, in text order; empty when every character draws ink.
+/// desktop build, and Vello. A character no painter can be judged on (a
+/// colour glyph the software painter refuses as too large, a COLR glyph Vello
+/// draws apart from the spec) is reported too: a false "inked" would let
+/// hidden text through. One range per such character, in text order; empty
+/// when every character draws ink.
 ///
 /// The question an app asks before it shows a value for a person to approve
 /// (a mail rule an agent proposes, a name, a URL): a value whose characters
