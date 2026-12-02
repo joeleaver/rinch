@@ -159,8 +159,11 @@ pub(crate) fn rasterise(data: &[u8], index: u32, glyph: u16, spec: &ColrSpec<'_>
     if w * h > MAX_PIXELS as f64 {
         return Colr::OverLimit;
     }
-    // Under the cap, every value fits an `i32` / `u32` exactly.
-    let (left, top, width, height) = (l as i32, t as i32, w as u32, h as u32);
+    let Some((left, top)) = device_origin(l, t) else {
+        return Colr::OverLimit;
+    };
+    // Under `MAX_PIXELS`, the size fits a `u32` exactly.
+    let (width, height) = (w as u32, h as u32);
 
     let palettes = font.color_palettes();
     let palette = palettes.get(0);
@@ -193,6 +196,21 @@ pub(crate) fn rasterise(data: &[u8], index: u32, glyph: u16, spec: &ColrSpec<'_>
         height,
         data,
     })
+}
+
+/// The raster's top-left pixel, from the floored `f64` origin, or `None` when
+/// it is too far from the glyph origin to negate safely in an `i32`.
+///
+/// `MAX_PIXELS` bounds a raster's size, not its position: at a huge font size a
+/// small clip can sit billions of pixels away. `as` would saturate such a value
+/// to `i32::MIN`, whose negation (the pixmap translation, the image's `top`)
+/// overflows.
+fn device_origin(left: f64, top: f64) -> Option<(i32, i32)> {
+    const MAX_ORIGIN: f64 = (1u32 << 30) as f64;
+    if !(left.abs() <= MAX_ORIGIN && top.abs() <= MAX_ORIGIN) {
+        return None;
+    }
+    Some((left as i32, top as i32))
 }
 
 /// `t`'s inverse, or `None` for a transform that collapses the plane (a

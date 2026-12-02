@@ -9,7 +9,9 @@ use skrifa::{FontRef, MetadataProvider};
 use tiny_skia::Transform;
 
 use super::raster::RasterPainter;
-use super::{Colr, ColrSpec, MAX_LIVE_BYTES, MAX_PIXELS, Outlines, inverse, rasterise};
+use super::{
+    Colr, ColrSpec, MAX_LIVE_BYTES, MAX_PIXELS, Outlines, device_origin, inverse, rasterise,
+};
 
 /// `make_colr_font.py` lists each glyph.
 const FACE: &[u8] = include_bytes!("../../../assets/fonts/colr-test/RinchColrTest.ttf");
@@ -128,4 +130,17 @@ fn an_aborted_graph_merges_each_layer_through_its_own_clip() {
     let pixmap = p.finish().expect("within the budget");
     let inked = pixmap.pixels().iter().filter(|p| p.alpha() > 0).count();
     assert_eq!(inked, 100, "the whole layer, not the 2 x 2 clip inside it");
+}
+
+/// The pixel cap bounds a raster's size, not where it sits: an origin past
+/// `i32`'s reach (a small clip at a huge font size) is refused, so negating it
+/// cannot overflow.
+#[test]
+fn an_origin_past_i32_is_refused() {
+    assert_eq!(device_origin(-12.0, 34.0), Some((-12, 34)));
+    let far = 3.0e9;
+    assert_eq!(device_origin(-far, 0.0), None);
+    assert_eq!(device_origin(0.0, -far), None);
+    assert_eq!(device_origin(far, 0.0), None);
+    assert_eq!(device_origin(f64::NAN, 0.0), None);
 }
