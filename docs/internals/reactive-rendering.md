@@ -293,7 +293,7 @@ captured-child fixtures, `a_dropped_cache_of_pairs_no_longer_leaks_its_rows`),
 Pins: `reinsertion_tests::text_over_children_1487`,
 `rinch-macros/tests/text_over_handed_children_1487.rs`,
 `rinch-dom/tests/text_over_children_1487_tests.rs`,
-`rinch-web/tests/text_over_children_1487.rs`. Cost: one
+`rinch-web/tests/document/text_over_children_1487.rs`. Cost: one
 hash insert per minted node, and the sweep per hide — and every plain
 `NodeHandle::discard()` sweeps its subtree too (`sweep_for_discard(self, None,
 ..)`), including the editor's `ViewDesc` discards; on web each `get_children`
@@ -377,7 +377,7 @@ is seen as well as a returned root. Limits:
   map lookup on web and the mock).
 
 Pins: `reinsertion_tests::lazy_memo_733`, `cache_scope_733_tests` and
-`node_lifetime_tests` (mock), `rinch-web/tests/for_memo_733.rs`,
+`node_lifetime_tests` (mock), `rinch-web/tests/document/for_memo_733.rs`,
 `for_memo_733_shapes.rs` and `node_lifetime.rs` (Chrome),
 `rinch-macros/tests/rsx_for_cache_scope_733.rs` (the guide's recipe, compiled).
 
@@ -531,7 +531,7 @@ handler, a plain and a re-rendering component, each in a re-rendering parent
 and two deep; an `oninput`; a `for` row; a handler whose expression creates a
 signal; no per-render signal on the caller), `handler_owner::tests` (the
 codegen), `reactive::caller_owner_tests` (every callback kind's capture, the
-dead-creator fallback), `rinch-web/tests/handler_task_owner_3027.rs` (Chrome,
+dead-creator fallback), `rinch-web/tests/document/handler_task_owner_3027.rs` (Chrome,
 Firefox).
 
 ### Usage

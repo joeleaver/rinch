@@ -12,6 +12,11 @@
 //! CHROMEDRIVER=/path/to/chromedriver \
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test focus_events_2731
 //! ```
+//!
+//! **A program of its own**, not a module of a merged one: a browser honours
+//! `autofocus` once, in the top-level document, and drops it once anything
+//! there has the focus. A module of a merged program runs in an iframe that has
+//! it.
 #![cfg(target_arch = "wasm32")]
 
 use rinch::prelude::*;

@@ -87,7 +87,7 @@ rest of `.window_props()` have no web effect. `.fonts()` exists on every target 
 from `parlance` directly — the very type fontique re-exports, so nothing
 changes for an `AppFont` user — and parlance builds for wasm with no
 dependencies. The GPU and desktop-only methods do not exist there.
-Pins: `rinch-web/tests/app_ext_1769.rs`, `app_ext_menu_1769.rs` (Chrome 155).
+Pins: `rinch-web/tests/document/app_ext_1769.rs`, `app_ext_menu_1769.rs` (Chrome 155).
 
 The seven `run_*` functions (`run`, `run_with_theme`, `run_with_menu`,
 `run_with_window_props`, `run_with_window_props_and_menu`, `run_with_gpu_config`,
@@ -896,8 +896,8 @@ document (#2789), from its mount to its close:
   handlers the unmarked listeners above run (a `data-onpointerup`, a wheel
   or scroll handler). With two islands, a key on the page's `<body>` (nothing focused) is
   no root's, so it is served the fallback only, not either island's own
-  interceptor. Pins: `rinch-web/tests/per_root_slots_2811.rs`,
-  `rinch-web/tests/doc_forget_2797.rs`.
+  interceptor. Pins: `rinch-web/tests/focus/per_root_slots_2811.rs`,
+  `rinch-web/tests/document/doc_forget_2797.rs`.
 
   The registries swept: `focus_registry` `TARGETS`, `CLAIMED`, `FREED`;
   `events` `LISTENERS` (app keys), `STACK` (dismiss), `CHANGES` (display
@@ -976,7 +976,7 @@ included: `C:\…` would be run by `ShellExecuteW`) and
 reaps it on a thread; Windows `ShellExecuteW` (`Win32_UI_Shell`); web
 `window.open(url, "_blank")` then `opener = null` (`noopener` would make it
 answer null and hide a block). Pins: `window::tests`,
-`app/window_facts_1770_tests.rs`, `rinch-web/tests/window_facts_1770.rs`
+`app/window_facts_1770_tests.rs`, `rinch-web/tests/document/window_facts_1770.rs`
 (Chrome 155, Firefox). The browser's `resize` and resolution listeners have
 no fixture (a test cannot resize the page or change its scale).
 
@@ -1348,7 +1348,7 @@ and gated, hide), `app/pointer_lock_2092_tests.rs` (motion to the surface and
 the handlers, focus loss, Escape consumed ahead of the dismiss stack and an app
 key listener, its repeats, another app's blur and Escape, a surface's and an
 element's unmount, confine reported), the runtime's held move restored,
-`rinch-web/tests/pointer_lock_2092.rs` (Chrome and Firefox),
+`rinch-web/tests/pointer/pointer_lock_2092.rs` (Chrome and Firefox),
 `rinch-web/tests/pointer_lock_real_2092.rs` (trusted input,
 `run_real_keys.sh`, which `real_keys.mjs`'s `RINCH-REAL-MOVE` serves).
 Live: `examples/pointer-lock` with `POINTER_LOCK_LOG=1 POINTER_LOCK_AUTO=1`.
@@ -3261,7 +3261,7 @@ happens (the observers report after layout; the refresh is the next frame),
 where desktop's refresh lands in the frame that paints it. While anything is
 watched, every DOM write in the page makes a mutation record and asks for a
 refresh (at most one per frame). Pins:
-`rinch-web/tests/bounds_signal_1781.rs` (Chrome 155, Firefox 155).
+`rinch-web/tests/document/bounds_signal_1781.rs` (Chrome 155, Firefox 155).
 
 **On desktop a subscriber's write is laid out in the frame that woke it**
 (#1764). `RinchApp::resolve_and_repaint` and `resize_layout` follow

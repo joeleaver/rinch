@@ -13,6 +13,10 @@
 //!
 //! An ordinary run reports these **ignored**, never `ok`: nothing would send the
 //! touches. CI's Chrome job runs them through the script.
+//!
+//! **A program of its own**, not a module of a merged one: it is built with
+//! `RINCH_REAL_KEYS` and run by `support/run_real_keys.sh`, whose helper drives
+//! the page that asks through its title, the top-level one.
 #![cfg(target_arch = "wasm32")]
 
 use std::cell::RefCell;

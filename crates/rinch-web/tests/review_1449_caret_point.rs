@@ -8,6 +8,10 @@
 //!    falls through on a null answer);
 //! 3. the generic `data-block-index` text hit (`walk_text_nodes_for_offset`),
 //!    which the PR changed and its own tests never reach.
+//!
+//! **A program of its own**, not a module of a merged one: its grid of
+//! synchronous caret queries takes a minute and more in Firefox, so it needs a
+//! time budget to itself.
 #![cfg(target_arch = "wasm32")]
 
 use rinch_core::dom::RenderScope;

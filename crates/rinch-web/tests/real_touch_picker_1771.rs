@@ -5,6 +5,10 @@
 //! pointer's release, which does grant it. Only a trusted touch shows that,
 //! so this runs through `support/run_real_keys.sh`, like
 //! `real_touch_1582_1588.rs`; an ordinary run reports it **ignored**.
+//!
+//! **A program of its own**, not a module of a merged one: it is built with
+//! `RINCH_REAL_KEYS` and run by `support/run_real_keys.sh`, whose helper drives
+//! the page that asks through its title, the top-level one.
 #![cfg(target_arch = "wasm32")]
 
 use std::cell::RefCell;

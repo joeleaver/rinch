@@ -6,7 +6,7 @@
 //! key path (`handle_event`), the way the desktop loop drives them.
 //!
 //! The order itself is `docs/internals/focus-and-keyboard.md` "The key handler
-//! order"; `rinch-web/tests/key_order_3062.rs` pins the same steps in a
+//! order"; `rinch-web/tests/focus/key_order_3062.rs` pins the same steps in a
 //! browser.
 
 use super::*;

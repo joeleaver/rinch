@@ -26,6 +26,9 @@
 //! `destroy()` included (a plain-JavaScript device too). So there the loss can
 //! come before this test's own `destroy()`; either way the device is gone
 //! after the canvas drew a GPU frame, which is the case this pins.
+//!
+//! **A program of its own**, not a module of a merged one: it needs the
+//! `web-gpu` feature, which CI turns on for it alone.
 #![cfg(all(target_arch = "wasm32", feature = "web-gpu"))]
 
 use std::cell::{Cell, RefCell};

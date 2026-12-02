@@ -5946,11 +5946,22 @@ dependencies = [
  "rinch-editor-view",
  "rinch-graph-view",
  "rinch-http",
+ "rinch-web-test-macro",
  "tracing",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
+]
+
+[[package]]
+name = "rinch-web-test-macro"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.114",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]

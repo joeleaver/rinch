@@ -687,7 +687,7 @@ fn the_html_attribute_is_presence_only_whatever_its_value() {
 /// `rinch-web` implements the sibling escape for `data-nofocus` deliberately
 /// (`[data-nofocus]:not([data-nofocus="false" i])`), which is what makes this a
 /// two-backend convention rather than the desktop quirk the HTML pair's escape
-/// was. Its web twin is `rinch-web/tests/nofocus.rs::the_false_value_opts_out`.
+/// was. Its web twin is `rinch-web/tests/focus/nofocus.rs::the_false_value_opts_out`.
 #[test]
 fn the_data_escape_survives_on_rinchs_own_attribute() {
     let (mut app, ids, _log) = mount_fixture();

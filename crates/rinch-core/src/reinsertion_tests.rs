@@ -14,7 +14,7 @@
 //! The rule, in one sentence: **`remove` detaches, `discard` retires**, and a
 //! reactive helper picks whichever matches what it knows about the subtree's
 //! future. The browser half is pinned in real Chrome by
-//! `crates/rinch-web/tests/reinsertion.rs`; the desktop half against the real
+//! `crates/rinch-web/tests/document/reinsertion.rs`; the desktop half against the real
 //! `RinchDocument` by `crates/rinch-dom/tests/reinsertion_handle_tests.rs`.
 //!
 //! # Each fixture is a pair
