@@ -1,6 +1,7 @@
 //! COLR colour glyphs for the glyph atlas (#3151): COLRv0 and COLRv1 drawn
-//! through skrifa's paint-graph traversal ([`ColorGlyph::paint`]) into a
-//! tiny-skia pixmap.
+//! through skrifa's paint-graph traversal
+//! ([`ColorGlyph::paint`](skrifa::color::ColorGlyph::paint)) into a tiny-skia
+//! pixmap.
 //!
 //! swash 0.2 reads COLRv0 only, so a COLRv1-only glyph (the Noto Color Emoji
 //! COLRv1 build, for one) fell back to its base outline, usually empty, and
