@@ -14,9 +14,13 @@
 //! the image [`vello::bitmap_image`] decodes, and not at all where that gives
 //! none. `draw` calls both, and so does this module.
 //!
-//! - **Outline:** a bounding box of non-zero width and height (skrifa,
-//!   unhinted, at the run's variation coordinates; `ink/readers.rs`).
-//! - **Bitmap:** a pixel of the decoded image that is not fully transparent
+//! A pixel is ink only at [`MIN_INK_ALPHA`] or more, in every check below.
+//!
+//! - **Outline:** a bounding box that can cover some pixel to that alpha at
+//!   the size asked (skrifa, unhinted, at the run's variation coordinates;
+//!   `ink/readers.rs`). The box bounds what an area-coverage rasteriser
+//!   draws; the pixels themselves are the software painter's to show.
+//! - **Bitmap:** a pixel of the decoded image of at least that alpha
 //!   ([`image_has_ink`]), placed by a finite transform: a strike that claims
 //!   0 ppem has Vello scale the image by `font_size / 0`, and a face whose
 //!   `head` gives 0 units per em has it offset by an infinite amount, so
@@ -42,7 +46,8 @@
 //! `rasterise`: a COLR glyph through `paint::colr`, else a colour strike's
 //! bitmap, else the outline). This module rasterises the glyph through that
 //! same `lookup`, into an atlas of its own, and the glyph has ink there if
-//! every mask has a pixel of non-zero coverage (or alpha, for a colour mask).
+//! every mask has a pixel whose coverage (or alpha, for a colour mask)
+//! reaches [`MIN_INK_ALPHA`].
 //! A glyph the atlas could not rasterise ([`Looked::Failed`]: swash failed,
 //! or the COLR painter refused a raster past its pixel cap or byte budget)
 //! is one this module cannot judge, and so is inkless: a caller that refuses
@@ -98,6 +103,25 @@ use skrifa::raw::TableProvider;
 use skrifa::{GlyphId, MetadataProvider};
 
 use super::Face;
+
+/// The least alpha (of 255) a drawn pixel needs for the glyph to count as
+/// ink: 32, about 1/8 opacity. A glyph is ink only if some pixel of it
+/// reaches this in every painter.
+///
+/// Not "any alpha above zero": a glyph that draws only a trace (a layer at
+/// 1/255, a bitmap at 2% alpha, an outline a tenth of a pixel wide) changes
+/// pixels yet shows a reader nothing, so a field that refuses blank
+/// characters would pass it, and the text after it could hide as behind an
+/// empty glyph. 1/8 opacity is well below any glyph meant to be read (the
+/// stems of body text cover whole pixels) and well above a trace nobody
+/// sees.
+///
+/// Every check reads it: an outline's best coverage under Vello
+/// (`ink/readers.rs`), a bitmap Vello decodes ([`image_has_ink`]), every mask
+/// the software painter rasterises (`painters/software.rs`), and the alpha a
+/// COLR brush must reach for Vello to be held to the software painter's
+/// pixels (`ink/colr.rs`).
+pub(super) const MIN_INK_ALPHA: u8 = 32;
 
 /// The size the text is shaped at, and the outline's representative size.
 const SHAPED_SIZE: f32 = 16.0;
@@ -190,7 +214,7 @@ pub(super) fn vello_verdict(face: &Face<'_>, glyph: GlyphId, sizes: &[f32]) -> O
     let mut colr_vouched: Option<bool> = None;
     for &size in sizes {
         let inked = match sources.get(glyph, size) {
-            GlyphSource::Outline => face.outline_has_ink(glyph),
+            GlyphSource::Outline => face.outline_has_ink(glyph, size),
             GlyphSource::Bitmap(bitmap) => bitmap_has_ink(face, &bitmap, size),
             GlyphSource::Colr(color) => {
                 verdict = Vello::IfSoftwareInks;
@@ -227,7 +251,9 @@ fn bitmap_has_ink(face: &Face<'_>, bitmap: &skrifa::bitmap::BitmapGlyph<'_>, siz
 }
 
 /// Whether an RGBA8 image (as [`vello::bitmap_image`] gives one) has a pixel
-/// that is not fully transparent.
+/// of at least [`MIN_INK_ALPHA`]. A bitmap glyph is drawn in its own colours
+/// (or a mask in the text colour, taken as opaque), so its alpha is the
+/// drawn pixel's.
 fn image_has_ink(image: &vello::peniko::ImageData) -> bool {
     image.width > 0
         && image.height > 0
@@ -237,7 +263,7 @@ fn image_has_ink(image: &vello::peniko::ImageData) -> bool {
             .as_chunks::<4>()
             .0
             .iter()
-            .any(|px| px[3] != 0)
+            .any(|px| px[3] >= MIN_INK_ALPHA)
 }
 
 #[cfg(feature = "glyph-atlas")]

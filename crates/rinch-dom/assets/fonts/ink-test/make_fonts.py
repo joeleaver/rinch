@@ -2,8 +2,8 @@
 
     uv run --no-project --with fonttools==4.67.0 python -I make_fonts.py
 
-Writes `RinchInkTest.ttf`, `RinchInkTestBoxed.ttf`, `RinchInkTestCbdt.ttf`
-and `RinchInkTestSbix.ttf` next to this file. They are generated rather than
+Writes `RinchInkTest.ttf`, `RinchInkTestBoxed.ttf`, `RinchInkTestCbdt.ttf`,
+`RinchInkTestSbix.ttf` and `RinchInkTestCcmp.ttf` next to this file. They are generated rather than
 subset from a real font, so every glyph's ink is known by construction and no
 host font can stand in for one.
 
@@ -30,6 +30,13 @@ v0 base glyph records beside the v1 ones):
   opaque colour, over an EMPTY base outline. Ink at 16px; at 512px its
   raster (1536 x 1536) is past the software COLR painter's pixel cap, which
   then draws nothing (`Colr::OverLimit`).
+- U+E006: `tinybox`, a 20 x 20 unit square (0.32 px a side at 16px): no
+  pixel it covers reaches the least alpha that counts as ink (32/255), so
+  it is no ink at 16px though its outline is not empty.
+- U+E007: a COLRv0 glyph whose layer is a box in a palette colour of alpha
+  31/255, just under that least alpha (no ink); its own outline is a box.
+- U+E008: the same box in a palette colour of alpha 32/255, the least
+  alpha that counts (ink).
 - space: empty.
 
 "Rinch Ink Test Cbdt" (CBDT/CBLC; a bitmap glyph's outline is EMPTY unless
@@ -39,6 +46,10 @@ it says otherwise). Two 32-bit strikes of PNGs, at 16 and 64 ppem:
 - U+E011: an opaque PNG at 16 ppem, a fully transparent one at 64 (no ink at
   64; which strike a painter takes depends on the size it draws at).
 - U+E012: a fully transparent PNG in both strikes (no ink).
+- U+E018: a PNG of alpha 31/255 in both strikes, just under the least alpha
+  that counts as ink (no ink).
+- U+E019: a PNG of alpha 32/255 in both strikes, the least alpha that
+  counts (ink).
 
 an 8-bit strike at 20 ppem of bit-aligned masks (image format 2), a format
 Vello draws in the text colour and swash's colour path rejects:
@@ -69,6 +80,17 @@ and a 32-bit strike that claims 0 ppem, the only strike holding its glyph:
   skrifa reads no bitmap for a `dupe`, so Vello draws the box (ink); swash
   follows the `dupe` to the transparent PNG and the software painter draws
   that (no ink).
+
+"Rinch Ink Test Ccmp" (a glyph is a box unless it says otherwise):
+
+- `a`, `e`, `f`, `i`: a box (ink).
+- U+0301 COMBINING ACUTE ACCENT: a box (an inked mark), zero advance.
+- `ablank`: an EMPTY glyph with an advance, mapped from no character. The
+  `ccmp` feature substitutes it for `a` before U+0301, so `a` + U+0301 draws
+  only the accent though `a`'s own cmap glyph is a box; `e` + U+0301 draws
+  both.
+- `f_i`: a box, the `liga` ligature of `f` and `i` (ink, as a real "fi"
+  ligature draws both letters).
 """
 
 import os
@@ -110,6 +132,14 @@ def huge_box(pen):
     pen.closePath()
 
 
+def tiny_box(pen):
+    pen.moveTo((100, 100))
+    pen.lineTo((100, 120))
+    pen.lineTo((120, 120))
+    pen.lineTo((120, 100))
+    pen.closePath()
+
+
 def glyph(draw=None):
     pen = TTGlyphPen(None)
     if draw is not None:
@@ -137,11 +167,12 @@ def build(path, family, notdef_inked):
     order = [
         ".notdef", "space", "A", "B", "x", "acutecomb", "nullnotehead",
         "colorbox", "colorblank", "colorclear", "layerbox", "layerblank",
-        "colrv1blank", "colrv1boxed", "colrhuge", "hugebox",
+        "colrv1blank", "colrv1boxed", "colrhuge", "hugebox", "tinybox",
+        "colorfaintest", "colorfaint",
     ]
     inked = {
         "A", "B", "colorbox", "colorblank", "colorclear", "layerbox",
-        "colrv1boxed",
+        "colrv1boxed", "colorfaintest", "colorfaint",
     }
     if notdef_inked:
         inked.add(".notdef")
@@ -153,10 +184,17 @@ def build(path, family, notdef_inked):
         0x301: "acutecomb", 0x1D159: "nullnotehead",
         0xE000: "colorbox", 0xE001: "colorblank", 0xE002: "colorclear",
         0xE003: "colrv1blank", 0xE004: "colrv1boxed", 0xE005: "colrhuge",
+        0xE006: "tinybox", 0xE007: "colorfaintest", 0xE008: "colorfaint",
     }, inked, metrics)
     # `hugebox` replaces the box `common_tables` drew: a 3 em square.
     fb.font["glyf"]["hugebox"] = glyph(huge_box)
-    fb.setupCPAL([[(1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 0.0)]])
+    fb.font["glyf"]["tinybox"] = glyph(tiny_box)
+    fb.setupCPAL([[
+        (1.0, 0.0, 0.0, 1.0),
+        (0.0, 0.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0, 31 / 255),
+        (1.0, 0.0, 0.0, 32 / 255),
+    ]])
     opaque_box = {
         "Format": ot.PaintFormat.PaintGlyph,
         "Paint": {"Format": ot.PaintFormat.PaintSolid, "PaletteIndex": 0, "Alpha": 1.0},
@@ -166,6 +204,8 @@ def build(path, family, notdef_inked):
         "colorbox": [("layerbox", 0)],
         "colorblank": [("layerblank", 0)],
         "colorclear": [("layerbox", 1)],
+        "colorfaintest": [("layerbox", 2)],
+        "colorfaint": [("layerbox", 3)],
         "colrv1blank": opaque_box,
         "colrv1boxed": opaque_box,
         "colrhuge": dict(opaque_box, Glyph="hugebox"),
@@ -237,15 +277,20 @@ def mask_glyph(font, size, value, bit_aligned=True):
 
 
 def build_cbdt(path):
+    # Each strike's glyphs are a run of consecutive ids: an index subtable of
+    # format 1 covers every id from its first to its last, so a gap would
+    # give a glyph of another strike an entry in this one.
     order = [
-        ".notdef", "space", "cbink", "cbhalf", "cbclear",
-        "cbmask", "cbmaskboxed", "cbmaskclear", "cbunpacked", "cbzero",
+        ".notdef", "space", "cbink", "cbhalf", "cbclear", "cbfaintest",
+        "cbfaint", "cbmask", "cbmaskboxed", "cbmaskclear", "cbunpacked",
+        "cbzero",
     ]
     fb = FontBuilder(1000, isTTF=True)
     common_tables(fb, "Rinch Ink Test Cbdt", order, {
         0x20: "space", 0xE010: "cbink", 0xE011: "cbhalf", 0xE012: "cbclear",
         0xE013: "cbmask", 0xE014: "cbmaskboxed", 0xE015: "cbmaskclear",
-        0xE016: "cbunpacked", 0xE017: "cbzero",
+        0xE016: "cbunpacked", 0xE017: "cbzero", 0xE018: "cbfaintest",
+        0xE019: "cbfaint",
     }, {"cbmaskboxed", "cbmaskclear", "cbunpacked", "cbzero"})
     font = fb.font
     strikes = [
@@ -253,11 +298,15 @@ def build_cbdt(path):
             "cbink": png_glyph(font, 16, 255),
             "cbhalf": png_glyph(font, 16, 255),
             "cbclear": png_glyph(font, 16, 0),
+            "cbfaintest": png_glyph(font, 16, 31),
+            "cbfaint": png_glyph(font, 16, 32),
         }),
         cbdt_strike(font, 64, 32, 17, {
             "cbink": png_glyph(font, 64, 255),
             "cbhalf": png_glyph(font, 64, 0),
             "cbclear": png_glyph(font, 64, 0),
+            "cbfaintest": png_glyph(font, 64, 31),
+            "cbfaint": png_glyph(font, 64, 32),
         }),
         cbdt_strike(font, 20, 8, 2, {
             "cbmask": mask_glyph(font, 20, 255),
@@ -302,8 +351,27 @@ def build_sbix(path):
     fb.save(path)
 
 
+def build_ccmp(path):
+    order = [".notdef", "space", "a", "e", "f", "i", "acutecomb", "ablank", "f_i"]
+    metrics = {name: (600, 50) for name in order}
+    metrics["acutecomb"] = (0, 0)
+    fb = FontBuilder(1000, isTTF=True)
+    common_tables(fb, "Rinch Ink Test Ccmp", order, {
+        0x20: "space", 0x61: "a", 0x65: "e", 0x66: "f", 0x69: "i",
+        0x301: "acutecomb",
+    }, {"a", "e", "f", "i", "acutecomb", "f_i"}, metrics)
+    fb.addOpenTypeFeatures(
+        "languagesystem DFLT dflt;\n"
+        "languagesystem latn dflt;\n"
+        "feature ccmp { sub a' acutecomb by ablank; } ccmp;\n"
+        "feature liga { sub f i by f_i; } liga;\n"
+    )
+    fb.save(path)
+
+
 here = os.path.dirname(os.path.abspath(__file__))
 build(os.path.join(here, "RinchInkTest.ttf"), "Rinch Ink Test", False)
 build(os.path.join(here, "RinchInkTestBoxed.ttf"), "Rinch Ink Test Boxed", True)
 build_cbdt(os.path.join(here, "RinchInkTestCbdt.ttf"))
 build_sbix(os.path.join(here, "RinchInkTestSbix.ttf"))
+build_ccmp(os.path.join(here, "RinchInkTestCcmp.ttf"))

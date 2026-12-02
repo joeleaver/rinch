@@ -23,7 +23,8 @@
 //!   layer, under the same transform);
 //! - `fill_glyph` of a glyph with a drawable outline, whose brush is
 //!   **uniform**: either visible at every point it can reach (every stop's
-//!   alpha, as Vello resolves the palette, at least one 8-bit step), or
+//!   alpha, as Vello resolves the palette, at least the alpha a pixel needs
+//!   to count as ink, `MIN_INK_ALPHA`), or
 //!   invisible to both painters (every stop's alpha zero as each resolves
 //!   it). A visible gradient must also be defined at every point by its own
 //!   geometry: a linear one with distinct ends, a radial one whose circles
@@ -52,9 +53,16 @@ use skrifa::raw::types::BoundingBox;
 use skrifa::{GlyphId, MetadataProvider};
 
 use super::Face;
+use super::painters::MIN_INK_ALPHA;
 
-/// The least alpha Vello is held to drawing: one step of an 8-bit target.
-const MIN_VISIBLE_ALPHA: f32 = 1.0 / 255.0;
+/// The least alpha a brush must have, as Vello resolves it (the palette
+/// entry's alpha times the paint's), for Vello to be held to the software
+/// painter's pixels under it: the alpha a pixel needs to count as ink
+/// ([`MIN_INK_ALPHA`]). A fainter brush cannot ink a pixel alone, and
+/// several can reach that alpha only together, which this module does not
+/// model: such a brush is not vouched for, unless it is invisible to both
+/// painters.
+const MIN_VISIBLE_ALPHA: f32 = MIN_INK_ALPHA as f32 / 255.0;
 
 /// The palette index COLR uses for the text's foreground colour.
 const FOREGROUND: u16 = 0xFFFF;

@@ -12,7 +12,10 @@
 //! U+E003 (an opaque box over an empty base outline), U+E004 (the same over
 //! a boxed one) and U+E005 (a 3 em square). "Rinch Ink Test Cbdt" and "Rinch
 //! Ink Test Sbix" hold bitmap glyphs whose ink differs between strikes and
-//! formats (U+E010 to U+E017, U+E020 to U+E023; the script lists each). The
+//! formats (U+E010 to U+E019, U+E020 to U+E023; the script lists each), and
+//! glyphs on both sides of the least alpha that counts as ink (U+E006 to
+//! U+E008, U+E018, U+E019). "Rinch Ink Test Ccmp" draws `a` + U+0301 as a
+//! blank glyph and the accent, and `fi` as an inked ligature. The
 //! emoji face is a one-glyph CBDT subset of Noto Color Emoji (U+1F600), and
 //! "Rinch Colr Test" is the software COLR painter's fixture
 //! (`assets/fonts/colr-test/make_colr_font.py`, #3151).
@@ -34,8 +37,11 @@ const CBDT: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestCbdt
 const SBIX: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestSbix.ttf");
 const EMOJI: &[u8] = include_bytes!("../../assets/fonts/NotoColorEmoji-U1F600.ttf");
 const COLR: &[u8] = include_bytes!("../../assets/fonts/colr-test/RinchColrTest.ttf");
+const CCMP: &[u8] = include_bytes!("../../assets/fonts/ink-test/RinchInkTestCcmp.ttf");
+const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 
 const STACK: &str = "'Rinch Ink Test'";
+const CCMP_STACK: &str = "'Rinch Ink Test Ccmp'";
 const BOXED_STACK: &str = "'Rinch Ink Test Boxed'";
 const CBDT_STACK: &str = "'Rinch Ink Test Cbdt'";
 const SBIX_STACK: &str = "'Rinch Ink Test Sbix'";
@@ -46,7 +52,7 @@ const COLR_STACK: &str = "'Rinch Colr Test'";
 fn context() -> parley::FontContext {
     use parley::fontique::Blob;
     let mut font_cx = rinch_dom::fonts::new_font_context();
-    for face in [INK, BOXED, CBDT, SBIX, EMOJI, COLR] {
+    for face in [INK, BOXED, CBDT, SBIX, EMOJI, COLR, CCMP, INTER] {
         let families = font_cx
             .collection
             .register_fonts(Blob::new(std::sync::Arc::new(face)), None);
@@ -75,14 +81,15 @@ fn a_symbol_the_face_draws_empty_is_reported() {
 }
 
 /// `A` + U+0301 is one cluster whose base is inked; the mark's own glyph is
-/// empty, and it is still reported.
+/// empty, and it is still reported. So is the base: a glyph the cluster
+/// draws is blank, and which character it stands for no table says.
 #[test]
 fn a_blank_combining_mark_inside_an_inked_cluster_is_reported() {
     let mut font_cx = context();
     assert_eq!(
         inkless_chars(&mut font_cx, "A\u{301}B", STACK),
-        vec![1..3],
-        "the mark is reported and neither inked letter is"
+        vec![0..1, 1..3],
+        "the cluster holding the blank mark is reported, the letter after it not"
     );
     // One cluster, so the per-cluster answer ("Á has ink") is the one the
     // per-character rule has to beat.
@@ -108,6 +115,60 @@ fn a_variation_selector_inside_an_inked_cluster_is_reported() {
     );
 }
 
+/// The fixture's `ccmp` swaps `a` for a blank glyph before U+0301, so
+/// `a` + U+0301 draws only the (inked) accent, though `a`'s own cmap glyph is
+/// a box: the cluster's shaped glyphs decide, and both characters are
+/// reported. `e` + U+0301 draws both and is inked, and so is `a` alone.
+#[test]
+fn a_base_the_shaper_swaps_for_a_blank_glyph_is_reported() {
+    let mut font_cx = context();
+    assert_eq!(
+        inkless_chars(&mut font_cx, "a\u{301}e\u{301}a", CCMP_STACK),
+        vec![0..1, 1..3]
+    );
+    assert_eq!(
+        clusters(&mut font_cx, "a\u{301}e\u{301}a", CCMP_STACK),
+        vec![0..3, 3..6, 6..7]
+    );
+}
+
+/// A `liga` ligature whose glyph has ink (`fi` drawn as `f_i`, a box) is
+/// inked, as are the characters of an ordinary base and mark. Inter
+/// (decomposed `é`, `fi`, `office`, a base with two marks) answers alike.
+#[test]
+fn ligatures_and_marks_that_draw_ink_are_inked() {
+    let mut font_cx = context();
+    assert_eq!(
+        ligature_starts(&mut font_cx, "fi", CCMP_STACK),
+        vec![true, false],
+        "the face forms its ligature"
+    );
+    assert_eq!(
+        inkless_chars(&mut font_cx, "fie\u{301}", CCMP_STACK),
+        Vec::<Range<usize>>::new()
+    );
+    assert_eq!(
+        inkless_chars(&mut font_cx, "e\u{301}fiofficeE\u{301}\u{323}", "'Inter'"),
+        Vec::<Range<usize>>::new()
+    );
+}
+
+/// Faint is no ink (`rinch_dom::ink`, "Ink"): a pixel needs 32/255. A CBDT
+/// PNG and a COLRv0 layer at 31/255 are reported, at 32/255 they are not; an
+/// outline a third of a pixel on a side is reported at 16px.
+#[test]
+fn a_glyph_whose_ink_is_faint_is_reported() {
+    let mut font_cx = context();
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E018}\u{E019}", CBDT_STACK),
+        vec![0..3]
+    );
+    assert_eq!(
+        inkless_chars(&mut font_cx, "\u{E007}\u{E008}\u{E006}A", STACK),
+        vec![0..3, 6..9]
+    );
+}
+
 /// U+0378 is unassigned: no face maps it, so its cluster stays in the
 /// stack's face and is drawn as that face's `.notdef`.
 #[test]
@@ -122,11 +183,11 @@ fn an_empty_notdef_is_reported_and_a_boxed_one_is_not() {
 fn ranges_are_byte_ranges_of_multi_byte_text() {
     let text = "\u{1D159}A\u{301}\u{1D159}B \u{1D159}";
     let got = inkless(text, STACK);
-    assert_eq!(got, vec![0..4, 5..7, 7..11, 12..13, 13..17]);
+    assert_eq!(got, vec![0..4, 4..5, 5..7, 7..11, 12..13, 13..17]);
     let pieces: Vec<&str> = got.iter().map(|r| &text[r.clone()]).collect();
     assert_eq!(
         pieces,
-        ["\u{1D159}", "\u{301}", "\u{1D159}", " ", "\u{1D159}"]
+        ["\u{1D159}", "A", "\u{301}", "\u{1D159}", " ", "\u{1D159}"]
     );
 }
 
@@ -287,6 +348,21 @@ fn a_documents_computed_stack_answers_alike() {
 
 /// The byte ranges of `text`'s clusters as parley shapes it under `stack`.
 fn clusters(font_cx: &mut parley::FontContext, text: &str, stack: &str) -> Vec<Range<usize>> {
+    shaped(font_cx, text, stack, |c| c.text_range())
+}
+
+/// Whether each of `text`'s clusters starts a ligature.
+fn ligature_starts(font_cx: &mut parley::FontContext, text: &str, stack: &str) -> Vec<bool> {
+    shaped(font_cx, text, stack, |c| c.is_ligature_start())
+}
+
+/// `f` of each of `text`'s clusters as parley shapes it under `stack`.
+fn shaped<T>(
+    font_cx: &mut parley::FontContext,
+    text: &str,
+    stack: &str,
+    f: impl Fn(&parley::layout::Cluster<'_, ()>) -> T,
+) -> Vec<T> {
     use parley::style::StyleProperty;
     let family = rinch_dom::fonts::parley_text_family(font_cx, stack, text);
     let mut layout_cx: parley::LayoutContext<()> = parley::LayoutContext::new();
@@ -299,7 +375,7 @@ fn clusters(font_cx: &mut parley::FontContext, text: &str, stack: &str) -> Vec<R
     for line in layout.lines() {
         for item in line.items() {
             if let parley::layout::PositionedLayoutItem::GlyphRun(run) = item {
-                out.extend(run.run().clusters().map(|c| c.text_range()));
+                out.extend(run.run().clusters().map(|c| f(&c)));
             }
         }
     }

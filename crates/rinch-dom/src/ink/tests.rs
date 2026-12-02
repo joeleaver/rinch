@@ -9,13 +9,14 @@
 //! source `GlyphSources::get`, which the checker asks, names.
 
 mod colr_glyphs;
+mod faint;
 
 use skrifa::instance::LocationRef;
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, GlyphId};
 
 use super::Face;
-use super::painters::Painters;
+use super::painters::{MIN_INK_ALPHA, Painters};
 use peniko::Brush;
 
 use crate::paint::painter::{GlyphSynthesis, PaintGlyph, Painter};
@@ -58,9 +59,24 @@ fn face<'a>(bytes: &'a [u8], data: &'a parley::FontData) -> Face<'a> {
     }
 }
 
-/// Whether the tiny-skia painter, drawing `glyph` alone at `size` on a
-/// whole pixel, changes any pixel.
+/// Whether the tiny-skia painter, drawing `glyph` alone at `size`, paints a
+/// pixel of ink (an alpha of at least [`MIN_INK_ALPHA`] on the transparent
+/// surface) hinted and unhinted at every sub-pixel position: the variants
+/// the check asks, where a faint glyph's coverage can fall under that alpha
+/// in one and not another.
 fn painted(data: &parley::FontData, glyph: u32, size: f32) -> bool {
+    let buckets = crate::paint::glyph_atlas::SUBPIXEL_BUCKETS;
+    [true, false].into_iter().all(|hint| {
+        (0..buckets).all(|bucket| {
+            let x = size + f32::from(bucket) / f32::from(buckets);
+            painted_at(data, glyph, size, hint, x)
+        })
+    })
+}
+
+/// Whether the tiny-skia painter, drawing `glyph` alone at `size` with its
+/// origin at `x`, paints a pixel of ink.
+fn painted_at(data: &parley::FontData, glyph: u32, size: f32, hint: bool, x: f32) -> bool {
     let side = (size * 3.0).ceil() as u32 + 8;
     let mut painter = TinySkiaPainter::new(side, side);
     painter.draw_glyphs(
@@ -69,15 +85,20 @@ fn painted(data: &parley::FontData, glyph: u32, size: f32) -> bool {
         peniko::kurbo::Affine::IDENTITY,
         GlyphSynthesis::NONE,
         &Brush::Solid(peniko::color::palette::css::BLACK),
-        true,
+        hint,
         &[],
         &[PaintGlyph {
             id: glyph,
-            x: size,
+            x,
             y: size * 2.0,
         }],
     );
-    painter.pixels().iter().any(|b| *b != 0)
+    painter
+        .pixels()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|px| px[3] >= MIN_INK_ALPHA)
 }
 
 /// The software check rasterises through `GlyphAtlas::lookup`: the atlas it
@@ -100,8 +121,10 @@ fn the_software_check_rasterises_through_the_atlas_lookup() {
 /// COLR fixtures, CBDT PNG and mask strikes, sbix strikes and a `dupe`, the
 /// emoji) at sizes on both sides of
 /// each strike, the software check says "ink" exactly where the tiny-skia
-/// painter paints a pixel. A check that modelled the painter rather than
-/// asking it would disagree as soon as the two drift.
+/// painter paints a pixel of ink in every variant. A check that modelled the
+/// painter rather than asking it would disagree as soon as the two drift;
+/// the faint fixtures (31/255 and 32/255, an outline a third of a pixel
+/// wide) pin that both read one threshold.
 #[test]
 fn the_software_verdict_is_what_the_software_painter_paints() {
     let mut painters = Painters::new();

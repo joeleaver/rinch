@@ -1813,9 +1813,15 @@ that `draw` follows `get`). **The software painter** (swash, every desktop
 build, and the Vello painter's atlas for a face without colour tables, as
 `GlyphAtlas::face_has_color` decides): the glyph is rasterised through
 `GlyphAtlas::lookup` on a private atlas, the painters' own entry to
-`rasterise`, and has ink if a mask has a non-zero pixel
+`rasterise`, and has ink if every mask has a pixel of ink
 (`ink::tests` pins that this matches what `TinySkiaPainter` paints, glyph by
-glyph). `Looked::Failed` (swash failed, or the COLR painter's `Colr::OverLimit`
+glyph, in every variant). **Ink is a pixel of at least 32/255** (about 1/8
+opacity; `ink::painters::MIN_INK_ALPHA`, one constant every check reads: the
+software masks' coverage and alpha, the bitmaps Vello decodes, the bound on an
+outline's coverage under Vello, and the brush alpha `ink/colr.rs` vouches
+for). Until the fourth review of #3150 it was any non-zero alpha, so a glyph
+that drew only a trace (a layer at 1/255, an outline a tenth of a pixel wide)
+counted as ink. `Looked::Failed` (swash failed, or the COLR painter's `Colr::OverLimit`
 past its 1024² pixel cap or 64 MiB byte budget) is "could not judge" and so
 inkless. **COLR (v0 and v1)** is never read from the table any more: the
 third review of #3150 found the table model ignored transforms, composites
@@ -1827,7 +1833,9 @@ spec (#3153: blend modes as source-over, mirrored sweeps, an untransformed
 `fill` rectangle) and is not modelled. `ink/colr.rs` only vouches that Vello
 inks every pixel the software painter inks, for graphs made of finite
 transforms, clip boxes and `fill_glyph`s whose brush is uniformly visible
-(every stop at least 1/255 as Vello resolves the palette; a linear gradient
+(every stop at least 32/255 as Vello resolves the palette, the entry's
+alpha times the paint's; a fainter brush could only reach ink together with
+others, which is not modelled; a linear gradient
 with distinct ends, a radial one whose circles nest, an invertible brush
 transform) or invisible to both: every COLRv0 glyph and the usual COLRv1
 emoji shapes. A composite, a bare clip glyph, a sweep or a paint error is not
@@ -1843,19 +1851,32 @@ round to nothing; a COLR graph above 512 device px can pass the caps). Swash
 is asked hinted and not at all four sub-pixel buckets for an outline, at the
 four buckets only for a COLR glyph (never hinted), and once for a colour
 strike's bitmap (drawn from the size alone); no darkening or synthesis, grey
-masks. Blank at any of them is blank. Ink on Vello's source: a
-non-transparent pixel of the decoded image placed at a finite scale (a strike
-claiming 0 ppem is not), an outline box with area. Per
-character: a default-ignorable is inkless (harfrust hides it), a one-char
-non-ligature cluster is judged by its shaped glyphs, anything else through the
-cluster face's cmap (`.notdef` where unmapped). Off the UI thread it sets the
+masks. Blank at any of them is blank. Ink on Vello's source: a pixel of the
+decoded image of at least that alpha, placed at a finite scale (a strike
+claiming 0 ppem is not), and an outline whose box can cover a pixel to that
+alpha at the size asked (`min(w, 1) * min(h, 1)` in pixels bounds an
+area-coverage rasteriser). Per character: a default-ignorable is inkless
+(harfrust hides it), a one-char non-ligature cluster is judged by its shaped
+glyphs. Any other character (a cluster of several, or a ligature's clusters
+together) needs both every shaped glyph of its cluster inked, but for the
+space glyph at zero advance harfrust puts in place of each hidden
+default-ignorable (at most one per default-ignorable character), and its own
+glyph through the cluster face's cmap (`.notdef` where unmapped). The shaped
+check is the fourth review's: a `ccmp` that swaps a base for a blank glyph
+before a mark drew only the mark while the cmap said "inked". Left open, and
+documented: a ligature that draws ink but none for one of its characters
+(`ab` drawn as `a` alone), which no table can tell; the faces are the
+system's and the app's, so typed text cannot add one. Off the UI thread it sets the
 app's defaults on the calling thread for the call (`AdoptedDefaults`) and
 restores them, because `finish_stack` and `new_font_context` read the
 thread-local ones. Pins:
 `crates/rinch-dom/tests/text_and_fonts/inkless_chars_3148_tests.rs` (generated
 faces, `assets/fonts/ink-test/make_fonts.py`: COLRv0 and COLRv1 glyphs, CBDT
 PNG, 0 ppem, and bit- and byte-aligned mask strikes, sbix strikes and a
-`dupe`; and #3151's `colr-test` face), `crates/rinch-dom/src/ink/tests/colr_glyphs.rs`
+`dupe`, glyphs at 31/255 and 32/255 and a tiny outline, and a face whose
+`ccmp` blanks a base before a mark; and #3151's `colr-test` face),
+`crates/rinch-dom/src/ink/tests/faint.rs` (each painter's half on both sides
+of the threshold), `crates/rinch-dom/src/ink/tests/colr_glyphs.rs`
 (each COLR verdict, a refused raster, the 0 ppem strike) and `crates/rinch/src/font/ink/tests.rs`
 (an app's face, off thread, gone with the app; the rebuild after a face is
 pushed; adopting and restoring defaults; a dropped app's defaults). Not on the

@@ -330,9 +330,18 @@ fn rule_is_visible(rule_field: &NodeHandle, proposed: &str) -> bool {
 - **Per character.** A blank combining mark after an inked letter is
   reported, and so is a variation selector, ZWJ, U+200B or a bidi control,
   because the shaper hides those. Spaces and control characters are reported
-  too, so filter out the ones your field allows.
-- **What counts as ink:** an outline with a non-empty box, or a colour
-  glyph (COLR) or colour bitmap (CBDT, sbix) that paints something visible.
+  too, so filter out the ones your field allows. In a cluster of several
+  characters (a letter and its accents, a ligature), every glyph the font
+  draws for the cluster must have ink, or the whole cluster is reported: a
+  font can swap a letter for a blank glyph when an accent follows it.
+- **Not caught:** a ligature that draws ink, but none for one of its letters.
+  No font table says which strokes stand for which letter. The fonts are the
+  system's and your app's, so text typed into a field can't add such a
+  ligature, and the standard ones (fi, ffl) draw every letter.
+- **What counts as ink:** a pixel of at least 1/8 opacity, from an outline,
+  a colour glyph (COLR) or a colour bitmap (CBDT, sbix). A glyph that only
+  leaves a fainter trace (a nearly transparent layer, an outline a fraction
+  of a pixel wide) is reported.
   A character counts as inked only if every renderer in your build draws it
   with ink, and each renderer is asked through the code it draws with. When
   the answer is uncertain, the character is reported: a bitmap the GPU

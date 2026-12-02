@@ -10,8 +10,9 @@ use super::registry::{FontRegistry, REGISTRY};
 /// `font_family` stack as an inline formatting context lays it out, are drawn
 /// with no ink by some painter of this build: their glyph in the face chosen
 /// for their cluster, drawn from the source that painter draws it from (a
-/// colour glyph, a bitmap strike, the outline), shows nothing (`.notdef`
-/// included, when that face's `.notdef` is empty). A character is inked only
+/// colour glyph, a bitmap strike, the outline), shows nothing, or nothing
+/// past a faint trace (`.notdef` included, when that face's `.notdef` is
+/// empty). A character is inked only
 /// if every painter that can draw it draws ink: the software painter on every
 /// desktop build, and Vello. A character no painter can be judged on (a
 /// colour glyph the software painter refuses as too large, a COLR glyph Vello
@@ -55,11 +56,22 @@ use super::registry::{FontRegistry, REGISTRY};
 ///
 /// **Per character, not per cluster:** a blank combining mark after an inked
 /// base is reported. Each character is looked up through the cmap of the
-/// face its cluster was given; a default-ignorable code point (a variation
-/// selector, ZWJ, U+200B, a bidi control) is always reported, since the
-/// shaper hides it. Spaces are reported too (U+0020 draws no ink), so an app
-/// filters the ones it allows. The rule in full, and what counts as ink:
-/// [`rinch_dom::ink`].
+/// face its cluster was given, and in a cluster of several characters (a base
+/// and its marks, a ligature) every glyph the shaper drew for the cluster
+/// must have ink too, or every character of it is reported: a face whose
+/// `ccmp` swaps a base for a blank glyph before a mark draws only the mark. A
+/// default-ignorable code point (a variation selector, ZWJ, U+200B, a bidi
+/// control) is always reported, since the shaper hides it. Spaces are
+/// reported too (U+0020 draws no ink), so an app filters the ones it allows.
+/// Ink is a pixel of at least 1/8 opacity; fainter glyphs are reported. The
+/// rule in full, and what counts as ink: [`rinch_dom::ink`].
+///
+/// **Not caught:** a ligature that draws ink, but none for one of its
+/// characters (`ab` drawn as a glyph showing only `a`): each character's own
+/// glyph has ink, and no table says which strokes stand for which character.
+/// The faces are the system's and the app's own, so text typed into a field
+/// cannot add such a ligature, and the standard ones (`fi`, `ffl`) draw every
+/// letter.
 ///
 /// The text is shaped as given (`white-space: pre`, one line), at the
 /// stack's normal weight and style, with no language; a stack that names a

@@ -24,7 +24,7 @@
 //!
 //! A cluster can hold several characters (a base and its combining marks, an
 //! emoji and its variation selector), and an inked base must not hide a blank
-//! mark beside it, so the answer is per character:
+//! mark beside it, so the answer is **per character, not per cluster**:
 //!
 //! - **A default-ignorable code point** (`Default_Ignorable_Code_Point`: the
 //!   variation selectors, ZWJ and ZWNJ, U+200B, the bidi controls, U+2060,
@@ -35,10 +35,24 @@
 //!   glyphs the shaper actually gave it: inked if any of them has ink. That
 //!   covers what a cmap does not say: a control character, a space the shaper
 //!   synthesised, a character decomposed into several glyphs.
-//! - **Any other character** (in a cluster of several, or in a ligature) is
-//!   looked up through the cmap of the face chosen for its cluster, and that
-//!   glyph's ink decides; a character the face does not map is its `.notdef`.
+//! - **Any other character** (in a cluster of several, or in a ligature) must
+//!   pass two checks. Every glyph the shaper gave its cluster (a ligature's
+//!   clusters together) must have ink, but for the space glyph at zero
+//!   advance the shaper puts in place of each default-ignorable it hides; one
+//!   blank glyph makes every character of the cluster inkless, since which
+//!   character it stands for is not known. A `ccmp` that swaps a base for a
+//!   blank glyph before a mark is caught here: the cluster draws only the
+//!   mark. And the character's own glyph, through the cmap of the face
+//!   chosen for its cluster, must have ink; a character the face does not
+//!   map is its `.notdef`.
 //! - A character no cluster holds (nothing drew it) is inkless.
+//!
+//! **Not caught: a ligature that draws ink, but none of one of its
+//! characters** (`ab` drawn as a glyph showing only `a`). Each character's
+//! cmap glyph has ink, and so does the ligature; which strokes stand for
+//! which character no table says. The faces are the system's and the app's
+//! own, so text typed into a field cannot add such a ligature, and the
+//! standard ones (`fi`, `ffl`) draw every letter.
 //!
 //! # Ink
 //!
@@ -61,20 +75,26 @@
 //! which a query does not know, so the glyph is asked at every size where
 //! that choice changes, and blank at any of them is blank.
 //!
-//! What counts as ink:
+//! What counts as ink: **a pixel of at least 1/8 opacity** (32 of 255,
+//! `painters::MIN_INK_ALPHA`, one constant every check below reads). A glyph
+//! that leaves only a fainter trace changes pixels yet shows a reader
+//! nothing, so it is inkless.
 //!
-//! - the **outline** (Vello): a bounding box of non-zero width and height
-//!   (skrifa, unhinted, at the run's variation coordinates);
-//! - a **bitmap** (Vello): a pixel of the image Vello decodes that is not
-//!   fully transparent, placed at a finite scale (a bitmap Vello does not
-//!   decode draws nothing);
+//! - the **outline** (Vello): a bounding box that can cover some pixel to
+//!   that alpha at the size asked (skrifa, unhinted, at the run's variation
+//!   coordinates); a box under a third of a pixel on both sides cannot;
+//! - a **bitmap** (Vello): a pixel of the image Vello decodes of at least
+//!   that alpha, placed at a finite scale (a bitmap Vello does not decode
+//!   draws nothing);
 //! - a **COLR** glyph, v0 or v1: a pixel the software painter's COLR painter
-//!   draws (`paint::colr`). Vello's COLR drawing departs from the spec
-//!   (#3153) and is not modelled; it counts only for a paint graph Vello can
-//!   be held to the software painter's pixels for (`ink/colr.rs`), and any
-//!   other COLR glyph is inkless;
-//! - any **mask** the software painter rasterises: a pixel of non-zero
-//!   coverage or alpha.
+//!   draws at that alpha (`paint::colr`; a layer's palette alpha times its
+//!   paint's). Vello's COLR drawing departs from the spec (#3153) and is not
+//!   modelled; it counts only for a paint graph Vello can be held to the
+//!   software painter's pixels for (`ink/colr.rs`, where every brush that
+//!   can reach a pixel must itself reach that alpha), and any other COLR
+//!   glyph is inkless;
+//! - any **mask** the software painter rasterises: a pixel whose coverage or
+//!   alpha reaches it.
 //!
 //! `.notdef` is no exception: an empty `.notdef` is inkless, a boxed one inked.
 
@@ -139,26 +159,25 @@ pub fn inkless_chars(
                 data: font,
                 coords: raw_coords,
             };
+            // A ligature's glyphs are its first cluster's, so a group is a
+            // cluster and the continuations that follow it.
+            let mut group: Option<(Range<usize>, Vec<parley::Glyph>)> = None;
             for cluster in run.clusters() {
                 let range = cluster.text_range();
-                let Some(chars) = text.get(range.clone()) else {
-                    continue;
-                };
-                let single = chars.chars().nth(1).is_none()
-                    && !cluster.is_ligature_start()
-                    && !cluster.is_ligature_continuation();
-                for (offset, ch) in chars.char_indices() {
-                    let verdict = if is_default_ignorable(ch) {
-                        false
-                    } else if single {
-                        cluster
-                            .glyphs()
-                            .any(|g| painters.glyph_has_ink(&face, GlyphId::new(g.id)))
-                    } else {
-                        painters.glyph_has_ink(&face, face.glyph_for(ch))
-                    };
-                    inked[range.start + offset] = Some(verdict);
+                match &mut group {
+                    Some((r, _)) if cluster.is_ligature_continuation() => {
+                        r.end = r.end.max(range.end);
+                    }
+                    _ => {
+                        if let Some((r, glyphs)) = group.take() {
+                            judge(text, r, &glyphs, &face, &mut painters, &mut inked);
+                        }
+                        group = Some((range, cluster.glyphs().collect()));
+                    }
                 }
+            }
+            if let Some((r, glyphs)) = group {
+                judge(text, r, &glyphs, &face, &mut painters, &mut inked);
             }
         }
     }
@@ -166,6 +185,50 @@ pub fn inkless_chars(
         .filter(|(i, _)| inked[*i] != Some(true))
         .map(|(i, ch)| i..i + ch.len_utf8())
         .collect()
+}
+
+/// Record the verdict of each character of the cluster (with its ligature
+/// continuations) at `range`, whose shaped glyphs are `glyphs` (the module
+/// docs, "The rule, per character").
+fn judge(
+    text: &str,
+    range: Range<usize>,
+    glyphs: &[parley::layout::Glyph],
+    face: &Face<'_>,
+    painters: &mut painters::Painters,
+    inked: &mut [Option<bool>],
+) {
+    let Some(chars) = text.get(range.clone()) else {
+        return;
+    };
+    if chars.chars().nth(1).is_none() {
+        let verdict = !chars.chars().any(is_default_ignorable)
+            && glyphs
+                .iter()
+                .any(|g| painters.glyph_has_ink(face, GlyphId::new(g.id)));
+        inked[range.start] = Some(verdict);
+        return;
+    }
+    // Every glyph the cluster draws must have ink, but for the ones the
+    // shaper put in place of the default-ignorables it hid: harfrust (as
+    // HarfBuzz) gives each the face's space glyph at zero advance. At most
+    // one per default-ignorable character is passed over; a blank glyph the
+    // shaper put anywhere else still counts.
+    let mut hidden = chars.chars().filter(|c| is_default_ignorable(*c)).count();
+    let space = face.font.charmap().map(' ');
+    let drawn_inked = glyphs.iter().all(|g| {
+        if hidden > 0 && Some(GlyphId::new(g.id)) == space && g.advance == 0.0 {
+            hidden -= 1;
+            return true;
+        }
+        painters.glyph_has_ink(face, GlyphId::new(g.id))
+    });
+    for (offset, ch) in chars.char_indices() {
+        let verdict = !is_default_ignorable(ch)
+            && drawn_inked
+            && painters.glyph_has_ink(face, face.glyph_for(ch));
+        inked[range.start + offset] = Some(verdict);
+    }
 }
 
 /// Whether `ch` has `Default_Ignorable_Code_Point`.

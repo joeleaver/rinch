@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use skrifa::{GlyphId, MetadataProvider};
 
-use super::Face;
+use super::{Face, MIN_INK_ALPHA};
 use crate::paint::glyph_atlas::{
     AtlasStats, GlyphAtlas, GlyphMask, Looked, MaskKind, RunSpec, SUBPIXEL_BUCKETS,
 };
@@ -28,7 +28,7 @@ pub(crate) enum Outcome {
     /// strike's bitmap).
     Colour,
     /// Some mask has no pixel of ink ([`Looked::Empty`], or a mask whose
-    /// every pixel is zero).
+    /// every pixel is under [`MIN_INK_ALPHA`]).
     Blank,
     /// The atlas could not rasterise some glyph ([`Looked::Failed`]), or
     /// could not read the face.
@@ -151,12 +151,20 @@ impl Software {
     }
 }
 
-/// Whether a mask covers any pixel: a coverage byte, or a colour pixel's
-/// alpha, that is not zero.
+/// Whether a mask has a pixel of ink: a coverage byte, or a colour pixel's
+/// alpha, of at least [`MIN_INK_ALPHA`]. A coverage mask is drawn in the
+/// text colour (taken as opaque), so its coverage is the drawn pixel's
+/// alpha; a colour mask's alpha is the pixel's own. (The query asks for
+/// grey masks; a subpixel mask's bytes are each channel's coverage.)
 fn mask_has_ink(mask: &GlyphMask) -> bool {
     match mask.kind {
-        MaskKind::Coverage | MaskKind::Subpixel => mask.data.iter().any(|c| *c != 0),
-        MaskKind::Color { .. } => mask.data.as_chunks::<4>().0.iter().any(|px| px[3] != 0),
+        MaskKind::Coverage | MaskKind::Subpixel => mask.data.iter().any(|c| *c >= MIN_INK_ALPHA),
+        MaskKind::Color { .. } => mask
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|px| px[3] >= MIN_INK_ALPHA),
     }
 }
 
