@@ -192,7 +192,8 @@ stays under 10 MiB and `malloc_trim` returns under 8 MiB in every scene.
 | 2 | a softbuffer surface shrunk far below its high-water size is made again; the painter frees its old pixmap before allocating the new | ~45 MiB shmem after a 4K maximise/restore; 14 MiB transient heap on a big resize | low | PR |
 | 3 | `Node`'s cold fields out of line | ~16% of the slab and more (3152 bytes a node today; the slab is 44% of the editor's heap) | low (internal fields only) | PR |
 | 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
-| 5 | Parley keeps less per character after shaping (the `Character` input, ~15 MiB on the text page) | ~10% of a text page | high: in the parley fork, line breaking may need it | to study |
+| 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
+| 5b | Taffy holds less per node (`Style` 592 bytes, the cache, layouts; 12 MiB text page, 24 MiB editor) | a large share of the editor | medium: in the taffy fork; layout must not change | in progress |
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | find why identical text keeps needing new glyph masks; trim the atlas when idle | up to the atlas's 32 MiB in a long-lived app | low–medium | to study |
