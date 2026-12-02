@@ -572,7 +572,7 @@ candidates.
    line 1435), which measures an item at a known cross size it doesn't clamp by the item's
    min/max. A leaf measured there now sees that size as given. The review of #2268 found no
    case among 36 non-table and 8 aspect-ratio probes where it changes Chrome-matching output. Pins: the fork's `tests/stretch_past_max_width.rs` and
-   `crates/rinch-dom/tests/table_cell_max_width_2264_tests.rs`.
+   `crates/rinch-dom/tests/forms_and_tables/table_cell_max_width_2264_tests.rs`.
 10. **`Style::proportional_column_sizing`** (#2280; commits `9a7ae9e1` and `25caf91e` on
    `rinch-patch`). The inline axis shares space between its tracks as CSS tables share it
    between columns. The Maximise Tracks step (`maximise_tracks`) shares the free space in
@@ -594,7 +594,7 @@ candidates.
    width), declared ones `minmax(min-content, Npx)`; a percentage column in a table with no
    width is still an `auto` track (a percentage track alone squeezes the other columns when the
    table should widen, #2284). Pins: the fork's `tests/proportional_column_sizing.rs` and
-   `crates/rinch-dom/tests/table_auto_column_shares_2280_tests.rs`.
+   `crates/rinch-dom/tests/forms_and_tables/table_auto_column_shares_2280_tests.rs`.
 
 12. **A table's excess, a spanning cell's minimum and a table's width floor** (#2306, #2281,
    #2266; commits `1566e27e` and `54fac8c0` on `rinch-patch`). With `proportional_column_sizing`:
@@ -613,7 +613,7 @@ candidates.
    `item_is_table` on a table with a width of its own and automatic layout, so Taffy's block
    algorithm hands it no width and it resolves its own. Pins: the fork's
    `tests/proportional_column_sizing.rs` (seven cases) and
-   `crates/rinch-dom/tests/table_width_distribution_2306_tests.rs`.
+   `crates/rinch-dom/tests/forms_and_tables/table_width_distribution_2306_tests.rs`.
 
 11. **A float is laid out in its container's run mode** (commit `6e6feeeb`, review of
    #2313/#2319). The block algorithm laid every float out with `perform_child_layout`,
@@ -687,7 +687,7 @@ candidates.
    heights. (Row baselines: item 30.) `Style` is 32 bytes bigger. rinch sets it on
    every table, `sized` off for a block standing for an anonymous table
    (`apply_table_style`). Pins: the fork's `tests/table_rows.rs` and
-   `crates/rinch-dom/tests/table_row_heights_2312_tests.rs`.
+   `crates/rinch-dom/tests/forms_and_tables/table_row_heights_2312_tests.rs`.
 
 16. **A float that reaches below every segment keeps its tail** (#2362, commit `31f83118`).
    `FloatContext::place_floated_box` wrote a float's inset only into the segments that existed
@@ -745,7 +745,7 @@ candidates.
    over two 30px rows: 60), a grid item stretched to a 40px track (60, overflowing the track) and
    an absolutely positioned table (60). An in-flow flex item already took the size its layout
    returns. Pins: the fork's `tests/table_rows.rs` and
-   `crates/rinch-dom/tests/table_caption_spacing_and_imposed_height_tests.rs`.
+   `crates/rinch-dom/tests/forms_and_tables/table_caption_spacing_and_imposed_height_tests.rs`.
 20. **A self-sized formatting-context root fits beside floats by its own width** (#2397, commit
    `bcb98683`, fork PR joeleaver/taffy-fork#8). A box whose border box must not overlap floats
    (CSS 2.2 §9.5: a formatting-context root, a table, a block-level replaced element) goes in the
@@ -775,7 +775,7 @@ candidates.
    (`BlockItem::is_compressible`) now has no known width and is asked; rinch's leaf answers with
    its percentages resolved against zero (`replaced::min_content_style`). Postrinch mail 033 drew
    a `max-width: 640px` card 872 wide and 1,120px taller than Chrome. Pins:
-   `crates/rinch-dom/tests/compressible_replaced_min_content_tests.rs`.
+   `crates/rinch-dom/tests/forms_and_tables/compressible_replaced_min_content_tests.rs`.
 22. **A compressible replaced item's intrinsic contributions in flex, grid and definite room**
    (commit `8dcab296`, #2424, #2431). Three more places took such an item's length `width` as
    what it contributes. The block algorithm's content-based width now asks a compressible child
@@ -788,7 +788,7 @@ candidates.
    min-content and minimum contributions in the inline axis
    (`GridItem::compressed_min_content_contribution`) are now its length `min-width` or nothing,
    floored by its padding and border: a `width: min-content` flex or grid container around one
-   was 800 wide (Chrome 0). Pins: `crates/rinch-dom/tests/compressible_shrink_to_fit_tests.rs`.
+   was 800 wide (Chrome 0). Pins: `crates/rinch-dom/tests/forms_and_tables/compressible_shrink_to_fit_tests.rs`.
 23. **`round_layout` rounds a location as an absolute edge** (#2437, commit `c3f95c2d`, fork PR
    joeleaver/taffy-fork#11). Taffy rounded a box's size, border and padding from its cumulative
    position but its location on its own (`round(x)`), so the error in a box's absolute position grew
@@ -864,7 +864,7 @@ candidates.
    `proportional_column_sizing` grid by `(width - gutters) / width` before the inline track sizing
    with a known width, or before its re-run once the width is known, so every place that resolves
    it against the content width gets the table's basis. A fixed-layout table is unchanged. Pins:
-   `crates/rinch-dom/tests/table_percent_columns_2333_tests.rs`.
+   `crates/rinch-dom/tests/forms_and_tables/table_percent_columns_2333_tests.rs`.
 28. **A table's outer size in other boxes** (#2403, #2395, #2328; commit `99d66827`, fork PR #15,
    branch `table-outer-size`). An automatic-layout table (`Style::is_auto_layout_table`:
    `proportional_column_sizing` and sized `table_rows`) is never narrower than its columns'
@@ -887,7 +887,7 @@ candidates.
    inline-block, float or absolute box (all 100 before); an auto-width table is 800 as a column
    flex item or grid item in 800px (it was its content's width); two 30px rows between `top: 10px`
    and `bottom: 10px` of a 300px box are 60 tall (280). Pins: the fork's
-   `tests/table_outer_size.rs` and `crates/rinch-dom/tests/table_outer_size_tests.rs`.
+   `tests/table_outer_size.rs` and `crates/rinch-dom/tests/forms_and_tables/table_outer_size_tests.rs`.
 29. **A fit-content flex container's items resolve their percentages against its width** (#2392,
    commits `4a6a6e73` and `20e46064`, fork PR joeleaver/taffy-fork#17). A flex container whose width comes from its
    content and is not handed to it (a float, a grid item aligned to its start) sized itself with its
@@ -954,7 +954,7 @@ candidates.
    block-container cell with a `height` above its content and no line takes its baseline at the
    bottom of that height (Taffy's block layout clamps to `min_size` in either sizing mode;
    Chrome uses the content's bottom). Pins: the fork's `tests/table_captions_and_baselines.rs`,
-   `crates/rinch-dom/tests/table_caption_outer_height_2596_tests.rs` and
+   `crates/rinch-dom/tests/forms_and_tables/table_caption_outer_height_2596_tests.rs` and
    `crates/rinch-dom/tests/table_row_baseline_growth_2598_tests.rs`.
 31. **A grid's absolute child is sized in its area less its insets** (#2377; commit `d93e6685`,
    fork PR joeleaver/taffy-fork#19, branch `abs-grid-insets-2377`). An absolutely positioned

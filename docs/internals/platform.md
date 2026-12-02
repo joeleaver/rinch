@@ -597,7 +597,7 @@ and one attribute is 100x0, or with none 0x0, drawing nothing, where Chrome
 draws a 16x16 box holding its broken-image icon (Joe's rule 3); an out-of-flow image with an `auto`
 dimension fills its containing block (#1432, older than the hints); a `<video>` with a mapped ratio and both dimensions `auto` is 300
 wide where Chrome stretches it to its container. Pins:
-`crates/rinch-dom/tests/presentational_size_hints_tests.rs`.
+`crates/rinch-dom/tests/forms_and_tables/presentational_size_hints_tests.rs`.
 
 The other legacy attributes (`bgcolor`, `align`, `valign`, `hspace`,
 `vspace`, `border`, `cellspacing`, `cellpadding`, `<font>`'s, `<hr size>`, a
@@ -635,7 +635,7 @@ a `short` of **device** pixels converted by Blink's
 10 at 1x, and `40000px` not at all. Before, every attribute was a plain
 number parse, so a mail's `cellspacing="10px"` got the 2px default
 (Postrinch mail 020, 16px short). Pins:
-`crates/rinch-dom/tests/legacy_attribute_values_tests.rs`. Still different:
+`crates/rinch-dom/tests/forms_and_tables/legacy_attribute_values_tests.rs`. Still different:
 an inline image's `hspace`, like any atomic inline's horizontal margin, does
 not move it in its line (#1405).
 
@@ -1281,7 +1281,7 @@ written**, as in a browser: `sync_input_cursor_to_dom` writes the engine text in
 `"a\nb"` leaves the attribute alone and the first edit that changes the text writes it
 (`"abX"`). A `value_fn` binding writing `"a\nb"` sees `live_value` `"ab"` and writes the
 same attribute again, which is an identical write and changes nothing. Pins:
-`rinch-dom/tests/input_value_sanitization_1554_tests.rs` (Chrome 155's table),
+`rinch-dom/tests/forms_and_tables/input_value_sanitization_1554_tests.rs` (Chrome 155's table),
 `app/input_value_sanitization_1554_tests.rs` (nothing painted below the box).
 
 ### System Tray (optional)

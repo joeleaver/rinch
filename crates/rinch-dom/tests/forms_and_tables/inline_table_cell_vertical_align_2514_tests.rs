@@ -12,7 +12,7 @@ use rinch_core::dom::{DomContent, DomTree};
 use rinch_dom::RinchDocument;
 use rinch_dom::testing::query_selector;
 
-const FACE: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const FACE: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 
 fn lay_out(inner: &str) -> RinchDocument {
     use parley::fontique::{Blob, FontInfoOverride};
