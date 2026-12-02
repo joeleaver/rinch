@@ -12,22 +12,28 @@ import sys
 data = json.load(open(sys.argv[1]))
 n = int(sys.argv[2]) if len(sys.argv) > 2 else 30
 frames = data["ftbl"]
-SKIP = re.compile(r"alloc::|core::|std::|hashbrown::|dhat::|__rust|<alloc|<core|<std|smallvec::|mem_probe::alloc|\[root\]")
+
+
+def parse(frame):
+    """(function, file) of a dhat frame string."""
+    m = re.match(r"^(?:0x[0-9a-f]+: )?(.*?)(?: \((.*)\))?$", frame)
+    return m.group(1), m.group(2) or ""
 
 
 def owner(pp):
-    """The first frames that are not allocator plumbing: up to three, joined."""
-    out = []
+    """What was allocated (the innermost generic frame naming a type outside
+    std), and where in rinch: the first frame in a rinch crate."""
+    what, where = None, None
     for i in pp["fs"]:
-        f = frames[i]
-        name = re.sub(r"^0x[0-9a-f]+: ", "", f)
-        name = re.sub(r" \(.*\)$", "", name)
-        if SKIP.search(name):
-            continue
-        out.append(name[:110])
-        if len(out) == 3:
+        func, path = parse(frames[i])
+        if what is None:
+            t = re.search(r"<([a-z_]+::[A-Za-z_:]+)", func)
+            if t and not re.match(r"(alloc|core|std)::", t.group(1)):
+                what = t.group(1).split("<")[0]
+        if "rinch" in path and "mem-probe" not in path:
+            where = f"{func[:60]} ({path.split('/src/')[0].rsplit('/', 1)[-1]}/{path.split('/src/')[-1]})"
             break
-    return " <- ".join(out) or "?"
+    return f"{what or '?'} @ {where or '?'}"
 
 
 def table(key, title):
