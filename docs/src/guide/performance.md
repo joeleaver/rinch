@@ -388,7 +388,7 @@ and `layer_px`), and on a redraw of a cached scene, which encodes nothing. When 
 frame is painted twice (something over a split surface reads its backdrop, or
 the split memory cap refused a surface) only the pass that is rendered counts.
 
-`crates/rinch-dom/tests/window_tiles_tests.rs` pins the fixtures, with exact
+`crates/rinch-dom/tests/clip_damage_and_culling/window_tiles_tests.rs` pins the fixtures, with exact
 numbers through a real `VelloPainter`.
 
 ## The committed baselines

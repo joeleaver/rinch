@@ -471,7 +471,7 @@ pub struct ComputedStyle {
     /// `gy - offset`. So the two `ifc.rs` consumers negate on the way out, and
     /// that sign is the entire conversion: both spellings replace the font
     /// metric, so nothing per-font is involved. The fixtures in
-    /// `crates/rinch-dom/tests/underline_offset_tests.rs` pin the direction and
+    /// `crates/rinch-dom/tests/text_and_fonts/underline_offset_tests.rs` pin the direction and
     /// the magnitude together.
     ///
     /// A CSS `<percentage>` resolves against `1em`; that is a parse-route

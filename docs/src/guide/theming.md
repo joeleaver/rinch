@@ -1005,7 +1005,7 @@ For `width`, `height`, `min-width`/`min-height`, `max-width`/`max-height` and
 
 They are checked against Chrome 153 in block, flex (both axes, and
 `flex-basis`), grid, `inline-block`/`inline-flex`, `absolute` and `fixed`
-contexts (`crates/rinch-dom/tests/intrinsic_sizing_twin_tests.rs`). What still
+contexts (`crates/rinch-dom/tests/block_flex_and_grid/intrinsic_sizing_twin_tests.rs`). What still
 differs, each with its issue:
 
 - **`width: stretch` on a flex item** whose content is wider than the

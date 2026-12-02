@@ -1,7 +1,7 @@
 //! A closed `Drawer` is skipped by paint and the stacking collector (#2137),
 //! and what a running app paints is unchanged by it.
 //!
-//! The rinch-dom half (`crates/rinch-dom/tests/hidden_subtree_cull_2137_tests.rs`)
+//! The rinch-dom half (`crates/rinch-dom/tests/clip_damage_and_culling/hidden_subtree_cull_2137_tests.rs`)
 //! pins the documents. This one drives the real component through an open and
 //! a close, with its transitions and the desktop loop's partial frames: every
 //! incremental frame must hold exactly what a frame painted from scratch holds,
