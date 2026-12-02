@@ -33,6 +33,7 @@ mod glyph_atlas_2286_tests;
 mod glyph_premultiply_tests;
 mod glyph_y_ydown_tests;
 mod half_pixel_glyph_blit_tests;
+mod inkless_chars_3148_tests;
 mod late_font_registration_text_remeasure_tests;
 mod missing_family_fallback_tests;
 mod spelling_marks_tests;

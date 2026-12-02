@@ -1023,7 +1023,6 @@ fn key(id: u32, bucket: u8) -> u32 {
     (id << 2) | (bucket as u32 & 3)
 }
 
-/// Rasterise `id` at sub-pixel `bucket`: a colour outline or bitmap strike
 /// A run's kept outlines, and the byte counts they are charged to.
 struct Kept<'a> {
     outlines: &'a mut rustc_hash::FxHashMap<u16, Option<swash::scale::outline::Outline>>,
@@ -1057,6 +1056,8 @@ impl Kept<'_> {
 /// [`lcd_mask`]). The order is swash's own, as the software painter has
 /// always asked (#804); COLR (v0 and v1) is skrifa's paint graph (#3151,
 /// [`super::colr`]), not emboldened, on an LCD run as on a grey one.
+///
+/// `crate::ink` (#3148) rasterises through this too, by [`GlyphAtlas::lookup`].
 fn rasterise(
     scaler: &mut swash::scale::Scaler<'_>,
     bitmap_scale: &mut swash::scale::ScaleContext,

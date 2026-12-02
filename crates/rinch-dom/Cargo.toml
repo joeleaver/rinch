@@ -103,6 +103,12 @@ bytemuck = "1"
 # The primary font's OS/2 `xAvgCharWidth` and `head` bounds, which size a text
 # control (#1177). The version parley itself depends on, so nothing new is built.
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
+# `rinch_dom::ink` shapes a run again with the shaper parley uses, with the
+# hidden default-ignorables removed, to know which drawn glyphs stand in for
+# them (#3148). The version parley itself depends on, so nothing new is built;
+# move it with any parley bump (a different shaper only makes the check fall
+# back to the stricter judgment, `ink/drawn.rs`).
+harfrust = { version = "0.12.0", default-features = false, features = ["std"] }
 # Emoji_Presentation and grapheme clusters, to give an emoji-presentation
 # cluster the `emoji` generic ahead of a generic's text faces (#1204). The
 # versions parley and stylo already build with `compiled_data`, so nothing new

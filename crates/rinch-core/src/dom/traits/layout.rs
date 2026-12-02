@@ -207,6 +207,14 @@ pub trait DomLayout {
         None
     }
 
+    /// The computed `font-family` of `node_id` (a text node answers its
+    /// parent's), as a CSS list: the stack its text is drawn in (#3148).
+    /// `None` for a node that is gone or not yet styled, or a host that cannot
+    /// read computed styles. Default: [`Self::node_font`]'s family.
+    fn computed_font_family(&self, node_id: u64) -> Option<String> {
+        self.node_font(node_id).map(|font| font.family)
+    }
+
     /// How many bytes a `<br>` element occupies in the flat byte offsets this
     /// backend's text queries take and its hit tests answer
     /// ([`Self::query_caret_position`], [`Self::query_caret_rect`],

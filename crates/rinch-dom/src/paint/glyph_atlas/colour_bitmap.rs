@@ -13,6 +13,8 @@ use super::{GlyphMask, MaskKind};
 /// premultiplied and only then scaled, by area averaging: swash's own resize
 /// filters straight alpha, which drags the colour of the transparent pixels
 /// (black, in Noto Color Emoji) into every edge.
+///
+/// A mask-format strike gives `None` here, and the caller draws the outline.
 pub(crate) fn color_bitmap_glyph(
     cx: &mut swash::scale::ScaleContext,
     font: swash::FontRef<'_>,

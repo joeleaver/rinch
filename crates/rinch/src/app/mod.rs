@@ -695,28 +695,9 @@ use rinch_dom::paint::painter::Painter;
 
 use crate::font::{AppFont, FontData};
 
-/// A registered font, kept for the next mount: the face, and whether it is
-/// data that declared nothing ([`RinchApp::register_font_data`]), which fills
-/// only empty generic slots of its own class (#2102).
-#[derive(Clone, Debug)]
-pub(crate) struct PendingFont {
-    pub(crate) font: AppFont,
-    pub(crate) fill_empty_generics: bool,
-}
+use crate::font::registry::AppFontList;
+pub(crate) use crate::font::registry::PendingFont;
 
-impl PendingFont {
-    /// Font data that declares nothing: no claimed generic, every script's
-    /// fallback, and the empty slots of its own class.
-    pub(crate) fn data(data: impl Into<FontData>) -> Self {
-        Self {
-            font: AppFont {
-                script_fallback: true,
-                ..AppFont::from_data(data)
-            },
-            fill_empty_generics: true,
-        }
-    }
-}
 // Painter selection is ADDITIVE (issue #140): the software painter is compiled
 // whenever a native shell can present via TinySkia (`software_shell`, emitted
 // by build.rs = every desktop build, and android without android-gpu), and the
@@ -1641,7 +1622,7 @@ pub struct RinchApp {
     /// `mount_component` builds a *new* document with its own font context and
     /// registers this list onto it, so the list outlives the mount that used
     /// it.
-    pub(crate) pending_fonts: Vec<PendingFont>,
+    pub(crate) pending_fonts: AppFontList,
     /// The [`rinch_dom::fonts::system_fonts_generation`] this app's font
     /// contexts were built at, read before building them. When the shared scan
     /// is refreshed (#2486) the next frame rebuilds both contexts over the new
@@ -1814,7 +1795,7 @@ impl RinchApp {
             smooth_wheel: Default::default(),
             devtools_keys: Default::default(),
             key_down_unused: false,
-            pending_fonts: Vec::new(),
+            pending_fonts: AppFontList::new(),
             system_fonts_generation,
             scope_context_to_doc: false,
             #[cfg(feature = "debug")]
@@ -2029,13 +2010,13 @@ impl RinchApp {
         // re-measure text for caret placement. It has to agree with the render
         // one glyph for glyph or a tap lands on the wrong character (issue
         // #492), so every registration goes to both.
-        Self::register_font_on_context(&mut self.hit_test_font_cx, &font);
+        font.register_on(&mut self.hit_test_font_cx);
         // A font registered after the mount still belongs to the document that
         // is already on screen; without this it would reach only the *next*
         // one, which for a shell app is never.
         if let Some(doc) = &self.doc {
             let mut doc = doc.borrow_mut();
-            Self::register_font_on_context(&mut doc.font_cx, &font);
+            font.register_on(&mut doc.font_cx);
             // A text control is sized from its font's metrics, cached against
             // the font properties; a new face can change which face that is
             // (#1177).
@@ -2094,13 +2075,13 @@ impl RinchApp {
         self.system_fonts_generation = rinch_dom::fonts::system_fonts_generation();
         rinch_dom::fonts::rebuild_font_context(&mut self.hit_test_font_cx);
         for font in &self.pending_fonts {
-            Self::register_font_on_context(&mut self.hit_test_font_cx, font);
+            font.register_on(&mut self.hit_test_font_cx);
         }
         if let Some(doc) = &self.doc {
             let mut doc = doc.borrow_mut();
             rinch_dom::fonts::rebuild_font_context(&mut doc.font_cx);
             for font in &self.pending_fonts {
-                Self::register_font_on_context(&mut doc.font_cx, font);
+                font.register_on(&mut doc.font_cx);
             }
             // The same invalidation a late registration needs: font-metric
             // units (the #2439 cache), text controls (#1177), shaped text and
@@ -2112,51 +2093,6 @@ impl RinchApp {
         #[cfg(software_shell)]
         self.invalidate_previous_frame(rinch_dom::perf::FullRepaintReason::Invalidated);
         true
-    }
-
-    /// Register one font on one `FontContext` (internal helper).
-    fn register_font_on_context(font_cx: &mut parley::FontContext, pending: &PendingFont) {
-        use parley::fontique::{FallbackKey, Script, ScriptExt};
-
-        let font = &pending.font;
-        let blob = font.data.to_blob();
-        let families = font_cx.collection.register_fonts(blob, None);
-        // Registration alone is what makes `font-family: <family name>` find
-        // the face; everything below is about the names it did not come with.
-        let family_ids: Vec<_> = families.iter().map(|(id, _)| *id).collect();
-
-        // A generic (`monospace`, `serif`, `sans-serif`, `system-ui`) is a slot
-        // the platform fills, not a name in any font file, so a bundled face is
-        // in one only by declaring it. The claim goes to the *head* of the
-        // slot: on Android the #322 repair has already appended a platform
-        // family there, and an appended claim would silently lose to it.
-        for generic in font.generics {
-            rinch_dom::fonts::claim_generic_families(
-                &mut font_cx.collection,
-                *generic,
-                family_ids.iter().copied(),
-            );
-        }
-
-        // Data that declared nothing fills only the empty slots of its own
-        // class, and never displaces what a slot already holds (#2102).
-        if pending.fill_empty_generics {
-            rinch_dom::fonts::fill_empty_generics(
-                &mut font_cx.collection,
-                font.data.as_bytes(),
-                &families,
-            );
-        }
-
-        // Last-resort fallback, for a platform that has no fonts of its own.
-        // See `AppFont::script_fallback` for why this is off by default.
-        if font.script_fallback {
-            for (script, _) in Script::all_samples() {
-                font_cx
-                    .collection
-                    .append_fallbacks(FallbackKey::new(*script, None), family_ids.iter().copied());
-            }
-        }
     }
 
     /// Diagnostic: test font resolution by building a small Parley layout.
@@ -2310,7 +2246,7 @@ impl RinchApp {
         if !self.pending_fonts.is_empty() {
             let mut d = doc.borrow_mut();
             for font in &self.pending_fonts {
-                Self::register_font_on_context(&mut d.font_cx, font);
+                font.register_on(&mut d.font_cx);
             }
         }
 

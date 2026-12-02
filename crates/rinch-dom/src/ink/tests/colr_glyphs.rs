@@ -1,0 +1,172 @@
+//! COLR glyphs, a raster the painter refuses, and a 0 ppem strike (#3148).
+//!
+//! A COLR glyph is judged by the software COLR painter's pixels; Vello's
+//! drawing is not modelled, only held to those pixels where the graph lets
+//! it be (`ink/colr.rs`). These pin the safe direction: every glyph below
+//! that the table alone would call inked (a fill under a zero-area clip, a
+//! `clear` or `dest_out` composite, a collapsed transform), or that Vello
+//! draws apart from the spec (a sweep, a blend mode), is inkless, and a
+//! glyph a painter could not rasterise is never inked.
+
+use skrifa::raw::TableProvider;
+
+use super::super::painters::software::Outcome;
+use super::super::painters::{COLR_CAP_SIZE, Painters, Vello, vello_verdict};
+use super::{CBDT, COLR, INK, face, font_data, gid};
+
+/// `glyph_has_ink`, and the Vello half's verdict at the glyph's sizes, for
+/// each of `chars` in `bytes`.
+fn verdicts(bytes: &'static [u8], chars: &[char]) -> Vec<(char, bool, Option<Vello>)> {
+    let data = font_data(bytes);
+    let face = face(bytes, &data);
+    let mut painters = Painters::new();
+    chars
+        .iter()
+        .map(|&ch| {
+            let glyph = gid(bytes, ch);
+            let sizes = painters.sizes_for(&face, glyph);
+            let vello = vello_verdict(&face, glyph, &sizes);
+            (ch, painters.glyph_has_ink(&face, glyph), vello)
+        })
+        .collect()
+}
+
+/// What the software painter alone says of `ch` at `size`.
+fn software(bytes: &'static [u8], ch: char, size: f32) -> bool {
+    let data = font_data(bytes);
+    let face = face(bytes, &data);
+    Painters::new().software_draws_ink(&face, gid(bytes, ch), size)
+}
+
+/// Glyphs whose table holds a visible fill inside clips that each have
+/// area, yet that draw nothing: a `clear` composite, a `PaintScale(0, 0)`, a
+/// clip box that misses the clip glyph, and a brush under a collapsed
+/// transform; and a `dest_out` of a box with itself, which leaves only its
+/// anti-aliased edge (`a * (1 - a)`) in the software painter. A model reading
+/// the table (each fill's alpha, each clip's own area) called every one
+/// inked; the Vello half now never says "inked" for a COLR glyph by itself,
+/// and none is inked.
+#[test]
+fn a_colr_glyph_that_draws_nothing_is_inkless() {
+    let blank = [
+        '\u{E101}', '\u{E103}', '\u{E104}', '\u{E111}', '\u{E112}', '\u{E113}', '\u{E114}',
+        '\u{E115}',
+    ];
+    for &ch in &blank {
+        assert!(
+            !software(COLR, ch, 16.0),
+            "{ch:?}: the software painter draws it blank"
+        );
+    }
+    for (ch, inked, vello) in verdicts(COLR, &[blank.as_slice(), &['\u{E102}']].concat()) {
+        assert!(!inked, "{ch:?} reported inked");
+        assert_ne!(
+            vello,
+            Some(Vello::Inked),
+            "{ch:?}: Vello's half alone said inked"
+        );
+    }
+}
+
+/// Glyphs the software painter inks but whose graph Vello draws apart from
+/// the spec (#3153), so it cannot be held to those pixels: a sweep gradient
+/// (mirrored in the fork), blend modes (source-over in the fork) and
+/// composites (`nested`). Inkless: not inked unless both painters agree.
+#[test]
+fn a_colr_glyph_vello_cannot_be_held_to_is_inkless() {
+    let apart = ['\u{E107}', '\u{E10D}', '\u{E10E}', '\u{E116}'];
+    for (ch, inked, vello) in verdicts(COLR, &apart) {
+        assert!(
+            software(COLR, ch, 16.0),
+            "{ch:?}: the software painter inks it"
+        );
+        assert_eq!(vello, None, "{ch:?}: Vello's half vouched for it");
+        assert!(!inked, "{ch:?} reported inked");
+    }
+}
+
+/// Glyphs drawn as plain fills (solid, linear and nested radial gradients,
+/// a partly transparent palette colour, the foreground, a translated fill,
+/// COLRv0 layers), which Vello draws as the software painter does: inked,
+/// with Vello's half deferring to the software painter's pixels.
+#[test]
+fn a_colr_glyph_of_plain_fills_is_inked_where_the_software_painter_inks_it() {
+    let plain = [
+        '\u{E100}', '\u{E105}', '\u{E106}', '\u{E108}', '\u{E109}', '\u{E10A}', '\u{E10B}',
+        '\u{E10C}', '\u{E110}',
+    ];
+    for (ch, inked, vello) in verdicts(COLR, &plain) {
+        assert_eq!(vello, Some(Vello::IfSoftwareInks), "{ch:?}");
+        assert!(inked, "{ch:?} reported inkless");
+    }
+}
+
+/// The software COLR painter refuses a raster past its pixel cap
+/// (`Colr::OverLimit`), and the atlas hands that on as
+/// [`Looked::Failed`](crate::paint::glyph_atlas::Looked::Failed): "could not
+/// rasterise", which the check reads as no ink. `solid` at 2000px and
+/// `nested` (60 live layers, past the byte budget) at 1000px.
+#[test]
+fn a_colr_raster_the_painter_refuses_is_not_ink() {
+    let data = font_data(COLR);
+    let face = face(COLR, &data);
+    let mut painters = Painters::new();
+    for (ch, size) in [('\u{E100}', 2000.0), ('\u{E116}', 1000.0)] {
+        let glyph = gid(COLR, ch);
+        assert_eq!(
+            painters.software_looked(&face, glyph, size),
+            Outcome::Failed,
+            "{ch:?} at {size}px"
+        );
+        assert!(!painters.software_draws_ink(&face, glyph, size), "{ch:?}");
+        // Drawn at an ordinary size, it is ink.
+        assert!(painters.software_draws_ink(&face, glyph, 100.0), "{ch:?}");
+    }
+}
+
+/// A query does not know the size drawn at, and the COLR painter's caps grow
+/// with it, so a COLR glyph is asked at [`COLR_CAP_SIZE`] too. U+E005, a 3 em
+/// square, is ink at 16px and past the pixel cap at 512px: inkless.
+#[test]
+fn a_colr_glyph_past_the_painters_caps_at_a_large_size_is_inkless() {
+    let data = font_data(INK);
+    let face = face(INK, &data);
+    let mut painters = Painters::new();
+    let glyph = gid(INK, '\u{E005}');
+    assert!(painters.sizes_for(&face, glyph).contains(&COLR_CAP_SIZE));
+    assert!(painters.software_draws_ink(&face, glyph, 16.0));
+    assert_eq!(
+        painters.software_looked(&face, glyph, COLR_CAP_SIZE),
+        Outcome::Failed
+    );
+    assert!(!painters.glyph_has_ink(&face, glyph));
+    // U+E004 (a 0.7 em box) stays inside the caps there.
+    assert!(painters.glyph_has_ink(&face, gid(INK, '\u{E004}')));
+}
+
+/// A CBDT strike that claims 0 ppem, the only one holding U+E017's opaque
+/// bitmap: Vello takes that bitmap and scales it by `font_size / 0`, so it
+/// is held to no ink, though the software painter (which skips a 0 ppem
+/// strike) draws the box outline.
+#[test]
+fn a_bitmap_from_a_0_ppem_strike_is_not_vello_ink() {
+    let data = font_data(CBDT);
+    let face = face(CBDT, &data);
+    let glyph = gid(CBDT, '\u{E017}');
+    let source = vello::GlyphSources::new(&face.font).get(glyph, 16.0);
+    let vello::GlyphSource::Bitmap(bitmap) = source else {
+        panic!("Vello draws U+E017 from its bitmap");
+    };
+    assert_eq!(bitmap.ppem_y, 0.0);
+    assert!(
+        vello::bitmap_image(&bitmap).is_some(),
+        "the bitmap itself decodes, with ink"
+    );
+    let mut painters = Painters::new();
+    let sizes = painters.sizes_for(&face, glyph);
+    assert_eq!(vello_verdict(&face, glyph, &sizes), None);
+    assert!(painters.software_draws_ink(&face, glyph, 16.0));
+    assert!(!painters.glyph_has_ink(&face, glyph));
+    // The face's units per em are not 0: the strike alone is the cause.
+    assert_ne!(face.font.head().expect("head").units_per_em(), 0);
+}

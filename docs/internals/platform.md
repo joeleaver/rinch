@@ -1780,6 +1780,138 @@ covers them); the system-font refresh above repaints in full anyway. Pin:
 `crates/rinch/src/app/late_font_2749_tests.rs` (software pixels against a fresh
 app, before and after a later partial frame; the GPU frame's rects).
 
+**Which characters draw no ink** (`rinch::font::inkless_chars`, core in
+`rinch_dom::ink`, #3148). One registration path: `PendingFont::register_on`
+(`crates/rinch/src/font/registry.rs`, moved out of `RinchApp`) puts a face on
+every context — each document's, the hit-test one, and the query's. An app's
+`pending_fonts` is an `AppFontList`, which also records each face in the
+process's `FontRegistry` (`REGISTRY`) and takes them out when it drops, so owned
+bytes still die with their app (#2101); the drop also clears the query's cached
+context. It records the creating thread's `FontDefaults` (set before any app is
+made) per app, and takes them out on drop: a query answers with the defaults of
+the most recently made live app, so a dropped app's never answer. The registry
+also holds the query's context behind a `Mutex` (parley's `FontContext` is
+`Send`): `new_font_context` plus the distinct faces in order, rebuilt when the
+faces' generation, the system-font generation or the defaults change. A test
+makes its own `FontRegistry` (`AppFontList::new_in`), since every `RinchApp`
+any test makes joins the process's. It shapes with `parley_text_family` (stack
+finishing, #1204's emoji stack) and reads each glyph through skrifa.
+
+A glyph is inked only if **every painter compiled in that can draw it draws
+ink**, and each painter is asked through its own code where it can be
+(`rinch_dom::ink::painters`). Every verdict can only take ink away: a glyph a
+painter cannot be asked about, or could not rasterise, is inkless, because
+the caller (Postrinch's rule field) refuses inkless characters, and a false
+"inked" would let hidden text through. Two review rounds of #3150 found a copy of the
+painters' source choice that had drifted (COLRv1 under swash, an sbix `dupe`),
+and the shared code then showed a third (a byte-aligned CBDT mask, which Vello
+skips). **Vello:** the fork's `GlyphSources::get` (COLR, else the bitmap
+`glyph_for_size` picks for the run's font size, else the outline) and
+`bitmap_image` (`None` where `draw` skips a bitmap), which `DrawGlyphs::draw`
+itself calls (joeleaver/vello-fork#15; the fork's `glyph_source::tests` pins
+that `draw` follows `get`). **The software painter** (swash, every desktop
+build, and the Vello painter's atlas for a face without colour tables, as
+`GlyphAtlas::face_has_color` decides): the glyph is rasterised through
+`GlyphAtlas::lookup` on a private atlas, the painters' own entry to
+`rasterise`, and has ink if every mask has a pixel of ink
+(`ink::tests` pins that this matches what `TinySkiaPainter` paints, glyph by
+glyph, in every variant). **Ink is a pixel of at least 32/255** (about 1/8
+opacity; `ink::painters::MIN_INK_ALPHA`, one constant every check reads: the
+software masks' coverage and alpha, the bitmaps Vello decodes, the bound on an
+outline's coverage under Vello, and the brush alpha `ink/colr.rs` vouches
+for). Until the fourth review of #3150 it was any non-zero alpha, so a glyph
+that drew only a trace (a layer at 1/255, an outline a tenth of a pixel wide)
+counted as ink. `Looked::Failed` (swash failed, or the COLR painter's `Colr::OverLimit`
+past its 1024² pixel cap or 64 MiB byte budget) is "could not judge" and so
+inkless. **COLR (v0 and v1)** is never read from the table any more: the
+third review of #3150 found the table model ignored transforms, composites
+and clip intersection (a `clear` composite, a `PaintScale(0, 0)`, a clip box
+missing its clip glyph were all "inked"). A COLR glyph is judged by the
+software COLR painter's pixels (#3151, through `lookup`, whether or not
+swash draws that face in the build); Vello's COLR drawing departs from the
+spec (#3153: blend modes as source-over, mirrored sweeps, an untransformed
+`fill` rectangle) and is not modelled. `ink/colr.rs` only vouches that Vello
+inks every pixel the software painter inks, for graphs made of finite
+transforms, clip boxes and `fill_glyph`s whose brush is uniformly visible
+(every stop at least 32/255 as Vello resolves the palette, the entry's
+alpha times the paint's; a fainter brush could only reach ink together with
+others, which is not modelled; a linear gradient
+with distinct ends, a radial one whose circles nest, an invertible brush
+transform) or invisible to both: every COLRv0 glyph and the usual COLRv1
+emoji shapes. A composite, a bare clip glyph, a sweep or a paint error is not
+vouched for, and the glyph is inkless; so is every COLR glyph in a build
+without `glyph-atlas` (no software painter to ask). **Sizes:** a strike is
+taken from just above the next smaller ppem up to its own, so the glyph is
+asked at 16px, at every strike ppem either painter reads (and each bitmap's
+`ppem_y`, which `glyph_for_size` also compares), above the largest, and, for a
+COLR glyph, at 512px (`COLR_CAP_SIZE`: the COLR painter's caps grow with the
+size). That covers each painter's choice of source at every size, not how a
+source scales between those sizes (a faint, sparse bitmap averaged down can
+round to nothing; a COLR graph above 512 device px can pass the caps). Swash
+is asked hinted and not at all four sub-pixel buckets for an outline, at the
+four buckets only for a COLR glyph (never hinted), and once for a colour
+strike's bitmap (drawn from the size alone); no darkening or synthesis, grey
+masks. Blank at any of them is blank. Ink on Vello's source: a pixel of the
+decoded image of at least that alpha, placed at a finite scale (a strike
+claiming 0 ppem is not), and an outline whose box can cover a pixel to that
+alpha at the size asked (`min(w, 1) * min(h, 1)` in pixels bounds an
+area-coverage rasteriser). The box is an upper bound, not the coverage: an
+outline enclosing no area inside a large box passes it. With `glyph-atlas`
+swash's mask decides; without it the box is the only outline check and such
+a glyph is "inked", a documented limit of builds without the software
+painter. **Per character** (`ink/drawn.rs`): a default-ignorable is inkless
+(harfrust hides it). The units judged are parley's clusters (a ligature's
+clusters together), joined where a hidden ignorable joins them, and their
+glyphs exclude the ones standing in for hidden ignorables. Those are found
+by shaping the run again with harfrust with `REMOVE_DEFAULT_IGNORABLES`. The
+inputs are parley's, read where parley reads them: the run's text with the
+rest as context, monotone-characters clusters, the run's face, size and
+direction (its bidi level), its style's locale as the language, and a shaper
+instance from its synthesis's variation settings; `inkless_chars` sets no
+features, `font-variation-settings` or letter spacing, so parley adds none.
+The script is the exception: parley shapes with its segment's script,
+resolved over the whole text, and a parley `Run` does not report it, so
+harfrust guesses it from the run's own characters (they differ for a run of
+characters with no script of their own, which parley gives the script before
+them; a fork accessor for the run's script would close this). The flag
+deletes exactly the glyphs harfrust would replace with the space glyph and
+nothing else. The same shaping without the flag must equal what parley
+drew per unit (glyphs compared as a multiset: parley gathers an RTL unit's
+clusters in visual order), and each flagged cluster must be whole unflagged
+clusters less only space glyphs; otherwise (a newline parley elides, a
+script that shaped differently) the run's units are parley's with nothing
+set apart, which only judges more strictly. The checks walk each tiling
+once (`drawn::Walk`), so a run costs time linear in its clusters; gathering
+each flagged cluster by a search from the run's start was quadratic, and a
+100,000-character line took seconds (`setting_apart_is_linear_in_the_clusters`
+counts the steps). A unit with no glyph left is inkless. A unit of
+one non-ignorable character whose ignorables were all set apart (one glyph
+each) is inked if any glyph left has ink. Any other character needs every
+glyph left in its unit inked and its own glyph through the face's cmap
+(`.notdef` where unmapped). The fifth review found the earlier rule, which
+passed over "the space glyph at zero advance" once per default-ignorable
+character, unsound: a face whose cmap14 maps `a` + U+FE00 to an empty,
+zero-advance space glyph drew nothing for `a` and the rule skipped that
+glyph as the selector's (`Rinch Ink Test Vs` pins it, with the GSUB form
+`b` + U+200D and a joiner substituted to an inked glyph beside a blanked
+base). Left open, and documented: a ligature that draws ink but none for one
+of its characters (`ab` drawn as `a` alone), which no table can tell; the
+faces are the system's and the app's, so typed text cannot add one. Off the UI thread it sets the
+app's defaults on the calling thread for the call (`AdoptedDefaults`) and
+restores them, because `finish_stack` and `new_font_context` read the
+thread-local ones. Pins:
+`crates/rinch-dom/tests/text_and_fonts/inkless_chars_3148_tests.rs` (generated
+faces, `assets/fonts/ink-test/make_fonts.py`: COLRv0 and COLRv1 glyphs, CBDT
+PNG, 0 ppem, and bit- and byte-aligned mask strikes, sbix strikes and a
+`dupe`, glyphs at 31/255 and 32/255 and a tiny outline, and a face whose
+`ccmp` blanks a base before a mark; and #3151's `colr-test` face),
+`crates/rinch-dom/src/ink/tests/faint.rs` (each painter's half on both sides
+of the threshold), `crates/rinch-dom/src/ink/tests/colr_glyphs.rs`
+(each COLR verdict, a refused raster, the 0 ppem strike) and `crates/rinch/src/font/ink/tests.rs`
+(an app's face, off thread, gone with the app; the rebuild after a face is
+pushed; adopting and restoring defaults; a dropped app's defaults). Not on the
+web: the browser's glyphs are not readable.
+
 **The watch (#2537)** is kernel notification, not polling. Its paths are the
 scan's own: `rinch_dom::fonts::system_font_paths()` reads fontique's
 `Collection::system_font_paths` (parley-fork, `FcConfigGetConfigFiles`,
