@@ -191,10 +191,13 @@ fn scroll_everything(doc: &mut RinchDocument, r: &mut Rng, all: &[NodeId]) {
     }
 }
 
-#[test]
-fn random_documents_hit_identically() {
+/// Builds, scrolls, restyles and relays out one seeded document per seed in
+/// `seeds`, checking at every step that the pruned hit test agrees with the
+/// reference walk (`reference_hit_test`), and returns how many probe points of
+/// the final documents hit a box.
+fn hit_identically_over(seeds: std::ops::RangeInclusive<u64>) -> usize {
     let mut hits_seen = 0usize;
-    for seed in 1..=60u64 {
+    for seed in seeds {
         let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let mut doc = RinchDocument::new();
         let body = doc.body();
@@ -254,7 +257,58 @@ fn random_documents_hit_identically() {
             .filter(|&v| hit_test(&doc.tree, v as f32, v as f32).is_some())
             .count();
     }
-    // Positive control: the grids did find boxes, so agreement was not two
-    // walks that both answered `None` everywhere.
-    assert!(hits_seen > 100, "hits seen: {hits_seen}");
+    hits_seen
+}
+
+/// Runs the seeds `seeds` and fails unless their final documents' probe
+/// grids hit at least `MIN_HITS_PER_SEED` boxes per seed.
+///
+/// Positive control: the grids did find boxes, so agreement was not two walks
+/// that both answered `None` everywhere (and an empty range fails, floor 0).
+/// Each grid has 17 points; every seed
+/// of 1..=60 hits all 17 (measured 2026-12-01). The single test this replaced
+/// asked for more than 100 hits over all 60 seeds; the floor is now per part,
+/// so no part can pass on the others' hits.
+fn hit_identically_part(seeds: std::ops::RangeInclusive<u64>) {
+    const MIN_HITS_PER_SEED: usize = 10;
+    let floor = MIN_HITS_PER_SEED * seeds.clone().count();
+    let hits_seen = hit_identically_over(seeds.clone());
+    assert!(
+        floor > 0 && hits_seen >= floor,
+        "seeds {seeds:?}: hits seen {hits_seen}, floor {floor}"
+    );
+}
+
+// Seeds 1..=60 in six parts, so the test harness runs them side by side. As
+// one test they took 132 s in a local debug build, and on CI the test was still
+// running after 60 s in each run of rinch's lib tests (batch run 46773916939).
+// The parts take 15-32 s each locally.
+#[test]
+fn random_documents_hit_identically_seeds_01_10() {
+    hit_identically_part(1..=10);
+}
+
+#[test]
+fn random_documents_hit_identically_seeds_11_20() {
+    hit_identically_part(11..=20);
+}
+
+#[test]
+fn random_documents_hit_identically_seeds_21_30() {
+    hit_identically_part(21..=30);
+}
+
+#[test]
+fn random_documents_hit_identically_seeds_31_40() {
+    hit_identically_part(31..=40);
+}
+
+#[test]
+fn random_documents_hit_identically_seeds_41_50() {
+    hit_identically_part(41..=50);
+}
+
+#[test]
+fn random_documents_hit_identically_seeds_51_60() {
+    hit_identically_part(51..=60);
 }

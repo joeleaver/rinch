@@ -9,12 +9,15 @@ Two kinds of pull request into `main`:
 | | Component PR (any head branch) | Batch PR (head branch `batch/…`) |
 |---|---|---|
 | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos` | run | run |
-| `test (unit)`, `test (integration-a-m)`, `test (integration-n-z)`, `test (feature-gated)`, `test-gpu (lavapipe)`, `test-wasm` | skipped | run |
+| `tested-tree` (its self-test; it decides only on a push to `main`) | run | run |
+| `test (unit)`, `test (integration-a-m)`, `test (integration-n-z)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-gpu (lavapipe)`, `test-wasm` | skipped | run |
 | Perf `instruction-counts` (and its `comment`) | skipped | skipped, unless it carries the `perf` label and changes something outside `docs/**` and `*.md`: then run, against `main` |
 | Documentation `build` (rustdoc, mdBook, UI Zoo, Pages artifact) | skipped | run |
 | Documentation `book` (mdBook only) | run when the PR changes `docs/` | skipped |
 
-A push to `main` runs everything a batch does and deploys the docs. It is also
+A push to `main` runs everything a batch does and deploys the docs, except
+that CI's test jobs are skipped when the pushed commit's tree is a batch head's
+that its own run already tested (see "Skipping a tested tree" below). It is also
 where Perf measures by default: `instruction-counts` compares the pushed commit
 (a batch's merge commit) against its first parent, the `main` it landed on, so
 each batch's cost is measured once, after it lands (about 40 minutes; each
@@ -32,9 +35,12 @@ pending for ever. `github.head_ref` is the caller's inside a call from
 `base-changed.yml`, so a retarget is classified like the PR's own runs.
 
 **Required checks.** Branch protection on `main` requires `fmt`, `clippy`,
-`clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, the four
+`clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, the
 `test (…)` shards, `test-gpu (lavapipe)`, `test-wasm`, `instruction-counts` and
 `build` (`gh api repos/joeleaver/rinch/branches/main/protection/required_status_checks`).
+`test (feature-gated-2)` (2026-12-01) is added to that list by hand, in the
+repository's settings; until it is, a batch could merge with it red.
+`tested-tree` is not required: on a pull request it only runs its self-test.
 So no workflow that holds one may filter its `pull_request` trigger by path or
 branch beyond `branches: [main]`. Perf's used to (`paths-ignore` of `docs/**`
 and `*.md`), and a docs-only batch PR (#3069) then had no `instruction-counts`
@@ -127,17 +133,92 @@ new entries. A `workflow_dispatch` run of CI never saves, and a runner-image upd
 preinstalled stable toolchain changes the key (rust-cache hashes every installed toolchain)
 until `main` saves again.
 
+## Skipping a tested tree
+
+A batch PR is merged with a merge commit `M`, whose parents are `main`'s previous
+tip (`M^1`) and the batch head (`M^2`). When nothing landed on `main` after the
+batch was cut, `M`'s tree is the batch head's, and the batch PR's run has already
+run every test job on that tree. Of 35 such `main` runs measured on 2026-12-01,
+all 35 passed. So `ci.yml`'s first job, `tested-tree`
+(`.github/scripts/tested_tree.py`), runs on a push to `main` and answers
+`skip=true` only when all of these hold:
+
+1. `M` has two parents, `M^1` is an ancestor of `M^2`, and `M^{tree}` is
+   `M^2^{tree}`. The ancestor check matters because a `pull_request` run tests
+   GitHub's merge of the head into the base *of that moment*, not the head. With
+   every earlier base an ancestor of `M^1`, and so of `M^2`, that merge is the
+   head's own tree.
+2. A merged PR into `main` has `M` as its merge commit and `M^2` as its head.
+3. A `pull_request` run of `ci.yml` on `M^2`, from that PR's branch, concluded
+   `success`, and in its latest attempt every job but `tested-tree` concluded
+   `success`. None was skipped, and every gated job is among them. A component
+   PR merged straight into `main` fails this, since its run skipped the tests.
+4. The skipped jobs would save nothing `main` lacks. Only `main` writes the
+   caches (see "The cargo caches"), so a skipped job's save never happens. The
+   merge must change no input of the cargo cache key (`Cargo.lock`, a
+   `Cargo.toml`, `rust-toolchain.toml`, `.github/actions/rust-toolchain`), and
+   every cache restore of every gated job in that run (cargo and apt) must have
+   found an entry. Without this rule, a lockfile change, a runner image with a
+   new preinstalled toolchain, or an evicted entry would never be saved again,
+   and every later batch would build cold.
+
+Anything else runs the tests, including an error in the script or the API
+(`skip=false`, with the reason in the job summary). The gated jobs (the
+`test (…)` shards, `test-gpu (lavapipe)` and `test-wasm`) say `needs:
+tested-tree` and run on `!cancelled() && needs.tested-tree.outputs.skip !=
+'true'` plus their usual batch condition. `!cancelled()` rather than the
+implicit `success()` means a failed `tested-tree` still runs them. On a pull
+request or a dispatch the decision step is skipped, the output is empty, and
+nothing changes. The self-test (`.github/scripts/test_tested_tree.py`) runs
+first on every event, so a PR that breaks the script goes red. It also checks
+the script's list of gated jobs against `ci.yml`. Perf (`perf.yml`) and the
+docs (`docs.yml`) are other workflows and still run on every push.
+
+Measured against the last 20 batch merges into `main` before this landed, the
+gate would have skipped 10. The other 10 failed rule 4 (a `Cargo.toml` or
+`Cargo.lock` change, or a cache miss in the batch) or rule 1 (a second batch
+landed first).
+
+`tested-tree` asks for `actions: read` and `pull-requests: read`. A called
+workflow's jobs may not ask for more than their caller grants, or the whole run
+fails at startup, so `base-changed.yml`'s `ci` job grants both.
+
 ## The `test` shards
 
-The four `test (…)` shards together run exactly what the single `test` job ran
+The five `test (…)` shards together run exactly what the single `test` job ran
 before. The first three select `--workspace` and differ only in targets, so
 cargo unifies features as `cargo test --workspace` always did (a test alive only
 because some example turns its feature on stays alive). **Do not shard by
 package** (`-p`, `--exclude`): that changes the unification and kills such tests
 silently. The integration shards split by the first letter of the target name,
 `[a-m]*` and its exact complement `[!a-m]*`, so a new test file lands in exactly
-one of them whatever it is called. A new feature-gated combination goes in the
-`feature-gated` shard. `ci.yml` has the full reasoning.
+one of them whatever it is called. The explicit feature sets are split in two:
+`feature-gated` runs `rinch`'s own sets, which share most of their build, and
+`feature-gated-2` runs the other crates' (`rinch-editor-core`, `rinch-editor-view`,
+`rinch-rtc` with VP8, `rinch-dom`'s embed build). Until 2026-12-01 they were one
+job, the longest at about 36 minutes. Balanced on batch run 46773916939's
+per-command times, each now has about 15 minutes of commands. A new
+feature-gated combination goes in the shard of its crate. `ci.yml` has the full
+reasoning.
+
+That split also dropped a line, `cargo test -p rinch --no-default-features
+--features desktop --lib text_context_menu`. It was there for the text context
+menu's no-clipboard pin, and the `--features windowing --lib` line already runs
+every one of its 55 tests (`--list` of both, 2026-12-01). The one feature
+`desktop` adds, `native-menus`, gates no text-context-menu code.
+
+**Slow single tests hold a shard up.** The harness runs a binary's tests in
+parallel, so one long test is the binary's floor. rinch's
+`random_documents_hit_identically` (60 seeded documents, about two minutes in a
+debug build) is now six tests of ten seeds each
+(`hit_test_prune_tests/random.rs`). Each part has its own floor on the hits its
+probe grids found, so no part can pass vacuously.
+
+**Disk space.** Every test job ends with a "Disk space at the end" step
+(`df -h /`, `if: always()`). The shards and `test-gpu` begin with "Free disk
+space", which deletes toolchains we never use and takes 99–196 s. The end-of-job
+numbers will show whether a job still needs that headroom. Until they do, the
+step stays. `test-wasm` has no such step, and its number is the comparison.
 
 rinch-video's tests need libmpv at run time (nothing needs it to build, #3116): the
 shards install `libmpv2` and set `RINCH_REQUIRE_LIBMPV`, which turns their skip into a

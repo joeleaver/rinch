@@ -547,7 +547,7 @@ test-only interop peer, and with it `sctp-proto` 0.10.
 - **CI.** With ui-zoo and video-call in the workspace, every `--workspace`
   build compiles `media` (openh264 and libopus, both from source). Nothing
   in the workspace turns on `media-vp8` (VP8, on the system libvpx), so
-  `libvpx-dev` is installed only where it is named: the `feature-gated`
+  `libvpx-dev` is installed only where it is named: the `feature-gated-2`
   test shard (`cargo test -p rinch-rtc --features media,media-vp8`), the
   `clippy` job's `media,media-vp8` and `media-cisco-openh264,media-vp8`
   lines, and `test-wasm` (the VP8
