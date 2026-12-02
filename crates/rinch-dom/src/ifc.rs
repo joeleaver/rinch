@@ -3039,7 +3039,7 @@ impl<'a> IfcText<'a> {
 /// have sat — its static position (CSS 2.1 §10.3.7, §10.6.4; issues #632 and
 /// #634). `text` is the flat text and `scale` what the layout was built at.
 ///
-/// Measured in Chrome 153 (`tests/static_position_tests.rs`):
+/// Measured in Chrome 153 (`tests/positioning/static_position_tests.rs`):
 ///
 /// - a box that was **inline-level** sits where the content before it ends
 ///   on its line, at the line box's top — whatever makes that line tall. At
@@ -4929,7 +4929,7 @@ fn after_a_space_run(text: &str, byte: usize) -> bool {
 /// characters, and glues the rest. The same table as parley's own
 /// `CHROMIUM_LINE_BREAK_OVERRIDE` (whose table and `LineBreakContext`
 /// constructor are private, so [`TextBreaks`] could not ask it), and
-/// `tests/url_line_break_2369_tests.rs` pins all 8,836 pairs against
+/// `tests/line_breaking/url_line_break_2369_tests.rs` pins all 8,836 pairs against
 /// Chrome 156, between letters and between digits.
 static CHROME_ASCII_PAIRS: parley::AsciiLineBreakTable<5> = {
     use parley::AsciiLineBreakTableBuilder as B;
@@ -12232,7 +12232,7 @@ impl RinchDocument {
         //
         // Always `None` today — no CSS reaches the field (#580) — so this line
         // and its sign exist only because
-        // `crates/rinch-dom/tests/underline_offset_tests.rs` sets the field
+        // `crates/rinch-dom/tests/text_and_fonts/underline_offset_tests.rs` sets the field
         // directly. Without those fixtures both are equivalent mutants.
         if let Some(css_offset) = root_computed.text_underline_offset {
             root_text_style.underline_offset = Some(-css_offset);
@@ -13097,7 +13097,7 @@ impl RinchDocument {
     /// and the `if let Some(..)` arm in [`Self::inline_style_props`] never fires.
     ///
     /// That made a mutant deleting either one look equivalent by construction,
-    /// which it is not: `crates/rinch-dom/tests/underline_offset_tests.rs` sets
+    /// which it is not: `crates/rinch-dom/tests/text_and_fonts/underline_offset_tests.rs` sets
     /// the field directly and kills all three — this clause, that arm, and the
     /// `root_text_style` assignment in [`Self::build_inline_layout`]. The
     /// clause's own witness is
@@ -13368,7 +13368,7 @@ impl RinchDocument {
     ///   device-pixel rounding inside Chrome's own layout, not a simpler
     ///   closed form). `SUB_RATIO`/`SUPER_RATIO` below are that *ratio*,
     ///   calibrated once against the one case this issue asks for — Chrome
-    ///   153, the bundled Inter, a 16px parent (`crates/rinch-dom/tests/vertical_align_tests.rs`
+    ///   153, the bundled Inter, a 16px parent (`crates/rinch-dom/tests/inline_formatting/vertical_align_tests.rs`
     ///   has the measurement) — and applied linearly to any `parent_font_size`.
     ///   Exact only at that calibration point; elsewhere it is a documented
     ///   approximation, like the five keywords above.
@@ -14658,7 +14658,7 @@ const MAX_TAB_BUILDS: u32 = 4;
 /// The tab stops of one block container (css-text-3 §4.2), and how far each
 /// preserved tab of a laid-out paragraph is from ending at its stop.
 ///
-/// Measured in Chrome 155 (`tests/tab_stop_1122_tests.rs`): a tab's stops
+/// Measured in Chrome 155 (`tests/line_breaking/tab_stop_1122_tests.rs`): a tab's stops
 /// are its own text's `tab-size` apart (#1584) — a number counts spaces of
 /// the **block's** own font, its `letter-spacing` and `word-spacing`
 /// included, not the font or spacing of the element the tab is in; a length
@@ -14852,7 +14852,7 @@ mod chrome_break_tests {
     /// The table has the opportunity after a hyphen before `>`, which the
     /// bundled Inter shapes into one arrow ligature with it: a line breaks
     /// inside the ligature there, as in Chrome 156 (#2381,
-    /// `tests/ligature_break_2381_tests.rs`).
+    /// `tests/line_breaking/ligature_break_2381_tests.rs`).
     #[test]
     fn a_hyphen_before_a_greater_than_sign_is_an_opportunity() {
         assert_eq!(chrome_break(Some('a'), '-', '>'), Some(true));

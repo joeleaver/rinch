@@ -324,29 +324,63 @@ form rather than write around it.
 
 Every file at the top of `crates/rinch-dom/tests/` is a test program of its own: one more link of
 rinch-dom and its whole dependency graph, one more 68 MB executable, and one more process that
-scans the system fonts before its first test. `tests/forms_and_tables/` is the trial of merging
-them (2026-12-01): 39 former programs are modules of one (`main.rs` declares each with `mod`;
-cargo discovers `tests/<dir>/main.rs` without a `[[test]]` section). Measured on the 24-core dev
-box in CI's build settings (no debug info, GNU ld, no incremental, no compiler cache), building
-only those targets with rinch-dom and its dependencies already built:
+scans the system fonts before its first test. So most of them are modules of a few programs, one
+per area: `tests/<area>/main.rs` declares each file with `mod` (cargo discovers
+`tests/<dir>/main.rs` without a `[[test]]` section). `forms_and_tables/` was the trial (39 files),
+and the rest followed the same day (2026-12-01): 15 programs of 20 to 44 modules each
+(`animation_and_transition`, `bidi_caret_and_selection`, `block_flex_and_grid`,
+`clip_damage_and_culling`, `dom_lifecycle`, `forms_and_tables`, `images_and_svg`,
+`inline_formatting`, `line_breaking`, `paint_and_effects`, `positioning`, `review_fixtures`,
+`scroll_and_transforms`, `style_and_selectors`, `text_and_fonts`). A new test file goes into the
+program of its area, with a `mod` line; it is a program of its own only for one of the reasons
+below. Measured on the 24-core dev box in CI's build settings (no debug info, GNU ld, no
+incremental, no compiler cache), building only the integration-test targets with rinch-dom and
+its dependencies already built:
 
 | | programs | build `-j4` | build `-j24` | executables | run (`RINCH_TREE_CHECK=1`) |
 |---|---|---|---|---|---|
-| before | 39 | 17.4 s | 8.6 s | 2.74 GB | 13.8 s |
-| after | 1 | 6.6 s | 5.8 s | 0.09 GB | 5.8 s |
+| trial, before | 39 | 17.4 s | 8.6 s | 2.74 GB | 13.8 s |
+| trial, after | 1 | 6.6 s | 5.8 s | 0.09 GB | 5.8 s |
+| all, before | 446 | 166 s | 77 s | 32.1 GB | 764 s |
+| all, after | 84 | 37 s | 19 s | 5.95 GB | 550 s |
+
+The run is sequential by program and dominated by a few slow standalone ones
+(`scoped_ifc_oracle_tests`, `deep_overflow_kept_fuzz_2054_tests`, `damage_clip_escape_tests`),
+so it fell less than the build. The test names are the same 5,320 before and after (as
+`<file>::<test>`), plus one `every_file_is_a_module` per program.
 
 The link is most of a small program's compile (`-Ztime-passes`: 0.78 s of `select_tests`'s
 1.0 s); the merged one links in 0.97 s of 3.5 s. The cost is the edit loop: changing one module
-rebuilds all 39 (about 5 s incremental, against 1.5 s for its own program before).
+rebuilds its whole program (about 5 s incremental for the trial's 39, against 1.5 s for its own
+program before).
+
+**The integration shards.** The programs' names decide their shard (`[a-m]*` or `[!a-m]*`,
+"The `test` shards" above). Before the merge, rinch-dom's programs took about 193 s of
+`integration-a-m`'s run and 199 s of `integration-n-z`'s (run 46807209365), whose runs were 559 s
+and 763 s: `n-z` was the longer by about three minutes already, from other crates' programs
+(`rv6_collab_freeze`, `review_1422`, rinch-editor's `table_*`). Scaling the local times above by
+CI's, the merge takes about 70 s off `a-m` and 40 s off `n-z`. A split at `[a-q]*` would bring
+the two within about two minutes of each other, but it renames two required checks, so it is a
+change to the branch protection and was left for a decision of its own.
+
+Shared support files are reached from a module with `#[path = "../support/…"]`. A support file
+two modules of one program both use is declared once in `main.rs` and named from each with
+`use crate::<it> as <name>;`: one file loaded as two modules of a program is clippy's
+`duplicate_mod`.
 
 **What a module may not assume is that it is alone in its process.** Its tests run beside every
 other module's, so state behind a `static` is shared: the one font scan
-(`fonts::system_font_scans`), `fonts::refresh_system_fonts`, and any other process-wide setting.
-A file that counts, changes or resets such state, sets environment variables, or needs a
-`#[ignore]`d GPU run stays a program. Fonts a test registers go into its own document's
-collection, and perf counters are per document, so neither is shared. Moving a file one level
-down changes its relative paths: `include_bytes!("../assets/…")` becomes `"../../assets/…"`.
-`every_file_is_a_module` in `main.rs` fails for a file in the directory that no `mod` line
+(`fonts::system_font_scans`), `fonts::refresh_system_fonts`, the image scheme registry
+(`register_image_scheme`, `register_rgba`, `reload_image`), the reduced-motion preference, a
+`#[global_allocator]`, and any other process-wide setting. A file that counts, changes or resets
+such state, reads or sets environment variables, starts a subprocess, has an `#[ignore]`d test,
+or is named by `--test` somewhere (a CI step, a doc, a harness) stays a program; so do
+`perf_counter_baselines.rs` and `perf_regression_scenarios.rs`. 69 files are such programs. Fonts
+a test registers go into its own document's collection, perf counters are per document, and an
+image loader set on `doc.tree.image_loader` is the document's, so none of those is shared.
+Moving a file one level down changes its relative paths: `include_bytes!("../assets/…")` becomes
+`"../../assets/…"`. `every_file_is_a_module` in each `main.rs`
+(`tests/support/program_modules.rs`) fails for a file in the directory that no `mod` line
 reaches, which cargo would otherwise skip without a word.
 
 ## `test-wasm`'s echo ports

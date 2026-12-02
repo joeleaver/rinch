@@ -1,6 +1,6 @@
 //! #1543 at the shell: the scroll writers keep the offset on the device pixel
 //! grid, so scrolled content moves by whole device pixels (the pixel half is
-//! `rinch-dom/tests/scroll_device_snap_1543_tests.rs`).
+//! `rinch-dom/tests/scroll_and_transforms/scroll_device_snap_1543_tests.rs`).
 //!
 //! - The wheel keeps what a delta leaves below the grid, so a run of sub-pixel
 //!   deltas (a slow touchpad, which Wayland reports in fractions) still moves

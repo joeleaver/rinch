@@ -236,7 +236,7 @@
 //!   box's own parent take a length from the parent's last layout, checked
 //!   by the same pass. What each case costs in computes is pinned by
 //!   `what_shrink_to_fit_costs_in_root_computes`
-//!   (`tests/abs_shrink_to_fit_1404_tests.rs`).
+//!   (`tests/positioning/abs_shrink_to_fit_1404_tests.rs`).
 //!
 //! ## What is not corrected
 //!
@@ -2568,7 +2568,7 @@ pub(crate) fn replace_after_scroll(tree: &mut NodeTree, scrolled: RawNodeId) {
 /// A box among block or inline content, or in a grid, starts at its static
 /// position. In a flex container it is placed as the sole flex item, and
 /// Chrome gives a box the room on the side it is aligned to (Chrome 155,
-/// `a11`/`a11b` in `tests/abs_shrink_to_fit_1404_tests.rs`): start-aligned,
+/// `a11`/`a11b` in `tests/positioning/abs_shrink_to_fit_1404_tests.rs`): start-aligned,
 /// from the container's content-start edge to the containing block's end;
 /// end-aligned, from the containing block's start to the content-end edge;
 /// centred, twice the shorter distance from the content box's centre to a

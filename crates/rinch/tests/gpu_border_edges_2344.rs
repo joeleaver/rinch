@@ -1,5 +1,5 @@
 //! #2344 on the GPU painter: the scene of
-//! `rinch-dom/tests/border_edges_2344_tests.rs` (shared through
+//! `rinch-dom/tests/paint_and_effects/border_edges_2344_tests.rs` (shared through
 //! `rinch-dom/tests/support/border_edges_2344.rs`), painted by `VelloPainter`
 //! and rendered by Vello, at 1x and 2x. A uniform 1px border and a 1px
 //! outline are solid one-pixel lines on every side, as Chrome 156 draws

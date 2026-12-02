@@ -14,7 +14,7 @@
 //! absolute box with **no** positioned ancestor resolves against the *viewport*,
 //! so an `inset: 0` meant to fill the switch would fill the window instead. The
 //! mechanics of that correction are pinned in
-//! `rinch-dom/tests/layout_tests.rs::absolute_containing_block`; this test pins
+//! `rinch-dom/tests/block_flex_and_grid/layout_tests.rs::absolute_containing_block`; this test pins
 //! the component-side precondition that keeps these three out of its way.
 //!
 //! Asserted against the sheet the app actually ships

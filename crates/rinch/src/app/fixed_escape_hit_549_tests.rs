@@ -6,7 +6,7 @@
 //! applying. Chrome 155's `elementFromPoint`
 //! answers each probe below the same way (headless, the same markup).
 //!
-//! Paint's half is `rinch-dom/tests/fixed_escape_549_tests.rs`; the shapes and
+//! Paint's half is `rinch-dom/tests/positioning/fixed_escape_549_tests.rs`; the shapes and
 //! the probe points are the same.
 
 use super::hit_test;

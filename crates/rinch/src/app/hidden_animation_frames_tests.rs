@@ -1,7 +1,7 @@
 //! #747, at the shell — which `Loader`s let the app go idle, and which do not.
 //!
 //! The rinch-dom half is
-//! `crates/rinch-dom/tests/display_none_animation_tests.rs`, which asserts on
+//! `crates/rinch-dom/tests/animation_and_transition/display_none_animation_tests.rs`, which asserts on
 //! `active_animations` and on `tick_animations`. This file asserts the thing
 //! those two decide, which is the reason the issue was filed: the desktop frame
 //! clock's `AboutToWait` arm schedules another frame whenever

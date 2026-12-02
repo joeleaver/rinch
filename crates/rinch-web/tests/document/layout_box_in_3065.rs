@@ -1,5 +1,5 @@
 //! `NodeHandle::layout_box_in` in the browser (#3065), the twin of
-//! `rinch-dom/tests/layout_box_in_tests.rs`: a node's border box as laid out,
+//! `rinch-dom/tests/bidi_caret_and_selection/layout_box_in_tests.rs`: a node's border box as laid out,
 //! before any transform, in a positioned container's padding-box frame, by
 //! the `offsetParent` chain.
 //!
@@ -173,7 +173,7 @@ fn a_fractional_box_answers_whole_pixels() {
 }
 
 /// What makes a box an `offsetParent`, in both engines (Chrome 158, Firefox
-/// 160), the twin of desktop's list (`rinch-dom/tests/layout_box_in_tests.rs`).
+/// 160), the twin of desktop's list (`rinch-dom/tests/bidi_caret_and_selection/layout_box_in_tests.rs`).
 const OFFSET_PARENTS: &[&str] = &[
     "position: relative",
     "transform: translateX(1px)",

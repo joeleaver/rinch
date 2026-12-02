@@ -1686,7 +1686,7 @@ pub(super) fn paint_outline(
 /// (`r == 0`, a factor of `0`) stays square however far it is spread, and a
 /// small radius grows continuously out of it instead of jumping to
 /// `r + spread`. Chrome 153 paints exactly this (#351, measured in
-/// `tests/box_shadow_spread_radius_tests.rs`).
+/// `tests/paint_and_effects/box_shadow_spread_radius_tests.rs`).
 pub(super) fn spread_corner_radius(r: f64, spread: f64) -> f64 {
     if spread > 0.0 && r < spread {
         let ratio = r / spread;
@@ -2079,7 +2079,7 @@ fn paint_shadow_layers(
 /// - **Blurred**: the shadow is drawn as images whose alpha is the colour's
 ///   alpha times one minus the hole's coverage blurred by a Gaussian of
 ///   `sigma = blur / 2` — the definition in §7.1 — so corners and rounded
-///   holes come out as in Chrome 153 (`tests/box_shadow_inset_tests.rs`).
+///   holes come out as in Chrome 153 (`tests/paint_and_effects/box_shadow_inset_tests.rs`).
 ///   See [`blurred_inset_images`] for how, and for what it costs. A blur as
 ///   wide as the box or wider comes out darker than Chrome's (the centre of
 ///   `inset 0 0 200px` on a 100px box: alpha 0.87 here, 0.74 in Chrome 153).

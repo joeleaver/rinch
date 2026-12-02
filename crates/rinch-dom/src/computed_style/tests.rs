@@ -15,7 +15,7 @@
 //! already-parsed values and never asks a `Value` type to parse a string.
 //!
 //! The assertions that were about *behaviour the renderer actually has* live in
-//! `tests/computed_style_tests.rs`, where they run through stylo.
+//! `tests/style_and_selectors/computed_style_tests.rs`, where they run through stylo.
 
 use super::*;
 
@@ -25,7 +25,7 @@ use super::*;
 /// differs only in its *outside*.
 ///
 /// This is the unit-level form of the interior fixtures in
-/// `tests/atomic_inline_tests.rs` and `tests/inline_block_block_container_tests.rs`:
+/// `tests/inline_formatting/atomic_inline_tests.rs` and `tests/inline_block_block_container_tests.rs`:
 /// a fix that made `inline-grid` inline-level by routing it through the
 /// `inline-block` or `inline-flex` machinery would answer `taffy::Display::Flex`
 /// for it, and a grid's children would then be laid out in a flex row.
@@ -61,7 +61,7 @@ fn each_inline_value_builds_the_same_taffy_container_as_its_block_partner() {
 /// test fail on that field specifically — the failure message names which.
 ///
 /// `text_decoration` and `user_select` have their own behavioural fixtures
-/// (`crates/rinch-dom/tests/ifc_anonymous_box_tests.rs`'s paint-ink witness,
+/// (`crates/rinch-dom/tests/inline_formatting/ifc_anonymous_box_tests.rs`'s paint-ink witness,
 /// `crates/rinch/src/app/text_selection.rs`'s `find_selectable_ifc` witness)
 /// because the issue asked for consumer-level proof on those two; they are
 /// included here too so this one test is a complete map of the list — a
