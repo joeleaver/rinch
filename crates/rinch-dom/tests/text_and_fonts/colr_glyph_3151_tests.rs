@@ -374,3 +374,47 @@ fn the_cached_colour_glyph_matches_the_reference_3151() {
         }
     }
 }
+
+const SCALE0_LINEAR: char = '\u{E111}';
+const SCALE0_RADIAL: char = '\u{E112}';
+const SCALE0_SWEEP: char = '\u{E113}';
+const SCALE0_SOLID: char = '\u{E114}';
+const SCALE0_REPEAT: char = '\u{E115}';
+const NESTED: char = '\u{E116}';
+
+/// A paint under `PaintScale(0, 0)` INSIDE its clip glyph: the clip is the
+/// ordinary `box`, and only the fill's transform collapses. tiny-skia's
+/// `invert` hands that scale back as `Some` with infinite entries, so each
+/// pixel mapped to NaN: a gradient's colour-line lookup then indexed before
+/// its first stop and panicked, and the solid fill drew the whole clip red.
+/// A collapsed transform draws nothing (Skia: nothing under a
+/// non-invertible matrix), and no font's numbers may panic the painter.
+#[test]
+fn a_collapsed_transform_inside_a_clip_draws_nothing_3151() {
+    for (ch, what) in [
+        (SCALE0_LINEAR, "linear"),
+        (SCALE0_RADIAL, "radial"),
+        (SCALE0_SWEEP, "sweep"),
+        (SCALE0_SOLID, "solid"),
+        (SCALE0_REPEAT, "repeat"),
+    ] {
+        for reference in [false, true] {
+            let px = paint(ch, "rgb(0, 0, 0)", reference);
+            assert_eq!(
+                inked(&px),
+                0,
+                "{what} under PaintScale(0) drew ink (reference {reference})"
+            );
+        }
+    }
+}
+
+/// Sixty layers at once (thirty nested composites), well inside the
+/// painter's memory budget at 100px: drawn in full, the red box over the
+/// blue `small` backdrops.
+#[test]
+fn deeply_nested_layers_within_the_budget_are_drawn_3151() {
+    let px = black(NESTED);
+    assert_eq!(at(&px, 500.0, 400.0), [255, 0, 0, 255], "the innermost box");
+    assert_eq!(at(&px, 50.0, 100.0), [0, 0, 255, 255], "a blue backdrop");
+}

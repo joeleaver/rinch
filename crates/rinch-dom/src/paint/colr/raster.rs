@@ -1,5 +1,11 @@
 //! The [`ColorPainter`] that draws a COLR glyph's paint graph into a
 //! tiny-skia pixmap (#3151): layers are pixmaps, clips are masks.
+//!
+//! The font is untrusted. Every pixmap and mask this painter holds is
+//! counted against a byte budget ([`super::MAX_LIVE_BYTES`]); one that would
+//! pass it stops the painter, and [`RasterPainter::finish`] then has no
+//! image to give (the glyph is `Colr::OverLimit`). Every transform is asked
+//! through [`super::inverse`] before it maps a pixel or decides a clip.
 
 use skrifa::GlyphId;
 use skrifa::color::{Brush, ColorPainter, CompositeMode, Transform as ColrTransform};
@@ -8,8 +14,8 @@ use tiny_skia::{
     BlendMode, Color, FillRule, Mask, Paint, Pixmap, PixmapPaint, Rect, Shader, Transform,
 };
 
-use super::Outlines;
 use super::shade::{ColorLine, Geometry, Premul};
+use super::{Outlines, inverse};
 
 /// Draws a paint graph into a `width` x `height` pixmap. The transform stack
 /// starts at the one from font units to the pixmap's pixels.
@@ -23,17 +29,30 @@ pub(super) struct RasterPainter<'a> {
     /// The intersection of the clips pushed so far, innermost last. Empty:
     /// nothing clips.
     clips: Vec<Mask>,
-    /// The base pixmap first, then each pushed layer with the mode it is
-    /// merged down with.
-    layers: Vec<(Pixmap, CompositeMode)>,
+    /// The base pixmap first, then each pushed layer.
+    layers: Vec<Layer>,
     /// A gradient's shaded pixels, before they are drawn through the clip.
     scratch: Option<Pixmap>,
     width: u32,
     height: u32,
+    /// The most bytes the pixmaps and masks above may hold at once.
+    budget: u64,
+    /// A pixmap or mask would have passed the budget: nothing more is drawn
+    /// and there is no image.
+    over_budget: bool,
+}
+
+/// A layer: its pixels, the mode it is merged down with, and how many clips
+/// were in force when it was pushed (the clip it is merged through).
+struct Layer {
+    pixmap: Pixmap,
+    mode: CompositeMode,
+    clips: usize,
 }
 
 impl<'a> RasterPainter<'a> {
-    /// `None` when the pixmap cannot be made (a zero size).
+    /// `None` when the base pixmap cannot be made: a zero size, or one
+    /// whose base pixmap alone passes `budget` bytes.
     pub(super) fn new(
         outlines: &'a Outlines<'a>,
         palette: &'a [skrifa::color::Color],
@@ -41,27 +60,73 @@ impl<'a> RasterPainter<'a> {
         transform: Transform,
         width: u32,
         height: u32,
+        budget: u64,
     ) -> Option<Self> {
-        Some(Self {
+        let mut painter = Self {
             outlines,
             palette,
             foreground,
             transforms: vec![transform],
             clips: Vec::new(),
-            layers: vec![(Pixmap::new(width, height)?, CompositeMode::SrcOver)],
+            layers: Vec::new(),
             scratch: None,
             width,
             height,
-        })
+            budget,
+            over_budget: false,
+        };
+        let base = painter.new_pixmap()?;
+        painter.layers.push(Layer {
+            pixmap: base,
+            mode: CompositeMode::SrcOver,
+            clips: 0,
+        });
+        Some(painter)
     }
 
-    /// The drawn pixmap. Layers a malformed graph left open (a cycle skrifa
-    /// stopped mid-way) are merged down first.
-    pub(super) fn finish(mut self) -> Pixmap {
+    /// The drawn pixmap, or `None` when the graph needed more memory than
+    /// the budget allows. Layers a malformed graph left open (a cycle or a
+    /// bad offset skrifa stopped at mid-way) are merged down first, each
+    /// through the clip it was pushed under.
+    pub(super) fn finish(mut self) -> Option<Pixmap> {
+        if self.over_budget {
+            return None;
+        }
         while self.layers.len() > 1 {
             self.pop_layer();
         }
-        self.layers.pop().map(|(p, _)| p).expect("the base layer")
+        self.layers.pop().map(|l| l.pixmap)
+    }
+
+    /// The bytes of one pixmap, and of one mask, this painter makes.
+    fn sizes(&self) -> (u64, u64) {
+        let area = self.width as u64 * self.height as u64;
+        (area * 4, area)
+    }
+
+    /// The bytes held now: every layer and the scratch, and every mask.
+    fn live_bytes(&self) -> u64 {
+        let (pixmap, mask) = self.sizes();
+        let pixmaps = self.layers.len() as u64 + u64::from(self.scratch.is_some());
+        pixmaps * pixmap + self.clips.len() as u64 * mask
+    }
+
+    /// Whether `bytes` more fit the budget; if not, the painter stops.
+    fn reserve(&mut self, bytes: u64) -> bool {
+        if self.over_budget || self.live_bytes() + bytes > self.budget {
+            self.over_budget = true;
+            return false;
+        }
+        true
+    }
+
+    /// A new transparent pixmap the painter's size, within the budget.
+    fn new_pixmap(&mut self) -> Option<Pixmap> {
+        let (bytes, _) = self.sizes();
+        if !self.reserve(bytes) {
+            return None;
+        }
+        Pixmap::new(self.width, self.height)
     }
 
     fn transform(&self) -> Transform {
@@ -71,11 +136,20 @@ impl<'a> RasterPainter<'a> {
     /// Clip to `path` (font units, under the current transform), inside the
     /// clip already in force.
     fn push_clip_path(&mut self, path: Option<tiny_skia::Path>) {
+        let (_, bytes) = self.sizes();
+        if !self.reserve(bytes) {
+            return;
+        }
         let Some(mut mask) = Mask::new(self.width, self.height) else {
             return;
         };
-        // A path the transform collapses (a zero scale) clips everything out.
-        if let Some(path) = path.and_then(|p| p.transform(self.transform())) {
+        // A transform that collapses the plane (a zero scale) clips
+        // everything out.
+        let transform = self.transform();
+        let path = path
+            .filter(|_| inverse(transform).is_some())
+            .and_then(|p| p.transform(transform));
+        if let Some(path) = path {
             match self.clips.last() {
                 Some(parent) => {
                     mask = parent.clone();
@@ -130,8 +204,11 @@ impl<'a> RasterPainter<'a> {
         let full = Rect::from_xywh(0.0, 0.0, self.width as f32, self.height as f32);
         let Some(full) = full else { return };
         let mask = self.clips.last();
-        let target = &mut self.layers.last_mut().expect("the base layer").0;
-        target.fill_rect(full, &paint, Transform::identity(), mask);
+        if let Some(target) = self.layers.last_mut() {
+            target
+                .pixmap
+                .fill_rect(full, &paint, Transform::identity(), mask);
+        }
     }
 
     /// Fill the clip with a gradient: each pixel centre mapped back into the
@@ -142,12 +219,12 @@ impl<'a> RasterPainter<'a> {
         // radial) leaves nothing to draw: the spec does not render a
         // gradient flattened to a line, and Skia draws nothing under a
         // non-invertible matrix.
-        let Some(inv) = self.transform().invert() else {
+        let Some(inv) = inverse(self.transform()) else {
             return;
         };
         let mut scratch = match self.scratch.take() {
             Some(s) => s,
-            None => match Pixmap::new(self.width, self.height) {
+            None => match self.new_pixmap() {
                 Some(s) => s,
                 None => return,
             },
@@ -169,15 +246,16 @@ impl<'a> RasterPainter<'a> {
             };
         }
         let mask = self.clips.last();
-        let target = &mut self.layers.last_mut().expect("the base layer").0;
-        target.draw_pixmap(
-            0,
-            0,
-            scratch.as_ref(),
-            &PixmapPaint::default(),
-            Transform::identity(),
-            mask,
-        );
+        if let Some(target) = self.layers.last_mut() {
+            target.pixmap.draw_pixmap(
+                0,
+                0,
+                scratch.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                mask,
+            );
+        }
         self.scratch = Some(scratch);
     }
 }
@@ -266,6 +344,9 @@ impl ColorPainter for RasterPainter<'_> {
     }
 
     fn fill(&mut self, brush: Brush<'_>) {
+        if self.over_budget {
+            return;
+        }
         match brush {
             Brush::Solid {
                 palette_index,
@@ -273,7 +354,7 @@ impl ColorPainter for RasterPainter<'_> {
             } => {
                 // An infinite solid plane under a transform that collapses
                 // it draws nothing, as for a gradient (and as Skia does).
-                if self.transform().invert().is_some() {
+                if inverse(self.transform()).is_some() {
                     self.fill_solid(self.colour(palette_index, alpha));
                 }
             }
@@ -320,28 +401,46 @@ impl ColorPainter for RasterPainter<'_> {
     }
 
     fn push_layer(&mut self, composite_mode: CompositeMode) {
-        // A layer that cannot be made leaves its drawing in the one below:
-        // only a zero size fails, and `new` has made one of this size.
-        if let Some(p) = Pixmap::new(self.width, self.height) {
-            self.layers.push((p, composite_mode));
+        // A layer past the budget stops the painter: there is no image, so
+        // where its drawing would have gone does not matter.
+        if let Some(pixmap) = self.new_pixmap() {
+            let clips = self.clips.len();
+            self.layers.push(Layer {
+                pixmap,
+                mode: composite_mode,
+                clips,
+            });
         }
     }
 
-    /// Merge the layer down with its mode, through the clip in force (the
-    /// one it was pushed under: clips pushed inside it are popped by now),
-    /// over the whole pixmap, so an unbounded mode (`clear`, `src_in`)
-    /// reaches the backdrop's every pixel, as in Skia's `saveLayer`.
+    /// Merge the layer down with its mode, through the clip it was pushed
+    /// under, over the whole pixmap, so an unbounded mode (`clear`,
+    /// `src_in`) reaches the backdrop's every pixel, as in Skia's
+    /// `saveLayer`. Clips pushed inside the layer are popped by now in a
+    /// whole graph; one skrifa stopped mid-way leaves them, and they are
+    /// dropped here, so the layer is not merged through a clip of its own.
     fn pop_layer(&mut self) {
-        if self.layers.len() < 2 {
+        if self.over_budget || self.layers.len() < 2 {
             return;
         }
-        let (layer, mode) = self.layers.pop().expect("checked");
+        let Some(layer) = self.layers.pop() else {
+            return;
+        };
+        self.clips.truncate(layer.clips);
         let paint = PixmapPaint {
-            blend_mode: blend_mode(mode),
+            blend_mode: blend_mode(layer.mode),
             ..PixmapPaint::default()
         };
         let mask = self.clips.last();
-        let target = &mut self.layers.last_mut().expect("checked").0;
-        target.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::identity(), mask);
+        if let Some(target) = self.layers.last_mut() {
+            target.pixmap.draw_pixmap(
+                0,
+                0,
+                layer.pixmap.as_ref(),
+                &paint,
+                Transform::identity(),
+                mask,
+            );
+        }
     }
 }

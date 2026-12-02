@@ -23,6 +23,8 @@
 
 mod raster;
 mod shade;
+#[cfg(test)]
+mod tests;
 
 use skrifa::color::{Brush, ColorPainter, CompositeMode, Transform as ColrTransform};
 use skrifa::instance::{LocationRef, Size};
@@ -40,6 +42,13 @@ pub(crate) enum Colr {
     Empty,
     /// The glyph's pixels.
     Image(ColrImage),
+    /// A colour glyph this painter will not draw: its raster would pass
+    /// [`MAX_PIXELS`], or its layers and clip masks [`MAX_LIVE_BYTES`].
+    /// That is no statement about its ink (a hostile font reaches it, and so
+    /// does a real emoji at an enormous size), so it is never [`Self::Empty`]:
+    /// the atlas reports it as a glyph it could not rasterise
+    /// (`Raster::Failed`, `Looked::Failed`), not as one with no pixels.
+    OverLimit,
 }
 
 /// A colour glyph's pixels, premultiplied RGBA, placed as the atlas places
@@ -68,6 +77,22 @@ pub(crate) struct ColrSpec<'a> {
 /// pixmap to match (Vello's own fallback clip is a 100,000-unit square). A
 /// real glyph, even a tall stacked emoji, stays within one or two em.
 const MAX_REACH_EM: f32 = 8.0;
+
+/// The most pixels one colour glyph's raster may have: 1024 x 1024, about a
+/// 900px emoji. Past it the glyph is [`Colr::OverLimit`]. Each layer and the
+/// gradient scratch are a pixmap this size (4 bytes a pixel), each clip a
+/// mask (1 byte a pixel), and the atlas has no size limit of its own on the
+/// software painter, so without this one a 10,000px glyph would ask for
+/// gigabytes.
+pub(super) const MAX_PIXELS: u64 = 1 << 20;
+
+/// The most bytes one glyph's live pixmaps and masks may hold at once: the
+/// base, the gradient scratch, each pushed layer and each clip mask. skrifa
+/// lets a graph nest 64 deep, and each `PaintComposite` level holds two
+/// layers, so a hostile graph at [`MAX_PIXELS`] would reach over 500 MB;
+/// past this the glyph is [`Colr::OverLimit`]. 64 MiB is a dozen layers at
+/// the largest size, and over a thousand at an ordinary emoji's.
+pub(super) const MAX_LIVE_BYTES: u64 = 64 << 20;
 
 /// Whether the face `index` in `data` has COLR glyphs: a COLR and a CPAL
 /// table, the condition the atlas draws COLR on (swash's
@@ -115,17 +140,27 @@ pub(crate) fn rasterise(data: &[u8], index: u32, glyph: u16, spec: &ColrSpec<'_>
         return Colr::Empty;
     };
     let limit = MAX_REACH_EM * spec.size;
-    let Some(reach) =
-        reach.intersect(&Rect::from_ltrb(-limit, -limit, limit, limit).expect("finite"))
-    else {
+    // An `8 em` box too large for an `f32` is far past `MAX_PIXELS` anyway.
+    let Some(cap) = Rect::from_ltrb(-limit, -limit, limit, limit) else {
+        return Colr::OverLimit;
+    };
+    let Some(reach) = reach.intersect(&cap) else {
         return Colr::Empty;
     };
-    let (left, top) = (reach.left().floor() as i32, reach.top().floor() as i32);
-    let (right, bottom) = (reach.right().ceil() as i32, reach.bottom().ceil() as i32);
-    let (width, height) = ((right - left) as u32, (bottom - top) as u32);
-    if width == 0 || height == 0 {
+    // In `f64`, so no size overflows the arithmetic before the cap rules on it.
+    let (l, t) = (reach.left().floor() as f64, reach.top().floor() as f64);
+    let (w, h) = (
+        reach.right().ceil() as f64 - l,
+        reach.bottom().ceil() as f64 - t,
+    );
+    if w < 1.0 || h < 1.0 {
         return Colr::Empty;
     }
+    if w * h > MAX_PIXELS as f64 {
+        return Colr::OverLimit;
+    }
+    // Under the cap, every value fits an `i32` / `u32` exactly.
+    let (left, top, width, height) = (l as i32, t as i32, w as u32, h as u32);
 
     let palettes = font.color_palettes();
     let palette = palettes.get(0);
@@ -138,11 +173,15 @@ pub(crate) fn rasterise(data: &[u8], index: u32, glyph: u16, spec: &ColrSpec<'_>
         to_pixmap,
         width,
         height,
+        MAX_LIVE_BYTES,
     ) else {
-        return Colr::Empty;
+        // Only a raster over the byte budget before it draws gets here.
+        return Colr::OverLimit;
     };
     let _ = colour.paint(location, &mut painter);
-    let pixmap = painter.finish();
+    let Some(pixmap) = painter.finish() else {
+        return Colr::OverLimit;
+    };
     let data = pixmap.take();
     if data.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
         return Colr::Empty;
@@ -154,6 +193,24 @@ pub(crate) fn rasterise(data: &[u8], index: u32, glyph: u16, spec: &ColrSpec<'_>
         height,
         data,
     })
+}
+
+/// `t`'s inverse, or `None` for a transform that collapses the plane (a
+/// `PaintScale(0)`, a flattened skew) or is not finite: what every site that
+/// maps device pixels back into paint space, or decides whether a paint
+/// under `t` can reach a pixel, asks. Such a transform draws nothing, as
+/// Skia draws nothing under a non-invertible matrix, and a clip under it
+/// lets nothing through.
+///
+/// tiny-skia's own [`Transform::invert`] is not enough: for a scale and
+/// translate it divides by the scale with no check, so a zero scale comes
+/// back as `Some` with infinite entries, and every pixel then maps to NaN.
+pub(super) fn inverse(t: Transform) -> Option<Transform> {
+    let det = t.sx as f64 * t.sy as f64 - t.kx as f64 * t.ky as f64;
+    if !(t.is_finite() && det.is_finite() && det != 0.0) {
+        return None;
+    }
+    t.invert().filter(Transform::is_finite)
 }
 
 /// The face's outlines, read unhinted in font units at the run's variation
@@ -224,7 +281,11 @@ impl<'a> Bounds<'a> {
 
     fn push_clip_path(&mut self, path: Option<Path>) {
         let t = *self.transforms.last().unwrap_or(&Transform::identity());
-        let rect = path.and_then(|p| p.transform(t)).map(|p| p.bounds());
+        // A transform that collapses the plane lets nothing through.
+        let rect = path
+            .filter(|_| inverse(t).is_some())
+            .and_then(|p| p.transform(t))
+            .map(|p| p.bounds());
         let active = match (self.clips.last(), rect) {
             (_, None) | (Some(None), _) => None,
             (None, Some(r)) => Some(r),

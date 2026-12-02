@@ -299,8 +299,10 @@ pub enum Looked<'a> {
     Mask(&'a GlyphMask),
     /// The glyph has no pixels (a space).
     Empty,
-    /// swash could not rasterise it: a painter with another way to draw it
-    /// (Vello's outlines) should.
+    /// swash could not rasterise it, or it is a COLR glyph past the COLR
+    /// painter's limits (`colr::MAX_PIXELS`, `colr::MAX_LIVE_BYTES`): a
+    /// painter with another way to draw it (Vello's outlines) should. Never
+    /// a statement that the glyph has no ink: that is [`Looked::Empty`].
     Failed,
 }
 
@@ -1078,11 +1080,10 @@ fn rasterise(
     let em = spec.embolden + spec.synthetic_bold;
     let skew = skew_transform(spec.skew);
     let x = bucket as f32 / SUBPIXEL_BUCKETS as f32;
-    if scaler.has_color_outlines() {
-        match colr_glyph(spec, id, x) {
-            Raster::Failed => {}
-            r => return r,
-        }
+    if scaler.has_color_outlines()
+        && let Some(r) = colr_glyph(spec, id, x)
+    {
+        return r;
     }
     if let Some(mode) = spec.lcd {
         return rasterise_lcd(scaler, bitmap_scale, kept, font, spec, id, x, mode);
@@ -1156,8 +1157,16 @@ fn rasterise(
 }
 
 /// Glyph `id` of `spec`'s face as a COLR colour glyph at sub-pixel `x`
-/// ([`super::colr`]); [`Raster::Failed`] when it has no COLR record.
-fn colr_glyph(spec: &RunSpec<'_>, id: u32, x: f32) -> Raster {
+/// ([`super::colr`]); `None` when it has no COLR record, so another source
+/// draws it.
+///
+/// A colour glyph past the COLR painter's limits (`Colr::OverLimit`: a
+/// raster over its pixel cap, or a graph whose layers and clips pass its
+/// byte budget) is [`Raster::Failed`], with no fallback to the base outline
+/// (which is not the glyph's picture): the software painter draws nothing
+/// for it, and [`Looked::Failed`] tells a reader of the atlas that this is
+/// "could not rasterise", never "no ink" ([`Raster::Empty`]).
+fn colr_glyph(spec: &RunSpec<'_>, id: u32, x: f32) -> Option<Raster> {
     use super::colr::{Colr, ColrSpec, rasterise};
     let colr = ColrSpec {
         size: spec.size,
@@ -1166,21 +1175,24 @@ fn colr_glyph(spec: &RunSpec<'_>, id: u32, x: f32) -> Raster {
         x,
         foreground: spec.foreground,
     };
-    match rasterise(spec.font.data.as_ref(), spec.font.index, id as u16, &colr) {
-        Colr::NotColour => Raster::Failed,
-        Colr::Empty => Raster::Empty,
-        Colr::Image(i) => Raster::Mask(GlyphMask {
-            left: i.left,
-            top: i.top,
-            width: i.width,
-            height: i.height,
-            kind: MaskKind::Color {
-                premultiplied: true,
-            },
-            data: i.data,
-            gpu: None,
-        }),
-    }
+    Some(
+        match rasterise(spec.font.data.as_ref(), spec.font.index, id as u16, &colr) {
+            Colr::NotColour => return None,
+            Colr::Empty => Raster::Empty,
+            Colr::OverLimit => Raster::Failed,
+            Colr::Image(i) => Raster::Mask(GlyphMask {
+                left: i.left,
+                top: i.top,
+                width: i.width,
+                height: i.height,
+                kind: MaskKind::Color {
+                    premultiplied: true,
+                },
+                data: i.data,
+                gpu: None,
+            }),
+        },
+    )
 }
 
 /// The offset a mask emboldened by `em` (px per side) at sub-pixel `x` is
@@ -1403,7 +1415,8 @@ enum Raster {
     Mask(GlyphMask),
     /// An image with no pixels: the glyph is empty (a space).
     Empty,
-    /// No image at all: swash could not render the glyph.
+    /// No image at all: swash could not render the glyph, or a COLR glyph is
+    /// past the COLR painter's limits ([`colr_glyph`]).
     Failed,
 }
 

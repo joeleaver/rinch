@@ -41,6 +41,23 @@ it draws nothing. COLRv1 glyphs (no v0 record):
 - U+E10D `multiply`: red `box` backdrop, grey `box` source, `multiply`.
 - U+E10E `screen`: the same, `screen`.
 
+Paints under a transform that collapses the plane, INSIDE the clip glyph
+(`scale0` above wraps the PaintGlyph, so its clip collapses too). Each is
+`box` filled by a `PaintScale(0, 0)` about the box's centre of a paint
+(blank: a collapsed transform draws nothing):
+
+- U+E111 `scale0_linear`: the `linear` gradient.
+- U+E112 `scale0_radial`: the `radial` gradient.
+- U+E113 `scale0_sweep`: the `sweep` gradient.
+- U+E114 `scale0_solid`: red.
+- U+E115 `scale0_repeat`: the `repeat` gradient.
+
+Deep layers, for the painter's memory budget:
+
+- U+E116 `nested`: 30 `src_over` composites, each one's source the next
+  (so each level holds two layers at once, 60 in all), the innermost
+  source a red `box`, every backdrop a blue `small` (ink).
+
 A COLRv0 glyph (a base glyph record and its layers):
 
 - U+E110 `v0`: `box` in blue, then `small` in the foreground.
@@ -90,7 +107,15 @@ CHARS = {
     0xE10D: "multiply",
     0xE10E: "screen",
     0xE110: "v0",
+    0xE111: "scale0_linear",
+    0xE112: "scale0_radial",
+    0xE113: "scale0_sweep",
+    0xE114: "scale0_solid",
+    0xE115: "scale0_repeat",
+    0xE116: "nested",
 }
+
+NESTED_LEVELS = 30
 
 FOREGROUND = 0xFFFF
 
@@ -137,6 +162,39 @@ def linear(x0, x1, extend):
     }
 
 
+def radial():
+    return {
+        "Format": P.PaintRadialGradient,
+        "ColorLine": line("pad", [(0.0, 0), (1.0, 1)]),
+        "x0": 500, "y0": 400, "r0": 0, "x1": 500, "y1": 400, "r1": 400,
+    }
+
+
+def sweep():
+    return {
+        "Format": P.PaintSweepGradient,
+        "ColorLine": line("pad", [(0.0, 0), (1.0, 1)]),
+        "centerX": 500, "centerY": 400, "startAngle": 0.0, "endAngle": 360.0,
+    }
+
+
+def scale0(paint):
+    # About the box's centre, so the collapse is not just a move to the
+    # origin: every point of the plane lands on (500, 400).
+    return {
+        "Format": P.PaintScaleAroundCenter,
+        "scaleX": 0.0, "scaleY": 0.0, "centerX": 500, "centerY": 400,
+        "Paint": paint,
+    }
+
+
+def nested(levels):
+    paint = fill("box", solid(0))
+    for _ in range(levels):
+        paint = composite("src_over", paint, fill("small", solid(1)))
+    return paint
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     order = [".notdef", "space"] + list(OUTLINES) + list(CHARS.values())
@@ -176,16 +234,8 @@ def main():
             "scale0": {"Format": P.PaintScale, "scaleX": 0.0, "scaleY": 0.0, "Paint": red_box},
             "clipped": fill("right", solid(0)),
             "linear": fill("box", linear(100, 900, "pad")),
-            "radial": fill("box", {
-                "Format": P.PaintRadialGradient,
-                "ColorLine": line("pad", [(0.0, 0), (1.0, 1)]),
-                "x0": 500, "y0": 400, "r0": 0, "x1": 500, "y1": 400, "r1": 400,
-            }),
-            "sweep": fill("box", {
-                "Format": P.PaintSweepGradient,
-                "ColorLine": line("pad", [(0.0, 0), (1.0, 1)]),
-                "centerX": 500, "centerY": 400, "startAngle": 0.0, "endAngle": 360.0,
-            }),
+            "radial": fill("box", radial()),
+            "sweep": fill("box", sweep()),
             "moved": {"Format": P.PaintTranslate, "dx": 500, "dy": 300,
                       "Paint": fill("small", solid(0))},
             "palette": fill("box", solid(2, 0.5)),
@@ -195,6 +245,12 @@ def main():
             "multiply": composite("multiply", grey_box, red_box),
             "screen": composite("screen", grey_box, red_box),
             "v0": [("box", 1), ("small", FOREGROUND)],
+            "scale0_linear": fill("box", scale0(linear(100, 900, "pad"))),
+            "scale0_radial": fill("box", scale0(radial())),
+            "scale0_sweep": fill("box", scale0(sweep())),
+            "scale0_solid": fill("box", scale0(solid(0))),
+            "scale0_repeat": fill("box", scale0(linear(100, 300, "repeat"))),
+            "nested": nested(NESTED_LEVELS),
         },
         clipBoxes={"clipped": (100, 0, 400, 800)},
     )

@@ -9,8 +9,9 @@
 //!   Skia's default does, which differs wherever two stops' alphas differ.
 //! - **Negative radii** (COLR, radial gradients): skrifa's stop normalisation
 //!   can move a circle's radius below zero, and the spec's algorithm paints
-//!   only where the interpolated radius is positive. tiny-skia refuses a
-//!   negative radius outright.
+//!   only where the interpolated radius is not negative (zero included, as
+//!   Skia's two-point conical draws it). tiny-skia refuses a negative radius
+//!   outright.
 //!
 //! Colours are interpolated in sRGB, not linear light: the spec asks for
 //! linear light, but Vello (whose `peniko` gradients default to premultiplied
@@ -51,8 +52,13 @@ impl ColorLine {
         })
     }
 
-    /// The colour at `t` on the line, after the extend mode.
+    /// The colour at `t` on the line, after the extend mode. Total: a `t`
+    /// with no place on the line (NaN, or an infinity under `repeat` or
+    /// `reflect`, which have no colour at infinity) is transparent, and so
+    /// is any lookup the stops cannot answer, so no font's numbers reach a
+    /// panic or a NaN pixel.
     pub(super) fn at(&self, t: f32) -> Premul {
+        const NONE: Premul = [0.0; 4];
         let t = match self.extend {
             Extend::Repeat => t - t.floor(),
             Extend::Reflect => {
@@ -62,8 +68,12 @@ impl ColorLine {
             // `Unknown` is read as `Pad`, as skrifa and Vello read it.
             Extend::Pad | Extend::Unknown => t,
         };
-        let first = &self.stops[0];
-        let last = &self.stops[self.stops.len() - 1];
+        if t.is_nan() {
+            return NONE;
+        }
+        let (Some(first), Some(last)) = (self.stops.first(), self.stops.last()) else {
+            return NONE;
+        };
         if t <= first.0 {
             return first.1;
         }
@@ -73,9 +83,15 @@ impl ColorLine {
         // The first stop past `t`: of several stops at one offset, the last
         // is the colour from that offset on (a hard stop).
         let hi = self.stops.partition_point(|s| s.0 <= t);
-        let (o0, c0) = self.stops[hi - 1];
-        let (o1, c1) = self.stops[hi];
-        let f = (t - o0) / (o1 - o0);
+        let (Some(&(o0, c0)), Some(&(o1, c1))) =
+            (self.stops.get(hi.wrapping_sub(1)), self.stops.get(hi))
+        else {
+            return NONE;
+        };
+        let f = ((t - o0) / (o1 - o0)).clamp(0.0, 1.0);
+        if f.is_nan() {
+            return NONE;
+        }
         std::array::from_fn(|i| c0[i] + (c1[i] - c0[i]) * f)
     }
 }
@@ -179,7 +195,7 @@ const DEGENERATE: f64 = 1e-6;
 
 /// The radial gradient's position for the point `pd` from the first centre,
 /// as the spec draws it: of the circles through the point, the one with the
-/// largest `t` whose radius `r0 + t * dr` is positive.
+/// largest `t` whose radius `r0 + t * dr` is not negative.
 fn radial_t(px: f64, py: f64, cd: (f64, f64), r0: f64, dr: f64, a: f64) -> Option<f32> {
     // |pd - t cd|² = (r0 + t dr)², as a t² - 2 b t + c = 0.
     let b = px * cd.0 + py * cd.1 + r0 * dr;
@@ -191,7 +207,7 @@ fn radial_t(px: f64, py: f64, cd: (f64, f64), r0: f64, dr: f64, a: f64) -> Optio
             return None;
         }
         let t = c / (2.0 * b);
-        return (radius(t) > 0.0).then_some(t as f32);
+        return (radius(t) >= 0.0).then_some(t as f32);
     }
     let disc = b * b - a * c;
     if disc < 0.0 {
@@ -200,9 +216,9 @@ fn radial_t(px: f64, py: f64, cd: (f64, f64), r0: f64, dr: f64, a: f64) -> Optio
     let root = disc.sqrt();
     let (t1, t2) = ((b + root) / a, (b - root) / a);
     let (hi, lo) = if t1 >= t2 { (t1, t2) } else { (t2, t1) };
-    if radius(hi) > 0.0 {
+    if radius(hi) >= 0.0 {
         Some(hi as f32)
-    } else if radius(lo) > 0.0 {
+    } else if radius(lo) >= 0.0 {
         Some(lo as f32)
     } else {
         None
@@ -254,6 +270,31 @@ mod tests {
         assert_eq!(reflect.at(-0.25), two(Extend::Pad).at(0.25));
     }
 
+    /// A `t` with no place on the line is transparent, never a panic or a
+    /// NaN channel: NaN under every mode, an infinity under `repeat` and
+    /// `reflect` (pad keeps its end colours there).
+    #[test]
+    fn the_colour_line_is_total() {
+        for extend in [Extend::Pad, Extend::Repeat, Extend::Reflect] {
+            assert_eq!(two(extend).at(f32::NAN), [0.0; 4], "{extend:?}");
+        }
+        for extend in [Extend::Repeat, Extend::Reflect] {
+            assert_eq!(two(extend).at(f32::INFINITY), [0.0; 4], "{extend:?}");
+            assert_eq!(two(extend).at(f32::NEG_INFINITY), [0.0; 4], "{extend:?}");
+        }
+        assert_eq!(two(Extend::Pad).at(f32::NEG_INFINITY), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(two(Extend::Pad).at(f32::INFINITY), [0.0; 4]);
+        // A stop offset that is NaN (skrifa normalises them; a lookup must
+        // still not index out of the stops).
+        let odd = ColorLine::new(&[stop(f32::NAN, 0), stop(1.0, 1)], Extend::Pad, |_, _| {
+            [1.0; 4]
+        })
+        .unwrap();
+        for t in [-1.0, 0.0, 0.5, 2.0] {
+            assert!(odd.at(t).iter().all(|c| c.is_finite()), "{t}");
+        }
+    }
+
     /// Two stops at one offset: the later one from that offset on.
     #[test]
     fn a_hard_stop_takes_the_later_colour() {
@@ -283,6 +324,9 @@ mod tests {
         let g = Geometry::radial(pt(0.0, 0.0), 0.0, pt(0.0, 0.0), 10.0).unwrap();
         assert!((g.t(3.0, 4.0).unwrap() - 0.5).abs() < 1e-6);
         assert!((g.t(0.0, -20.0).unwrap() - 2.0).abs() < 1e-6);
+        // The centre itself is the circle of radius 0: painted, at `t = 0`
+        // (the spec and Skia paint a radius of zero; only negative is out).
+        assert_eq!(g.t(0.0, 0.0), Some(0.0));
     }
 
     /// A negative start radius (skrifa's normalisation of stops before 0):
