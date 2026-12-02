@@ -153,12 +153,23 @@ all 35 passed. So `ci.yml`'s first job, `tested-tree`
    `success`, and in its latest attempt every job but `tested-tree` concluded
    `success`. None was skipped, and every gated job is among them. A component
    PR merged straight into `main` fails this, since its run skipped the tests.
+   Each gated job must also have tested `M^2`'s own tree: its checkout's log
+   line `HEAD is now at … Merge <head> into <base>` (GitHub's test merge, both
+   full shas) must name `M^2` and a base that is `M^1` or an ancestor of it.
+   Without this, a batch opened against another branch X (stacked) passes on
+   its merge into X, is retargeted to `main` (that run is `base-changed.yml`'s,
+   which the gate does not read) and lands with `M^2`'s tree, which no run
+   tested. The run's own `pull_requests` list would name the base branch, but
+   GitHub empties it once the PR is merged, so it is checked only when present.
 4. The skipped jobs would save nothing `main` lacks. Only `main` writes the
    caches (see "The cargo caches"), so a skipped job's save never happens. The
    merge must change no input of the cargo cache key (`Cargo.lock`, a
    `Cargo.toml`, `rust-toolchain.toml`, `.github/actions/rust-toolchain`), and
    every cache restore of every gated job in that run (cargo and apt) must have
-   found an entry. Without this rule, a lockfile change, a runner image with a
+   found its exact key. A restore through the restore-key prefix (rust-cache's
+   `full match: false`, or an apt `Cache restored from key:` other than the
+   `key:` asked for) is a miss, since the exact key is saved only by `main`'s
+   run. Without this rule, a lockfile change, a runner image with a
    new preinstalled toolchain, or an evicted entry would never be saved again,
    and every later batch would build cold.
 
@@ -174,10 +185,11 @@ first on every event, so a PR that breaks the script goes red. It also checks
 the script's list of gated jobs against `ci.yml`. Perf (`perf.yml`) and the
 docs (`docs.yml`) are other workflows and still run on every push.
 
-Measured against the last 20 batch merges into `main` before this landed, the
-gate would have skipped 10. The other 10 failed rule 4 (a `Cargo.toml` or
-`Cargo.lock` change, or a cache miss in the batch) or rule 1 (a second batch
-landed first).
+Measured against the last 20 batch merges into `main` before this landed
+(2026-12-01, not requiring `test (feature-gated-2)`, which is new), the gate
+would have skipped 3. Of the other 17, 6 changed a cache key input and 8
+restored a cache by prefix or missed one in the batch's run (both rule 4), and
+3 landed after a second batch (rule 1).
 
 `tested-tree` asks for `actions: read` and `pull-requests: read`. A called
 workflow's jobs may not ask for more than their caller grants, or the whole run
