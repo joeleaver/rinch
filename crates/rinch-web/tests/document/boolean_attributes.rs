@@ -98,7 +98,7 @@ impl Fixture {
 ///
 /// It is the oracle for both halves of #551. It is why writing the string
 /// `"false"` is a one-way latch on the web, and it is why
-/// `crates/rinch-dom/tests/boolean_attribute_readers.rs` is allowed to pin
+/// `crates/rinch-dom/tests/forms_and_tables/boolean_attribute_readers.rs` is allowed to pin
 /// desktop's presence-only `:checked` and `<option selected>` as *correct*
 /// rather than fixing them: a browser answers the same way.
 ///

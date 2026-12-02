@@ -15,7 +15,7 @@
 //! presence-form write really does un-disable) is
 //! `crates/rinch-web/tests/document/boolean_attributes.rs`, which runs in Chrome; the
 //! desktop readers that need the *removal* are pinned in
-//! `crates/rinch-dom/tests/boolean_attribute_readers.rs`.
+//! `crates/rinch-dom/tests/forms_and_tables/boolean_attribute_readers.rs`.
 //!
 //! Every test here fails against the unfixed codegen — the `assert_eq!(…, None)`
 //! lines find `Some("false")`. The enumerated cases fail against the opposite

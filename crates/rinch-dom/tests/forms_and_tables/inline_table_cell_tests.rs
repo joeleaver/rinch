@@ -16,7 +16,7 @@ use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::testing::query_selector;
 
-const FACE: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const FACE: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 
 /// A 40x30 PNG.
 const PICTURE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAPUlEQVR4nO3OIQEAIBAAMTJ9/wC0ggjIQ0zMb+2Z87NVBwQF64CgYB0QFKwDgoJ1QFCwDggK1gFBwTrwcgFD1ConI1jnigAAAABJRU5ErkJggg==";

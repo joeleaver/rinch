@@ -30,7 +30,7 @@ use rinch_dom::paint::painter::{
 
 const VW: f32 = 700.0;
 const VH: f32 = 500.0;
-const FACE: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const FACE: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 
 /// The style every element of a fixture shares. Off every fixed point: a
 /// fractional letter-spacing, a word-spacing that differs from it, an italic

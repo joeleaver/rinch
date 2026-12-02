@@ -45,7 +45,7 @@ use rinch_core::dom::{DomContent, DomTree};
 use rinch_dom::RinchDocument;
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
-const FACE: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const FACE: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 
 fn document() -> RinchDocument {
     use parley::fontique::{Blob, FontInfoOverride};

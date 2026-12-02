@@ -36,8 +36,9 @@
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 
-const FACE: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
-const SPACE_GROTESK: &[u8] = include_bytes!("../assets/fonts/SpaceGrotesk-VariableFont_wght.ttf");
+const FACE: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
+const SPACE_GROTESK: &[u8] =
+    include_bytes!("../../assets/fonts/SpaceGrotesk-VariableFont_wght.ttf");
 
 fn document() -> RinchDocument {
     use parley::fontique::{Blob, FontInfoOverride};
