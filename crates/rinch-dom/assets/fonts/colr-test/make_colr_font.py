@@ -1,0 +1,261 @@
+"""Build the fixture face of the software painter's COLR tests (#3151).
+
+    uv run --no-project --with fonttools==4.67.0 python -I make_colr_font.py
+
+Writes `RinchColrTest.ttf` next to this file. It is generated rather than
+subset from a real font, so every glyph's pixels are known by construction,
+and no host font can stand in for one. The approach is the ink fixtures'
+(#3148): fontTools' `FontBuilder`, fixed timestamps, so a rerun writes the
+same bytes.
+
+Units: 1000 per em, every advance 1000. Drawn at 100px, a font unit is a
+tenth of a pixel. The outlines the paints use (none is mapped to a character):
+
+- `box`: (100, 0)-(900, 800), an 80px square on the baseline.
+- `left`: (100, 0)-(400, 800). `right`: (600, 0)-(900, 800).
+- `small`: (0, 0)-(200, 200).
+
+Palette 0: 0 red, 1 blue, 2 green, 3 grey (128, 128, 128).
+
+Every colour glyph's own outline is EMPTY, so a painter that falls back to
+it draws nothing. COLRv1 glyphs (no v0 record):
+
+- U+E100 `solid`: `box` filled red (ink).
+- U+E101 `clear`: red `box` backdrop, blue `box` source, `clear` (blank).
+- U+E102 `destout`: red `box` as backdrop and source, `dest_out` (blank).
+- U+E103 `scale0`: `PaintScale(0, 0)` of a red `box` (blank).
+- U+E104 `clipped`: a ClipBox over `left`, painting a red `right` (blank:
+  the clip box and the clip glyph do not overlap).
+- U+E105 `linear`: `box` filled by a linear gradient from red at x = 100 to
+  blue at x = 900, pad.
+- U+E106 `radial`: `box` filled by a radial gradient, red at the centre
+  (500, 400) radius 0, to blue at radius 400, pad.
+- U+E107 `sweep`: `box` filled by a sweep gradient about (500, 400), 0 to
+  360 degrees counter-clockwise, red to blue.
+- U+E108 `moved`: `small` filled red, translated by (500, 300).
+- U+E109 `palette`: `box` filled green at alpha 0.5.
+- U+E10A `foreground`: `box` filled in the foreground (0xFFFF).
+- U+E10B `repeat`: as `linear` with stops red at x = 100 and blue at
+  x = 300, `repeat`.
+- U+E10C `reflect`: the same, `reflect`.
+- U+E10D `multiply`: red `box` backdrop, grey `box` source, `multiply`.
+- U+E10E `screen`: the same, `screen`.
+
+Paints under a transform that collapses the plane, INSIDE the clip glyph
+(`scale0` above wraps the PaintGlyph, so its clip collapses too). Each is
+`box` filled by a `PaintScale(0, 0)` about the box's centre of a paint
+(blank: a collapsed transform draws nothing):
+
+- U+E111 `scale0_linear`: the `linear` gradient.
+- U+E112 `scale0_radial`: the `radial` gradient.
+- U+E113 `scale0_sweep`: the `sweep` gradient.
+- U+E114 `scale0_solid`: red.
+- U+E115 `scale0_repeat`: the `repeat` gradient.
+
+Deep layers, for the painter's memory budget:
+
+- U+E116 `nested`: 30 `src_over` composites, each one's source the next
+  (so each level holds two layers at once, 60 in all), the innermost
+  source a red `box`, every backdrop a blue `small` (ink).
+
+A COLRv0 glyph (a base glyph record and its layers):
+
+- U+E110 `v0`: `box` in blue, then `small` in the foreground.
+"""
+
+import os
+
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib.tables import otTables as ot
+
+P = ot.PaintFormat
+
+
+def rect(x0, y0, x1, y1):
+    def draw(pen):
+        pen.moveTo((x0, y0))
+        pen.lineTo((x0, y1))
+        pen.lineTo((x1, y1))
+        pen.lineTo((x1, y0))
+        pen.closePath()
+
+    return draw
+
+
+OUTLINES = {
+    "box": rect(100, 0, 900, 800),
+    "left": rect(100, 0, 400, 800),
+    "right": rect(600, 0, 900, 800),
+    "small": rect(0, 0, 200, 200),
+}
+
+CHARS = {
+    0xE100: "solid",
+    0xE101: "clear",
+    0xE102: "destout",
+    0xE103: "scale0",
+    0xE104: "clipped",
+    0xE105: "linear",
+    0xE106: "radial",
+    0xE107: "sweep",
+    0xE108: "moved",
+    0xE109: "palette",
+    0xE10A: "foreground",
+    0xE10B: "repeat",
+    0xE10C: "reflect",
+    0xE10D: "multiply",
+    0xE10E: "screen",
+    0xE110: "v0",
+    0xE111: "scale0_linear",
+    0xE112: "scale0_radial",
+    0xE113: "scale0_sweep",
+    0xE114: "scale0_solid",
+    0xE115: "scale0_repeat",
+    0xE116: "nested",
+}
+
+NESTED_LEVELS = 30
+
+FOREGROUND = 0xFFFF
+
+
+def glyph(draw=None):
+    pen = TTGlyphPen(None)
+    if draw is not None:
+        draw(pen)
+    return pen.glyph()
+
+
+def solid(index, alpha=1.0):
+    return {"Format": P.PaintSolid, "PaletteIndex": index, "Alpha": alpha}
+
+
+def fill(outline, paint):
+    return {"Format": P.PaintGlyph, "Glyph": outline, "Paint": paint}
+
+
+def composite(mode, source, backdrop):
+    return {
+        "Format": P.PaintComposite,
+        "CompositeMode": mode,
+        "SourcePaint": source,
+        "BackdropPaint": backdrop,
+    }
+
+
+def line(extend, stops):
+    return {
+        "Extend": extend,
+        "ColorStop": [
+            {"StopOffset": o, "PaletteIndex": i, "Alpha": 1.0} for o, i in stops
+        ],
+    }
+
+
+def linear(x0, x1, extend):
+    # p2 straight above p0: the colour varies along x only.
+    return {
+        "Format": P.PaintLinearGradient,
+        "ColorLine": line(extend, [(0.0, 0), (1.0, 1)]),
+        "x0": x0, "y0": 400, "x1": x1, "y1": 400, "x2": x0, "y2": 1400,
+    }
+
+
+def radial():
+    return {
+        "Format": P.PaintRadialGradient,
+        "ColorLine": line("pad", [(0.0, 0), (1.0, 1)]),
+        "x0": 500, "y0": 400, "r0": 0, "x1": 500, "y1": 400, "r1": 400,
+    }
+
+
+def sweep():
+    return {
+        "Format": P.PaintSweepGradient,
+        "ColorLine": line("pad", [(0.0, 0), (1.0, 1)]),
+        "centerX": 500, "centerY": 400, "startAngle": 0.0, "endAngle": 360.0,
+    }
+
+
+def scale0(paint):
+    # About the box's centre, so the collapse is not just a move to the
+    # origin: every point of the plane lands on (500, 400).
+    return {
+        "Format": P.PaintScaleAroundCenter,
+        "scaleX": 0.0, "scaleY": 0.0, "centerX": 500, "centerY": 400,
+        "Paint": paint,
+    }
+
+
+def nested(levels):
+    paint = fill("box", solid(0))
+    for _ in range(levels):
+        paint = composite("src_over", paint, fill("small", solid(1)))
+    return paint
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    order = [".notdef", "space"] + list(OUTLINES) + list(CHARS.values())
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder(order)
+    cmap = {0x20: "space"}
+    cmap.update(CHARS)
+    fb.setupCharacterMap(cmap)
+    fb.setupGlyf({name: glyph(OUTLINES.get(name)) for name in order})
+    # Each left side bearing is its outline's xMin, as a font compiler
+    # writes it: a TrueType scaler places the outline by the bearing (the
+    # phantom points), so any other value would move it.
+    glyf = fb.font["glyf"]
+    fb.setupHorizontalMetrics({
+        name: (1000, getattr(glyf[name], "xMin", 0)) for name in order
+    })
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({"familyName": "Rinch Colr Test", "styleName": "Regular"})
+    fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200)
+    fb.setupPost()
+    fb.updateHead(created=0, modified=0)
+    fb.font.recalcTimestamp = False
+
+    fb.setupCPAL([[
+        (1.0, 0.0, 0.0, 1.0),
+        (0.0, 0.0, 1.0, 1.0),
+        (0.0, 1.0, 0.0, 1.0),
+        (128 / 255, 128 / 255, 128 / 255, 1.0),
+    ]])
+    red_box = fill("box", solid(0))
+    grey_box = fill("box", solid(3))
+    fb.setupCOLR(
+        {
+            "solid": red_box,
+            "clear": composite("clear", fill("box", solid(1)), red_box),
+            "destout": composite("dest_out", red_box, red_box),
+            "scale0": {"Format": P.PaintScale, "scaleX": 0.0, "scaleY": 0.0, "Paint": red_box},
+            "clipped": fill("right", solid(0)),
+            "linear": fill("box", linear(100, 900, "pad")),
+            "radial": fill("box", radial()),
+            "sweep": fill("box", sweep()),
+            "moved": {"Format": P.PaintTranslate, "dx": 500, "dy": 300,
+                      "Paint": fill("small", solid(0))},
+            "palette": fill("box", solid(2, 0.5)),
+            "foreground": fill("box", solid(FOREGROUND)),
+            "repeat": fill("box", linear(100, 300, "repeat")),
+            "reflect": fill("box", linear(100, 300, "reflect")),
+            "multiply": composite("multiply", grey_box, red_box),
+            "screen": composite("screen", grey_box, red_box),
+            "v0": [("box", 1), ("small", FOREGROUND)],
+            "scale0_linear": fill("box", scale0(linear(100, 900, "pad"))),
+            "scale0_radial": fill("box", scale0(radial())),
+            "scale0_sweep": fill("box", scale0(sweep())),
+            "scale0_solid": fill("box", scale0(solid(0))),
+            "scale0_repeat": fill("box", scale0(linear(100, 300, "repeat"))),
+            "nested": nested(NESTED_LEVELS),
+        },
+        clipBoxes={"clipped": (100, 0, 400, 800)},
+    )
+    fb.save(os.path.join(here, "RinchColrTest.ttf"))
+
+
+if __name__ == "__main__":
+    main()

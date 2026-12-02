@@ -334,6 +334,7 @@ fn lcd_quality_probe_2286() {
             let metrics = face.glyph_metrics(&[]).scale(size);
             let mut x = 4.0f64;
             let spec = RunSpec {
+                foreground: [0; 3],
                 font: &font,
                 size,
                 hint: true,

@@ -9,6 +9,8 @@ mod blur;
 mod border_dashes;
 mod borders;
 pub mod clip;
+#[cfg(feature = "glyph-atlas")]
+mod colr;
 mod contenteditable;
 pub mod damage;
 pub(crate) mod filter;

@@ -573,6 +573,11 @@ impl VelloPainter {
             } else {
                 None
             },
+            // Only a COLR glyph reads it, and those are Vello's to draw.
+            foreground: {
+                let c = tint.to_rgba8();
+                [c.r, c.g, c.b]
+            },
         };
         // A colour face is Vello's to draw (COLR, bitmaps): not rasterised
         // here just to be thrown away. A run whose size is animating draws
