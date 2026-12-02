@@ -36,6 +36,7 @@ impl MpvPlayer {
         };
         // Whatever is known of the last file is not true of this one.
         self.forget_video();
+        self.forget_seek();
         // The last source's end is not this one's, so a refusal is reported.
         self.finished.set(false);
         untrusted.rejected.take();
@@ -100,6 +101,7 @@ impl MpvPlayer {
         };
         untrusted.stream.withdraw();
         self.forget_video();
+        self.forget_seek();
         untrusted.settled.set(true);
         untrusted.rejected.replace(Some(reason));
         {
@@ -127,13 +129,20 @@ impl MpvPlayer {
         true
     }
 
-    /// When this player is to be polled. An untrusted one, also while it is
-    /// paused and it is not known yet whether its source is refused.
+    /// When this player is to be polled, when no seek is in progress. An
+    /// untrusted one, also while it is paused and it is not known yet whether
+    /// its source is refused.
     pub(super) fn untrusted_polling(&self) -> Polling {
-        let Some(untrusted) = &self.untrusted else {
-            return Polling::WhilePlaying;
-        };
         let state = self.signals.state.try_get();
+        let Some(untrusted) = &self.untrusted else {
+            // Not after a seek while paused. At the end of the file mpv
+            // pauses itself, and the end is still to be reported.
+            return if state == Some(PlaybackState::Playing) || !self.paused_before_the_end() {
+                Polling::WhilePlaying
+            } else {
+                Polling::Done
+            };
+        };
         if untrusted.rejected.borrow().is_some() {
             return match state {
                 Some(PlaybackState::Error(_)) => Polling::Done,

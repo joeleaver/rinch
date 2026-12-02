@@ -33,6 +33,12 @@ pub(super) enum MpvUpdate {
         /// Its playlist entry.
         entry: i64,
     },
+    /// The [`seek`] numbered `seek` is over: it has been shown where it
+    /// landed, or it failed. Nothing about the position from before it is
+    /// reported after this.
+    SeekDone {
+        seek: u64,
+    },
     EndFile,
     /// The file could not be played.
     Error {
@@ -87,9 +93,20 @@ fn property(name: &str, value: Value) -> Option<MpvUpdate> {
 
 /// Read events until `running` is cleared, the core shuts down, or the player
 /// is gone.
+/// Seek to `seconds` from the start, as the seek numbered `seek`, which is not
+/// 0. [`MpvUpdate::SeekDone`] says when it is over.
+pub(super) fn seek(core: &Handle, seek: u64, seconds: f64) -> Result<(), VideoError> {
+    core.command_async(seek, &["seek", &seconds.to_string(), "absolute"])
+}
+
 pub(super) fn run(core: Arc<Mutex<Handle>>, running: Arc<AtomicBool>, tx: mpsc::Sender<MpvUpdate>) {
     // The playlist entry being played. mpv counts them from 1.
     let mut started = 0;
+    // The last seek mpv has taken in, if it has not restarted since. Its
+    // reply follows every event from before it, and mpv restarts playback
+    // once a seek has shown where it landed: a PLAYBACK_RESTART after the
+    // reply is about that seek, or a later one, never an earlier one.
+    let mut seeking = None;
     while running.load(Ordering::Acquire) {
         // Lock mpv briefly, with a non-blocking event poll.
         //
@@ -133,6 +150,14 @@ pub(super) fn run(core: Arc<Mutex<Handle>>, running: Arc<AtomicBool>, tx: mpsc::
                 }
                 Event::PlaybackRestart => {
                     let _ = tx.send(MpvUpdate::PlaybackRestart { entry: started });
+                    if let Some(seek) = seeking.take() {
+                        let _ = tx.send(MpvUpdate::SeekDone { seek });
+                    }
+                }
+                Event::CommandReply { reply, ok: true } => seeking = Some(reply),
+                // Refused: there will be no restart for it.
+                Event::CommandReply { reply, ok: false } => {
+                    let _ = tx.send(MpvUpdate::SeekDone { seek: reply });
                 }
                 Event::EndFile => {
                     let _ = tx.send(MpvUpdate::EndFile);
