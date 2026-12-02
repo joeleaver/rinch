@@ -1206,10 +1206,14 @@ jobs:
           # `run:` is `bash -e` without pipefail, so without this a failing
           # test would be hidden by `tee`.
           set -o pipefail
-          echo '{"goog:chromeOptions":{"args":["--headless=new","--window-size=1024,768","--force-device-scale-factor=1.5"]}}' > webdriver.json
-          cargo test -p rinch-web --target wasm32-unknown-unknown \
+          # Its own capabilities file, named by the runner's variable: the
+          # crate's committed webdriver.json (Firefox's scrollbar pin) stays
+          # in place for the steps after this one.
+          dpr_json="$RUNNER_TEMP/dpr-webdriver.json"
+          echo '{"goog:chromeOptions":{"args":["--headless=new","--window-size=1024,768","--force-device-scale-factor=1.5"]}}' > "$dpr_json"
+          WASM_BINDGEN_TEST_WEBDRIVER_JSON="$dpr_json" \
+            cargo test -p rinch-web --target wasm32-unknown-unknown \
             --test drag_auto_scroll --test review2_1592 -- --nocapture 2>&1 | tee dpr.log
-          rm webdriver.json
           # Positive control: the browser really ran at 1.5 (review2_1592 logs it).
           grep -q '^dpr 1.5 ' dpr.log
 
@@ -1242,6 +1246,9 @@ jobs:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: ${{ github.workspace }}/crates/rinch-web/tests/support/wasm_test_runner.sh
         run: |
           export GECKODRIVER="$GECKOWEBDRIVER/geckodriver"
+          # The classic-scrollbar pin must still be there (an earlier step
+          # rewriting or removing it once undid it silently).
+          grep -q '"ui.useOverlayScrollbars": *0' crates/rinch-web/webdriver.json
           firefox --version
           "$GECKODRIVER" --version | head -1
           cargo test -p rinch-storage --target wasm32-unknown-unknown
