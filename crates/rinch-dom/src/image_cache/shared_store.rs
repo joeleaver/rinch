@@ -251,6 +251,35 @@ pub(super) fn bury_dead(slots: &mut Vec<Slot>, graveyard: &mut Vec<Slot>) {
     graveyard.extend(slots.extract_if(.., |slot| slot.is_dead()));
 }
 
+/// Drop the store's dead slots for `released`, sources a document's sweep
+/// just let go of (`ImageCache::sweep`): a picture no document holds any more
+/// is freed already, and its slot (with the loader it holds) goes now rather
+/// than at the next request for a source that may never be asked for again.
+pub(super) fn bury_released(released: &[String]) {
+    let mut graveyard = Vec::new();
+    {
+        let mut shared = shared_images();
+        for src in released {
+            if let Some(slots) = shared.by_src.get_mut(src.as_str()) {
+                bury_dead(slots, &mut graveyard);
+                if slots.is_empty() {
+                    shared.by_src.remove(src.as_str());
+                }
+            }
+        }
+    }
+    // Dead slots (and the loaders they hold) drop outside the store's lock.
+    drop(graveyard);
+}
+
+/// Whether the store has a slot for `src` under any loader, live or dead: a
+/// test's check that a source let go of leaves no key behind (a `data:` URL's
+/// key is its whole payload).
+#[doc(hidden)]
+pub fn shared_store_has_slot(src: &str) -> bool {
+    shared_images().by_src.contains_key(src)
+}
+
 /// What a request for a source found in the store.
 pub(super) enum Request {
     /// A document shows it: here it is.

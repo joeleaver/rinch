@@ -13,6 +13,7 @@ mod cache;
 mod decode;
 mod loads;
 mod reloads;
+mod retention;
 mod shared_store;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ pub use cache::*;
 pub use decode::*;
 pub use loads::*;
 pub use reloads::*;
+pub use retention::*;
 pub use shared_store::*;
 
 /// A decoded image ready to paint.

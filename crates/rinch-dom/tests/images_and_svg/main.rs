@@ -26,6 +26,7 @@ mod background_image_tile_sampling_tests;
 mod block_replaced_image_tests;
 mod child_list_replaced_1440_tests;
 mod half_pixel_image_blit_2254_tests;
+mod image_cache_retention_tests;
 mod image_draws_2769_tests;
 mod image_minify_2456_tests;
 mod image_minify_2747_tests;

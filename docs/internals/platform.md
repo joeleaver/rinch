@@ -17,7 +17,7 @@ rinch:       NetworkImageLoader (rinch-http, gated behind image-network feature)
 
 **Key files:**
 - `crates/rinch-core/src/image.rs` — `ImageLoader` trait, `ImageLoadResult` enum
-- `crates/rinch-dom/src/image_cache.rs` — `ImageCache`, `DecodedImage`, `FileImageLoader`, async load
+- `crates/rinch-dom/src/image_cache/` — `ImageCache` (`cache.rs`), `DecodedImage` (`mod.rs`), `FileImageLoader` and the decoders (`decode.rs`), the shared store (`shared_store.rs`), async load and purge (`loads.rs`), reloads and `LIVE_DOCUMENTS` (`reloads.rs`), letting go of unused pictures (`retention.rs`)
 - `crates/rinch-dom/src/paint/image.rs` — `paint_image()` with object-fit support: all five of `fill`/`contain`/`cover`/`none`/`scale-down` (`ObjectFitValue`, `computed_style/values.rs`)
 - `crates/rinch/src/image_loader.rs` — `NetworkImageLoader` (feature-gated)
 
@@ -653,7 +653,7 @@ for a host holding the document) queues the source for every live document whose
 cache holds it, counted by `image_cache::has_pending` so idle hosts wake, and
 `drain_pending_images` restarts it. Each `ImageCache` records the sources it comes to
 hold under its document's key in `LIVE_DOCUMENTS` (`ImageCache::put`, every entry is
-made there), so a document that never named the source is not woken (#1493: it was laid
+made there; a sweep that drops an entry removes it, `forget_held`), so a document that never named the source is not woken (#1493: it was laid
 out and asked for a redraw per reload, for nothing — the `paused_animation_frames_tests`
 flake, another test's reload landing between two idle frames). The queue is per
 document, each with the set of what it holds, so a call costs one lookup per live
@@ -717,7 +717,39 @@ so the last document to drop (or to replace the entry on a reload) frees the
 pixels; dead slots are dropped at the next request for the source and in
 `purge_pending`, which also removes the document from every waiter list.
 `RinchDocument::drop` clears its cache before the purge, so a picture only it held is
-dead by then and its slot (and the loader the slot holds) goes with it. Slots are
+dead by then and its slot (and the loader the slot holds) goes with it.
+
+**Letting go of unused pictures** (`image_cache/retention.rs`). Nodes do not hold
+their pictures (paint looks them up by source), so before this an entry stayed for
+the document's life: `examples/mem-probe`'s `gallery` scene (each step replaces the
+page with 12 new 640x480 PNG `<img>`s) grew the heap 14.7 MB a page, 25 MB to 391 MB
+over 25 pages, on both renderers. Now `NodeTree::release_unused_images`, called by
+`resolve_layout_inner` right after `request_background_image_loads`, sweeps: it marks
+every source a **live slab node** uses (`sources_used_by`: the `src` attribute and
+`ComputedStyle::paint_image_urls`, the background layers' and `mask-image`'s
+`url()`s; attached or not, so a node taken out with `remove` and kept, or a
+`display: none` one, keeps its picture), and `ImageCache::sweep` drops every entry
+not marked, `Decoded` and `Failed` alike, `data:` URLs too. Never dropped: a
+`Loading` entry, a source in `reloading`, `retrying_failed`, `retries` or
+`newly_failed` (an answer is owed to it or its placeholder and `error` event are
+still to come; dropped, its answer would land as a fresh entry and a failure would
+skip `onerror`). It runs only when `Retention::due`: the cache holds more than
+`max(SWEEP_FLOOR_ENTRIES (64), 2 x entries the last sweep kept)` entries or more
+than `max(SWEEP_FLOOR_BYTES (32 MiB), 2 x bytes it kept)` decoded bytes. Only a new
+entry moves either, so a frame that loads nothing pays one comparison, and each
+walk is paid for by at least as many new entries or bytes as the last sweep kept.
+`ImageCache` keeps `decoded_bytes` up to date in `put`/`clear` (`Retention::note_*`).
+After the drop (the document's `Arc`s are gone), `forget_held` removes the sources
+from the document's `LIVE_DOCUMENTS` set and `bury_released` drops the store's dead
+slots for them, so neither grows per page. A source used again loads again: an
+`<img src>` write asks, and the cascade notes a `url()` it does not find in the
+cache (`note_background_image`). Mark and sweep was chosen over per-source reference
+counts, which every `src` write, style swap, discard and re-insert would have to keep
+exact; the sweep reads what paint reads. Counted by `image_cache_sweeps` and
+`image_cache_evictions` (0 on every baseline frame). An app that seeds the cache
+itself (`insert_decoded`) for a source no node names yet can see it dropped once the
+cache passes the floor; an element naming it then asks the loader. Pins:
+`rinch-dom/tests/images_and_svg/image_cache_retention_tests.rs`. Slots are
 always dropped after the store's lock is released (`bury_dead`): a slot holds a
 loader, app code. On wasm32 the purge also drops a queued load nobody waits for any
 more, with its slot. **Reload:**

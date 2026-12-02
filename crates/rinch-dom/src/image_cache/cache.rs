@@ -22,32 +22,35 @@ pub(super) enum ImageState {
 
 /// Cache of loaded images, keyed by source string (file path or URL).
 pub struct ImageCache {
-    entries: HashMap<String, ImageState>,
+    pub(super) entries: HashMap<String, ImageState>,
     /// The document this cache belongs to (`0`: none, as for a cache made on
     /// its own), whose entry in [`LIVE_DOCUMENTS`] records each source the
     /// cache comes to hold, so that [`reload_image`] reaches it.
-    doc_key: u64,
+    pub(super) doc_key: u64,
     /// Sources whose in-flight answer was discarded by [`Self::drain_pending`]
     /// because a reload was asked for meanwhile: the document starts them again.
-    retries: Vec<String>,
+    pub(super) retries: Vec<String>,
     /// The **decoded** sources whose reload is in flight (the entry stays
     /// `Decoded`, so the picture stays on screen). The value is the mark
     /// `Loading { reload }` carries for a source with no picture: a further
     /// reload was asked for while this one was out, so its answer is discarded
     /// when it lands and the source asked for once more. Removed when the
     /// reload's answer is taken.
-    reloading: HashMap<String, bool>,
+    pub(super) reloading: HashMap<String, bool>,
     /// Sources whose load [`Self::drain_pending`] found failed (and with no
     /// picture to keep): their `<img>`s now show a placeholder (#2309).
-    newly_failed: Vec<String>,
+    pub(super) newly_failed: Vec<String>,
     /// Failed sources whose reload is in flight ([`Self::shows_failure`]).
     /// Removed when the reload's answer is taken.
-    retrying_failed: HashSet<String>,
+    pub(super) retrying_failed: HashSet<String>,
     /// How many load answers (a picture, or a failure) [`Self::drain_pending`]
     /// has taken into the cache. A shell compares it to see that pictures
     /// arrived since it last painted a document it does not present: a hidden
     /// window it prepared (#2633).
     answers_taken: u64,
+    /// When this cache lets go of the pictures nothing uses any more, and
+    /// what it has let go of (`retention`).
+    pub(super) retention: super::retention::Retention,
 }
 
 impl Default for ImageCache {
@@ -67,6 +70,7 @@ impl ImageCache {
             newly_failed: Vec::new(),
             retrying_failed: HashSet::new(),
             answers_taken: 0,
+            retention: super::retention::Retention::default(),
         }
     }
 
@@ -92,7 +96,10 @@ impl ImageCache {
                 held.insert(Arc::from(src.as_str()));
             }
         }
-        self.entries.insert(src, state);
+        self.retention.note_put(&state);
+        if let Some(old) = self.entries.insert(src, state) {
+            self.retention.note_dropped(&old);
+        }
     }
 
     /// Get a decoded image if available.
@@ -224,6 +231,7 @@ impl ImageCache {
     /// dead and drops their slots (and loaders) with it.
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
+        self.retention.note_cleared();
     }
 
     /// [`Self::insert_decoded`] for a picture another document may hold too.

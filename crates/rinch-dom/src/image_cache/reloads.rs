@@ -48,8 +48,8 @@ impl ReloadQueue {
 /// a queued entry opens its frame gate ([`has_pending`]), which made every
 /// other window or embedded context lay itself out and ask for a redraw on
 /// each reload, to find nothing to do. A source joins the set the first time
-/// the cache records it and stays for the document's life, as cache entries
-/// do.
+/// the cache records it and leaves it when a sweep drops the cache's entry
+/// for it ([`forget_held`], `ImageCache::sweep`) or the document drops.
 pub(super) static LIVE_DOCUMENTS: LazyLock<Mutex<HashMap<u64, HashSet<Arc<str>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -145,6 +145,21 @@ pub(crate) fn take_pending_reloads(doc_key: u64) -> Vec<Arc<str>> {
         .remove(&doc_key)
         .map(|queue| queue.order)
         .unwrap_or_default()
+}
+
+/// Forget that `doc_key`'s cache holds `released`: a sweep dropped their
+/// entries (`ImageCache::sweep`), so a reload of one has nothing to do in that
+/// document, and the set does not grow with every source it ever showed.
+pub(super) fn forget_held(doc_key: u64, released: &[String]) {
+    if doc_key == 0 {
+        return;
+    }
+    let mut live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(held) = live.get_mut(&doc_key) {
+        for src in released {
+            held.remove(src.as_str());
+        }
+    }
 }
 
 /// Note a document as live, so [`reload_image`] reaches it. Undone by
