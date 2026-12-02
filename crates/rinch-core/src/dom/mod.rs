@@ -82,6 +82,9 @@ mod html_integer;
 /// Declaration-level arithmetic on an inline `style` attribute (issue #647).
 mod inline_style;
 mod late_child;
+/// [`NodeHandle::computed_font_family`]: the stack a node's text is drawn in
+/// (#3148).
+mod node_font;
 
 /// A headless [`DomDocument`](traits::DomDocument) implementation for tests.
 /// Available to downstream test code via the `test-util` feature.

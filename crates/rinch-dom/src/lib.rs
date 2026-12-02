@@ -31,6 +31,7 @@ pub mod image_color;
 mod image_metadata;
 pub mod image_minify;
 pub mod img_placeholder;
+pub mod ink;
 pub mod layout;
 mod layout_engine;
 mod legacy_hints;

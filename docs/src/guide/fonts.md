@@ -282,6 +282,62 @@ turn of a desktop run that ends in such a process: register faces with
 in `main` before `App::run` loses the faces it registered up to then; rinch
 logs a warning with the count when the app's runtime starts.
 
+## Characters drawn with no ink
+
+Before an app shows a value for a person to approve, it may need to know that
+every character of it is visible. A mail client that shows an agent's proposed
+rule in a one-line field must refuse a value with characters that draw
+nothing, or text could hide after a run of blank glyphs. Unicode categories
+can't tell you this: U+1D159 MUSICAL SYMBOL NULL NOTEHEAD is an ordinary
+symbol, yet Noto Music and FreeSerif draw it as an empty glyph. What counts is
+the face the field actually picks for each character.
+
+`rinch::font::inkless_chars(text, font_family)` answers that. You get the byte
+range of each character the app's fonts draw with no ink under that
+`font-family` stack:
+
+```rust,ignore
+use rinch::font::inkless_chars;
+use rinch::prelude::*;
+
+/// Whether every character of an agent's proposed rule is visible in
+/// `rule_field`, the `<input>` the person approves it in.
+fn rule_is_visible(rule_field: &NodeHandle, proposed: &str) -> bool {
+    // The stack the field draws in; before its first style pass, the
+    // theme's default stack.
+    let stack = rule_field
+        .computed_font_family()
+        .unwrap_or_else(|| rinch::theme::DEFAULT_FONT_FAMILY.to_string());
+    inkless_chars(proposed, &stack)
+        .into_iter()
+        // Spaces draw no ink either; this field allows plain ones.
+        .all(|r| &proposed[r] == " ")
+}
+```
+
+- **The app's own fonts and font choice.** The query uses the same font path
+  as your windows: the system fonts, every face you registered (`.fonts()`,
+  `register_font`, `RinchContext::register_app_font`) and the generics those
+  faces claim, your `font_defaults`, the emoji stack, and the fallback fonts.
+  When nothing covers a character, it is checked against the face's `.notdef`.
+- **Per character.** A blank combining mark after an inked letter is
+  reported, and so is a variation selector, ZWJ, U+200B or a bidi control,
+  because the shaper hides those. Spaces and control characters are reported
+  too, so filter out the ones your field allows.
+- **What counts as ink:** an outline with a non-empty box, or a colour
+  glyph (COLR) or colour bitmap (CBDT, sbix) that paints something visible.
+- **Which stack to pass.** Use `NodeHandle::computed_font_family()` on the
+  element that shows the text, such as a `TextInput`'s `<input>`. It returns
+  that element's computed `font-family`: the theme's `--rinch-font-family` as
+  it resolved there, or whatever your CSS set. On the desktop it reads the
+  last style pass. If your theme sets `font_family`, that string works too.
+- **Any thread.** You can call it from a worker thread, such as when a
+  proposal arrives over a socket. Calls take turns on one shared font context,
+  never a window's. The faces of every live app or window in the process
+  count. A face registered since the last call is picked up on the next one.
+- **Not on the web.** The browser picks the faces there, and a page can't read
+  its glyphs. `inkless_chars` exists on desktop, Android and embed builds.
+
 ## Fonts installed while the app runs
 
 rinch lists the installed fonts once, when the first window (or embedded

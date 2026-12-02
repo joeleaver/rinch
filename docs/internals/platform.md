@@ -1780,6 +1780,32 @@ covers them); the system-font refresh above repaints in full anyway. Pin:
 `crates/rinch/src/app/late_font_2749_tests.rs` (software pixels against a fresh
 app, before and after a later partial frame; the GPU frame's rects).
 
+**Which characters draw no ink** (`rinch::font::inkless_chars`, core in
+`rinch_dom::ink`, #3148). One registration path: `PendingFont::register_on`
+(`crates/rinch/src/font/registry.rs`, moved out of `RinchApp`) puts a face on
+every context — each document's, the hit-test one, and the query's. An app's
+`pending_fonts` is an `AppFontList`, which also records each face in a
+process-wide list (`AppFonts`) and takes them out when it drops, so owned bytes
+still die with their app (#2101); the drop also clears the query's cached
+context. It records the creating thread's `FontDefaults` (set before any app is
+made) for queries off that thread. The query keeps one context behind a
+`Mutex` (parley's `FontContext` is `Send`): `new_font_context` plus the list's
+distinct faces in order, rebuilt when the list's generation, the system-font
+generation or the defaults change. It shapes with `parley_text_family` (stack
+finishing, #1204's emoji stack) and reads each glyph through skrifa: COLR fill
+under non-empty clips, else sbix/CBDT pixels, else the outline box. Per
+character: a default-ignorable is inkless (harfrust hides it), a one-char
+non-ligature cluster is judged by its shaped glyphs, anything else through the
+cluster face's cmap (`.notdef` where unmapped). Off the UI thread it sets the
+app's defaults on the calling thread for the call (`AdoptedDefaults`) and
+restores them, because `finish_stack` and `new_font_context` read the
+thread-local ones. Pins:
+`crates/rinch-dom/tests/text_and_fonts/inkless_chars_3148_tests.rs` (generated
+faces, `assets/fonts/ink-test/make_fonts.py`) and
+`crates/rinch/src/font/ink/tests.rs`
+(an app's face, off thread, gone with the app). Not on the web: the browser's
+glyphs are not readable.
+
 **The watch (#2537)** is kernel notification, not polling. Its paths are the
 scan's own: `rinch_dom::fonts::system_font_paths()` reads fontique's
 `Collection::system_font_paths` (parley-fork, `FcConfigGetConfigFiles`,
