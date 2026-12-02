@@ -50,6 +50,13 @@ pub(crate) enum Event {
     /// Playback begins, or would if it were not paused: what is first shown has
     /// been decoded, or could not be. Also after a seek.
     PlaybackRestart,
+    /// A command run by [`Handle::command_async`] has run.
+    CommandReply {
+        /// The number it was run with.
+        reply: u64,
+        /// Whether it succeeded.
+        ok: bool,
+    },
     EndFile,
     /// The file could not be played.
     Failed {
@@ -179,15 +186,27 @@ impl Handle {
     /// Run a command. Its arguments are passed as they are: nothing in them is
     /// parsed, expanded or quoted.
     pub fn command(&self, args: &[&str]) -> Result<(), VideoError> {
-        let args: Vec<CString> = args
-            .iter()
-            .map(|arg| c_string(arg))
-            .collect::<Result<_, _>>()?;
-        let mut argv: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
-        argv.push(ptr::null());
+        let args = c_strings(args)?;
+        let mut argv = argv(&args);
         // SAFETY: the handle is live; `argv` is a null-terminated array of
         // strings that outlive the call.
         let code = unsafe { (self.lib.symbols.mpv_command)(self.ctx.as_ptr(), argv.as_mut_ptr()) };
+        self.check("run a command", code)
+    }
+
+    /// Have a command run, as [`command`](Self::command) does, without waiting
+    /// for it. Once it has run, [`Event::CommandReply`] with `reply` is among
+    /// the events: after every event from before it ran. `reply` must not be
+    /// 0, which the reply to any other request has.
+    pub fn command_async(&self, reply: u64, args: &[&str]) -> Result<(), VideoError> {
+        assert_ne!(reply, 0, "0 is the number of every other reply");
+        let args = c_strings(args)?;
+        let mut argv = argv(&args);
+        // SAFETY: the handle is live; `argv` is a null-terminated array of
+        // strings that outlive the call, which copies them.
+        let code = unsafe {
+            (self.lib.symbols.mpv_command_async)(self.ctx.as_ptr(), reply, argv.as_mut_ptr())
+        };
         self.check("run a command", code)
     }
 
@@ -237,6 +256,21 @@ impl Handle {
                 self.ctx.as_ptr(),
                 name.as_ptr(),
                 ffi::MPV_FORMAT_INT64,
+                (&raw mut data).cast(),
+            )
+        };
+        (code >= 0).then_some(data)
+    }
+
+    pub fn get_double(&self, name: &str) -> Option<f64> {
+        let name = c_string(name).ok()?;
+        let mut data = 0f64;
+        // SAFETY: the handle is live, and MPV_FORMAT_DOUBLE writes a `double`.
+        let code = unsafe {
+            (self.lib.symbols.mpv_get_property)(
+                self.ctx.as_ptr(),
+                name.as_ptr(),
+                ffi::MPV_FORMAT_DOUBLE,
                 (&raw mut data).cast(),
             )
         };
@@ -294,6 +328,10 @@ impl Handle {
             }
             ffi::MPV_EVENT_FILE_LOADED => Event::FileLoaded,
             ffi::MPV_EVENT_PLAYBACK_RESTART => Event::PlaybackRestart,
+            ffi::MPV_EVENT_COMMAND_REPLY if event.reply_userdata != 0 => Event::CommandReply {
+                reply: event.reply_userdata,
+                ok: event.error >= 0,
+            },
             ffi::MPV_EVENT_END_FILE if !event.data.is_null() => {
                 // SAFETY: an END_FILE event's data is an mpv_event_end_file.
                 let end = unsafe { *event.data.cast::<MpvEventEndFile>() };
@@ -329,6 +367,18 @@ impl Handle {
             _ => Event::Other,
         })
     }
+}
+
+fn c_strings(args: &[&str]) -> Result<Vec<CString>, VideoError> {
+    args.iter().map(|arg| c_string(arg)).collect()
+}
+
+/// A null-terminated array of `args`, valid while they are.
+fn argv(args: &[CString]) -> Vec<*const c_char> {
+    args.iter()
+        .map(|arg| arg.as_ptr())
+        .chain([ptr::null()])
+        .collect()
 }
 
 fn c_string(s: &str) -> Result<CString, VideoError> {

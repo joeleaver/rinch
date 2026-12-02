@@ -30,8 +30,10 @@ use crate::options::PlayerOptions;
 use crate::player::{PlaybackState, Polling, VideoPlayer, VideoPlayerBackend};
 
 mod refusal;
+mod seek;
 
 use refusal::UntrustedSource;
+use seek::Seeks;
 
 /// libmpv-based video player with software frame rendering.
 pub struct MpvPlayer {
@@ -58,6 +60,7 @@ pub struct MpvPlayer {
     finished: Cell<bool>,
     /// Optional frame sink for delivering frames to the RenderSurface pipeline.
     frame_sink: RefCell<Option<crate::player::FrameSink>>,
+    seeks: Seeks,
 }
 
 #[derive(Clone)]
@@ -70,6 +73,7 @@ pub(super) struct PlayerSignals {
     buffered: Signal<f64>,
     pub(super) state: Signal<PlaybackState>,
     has_frame: Signal<bool>,
+    seeking: Signal<bool>,
 }
 
 impl std::fmt::Debug for MpvPlayer {
@@ -109,7 +113,8 @@ impl VideoPlayerBackend for MpvPlayer {
             ));
         }
 
-        // Render when mpv signals a new frame is available via the update callback.
+        // Render when mpv signals a new frame is available via the update
+        // callback, paused or not: mpv shows where a seek lands while paused.
         // Since we use BLOCK=0 and never call report_swap(), rendering is a
         // non-blocking snapshot of the current audio-clock position — safe to call
         // at display refresh rate without causing fast-forward.
@@ -122,7 +127,10 @@ impl VideoPlayerBackend for MpvPlayer {
         let Some(state) = self.signals.state.try_get() else {
             return;
         };
-        let should_render = matches!(state, PlaybackState::Playing | PlaybackState::Loading);
+        let should_render = matches!(
+            state,
+            PlaybackState::Playing | PlaybackState::Loading | PlaybackState::Paused
+        );
         if should_render && self.render.borrow().take_update() {
             self.render_sw_frame();
         }
@@ -146,11 +154,7 @@ impl VideoPlayerBackend for MpvPlayer {
     }
 
     fn seek(&self, seconds: f64) {
-        if let Ok(core) = self.core.lock()
-            && let Err(e) = core.command(&["seek", &seconds.to_string(), "absolute"])
-        {
-            tracing::error!("mpv seek error: {e}");
-        }
+        self.start_seek(seconds);
     }
 
     fn set_volume(&self, vol: f32) {
@@ -171,6 +175,7 @@ impl VideoPlayerBackend for MpvPlayer {
     }
 
     fn set_source(&self, src: &str) {
+        self.forget_seek();
         if self.untrusted.is_none() {
             if let Ok(core) = self.core.lock()
                 && let Err(e) = core.command(&["loadfile", src])
@@ -190,6 +195,7 @@ impl VideoPlayerBackend for MpvPlayer {
     fn cleanup(&self) {
         // Signal the event thread to stop
         self.running.store(false, Ordering::Release);
+        self.forget_seek();
         if let Ok(core) = self.core.lock() {
             let _ = core.command(&["stop"]);
         }
@@ -204,6 +210,10 @@ impl VideoPlayerBackend for MpvPlayer {
     }
 
     fn polling(&self) -> Polling {
+        if self.seeking() {
+            // Until the picture the seek lands on is rendered, paused or not.
+            return Polling::Needed;
+        }
         self.untrusted_polling()
     }
 
@@ -216,6 +226,8 @@ impl MpvPlayer {
     /// Apply one update from the event thread.
     fn apply(&self, update: MpvUpdate) {
         match update {
+            // Perhaps from before the seek in progress.
+            MpvUpdate::Position(_) if self.seeking() => {}
             MpvUpdate::Position(pos) => self.signals.position.set(pos),
             MpvUpdate::Duration(dur) => self.signals.duration.set(dur),
             MpvUpdate::Paused(paused) => {
@@ -228,6 +240,9 @@ impl MpvPlayer {
             }
             MpvUpdate::Volume(vol) => self.signals.volume.set(vol),
             MpvUpdate::Muted(m) => self.signals.muted.set(m),
+            // Perhaps from before the seek in progress; at its end mpv is
+            // asked whether it is at the end.
+            MpvUpdate::EofReached(_) if self.seeking() => {}
             MpvUpdate::EofReached(eof) => {
                 if eof {
                     // With keep-open=yes, mpv pauses at the last frame and sets
@@ -275,9 +290,13 @@ impl MpvPlayer {
                 }
             }
             MpvUpdate::PlaybackRestart { entry } => self.settle(entry),
+            MpvUpdate::SeekDone { seek } => self.seek_done(seek),
             MpvUpdate::EndFile => self.end(),
             MpvUpdate::Error { reason, entry } => match &self.untrusted {
-                None => self.signals.state.set(PlaybackState::Error(reason)),
+                None => {
+                    self.forget_seek();
+                    self.signals.state.set(PlaybackState::Error(reason));
+                }
                 // About a file played before this one.
                 Some(untrusted) if untrusted.entry.get().is_some_and(|e| e != entry) => {}
                 // Kept, where a trusted player's is overwritten by the next
@@ -310,6 +329,7 @@ impl MpvPlayer {
         {
             return; // of the file played before this one
         }
+        self.forget_seek();
         self.signals.playing.set(false);
         self.signals.state.set(PlaybackState::Ended);
         self.finished.set(true);
@@ -488,10 +508,12 @@ impl MpvPlayer {
                 buffered: Signal::new(0.0),
                 state: Signal::new(PlaybackState::Loading),
                 has_frame: Signal::new(false),
+                seeking: Signal::new(false),
             },
             running,
             finished: Cell::new(false),
             frame_sink: RefCell::new(None),
+            seeks: Seeks::default(),
         })
     }
 }
@@ -519,12 +541,23 @@ pub fn create_mpv_player_paused(src: &str) -> Result<VideoPlayer, Box<dyn std::e
 
 /// Create a player for `src` with the process's libmpv.
 pub(crate) fn create(src: &str, options: &PlayerOptions) -> Result<VideoPlayer, VideoError> {
+    create_with(|| Ok(loader().get()?), src, options, |_| {})
+}
+
+/// [`create`], with the libmpv `lib` answers, asked for once the source is
+/// known to be usable. `before_init` is as [`MpvPlayer::new`] has it.
+pub(super) fn create_with(
+    lib: impl FnOnce() -> Result<&'static Libmpv, VideoError>,
+    src: &str,
+    options: &PlayerOptions,
+    before_init: impl FnOnce(&Uninitialized),
+) -> Result<VideoPlayer, VideoError> {
     // An unusable source needs no player.
     let file = match &options.untrusted {
         Some(_) if !src.is_empty() => Some(open_regular_file(src)?),
         _ => None,
     };
-    let backend = MpvPlayer::new(loader().get()?, options, |_| {})?;
+    let backend = MpvPlayer::new(lib()?, options, before_init)?;
 
     // Load source if provided
     match file {
@@ -546,6 +579,7 @@ pub(crate) fn create(src: &str, options: &PlayerOptions) -> Result<VideoPlayer, 
         buffered: signals.buffered,
         state: signals.state,
         has_frame: signals.has_frame,
+        seeking: signals.seeking,
         frame_sink_installed: Default::default(),
     };
 

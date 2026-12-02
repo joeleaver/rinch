@@ -30,6 +30,7 @@ pub struct WebVideoPlayer {
     muted: Signal<bool>,
     buffered: Signal<f64>,
     playing: Signal<bool>,
+    seeking: Signal<bool>,
     /// Keep closures alive for the lifetime of the player.
     _closures: Rc<RefCell<Vec<Closure<dyn FnMut(web_sys::Event)>>>>,
 }
@@ -74,6 +75,8 @@ impl VideoPlayerBackend for WebVideoPlayer {
     fn seek(&self, seconds: f64) {
         if let Some(el) = self.ensure_element() {
             el.set_current_time(seconds);
+            // Until `seeked`, which the element fires once it has the picture.
+            self.seeking.set(el.seeking());
         }
     }
 
@@ -103,6 +106,7 @@ impl VideoPlayerBackend for WebVideoPlayer {
         let muted = self.muted;
         let buffered = self.buffered;
         let playing = self.playing;
+        let seeking = self.seeking;
 
         let closure = Closure::once(move || {
             let document = web_sys::window().unwrap().document().unwrap();
@@ -176,6 +180,19 @@ impl VideoPlayerBackend for WebVideoPlayer {
                     .ok();
                 cbs.push(cb);
             }
+            // seeking, seeked: whether the element is seeking. A new source
+            // (`set_src` + `load()`) aborts a seek without `seeked`; the load
+            // fires `emptied` (or `abort`), so those re-read it too.
+            for name in ["seeking", "seeked", "emptied", "abort"] {
+                let v = video.clone();
+                let cb = Closure::wrap(Box::new(move |_: web_sys::Event| {
+                    seeking.set(v.seeking());
+                }) as Box<dyn FnMut(_)>);
+                target
+                    .add_event_listener_with_callback(name, cb.as_ref().unchecked_ref())
+                    .ok();
+                cbs.push(cb);
+            }
             // progress (buffered data)
             {
                 let v = video.clone();
@@ -241,6 +258,8 @@ impl VideoPlayerBackend for WebVideoPlayer {
             el.set_src("");
             el.load();
         }
+        // The load above ends any seek, and the listeners may not hear it.
+        self.seeking.set(false);
     }
 }
 
@@ -261,6 +280,7 @@ pub fn create_web_player(src: &str) -> VideoPlayer {
     let muted_sig = Signal::new(false);
     let buffered = Signal::new(0.0);
     let state = Signal::new(PlaybackState::Idle);
+    let seeking = Signal::new(false);
 
     let backend = WebVideoPlayer {
         viewport_id,
@@ -272,6 +292,7 @@ pub fn create_web_player(src: &str) -> VideoPlayer {
         muted: muted_sig,
         buffered,
         playing,
+        seeking,
         _closures: Rc::new(RefCell::new(Vec::new())),
     };
 
@@ -284,6 +305,7 @@ pub fn create_web_player(src: &str) -> VideoPlayer {
     player.muted = muted_sig;
     player.buffered = buffered;
     player.state = state;
+    player.seeking = seeking;
 
     if !src.is_empty() {
         player.set_source(src);
