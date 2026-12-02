@@ -21,16 +21,20 @@ pub enum Scene {
     /// viewer or a mail client going from page to page: the pictures of the
     /// pages left behind are no longer in the document.
     Gallery,
+    /// A notes app going from note to note: each step shows a new `Editor`
+    /// with a different 200-block document in place of the last one.
+    Notes,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 6] = [
+    pub const ALL: [Scene; 7] = [
         Scene::Text,
         Scene::Images,
         Scene::Editor,
         Scene::Zoo,
         Scene::Resize,
         Scene::Gallery,
+        Scene::Notes,
     ];
 
     pub fn name(self) -> &'static str {
@@ -41,6 +45,7 @@ impl Scene {
             Scene::Zoo => "zoo",
             Scene::Resize => "resize",
             Scene::Gallery => "gallery",
+            Scene::Notes => "notes",
         }
     }
 
@@ -51,9 +56,9 @@ impl Scene {
     /// How many steps a run takes.
     pub fn steps(self) -> usize {
         match self {
-            Scene::Zoo => zoo_sections().len(),
+            Scene::Zoo => zoo_sections().len() * zoo_rounds(),
             Scene::Resize => RESIZES.len(),
-            Scene::Text | Scene::Images | Scene::Editor | Scene::Gallery => 24,
+            Scene::Text | Scene::Images | Scene::Editor | Scene::Gallery | Scene::Notes => 24,
         }
     }
 }
@@ -69,6 +74,17 @@ pub const RESIZES: [(f64, f64); 8] = [
     (1280.0, 800.0),
     (800.0, 600.0),
 ];
+
+/// How many times the zoo scene goes through every section:
+/// `MEM_PROBE_ROUNDS`, 1 by default. Several rounds tell a leak (the heap
+/// climbs every round) from a working set (it levels off after the first).
+fn zoo_rounds() -> usize {
+    std::env::var("MEM_PROBE_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}
 
 fn zoo_sections() -> Vec<ui_zoo::Section> {
     ui_zoo::Section::ALL
@@ -112,6 +128,11 @@ pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
             PAGE.with(|p| p.set(Some(page)));
             gallery(scope, page)
         }
+        Scene::Notes => {
+            let page = Signal::new(0usize);
+            PAGE.with(|p| p.set(Some(page)));
+            notes(scope, page)
+        }
     }
 }
 
@@ -125,10 +146,11 @@ pub fn step(scene: Scene, i: usize) {
         }),
         Scene::Zoo => {
             if let Some(section) = SECTION.with(Cell::get) {
-                section.set(zoo_sections()[i].index());
+                let sections = zoo_sections();
+                section.set(sections[i % sections.len()].index());
             }
         }
-        Scene::Gallery => {
+        Scene::Gallery | Scene::Notes => {
             if let Some(page) = PAGE.with(Cell::get) {
                 page.set(i + 1);
             }
@@ -298,4 +320,42 @@ fn png_file(n: usize) -> String {
         img.save(&path).expect("write a PNG");
     }
     path.display().to_string()
+}
+
+fn notes(__scope: &mut RenderScope, page: Signal<usize>) -> NodeHandle {
+    rsx! {
+        div {
+            style: "height: 100vh; overflow-y: auto; padding: 16px; box-sizing: border-box;",
+            Fragment {
+                match Some(page.get()) {
+                    Some(p) => { note(__scope, p) },
+                    None => div { },
+                }
+            }
+        }
+    }
+}
+
+/// Note `n`: a new editor on a 200-block document of its own.
+fn note(__scope: &mut RenderScope, n: usize) -> NodeHandle {
+    let editor = create_editor();
+    let mut html = String::new();
+    for i in 0..200 {
+        let k = n * 1000 + i;
+        match i % 20 {
+            0 => html.push_str(&format!("<h2>{}</h2>", words(k, 5))),
+            5 => html.push_str(&format!(
+                "<ul><li><p>{}</p></li><li><p>{}</p></li></ul>",
+                words(k, 10),
+                words(k + 1, 8)
+            )),
+            _ => html.push_str(&format!(
+                "<p>{} <strong>{}</strong> {}</p>",
+                words(k, 25),
+                words(k + 2, 3),
+                words(k + 3, 20)
+            )),
+        }
+    }
+    rsx! { Editor { editor: editor.clone(), content: html } }
 }
