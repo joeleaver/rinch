@@ -8,12 +8,13 @@
 //! page's device is page-global, and this test ends it for the page.
 //!
 //! It needs a WebGPU adapter, so headless CI (none) passes it trivially. Run it
-//! against SwiftShader's WebGPU with a `webdriver.json` beside this crate's
-//! `Cargo.toml` (not committed):
+//! against SwiftShader's WebGPU by adding these Chrome options to this crate's
+//! `webdriver.json`. Do not commit them. The file's Firefox prefs stay
+//! (`docs/src/guide/wasm.md`):
 //!
 //! ```json
-//! { "goog:chromeOptions": { "args": ["--enable-unsafe-webgpu",
-//!     "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader"] } }
+//! "goog:chromeOptions": { "args": ["--enable-unsafe-webgpu",
+//!     "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader"] }
 //! ```
 //!
 //! ```text

@@ -476,11 +476,25 @@ GECKODRIVER=/path/to/geckodriver \
 ```
 
 When both variables are set, `GECKODRIVER` wins. To use a Firefox that is not
-on `PATH`, put a `webdriver.json` in `crates/rinch-web/` (do not commit it):
+on `PATH`, put its directory first on `PATH`
+(`PATH=/path/to/firefox-dir:$PATH`), or add `"binary": "/path/to/firefox"` to
+`moz:firefoxOptions` in `crates/rinch-web/webdriver.json` without committing
+that line.
 
-```json
-{ "moz:firefoxOptions": { "binary": "/path/to/firefox", "args": ["-headless"] } }
-```
+`crates/rinch-web/webdriver.json` is committed, and it pins Firefox's
+scrollbars to the classic kind (`ui.useOverlayScrollbars: 0`). The runner reads
+it from the directory cargo runs the tests in, so it applies locally and in CI.
+Headless Firefox 161 (the ubuntu-24.04 runner image of 2026-11-29) draws
+overlay scrollbars by default, and they take no width. Firefox 160's are
+12 px wide, and headless Chrome's take width too. Several tests depend on that
+width. In `menu_sub_2214`, a page scrollbar narrows `clientWidth`. In
+`sortable_2091`, a point a few pixels inside a scrolled strip's bottom edge
+lands on its content, where an overlay scrollbar would take the hit. In
+`caret_oracle`, caret-from-point never lands on a scrollbar inside a textarea's
+client box. Under overlay scrollbars all three fail on every run (#3125 was
+this failure), so before the pin a CI run passed or failed depending on which
+runner image it got. Keep the pin when you edit the file. Without it, the
+result depends on the Firefox version and the desktop's settings, not on rinch.
 
 `crates/rinch-web/tests/support/wasm_test_runner.sh` is
 `wasm-bindgen-test-runner`, except that when a program hangs it runs that

@@ -1,0 +1,7 @@
+{
+  "moz:firefoxOptions": {
+    "prefs": {
+      "ui.useOverlayScrollbars": 0
+    }
+  }
+}

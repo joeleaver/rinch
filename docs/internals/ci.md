@@ -410,3 +410,17 @@ author. Do not merge a batch with a red check.
 "No checks" is never a pass: confirm a run exists for the PR's head commit.
 
 **Feature-gated test files use `#![cfg(feature = "…")]`, never `[[test]] required-features`.** The integration shards select targets with `--test '<glob>'`, and cargo refuses a target named that way whose required features are off (batch #1793 failed on it). Name the feature combination in the `feature-gated` shard instead.
+
+## `test-wasm`'s Firefox: classic scrollbars
+
+The runner image's Firefox is whatever version that image ships, and images roll out gradually.
+Headless Firefox 161 (image `ubuntu24/20261129.29`) draws overlay scrollbars, which take no
+width. Firefox 160.0.1 (image `20261122.23`) draws classic 12 px ones. On 2026-12-01 and 12-02,
+every test-wasm job on the new image failed the same rinch-web tests: `menu_sub_2214`'s
+scrollbar premise, two `sortable_2091` tests and both `caret_oracle` tests (#3125). Every job on
+the old image passed, and so did each re-run that landed on one. So this was not flakiness: the
+result depended on which image the job got. `crates/rinch-web/webdriver.json` now sets
+`ui.useOverlayScrollbars: 0`, and every Firefox version runs those tests with classic scrollbars,
+as Chrome does (`docs/src/guide/wasm.md`). When a Firefox-only failure appears that touches no
+code in the PR, compare `firefox --version` and the "Image Release" line in the job log with
+those of a passing run before calling it a flake.
