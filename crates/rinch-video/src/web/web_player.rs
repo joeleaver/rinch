@@ -180,8 +180,10 @@ impl VideoPlayerBackend for WebVideoPlayer {
                     .ok();
                 cbs.push(cb);
             }
-            // seeking, seeked: whether the element is seeking
-            for name in ["seeking", "seeked"] {
+            // seeking, seeked: whether the element is seeking. A new source
+            // (`set_src` + `load()`) aborts a seek without `seeked`; the load
+            // fires `emptied` (or `abort`), so those re-read it too.
+            for name in ["seeking", "seeked", "emptied", "abort"] {
                 let v = video.clone();
                 let cb = Closure::wrap(Box::new(move |_: web_sys::Event| {
                     seeking.set(v.seeking());
@@ -256,6 +258,8 @@ impl VideoPlayerBackend for WebVideoPlayer {
             el.set_src("");
             el.load();
         }
+        // The load above ends any seek, and the listeners may not hear it.
+        self.seeking.set(false);
     }
 }
 
