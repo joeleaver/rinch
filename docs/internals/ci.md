@@ -36,10 +36,11 @@ pending for ever. `github.head_ref` is the caller's inside a call from
 
 **Required checks.** Branch protection on `main` requires `fmt`, `clippy`,
 `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, the
-`test (…)` shards, `test-gpu (lavapipe)`, `test-wasm`, `instruction-counts` and
-`build` (`gh api repos/joeleaver/rinch/branches/main/protection/required_status_checks`).
-`test (feature-gated-2)` (2026-12-01) is added to that list by hand, in the
-repository's settings; until it is, a batch could merge with it red.
+`test (…)` shards (`test (feature-gated-2)` since 2026-12-02), `test-gpu (lavapipe)`,
+`test-wasm`, `instruction-counts` and `build`
+(`gh api repos/joeleaver/rinch/branches/main/protection/required_status_checks`).
+A new or renamed required job is added to that list in the same change, or a
+batch can merge with it red.
 `tested-tree` is not required: on a pull request it only runs its self-test.
 So no workflow that holds one may filter its `pull_request` trigger by path or
 branch beyond `branches: [main]`. Perf's used to (`paths-ignore` of `docs/**`
