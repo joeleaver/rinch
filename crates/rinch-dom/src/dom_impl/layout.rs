@@ -507,6 +507,19 @@ impl DomLayout for RinchDocument {
         )
     }
 
+    /// The element's computed `font-family`, as the stylo conversion wrote
+    /// it (`font_family_from_stylo`, every name quoted): what its text is
+    /// shaped under. A text node answers its parent's; `None` before the
+    /// first style pass reached the element.
+    fn computed_font_family(&self, node_id: u64) -> Option<String> {
+        let mut node = self.tree.nodes.get(node_id)?;
+        if !node.is_element() {
+            node = self.tree.nodes.get(node.parent?)?;
+        }
+        node.has_been_styled
+            .then(|| node.computed_style.font_family.clone())
+    }
+
     /// The computed `line-height` against the node's `font-size` (`normal`
     /// is rinch's 1.2, `ComputedStyle::line_height_px`).
     fn line_box_height(&self, node_id: u64) -> Option<f32> {

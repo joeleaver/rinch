@@ -46,7 +46,7 @@
 //! installed UI font and this repository vendors an official release of it, so
 //! a byte-identical system copy is likely on a developer machine, not exotic.
 //!
-//! `register_font_on_context` does `Blob::new(Arc::new(data))` over the
+//! `PendingFont::register_on` does `Blob::new(Arc::new(data))` over the
 //! `&'static [u8]` from `include_bytes!`, so the resolved blob's data pointer
 //! **is** that static. A system font is file-backed and can never match it.
 //! Pointer identity is therefore the discriminating check, and
@@ -610,7 +610,7 @@ fn bare_context() -> parley::FontContext {
 
 /// What `register_font_data` does to one context.
 fn register_data(font_cx: &mut parley::FontContext, data: impl Into<FontData>) {
-    RinchApp::register_font_on_context(font_cx, &PendingFont::data(data));
+    PendingFont::data(data).register_on(font_cx);
 }
 
 /// The families in `generic`'s slot, by name.
@@ -742,7 +742,7 @@ fn a_claimed_face_still_heads_the_slot() {
             .with_generics(AppFont::SANS_SERIF),
         fill_empty_generics: false,
     };
-    RinchApp::register_font_on_context(&mut font_cx, &claimed);
+    claimed.register_on(&mut font_cx);
     assert_eq!(
         slot_names(&mut font_cx, GenericFamily::SansSerif),
         ["Scrpt", "Sansa"]

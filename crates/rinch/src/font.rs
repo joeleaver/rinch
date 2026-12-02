@@ -55,6 +55,13 @@
 /// `fangsong`.
 pub use parlance::GenericFamily;
 
+#[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
+mod ink;
+#[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
+pub(crate) mod registry;
+#[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
+pub use ink::inkless_chars;
+
 /// The browser's font settings: the default font and what `serif` and
 /// `sans-serif` mean. Chrome's unless an app sets others with
 /// [`App::font_defaults`](crate::App::font_defaults) (#2255).
@@ -419,7 +426,7 @@ impl AppFont {
     /// bytes (and so the same families, weights and styles), claiming the
     /// same generics, joining the fallback chain or not alike. What
     /// [`register_font`] skips a second registration of.
-    #[cfg(feature = "windowing")]
+    #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
     pub(crate) fn is_same_face(&self, other: &AppFont) -> bool {
         let (mine, theirs) = (self.data.as_bytes(), other.data.as_bytes());
         self.generics == other.generics

@@ -5615,6 +5615,7 @@ dependencies = [
  "bytemuck",
  "cssparser",
  "euclid",
+ "harfrust",
  "icu_properties",
  "icu_segmenter",
  "image",
@@ -8005,7 +8006,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vello"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=b800513d819ab7e7d78f0ac0501893280b6394cc#b800513d819ab7e7d78f0ac0501893280b6394cc"
+source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
 dependencies = [
  "bytemuck",
  "futures-intrusive",
@@ -8025,7 +8026,7 @@ dependencies = [
 [[package]]
 name = "vello_encoding"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=b800513d819ab7e7d78f0ac0501893280b6394cc#b800513d819ab7e7d78f0ac0501893280b6394cc"
+source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
 dependencies = [
  "bytemuck",
  "guillotiere",
@@ -8037,7 +8038,7 @@ dependencies = [
 [[package]]
 name = "vello_shaders"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=b800513d819ab7e7d78f0ac0501893280b6394cc#b800513d819ab7e7d78f0ac0501893280b6394cc"
+source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
 dependencies = [
  "bytemuck",
  "log",
