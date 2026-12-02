@@ -74,14 +74,14 @@ fn a_joiners_ink_does_not_stand_for_the_base_beside_it() {
 /// ignorables themselves are reported. A letter with a variation selector
 /// (cmap14 to an inked variant), an emoji with VS16 (cmap14, and the
 /// one-glyph Noto Color Emoji subset, which hides it), ZWJ sequences an emoji
-/// face ligates, one with VS16 inside, a ligature across a hidden U+2060, a
-/// base with a mark, and a letter whose joiner the shaper hides in this face's
-/// blank space glyph, left to right and right to left (where parley gathers
-/// a cluster's glyphs in visual order).
+/// face ligates, one with VS16 inside, and a base with a mark. None of these
+/// leaves a hidden ignorable's space glyph in a unit beside a base, so they
+/// hold with nothing set apart too; the cases that need the glyphs set apart
+/// are the next test's.
 #[test]
 fn ordinary_text_with_ignorables_stays_inked() {
     let mut font_cx = context();
-    let cases: [(&str, &str, Vec<Range<usize>>); 11] = [
+    let cases: [(&str, &str, Vec<Range<usize>>); 8] = [
         ("e\u{FE00}", VS_STACK, vec![1..4]),
         ("\u{2764}\u{FE0F}", VS_STACK, vec![3..6]),
         ("\u{1F600}\u{FE0F}", "'Noto Color Emoji'", vec![4..7]),
@@ -92,11 +92,8 @@ fn ordinary_text_with_ignorables_stays_inked() {
             vec![4..7, 7..10],
         ),
         ("fi", VS_STACK, vec![]),
-        ("f\u{2060}i", VS_STACK, vec![1..4]),
         ("e\u{301}", VS_STACK, vec![]),
         ("e\u{FE00}\u{301}fi", VS_STACK, vec![1..4]),
-        ("a\u{200D}", VS_STACK, vec![1..4]),
-        ("\u{5D0}\u{200D}\u{5D0}", VS_STACK, vec![2..5]),
     ];
     for (text, stack, want) in cases {
         assert_eq!(
@@ -110,4 +107,28 @@ fn ordinary_text_with_ignorables_stays_inked() {
         clusters(&mut font_cx, "\u{1F468}\u{200D}\u{1F469}", VS_STACK),
         vec![0..11]
     );
+}
+
+/// A default-ignorable the shaper hides in this face's blank space glyph,
+/// in a unit with a base, leaves the base inked: the ligature `fi` across a
+/// hidden U+2060, a letter and its joiner, and a joiner between two letters
+/// right to left (where parley gathers a unit's glyphs in visual order).
+/// Each needs the hidden ignorable's glyph set apart (`ink/drawn.rs`): with
+/// nothing set apart, the blank glyph is judged with the base's and the
+/// base is reported, as was measured for every case here (#3150's review).
+#[test]
+fn a_hidden_ignorables_glyph_does_not_blank_its_base() {
+    let mut font_cx = context();
+    let cases: [(&str, Vec<Range<usize>>); 3] = [
+        ("f\u{2060}i", vec![1..4]),
+        ("a\u{200D}", vec![1..4]),
+        ("\u{5D0}\u{200D}\u{5D0}", vec![2..5]),
+    ];
+    for (text, want) in cases {
+        assert_eq!(
+            inkless_chars(&mut font_cx, text, VS_STACK),
+            want,
+            "{text:?}"
+        );
+    }
 }

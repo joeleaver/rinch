@@ -35,7 +35,9 @@
 //! glyph at zero advance, and a face can give a base character that very
 //! glyph (cmap14 mapping `a` + U+FE00 to it, a GSUB ligature of `b` + U+200D
 //! into it), so no rule that reads the glyphs parley drew can tell which is
-//! which. The run is shaped again, by harfrust with parley's inputs, with
+//! which. The run is shaped again by harfrust, with parley's inputs but for
+//! the script (a parley run does not report its script, so harfrust guesses
+//! it from the run's characters; `ink/drawn.rs`, "The inputs"), and with
 //! `REMOVE_DEFAULT_IGNORABLES`, which deletes exactly the glyphs it would
 //! have hidden and changes no other; the glyphs left are what the characters
 //! drew. The same shaping without the flag must match what parley drew,
@@ -191,7 +193,7 @@ pub fn inkless_chars(
                 coords: raw_coords,
             };
             let space = face.font.charmap().map(' ').map(|g| g.to_u32());
-            for unit in drawn::units(text, run, &coords, space) {
+            for unit in drawn::units(text, run, space) {
                 judge(text, &unit, &face, &mut painters, &mut inked);
             }
         }

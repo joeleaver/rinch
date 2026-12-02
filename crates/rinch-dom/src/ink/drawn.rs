@@ -6,30 +6,46 @@
 //! That glyph is the very one a face can give a *base* character (through
 //! cmap14, a GSUB ligature with the ignorable, or a cmap entry), and in the
 //! glyphs parley hands back nothing tells the two apart. So the run is shaped
-//! again here, by the shaper parley uses, with the same inputs and
-//! `REMOVE_DEFAULT_IGNORABLES`. In harfrust 0.12 that flag changes what
-//! happens after substitution only: where the shaper would put the space
-//! glyph in place of a hidden ignorable it deletes the glyph instead
-//! (`hide_default_ignorables`), and the ignorable's zero-width positioning is
-//! skipped; every other glyph is the same glyph (positions can differ, which
-//! ink does not depend on). What is deleted is exactly what stood in for a
-//! hidden ignorable, and what is left is exactly what the characters drew.
+//! again here, by the shaper parley uses, with `REMOVE_DEFAULT_IGNORABLES`.
+//! In harfrust 0.12 that flag changes what happens after substitution only:
+//! where the shaper would put the space glyph in place of a hidden ignorable
+//! it deletes the glyph instead (`hide_default_ignorables`), and the
+//! ignorable's zero-width positioning is skipped; every other glyph is the
+//! same glyph (positions can differ, which ink does not depend on). What is
+//! deleted is exactly what stood in for a hidden ignorable, and what is left
+//! is exactly what the characters drew.
+//!
+//! **The inputs.** The run is shaped as parley shapes it
+//! (`parley_engine::shape::shaper`): the run's text, one cluster value per
+//! character, at the monotone-characters level, the rest of the text as
+//! context, the run's face and size, its direction (from its bidi level),
+//! its language (the locale of its style), and a shaper instance built from
+//! its synthesis's variation settings. Parley adds the style's features and
+//! `font-variation-settings`; the layout `inkless_chars` builds sets neither
+//! (nor a letter spacing, which would add features turning ligatures off),
+//! so none are passed here either. **The script is not parley's:** parley
+//! shapes with its segment's script, resolved over the whole text (a
+//! character of no script of its own takes the script before it, or the
+//! first one in the text, or Latin), and a parley `Run` does not say which
+//! it was. Here harfrust guesses it from the run's own characters, the
+//! first that has one; for a run of characters that all lack one (an emoji
+//! run in a fallback face, say), the guess is Unknown where parley's is a
+//! real script, and the two can shape differently.
 //!
 //! Nothing is taken on trust. The run is also shaped without the flag, and
 //! that shaping, gathered into parley's units, must be glyph for glyph what
 //! parley drew; and each cluster of the second shaping must be whole
 //! clusters of the first with only space glyphs taken out. If either fails
-//! (inputs this module does not reproduce, such as an explicit script,
-//! features or a newline parley elides), the run's units are parley's own
-//! with nothing set apart, which the rule judges more strictly, never less.
+//! (a script that shaped differently, say, or a newline parley elides), the
+//! run's units are parley's own with nothing set apart, which the rule
+//! judges more strictly, never less.
 
 use std::ops::Range;
 
 use harfrust::{
-    BufferClusterLevel, BufferFlags, Direction, FontRef, GlyphInfo, ShapeOptions, ShaperData,
-    ShaperInstance, UnicodeBuffer,
+    BufferClusterLevel, BufferFlags, Direction, FontRef, GlyphInfo, Language, ShapeOptions,
+    ShaperData, ShaperInstance, UnicodeBuffer, Variation,
 };
-use skrifa::raw::types::F2Dot14;
 
 /// Characters a run draws together, and the glyphs drawn for them.
 #[derive(Debug, PartialEq)]
@@ -43,18 +59,17 @@ pub(super) struct Unit {
     pub(super) hidden: usize,
 }
 
-/// The units of `run` (in `text`, at the variation coordinates `coords`, in
-/// a face whose space glyph is `space`), in text order. A unit is one of
-/// parley's (a cluster and its ligature continuations), or several where a
-/// hidden ignorable's removal joined their characters.
+/// The units of `run` (in `text`, in a face whose space glyph is `space`),
+/// in text order. A unit is one of parley's (a cluster and its ligature
+/// continuations), or several where a hidden ignorable's removal joined
+/// their characters.
 pub(super) fn units(
     text: &str,
     run: &parley::layout::Run<'_, ()>,
-    coords: &[F2Dot14],
     space: Option<u32>,
 ) -> Vec<Unit> {
     let drawn = parley_units(run);
-    set_apart(text, run, coords, space, &drawn).unwrap_or(drawn)
+    set_apart(text, run, space, &drawn).unwrap_or(drawn)
 }
 
 /// Parley's units of `run`: a ligature's glyphs are its first cluster's, so
@@ -82,7 +97,6 @@ fn parley_units(run: &parley::layout::Run<'_, ()>) -> Vec<Unit> {
 fn set_apart(
     text: &str,
     run: &parley::layout::Run<'_, ()>,
-    coords: &[F2Dot14],
     space: Option<u32>,
     drawn: &[Unit],
 ) -> Option<Vec<Unit>> {
@@ -91,8 +105,28 @@ fn set_apart(
     let font = run.font();
     let font_ref = FontRef::from_index(font.data.as_ref(), font.index).ok()?;
     let data = ShaperData::new(&font_ref);
-    let instance = ShaperInstance::from_coords(&font_ref, coords.iter().copied());
+    // Parley's instance: the synthesis's variation settings, then the
+    // style's `font-variation-settings` (none here).
+    let synthesis = run.synthesis();
+    let instance = ShaperInstance::from_variations(
+        &font_ref,
+        synthesis
+            .variation_settings()
+            .iter()
+            .map(|(tag, value)| Variation {
+                tag: *tag,
+                value: *value,
+            }),
+    );
     let shaper = data.shaper(&font_ref).instance(Some(&instance)).build();
+    // Parley's language: the locale of the style its item began with, which
+    // every character of the run shares (parley starts an item where the
+    // locale changes), parsed as parley parses it.
+    let language = run
+        .clusters()
+        .next()
+        .and_then(|cluster| cluster.style().locale)
+        .and_then(|locale| locale.as_str().parse::<Language>().ok());
     // Each character's byte offset in `text`, by its index in the run, and
     // the run's end.
     let starts: Vec<usize> = run_text
@@ -100,9 +134,6 @@ fn set_apart(
         .map(|(i, _)| range.start + i)
         .chain([range.end])
         .collect();
-    // As parley shapes a run (`parley_engine::shape::shaper`): one cluster
-    // value per character, its index in the run, at the monotone-characters
-    // level, the rest of the text as context.
     let shape = |flags: BufferFlags| -> Option<Vec<Unit>> {
         let mut buffer = UnicodeBuffer::new();
         buffer.set_cluster_level(BufferClusterLevel::MonotoneCharacters);
@@ -116,19 +147,42 @@ fn set_apart(
         } else {
             Direction::LeftToRight
         });
+        if let Some(language) = &language {
+            buffer.set_language(language.clone());
+        }
+        // The direction is set, so this guesses the script alone (module
+        // docs, "The inputs").
         buffer.guess_segment_properties();
         buffer.set_flags(flags);
         let options = ShapeOptions::new().point_size(Some(run.font_size()));
         clusters(shaper.shape(buffer, options).glyph_infos(), &starts)
     };
     let as_drawn = shape(BufferFlags::default())?;
-    if !same(&regroup(&as_drawn, &bounds(drawn))?, drawn) {
+    let removed = shape(BufferFlags::REMOVE_DEFAULT_IGNORABLES)?;
+    apart(drawn, &as_drawn, removed, space, &mut 0)
+}
+
+/// `drawn` (parley's units) with the glyphs of hidden ignorables set apart,
+/// from the run shaped again without the flag (`as_drawn`) and with it
+/// (`removed`). `None` unless `as_drawn`, gathered into parley's units, is
+/// `drawn`, and each unit of `removed` is whole units of `as_drawn` less
+/// only space glyphs. Each tiling is walked once, so this is linear in the
+/// run's clusters; `steps` counts the units the walks step over.
+fn apart(
+    drawn: &[Unit],
+    as_drawn: &[Unit],
+    mut removed: Vec<Unit>,
+    space: Option<u32>,
+    steps: &mut usize,
+) -> Option<Vec<Unit>> {
+    if !same(&regroup(as_drawn, &bounds(drawn), steps)?, drawn) {
         return None;
     }
-    let mut removed = shape(BufferFlags::REMOVE_DEFAULT_IGNORABLES)?;
+    let start = removed.first().map_or(0, |u| u.range.start);
+    let mut walk = Walk::new(as_drawn, start, steps);
     for unit in &mut removed {
-        let whole = regroup(&as_drawn, &[unit.range.start, unit.range.end])?;
-        unit.hidden = taken_out(&whole.first()?.glyphs, &unit.glyphs, space)?;
+        let whole = walk.gather(unit.range.clone(), steps)?;
+        unit.hidden = taken_out(&whole.glyphs, &unit.glyphs, space)?;
     }
     // Parley's units, joined wherever a removal joined characters across
     // them: the boundaries both tilings share.
@@ -137,7 +191,7 @@ fn set_apart(
         .into_iter()
         .filter(|b| removed_bounds.binary_search(b).is_ok())
         .collect();
-    regroup(&removed, &shared)
+    regroup(&removed, &shared, steps)
 }
 
 /// The shaped clusters of a run in text order, from the shaper's output
@@ -206,30 +260,59 @@ fn bounds(units: &[Unit]) -> Vec<usize> {
 /// `units` (a tiling of a range, in text order) gathered into the units
 /// between consecutive `bounds`: glyphs concatenated, set-apart counts
 /// summed. `None` unless `units` tile exactly `bounds`' span and no
-/// unit crosses a bound.
-fn regroup(units: &[Unit], bounds: &[usize]) -> Option<Vec<Unit>> {
-    let mut out = Vec::with_capacity(bounds.len().saturating_sub(1));
+/// unit crosses a bound. `steps` counts the units stepped over.
+fn regroup(units: &[Unit], bounds: &[usize], steps: &mut usize) -> Option<Vec<Unit>> {
     let start = bounds.first().copied().unwrap_or_default();
-    let mut rest = units.iter().skip_while(|u| u.range.start < start);
-    for pair in bounds.windows(2) {
+    let mut walk = Walk::new(units, start, steps);
+    bounds
+        .windows(2)
+        .map(|pair| walk.gather(pair[0]..pair[1], steps))
+        .collect()
+}
+
+/// One pass along a tiling in text order, gathering consecutive units into
+/// larger ones. Each unit is stepped over once, whatever is gathered, which
+/// keeps a run's judgment linear in its clusters: gathering each unit by a
+/// search from the tiling's start made a 100,000-character line take
+/// seconds (#3150).
+struct Walk<'a> {
+    /// The units not yet stepped over.
+    rest: std::slice::Iter<'a, Unit>,
+}
+
+impl<'a> Walk<'a> {
+    /// A walk along `units` (in text order) from the first unit that starts
+    /// at or after `start`.
+    fn new(units: &'a [Unit], start: usize, steps: &mut usize) -> Self {
+        let skipped = units.iter().take_while(|u| u.range.start < start).count();
+        *steps += skipped;
+        Walk {
+            rest: units[skipped..].iter(),
+        }
+    }
+
+    /// The next units, which must tile exactly `range`, gathered into one:
+    /// glyphs concatenated, set-apart counts summed. `None` where the next
+    /// unit does not start at `range`'s start, or one crosses its end.
+    fn gather(&mut self, range: Range<usize>, steps: &mut usize) -> Option<Unit> {
         let mut unit = Unit {
-            range: pair[0]..pair[1],
+            range: range.clone(),
             glyphs: Vec::new(),
             hidden: 0,
         };
-        let mut at = pair[0];
-        while at < pair[1] {
-            let next = rest.next()?;
-            if next.range.start != at || next.range.end > pair[1] {
+        let mut at = range.start;
+        while at < range.end {
+            let next = self.rest.next()?;
+            *steps += 1;
+            if next.range.start != at || next.range.end > range.end {
                 return None;
             }
             unit.glyphs.extend_from_slice(&next.glyphs);
             unit.hidden += next.hidden;
             at = next.range.end;
         }
-        out.push(unit);
+        Some(unit)
     }
-    Some(out)
 }
 
 /// How many glyphs `kept` lacks of `whole`: `None` unless `kept` is `whole`
@@ -254,34 +337,4 @@ fn taken_out(whole: &[u32], kept: &[u32], space: Option<u32>) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn unit(range: Range<usize>, glyphs: &[u32], hidden: usize) -> Unit {
-        Unit {
-            range,
-            glyphs: glyphs.to_vec(),
-            hidden,
-        }
-    }
-
-    #[test]
-    fn taken_out_counts_only_space_glyphs() {
-        assert_eq!(taken_out(&[5, 3, 5], &[5], Some(3)), None);
-        assert_eq!(taken_out(&[5, 3, 3], &[5], Some(3)), Some(2));
-        assert_eq!(taken_out(&[5, 3], &[3, 5], Some(3)), Some(0));
-        assert_eq!(taken_out(&[5], &[5, 3], Some(3)), None);
-        assert_eq!(taken_out(&[3], &[], None), None);
-    }
-
-    #[test]
-    fn regroup_refuses_a_unit_across_a_bound() {
-        let units = [unit(0..2, &[1], 0), unit(2..5, &[2, 3], 1)];
-        assert_eq!(
-            regroup(&units, &[0, 5]),
-            Some(vec![unit(0..5, &[1, 2, 3], 1)])
-        );
-        assert_eq!(regroup(&units, &[0, 3, 5]), None);
-        assert_eq!(regroup(&units, &[0, 2, 6]), None);
-    }
-}
+mod tests;

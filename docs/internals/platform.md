@@ -1863,16 +1863,28 @@ painter. **Per character** (`ink/drawn.rs`): a default-ignorable is inkless
 (harfrust hides it). The units judged are parley's clusters (a ligature's
 clusters together), joined where a hidden ignorable joins them, and their
 glyphs exclude the ones standing in for hidden ignorables. Those are found
-by shaping the run again with harfrust (parley's inputs: the run's text with
-the rest as context, monotone-characters clusters, the run's coordinates,
-size and direction, a guessed script) with `REMOVE_DEFAULT_IGNORABLES`,
-which deletes exactly the glyphs harfrust would replace with the space glyph
-and nothing else. The same shaping without the flag must equal what parley
+by shaping the run again with harfrust with `REMOVE_DEFAULT_IGNORABLES`. The
+inputs are parley's, read where parley reads them: the run's text with the
+rest as context, monotone-characters clusters, the run's face, size and
+direction (its bidi level), its style's locale as the language, and a shaper
+instance from its synthesis's variation settings; `inkless_chars` sets no
+features, `font-variation-settings` or letter spacing, so parley adds none.
+The script is the exception: parley shapes with its segment's script,
+resolved over the whole text, and a parley `Run` does not report it, so
+harfrust guesses it from the run's own characters (they differ for a run of
+characters with no script of their own, which parley gives the script before
+them; a fork accessor for the run's script would close this). The flag
+deletes exactly the glyphs harfrust would replace with the space glyph and
+nothing else. The same shaping without the flag must equal what parley
 drew per unit (glyphs compared as a multiset: parley gathers an RTL unit's
 clusters in visual order), and each flagged cluster must be whole unflagged
-clusters less only space glyphs; otherwise (a newline parley elides, an
-explicit script) the run's units are parley's with nothing set apart, which
-only judges more strictly. A unit with no glyph left is inkless. A unit of
+clusters less only space glyphs; otherwise (a newline parley elides, a
+script that shaped differently) the run's units are parley's with nothing
+set apart, which only judges more strictly. The checks walk each tiling
+once (`drawn::Walk`), so a run costs time linear in its clusters; gathering
+each flagged cluster by a search from the run's start was quadratic, and a
+100,000-character line took seconds (`setting_apart_is_linear_in_the_clusters`
+counts the steps). A unit with no glyph left is inkless. A unit of
 one non-ignorable character whose ignorables were all set apart (one glyph
 each) is inked if any glyph left has ink. Any other character needs every
 glyph left in its unit inked and its own glyph through the face's cmap
