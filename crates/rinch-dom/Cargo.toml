@@ -174,7 +174,9 @@ filter-raster = ["tiny-skia", "glyph-atlas"]
 # The glyph-mask atlas both painters draw text from (#2286): swash masks per
 # glyph and sub-pixel bucket. Without it the Vello painter draws every glyph as
 # an outline. The embed build turns it on without the software painter.
-glyph-atlas = ["swash"]
+# tiny-skia rasterises COLR colour glyphs into it (#3151, `paint::colr`); it is
+# in the graph anyway, through resvg.
+glyph-atlas = ["swash", "tiny-skia"]
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # `mincore(2)`, for the test that `TinySkiaPainter::try_new`'s buffer is not

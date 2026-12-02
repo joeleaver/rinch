@@ -238,6 +238,13 @@ covers the emoji still draws it, as in Chrome, and an emoji face you name after
 a generic (`…, sans-serif, 'Segoe UI Emoji'`) wins it. A character that is text
 by default — ❤ without U+FE0F, ©, the digits — follows the stack as written.
 
+Both renderers draw colour fonts in `COLR` (versions 0 and 1: gradients,
+transforms, clips and blend modes included), `CBDT` and `sbix`; a `COLR`
+glyph's foreground layers take the text's `color`. On the software renderer (#3151) a `COLR` glyph follows the
+OpenType specification where the GPU renderer still differs from it: the GPU
+draws a `COLR` blend mode (`multiply`, `screen`, …) as plain source-over, and a
+sweep gradient mirrored.
+
 ## Faces that arrive while the app runs
 
 `.fonts()` is for the faces a build carries. A face the app only learns about

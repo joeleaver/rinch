@@ -190,6 +190,7 @@ mod software {
                         skew: 0.0,
                         coords: face.coords,
                         lcd: None,
+                        foreground: [0, 0, 0],
                     };
                     let mut inked = true;
                     let read =
