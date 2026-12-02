@@ -39,7 +39,7 @@ unconditionally (its `Scene` is the display list), and Vello's default
 features bring wgpu. A GPU build stays
 off the GPU with `RINCH_RENDERER=software|cpu` or `App::renderer(Renderer::Software)`.
 CI covers both: the software-only `rinch` lines say `--no-default-features`
-(`.github/workflows/ci.yml`: the `feature-gated` test shard, the crate-scoped
+(`.github/workflows/ci.yml`: the `feature-gated` test shard (`rinch`'s sets), the crate-scoped
 clippy step, `check-macos`), and `--workspace` and `test-gpu` run the GPU half.
 
 On a `gpu-renderer` build, `App::renderer(Renderer)` chooses (`shell/renderer.rs`):
