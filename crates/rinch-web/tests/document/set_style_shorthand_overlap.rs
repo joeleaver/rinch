@@ -1,6 +1,6 @@
 //! `set_style` against a later declaration that covers the written property,
 //! on the web backend (#470) — the Chrome half of the twin whose desktop half
-//! is `crates/rinch-dom/tests/set_style_shorthand_overlap_tests.rs`.
+//! is `crates/rinch-dom/tests/style_and_selectors/set_style_shorthand_overlap_tests.rs`.
 //!
 //! `WebDocument::set_style` is `style.setProperty`, so the browser's CSSOM
 //! decides, and these pass before and after #470: they are the measurement

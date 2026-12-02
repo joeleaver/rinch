@@ -1,5 +1,5 @@
 // The selector table for #1796, shared by the desktop test
-// (`crates/rinch-dom/tests/query_selector_1796_tests.rs`) and the browser
+// (`crates/rinch-dom/tests/style_and_selectors/query_selector_1796_tests.rs`) and the browser
 // twin (`crates/rinch-web/tests/document/query_selector_1796.rs`), which runs the same
 // rows through Chrome's own `Element.querySelectorAll` and through rinch-web.
 // The browser is the oracle: a row that Chrome answers differently is a wrong

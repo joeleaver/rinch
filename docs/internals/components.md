@@ -242,7 +242,7 @@ an element's children — `apply` holds the document mutably borrowed, and an
 observer edits the tree through `NodeHandle`s that borrow it again — so write
 over an element's children with `NodeHandle::set_text`. Pins:
 `late_child::tests::*_written_over_an_elements_children_*`,
-`rinch-dom/tests/child_list_replaced_1440_tests.rs`,
+`rinch-dom/tests/images_and_svg/child_list_replaced_1440_tests.rs`,
 `rinch-components/tests/stepper_text_over_children_1440.rs`. The two halves are separate
 registrations: `Stepper` takes both, `List` and `RadioGroup` only the first,
 since neither of their defaults can be changed by a row going away.

@@ -227,7 +227,7 @@ fn the_false_value_opts_out() {
 /// `node_is_nofocus` is using. Measured: without this assertion the reader can be
 /// pointed back at `attr_is_truthy` and `cargo test -p rinch --lib` stays green
 /// at 419 passed. Its `data-disabled` twin is
-/// `rinch-dom/tests/computed_style_tests.rs::the_data_escape_excuses_only_false_at_the_reader`.
+/// `rinch-dom/tests/style_and_selectors/computed_style_tests.rs::the_data_escape_excuses_only_false_at_the_reader`.
 #[test]
 fn only_false_opts_out_not_zero() {
     let (mut app, ids, _log) = mount_fixture();

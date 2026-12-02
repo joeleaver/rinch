@@ -1,6 +1,6 @@
 //! #763, at the shell — a paused `@keyframes` animation lets the app go idle.
 //!
-//! The rinch-dom half is `crates/rinch-dom/tests/paused_animation_frame_tests.rs`,
+//! The rinch-dom half is `crates/rinch-dom/tests/animation_and_transition/paused_animation_frame_tests.rs`,
 //! which asserts on what `tick_animations` answers and what it leaves dirty.
 //! This file asserts the two things those decide, because the `AboutToWait`
 //! frame clock (`app/event_dispatch.rs`) reads the animation state **twice**,

@@ -1,5 +1,5 @@
 //! #2221 (`background-blend-mode`) on the GPU painter: the boxes of
-//! `rinch-dom/tests/background_blend_2221_tests.rs`, in one document (the
+//! `rinch-dom/tests/paint_and_effects/background_blend_2221_tests.rs`, in one document (the
 //! Chrome oracle page's layout), painted by `VelloPainter` and rendered by
 //! Vello, against Chrome 156's pixels. Vello blends in f32 and stores the
 //! result rounded, where Chrome's Skia rounds its 8-bit premultiplied

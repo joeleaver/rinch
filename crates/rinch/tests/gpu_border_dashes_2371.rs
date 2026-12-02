@@ -1,5 +1,5 @@
 //! #2371 and #2372 on the GPU painter: the scene of
-//! `rinch-dom/tests/border_dashes_2371_tests.rs` (shared through
+//! `rinch-dom/tests/paint_and_effects/border_dashes_2371_tests.rs` (shared through
 //! `rinch-dom/tests/support/border_dashes_2371.rs`), painted by `VelloPainter`
 //! and rendered by Vello, at 1x and 2x, against Chrome 156's pixels.
 //! Dashed and dotted borders are laid out as Chrome lays them out (dashes

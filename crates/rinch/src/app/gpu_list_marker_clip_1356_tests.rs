@@ -1,6 +1,6 @@
 //! #1356, review of PR #2271: an outside list marker is clipped by a scroller
 //! that holds its item on the GPU painter too, as on the software one
-//! (`rinch-dom/tests/list_marker_outside_1356_tests.rs::review_2271`). It used
+//! (`rinch-dom/tests/block_flex_and_grid/list_marker_outside_1356_tests.rs::review_2271`). It used
 //! to be `position: absolute`, escaped the scroller's clip and painted over the
 //! header above it. Needs an adapter:
 //! `cargo test -p rinch --features desktop,gpu --lib -- --ignored gpu --test-threads=1`.

@@ -895,7 +895,7 @@ pub enum TextOverflowValue {
 /// `8`. Stylo 0.11 parsed it for Gecko only; since stylo 0.21 the servo build
 /// parses and cascades it too.
 ///
-/// What Chrome 155 does with it (`tests/tab_stop_1122_tests.rs`): each tab
+/// What Chrome 155 does with it (`tests/line_breaking/tab_stop_1122_tests.rs`): each tab
 /// takes the `tab-size` of the element its text is in, while a number counts
 /// spaces of the **block container's** font, its `letter-spacing` and
 /// `word-spacing` included; a length is the interval itself, spacing not

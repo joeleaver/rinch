@@ -1598,7 +1598,7 @@ pub struct Node {
     /// `#a > p` is bucketed by the rightmost compound, `p`, so it was offered
     /// to every `<p>` whatever `id()` answered, and `has_id` then ran on the
     /// parent and matched. That asymmetry is why the bug was hard to see, and
-    /// `tests/id_selector_tests.rs` labels its `#a > p` assertion as the fixed
+    /// `tests/style_and_selectors/id_selector_tests.rs` labels its `#a > p` assertion as the fixed
     /// point it is.
     ///
     /// `id()` returns a **reference**, so the atom has to be stored — this is
@@ -2333,7 +2333,7 @@ pub(crate) fn display_contents_taffy_style() -> taffy::Style {
 /// list, every row's cache probed a second time per edit. Any other `<body>`
 /// (an author `overflow: visible`, `flex-basis`, `height` or
 /// `flex-shrink: 0`) keeps the basis its style gives it.
-/// `tests/body_flex_basis_tests.rs` pins the box. (A second in-flow child of
+/// `tests/block_flex_and_grid/body_flex_basis_tests.rs` pins the box. (A second in-flow child of
 /// `<html>` — reachable only by appending to the raw `NodeTree::html_id` —
 /// would share the column with `<body>` by basis, and there the fold would
 /// change the split.)

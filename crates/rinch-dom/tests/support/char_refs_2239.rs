@@ -1,5 +1,5 @@
 //! What `set_inner_html` makes of character references (#2239), shared by
-//! the desktop test (`crates/rinch-dom/tests/inner_html_char_refs_2239_tests.rs`)
+//! the desktop test (`crates/rinch-dom/tests/style_and_selectors/inner_html_char_refs_2239_tests.rs`)
 //! and the browser one (`crates/rinch-web/tests/document/inner_html_char_refs_2239.rs`),
 //! where the browser's own HTML parser answers: every expectation here is
 //! what Chrome and Firefox make of the markup, so the two backends agree.
