@@ -1,0 +1,3 @@
+# TRIAL (do not merge): dependencies at opt-level 1, workspace crates at 0.
+[profile.dev.package."*"]
+opt-level = 1
