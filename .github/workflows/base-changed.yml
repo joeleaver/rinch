@@ -71,6 +71,12 @@ permissions:
 jobs:
   ci:
     if: github.event.action == 'edited' && github.event.changes.base != null
+    # ci.yml's `tested-tree` reads the Actions and pull-request APIs (on a
+    # push to `main` only, but a job's permissions are checked at startup).
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   perf:
