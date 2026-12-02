@@ -26,8 +26,8 @@ every one of these holds (docs/internals/ci.md, "Skipping a tested tree"):
 4. The skipped jobs would save nothing `main` lacks. Only `main` writes the
    caches (docs/internals/ci.md, "The cargo caches"), so a skipped job's save
    is a save that never happens. So: the batch did not change any input of the
-   cargo cache key (`Cargo.lock`, a `Cargo.toml`, the toolchain pin), and in
-   that run every cache restore of every gated job found its exact key (a
+   cargo cache key (`Cargo.lock`, a `Cargo.toml`, the toolchain pin, the
+   dependencies' opt-level action), and in that run every cache restore of every gated job found its exact key (a
    restore by prefix, such as rust-cache's `full match: false`, is a miss).
 
 Anything else, including any error, answers `skip=false` and the tests run.
@@ -59,12 +59,15 @@ WORKFLOW_FILE = "ci.yml"
 
 # The inputs of rust-cache's key besides the toolchain and the environment:
 # its "Lockfiles considered" list (Cargo.lock, every Cargo.toml,
-# rust-toolchain.toml and the toolchain action).
+# rust-toolchain.toml and the toolchain action), and the action that sets the
+# dependencies' opt-level in `$CARGO_HOME/config.toml`, which rust-cache does
+# not hash (the gated jobs name its level in their `shared-key`).
 CACHE_KEY_PATHS = (
     "Cargo.lock",
     ":(glob)**/Cargo.toml",
     "rust-toolchain.toml",
     ".github/actions/rust-toolchain",
+    ".github/actions/deps-opt-level",
 )
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
