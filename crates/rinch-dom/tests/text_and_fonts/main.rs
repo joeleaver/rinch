@@ -22,6 +22,7 @@
 //! not run.
 
 mod color_bitmap_glyph_804_tests;
+mod colr_glyph_3151_tests;
 mod emoji_presentation_family_tests;
 mod faux_bold_2296_tests;
 mod faux_bold_threshold_2343;
