@@ -1,6 +1,6 @@
 //! Node tree data structures for rinch-dom.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -22,6 +22,8 @@ use style::properties::PropertyDeclarationBlock;
 use style::shared_lock::{Locked, SharedRwLock};
 
 use crate::computed_style::ComputedStyle;
+
+mod cold;
 
 /// A node id inside `rinch-dom`: the packed bits of `rinch_core::dom::NodeId`
 /// (slot index in the low 32 bits, generation in the high 32; issue #723).
@@ -845,7 +847,7 @@ pub struct InlineLayout {
     /// these lines — its static position (#632, #634). In the order the walk
     /// met them. A box hoisted out of an inline element inside an anonymous
     /// box's run is met in the element and again after it; the first note is
-    /// its place, and the one its `Node::static_ifc_root` indexes. Empty for
+    /// its place, and the one its `RareLayout::static_ifc_root` indexes. Empty for
     /// nearly every layout.
     pub(crate) out_of_flow: Vec<OutOfFlowMark>,
     /// Where `text-overflow: ellipsis` cuts these lines (#1100), or `None`
@@ -864,7 +866,7 @@ pub struct InlineLayout {
     pub line_clamp: Option<usize>,
     /// The clamp's content goes on past [`Self::line_clamp`]'s last line
     /// even when it is this layout's last (#2581: a clamp counted through
-    /// block children, `Node::clamp_lines`), so that line ends in "…".
+    /// block children, `RareLayout::clamp_lines`), so that line ends in "…".
     pub clamp_continues: bool,
     /// The room the floats beside the root left its lines when they were
     /// broken, `None` for lines given the whole width.
@@ -1926,24 +1928,6 @@ pub struct Node {
     /// `box_tree_children` down its unit-collecting path for exactly the
     /// containers and inlines that need it, and nothing else.
     pub hosts_hoisted_out_of_flow: bool,
-    /// On an **out-of-flow box**: the inline formatting context root whose
-    /// lines hold its static position, and the index of its note among
-    /// theirs (`InlineLayout::out_of_flow`), as of the last time those lines
-    /// were built with the box among their content (#632). A hint, checked
-    /// where it is read (`out_of_flow::static_location`): the root must
-    /// still hold this box's note there. The index is what keeps a look at
-    /// one box from walking the notes of every other box in its paragraph.
-    pub(crate) static_ifc_root: Option<(RawNodeId, usize)>,
-    /// On an **anonymous block box**: the out-of-flow boxes that sit inside
-    /// its run, each with the index of the member it comes right before (0
-    /// for one before the first, `run_members.len()` for one after the
-    /// last). An out-of-flow box joins no run (#406), so the run's own list
-    /// does not say where it was; its static position needs that (#632). A
-    /// box before the first member is here too: Taffy's sibling order puts
-    /// it at the run's top, but an inline-level one starts the first *line*,
-    /// wherever `text-align` puts that. One with an in-flow block between it
-    /// and the run is not: it belongs to no line.
-    pub(crate) run_out_of_flow: Vec<(usize, RawNodeId)>,
     /// Whether this box lies strictly between an absolute box and the
     /// containing block that box was placed against at the last layout — a
     /// non-parent ancestor or the initial containing block (#386) — so that
@@ -1995,13 +1979,6 @@ pub struct Node {
     /// hanging in the list's padding, as a browser places an outside
     /// `::marker`. `None` for every other node.
     pub(crate) outside_marker: Option<crate::list_marker::OutsideMarker>,
-    /// On an `<li>` whose outside marker found no line box to sit on (an
-    /// empty item, one holding only a picture or an empty block): the
-    /// height of the marker's own line, which the item's content box is
-    /// then at least as tall as (Chrome 156: `<li></li>` is one line high,
-    /// `<li><div style="height:30px">` stays 30). Applied as a minimum height
-    /// by `taffy_style_from_computed`; `None` on every other node.
-    pub(crate) marker_line_floor: Option<f32>,
     /// The marker pass that last walked up through this node
     /// (`NodeTree::marker_walk_stamp`).
     pub(crate) marker_walk: u64,
@@ -2201,56 +2178,20 @@ pub struct Node {
     /// and per invalidation (review of #2366: +3.7% on 15 full restyles of
     /// 6,040 elements 40 deep).
     pub under_isolated: Cell<bool>,
-    /// A closed `<select>`'s widest option label width in CSS px, with the
-    /// hash of what it was shaped from (the labels and the font) — so a
-    /// restyle that moves neither re-shapes nothing (#1098). `None` until an
-    /// auto-width select is first sized.
-    pub(crate) select_label_width: Cell<Option<(u64, f32)>>,
-    /// A text-entry control's primary-font metrics, per em, with the hash of
-    /// the font properties they were read under — so a restyle that moves no
-    /// font property shapes nothing to size the control (#1177). `None` until
-    /// the control is first sized.
-    pub(crate) form_char_metrics: Cell<Option<(u64, crate::form_control::CharMetrics)>>,
-    /// A `submit`/`reset`/`button` `<input>`'s shaped label width, or a
-    /// date/time-family/`file` `<input>`'s shaped representative-string
-    /// width, with the hash of the label text and font properties it was
-    /// shaped under (#1195, review of #1302) — so a restyle that moves
-    /// neither shapes nothing. `None` until the control is first sized.
-    pub(crate) form_label_width: Cell<Option<(u64, f32)>>,
-    /// A text control's displayed text, `(caret x, caret y, full width,
-    /// height)`, under the hash of what it was shaped from
-    /// (`form_control::displayed_metrics`): a focused single-line `<input>`'s
-    /// line for its horizontal scroll (#1721), a `<textarea>`'s text for its
-    /// caret reveal and its scroll extent (#827).
-    pub(crate) input_line_metrics: Cell<Option<(u64, InputLineMetrics)>>,
-    /// A **focused** text control's displayed text as shaped for
-    /// [`Self::input_line_metrics`], under the hash of everything it is
-    /// shaped from except the caret, so a caret move reads its new position
-    /// off this layout instead of shaping the whole text again (review of
-    /// #2023: ten arrows in a 15 KB textarea shaped it ten times). Dropped
-    /// when the control is shaped unfocused, so only the field being edited
-    /// keeps one.
-    pub(crate) input_text_layout: RefCell<Option<(u64, parley::layout::Layout<Brush>)>>,
+    /// A form control's shaping caches ([`cold::FormCaches`]), allocated on
+    /// its first write: empty, and one pointer wide, on every other node.
+    pub(crate) form_caches: cold::FormCachesSlot,
 
     /// When set, this block uses a fixed estimated height in Taffy instead of
     /// measuring via Parley. Used by contenteditable block virtualization to
     /// collapse off-screen blocks. IFC building and painting are skipped.
     pub estimated_height: Option<f32>,
 
-    /// The lines a `-webkit-line-clamp` on an ancestor leaves this IFC root
-    /// (#2581): it holds the clamp's last line, which is its line `.0`, and
-    /// `.1` says whether anything follows that line in the clamp (so the
-    /// line ends in "…" even when it is this root's last). Set by
-    /// `RinchDocument::resolve_block_line_clamps`; `None` on every other
-    /// node.
-    pub(crate) clamp_lines: Option<(usize, bool)>,
-    /// The border-box and content-box heights a `-webkit-line-clamp` gives a
-    /// box on the way from the clamp to its last line (#2581): the box ends
-    /// right after the line, or after the box holding it, whatever follows
-    /// it. Applied as the Taffy height by `taffy_style_from_computed`; set
-    /// by `RinchDocument::resolve_block_line_clamps`; `None` on every other
-    /// node.
-    pub(crate) clamp_height: Option<(f32, f32)>,
+    /// Layout state only out-of-flow boxes, anonymous block boxes,
+    /// line-clamped boxes and empty `<li>`s hold ([`cold::RareLayout`]):
+    /// `None` on every other node. Read through [`Node::rare_layout`],
+    /// written through [`Node::set_rare_layout`].
+    rare_layout: Option<Box<cold::RareLayout>>,
 
     /// True while a `sync_display_contents` pass has this node's children
     /// spliced into an ancestor's Taffy child list (and the node's own Taffy
@@ -2543,8 +2484,6 @@ impl Node {
             contributes_in_flow_block: false,
             hoisted_out_of_flow_to: None,
             hosts_hoisted_out_of_flow: false,
-            static_ifc_root: None,
-            run_out_of_flow: Vec::new(),
             on_abs_chain: false,
             fixed_contained: false,
             abs_ancestor_recorded: false,
@@ -2553,7 +2492,6 @@ impl Node {
             is_pseudo_element: false,
             is_generated_after: false,
             outside_marker: None,
-            marker_line_floor: None,
             marker_walk: 0,
             computed_style: ComputedStyle::default(),
             transition_specs: Vec::new(),
@@ -2589,14 +2527,9 @@ impl Node {
             inline_style_unmatched: Cell::new(false),
             style_isolated: false,
             under_isolated: Cell::new(false),
-            select_label_width: Cell::new(None),
-            form_char_metrics: Cell::new(None),
-            form_label_width: Cell::new(None),
-            input_line_metrics: Cell::new(None),
-            input_text_layout: RefCell::new(None),
+            form_caches: Default::default(),
             estimated_height: None,
-            clamp_lines: None,
-            clamp_height: None,
+            rare_layout: None,
             paint_watch: std::cell::Cell::new(false),
             contents_spliced: false,
             ifc_detached: false,
@@ -2648,8 +2581,6 @@ impl Node {
             contributes_in_flow_block: false,
             hoisted_out_of_flow_to: None,
             hosts_hoisted_out_of_flow: false,
-            static_ifc_root: None,
-            run_out_of_flow: Vec::new(),
             on_abs_chain: false,
             fixed_contained: false,
             abs_ancestor_recorded: false,
@@ -2658,7 +2589,6 @@ impl Node {
             is_pseudo_element: false,
             is_generated_after: false,
             outside_marker: None,
-            marker_line_floor: None,
             marker_walk: 0,
             computed_style: ComputedStyle::default(),
             transition_specs: Vec::new(),
@@ -2694,14 +2624,9 @@ impl Node {
             inline_style_unmatched: Cell::new(false),
             style_isolated: false,
             under_isolated: Cell::new(false),
-            select_label_width: Cell::new(None),
-            form_char_metrics: Cell::new(None),
-            form_label_width: Cell::new(None),
-            input_line_metrics: Cell::new(None),
-            input_text_layout: RefCell::new(None),
+            form_caches: Default::default(),
             estimated_height: None,
-            clamp_lines: None,
-            clamp_height: None,
+            rare_layout: None,
             paint_watch: std::cell::Cell::new(false),
             contents_spliced: false,
             ifc_detached: false,
@@ -2752,8 +2677,6 @@ impl Node {
             contributes_in_flow_block: false,
             hoisted_out_of_flow_to: None,
             hosts_hoisted_out_of_flow: false,
-            static_ifc_root: None,
-            run_out_of_flow: Vec::new(),
             on_abs_chain: false,
             fixed_contained: false,
             abs_ancestor_recorded: false,
@@ -2762,7 +2685,6 @@ impl Node {
             is_pseudo_element: false,
             is_generated_after: false,
             outside_marker: None,
-            marker_line_floor: None,
             marker_walk: 0,
             computed_style: ComputedStyle::default(),
             transition_specs: Vec::new(),
@@ -2798,14 +2720,9 @@ impl Node {
             inline_style_unmatched: Cell::new(false),
             style_isolated: false,
             under_isolated: Cell::new(false),
-            select_label_width: Cell::new(None),
-            form_char_metrics: Cell::new(None),
-            form_label_width: Cell::new(None),
-            input_line_metrics: Cell::new(None),
-            input_text_layout: RefCell::new(None),
+            form_caches: Default::default(),
             estimated_height: None,
-            clamp_lines: None,
-            clamp_height: None,
+            rare_layout: None,
             paint_watch: std::cell::Cell::new(false),
             contents_spliced: false,
             ifc_detached: false,
@@ -2854,8 +2771,6 @@ impl Node {
             contributes_in_flow_block: false,
             hoisted_out_of_flow_to: None,
             hosts_hoisted_out_of_flow: false,
-            static_ifc_root: None,
-            run_out_of_flow: Vec::new(),
             on_abs_chain: false,
             fixed_contained: false,
             abs_ancestor_recorded: false,
@@ -2864,7 +2779,6 @@ impl Node {
             is_pseudo_element: false,
             is_generated_after: false,
             outside_marker: None,
-            marker_line_floor: None,
             marker_walk: 0,
             computed_style: ComputedStyle::default(),
             transition_specs: Vec::new(),
@@ -2900,14 +2814,9 @@ impl Node {
             inline_style_unmatched: Cell::new(false),
             style_isolated: false,
             under_isolated: Cell::new(false),
-            select_label_width: Cell::new(None),
-            form_char_metrics: Cell::new(None),
-            form_label_width: Cell::new(None),
-            input_line_metrics: Cell::new(None),
-            input_text_layout: RefCell::new(None),
+            form_caches: Default::default(),
             estimated_height: None,
-            clamp_lines: None,
-            clamp_height: None,
+            rare_layout: None,
             paint_watch: std::cell::Cell::new(false),
             contents_spliced: false,
             ifc_detached: false,

@@ -25,12 +25,8 @@ paste-ready frame).
 -->
 
 - [ ] This PR is expected to make a hot path more expensive (the `Perf` job
-      runs on `main` after the batch lands, or on the batch PR when it has the
-      `perf` label, not here — see `docs/internals/ci.md`): which benchmark,
-      roughly how much, and why the cost is accepted. The lead puts the `perf`
-      and `perf-regression-accepted` labels on the batch that carries it.
-
-<!--
-A batch PR (head branch `batch/…`): list the PRs it carries, one `Refs #N` per
-line, and copy each one's Performance notes here.
--->
+      runs on `main` after promotion, or on this PR when it has the `perf`
+      label — see `docs/internals/ci.md`): which benchmark, roughly how much,
+      and why the cost is accepted. Put the `perf` and
+      `perf-regression-accepted` labels on this PR so it is measured before it
+      lands on `develop`.

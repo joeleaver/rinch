@@ -26,15 +26,15 @@ description: >-
 #
 # THE CACHE KEY. Artifacts built at one level must never be restored into a
 # build at another: cargo would rebuild them (the level is in the fingerprint),
-# which is correct but cold, and the entry `main` saves would then flip between
+# which is correct but cold, and the entry `develop` saves would then flip between
 # levels. rust-cache does not see this file: it hashes the `CARGO*`/`RUST*`
 # environment and the `.cargo/config.toml`, `Cargo.toml`, `Cargo.lock` and
 # `rust-toolchain*` files of the workspace, not `$CARGO_HOME`. And with
 # `shared-key` set it ignores its `key` input. So each job puts this action's
 # `cache-key` output into its `shared-key` (`test-deps-opt1`, ...), and a
 # different level is a different entry. This directory is also in
-# `tested_tree.py`'s `CACHE_KEY_PATHS`: a merge that edits it cannot skip the
-# test jobs, whose saves would otherwise never happen.
+# `changed_crates.py`'s `ALL_PATHS`: the level changes the code every
+# dependency runs, so a PR that edits it runs every package's tests.
 
 inputs:
   level:

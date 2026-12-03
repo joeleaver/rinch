@@ -1,0 +1,202 @@
+# Memory while drawing
+
+Read this page when your task touches: how much memory rinch holds and why,
+the memory probe (`examples/mem-probe`), caches that must stay bounded, or a
+report that "rinch uses a lot of memory".
+
+## Measuring: `examples/mem-probe`
+
+The probe opens one window on a scene, lets it settle (8 ticks), then takes
+the scene's steps one a tick (250 ms) and prints a JSON line a step:
+
+- `heap_kb` / `heap_peak_kb`: live heap and its high-water mark during the
+  step, from a counting `#[global_allocator]` around glibc's (`alloc.rs`).
+  The peak is reset after every sample, so a step's peak is what that step's
+  frames needed at once (to within one block: a `realloc` is counted as
+  freeing the old block before taking the new one). Under `dhat-heap` the
+  peak is never reset: it is the run's.
+- `malloc_used_kb` / `malloc_free_kb` / `malloc_mmap_kb`: glibc's
+  `mallinfo2` (in use, kept free, mmapped chunks).
+- `rss_kb` / `hwm_kb` / `rss_anon_kb` / `rss_file_kb` / `rss_shmem_kb`:
+  `/proc/self/status`; `hwm_kb` is reset after each sample (`clear_refs` 5).
+  Shmem is where softbuffer's Wayland buffers show.
+- `gpu_mapped_kb`: resident mappings of `/dev/dri` (on a discrete GPU this
+  stays near 0: VRAM is not RSS, and the probe cannot see it).
+- An `after` line a tick after the last step's (work a step finishes a frame
+  late, such as a resize's present, shows there), then a last `trim` line: RSS `malloc_trim(0)` gave back, i.e. what was only
+  glibc's retained free memory.
+
+```text
+cargo build --release -p mem-probe
+examples/mem-probe/run.sh OUTDIR [SCENE...]     # both renderers, isolated headless KWin (4K output)
+python3 -I examples/mem-probe/summary.py OUTDIR/*.jsonl
+```
+
+Scenes (`scenes.rs`): `text` (3000 paragraphs, ~210k words, five font
+styles, scrolled a screen a step), `images` (120 registered 480x320 RGBA
+pictures, half translucent, scrolled), `editor` (the rich-text editor with a
+4000-block document, scrolled), `zoo` (ui-zoo's sections but the media ones,
+one a step), `resize` (the text page through 1280x800 … 3840x2160 … 800x600),
+`gallery` (12 new 640x480 PNG files a step, the previous page's gone from the
+document), `notes` (a notes app going from note to note: a new `Editor` on a
+new 200-block document each step, in place of the last). `MEM_PROBE_ROUNDS=N`
+runs `zoo` N times over, to tell growth from a cache filling.
+
+**Churn:** `examples/mem-probe/dhat-diff.py FEW.json MANY.json` compares two
+dhat runs that differ only in `MEM_PROBE_ROUNDS` and lists the sites whose
+live bytes at the end grew with the rounds: what views already torn down
+left behind.
+
+**Attribution:** build with `--features dhat-heap` (and
+`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, best in a second build dir:
+`cargo-alt`) and run in a directory of its own; it writes `dhat-heap.json`.
+`examples/mem-probe/dhat-top.py dhat-heap.json` groups the bytes live at the
+heap's peak and at the end by what was allocated and the first rinch frame.
+
+## What it measured (2026-12-02, main `82cf28c12`, AMD discrete GPU, release)
+
+MiB. "settled" is after the first frames; peaks are the highest of any step;
+"end" after the last step.
+
+| run | settled heap | settled RSS | peak heap | peak RSS | end heap | end RSS |
+|---|---|---|---|---|---|---|
+| text, software | 133.6 | 160.9 | 133.6 | 165.3 | 133.6 | 165.0 |
+| text, GPU | 133.3 | 227.5 | 134.8 | 231.1 | 134.4 | 231.0 |
+| editor, software | 110.1 | 128.9 | 111.5 | 138.6 | 110.3 | 138.1 |
+| editor, GPU | 108.6 | 199.2 | 110.3 | 203.2 | 109.1 | 202.8 |
+| images, software | 79.7 | 119.6 | 109.5 | 157.3 | 109.5 | 157.3 |
+| images, GPU | 76.2 | 185.0 | 76.2 | 187.5 | 76.2 | 187.5 |
+| zoo, software | 9.8 | 60.3 | 38.3 | 97.1 | 30.9 | 97.1 |
+| zoo, GPU | 7.6 | 129.7 | 32.9 | 167.7 | 25.7 | 167.7 |
+| resize, software | 133.6 | 162.9 | 175.7 | 247.1 | 134.8 | 219.5 |
+| resize, GPU | 133.3 | 232.2 | 142.3 | 255.2 | 141.8 | 255.2 |
+| gallery, software | 25.3 | 66.9 | 396.6 | 445.6 | 391.5 | 445.6 |
+| gallery, GPU | 22.6 | 132.8 | 391.3 | 505.4 | 388.9 | 505.4 |
+| notes, software | 18.5 | 57.2 | 18.9 | 66.1 | 18.8 | 66.1 |
+| notes, GPU | 17.0 | 132.4 | 17.7 | 136.3 | 17.4 | 136.3 |
+
+The `images` scene's app holds its own 120 pictures (70.3 MiB of the heap):
+they are registered with `register_rgba`, which rinch shares without a copy.
+
+### Drawing itself is not where the memory goes
+
+Scrolling the text page moves the heap's high-water mark 0.5 MiB above
+steady state; a frame allocates and frees little. The painters' caches are
+bounded (the glyph-mask atlas at 32 MiB accounted, kept rasters at 48 MiB per
+document, SVG rasters and minified images at 64 MiB each, the software
+painter's mask/layer pools trimmed to the last 8 frames' need). What is large
+is what a document keeps, and three things nothing bounds.
+
+### Who holds it
+
+**The document, per node and per character** (text page, dhat at the end,
+134 MiB):
+
+| owner | MiB | why |
+|---|---|---|
+| Parley's shaped text, per paragraph (`ShapedCluster` 24.8, `Glyph` 19.8, `Character` 14.9, `Style` 6.4, runs, font instances) | ~70 | every IFC keeps its `parley::Layout` with the shaping data (clusters, glyphs, the per-character input) so it can break lines again without shaping; about 50 bytes a character |
+| the node slab (`NodeSlab`, one `Vec<slab::Entry<Node>>`) | 24.6 | `size_of::<Node>()` is 3152 bytes, every node, text nodes included (`ComputedStyle` 1648 of them inline; a 496-byte `parley::Layout` for single-line inputs inline in every node); the slab grows by doubling |
+| Taffy's node slotmap (`Slot<NodeData>`) | 12.0 | Taffy's per-node `Style` (592 bytes), cache and layouts |
+| Stylo (`ComputedValues`, style structs, declaration blocks) | ~6 | shared between nodes with the same style |
+| `InlineLayout`, IFC bookkeeping, text ranges | ~5 | |
+| the software painter's pixmap | 3.9 | the window's size, 4 bytes a pixel |
+
+**The editor** (4000 blocks, dhat at the peak, 111.5 MiB) is mostly nodes:
+the node slab 49.3 MiB and Taffy's slotmap 24.0 MiB, 66% of the heap; Parley
+is small there (the editor virtualises off-screen blocks, `editor.md`), Stylo
+about 7 MiB, the view's `ViewDesc`s 1.6 MiB. Both slabs grow by doubling, so
+up to half of each is capacity no node uses. **ui-zoo** peaks at 34 MiB, a
+third of it the Virtual List section's own 8 MiB of items. **images**: the
+premultiplied copies are 31.6 MiB (`premultiply_rgba`), the app's own
+pictures 70.3 MiB.
+
+**What nothing bounds**, the three findings that grow without limit or stay
+after they are needed:
+
+1. **Decoded pictures a document no longer uses** (`gallery`: +14.7 MiB a
+   page, 25 → 391 MiB after 25 pages, both renderers). A document's
+   `ImageCache` (`image_cache.rs`) drops an entry only when the document is
+   torn down; nodes hold no picture, paint looks it up by source, so nothing
+   tells the cache that the last `<img>` naming a source is gone. An image
+   viewer, a mail client showing HTML mail, a thumbnail grid keep every
+   picture they ever showed, decoded. (The GPU's copy in Vello's image atlas
+   is VRAM, not measured here.)
+2. **Presentation buffers after a shrink** (`resize`, software: shmem 45 MiB
+   at 4K stays 45 MiB back at 800x600; RSS ends 57 MiB above where it began).
+   softbuffer's Wayland backend grows each of its two shm pools to the next
+   power of two of the largest size it was configured at and never shrinks
+   them; rinch kept the `softbuffer::Surface` for the window's life (only the
+   idle trim, #2843, dropped it). Maximise and restore once on a 4K screen
+   and the window keeps a 4K pair. On the same step the heap peaked 14 MiB
+   above steady state: `TinySkiaPainter::resize` allocated the new pixmap
+   while the old one was alive.
+3. **Premultiplied copies of translucent pictures** (`images`, software: heap
+   +30 MiB as the page scrolls, never given back). `DecodedImage::premultiplied`
+   keeps a premultiplied copy for as long as the picture is cached, beside
+   the straight-alpha pixels: translucent pictures cost twice on the software
+   painter. Bounded by the image cache's own lifetime, so finding 1 is what
+   makes it unbounded.
+
+### Building and tearing down views (churn)
+
+Apps that live for days (a mail client, a notes app) build and drop views all
+day, so what a dropped view leaves behind matters more than any one page.
+Measured:
+
+- **Swapping editors does not grow** (`notes`: 24 editors, each with its own
+  200-block document, one replacing the last; the heap stays within 0.5 MiB
+  of where it settled, both renderers).
+- **ui-zoo's sections, six times over** (`zoo`, `MEM_PROBE_ROUNDS=6`): the
+  heap ends 1.4 MiB a round higher on the software path (30 → 37 MiB) and
+  2.7 MiB on the GPU path (25 → 40 MiB). `dhat-diff.py` between 2 and 6
+  rounds names two owners:
+  - **The glyph atlas** (software +3.1 MiB, mostly LCD masks, with swash's
+    outlines; GPU +3.8 MiB): identical rounds keep rasterising masks the
+    atlas does not hold yet. This is bounded by the atlas's 32 MiB budget
+    (`glyph_atlas.rs`, `DEFAULT_BUDGET`), so it is a cache filling, not a
+    leak — but a long-lived app's atlas ends at its budget, and why the same
+    text needs new masks each round (sizes that move through a transform's
+    scale animation, which are keyed exactly) is unexplained.
+  - **A RenderSurface's last frame, GPU only** (+1 MiB a round, the frame
+    `RenderSurfaceWriter::submit_frame` copied): the GPU path keeps each
+    unmounted surface's frame alive. A leak; fix in progress.
+
+### In the field (2026-12-02, read from `/proc`, nothing attached)
+
+- **Postrinch** after 8 hours: 310 MiB resident plus 265 MiB swapped, a
+  high-water mark of 802 MiB, 70 threads, several 64 MiB glibc arenas (one
+  per thread that allocated). It shows mail pictures as `data:` URLs, so the
+  image cache's keys are whole base64 payloads, kept with the decoded
+  pictures for the window's life (finding 1 above; its fix, PR #3159, drops them).
+- **Pimble** after 2 days 8 hours: 464 MiB resident plus 707 MiB swapped, a
+  high-water mark of 1.42 GiB, 87 threads, almost all of it anonymous memory.
+
+Neither app's footprint is explained by one document's size (the largest
+scene here holds 134 MiB); what these apps do all day is replace views and
+show new pictures, which is where the unbounded findings below grow.
+
+**The GPU renderer** costs about 70 MiB more RSS than the software one on
+every scene, and none of it is rinch's heap (the heap is the same within
+2 MiB): about 53 MiB is file-backed (Mesa's radeonsi, LLVM and the other
+driver libraries, shared with every other GL/Vulkan process) and about 17 MiB
+anonymous driver state. glibc reports 33–43 MiB free in its arenas on the GPU
+path (Vello's shader setup on its init threads), but `malloc_trim` gives back
+only 1–4 MiB: it is not resident. VRAM (surfaces, Vello's buffers and image
+atlas) is outside RSS and outside this probe.
+
+**glibc** does not hold much on the software path: free memory in its arenas
+stays under 10 MiB and `malloc_trim` returns under 8 MiB in every scene.
+
+## Fixes, ranked by memory saved against risk
+
+| # | fix | saves | risk | status |
+|---|---|---|---|---|
+| 1 | the image cache lets go of pictures no node uses | unbounded → one page's pictures (gallery: ~360 MiB after 25 pages) | medium: must keep pictures of detached-but-alive and hidden nodes, and in-flight reloads | PR (see below) |
+| 2 | a softbuffer surface shrunk far below its high-water size is made again; the painter frees its old pixmap before allocating the new | ~45 MiB shmem after a 4K maximise/restore; 14 MiB transient heap on a big resize | low | PR |
+| 3 | `Node`'s cold fields out of line | ~16% of the slab and more (3152 bytes a node today; the slab is 44% of the editor's heap) | low (internal fields only) | PR |
+| 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
+| 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
+| 5b | Taffy holds less per node (`Style` 592 bytes, the cache, layouts; 12 MiB text page, 24 MiB editor) | a large share of the editor | medium: in the taffy fork; layout must not change | in progress |
+| 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
+| 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
+| 8 | find why identical text keeps needing new glyph masks; trim the atlas when idle | up to the atlas's 32 MiB in a long-lived app | low–medium | to study |

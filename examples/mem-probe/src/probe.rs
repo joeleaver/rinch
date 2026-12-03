@@ -1,0 +1,103 @@
+//! The probe's driver: arguments, the window, and the sampling ticks.
+
+use crate::heap;
+use crate::sample::Sample;
+use crate::scenes::Scene;
+use rinch::prelude::*;
+use std::cell::Cell;
+
+/// Frames before the first sample: the first layout, image decodes, fonts.
+const SETTLE_TICKS: usize = 8;
+
+pub fn main() {
+    heap::start();
+    let mut scene = Scene::Text;
+    let mut period = 250u32;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let value = args
+            .next()
+            .unwrap_or_else(|| usage(&format!("{arg} needs a value")));
+        match arg.as_str() {
+            "--scene" => {
+                scene = Scene::named(&value).unwrap_or_else(|| usage(&format!("no scene {value}")))
+            }
+            "--period" => period = value.parse().unwrap_or_else(|_| usage("--period takes ms")),
+            other => usage(&format!("unknown argument {other}")),
+        }
+    }
+    let renderer = std::env::var("RINCH_RENDERER").unwrap_or_else(|_| "default".into());
+    let theme = ThemeProviderProps {
+        primary_color: Some("blue".into()),
+        ..Default::default()
+    };
+    if scene == Scene::Zoo {
+        rinch::setup_theme_css(&theme);
+    }
+    let app = App::new(move |scope| {
+        let root = crate::scenes::build(scene, scope);
+        drive(scene, renderer.clone(), period);
+        root
+    })
+    .title("mem-probe")
+    .size(1280, 800);
+    let app = if scene == Scene::Zoo {
+        app.theme(theme)
+    } else {
+        app
+    };
+    app.run();
+}
+
+/// Ticks every `period` ms: settles, then samples and steps.
+fn drive(scene: Scene, renderer: String, period: u32) {
+    let tick = Cell::new(0usize);
+    let print = move |step: &str, s: &Sample| {
+        println!(
+            "{{\"scene\":\"{}\",\"renderer\":\"{renderer}\",\"step\":\"{step}\",{}}}",
+            scene.name(),
+            s.json()
+        );
+    };
+    // The interval runs until the probe exits.
+    let _ = set_interval(period, move || {
+        let t = tick.get();
+        tick.set(t + 1);
+        if t < SETTLE_TICKS {
+            return;
+        }
+        let i = t - SETTLE_TICKS;
+        let sample = Sample::now();
+        Sample::reset_peaks();
+        // The sample a tick after a step shows that step; one more tick
+        // after the last ("after") catches work a step finishes late, such
+        // as a resize whose configure and present land a frame later.
+        if i == 0 {
+            print("settled", &sample);
+        } else if i <= scene.steps() {
+            print(&format!("{}", i - 1), &sample);
+        } else {
+            print("after", &sample);
+        }
+        if i < scene.steps() {
+            crate::scenes::step(scene, i);
+        } else if i > scene.steps() {
+            let trimmed = crate::sample::trim();
+            println!(
+                "{{\"scene\":\"{}\",\"step\":\"trim\",\"rss_freed_by_trim_kb\":{trimmed},{}}}",
+                scene.name(),
+                Sample::now().json()
+            );
+            heap::finish();
+            rinch::exit();
+        }
+    });
+}
+
+fn usage(msg: &str) -> ! {
+    eprintln!("mem-probe: {msg}");
+    eprintln!(
+        "usage: mem-probe [--scene text|images|editor|zoo|resize|gallery|notes] [--period MS]"
+    );
+    std::process::exit(2);
+}
