@@ -2076,7 +2076,7 @@ impl RinchDocument {
                     // Against the viewport as an ICB box is placed: margins
                     // added, `auto` margins sharing what two insets leave
                     // (#1980, #2002). The size is Taffy's: the pre-layout
-                    // bake (`out_of_flow::apply_out_of_flow_size_overrides`)
+                    // bake (`out_of_flow::size::apply_out_of_flow_size_overrides`)
                     // gave an `auto` or `stretch` size the room between two
                     // insets less the margins, and shrank one with fewer to
                     // fit in the viewport (#893); Taffy applied `min-`/`max-`

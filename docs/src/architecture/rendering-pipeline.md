@@ -162,7 +162,7 @@ whenever it sits beside text rather than inside a `Stack`.
 Taffy lays an out-of-flow box out against its **direct parent**. CSS lays a
 `position: absolute` box out against its *containing block*: the padding box of
 the nearest positioned or transformed ancestor, or the viewport when there is
-none. `crates/rinch-dom/src/out_of_flow.rs` closes the gap in two halves.
+none. `crates/rinch-dom/src/out_of_flow/` closes the gap in two halves.
 
 The **size** is baked into the box's Taffy style before the compute, so the
 box's own children — a percentage child, wrapping content — are laid out inside

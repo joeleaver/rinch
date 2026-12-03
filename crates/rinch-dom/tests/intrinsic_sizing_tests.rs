@@ -5,7 +5,7 @@
 //! and rinch resolves the keyword itself on the two kinds of box Taffy cannot
 //! see it on — an atomic inline, which rinch computes as a Taffy *root*
 //! (`ifc.rs`, `resolve_root_width_keyword`), and an out-of-flow box whose
-//! containing block is the viewport (`out_of_flow.rs`, `stretch` only).
+//! containing block is the viewport (`out_of_flow/size.rs`, `stretch` only).
 //! `intrinsic_sizing_twin_tests.rs` is the Chrome 153 twin for all of that.
 //!
 //! This file keeps what the twin does not cover:
