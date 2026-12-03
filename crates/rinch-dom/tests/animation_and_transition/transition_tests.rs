@@ -439,6 +439,7 @@ fn animated_colour(
 ) -> Option<peniko::Color> {
     let anim = doc
         .tree
+        .animations
         .active_animations
         .get(&div.0)
         .and_then(|anims| anims.first())
@@ -527,7 +528,7 @@ fn transitioning_div(css: &str) -> (rinch_dom::RinchDocument, rinch_core::dom::N
     doc.set_attribute(div, "class", "slider");
     doc.append_child(body, div);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, div)
 }
@@ -544,6 +545,7 @@ fn start_transform_transition(
     doc.set_attribute(div, "class", class);
     doc.resolve_layout(800.0, 600.0);
     doc.tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&TransitionProperty::Transform))
@@ -699,7 +701,7 @@ fn an_animation_that_ignores_transform_keeps_the_base_percentage_translate() {
     doc.set_attribute(div, "class", "centred");
     doc.append_child(body, div);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
 
     // Centred on `left: 300px`: 300 − 100.
@@ -737,6 +739,7 @@ fn animated_value(
 ) -> Option<AnimatableValue> {
     let anim = doc
         .tree
+        .animations
         .active_animations
         .get(&div.0)
         .and_then(|anims| anims.first())
@@ -1101,6 +1104,7 @@ fn keyframes_values_needing_more_than_a_font_size_are_declined() {
         // not registered — which is also "no value for width".
         let width = doc
             .tree
+            .animations
             .active_animations
             .get(&div.0)
             .and_then(|anims| anims.first())
@@ -1122,7 +1126,7 @@ fn keyframes_values_needing_more_than_a_font_size_are_declined() {
 /// the computed style** (#489).
 ///
 /// `RinchDocument::tick_transitions` rebuilds the Taffy style from the
-/// interpolated values, but it used to leave `tree.layout_dirty` alone — and
+/// interpolated values, but it used to leave `tree.invalidation.layout_dirty` alone — and
 /// `resolve_layout` early-returns on `!layout_dirty`. So the *end* value of a
 /// `width` transition landed in `computed_style` and in the Taffy style and
 /// then sat there: the node kept whatever box the last relayout that happened
@@ -1155,6 +1159,7 @@ fn a_finished_width_transition_reaches_the_layout() {
     // animation clock, pinned here (#2267).
     let running = doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&div.0)
         .expect("the class change should have started a width transition");
@@ -1196,7 +1201,7 @@ fn animated_width_div(css: &str) -> (rinch_dom::RinchDocument, rinch_core::dom::
 
 /// The **animation** half of [`a_finished_width_transition_reaches_the_layout`]
 /// (#489). `tick_animations` is the second `taffy.set_style` site that used to
-/// leave `tree.layout_dirty` alone, and it needs its own pin: a fix applied to
+/// leave `tree.invalidation.layout_dirty` alone, and it needs its own pin: a fix applied to
 /// only one of the two sites passes the transition test and fails this one.
 ///
 /// `forwards` is what makes the end state observable — without a fill mode the
@@ -1226,6 +1231,7 @@ fn a_finished_width_animation_reaches_the_layout() {
     // clock (#2267).
     for anim in doc
         .tree
+        .animations
         .active_animations
         .get_mut(&div.0)
         .expect("the first layout should have started the animation")
@@ -1262,7 +1268,7 @@ fn texted_div(css: &str, class: &str) -> (rinch_dom::RinchDocument, rinch_core::
     doc.append_child(div, text);
     doc.append_child(body, div);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, div)
 }
@@ -1303,6 +1309,7 @@ fn a_finished_font_size_transition_reaches_the_inline_layout() {
     doc.resolve_layout(800.0, 600.0);
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&div.0)
         .expect("the class change should have started a font-size transition")
@@ -1350,6 +1357,7 @@ fn width_transition(
     id: rinch_core::dom::NodeId,
 ) -> Option<&ActiveTransition> {
     doc.tree
+        .animations
         .active_transitions
         .get(&id.0)
         .and_then(|m| m.get(&TransitionProperty::Width))
@@ -1365,6 +1373,7 @@ fn backdate_width_transition(
 ) -> f64 {
     let t = doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&id.0)
         .and_then(|m| m.get_mut(&TransitionProperty::Width))

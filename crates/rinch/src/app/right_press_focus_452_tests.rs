@@ -164,7 +164,13 @@ fn mount(item_contextmenu: bool) -> Fixture {
 }
 
 fn dom_focus(app: &RinchApp) -> Option<u64> {
-    app.doc.as_ref().unwrap().borrow().tree.focused_node
+    app.doc
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .tree
+        .interaction
+        .focused_node
 }
 
 /// The issue's repro: a right press on the nested item hands it the keyboard
@@ -288,7 +294,15 @@ fn a_right_press_does_not_set_active() {
     let mut f = mount(false);
 
     down(&mut f.app, f.item, MouseButton::Right);
-    let active = f.app.doc.as_ref().unwrap().borrow().tree.active_node;
+    let active = f
+        .app
+        .doc
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .tree
+        .interaction
+        .active_node;
     assert_eq!(active, None, "a right press is not :active");
     assert_eq!(f.app.focus_target, FocusTarget::Node(f.item));
 
@@ -303,7 +317,15 @@ fn a_right_press_does_not_set_active() {
         },
     );
     down(&mut f.app, f.item, MouseButton::Left);
-    let active = f.app.doc.as_ref().unwrap().borrow().tree.active_node;
+    let active = f
+        .app
+        .doc
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .tree
+        .interaction
+        .active_node;
     assert!(active.is_some(), "a left press is :active");
 }
 

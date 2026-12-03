@@ -7,7 +7,7 @@
 //! computes, and a re-shape of the box's text — after **every** root compute,
 //! whatever had moved: a `max-width: 100%` pill on each of 430 grid cards was
 //! 860 `inline_block_computes` on a layout that changed nothing in the grid.
-//! It is now recorded (`NodeTree::percent_inline_cb_width`) at the width it
+//! It is now recorded (`AtomicInlineCaches::percent_inline_cb_width`) at the width it
 //! was resolved against, as the `fit-content`/`stretch` boxes have been since
 //! #1281, and skipped while that width stands. The record is dropped by every
 //! measure of the box as `auto` — a change inside it or to its own style, a

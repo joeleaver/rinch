@@ -77,10 +77,10 @@ fn animated_with(base: &str, keyframes: &str, timing: &str) -> (RinchDocument, N
         &format!("{base}; animation: k 1000ms {timing}"),
     );
     doc.append_child(c, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        doc.tree.active_animations.contains_key(&div.0),
+        doc.tree.animations.active_animations.contains_key(&div.0),
         "positive control: the animation must be running after the first layout"
     );
     (doc, div)
@@ -94,7 +94,13 @@ fn animated_with(base: &str, keyframes: &str, timing: &str) -> (RinchDocument, N
 /// `ms` before it samples exactly `ms`.
 fn layout_at(doc: &mut RinchDocument, div: NodeId, ms: f64) -> (f32, f32) {
     let now = doc.animation_now_ms();
-    for anim in doc.tree.active_animations.get_mut(&div.0).unwrap() {
+    for anim in doc
+        .tree
+        .animations
+        .active_animations
+        .get_mut(&div.0)
+        .unwrap()
+    {
         anim.start_time_ms = now - ms;
     }
     doc.tick_animations();
@@ -110,7 +116,7 @@ fn sample(
     ms: f64,
     property: TransitionProperty,
 ) -> Option<AnimatableValue> {
-    let anim = &doc.tree.active_animations[&div.0][0];
+    let anim = &doc.tree.animations.active_animations[&div.0][0];
     let AnimationResult::Values(values) = anim.values_at(anim.start_time_ms + ms) else {
         panic!("a running animation yields values");
     };
@@ -348,7 +354,7 @@ fn a_transform_only_animation_carries_no_layout_property() {
         "width: 100px; padding-left: 10px; margin-left: 10px",
         "to { transform: rotate(360deg); }",
     );
-    let anim = &doc.tree.active_animations[&div.0][0];
+    let anim = &doc.tree.animations.active_animations[&div.0][0];
     let AnimationResult::Values(values) = anim.values_at(anim.start_time_ms + 500.0) else {
         panic!("a running animation yields values");
     };

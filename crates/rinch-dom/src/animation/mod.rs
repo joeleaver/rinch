@@ -464,10 +464,10 @@ pub(crate) fn rebase_node_stops(
 /// node, and every later tick re-applies it the same quiet way — see
 /// [`ActiveAnimation::settled`]. **A finished one without a fill is kept too**
 /// (#783), as a settled marker with no sample: the tick that finishes it
-/// pushes its node onto [`NodeTree::ended_animations`], which
+/// pushes its node onto [`Animations::ended_animations`](crate::Animations::ended_animations), which
 /// `RinchDocument::tick_animations` turns into a restyle of the node so its
 /// cascaded values replace the last sample, and moves the entry to
-/// [`NodeTree::finished_animations`], which no tick walks. A caller of this
+/// [`Animations::finished_animations`](crate::Animations::finished_animations), which no tick walks. A caller of this
 /// function alone owns that restyle.
 pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     // The twin of `tick_transitions`' (#777, #787).
@@ -475,19 +475,19 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     if !cascade_nodes.is_empty() {
         // A style change is owed: a host that skips a clean frame
         // (`RinchApp::resolve_and_repaint`) must still run the cascade.
-        tree.styles_dirty = true;
-        tree.animated_recascade.extend(cascade_nodes);
+        tree.invalidation.styles_dirty = true;
+        tree.animations.animated_recascade.extend(cascade_nodes);
     }
-    let node_ids: Vec<RawNodeId> = tree.active_animations.keys().copied().collect();
+    let node_ids: Vec<RawNodeId> = tree.animations.active_animations.keys().copied().collect();
     let mut any_active = false;
 
     for node_id in node_ids {
         if !tree.nodes.contains(node_id) {
-            tree.active_animations.remove(&node_id);
+            tree.animations.active_animations.remove(&node_id);
             continue;
         }
 
-        let mut animations = match tree.active_animations.get(&node_id) {
+        let mut animations = match tree.animations.active_animations.get(&node_id) {
             Some(a) => a.clone(),
             None => continue,
         };
@@ -607,12 +607,13 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
         }
 
         if !ended.is_empty() {
-            tree.finished_animations
+            tree.animations
+                .finished_animations
                 .entry(node_id)
                 .or_default()
                 .extend(ended);
-            if !tree.ended_animations.contains(&node_id) {
-                tree.ended_animations.push(node_id);
+            if !tree.animations.ended_animations.contains(&node_id) {
+                tree.animations.ended_animations.push(node_id);
             }
         }
 
@@ -634,20 +635,22 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
         // Mark dirty
         if needs_paint {
             tree.nodes[node_id].dirty.insert(DirtyFlags::PAINT);
-            tree.paint_dirty_nodes.push(node_id);
+            tree.damage.paint_dirty_nodes.push(node_id);
         }
         if needs_layout {
             tree.nodes[node_id]
                 .dirty
                 .insert(DirtyFlags::LAYOUT | DirtyFlags::PAINT);
-            tree.dirty_nodes.insert(node_id);
+            tree.invalidation.dirty_nodes.insert(node_id);
         }
 
         // Update or remove
         if kept_animations.is_empty() {
-            tree.active_animations.remove(&node_id);
+            tree.animations.active_animations.remove(&node_id);
         } else {
-            tree.active_animations.insert(node_id, kept_animations);
+            tree.animations
+                .active_animations
+                .insert(node_id, kept_animations);
         }
     }
 

@@ -253,12 +253,12 @@ fn the_layout_clamp_lands_on_the_grid_and_stays() {
         on_grid(top, scale) && (top - 80.8).abs() < 1e-9,
         "got {top}"
     );
-    doc.tree.pending_scroll_clamps.clear();
+    doc.tree.scroll.pending_scroll_clamps.clear();
     doc.resolve_layout(VW + 1.0, VH);
     assert!(
-        doc.tree.pending_scroll_clamps.is_empty(),
+        doc.tree.scroll.pending_scroll_clamps.is_empty(),
         "a clamped offset was clamped again: {:?}",
-        doc.tree.pending_scroll_clamps
+        doc.tree.scroll.pending_scroll_clamps
     );
     assert_eq!(doc.scroll_top(c), top);
 }

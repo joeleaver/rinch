@@ -405,7 +405,7 @@ painter drew faux italics upright.
   for it: `paint::text::WeightSynthesisOff` gives an IFC's bytes that are under
   `none` (`for_ifc`, from `text_ranges` and each range's element, skipped with
   no walk until some element has computed `none`, the sticky
-  `NodeTree::font_synthesis_weight_off`), and `draw_text` draws those glyphs
+  `PaintFeatures::font_synthesis_weight_off`), and `draw_text` draws those glyphs
   with `GlyphSynthesis::embolden` 0, splitting a run glyph by glyph as a
   recolour does. A form control's text, a `contenteditable` field, a
   `<select>`, an image's alt text and an ellipsis cut's "…" take their element's
@@ -427,7 +427,7 @@ painter drew faux italics upright.
   amounts with and without darkening and under
   `scale(2)` and a rotation; the software painter's under `scale(2)` on and off
   the grid; blurred and hard shadows; both painters' atlas keys),
-  `glyph_atlas::tests::synthesis_is_in_the_key`,
+  `glyph_atlas::tests::keys::synthesis_is_in_the_key`,
   `text_shadow::call_hasher_synthesis_tests`, the kept-outline parity cases
   with faux bold and skew, and `crates/rinch/tests/gpu_faux_bold_2296.rs` (GPU
   atlas against the software painter; Vello's outlines at 48px with the atlas
@@ -668,7 +668,7 @@ phantom bar). css-overflow-3 gives it to the **nearest scroll container at or
 above its containing block** (Chrome 156: a scroller between the box and its
 containing block gets nothing, one above the first gets nothing, a
 non-scrolling box between passes it up transformed). The layout read-back
-lists every laid-out absolute box with its kind (`NodeTree::overflow_absolutes`,
+lists every laid-out absolute box with its kind (`OutOfFlowState::overflow_absolutes`,
 one push), and the container each belongs to is `out_of_flow::overflow_scroller`'s:
 from the
 containing block — the layout parent, an ancestor further up, or for a
@@ -721,7 +721,7 @@ is collapsed by block virtualization (`estimated_height`: its estimate stands
 for its content); a fixed box, and an absolute one contained above the
 scroller, count nothing; a transformed box is listed and measured where it is
 drawn on each read. **Cost:** the walk is the subtree, so it is kept per
-container (`NodeTree::deep_overflow`, `scrollbar::DeepOverflow` in
+container (`OutOfFlowState::deep_overflow`, `scrollbar::DeepOverflow` in
 `paint/scrollbar/deep_memo.rs`; the walk is `deep_walk.rs`) with a
 `WalkSnap` of every box it met: everything the walk reads of it — its box,
 the offset `box_origin` adds to it for an atomic inline, its own **content
@@ -858,13 +858,13 @@ or the old thumb's length. It was reachable with a narrow in-flow row before
 #770; #770 made it reachable from every absolute box on a page (the split
 runtime's random sequence moved a 200px bar to `left: 210px` in a 400px page,
 and the partial frame drew no page bar where the full frame did — batch
-#2062). Now `NodeTree::painted_bars` holds each scroll container's
+#2062). Now `PaintDamage::painted_bars` holds each scroll container's
 `Scrollbars` (scale 1) as the last paint consumed it, and
 `paint::bar_watch_scrollers` names the containers to check: every scroll
 container that is an ancestor of a paint-dirty node whose **geometry** may
 have moved (never painted, `prev_layout != layout`, its unrounded Taffy rect changed (#2116), its `position` changed, or
 a transform on it now or when painted) or of a parent a subtree left
-(`NodeTree::bar_check_parents`, pushed by `mark_subtree_paint_dirty` for the
+(`PaintDamage::bar_check_parents`, pushed by `mark_subtree_paint_dirty` for the
 subtree's root), and every dirty container itself. Any container whose range
 a box reaches is its ancestor (an absolute box's is at or above its
 containing block). A dirty node whose geometry held — a colour, a caret blink
@@ -977,7 +977,7 @@ page), `rinch/src/app/rtl_scroll_2546_tests.rs` (wheel, bar, reveal,
 **Cost.** Only the in-flow boxes' margin boxes are read unrounded (the walk
 keeps them apart from its other contributions, `Measured::flow`), and that
 walk is memoized per container (`scrollbar::ExactFlow`) keyed on
-`NodeTree::layout_epoch` — moved by a layout pass, a text-only IFC rebuild,
+`Invalidation::layout_epoch` — moved by a layout pass, a text-only IFC rebuild,
 `out_of_flow::replace_all` and a subtree's removal, and deliberately not by a
 paint-only restyle or a scroll (`HitCache::shape_generation` moves on every
 paint-dirty push, so a hover frame walked every row unrounded: +3.8% on
@@ -1349,7 +1349,7 @@ the `#[ignore]`d `gpu_*` test, on Vello.
 
 - **The raster's size** is the part that can show, grown by the reach: `opacity_layer_bounds` of the box (which grows a filtered box by its reach, `layer_bounds::Walk::node`), intersected with the visible part (damage bounds, open clips, window cull), grown by the largest side of the device reach and cut to the content. Past 16M pixels the box is painted unfiltered. The device reach is `device_outsets` (the boxes' exact reach, `blur_reach`); the CSS one, for damage, is `list_outsets` (3σ + 1 per blur).
 - **The cull inside the raster** (`CullScope`): `DIRTY_REGION`, the `VIEWPORT` target and cull, and the top of `CLIP_CULL` are grown by the reach for as long as the raster is painted and put back after, because a pixel outside them is blurred into them. Every cull that reads them — the node prune, the clip elision, the blurred `text-shadow`'s mask crop, and #2314's per-line text cull (`visible_paint_rect`) — sees the grown rects inside the filter, so a line or a node whose ink misses the visible area but whose blur reaches it is drawn. `paints_nothing_within` answers `false` for a filtered box: its subtree's spread is not measured there, and the raster's own test decides.
-- **Damage.** `own_ink_outsets` includes the list's reach, so the box's own rect and the paint cull's `ink_rect` cover it. A paint-dirty box with such a filter, now or as painted (`PaintedState::filter_reach`), damages its subtree's extent (`opacity_layer_bounds`, which includes the new reach) grown by the old reach, as a moved layer does: a filter change spreads every overflowing child's pixels. A change inside a filtered box is grown, with the clip it is cut to, by `filter::ancestor_reach` (the largest side of each filtered ancestor's reach, scaled by its transform, summed), and so is a removed node's recorded rect (`dom_impl`'s removal path). The ancestor walk runs only once some element has had such a filter (`NodeTree::raster_filters`, sticky). Pins: `crates/rinch-dom/tests/paint_and_effects/filter_blur_2719_tests.rs` (partial repaints byte-compared with full ones).
+- **Damage.** `own_ink_outsets` includes the list's reach, so the box's own rect and the paint cull's `ink_rect` cover it. A paint-dirty box with such a filter, now or as painted (`PaintedState::filter_reach`), damages its subtree's extent (`opacity_layer_bounds`, which includes the new reach) grown by the old reach, as a moved layer does: a filter change spreads every overflowing child's pixels. A change inside a filtered box is grown, with the clip it is cut to, by `filter::ancestor_reach` (the largest side of each filtered ancestor's reach, scaled by its transform, summed), and so is a removed node's recorded rect (`dom_impl`'s removal path). The ancestor walk runs only once some element has had such a filter (`PaintFeatures::raster_filters`, sticky). Pins: `crates/rinch-dom/tests/paint_and_effects/filter_blur_2719_tests.rs` (partial repaints byte-compared with full ones).
 - **Stacking and containing blocks.** Any non-`none` filter (`ComputedStyle::has_filter`, cached in `Node::filter_creates_stacking_context`) is a stacking context and an absolute and fixed containing block (`establishes_abs_containing_block`, `establishes_fixed_containing_block`); `was_abs_containing_block` is captured before the cascade writes that bit, so a filter flip re-syncs the absolute descendants. It used to be four colour scalars, which missed `brightness(1)` and a `blur()`-only list.
 - **The kept raster** (#2719 review; `paint/raster_cache.rs`). `Node::raster_cache` holds the last raster (`RasterImage`, a shared blob, so Vello keeps its atlas entry and uploads nothing on a hit) with a `CacheKey`: the raster's device rect, the box's painted origin, its transform, the scale, its size, the list and whether it is shadows-only. A paint with the same key draws it (`filter_cache_hits`). **Invalidation runs where the change lists are drained**: `raster_cache::invalidate` at the start of `NodeTree::consume_paint_dirty`, which every shell path (`build_scene_with`, the desktop `frame_damage`) calls *before* it paints, and again at the start of `paint_document` for a caller that paints first. `note_fonts_registered` (a late registration, a system-font refresh) drops every kept raster (`raster_cache::clear_all`): text in one may now shape with another face, and the embed path pushes no node for it. It clears the filter raster of every paint-dirty node and its ancestors, everything on a whole-document restyle, and both rasters of a box that has no box (`display: none`). Ids are looked up with `NodeTree::get`, never `get_live`: the holder list and `paint_dirty_nodes` outlive freed nodes. All kept images of one document may hold `BUDGET_BYTES` (48 MiB; the budget is per `NodeTree`, so each window has its own), least recently drawn evicted first (`raster_serial`) — filtered content needing more than that on screen thrashes, re-rasterising every full repaint — and `raster_cache::sweep`, at the end of a windowed `paint_document`, drops the rasters of boxes more than one window away. A miss rasterises all that shows (clips and window, not the damage) and keeps it, unless a partial repaint shows less than a quarter of that (`KEEP_RATIO`): then it rasterises the damage grown by the reach and keeps nothing. Pins: `tests/paint_and_effects/filter_kept_raster_2719_tests.rs` (the review's probes in the shell's order, freed slots, a late font and image load, the budget, the sweep) and `crates/rinch/src/app/kept_raster_2719_tests.rs` (through `RinchApp`: `build_scene` and a desktop frame).
 - **Not applied:** a `filter` on `<html>` (paint starts at the body), and a `url()` filter (the servo build does not parse one, so it is not even a stacking context).
@@ -1357,10 +1357,10 @@ the `#[ignore]`d `gpu_*` test, on Vello.
 
 ### `backdrop-filter` (#2719)
 
-`paint/backdrop.rs`. No painter reads back what it drew (the GPU painter only encodes), so an element's backdrop is **painted again**. While some element has a `backdrop-filter` that changes something (`ComputedStyle::has_backdrop_effect`, flagged sticky in `NodeTree::backdrop_filters`; a list of identity functions, such as the component library's default `blur(0)` on `Modal`, turns nothing on), `paint_node` pushes a `RootGuard` for each backdrop root it enters (`backdrop::is_root`: any `filter` or `backdrop-filter` — both in `Node::has_filter` — an `opacity` below 1, a `mask-image`) and `paint_document` pushes the body. `paint_node_unmasked` calls `backdrop::draw` right after the box's opacity layer opens: it takes the innermost root that is not the element itself, sets `STOP` to the element, `BARE` to the root, `DIRTY_REGION` to the region and a fresh `CLIP_CULL` (`Repaint`, restored on drop), and paints the root through `paint_node` into a `TinySkiaPainter` behind `filter::Shifted`. A bare root skips its raster filter, its mask and its own opacity (`filter::own_opacity`) and its own backdrop; `paint_node` returns at once for the element (`backdrop::stop_here`) and for everything after it, and a box's scrollbars and filter overlays, drawn after its children, are skipped once stopped. The region is the part of the element's box that shows (damage, clips, window), grown by the filter's reach and cut to the box; the list is applied with `filter::Edge::Mirror` (Chrome reads nothing past the box and mirrors its edges, measured), the result cut to what shows and composited through the rounded border box, before the background.
+`paint/backdrop.rs`. No painter reads back what it drew (the GPU painter only encodes), so an element's backdrop is **painted again**. While some element has a `backdrop-filter` that changes something (`ComputedStyle::has_backdrop_effect`, flagged sticky in `PaintFeatures::backdrop_filters`; a list of identity functions, such as the component library's default `blur(0)` on `Modal`, turns nothing on), `paint_node` pushes a `RootGuard` for each backdrop root it enters (`backdrop::is_root`: any `filter` or `backdrop-filter` — both in `Node::has_filter` — an `opacity` below 1, a `mask-image`) and `paint_document` pushes the body. `paint_node_unmasked` calls `backdrop::draw` right after the box's opacity layer opens: it takes the innermost root that is not the element itself, sets `STOP` to the element, `BARE` to the root, `DIRTY_REGION` to the region and a fresh `CLIP_CULL` (`Repaint`, restored on drop), and paints the root through `paint_node` into a `TinySkiaPainter` behind `filter::Shifted`. A bare root skips its raster filter, its mask and its own opacity (`filter::own_opacity`) and its own backdrop; `paint_node` returns at once for the element (`backdrop::stop_here`) and for everything after it, and a box's scrollbars and filter overlays, drawn after its children, are skipped once stopped. The region is the part of the element's box that shows (damage, clips, window), grown by the filter's reach and cut to the box; the list is applied with `filter::Edge::Mirror` (Chrome reads nothing past the box and mirrors its edges, measured), the result cut to what shows and composited through the rounded border box, before the background.
 
 - **The kept backdrop** (#2719 review). The filtered, cropped backdrop is kept in `Node::raster_cache` (`raster_cache::Kind::Backdrop`), keyed on the part of the box that shows, the root and its origin, the element's transform, size, list and the scale (`backdrop_cache_hits`). `backdrop::invalidate`, run by `raster_cache::invalidate` where the change lists are drained, measures each change as damage does (`compute_damage_attributed` at 1x on an unbounded surface: the box grown by its own ink — shadows, outlines, text past the box — and by the reach of the filters above it, now and as painted, and removed nodes' rects) and clears a kept backdrop when such a rect, grown by the element's reach, meets the element's box, unless the change is inside the element or painted after it (`paints_after`: a later sibling of the element's stacking-context ancestor that is itself a stacking context at a `z-index` no lower — a positioned box that is not one lets a negatively z-indexed descendant paint first). A damage that cannot be bounded clears them all, and so does a whole-document restyle; a backdrop element with no box drops its backdrop (`raster_cache::invalidate`). A modal panel scrolling over its blurred overlay keeps the overlay's backdrop. Any restyle currently marks every text node paint-dirty (#2734), so a backdrop over text is repainted on every restyle anywhere. Pins: `tests/paint_and_effects/backdrop_kept_raster_2719_tests.rs`.
-- **Damage:** `backdrop::grow_damage`, at the end of `compute_damage_impl`, adds for each element in `NodeTree::backdrop_nodes` every damage rect that meets its box, grown by its reach and cut to the box (one pass).
+- **Damage:** `backdrop::grow_damage`, at the end of `compute_damage_impl`, adds for each element in `PaintDamage::backdrop_nodes` every damage rect that meets its box, grown by its reach and cut to the box (one pass).
 - **Nesting:** a backdrop element painted inside another's second paint paints its own (`DEPTH`, at most `MAX_DEPTH` = 4 deep). The cost of `n` backdrop elements in one root is up to `n` second paints each.
 - **Not in a backdrop:** `draw_gpu_image` content, and what the embed host draws under the overlay. Counters: `backdrop_rasters`, `backdrop_raster_pixels`.
 - **Measured against Chrome 157** (`tests/paint_and_effects/backdrop_filter_2719_tests.rs`): within 4 levels inside the box; along the edges of a box in an `opacity` group Chrome reads one pixel past the box (the 1px row directly above it bleeds in, up to 18 levels at 1x); the exact rule is still open.
@@ -1383,6 +1383,21 @@ in the `embed` build without it). Stage 2 of the text-antialiasing plan in
   assumes and as Chrome draws text: so on the GPU too a line's glyphs now sit
   on whole rows (Vello's outlines were placed at the exact fractional
   baseline), the same rows as the software painter's.
+- **Font identity.** The blob id names a face only while the file keeps one
+  blob. parley prunes each context's source cache on every layout it starts,
+  and a file no layout asked for in 128 builds left it and came back as a new
+  blob, so the atlas rasterised the face again in a new run (ui-zoo's sections
+  over and over: ~85 runs a round, `docs/internals/memory.md` "The glyph
+  atlas"). Every font context now shares one fontique source cache in shared
+  mode (`fonts::shared_source_cache`), which hands a file back as the blob it
+  already loaded while anything holds it, and each run holds its font's blob,
+  so the face keeps its id for as long as the atlas has masks for it.
+  That hold must not keep an app's own bytes alive past the app (#2101): the
+  thread's atlas outlives any one app, so when an app's font list is dropped
+  (`font::registry::AppFontList`) each owned face goes through
+  `rinch_dom::fonts::release_font_bytes`, which drops the runs drawn in those
+  bytes (`GlyphAtlas::forget_font_bytes`, matched by address, since every font
+  context wraps them in a blob of its own). `'static` faces keep their masks.
 - **Transforms.** `atlas_scale` admits a transform with no rotation or skew and
   the same positive scale on both axes: the glyph is rasterised at `font_size ×
   scale` (so a HiDPI factor or a CSS `scale()` stays crisp) and its origin
@@ -1910,7 +1925,7 @@ Known difference: a link holding an image and text is one rectangle round
 the line's content area, where Chrome's ring is stepped (the text's own
 font box beside the taller image), the fragment-height difference
 "What an inline element's fragment holds" describes. Nothing is looked for until some inline element has
-computed an outline (`NodeTree::inline_outlines`, set by the cascade, sticky).
+computed an outline (`PaintFeatures::inline_outlines`, set by the cascade, sticky).
 
 Measured in Chrome 158 (`rinch-dom/tests/inline_formatting/inline_outline_2973_tests.rs`): a
 fragment whose band meets no other's is outlined alone, as a box (any style,
@@ -1938,7 +1953,7 @@ Both painters, through the `Painter` trait alone (no new trait method):
   `paint-order`), per element, looked up by byte as a recolour is
   (`LiveColours`). `PaintText::set_effects` carries it to every pass;
   `TextEffects::for_ifc` is `None`, with no walk, until some element has
-  computed one (`NodeTree::text_paint_effects`, sticky), so plain text draws
+  computed one (`PaintFeatures::text_paint_effects`, sticky), so plain text draws
   as before. `draw_text` splits a glyph run where the style changes and
   `draw_painted_glyphs` draws the fill (`draw_glyphs`, the atlas as ever; none
   for a transparent fill) and then the stroke: the glyphs' outlines from
@@ -1971,7 +1986,7 @@ Both painters, through the `Painter` trait alone (no new trait method):
   `paint::text_stroke_reach`, in `own_ink_outsets` (an element's own and
   inherited stroke, measured from the border box like a `text-shadow`), in
   `ink_outsets_in` for an IFC root's members (an inline element whose stroke
-  reaches further than its parent's sets `NodeTree::inline_text_shadows`, so
+  reaches further than its parent's sets `PaintFeatures::inline_text_shadows`, so
   its root's members are walked) and past glyphs drawn beyond the box, and in
   the line cull (#2314, `TextEffects::stroke_reach` added to a line's ink),
   and in `layer_bounds`' walk (`inline_extent` for the root and its members,

@@ -574,7 +574,7 @@ const MAX_PATTERN_TILE_PX: f64 = 4.0 * 1024.0 * 1024.0;
 #[cfg(feature = "software-renderer")]
 /// Rasterised tiles, keyed by what decides their pixels: the image (the
 /// gradient's angle and stops, or the url and the decoded image's identity)
-/// and the raster size. One per document (`NodeTree::background_tiles`), so it
+/// and the raster size. One per document (`PaintDamage::background_tiles`), so it
 /// goes with the document (#1157).
 ///
 /// Bounded by [`TILE_CACHE_BUDGET`] bytes. A new tile that would pass it evicts
@@ -1049,7 +1049,7 @@ fn pattern_source(
         }
         (hasher.finish(), w + 2 * px, h + 2 * py)
     };
-    let cached = tree.background_tiles.borrow_mut().get(&key);
+    let cached = tree.damage.background_tiles.borrow_mut().get(&key);
     let pixels = match cached {
         Some(blob) => {
             tree.perf.bump(Counter::BackgroundTileCacheHits);
@@ -1116,7 +1116,10 @@ fn pattern_source(
                 pad_edges(premultiplied, w, h, pad)
             });
             if crate::image_minify::refusals() == refused {
-                tree.background_tiles.borrow_mut().insert(key, blob.clone());
+                tree.damage
+                    .background_tiles
+                    .borrow_mut()
+                    .insert(key, blob.clone());
             }
             blob
         }

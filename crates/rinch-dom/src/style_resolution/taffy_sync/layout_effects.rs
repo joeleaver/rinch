@@ -76,7 +76,7 @@ impl RinchDocument {
                 // (#2408), which their read-back places: a compute.
                 _ if self.tree.nodes[node_id].is_split_inline() => {
                     self.invalidate_text_layout_for_node(node_id, false);
-                    self.tree.layout_dirty = true;
+                    self.tree.invalidation.layout_dirty = true;
                 }
                 Some(root)
                     if self
@@ -85,7 +85,7 @@ impl RinchDocument {
                         .get_live(root)
                         .is_some_and(|r| r.text_layout.is_some()) =>
                 {
-                    self.tree.relative_offset_roots.insert(root);
+                    self.tree.invalidation.relative_offset_roots.insert(root);
                 }
                 _ => self.invalidate_text_layout_for_node(node_id, false),
             }
@@ -114,7 +114,7 @@ impl RinchDocument {
         // must still take the cheap path, which is what the early return in
         // `resolve_layout` exists for.
         if measured_size_stale || animated_text_measure {
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 
@@ -216,7 +216,7 @@ impl RinchDocument {
         if old_display_mode != display_mode {
             self.tree
                 .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
 
         // Whether an absolute descendant resolves against the initial
@@ -272,7 +272,7 @@ impl RinchDocument {
         {
             self.tree
                 .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 }

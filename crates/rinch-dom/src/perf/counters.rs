@@ -253,7 +253,7 @@ define_counters! {
     /// ...a whole-document restyle (`recompute_all_styles_full`: a theme or
     /// dark-mode change), which re-derives every node's display.
     IfcFullTheme = "ifc_full_theme",
-    /// ...`NodeTree::ifc_dirty` was written directly, with no reason and no
+    /// ...`IfcState::ifc_dirty` was written directly, with no reason and no
     /// seed — a test forcing a pass, or a structural change nobody scoped.
     IfcFullUnattributed = "ifc_full_unattributed",
     /// ...of which were **scoped** (`crate::ifc_scope`): only the formatting
@@ -264,6 +264,16 @@ define_counters! {
     /// Nodes in those containers' scope: the containers, every node of their
     /// inline/`display: contents` region, and the boxes directly under it.
     IfcScopeNodes = "ifc_scope_nodes",
+    /// Taffy leaves a structural pass made for text nodes that may be laid
+    /// out by Taffy: a flex or grid item's text, hidden text, and text in or
+    /// after a `display: contents` wrapper holding a block
+    /// (`text_leaf.rs`). Text inside an inline formatting context has none.
+    TextLeavesMade = "text_leaves_made",
+    /// Text nodes' Taffy leaves the marking pass freed because it made the
+    /// text IFC content: a flex item's text whose container became a block,
+    /// or a leaf `text_leaf::may_be_taffy_box` made for text an IFC claimed
+    /// in the same pass.
+    TextLeavesFreed = "text_leaves_freed",
     /// Root Taffy computes (`run_taffy_compute`). Mirrors
     /// `NodeTree::taffy_computes`.
     TaffyRootComputes = "taffy_root_computes",

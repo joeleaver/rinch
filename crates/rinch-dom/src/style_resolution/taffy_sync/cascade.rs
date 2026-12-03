@@ -52,7 +52,7 @@ impl RinchDocument {
                     let mut st = old.clone();
                     st.display = taffy::Display::None;
                     let _ = self.tree.taffy.set_style(t, st);
-                    self.tree.layout_dirty = true;
+                    self.tree.invalidation.layout_dirty = true;
                 }
             }
             return None;
@@ -108,8 +108,10 @@ impl RinchDocument {
             crate::webkit_box::apply(computed_values, &guard, parent, new_style);
             // A clamp whose lines are in its block children is resolved
             // after the lines are built (`resolve_block_line_clamps`).
-            if new_style.line_clamp.is_some() && !self.tree.line_clamp_roots.contains(&node_id) {
-                self.tree.line_clamp_roots.push(node_id);
+            if new_style.line_clamp.is_some()
+                && !self.tree.blocks.line_clamp_roots.contains(&node_id)
+            {
+                self.tree.blocks.line_clamp_roots.push(node_id);
             }
         }
 

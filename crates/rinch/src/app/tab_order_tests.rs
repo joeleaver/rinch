@@ -409,7 +409,13 @@ fn with_no_claim_tab_starts_from_the_doms_focused_node() {
     let (mut app, ids) = mount_stops(&[], MARKUP, false);
     for (shift, expected) in [(false, "D"), (true, "C")] {
         app.set_focus_target(FocusTarget::None);
-        app.doc.as_ref().unwrap().borrow_mut().tree.focused_node = Some(ids["F"]);
+        app.doc
+            .as_ref()
+            .unwrap()
+            .borrow_mut()
+            .tree
+            .interaction
+            .focused_node = Some(ids["F"]);
         assert_eq!(
             focused(&app),
             None,

@@ -103,6 +103,7 @@ fn width_px(doc: &RinchDocument, node: NodeId) -> Option<f32> {
 /// How many transitions are running on a node.
 fn running(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_transitions
         .get(&node.0)
         .map(|m| m.len())
@@ -126,7 +127,7 @@ fn inline_style(doc: &RinchDocument, node: NodeId) -> Option<String> {
 fn harness() -> (Rc<RefCell<RinchDocument>>, RenderScope, NodeHandle) {
     let doc = Rc::new(RefCell::new(RinchDocument::new()));
     doc.borrow_mut().load_css(CSS);
-    doc.borrow_mut().tree.transitions_enabled = true;
+    doc.borrow_mut().tree.animations.transitions_enabled = true;
     let body = doc.borrow().body();
     let dyn_doc: Rc<RefCell<dyn DomDocument>> = doc.clone();
 
@@ -546,7 +547,7 @@ fn a_rerendered_component_subtree_can_still_transition() {
 ///
 /// A transition self-limits — it has a declared duration and dies after it. A
 /// `@keyframes` animation does not, and the desktop shell decides whether to
-/// schedule another frame from whether `tree.active_animations` holds a running
+/// schedule another frame from whether `tree.animations.active_animations` holds a running
 /// (not paused, #763) animation (`rinch/src/app/event_dispatch.rs`), so a `Loader` left running on a removed
 /// node keeps an app rendering at full rate with nothing on screen to show for
 /// it.
@@ -573,7 +574,7 @@ fn a_spinner_in_a_hidden_branch_stops_asking_for_frames() {
          .spin { animation: sp 1000s linear infinite; width: 10px; height: 10px; \
                  font-size: 16px; line-height: 20px; }",
     );
-    doc.borrow_mut().tree.transitions_enabled = true;
+    doc.borrow_mut().tree.animations.transitions_enabled = true;
     let body = doc.borrow().body();
     let dyn_doc: Rc<RefCell<dyn DomDocument>> = doc.clone();
     let mut scope = RenderScope::new(dyn_doc, body);
@@ -595,13 +596,13 @@ fn a_spinner_in_a_hidden_branch_stops_asking_for_frames() {
     );
     doc.borrow_mut().resolve_layout(800.0, 600.0);
     assert!(
-        !doc.borrow().tree.active_animations.is_empty(),
+        !doc.borrow().tree.animations.active_animations.is_empty(),
         "precondition: the shell is being asked for frames"
     );
 
     showing.set(false);
     assert!(
-        doc.borrow().tree.active_animations.is_empty(),
+        doc.borrow().tree.animations.active_animations.is_empty(),
         "hiding the branch must stop the frames — the animation has no duration \
          to expire and nothing else ever clears it"
     );

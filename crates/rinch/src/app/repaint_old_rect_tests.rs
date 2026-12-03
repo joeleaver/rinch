@@ -707,7 +707,7 @@ fn reflow_region_micros(rows: usize, per_row: usize, width: u32) -> (u128, usize
         let t = std::time::Instant::now();
         {
             let d = doc.borrow();
-            dirty = d.tree.paint_dirty_nodes.len();
+            dirty = d.tree.damage.paint_dirty_nodes.len();
             let _ = rinch_dom::paint::compute_dirty_region(&d.tree, 1.0, 600.0, 400.0);
         }
         best = best.min(t.elapsed().as_micros());
@@ -1000,7 +1000,7 @@ mod editor {
             let doc = p.app.doc.as_ref().unwrap();
             let mut d = doc.borrow_mut();
             d.tree.nodes[ed.get()].scroll_offset.1 = 110.0;
-            d.tree.dirty_nodes.insert(ed.get());
+            d.tree.invalidation.dirty_nodes.insert(ed.get());
             d.tree.hit_cache.invalidate();
         }
         about_to_wait(&mut p.app);
@@ -1707,7 +1707,7 @@ mod ifc_root_emptied_by_move_1064 {
         let (mut app, hs) = page("", false);
         assert_clean_after(&mut app, OLD_LINE, |app| {
             hs[2].append_child(&hs[0]);
-            app.doc.as_ref().unwrap().borrow_mut().tree.ifc_dirty = true;
+            app.doc.as_ref().unwrap().borrow_mut().tree.ifc.ifc_dirty = true;
             resolve(app);
             let stats = app.doc.as_ref().unwrap().borrow().tree.perf.frame();
             assert_eq!(stats.get(Counter::IfcFullPasses), 1, "{stats:?}");

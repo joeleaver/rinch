@@ -289,7 +289,7 @@ fn a_descendant_that_escapes_the_boxs_clip_is_repainted() {
 fn transition_start(app: &RinchApp, p: &NodeHandle, prop: TransitionProperty) -> f64 {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    d.tree.active_transitions[&p.node_id().0][&prop].start_time_ms
+    d.tree.animations.active_transitions[&p.node_id().0][&prop].start_time_ms
 }
 
 fn tick_to(app: &mut RinchApp, ms: f64) {
@@ -408,7 +408,7 @@ fn an_animation_that_starts_and_one_that_fills_at_one_repaint_the_descendant() {
         {
             let doc = app.doc.as_ref().unwrap().clone();
             let mut d = doc.borrow_mut();
-            let start = d.tree.active_animations[&p.node_id().0][0].start_time_ms;
+            let start = d.tree.animations.active_animations[&p.node_id().0][0].start_time_ms;
             rinch_dom::animation::tick_animations(&mut d.tree, start + 5000.0);
         }
         app.scene_dirty = true;

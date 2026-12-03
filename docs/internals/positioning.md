@@ -55,15 +55,15 @@ ordinary badges +12% per relayout). An absolute child of its own positioned
 parent — Taffy's own answer — is in no index and no pass on a scroll, and on
 a layout in none unless its width is `auto`/`fit-content` with no inline inset
 (a `top: 100%` dropdown) and its parent is not a grid (#2377): those are in
-`NodeTree::abs_static_fits` and visited once per
+`OutOfFlowState::abs_static_fits` and visited once per
 layout after the lines (#1404; one `abs_boxes_visited` each, no compute when
-nothing moved). `NodeTree::ancestor_absolutes` holds the ancestor-resolved boxes (kept
+nothing moved). `OutOfFlowState::ancestor_absolutes` holds the ancestor-resolved boxes (kept
 by the style sites; `read_layout_results` classifies every absolute box anyway,
 and one it finds the sites missed — a box *between* it and its containing block
 stopped being `display: contents` with no restyle of the absolute one — is
 added and the layout resolved again in the same pass,
 `out_of_flow::note_kind_at_read`); the size check after each compute iterates
-that. `NodeTree::placed_absolutes` holds what the read-back placed this layout
+that. `OutOfFlowState::placed_absolutes` holds what the read-back placed this layout
 (ancestor and ICB boxes); the second placement and a scroll iterate that. The
 counter is `abs_boxes_visited`, one per box per pass: 0 for a document of
 direct-child badges, 2 per layout per ancestor-resolved box (size check,
@@ -146,7 +146,7 @@ jumped back to the viewport on the next layout while the page was scrolled.
 was written after the read-back: an anonymous block box's own read-back, the
 line position an inline formatting context gives an `inline-block`, a scroll
 offset the clamp pulled in. Each of those three writers sets
-`NodeTree::abs_late_moves` when it actually moved something, and a layout in
+`OutOfFlowState::abs_late_moves` when it actually moved something, and a layout in
 which none did skips the second placement. The `!layout_dirty` text-only path
 runs the second of them with no read-back at all — a `text-align` change moves
 an `inline-block` along its line there — so it calls `replace_all` too, after
@@ -274,7 +274,7 @@ pixel grid in that element's frame, since a fragment starts between pixels (a
 host that is itself an `inline-block` stands between pixels on its own line,
 and the box with it). **Lines are built after the read-back**, so both halves
 run late, and only when the read-back met such a box
-(`NodeTree::abs_inline_cb_seen`): after `build_ifc_layouts` the spans are
+(`OutOfFlowState::abs_inline_cb_seen`): after `build_ifc_layouts` the spans are
 measured, `replace_all` places the boxes (on the text-only path too, where a
 `text-align` change moves the span), and `resolve_ancestor_absolutes(true)`
 compares each bake with the fragment the new lines give — a rewrite sends
@@ -386,7 +386,7 @@ changed (Chrome 157: a row growing 100 → 200px moves `top: 10%` from 8 to
 18). A change of `position` of an inline element rebuilds the lines
 (`same_relative_offset_inputs`, part of `same_text_layout_inputs`); a change
 of its **insets alone** does not: the cascade names its IFC root in
-`NodeTree::relative_offset_roots`, which sends `resolve_layout` down the
+`Invalidation::relative_offset_roots`, which sends `resolve_layout` down the
 text-only path to that refresh — no reshape and no compute, since a
 `display: inline` element's Taffy style carries no inset
 (`taffy_style_from_computed`: Taffy lays out no box for it). A `position: sticky` inline is not moved, as before: where nothing
@@ -507,7 +507,7 @@ only when an inset or margin takes room, so a plain box keeps `auto` and one
 measure; an ancestor-resolved or ICB box is baked `fit-content(<px>)` with the
 room (`apply_out_of_flow_size_overrides`); and the anchor, which Taffy does not
 know before the compute, is measured after the lines are built
-(`RinchDocument::resolve_static_shrink_to_fit`, over `NodeTree::abs_static_fits`)
+(`RinchDocument::resolve_static_shrink_to_fit`, over `OutOfFlowState::abs_static_fits`)
 and read by every bake; an anchor away from the edge of a box's own parent
 takes a length from the parent's last layout, checked by the same pass.
 **A grid that is the box's containing block is left to Taffy** (#2377): the

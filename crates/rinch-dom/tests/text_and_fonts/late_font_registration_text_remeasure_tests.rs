@@ -144,7 +144,7 @@ fn a_late_registered_face_resizes_a_max_content_block() {
 }
 
 /// The `fit-content`/`stretch` keyword width cache #1281 added
-/// (`NodeTree::keyword_inline_cb_width`) is keyed only on the containing
+/// (`AtomicInlineCaches::keyword_inline_cb_width`) is keyed only on the containing
 /// block's width, which a font registration does not move — so a box sized
 /// from one of those keywords was skipped as "already measured at this
 /// width" and kept the fallback face's width even though the general IFC

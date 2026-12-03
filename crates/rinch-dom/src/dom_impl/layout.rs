@@ -160,16 +160,16 @@ impl DomLayout for RinchDocument {
         };
         Some(
             holder
-                .and_then(|h| self.tree.text_layout_stamps.get(&h).copied())
+                .and_then(|h| self.tree.ifc.text_layout_stamps.get(&h).copied())
                 .unwrap_or(0),
         )
     }
 
     fn layout_pending(&self) -> bool {
-        self.tree.styles_dirty
-            || self.tree.layout_dirty
-            || self.tree.ifc_dirty
-            || !self.tree.dirty_ifc_text_roots.is_empty()
+        self.tree.invalidation.styles_dirty
+            || self.tree.invalidation.layout_dirty
+            || self.tree.ifc.ifc_dirty
+            || !self.tree.ifc.dirty_ifc_text_roots.is_empty()
     }
 
     fn query_caret_position_with_affinity(

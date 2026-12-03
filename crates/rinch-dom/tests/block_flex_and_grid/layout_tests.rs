@@ -1028,7 +1028,7 @@ fn blockified_input_one_line_tall() -> (RinchDocument, u64) {
 
 /// The next layout after a tick must not find the control collapsed.
 fn assert_height_survived_relayout(doc: &mut RinchDocument, input: u64, what: &str) {
-    doc.tree.layout_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(800.0, 600.0);
 
     assert_eq!(
@@ -1045,7 +1045,7 @@ fn test_blockified_input_height_survives_a_transition_tick() {
     // path — with no animation tick behind it to rebuild the style again.
     let (mut doc, input) = blockified_input_one_line_tall();
 
-    doc.tree.dirty_nodes.insert(input);
+    doc.tree.invalidation.dirty_nodes.insert(input);
     doc.tick_transitions();
 
     assert_height_survived_relayout(&mut doc, input, "a transition tick");
@@ -1055,7 +1055,7 @@ fn test_blockified_input_height_survives_a_transition_tick() {
 fn test_blockified_input_height_survives_an_animation_tick() {
     let (mut doc, input) = blockified_input_one_line_tall();
 
-    doc.tree.dirty_nodes.insert(input);
+    doc.tree.invalidation.dirty_nodes.insert(input);
     doc.tick_animations();
 
     assert_height_survived_relayout(&mut doc, input, "an animation tick");
@@ -1124,7 +1124,7 @@ fn assert_viewport_size_survived_relayout(
     absolute_child: u64,
     what: &str,
 ) {
-    doc.tree.layout_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(800.0, 600.0);
 
     for (which, node) in [
@@ -1150,7 +1150,7 @@ fn test_out_of_flow_viewport_size_survives_a_transition_tick() {
         .map(|&n| doc.tree.get(n).unwrap().parent.unwrap())
         .collect();
     for node in parents {
-        doc.tree.dirty_nodes.insert(node);
+        doc.tree.invalidation.dirty_nodes.insert(node);
     }
     doc.tick_transitions();
 
@@ -1171,7 +1171,7 @@ fn test_out_of_flow_viewport_size_survives_an_animation_tick() {
         .map(|&n| doc.tree.get(n).unwrap().parent.unwrap())
         .collect();
     for node in parents {
-        doc.tree.dirty_nodes.insert(node);
+        doc.tree.invalidation.dirty_nodes.insert(node);
     }
     doc.tick_animations();
 
@@ -2030,16 +2030,18 @@ mod inset_fast_path {
         match expected {
             Path::Fast => {
                 assert!(
-                    !doc.tree.styles_dirty && doc.tree.style_roots.is_empty(),
+                    !doc.tree.invalidation.styles_dirty
+                        && doc.tree.invalidation.style_roots.is_empty(),
                     "the inset fast path must skip the Stylo restyle"
                 );
                 assert!(
-                    doc.tree.layout_dirty,
+                    doc.tree.invalidation.layout_dirty,
                     "the inset fast path must defer the position to layout"
                 );
             }
             Path::Stylo => assert!(
-                doc.tree.styles_dirty && doc.tree.style_roots.contains(&node.0),
+                doc.tree.invalidation.styles_dirty
+                    && doc.tree.invalidation.style_roots.contains(&node.0),
                 "this value must reach Stylo"
             ),
         }

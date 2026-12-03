@@ -575,11 +575,11 @@ fn an_ifc_root_with_a_measure_leaf_is_remeasured_in_its_new_font() {
     doc.resolve_layout(800.0, 600.0);
 
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&ifc.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&ifc.0),
         "positive control: this shape must actually own a measure leaf, or the \
          fixture pins nothing"
     );
-    let leaf_before = doc.tree.ifc_measure_leaves.get(&ifc.0).copied();
+    let leaf_before = doc.tree.ifc.ifc_measure_leaves.get(&ifc.0).copied();
     let under_sans = doc.tree.get(ifc.0).unwrap().layout.height;
 
     // A restyle with no DOM mutation: `ifc_dirty` stays false, so the leaf is
@@ -587,7 +587,7 @@ fn an_ifc_root_with_a_measure_leaf_is_remeasured_in_its_new_font() {
     doc.set_attribute(root, "class", "mono");
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(
-        doc.tree.ifc_measure_leaves.get(&ifc.0).copied(),
+        doc.tree.ifc.ifc_measure_leaves.get(&ifc.0).copied(),
         leaf_before,
         "positive control: the leaf must survive the pass, or a fresh dirty leaf \
          would pass this fixture for the wrong reason"

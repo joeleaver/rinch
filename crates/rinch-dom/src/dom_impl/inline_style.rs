@@ -403,7 +403,7 @@ impl RinchDocument {
         // Let Taffy place the node on the next resolve_layout. Unconditional:
         // a node without a Taffy id must still be re-laid out rather than
         // silently kept where it was.
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
         self.push_dirty_flags(node_id, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
         // No full repaint (#280). The move reaches the dirty region the way
         // any other layout change does: `read_layout_results` pushes the node

@@ -240,7 +240,7 @@ fn a_picture_over_budget_is_filtered_on_the_next_frame() {
     doc.resolve_layout(W as f32, H as f32);
     assert!(!doc.tree.has_deferred_minify(), "drained");
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&second.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&second.0),
         "the deferred picture is paint-dirty"
     );
     paint(&mut doc, W, H);

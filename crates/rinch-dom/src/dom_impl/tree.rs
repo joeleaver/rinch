@@ -78,7 +78,7 @@ impl DomTree for RinchDocument {
         }
         // Invalidate parent's IFC (structure changed)
         self.invalidate_parent_ifc(p);
-        self.tree.layout_dirty = true; // Structural change needs full layout
+        self.tree.invalidation.layout_dirty = true; // Structural change needs full layout
         // Where the tree changed, for the scoped structural pass
         // (`crate::ifc_scope`).
         self.tree.seed_ifc(p, IfcSeed::Children);
@@ -97,7 +97,7 @@ impl DomTree for RinchDocument {
         // Suppressed during bulk DOM operations (render_block_at) to batch into one pass.
         if !restyle {
             // A move within one parent (#914): see `keeps_style_across_move`.
-        } else if !self.tree.suppress_inline_restyle {
+        } else if !self.tree.invalidation.suppress_inline_restyle {
             self.recompute_node_styles_recursive(c);
         } else {
             // Deferred, not skipped: the subtree is left unstyled and recorded
@@ -142,7 +142,7 @@ impl DomTree for RinchDocument {
         }
         // Invalidate parent's IFC
         self.invalidate_parent_ifc(p);
-        self.tree.layout_dirty = true; // Structural change needs full layout
+        self.tree.invalidation.layout_dirty = true; // Structural change needs full layout
         // Where the tree changed, for the scoped structural pass
         // (`crate::ifc_scope`).
         self.tree.seed_ifc(p, IfcSeed::Children);
@@ -215,7 +215,7 @@ impl DomTree for RinchDocument {
             }
         }
         self.invalidate_parent_ifc(p);
-        self.tree.layout_dirty = true; // Structural change needs full layout
+        self.tree.invalidation.layout_dirty = true; // Structural change needs full layout
         // Where the tree changed, for the scoped structural pass
         // (`crate::ifc_scope`).
         self.tree.seed_ifc(p, IfcSeed::Children);
@@ -327,7 +327,7 @@ impl DomTree for RinchDocument {
             // ordinary splice is a move and a move resets nothing.
             self.detach_subtree_styles(old.0);
             self.invalidate_parent_ifc(parent_id);
-            self.tree.layout_dirty = true; // Structural change needs full layout
+            self.tree.invalidation.layout_dirty = true; // Structural change needs full layout
             self.tree.seed_ifc(parent_id, IfcSeed::Children);
             self.tree.seed_ifc(new.0, IfcSeed::Subtree);
             self.push_dirty_flags(parent_id, DirtyFlags::LAYOUT | DirtyFlags::CHILDREN);
@@ -405,7 +405,7 @@ impl DomTree for RinchDocument {
                 self.taffy_detach_contribution(parent_taffy, node.0);
             }
             self.invalidate_parent_ifc(parent_id);
-            self.tree.layout_dirty = true; // Structural change needs full layout
+            self.tree.invalidation.layout_dirty = true; // Structural change needs full layout
             self.tree.seed_ifc(parent_id, IfcSeed::Children);
             self.push_dirty_flags(parent_id, DirtyFlags::LAYOUT | DirtyFlags::CHILDREN);
             self.note_select_content_changed(parent_id);
@@ -457,7 +457,7 @@ impl DomTree for RinchDocument {
     fn take_dirty_nodes(&mut self) -> Vec<NodeId> {
         // What a skipped sibling mark would have pushed again (#2627).
         crate::node::invalidate_sibling_marks();
-        std::mem::take(&mut self.tree.dirty_nodes)
+        std::mem::take(&mut self.tree.invalidation.dirty_nodes)
             .into_iter()
             .map(NodeId)
             .collect()
@@ -551,7 +551,7 @@ impl DomTree for RinchDocument {
             self.attach_taffy_child_at(parent_taffy, taffy_idx, child_taffy, p, c);
         }
         self.invalidate_parent_ifc(p);
-        self.tree.layout_dirty = true; // Structural change needs full layout
+        self.tree.invalidation.layout_dirty = true; // Structural change needs full layout
         // Where the tree changed, for the scoped structural pass
         // (`crate::ifc_scope`).
         self.tree.seed_ifc(p, IfcSeed::Children);
@@ -641,7 +641,7 @@ impl DomTree for RinchDocument {
         // clear-to-empty `set_inner_html` (nothing re-appended below) leaves
         // `resolve_layout`'s dirty gate closed and the old geometry — the
         // removed children's sizes included — stays on screen (#517).
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
         // The children are freed, not detached: whatever IFC state they held
         // (anonymous boxes, splits, measure leaves) is swept as orphaned by
         // the scoped pass. The parsed children seed themselves as they are

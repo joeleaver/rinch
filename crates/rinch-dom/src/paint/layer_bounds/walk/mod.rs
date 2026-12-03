@@ -146,7 +146,7 @@ impl<'a> Walk<'a> {
             |id| self.tree.get(id),
             inline,
             self.scale,
-            self.tree.inline_outlines,
+            self.tree.paint_features.inline_outlines,
         ) {
             text = text.union(past + Vec2::new(content_x, content_y));
         }
@@ -155,7 +155,7 @@ impl<'a> Walk<'a> {
         // A `-webkit-text-stroke` reaches past the glyphs (#2719): the
         // root's own, and its inline elements' where one may differ.
         let mut stroke = crate::paint::text_stroke_reach(&node.computed_style.text_paint);
-        if self.tree.inline_text_shadows {
+        if self.tree.paint_features.inline_text_shadows {
             for list in crate::paint::member_text_shadows(node, true, |id| self.tree.get(id)) {
                 reach = reach.union(text_shadow_reach(text, list, self.scale));
             }

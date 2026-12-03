@@ -407,7 +407,9 @@ fn no_source_builds_a_parley_font_family_by_hand() {
     let mut offenders = Vec::new();
     for file in &files {
         let name = file.file_name().unwrap().to_string_lossy();
-        if name.ends_with("_tests.rs") || name == "tests.rs" || name == "fonts.rs" {
+        // `fonts/` is where the family is built.
+        let in_fonts = file.components().any(|c| c.as_os_str() == "fonts");
+        if name.ends_with("_tests.rs") || name == "tests.rs" || in_fonts {
             continue;
         }
         let text = std::fs::read_to_string(file).unwrap();
@@ -428,7 +430,7 @@ fn no_source_builds_a_parley_font_family_by_hand() {
 
 /// These tests pin #1198's rule with the `sans-serif` face as the default
 /// font, so they do not depend on whether the host has Times New Roman
-/// (Chrome's default font, rinch's since #2255; `fonts::tests::finish_stack`
+/// (Chrome's default font, rinch's since #2255; `fonts::stack::tests::finish_stack`
 /// pins that). Per thread, so per test.
 fn sans_serif_default() {
     rinch_dom::fonts::set_font_defaults(

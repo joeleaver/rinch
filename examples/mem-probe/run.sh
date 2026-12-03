@@ -8,7 +8,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$root/target/mem-probe}
 shift || true
-scenes=${*:-text images editor zoo resize gallery notes}
+scenes=${*:-text markup images editor zoo resize gallery notes}
 bin=$root/target/release/mem-probe
 mkdir -p "$out"
 for scene in $scenes; do

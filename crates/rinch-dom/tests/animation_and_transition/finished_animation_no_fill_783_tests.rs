@@ -49,7 +49,7 @@
 //!
 //! # The review of #2000
 //!
-//! A finished marker lives in `NodeTree::finished_animations`, which no tick
+//! A finished marker lives in `Animations::finished_animations`, which no tick
 //! walks (F1), so it also drops out of the cascade's `animated_text_measure`
 //! (F2); a pause no longer clears `settled` (F4). The fixtures in the last
 //! section pin that; the mutants, applied to the committed source with the
@@ -130,8 +130,8 @@ fn layout_width(doc: &RinchDocument, node: NodeId) -> f32 {
 
 /// The animations on `node`, running or finished.
 fn names(doc: &RinchDocument, node: NodeId) -> Vec<String> {
-    let running = doc.tree.active_animations.get(&node.0);
-    let finished = doc.tree.finished_animations.get(&node.0);
+    let running = doc.tree.animations.active_animations.get(&node.0);
+    let finished = doc.tree.animations.finished_animations.get(&node.0);
     running
         .into_iter()
         .chain(finished)
@@ -148,7 +148,7 @@ fn mount(class: &str) -> (RinchDocument, NodeId) {
     let node = doc.create_element("div");
     doc.set_attribute(node, "class", class);
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     (doc, node)
 }
@@ -157,6 +157,7 @@ fn mount(class: &str) -> (RinchDocument, NodeId) {
 fn age(doc: &mut RinchDocument, node: NodeId, ms: f64) {
     for a in doc
         .tree
+        .animations
         .active_animations
         .get_mut(&node.0)
         .expect("an animation should be on the node")
@@ -333,7 +334,7 @@ fn a_theme_change_does_not_replay_a_finished_animation() {
 fn a_finished_animation_does_not_start_a_transition_on_its_way_back() {
     let (mut doc, node) = finished("box tr none");
     assert!(
-        !doc.tree.active_transitions.contains_key(&node.0),
+        !doc.tree.animations.active_transitions.contains_key(&node.0),
         "no width transition from the last sample back to the base"
     );
     assert_at_rest(&mut doc, node, "with `transition: width` declared");
@@ -457,7 +458,7 @@ fn finished_one_shots_are_not_walked_by_the_tick() {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "box spin");
     doc.append_child(body, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     for r in &rows {
         age(&mut doc, *r, 1000.0);
@@ -467,9 +468,10 @@ fn finished_one_shots_are_not_walked_by_the_tick() {
         assert_eq!(width_px(&doc, *r), 10.0, "each row is back at its base");
         assert_eq!(names(&doc, *r), ["k783-grow"], "and keeps its marker");
     }
-    assert_eq!(doc.tree.finished_animations.len(), ROWS);
+    assert_eq!(doc.tree.animations.finished_animations.len(), ROWS);
     assert_eq!(
         doc.tree
+            .animations
             .active_animations
             .keys()
             .copied()
@@ -479,7 +481,7 @@ fn finished_one_shots_are_not_walked_by_the_tick() {
     );
     // An unrelated restyle of a row keeps it finished and off the tick's map.
     set_class(&mut doc, rows[7], "box entrance other");
-    assert_eq!(doc.tree.active_animations.len(), 1);
+    assert_eq!(doc.tree.animations.active_animations.len(), 1);
     assert_eq!(width_px(&doc, rows[7]), 10.0);
 }
 
@@ -522,7 +524,7 @@ fn a_later_real_change_after_the_end_still_transitions() {
     assert_at_rest(&mut doc, node, "precondition");
     set_class(&mut doc, node, "box tr none wide");
     assert!(
-        doc.tree.active_transitions.contains_key(&node.0),
+        doc.tree.animations.active_transitions.contains_key(&node.0),
         "10px → 20px under `transition: width` starts a transition"
     );
 }
@@ -540,7 +542,7 @@ fn an_end_and_a_real_change_in_one_frame_start_no_transition() {
     doc.set_attribute(node, "class", "box tr none wide");
     frame(&mut doc);
     assert!(
-        !doc.tree.active_transitions.contains_key(&node.0),
+        !doc.tree.animations.active_transitions.contains_key(&node.0),
         "the known gap: no transition (the spec starts 10px → 20px)"
     );
     assert_eq!(width_px(&doc, node), 20.0, "the box is at the new value");
@@ -586,14 +588,17 @@ fn a_colour_restyle_after_a_finished_font_size_animation_owes_no_layout() {
         let t = doc.create_text("hello world");
         doc.append_child(p, t);
         doc.append_child(body, p);
-        doc.tree.transitions_enabled = true;
+        doc.tree.animations.transitions_enabled = true;
         doc.resolve_layout(VP.0, VP.1);
-        if doc.tree.active_animations.contains_key(&p.0) {
+        if doc.tree.animations.active_animations.contains_key(&p.0) {
             age(&mut doc, p, 1000.0);
         }
         frame(&mut doc);
         frame(&mut doc);
-        assert!(!doc.tree.layout_dirty, "{what}: precondition, at rest");
+        assert!(
+            !doc.tree.invalidation.layout_dirty,
+            "{what}: precondition, at rest"
+        );
         if class == "text sized" {
             assert_eq!(names(&doc, p), ["k783-size"], "positive control: kept");
         }
@@ -601,7 +606,7 @@ fn a_colour_restyle_after_a_finished_font_size_animation_owes_no_layout() {
         doc.resolve_styles();
         doc.apply_stylo_styles_to_taffy();
         assert!(
-            !doc.tree.layout_dirty,
+            !doc.tree.invalidation.layout_dirty,
             "{what}: a colour-only restyle owes no layout"
         );
     }

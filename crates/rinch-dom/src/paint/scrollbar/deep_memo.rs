@@ -31,7 +31,7 @@ pub(super) struct DeepEntry {
 /// (#2054).
 ///
 /// Every read first checks the boxes pushed paint-dirty, and the parents a
-/// subtree left (`NodeTree::bar_check_parents`), since the last check — so
+/// subtree left (`PaintDamage::bar_check_parents`), since the last check — so
 /// also before a paint consumes the tree and drains those lists. A box that
 /// changes anything the walk reads (its box, its lines, whether it clips,
 /// is transformed, positioned, displayed or collapsed) is pushed there,
@@ -244,8 +244,8 @@ impl DeepOverflow {
     /// Check what was pushed since the last check, and bring each entry it
     /// reached up to date (see [`DeepOverflow`]).
     fn check(tree: &NodeTree, state: &mut DeepOverflowState) {
-        let dirty = &tree.paint_dirty_nodes;
-        let parents = &tree.bar_check_parents;
+        let dirty = &tree.damage.paint_dirty_nodes;
+        let parents = &tree.damage.bar_check_parents;
         // A list shorter than what was checked was drained some other way:
         // check it all.
         if state.checked.0 > dirty.len() {
@@ -263,7 +263,7 @@ impl DeepOverflow {
             state.lost.clear();
             return;
         }
-        if tree.whole_document_damaged {
+        if tree.damage.whole_document_damaged {
             if !state.whole_dropped {
                 state.entries.clear();
                 state.recs = Records::default();

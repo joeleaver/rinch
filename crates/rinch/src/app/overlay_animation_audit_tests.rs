@@ -120,6 +120,7 @@ fn running(app: &RinchApp, node: u64) -> usize {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree
+        .animations
         .active_transitions
         .get(&node)
         .map(|m| m.len())
@@ -233,7 +234,7 @@ fn assert_nothing_was_refused(
                 // business.
                 continue;
             };
-            let live = d.tree.active_transitions.get(&id);
+            let live = d.tree.animations.active_transitions.get(&id);
             for change in diff_animatable(old, &node.computed_style) {
                 if find_matching_spec(&node.transition_specs, change.property).is_none() {
                     continue;
@@ -521,7 +522,7 @@ fn popover_fades_its_dropdown_out() {
     let start = {
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
-        d.tree.active_transitions[&panel][&TransitionProperty::Visibility].start_time_ms
+        d.tree.animations.active_transitions[&panel][&TransitionProperty::Visibility].start_time_ms
     };
     {
         let doc = app.doc.as_ref().unwrap();

@@ -94,7 +94,7 @@ impl RinchDocument {
                         .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
                 }
                 let _ = self.tree.taffy.set_style(taffy_id, taffy_style);
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
                 // A Taffy style change reaches this node's own box through
                 // the compute — unless an atomic inline sits between it and
                 // the compute root, which is every node inside one (#661).
@@ -103,7 +103,7 @@ impl RinchDocument {
             }
         } else {
             let _ = self.tree.taffy.set_style(taffy_id, taffy_style);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
             self.tree
                 .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
             pass.taffy_style_changed_count += 1;
@@ -119,13 +119,13 @@ impl RinchDocument {
             &mut self.layout_cx,
             node_id,
         ) {
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
             self.mark_atomic_inline_dirty(node_id);
         }
         // A canvas's natural size is its `width`/`height` attributes
         // (#1173), which reach no Taffy style either.
         if crate::replaced::sync_replaced_measure(&mut self.tree, node_id) {
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
             self.mark_atomic_inline_dirty(node_id);
         }
         // An `<img>` with no picture: whether it is sized, its font and

@@ -252,7 +252,7 @@ fn transition_doc(from: &str, to: &str) -> (RinchDocument, NodeId) {
     doc.set_attribute(div, "class", "t");
     doc.append_child(body, div);
     el(&mut doc, "div", div, "position: absolute; inset: 0");
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     (doc, div)
 }
@@ -261,6 +261,7 @@ fn transition_start(doc: &mut RinchDocument, div: NodeId) -> f64 {
     doc.set_attribute(div, "class", "t on");
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     doc.tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&rinch_dom::transition::TransitionProperty::Transform))
@@ -313,6 +314,7 @@ fn the_abs_child_follows_a_transition_that_finishes_at_none() {
     // Back-date the run so the wall-clock tick finishes it.
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&div.0)
         .unwrap()
@@ -350,6 +352,7 @@ fn the_tick_re_syncs_the_abs_after_the_shell_drained_the_dirty_set() {
         let _ = doc.take_dirty_nodes();
         for t in doc
             .tree
+            .animations
             .active_transitions
             .get_mut(&div.0)
             .unwrap()
@@ -394,7 +397,7 @@ fn an_animation_filled_at_an_identity_stays_a_context() {
     doc.append_child(body, div);
     let abs = el(&mut doc, "div", div, "position: absolute; inset: 0");
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
-    let t0 = doc.tree.active_animations[&div.0][0].start_time_ms;
+    let t0 = doc.tree.animations.active_animations[&div.0][0].start_time_ms;
     rinch_dom::animation::tick_animations(&mut doc.tree, t0 + 1500.0);
     let n = &doc.tree.nodes[div.0];
     assert!(n.creates_stacking_context());
@@ -425,7 +428,7 @@ fn an_animation_filled_at_a_none_keyframe_stays_a_context() {
     doc.append_child(body, div);
     el(&mut doc, "div", div, "position: absolute; inset: 0");
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
-    let t0 = doc.tree.active_animations[&div.0][0].start_time_ms;
+    let t0 = doc.tree.animations.active_animations[&div.0][0].start_time_ms;
     rinch_dom::animation::tick_animations(&mut doc.tree, t0 + 1500.0);
     let n = &doc.tree.nodes[div.0];
     assert!(n.creates_stacking_context());

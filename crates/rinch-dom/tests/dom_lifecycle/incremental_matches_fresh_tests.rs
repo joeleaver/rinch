@@ -313,7 +313,7 @@ fn a_chip_whose_baseline_moves_at_the_same_size_relines_896() {
         };
         let before = size(&doc);
         doc.set_inner_html(p, to);
-        doc.tree.ifc_dirty = whole;
+        doc.tree.ifc.ifc_dirty = whole;
         assert_matches_fresh(&mut doc);
         // The fixture's premise: the chip is the size it was.
         assert_eq!(size(&doc), before, "{from:?} -> {to:?}, whole {whole}");

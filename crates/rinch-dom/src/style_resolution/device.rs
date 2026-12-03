@@ -99,10 +99,10 @@ impl RinchDocument {
             for (node_id, _) in self.tree.nodes.iter() {
                 self.tree.nodes[node_id].stylo_element_data.clear();
             }
-            self.tree.style_roots.clear(); // Force full tree walk
+            self.tree.invalidation.style_roots.clear(); // Force full tree walk
             crate::node::invalidate_sibling_marks();
-            self.tree.full_style_walk = true;
-            self.tree.styles_dirty = true;
+            self.tree.invalidation.full_style_walk = true;
+            self.tree.invalidation.styles_dirty = true;
         } else if self.viewport_units_used {
             let users: Vec<RawNodeId> = self
                 .tree
@@ -136,8 +136,8 @@ impl RinchDocument {
             .map(|(id, _)| id)
             .collect();
         if !out_of_flow.is_empty() {
-            self.tree.style_dirty_nodes.extend(out_of_flow);
-            self.tree.styles_dirty = true;
+            self.tree.invalidation.style_dirty_nodes.extend(out_of_flow);
+            self.tree.invalidation.styles_dirty = true;
         }
         // The viewport IS the root's available space. A size change must
         // force a Taffy recompute even when no node's Taffy *style* changed
@@ -146,7 +146,7 @@ impl RinchDocument {
         // `if !layout_dirty { return }` in `resolve_layout` strands the tree at
         // its old size — visible as prose that keeps a narrow first-layout
         // width (often min-content) after the window grows.
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Fonts were registered: a stack's first available font may be another
@@ -197,8 +197,8 @@ impl RinchDocument {
             return;
         }
         self.tree.nodes[node_id].stylo_element_data.clear();
-        self.tree.style_roots.push(node_id);
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.style_roots.push(node_id);
+        self.tree.invalidation.styles_dirty = true;
         self.push_dirty_flags(node_id, DirtyFlags::STYLE | DirtyFlags::PAINT);
         self.invalidate_descendant_styles(node_id);
     }
@@ -238,11 +238,11 @@ impl RinchDocument {
         for (node_id, _) in self.tree.nodes.iter() {
             self.tree.nodes[node_id].stylo_element_data.clear();
         }
-        self.tree.style_roots.clear();
+        self.tree.invalidation.style_roots.clear();
         crate::node::invalidate_sibling_marks();
-        self.tree.full_style_walk = true;
-        self.tree.styles_dirty = true;
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.full_style_walk = true;
+        self.tree.invalidation.styles_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Tell the document that faces were registered on its `font_cx` after it
@@ -316,7 +316,7 @@ impl RinchDocument {
                 &mut self.layout_cx,
                 node_id,
             ) {
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
                 self.mark_atomic_inline_dirty(node_id);
                 // A host that resolves only when a node is dirty (the desktop
                 // shell's short-circuit) must see this one.
@@ -328,7 +328,7 @@ impl RinchDocument {
         // anonymous block box around text beside a block sibling) keeps its
         // `text_layout` and cached measure sizes until something drops them;
         // force that regardless of whether its content signature moved.
-        let ifc_roots: Vec<RawNodeId> = self.tree.ifc_root_registry.iter().copied().collect();
+        let ifc_roots: Vec<RawNodeId> = self.tree.ifc.ifc_root_registry.iter().copied().collect();
         for root_id in ifc_roots {
             self.invalidate_ifc_root(root_id);
         }
@@ -340,8 +340,13 @@ impl RinchDocument {
         // the next layout takes (full, scoped, or neither) drains through
         // `remeasure_dirty_atomic_inlines` — the same path a `set_text_content`
         // or restyle already relies on.
-        let atomic_inlines: Vec<RawNodeId> =
-            self.tree.atomic_inline_registry.iter().copied().collect();
+        let atomic_inlines: Vec<RawNodeId> = self
+            .tree
+            .ifc
+            .atomic_inline_registry
+            .iter()
+            .copied()
+            .collect();
         for id in atomic_inlines {
             self.mark_atomic_inline_dirty(id);
         }
@@ -366,7 +371,7 @@ impl RinchDocument {
             let _ = self.tree.taffy.mark_dirty(taffy_id);
         }
 
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
 
         // Everything above is owed to the *next* layout, but a font
         // registration pushes no node (#2749): a host that runs a frame only
@@ -377,6 +382,6 @@ impl RinchDocument {
         // the layout it runs re-shapes every IFC root and text leaf dropped
         // above, and those name their own damage.
         let root = self.tree.root_id;
-        self.tree.dirty_nodes.insert(root);
+        self.tree.invalidation.dirty_nodes.insert(root);
     }
 }

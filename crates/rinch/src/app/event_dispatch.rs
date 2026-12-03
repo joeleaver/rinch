@@ -583,7 +583,7 @@ impl RinchApp {
                 if self
                     .doc
                     .as_ref()
-                    .is_some_and(|doc| doc.borrow().tree.mousemove_handlers > 0)
+                    .is_some_and(|doc| doc.borrow().tree.counts.mousemove_handlers > 0)
                 {
                     let hit = self.move_target(x, y);
                     self.dispatch_mouse_attr_at(
@@ -749,7 +749,7 @@ impl RinchApp {
                             // arm).
                             d.tree.mark_scrolled(node_id);
                         }
-                        d.tree.dirty_nodes.insert(node_id);
+                        d.tree.invalidation.dirty_nodes.insert(node_id);
                         if let Some(hid) = handler_id {
                             scroll_handler_to_fire = Some(hid);
                         }
@@ -1165,7 +1165,7 @@ impl RinchApp {
                                 // software renderer leaves no #173-style trail.
                                 d.tree.mark_scrolled(node_id);
                             }
-                            d.tree.dirty_nodes.insert(node_id);
+                            d.tree.invalidation.dirty_nodes.insert(node_id);
                             if let Some(hid) = handler_id {
                                 scroll_handler_to_fire = Some(hid);
                             }
@@ -2044,7 +2044,8 @@ impl RinchApp {
                 // as a frame to present (#763).
                 let had_running = self.doc.as_ref().is_some_and(|doc| {
                     let d = doc.borrow();
-                    !d.tree.active_transitions.is_empty() || d.tree.has_running_animations()
+                    !d.tree.animations.active_transitions.is_empty()
+                        || d.tree.has_running_animations()
                 });
 
                 // Tick active CSS transitions — this updates interpolated values
@@ -2427,7 +2428,7 @@ impl RinchApp {
                 doc_mut.tree.mark_scrolled(id);
                 moved = true;
             }
-            doc_mut.tree.dirty_nodes.insert(id);
+            doc_mut.tree.invalidation.dirty_nodes.insert(id);
         }
         // After `mark_scrolled`, which zeroes the remainder every other writer
         // leaves stale.
@@ -3243,7 +3244,7 @@ impl RinchApp {
         // (Tab-driven) focus.
         {
             let mut d = doc.borrow_mut();
-            if let Some(prev) = d.tree.focused_node {
+            if let Some(prev) = d.tree.interaction.focused_node {
                 d.set_focus_visible(prev, false);
             }
             // :active applies while the primary button is pressed —

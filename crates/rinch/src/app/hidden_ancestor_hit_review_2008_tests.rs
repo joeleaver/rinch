@@ -116,12 +116,13 @@ fn probe_descendant_transition_under_static_hidden_ancestor() {
     doc.set_attribute(kid, "class", "fade open");
     doc.set_attribute(kid, "style", KID);
     doc.append_child(overlay, kid);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(hit_test(&doc.tree, 100.0, 70.0), Some(kid.0));
     doc.set_attribute(kid, "class", "fade");
     doc.resolve_layout(801.0, 600.0);
-    let start = doc.tree.active_transitions[&kid.0][&TransitionProperty::Visibility].start_time_ms;
+    let start = doc.tree.animations.active_transitions[&kid.0][&TransitionProperty::Visibility]
+        .start_time_ms;
     rinch_dom::transition::tick_transitions(&mut doc.tree, start + 270.0);
     assert_eq!(
         hit_test(&doc.tree, 100.0, 70.0),
@@ -148,13 +149,13 @@ fn probe_ancestor_transition_hand_down() {
     doc.set_attribute(overlay, "class", "fade");
     let mid = div(&mut doc, overlay, "width: 300px; height: 200px");
     let kid = div(&mut doc, mid, KID);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(hit_test(&doc.tree, 100.0, 70.0), Some(kid.0));
     doc.set_attribute(overlay, "class", "fade shut");
     doc.resolve_layout(801.0, 600.0);
-    let start =
-        doc.tree.active_transitions[&overlay.0][&TransitionProperty::Visibility].start_time_ms;
+    let start = doc.tree.animations.active_transitions[&overlay.0][&TransitionProperty::Visibility]
+        .start_time_ms;
     rinch_dom::transition::tick_transitions(&mut doc.tree, start + 150.0);
     assert_eq!(hit_test(&doc.tree, 100.0, 70.0), Some(kid.0), "mid-close");
     rinch_dom::transition::tick_transitions(&mut doc.tree, start + 301.0);

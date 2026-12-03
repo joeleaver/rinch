@@ -210,9 +210,9 @@ fn a4_inner_html_and_slab_reuse() {
     frame(&mut doc);
     twin(&doc, &page(on, "", plain), "recycled as plain");
     assert!(
-        doc.tree.ancestor_absolutes.is_empty(),
+        doc.tree.out_of_flow.ancestor_absolutes.is_empty(),
         "set not drained: {:?}",
-        doc.tree.ancestor_absolutes
+        doc.tree.out_of_flow.ancestor_absolutes
     );
     // recycle straight into direct-parent absolutes with no frame between
     doc.set_inner_html(mid, BOXES);
@@ -267,6 +267,7 @@ fn a5_display_none_roundtrips() {
 fn finish_transitions(doc: &mut RinchDocument, id: NodeId) {
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&id.0)
         .unwrap()
@@ -288,7 +289,7 @@ fn b1_transform_transition_finishing_at_none_position_only_box() {
     doc.set_attribute(cb, "style", &format!("{CBS}{tr}transform: none;"));
     frame(&mut doc);
     assert!(
-        doc.tree.active_transitions.contains_key(&cb.0),
+        doc.tree.animations.active_transitions.contains_key(&cb.0),
         "control: transition runs"
     );
     let _ = doc.take_dirty_nodes();
@@ -318,7 +319,7 @@ fn b2_transform_transition_starting_from_none() {
     );
     frame(&mut doc);
     assert!(
-        doc.tree.active_transitions.contains_key(&cb.0),
+        doc.tree.animations.active_transitions.contains_key(&cb.0),
         "control: transition runs"
     );
     let _ = doc.take_dirty_nodes();
@@ -351,7 +352,7 @@ fn b3_animation_start_after_first_layout() {
     doc.set_attribute(cb, "class", "run");
     frame(&mut doc);
     assert!(
-        doc.tree.active_animations.contains_key(&cb.0),
+        doc.tree.animations.active_animations.contains_key(&cb.0),
         "control: animation runs"
     );
     assert!(
@@ -388,7 +389,13 @@ fn b4_animation_ending_without_fill() {
         "control"
     );
     let _ = doc.take_dirty_nodes();
-    for a in doc.tree.active_animations.get_mut(&cb.0).unwrap() {
+    for a in doc
+        .tree
+        .animations
+        .active_animations
+        .get_mut(&cb.0)
+        .unwrap()
+    {
         a.start_time_ms -= 100_000.0;
     }
     doc.tick_animations();
@@ -611,7 +618,7 @@ fn p1_transition_finishing_at_none_position_only() {
     doc.set_attribute(cb, "style", &format!("{CBS}{tr}transform: none;"));
     frame(&mut doc);
     assert!(
-        doc.tree.active_transitions.contains_key(&cb.0),
+        doc.tree.animations.active_transitions.contains_key(&cb.0),
         "control: transition runs"
     );
     let _ = doc.take_dirty_nodes();
@@ -641,7 +648,7 @@ fn p2_transition_starting_from_none_position_only() {
     );
     frame(&mut doc);
     assert!(
-        doc.tree.active_transitions.contains_key(&cb.0),
+        doc.tree.animations.active_transitions.contains_key(&cb.0),
         "control: transition runs"
     );
     // first frame of the run: the cb contains the boxes already

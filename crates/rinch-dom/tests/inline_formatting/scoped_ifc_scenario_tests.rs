@@ -200,7 +200,7 @@ fn run(name: &str, build: fn(&mut RinchDocument) -> Vec<NodeId>, steps: Vec<Step
         let full0 = s.tree.perf.get(rinch_dom::perf::Counter::IfcFullPasses);
         s.resolve_layout(VP.0, VP.1);
         let full1 = s.tree.perf.get(rinch_dom::perf::Counter::IfcFullPasses);
-        w.tree.ifc_dirty = true;
+        w.tree.ifc.ifc_dirty = true;
         w.resolve_layout(VP.0, VP.1);
         let ss = snapshot(&s);
         let ws = snapshot(&w);

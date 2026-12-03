@@ -93,6 +93,7 @@ const CLOCK_MS: f64 = 1_000_000.0;
 
 fn animations(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_animations
         .get(&node.0)
         .map(|v| v.len())
@@ -125,7 +126,7 @@ fn mount(classes: &[&str]) -> (RinchDocument, Vec<NodeId>) {
             node
         })
         .collect();
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     (doc, boxes)
 }
@@ -138,12 +139,13 @@ fn a_running_animation_asks_for_frames() {
     let (mut doc, boxes) = mount(&["box spin"]);
     assert_eq!(animations(&doc, boxes[0]), 1, "precondition: registered");
     let _ = doc.take_dirty_nodes();
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     doc.tree.get_mut(boxes[0].0).unwrap().dirty = rinch_dom::DirtyFlags::empty();
 
     assert!(doc.tick_animations(), "a moving clock needs another frame");
     assert!(
-        doc.tree.dirty_nodes.contains(&boxes[0].0) && !doc.tree.paint_dirty_nodes.is_empty(),
+        doc.tree.invalidation.dirty_nodes.contains(&boxes[0].0)
+            && !doc.tree.damage.paint_dirty_nodes.is_empty(),
         "and a running `width` animation dirties its node on a tick — without \
          this, `a_paused_animation_leaves_the_tree_clean_after_a_tick` would \
          also pass against a tick that never dirties anything"
@@ -189,7 +191,7 @@ fn a_paused_animation_asks_for_no_frames() {
         "the entry stays — it is what keeps the box looking paused"
     );
     assert_eq!(
-        doc.tree.active_animations[&held.0][0].play_state,
+        doc.tree.animations.active_animations[&held.0][0].play_state,
         rinch_dom::animation::AnimationPlayState::Paused,
         "and it is still the paused one"
     );
@@ -209,9 +211,9 @@ fn a_paused_animation_leaves_the_tree_clean_after_a_tick() {
     // What the shell does after a resolve: it takes the mutated-node set, and a
     // paint drains the repaint queue.
     let _ = doc.take_dirty_nodes();
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     assert!(
-        !doc.tree.layout_dirty,
+        !doc.tree.invalidation.layout_dirty,
         "precondition: the resolve left nothing to do"
     );
     // A resolve does not clear a node's own flags; clear them here so that
@@ -221,15 +223,18 @@ fn a_paused_animation_leaves_the_tree_clean_after_a_tick() {
     doc.tick_animations();
 
     assert!(
-        doc.tree.dirty_nodes.is_empty(),
+        doc.tree.invalidation.dirty_nodes.is_empty(),
         "a paused `width` animation dirtied layout on a tick: {:?}",
-        doc.tree.dirty_nodes
+        doc.tree.invalidation.dirty_nodes
     );
-    assert!(!doc.tree.layout_dirty, "nor may it set `layout_dirty`");
     assert!(
-        doc.tree.paint_dirty_nodes.is_empty(),
+        !doc.tree.invalidation.layout_dirty,
+        "nor may it set `layout_dirty`"
+    );
+    assert!(
+        doc.tree.damage.paint_dirty_nodes.is_empty(),
         "nor queue a repaint of a box that did not change: {:?}",
-        doc.tree.paint_dirty_nodes
+        doc.tree.damage.paint_dirty_nodes
     );
     assert_eq!(
         doc.tree.get(held.0).unwrap().dirty,
@@ -246,11 +251,11 @@ fn a_paused_animation_leaves_the_tree_clean_after_a_tick() {
 fn a_paused_font_size_animation_does_not_invalidate_layout() {
     let (mut doc, boxes) = mount(&["box type-held"]);
     assert_eq!(animations(&doc, boxes[0]), 1, "precondition: registered");
-    assert!(!doc.tree.layout_dirty, "precondition: clean");
+    assert!(!doc.tree.invalidation.layout_dirty, "precondition: clean");
 
     assert!(!doc.tick_animations(), "nothing to advance");
     assert!(
-        !doc.tree.layout_dirty,
+        !doc.tree.invalidation.layout_dirty,
         "a paused `font-size` animation re-measured text on a tick"
     );
 }
@@ -284,7 +289,7 @@ fn two_animations_on_one_node_one_paused_still_ask_for_frames() {
     let both = boxes[0];
     assert_eq!(animations(&doc, both), 2, "precondition: both registered");
     assert_eq!(
-        doc.tree.active_animations[&both.0][0].play_state,
+        doc.tree.animations.active_animations[&both.0][0].play_state,
         rinch_dom::animation::AnimationPlayState::Paused,
         "precondition: the paused one is first"
     );
@@ -308,7 +313,7 @@ fn resuming_a_paused_animation_asks_for_frames_again() {
 
     assert_eq!(animations(&doc, node), 1, "the same entry, resumed");
     assert_eq!(
-        doc.tree.active_animations[&node.0][0].play_state,
+        doc.tree.animations.active_animations[&node.0][0].play_state,
         rinch_dom::animation::AnimationPlayState::Running,
         "and it is running now"
     );
@@ -381,14 +386,22 @@ fn a_finished_transition_does_not_displace_a_paused_sample() {
     doc.set_attribute(node, "class", "box eased narrow");
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(
-        doc.tree.active_transitions.get(&node.0).map(|t| t.len()),
+        doc.tree
+            .animations
+            .active_transitions
+            .get(&node.0)
+            .map(|t| t.len()),
         Some(1),
         "precondition: a `width` transition is running"
     );
     doc.set_attribute(node, "class", "box eased narrow held");
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(
-        doc.tree.active_transitions.get(&node.0).map(|t| t.len()),
+        doc.tree
+            .animations
+            .active_transitions
+            .get(&node.0)
+            .map(|t| t.len()),
         Some(1),
         "precondition: the transition is still running"
     );
@@ -445,7 +458,7 @@ fn text_box(classes: &str, inline_font_size: Option<f32>) -> (RinchDocument, Nod
     let text = doc.create_text(WORDS);
     doc.append_child(node, text);
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     (doc, node)
 }
@@ -481,7 +494,7 @@ fn frame(doc: &mut RinchDocument) -> bool {
 fn quiet_frame(doc: &mut RinchDocument, round: usize) {
     assert!(!doc.tick_animations(), "round {round}: no frame asked for");
     assert!(
-        !doc.tree.layout_dirty,
+        !doc.tree.invalidation.layout_dirty,
         "round {round}: and no layout left owing — the tick re-measured a paused \
          sample"
     );
@@ -603,13 +616,13 @@ fn an_animation_paused_inside_its_delay_keeps_its_place() {
     let node = doc.create_element("div");
     doc.set_attribute(node, "class", "box dly");
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
 
     doc.advance_animation_clock_ms(150.0);
     doc.set_attribute(node, "class", "box dly p");
     doc.resolve_layout(VP.0, VP.1);
-    let spent = doc.tree.active_animations[&node.0][0]
+    let spent = doc.tree.animations.active_animations[&node.0][0]
         .paused_elapsed_ms
         .expect("precondition: paused");
     assert_eq!(
@@ -632,7 +645,7 @@ fn an_animation_paused_inside_its_delay_keeps_its_place() {
     doc.set_attribute(node, "class", "box dly");
     doc.resolve_layout(VP.0, VP.1);
     let resume = doc.animation_now_ms();
-    let start = doc.tree.active_animations[&node.0][0].start_time_ms;
+    let start = doc.tree.animations.active_animations[&node.0][0].start_time_ms;
     assert_eq!(
         start,
         resume - spent,
@@ -669,7 +682,7 @@ fn a_paused_font_size_animation_restarted_by_showing_its_panel_measures_its_text
     let text = doc.create_text(WORDS);
     doc.append_child(node, text);
     doc.append_child(panel, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     let reference = reference_height(32.0);
     assert_ne!(
@@ -749,7 +762,7 @@ fn a_paused_font_size_animation_on_a_span_resizes_its_inline_block() {
         let text = doc.create_text("aaaa bbbb");
         doc.append_child(span, text);
         doc.append_child(ib, span);
-        doc.tree.transitions_enabled = true;
+        doc.tree.animations.transitions_enabled = true;
         doc.resolve_layout(VP.0, VP.1);
         (doc, ib, span)
     }
@@ -822,7 +835,7 @@ fn atomic_inline_panel(
     let text = doc.create_text("aaaa bbbb");
     doc.append_child(span, text);
     doc.append_child(ib, span);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     (doc, panel, ib, span)
 }

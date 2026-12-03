@@ -29,7 +29,13 @@ fn center(app: &RinchApp, id: u64) -> (f32, f32) {
     (ax + w / 2.0, ay + h / 2.0)
 }
 fn dom_focus(app: &RinchApp) -> Option<u64> {
-    app.doc.as_ref().unwrap().borrow().tree.focused_node
+    app.doc
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .tree
+        .interaction
+        .focused_node
 }
 
 #[cfg(feature = "windowing")]

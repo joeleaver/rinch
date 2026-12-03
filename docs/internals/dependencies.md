@@ -162,7 +162,7 @@ Rinch is a lightweight cross-platform GUI library for Rust, built on rinch-dom, 
     hands parley each atomic inline's **baseline** (#663): `ifc::atomic_inline_baseline`, read
     when its detached compute is read back (`Node::atomic_baseline`) by walking the box's Taffy
     subtree to its last (an `inline-flex`/`inline-grid`: first) line, whose baseline the compute's
-    IFC and text-leaf measures record by content size (`NodeTree::atomic_line_baselines`); none
+    IFC and text-leaf measures record by content size (`AtomicInlineCaches::atomic_line_baselines`); none
     for a replaced element, a box with no line or `overflow` other than `visible`/`clip`. As
     Chrome 157 does, the last-line walk passes over an IFC with no content (the white space after
     a last block child, `EMPTY_IFC_BOX`: no line box, CSS 2.1 §9.4.2) and over a block
@@ -1033,10 +1033,11 @@ candidates.
      `src/tree/stored_style.rs`). `None` is `Style::DEFAULT`, read from the tree's one copy (a
      `static` cannot hold a `Style`: it is not `Sync`, as a length can point at a calc value);
      otherwise a `Box`, which `set_style` overwrites in place, so a restyle does not allocate.
-     rinch gives every **text node** a Taffy leaf with the default style, detached from Taffy's
+     rinch gave every **text node** a Taffy leaf with the default style, detached from Taffy's
      tree when it is an IFC member (as they all are on the text page and in the editor): 3,000 of
-     the text page's 6,004 Taffy nodes and 5,121 of the editor's 10,407, which now hold 8 bytes
-     of style each. Elements pay a box (608 bytes with its header) beside the slot, outside the
+     the text page's 6,004 Taffy nodes and 5,121 of the editor's 10,407, which then held 8 bytes
+     of style each. (Since 2026-12-03 text inside an IFC has no Taffy node at all:
+     `memory.md`, "Text inside an IFC has no Taffy node".) Elements pay a box (608 bytes with its header) beside the slot, outside the
      slotmap's doubling.
 
    `size_of::<NodeData>()` with rinch's features is 344 (pinned by the fork's

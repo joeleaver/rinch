@@ -435,7 +435,7 @@ fn animated(css: &str, class: &str) -> (RinchDocument, NodeId) {
     let n = d.create_element("div");
     d.set_attribute(n, "class", class);
     d.append_child(body, n);
-    d.tree.transitions_enabled = true;
+    d.tree.animations.transitions_enabled = true;
     d.resolve_layout(VIEW.0, VIEW.1);
     (d, n)
 }

@@ -630,6 +630,9 @@ fn a_text_leaf_ellipsis() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 1),
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 4),
             (PaintNodesVisited, 3),
@@ -788,6 +791,9 @@ fn an_inline_flex_holding_a_text_leaf() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 1),
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 1),
             (InlineBlockComputes, 1),
@@ -804,7 +810,7 @@ fn an_inline_flex_holding_a_text_leaf() {
 /// paint's fallback shaped the label on **every** frame (`shape_paint` 1 on an
 /// idle repaint). `Button`, `Badge`, `ActionIcon`, `Pagination` and `Center`
 /// are all `inline-flex`. The compute now keeps them
-/// (`NodeTree::atomic_leaf_layouts`), so this repaint shapes nothing — the
+/// (`AtomicInlineCaches::atomic_leaf_layouts`), so this repaint shapes nothing — the
 /// same frame as [`a_flex_item_text_leaf_is_not_reshaped_by_paint`] plus the
 /// paragraph around the chip. The fallback site keeps its coverage in
 /// [`a_text_leaf_with_no_cached_layout_is_shaped_by_paint`].
@@ -973,6 +979,7 @@ fn colour_transition_frames() -> (FrameStats, FrameStats, FrameStats) {
     let frame = |doc: &mut RinchDocument, ago_ms: f64| {
         for t in doc
             .tree
+            .animations
             .active_transitions
             .get_mut(&d.0)
             .into_iter()
@@ -2286,6 +2293,9 @@ fn an_nbsp_glued_chain_in_a_flex_items_own_text_pays_no_rebreak() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 1),
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 4),
             (PaintNodesVisited, 3),
@@ -2679,11 +2689,11 @@ fn a_removed_ifc_root_is_not_shaped_by_the_whole_document_pass() {
     let n = doc.tree.get(gone.0).unwrap();
     assert!(n.text_layout.is_none(), "the removed root keeps no layout");
     assert!(
-        !doc.tree.ifc_root_registry.contains(&gone.0),
+        !doc.tree.ifc.ifc_root_registry.contains(&gone.0),
         "the removed root is no longer registered"
     );
     assert!(
-        doc.tree.ifc_root_registry.contains(&p.0),
+        doc.tree.ifc.ifc_root_registry.contains(&p.0),
         "control: the attached root is"
     );
 }
@@ -3084,6 +3094,9 @@ fn a_structural_change_in_a_grid_of_contents_wrappers_measures_only_what_moved()
                 (IfcScopedPasses, 1),
                 (IfcScopeContainers, 6),
                 (IfcScopeNodes, scope_nodes),
+                // A flex or grid item's own text gets its Taffy leaf on its first
+                // layout, not at creation (`text_leaf.rs`).
+                (TextLeavesMade, 1),
                 (TaffyRootComputes, 1),
                 (TaffyMeasureCalls, 87),
             ],
@@ -3818,7 +3831,7 @@ fn icb_boxes_inside_a_scroller_are_visited_once_per_layout_and_once_per_scroll()
 
 /// A box that stops being ancestor-resolved — its static parent becomes
 /// positioned, so Taffy's own answer is right again — leaves
-/// `NodeTree::ancestor_absolutes` on the next layout and is looked at by no
+/// `OutOfFlowState::ancestor_absolutes` on the next layout and is looked at by no
 /// pass after it.
 #[test]
 fn a_box_that_stops_being_ancestor_resolved_leaves_the_passes() {
@@ -4155,6 +4168,9 @@ fn chips_in_flex_items_first_layout() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 10),
             (TaffyRootComputes, 2),
             (TaffyMeasureCalls, 200),
             (InlineBlockComputes, 60),

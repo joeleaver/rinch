@@ -478,7 +478,7 @@ fn the_properties_reach_the_computed_style_from_a_style_sheet() {
     let dd = style_of(&d, "#d");
     assert_eq!(dd.text_paint.stroke_width, 5.0);
     assert_eq!(dd.text_paint.fill, None);
-    assert!(d.tree.text_paint_effects);
+    assert!(d.tree.paint_features.text_paint_effects);
 }
 
 #[test]
@@ -532,7 +532,7 @@ fn plain_text_turns_nothing_on() {
         400.0,
         300.0,
     );
-    assert!(!d.tree.text_paint_effects);
+    assert!(!d.tree.paint_features.text_paint_effects);
 }
 
 // ── The text is still text ──────────────────────────────────────────────────

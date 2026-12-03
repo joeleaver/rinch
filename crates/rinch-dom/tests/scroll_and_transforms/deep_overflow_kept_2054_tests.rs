@@ -405,7 +405,7 @@ fn a_border_that_moves_an_inline_block_drops_the_kept_walk() {
 /// has no insets, so it stays where it is and nothing of it changes: only
 /// the filtered box's record can say so. (Taking the filter off is the case
 /// the walk alone answers: while it is on, the container's own measure lists
-/// the absolute box too, `NodeTree::overflow_absolutes`.)
+/// the absolute box too, `OutOfFlowState::overflow_absolutes`.)
 #[test]
 fn a_filter_taken_off_an_absolute_boxs_containing_block_drops_the_kept_walk() {
     const ABS: &str = r#"<div id="s" style="width:200px;height:50px;overflow:auto"><div id="t" style="width:150px;height:100px"><div id="a" style="width:100px;height:10px;filter:blur(0px)"><div style="position:absolute;width:400px;height:10px"></div></div></div></div>"#;

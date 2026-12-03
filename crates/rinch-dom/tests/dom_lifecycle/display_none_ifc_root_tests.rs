@@ -65,7 +65,7 @@ fn a_hidden_block_with_inline_children_is_not_an_ifc_root() {
     doc.resolve_layout(VW, VH);
 
     assert!(
-        !doc.tree.ifc_root_registry.contains(&hidden.0),
+        !doc.tree.ifc.ifc_root_registry.contains(&hidden.0),
         "a display:none block must not register as an IFC root over its \
          own subtree (#509)"
     );
@@ -131,7 +131,7 @@ fn a_hidden_ancestors_descendant_is_not_an_ifc_root_and_builds_nothing() {
     );
     for &span in &spans {
         assert!(
-            !doc.tree.ifc_root_registry.contains(&span.0),
+            !doc.tree.ifc.ifc_root_registry.contains(&span.0),
             "a descendant of a display:none ancestor must not register as \
              an IFC root (#826)"
         );
@@ -149,7 +149,7 @@ fn a_hidden_ancestors_descendant_is_not_an_ifc_root_and_builds_nothing() {
          never even classified"
     );
     for &span in &spans {
-        assert!(!doc.tree.ifc_root_registry.contains(&span.0));
+        assert!(!doc.tree.ifc.ifc_root_registry.contains(&span.0));
     }
 }
 

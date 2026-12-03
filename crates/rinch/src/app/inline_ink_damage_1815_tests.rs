@@ -306,7 +306,8 @@ fn a_pill_transitioned_out_and_back_leaves_nothing_behind() {
     let start = |app: &RinchApp, span: &NodeHandle| {
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
-        d.tree.active_transitions[&span.node_id().0][&TransitionProperty::PaddingTop].start_time_ms
+        d.tree.animations.active_transitions[&span.node_id().0][&TransitionProperty::PaddingTop]
+            .start_time_ms
     };
     let mut failures = Vec::new();
     for scale in [1.0, 2.0] {

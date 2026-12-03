@@ -839,6 +839,7 @@ fn closing_the_select_popup_releases_its_exemption() {
             .unwrap()
             .borrow()
             .tree
+            .scroll
             .scroll_lock_exempt
             .len(),
         1,
@@ -852,6 +853,7 @@ fn closing_the_select_popup_releases_its_exemption() {
             .unwrap()
             .borrow()
             .tree
+            .scroll
             .scroll_lock_exempt
             .is_empty(),
         "the exemption goes with the popup"

@@ -596,7 +596,7 @@ re-tests once the generation has moved — a handler that mutated the document i
 between. The memo is dropped at the top of every `handle_event`, because a
 transition or animation tick moves a `transform` without moving the generation
 (see below). The `data-onmousemove` walk is skipped outright while
-`NodeTree::mousemove_handlers` is 0. The walk skips a child whose **flow
+`ElementCounts::mousemove_handlers` is 0. The walk skips a child whose **flow
 extent** misses the point — the union of every box `hit_test_node` can test when
 it enters that child as an ordinary node (its own box, plus its non-hoisted
 children's extents unless it clips). In-flow and positioned `z-index: auto`

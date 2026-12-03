@@ -799,7 +799,7 @@ way). Every scroll write goes through `DomScroll::scroll_to_with(node, left,
 top, ScrollBehavior)` (`set_scroll_top`/`set_scroll_left` call it with `Auto`;
 `NodeHandle::scroll_to` passes one): a smooth write does not move the offset but
 queues a `SmoothScrollRequest` (target, and the animation clock's time of the
-write) in `NodeTree::smooth_scroll_requests`, newest per box and axis; an
+write) in `ScrollState::smooth_scroll_requests`, newest per box and axis; an
 instant write drops a pending one. `scroll_into_view::reveal` works out every
 scroller's offset as if it jumped (an outer scroller is placed for the inner
 ones' *final* offsets), then puts each smooth one back and queues its new
@@ -967,7 +967,7 @@ custom properties, light fallbacks without the theme. The hover arm calls
 `note_title_tooltip_move` with the move's shared target (the inline element
 under the pointer in a paragraph's text, #2648; restarting the rest timer
 on every move); a document with no `title` pays one read of
-`NodeTree::title_sources` (counted by `set_attribute`/`remove_attribute`,
+`ElementCounts::title_sources` (counted by `set_attribute`/`remove_attribute`,
 like `mousemove_handlers`). `AboutToWait` runs `tick_title_tooltip`, which
 shows a due one and follows a shown one's `title` (changed: re-shaped; removed
 or detached: hidden). The deadline is the second timed wake:

@@ -1,9 +1,19 @@
 //! #653 — a text node folded into an inline formatting context must not keep
 //! a stale Taffy-leaf box left over from before the fold.
 //!
-//! # The mechanism
+//! # Now: no leaf to go stale
 //!
-//! Every text node gets its own real Taffy leaf at creation (`create_text`,
+//! Text inside an IFC no longer has a Taffy node at all: a text node is born
+//! leafless and gets a leaf only where Taffy itself places it, as a flex or
+//! grid item (`text_leaf.rs`). The hazard below therefore cannot arise, and
+//! the fixture now pins that: the folded text has no `taffy_id`, and the same
+//! re-attach of its span followed by an unmarked compute still leaves it the
+//! zero box. The history is kept because it is why the leafless design must
+//! not regress.
+//!
+//! # The mechanism (before text lost its leaf)
+//!
+//! Every text node used to get its own real Taffy leaf at creation (`create_text`,
 //! `new_leaf_with_context`), before anything knows whether it will ever join
 //! an IFC. `mark_inline_descendants` folds inline-level content into its
 //! root's Parley layout by detaching each member's Taffy node from the
@@ -96,37 +106,49 @@ fn a_text_node_already_folded_into_an_ifc_does_not_regain_a_stale_leaf_box() {
         "folded on the very first pass, before any compute could reach it — must be the zero box"
     );
 
-    // Hand-simulate the hazard: re-attach `span` to `container`'s Taffy
-    // children, undoing `mark_inline_descendants`'s one-way detach, with
-    // `text` still attached to `span` exactly as it always has been (its own
-    // detach never happened — the bug this fixture pins). Mark both dirty so
-    // Taffy's cache does not just replay the old (zero) answer.
+    // The root cause is gone: the folded text holds no Taffy leaf, so there
+    // is nothing for a compute to measure and nothing to go stale.
+    assert_eq!(
+        doc.tree.get(text.0).unwrap().taffy_id,
+        None,
+        "text inside an IFC must have no Taffy node (`text_leaf.rs`)"
+    );
+    assert!(
+        doc.tree
+            .taffy
+            .children(taffy_id_of(&doc, span))
+            .unwrap()
+            .is_empty(),
+        "the span's Taffy node has no child standing for its text"
+    );
+
+    // Hand-simulate the old hazard anyway: re-attach `span` to `container`'s
+    // Taffy children, undoing `mark_inline_descendants`'s one-way detach, and
+    // mark it dirty so Taffy's cache does not just replay the old (zero)
+    // answer.
     let container_taffy = taffy_id_of(&doc, container);
     let span_taffy = taffy_id_of(&doc, span);
-    let text_taffy = taffy_id_of(&doc, text);
     doc.tree
         .taffy
         .add_child(container_taffy, span_taffy)
         .unwrap();
     let _ = doc.tree.taffy.mark_dirty(span_taffy);
-    let _ = doc.tree.taffy.mark_dirty(text_taffy);
 
     // Force a second pass that runs a real Taffy compute (`layout_dirty`)
     // but no structural setup at all (no seeds, not `ifc_dirty`) — the
     // "IFC structure unchanged" branch `resolve_layout_inner` takes on any
     // ordinary pass whose seeds this one stands in for being dropped or
     // never recorded.
-    doc.tree.ifc_seeds.clear();
-    doc.tree.ifc_dirty = false;
-    doc.tree.layout_dirty = true;
+    doc.tree.ifc.ifc_seeds.clear();
+    doc.tree.ifc.ifc_dirty = false;
+    doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(VW, VH);
 
     // `span` is reachable from the root again, so Taffy's block algorithm
-    // measured it — and, through it, `text`'s own leaf — as ordinary
-    // attached content. Without the fix, `read_layout_results`' generic
-    // fallback copies that real, non-zero measurement straight into
-    // `text`'s `.layout`, even though `text.ifc_root` still names it a
-    // member with no box of its own.
+    // measured it as ordinary attached content. When `text` had a leaf under
+    // it, `read_layout_results`' generic fallback copied that leaf's real,
+    // non-zero measurement into `text`'s `.layout`, even though
+    // `text.ifc_root` still named it a member with no box of its own.
     assert_eq!(
         doc.tree.get(text.0).unwrap().ifc_root,
         Some(container.0),

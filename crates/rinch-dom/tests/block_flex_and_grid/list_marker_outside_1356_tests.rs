@@ -537,15 +537,15 @@ fn a_layout_that_moves_nothing_does_not_repaint_the_marker() {
     let marker = doc.tree.get(li).unwrap().children[0];
     assert!(doc.tree.get(marker).unwrap().is_pseudo_element);
     let other = rinch_core::dom::NodeId(query_selector(&doc.tree, "#other")[0]);
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     doc.set_attribute(other, "style", "height: 37px");
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&other.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&other.0),
         "precondition: the layout ran and the other box moved"
     );
     assert!(
-        !doc.tree.paint_dirty_nodes.contains(&marker),
+        !doc.tree.damage.paint_dirty_nodes.contains(&marker),
         "the marker did not move"
     );
     let (marker_ink, _) = ink(&mut doc);

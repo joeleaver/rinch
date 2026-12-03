@@ -129,7 +129,7 @@ const TEXT_RGB: [u8; 3] = [199, 151, 101];
 
 /// The bundled face, registered under an override name so the host's own fonts
 /// cannot answer instead — the discipline `glyph_y_ydown_tests.rs` and
-/// `fonts.rs`'s `claim_generic_families` tests already use.
+/// `fonts/repair.rs`'s `claim_generic_families` tests already use.
 ///
 /// It is not decoration here. See the module doc: the oracle's premise fails
 /// where two glyphs' antialiased edges land on one pixel, which is a property

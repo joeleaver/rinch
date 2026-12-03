@@ -155,7 +155,7 @@ impl RinchDocument {
     pub(super) fn cancel_transitions_in_subtree(&mut self, node_id: RawNodeId) {
         let mut stack = vec![node_id];
         while let Some(id) = stack.pop() {
-            self.tree.active_transitions.remove(&id);
+            self.tree.animations.active_transitions.remove(&id);
             if let Some(node) = self.tree.nodes.get(id) {
                 stack.extend(node.children.iter().copied());
             }
@@ -172,15 +172,15 @@ impl RinchDocument {
     /// element has no animation effect at all, and is shown again with a *new*
     /// animation from t=0 — and it is also the only thing the desktop shell can
     /// see: `rinch/src/app/event_dispatch.rs` decides whether to schedule
-    /// another frame from whether `tree.active_animations` holds a running
+    /// another frame from whether `tree.animations.active_animations` holds a running
     /// animation, so a running entry parked here would keep an app rendering
     /// at full rate with nothing on screen moving. [`Self::restart_animations_in_subtree`] is the other half.
     pub(super) fn cancel_animations_in_subtree(&mut self, node_id: RawNodeId) {
         let mut stack = vec![node_id];
         while let Some(id) = stack.pop() {
-            self.tree.active_animations.remove(&id);
-            if !self.tree.finished_animations.is_empty() {
-                self.tree.finished_animations.remove(&id);
+            self.tree.animations.active_animations.remove(&id);
+            if !self.tree.animations.finished_animations.is_empty() {
+                self.tree.animations.finished_animations.remove(&id);
             }
             if let Some(node) = self.tree.nodes.get(id) {
                 stack.extend(node.children.iter().copied());
@@ -252,8 +252,8 @@ impl RinchDocument {
             Some(node) => node.children.to_vec(),
             None => return,
         };
-        let mut active_animations = std::mem::take(&mut self.tree.active_animations);
-        let mut finished_animations = std::mem::take(&mut self.tree.finished_animations);
+        let mut active_animations = std::mem::take(&mut self.tree.animations.active_animations);
+        let mut finished_animations = std::mem::take(&mut self.tree.animations.finished_animations);
         // Nodes whose restarted sample can change their text measure. The
         // cascade of a node shown by an ancestor need not run, so its own
         // `animated_text_measure` check does not either (#763).
@@ -326,11 +326,11 @@ impl RinchDocument {
             }
         }
 
-        self.tree.active_animations = active_animations;
-        self.tree.finished_animations = finished_animations;
+        self.tree.animations.active_animations = active_animations;
+        self.tree.animations.finished_animations = finished_animations;
         for id in remeasure {
             self.invalidate_text_measure_for_node(id);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 }

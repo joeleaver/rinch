@@ -3465,6 +3465,7 @@ dependencies = [
  "image",
  "libc",
  "rinch",
+ "rinch-dom",
  "ui-zoo",
 ]
 

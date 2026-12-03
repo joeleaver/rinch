@@ -37,9 +37,9 @@ impl RinchDocument {
         // Disable transitions during full restyle — theme changes should apply
         // instantly. Without this, elements with `transition: color` would start
         // animating from old values, baking stale colors into Parley text layouts.
-        let transitions_were_enabled = self.tree.transitions_enabled;
-        self.tree.transitions_enabled = false;
-        self.tree.active_transitions.clear();
+        let transitions_were_enabled = self.tree.animations.transitions_enabled;
+        self.tree.animations.transitions_enabled = false;
+        self.tree.animations.active_transitions.clear();
         // `active_animations` is deliberately **not** cleared (issue #762).
         // Measured in Chrome 150.0.7871.100, replacing a `<style>` element's
         // text under a running `animation: … 10s linear infinite`: the
@@ -76,14 +76,14 @@ impl RinchDocument {
         // descendant's own cascade comes after it here — every node is
         // re-cascaded — and re-extracts the stops.
         // Clear roots to force full tree walk
-        self.tree.style_roots.clear();
+        self.tree.invalidation.style_roots.clear();
         crate::node::invalidate_sibling_marks();
-        self.tree.full_style_walk = true;
+        self.tree.invalidation.full_style_walk = true;
         // Resolve styles using Stylo
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
         self.resolve_styles();
         self.apply_stylo_styles_to_taffy();
-        self.tree.transitions_enabled = transitions_were_enabled;
+        self.tree.animations.transitions_enabled = transitions_were_enabled;
         // Run the whole-document IFC setup pass: the new sheet can change any
         // element's `display` or `position`, which moves the formatting
         // structure. That pass re-shapes only the roots whose content
@@ -92,7 +92,7 @@ impl RinchDocument {
         // early-return before reaching the ifc_dirty branch.
         self.tree
             .request_full_ifc(crate::ifc_scope::IfcFullReason::Theme);
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Recompute styles recursively for a node and all its descendants.
@@ -123,9 +123,9 @@ impl RinchDocument {
         // browser. Resolving everything pending here made every insertion
         // re-cascade every marked sibling: building a 1000-row list under
         // `li:last-of-type` one row at a time was 36s instead of 57ms.
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
         if !self.resolve_inserted_subtree(node_id) {
-            self.tree.style_roots.push(node_id);
+            self.tree.invalidation.style_roots.push(node_id);
             self.resolve_styles();
         }
         self.apply_stylo_styles_to_taffy();

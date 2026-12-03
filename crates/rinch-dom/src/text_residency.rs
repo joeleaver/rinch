@@ -6,7 +6,7 @@
 //! shaped into: every glyph, cluster and run of every line, about 25 times
 //! the bytes of the text itself. Paint, hit testing, carets, selection and
 //! the text queries read it; layout does not (an IFC root is measured
-//! through `NodeTree::ifc_measure_cache`, and its box is final once laid
+//! through `IfcState::ifc_measure_cache`, and its box is final once laid
 //! out). So for a root nobody can see — scrolled out of its scroll
 //! container, cut off by an `overflow` clip, outside the window, or not in
 //! the document at all — the glyphs are dead weight until something looks
@@ -68,10 +68,14 @@
 //! (`text_restore_mismatches`) and laid out again at the next pass.
 //!
 //! **Which roots.** Only roots whose lines no whole-document walk reads the
-//! glyphs of (see `evictable`): text and `<br>` only, no inline element,
-//! no atomic inline, no `text-overflow` cut, no `line-clamp`, no out-of-flow
-//! box placed on the lines. Those walks (scrollable overflow, layer bounds,
-//! ink past the lines, hit-test extents) then read only the summary.
+//! glyphs of (see `lines_evictable`): text, `<br>` and inline elements
+//! (links, `<b>`, spans), but no atomic inline, no element with horizontal
+//! padding, border or margin (an edge box), no inline background or wavy
+//! underline, no text moved off its line, no `text-overflow` cut, no
+//! `line-clamp`, no positioned span measured and no out-of-flow box placed
+//! on the lines. Those walks (scrollable overflow, layer bounds, ink past the
+//! lines, hit-test extents) then read only the summary, and an outline round
+//! an element of an evicted root is measured from it.
 //!
 //! [`InlineLayout`]: crate::node::InlineLayout
 //! [`RinchDocument::settle_text_residency`]: crate::dom_impl::RinchDocument::settle_text_residency
@@ -423,19 +427,37 @@ fn unbroken_of(layout: &parley::Layout<Brush>) -> f32 {
 /// evicted costs the pass a flag, a set lookup and a compare.
 fn evictable(tree: &NodeTree, root: RawNodeId, inline: &InlineLayout) -> bool {
     !tree.nodes[root].carries_text_selection()
-        && !tree.dirty_ifc_text_roots.contains(&root)
+        && !tree.ifc.dirty_ifc_text_roots.contains(&root)
         && inline
             .layout
-            .evictable_at(tree.layout_epoch, || lines_evictable(tree, inline))
+            .evictable_at(tree.invalidation.layout_epoch, || lines_evictable(inline))
 }
 
 /// Whether `inline`'s lines are read by no whole-document walk but through
-/// their summary. A root holding an inline element is not: hit extents, ink
-/// past the lines and outlines find its fragments in the glyphs. All of it
-/// is set when the root is shaped or by the layout pass that follows (span
-/// fragments, out-of-flow marks, resting relative spans), and every layout
-/// pass moves `NodeTree::layout_epoch`, which the kept answer is keyed on.
-fn lines_evictable(tree: &NodeTree, inline: &InlineLayout) -> bool {
+/// their summary.
+///
+/// Inline elements (links, `<b>`, plain spans) do not stop it. The walks that
+/// look at them read the line metrics, which the summary keeps: hit testing's
+/// reach for their padding and border (`paint::text::inline_box_reach`), and
+/// the ink of an outline round them, for which an evicted root answers a
+/// rect holding every fragment, from the line metrics
+/// (`paint::text::inline_outline_fragments`). What those walks find in the
+/// glyphs is kept out:
+///
+/// - inline boxes: atomic inlines, the edge boxes an element's horizontal
+///   padding, border or margin is laid out as, and the empty box an element
+///   holding nothing is handed (`ifc::EMPTY_INLINE_BOX`);
+/// - the fragments of an element's background or wavy underline;
+/// - text drawn off its line (`vertical-align`, a relative element) and the
+///   elements painted in their own entry (`relative_spans_resting`);
+/// - a positioned span's fragments, an out-of-flow box's place on the lines,
+///   a `text-overflow` cut and a `line-clamp`.
+///
+/// All of it is set when the root is shaped or by the layout pass that
+/// follows (span fragments, out-of-flow marks, resting relative spans), and
+/// every layout pass moves `Invalidation::layout_epoch`, which the kept answer is
+/// keyed on.
+fn lines_evictable(inline: &InlineLayout) -> bool {
     let Some(layout) = inline.layout.resident() else {
         return false;
     };
@@ -448,11 +470,6 @@ fn lines_evictable(tree: &NodeTree, inline: &InlineLayout) -> bool {
         && inline.decoration_spans.is_empty()
         && !inline.shifts_glyphs()
         && inline.relative_spans_resting.is_empty()
-        && inline.child_positions.iter().all(|&(id, _)| {
-            tree.nodes
-                .get(id)
-                .is_none_or(|n| !n.is_element() || n.tag() == Some("br"))
-        })
 }
 
 impl RinchDocument {
@@ -464,11 +481,11 @@ impl RinchDocument {
     /// nothing more when no frame was painted since it last ran. One flat
     /// pass over the nodes, no walk of ancestors.
     pub fn settle_text_residency(&mut self) {
-        if self.tree.layout_dirty {
+        if self.tree.invalidation.layout_dirty {
             return;
         }
         self.settle_restored();
-        if self.tree.layout_dirty {
+        if self.tree.invalidation.layout_dirty {
             // A restore did not give the dropped lines: lay out first.
             return;
         }
@@ -564,7 +581,7 @@ impl RinchDocument {
         for id in mismatched {
             if self.tree.nodes.get(id).is_some() {
                 self.invalidate_ifc_root(id);
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
             }
         }
     }

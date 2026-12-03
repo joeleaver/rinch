@@ -32,6 +32,7 @@ fn tick(doc: &mut RinchDocument, at: f64) {
 }
 fn tr(doc: &RinchDocument, n: NodeId, p: TP) -> Option<rinch_dom::transition::ActiveTransition> {
     doc.tree
+        .animations
         .active_transitions
         .get(&n.0)
         .and_then(|m| m.get(&p))
@@ -54,7 +55,7 @@ fn build(root_class: &str, chain: &[&str]) -> (RinchDocument, NodeId, Vec<NodeId
         v.push(n);
         parent = n;
     }
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, root, v)
 }

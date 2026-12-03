@@ -121,7 +121,7 @@ impl RinchDocument {
         use crate::transition::{TransitionProperty, propagate_inherited_visibility};
 
         // Take the dirty nodes list - only these need Taffy sync
-        let dirty_node_ids = std::mem::take(&mut self.tree.style_dirty_nodes);
+        let dirty_node_ids = std::mem::take(&mut self.tree.invalidation.style_dirty_nodes);
 
         // If no dirty nodes, nothing to do
         if dirty_node_ids.is_empty() {
@@ -171,9 +171,10 @@ impl RinchDocument {
         // after-change value, and its transitioning ancestor may not be dirty.
         // Outermost first, so a nested root hands down what the outer one gave
         // it. Nothing to do — and no walk — while no such transition runs.
-        if !self.tree.active_transitions.is_empty() {
+        if !self.tree.animations.active_transitions.is_empty() {
             visibility_roots.extend(
                 self.tree
+                    .animations
                     .active_transitions
                     .iter()
                     .filter(|(_, m)| m.contains_key(&TransitionProperty::Visibility))
@@ -198,11 +199,14 @@ impl RinchDocument {
         }
 
         // The restyles the last tick asked for have run (#783).
-        self.tree.ended_animations.clear();
+        self.tree.animations.ended_animations.clear();
 
         if !resync_cells.is_empty() {
-            self.tree.layout_dirty = true;
-            self.tree.style_dirty_nodes.extend(resync_cells);
+            self.tree.invalidation.layout_dirty = true;
+            self.tree
+                .invalidation
+                .style_dirty_nodes
+                .extend(resync_cells);
             self.apply_stylo_styles_to_taffy();
         }
         if !resync_absolutes.is_empty() {
@@ -211,8 +215,11 @@ impl RinchDocument {
             // not depend on its containing block (`right: 5px; width: 40px`)
             // has the same style under either, and is placed by the layout
             // read-back alone (`out_of_flow::place_absolute`).
-            self.tree.layout_dirty = true;
-            self.tree.style_dirty_nodes.extend(resync_absolutes);
+            self.tree.invalidation.layout_dirty = true;
+            self.tree
+                .invalidation
+                .style_dirty_nodes
+                .extend(resync_absolutes);
             self.apply_stylo_styles_to_taffy();
         }
     }

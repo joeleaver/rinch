@@ -100,7 +100,7 @@
 //!   alone, and goes round — compute, read-back, lines — when that rewrote a
 //!   style; and the late re-placement ([`replace_all`]) always runs. Neither
 //!   happens in a document whose last read-back met no such box
-//!   (`NodeTree::abs_inline_cb_seen`), and a box whose size does not depend
+//!   (`OutOfFlowState::abs_inline_cb_seen`), and a box whose size does not depend
 //!   on the span costs no compute, only the second placement;
 //! - **the chain ends at the block container holding the line**
 //!   ([`inline_host`]), not at the span, which no coordinate walk can stop
@@ -119,7 +119,7 @@
 //! already resolves correctly — an absolute child of its own positioned
 //! parent, the ordinary badge, is in no index here:
 //!
-//! - step 2 iterates [`NodeTree::ancestor_absolutes`], the boxes whose
+//! - step 2 iterates [`OutOfFlowState::ancestor_absolutes`](crate::OutOfFlowState::ancestor_absolutes), the boxes whose
 //!   containing block was a non-parent ancestor when a style site last synced
 //!   them. `read_layout_results` classifies every absolute box anyway, and a
 //!   box it finds to be such a one that the set does not hold — an
@@ -127,9 +127,9 @@
 //!   is added there and the layout resolved again in the same pass
 //!   ([`note_kind_at_read`]);
 //! - the re-placement after the late position writes iterates
-//!   `NodeTree::placed_absolutes`, the boxes the read-back placed this
+//!   `OutOfFlowState::placed_absolutes`, the boxes the read-back placed this
 //!   layout — and only in a layout where one of those writes moved something
-//!   (`NodeTree::abs_late_moves`, [`replace_all`]);
+//!   (`OutOfFlowState::abs_late_moves`, [`replace_all`]);
 //! - a scroll looks at one flag on the scrolled node (`Node::on_abs_chain`,
 //!   set on every box between a placed box and its containing block as the
 //!   read-back walks that chain) and iterates `placed_absolutes` only when it
@@ -202,7 +202,7 @@
 //! ([`unscrolled_parent_origin`]), written once per layout: no scroll moves
 //! it afterwards, which is right — its containing block is the viewport. A
 //! fixed box with a static axis is recorded with the placed absolute boxes
-//! (`NodeTree::placed_absolutes`), because the late position writes move it
+//! (`OutOfFlowState::placed_absolutes`), because the late position writes move it
 //! the same way; one with insets on both axes is in no list.
 //!
 //! In a **flex** container Taffy places the box as the container's sole flex
@@ -417,7 +417,7 @@ pub(crate) fn out_of_flow_kind(tree: &NodeTree, node_id: RawNodeId) -> Option<Ou
 /// The caller stops at the first box, so a box skipped here — and an
 /// absolute box below the first box at all — is measured by the scroll
 /// container [`overflow_scroller`] names instead, from
-/// `NodeTree::overflow_absolutes` (issue #770). Before #770 it was measured
+/// `OutOfFlowState::overflow_absolutes` (issue #770). Before #770 it was measured
 /// by nobody, and before #765 by the *wrong* container, which is what grew the
 /// phantom bar #765 was filed for.
 pub(crate) fn contributes_to_scrollable_overflow(
@@ -614,7 +614,7 @@ impl ContainingBox {
 /// a positioned inline span (#631). Its geometry comes from the lines of the
 /// inline formatting context that flows it, which are built **after** the
 /// compute, so the passes that follow those lines run only when a box of
-/// this kind was read back (`NodeTree::abs_inline_cb_seen`).
+/// this kind was read back (`OutOfFlowState::abs_inline_cb_seen`).
 pub(crate) fn has_inline_containing_block(tree: &NodeTree, kind: Option<OutOfFlowKind>) -> bool {
     matches!(kind, Some(OutOfFlowKind::AncestorAbsolute(cb))
         if tree.get_live(cb).is_some_and(|n| !generates_layout_box(n)))
@@ -714,7 +714,7 @@ fn inline_element_rect_with(
 /// at `scale`: the box `paint::painted_border_box` answers for a flowed
 /// inline element (#2257), and so the one `ClickContext` and the desktop
 /// bounds signals carry. Its font boxes are read from
-/// [`NodeTree::inline_font_boxes`], which shaping the element's lines filled;
+/// [`OutOfFlowState::inline_font_boxes`](crate::OutOfFlowState::inline_font_boxes), which shaping the element's lines filled;
 /// one missing there (the lines were not shaped since the fonts changed) is
 /// estimated from the font size. `None` when the element has no fragment
 /// in the lines it holds now (see `inline_element_rect`).
@@ -724,7 +724,8 @@ pub(crate) fn inline_element_painted_rect(
     scale: f64,
 ) -> Option<(f64, f64, f64, f64)> {
     let mut font = |style: &ComputedStyle| {
-        tree.inline_font_boxes
+        tree.out_of_flow
+            .inline_font_boxes
             .get(tree.font_generation, style)
             .unwrap_or((style.font_size * 0.95, style.font_size * 0.25))
     };
@@ -957,6 +958,9 @@ fn measure_span_fragments(
 
     let mut out: HashMap<RawNodeId, Option<SpanFragments>> =
         spans.iter().map(|&s| (s, None)).collect();
+    // The clusters are read below: an evicted root is shaped again first
+    // (`text_residency`), whether a query or the layout pass asks.
+    crate::text_residency::ensure_shaped(tree, root_id);
     let Some(root) = tree.get(root_id) else {
         return out;
     };
@@ -1311,7 +1315,7 @@ fn font_box(
 }
 
 /// Bake `node_id`'s out-of-flow size into a Taffy style a site has just
-/// rebuilt from `computed_style`, and keep [`NodeTree::ancestor_absolutes`]
+/// rebuilt from `computed_style`, and keep [`OutOfFlowState::ancestor_absolutes`](crate::OutOfFlowState::ancestor_absolutes)
 /// and the node's `abs_ancestor_baked` flag telling the truth about it.
 ///
 /// Call this from **every** site that rebuilds a Taffy style out of
@@ -1351,7 +1355,7 @@ pub(crate) fn bake_at_style_site(
     // being is dropped from it by the pass that iterates it. Every other
     // node — nearly all of them — pays a flag read.
     if ancestor && !node.abs_ancestor_recorded {
-        tree.ancestor_absolutes.insert(node_id);
+        tree.out_of_flow.ancestor_absolutes.insert(node_id);
     }
     let node = &mut tree.nodes[node_id];
     node.abs_ancestor_recorded = ancestor;
@@ -1406,11 +1410,11 @@ pub(crate) fn rebake_after_inset_write(
 
 /// `read_layout_results` has classified the absolute box `node_id` as `kind`.
 /// Check that against what the style sites recorded: a box that is
-/// ancestor-resolved and not in [`NodeTree::ancestor_absolutes`] became so
+/// ancestor-resolved and not in [`OutOfFlowState::ancestor_absolutes`](crate::OutOfFlowState::ancestor_absolutes) became so
 /// through a change to a box *between* it and its containing block that
 /// restyled neither (the parent stopped being `display: contents`). Put it in
 /// the set and ask `resolve_layout` to resolve again before it returns
-/// (`NodeTree::abs_resolve_owed`).
+/// (`OutOfFlowState::abs_resolve_owed`).
 ///
 /// The other direction needs nothing here: a box that stopped being
 /// ancestor-resolved the same way is still in the set (every baked box is),
@@ -1424,26 +1428,26 @@ pub(crate) fn note_kind_at_read(
         && !tree.nodes[node_id].abs_ancestor_recorded
     {
         tree.nodes[node_id].abs_ancestor_recorded = true;
-        tree.ancestor_absolutes.insert(node_id);
-        tree.abs_resolve_owed = true;
+        tree.out_of_flow.ancestor_absolutes.insert(node_id);
+        tree.out_of_flow.abs_resolve_owed = true;
     }
 }
 
 /// Forget what the last read-back recorded: the placed boxes and the chain
 /// flags. Called before `read_layout_results` walks the document.
 pub(crate) fn begin_read(tree: &mut NodeTree) {
-    tree.placed_absolutes.clear();
-    tree.overflow_absolutes.listed.clear();
-    tree.abs_static_fits.clear();
-    tree.abs_late_moves = false;
-    tree.abs_inline_cb_seen = false;
-    let mut marked = std::mem::take(&mut tree.abs_chain_marked);
+    tree.out_of_flow.placed_absolutes.clear();
+    tree.out_of_flow.overflow_absolutes.listed.clear();
+    tree.out_of_flow.abs_static_fits.clear();
+    tree.out_of_flow.abs_late_moves = false;
+    tree.out_of_flow.abs_inline_cb_seen = false;
+    let mut marked = std::mem::take(&mut tree.out_of_flow.abs_chain_marked);
     for id in marked.drain(..) {
         if let Some(node) = tree.nodes.get_mut(id) {
             node.on_abs_chain = false;
         }
     }
-    tree.abs_chain_marked = marked;
+    tree.out_of_flow.abs_chain_marked = marked;
 }
 
 /// Whether a `position: fixed` box's containing block is the viewport: no
@@ -1985,7 +1989,7 @@ fn chain_to_containing_block(
         sy += node.scroll_offset.1;
         if mark && !node.on_abs_chain {
             tree.nodes[id].on_abs_chain = true;
-            tree.abs_chain_marked.push(id);
+            tree.out_of_flow.abs_chain_marked.push(id);
         }
         current = RinchDocument::box_tree_parent(&tree.nodes, id);
     }
@@ -2421,7 +2425,7 @@ pub(crate) fn place_static_after_lines(tree: &mut NodeTree, node_id: RawNodeId) 
         return;
     }
     if out_of_flow_kind(tree, node_id).is_some() {
-        tree.abs_late_moves = true;
+        tree.out_of_flow.abs_late_moves = true;
         return;
     }
     if node.box_position() != PositionValue::Absolute
@@ -2441,10 +2445,10 @@ pub(crate) fn place_static_after_lines(tree: &mut NodeTree, node_id: RawNodeId) 
     }
     node.layout.x = x;
     node.layout.y = y;
-    tree.paint_dirty_nodes.push(node_id);
+    tree.damage.paint_dirty_nodes.push(node_id);
     // A box placed against a containing block further up, from inside this
     // one, was placed from where this one stood.
-    tree.abs_late_moves = true;
+    tree.out_of_flow.abs_late_moves = true;
 }
 
 /// Write `node_id`'s placement as `kind` if it is not where it should be:
@@ -2480,7 +2484,7 @@ fn replace(tree: &mut NodeTree, node_id: RawNodeId, kind: OutOfFlowKind) -> bool
     }
     node.layout.x = x;
     node.layout.y = y;
-    tree.paint_dirty_nodes.push(node_id);
+    tree.damage.paint_dirty_nodes.push(node_id);
     true
 }
 
@@ -2492,7 +2496,7 @@ fn replace(tree: &mut NodeTree, node_id: RawNodeId, kind: OutOfFlowKind) -> bool
 /// anonymous block box's own read-back, the position an inline formatting
 /// context gives an atomic inline (`inline-block`), and a scroll offset the
 /// post-layout clamp pulls in. Each of those three writers says when it
-/// actually moved something (`NodeTree::abs_late_moves`); a layout in which
+/// actually moved something (`OutOfFlowState::abs_late_moves`); a layout in which
 /// none did — nearly every relayout — has every box where the read-back put
 /// it and looks at none here. Otherwise every placed box is compared, and one
 /// whose chain did not move is not written. Run once, after all three, in
@@ -2505,20 +2509,22 @@ fn replace(tree: &mut NodeTree, node_id: RawNodeId, kind: OutOfFlowKind) -> bool
 /// there). The flag is consumed here, so a later pass does not run on a
 /// stale `true`.
 pub(crate) fn replace_all(tree: &mut NodeTree) {
-    if !std::mem::take(&mut tree.abs_late_moves) || tree.placed_absolutes.is_empty() {
+    if !std::mem::take(&mut tree.out_of_flow.abs_late_moves)
+        || tree.out_of_flow.placed_absolutes.is_empty()
+    {
         return;
     }
     // It moves boxes after the scroll ranges may have been measured (the
     // layout's clamp asks for them first), so what those measured goes.
     tree.hit_cache.invalidate();
-    tree.layout_epoch = tree.layout_epoch.wrapping_add(1);
-    let placed = std::mem::take(&mut tree.placed_absolutes);
+    tree.invalidation.layout_epoch = tree.invalidation.layout_epoch.wrapping_add(1);
+    let placed = std::mem::take(&mut tree.out_of_flow.placed_absolutes);
     tree.perf
         .add(crate::perf::Counter::AbsBoxesVisited, placed.len() as u64);
     for &(id, kind) in &placed {
         replace(tree, id, kind);
     }
-    tree.placed_absolutes = placed;
+    tree.out_of_flow.placed_absolutes = placed;
 }
 
 /// `scrolled` has a new scroll offset, and no layout will run for it: place
@@ -2536,7 +2542,7 @@ pub(crate) fn replace_after_scroll(tree: &mut NodeTree, scrolled: RawNodeId) {
     if !tree.nodes.get(scrolled).is_some_and(|n| n.on_abs_chain) {
         return;
     }
-    let placed = std::mem::take(&mut tree.placed_absolutes);
+    let placed = std::mem::take(&mut tree.out_of_flow.placed_absolutes);
     tree.perf
         .add(crate::perf::Counter::AbsBoxesVisited, placed.len() as u64);
     for &(id, _) in &placed {
@@ -2552,7 +2558,7 @@ pub(crate) fn replace_after_scroll(tree: &mut NodeTree, scrolled: RawNodeId) {
             replace(tree, id, kind);
         }
     }
-    tree.placed_absolutes = placed;
+    tree.out_of_flow.placed_absolutes = placed;
 }
 
 /// Where the static position of an auto-width absolute box with both inline
@@ -2778,7 +2784,8 @@ impl RinchDocument {
         let (font_cx, layout_cx) = (&mut self.font_cx, &mut self.layout_cx);
         let tree = &self.tree;
         let mut font = |style: &ComputedStyle| {
-            tree.inline_font_boxes
+            tree.out_of_flow
+                .inline_font_boxes
                 .get_or_measure(tree.font_generation, style, || {
                     font_box(font_cx, layout_cx, style)
                 })
@@ -2786,7 +2793,7 @@ impl RinchDocument {
         inline_element_rect_with(tree, span_id, 1.0, &mut font)
     }
 
-    /// Record in [`NodeTree::inline_font_boxes`] the font box of every inline
+    /// Record in [`OutOfFlowState::inline_font_boxes`](crate::OutOfFlowState::inline_font_boxes) the font box of every inline
     /// element `inline` flows that it does not hold yet (#2257): what
     /// [`inline_element_painted_rect`] reads, from a shared borrow, to
     /// measure an element's fragments. Called where an IFC's lines are
@@ -2804,7 +2811,8 @@ impl RinchDocument {
                 continue;
             }
             let style = &node.computed_style;
-            tree.inline_font_boxes
+            tree.out_of_flow
+                .inline_font_boxes
                 .get_or_measure(tree.font_generation, style, || {
                     font_box(font_cx, layout_cx, style)
                 });
@@ -2839,12 +2847,12 @@ impl RinchDocument {
                 wanted.push((root, cb));
             }
         };
-        for &(_, kind) in &tree.placed_absolutes {
+        for &(_, kind) in &tree.out_of_flow.placed_absolutes {
             want(Some(kind));
         }
         // A box the read-back did not place (it is 0x0, or was never laid
         // out) is still asked about by the size check.
-        for &id in &tree.ancestor_absolutes {
+        for &id in &tree.out_of_flow.ancestor_absolutes {
             want(out_of_flow_kind(tree, id));
         }
         wanted.sort_unstable();
@@ -2892,7 +2900,7 @@ impl RinchDocument {
     }
 
     /// Bring every absolute box that is **shrunk to fit from its static
-    /// position** (#1404; `NodeTree::abs_static_fits`, the ones the read-back
+    /// position** (#1404; `OutOfFlowState::abs_static_fits`, the ones the read-back
     /// placed) into agreement with where that position is now: the box's
     /// room is what that position leaves of its containing block
     /// ([`static_anchor`]). Returns whether any Taffy style was
@@ -2916,11 +2924,11 @@ impl RinchDocument {
     ///
     /// One `is_empty` in a document with no such box.
     pub(crate) fn resolve_static_shrink_to_fit(&mut self) -> bool {
-        if self.tree.abs_static_fits.is_empty() {
+        if self.tree.out_of_flow.abs_static_fits.is_empty() {
             return false;
         }
         replace_all(&mut self.tree);
-        let fits = std::mem::take(&mut self.tree.abs_static_fits);
+        let fits = std::mem::take(&mut self.tree.out_of_flow.abs_static_fits);
         self.tree
             .perf
             .add(crate::perf::Counter::AbsBoxesVisited, fits.len() as u64);
@@ -2978,7 +2986,7 @@ impl RinchDocument {
                 changed = true;
             }
         }
-        self.tree.abs_static_fits = fits;
+        self.tree.out_of_flow.abs_static_fits = fits;
         changed
     }
 
@@ -2997,7 +3005,7 @@ impl RinchDocument {
     /// intermediate box became `display: contents`, or the hoisting changed —
     /// is put back the same way.
     ///
-    /// Iterates [`NodeTree::ancestor_absolutes`] and nothing else: a document
+    /// Iterates [`OutOfFlowState::ancestor_absolutes`](crate::OutOfFlowState::ancestor_absolutes) and nothing else: a document
     /// whose absolute boxes are all Taffy's own answer pays one `is_empty`.
     ///
     /// With `inline_only`, only the boxes whose containing block is an
@@ -3007,10 +3015,16 @@ impl RinchDocument {
     /// that cannot be measured (the span became a split inline) takes a bake
     /// back, so the box is Taffy's again.
     pub(crate) fn resolve_ancestor_absolutes(&mut self, inline_only: bool) -> bool {
-        if self.tree.ancestor_absolutes.is_empty() {
+        if self.tree.out_of_flow.ancestor_absolutes.is_empty() {
             return false;
         }
-        let mut ids: Vec<RawNodeId> = self.tree.ancestor_absolutes.iter().copied().collect();
+        let mut ids: Vec<RawNodeId> = self
+            .tree
+            .out_of_flow
+            .ancestor_absolutes
+            .iter()
+            .copied()
+            .collect();
         if inline_only {
             ids.retain(|&id| {
                 has_inline_containing_block(&self.tree, out_of_flow_kind(&self.tree, id))
@@ -3031,7 +3045,7 @@ impl RinchDocument {
                 .is_some_and(|n| n.box_position() == PositionValue::Absolute);
             if !live {
                 // Freed, or no longer absolute: a superset entry to drop.
-                self.tree.ancestor_absolutes.remove(&id);
+                self.tree.out_of_flow.ancestor_absolutes.remove(&id);
                 if let Some(node) = self.tree.nodes.get_mut(id) {
                     node.abs_ancestor_recorded = false;
                     node.abs_ancestor_baked = false;
@@ -3097,7 +3111,7 @@ impl RinchDocument {
                 // Neither ancestor-resolved nor carrying an ancestor's size:
                 // nothing here is this pass's business any more.
                 _ => {
-                    self.tree.ancestor_absolutes.remove(&id);
+                    self.tree.out_of_flow.ancestor_absolutes.remove(&id);
                     self.tree.nodes[id].abs_ancestor_recorded = false;
                     continue;
                 }
@@ -3111,7 +3125,7 @@ impl RinchDocument {
             node.abs_ancestor_baked = baked;
             if !baked && !keep {
                 node.abs_ancestor_recorded = false;
-                self.tree.ancestor_absolutes.remove(&id);
+                self.tree.out_of_flow.ancestor_absolutes.remove(&id);
             }
             if let Some(full) = rewritten {
                 let _ = self.tree.taffy.set_style(taffy_id, full);

@@ -1316,7 +1316,7 @@ fn a_position_only_box_follows_a_change_of_containing_block() {
 /// line position by its inline formatting context **after** the layout
 /// read-back has placed the box, so a layout that moves the `inline-block`
 /// along its line has to place the box a second time
-/// (`out_of_flow::replace_all`, told by `NodeTree::abs_late_moves`). Nothing
+/// (`out_of_flow::replace_all`, told by `OutOfFlowState::abs_late_moves`). Nothing
 /// else in this layout is written late: the line is the containing block's
 /// only content, so no anonymous block box stands for it.
 #[test]

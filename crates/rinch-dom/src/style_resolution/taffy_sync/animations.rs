@@ -60,8 +60,16 @@ impl RinchDocument {
             // and only for a node that either declares an `animation` or
             // has one running: a node with neither never walks its
             // ancestor chain. See [`Self::animation_is_rendered`].
-            let has_active = self.tree.active_animations.contains_key(&node_id)
-                || self.tree.finished_animations.contains_key(&node_id);
+            let has_active = self
+                .tree
+                .animations
+                .active_animations
+                .contains_key(&node_id)
+                || self
+                    .tree
+                    .animations
+                    .finished_animations
+                    .contains_key(&node_id);
             if !self.tree.nodes[node_id].animation_specs.is_empty() || has_active {
                 if Self::animation_is_rendered(&self.tree, node_id, new_style.display) {
                     let anim_specs = self.tree.nodes[node_id].animation_specs.clone();
@@ -73,9 +81,10 @@ impl RinchDocument {
                     let guard = self.tree.guard.read();
 
                     // Extract active_animations temporarily to avoid borrow conflict
-                    let mut active_animations = std::mem::take(&mut self.tree.active_animations);
+                    let mut active_animations =
+                        std::mem::take(&mut self.tree.animations.active_animations);
                     let mut finished_animations =
-                        std::mem::take(&mut self.tree.finished_animations);
+                        std::mem::take(&mut self.tree.animations.finished_animations);
                     crate::animation::start_animations(
                         &mut active_animations,
                         &mut finished_animations,
@@ -87,8 +96,8 @@ impl RinchDocument {
                         &self.tree,
                         current_time_ms,
                     );
-                    self.tree.active_animations = active_animations;
-                    self.tree.finished_animations = finished_animations;
+                    self.tree.animations.active_animations = active_animations;
+                    self.tree.animations.finished_animations = finished_animations;
                     drop(guard);
 
                     // Apply current animation values on top of computed_style.
@@ -97,7 +106,7 @@ impl RinchDocument {
                     // that changes the text measure either (review of
                     // #2000, F2: a finished `font-size` one-shot made every
                     // later restyle of its node re-measure and lay out).
-                    if let Some(animations) = self.tree.active_animations.get(&node_id) {
+                    if let Some(animations) = self.tree.animations.active_animations.get(&node_id) {
                         animated_text_measure = animations.iter().any(|a| a.changes_text_measure());
                         for anim in animations {
                             if let crate::animation::AnimationResult::Values(values) =
@@ -117,8 +126,8 @@ impl RinchDocument {
                     // Not rendered: nothing starts, and anything this node
                     // was already running stops. The subtree walk below
                     // catches descendants whose own cascade does not run.
-                    self.tree.active_animations.remove(&node_id);
-                    self.tree.finished_animations.remove(&node_id);
+                    self.tree.animations.active_animations.remove(&node_id);
+                    self.tree.animations.finished_animations.remove(&node_id);
                 }
             }
         }
@@ -126,12 +135,12 @@ impl RinchDocument {
         // A transition or animation this pass started, or ended, on a
         // `color` / `font-size`: the cascade above did not see it, so the
         // node goes round once more (`resolve_layout`, #777, #787).
-        if (!self.tree.active_transitions.is_empty()
-            || !self.tree.active_animations.is_empty()
+        if (!self.tree.animations.active_transitions.is_empty()
+            || !self.tree.animations.active_animations.is_empty()
             || self.tree.nodes[node_id].base_style.is_some())
             && self.animated_cascade_stale(node_id, current_time_ms)
         {
-            self.tree.animated_recascade.push(node_id);
+            self.tree.animations.animated_recascade.push(node_id);
         }
 
         animated_text_measure
@@ -159,10 +168,11 @@ impl RinchDocument {
         if !matches!(old_display, crate::computed_style::DisplayValue::None)
             && matches!(new_style.display, crate::computed_style::DisplayValue::None)
         {
-            if !self.tree.active_transitions.is_empty() {
+            if !self.tree.animations.active_transitions.is_empty() {
                 self.cancel_transitions_in_subtree(node_id);
             }
-            if !self.tree.active_animations.is_empty() || !self.tree.finished_animations.is_empty()
+            if !self.tree.animations.active_animations.is_empty()
+                || !self.tree.animations.finished_animations.is_empty()
             {
                 self.cancel_animations_in_subtree(node_id);
             }

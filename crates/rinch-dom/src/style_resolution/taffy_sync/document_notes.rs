@@ -20,9 +20,9 @@ impl RinchDocument {
         old_height: DimensionValue,
     ) {
         // Lets the read-back skip `html_align_dx` in documents that
-        // never use the attribute (`NodeTree::html_align_seen`).
+        // never use the attribute (`OutOfFlowState::html_align_seen`).
         if self.tree.nodes[node_id].computed_style.html_align.is_some() {
-            self.tree.html_align_seen = true;
+            self.tree.out_of_flow.html_align_seen = true;
         }
         self.note_table_host(node_id);
         self.note_cell_height(node_id, old_table_part, old_height);
@@ -30,23 +30,23 @@ impl RinchDocument {
         // An inline element that casts a `text-shadow` other than its
         // parent's makes its IFC's runs cast more than one list (#1048);
         // until one does, paint skips looking for them.
-        if !self.tree.inline_text_shadows {
+        if !self.tree.paint_features.inline_text_shadows {
             self.note_inline_text_shadow(node_id);
         }
         // An inline element with an outline turns on paint's walk for
         // the outlines round inline fragments (#2973).
-        if !self.tree.inline_outlines {
+        if !self.tree.paint_features.inline_outlines {
             let cs = &self.tree.nodes[node_id].computed_style;
             if cs.display == crate::computed_style::DisplayValue::Inline
                 && crate::ifc::has_outline(cs)
             {
-                self.tree.inline_outlines = true;
+                self.tree.paint_features.inline_outlines = true;
             }
         }
         // A filter that moves pixels anywhere turns on damage's walk for
         // the blur reach of a dirty node's ancestors (#2719).
         if self.tree.nodes[node_id].computed_style.has_raster_filter() {
-            self.tree.raster_filters = true;
+            self.tree.paint_features.raster_filters = true;
         }
         // A `backdrop-filter` that changes something turns on paint's
         // backdrop-root stack and damage's growth for it (#2719).
@@ -54,9 +54,9 @@ impl RinchDocument {
             .computed_style
             .has_backdrop_effect()
         {
-            self.tree.backdrop_filters = true;
-            if !self.tree.backdrop_nodes.contains(&node_id) {
-                self.tree.backdrop_nodes.push(node_id);
+            self.tree.paint_features.backdrop_filters = true;
+            if !self.tree.damage.backdrop_nodes.contains(&node_id) {
+                self.tree.damage.backdrop_nodes.push(node_id);
             }
         }
         // `font-synthesis-weight: none` anywhere turns on paint's per-run
@@ -65,14 +65,14 @@ impl RinchDocument {
             .computed_style
             .font_synthesis_weight
         {
-            self.tree.font_synthesis_weight_off = true;
+            self.tree.paint_features.font_synthesis_weight_off = true;
         }
         // A text fill, stroke or `background-clip: text` anywhere turns
         // on paint's per-run look-up of them (#2719).
         {
             let cs = &self.tree.nodes[node_id].computed_style;
             if !cs.text_paint.is_plain() || !cs.background_clip_text.is_empty() {
-                self.tree.text_paint_effects = true;
+                self.tree.paint_features.text_paint_effects = true;
             }
         }
     }
@@ -91,7 +91,7 @@ impl RinchDocument {
         // once it has been rendered (`Node::styled_unrendered`).
         if !self.tree.nodes[node_id].has_been_styled {
             self.tree.nodes[node_id].styled_unrendered = true;
-            self.tree.styled_unrendered.push(node_id);
+            self.tree.invalidation.styled_unrendered.push(node_id);
         }
         self.tree.nodes[node_id].has_been_styled = true;
 
@@ -105,7 +105,7 @@ impl RinchDocument {
                 || old_position != node.computed_style.position)
                 && node.is_out_of_flow()
             {
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
             }
         }
 
@@ -121,12 +121,12 @@ impl RinchDocument {
             if let Some(c) = node.table_cell.as_mut() {
                 c.base = None;
                 c.shift = 0.0;
-                self.tree.cells_to_align.push(node_id);
+                self.tree.blocks.cells_to_align.push(node_id);
             }
             // The same for a cell in an anonymous inline-table's place (#2514).
             if let Some(c) = node.anon_cell.as_mut() {
                 c.shift = 0.0;
-                self.tree.cells_to_align.push(node_id);
+                self.tree.blocks.cells_to_align.push(node_id);
             }
             if self.tree.nodes[node_id].computed_style.float.is_floated() {
                 self.note_float(node_id);
@@ -141,9 +141,9 @@ impl RinchDocument {
                     self.tree.nodes[node_id].parent
                 };
                 if let Some(table) = from.and_then(|p| Self::table_of(&self.tree, p))
-                    && self.tree.tables_owed.last() != Some(&table)
+                    && self.tree.blocks.tables_owed.last() != Some(&table)
                 {
-                    self.tree.tables_owed.push(table);
+                    self.tree.blocks.tables_owed.push(table);
                 }
             }
         }

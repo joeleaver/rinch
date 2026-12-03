@@ -269,7 +269,7 @@ impl RinchDocument {
             let mut data = style::data::ElementData::default();
             data.styles.primary = Some(pseudo_computed);
             self.tree.nodes[span_raw].stylo_element_data.set(data);
-            self.tree.style_dirty_nodes.push(span_raw);
+            self.tree.invalidation.style_dirty_nodes.push(span_raw);
         }
 
         // Insert as first child (::before) or last child (::after) of parent
@@ -327,7 +327,7 @@ impl RinchDocument {
         {
             data.styles.primary = Some(pseudo_computed);
         }
-        self.tree.style_dirty_nodes.push(span_raw);
+        self.tree.invalidation.style_dirty_nodes.push(span_raw);
         self.mark_restyled_for_paint(span_raw);
 
         // The text child, when there is one, is the box's only child.
@@ -704,14 +704,14 @@ impl RinchDocument {
             self.tree.nodes[span_raw].computed_style =
                 self.tree.nodes[node_id].computed_style.clone();
             self.tree.nodes[span_raw].is_pseudo_element = true;
-            self.tree.style_dirty_nodes.push(span_raw);
+            self.tree.invalidation.style_dirty_nodes.push(span_raw);
             if !inside {
                 self.tree.nodes[span_raw].outside_marker =
                     Some(crate::list_marker::OutsideMarker {
                         symbol: symbol.is_some(),
                     });
-                self.tree.outside_markers.push(span_raw);
-                self.tree.has_outside_markers = true;
+                self.tree.blocks.outside_markers.push(span_raw);
+                self.tree.blocks.has_outside_markers = true;
             }
         }
 

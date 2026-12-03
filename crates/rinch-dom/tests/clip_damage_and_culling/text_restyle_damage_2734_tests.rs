@@ -201,6 +201,7 @@ fn an_unrelated_restyle_marks_no_text_paint_dirty() {
     let texts = text_ids(&pg.d);
     let dirty: Vec<_> =
         pg.d.tree
+            .damage
             .paint_dirty_nodes
             .iter()
             .filter(|id| texts.contains(id))
@@ -208,7 +209,7 @@ fn an_unrelated_restyle_marks_no_text_paint_dirty() {
     assert!(
         dirty.is_empty(),
         "text pushed: {dirty:?} (all: {:?})",
-        pg.d.tree.paint_dirty_nodes
+        pg.d.tree.damage.paint_dirty_nodes
     );
     // The damage is the gauge's old and new box, nowhere near the rows.
     let damage = rinch_dom::paint::compute_damage(&pg.d.tree, 1.0, VP.0 as f64, VP.1 as f64);
@@ -238,6 +239,7 @@ fn a_set_text_beside_it_pushes_no_other_text() {
         .collect();
     let dirty: Vec<_> =
         pg.d.tree
+            .damage
             .paint_dirty_nodes
             .iter()
             .filter(|id| row_texts.contains(id))

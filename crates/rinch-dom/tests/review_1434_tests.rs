@@ -119,7 +119,7 @@ fn an_empty_span_is_as_tall_as_the_font_not_the_line() {
     );
 }
 
-/// `NodeTree::abs_inline_cb_seen` goes back to `false` with the last
+/// `OutOfFlowState::abs_inline_cb_seen` goes back to `false` with the last
 /// span-hung box, and the document then pays what one that never held such a
 /// box pays.
 ///

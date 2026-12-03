@@ -2494,12 +2494,12 @@ impl RinchApp {
         // supposed to appear.
         {
             let d = doc.borrow();
-            if d.tree.dirty_nodes.is_empty()
-                && !d.tree.styles_dirty
+            if d.tree.invalidation.dirty_nodes.is_empty()
+                && !d.tree.invalidation.styles_dirty
                 && !theme_changed
                 && !fonts_adopted
                 && !rinch_dom::image_cache::has_pending(d.doc_key())
-                && d.tree.pending_img_errors.is_empty()
+                && d.tree.images.pending_img_errors.is_empty()
                 && !self.has_owed_editor_overlay_pass()
                 && !Self::has_owed_scroll(&d)
                 && !d.tree.has_deferred_minify()
@@ -2618,7 +2618,10 @@ impl RinchApp {
             let Some(doc) = self.doc.clone() else { return };
             {
                 let mut d = doc.borrow_mut();
-                if d.tree.dirty_nodes.is_empty() && !d.tree.styles_dirty && !d.layout_pending() {
+                if d.tree.invalidation.dirty_nodes.is_empty()
+                    && !d.tree.invalidation.styles_dirty
+                    && !d.layout_pending()
+                {
                     return;
                 }
                 let _ = d.take_dirty_nodes();
@@ -2629,7 +2632,10 @@ impl RinchApp {
         }
         if let Some(doc) = &self.doc {
             let d = doc.borrow();
-            if !d.tree.dirty_nodes.is_empty() || d.tree.styles_dirty || d.layout_pending() {
+            if !d.tree.invalidation.dirty_nodes.is_empty()
+                || d.tree.invalidation.styles_dirty
+                || d.layout_pending()
+            {
                 tracing::debug!(
                     "bounds subscribers still writing after {BOUNDS_SETTLE_PASSES} settle \
                      passes; the rest is laid out next frame"
@@ -4031,7 +4037,7 @@ impl RinchApp {
         let whole_document = self
             .doc
             .as_ref()
-            .is_some_and(|doc| doc.borrow().tree.whole_document_damaged);
+            .is_some_and(|doc| doc.borrow().tree.damage.whole_document_damaged);
         let mut damage = rinch_dom::paint::DamageRegion::new(w as f64, h as f64);
         let mut by_node = None;
         let full = if let Some(reason) = fresh {
@@ -4329,8 +4335,8 @@ impl RinchApp {
             .as_ref()
             .map(|doc| {
                 let d = doc.borrow();
-                !d.tree.dirty_nodes.is_empty()
-                    || d.tree.styles_dirty
+                !d.tree.invalidation.dirty_nodes.is_empty()
+                    || d.tree.invalidation.styles_dirty
                     || Self::has_owed_scroll(&d)
                     || d.tree.has_deferred_minify()
             })
@@ -4352,8 +4358,8 @@ impl RinchApp {
     /// queues whether or not a request found a scroll container, so a request
     /// that moves nothing does not keep a loop spinning.
     fn has_owed_scroll(d: &RinchDocument) -> bool {
-        !d.tree.scroll_into_view_requests.is_empty()
-            || !d.tree.scroll_to_fraction_requests.is_empty()
+        !d.tree.scroll.scroll_into_view_requests.is_empty()
+            || !d.tree.scroll.scroll_to_fraction_requests.is_empty()
     }
 
     /// Whether an editor in this document is owed an overlay pass
@@ -4389,9 +4395,9 @@ impl RinchApp {
             .as_ref()
             .map(|doc| {
                 let d = doc.borrow();
-                !d.tree.dirty_nodes.is_empty()
-                    || d.tree.styles_dirty
-                    || d.tree.layout_dirty
+                !d.tree.invalidation.dirty_nodes.is_empty()
+                    || d.tree.invalidation.styles_dirty
+                    || d.tree.invalidation.layout_dirty
                     || Self::has_owed_scroll(&d)
                     || d.tree.has_deferred_minify()
             })
@@ -5557,9 +5563,9 @@ impl RinchApp {
                     .remove(rinch_dom::form_control::CARET_AFFINITY_ATTR);
             }
             node.dirty.insert(rinch_dom::DirtyFlags::PAINT);
-            d.tree.paint_dirty_nodes.push(node_id);
+            d.tree.damage.paint_dirty_nodes.push(node_id);
         }
-        d.tree.dirty_nodes.insert(node_id);
+        d.tree.invalidation.dirty_nodes.insert(node_id);
         // A `dir=auto` field takes its direction from the value (#2272).
         if !keeps_value {
             d.note_field_value_changed(node_id);
@@ -5615,7 +5621,7 @@ impl RinchApp {
         let kept =
             rinch_core::dom::DomFocus::text_selection_range(&*d, rinch_core::dom::NodeId(node_id));
         if let Some(kept) = kept {
-            d.tree.text_selections.insert(node_id, kept);
+            d.tree.interaction.text_selections.insert(node_id, kept);
         }
         if let Some(node) = d.tree.nodes.get_mut(node_id) {
             node.attributes.remove("data-focused");
@@ -5671,7 +5677,7 @@ impl RinchApp {
         // `tabindex="-1"` node): the arbiter's claim, else the DOM's focus.
         let probe = current.or_else(|| {
             let d = self.doc.as_ref()?.borrow();
-            d.tree.focused_node
+            d.tree.interaction.focused_node
         });
         let trap = self.tab_trap_root(current);
         let TabStops { stops, probe_rank } = self.collect_tab_stops_from(trap.unwrap_or(0), probe);
@@ -5699,7 +5705,7 @@ impl RinchApp {
             }
             let doc = self.doc.as_ref()?;
             let d = doc.borrow();
-            let mut cur = d.tree.focused_node;
+            let mut cur = d.tree.interaction.focused_node;
             while let Some(id) = cur {
                 if let Some(idx) = seq_pos(id) {
                     return Some(idx);
@@ -6134,7 +6140,7 @@ impl RinchApp {
         // 1. Ancestor-or-self of whatever holds focus. The DOM's own focused
         //    node is the fallback for a claim the arbiter does not model as a
         //    node id (a `Select` popup, the editor).
-        let mut cur = current.or(d.tree.focused_node);
+        let mut cur = current.or(d.tree.interaction.focused_node);
         while let Some(id) = cur {
             let Some(node) = d.tree.get(id) else { break };
             if Self::node_traps_focus(node) && Self::node_is_visible(node) {
@@ -6473,6 +6479,7 @@ impl RinchApp {
             if let Some(doc) = &self.doc {
                 doc.borrow_mut()
                     .tree
+                    .interaction
                     .text_selections
                     .insert(node_id, (start, end, direction));
             }
@@ -6585,7 +6592,7 @@ impl RinchApp {
             FocusTarget::Editor(id) => Some(id),
             _ => None,
         };
-        from_arbiter.or_else(|| self.doc.as_ref()?.borrow().tree.focused_node)
+        from_arbiter.or_else(|| self.doc.as_ref()?.borrow().tree.interaction.focused_node)
     }
 
     /// Whether `node` is `root` or sits under it.
@@ -6659,7 +6666,7 @@ impl RinchApp {
         }
         if let Some(doc) = &self.doc {
             let mut d = doc.borrow_mut();
-            if d.tree.focused_node == Some(node_id) {
+            if d.tree.interaction.focused_node == Some(node_id) {
                 d.set_focus_visible(node_id, false);
                 d.update_focus(None);
             }
@@ -7761,7 +7768,7 @@ impl RinchApp {
                 .collect()
         };
         let marked = !dirty.is_empty();
-        d.tree.paint_dirty_nodes.extend(dirty);
+        d.tree.damage.paint_dirty_nodes.extend(dirty);
         marked
     }
 
@@ -8003,8 +8010,8 @@ impl RinchApp {
                         .insert("value".to_string(), value.to_string());
                     node.dirty.insert(rinch_dom::DirtyFlags::PAINT);
                 }
-                d.tree.paint_dirty_nodes.push(node_id);
-                d.tree.dirty_nodes.insert(node_id);
+                d.tree.damage.paint_dirty_nodes.push(node_id);
+                d.tree.invalidation.dirty_nodes.insert(node_id);
                 d.note_field_value_changed(node_id);
             }
         }
@@ -8834,7 +8841,7 @@ mod video_inline_dirty_region_tests {
     fn dirty_the_label(app: &mut RinchApp, label: u64) {
         let doc = app.doc.as_ref().expect("document");
         let mut d = doc.borrow_mut();
-        d.tree.paint_dirty_nodes.push(label);
+        d.tree.damage.paint_dirty_nodes.push(label);
     }
 
     /// Baseline: the frame reaches the pixel buffer through `build_pixels` at
@@ -8901,7 +8908,7 @@ mod video_inline_dirty_region_tests {
         let (mut app, label) = mount();
         {
             let doc = app.doc.as_ref().expect("document");
-            doc.borrow_mut().tree.paint_dirty_nodes.clear();
+            doc.borrow_mut().tree.damage.paint_dirty_nodes.clear();
         }
 
         app.mark_viewport_nodes_paint_dirty(&["nobody"]);
@@ -8911,6 +8918,7 @@ mod video_inline_dirty_region_tests {
                 .unwrap()
                 .borrow()
                 .tree
+                .damage
                 .paint_dirty_nodes
                 .is_empty(),
             "a name no viewport carries marks nothing"
@@ -8919,12 +8927,12 @@ mod video_inline_dirty_region_tests {
         app.mark_viewport_nodes_paint_dirty(&["v"]);
         let d = app.doc.as_ref().unwrap().borrow();
         assert_eq!(
-            d.tree.paint_dirty_nodes.len(),
+            d.tree.damage.paint_dirty_nodes.len(),
             1,
             "exactly the one viewport node named"
         );
         assert_ne!(
-            d.tree.paint_dirty_nodes[0], label,
+            d.tree.damage.paint_dirty_nodes[0], label,
             "and it is not the label"
         );
         let region = rinch_dom::paint::compute_dirty_region(&d.tree, 1.0, 800.0, 600.0)
@@ -8979,7 +8987,7 @@ mod viewport_relayout_tests {
         let doc = app.doc.as_ref().expect("document");
         let mut d = doc.borrow_mut();
         let body = d.tree.body_id;
-        d.tree.dirty_nodes.insert(body);
+        d.tree.invalidation.dirty_nodes.insert(body);
     }
 
     /// #246 review finding: the shell mounted at the logical viewport, but every
@@ -10621,6 +10629,7 @@ mod pointer_cancel_tests {
                 .unwrap()
                 .borrow()
                 .tree
+                .interaction
                 .active_node
                 .is_none(),
             ":active must not stick to an element that is no longer pressed"
@@ -11278,13 +11287,13 @@ mod horizontal_scrollbar_tests {
         app.resolve_and_repaint(800.0, 600.0);
         {
             let mut d = app.doc.as_ref().unwrap().borrow_mut();
-            d.tree.paint_dirty_nodes.clear();
+            d.tree.damage.paint_dirty_nodes.clear();
         }
         drag_to(&mut app, (x + 2.0 + (w - 4.0) / 2.0, y + h - 2.0));
 
         let d = app.doc.as_ref().unwrap().borrow();
         assert!(
-            d.tree.paint_dirty_nodes.contains(&id),
+            d.tree.damage.paint_dirty_nodes.contains(&id),
             "the scroll container is paint-dirty after the thumb moved"
         );
         let region = rinch_dom::paint::compute_dirty_region(&d.tree, 1.0, 800.0, 600.0)
@@ -12037,6 +12046,7 @@ mod android_frame_clock_tests {
         let doc = app.doc.as_ref().expect("document");
         let d = doc.borrow();
         d.tree
+            .animations
             .active_animations
             .values()
             .flatten()
@@ -12349,7 +12359,7 @@ mod pending_image_tests {
         // left behind: what the decode adds has to stand on its own.
         {
             let doc = app.doc.as_ref().expect("mounted");
-            doc.borrow_mut().tree.paint_dirty_nodes.clear();
+            doc.borrow_mut().tree.damage.paint_dirty_nodes.clear();
         }
 
         {
@@ -12378,7 +12388,7 @@ mod pending_image_tests {
         let doc = app.doc.as_ref().expect("mounted");
         let d = doc.borrow();
         assert!(
-            d.tree.paint_dirty_nodes.contains(&bg_id),
+            d.tree.damage.paint_dirty_nodes.contains(&bg_id),
             "the background's own node must be in the region the next paint \
              clears, or the dirty-region path repaints around it"
         );
@@ -13442,7 +13452,7 @@ mod scroll_into_view_tests {
             // The real caller (`set_focus_target`) dirties the DOM on the same
             // pass; `resolve_and_repaint` short-circuits on a clean tree and
             // would never reach `apply_scroll_into_view`.
-            d.tree.dirty_nodes.insert(target_id);
+            d.tree.invalidation.dirty_nodes.insert(target_id);
         }
         app.resolve_and_repaint(800.0, 600.0);
 
@@ -13668,7 +13678,7 @@ mod scroll_into_view_tests {
             let doc = app.doc.as_ref().unwrap();
             let mut d = doc.borrow_mut();
             d.tree.nodes[scroller_id].scroll_offset.1 = 0.0;
-            d.tree.dirty_nodes.insert(scroller_id);
+            d.tree.invalidation.dirty_nodes.insert(scroller_id);
         }
         frame(&mut app);
         assert_eq!(
@@ -13871,7 +13881,11 @@ mod click_viewport_tests {
         // short-circuits on a clean document).
         {
             let doc = app.doc.as_ref().unwrap();
-            doc.borrow_mut().tree.dirty_nodes.insert(full_id);
+            doc.borrow_mut()
+                .tree
+                .invalidation
+                .dirty_nodes
+                .insert(full_id);
         }
         app.handle_event(
             PlatformEvent::UserEvent(UserEvent::ReRender),

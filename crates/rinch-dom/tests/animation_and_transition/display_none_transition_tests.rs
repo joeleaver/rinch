@@ -115,6 +115,7 @@ fn width_px(doc: &RinchDocument, node: NodeId) -> Option<f32> {
 /// How many transitions are running on a node.
 fn running(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_transitions
         .get(&node.0)
         .map(|m| m.len())
@@ -138,7 +139,7 @@ fn mounted_box() -> (RinchDocument, NodeId, NodeId) {
     let boxed = doc.create_element("div");
     doc.set_attribute(boxed, "class", "box");
     doc.append_child(wrap, boxed);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(
         width_px(&doc, boxed),
@@ -331,7 +332,7 @@ fn a_change_two_levels_under_a_hidden_ancestor_does_not_start_a_transition() {
     doc.set_attribute(boxed, "class", "box");
     doc.append_child(mid, boxed);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(width_px(&doc, boxed), Some(20.0), "precondition: 20px");
     assert_eq!(running(&doc, boxed), 0, "precondition: nothing running");

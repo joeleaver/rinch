@@ -135,7 +135,7 @@ fn set_scroll(page: &mut Page, y: f64) {
     let doc = page.app.doc.as_ref().unwrap();
     let mut d = doc.borrow_mut();
     d.tree.nodes[page.scroller].scroll_offset.1 = y;
-    d.tree.dirty_nodes.insert(page.scroller);
+    d.tree.invalidation.dirty_nodes.insert(page.scroller);
 }
 
 /// The scroller's painted `(top, bottom)` in window coordinates.

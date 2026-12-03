@@ -19,7 +19,7 @@
 //! | `cold` | the out-of-line state few nodes hold (form caches, rare layout) |
 //! | `taffy_style` | the `display: contents` and `<body>` Taffy styles |
 //! | `ifc_measure` | `IfcRootMeasures`, `IfcMeasure`, `LineBaselines` |
-//! | `tree` | the `NodeTree` struct |
+//! | `tree` | the `NodeTree` struct; its field groups each live in a `tree/` child module (`invalidation`, `damage`, `paint_features`, `ifc`, `atomic`, `blocks`, `out_of_flow`, `scroll`, `interaction`, `animations`, `images`, `counts`) |
 //! | `tree_core` | `NodeTree::new` and node lookup |
 //! | `tree_scroll` | the scroll lock, offsets, smooth-scroll requests |
 //! | `tree_dirty` | marking dirty and paint-dirty work, dropping IFC measures |
@@ -69,7 +69,10 @@ pub use painted::{PaintedState, PaintedTransform, SubtreeReach, snap_to_device};
 pub use payload::{
     DirtyFlags, ElementData, LayoutResult, NodeContext, NodeKind, StyloData, TextData, TextMeasure,
 };
-pub use tree::NodeTree;
+pub use tree::{
+    Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,
+    Invalidation, NodeTree, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ScrollState,
+};
 pub use tree_scroll::SmoothScrollRequest;
 
 pub(crate) use ifc_measure::LineBaselines;

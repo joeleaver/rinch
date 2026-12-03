@@ -133,11 +133,11 @@ impl RinchDocument {
         for (node_id, _) in self.tree.nodes.iter() {
             self.tree.nodes[node_id].stylo_element_data.clear();
         }
-        self.tree.style_roots.clear();
+        self.tree.invalidation.style_roots.clear();
         crate::node::invalidate_sibling_marks();
-        self.tree.full_style_walk = true;
-        self.tree.styles_dirty = true;
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.full_style_walk = true;
+        self.tree.invalidation.styles_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Load CSS into Stylo's stylesheet system.
@@ -171,7 +171,7 @@ impl RinchDocument {
         self.author_stylesheets.push(doc_stylesheet);
 
         self.sheet_invalidations_pending = true;
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
 
         self.recompute_bare_focus_rules();
     }
@@ -327,7 +327,7 @@ impl RinchDocument {
         // (#884): replacing the theme restyles what either can reach, with no
         // `recompute_all_styles_full` needed.
         self.sheet_invalidations_pending = true;
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
 
         self.recompute_bare_focus_rules();
     }

@@ -295,7 +295,7 @@ fn a_family_name_with_both_quote_kinds_does_not_hide_the_family_after_it() {
 
 /// These tests pin #1198's rule with the `sans-serif` face as the default
 /// font, so they do not depend on whether the host has Times New Roman
-/// (Chrome's default font, rinch's since #2255; `fonts::tests::finish_stack`
+/// (Chrome's default font, rinch's since #2255; `fonts::stack::tests::finish_stack`
 /// pins that). Per thread, so per test.
 fn sans_serif_default() {
     rinch_dom::fonts::set_font_defaults(

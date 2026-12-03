@@ -281,7 +281,7 @@ fn review_1741_transition_two_layers() {
              background-size: 10px 10px; background-repeat: no-repeat;",
         );
         doc.append_child(body, node);
-        doc.tree.transitions_enabled = true;
+        doc.tree.animations.transitions_enabled = true;
         doc.resolve_layout(100.0, 100.0);
         doc.set_attribute(node, "class", "t");
         doc.resolve_layout(101.0, 100.0);
@@ -289,6 +289,7 @@ fn review_1741_transition_two_layers() {
         doc.resolve_layout(102.0, 100.0);
         let started = doc
             .tree
+            .animations
             .active_transitions
             .get(&node.0)
             .and_then(|m| m.values().map(|t| t.start_time_ms).next());
@@ -360,7 +361,7 @@ fn review_1741_a_lower_layers_decode_repaints_its_node() {
     );
     doc.append_child(body, div);
     doc.resolve_layout(100.0, 100.0);
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while doc.tree.image_cache.get("lower-1741.png").is_none() {
         assert!(std::time::Instant::now() < deadline, "never decoded");
@@ -368,7 +369,7 @@ fn review_1741_a_lower_layers_decode_repaints_its_node() {
         doc.resolve_layout(100.0, 100.0);
     }
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&div.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&div.0),
         "the decode of a lower layer's url must repaint its node"
     );
 }

@@ -75,7 +75,7 @@ impl RinchDocument {
                 // setter: it leaves the caret at the start, as Chrome 155's
                 // parser does (issue #1678; `set_attribute` puts it at the
                 // end for a script's write).
-                self.tree.text_selections.remove(&node_id.0);
+                self.tree.interaction.text_selections.remove(&node_id.0);
 
                 // Recursively create and append children
                 for child in children {

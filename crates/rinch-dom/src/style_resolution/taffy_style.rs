@@ -86,15 +86,15 @@ impl RinchDocument {
         self.tree
             .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Children);
         if height.is_none() {
-            self.tree.dirty_ifc_text_roots.insert(node_id);
-            self.tree.style_dirty_nodes.push(node_id);
-            self.tree.styles_dirty = true;
+            self.tree.ifc.dirty_ifc_text_roots.insert(node_id);
+            self.tree.invalidation.style_dirty_nodes.push(node_id);
+            self.tree.invalidation.styles_dirty = true;
         }
         self.rewrite_taffy_style(node_id);
         // Its text appears or goes where it stands, whether or not its box
         // moved.
-        self.tree.paint_dirty_nodes.push(node_id);
-        self.tree.layout_dirty = true;
+        self.tree.damage.paint_dirty_nodes.push(node_id);
+        self.tree.invalidation.layout_dirty = true;
         true
     }
 
@@ -126,7 +126,7 @@ impl RinchDocument {
             style.size.height = taffy::Dimension::length(est_h);
         }
         let _ = self.tree.taffy.set_style(t, style);
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// The Taffy style `node_id`'s computed values produce — the one
@@ -361,14 +361,12 @@ impl RinchDocument {
         }
     }
 
-    /// Set [`NodeTree::inline_text_shadows`] if `node_id` — just cascaded — is
+    /// Set [`PaintFeatures::inline_text_shadows`](crate::PaintFeatures::inline_text_shadows) if `node_id` — just cascaded — is
     /// an element whose text an IFC root draws (a non-atomic inline, or a
     /// `display: contents` wrapper) and it casts a `text-shadow` other than
     /// its parent's (#1048). A block, and every atomic inline, is an IFC root
     /// itself, or lends its list to the anonymous box that is one; its runs
     /// cast that root's list.
-    ///
-    /// [`NodeTree::inline_text_shadows`]: crate::node::NodeTree::inline_text_shadows
     pub(crate) fn note_inline_text_shadow(&mut self, node_id: RawNodeId) {
         let tree = &mut self.tree;
         let Some(node) = tree.nodes.get(node_id) else {
@@ -387,7 +385,7 @@ impl RinchDocument {
             .and_then(|p| tree.nodes.get_live(p))
             .map_or(&[][..], |p| p.computed_style.text_shadow.as_slice());
         if style.text_shadow.as_slice() != parent {
-            tree.inline_text_shadows = true;
+            tree.paint_features.inline_text_shadows = true;
         }
         // …or a text stroke reaching further than its parent's (#2719): its
         // root's ink is then walked for its members' too.
@@ -398,7 +396,7 @@ impl RinchDocument {
                 crate::paint::text_stroke_reach(&p.computed_style.text_paint)
             });
         if crate::paint::text_stroke_reach(&style.text_paint) > parent_stroke {
-            tree.inline_text_shadows = true;
+            tree.paint_features.inline_text_shadows = true;
         }
     }
 }

@@ -34,10 +34,16 @@ fn child_of(doc: &mut RinchDocument, parent: NodeId, tag: &str, style: &str) -> 
     el
 }
 
-fn text_in(doc: &mut RinchDocument, parent: NodeId, text: &str) -> NodeId {
+/// `<span>text</span>` appended to `parent`: an inline box the IFC pass
+/// detaches while it keeps its `taffy_id`. The fixtures below use spans, not
+/// bare text, because text inside an IFC has no Taffy node at all
+/// (`text_leaf.rs`), so it no longer opens the gap these tests pin.
+fn span_in(doc: &mut RinchDocument, parent: NodeId, text: &str) -> NodeId {
+    let span = doc.create_element("span");
     let t = doc.create_text(text);
-    doc.append_child(parent, t);
-    t
+    doc.append_child(span, t);
+    doc.append_child(parent, span);
+    span
 }
 
 fn taffy_of(doc: &RinchDocument, node: NodeId) -> taffy::NodeId {
@@ -235,7 +241,7 @@ fn an_append_to_a_plain_block_container_lands_last() {
 // Gap source 1: the IFC detach
 // ---------------------------------------------------------------------------
 
-/// `insert_before` into an all-inline container. Both text children are
+/// `insert_before` into an all-inline container. Both span children are
 /// detached into the IFC, so the container's Taffy list is **empty** while two
 /// DOM children hold `taffy_id`s.
 ///
@@ -246,17 +252,17 @@ fn an_append_to_a_plain_block_container_lands_last() {
 /// Kills: counting DOM siblings instead of attached ones; and swallowing the
 /// resulting `insert_child_at_index` error instead of falling back.
 #[test]
-fn a_block_inserted_before_the_second_of_two_detached_texts_is_attached() {
+fn a_block_inserted_before_the_second_of_two_detached_spans_is_attached() {
     let mut doc = RinchDocument::new();
     let body = doc.body();
     let container = child_of(&mut doc, body, "div", "font-size: 16px; width: 400px");
-    text_in(&mut doc, container, "one ");
-    let two = text_in(&mut doc, container, "two");
+    span_in(&mut doc, container, "one ");
+    let two = span_in(&mut doc, container, "two");
     doc.resolve_layout(VW, VH);
 
     assert!(
         attached(&doc, container).is_empty(),
-        "precondition: the IFC pass detached both text children"
+        "precondition: the IFC pass detached both span children"
     );
     assert_eq!(
         dom_sibling_count(&doc, container, 1),
@@ -283,7 +289,7 @@ fn a_block_inserted_before_the_second_of_two_detached_texts_is_attached() {
 /// all: an index past the end of the DOM child list still routes through
 /// `insert_child_at_index`, so even a plain append failed out of range.
 ///
-/// Buggy index: **2** (both texts hold `taffy_id`s) into a zero-length list.
+/// Buggy index: **2** (both spans hold `taffy_id`s) into a zero-length list.
 /// Correct index: **0**.
 ///
 /// Kills: leaving `insert_child`'s append leg on the DOM count, and any fix
@@ -293,13 +299,13 @@ fn insert_child_appending_past_the_end_of_an_all_inline_container_attaches() {
     let mut doc = RinchDocument::new();
     let body = doc.body();
     let container = child_of(&mut doc, body, "div", "font-size: 16px; width: 400px");
-    text_in(&mut doc, container, "one ");
-    text_in(&mut doc, container, "two");
+    span_in(&mut doc, container, "one ");
+    span_in(&mut doc, container, "two");
     doc.resolve_layout(VW, VH);
 
     assert!(
         attached(&doc, container).is_empty(),
-        "precondition: the IFC pass detached both text children"
+        "precondition: the IFC pass detached both span children"
     );
     assert_eq!(
         dom_sibling_count(&doc, container, 2),
@@ -322,10 +328,10 @@ fn insert_child_appending_past_the_end_of_an_all_inline_container_attaches() {
     assert_taffy_tree_intact(&doc);
 }
 
-/// `replace_node` in a three-text IFC root. The middle text is replaced by a
-/// block; the two surviving texts are detached, so the list is empty.
+/// `replace_node` in a three-span IFC root. The middle span is replaced by a
+/// block; the two surviving spans are detached, so the list is empty.
 ///
-/// Buggy index: **1** (one preceding text holds a `taffy_id`). Correct: **0**.
+/// Buggy index: **1** (one preceding span holds a `taffy_id`). Correct: **0**.
 ///
 /// Kills: fixing only the two `insert_*` call sites and leaving
 /// `replace_node`'s on the DOM count.
@@ -334,14 +340,14 @@ fn replace_node_in_an_all_inline_container_attaches_the_replacement() {
     let mut doc = RinchDocument::new();
     let body = doc.body();
     let container = child_of(&mut doc, body, "div", "font-size: 16px; width: 400px");
-    text_in(&mut doc, container, "aa ");
-    let mid = text_in(&mut doc, container, "bb ");
-    text_in(&mut doc, container, "cc");
+    span_in(&mut doc, container, "aa ");
+    let mid = span_in(&mut doc, container, "bb ");
+    span_in(&mut doc, container, "cc");
     doc.resolve_layout(VW, VH);
 
     assert!(
         attached(&doc, container).is_empty(),
-        "precondition: the IFC pass detached all three text children"
+        "precondition: the IFC pass detached all three span children"
     );
     assert_eq!(
         dom_sibling_count(&doc, container, 1),
@@ -373,7 +379,7 @@ fn replace_node_in_an_all_inline_container_attaches_the_replacement() {
 /// Kills: a fix that special-cases in-flow blocks and leaves out-of-flow
 /// inserts on the DOM count.
 #[test]
-fn an_absolute_child_inserted_between_detached_texts_is_attached() {
+fn an_absolute_child_inserted_between_detached_spans_is_attached() {
     let mut doc = RinchDocument::new();
     let body = doc.body();
     let container = child_of(
@@ -382,13 +388,13 @@ fn an_absolute_child_inserted_between_detached_texts_is_attached() {
         "div",
         "position: relative; font-size: 16px; width: 400px",
     );
-    text_in(&mut doc, container, "one ");
-    let two = text_in(&mut doc, container, "two");
+    span_in(&mut doc, container, "one ");
+    let two = span_in(&mut doc, container, "two");
     doc.resolve_layout(VW, VH);
 
     assert!(
         attached(&doc, container).is_empty(),
-        "precondition: the IFC pass detached both text children"
+        "precondition: the IFC pass detached both span children"
     );
 
     let abs = doc.create_element("div");
@@ -613,16 +619,16 @@ fn an_insert_after_a_wrapper_restyled_off_contents_still_clears_its_slots() {
 // Gap source 3: the #466 measure leaf, a Taffy child with no DOM identity
 // ---------------------------------------------------------------------------
 
-/// A `text + absolute` container carries a #466 measure leaf: a Taffy child at
+/// A `span + absolute` container carries a #466 measure leaf: a Taffy child at
 /// index 0 with **no DOM node behind it**. This is the third gap source, and
 /// the one that is not about detachment at all — the parent's Taffy list is
 /// *longer* than its DOM-with-`taffy_id` count, and shifted.
 ///
-/// Container `[text, text, abs1, abs2]`; the two texts are detached into the
+/// Container `[span, span, abs1, abs2]`; the two spans are detached into the
 /// IFC and the leaf takes slot 0, so the list is `[leaf, abs1, abs2]`.
 /// Inserting a third absolute before `abs2` (DOM index 3):
 ///
-/// - buggy index **3** — both texts and `abs1` hold `taffy_id`s — which is
+/// - buggy index **3** — both spans and `abs1` hold `taffy_id`s — which is
 ///   `len`, in range, and **appends** the new box *after* `abs2`;
 /// - correct index **2**, immediately after `abs1` and before `abs2`.
 ///
@@ -642,8 +648,8 @@ fn an_insert_into_a_container_with_a_measure_leaf_lands_between_its_neighbours()
         "div",
         "position: relative; font-size: 16px; width: 400px",
     );
-    text_in(&mut doc, container, "aa ");
-    text_in(&mut doc, container, "bb ");
+    span_in(&mut doc, container, "aa ");
+    span_in(&mut doc, container, "bb ");
     let abs1 = child_of(
         &mut doc,
         container,
@@ -659,7 +665,7 @@ fn an_insert_into_a_container_with_a_measure_leaf_lands_between_its_neighbours()
     doc.resolve_layout(VW, VH);
 
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "precondition: the measure leaf exists"
     );
     let before = attached(&doc, container);
@@ -671,7 +677,7 @@ fn an_insert_into_a_container_with_a_measure_leaf_lands_between_its_neighbours()
     assert_eq!(
         dom_sibling_count(&doc, container, 3),
         3,
-        "precondition: the old rule counts two texts and abs1, giving index 3 \
+        "precondition: the old rule counts two spans and abs1, giving index 3 \
          — past abs2, where the new box belongs before it"
     );
 

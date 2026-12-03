@@ -204,7 +204,7 @@ pub(super) fn extend_with_box_tree_children<const UNROUNDED: bool>(
 /// between them.
 ///
 /// The layout read-back lists the absolute boxes
-/// (`NodeTree::overflow_absolutes`), and [`OverflowAbsolutes`](super::OverflowAbsolutes) measures them
+/// (`OutOfFlowState::overflow_absolutes`), and [`OverflowAbsolutes`](super::OverflowAbsolutes) measures them
 /// once per geometry: so this is one binary search, plus a walk for each box
 /// with a transform on its way, and a document with none pays an `is_empty`.
 pub(super) fn extend_with_overflow_absolutes(
@@ -213,10 +213,10 @@ pub(super) fn extend_with_overflow_absolutes(
     frame: &ContainerFrame,
     reach: &mut Reach,
 ) {
-    if tree.overflow_absolutes.listed.is_empty() {
+    if tree.out_of_flow.overflow_absolutes.listed.is_empty() {
         return;
     }
-    let state = tree.overflow_absolutes.current(tree);
+    let state = tree.out_of_flow.overflow_absolutes.current(tree);
     let measured = &state.measured;
     if let Ok(i) = measured.binary_search_by_key(&container_id, |m| m.0) {
         let (_, x0, x1, y1) = measured[i];

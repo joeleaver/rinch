@@ -351,6 +351,7 @@ fn a_painted_state_older_than_a_whole_document_restyle_is_not_trusted() {
             .unwrap()
             .borrow()
             .tree
+            .damage
             .whole_document_damaged,
         "positive control: that was a whole-document restyle"
     );

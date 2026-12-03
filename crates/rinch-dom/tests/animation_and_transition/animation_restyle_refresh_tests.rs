@@ -90,6 +90,7 @@ fn running(doc: &mut RinchDocument, class: &str, backdate: &[f64]) -> NodeId {
     doc.resolve_layout(VP.0, VP.1);
     let anims = doc
         .tree
+        .animations
         .active_animations
         .get_mut(&n.0)
         .expect("precondition: an animation is running");
@@ -119,6 +120,7 @@ fn append_style(doc: &mut RinchDocument, css: &str) {
 
 fn start_times(doc: &RinchDocument, n: NodeId) -> Vec<f64> {
     doc.tree
+        .animations
         .active_animations
         .get(&n.0)
         .map(|anims| anims.iter().map(|a| a.start_time_ms).collect())
@@ -134,7 +136,7 @@ fn sample(
     elapsed_ms: f64,
     property: TransitionProperty,
 ) -> AnimatableValue {
-    let anim = &doc.tree.active_animations[&n.0][index];
+    let anim = &doc.tree.animations.active_animations[&n.0][index];
     let AnimationResult::Values(values) = anim.values_at(anim.start_time_ms + elapsed_ms) else {
         panic!("{} yields no values {elapsed_ms}ms in", anim.name);
     };
@@ -249,7 +251,7 @@ fn a_media_query_that_drops_the_keyframes_rule_cancels_the_animation() {
         "precondition: the declaration still names `gone`"
     );
     assert!(
-        !doc.tree.active_animations.contains_key(&t.0),
+        !doc.tree.animations.active_animations.contains_key(&t.0),
         "an animation whose @keyframes rule no longer exists is cancelled"
     );
 }
@@ -269,7 +271,10 @@ fn a_class_change_re_times_a_running_animation_around_its_clock() {
     restyle_class(&mut doc, t, "t slow");
 
     assert_eq!(start_times(&doc, t), start, "the clock is kept");
-    assert_eq!(doc.tree.active_animations[&t.0][0].duration_ms, 20_000.0);
+    assert_eq!(
+        doc.tree.animations.active_animations[&t.0][0].duration_ms,
+        20_000.0
+    );
     assert_eq!(
         bg_at(&doc, t, 3000.0),
         (217, 38, 0),
@@ -290,7 +295,10 @@ fn a_class_change_that_adds_a_delay_applies_it_to_the_running_animation() {
     restyle_class(&mut doc, t, "t late");
 
     assert_eq!(start_times(&doc, t), start, "the clock is kept");
-    assert_eq!(doc.tree.active_animations[&t.0][0].delay_ms, 1000.0);
+    assert_eq!(
+        doc.tree.animations.active_animations[&t.0][0].delay_ms,
+        1000.0
+    );
     assert_eq!(
         bg_at(&doc, t, 3000.0),
         (204, 51, 0),
@@ -314,7 +322,7 @@ fn two_animations_of_one_name_keep_their_own_durations_and_clocks() {
 
     restyle_class(&mut doc, t, "d other");
 
-    let durations: Vec<f64> = doc.tree.active_animations[&t.0]
+    let durations: Vec<f64> = doc.tree.animations.active_animations[&t.0]
         .iter()
         .map(|a| a.duration_ms)
         .collect();
@@ -341,7 +349,7 @@ fn a_colour_class_change_reaches_a_spinner_with_a_to_only_rule() {
         (r, g, b)
     };
     assert!(
-        !doc.tree.active_animations[&t.0][0].animates(TransitionProperty::Color),
+        !doc.tree.animations.active_animations[&t.0][0].animates(TransitionProperty::Color),
         "a rule that names only `transform` animates only `transform`"
     );
 
@@ -431,12 +439,12 @@ fn a_finished_and_a_running_animation_of_one_name_keep_their_own_entries() {
     let t = running(&mut doc, "d", &[2000.0, 2000.0]);
     doc.tick_animations();
     assert_eq!(
-        doc.tree.finished_animations[&t.0].len(),
+        doc.tree.animations.finished_animations[&t.0].len(),
         1,
         "precondition: `k 1s` has finished"
     );
     let running_start = {
-        let anims = doc.tree.active_animations.get_mut(&t.0).unwrap();
+        let anims = doc.tree.animations.active_animations.get_mut(&t.0).unwrap();
         assert_eq!(anims.len(), 1, "precondition: `k 20s` still runs");
         anims[0].start_time_ms -= 5000.0;
         anims[0].start_time_ms
@@ -444,7 +452,7 @@ fn a_finished_and_a_running_animation_of_one_name_keep_their_own_entries() {
 
     restyle_class(&mut doc, t, "d other");
 
-    let active = &doc.tree.active_animations[&t.0];
+    let active = &doc.tree.animations.active_animations[&t.0];
     assert_eq!(active.len(), 1, "only `k 20s` runs");
     assert_eq!(active[0].duration_ms, 20_000.0);
     assert_eq!(
@@ -452,7 +460,7 @@ fn a_finished_and_a_running_animation_of_one_name_keep_their_own_entries() {
         "`k 20s` keeps its own clock"
     );
     assert_eq!(
-        doc.tree.finished_animations[&t.0].len(),
+        doc.tree.animations.finished_animations[&t.0].len(),
         1,
         "`k 1s` stays finished"
     );
@@ -511,7 +519,12 @@ fn a_currentcolor_stop_on_color_follows_the_parent() {
     doc.set_attribute(t, "class", "x q");
     doc.append_child(parent, t);
     doc.resolve_layout(VP.0, VP.1);
-    doc.tree.active_animations.get_mut(&t.0).expect("running")[0].start_time_ms -= 3000.0;
+    doc.tree
+        .animations
+        .active_animations
+        .get_mut(&t.0)
+        .expect("running")[0]
+        .start_time_ms -= 3000.0;
     assert_eq!(
         color_at(&doc, t, 3000.0),
         (179, 77, 0),
@@ -563,7 +576,7 @@ fn a_kept_animation_takes_its_new_position_when_a_name_is_prepended() {
 
     restyle_class(&mut doc, t, "q two");
     // The new `k 1s` is over.
-    for a in doc.tree.active_animations.get_mut(&t.0).unwrap() {
+    for a in doc.tree.animations.active_animations.get_mut(&t.0).unwrap() {
         if a.duration_ms == 1000.0 {
             a.start_time_ms -= 3000.0;
         }
@@ -571,7 +584,7 @@ fn a_kept_animation_takes_its_new_position_when_a_name_is_prepended() {
     doc.tick_animations();
     restyle_class(&mut doc, t, "q two o");
 
-    let active = &doc.tree.active_animations[&t.0];
+    let active = &doc.tree.animations.active_animations[&t.0];
     assert_eq!(active.len(), 1, "only `k 20s` runs");
     assert_eq!(active[0].duration_ms, 20_000.0);
     assert_eq!(active[0].start_time_ms, start20, "`k 20s` keeps its clock");
