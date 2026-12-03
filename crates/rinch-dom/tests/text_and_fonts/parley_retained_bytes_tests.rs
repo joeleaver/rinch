@@ -148,5 +148,10 @@ fn breaking_again_at_another_width_and_back_gives_the_same_lines() {
     let narrow = lines(&doc);
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(lines(&doc), first);
-    assert_ne!(narrow.len(), 0);
+    assert!(
+        narrow.len() > first.len(),
+        "the narrower width breaks into more lines: {} narrow, {} at first",
+        narrow.len(),
+        first.len()
+    );
 }

@@ -1024,8 +1024,8 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`3f0748fb598fc40ed09a7447f960c22f992e41f9`, branch `rinch-text-memory`: fork PR
-joeleaver/parley-fork#19 (item 23, open against `rinch-patch`), on the current `rinch-patch`).
+(`3f0748fb598fc40ed09a7447f960c22f992e41f9`, on `rinch-patch`, whose merge of fork PR
+joeleaver/parley-fork#19, item 23, keeps that commit).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
