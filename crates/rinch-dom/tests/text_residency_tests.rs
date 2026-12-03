@@ -176,8 +176,10 @@ fn a_width_change_while_evicted_breaks_the_lines_at_the_new_width() {
     assert_eq!(doc.tree.perf.get(Counter::TextRestoreMismatches), 0);
 }
 
-/// A paragraph holding an inline element, an atomic inline or a read-only
-/// selection is not evicted: the whole-document walks read their glyphs.
+/// A paragraph holding an atomic inline or a read-only selection is not
+/// evicted: the whole-document walks read their glyphs. One holding only an
+/// inline element is (`text_residency_inline_tests.rs` has which elements
+/// keep their root).
 #[test]
 fn roots_whose_glyphs_the_walks_read_are_not_evicted() {
     let mut doc = page(800);
@@ -197,7 +199,7 @@ fn roots_whose_glyphs_the_walks_read_are_not_evicted() {
         .collect();
     doc.set_inner_html(sc, &format!("{html}{tail}"));
     settle(&mut doc);
-    assert!(resident(&doc, id(&doc, "#span")));
+    assert!(!resident(&doc, id(&doc, "#span")));
     assert!(resident(&doc, id(&doc, "#box")));
     assert!(!resident(&doc, id(&doc, "#plain")));
     // A read-only selection set on an evicted paragraph shapes it again, and

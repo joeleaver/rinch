@@ -3033,8 +3033,9 @@ fn a_scrolled_open_tree_paints_the_rows_on_screen() {
             (HitTestNodesVisited, 135),
             // The rows the scroll brings into view were evicted
             // (`text_residency`): the paint that first draws them shapes
-            // them again.
-            (TextLayoutsRestored, 3),
+            // them again: the leaf rows and the folder rows alike, as a
+            // folder's `<b>+</b>` no longer keeps its root resident.
+            (TextLayoutsRestored, 5),
         ],
     );
 }

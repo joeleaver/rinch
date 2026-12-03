@@ -602,9 +602,13 @@ pub(crate) fn inline_outline_spans<'a>(
                 take(r.flat_start, r.flat_end);
             }
         }
-        for b in inline_layout.layout.inline_boxes() {
-            if !crate::ifc::is_edge_box(b.id) && is_inside(&get, b.id as RawNodeId, owner.id) {
-                take(b.index, b.index);
+        // An evicted layout holds no inline box (`text_residency`), so its
+        // glyphs are not needed to say so.
+        if inline_layout.layout.inline_box_count() > 0 {
+            for b in inline_layout.layout.inline_boxes() {
+                if !crate::ifc::is_edge_box(b.id) && is_inside(&get, b.id as RawNodeId, owner.id) {
+                    take(b.index, b.index);
+                }
             }
         }
         let Some((start, end)) = range else {
@@ -649,7 +653,14 @@ fn is_inside<'a>(
 /// the line's content area, so it holds the box (Chrome outlines the box and
 /// the element's own font box, review of #2986: the same where the box is
 /// alone in the element).
-fn inline_outline_fragments<'a>(
+///
+/// The fragments are found in the glyphs. An evicted layout has none
+/// (`text_residency`), and only paint shapes it again, so for one the walks
+/// that measure outline ink without painting (the clip proof, damage ink)
+/// get [`super::evicted_ink::outline_reach`] instead: one rect per element that holds
+/// every fragment it could have. Paint itself reads a root only through
+/// `ensure_drawn`, so it always draws the fragments.
+pub(super) fn inline_outline_fragments<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
     inline_layout: &crate::node::InlineLayout,
     scale: f64,
@@ -657,6 +668,16 @@ fn inline_outline_fragments<'a>(
     mut shows: impl FnMut(RawNodeId) -> bool,
 ) -> Vec<(RawNodeId, Vec<Rect>)> {
     let spans = inline_outline_spans(get, inline_layout);
+    if !spans.is_empty() && !inline_layout.layout.is_resident() {
+        return spans
+            .iter()
+            .filter(|span| shows(span.owner))
+            .filter_map(|span| {
+                let rect = super::evicted_ink::outline_reach(get, inline_layout, span, scale)?;
+                Some((span.owner, vec![rect]))
+            })
+            .collect();
+    }
     let mut out: Vec<(RawNodeId, Vec<Rect>)> = Vec::new();
     span_box_rects(get, inline_layout, &spans, false, scale, window, |frag| {
         let owner = frag.span.owner;
@@ -894,7 +915,7 @@ pub(super) fn layered_background_path(
 
 /// An inline element's border widths, `[top, right, bottom, left]` in CSS
 /// px: 0 for a side styled `none` or `hidden`.
-fn inline_border_widths(cs: &crate::computed_style::ComputedStyle) -> [f64; 4] {
+pub(super) fn inline_border_widths(cs: &crate::computed_style::ComputedStyle) -> [f64; 4] {
     use crate::computed_style::BorderStyleValue as S;
     let border = |w: f32, s: S| {
         if matches!(s, S::None | S::Hidden) {
@@ -1307,8 +1328,9 @@ pub fn inline_box_reach<'a>(
         return None;
     }
     let mut r: Option<[f64; 4]> = None;
-    for line in inline_layout.layout.lines() {
-        let m = line.metrics();
+    // The line metrics, which an evicted layout keeps (`text_residency`):
+    // hit testing's extent walk asks this of every root it meets.
+    for m in &inline_layout.layout.lines_metrics() {
         let baseline = m.baseline as f64;
         let top = (baseline - crate::ifc::line_ascent(m) as f64).min(m.block_min_coord as f64);
         let bottom = (baseline + crate::ifc::line_descent(m) as f64).max(m.block_max_coord as f64);
@@ -1823,7 +1845,7 @@ fn lines_of_span(
 /// given is the box's (#1237, review of #1868), and an unbreakable word
 /// overflows a wrapping one — and for a right-to-left line offset left by
 /// its trailing white space.
-fn line_reach(m: &parley::layout::LineMetrics) -> (f64, f64) {
+pub(super) fn line_reach(m: &parley::layout::LineMetrics) -> (f64, f64) {
     let start = (m.inline_min_coord + m.offset) as f64;
     (
         (m.inline_min_coord as f64).min(start),

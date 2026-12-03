@@ -14,6 +14,7 @@ mod colr;
 mod contenteditable;
 pub mod damage;
 mod drawn_text;
+mod evicted_ink;
 pub(crate) mod filter;
 mod frame_blob;
 #[cfg(feature = "glyph-atlas")]
