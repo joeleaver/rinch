@@ -6,7 +6,8 @@
 //! files, in this order:
 //!
 //! 1. `cascade` — the cascaded style, adjusted as CSS adjusts it after the
-//!    cascade, and what the node's style was before ([`PriorStyle`]);
+//!    cascade, and what the node's style was before ([`PriorStyle`]); then
+//!    the background image it names is noted (`NodeTree::note_background_image`);
 //! 2. `transitions` — its transitions, and the assignment of its new style;
 //! 3. `document_notes` — the paint and damage features that style turns on;
 //! 4. `animations` — its `@keyframes` animations, and its subtree's when it
