@@ -137,6 +137,41 @@ after they are needed:
    painter. Bounded by the image cache's own lifetime, so finding 1 is what
    makes it unbounded.
 
+### Text inside an IFC has no Taffy node (2026-12-03)
+
+Every text node used to get a Taffy leaf at creation, and the IFC pass only
+detached it: a slotmap slot (344 bytes after #3165), its `NodeContext::Text`
+and a second copy of the text in its `TextMeasure`, for text Taffy never lays
+out. Now a text node is born without one and gets a leaf only where Taffy
+places it, a flex or grid item's own text or hidden text
+(`crates/rinch-dom/src/text_leaf.rs`; the mechanism is in
+`layout-and-style-invalidation.md`, "Text inside an IFC has no Taffy node").
+
+Taffy nodes, read from the probe's document after its first layout:
+
+| scene | before | after | text nodes |
+|---|---|---|---|
+| text | 6,004 | 3,004 | 3,000, none with a leaf |
+| editor | 10,407 | 5,287 | 5,121, one with a leaf |
+
+Heap and RSS, MiB (release, AMD discrete GPU, develop `62e89627e` against the
+same with this change; "settled" after the first frames, "end" after the last
+step):
+
+| run | settled heap | end heap | settled RSS | end RSS |
+|---|---|---|---|---|
+| text, software | 37.2 → 33.7 | 37.7 → 34.1 | 116.6 → 114.8 | 120.0 → 119.2 |
+| text, GPU | 36.7 → 33.2 | 38.0 → 34.4 | 189.3 → 184.2 | 193.2 → 187.4 |
+| editor, software | 54.0 → 47.8 | 54.6 → 48.4 | 99.6 → 94.2 | 105.3 → 99.6 |
+| editor, GPU | 52.2 → 46.0 | 53.2 → 47.0 | 167.3 → 161.9 | 172.5 → 166.9 |
+
+About 1.2 KB a text node on both pages (3.5 MiB for 3,000, 6.2 MiB for
+5,121): the slot, the context, the text's copy, and the slotmap's doubling
+(the editor's 10,407 nodes sat in 16,384 slots; 5,287 fit in 8,192). The
+heap here is far below the 2026-12-02 table's because #3165 (Taffy's node),
+#3166 (shared `ComputedStyle`) and #3167 (off-screen text eviction) landed in
+between.
+
 ### Building and tearing down views (churn)
 
 Apps that live for days (a mail client, a notes app) build and drop views all
@@ -197,6 +232,7 @@ stays under 10 MiB and `malloc_trim` returns under 8 MiB in every scene.
 | 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
 | 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
 | 5b | Taffy holds less per node (`Style` 592 bytes, the cache, layouts; 12 MiB text page, 24 MiB editor) | a large share of the editor | medium: in the taffy fork; layout must not change | in progress |
+| 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | PR (see above) |
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | find why identical text keeps needing new glyph masks; trim the atlas when idle | up to the atlas's 32 MiB in a long-lived app | low–medium | to study |

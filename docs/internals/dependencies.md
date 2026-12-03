@@ -1033,10 +1033,11 @@ candidates.
      `src/tree/stored_style.rs`). `None` is `Style::DEFAULT`, read from the tree's one copy (a
      `static` cannot hold a `Style`: it is not `Sync`, as a length can point at a calc value);
      otherwise a `Box`, which `set_style` overwrites in place, so a restyle does not allocate.
-     rinch gives every **text node** a Taffy leaf with the default style, detached from Taffy's
+     rinch gave every **text node** a Taffy leaf with the default style, detached from Taffy's
      tree when it is an IFC member (as they all are on the text page and in the editor): 3,000 of
-     the text page's 6,004 Taffy nodes and 5,121 of the editor's 10,407, which now hold 8 bytes
-     of style each. Elements pay a box (608 bytes with its header) beside the slot, outside the
+     the text page's 6,004 Taffy nodes and 5,121 of the editor's 10,407, which then held 8 bytes
+     of style each. (Since 2026-12-03 text inside an IFC has no Taffy node at all:
+     `memory.md`, "Text inside an IFC has no Taffy node".) Elements pay a box (608 bytes with its header) beside the slot, outside the
      slotmap's doubling.
 
    `size_of::<NodeData>()` with rinch's features is 344 (pinned by the fork's
