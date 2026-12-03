@@ -1130,7 +1130,10 @@ keeps:
   more;
 - an element's bounding rect, and the fragments a positioned span's absolute
   box hangs from, are measured in the glyphs, so
-  `out_of_flow::measure_span_fragments` calls `ensure_shaped` first.
+  `out_of_flow::measure_span_fragments` calls `ensure_shaped` first. Its
+  answer is right, but the read counts as one: something asking every frame
+  for the box of an element out of view (a `bounds_signal` on a link, say)
+  keeps that element's root shaped, as it would keep a plain one.
 
 **Readers.** The scalar readers (scrollable overflow, layer bounds, baselines,
 list markers, `-webkit-box`, the input region) use `ShapedText`'s inherent

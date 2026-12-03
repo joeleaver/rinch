@@ -30,7 +30,8 @@ use peniko::kurbo::Rect;
 /// nearest device pixel, inside the whole pixels round them. It is larger
 /// than the fragments, never smaller: the ink it stands for is measured
 /// generously while the root is not drawn, and exactly once paint shapes it
-/// again.
+/// again. An element the exact walk finds no fragment for (one whose text
+/// is all collapsed away) still gets a rect here: more ink, never less.
 pub(super) fn outline_reach<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node>,
     inline_layout: &crate::node::InlineLayout,
