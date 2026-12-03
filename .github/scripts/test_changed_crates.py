@@ -8,9 +8,11 @@ breaks the selection goes red rather than testing nothing.
 import os
 import sys
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import changed_crates as cc  # noqa: E402
+import integration_shards as ish  # noqa: E402
 
 ROOT = "/ws"
 
@@ -57,10 +59,12 @@ def metadata(reads=None):
         package("macros", "crates/macros",
                 targets=[target("macros", "proc-macro", doctest=True), target("expand", "test")],
                 reads=reads.get("macros")),
-        # rinch-core, the canary, in this made-up workspace too.
+        # rinch-core and rinch-words, the canaries, in this made-up workspace too.
         package("rinch-core", "crates/rinch-core",
                 targets=[target("rinch_core", "lib", doctest=True), target("main_queue", "test"),
                          target("send_before_host", "test")]),
+        package("rinch-words", "crates/rinch-words",
+                targets=[target("rinch_words", "lib", doctest=True), target("it", "test")]),
         package("ex", "crates/ex", targets=[target("ex", "lib"), target("hello", "example")],
                 reads=reads.get("ex")),
         package("gui", "crates/gui", deps=[("ex", "crates/ex", None)],
@@ -123,8 +127,18 @@ def sources_of(table):
     return sources
 
 
+REAL_INTEGRATION_1 = ish.INTEGRATION_1
+
+# The made-up workspace's `integration-1`; every other test package is in
+# `integration-2`, as in the real one.
+INTEGRATION_1 = ("dom", "rinch-core", "view")
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
+        patch = unittest.mock.patch.object(ish, "INTEGRATION_1", INTEGRATION_1)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.ws = cc.Workspace(metadata())
         self.readers = self.ws.reads(sources=sources_of(SOURCES))
 
@@ -183,11 +197,12 @@ class Selection(Fixture):
     def test_build_output_selects_nothing(self):
         self.assertEqual(self.select("target/debug/x"), set())
 
-    def test_the_jobs_own_files_add_the_canary(self):
+    def test_the_jobs_own_files_add_the_canaries(self):
         for p in (".github/workflows/ci.yml", ".github/scripts/changed_crates.py",
                   ".github/scripts/test_changed_crates.py",
+                  ".github/scripts/integration_shards.py",
                   ".github/actions/some-new-action/action.yml"):
-            self.assertEqual(self.select(p), {"rinch-core"}, p)
+            self.assertEqual(self.select(p), {"rinch-core", "rinch-words"}, p)
 
     def test_no_change_selects_nothing(self):
         self.assertEqual(self.select(), set())
@@ -306,32 +321,72 @@ class Commands(Fixture):
         self.assertEqual(self.cmds("unit", ".github/workflows/landing.yml"),
                          ["test -p macros --lib", "test -p macros --doc"])
 
-    def test_integration_shards_split_by_target_name(self):
-        self.assertEqual(self.cmds("integration-a-m", "crates/core/src/lib.rs"),
-                         ["test -p core -p demo -p dom -p view --test '[a-m]*'"])
-        self.assertEqual(self.cmds("integration-n-z", "crates/core/src/lib.rs"),
-                         ["test -p core -p demo -p dom -p view --test '[!a-m]*'"])
+    def test_integration_shards_split_by_package(self):
+        # `core` is in integration-2 with `demo`, which has no integration
+        # tests and is named in both shards for its features.
+        self.assertEqual(self.cmds("integration-1", "crates/core/src/lib.rs"),
+                         ["test -p demo -p dom -p view --test '*'"])
+        self.assertEqual(self.cmds("integration-2", "crates/core/src/lib.rs"),
+                         ["test -p core -p demo --test '*'"])
 
-    def test_an_integration_shard_with_no_matching_target_runs_nothing(self):
-        # `macros` has only `expand`, an a-m test.
-        self.assertEqual(self.cmds("integration-n-z", ".github/workflows/landing.yml"), [])
-        self.assertEqual(self.cmds("integration-a-m", "examples/demo/src/main.rs"), [])
+    def test_a_target_name_does_not_decide_the_shard(self):
+        # `view`'s `basic` and `ratchet`, and `rinch-words`' `it`: by package.
+        self.assertEqual(self.cmds("integration-1", "crates/view/src/lib.rs"),
+                         ["test -p demo -p view --test '*'"])
+        self.assertEqual(self.cmds("integration-2", "crates/rinch-words/src/lib.rs"),
+                         ["test -p rinch-words --test '*'"])
+
+    def test_an_integration_shard_with_no_selected_package_runs_nothing(self):
+        # `macros` (its test reads landing.yml) is in integration-2.
+        self.assertEqual(self.cmds("integration-1", ".github/workflows/landing.yml"), [])
+        self.assertEqual(self.cmds("integration-2", ".github/workflows/landing.yml"),
+                         ["test -p macros --test '*'"])
+        # `dom` and its dependents are all in integration-1 or have no tests.
+        self.assertEqual(self.cmds("integration-2", "crates/dom/src/x.rs"), [])
+        self.assertEqual(self.cmds("integration-1", "examples/demo/src/main.rs"), [])
+        self.assertEqual(self.cmds("integration-2", "examples/demo/src/main.rs"), [])
 
     def test_the_whole_workspace_is_workspace(self):
-        self.assertEqual(self.cmds("integration-a-m", "Cargo.lock"),
-                         ["test --workspace --test '[a-m]*'"])
+        # Each shard excludes only the other's test packages, so every package
+        # without integration tests still unifies its features in both.
+        self.assertEqual(self.cmds("integration-1", "Cargo.lock"),
+                         ["test --workspace --exclude core --exclude macros --exclude rinch-words "
+                          "--test '*'"])
+        self.assertEqual(self.cmds("integration-2", "Cargo.lock"),
+                         ["test --workspace --exclude dom --exclude rinch-core --exclude view "
+                          "--test '*'"])
         self.assertEqual(self.cmds("unit", "Cargo.lock"),
                          ["test --workspace --lib --bins", "test --workspace --doc",
                           "build --workspace --examples"])
 
-    def test_the_canary_runs_in_every_shard(self):
+    def test_the_landing_commands_are_the_whole_workspaces(self):
+        for shard in ish.SHARDS:
+            self.assertEqual(ish.command(self.ws.packages, shard),
+                             self.cmds(shard, "Cargo.lock")[0], shard)
+
+    def test_the_two_shards_run_every_test_package_once(self):
+        tested = {n for n, p in self.ws.packages.items() if ish.has_integration_tests(p)}
+        for shard in ish.SHARDS:
+            words = ish.command(self.ws.packages, shard).split()
+            excluded = {words[i + 1] for i, w in enumerate(words) if w == "--exclude"}
+            other = [s for s in ish.SHARDS if s != shard][0]
+            self.assertEqual(excluded, {n for n in tested if ish.shard_of(n) == other}, shard)
+        self.assertEqual({ish.shard_of(n) for n in tested}, set(ish.SHARDS))
+
+    def test_the_canaries_run_in_every_shard(self):
         for shard in cc.SHARDS:
             self.assertTrue(self.cmds(shard, ".github/workflows/ci.yml"), shard)
 
-    def test_globs_partition_target_names(self):
-        for name in ("alpha", "m_last", "n_first", "zeta", "_under", "0digit", "Upper"):
-            hits = [s for s, g in cc.TEST_GLOBS.items() if cc.fnmatch.fnmatchcase(name, g)]
-            self.assertEqual(len(hits), 1, name)
+    def test_a_stale_shard_list_fails(self):
+        for stale in (("dom", "gone"), ("dom", "tool")):  # not a member; no tests
+            with unittest.mock.patch.object(ish, "INTEGRATION_1", stale):
+                for shard in ish.SHARDS:
+                    with self.assertRaises(ValueError, msg=stale):
+                        ish.command(self.ws.packages, shard)
+
+    def test_the_real_canaries_are_one_per_integration_shard(self):
+        with unittest.mock.patch.object(ish, "INTEGRATION_1", REAL_INTEGRATION_1):
+            self.assertEqual(sorted(ish.shard_of(c) for c in cc.CANARIES), list(ish.SHARDS))
 
 
 class TheRealWorkflow(unittest.TestCase):

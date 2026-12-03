@@ -43,7 +43,8 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
-rinch-core = { workspace = true }
+# `test-util` for `log_capture::capture_events`, which the prune-log test uses.
+rinch-core = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }

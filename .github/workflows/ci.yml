@@ -49,15 +49,16 @@ env:
 
 jobs:
   # The tests of what the PR changed, split into the landing tier's first three
-  # shards (lib/bin/doc tests and the examples; integration tests by the first
-  # letter of their target name). `.github/scripts/changed_crates.py` reads the
-  # PR's diff (GitHub's merge commit against its first parent, the `develop`
-  # it merges onto) and selects the workspace packages it changes, every
-  # package that depends on one of them, and every package that declares it
-  # reads a changed file (`[package.metadata.ci.reads]`; the script fails when
-  # a source reads outside its package undeclared); a change to the lockfile,
-  # the workspace manifest, the toolchain or the setup actions selects the
-  # whole workspace (`--workspace`, unified as the landing shards are).
+  # shards (lib/bin/doc tests and the examples; integration tests by package,
+  # as `.github/scripts/integration_shards.py` assigns them).
+  # `.github/scripts/changed_crates.py` reads the PR's diff (GitHub's merge
+  # commit against its first parent, the `develop` it merges onto) and selects
+  # the workspace packages it changes, every package that depends on one of
+  # them, and every package that declares it reads a changed file
+  # (`[package.metadata.ci.reads]`; the script fails when a source reads
+  # outside its package undeclared); a change to the lockfile, the workspace
+  # manifest, the toolchain or the setup actions selects the whole workspace
+  # (the landing shards' own commands).
   # docs/internals/ci.md, "Tests of what changed".
   #
   # The job always runs and always reports a real result: with nothing
@@ -81,8 +82,8 @@ jobs:
       matrix:
         shard:
           - unit
-          - integration-a-m
-          - integration-n-z
+          - integration-1
+          - integration-2
     steps:
       - uses: actions/checkout@v4
         with:
