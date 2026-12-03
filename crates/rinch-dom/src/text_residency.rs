@@ -26,9 +26,10 @@
 //! the same: the root is shaped with a frozen copy of the document's
 //! `FontContext` ([`RestoreContext`]), taken at the font generation the root
 //! was shaped in. Registering fonts (`RinchDocument::note_fonts_registered`)
-//! invalidates every IFC root, so no root shaped with the old fonts stays
-//! clean and resident past the next layout to be frozen with the new ones;
-//! one evicted before keeps the old fonts it was shaped with. And it is
+//! invalidates every IFC root, dropping its lines whether resident or
+//! evicted, so no root shaped with the old fonts is frozen with the new
+//! ones, and none evicted with the old ones is restored: the next layout
+//! shapes them all afresh. And it is
 //! checked: the restored layout must give the dropped one's summary and
 //! glyph [`fingerprint`]. A root that does not is counted
 //! (`text_restore_mismatches`) and laid out again at the next pass.
@@ -267,6 +268,17 @@ fn meets_grown(r: Rect, clip: Rect, k: f64) -> bool {
 /// painted box of each ancestor that clips its overflow, up to the first
 /// absolutely or fixed positioned box (which can escape the clips above it),
 /// and against the window. `clips` memoizes the clip boxes for one pass.
+///
+/// A root that is, or is inside, a `position: sticky` box is always
+/// [`Distance::Near`]. Paint places a sticky box by walking *up* to its
+/// nearest scroll container and holding it at its `top` below the scrolled
+/// edge (`paint::sticky_y`), an offset [`crate::paint::painted_border_box`]
+/// does not apply: measured from that box, a sticky header at the top of a
+/// scroller scrolled a few views down is "far", and was evicted after every
+/// frame that painted it. Rather than a second copy of paint's sticky walk to
+/// drift from the first (the layer-bounds walk declines it for the same
+/// reason, answering `Unknown`), such a root is kept: a sticky box is held
+/// in view by design.
 fn distance(
     tree: &NodeTree,
     root: RawNodeId,
@@ -274,9 +286,10 @@ fn distance(
     clips: &mut rustc_hash::FxHashMap<RawNodeId, Rect>,
 ) -> Distance {
     use crate::computed_style::{DisplayValue, PositionValue};
-    // In the document, and not hidden?
+    // In the document, not hidden, and placed by a sticky box?
     let mut at = Some(root);
     let mut connected = false;
+    let mut sticky = false;
     while let Some(id) = at {
         let Some(node) = tree.nodes.get(id) else {
             break;
@@ -284,6 +297,8 @@ fn distance(
         if node.computed_style.display == DisplayValue::None {
             return Distance::Far;
         }
+        // The value `paint::sticky_y` keys on.
+        sticky |= node.computed_style.position == PositionValue::Sticky;
         if id == tree.root_id {
             connected = true;
             break;
@@ -292,6 +307,9 @@ fn distance(
     }
     if !connected {
         return Distance::Far;
+    }
+    if sticky {
+        return Distance::Near;
     }
     let r = crate::paint::painted_border_box(tree, root, 1.0);
     let mut near = meets_grown(r, window, RESTORE_AT);

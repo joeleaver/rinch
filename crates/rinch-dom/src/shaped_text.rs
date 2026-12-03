@@ -17,7 +17,14 @@
 //! first restore an evicted layout with
 //! [`crate::text_residency::ensure_shaped`]. A read through `Deref` of a
 //! layout that was not restored is a bug: debug builds panic, release builds
-//! see an empty layout.
+//! see an empty layout and log the reader once.
+//!
+//! There is no `DerefMut`. Nothing edits shaped lines in place (an IFC root
+//! whose text or style changes is shaped afresh into a new layout), and an
+//! evicted layout cannot be restored from here — shaping it again needs the
+//! tree — so a mutable borrow of one could only have handed out an empty
+//! layout in its place: blank text, silently, in a release build. A writer
+//! that ever needs one should take the tree and call `ensure_shaped` first.
 //!
 //! [`InlineLayout::layout`]: crate::node::InlineLayout::layout
 
@@ -262,17 +269,25 @@ impl ShapedText {
 
     /// The glyphs. Reading them while evicted is a bug (see the module
     /// documentation): debug builds panic, release builds read an empty
-    /// layout. The panic names the reader (`track_caller`).
+    /// layout and log the first such reader. The panic and the log name the
+    /// reader (`track_caller`).
     #[track_caller]
     fn glyphs(&self) -> &Layout<Brush> {
         match self.shaped.get() {
             Some(layout) => layout,
             None => {
+                let at = std::panic::Location::caller();
                 debug_assert!(
                     false,
-                    "an evicted IFC layout was read without `ensure_shaped` at {}",
-                    std::panic::Location::caller()
+                    "an evicted IFC layout was read without `ensure_shaped` at {at}"
                 );
+                static LOGGED: std::sync::Once = std::sync::Once::new();
+                LOGGED.call_once(|| {
+                    tracing::error!(
+                        "an evicted IFC layout was read without `ensure_shaped` at {at}: \
+                         its text is drawn blank"
+                    );
+                });
                 empty_layout()
             }
         }
@@ -285,17 +300,6 @@ impl std::ops::Deref for ShapedText {
     #[track_caller]
     fn deref(&self) -> &Layout<Brush> {
         self.glyphs()
-    }
-}
-
-impl std::ops::DerefMut for ShapedText {
-    #[track_caller]
-    fn deref_mut(&mut self) -> &mut Layout<Brush> {
-        if self.shaped.get().is_none() {
-            debug_assert!(false, "an evicted IFC layout was written");
-            let _ = self.shaped.set(Layout::new());
-        }
-        self.shaped.get_mut().expect("set above")
     }
 }
 

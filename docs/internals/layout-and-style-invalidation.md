@@ -1038,6 +1038,13 @@ fixed box, which can escape the clips above it): further than **2** of that
 clip's sizes on an axis, or out of the document, or under `display: none`,
 and it is evicted; within **1**, an evicted root is shaped again ahead of the
 paint that would draw it. Between the two nothing changes (hysteresis).
+A root that is, or is inside, a `position: sticky` box is always near: paint
+holds a sticky box below its scroll container's scrolled edge
+(`paint::sticky_y`), an offset `painted_border_box` does not apply, so its
+measured box can be views away from where it is drawn. A sticky header at
+the top of a scroller scrolled 2000px was evicted after every frame paint
+drew it (35 evictions, 37 restores in 30 frames). As in the layer-bounds walk,
+the sticky walk is not copied here to drift from paint's.
 
 **Which roots.** Only those whose glyphs no whole-document walk reads
 (`text_residency::evictable`): text and `<br>` only (no inline element: hit
@@ -1059,7 +1066,9 @@ IFC root, the `text_query` entry points, `DomLayout`'s caret/line/selection
 queries, and the shell's hit testing, click and selection code. It shapes the
 root again from a **shared** borrow (the layout sits in a `OnceCell`), which
 is all a query holds. A `Deref` of an evicted layout that was not restored is
-a bug: debug builds panic, release builds read an empty layout.
+a bug: debug builds panic, release builds read an empty layout and log the
+first reader. There is no `DerefMut`: an evicted layout cannot be restored
+without the tree, so a mutable borrow could only have installed an empty one.
 
 **Exactness.** The root is shaped again by `build_inline_layout` with the
 widths and float bands it kept, and with a frozen copy of the document's
@@ -1070,10 +1079,10 @@ restored layout is checked against the summary and a glyph fingerprint (every
 glyph's id, position and advance); a mismatch is counted
 (`text_restore_mismatches`) and the root is laid out again. Fonts added to
 `font_cx` without `note_fonts_registered` break this, as they already break
-the measure cache. `note_fonts_registered` invalidates every IFC root, so a
-root shaped with the old fonts is dirty until the next layout shapes it with
-the new ones (or drops it); a root evicted before the registration keeps the
-frozen fonts it was shaped with, and the next eviction freezes the new ones.
+the measure cache. `note_fonts_registered` invalidates every IFC root, which
+drops its lines whether resident or evicted: a root evicted before the
+registration is never restored with the old fonts, the next layout shapes it
+afresh with the new ones, and the next eviction freezes the new ones.
 
 **Counters.** `text_layouts_evicted`, `text_layouts_restored`,
 `text_restore_mismatches` (`docs/src/guide/performance.md`).
@@ -1082,5 +1091,7 @@ frozen fonts it was shaped with, and the next eviction freezes the new ones.
 every evictable root at every pass, near or not, and restores none ahead of
 time, so any glyph read without `ensure_shaped` panics in the tests that
 reach it. `TextResidency::set_evict_everything` does the same for one tree.
-Tests: `crates/rinch-dom/tests/text_residency_tests.rs` and
-`text_residency_memory_tests.rs`.
+Tests: `crates/rinch-dom/tests/text_residency_tests.rs`,
+`text_residency_paint_tests.rs` (frames of scroll, layout, software paint
+and settle: paint never restores a root, the pass after paint evicts none,
+a sticky root is never evicted) and `text_residency_memory_tests.rs`.

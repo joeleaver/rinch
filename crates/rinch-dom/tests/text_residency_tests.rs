@@ -28,19 +28,33 @@ fn words(i: usize) -> String {
 /// A 200px-tall, 400px-wide scroller holding `n` paragraphs `p0`..; the
 /// window is 420x300.
 fn page(n: usize) -> RinchDocument {
+    page_in(n, "ProbeFace", false)
+}
+
+/// Register `face` as family `family` on `doc`'s fonts.
+fn register(doc: &mut RinchDocument, face: &'static [u8], family: &'static str) {
     use parley::fontique::{Blob, FontInfoOverride};
-    let mut doc = RinchDocument::new();
     doc.font_cx.collection.register_fonts(
-        Blob::new(std::sync::Arc::new(FACE)),
+        Blob::new(std::sync::Arc::new(face)),
         Some(FontInfoOverride {
-            family_name: Some("ProbeFace"),
+            family_name: Some(family),
             ..Default::default()
         }),
     );
-    doc.load_css(
-        "body { margin: 0; } #sc { height: 200px; width: 400px; overflow: auto; } \
-         p { margin: 0 0 8px; font: 14px/18px ProbeFace; }",
-    );
+}
+
+/// [`page`] with the paragraphs set in the font stack `families`, and
+/// [`LATE`] registered as `LateFace` from the start when `late`.
+fn page_in(n: usize, families: &str, late: bool) -> RinchDocument {
+    let mut doc = RinchDocument::new();
+    register(&mut doc, FACE, "ProbeFace");
+    if late {
+        register(&mut doc, LATE, "LateFace");
+    }
+    doc.load_css(&format!(
+        "body {{ margin: 0; }} #sc {{ height: 200px; width: 400px; overflow: auto; }} \
+         p {{ margin: 0 0 8px; font: 14px/18px {families}; }}"
+    ));
     let html: String = (0..n)
         .map(|i| format!("<p id=\"p{i}\">{}</p>", words(i)))
         .collect();
@@ -267,31 +281,87 @@ fn roots_whose_glyphs_the_walks_read_are_not_evicted() {
     assert!(resident(&doc, far.0));
 }
 
-/// Registering fonts shapes every root again at the next layout, and a root
-/// evicted after that is shaped again with the fonts of then: its glyphs are
-/// those of a root never evicted, and nothing is counted as a mismatch.
+/// The face registered late, as `LateFace`, in [`LATE_STACK`]: a different
+/// font from [`FACE`], so text set in it shapes to other glyphs.
+const LATE: &[u8] = include_bytes!("../assets/fonts/SpaceGrotesk-VariableFont_wght.ttf");
+/// The paragraphs' font stack: `LateFace` until it is registered falls back
+/// to `ProbeFace`.
+const LATE_STACK: &str = "LateFace, ProbeFace";
+
+/// The glyphs of paragraph `p0` in a page whose fonts were all registered
+/// before its first layout: with [`LATE`] (`late`) or without.
+fn never_evicted_p0(late: bool) -> Vec<(usize, u32, f32, f32, f32)> {
+    let doc = page_in(60, LATE_STACK, late);
+    glyphs(&doc, id(&doc, "#p0"))
+}
+
+/// A root evicted before a font registration is not restored with the fonts
+/// it was frozen with: the registration drops every IFC root's lines,
+/// evicted or not, and the next layout shapes it afresh with the new fonts.
+/// Nothing is restored and nothing is counted as a mismatch. The new font
+/// does change the paragraph's glyphs, so the comparison tells the two sets
+/// of fonts apart.
 #[test]
-fn a_root_evicted_after_a_font_registration_is_shaped_again_the_same() {
-    let mut doc = page(60);
+fn a_root_evicted_before_a_font_registration_is_shaped_afresh_with_the_new_fonts() {
+    let mut doc = page_in(60, LATE_STACK, false);
     let first = id(&doc, "#p0");
-    // Evicted before the registration, so frozen with the fonts of then.
     let sc = NodeId(id(&doc, "#sc"));
-    doc.set_scroll_top(sc, 1.0e6);
-    doc.resolve_layout(420.0, 300.0);
-    assert!(!resident(&doc, first));
-    doc.note_fonts_registered();
-    doc.set_scroll_top(sc, 0.0);
-    doc.resolve_layout(420.0, 300.0);
-    assert!(resident(&doc, first));
-    // Evicted after it.
     doc.set_scroll_top(sc, 1.0e6);
     doc.resolve_layout(420.0, 300.0);
     assert!(doc.tree.get(sc.0).unwrap().scroll_offset.1 > 1000.0);
     assert!(!resident(&doc, first));
-    let never_evicted = page(60);
+    register(&mut doc, LATE, "LateFace");
+    doc.note_fonts_registered();
+    assert!(
+        doc.tree.get(first).unwrap().text_layout.is_none(),
+        "nothing of the lines frozen with the old fonts is left to restore"
+    );
+    let restored = doc.tree.perf.get(Counter::TextLayoutsRestored);
+    doc.set_scroll_top(sc, 0.0);
+    doc.resolve_layout(420.0, 300.0);
+    assert!(resident(&doc, first));
     assert_eq!(
-        glyphs(&doc, first),
-        glyphs(&never_evicted, id(&never_evicted, "#p0"))
+        doc.tree.perf.get(Counter::TextLayoutsRestored),
+        restored,
+        "shaped afresh, not restored"
+    );
+    let new_glyphs = never_evicted_p0(true);
+    assert_ne!(
+        new_glyphs,
+        never_evicted_p0(false),
+        "LateFace shapes differently"
+    );
+    assert_eq!(glyphs(&doc, first), new_glyphs);
+    assert_eq!(doc.tree.perf.get(Counter::TextRestoreMismatches), 0);
+}
+
+/// A root evicted after a font registration is frozen with the new fonts
+/// and restored with them: its glyphs are those of a root never evicted, set
+/// in the new font, and nothing is counted as a mismatch.
+#[test]
+fn a_root_evicted_after_a_font_registration_is_shaped_again_with_the_new_fonts() {
+    let mut doc = page_in(60, LATE_STACK, false);
+    let first = id(&doc, "#p0");
+    let sc = NodeId(id(&doc, "#sc"));
+    register(&mut doc, LATE, "LateFace");
+    doc.note_fonts_registered();
+    doc.resolve_layout(420.0, 300.0);
+    assert!(resident(&doc, first));
+    doc.set_scroll_top(sc, 1.0e6);
+    doc.resolve_layout(420.0, 300.0);
+    assert!(doc.tree.get(sc.0).unwrap().scroll_offset.1 > 1000.0);
+    assert!(!resident(&doc, first));
+    let restored = doc.tree.perf.get(Counter::TextLayoutsRestored);
+    let new_glyphs = never_evicted_p0(true);
+    assert_ne!(
+        new_glyphs,
+        never_evicted_p0(false),
+        "LateFace shapes differently"
+    );
+    assert_eq!(glyphs(&doc, first), new_glyphs);
+    assert_eq!(
+        doc.tree.perf.get(Counter::TextLayoutsRestored),
+        restored + 1
     );
     assert_eq!(doc.tree.perf.get(Counter::TextRestoreMismatches), 0);
 }
