@@ -22,6 +22,8 @@ the scene's steps one a tick (250 ms) and prints a JSON line a step:
   Shmem is where softbuffer's Wayland buffers show.
 - `gpu_mapped_kb`: resident mappings of `/dev/dri` (on a discrete GPU this
   stays near 0: VRAM is not RSS, and the probe cannot see it).
+- `atlas_kb` / `atlas_masks` / `atlas_runs`: the thread's glyph-mask atlas
+  (accounted bytes, masks, runs), which both painters draw text from.
 - An `after` line a tick after the last step's (work a step finishes a frame
   late, such as a resize's present, shows there), then a last `trim` line: RSS `malloc_trim(0)` gave back, i.e. what was only
   glibc's retained free memory.
