@@ -230,3 +230,94 @@ fn contents_and_set_text_content_in_a_flex_container() {
     assert!(doc.tree.nodes[text].taffy_id.is_some());
     assert!(doc.tree.nodes[text].layout.width > 0.0);
 }
+
+/// `<div style="display: contents">` with `children` under `parent`, the
+/// wrapper rsx puts around every `if`, `match` and `for`.
+fn wrapper(doc: &mut RinchDocument, parent: NodeId) -> NodeId {
+    let w = doc.create_element("div");
+    doc.set_attribute(w, "style", "display: contents;");
+    doc.append_child(parent, w);
+    w
+}
+
+/// rsx's `p { "a " if on { "b" } " c" }`: the wrapper holds only inline
+/// content, so the marking pass claims the text inside it and after it.
+/// Neither gets a leaf, on the first layout or on a later structural pass
+/// over the paragraph; a leaf made and freed per pass would be the churn
+/// the predicate's own scan of the wrapper is there to prevent.
+#[test]
+fn text_in_and_after_an_inline_contents_wrapper_never_gets_a_leaf() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let p = doc.create_element("p");
+    doc.append_child(body, p);
+    let a = doc.create_text("a ");
+    doc.append_child(p, a);
+    let w = wrapper(&mut doc, p);
+    let b = doc.create_text("b");
+    doc.append_child(w, b);
+    let c = doc.create_text(" c");
+    doc.append_child(p, c);
+    settle(&mut doc);
+    let made = |doc: &mut RinchDocument| {
+        doc.tree
+            .perf
+            .end_frame()
+            .get(rinch_dom::perf::Counter::TextLeavesMade)
+    };
+    assert_eq!(made(&mut doc), 0, "no leaf for the paragraph's text");
+    for id in [a, b, c] {
+        assert!(!has_leaf(&doc, id));
+    }
+
+    // A structural change in the paragraph runs the pass over it again.
+    let d = doc.create_text(" d");
+    doc.append_child(w, d);
+    settle(&mut doc);
+    assert_eq!(made(&mut doc), 0, "nor on the next structural pass");
+    for id in [a, b, c, d] {
+        assert!(!has_leaf(&doc, id));
+    }
+    assert!(doc.tree.nodes[p.0].layout.height > 0.0);
+}
+
+/// A wrapper holding a block (rsx's `Vec<NodeHandle>` of paragraphs) stops
+/// the marking at it, so the predicate cannot say from the DOM alone that
+/// the text inside it and after it will be IFC content: it gives both a
+/// leaf. The anonymous block boxes then wrap them and claim them, and the
+/// marking frees both leaves in the same pass. That is the cost this shape
+/// pays per structural pass, pinned here so that a sharper predicate shows
+/// as a fall; the boxes are a fresh document's either way.
+#[test]
+fn text_in_and_after_a_contents_wrapper_holding_a_block_is_claimed_by_anonymous_boxes() {
+    fn build(doc: &mut RinchDocument) -> [NodeId; 3] {
+        let body = doc.body();
+        let div = doc.create_element("div");
+        doc.set_attribute(div, "style", BLOCK);
+        doc.append_child(body, div);
+        let w = wrapper(doc, div);
+        let inside = doc.create_text("inside ");
+        doc.append_child(w, inside);
+        let block = doc.create_element("div");
+        doc.append_child(w, block);
+        let in_block = doc.create_text("in a block");
+        doc.append_child(block, in_block);
+        let after = doc.create_text("after");
+        doc.append_child(div, after);
+        [inside, in_block, after]
+    }
+    let mut doc = RinchDocument::new();
+    let [inside, in_block, after] = build(&mut doc);
+    settle(&mut doc);
+    let s = doc.tree.perf.end_frame();
+    use rinch_dom::perf::Counter::{TextLeavesFreed, TextLeavesMade};
+    assert_eq!((s.get(TextLeavesMade), s.get(TextLeavesFreed)), (2, 2));
+    for id in [inside, in_block, after] {
+        assert!(!has_leaf(&doc, id));
+        assert!(doc.tree.nodes[id.0].ifc_root.is_some());
+    }
+    let mut again = RinchDocument::new();
+    build(&mut again);
+    settle(&mut again);
+    assert_eq!(boxes(&doc), boxes(&again));
+}

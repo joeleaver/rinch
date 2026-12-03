@@ -901,10 +901,17 @@ a comment's. A text node is born without one (`create_text`,
 `set_text_content`'s replacement); the structural pass, before
 `sync_display_contents`, gives a `NodeContext::Text` leaf to each connected
 text node in its scope that `text_leaf::may_be_taffy_box` says Taffy may lay
-out (a flex or grid item's own text, text spliced by a `display: contents`
-wrapper, hidden text, anything after an opaque contents sibling), attached
-where an append would have put it, so the rest of the pass sees the tree it
-saw when every text node had a leaf. Where `mark_inline_descendants` used to
+out (a flex or grid item's own text, hidden text, and text inside or after a
+`display: contents` wrapper that holds an in-flow block), attached where an
+append would have put it, so the rest of the pass sees the tree it saw when
+every text node had a leaf. The predicate walks up through non-atomic inline
+elements and through wrappers that hold only inline content (rsx's `if`,
+`match` and `for` wrappers inside a paragraph), working out whether a wrapper
+holds a block from the DOM itself (`ContentsScan`), since
+`contributes_in_flow_block` is the previous pass's until the pass recomputes
+it. Text inside or after a block-holding wrapper in a block container is
+still given a leaf that the anonymous block boxes then claim, so it is made
+and freed once per structural pass over it: the one shape that pays. Where `mark_inline_descendants` used to
 **detach** a text node it claims, it now **releases** its leaf
 (`release_text_leaf`: `taffy.remove`, `taffy_map`, `cached_text_parley`). So the
 predicate only decides how often a leaf is made and freed again (counters

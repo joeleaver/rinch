@@ -32,9 +32,12 @@
 
 use crate::RinchDocument;
 use crate::computed_style::values::DisplayValue;
-use crate::node::{DisplayMode, Node, NodeContext, NodeKind, RawNodeId, TextMeasure};
+use crate::node::{
+    DisplayMode, InlineFlowRole, Node, NodeContext, NodeKind, RawNodeId, TextMeasure,
+};
 use crate::node_slab::NodeSlab;
 use peniko::color::{AlphaColor, Srgb};
+use std::collections::HashMap;
 
 /// A text node's measure context before its parent's styles are copied in
 /// (`TextContextFields::apply_to`, run by the text-context sync after every
@@ -67,28 +70,35 @@ pub(crate) fn unstyled_text_measure(node_id: RawNodeId, text: &str) -> TextMeasu
 /// before the structural pass runs.
 ///
 /// `false` only when its **formatting container** — the nearest ancestor
-/// that is not a non-atomic `display: inline` element, which the marking pass
-/// walks through — is an element that the pass makes an IFC root with this
-/// text in it: a block container (`block`, `inline-block`, a list item, a
-/// cell; block-level `grid` lands here too, and wraps its text runs in
-/// anonymous boxes that are IFC roots), displayed, with no `display: none`
-/// ancestor. Everything else answers `true`:
+/// that is neither a non-atomic `display: inline` element nor a transparent
+/// `display: contents` wrapper, both of which the marking pass walks through —
+/// is an element that the pass makes an IFC root with this text in it: a
+/// block container (`block`, `inline-block`, a list item, a cell; block-level
+/// `grid` lands here too, and wraps its text runs in anonymous boxes that are
+/// IFC roots), displayed, with no `display: none` ancestor. Everything else
+/// answers `true`:
 ///
 /// - a flex or grid item's text (`display: flex`, `inline-flex`,
 ///   `inline-grid`): Taffy lays it out;
-/// - text under a `display: contents` node on the way up: what the splice
-///   makes of it depends on facts the structural pass recomputes
-///   (`contributes_in_flow_block`), and an opaque wrapper stops the marking
-///   at it (`mark_inline_descendants`), leaving later text in Taffy;
-/// - text after an opaque `display: contents` sibling at any level, for the
-///   same reason;
+/// - text inside a `display: contents` wrapper that holds an in-flow
+///   block-level box, or after such a wrapper at any level: the marking pass
+///   stops at it (`mark_inline_descendants`' `break`), leaving the text in
+///   Taffy;
 /// - hidden text (`display: none` on the container or above): it has no box,
 ///   and the zero layout Taffy gives a hidden leaf is what it always had.
+///
+/// Whether a wrapper holds such a box is worked out here from the DOM
+/// ([`ContentsScan`]), not read from `Node::contributes_in_flow_block`: that
+/// flag is the previous pass's until the structural pass recomputes it,
+/// which is after the leaves are made. rsx wraps every `if`, `match` and
+/// `for` in a `display: contents` element, so reading text under one as
+/// "may be a box" would make and free a leaf for every such text node in
+/// every structural pass.
 ///
 /// A `true` for text the pass then claims costs a leaf made and freed in the
 /// same pass; a `false` for text the pass leaves unclaimed would lose the
 /// text. The tree check's **F** finds the second.
-pub(crate) fn may_be_taffy_box(nodes: &NodeSlab, id: RawNodeId) -> bool {
+pub(crate) fn may_be_taffy_box(nodes: &NodeSlab, id: RawNodeId, scan: &mut ContentsScan) -> bool {
     let mut current = id;
     loop {
         let Some(node) = nodes.get_live(current) else {
@@ -97,18 +107,25 @@ pub(crate) fn may_be_taffy_box(nodes: &NodeSlab, id: RawNodeId) -> bool {
         let Some(parent_id) = node.parent else {
             return true;
         };
-        if follows_opaque_contents(nodes, parent_id, current) {
+        if follows_opaque_contents(nodes, parent_id, current, scan) {
             return true;
         }
         let Some(parent) = nodes.get_live(parent_id) else {
             return true;
         };
-        match parent.computed_style.display {
-            DisplayValue::Contents | DisplayValue::None => return true,
-            _ => {}
-        }
         if !parent.is_element() {
             return true;
+        }
+        match parent.computed_style.display {
+            DisplayValue::None => return true,
+            DisplayValue::Contents => {
+                if scan.holds_block(nodes, parent_id) {
+                    return true;
+                }
+                current = parent_id;
+                continue;
+            }
+            _ => {}
         }
         if parent.display_mode == DisplayMode::Inline {
             current = parent_id;
@@ -120,11 +137,14 @@ pub(crate) fn may_be_taffy_box(nodes: &NodeSlab, id: RawNodeId) -> bool {
 }
 
 /// Whether a `display: contents` sibling before `child` in `parent`'s
-/// children may hold a block-level box: the marking pass stops at one
+/// children holds an in-flow block-level box: the marking pass stops at one
 /// (`mark_inline_descendants`' `break`), so nothing after it is claimed.
-/// `contributes_in_flow_block` may be stale before the pass recomputes it, so
-/// any `display: contents` sibling with children counts.
-fn follows_opaque_contents(nodes: &NodeSlab, parent: RawNodeId, child: RawNodeId) -> bool {
+fn follows_opaque_contents(
+    nodes: &NodeSlab,
+    parent: RawNodeId,
+    child: RawNodeId,
+    scan: &mut ContentsScan,
+) -> bool {
     let Some(parent) = nodes.get_live(parent) else {
         return true;
     };
@@ -132,14 +152,68 @@ fn follows_opaque_contents(nodes: &NodeSlab, parent: RawNodeId, child: RawNodeId
         if sibling == child {
             return false;
         }
-        if let Some(s) = nodes.get_live(sibling)
-            && s.computed_style.display == DisplayValue::Contents
-            && !s.children.is_empty()
+        if nodes
+            .get_live(sibling)
+            .is_some_and(|s| s.inline_flow_role() == InlineFlowRole::Contents)
+            && scan.holds_block(nodes, sibling)
         {
             return true;
         }
     }
     false
+}
+
+/// `Node::contributes_in_flow_block` worked out from the DOM as it is now,
+/// for the `display: contents` wrappers [`may_be_taffy_box`] meets, each
+/// answered once per [`RinchDocument::materialize_text_leaves`].
+///
+/// The rule is `recompute_contributes_in_flow_block`'s: a node contributes
+/// when it is an in-flow block-level box, or when it is a `display: contents`
+/// wrapper or a non-atomic `display: inline` element (the kinds the inline
+/// walk descends through) with a child that contributes.
+#[derive(Default)]
+pub(crate) struct ContentsScan {
+    answers: HashMap<RawNodeId, bool>,
+}
+
+impl ContentsScan {
+    fn holds_block(&mut self, nodes: &NodeSlab, id: RawNodeId) -> bool {
+        if let Some(&answer) = self.answers.get(&id) {
+            return answer;
+        }
+        // Post-order, iterative: author markup may be deep.
+        let mut stack = vec![(id, false)];
+        while let Some((node_id, folded)) = stack.pop() {
+            if self.answers.contains_key(&node_id) {
+                continue;
+            }
+            let Some(node) = nodes.get_live(node_id) else {
+                self.answers.insert(node_id, false);
+                continue;
+            };
+            let role = node.inline_flow_role();
+            let descends = role == InlineFlowRole::Contents
+                || (role == InlineFlowRole::Inline
+                    && node.is_element()
+                    && node.display_mode == DisplayMode::Inline);
+            if role == InlineFlowRole::InFlowBlock || !descends {
+                self.answers
+                    .insert(node_id, role == InlineFlowRole::InFlowBlock);
+                continue;
+            }
+            if !folded {
+                stack.push((node_id, true));
+                stack.extend(node.children.iter().map(|&c| (c, false)));
+                continue;
+            }
+            let value = node
+                .children
+                .iter()
+                .any(|c| self.answers.get(c).copied().unwrap_or(false));
+            self.answers.insert(node_id, value);
+        }
+        self.answers.get(&id).copied().unwrap_or(false)
+    }
 }
 
 fn has_display_none_ancestor(nodes: &NodeSlab, id: RawNodeId) -> bool {
@@ -195,7 +269,8 @@ impl RinchDocument {
                 out
             }
         };
-        wanted.retain(|&id| may_be_taffy_box(&self.tree.nodes, id));
+        let mut scan = ContentsScan::default();
+        wanted.retain(|&id| may_be_taffy_box(&self.tree.nodes, id, &mut scan));
         // DOM order is not needed for placement (each index is derived from
         // the siblings already attached), but a fixed order keeps the Taffy
         // ids a document gets independent of hashing.
