@@ -24,8 +24,12 @@
 //! A candidate is taken **only when it is equal by value** to the style the
 //! node computed (`ComputedStyle: PartialEq`). The fingerprint only says where
 //! to look: two styles with one fingerprint cost a comparison and a miss,
-//! never a wrong style. Derived equality takes `-0.0 == 0.0`, which no style
-//! value tells apart.
+//! never a wrong style. Derived equality takes `-0.0 == 0.0`, so a node whose
+//! style computed `-0.0` may be given an equal style holding `0.0` (or the
+//! reverse). The sign can matter where a value reaches a sign-sensitive
+//! function (a transform's interpolation goes through `atan2`); CSS itself
+//! does not tell the two apart, but a style computed with one sign may carry
+//! the other.
 //!
 //! Every write after the pass (transitions and animations ticking, the table
 //! layout's adjustments, a test's hand edit) goes through
@@ -43,6 +47,9 @@ use crate::node::RawNodeId;
 
 /// The map is pruned of styles no node holds any more once it is this large,
 /// and after each prune once it has doubled (amortized O(1) per assignment).
+/// It is also pruned when the document has freed half its nodes
+/// ([`StyleSharingCache::note_nodes_freed`]), so a cleared page lets its
+/// styles go without waiting for new ones.
 const PRUNE_FLOOR: usize = 256;
 
 /// How many styles one fingerprint keeps, the most recent first: a miss
@@ -88,6 +95,9 @@ pub(crate) struct StyleSharingCache {
     len: usize,
     /// Prune when `len` grows past this (at least [`PRUNE_FLOOR`]).
     prune_above: usize,
+    /// The most nodes the document has held since the last prune: once the
+    /// live count falls to half of it, the freed nodes' styles are dropped.
+    peak_nodes: usize,
 }
 
 impl StyleSharingCache {
@@ -119,9 +129,32 @@ impl StyleSharingCache {
     /// Drop the styles only this map still holds, once it has grown enough
     /// for that to be worth a pass over it.
     fn prune(&mut self) {
-        if self.len <= self.prune_above.max(PRUNE_FLOOR) {
-            return;
+        if self.len > self.prune_above.max(PRUNE_FLOOR) {
+            self.prune_now();
         }
+    }
+
+    /// The document holds `live` nodes and is about to assign one a style.
+    fn note_live_nodes(&mut self, live: usize) {
+        self.peak_nodes = self.peak_nodes.max(live);
+    }
+
+    /// The document freed nodes and holds `live` now. Once that is half the
+    /// peak since the last prune, prune: the freed nodes may have held styles
+    /// nothing else does (a cleared page's), which the growth trigger in
+    /// [`Self::prune`] would keep until as many new styles were made. A prune
+    /// costs a pass over the map, which holds at most about twice the styles
+    /// live at the last prune, so it is paid for by the half of the peak's
+    /// nodes freed since: amortized O(1) per freed node.
+    pub(crate) fn note_nodes_freed(&mut self, live: usize) {
+        if live * 2 <= self.peak_nodes && self.len > 0 {
+            self.prune_now();
+            self.peak_nodes = live;
+        }
+    }
+
+    /// Drop the styles only this map still holds.
+    fn prune_now(&mut self) {
         self.by_fingerprint.retain(|_, bucket| {
             bucket.retain(|s| SharedComputedStyle::share_count(s) > 1);
             !bucket.is_empty()
@@ -153,6 +186,7 @@ impl RinchDocument {
     /// another node (or the node itself) already holds. See the
     /// [module documentation](self).
     pub(super) fn assign_shared_style(&mut self, node_id: RawNodeId, style: ComputedStyle) {
+        self.style_sharing.note_live_nodes(self.tree.nodes.len());
         let shared = self
             .style_sharing
             .share(&self.tree.nodes[node_id].computed_style, style);

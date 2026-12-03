@@ -1085,13 +1085,16 @@ Who shares:
   restyle that changed nothing allocates nothing), and otherwise looks in
   `StyleSharingCache`: up to four recent styles per *fingerprint*, a hash of
   the values that most often tell styles apart. A candidate is taken only
-  when **equal by value** (`ComputedStyle: PartialEq`, derived; `-0.0 == 0.0`,
-  which no style value tells apart); the fingerprint only says where to look.
+  when **equal by value** (`ComputedStyle: PartialEq`, derived, so `-0.0 == 0.0`:
+  a node may get an equal style holding the other zero, which a
+  sign-sensitive consumer such as the transform decomposition's `atan2` can
+  see); the fingerprint only says where to look.
   Stylo's rule node is no key: a `style` attribute is a declaration block per
   element, so 3,000 paragraphs each saying `font-size: 14px` match 3,000 rule
   nodes. The map persists between passes (an editor's new paragraph finds its
   siblings' style) and is pruned of styles no node holds once it doubles past
-  256 entries.
+  256 entries, and when the document's live node count falls to half its peak
+  since the last prune (`free_subtree`), so a cleared page lets its styles go.
 - **Anonymous block boxes** of one container share one
   `ComputedStyle::for_anonymous_box` style, and an `outside` list marker
   shares its item's.

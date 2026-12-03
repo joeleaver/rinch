@@ -178,5 +178,46 @@ fn the_map_drops_styles_no_node_holds() {
         "{} map entries for {live} live styles",
         doc.style_sharing.len()
     );
-    assert!(shared(&doc, ps[0], ps[0]));
+    // The prunes kept the style a live node still holds: a paragraph added
+    // now is given that allocation, not a new one.
+    let late = doc.create_element("p");
+    doc.set_attribute(late, "class", "p");
+    doc.append_child(body, late);
+    doc.resolve_layout(800.0, 600.0);
+    assert!(shared(&doc, ps[0], late));
+}
+
+#[test]
+fn a_cleared_document_lets_its_styles_go() {
+    let (mut doc, ps) = paragraphs(".p { color: rgb(1, 2, 3); }", 1);
+    let body = doc.body();
+    let container = doc.create_element("div");
+    doc.append_child(body, container);
+    // Fewer distinct styles than the growth trigger's floor, so only the
+    // trigger on freed nodes can drop them.
+    let count = super::PRUNE_FLOOR / 2;
+    for i in 0..count {
+        let d = doc.create_element("div");
+        doc.set_style(d, "font-size", &format!("{}px", 10 + i));
+        doc.append_child(container, d);
+    }
+    doc.resolve_layout(800.0, 600.0);
+    assert!(
+        doc.style_sharing.len() >= count,
+        "{}",
+        doc.style_sharing.len()
+    );
+    doc.discard_node(container);
+    doc.resolve_layout(800.0, 600.0);
+    let live = doc.computed_style_sharing().styles;
+    assert!(
+        doc.style_sharing.len() <= live,
+        "{} map entries for {live} live styles",
+        doc.style_sharing.len()
+    );
+    let late = doc.create_element("p");
+    doc.set_attribute(late, "class", "p");
+    doc.append_child(body, late);
+    doc.resolve_layout(800.0, 600.0);
+    assert!(shared(&doc, ps[0], late));
 }
