@@ -253,7 +253,7 @@ define_counters! {
     /// ...a whole-document restyle (`recompute_all_styles_full`: a theme or
     /// dark-mode change), which re-derives every node's display.
     IfcFullTheme = "ifc_full_theme",
-    /// ...`NodeTree::ifc_dirty` was written directly, with no reason and no
+    /// ...`IfcState::ifc_dirty` was written directly, with no reason and no
     /// seed — a test forcing a pass, or a structural change nobody scoped.
     IfcFullUnattributed = "ifc_full_unattributed",
     /// ...of which were **scoped** (`crate::ifc_scope`): only the formatting

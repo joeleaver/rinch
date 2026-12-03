@@ -117,6 +117,7 @@ fn settle(app: &mut RinchApp) {
     let mut d = doc.borrow_mut();
     let latest = d
         .tree
+        .animations
         .active_transitions
         .values()
         .flat_map(|m| m.values())

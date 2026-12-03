@@ -378,7 +378,13 @@ fn clicking_a_disabled_field_paints_no_focus_ring() {
 
     click_center(&mut app, ids.plain);
     assert_eq!(
-        app.doc.as_ref().unwrap().borrow().tree.focused_node,
+        app.doc
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tree
+            .interaction
+            .focused_node,
         Some(ids.plain),
         "an enabled field does take DOM focus, so the assertion below means \
          something"
@@ -387,7 +393,13 @@ fn clicking_a_disabled_field_paints_no_focus_ring() {
     click_center(&mut app, ids.disabled);
 
     assert_eq!(
-        app.doc.as_ref().unwrap().borrow().tree.focused_node,
+        app.doc
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tree
+            .interaction
+            .focused_node,
         None,
         "a press on a disabled control leaves :focus nowhere"
     );
@@ -457,7 +469,13 @@ fn a_field_that_goes_disabled_while_focused_releases_the_keyboard() {
         "and the OS input method is switched back off"
     );
     assert_eq!(
-        app.doc.as_ref().unwrap().borrow().tree.focused_node,
+        app.doc
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tree
+            .interaction
+            .focused_node,
         None,
         "and no :focus ring is left behind"
     );
@@ -1101,7 +1119,14 @@ fn a_press_on_a_focusable_inside_a_disabled_fieldset_claims_nothing() {
 
     // …and the DOM `:focus` does not land on it either, so no ring is painted
     // on a control that owns no keyboard.
-    let focused_node = app.doc.as_ref().unwrap().borrow().tree.focused_node;
+    let focused_node = app
+        .doc
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .tree
+        .interaction
+        .focused_node;
     assert_ne!(
         focused_node,
         Some(inside),

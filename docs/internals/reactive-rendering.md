@@ -169,7 +169,7 @@ What every free does, because the tree's unchecked readers lean on it:
   through `depth_if_connected`, `apply_stylo_styles_to_taffy`) look ids up
   with the generation-checked `NodeSlab::get`, so a freed id is skipped even
   after a new node has taken its slot (`discard_churn_tests`).
-  `NodeTree::free_prune_steps` counts what the prune still scans.
+  `Invalidation::free_prune_steps` counts what the prune still scans.
 
 **Wire ids stay below 2^53.** The debug protocol and the MCP server carry ids
 as JSON integers, and a JavaScript client (the MCP host among them) parses
@@ -581,7 +581,7 @@ Without the closure, expressions like `{count.get()}` are captured once at initi
 **Execution order is a contract** (#154): effects observing the same signal run in **registration order** (the order their `Effect`/`Memo` was created), and the pending queue drains FIFO — so an effect registered *after* an `rsx!` tree sees the post-patch DOM in the same flush ("run me last"), and a signal written from inside an effect queues its observers *behind* the current flush rather than preempting it. **The one exception is the running effect itself** (#343): a write flushed while its own body is on the stack — any write made with no batch open, and every flush runs with the batch closed — skips that effect rather than queueing it, so a cleanup of a scope the body disposes cannot re-run the disposing effect (that is what keeps `for_each_dom`'s reconcile from re-running for a row's cleanup write). A body running inside an **open** batch (`Effect::new`/`Effect::run` in a handler) queues its writes, and does re-run for them. Deliberate, not a bug: queued, a body that disposes a fresh scope each run would never settle. Pinned by `reactive::effect::self_wake_tests`. Enforced by `BTreeSet<ObserverId>` subscriber sets (ids are monotonic and never reused, so ascending id *is* registration order) plus `pop_front` in `flush_effects`. Don't swap either for a `HashSet`/LIFO. See `docs/src/guide/reactivity.md#execution-order`.
 
 **A node outside the document is not styled** (#651, #668). `set_attribute` /
-`remove_attribute` / `set_style` record the node in `tree.style_roots`, and
+`remove_attribute` / `set_style` record the node in `tree.invalidation.style_roots`, and
 `resolve_styles` **drops** an entry whose node is not connected to the document
 before cascading anything — "what is this element's style?" is a question CSS
 answers only for elements in a document. It used to answer anyway, against no
@@ -625,11 +625,11 @@ old ≠ new on an already-styled node, and the box **animated in from a style th
 user never saw**. `RinchDocument::detach_subtree_styles` now clears the flag and
 cancels any running transition **and animation** for the **whole removed
 subtree**. Cancelling the transition is not optional — `tick_transitions` walks
-`tree.active_transitions`, not the document, so one left behind would go on
+`tree.animations.active_transitions`, not the document, so one left behind would go on
 writing interpolated values straight through the re-insertion. Cancelling the
 *animation* is a separate repair riding along: an animation has no declared
 duration to expire, and the desktop shell keeps asking for frames while
-`tree.active_animations` holds a running (not paused) animation, so a removed
+`tree.animations.active_animations` holds a running (not paused) animation, so a removed
 `Loader` kept an app rendering forever.
 
 **Five places in `dom_impl/` (`tree.rs`, `content.rs`) write `parent = None`; four
@@ -736,7 +736,7 @@ Three things it deliberately does not do.
   slides out frozen — what a browser does with the same CSS.
 - **A `@keyframes` animation on a hidden element does not run either**
   (**#747**), and that one is not only a paint question: the desktop frame clock
-  schedules another frame whenever `tree.active_animations` holds a running
+  schedules another frame whenever `tree.animations.active_animations` holds a running
   (not paused) animation (`app/event_dispatch.rs`), so a `Loader` in a
   `display: none` panel kept an app rendering at full rate with nothing on
   screen moving. css-animations-1 §3 is
@@ -796,7 +796,7 @@ Three things it deliberately does not do.
   no entry of that name and starting the still-declared animation again from
   t=0, which Chrome does not do. Its finishing tick cannot restore the cascaded
   values (`computed_style` holds only the last sample), so it pushes the node
-  onto `NodeTree::ended_animations` and `RinchDocument::tick_animations` calls
+  onto `Animations::ended_animations` and `RinchDocument::tick_animations` calls
   `mark_restyle` on it — on the **originator** for a generated box, which
   `mark_restyle` refuses and whose cascade styles the box (#1023). That cascade
   drops the marker's properties from its transition diff, so the way back is
@@ -806,7 +806,7 @@ Three things it deliberately does not do.
   frozen elapsed time, so pausing and resuming a finished one costs no frame),
   so more iterations run it again; a new `animation-name`, taking the animation
   away, or `display: none` and back (#747, which drops the marker), starts a new
-  one. **The marker lives in `NodeTree::finished_animations`, not in
+  one. **The marker lives in `Animations::finished_animations`, not in
   `active_animations`** (review of #2000): a list of rows with a one-shot
   entrance animation keeps one per row for the rows' lives, and in
   `active_animations` every frame of an unrelated spinner cloned all of them
@@ -926,7 +926,7 @@ rounds in one release binary: 340us without the stamp, 5541us with it —
 (`crates/rinch-dom/tests/detach_reset_bench.rs`, both harnesses `#[ignore]`d).
 
 **Nothing transitions on load, and everything animates on load** (**#762**).
-`NodeTree::transitions_enabled` is set at the *end* of the first
+`Animations::transitions_enabled` is set at the *end* of the first
 `resolve_layout`, so a freshly mounted tree cannot transition into existence —
 and `recompute_all_styles_full` forces it off again for its own re-cascade, so a
 theme change applies instantly instead of every element sliding from the old
@@ -940,7 +940,7 @@ a dead spinner for good), and a theme change stopped **every** animation in the
 document permanently, so toggling dark mode killed every `Loader`, `Skeleton`
 and `Progress` stripe in the app. The animation half of
 `apply_stylo_styles_to_taffy` now reads no flag at all, and
-`recompute_all_styles_full` no longer clears `tree.active_animations`: the
+`recompute_all_styles_full` no longer clears `tree.animations.active_animations`: the
 re-cascade matches each running animation by name and **keeps its clock**
 (`start_time_ms`, `paused_elapsed_ms`, `play_state`). Measured in Chrome, replacing
 a `<style>` element's text under a running animation leaves `currentTime`
@@ -1155,11 +1155,11 @@ what its children inherit, what `ComputedStyle` is built from. Everything in
 the transition diff, the transition and animation specs, an animation's
 implicit stops (#2059). Each tick that moves such a sample — the raw
 `transition::tick_transitions` / `animation::tick_animations` included — puts
-its node on `NodeTree::animated_recascade` (`transition_cascade_nodes` /
+its node on `Animations::animated_recascade` (`transition_cascade_nodes` /
 `animation_cascade_nodes`, including the tick that finishes it, whose restyle
 drops the samples), the next `resolve_layout` restyles it, and Stylo's
 child-cascade rule carries the change down. A transition or animation the
-cascade itself starts or ends is put on `NodeTree::animated_recascade`, and
+cascade itself starts or ends is put on `Animations::animated_recascade`, and
 `resolve_layout` cascades those once more in the same frame — so the frame a
 `color` transition starts in hands its children the *start* colour, not one
 frame of the end colour.

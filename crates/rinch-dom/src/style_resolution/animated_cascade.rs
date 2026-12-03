@@ -18,7 +18,7 @@
 //! stop takes, so a sample is never read back as a change.
 //!
 //! Each tick that moves such a sample puts the node on
-//! `NodeTree::animated_recascade`, which the next `resolve_layout` cascades
+//! `Animations::animated_recascade`, which the next `resolve_layout` cascades
 //! again (whoever called the tick), and the child-cascade rule carries the
 //! change to whatever inherits it. Neither the node nor those descendants
 //! match selectors again (#2571): their rules are unchanged, so each keeps
@@ -85,8 +85,8 @@ impl RinchDocument {
     /// Empty — and cheap — for a node with none.
     pub(crate) fn cascade_samples(&self, node_id: RawNodeId, now: f64) -> CascadeSamples {
         let mut out = CascadeSamples::default();
-        let anims = self.tree.active_animations.get(&node_id);
-        let trans = self.tree.active_transitions.get(&node_id);
+        let anims = self.tree.animations.active_animations.get(&node_id);
+        let trans = self.tree.animations.active_transitions.get(&node_id);
         if anims.is_none() && trans.is_none() {
             return out;
         }
@@ -174,10 +174,11 @@ impl NodeTree {
     /// a `font-size` one, or a `color` one with an element child. Read before
     /// the tick, so the frame that finishes one is among them — its restyle
     /// drops the samples from the cascade. The tick puts them on
-    /// [`NodeTree::animated_recascade`], which the next `resolve_layout`
+    /// [`Animations::animated_recascade`](crate::Animations::animated_recascade), which the next `resolve_layout`
     /// cascades, whoever called the tick.
     pub(crate) fn transition_cascade_nodes(&self) -> Vec<RawNodeId> {
-        self.active_transitions
+        self.animations
+            .active_transitions
             .iter()
             .filter(|(id, props)| {
                 self.nodes.contains(**id)
@@ -193,7 +194,8 @@ impl NodeTree {
     /// animations a tick can move (not paused, not settled: their sample is
     /// constant and the cascade that wrote it already put it in the cascade).
     pub(crate) fn animation_cascade_nodes(&self) -> Vec<RawNodeId> {
-        self.active_animations
+        self.animations
+            .active_animations
             .iter()
             .filter(|(id, anims)| {
                 self.nodes.contains(**id)

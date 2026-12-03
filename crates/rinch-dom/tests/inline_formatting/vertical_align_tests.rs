@@ -350,7 +350,7 @@ mod painted {
             .make_mut()
             .vertical_align = va;
         d.tree.nodes[ifc_root.0].text_layout = None;
-        d.tree.layout_dirty = true;
+        d.tree.invalidation.layout_dirty = true;
         d.resolve_layout(VW, VH);
     }
 

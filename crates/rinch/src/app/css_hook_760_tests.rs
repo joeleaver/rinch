@@ -185,6 +185,7 @@ fn running(app: &RinchApp, node: u64) -> usize {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree
+        .animations
         .active_transitions
         .get(&node)
         .map(|m| m.len())

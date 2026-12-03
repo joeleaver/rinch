@@ -455,7 +455,7 @@ fn a_transition_that_finishes_at_none_releases_the_box() {
         "position:fixed;left:11px;top:9px;width:37%;height:23px",
     );
     doc.append_child(mid, f);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     assert_eq!(dump(&doc, "a=0"), "a=72,22,75,23", "in the div, translated");
 
@@ -466,6 +466,7 @@ fn a_transition_that_finishes_at_none_releases_the_box() {
     let _ = doc.take_dirty_nodes();
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&div.0)
         .expect("the class change started a transform transition")

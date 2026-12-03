@@ -80,7 +80,7 @@ fn animated_width(animation: &str) -> Option<f32> {
     doc.set_attribute(node, "class", "box");
     doc.set_attribute(node, "style", &format!("animation: {animation}"));
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     doc.tick_animations();
     doc.resolve_layout(VP.0, VP.1);
@@ -417,11 +417,12 @@ fn start_transition(transition: &str) -> (RinchDocument, NodeId) {
     );
     doc.append_child(body, node);
     doc.resolve_layout(VP.0, VP.1);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.set_style(node, "width", "100px");
     doc.resolve_layout(VP.0 + 1.0, VP.1);
     assert!(
         doc.tree
+            .animations
             .active_transitions
             .get(&node.0)
             .is_some_and(|m| m.contains_key(&TransitionProperty::Width)),
@@ -438,7 +439,7 @@ fn px(v: Option<AnimatableValue>) -> Option<f32> {
 }
 
 fn transition_width_at(doc: &RinchDocument, node: NodeId, t: f64) -> Option<f32> {
-    let tr = &doc.tree.active_transitions[&node.0][&TransitionProperty::Width];
+    let tr = &doc.tree.animations.active_transitions[&node.0][&TransitionProperty::Width];
     px(tr.value_at(tr.start_time_ms + t))
 }
 
@@ -501,6 +502,7 @@ fn a_stepped_transition_reverses_from_its_output_progress() {
     for &(transition, chrome_duration, samples) in cases {
         let (mut doc, node) = start_transition(transition);
         doc.tree
+            .animations
             .active_transitions
             .get_mut(&node.0)
             .unwrap()
@@ -512,7 +514,7 @@ fn a_stepped_transition_reverses_from_its_output_progress() {
         doc.resolve_layout(VP.0 + 3.0, VP.1);
         doc.set_style(node, "width", "40px");
         doc.resolve_layout(VP.0 + 2.0, VP.1);
-        let tr = &doc.tree.active_transitions[&node.0][&TransitionProperty::Width];
+        let tr = &doc.tree.animations.active_transitions[&node.0][&TransitionProperty::Width];
         assert!(
             (tr.duration_ms - chrome_duration).abs() < 0.01,
             "{transition}: reversed duration {} where Chrome 155 takes {chrome_duration}",
@@ -555,7 +557,7 @@ fn reversing_a_reversal_in_its_delay_reads_the_before_flag() {
     ];
     for &(easing, chrome_first, chrome_in_delay, chrome_second) in cases {
         let (doc, node) = start_transition(&format!("width 1000ms {easing} 500ms"));
-        let timing = doc.tree.active_transitions[&node.0][&TransitionProperty::Width]
+        let timing = doc.tree.animations.active_transitions[&node.0][&TransitionProperty::Width]
             .timing
             .clone();
         let spec = TransitionSpec {

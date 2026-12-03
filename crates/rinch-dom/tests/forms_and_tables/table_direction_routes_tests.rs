@@ -88,14 +88,14 @@ fn p1b_any_tick_resync_keeps_rows_stacked() {
     let r2 = row(&mut doc, t);
     relayout(&mut doc, 800.0);
     assert_eq!(pos(&doc, r2), (0.0, 20.0), "before");
-    doc.tree.dirty_nodes.insert(t.0);
+    doc.tree.invalidation.dirty_nodes.insert(t.0);
     doc.tick_transitions();
-    doc.tree.layout_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
     relayout(&mut doc, 800.0);
     assert_eq!(pos(&doc, r2), (0.0, 20.0), "transition tick");
-    doc.tree.dirty_nodes.insert(t.0);
+    doc.tree.invalidation.dirty_nodes.insert(t.0);
     doc.tick_animations();
-    doc.tree.layout_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
     relayout(&mut doc, 800.0);
     assert_eq!(pos(&doc, r2), (0.0, 20.0), "animation tick");
 }

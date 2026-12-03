@@ -214,7 +214,7 @@ fn a_vertical_margin_transition_moves_the_line_each_frame() {
     };
     let ids = ["line", "a", "b", "next"];
     let mut doc = doc(&html("margin-top:0px"));
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.set_animation_clock_ms(Some(1_000_000.0));
     doc.resolve_layout(800.0, 600.0);
     let a = doc.query_selector("#a").unwrap();

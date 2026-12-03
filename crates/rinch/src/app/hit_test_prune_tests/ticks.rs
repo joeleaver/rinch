@@ -37,6 +37,7 @@ fn animated_doc(css: &str, html: &str) -> (RinchDocument, f64) {
     doc.resolve_layout(800.0, 600.0);
     let start = doc
         .tree
+        .animations
         .active_animations
         .values()
         .flatten()

@@ -808,7 +808,7 @@ the node outlives the removal, so anything stamped there is permanent.
 ### The page-load guard arms transitions, and only transitions
 
 `has_been_styled` is per node. There is a second, whole-document suppressor
-beside it: `NodeTree::transitions_enabled`, false at construction and set at the
+beside it: `Animations::transitions_enabled`, false at construction and set at the
 very end of the first `resolve_layout` ("Enable transitions after first layout
 completes", `layout_engine.rs`). `has_been_styled` alone would not do the job,
 because a tree is cascaded more than once before its first layout — appending a
@@ -834,7 +834,7 @@ and two faults followed:
   which is why this went unnoticed; an embedded `RinchContext` at a fixed size
   gets no such event and kept a dead spinner for the life of the context.
 - **A theme change stopped every animation in the document, permanently.**
-  `recompute_all_styles_full` cleared `tree.active_animations` and re-registered
+  `recompute_all_styles_full` cleared `tree.animations.active_animations` and re-registered
   none, because the flag it had just forced off was the gate. Toggling dark mode
   killed every `Loader`, `Skeleton`, `Progress` stripe and spinner in the app.
 
@@ -926,7 +926,7 @@ the element no longer had.
 
 **A finished one-shot animation does not replay on a theme toggle** (issue
 **#783**). Until #783, an animation with a finite iteration count and no
-`forwards` fill was removed from `tree.active_animations` once it completed, so
+`forwards` fill was removed from `tree.animations.active_animations` once it completed, so
 the full restyle — or any later cascade of the node — found no entry of that
 name and minted a new one from t=0. Chrome does not replay it. The finished
 entry is now kept as a settled marker (below, beside #782's fill), which the
@@ -966,7 +966,7 @@ way back.
 
 The second consumer is the frame clock. A transition self-limits — it has a
 declared duration and dies after it — but `animation: … infinite` does not, and
-`AboutToWait` schedules another frame whenever `tree.active_animations` holds an
+`AboutToWait` schedules another frame whenever `tree.animations.active_animations` holds an
 animation that is not paused. An animation left running on something nobody
 paints therefore keeps a desktop app rendering at full rate indefinitely: a `Loader` in a closed panel
 or an inactive tab, with nothing on screen moving. That is why parking the
@@ -1081,9 +1081,9 @@ effect at all once its active duration ends, so the animated properties go back
 to their cascaded values (issue **#783**). The tick cannot write those itself —
 `computed_style` holds the last sample and nothing beneath it — so the tick that
 finishes such an animation keeps the entry, settled, in
-`NodeTree::finished_animations` — a map of its own, which no tick walks, so a
+`Animations::finished_animations` — a map of its own, which no tick walks, so a
 list of rows that each finished an entrance animation costs a running spinner's
-frames nothing — and pushes its node onto `NodeTree::ended_animations`; `RinchDocument::tick_animations` restyles the node
+frames nothing — and pushes its node onto `Animations::ended_animations`; `RinchDocument::tick_animations` restyles the node
 (its originator, for a `::before`/`::after` box), and that cascade applies no
 sample for it. The way back from the last sample is not a transition start: the
 cascade drops those properties from its transition diff, because the

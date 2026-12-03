@@ -247,7 +247,7 @@ fn an_underline_in_the_damage_is_drawn() {
         .make_mut()
         .text_underline_offset = Some(40.0);
     doc.tree.nodes[p.0].text_layout = None;
-    doc.tree.layout_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(VW, VH);
     // Line 0's box is 0..20 and its baseline ~15; its glyphs' ink ends by
     // ~22, and the underline, 40px under the baseline, is at ~55: the band

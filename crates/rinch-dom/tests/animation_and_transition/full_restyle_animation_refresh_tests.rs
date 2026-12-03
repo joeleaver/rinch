@@ -101,6 +101,7 @@ fn change_theme(doc: &mut RinchDocument, theme: &str) {
 
 fn names(doc: &RinchDocument, node: NodeId) -> Vec<String> {
     doc.tree
+        .animations
         .active_animations
         .get(&node.0)
         .map(|anims| anims.iter().map(|a| a.name.clone()).collect())
@@ -112,6 +113,7 @@ fn names(doc: &RinchDocument, node: NodeId) -> Vec<String> {
 fn backdate(doc: &mut RinchDocument, node: NodeId, ms: &[f64]) -> Vec<f64> {
     let anims = doc
         .tree
+        .animations
         .active_animations
         .get_mut(&node.0)
         .expect("an animation should be running");
@@ -128,6 +130,7 @@ fn backdate(doc: &mut RinchDocument, node: NodeId, ms: &[f64]) -> Vec<f64> {
 
 fn start_times(doc: &RinchDocument, node: NodeId) -> Vec<f64> {
     doc.tree
+        .animations
         .active_animations
         .get(&node.0)
         .map(|anims| anims.iter().map(|a| a.start_time_ms).collect())
@@ -143,7 +146,7 @@ fn sample(
     elapsed_ms: f64,
     property: TransitionProperty,
 ) -> AnimatableValue {
-    let anim = &doc.tree.active_animations[&node.0][index];
+    let anim = &doc.tree.animations.active_animations[&node.0][index];
     let AnimationResult::Values(values) = anim.values_at(anim.start_time_ms + elapsed_ms) else {
         panic!("{} yields no values {elapsed_ms}ms in", anim.name);
     };
@@ -361,7 +364,7 @@ fn a_theme_that_changes_the_duration_re_times_around_the_kept_clock() {
 
     assert_eq!(start_times(&doc, t), [start], "the clock is kept");
     assert_eq!(
-        doc.tree.active_animations[&t.0][0].duration_ms, 20_000.0,
+        doc.tree.animations.active_animations[&t.0][0].duration_ms, 20_000.0,
         "the new duration is taken"
     );
     // 15% of red → green.
@@ -478,7 +481,7 @@ fn a_paused_animation_keeps_its_frozen_time_across_a_theme_change() {
     backdate(&mut doc, t, &[3000.0]);
     doc.set_attribute(t, "class", "x t held");
     doc.resolve_layout(VP.0, VP.1);
-    let frozen = doc.tree.active_animations[&t.0][0]
+    let frozen = doc.tree.animations.active_animations[&t.0][0]
         .paused_elapsed_ms
         .expect("precondition: the animation is paused");
     assert!(
@@ -491,7 +494,7 @@ fn a_paused_animation_keeps_its_frozen_time_across_a_theme_change() {
         ":root { --probe: 2; } body .t { animation-duration: 20s; }",
     );
 
-    let anim = &doc.tree.active_animations[&t.0][0];
+    let anim = &doc.tree.animations.active_animations[&t.0][0];
     assert_eq!(
         anim.duration_ms, 20_000.0,
         "precondition: the swap re-timed it"

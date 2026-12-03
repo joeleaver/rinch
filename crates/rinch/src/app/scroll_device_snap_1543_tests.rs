@@ -113,7 +113,7 @@ fn scrolling_a_box_into_view_from_above_rounds_up_to_the_grid() {
     {
         let doc = app.doc.as_ref().expect("mounted").clone();
         let mut d = doc.borrow_mut();
-        d.tree.scroll_into_view_requests.push(t);
+        d.tree.scroll.scroll_into_view_requests.push(t);
         // A style write, so the frame runs the layout pass the scroll is
         // applied after.
         d.set_style(rinch_core::dom::NodeId(t), "outline", "1px solid red");
@@ -238,7 +238,7 @@ fn review_reveal_round_up_stays_in_range() {
     let (s, t) = (find("scroller"), find("target"));
     {
         let mut d = doc.borrow_mut();
-        d.tree.scroll_into_view_requests.push(t);
+        d.tree.scroll.scroll_into_view_requests.push(t);
         d.set_style(rinch_core::dom::NodeId(t), "outline", "1px solid red");
     }
     app.resolve_and_repaint(VIEWPORT.0, VIEWPORT.1);
@@ -313,7 +313,7 @@ fn review_scrolling_up_to_reveal_keeps_the_top_visible() {
     {
         let doc = app.doc.as_ref().unwrap().clone();
         let mut d = doc.borrow_mut();
-        d.tree.scroll_into_view_requests.push(t);
+        d.tree.scroll.scroll_into_view_requests.push(t);
         d.set_style(rinch_core::dom::NodeId(t), "outline", "1px solid red");
     }
     app.resolve_and_repaint(VIEWPORT.0, VIEWPORT.1);

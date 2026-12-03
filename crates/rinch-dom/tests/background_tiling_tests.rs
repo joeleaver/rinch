@@ -435,7 +435,7 @@ fn keyframed(position: &str) -> TinySkiaPainter {
     doc.resolve_layout(200.0, 100.0);
     doc.set_attribute(node, "class", "k");
     doc.resolve_layout(201.0, 100.0);
-    let t0 = doc.tree.active_animations[&node.0][0].start_time_ms;
+    let t0 = doc.tree.animations.active_animations[&node.0][0].start_time_ms;
     rinch_dom::animation::tick_animations(&mut doc.tree, t0 + 300.0);
     paint_at(&mut doc, 1.0, 200.0, 100.0)
 }
@@ -482,7 +482,7 @@ fn r8_an_unrelated_animation_does_not_pin_background_position() {
     doc.resolve_layout(200.0, 100.0);
     doc.set_attribute(node, "class", "a");
     doc.resolve_layout(201.0, 100.0);
-    let t0 = doc.tree.active_animations[&node.0][0].start_time_ms;
+    let t0 = doc.tree.animations.active_animations[&node.0][0].start_time_ms;
     doc.set_attribute(node, "class", "a moved");
     doc.resolve_layout(202.0, 100.0);
     rinch_dom::animation::tick_animations(&mut doc.tree, t0 + 300.0);
@@ -509,7 +509,7 @@ fn r9_control_an_unrelated_animation_does_not_pin_opacity() {
     doc.resolve_layout(200.0, 100.0);
     doc.set_attribute(node, "class", "a");
     doc.resolve_layout(201.0, 100.0);
-    let t0 = doc.tree.active_animations[&node.0][0].start_time_ms;
+    let t0 = doc.tree.animations.active_animations[&node.0][0].start_time_ms;
     doc.set_attribute(node, "class", "a moved");
     doc.resolve_layout(202.0, 100.0);
     rinch_dom::animation::tick_animations(&mut doc.tree, t0 + 300.0);

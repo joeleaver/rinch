@@ -9,7 +9,7 @@
 //!
 //! - **The whole-document twin** — the same document, mutated identically,
 //!   with every structural pass forced to the whole-document fallback
-//!   (`tree.ifc_dirty`, what the pass was before). The claim of the scoped pass
+//!   (`tree.ifc.ifc_dirty`, what the pass was before). The claim of the scoped pass
 //!   is exactly that it produces what that twin produces, so the two are
 //!   compared on every element's box, every anonymous block box, and every IFC
 //!   root's shaped text (width, height, line count), and must agree.
@@ -260,7 +260,7 @@ fn diff(a: &[String], b: &[String], an: &str, bn: &str) -> Option<String> {
 
 /// Lay out the **scoped** twin as it is, and the control twin — the same
 /// document with the same history — with every structural pass forced to the
-/// whole-document fallback (`tree.ifc_dirty`, which is what the pass was
+/// whole-document fallback (`tree.ifc.ifc_dirty`, which is what the pass was
 /// before scoping). Each in `catch_unwind`, because the control can panic on
 /// states that were already broken before this pass existed; a panic in the
 /// scoped twin alone is a failure of its own.
@@ -274,7 +274,7 @@ fn lay_out_twins(s: &mut RinchDocument, f: &mut RinchDocument) -> Outcome {
         // *inside* this `resolve_layout`, after anything checked here. A flag
         // set on a frame that turns out to lay nothing out waits for the next
         // one that does.
-        f.tree.ifc_dirty = true;
+        f.tree.ifc.ifc_dirty = true;
         f.resolve_layout(VP.0, VP.1);
         snapshot(f)
     });
@@ -1406,8 +1406,8 @@ fn run_random(seeds: std::ops::Range<u64>, steps: usize) -> Result<RandomStats, 
                                         .collect::<Vec<_>>(),
                                     d.tree.taffy.style(t).map(|s| s.display),
                                     n.layout,
-                                    d.tree.ifc_measure_leaves.get(&id),
-                                    d.tree.ifc_measure_cache.get(&id),
+                                    d.tree.ifc.ifc_measure_leaves.get(&id),
+                                    d.tree.ifc.ifc_measure_cache.get(&id),
                                 );
                             }
                         }

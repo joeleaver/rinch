@@ -86,7 +86,7 @@ impl DomContent for RinchDocument {
                 .ifc_root
                 .or_else(|| self.tree.nodes[n].parent);
             if let Some(root_id) = ifc_root {
-                self.tree.dirty_ifc_text_roots.insert(root_id);
+                self.tree.ifc.dirty_ifc_text_roots.insert(root_id);
                 // Invalidate cached measure results for this root
                 self.tree.forget_ifc_measures(root_id);
             }
@@ -189,7 +189,7 @@ impl DomContent for RinchDocument {
         if replaces_children {
             self.note_child_list_changed(n, 0);
         }
-        self.tree.layout_dirty = true; // Text content change affects layout
+        self.tree.invalidation.layout_dirty = true; // Text content change affects layout
         self.push_dirty(n);
         self.note_select_content_changed(n);
 
@@ -252,10 +252,10 @@ impl DomContent for RinchDocument {
             && !self.tree.nodes[node.0].attributes.contains_key(name);
 
         if name == "data-onmousemove" && !self.tree.nodes[node.0].attributes.contains_key(name) {
-            self.tree.mousemove_handlers += 1;
+            self.tree.counts.mousemove_handlers += 1;
         }
         if name == "title" && !self.tree.nodes[node.0].attributes.contains_key(name) {
-            self.tree.title_sources += 1;
+            self.tree.counts.title_sources += 1;
         }
         // A `value` write that changes an unfocused text control's value puts
         // its caret at the end, as a browser's value setter does (issue
@@ -283,7 +283,7 @@ impl DomContent for RinchDocument {
                 // It overrides a selection set before it, posted or not.
                 rinch_core::cancel_pending_text_selection_request(self.doc_key, node.0);
                 let len = after.encode_utf16().count();
-                self.tree.text_selections.insert(
+                self.tree.interaction.text_selections.insert(
                     node.0,
                     (len, len, rinch_core::dom::SelectionDirection::Forward),
                 );
@@ -300,9 +300,9 @@ impl DomContent for RinchDocument {
         // A `<select>`'s own `value` write is a live selection write too
         // (#757): it is the freshest of the two mechanisms until a later
         // `selected` write on one of its options clears it — see
-        // `NodeTree::select_value_fresh`'s doc.
+        // `Interaction::select_value_fresh`'s doc.
         if name == "value" && self.tree.nodes[node.0].tag() == Some("select") {
-            self.tree.select_value_fresh.insert(node.0);
+            self.tree.interaction.select_value_fresh.insert(node.0);
         }
 
         // Parse inline style into Stylo PropertyDeclarationBlock
@@ -408,10 +408,11 @@ impl DomContent for RinchDocument {
             name == "selected" && self.tree.nodes[node.0].tag() == Some("option");
 
         if name == "data-onmousemove" {
-            self.tree.mousemove_handlers = self.tree.mousemove_handlers.saturating_sub(1);
+            self.tree.counts.mousemove_handlers =
+                self.tree.counts.mousemove_handlers.saturating_sub(1);
         }
         if name == "title" {
-            self.tree.title_sources = self.tree.title_sources.saturating_sub(1);
+            self.tree.counts.title_sources = self.tree.counts.title_sources.saturating_sub(1);
         }
         // Before the erase, as in `set_attribute`.
         self.note_attribute_change(node.0, name);
@@ -430,7 +431,7 @@ impl DomContent for RinchDocument {
         // freshness too (#757) — there's nothing left for step 1 to answer
         // from, and a later re-write starts the race over cleanly.
         if name == "value" && self.tree.nodes[node.0].tag() == Some("select") {
-            self.tree.select_value_fresh.remove(&node.0);
+            self.tree.interaction.select_value_fresh.remove(&node.0);
         }
         if name == "style" {
             self.tree.nodes[node.0].style_attribute_cache = None;
@@ -493,7 +494,7 @@ impl DomContent for RinchDocument {
         node.highlight_owner = owner;
         // Its pixels are where they were, drawn at another point of the order:
         // repaint its box.
-        self.tree.paint_dirty_nodes.push(overlay.0);
+        self.tree.damage.paint_dirty_nodes.push(overlay.0);
     }
 
     fn set_style(&mut self, node: NodeId, property: &str, value: &str) {
@@ -551,7 +552,7 @@ impl DomContent for RinchDocument {
             return;
         }
         n.style_isolated = true;
-        self.tree.isolated_nodes += 1;
+        self.tree.counts.isolated_nodes += 1;
         self.set_attribute(node, "rinch-style-isolated", "");
         self.mark_restyle(node.0, true);
     }
@@ -585,7 +586,7 @@ impl RinchDocument {
     /// and the select. In a document that has never created an `<option>`
     /// this returns at once; otherwise it walks the node's ancestors.
     pub(super) fn note_select_content_changed(&mut self, node: RawNodeId) {
-        if self.tree.option_elements == 0 {
+        if self.tree.counts.option_elements == 0 {
             return;
         }
         let mut current = Some(node);
@@ -596,8 +597,8 @@ impl RinchDocument {
             };
             match n.tag() {
                 Some("select") => {
-                    self.tree.style_dirty_nodes.push(id);
-                    self.tree.styles_dirty = true;
+                    self.tree.invalidation.style_dirty_nodes.push(id);
+                    self.tree.invalidation.styles_dirty = true;
                     return;
                 }
                 Some("option") if !in_option => in_option = true,

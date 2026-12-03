@@ -495,13 +495,16 @@ fn holds_a_failed_background_image_is_reloaded_and_its_user_repainted() {
     doc.tree.consume_paint_dirty();
     doc.resolve_layout(800.0, 600.0);
     doc.tree.consume_paint_dirty();
-    assert!(doc.tree.paint_dirty_nodes.is_empty(), "control: idle");
+    assert!(
+        doc.tree.damage.paint_dirty_nodes.is_empty(),
+        "control: idle"
+    );
 
     *held.lock().unwrap() = Some(RED_3X2_PNG.to_vec());
     reload_image(src);
     let mut dirtied = false;
     assert!(settle(&mut doc, |d| {
-        dirtied |= d.tree.paint_dirty_nodes.contains(&div.0);
+        dirtied |= d.tree.damage.paint_dirty_nodes.contains(&div.0);
         d.tree.image_cache.get(src).is_some()
     }));
     assert_eq!(asked.load(Ordering::SeqCst), 2);

@@ -313,7 +313,7 @@ impl RinchDocument {
         };
         self.tree.nodes[id].taffy_id = Some(leaf);
         self.tree.taffy_map.insert(leaf, id);
-        self.tree.dirty_text_contexts.insert(id);
+        self.tree.ifc.dirty_text_contexts.insert(id);
         self.tree.perf.bump(crate::perf::Counter::TextLeavesMade);
         if let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id {
             let index = self.compute_taffy_child_index(parent_id, dom_index);
@@ -343,7 +343,7 @@ impl RinchDocument {
         }
         self.tree.taffy_map.remove(&leaf);
         let _ = self.tree.taffy.remove(leaf);
-        self.tree.dirty_text_contexts.remove(&id);
+        self.tree.ifc.dirty_text_contexts.remove(&id);
         self.tree.perf.bump(crate::perf::Counter::TextLeavesFreed);
     }
 }

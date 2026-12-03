@@ -636,6 +636,7 @@ fn the_dom_tree_invariants_all_fail_on_a_corrupt_box() {
 
     let box_id = *doc
         .tree
+        .blocks
         .anonymous_block_boxes
         .first()
         .expect("the fixture must actually mint a box");

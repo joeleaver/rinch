@@ -381,10 +381,10 @@ fn a_mask_image_from_an_app_scheme_loads_and_repaints_its_node() {
     doc.append_child(body, div);
     let before = paint(&mut doc);
     expect(&before, &[((5, 20), WH), ((35, 20), WH)], 0);
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     wait_for(&mut doc, "t2099:half");
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&div.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&div.0),
         "the mask image's decode must repaint its node"
     );
     let after = paint(&mut doc);

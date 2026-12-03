@@ -25,7 +25,7 @@ fn paragraphs(css: &str, count: usize) -> (RinchDocument, Vec<NodeId>) {
             p
         })
         .collect();
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, ps)
 }

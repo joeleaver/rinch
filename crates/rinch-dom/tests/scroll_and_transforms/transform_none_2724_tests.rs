@@ -49,7 +49,7 @@ fn transition_doc(from: &str, to: &str) -> (RinchDocument, NodeId) {
     let div = doc.create_element("div");
     doc.set_attribute(div, "class", "t");
     doc.append_child(body, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     (doc, div)
 }
@@ -59,6 +59,7 @@ fn flip(doc: &mut RinchDocument, div: NodeId) -> Option<f64> {
     doc.set_attribute(div, "class", "t on");
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     doc.tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&TransitionProperty::Transform))

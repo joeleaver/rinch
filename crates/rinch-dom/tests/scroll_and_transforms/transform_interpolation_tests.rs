@@ -69,7 +69,7 @@ fn transition_doc(from: &str, to: &str) -> (RinchDocument, NodeId) {
     let div = doc.create_element("div");
     doc.set_attribute(div, "class", "t");
     doc.append_child(body, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, div)
 }
@@ -79,6 +79,7 @@ fn start(doc: &mut RinchDocument, div: NodeId, class: &str) -> f64 {
     doc.set_attribute(div, "class", class);
     doc.resolve_layout(800.0, 600.0);
     doc.tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&TransitionProperty::Transform))
@@ -118,6 +119,7 @@ fn check_keyframes(from: &str, to: &str, samples: &[(f64, [f64; 6])]) {
     doc.resolve_layout(800.0, 600.0);
     let t0 = doc
         .tree
+        .animations
         .active_animations
         .get(&div.0)
         .and_then(|a| a.first())
@@ -485,6 +487,7 @@ fn a_reversal_starts_from_the_interpolated_function_list() {
     start(&mut doc, div, "t on");
     let back_dated = doc.animation_now_ms() - 500.0;
     doc.tree
+        .animations
         .active_transitions
         .get_mut(&div.0)
         .and_then(|t| t.get_mut(&TransitionProperty::Transform))
@@ -498,7 +501,7 @@ fn a_reversal_starts_from_the_interpolated_function_list() {
     );
 
     let t1 = start(&mut doc, div, "t");
-    let reversal = &doc.tree.active_transitions[&div.0][&TransitionProperty::Transform];
+    let reversal = &doc.tree.animations.active_transitions[&div.0][&TransitionProperty::Transform];
     let duration = reversal.duration_ms;
     // The reversal starts from the style at the moment the class changed:
     // exactly half way, on the pinned clock. And its *shape* is still a single
@@ -545,6 +548,7 @@ fn an_unchanged_function_list_starts_nothing() {
     doc.resolve_layout(800.0, 600.0);
     assert!(
         doc.tree
+            .animations
             .active_transitions
             .get(&div.0)
             .is_none_or(|t| !t.contains_key(&TransitionProperty::Transform)),

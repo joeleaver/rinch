@@ -17,7 +17,7 @@ impl RinchDocument {
         new_hovered: Option<RawNodeId>,
         hovered_changed: &mut bool,
     ) -> bool {
-        let old_hovered = self.tree.hovered_node;
+        let old_hovered = self.tree.interaction.hovered_node;
         *hovered_changed = old_hovered != new_hovered;
         if !*hovered_changed {
             return false;
@@ -78,10 +78,10 @@ impl RinchDocument {
             }
         }
 
-        self.tree.hovered_node = new_hovered;
+        self.tree.interaction.hovered_node = new_hovered;
 
         if needs_repaint {
-            self.tree.styles_dirty = true;
+            self.tree.invalidation.styles_dirty = true;
         }
 
         needs_repaint
@@ -110,7 +110,7 @@ impl RinchDocument {
     /// their state until `update_hover` compares it with what is under the
     /// pointer now. A no-op while the hovered node is still connected.
     pub fn settle_detached_hover(&mut self, chain: &[RawNodeId]) {
-        let old = self.tree.hovered_node;
+        let old = self.tree.interaction.hovered_node;
         if old.is_some_and(|id| self.is_in_document(id)) || (old.is_none() && chain.is_empty()) {
             return;
         }
@@ -131,7 +131,7 @@ impl RinchDocument {
                 node.is_hovered = false;
             }
         }
-        self.tree.hovered_node = survivor;
+        self.tree.interaction.hovered_node = survivor;
     }
 
     fn node_is_hover_sensitive(&self, id: RawNodeId) -> bool {
@@ -171,7 +171,7 @@ impl RinchDocument {
     ///
     /// Returns `true` if a repaint is needed.
     pub fn update_focus(&mut self, new_focused: Option<RawNodeId>) -> bool {
-        let old_focused = self.tree.focused_node;
+        let old_focused = self.tree.interaction.focused_node;
         if old_focused == new_focused {
             return false;
         }
@@ -202,10 +202,10 @@ impl RinchDocument {
             node.is_focused = true;
         }
 
-        self.tree.focused_node = new_focused;
+        self.tree.interaction.focused_node = new_focused;
 
         if needs_repaint {
-            self.tree.styles_dirty = true;
+            self.tree.invalidation.styles_dirty = true;
         }
 
         needs_repaint
@@ -237,7 +237,7 @@ impl RinchDocument {
     ///
     /// Returns `true` if a repaint is needed.
     pub fn update_active(&mut self, new_active: Option<RawNodeId>) -> bool {
-        let old_active = self.tree.active_node;
+        let old_active = self.tree.interaction.active_node;
         if old_active == new_active {
             return false;
         }
@@ -292,10 +292,10 @@ impl RinchDocument {
             }
         }
 
-        self.tree.active_node = new_active;
+        self.tree.interaction.active_node = new_active;
 
         if needs_repaint {
-            self.tree.styles_dirty = true;
+            self.tree.invalidation.styles_dirty = true;
         }
 
         needs_repaint

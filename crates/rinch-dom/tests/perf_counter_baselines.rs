@@ -338,8 +338,8 @@ fn every_rinch_dom_counter_fires_somewhere() {
     let extra = doc.create_element("div");
     doc.append_child(flex, extra);
     doc.resolve_layout(VP.0 + 2.0, VP.1);
-    doc.tree.ifc_dirty = true;
-    doc.tree.layout_dirty = true;
+    doc.tree.ifc.ifc_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(VP.0 + 2.0, VP.1);
     let mut painter = TinySkiaPainter::new(VP.0 as u32, VP.1 as u32);
     rinch_dom::paint::paint_document(
@@ -629,7 +629,7 @@ fn container_class_a_descendant_rule_depends_on() {
 /// whole document — because the synchronous insertion restyle consumed its own
 /// style root and left `styles_dirty` set, and `resolve_styles` read an empty
 /// root list as "walk everything". It now walks everything only when a
-/// whole-document restyle asked it to (`NodeTree::full_style_walk`).
+/// whole-document restyle asked it to (`Invalidation::full_style_walk`).
 /// `taffy_style_syncs` is 1: the row's own cascade. It was 2 while a childless
 /// block carried a one-line floor, which a second sync (`note_first_child`)
 /// took off when the row's text went in; #296 removed both.
@@ -1028,7 +1028,14 @@ fn transform_animation_tick_beside_finished_one_shots() {
          .row { animation: perf-fade 200ms linear 1; }",
     );
     for row in &f.rows {
-        for a in f.doc.tree.active_animations.get_mut(&row.0).unwrap() {
+        for a in f
+            .doc
+            .tree
+            .animations
+            .active_animations
+            .get_mut(&row.0)
+            .unwrap()
+        {
             a.start_time_ms -= 1000.0;
         }
     }
@@ -1038,12 +1045,12 @@ fn transform_animation_tick_beside_finished_one_shots() {
     f.doc.set_attribute(chip, "class", "chip spin");
     f.doc.resolve_layout(VP.0, VP.1);
     assert_eq!(
-        f.doc.tree.finished_animations.len(),
+        f.doc.tree.animations.finished_animations.len(),
         ROWS,
         "positive control: every row's one-shot has finished and is kept"
     );
     assert_eq!(
-        f.doc.tree.active_animations.len(),
+        f.doc.tree.animations.active_animations.len(),
         1,
         "and the spinner is the only node a tick walks"
     );

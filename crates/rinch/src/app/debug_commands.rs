@@ -1018,6 +1018,7 @@ mod tests {
             .unwrap()
             .borrow_mut()
             .tree
+            .damage
             .paint_dirty_nodes
             .clear();
 
@@ -1029,6 +1030,7 @@ mod tests {
             .unwrap()
             .borrow()
             .tree
+            .damage
             .paint_dirty_nodes
             .clone();
         assert!(
@@ -1054,8 +1056,8 @@ mod tests {
         {
             let doc = app.doc.as_ref().unwrap();
             let mut d = doc.borrow_mut();
-            d.tree.paint_dirty_nodes.clear();
-            d.tree.paint_dirty_nodes.push(bystander);
+            d.tree.damage.paint_dirty_nodes.clear();
+            d.tree.damage.paint_dirty_nodes.push(bystander);
             let alone = rinch_dom::paint::compute_dirty_region(&d.tree, 1.0, 800.0, 600.0)
                 .expect("the bystander is dirty");
             assert!(

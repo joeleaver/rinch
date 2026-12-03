@@ -72,6 +72,7 @@ fn vis(doc: &RinchDocument, node: NodeId) -> VisibilityValue {
 
 fn running(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_transitions
         .get(&node.0)
         .map(|m| m.len())
@@ -79,7 +80,7 @@ fn running(doc: &RinchDocument, node: NodeId) -> usize {
 }
 
 fn start_of(doc: &RinchDocument, node: NodeId, prop: TransitionProperty) -> f64 {
-    doc.tree.active_transitions[&node.0][&prop].start_time_ms
+    doc.tree.animations.active_transitions[&node.0][&prop].start_time_ms
 }
 
 fn tick(doc: &mut RinchDocument, at_ms: f64) {
@@ -108,7 +109,7 @@ fn mounted(class: &str) -> (RinchDocument, NodeId, NodeId, NodeId, NodeId) {
     let own_hidden = doc.create_element("div");
     doc.set_attribute(own_hidden, "class", "kid own-hidden");
     doc.append_child(root, own_hidden);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, root, child, grandchild, own_hidden)
 }
@@ -321,7 +322,7 @@ fn a_transition_whose_property_stops_matching_is_cancelled() {
     let boxed = doc.create_element("div");
     doc.set_attribute(boxed, "class", "box anim");
     doc.append_child(body, boxed);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
 
     doc.set_attribute(boxed, "class", "box anim wide");
@@ -363,6 +364,7 @@ fn a_transitioning_descendant_hides_after_its_root_not_during() {
     doc.resolve_layout(802.0, 600.0);
     assert!(
         !doc.tree
+            .animations
             .active_transitions
             .get(&child.0)
             .is_some_and(|m| m.contains_key(&TransitionProperty::Visibility)),
@@ -452,11 +454,13 @@ fn the_walk_does_not_overwrite_a_descendants_own_transition() {
     let start = start_of(&doc, root, TransitionProperty::Visibility);
 
     // Give the child a running hide of its own, currently reading `hidden`.
-    let mut own = doc.tree.active_transitions[&root.0][&TransitionProperty::Visibility].clone();
+    let mut own =
+        doc.tree.animations.active_transitions[&root.0][&TransitionProperty::Visibility].clone();
     own.from = AnimatableValue::Visibility(VisibilityValue::Hidden);
     own.to = AnimatableValue::Visibility(VisibilityValue::Hidden);
     own.reversing_adjusted_start_value = own.from.clone();
     doc.tree
+        .animations
         .active_transitions
         .entry(child.0)
         .or_default()
@@ -479,7 +483,7 @@ fn a_handed_down_change_marks_the_descendant_for_repaint() {
     doc.set_attribute(root, "class", "root delayed shut");
     doc.resolve_layout(801.0, 600.0);
     let start = start_of(&doc, root, TransitionProperty::Visibility);
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
 
     tick(&mut doc, start + 301.0);
     assert_eq!(
@@ -489,7 +493,7 @@ fn a_handed_down_change_marks_the_descendant_for_repaint() {
     );
     for n in [child, grandchild] {
         assert!(
-            doc.tree.paint_dirty_nodes.contains(&n.0),
+            doc.tree.damage.paint_dirty_nodes.contains(&n.0),
             "node {} was hidden by the hand-down and must be repainted",
             n.0
         );

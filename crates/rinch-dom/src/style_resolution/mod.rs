@@ -58,7 +58,7 @@ impl RinchDocument {
                 // setter: it leaves the caret at the start, as Chrome 155's
                 // parser does (issue #1678; `set_attribute` puts it at the
                 // end for a script's write).
-                self.tree.text_selections.remove(&node_id.0);
+                self.tree.interaction.text_selections.remove(&node_id.0);
 
                 // Recursively create and append children
                 for child in children {
@@ -171,10 +171,10 @@ impl RinchDocument {
             for (node_id, _) in self.tree.nodes.iter() {
                 self.tree.nodes[node_id].stylo_element_data.clear();
             }
-            self.tree.style_roots.clear(); // Force full tree walk
+            self.tree.invalidation.style_roots.clear(); // Force full tree walk
             crate::node::invalidate_sibling_marks();
-            self.tree.full_style_walk = true;
-            self.tree.styles_dirty = true;
+            self.tree.invalidation.full_style_walk = true;
+            self.tree.invalidation.styles_dirty = true;
         } else if self.viewport_units_used {
             let users: Vec<RawNodeId> = self
                 .tree
@@ -208,8 +208,8 @@ impl RinchDocument {
             .map(|(id, _)| id)
             .collect();
         if !out_of_flow.is_empty() {
-            self.tree.style_dirty_nodes.extend(out_of_flow);
-            self.tree.styles_dirty = true;
+            self.tree.invalidation.style_dirty_nodes.extend(out_of_flow);
+            self.tree.invalidation.styles_dirty = true;
         }
         // The viewport IS the root's available space. A size change must
         // force a Taffy recompute even when no node's Taffy *style* changed
@@ -218,7 +218,7 @@ impl RinchDocument {
         // `if !layout_dirty { return }` in `resolve_layout` strands the tree at
         // its old size — visible as prose that keeps a narrow first-layout
         // width (often min-content) after the window grows.
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Fonts were registered: a stack's first available font may be another
@@ -269,8 +269,8 @@ impl RinchDocument {
             return;
         }
         self.tree.nodes[node_id].stylo_element_data.clear();
-        self.tree.style_roots.push(node_id);
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.style_roots.push(node_id);
+        self.tree.invalidation.styles_dirty = true;
         self.push_dirty_flags(node_id, DirtyFlags::STYLE | DirtyFlags::PAINT);
         self.invalidate_descendant_styles(node_id);
     }
@@ -310,11 +310,11 @@ impl RinchDocument {
         for (node_id, _) in self.tree.nodes.iter() {
             self.tree.nodes[node_id].stylo_element_data.clear();
         }
-        self.tree.style_roots.clear();
+        self.tree.invalidation.style_roots.clear();
         crate::node::invalidate_sibling_marks();
-        self.tree.full_style_walk = true;
-        self.tree.styles_dirty = true;
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.full_style_walk = true;
+        self.tree.invalidation.styles_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Parse a CSS string into an author-origin Stylo stylesheet.
@@ -438,11 +438,11 @@ impl RinchDocument {
         for (node_id, _) in self.tree.nodes.iter() {
             self.tree.nodes[node_id].stylo_element_data.clear();
         }
-        self.tree.style_roots.clear();
+        self.tree.invalidation.style_roots.clear();
         crate::node::invalidate_sibling_marks();
-        self.tree.full_style_walk = true;
-        self.tree.styles_dirty = true;
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.full_style_walk = true;
+        self.tree.invalidation.styles_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Load CSS into Stylo's stylesheet system.
@@ -476,7 +476,7 @@ impl RinchDocument {
         self.author_stylesheets.push(doc_stylesheet);
 
         self.sheet_invalidations_pending = true;
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
 
         self.recompute_bare_focus_rules();
     }
@@ -632,7 +632,7 @@ impl RinchDocument {
         // (#884): replacing the theme restyles what either can reach, with no
         // `recompute_all_styles_full` needed.
         self.sheet_invalidations_pending = true;
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
 
         self.recompute_bare_focus_rules();
     }
@@ -728,7 +728,7 @@ impl RinchDocument {
                 &mut self.layout_cx,
                 node_id,
             ) {
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
                 self.mark_atomic_inline_dirty(node_id);
                 // A host that resolves only when a node is dirty (the desktop
                 // shell's short-circuit) must see this one.
@@ -740,7 +740,7 @@ impl RinchDocument {
         // anonymous block box around text beside a block sibling) keeps its
         // `text_layout` and cached measure sizes until something drops them;
         // force that regardless of whether its content signature moved.
-        let ifc_roots: Vec<RawNodeId> = self.tree.ifc_root_registry.iter().copied().collect();
+        let ifc_roots: Vec<RawNodeId> = self.tree.ifc.ifc_root_registry.iter().copied().collect();
         for root_id in ifc_roots {
             self.invalidate_ifc_root(root_id);
         }
@@ -752,8 +752,13 @@ impl RinchDocument {
         // the next layout takes (full, scoped, or neither) drains through
         // `remeasure_dirty_atomic_inlines` — the same path a `set_text_content`
         // or restyle already relies on.
-        let atomic_inlines: Vec<RawNodeId> =
-            self.tree.atomic_inline_registry.iter().copied().collect();
+        let atomic_inlines: Vec<RawNodeId> = self
+            .tree
+            .ifc
+            .atomic_inline_registry
+            .iter()
+            .copied()
+            .collect();
         for id in atomic_inlines {
             self.mark_atomic_inline_dirty(id);
         }
@@ -778,7 +783,7 @@ impl RinchDocument {
             let _ = self.tree.taffy.mark_dirty(taffy_id);
         }
 
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
 
         // Everything above is owed to the *next* layout, but a font
         // registration pushes no node (#2749): a host that runs a frame only
@@ -789,7 +794,7 @@ impl RinchDocument {
         // the layout it runs re-shapes every IFC root and text leaf dropped
         // above, and those name their own damage.
         let root = self.tree.root_id;
-        self.tree.dirty_nodes.insert(root);
+        self.tree.invalidation.dirty_nodes.insert(root);
     }
 
     /// Recompute taffy styles for all element nodes, clearing cached style props
@@ -823,9 +828,9 @@ impl RinchDocument {
         // Disable transitions during full restyle — theme changes should apply
         // instantly. Without this, elements with `transition: color` would start
         // animating from old values, baking stale colors into Parley text layouts.
-        let transitions_were_enabled = self.tree.transitions_enabled;
-        self.tree.transitions_enabled = false;
-        self.tree.active_transitions.clear();
+        let transitions_were_enabled = self.tree.animations.transitions_enabled;
+        self.tree.animations.transitions_enabled = false;
+        self.tree.animations.active_transitions.clear();
         // `active_animations` is deliberately **not** cleared (issue #762).
         // Measured in Chrome 150.0.7871.100, replacing a `<style>` element's
         // text under a running `animation: … 10s linear infinite`: the
@@ -862,14 +867,14 @@ impl RinchDocument {
         // descendant's own cascade comes after it here — every node is
         // re-cascaded — and re-extracts the stops.
         // Clear roots to force full tree walk
-        self.tree.style_roots.clear();
+        self.tree.invalidation.style_roots.clear();
         crate::node::invalidate_sibling_marks();
-        self.tree.full_style_walk = true;
+        self.tree.invalidation.full_style_walk = true;
         // Resolve styles using Stylo
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
         self.resolve_styles();
         self.apply_stylo_styles_to_taffy();
-        self.tree.transitions_enabled = transitions_were_enabled;
+        self.tree.animations.transitions_enabled = transitions_were_enabled;
         // Run the whole-document IFC setup pass: the new sheet can change any
         // element's `display` or `position`, which moves the formatting
         // structure. That pass re-shapes only the roots whose content
@@ -878,7 +883,7 @@ impl RinchDocument {
         // early-return before reaching the ifc_dirty branch.
         self.tree
             .request_full_ifc(crate::ifc_scope::IfcFullReason::Theme);
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// Recompute styles recursively for a node and all its descendants.
@@ -909,9 +914,9 @@ impl RinchDocument {
         // browser. Resolving everything pending here made every insertion
         // re-cascade every marked sibling: building a 1000-row list under
         // `li:last-of-type` one row at a time was 36s instead of 57ms.
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
         if !self.resolve_inserted_subtree(node_id) {
-            self.tree.style_roots.push(node_id);
+            self.tree.invalidation.style_roots.push(node_id);
             self.resolve_styles();
         }
         self.apply_stylo_styles_to_taffy();
@@ -1036,7 +1041,7 @@ impl RinchDocument {
         };
 
         // Take the dirty nodes list - only these need Taffy sync
-        let dirty_node_ids = std::mem::take(&mut self.tree.style_dirty_nodes);
+        let dirty_node_ids = std::mem::take(&mut self.tree.invalidation.style_dirty_nodes);
 
         // If no dirty nodes, nothing to do
         if dirty_node_ids.is_empty() {
@@ -1104,7 +1109,7 @@ impl RinchDocument {
                         let mut st = old.clone();
                         st.display = taffy::Display::None;
                         let _ = self.tree.taffy.set_style(t, st);
-                        self.tree.layout_dirty = true;
+                        self.tree.invalidation.layout_dirty = true;
                     }
                 }
                 continue;
@@ -1147,9 +1152,10 @@ impl RinchDocument {
                 crate::webkit_box::apply(&computed_values, &guard, parent, &mut new_style);
                 // A clamp whose lines are in its block children is resolved
                 // after the lines are built (`resolve_block_line_clamps`).
-                if new_style.line_clamp.is_some() && !self.tree.line_clamp_roots.contains(&node_id)
+                if new_style.line_clamp.is_some()
+                    && !self.tree.blocks.line_clamp_roots.contains(&node_id)
                 {
-                    self.tree.line_clamp_roots.push(node_id);
+                    self.tree.blocks.line_clamp_roots.push(node_id);
                 }
             }
 
@@ -1395,7 +1401,7 @@ impl RinchDocument {
             // inheriting it (`animated_inherited_visibility`), not from the
             // parent: a parent that declares no visibility transition has not
             // been handed the held value yet on this pass.
-            if !self.tree.active_transitions.is_empty()
+            if !self.tree.animations.active_transitions.is_empty()
                 && crate::transition::find_matching_spec(
                     &self.tree.nodes[node_id].transition_specs,
                     TransitionProperty::Visibility,
@@ -1418,14 +1424,15 @@ impl RinchDocument {
             // at all does not pass. A node touching a `visibility` transition
             // either way is recorded for the inheritance hand-down after the
             // loop (#759). Both skipped outright while nothing runs anywhere.
-            if !self.tree.active_transitions.is_empty() {
+            if !self.tree.animations.active_transitions.is_empty() {
                 let had_visibility = self
                     .tree
+                    .animations
                     .active_transitions
                     .get(&node_id)
                     .is_some_and(|m| m.contains_key(&TransitionProperty::Visibility));
                 cancel_unmatched_transitions(
-                    &mut self.tree.active_transitions,
+                    &mut self.tree.animations.active_transitions,
                     node_id,
                     &self.tree.nodes[node_id].transition_specs,
                 );
@@ -1445,7 +1452,7 @@ impl RinchDocument {
                     // property can meet the same condition only by landing on
                     // the exact value, which the retarget arm handles.
                     let current = self.tree.nodes[node_id].computed_style.visibility;
-                    if let Some(map) = self.tree.active_transitions.get_mut(&node_id)
+                    if let Some(map) = self.tree.animations.active_transitions.get_mut(&node_id)
                         && let Some(t) = map.get(&TransitionProperty::Visibility)
                         && current == new_style.visibility
                         && !t
@@ -1454,7 +1461,7 @@ impl RinchDocument {
                     {
                         map.remove(&TransitionProperty::Visibility);
                         if map.is_empty() {
-                            self.tree.active_transitions.remove(&node_id);
+                            self.tree.animations.active_transitions.remove(&node_id);
                         }
                     }
                 }
@@ -1466,7 +1473,7 @@ impl RinchDocument {
                 && !self.tree.nodes[node_id].styled_unrendered;
             // The style the node is assigned, shared with any node whose style
             // is equal once it is final (`style_sharing`).
-            let assigned_style = if self.tree.transitions_enabled
+            let assigned_style = if self.tree.animations.transitions_enabled
                 && node_has_been_styled
                 && !specs.is_empty()
             {
@@ -1491,8 +1498,8 @@ impl RinchDocument {
                 // `finished_animation_no_fill_783_tests::
                 // an_end_and_a_real_change_in_one_frame_start_no_transition`
                 // pins it.
-                if self.tree.ended_animations.contains(&node_id)
-                    && let Some(anims) = self.tree.finished_animations.get(&node_id)
+                if self.tree.animations.ended_animations.contains(&node_id)
+                    && let Some(anims) = self.tree.animations.finished_animations.get(&node_id)
                 {
                     diffs.retain(|d| !anims.iter().any(|a| a.animates(d.property)));
                 }
@@ -1504,7 +1511,7 @@ impl RinchDocument {
                 // "Drives" means has an effect now: running, paused or
                 // filling. One still in its delay with no backwards fill has
                 // none, and the transition starts (Chrome 157).
-                if let Some(anims) = self.tree.active_animations.get(&node_id) {
+                if let Some(anims) = self.tree.animations.active_animations.get(&node_id) {
                     let driving: Vec<&crate::animation::ActiveAnimation> = anims
                         .iter()
                         .filter(|a| {
@@ -1540,7 +1547,12 @@ impl RinchDocument {
                     // Clone specs for borrow-checker (specs borrows from tree.nodes)
                     let specs_clone: Vec<TransitionSpec> = specs.clone();
 
-                    let transitions_map = self.tree.active_transitions.entry(node_id).or_default();
+                    let transitions_map = self
+                        .tree
+                        .animations
+                        .active_transitions
+                        .entry(node_id)
+                        .or_default();
 
                     let transitioning =
                         start_transitions(transitions_map, &specs_clone, &diffs, current_time_ms);
@@ -1548,7 +1560,7 @@ impl RinchDocument {
                     // map would read as a running transition to the frame clock
                     // (`active_transitions.is_empty()`), and keep it turning.
                     if transitions_map.is_empty() {
-                        self.tree.active_transitions.remove(&node_id);
+                        self.tree.animations.active_transitions.remove(&node_id);
                     }
                     if transitioning.contains(&TransitionProperty::Visibility) {
                         visibility_roots.push(node_id);
@@ -1560,7 +1572,8 @@ impl RinchDocument {
 
                     // Overwrite transitioning properties with their current interpolated values
                     for prop in &transitioning {
-                        if let Some(trans_map) = self.tree.active_transitions.get(&node_id)
+                        if let Some(trans_map) =
+                            self.tree.animations.active_transitions.get(&node_id)
                             && let Some(transition) = trans_map.get(prop)
                             && let Some(value) = transition.value_at(current_time_ms)
                         {
@@ -1583,9 +1596,9 @@ impl RinchDocument {
             self.assign_shared_style(node_id, assigned_style);
 
             // Lets the read-back skip `html_align_dx` in documents that
-            // never use the attribute (`NodeTree::html_align_seen`).
+            // never use the attribute (`OutOfFlowState::html_align_seen`).
             if self.tree.nodes[node_id].computed_style.html_align.is_some() {
-                self.tree.html_align_seen = true;
+                self.tree.out_of_flow.html_align_seen = true;
             }
             self.note_table_host(node_id);
             self.note_cell_height(node_id, old_table_part, old_height);
@@ -1593,23 +1606,23 @@ impl RinchDocument {
             // An inline element that casts a `text-shadow` other than its
             // parent's makes its IFC's runs cast more than one list (#1048);
             // until one does, paint skips looking for them.
-            if !self.tree.inline_text_shadows {
+            if !self.tree.paint_features.inline_text_shadows {
                 self.note_inline_text_shadow(node_id);
             }
             // An inline element with an outline turns on paint's walk for
             // the outlines round inline fragments (#2973).
-            if !self.tree.inline_outlines {
+            if !self.tree.paint_features.inline_outlines {
                 let cs = &self.tree.nodes[node_id].computed_style;
                 if cs.display == crate::computed_style::DisplayValue::Inline
                     && crate::ifc::has_outline(cs)
                 {
-                    self.tree.inline_outlines = true;
+                    self.tree.paint_features.inline_outlines = true;
                 }
             }
             // A filter that moves pixels anywhere turns on damage's walk for
             // the blur reach of a dirty node's ancestors (#2719).
             if self.tree.nodes[node_id].computed_style.has_raster_filter() {
-                self.tree.raster_filters = true;
+                self.tree.paint_features.raster_filters = true;
             }
             // A `backdrop-filter` that changes something turns on paint's
             // backdrop-root stack and damage's growth for it (#2719).
@@ -1617,9 +1630,9 @@ impl RinchDocument {
                 .computed_style
                 .has_backdrop_effect()
             {
-                self.tree.backdrop_filters = true;
-                if !self.tree.backdrop_nodes.contains(&node_id) {
-                    self.tree.backdrop_nodes.push(node_id);
+                self.tree.paint_features.backdrop_filters = true;
+                if !self.tree.damage.backdrop_nodes.contains(&node_id) {
+                    self.tree.damage.backdrop_nodes.push(node_id);
                 }
             }
             // `font-synthesis-weight: none` anywhere turns on paint's per-run
@@ -1628,14 +1641,14 @@ impl RinchDocument {
                 .computed_style
                 .font_synthesis_weight
             {
-                self.tree.font_synthesis_weight_off = true;
+                self.tree.paint_features.font_synthesis_weight_off = true;
             }
             // A text fill, stroke or `background-clip: text` anywhere turns
             // on paint's per-run look-up of them (#2719).
             {
                 let cs = &self.tree.nodes[node_id].computed_style;
                 if !cs.text_paint.is_plain() || !cs.background_clip_text.is_empty() {
-                    self.tree.text_paint_effects = true;
+                    self.tree.paint_features.text_paint_effects = true;
                 }
             }
 
@@ -1676,8 +1689,16 @@ impl RinchDocument {
                 // and only for a node that either declares an `animation` or
                 // has one running: a node with neither never walks its
                 // ancestor chain. See [`Self::animation_is_rendered`].
-                let has_active = self.tree.active_animations.contains_key(&node_id)
-                    || self.tree.finished_animations.contains_key(&node_id);
+                let has_active = self
+                    .tree
+                    .animations
+                    .active_animations
+                    .contains_key(&node_id)
+                    || self
+                        .tree
+                        .animations
+                        .finished_animations
+                        .contains_key(&node_id);
                 if !self.tree.nodes[node_id].animation_specs.is_empty() || has_active {
                     if Self::animation_is_rendered(&self.tree, node_id, new_style.display) {
                         let anim_specs = self.tree.nodes[node_id].animation_specs.clone();
@@ -1690,9 +1711,9 @@ impl RinchDocument {
 
                         // Extract active_animations temporarily to avoid borrow conflict
                         let mut active_animations =
-                            std::mem::take(&mut self.tree.active_animations);
+                            std::mem::take(&mut self.tree.animations.active_animations);
                         let mut finished_animations =
-                            std::mem::take(&mut self.tree.finished_animations);
+                            std::mem::take(&mut self.tree.animations.finished_animations);
                         crate::animation::start_animations(
                             &mut active_animations,
                             &mut finished_animations,
@@ -1704,8 +1725,8 @@ impl RinchDocument {
                             &self.tree,
                             current_time_ms,
                         );
-                        self.tree.active_animations = active_animations;
-                        self.tree.finished_animations = finished_animations;
+                        self.tree.animations.active_animations = active_animations;
+                        self.tree.animations.finished_animations = finished_animations;
                         drop(guard);
 
                         // Apply current animation values on top of computed_style.
@@ -1714,7 +1735,9 @@ impl RinchDocument {
                         // that changes the text measure either (review of
                         // #2000, F2: a finished `font-size` one-shot made every
                         // later restyle of its node re-measure and lay out).
-                        if let Some(animations) = self.tree.active_animations.get(&node_id) {
+                        if let Some(animations) =
+                            self.tree.animations.active_animations.get(&node_id)
+                        {
                             animated_text_measure =
                                 animations.iter().any(|a| a.changes_text_measure());
                             for anim in animations {
@@ -1735,8 +1758,8 @@ impl RinchDocument {
                         // Not rendered: nothing starts, and anything this node
                         // was already running stops. The subtree walk below
                         // catches descendants whose own cascade does not run.
-                        self.tree.active_animations.remove(&node_id);
-                        self.tree.finished_animations.remove(&node_id);
+                        self.tree.animations.active_animations.remove(&node_id);
+                        self.tree.animations.finished_animations.remove(&node_id);
                     }
                 }
             }
@@ -1744,12 +1767,12 @@ impl RinchDocument {
             // A transition or animation this pass started, or ended, on a
             // `color` / `font-size`: the cascade above did not see it, so the
             // node goes round once more (`resolve_layout`, #777, #787).
-            if (!self.tree.active_transitions.is_empty()
-                || !self.tree.active_animations.is_empty()
+            if (!self.tree.animations.active_transitions.is_empty()
+                || !self.tree.animations.active_animations.is_empty()
                 || self.tree.nodes[node_id].base_style.is_some())
                 && self.animated_cascade_stale(node_id, current_time_ms)
             {
-                self.tree.animated_recascade.push(node_id);
+                self.tree.animations.animated_recascade.push(node_id);
             }
 
             // An element that **stops** being rendered has its transitions
@@ -1764,11 +1787,11 @@ impl RinchDocument {
             if !matches!(old_display, crate::computed_style::DisplayValue::None)
                 && matches!(new_style.display, crate::computed_style::DisplayValue::None)
             {
-                if !self.tree.active_transitions.is_empty() {
+                if !self.tree.animations.active_transitions.is_empty() {
                     self.cancel_transitions_in_subtree(node_id);
                 }
-                if !self.tree.active_animations.is_empty()
-                    || !self.tree.finished_animations.is_empty()
+                if !self.tree.animations.active_animations.is_empty()
+                    || !self.tree.animations.finished_animations.is_empty()
                 {
                     self.cancel_animations_in_subtree(node_id);
                 }
@@ -1810,7 +1833,7 @@ impl RinchDocument {
             // once it has been rendered (`Node::styled_unrendered`).
             if !self.tree.nodes[node_id].has_been_styled {
                 self.tree.nodes[node_id].styled_unrendered = true;
-                self.tree.styled_unrendered.push(node_id);
+                self.tree.invalidation.styled_unrendered.push(node_id);
             }
             self.tree.nodes[node_id].has_been_styled = true;
 
@@ -1824,7 +1847,7 @@ impl RinchDocument {
                     || old_position != node.computed_style.position)
                     && node.is_out_of_flow()
                 {
-                    self.tree.layout_dirty = true;
+                    self.tree.invalidation.layout_dirty = true;
                 }
             }
 
@@ -1840,12 +1863,12 @@ impl RinchDocument {
                 if let Some(c) = node.table_cell.as_mut() {
                     c.base = None;
                     c.shift = 0.0;
-                    self.tree.cells_to_align.push(node_id);
+                    self.tree.blocks.cells_to_align.push(node_id);
                 }
                 // The same for a cell in an anonymous inline-table's place (#2514).
                 if let Some(c) = node.anon_cell.as_mut() {
                     c.shift = 0.0;
-                    self.tree.cells_to_align.push(node_id);
+                    self.tree.blocks.cells_to_align.push(node_id);
                 }
                 if self.tree.nodes[node_id].computed_style.float.is_floated() {
                     self.note_float(node_id);
@@ -1861,9 +1884,9 @@ impl RinchDocument {
                         self.tree.nodes[node_id].parent
                     };
                     if let Some(table) = from.and_then(|p| Self::table_of(&self.tree, p))
-                        && self.tree.tables_owed.last() != Some(&table)
+                        && self.tree.blocks.tables_owed.last() != Some(&table)
                     {
-                        self.tree.tables_owed.push(table);
+                        self.tree.blocks.tables_owed.push(table);
                     }
                 }
             }
@@ -1920,7 +1943,7 @@ impl RinchDocument {
                     // (#2408), which their read-back places: a compute.
                     _ if self.tree.nodes[node_id].is_split_inline() => {
                         self.invalidate_text_layout_for_node(node_id, false);
-                        self.tree.layout_dirty = true;
+                        self.tree.invalidation.layout_dirty = true;
                     }
                     Some(root)
                         if self
@@ -1929,7 +1952,7 @@ impl RinchDocument {
                             .get_live(root)
                             .is_some_and(|r| r.text_layout.is_some()) =>
                     {
-                        self.tree.relative_offset_roots.insert(root);
+                        self.tree.invalidation.relative_offset_roots.insert(root);
                     }
                     _ => self.invalidate_text_layout_for_node(node_id, false),
                 }
@@ -1958,7 +1981,7 @@ impl RinchDocument {
             // must still take the cheap path, which is what the early return in
             // `resolve_layout` exists for.
             if measured_size_stale || animated_text_measure {
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
             }
 
             // Sync display_mode from computed style (always from new_style target)
@@ -2041,7 +2064,7 @@ impl RinchDocument {
             if old_display_mode != display_mode {
                 self.tree
                     .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
             }
 
             // Whether an absolute descendant resolves against the initial
@@ -2099,7 +2122,7 @@ impl RinchDocument {
             {
                 self.tree
                     .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
             }
 
             // Convert to Taffy style (from current computed_style which may have transition values)
@@ -2180,7 +2203,7 @@ impl RinchDocument {
                             .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
                     }
                     let _ = self.tree.taffy.set_style(taffy_id, taffy_style);
-                    self.tree.layout_dirty = true;
+                    self.tree.invalidation.layout_dirty = true;
                     // A Taffy style change reaches this node's own box through
                     // the compute — unless an atomic inline sits between it and
                     // the compute root, which is every node inside one (#661).
@@ -2189,7 +2212,7 @@ impl RinchDocument {
                 }
             } else {
                 let _ = self.tree.taffy.set_style(taffy_id, taffy_style);
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
                 self.tree
                     .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Subtree);
                 taffy_style_changed_count.set(taffy_style_changed_count.get() + 1);
@@ -2205,13 +2228,13 @@ impl RinchDocument {
                 &mut self.layout_cx,
                 node_id,
             ) {
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
                 self.mark_atomic_inline_dirty(node_id);
             }
             // A canvas's natural size is its `width`/`height` attributes
             // (#1173), which reach no Taffy style either.
             if crate::replaced::sync_replaced_measure(&mut self.tree, node_id) {
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
                 self.mark_atomic_inline_dirty(node_id);
             }
             // An `<img>` with no picture: whether it is sized, its font and
@@ -2238,9 +2261,10 @@ impl RinchDocument {
         // after-change value, and its transitioning ancestor may not be dirty.
         // Outermost first, so a nested root hands down what the outer one gave
         // it. Nothing to do — and no walk — while no such transition runs.
-        if !self.tree.active_transitions.is_empty() {
+        if !self.tree.animations.active_transitions.is_empty() {
             visibility_roots.extend(
                 self.tree
+                    .animations
                     .active_transitions
                     .iter()
                     .filter(|(_, m)| m.contains_key(&TransitionProperty::Visibility))
@@ -2265,11 +2289,14 @@ impl RinchDocument {
         }
 
         // The restyles the last tick asked for have run (#783).
-        self.tree.ended_animations.clear();
+        self.tree.animations.ended_animations.clear();
 
         if !resync_cells.is_empty() {
-            self.tree.layout_dirty = true;
-            self.tree.style_dirty_nodes.extend(resync_cells);
+            self.tree.invalidation.layout_dirty = true;
+            self.tree
+                .invalidation
+                .style_dirty_nodes
+                .extend(resync_cells);
             self.apply_stylo_styles_to_taffy();
         }
         if !resync_absolutes.is_empty() {
@@ -2278,8 +2305,11 @@ impl RinchDocument {
             // not depend on its containing block (`right: 5px; width: 40px`)
             // has the same style under either, and is placed by the layout
             // read-back alone (`out_of_flow::place_absolute`).
-            self.tree.layout_dirty = true;
-            self.tree.style_dirty_nodes.extend(resync_absolutes);
+            self.tree.invalidation.layout_dirty = true;
+            self.tree
+                .invalidation
+                .style_dirty_nodes
+                .extend(resync_absolutes);
             self.apply_stylo_styles_to_taffy();
         }
     }
@@ -2363,15 +2393,15 @@ impl RinchDocument {
         self.tree
             .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Children);
         if height.is_none() {
-            self.tree.dirty_ifc_text_roots.insert(node_id);
-            self.tree.style_dirty_nodes.push(node_id);
-            self.tree.styles_dirty = true;
+            self.tree.ifc.dirty_ifc_text_roots.insert(node_id);
+            self.tree.invalidation.style_dirty_nodes.push(node_id);
+            self.tree.invalidation.styles_dirty = true;
         }
         self.rewrite_taffy_style(node_id);
         // Its text appears or goes where it stands, whether or not its box
         // moved.
-        self.tree.paint_dirty_nodes.push(node_id);
-        self.tree.layout_dirty = true;
+        self.tree.damage.paint_dirty_nodes.push(node_id);
+        self.tree.invalidation.layout_dirty = true;
         true
     }
 
@@ -2403,7 +2433,7 @@ impl RinchDocument {
             style.size.height = taffy::Dimension::length(est_h);
         }
         let _ = self.tree.taffy.set_style(t, style);
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// The Taffy style `node_id`'s computed values produce — the one
@@ -2638,7 +2668,7 @@ impl RinchDocument {
         }
     }
 
-    /// Set [`NodeTree::inline_text_shadows`] if `node_id` — just cascaded — is
+    /// Set [`PaintFeatures::inline_text_shadows`](crate::PaintFeatures::inline_text_shadows) if `node_id` — just cascaded — is
     /// an element whose text an IFC root draws (a non-atomic inline, or a
     /// `display: contents` wrapper) and it casts a `text-shadow` other than
     /// its parent's (#1048). A block, and every atomic inline, is an IFC root
@@ -2662,7 +2692,7 @@ impl RinchDocument {
             .and_then(|p| tree.nodes.get_live(p))
             .map_or(&[][..], |p| p.computed_style.text_shadow.as_slice());
         if style.text_shadow.as_slice() != parent {
-            tree.inline_text_shadows = true;
+            tree.paint_features.inline_text_shadows = true;
         }
         // …or a text stroke reaching further than its parent's (#2719): its
         // root's ink is then walked for its members' too.
@@ -2673,7 +2703,7 @@ impl RinchDocument {
                 crate::paint::text_stroke_reach(&p.computed_style.text_paint)
             });
         if crate::paint::text_stroke_reach(&style.text_paint) > parent_stroke {
-            tree.inline_text_shadows = true;
+            tree.paint_features.inline_text_shadows = true;
         }
     }
 
@@ -2825,7 +2855,7 @@ impl RinchDocument {
     fn cancel_transitions_in_subtree(&mut self, node_id: RawNodeId) {
         let mut stack = vec![node_id];
         while let Some(id) = stack.pop() {
-            self.tree.active_transitions.remove(&id);
+            self.tree.animations.active_transitions.remove(&id);
             if let Some(node) = self.tree.nodes.get(id) {
                 stack.extend(node.children.iter().copied());
             }
@@ -2842,15 +2872,15 @@ impl RinchDocument {
     /// element has no animation effect at all, and is shown again with a *new*
     /// animation from t=0 — and it is also the only thing the desktop shell can
     /// see: `rinch/src/app/event_dispatch.rs` decides whether to schedule
-    /// another frame from whether `tree.active_animations` holds a running
+    /// another frame from whether `tree.animations.active_animations` holds a running
     /// animation, so a running entry parked here would keep an app rendering
     /// at full rate with nothing on screen moving. [`Self::restart_animations_in_subtree`] is the other half.
     fn cancel_animations_in_subtree(&mut self, node_id: RawNodeId) {
         let mut stack = vec![node_id];
         while let Some(id) = stack.pop() {
-            self.tree.active_animations.remove(&id);
-            if !self.tree.finished_animations.is_empty() {
-                self.tree.finished_animations.remove(&id);
+            self.tree.animations.active_animations.remove(&id);
+            if !self.tree.animations.finished_animations.is_empty() {
+                self.tree.animations.finished_animations.remove(&id);
             }
             if let Some(node) = self.tree.nodes.get(id) {
                 stack.extend(node.children.iter().copied());
@@ -2918,8 +2948,8 @@ impl RinchDocument {
             Some(node) => node.children.to_vec(),
             None => return,
         };
-        let mut active_animations = std::mem::take(&mut self.tree.active_animations);
-        let mut finished_animations = std::mem::take(&mut self.tree.finished_animations);
+        let mut active_animations = std::mem::take(&mut self.tree.animations.active_animations);
+        let mut finished_animations = std::mem::take(&mut self.tree.animations.finished_animations);
         // Nodes whose restarted sample can change their text measure. The
         // cascade of a node shown by an ancestor need not run, so its own
         // `animated_text_measure` check does not either (#763).
@@ -2992,11 +3022,11 @@ impl RinchDocument {
             }
         }
 
-        self.tree.active_animations = active_animations;
-        self.tree.finished_animations = finished_animations;
+        self.tree.animations.active_animations = active_animations;
+        self.tree.animations.finished_animations = finished_animations;
         for id in remeasure {
             self.invalidate_text_measure_for_node(id);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 }

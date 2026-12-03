@@ -42,7 +42,7 @@ impl DomFocus for RinchDocument {
     /// focused field's live selection (the bytes the runtime syncs into
     /// `data-selection-start` / `data-cursor-pos`), the one remembered when
     /// it last lost the keyboard or stashed for its next focus
-    /// (`NodeTree::text_selections`), else a caret at the start. Clamped to
+    /// (`Interaction::text_selections`), else a caret at the start. Clamped to
     /// the current value, `start <= end`.
     fn text_selection_range(
         &self,
@@ -94,7 +94,7 @@ impl DomFocus for RinchDocument {
             };
             return order((anchor, head, direction));
         }
-        if let Some(&kept) = self.tree.text_selections.get(&node_id.0) {
+        if let Some(&kept) = self.tree.interaction.text_selections.get(&node_id.0) {
             return order(kept);
         }
         // Untouched (a parsed `value`, a textarea's default value): a caret at
@@ -205,9 +205,10 @@ impl DomFocus for RinchDocument {
         // `Editor` claim on an editor a branch unmounted until the next key
         // or IME event heals it, and a detached container is nobody's focus.
         self.tree
+            .interaction
             .keyboard_editor
             .filter(|&id| self.is_connected(NodeId(id)))
-            .or(self.tree.focused_node)
+            .or(self.tree.interaction.focused_node)
             .map(NodeId)
     }
 

@@ -69,10 +69,10 @@ fn animated_full(
         doc.append_child(div, t);
     }
     doc.append_child(c, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        doc.tree.active_animations.contains_key(&div.0),
+        doc.tree.animations.active_animations.contains_key(&div.0),
         "positive control: the animation must be running after the first layout"
     );
     (doc, div)
@@ -86,7 +86,13 @@ fn animated(base: &str, keyframes: &str) -> (RinchDocument, NodeId) {
 /// lay out again.
 fn tick_to(doc: &mut RinchDocument, div: NodeId, ms: f64) {
     let now = doc.animation_now_ms();
-    for anim in doc.tree.active_animations.get_mut(&div.0).unwrap() {
+    for anim in doc
+        .tree
+        .animations
+        .active_animations
+        .get_mut(&div.0)
+        .unwrap()
+    {
         anim.start_time_ms = now - ms;
     }
     doc.tick_animations();
@@ -224,7 +230,13 @@ fn a_cascade_samples_a_currentcolor_stop_at_the_animated_color_too() {
         false,
     );
     let now = doc.animation_now_ms();
-    for anim in doc.tree.active_animations.get_mut(&div.0).unwrap() {
+    for anim in doc
+        .tree
+        .animations
+        .active_animations
+        .get_mut(&div.0)
+        .unwrap()
+    {
         anim.start_time_ms = now - 500.0;
     }
     doc.set_attribute(div, "class", "b o");
@@ -297,13 +309,20 @@ fn no_transition_starts_on_a_property_an_animation_drives() {
         false,
     );
     let now = doc.animation_now_ms();
-    for anim in doc.tree.active_animations.get_mut(&div.0).unwrap() {
+    for anim in doc
+        .tree
+        .animations
+        .active_animations
+        .get_mut(&div.0)
+        .unwrap()
+    {
         anim.start_time_ms = now - 3000.0;
     }
     doc.set_attribute(div, "class", "b blue");
     doc.resolve_layout(800.0, 600.0);
     assert!(
         doc.tree
+            .animations
             .active_transitions
             .get(&div.0)
             .is_none_or(|m| m.is_empty()),
@@ -339,7 +358,11 @@ fn a_transition_starts_under_an_animation_still_in_its_delay() {
     doc.set_attribute(div, "class", "b wide");
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(
-        doc.tree.active_transitions.get(&div.0).map(|m| m.len()),
+        doc.tree
+            .animations
+            .active_transitions
+            .get(&div.0)
+            .map(|m| m.len()),
         Some(1),
         "Chrome starts the `width` transition: the delayed animation has no effect yet"
     );
@@ -360,12 +383,13 @@ fn a_paused_em_animation_does_no_resolve_work_on_a_tick() {
     );
     let w = doc.tree.get(div.0).unwrap().layout.width;
     let _ = doc.take_dirty_nodes();
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     doc.tree.get_mut(div.0).unwrap().dirty = rinch_dom::DirtyFlags::empty();
     doc.advance_animation_clock_ms(100.0);
     assert!(!doc.tick_animations(), "paused: no frame asked for");
     assert!(
-        doc.tree.paint_dirty_nodes.is_empty() && !doc.tree.dirty_nodes.contains(&div.0),
+        doc.tree.damage.paint_dirty_nodes.is_empty()
+            && !doc.tree.invalidation.dirty_nodes.contains(&div.0),
         "a paused `em` animation's tick re-resolved its stops and dirtied the node"
     );
     doc.resolve_layout(800.0, 600.0);

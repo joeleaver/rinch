@@ -341,14 +341,39 @@ mod pointer_capture {
     fn a_right_release_does_not_clear_active() {
         let (mut app, log) = mount();
         press(&mut app, (97.0, 29.0));
-        let active = app.doc.as_ref().unwrap().borrow().tree.active_node;
+        let active = app
+            .doc
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tree
+            .interaction
+            .active_node;
         assert!(active.is_some(), "precondition: the press set :active");
 
         chord(&mut app, ELSEWHERE, MouseButton::Right);
-        assert_eq!(app.doc.as_ref().unwrap().borrow().tree.active_node, active);
+        assert_eq!(
+            app.doc
+                .as_ref()
+                .unwrap()
+                .borrow()
+                .tree
+                .interaction
+                .active_node,
+            active
+        );
 
         release(&mut app, (97.0, 29.0));
-        assert_eq!(app.doc.as_ref().unwrap().borrow().tree.active_node, None);
+        assert_eq!(
+            app.doc
+                .as_ref()
+                .unwrap()
+                .borrow()
+                .tree
+                .interaction
+                .active_node,
+            None
+        );
         assert_eq!(log.ends.borrow().len(), 1);
     }
 }

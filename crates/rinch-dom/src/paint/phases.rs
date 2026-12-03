@@ -161,7 +161,7 @@ fn child_origin(tree: &NodeTree, child: &Node) -> (f32, f32) {
 /// extents. Ink (shadows, outlines, glyph overhang) is left out; a missed
 /// overlap paints as before #2276.
 fn extent(tree: &NodeTree, node: &Node) -> Extent {
-    let stamp = tree.layout_epoch.wrapping_add(1);
+    let stamp = tree.invalidation.layout_epoch.wrapping_add(1);
     let (at, e) = node.phase_extent.get();
     if at == stamp {
         return e;
@@ -233,14 +233,18 @@ fn extent(tree: &NodeTree, node: &Node) -> Extent {
 pub(crate) fn splits(tree: &NodeTree, node: &Node) -> bool {
     match memoised(tree, node) {
         Some(split) => split,
-        None => decide(tree, node, tree.layout_epoch.wrapping_add(1) << 1),
+        None => decide(
+            tree,
+            node,
+            tree.invalidation.layout_epoch.wrapping_add(1) << 1,
+        ),
     }
 }
 
 /// [`splits`] when the node's memo is not this layout's.
 #[inline(never)]
 fn decide(tree: &NodeTree, node: &Node, stamp: u64) -> bool {
-    debug_assert_eq!(stamp, tree.layout_epoch.wrapping_add(1) << 1);
+    debug_assert_eq!(stamp, tree.invalidation.layout_epoch.wrapping_add(1) << 1);
     let kids = crate::RinchDocument::box_tree_children(&tree.nodes, node.id);
     let split = overlap(
         tree,
@@ -255,7 +259,7 @@ fn decide(tree: &NodeTree, node: &Node, stamp: u64) -> bool {
 /// The memoised [`splits`] answer for this layout, if one was worked out.
 #[inline]
 pub(crate) fn memoised(tree: &NodeTree, node: &Node) -> Option<bool> {
-    let stamp = tree.layout_epoch.wrapping_add(1) << 1;
+    let stamp = tree.invalidation.layout_epoch.wrapping_add(1) << 1;
     let memo = node.phase_split.get();
     (memo & !1 == stamp).then_some(memo & 1 == 1)
 }
@@ -263,7 +267,7 @@ pub(crate) fn memoised(tree: &NodeTree, node: &Node) -> Option<bool> {
 /// Record `split` as `node`'s [`splits`] answer for this layout: paint
 /// worked it out over every member of the run.
 pub(crate) fn memoise(tree: &NodeTree, node: &Node, split: bool) {
-    let stamp = tree.layout_epoch.wrapping_add(1) << 1;
+    let stamp = tree.invalidation.layout_epoch.wrapping_add(1) << 1;
     node.phase_split.set(stamp | split as u64);
 }
 

@@ -5,7 +5,7 @@
 use super::{DirtyFlags, NodeTree, RawNodeId, snap_to_device};
 
 /// One programmatic scroll a `scroll-behavior: smooth` box asked for
-/// ([`NodeTree::smooth_scroll_requests`], #2291).
+/// ([`ScrollState::smooth_scroll_requests`](crate::ScrollState::smooth_scroll_requests), #2291).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SmoothScrollRequest {
     pub node: RawNodeId,
@@ -28,7 +28,7 @@ impl NodeTree {
     /// Inclusive of the locking root itself: an overlay that is its own scroller
     /// scrolls. A node carrying `data-scroll-lock-exempt`
     /// ([`rinch_core::events::SCROLL_LOCK_EXEMPT_ATTRIBUTE`], #701) ends the
-    /// walk the same way, as does an entry of [`Self::scroll_lock_exempt`]: a
+    /// walk the same way, as does an entry of [`ScrollState::scroll_lock_exempt`](crate::ScrollState::scroll_lock_exempt): a
     /// scroll container outside every overlay that is not the page behind one.
     /// The attribute is read only here, so only while a lock is held, and a
     /// mark on a node that holds a locking root below it is ignored
@@ -42,12 +42,14 @@ impl NodeTree {
     /// deliberately: a lock is about what the user's gesture may move, and an app
     /// that scrolls a list behind a dialog on purpose still can.
     pub fn scroll_locked_out(&self, node_id: RawNodeId) -> bool {
-        if self.scroll_lock_roots.is_empty() {
+        if self.scroll.scroll_lock_roots.is_empty() {
             return false;
         }
         let mut current = Some(node_id);
         while let Some(id) = current {
-            if self.scroll_lock_roots.contains(&id) || self.scroll_lock_exempt.contains(&id) {
+            if self.scroll.scroll_lock_roots.contains(&id)
+                || self.scroll.scroll_lock_exempt.contains(&id)
+            {
                 return false;
             }
             let Some(node) = self.nodes.get(id) else {
@@ -78,7 +80,7 @@ impl NodeTree {
     /// Asked only when the walk meets a mark while a lock is held; one parent
     /// walk per locking root, of which there are a handful.
     fn holds_scroll_lock_root(&self, ancestor: RawNodeId) -> bool {
-        self.scroll_lock_roots.iter().any(|&root| {
+        self.scroll.scroll_lock_roots.iter().any(|&root| {
             let mut current = self.nodes.get(root).and_then(|n| n.parent);
             while let Some(id) = current {
                 if id == ancestor {
@@ -91,10 +93,10 @@ impl NodeTree {
     }
 
     /// Exempt `node_id`'s subtree from every scroll lock — see
-    /// [`Self::scroll_lock_exempt`]. Paired with
+    /// [`ScrollState::scroll_lock_exempt`](crate::ScrollState::scroll_lock_exempt). Paired with
     /// [`Self::release_scroll_lock_exempt`] on the portal's teardown.
     pub fn push_scroll_lock_exempt(&mut self, node_id: RawNodeId) {
-        self.scroll_lock_exempt.push(node_id);
+        self.scroll.scroll_lock_exempt.push(node_id);
     }
 
     /// Release one exemption taken by [`Self::push_scroll_lock_exempt`].
@@ -104,24 +106,30 @@ impl NodeTree {
     /// release with no matching entry is ignored rather than panicking, so a
     /// teardown that runs twice is harmless.
     pub fn release_scroll_lock_exempt(&mut self, node_id: RawNodeId) {
-        if let Some(i) = self.scroll_lock_exempt.iter().rposition(|n| *n == node_id) {
-            self.scroll_lock_exempt.remove(i);
+        if let Some(i) = self
+            .scroll
+            .scroll_lock_exempt
+            .iter()
+            .rposition(|n| *n == node_id)
+        {
+            self.scroll.scroll_lock_exempt.remove(i);
         }
     }
 
     /// Queue `id`'s `onscroll` for an offset the engine wrote itself — a
-    /// clamp, a caret reveal — in [`Self::pending_scroll_clamps`], coalesced
+    /// clamp, a caret reveal — in [`ScrollState::pending_scroll_clamps`](crate::ScrollState::pending_scroll_clamps), coalesced
     /// per node (last value wins): layout can resolve more than once per
     /// frame, and a consumer must see one event per drain (#144).
     pub(crate) fn queue_scroll_clamp(&mut self, id: RawNodeId, offset: f64) {
         if let Some(pending) = self
+            .scroll
             .pending_scroll_clamps
             .iter_mut()
             .find(|(n, _)| *n == id)
         {
             pending.1 = offset;
         } else {
-            self.pending_scroll_clamps.push((id, offset));
+            self.scroll.pending_scroll_clamps.push((id, offset));
         }
     }
 
@@ -172,7 +180,9 @@ impl NodeTree {
     /// is how the shell decides whether to hit-test again at the pointer's
     /// last position after a frame (#2766).
     pub fn geometry_epoch(&self) -> u64 {
-        self.layout_epoch.wrapping_add(self.scroll_epoch)
+        self.invalidation
+            .layout_epoch
+            .wrapping_add(self.scroll.scroll_epoch)
     }
 
     /// Whether a programmatic scroll of `id` animates: its computed
@@ -209,19 +219,22 @@ impl NodeTree {
         target: f64,
         at_ms: f64,
     ) {
-        self.smooth_scroll_requests
+        self.scroll
+            .smooth_scroll_requests
             .retain(|r| !(r.node == id && r.vertical == vertical));
-        self.smooth_scroll_requests.push(SmoothScrollRequest {
-            node: id,
-            vertical,
-            target,
-            at_ms,
-        });
+        self.scroll
+            .smooth_scroll_requests
+            .push(SmoothScrollRequest {
+                node: id,
+                vertical,
+                target,
+                at_ms,
+            });
     }
 
     /// The smooth scroll requests made since the last call, for the animator.
     pub fn take_smooth_scroll_requests(&mut self) -> Vec<SmoothScrollRequest> {
-        std::mem::take(&mut self.smooth_scroll_requests)
+        std::mem::take(&mut self.scroll.smooth_scroll_requests)
     }
 
     /// Land every pending smooth scroll request at once, as an instant write
@@ -258,7 +271,7 @@ impl NodeTree {
     pub fn mark_scrolled(&mut self, id: RawNodeId) {
         let scale = self.device_scale;
         if let Some(node) = self.nodes.get_mut(id) {
-            self.scroll_epoch = self.scroll_epoch.wrapping_add(1);
+            self.scroll.scroll_epoch = self.scroll.scroll_epoch.wrapping_add(1);
             node.scroll_offset = (
                 snap_to_device(node.scroll_offset.0, scale),
                 snap_to_device(node.scroll_offset.1, scale),
@@ -276,8 +289,8 @@ impl NodeTree {
             let (clip_x, clip_y) = node.clip_axes();
             let extent_reads_scroll = !clip_x || !clip_y;
             self.hit_cache.invalidate_scroll(extent_reads_scroll);
-            self.dirty_nodes.insert(id);
-            self.paint_dirty_nodes.push(id);
+            self.invalidation.dirty_nodes.insert(id);
+            self.damage.paint_dirty_nodes.push(id);
             // An absolute box whose containing block is above this scroller
             // is not its content and must not ride it (#386): its `layout`
             // is parent-relative, so it is written again against the new

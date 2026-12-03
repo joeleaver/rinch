@@ -163,6 +163,7 @@ fn noting_an_id_that_joins_marks_its_node_only() {
         .unwrap()
         .borrow()
         .tree
+        .damage
         .paint_dirty_nodes
         .clone();
     assert_eq!(dirty, vec![node.node_id().0], "the joining id's node");
@@ -173,6 +174,7 @@ fn noting_an_id_that_joins_marks_its_node_only() {
         .unwrap()
         .borrow_mut()
         .tree
+        .damage
         .paint_dirty_nodes
         .clear();
     app.scene_dirty = false;
@@ -183,6 +185,7 @@ fn noting_an_id_that_joins_marks_its_node_only() {
             .unwrap()
             .borrow()
             .tree
+            .damage
             .paint_dirty_nodes
             .is_empty()
     );
@@ -259,6 +262,7 @@ fn the_gpu_half_marks_a_name_whose_surface_changed() {
         .unwrap()
         .borrow()
         .tree
+        .damage
         .paint_dirty_nodes
         .clone();
     assert_eq!(
@@ -352,6 +356,7 @@ fn a_fresh_frame_marks_only_the_ready_nodes_of_its_name() {
         .unwrap()
         .borrow()
         .tree
+        .damage
         .paint_dirty_nodes
         .clone();
     assert_eq!(

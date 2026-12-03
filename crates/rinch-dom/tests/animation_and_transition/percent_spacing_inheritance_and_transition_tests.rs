@@ -102,7 +102,7 @@ fn texted_div(css: &str, class: &str) -> (RinchDocument, NodeId) {
     doc.append_child(div, text);
     doc.append_child(body, div);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, div)
 }

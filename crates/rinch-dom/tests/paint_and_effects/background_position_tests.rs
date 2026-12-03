@@ -117,7 +117,7 @@ fn mount(css: &str, style: &str) -> (RinchDocument, NodeId) {
         ),
     );
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VW, VH);
     (doc, node)
 }
@@ -198,7 +198,7 @@ fn an_edge_offset_position_measures_from_that_edge() {
 
 /// The node's first animation, and its start time.
 fn start_of(doc: &RinchDocument, node: NodeId) -> f64 {
-    doc.tree.active_animations[&node.0][0].start_time_ms
+    doc.tree.animations.active_animations[&node.0][0].start_time_ms
 }
 
 /// The `Progress` shape: a length stop to a zero stop, on a sized tile.
@@ -214,7 +214,11 @@ fn a_length_background_position_animation_moves_the_tile() {
     doc.set_attribute(node, "class", "s");
     doc.resolve_layout(VW + 1.0, VH);
     assert_eq!(
-        doc.tree.active_animations.get(&node.0).map(Vec::len),
+        doc.tree
+            .animations
+            .active_animations
+            .get(&node.0)
+            .map(Vec::len),
         Some(1)
     );
     let t0 = start_of(&doc, node);
@@ -277,19 +281,19 @@ fn a_background_position_tick_dirties_paint_only() {
     doc.set_attribute(node, "class", "s");
     doc.resolve_layout(VW + 1.0, VH);
     let t0 = start_of(&doc, node);
-    doc.tree.paint_dirty_nodes.clear();
-    doc.tree.dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
+    doc.tree.invalidation.dirty_nodes.clear();
 
     assert!(rinch_dom::animation::tick_animations(
         &mut doc.tree,
         t0 + 300.0
     ));
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&node.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&node.0),
         "the tick moved the tile, so the node must repaint"
     );
     assert!(
-        !doc.tree.dirty_nodes.contains(&node.0),
+        !doc.tree.invalidation.dirty_nodes.contains(&node.0),
         "background-position is paint-only; the tick must not owe a layout"
     );
 }
@@ -433,7 +437,7 @@ fn a_background_position_transition_interpolates_a_percentage() {
     doc.resolve_layout(VW + 1.0, VH);
     doc.set_attribute(node, "class", "t end");
     doc.resolve_layout(VW + 2.0, VH);
-    let started = doc.tree.active_transitions[&node.0]
+    let started = doc.tree.animations.active_transitions[&node.0]
         .values()
         .map(|t| t.start_time_ms)
         .next()

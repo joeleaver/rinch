@@ -128,8 +128,8 @@ fn mixed_content_hands_the_context_to_a_childless_anonymous_box() {
     child_of(&mut doc, container, "div", "height: 30px");
     doc.resolve_layout(VW, VH);
 
-    assert_eq!(doc.tree.anonymous_block_boxes.len(), 1);
-    let anon_raw = doc.tree.anonymous_block_boxes[0];
+    assert_eq!(doc.tree.blocks.anonymous_block_boxes.len(), 1);
+    let anon_raw = doc.tree.blocks.anonymous_block_boxes[0];
     let anon = NodeId(anon_raw);
     assert!(
         carries_inline_root(&doc, anon),
@@ -335,8 +335,8 @@ fn the_validator_fires_inside_setup_on_a_marked_root_that_kept_a_child() {
     let container_taffy = taffy_id_of(&doc, container);
     let leaf = doc.tree.taffy.new_leaf(Default::default()).unwrap();
     doc.tree.taffy.add_child(container_taffy, leaf).unwrap();
-    doc.tree.ifc_dirty = true;
-    doc.tree.layout_dirty = true;
+    doc.tree.ifc.ifc_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(VW, VH);
 }
 

@@ -90,6 +90,7 @@ fn running(app: &RinchApp, node: u64) -> usize {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree
+        .animations
         .active_transitions
         .get(&node)
         .map(|m| m.len())
@@ -239,7 +240,7 @@ fn opening_the_drawer_runs_its_300ms_slide() {
     let start_ms = {
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
-        d.tree.active_transitions[&panel][&TransitionProperty::Transform].start_time_ms
+        d.tree.animations.active_transitions[&panel][&TransitionProperty::Transform].start_time_ms
     };
     {
         let doc = app.doc.as_ref().unwrap();
@@ -492,7 +493,8 @@ fn closing_the_drawer_slides_out_and_then_puts_it_back_out_of_the_way() {
     {
         let doc = app.doc.as_ref().unwrap();
         let mut d = doc.borrow_mut();
-        let start = d.tree.active_transitions[&panel][&TransitionProperty::Transform].start_time_ms;
+        let start = d.tree.animations.active_transitions[&panel][&TransitionProperty::Transform]
+            .start_time_ms;
         rinch_dom::transition::tick_transitions(&mut d.tree, start + 400.0);
     }
     assert_eq!(
@@ -521,8 +523,10 @@ fn closing_the_drawer_slides_out_and_then_puts_it_back_out_of_the_way() {
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
         (
-            d.tree.active_transitions[&root][&TransitionProperty::Visibility].start_time_ms,
-            d.tree.active_transitions[&panel][&TransitionProperty::Transform].start_time_ms,
+            d.tree.animations.active_transitions[&root][&TransitionProperty::Visibility]
+                .start_time_ms,
+            d.tree.animations.active_transitions[&panel][&TransitionProperty::Transform]
+                .start_time_ms,
         )
     };
     {
@@ -648,7 +652,7 @@ fn reopening_during_the_slide_out_keeps_the_drawer_open() {
     let vis_start = {
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
-        d.tree.active_transitions[&root][&TransitionProperty::Visibility].start_time_ms
+        d.tree.animations.active_transitions[&root][&TransitionProperty::Visibility].start_time_ms
     };
 
     opened.set(true);
@@ -721,6 +725,7 @@ fn a_checkbox_in_a_closing_drawer_slides_out_with_it() {
         let mut d = doc.borrow_mut();
         let latest = d
             .tree
+            .animations
             .active_transitions
             .values()
             .flat_map(|m| m.values())
@@ -739,7 +744,7 @@ fn a_checkbox_in_a_closing_drawer_slides_out_with_it() {
     let start = {
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
-        d.tree.active_transitions[&root][&TransitionProperty::Visibility].start_time_ms
+        d.tree.animations.active_transitions[&root][&TransitionProperty::Visibility].start_time_ms
     };
     {
         let doc = app.doc.as_ref().unwrap();

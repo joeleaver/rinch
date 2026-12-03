@@ -112,8 +112,8 @@ pub struct ActiveAnimation {
     /// its sample is constant, like a paused one's. For a `none`/`backwards`
     /// one it is *no* effect: the tick that finishes it asks for a restyle of
     /// the node, so the cascaded values replace the last sample
-    /// ([`crate::node::NodeTree::ended_animations`]), and the entry is kept as
-    /// a finished marker in [`crate::node::NodeTree::finished_animations`],
+    /// ([`Animations::ended_animations`](crate::Animations::ended_animations)), and the entry is kept as
+    /// a finished marker in [`Animations::finished_animations`](crate::Animations::finished_animations),
     /// which no tick walks — a later cascade finds it by name and does not mint
     /// the still-declared animation again from t=0, which is what a browser
     /// does (a finished CSS animation stays finished until its

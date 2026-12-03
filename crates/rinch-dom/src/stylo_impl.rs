@@ -499,7 +499,7 @@ impl<'a> Element for RinchNode<'a> {
             // answer. Reverted rather than shipped broken; see the issue for
             // the fix sketch (either re-derive on every structural verb while
             // some node is focused, or answer dynamically from
-            // `self.tree.focused_node` and ensure invalidation reaches
+            // `self.tree.interaction.focused_node` and ensure invalidation reaches
             // whatever moved).
 
             // `:lang()` (#681). `lang_attr`/`match_element_lang` below exist
@@ -849,10 +849,10 @@ impl<'a> TElement for RinchNode<'a> {
     /// sheets. The isolating node itself is not under itself. O(1): the
     /// style walk caches the answer ([`Node::under_isolated`]), and while
     /// the document has no isolated node at all
-    /// ([`crate::NodeTree::isolated_nodes`]) the node is not even read.
+    /// ([`ElementCounts::isolated_nodes`](crate::ElementCounts::isolated_nodes)) the node is not even read.
     fn matches_user_and_content_rules(&self) -> bool {
         // No isolated node in the document: nothing to be under.
-        if self.tree.isolated_nodes == 0 {
+        if self.tree.counts.isolated_nodes == 0 {
             return true;
         }
         !self.node().under_isolated.get()

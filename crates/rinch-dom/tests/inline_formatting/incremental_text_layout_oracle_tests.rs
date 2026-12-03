@@ -2100,6 +2100,7 @@ fn a_finished_colour_transition_reaches_the_label(kind: &str) {
     // it — `tick_transitions` reads the wall clock itself.
     for t in d
         .tree
+        .animations
         .active_transitions
         .get_mut(&e.0)
         .expect("the class change starts a colour transition")
@@ -2172,6 +2173,7 @@ fn a_finished_colour_animation_reaches_an_inline_flex_label() {
     );
     for a in d
         .tree
+        .animations
         .active_animations
         .get_mut(&e.0)
         .expect("the class change starts the animation")
@@ -2283,7 +2285,7 @@ fn rv_anon_invariants(doc: &RinchDocument, name: &str) {
                 "{name}: anon box {id} not listed by its container {p}"
             );
             assert!(
-                t.anonymous_block_boxes.contains(&id),
+                t.blocks.anonymous_block_boxes.contains(&id),
                 "{name}: anon box {id} not tracked"
             );
             assert!(
@@ -2299,13 +2301,13 @@ fn rv_anon_invariants(doc: &RinchDocument, name: &str) {
             }
         }
     }
-    for &b in &t.anonymous_block_boxes {
+    for &b in &t.blocks.anonymous_block_boxes {
         assert!(
             t.nodes.get(b).is_some_and(|n| n.is_anonymous_block_box),
             "{name}: tracked box {b} is not a live anon box"
         );
     }
-    for k in t.ifc_measure_cache.keys() {
+    for k in t.ifc.ifc_measure_cache.keys() {
         assert!(
             t.nodes.get(*k).is_some(),
             "{name}: measure cache entry for freed id {k}"

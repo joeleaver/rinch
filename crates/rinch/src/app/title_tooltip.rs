@@ -14,7 +14,7 @@
 //! show itself is [`RinchApp::tick_title_tooltip`], run from `AboutToWait`.
 //! Nothing is timed, walked or painted while the pointer is over no titled
 //! element, and a document that never wrote a `title` pays one counter read
-//! per pointer move (`NodeTree::title_sources`).
+//! per pointer move (`ElementCounts::title_sources`).
 //!
 //! It hides when the pointer moves onto content under another `title` (or
 //! none), and on any press, wheel, key press, pointer cancel, resize, window
@@ -148,7 +148,7 @@ impl RinchApp {
         let titled = self
             .doc
             .as_ref()
-            .is_some_and(|doc| doc.borrow().tree.title_sources > 0);
+            .is_some_and(|doc| doc.borrow().tree.counts.title_sources > 0);
         if !titled && state.pending.is_none() && state.shown.is_none() && state.over.is_none() {
             // No `title` anywhere and nothing to take down: the whole cost of
             // a pointer move in a document without one.

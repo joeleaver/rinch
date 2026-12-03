@@ -665,7 +665,7 @@ fn an_insert_into_a_container_with_a_measure_leaf_lands_between_its_neighbours()
     doc.resolve_layout(VW, VH);
 
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "precondition: the measure leaf exists"
     );
     let before = attached(&doc, container);

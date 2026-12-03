@@ -10,7 +10,7 @@ impl NodeTree {
     /// Whether any registered `@keyframes` animation is neither paused nor
     /// settled into its fill.
     ///
-    /// Two kinds of entry in [`NodeTree::active_animations`] are not counted,
+    /// Two kinds of entry in [`Animations::active_animations`](crate::Animations::active_animations) are not counted,
     /// because a tick has nothing left to move for either: a **paused**
     /// animation, whose elapsed time is frozen (#763), and a **finished
     /// `forwards`/`both`** animation whose fill a tick has already written
@@ -23,7 +23,8 @@ impl NodeTree {
     /// than of the map's emptiness, or a paused or filled box keeps every frame
     /// dirty.
     pub fn has_running_animations(&self) -> bool {
-        self.active_animations
+        self.animations
+            .active_animations
             .values()
             .flatten()
             .any(|anim| !anim.is_paused() && !anim.settled)
@@ -34,7 +35,7 @@ impl NodeTree {
     /// (`ActiveAnimation::pending`), so the first frame shows it at its start
     /// however long the tree took to build.
     pub fn start_pending_animations(&mut self, now: f64) {
-        for anim in self.active_animations.values_mut().flatten() {
+        for anim in self.animations.active_animations.values_mut().flatten() {
             if anim.pending {
                 anim.pending = false;
                 anim.start_time_ms = now;
@@ -43,10 +44,10 @@ impl NodeTree {
     }
 
     /// Record a whole-document restyle: count it under `reason`, and mark the
-    /// document damaged everywhere ([`Self::whole_document_damaged`]).
+    /// document damaged everywhere ([`PaintDamage::whole_document_damaged`](crate::PaintDamage::whole_document_damaged)).
     pub fn note_full_restyle(&mut self, reason: crate::perf::FullRestyleReason) {
         self.perf.full_restyle(reason);
-        self.whole_document_damaged = true;
+        self.damage.whole_document_damaged = true;
     }
 
     /// Mark `id` paint-dirty: its pixels changed without any DOM write the
@@ -63,24 +64,24 @@ impl NodeTree {
     /// Push a node ID to the dirty list (deduplicated).
     pub fn push_dirty(&mut self, id: RawNodeId) {
         self.hit_cache.invalidate();
-        self.dirty_nodes.insert(id);
-        self.paint_dirty_nodes.push(id);
+        self.invalidation.dirty_nodes.insert(id);
+        self.damage.paint_dirty_nodes.push(id);
         self.note_textarea_extent_dirty(id);
     }
 
-    /// Queue `id`'s `onerror` in [`Self::pending_img_errors`], once per
+    /// Queue `id`'s `onerror` in [`PendingImages::pending_img_errors`](crate::PendingImages::pending_img_errors), once per
     /// drain.
     pub(crate) fn queue_img_error(&mut self, id: RawNodeId) {
-        if !self.pending_img_errors.contains(&id) {
-            self.pending_img_errors.push(id);
+        if !self.images.pending_img_errors.contains(&id) {
+            self.images.pending_img_errors.push(id);
         }
     }
 
     /// If `id` is a `<textarea>` or one of its text children, queue the
     /// textarea for the extent refresh and scroll clamp the next resolve owes
-    /// it ([`Self::textarea_extent_dirty`]).
+    /// it ([`Invalidation::textarea_extent_dirty`](crate::Invalidation::textarea_extent_dirty)).
     fn note_textarea_extent_dirty(&mut self, id: RawNodeId) {
-        if self.textarea_elements == 0 {
+        if self.counts.textarea_elements == 0 {
             return;
         }
         let Some(node) = self.nodes.get(id) else {
@@ -96,8 +97,8 @@ impl NodeTree {
         } else {
             return;
         };
-        if !self.textarea_extent_dirty.contains(&textarea) {
-            self.textarea_extent_dirty.push(textarea);
+        if !self.invalidation.textarea_extent_dirty.contains(&textarea) {
+            self.invalidation.textarea_extent_dirty.push(textarea);
         }
     }
 
@@ -107,7 +108,7 @@ impl NodeTree {
     /// recorded in a document that never had an outside marker.
     #[inline]
     pub(crate) fn note_marker_move(&mut self, node_id: RawNodeId, resized: bool) {
-        if !self.has_outside_markers {
+        if !self.blocks.has_outside_markers {
             return;
         }
         // Inline content's own box says nothing about a line: an IFC root's
@@ -119,16 +120,16 @@ impl NodeTree {
         {
             return;
         }
-        self.marker_moves.push((node_id, resized));
+        self.blocks.marker_moves.push((node_id, resized));
     }
 
     /// Whether ink measures walk an IFC root's inline elements: some inline
     /// element has had a `text-shadow` or stroke of its own
-    /// ([`Self::inline_text_shadows`]) or an outline
-    /// ([`Self::inline_outlines`], #2973). The `members` flag of
+    /// ([`PaintFeatures::inline_text_shadows`](crate::PaintFeatures::inline_text_shadows)) or an outline
+    /// ([`PaintFeatures::inline_outlines`](crate::PaintFeatures::inline_outlines), #2973). The `members` flag of
     /// `paint::ink_outsets_in` and [`PaintedState::of_in`](super::PaintedState::of_in).
     pub fn walks_inline_members(&self) -> bool {
-        self.inline_text_shadows || self.inline_outlines
+        self.paint_features.inline_text_shadows || self.paint_features.inline_outlines
     }
 
     /// Drop the sizes the measure function cached for IFC root `root`, so the
@@ -141,14 +142,14 @@ impl NodeTree {
     pub fn forget_ifc_measures(&mut self, root: RawNodeId) {
         self.perf
             .bump(crate::perf::Counter::IfcMeasureInvalidations);
-        if let Some(entry) = self.ifc_measure_cache.get_mut(&root) {
+        if let Some(entry) = self.ifc.ifc_measure_cache.get_mut(&root) {
             entry.sizes.clear();
         }
         self.forget_line_baselines(root);
     }
 
     /// Mark the line baselines an atomic inline's compute recorded for IFC
-    /// root `root` ([`Self::atomic_line_baselines`]) as measured from content
+    /// root `root` ([`AtomicInlineCaches::atomic_line_baselines`](crate::AtomicInlineCaches::atomic_line_baselines)) as measured from content
     /// it no longer has, with its sizes: the next record for `root` sets them
     /// aside (`stale_line_baselines`) rather than joining them. Kept beside a
     /// new record, the lookup that picks the entry nearest the box's size
@@ -160,8 +161,8 @@ impl NodeTree {
     /// old entry of exactly the box's size is still the best answer there is,
     /// and a root with no entry at all has no baseline.
     pub(crate) fn forget_line_baselines(&mut self, root: RawNodeId) {
-        if self.atomic_line_baselines.contains_key(&root) {
-            self.line_baselines_superseded.insert(root);
+        if self.atomic.atomic_line_baselines.contains_key(&root) {
+            self.atomic.line_baselines_superseded.insert(root);
         }
     }
 
@@ -174,27 +175,27 @@ impl NodeTree {
     /// whatever signature it computes, and clears the mark.
     pub fn forget_ifc_measures_and_signature(&mut self, root: RawNodeId) {
         self.forget_ifc_measures(root);
-        if let Some(entry) = self.ifc_measure_cache.get_mut(&root) {
+        if let Some(entry) = self.ifc.ifc_measure_cache.get_mut(&root) {
             entry.stale = true;
         }
     }
 
-    /// Test access to [`Self::atomic_min_content`] (#1476): the fixtures that
+    /// Test access to [`AtomicInlineCaches::atomic_min_content`](crate::AtomicInlineCaches::atomic_min_content) (#1476): the fixtures that
     /// pin where an entry is dropped have to see, and plant, one.
     #[doc(hidden)]
     pub fn atomic_min_content_for_tests(&mut self) -> &mut HashMap<RawNodeId, f32> {
-        &mut self.atomic_min_content
+        &mut self.atomic.atomic_min_content
     }
 
-    /// Test access to [`Self::atomic_min_dropped`].
+    /// Test access to [`AtomicInlineCaches::atomic_min_dropped`](crate::AtomicInlineCaches::atomic_min_dropped).
     #[doc(hidden)]
     pub fn atomic_min_dropped_for_tests(&mut self) -> &mut HashSet<RawNodeId> {
-        &mut self.atomic_min_dropped
+        &mut self.atomic.atomic_min_dropped
     }
 
     /// Test access: have the next layout run the whole-document IFC pass.
     #[doc(hidden)]
     pub fn request_full_ifc_for_tests(&mut self) {
-        self.ifc_dirty = true;
+        self.ifc.ifc_dirty = true;
     }
 }

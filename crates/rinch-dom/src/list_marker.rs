@@ -236,20 +236,20 @@ impl RinchDocument {
     /// Only the markers that can have moved are placed (review of #2271):
     /// the ones generated since the last pass, and those of the items above a
     /// box the read-back saw move or resize, or an IFC root that got new
-    /// lines (`NodeTree::marker_moves`). A marker's place is relative to its
+    /// lines (`BlockStructure::marker_moves`). A marker's place is relative to its
     /// item and depends only on what is inside it, so a box that only moved
     /// counts from its parent up, and only a resize counts the box itself: a
     /// list pushed down by a box above it places none.
     pub(crate) fn place_list_markers(&mut self) -> bool {
         let tree = &mut self.tree;
-        if tree.outside_markers.is_empty() && tree.marker_moves.is_empty() {
+        if tree.blocks.outside_markers.is_empty() && tree.blocks.marker_moves.is_empty() {
             return false;
         }
-        let mut markers = std::mem::take(&mut tree.outside_markers);
-        let moves = std::mem::take(&mut tree.marker_moves);
+        let mut markers = std::mem::take(&mut tree.blocks.outside_markers);
+        let moves = std::mem::take(&mut tree.blocks.marker_moves);
         if !moves.is_empty() {
-            tree.marker_walk_stamp += 1;
-            let stamp = tree.marker_walk_stamp;
+            tree.blocks.marker_walk_stamp += 1;
+            let stamp = tree.blocks.marker_walk_stamp;
             for (id, resized) in moves {
                 let mut at = if resized {
                     Some(id)
@@ -359,7 +359,7 @@ impl RinchDocument {
         if node.layout.x != x || node.layout.y != y {
             node.layout.x = x;
             node.layout.y = y;
-            self.tree.paint_dirty_nodes.push(marker_id);
+            self.tree.damage.paint_dirty_nodes.push(marker_id);
         }
         if self.tree.nodes[li_id].rare_layout().marker_line_floor != floor {
             self.tree.nodes[li_id].set_rare_layout(|r| &mut r.marker_line_floor, floor);

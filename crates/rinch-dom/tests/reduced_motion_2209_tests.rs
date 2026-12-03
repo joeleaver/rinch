@@ -133,6 +133,7 @@ fn the_theme_rule_shortens_transitions_under_reduced_motion() {
         doc.set_attribute(t, "class", "wide");
         doc.resolve_layout(800.0, 600.0);
         doc.tree
+            .animations
             .active_transitions
             .get(&t.0)
             .map(|ts| ts.values().map(|t| t.duration_ms).fold(0.0, f64::max))

@@ -252,6 +252,7 @@ fn p10_mid_transition_frame() {
         let _ = paint_at(&mut d, 1.0);
         let start = d
             .tree
+            .animations
             .active_transitions
             .get(&c.0)
             .expect("the class change starts a colour transition")
@@ -390,6 +391,7 @@ fn trans_bench(disp: &str) {
     let mut sum = 0.0;
     for tr in d
         .tree
+        .animations
         .active_transitions
         .get_mut(&r.0)
         .unwrap()

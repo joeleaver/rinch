@@ -157,10 +157,10 @@ pub(crate) fn reach_css(node: &Node) -> f32 {
 /// rect that meets one's box (grown by its reach) adds itself grown by the
 /// reach, cut to the box. One pass, in tree order.
 pub(super) fn grow_damage(tree: &NodeTree, scale: f64, region: &mut super::DamageRegion) {
-    if !tree.backdrop_filters || region.is_full() || region.is_empty() {
+    if !tree.paint_features.backdrop_filters || region.is_full() || region.is_empty() {
         return;
     }
-    for &id in &tree.backdrop_nodes {
+    for &id in &tree.damage.backdrop_nodes {
         let Some(node) = tree.get(id) else {
             continue;
         };
@@ -419,10 +419,11 @@ fn paints_after(tree: &NodeTree, d: RawNodeId, e: RawNodeId) -> bool {
 /// element or painted after it ([`paints_after`]). A change damage cannot
 /// bound (a full region) clears them all.
 pub(super) fn invalidate(tree: &NodeTree) {
-    if !tree.backdrop_filters {
+    if !tree.paint_features.backdrop_filters {
         return;
     }
     let cached: Vec<RawNodeId> = tree
+        .damage
         .raster_cached
         .borrow()
         .iter()
@@ -440,11 +441,12 @@ pub(super) fn invalidate(tree: &NodeTree) {
         return;
     }
     let clear = |id| super::raster_cache::clear(tree, id, super::raster_cache::Kind::Backdrop);
-    if tree.whole_document_damaged {
+    if tree.damage.whole_document_damaged {
         cached.iter().for_each(|&id| clear(id));
         return;
     }
-    if tree.paint_dirty_nodes.is_empty() && tree.paint_dirty_removed_rects.is_empty() {
+    if tree.damage.paint_dirty_nodes.is_empty() && tree.damage.paint_dirty_removed_rects.is_empty()
+    {
         return;
     }
     // A surface too large to fill: nothing is cut to it, and no area makes

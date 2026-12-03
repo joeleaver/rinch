@@ -161,7 +161,14 @@ fn a_before_animation_runs() {
     doc.append_child(body, w);
     doc.resolve_layout(VW, VH);
     let b = generated(&doc, w);
-    assert_eq!(doc.tree.active_animations.get(&b).map(|v| v.len()), Some(1));
+    assert_eq!(
+        doc.tree
+            .animations
+            .active_animations
+            .get(&b)
+            .map(|v| v.len()),
+        Some(1)
+    );
     assert!(doc.tree.has_running_animations());
 }
 

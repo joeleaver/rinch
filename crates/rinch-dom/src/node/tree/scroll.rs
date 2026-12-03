@@ -1,0 +1,97 @@
+//! [`ScrollState`], the `NodeTree::scroll` group of per-document state.
+
+use crate::node::RawNodeId;
+use crate::node::SmoothScrollRequest;
+
+/// Scrolling requests and locks: smooth scrolls, scroll-into-view and
+/// fraction requests, clamps, and the `lock_scroll` roots.
+///
+/// A field group of [`NodeTree`](crate::NodeTree), reached as `tree.scroll`.
+pub struct ScrollState {
+    /// Moved by every [`NodeTree::mark_scrolled`](crate::NodeTree::mark_scrolled): a scroll offset written,
+    /// which moves the scroller's content without a layout. With
+    /// [`Invalidation::layout_epoch`](crate::Invalidation::layout_epoch) it makes [`NodeTree::geometry_epoch`](crate::NodeTree::geometry_epoch).
+    pub(in crate::node) scroll_epoch: u64,
+    /// The programmatic scrolls a `scroll-behavior: smooth` box asked for
+    /// (#2291), one per (box, axis), newest wins: a `scroll_top` /
+    /// `scroll_left` write to such a box lands here instead of on its offset,
+    /// and the app animates it (`rinch::app::smooth_wheel`). A host with no
+    /// animator ([`NodeTree::take_smooth_scroll_requests`](crate::NodeTree::take_smooth_scroll_requests) never called) can call
+    /// [`NodeTree::flush_smooth_scroll_requests`](crate::NodeTree::flush_smooth_scroll_requests) to land them at once.
+    pub smooth_scroll_requests: Vec<SmoothScrollRequest>,
+    /// The roots of every overlay currently holding a **scroll lock** (#474) —
+    /// `Modal`/`Drawer`'s `lock_scroll`, arriving through
+    /// [`DomScroll::set_scroll_locked`](rinch_core::dom::DomScroll::set_scroll_locked).
+    ///
+    /// A `Vec` rather than a flag or a count because it has to answer two
+    /// questions at once: *is* the page locked (non-empty), and *which* subtrees
+    /// are exempt — the dialog's own `overflow: auto` body still scrolls. It is
+    /// counted by construction: each open overlay pushes its own root and
+    /// removes one occurrence when it closes, so an inner modal closing leaves
+    /// the outer one's entry behind and the page stays locked.
+    ///
+    /// Read through [`NodeTree::scroll_locked_out`](crate::NodeTree::scroll_locked_out). Not a `HashSet`: the same
+    /// root can legitimately appear twice only through a double-lock bug, and a
+    /// `Vec` of at most a handful of entries is cheaper to scan than to hash.
+    pub scroll_lock_roots: Vec<RawNodeId>,
+    /// Subtrees a scroll lock must **not** reach, whatever
+    /// [`Self::scroll_lock_roots`] says (#474).
+    ///
+    /// A lock exempts its own overlay by naming its root, which works because an
+    /// overlay's scrollable parts are its descendants. A **body portal** breaks
+    /// that: the runtime's native `<select>` popup appends its option list to
+    /// `<body>` on purpose (`select_widget.rs` — so it reuses layout, paint,
+    /// theming, scrolling and hit testing), so a popup opened *inside* a locking
+    /// `Modal` is not a descendant of the modal's root and the lock refuses its
+    /// wheel and its thumb. `lock_scroll` defaults to `true`, so that reached
+    /// every app with a long `<select>` in a dialog.
+    ///
+    /// It is a **second list rather than another entry in the first** because
+    /// the first one is also the count: pushing the popup there would exempt it
+    /// and *take a lock*, freezing the page whenever any `<select>` was open.
+    ///
+    /// This list is the runtime's own, for a node it builds with the concrete
+    /// document in hand. A scroll container built through `RenderScope` /
+    /// `NodeHandle` — a component's, or an app's — says the same thing with
+    /// the `data-scroll-lock-exempt` attribute (#701), which
+    /// [`NodeTree::scroll_locked_out`](crate::NodeTree::scroll_locked_out) reads on the same walk and which needs
+    /// no release: it goes with its node. `ContextMenu` (`rinch-components`'
+    /// `context_menu.rs`) is the other body portal today and carries neither:
+    /// its dropdown declares no `overflow` and no `max-height`, so it is not a
+    /// scroll container. Give it either and it needs the attribute.
+    pub scroll_lock_exempt: Vec<RawNodeId>,
+    /// Nodes that have requested scroll-into-view (deferred until after layout).
+    pub scroll_into_view_requests: Vec<RawNodeId>,
+    /// Nodes that have requested a scroll to a fraction of their scroll
+    /// container's height, as `(node, fraction, margin)` (deferred until after
+    /// layout, applied after `scroll_into_view_requests`).
+    pub scroll_to_fraction_requests: Vec<(RawNodeId, f32, f32)>,
+    /// Scroll offsets clamped by the layout engine, pending event dispatch.
+    /// Layout must not mutate observable scroll state silently (#144), but it
+    /// also can't fire handlers mid-resolve (the facade holds the document
+    /// borrow), so `clamp_scroll_offsets` queues (node, clamped offset) pairs
+    /// here — coalesced per node, last value wins, since layout may resolve
+    /// more than once per frame — for the facade to drain after layout.
+    pub pending_scroll_clamps: Vec<(RawNodeId, f64)>,
+}
+
+impl ScrollState {
+    /// The state of a new document.
+    pub fn new() -> Self {
+        Self {
+            scroll_epoch: 0,
+            smooth_scroll_requests: Vec::new(),
+            scroll_lock_roots: Vec::new(),
+            scroll_lock_exempt: Vec::new(),
+            scroll_into_view_requests: Vec::new(),
+            scroll_to_fraction_requests: Vec::new(),
+            pending_scroll_clamps: Vec::new(),
+        }
+    }
+}
+
+impl Default for ScrollState {
+    fn default() -> Self {
+        Self::new()
+    }
+}

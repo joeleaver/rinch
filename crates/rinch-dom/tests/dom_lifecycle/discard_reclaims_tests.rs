@@ -272,9 +272,9 @@ fn a_discarded_hovered_and_focused_node_is_forgotten() {
     let body = doc.body();
     let panel = doc.create_element("div");
     doc.append_child(body, panel);
-    doc.tree.hovered_node = Some(panel.0);
-    doc.tree.focused_node = Some(panel.0);
+    doc.tree.interaction.hovered_node = Some(panel.0);
+    doc.tree.interaction.focused_node = Some(panel.0);
     doc.discard_node(panel);
-    assert_eq!(doc.tree.hovered_node, None);
-    assert_eq!(doc.tree.focused_node, None);
+    assert_eq!(doc.tree.interaction.hovered_node, None);
+    assert_eq!(doc.tree.interaction.focused_node, None);
 }

@@ -201,7 +201,7 @@ fn an_outline_in_an_evicted_paragraph_is_measured_without_its_glyphs() {
     let link = NodeId(id(&doc, "#a150"));
     doc.set_attribute(link, "style", "outline: 2px solid red; outline-offset: 1px");
     settle(&mut doc);
-    assert!(doc.tree.inline_outlines);
+    assert!(doc.tree.paint_features.inline_outlines);
     assert!(!resident(&doc, p), "measured without shaping it");
     let top = doc.tree.get(p).unwrap().layout.y as f64;
     scroll_to(&mut doc, top);

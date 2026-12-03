@@ -484,7 +484,7 @@ fn a_hidden_block_sibling_neither_splits_the_line_nor_mints_a_box() {
     doc.resolve_layout(VW, VH);
 
     assert_eq!(
-        doc.tree.anonymous_block_boxes.len(),
+        doc.tree.blocks.anonymous_block_boxes.len(),
         0,
         "a display:none child is no box at all — not block content, no \
          anonymous boxes (it minted two on main)"
@@ -545,7 +545,7 @@ fn a_hidden_absolute_child_is_no_box_before_it_is_out_of_flow() {
     doc.resolve_layout(VW, VH);
 
     assert!(
-        !doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        !doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "the hidden child was detached as NoBox, not collected as OutOfFlow — \
          the root is childless and needs no measure leaf"
     );
@@ -731,7 +731,7 @@ fn every_inline_role_kind_still_flows_and_is_marked() {
 // *removal* asks for no longer reaches the removed subtree, and routes 1 and 3 below
 // lost their route. The **whole-document** pass still iterates the slab and still
 // reaches it, and it is still what the first layout, a theme restyle and any bare
-// `tree.ifc_dirty = true` run. So those two fixtures now force it after the
+// `tree.ifc.ifc_dirty = true` run. So those two fixtures now force it after the
 // removal, and remain the witnesses; route 2 needs nothing, because a never-attached
 // subtree's first layout is a whole-document pass anyway. If the whole-document pass
 // ever stops walking detached subtrees too, this is the decision to make again.
@@ -746,7 +746,7 @@ fn every_inline_role_kind_still_flows_and_is_marked() {
 // connected route to either arm is known — #513's split is what closes it — so this is
 // how they keep a witness rather than a new route. Deleting these fixtures as obsolete is the
 // `ANCHOR-MISSING` failure mode; they are the witnesses, not decoration. A
-// reachability skip also has to seed `tree.anonymous_block_boxes` explicitly — a box
+// reachability skip also has to seed `tree.blocks.anonymous_block_boxes` explicitly — a box
 // is not in the element tree (#566), so a naive walk over `children` skips every one
 // and takes three unrelated fixtures with it.
 //
@@ -910,7 +910,7 @@ fn a_removed_subtree_still_stops_the_mark_and_the_walk_at_a_block() {
     // The **whole-document** structural pass, which still walks detached
     // subtrees; the scoped pass a removal now asks for does not (see the
     // section comment above on #628).
-    doc.tree.ifc_dirty = true;
+    doc.tree.ifc.ifc_dirty = true;
     // A changed viewport, or `resolve_layout` early-returns on `!layout_dirty`
     // and neither pass runs at all.
     doc.resolve_layout(VW - 7.0, VH);
@@ -1011,7 +1011,7 @@ fn a_detached_contents_wrapper_answers_transparent_inside_a_detached_inline() {
 
     doc.remove_child(body, container);
     // The whole-document pass, which still reaches a detached subtree (#628).
-    doc.tree.ifc_dirty = true;
+    doc.tree.ifc.ifc_dirty = true;
     doc.resolve_layout(VW - 7.0, VH);
     shape_the_detached_container(&mut doc, container);
 

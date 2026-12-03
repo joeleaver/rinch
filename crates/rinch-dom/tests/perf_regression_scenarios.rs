@@ -810,7 +810,7 @@ fn an_inline_flex_holding_a_text_leaf() {
 /// paint's fallback shaped the label on **every** frame (`shape_paint` 1 on an
 /// idle repaint). `Button`, `Badge`, `ActionIcon`, `Pagination` and `Center`
 /// are all `inline-flex`. The compute now keeps them
-/// (`NodeTree::atomic_leaf_layouts`), so this repaint shapes nothing — the
+/// (`AtomicInlineCaches::atomic_leaf_layouts`), so this repaint shapes nothing — the
 /// same frame as [`a_flex_item_text_leaf_is_not_reshaped_by_paint`] plus the
 /// paragraph around the chip. The fallback site keeps its coverage in
 /// [`a_text_leaf_with_no_cached_layout_is_shaped_by_paint`].
@@ -979,6 +979,7 @@ fn colour_transition_frames() -> (FrameStats, FrameStats, FrameStats) {
     let frame = |doc: &mut RinchDocument, ago_ms: f64| {
         for t in doc
             .tree
+            .animations
             .active_transitions
             .get_mut(&d.0)
             .into_iter()
@@ -2688,11 +2689,11 @@ fn a_removed_ifc_root_is_not_shaped_by_the_whole_document_pass() {
     let n = doc.tree.get(gone.0).unwrap();
     assert!(n.text_layout.is_none(), "the removed root keeps no layout");
     assert!(
-        !doc.tree.ifc_root_registry.contains(&gone.0),
+        !doc.tree.ifc.ifc_root_registry.contains(&gone.0),
         "the removed root is no longer registered"
     );
     assert!(
-        doc.tree.ifc_root_registry.contains(&p.0),
+        doc.tree.ifc.ifc_root_registry.contains(&p.0),
         "control: the attached root is"
     );
 }
@@ -3830,7 +3831,7 @@ fn icb_boxes_inside_a_scroller_are_visited_once_per_layout_and_once_per_scroll()
 
 /// A box that stops being ancestor-resolved — its static parent becomes
 /// positioned, so Taffy's own answer is right again — leaves
-/// `NodeTree::ancestor_absolutes` on the next layout and is looked at by no
+/// `OutOfFlowState::ancestor_absolutes` on the next layout and is looked at by no
 /// pass after it.
 #[test]
 fn a_box_that_stops_being_ancestor_resolved_leaves_the_passes() {

@@ -117,6 +117,7 @@ fn width_px(doc: &RinchDocument, node: NodeId) -> Option<f32> {
 
 fn running(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_transitions
         .get(&node.0)
         .map(|m| m.len())
@@ -147,7 +148,7 @@ fn mounted() -> (RinchDocument, NodeId, NodeId) {
     doc.set_attribute(holder, "class", "w--b");
     doc.append_child(body, holder);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(
         width_px(&doc, boxed),
@@ -292,7 +293,7 @@ fn a_deep_node_moved_out_under_its_parent_does_not_animate_either() {
     doc.set_attribute(holder, "class", "w--b");
     doc.append_child(body, holder);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(width_px(&doc, deep), Some(20.0), "precondition: 20px");
 
@@ -313,7 +314,7 @@ fn a_deep_node_moved_out_under_its_parent_does_not_animate_either() {
 
 /// A transition already in flight when the node is moved out is cancelled.
 ///
-/// `tick_transitions` walks `tree.active_transitions`, not the document, so one
+/// `tick_transitions` walks `tree.animations.active_transitions`, not the document, so one
 /// left behind goes on writing interpolated values into a node nobody can
 /// reach — and goes on doing so after the node comes back, reinstating the
 /// animation the flag reset removed.

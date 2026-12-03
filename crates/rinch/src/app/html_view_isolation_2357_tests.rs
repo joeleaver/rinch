@@ -251,7 +251,15 @@ fn a_keyboard_focused_link_in_the_document_shows_the_browsers_ring() {
 fn freeing_the_view_lowers_the_documents_isolated_count() {
     let app = mount(false);
     let host = node(&app, "host").id;
-    let count = || app.doc.as_ref().unwrap().borrow().tree.isolated_nodes;
+    let count = || {
+        app.doc
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tree
+            .counts
+            .isolated_nodes
+    };
     assert_eq!(count(), 1, "the view");
     app.doc
         .as_ref()

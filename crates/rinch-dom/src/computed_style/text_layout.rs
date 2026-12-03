@@ -372,7 +372,7 @@ impl ComputedStyle {
     /// offset is resolved from are the same (#2412). Asked by the cascade of
     /// a `display: inline` element that is relative before and after: a
     /// change keeps the IFC's lines and asks for the offsets to be resolved
-    /// again on them (`NodeTree::relative_offset_roots`).
+    /// again on them (`Invalidation::relative_offset_roots`).
     pub(crate) fn same_relative_insets(&self, other: &ComputedStyle) -> bool {
         use super::values::LengthPercentageAutoValue as L;
         let same = |a: L, b: L| match (a, b) {

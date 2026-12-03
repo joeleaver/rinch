@@ -238,7 +238,7 @@ fn transition_doc(from: &str, to: &str) -> (RinchDocument, NodeId) {
     let div = doc.create_element("div");
     doc.set_attribute(div, "class", "t");
     doc.append_child(body, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, div)
 }
@@ -249,6 +249,7 @@ fn check_transition(from: &str, to: &str, samples: &[(f64, [f64; 6])]) {
     doc.resolve_layout(800.0, 600.0);
     let t0 = doc
         .tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&TransitionProperty::Transform))
@@ -280,6 +281,7 @@ fn check_keyframes(from: &str, to: &str, samples: &[(f64, [f64; 6])]) {
     doc.resolve_layout(800.0, 600.0);
     let t0 = doc
         .tree
+        .animations
         .active_animations
         .get(&div.0)
         .and_then(|a| a.first())
@@ -1009,12 +1011,13 @@ fn a_transition_frame_takes_the_origin_z_and_the_backface() {
     let div = doc.create_element("div");
     doc.set_attribute(div, "class", "t");
     doc.append_child(body, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     doc.set_attribute(div, "class", "t on");
     doc.resolve_layout(800.0, 600.0);
     let t0 = doc
         .tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&TransitionProperty::Transform))

@@ -77,7 +77,7 @@ fn color_bbox(px: &[u8], rgb: (u8, u8, u8)) -> Option<(u32, u32, u32, u32)> {
 }
 
 fn anon_box_count(doc: &RinchDocument) -> usize {
-    doc.tree.anonymous_block_boxes.len()
+    doc.tree.blocks.anonymous_block_boxes.len()
 }
 
 fn height_of(doc: &RinchDocument, node: NodeId) -> f32 {
@@ -360,6 +360,7 @@ fn the_measure_child_carries_the_moved_context() {
     let container_taffy = doc.tree.get(container.0).unwrap().taffy_id.unwrap();
     let &leaf = doc
         .tree
+        .ifc
         .ifc_measure_leaves
         .get(&container.0)
         .expect("a text+absolute root gets a measure leaf");
@@ -515,7 +516,7 @@ fn a_runtime_position_toggle_reruns_ifc_setup() {
 
     assert_eq!(anon_box_count(&doc), 1, "precondition: mixed content");
     assert!(
-        !doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        !doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "precondition: no measure leaf while an in-flow block is present"
     );
     let h = height_of(&doc, container);
@@ -537,7 +538,7 @@ fn a_runtime_position_toggle_reruns_ifc_setup() {
         "the toggle must re-run IFC setup — the anonymous box is stale"
     );
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "the leaf decision must be re-made for the now-out-of-flow child"
     );
     let h = height_of(&doc, container);
@@ -561,7 +562,7 @@ fn a_runtime_position_toggle_reruns_ifc_setup() {
         "in flow again: mixed content again"
     );
     assert!(
-        !doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        !doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "the measure leaf is torn down when no out-of-flow child remains"
     );
     let h = height_of(&doc, container);
@@ -600,7 +601,7 @@ fn a_text_edit_updates_a_measure_child_container_height() {
     let h1 = height_of(&doc, container);
     assert!((h1 - 20.0).abs() < 2.0, "precondition: one line, got {h1}");
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "precondition: the measure leaf exists"
     );
 
@@ -657,7 +658,7 @@ fn a_late_inserted_absolute_child_is_attached_by_canonicalization() {
     );
     doc.resolve_layout(VW, VH);
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "precondition: the measure leaf exists"
     );
 
@@ -738,10 +739,10 @@ fn a_virtualized_text_plus_absolute_root_collapses_to_its_estimate() {
 
     // Mimic CeVirtualWindow exactly: the estimate plus its dirty markers.
     doc.tree.nodes[probe.0].estimated_height = Some(24.0);
-    doc.tree.style_dirty_nodes.push(probe.0);
-    doc.tree.layout_dirty = true;
-    doc.tree.ifc_dirty = true;
-    doc.tree.styles_dirty = true;
+    doc.tree.invalidation.style_dirty_nodes.push(probe.0);
+    doc.tree.invalidation.layout_dirty = true;
+    doc.tree.ifc.ifc_dirty = true;
+    doc.tree.invalidation.styles_dirty = true;
     doc.resolve_layout(VW, VH);
 
     let collapsed_h = height_of(&doc, probe);
@@ -781,7 +782,7 @@ fn the_predicate_reports_a_doctored_measure_child() {
     doc.resolve_layout(VW, VH);
     assert_eq!(doc.ifc_leaf_invariant_violations(), Vec::<u64>::new());
 
-    let &leaf = doc.tree.ifc_measure_leaves.get(&container.0).unwrap();
+    let &leaf = doc.tree.ifc.ifc_measure_leaves.get(&container.0).unwrap();
     let extra = doc.tree.taffy.new_leaf(Default::default()).unwrap();
     doc.tree.taffy.add_child(leaf, extra).unwrap();
     assert_eq!(
@@ -807,7 +808,7 @@ fn the_predicate_reports_a_doctored_measure_child() {
         "position: absolute; left: 5px; top: 5px; width: 10px; height: 10px",
     );
     doc2.resolve_layout(VW, VH);
-    let &leaf2 = doc2.tree.ifc_measure_leaves.get(&container2.0).unwrap();
+    let &leaf2 = doc2.tree.ifc.ifc_measure_leaves.get(&container2.0).unwrap();
     if let Some(ctx) = doc2.tree.taffy.get_node_context_mut(leaf2) {
         *ctx = NodeContext::Element;
     }
@@ -858,7 +859,7 @@ fn a_root_that_gains_an_absolute_child_hands_its_context_to_the_leaf() {
     doc.resolve_layout(VW, VH);
 
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "the measure leaf takes over"
     );
     assert!(
@@ -911,7 +912,7 @@ fn a_percentage_inline_block_recorrection_reaches_the_measure_child() {
     doc.resolve_layout(VW, VH);
 
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "precondition: the measure leaf exists"
     );
     let (.., ib_w, ib_h) = layout_of(&doc, ib);
@@ -1000,7 +1001,7 @@ fn an_absolutely_positioned_contents_wrapper_still_counts_as_block_content() {
          wrapped block between them, and the container is never newly rooted"
     );
     assert!(
-        !doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        !doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "no measure leaf: this container is not an IFC root"
     );
 }
@@ -1144,6 +1145,7 @@ fn a_contents_wrapped_absolute_grandchild_gets_the_measure_leaf() {
     let container_taffy = doc.tree.get(container.0).unwrap().taffy_id.unwrap();
     let &leaf = doc
         .tree
+        .ifc
         .ifc_measure_leaves
         .get(&container.0)
         .expect("a root whose attached children are all out-of-flow gets a measure leaf");
@@ -1321,7 +1323,7 @@ fn a_nested_transparent_wrapper_still_hands_its_absolute_box_to_taffy() {
 
     assert_eq!(doc.ifc_leaf_invariant_violations(), Vec::<u64>::new());
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "the container gets its measure leaf"
     );
     let (sx, sy, ..) = layout_of(&doc, shallow);
@@ -1427,7 +1429,7 @@ fn an_absolutely_positioned_nested_wrapper_still_hands_its_absolute_box_to_taffy
 
     assert_eq!(doc.ifc_leaf_invariant_violations(), Vec::<u64>::new());
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
         "the container gets its measure leaf"
     );
     assert_eq!(

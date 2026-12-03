@@ -232,10 +232,10 @@ fn t6_suppressed_insertion_sibling() {
     a.append_child(p, b0);
     a.append_child(body, p);
     settle(&mut a);
-    a.tree.suppress_inline_restyle = true;
+    a.tree.invalidation.suppress_inline_restyle = true;
     let n = el(&mut a, "div", "a");
     a.insert_before(p, n, b0);
-    a.tree.suppress_inline_restyle = false;
+    a.tree.invalidation.suppress_inline_restyle = false;
     settle(&mut a);
 
     let mut b = doc(css);
@@ -571,9 +571,9 @@ fn t20_unstyled_class_change_reaches_sibling() {
     a.append_child(body, p);
     settle(&mut a);
     // Re-insert x under suppression (unstyled), then change its class.
-    a.tree.suppress_inline_restyle = true;
+    a.tree.invalidation.suppress_inline_restyle = true;
     a.insert_before(p, x, b0);
-    a.tree.suppress_inline_restyle = false;
+    a.tree.invalidation.suppress_inline_restyle = false;
     a.set_attribute(x, "class", "z");
     settle(&mut a);
     let (b, _) = row(css, &["z", "b"]);
@@ -950,7 +950,13 @@ fn r14_row_displaced_in_its_insertion_frame_does_not_transition() {
     let a2 = el(&mut d, "li", "");
     d.insert_before(ul, a2, a1);
     settle(&mut d);
-    let trans: Vec<_> = d.tree.active_transitions.keys().copied().collect();
+    let trans: Vec<_> = d
+        .tree
+        .animations
+        .active_transitions
+        .keys()
+        .copied()
+        .collect();
     eprintln!(
         "r14 transitions on {:?} (a1={}, a2={}, first={}); a1 pad={:?}",
         trans, a1.0, a2.0, first.0, d.tree.nodes[a1.0].computed_style.padding_left
@@ -978,7 +984,13 @@ fn r14b_two_appends_last_child_transition() {
     let a2 = el(&mut d, "li", "");
     d.append_child(ul, a2);
     settle(&mut d);
-    let trans: Vec<_> = d.tree.active_transitions.keys().copied().collect();
+    let trans: Vec<_> = d
+        .tree
+        .animations
+        .active_transitions
+        .keys()
+        .copied()
+        .collect();
     eprintln!(
         "r14b transitions on {:?} (a1={}, a2={}, first={})",
         trans, a1.0, a2.0, first.0
@@ -1005,7 +1017,13 @@ fn r15_insert_under_snapshotted_ancestor_does_not_transition() {
     let c = el(&mut d, "div", "c");
     d.append_child(p, c);
     settle(&mut d);
-    let trans: Vec<_> = d.tree.active_transitions.keys().copied().collect();
+    let trans: Vec<_> = d
+        .tree
+        .animations
+        .active_transitions
+        .keys()
+        .copied()
+        .collect();
     assert!(
         !trans.contains(&c.0),
         "freshly inserted child transitioned: {trans:?}"

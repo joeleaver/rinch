@@ -249,7 +249,7 @@ fn registering_a_name_again_repaints_every_element_showing_it() {
         .get(&src)
         .is_some_and(|i| i.id() != first)));
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&img.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&img.0),
         "the sized element, whose box did not change, is repainted"
     );
     assert_eq!(box_of(&doc, natural), (2.0, 1.0), "re-laid out");
@@ -286,7 +286,7 @@ fn unregistering_a_name_on_screen_draws_no_picture() {
     assert_picture(&px, "before");
     assert_eq!(at(&px, 65, 15), [255, 0, 0], "the background draws it too");
 
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     assert!(unregister_rgba("t2740-gone"));
     assert!(
         settle(&mut doc, |d| d.tree.image_cache.shows_failure(&src)),
@@ -294,10 +294,10 @@ fn unregistering_a_name_on_screen_draws_no_picture() {
     );
     assert!(doc.tree.image_cache.get(&src).is_none());
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&bg.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&bg.0),
         "the background is repainted"
     );
-    assert!(doc.tree.paint_dirty_nodes.contains(&img.0));
+    assert!(doc.tree.damage.paint_dirty_nodes.contains(&img.0));
     let px = paint(&mut doc);
     for (x, y) in [(15, 15), (25, 25), (35, 25), (65, 15), (95, 25)] {
         let p = at(&px, x, y);

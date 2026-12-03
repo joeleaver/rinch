@@ -139,9 +139,9 @@ fn a_text_node_already_folded_into_an_ifc_does_not_regain_a_stale_leaf_box() {
     // "IFC structure unchanged" branch `resolve_layout_inner` takes on any
     // ordinary pass whose seeds this one stands in for being dropped or
     // never recorded.
-    doc.tree.ifc_seeds.clear();
-    doc.tree.ifc_dirty = false;
-    doc.tree.layout_dirty = true;
+    doc.tree.ifc.ifc_seeds.clear();
+    doc.tree.ifc.ifc_dirty = false;
+    doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(VW, VH);
 
     // `span` is reachable from the root again, so Taffy's block algorithm

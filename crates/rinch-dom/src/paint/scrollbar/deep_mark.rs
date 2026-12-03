@@ -202,7 +202,7 @@ mod tests {
         );
         assert_eq!(d.scroll_width(s), 300.0, "control: the walk is kept");
         let tree = &d.tree;
-        let mut state = tree.deep_overflow.state.borrow_mut();
+        let mut state = tree.out_of_flow.deep_overflow.state.borrow_mut();
         state.epoch += 1;
         let mut marker = Marker::new(tree, &mut state);
         assert_eq!(marker.climb(Some(p.0), None, false), Some(s.0));

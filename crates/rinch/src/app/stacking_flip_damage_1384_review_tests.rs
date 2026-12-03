@@ -723,7 +723,8 @@ fn t_an_opacity_transition_reversed_mid_run() {
     let _ = full_frame(&mut app);
     let start = |app: &RinchApp| {
         let d = app.doc.as_ref().unwrap().borrow();
-        d.tree.active_transitions[&p.node_id().0][&TransitionProperty::Opacity].start_time_ms
+        d.tree.animations.active_transitions[&p.node_id().0][&TransitionProperty::Opacity]
+            .start_time_ms
     };
     let tick = |app: &mut RinchApp, ms: f64| {
         {

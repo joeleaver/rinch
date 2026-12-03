@@ -1,0 +1,81 @@
+//! [`Interaction`], the `NodeTree::interaction` group of per-document state.
+
+use crate::node::RawNodeId;
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+/// Which nodes the user is interacting with: hover, focus, the keyboard editor,
+/// `:active`, and form-control selection state.
+///
+/// A field group of [`NodeTree`](crate::NodeTree), reached as `tree.interaction`.
+pub struct Interaction {
+    /// Currently hovered node ID (for CSS :hover).
+    pub hovered_node: Option<RawNodeId>,
+    /// Currently focused node ID (for CSS :focus).
+    pub focused_node: Option<RawNodeId>,
+    /// The container of the rich-text editor holding the keyboard, when one
+    /// does (issue #1126). Kept by the runtime's focus arbiter; an editor takes
+    /// no CSS `:focus`, so it is not [`Self::focused_node`]. What
+    /// `DomFocus::active_element` answers for it, so an overlay opened from
+    /// an editor remembers the editor as its opener.
+    pub keyboard_editor: Option<RawNodeId>,
+    /// Currently active (mouse-pressed) node ID (for CSS :active).
+    pub active_node: Option<RawNodeId>,
+    /// `<select>` elements whose own `value` attribute is currently the
+    /// *freshest* selection write — the one `resolve_selected_index`'s step 1
+    /// should answer from (issue #757).
+    ///
+    /// A `<select>`'s `value` attribute is rinch's own invention (HTML has no
+    /// such content attribute); the desktop popup's pick writes it
+    /// (`app/select_widget.rs`'s `commit_select`), and so does the `value:`
+    /// rsx prop. A live `<option selected>` write is the other way to move
+    /// the selection. Chrome and rinch-web have only the second mechanism, so
+    /// whichever happens most recently is "the" selection there; desktop used
+    /// to let the `value` attribute win unconditionally once present, which
+    /// meant a user's pick could never be overtaken by a later script write —
+    /// the opposite of every other browser-matched behaviour in this file.
+    ///
+    /// A select's id is inserted here by every live `value` attribute write
+    /// (`RinchDocument::set_attribute`) and removed by
+    /// `crate::select::set_option_selectedness` whenever one of ITS options'
+    /// selectedness is set to `true` through a **live** write — so the most
+    /// recent of the two kinds of write wins, matching a browser's single
+    /// "last write wins" model despite rinch tracking the two as separate
+    /// mechanisms. `crate::select::options_inserted` — which re-applies an
+    /// already-decided selectedness when a detached option (built with its
+    /// `selected` attribute already present, the common `rsx!` construction
+    /// order) is attached to its select — deliberately does **not** clear an
+    /// entry here: that call is materializing state decided earlier while
+    /// detached, not a new write, and must not let attachment order override
+    /// a `value:` prop set at the same time
+    /// (`select_value_attribute_wins_over_selected_attribute` in
+    /// `select_tests.rs` pins this half). Removed outright when the `value`
+    /// attribute is removed, and when the select node itself is freed.
+    pub select_value_fresh: HashSet<RawNodeId>,
+    /// The selection each text control had when it last lost the keyboard,
+    /// or the one stashed for its next focus — `(start, end, direction)` in
+    /// UTF-16 code units, written by the desktop runtime — so
+    /// `DomFocus::text_selection_range` answers for an unfocused control as
+    /// a browser does (issue #1678). Dropped with the node.
+    pub text_selections: HashMap<RawNodeId, (usize, usize, rinch_core::dom::SelectionDirection)>,
+}
+
+impl Interaction {
+    /// The state of a new document.
+    pub fn new() -> Self {
+        Self {
+            hovered_node: None,
+            focused_node: None,
+            keyboard_editor: None,
+            active_node: None,
+            select_value_fresh: HashSet::new(),
+            text_selections: HashMap::new(),
+        }
+    }
+}
+
+impl Default for Interaction {
+    fn default() -> Self {
+        Self::new()
+    }
+}

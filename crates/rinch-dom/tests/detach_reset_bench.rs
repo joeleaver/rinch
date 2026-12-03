@@ -67,7 +67,7 @@ fn built_list(rows: usize) -> (RinchDocument, Vec<rinch_core::dom::NodeId>) {
         doc.append_child(list, row);
         row_ids.push(row);
     }
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, row_ids)
 }

@@ -297,7 +297,7 @@ fn scrolling_away_after_ctrl_end_stays_away() {
         let doc = r.app.doc.as_ref().unwrap();
         let mut d = doc.borrow_mut();
         d.tree.nodes[r.editor].scroll_offset.1 = mid;
-        d.tree.dirty_nodes.insert(r.editor);
+        d.tree.invalidation.dirty_nodes.insert(r.editor);
     }
     frames(&mut r, 6);
     assert!(

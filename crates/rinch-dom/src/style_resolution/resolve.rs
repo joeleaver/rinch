@@ -134,7 +134,7 @@ impl RinchDocument {
         // roots (`invalidation.rs`).
         self.process_snapshots();
 
-        let roots = std::mem::take(&mut self.tree.style_roots);
+        let roots = std::mem::take(&mut self.tree.invalidation.style_roots);
 
         // Full tree walk when a whole-document restyle asked for one
         // (`full_style_walk`: a stylesheet, theme, device pixel ratio or
@@ -157,8 +157,8 @@ impl RinchDocument {
         // insertion restyle — which consumes its own root — left the list
         // empty with `styles_dirty` still set, so the next frame's resolve
         // visited every node in the document and cascaded none of them.
-        if self.tree.full_style_walk {
-            self.tree.full_style_walk = false;
+        if self.tree.invalidation.full_style_walk {
+            self.tree.invalidation.full_style_walk = false;
             self.tree.perf.bump(crate::perf::Counter::FullStyleWalks);
             let html_id = self.tree.html_id;
             // The one place the filter is zeroed outright: a rare
@@ -261,7 +261,7 @@ impl RinchDocument {
     pub(crate) fn mark_restyled_for_paint(&mut self, node_id: RawNodeId) {
         if let Some(node) = self.tree.nodes.get_mut(node_id) {
             node.dirty.insert(DirtyFlags::STYLE | DirtyFlags::PAINT);
-            self.tree.paint_dirty_nodes.push(node_id);
+            self.tree.damage.paint_dirty_nodes.push(node_id);
         }
     }
 
@@ -294,7 +294,7 @@ impl RinchDocument {
         // on. A sheet that restyles only elements elsewhere leaves this
         // subtree's cascade correct, and those wait for the next resolve.
         self.flush_stylist();
-        if self.tree.full_style_walk {
+        if self.tree.invalidation.full_style_walk {
             return false;
         }
         if self.depth_if_connected(node_id).is_none() {
@@ -887,8 +887,8 @@ impl RinchDocument {
             // kept beside it as `base_style`, for the transition diff and the
             // keyframes' underlying values. Two map lookups for every other
             // node, and nothing while no animation runs anywhere.
-            let samples = if self.tree.active_animations.is_empty()
-                && self.tree.active_transitions.is_empty()
+            let samples = if self.tree.animations.active_animations.is_empty()
+                && self.tree.animations.active_transitions.is_empty()
             {
                 None
             } else {
@@ -958,7 +958,7 @@ impl RinchDocument {
             }
 
             // Mark this node as needing Taffy sync (style was recomputed)
-            self.tree.style_dirty_nodes.push(node_id);
+            self.tree.invalidation.style_dirty_nodes.push(node_id);
 
             computed.clone()
         };
@@ -1031,7 +1031,7 @@ impl RinchDocument {
             // which fails on both passes without these two lines).
             self.tree
                 .seed_ifc(node_id, crate::ifc_scope::IfcSeed::Children);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
             if let Some(root) = self.tree.nodes[node_id].ifc_root {
                 self.invalidate_ifc_root(root);
             }
@@ -1110,6 +1110,6 @@ impl RinchDocument {
         }
         // A recascaded `rem` length is a Taffy style change; make sure the
         // relayout isn't skipped when nothing else marked layout dirty.
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 }

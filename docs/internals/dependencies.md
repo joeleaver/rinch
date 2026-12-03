@@ -162,7 +162,7 @@ Rinch is a lightweight cross-platform GUI library for Rust, built on rinch-dom, 
     hands parley each atomic inline's **baseline** (#663): `ifc::atomic_inline_baseline`, read
     when its detached compute is read back (`Node::atomic_baseline`) by walking the box's Taffy
     subtree to its last (an `inline-flex`/`inline-grid`: first) line, whose baseline the compute's
-    IFC and text-leaf measures record by content size (`NodeTree::atomic_line_baselines`); none
+    IFC and text-leaf measures record by content size (`AtomicInlineCaches::atomic_line_baselines`); none
     for a replaced element, a box with no line or `overflow` other than `visible`/`clip`. As
     Chrome 157 does, the last-line walk passes over an IFC with no content (the white space after
     a last block child, `EMPTY_IFC_BOX`: no line box, CSS 2.1 §9.4.2) and over a block

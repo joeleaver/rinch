@@ -123,6 +123,7 @@ fn age_transitions(doc: &mut RinchDocument, id: NodeId, ago_ms: f64) {
     let now = doc.animation_now_ms();
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&id.0)
         .expect("the class change should have started a transition")
@@ -137,6 +138,7 @@ fn age_animations(doc: &mut RinchDocument, id: NodeId, ago_ms: f64) {
     let now = doc.animation_now_ms();
     for a in doc
         .tree
+        .animations
         .active_animations
         .get_mut(&id.0)
         .expect("the element should be animating")
@@ -1204,7 +1206,7 @@ fn rv_i_full_restyle_mid_run() {
         "I after full restyle: now={now:?} px_now={} shaped={:?} active={}",
         exact(&px, now),
         shaped_colour(&doc, p),
-        doc.tree.active_transitions.contains_key(&p.0)
+        doc.tree.animations.active_transitions.contains_key(&p.0)
     );
     assert!(exact(&px, now) > 500, "painted == computed");
     let (px2, _) = frame(&mut doc);
@@ -1323,7 +1325,7 @@ fn damage_covers(case: &Case, label: &str) {
     age_transitions(&mut doc, target, MID);
     let (before, _) = frame(&mut doc);
     // consume dirty state as a paint would have
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     age_transitions(&mut doc, target, MID + 30_000.0);
     doc.tick_transitions();
     doc.tick_animations();
@@ -1435,7 +1437,7 @@ fn rv_o_colour_ends_before_background() {
         "O: blue={} build={} still_active={}",
         exact(&px, BLUE),
         st.get(Counter::ShapeIfcBuild),
-        doc.tree.active_transitions.contains_key(&s.0)
+        doc.tree.animations.active_transitions.contains_key(&s.0)
     );
     assert!(exact(&px, BLUE) > 200);
     assert_eq!(
@@ -1631,7 +1633,7 @@ fn rv_m8_damage_split_inline_end_frame() {
     let (mut doc, s) = SPLIT_INLINE.started();
     age_transitions(&mut doc, s, MID);
     let (before, _) = frame(&mut doc);
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     age_transitions(&mut doc, s, LONG * 2.0);
     doc.tick_transitions();
     doc.resolve_layout(VW, VH);

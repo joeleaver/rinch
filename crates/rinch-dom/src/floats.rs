@@ -32,8 +32,8 @@ use crate::node::RawNodeId;
 impl RinchDocument {
     /// Record a box the cascade just computed as floated.
     pub(crate) fn note_float(&mut self, id: RawNodeId) {
-        if !self.tree.floats.contains(&id) {
-            self.tree.floats.push(id);
+        if !self.tree.blocks.floats.contains(&id) {
+            self.tree.blocks.floats.push(id);
         }
     }
 
@@ -41,9 +41,9 @@ impl RinchDocument {
     /// it from every one that no longer must, and hide the blank runs beside
     /// floats. Run before each layout compute.
     pub(crate) fn sync_float_avoidance(&mut self) {
-        if self.tree.floats.is_empty()
-            && self.tree.float_avoiders.is_empty()
-            && self.tree.float_blank_runs.is_empty()
+        if self.tree.blocks.floats.is_empty()
+            && self.tree.blocks.float_avoiders.is_empty()
+            && self.tree.blocks.float_blank_runs.is_empty()
         {
             return;
         }
@@ -52,7 +52,7 @@ impl RinchDocument {
         // prune, so every id read from them is looked up checked (#2748): one
         // whose slot went to another node since names nothing.
         let nodes = &self.tree.nodes;
-        self.tree.floats.retain(|&id| {
+        self.tree.blocks.floats.retain(|&id| {
             nodes
                 .get(id)
                 .is_some_and(|n| n.computed_style.float.is_floated())
@@ -60,7 +60,7 @@ impl RinchDocument {
 
         let mut avoiders: Vec<RawNodeId> = Vec::new();
         let mut blank: Vec<RawNodeId> = Vec::new();
-        for &id in &self.tree.floats {
+        for &id in &self.tree.blocks.floats {
             let Some(t) = self.tree.nodes[id].taffy_id else {
                 continue;
             };
@@ -97,7 +97,7 @@ impl RinchDocument {
             }
         }
 
-        let old = std::mem::take(&mut self.tree.float_avoiders);
+        let old = std::mem::take(&mut self.tree.blocks.float_avoiders);
         for &k in old.iter().filter(|k| !avoiders.contains(k)) {
             // Back to the box's own: a `flow-root` keeps its containment.
             let own = match self.tree.nodes.get(k) {
@@ -109,16 +109,16 @@ impl RinchDocument {
         for &k in &avoiders {
             self.set_contain(k, taffy::Contain::PAINT);
         }
-        self.tree.float_avoiders = avoiders;
+        self.tree.blocks.float_avoiders = avoiders;
 
-        let old = std::mem::take(&mut self.tree.float_blank_runs);
+        let old = std::mem::take(&mut self.tree.blocks.float_blank_runs);
         for &a in old.iter().filter(|a| !blank.contains(a)) {
             self.set_display(a, taffy::Display::Block);
         }
         for &a in &blank {
             self.set_display(a, taffy::Display::None);
         }
-        self.tree.float_blank_runs = blank;
+        self.tree.blocks.float_blank_runs = blank;
     }
 
     /// Whether `id` is an anonymous block box around nothing but collapsible
@@ -148,7 +148,7 @@ impl RinchDocument {
             let mut st = old.clone();
             st.display = display;
             let _ = self.tree.taffy.set_style(t, st);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 
@@ -190,7 +190,7 @@ impl RinchDocument {
             let mut st = old.clone();
             st.contain = contain;
             let _ = self.tree.taffy.set_style(t, st);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 }

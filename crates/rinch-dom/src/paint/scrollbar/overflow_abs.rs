@@ -1,5 +1,5 @@
 //! The absolute boxes listed for a container from below its children (#770,
-//! `NodeTree::overflow_absolutes`): where each is placed, and the memo of
+//! `OutOfFlowState::overflow_absolutes`): where each is placed, and the memo of
 //! their extent.
 
 use super::measure::is_empty_box;
@@ -7,7 +7,7 @@ use crate::NodeTree;
 use crate::computed_style::PositionValue;
 use crate::node::RawNodeId;
 
-/// `NodeTree::overflow_absolutes`: every `absolute` box the layout read back
+/// `OutOfFlowState::overflow_absolutes`: every `absolute` box the layout read back
 /// (`listed`, #770), and a memo of them, each assigned to the scroll
 /// container whose range it is (`out_of_flow::overflow_scroller`) and
 /// measured in that container's border-box frame — filled by the first scroll
@@ -86,7 +86,7 @@ impl OverflowAbsState {
             (clip_x || clip_y) && crate::out_of_flow::is_scroll_container(body)
         });
         let mut sorted = true;
-        for &(abs_id, kind) in &tree.overflow_absolutes.listed {
+        for &(abs_id, kind) in &tree.out_of_flow.overflow_absolutes.listed {
             match place_listed(tree, abs_id, kind, body_scrolls) {
                 Placed::Nowhere => {}
                 Placed::Measured(scroller, x0, x1, y1) => match self.measured.last_mut() {

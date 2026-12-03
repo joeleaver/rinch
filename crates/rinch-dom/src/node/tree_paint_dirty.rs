@@ -30,7 +30,7 @@ impl NodeTree {
         crate::paint::raster_cache::invalidate(self);
         // The descendant walks the moves since the last paint made stale
         // (#2054), while the lists that name them are still here.
-        self.deep_overflow.before_paint_consumed(self);
+        self.out_of_flow.deep_overflow.before_paint_consumed(self);
         // The containers whose bars this paint may have moved, asked before
         // the painted boxes below are rewritten (`bar_watch_scrollers` reads
         // `prev_layout`), and their bars recorded after.
@@ -83,7 +83,7 @@ impl NodeTree {
         // screen were never drawn with — its ink and transform, and the
         // clipping and position the damage's clip chain reads (#909). O(n),
         // on a frame that has just restyled and repainted all n.
-        if self.whole_document_damaged {
+        if self.damage.whole_document_damaged {
             let painted: Vec<RawNodeId> = nodes
                 .iter()
                 .filter(|(_, n)| n.painted.is_some())
@@ -93,7 +93,7 @@ impl NodeTree {
                 let _ = refresh(nodes, id, false);
             }
         }
-        let mut dirty = std::mem::take(&mut self.paint_dirty_nodes);
+        let mut dirty = std::mem::take(&mut self.damage.paint_dirty_nodes);
         // Once per node, however many times it was pushed.
         dirty.sort_unstable();
         dirty.dedup();
@@ -140,8 +140,8 @@ impl NodeTree {
             crate::paint::take_span_line_visits(),
         );
         dirty.clear();
-        self.paint_dirty_nodes = dirty;
-        self.paint_dirty_removed_rects.clear();
+        self.damage.paint_dirty_nodes = dirty;
+        self.damage.paint_dirty_removed_rects.clear();
         // The bars as this paint drew them. A whole-document restyle may have
         // changed any box's (made it a scroll container, changed its
         // `scrollbar-width` or its palette) with none of them pushed, so every
@@ -149,8 +149,8 @@ impl NodeTree {
         // screen, since the damage takes a container with none for one that
         // painted none. O(n), on a frame that repainted all n.
         let mut record: Vec<RawNodeId> = watched;
-        if self.whole_document_damaged {
-            self.painted_bars.clear();
+        if self.damage.whole_document_damaged {
+            self.damage.painted_bars.clear();
             record.extend(
                 self.nodes
                     .iter()
@@ -161,14 +161,14 @@ impl NodeTree {
         for id in record {
             if self.nodes.get(id).is_some() {
                 let bars = crate::paint::scrollbar::scrollbars(self, id, 1.0);
-                self.painted_bars.insert(id, bars);
+                self.damage.painted_bars.insert(id, bars);
             } else {
-                self.painted_bars.remove(&id);
+                self.damage.painted_bars.remove(&id);
             }
         }
-        self.bar_check_parents.clear();
-        self.whole_document_damaged = false;
-        self.deep_overflow.after_paint_consumed();
+        self.damage.bar_check_parents.clear();
+        self.damage.whole_document_damaged = false;
+        self.out_of_flow.deep_overflow.after_paint_consumed();
     }
 
     /// Bring [`PaintedState::subtree_reach`] level with the paint that
@@ -185,7 +185,7 @@ impl NodeTree {
         let starts = dirty
             .iter()
             .map(|&id| self.nodes.get(id).and_then(|n| n.parent))
-            .chain(self.bar_check_parents.iter().map(|&p| Some(p)))
+            .chain(self.damage.bar_check_parents.iter().map(|&p| Some(p)))
             .collect::<Vec<_>>();
         let mut last = None;
         for start in starts {

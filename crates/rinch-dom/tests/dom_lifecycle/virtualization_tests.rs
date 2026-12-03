@@ -81,11 +81,11 @@ fn estimated_height_collapses_an_editor_paragraph() {
     // Mimic CeVirtualWindow::new exactly: set the estimate + dirty markers.
     for &b in &blocks[40..] {
         doc.tree.nodes[b].estimated_height = Some(24.0);
-        doc.tree.style_dirty_nodes.push(b);
+        doc.tree.invalidation.style_dirty_nodes.push(b);
     }
-    doc.tree.layout_dirty = true;
-    doc.tree.ifc_dirty = true;
-    doc.tree.styles_dirty = true;
+    doc.tree.invalidation.layout_dirty = true;
+    doc.tree.ifc.ifc_dirty = true;
+    doc.tree.invalidation.styles_dirty = true;
 
     doc.resolve_layout(400.0, 600.0);
 

@@ -22,17 +22,17 @@ impl RinchDocument {
         let id = self.tree.nodes.vacant_key();
         if tag == "title" {
             // An SVG element's tooltip text (#1646).
-            self.tree.title_sources += 1;
+            self.tree.counts.title_sources += 1;
         }
         if tag == "option" {
-            self.tree.option_elements += 1;
+            self.tree.counts.option_elements += 1;
         }
         if tag == "style" {
             // Its sheet follows it in and out of the document (#884).
             self.style_elements.push(id);
         }
         if tag == "textarea" {
-            self.tree.textarea_elements += 1;
+            self.tree.counts.textarea_elements += 1;
         }
         let mut node = Node::element(id, tag, self.tree.guard.clone());
         // Use CSS-standard defaults based on element type:

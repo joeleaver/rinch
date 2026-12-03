@@ -2227,6 +2227,7 @@ mod in_a_modal {
                 .unwrap()
                 .borrow()
                 .tree
+                .scroll
                 .scroll_lock_roots
                 .is_empty(),
             "precondition: the modal locked the page"
