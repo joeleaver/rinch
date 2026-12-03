@@ -34,6 +34,9 @@ pub mod font_defaults;
 pub mod for_loop;
 pub mod html_entities;
 pub mod image;
+/// Capturing one thread's `tracing` events in tests (`test-util`).
+#[cfg(any(test, feature = "test-util"))]
+pub mod log_capture;
 pub mod main_thread;
 pub mod match_dom;
 pub mod popup_placement;

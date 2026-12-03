@@ -12,74 +12,33 @@
 //! Own binary: the queue is one per process, so a host thread of another test
 //! here could drain the write first and log it outside this test's capture.
 
+use rinch_core::log_capture::capture_events;
 use rinch_core::{Scope, Signal, drain_main_callbacks, mark_host_thread};
-use std::sync::{Arc, Mutex};
-use tracing::field::{Field, Visit};
-use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
-
-/// Records the message of every event, for one thread (`set_default`).
-#[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<String>>>);
-
-struct Message<'a>(&'a mut String);
-
-impl Visit for Message<'_> {
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            *self.0 = format!("{value:?}");
-        }
-    }
-}
-
-impl Subscriber for Capture {
-    fn enabled(&self, _: &Metadata<'_>) -> bool {
-        true
-    }
-    fn new_span(&self, _: &Attributes<'_>) -> Id {
-        Id::from_u64(1)
-    }
-    fn record(&self, _: &Id, _: &Record<'_>) {}
-    fn record_follows_from(&self, _: &Id, _: &Id) {}
-    fn event(&self, event: &Event<'_>) {
-        let mut message = String::new();
-        event.record(&mut Message(&mut message));
-        self.0.lock().unwrap().push(message);
-    }
-    fn enter(&self, _: &Id) {}
-    fn exit(&self, _: &Id) {}
-}
-
-impl Capture {
-    fn messages(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+use tracing::Level;
 
 /// The issue's shape: a bare thread (no app) makes the signal, a worker sends
 /// to it, a host thread drains the write.
 #[test]
 fn a_send_to_a_signal_of_a_thread_that_hosts_no_app_says_so() {
-    let capture = Capture::default();
-    let seen = capture.clone();
-    let messages = std::thread::spawn(move || {
-        let _log = tracing::subscriber::set_default(seen.clone());
-        mark_host_thread();
-        // Kept alive until the end: the signal is never freed.
-        let (signal_tx, signal_rx) = std::sync::mpsc::channel();
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let bare = std::thread::spawn(move || {
-            let signal: Signal<u32> = Signal::new(0);
-            signal_tx.send(signal).unwrap();
-            done_rx.recv().unwrap();
-            signal.get()
-        });
-        let signal = signal_rx.recv().unwrap();
-        std::thread::spawn(move || signal.send(7)).join().unwrap();
-        drain_main_callbacks();
-        done_tx.send(()).unwrap();
-        assert_eq!(bare.join().unwrap(), 0, "the write is dropped, as before");
-        seen.messages()
+    let messages = std::thread::spawn(|| {
+        capture_events(Level::TRACE, || {
+            mark_host_thread();
+            // Kept alive until the end: the signal is never freed.
+            let (signal_tx, signal_rx) = std::sync::mpsc::channel();
+            let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+            let bare = std::thread::spawn(move || {
+                let signal: Signal<u32> = Signal::new(0);
+                signal_tx.send(signal).unwrap();
+                done_rx.recv().unwrap();
+                signal.get()
+            });
+            let signal = signal_rx.recv().unwrap();
+            std::thread::spawn(move || signal.send(7)).join().unwrap();
+            drain_main_callbacks();
+            done_tx.send(()).unwrap();
+            assert_eq!(bare.join().unwrap(), 0, "the write is dropped, as before");
+        })
+        .1
     })
     .join()
     .unwrap();
@@ -109,15 +68,12 @@ fn a_send_to_a_signal_of_a_thread_that_hosts_no_app_says_so() {
 /// warning.
 #[test]
 fn a_write_to_a_freed_signal_keeps_the_freed_signal_warning() {
-    let capture = Capture::default();
-    let messages = {
-        let _log = tracing::subscriber::set_default(capture.clone());
+    let ((), messages) = capture_events(Level::TRACE, || {
         let scope = Scope::new();
         let signal: Signal<u32> = scope.run(|| Signal::new(0));
         scope.dispose();
         signal.set(1);
-        capture.messages()
-    };
+    });
     assert_eq!(messages.len(), 1, "{messages:?}");
     let m = &messages[0];
     assert!(
@@ -141,13 +97,12 @@ fn a_direct_write_to_another_host_threads_signal_advises_send() {
         signal.get()
     });
     let signal = signal_rx.recv().unwrap();
-    let capture = Capture::default();
-    let seen = capture.clone();
     let messages = std::thread::spawn(move || {
-        let _log = tracing::subscriber::set_default(seen.clone());
-        mark_host_thread();
-        signal.set(5);
-        seen.messages()
+        capture_events(Level::TRACE, || {
+            mark_host_thread();
+            signal.set(5);
+        })
+        .1
     })
     .join()
     .unwrap();

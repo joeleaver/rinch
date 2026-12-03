@@ -550,6 +550,20 @@ connection is open and through its TIME_WAIT (60 s, when the client closed first
 `SO_REUSEADDR`, which Rust's `TcpListener` sets. The job did not record which process held 47812.
 The "Check the echo ports" step prints the range and fails if a port is inside it.
 
+## Asserting a log line in a test
+
+Capture `tracing` events with `rinch_core::log_capture::capture_events` (the `test-util`
+feature), never with `tracing::subscriber::with_default` or `set_default`. `tracing` caches each
+callsite's interest for the whole process, and while one dispatcher is alive it asks the
+registering thread's default: a test thread with no subscriber that reaches the callsite first
+caches `never`, and the capturing thread's event is skipped. That lost `rinch-ws`'s prune line on
+`develop` (run 47205478751; locally 6 of 3,000 runs), even with `rebuild_interest_cache` inside
+the capture. `capture_events` installs one global subscriber per test binary that answers
+"sometimes" and keeps each thread's events in a thread-local buffer, so no thread can turn a
+callsite off. A binary that uses it must not also install a scoped or other global subscriber;
+the module docs (`crates/rinch-core/src/log_capture.rs`) say why. Matters more as test programs
+merge, since more tests then share a process.
+
 ## Retargets and other trigger traps
 
 `ci.yml`, `docs.yml` and `perf.yml` run on `pull_request` events into `develop` (`ci.yml` and
