@@ -16,23 +16,24 @@ outside the package takes (`scan`) and fails when one is not declared
 (`Workspace.audit`), so a new reader cannot quietly go unselected.
 
 Some paths change what every package builds with, and select the whole
-workspace (`ALL_PATHS`). Others are this machinery itself, and add a small
-canary package so that a PR changing the job still runs tests through it
-(`CANARY_PATHS`). Anything else that no package owns or names (the book, the
-workflows of other tiers, top-level Markdown) selects nothing, and the job
-says so and passes: the full suite still runs on the landing, on `develop`.
+workspace (`ALL_PATHS`). Others are this machinery itself, and add small
+canary packages, one in each integration shard, so that a PR changing the job
+still runs tests through every shard (`CANARY_PATHS`). Anything else that no
+package owns or names (the book, the workflows of other tiers, top-level
+Markdown) selects nothing, and the job says so and passes: the full suite still runs on the landing, on `develop`.
 
 Usage:
   changed_crates.py --base REV --head REV --shard SHARD [--metadata FILE]
 
-SHARD is `unit`, `integration-a-m` or `integration-n-z`, the targets the
+SHARD is `unit`, `integration-1` or `integration-2`, the targets the
 matching `test-changed` job runs (the landing tier's `test (…)` shards split
-the same way). It writes, to `$GITHUB_OUTPUT` when set and to stdout:
+the same way; the integration shards split by package, `integration_shards.py`).
+It writes, to `$GITHUB_OUTPUT` when set and to stdout:
 
   run=true|false        whether there is anything to run
   commands<<EOF ...     one cargo command per line (arguments only), each
                         naming only target kinds that some selected package
-                        has: cargo fails a `--lib`, `--doc` or `--test GLOB`
+                        has: cargo fails a `--lib`, `--doc` or `--test '*'`
                         that matches no target of any selected package
 
 and explains the selection in `$GITHUB_STEP_SUMMARY` when set.
@@ -43,13 +44,15 @@ Self-test: `.github/scripts/test_changed_crates.py` (the job runs it first).
 """
 
 import argparse
-import fnmatch
 import json
 import os
 import posixpath
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import integration_shards  # noqa: E402
 
 # A change here changes what every package is built with or tested against:
 # the lockfile, the workspace manifest (dependency versions, profiles,
@@ -70,19 +73,20 @@ ALL_PATHS = (
 )
 
 # The job, its script and any other action it runs. A PR that changes them
-# gets the canary's tests too, so the run shows the job still builds and runs
-# tests.
+# gets the canaries' tests too, so the run shows each shard still builds and
+# runs tests: rinch-core is in `integration-1` (`integration_shards.py`),
+# rinch-words in `integration-2`, and both have unit tests. Each runs in
+# about a second.
 CANARY_PATHS = (
     ".github/workflows/ci.yml",
     ".github/scripts/changed_crates.py",
     ".github/scripts/test_changed_crates.py",
+    ".github/scripts/integration_shards.py",
     ".github/actions/",
 )
-CANARY = "rinch-core"
+CANARIES = ("rinch-core", "rinch-words")
 
-SHARDS = ("unit", "integration-a-m", "integration-n-z")
-# cargo matches `--test GLOB` with `glob::Pattern`; fnmatch agrees on these.
-TEST_GLOBS = {"integration-a-m": "[a-m]*", "integration-n-z": "[!a-m]*"}
+SHARDS = ("unit",) + integration_shards.SHARDS
 
 LIB_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -162,7 +166,7 @@ class Workspace:
         A package declares them in its `Cargo.toml`, per source file:
 
             [package.metadata.ci.reads]
-            "tests/data_attr_ratchet.rs" = ["crates/"]
+            "tests/it/data_attr_ratchet.rs" = ["crates/"]
 
         The values are repository-relative files or directories (a trailing
         `/` is optional). `audit` checks the declarations against the sources;
@@ -411,9 +415,12 @@ def select(paths, ws, readers):
         reasons.insert(0, f"changed: {', '.join(sorted(direct))}; with every package that "
                           f"depends on them, {len(selected)} package(s)")
     selected |= alone
-    if any(matches_prefix(p, CANARY_PATHS) for p in paths) and CANARY not in selected:
-        selected.add(CANARY)
-        reasons.append(f"{CANARY}: the canary, since this PR changes the test-changed job's own files")
+    if any(matches_prefix(p, CANARY_PATHS) for p in paths):
+        for canary in CANARIES:
+            if canary not in selected:
+                selected.add(canary)
+                reasons.append(f"{canary}: a canary, since this PR changes the test-changed "
+                               f"job's own files")
     return selected, reasons
 
 
@@ -447,10 +454,9 @@ def commands(selected, ws, shard):
         if has(lambda t: "example" in t["kind"]):
             lines.append(f"build {pkgs} --examples")
         return lines
-    glob = TEST_GLOBS[shard]
-    if has(lambda t: "test" in t["kind"] and fnmatch.fnmatchcase(t["name"], glob)):
-        return [f"test {pkgs} --test '{glob}'"]
-    return []
+    # By package, not by target name (`integration_shards.py`).
+    line = integration_shards.command(ws.packages, shard, selected)
+    return [line] if line else []
 
 
 def write_outputs(lines, run):

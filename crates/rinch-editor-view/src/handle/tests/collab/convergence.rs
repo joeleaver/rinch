@@ -429,4 +429,4 @@ fn late_joiner_adopts_current_content_via_snapshot() {
 // one-way partitioning: keeping `record_local` Ok and broadcasting while
 // every receive fails was the dangerous silent half. (Inbound stays
 // *attempted*: an update that makes the document rebuildable again clears
-// the poison — pinned at the session level in tests/poison.rs.)
+// the poison — pinned at the session level in tests/it/poison.rs.)

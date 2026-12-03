@@ -323,7 +323,7 @@ clock is set. In an app `now()` is `Instant::now()`, so the shell's
 the wall clock on purpose: touch and long-press timing (shell, Android), WM
 and OS drag waits, host wake scheduling, and perf timings. Pins:
 `rinch/tests/ui_clock_2842.rs`, `blink::tests::the_phase_follows_the_virtual_clock_2842`,
-`rinch-editor-view/tests/history_time_940.rs`, `rinch-components/tests/select_keyboard_434.rs`,
+`rinch-editor-view/tests/it/history_time_940.rs`, `rinch-components/tests/select_keyboard_434.rs`,
 `canvas::wheel_tests::the_gesture_clock_follows_the_virtual_clock_2842`.
 
 ### A cleared timer wakes nothing (#2832)
