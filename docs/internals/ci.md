@@ -1,6 +1,6 @@
 # CI: develop, landing and promotion
 
-Read this page when your task touches: GitHub Actions workflows, which checks a pull request gets, merging, a red `develop`, promoting to `main`, an urgent fix, retargeting a stacked PR.
+Read this page when your task touches: GitHub Actions workflows, which checks a pull request gets, merging, a red `develop`, promoting to `main`, an urgent fix, retargeting a stacked PR, adding an integration test (one program per crate).
 
 ## The model
 
@@ -9,8 +9,8 @@ full suite. Three tiers of checks:
 
 | Tier | Runs on | Checks (exact names) |
 |---|---|---|
-| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` (and into `main`) | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-a-m)`, `test-changed (integration-n-z)`, `docs (rustdoc)` |
-| **Landing** (`landing.yml`, `docs.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-a-m)`, `test (integration-n-z)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)` |
+| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` (and into `main`) | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `docs (rustdoc)` |
+| **Landing** (`landing.yml`, `docs.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)` |
 | **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` also on a pull request into `main` | `test-gpu (lavapipe)`, `instruction-counts` (and its `comment`) |
 
 A push to `develop` also runs the per-PR lints again, on the merged commit; that run is what
@@ -21,10 +21,10 @@ visual tests (`visual-tests.yml`) are dispatch-only. The docs deploy runs on a p
 **Required checks.**
 
 - **`develop`** requires the per-PR tier: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`,
-  `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-a-m)`,
-  `test-changed (integration-n-z)`, `docs (rustdoc)`.
-- **`main`** requires the landing tier and the lints: `test (unit)`, `test (integration-a-m)`,
-  `test (integration-n-z)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`,
+  `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`,
+  `test-changed (integration-2)`, `docs (rustdoc)`.
+- **`main`** requires the landing tier and the lints: `test (unit)`, `test (integration-1)`,
+  `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`,
   `docs (full)`, `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
   `check-macos`. All of them run on the push to `develop` and attach to that commit, so the
   promotion push of that commit satisfies them (next section). `main` must not require a pull
@@ -134,8 +134,8 @@ the landing run of its merge tests it with everything before it.
 
 `test-changed (…)` runs, on a pull request, the tests of the packages its diff touches, in the
 landing tier's first three shards (`unit`: lib, bin and doc tests and the examples' build;
-`integration-a-m` and `integration-n-z`: integration tests by the first letter of their target
-name). `.github/scripts/changed_crates.py` selects them from GitHub's merge commit against its
+`integration-1` and `integration-2`: integration tests by package, "The `test` shards" below).
+`.github/scripts/changed_crates.py` selects them from GitHub's merge commit against its
 first parent (`HEAD^1`, the base tip):
 
 - a changed file belongs to the workspace member whose directory holds it (the deepest one);
@@ -151,8 +151,9 @@ first parent (`HEAD^1`, the base tip):
   (`--workspace`, as the landing shards). Those change what every package is built with or
   tested against: the compiler, the dependencies' code, the system libraries and the fonts the
   text tests measure with. A canary would show only that the job still runs;
-- a change to `ci.yml`, the selection script or any other composite action adds `rinch-core`, a
-  canary package, so a PR that edits how the job runs proves it still runs tests.
+- a change to `ci.yml`, the selection scripts or any other composite action adds two canary
+  packages, `rinch-core` (in `integration-1`) and `rinch-words` (in `integration-2`), so a PR
+  that edits how the job runs proves every shard still runs tests.
 
 **Reads outside a package are declared.** A source that reads a file outside its own package
 (another crate's fixture or font, a shared test table, a ratchet that scans every crate, a test
@@ -180,9 +181,11 @@ library name the loader must refuse) is marked on its line, or the comment line 
 (`test_changed_crates.py`) proves each shape fails undeclared.
 
 Each shard turns the selection into cargo commands: `test -p … --lib --bins` and `test -p …
---doc` and `build -p … --examples` for `unit`, `test -p … --test '[a-m]*'` (or `'[!a-m]*'`) for
-the integration shards, each only when some selected package has such a target (cargo fails a
-`--lib` or `--test` that matches nothing). With nothing to run, the job says so in its summary
+--doc` and `build -p … --examples` for `unit`, `test -p … --test '*'` for an integration shard,
+naming the selected packages with integration tests that belong to that shard plus every
+selected package without any (for their features, as the landing shards keep them), each only
+when some selected package has such a target (cargo fails a `--lib` or `--test` that matches
+nothing). A selection of the whole workspace runs the landing shards' own commands. With nothing to run, the job says so in its summary
 and passes, and its setup steps are skipped (steps, never the job). The script's self-test
 (`test_changed_crates.py`) runs first, so a PR that breaks the selection is red.
 
@@ -345,13 +348,59 @@ edits it runs every package's tests in `test-changed`.
 ## The `test` shards
 
 The five `test (…)` shards together run exactly what the single `test` job ran
-before. The first three select `--workspace` and differ only in targets, so
-cargo unifies features as `cargo test --workspace` always did (a test alive only
-because some example turns its feature on stays alive). **Do not shard by
-package** (`-p`, `--exclude`): that changes the unification and kills such tests
-silently. The integration shards split by the first letter of the target name,
-`[a-m]*` and its exact complement `[!a-m]*`, so a new test file lands in exactly
-one of them whatever it is called. The explicit feature sets are split in two:
+before. The three that run `--workspace` tests (`unit`, `integration-1`, `integration-2`) keep
+cargo's feature unification as close to `cargo test --workspace`'s as plain cargo allows (a
+test alive only because some example turns its feature on stays alive).
+
+**The integration shards split by package, not by program name.** A crate's integration tests
+are one program, `tests/it/main.rs` (below), so every crate's program has the same name and a
+name glob can no longer split them. Until 2026-12-03 the shards were `integration-a-m` and
+`integration-n-z`, by the first letter of the program's name. Now
+`.github/scripts/integration_shards.py` names the packages of `integration-1` (`rinch-core`,
+`rinch-dom`, `rinch-rtc`); every other package's integration tests run in `integration-2`, so a
+new crate lands there by itself. The script fails when the list names a package that is no
+longer a member with integration tests. Each landing command is `cargo test --workspace
+--exclude <the other shard's test packages> --test '*'`, printed by the script
+(`integration_shards.py integration-1`).
+
+*Balance.* Summed per package over landing runs 47182099864, 47190331161 and 47197790609 (the
+time from each program's `Running` line to the next): rinch-rtc 263 s, rinch-dom 188 s,
+rinch-editor-core 184 s, rinch-editor-view 98 s, rinch-editor-collab 71 s, rinch 32 s, ui-zoo
+12 s, everything else under 10 s together. So `integration-1` has about 451 s of tests and
+`integration-2` about 406 s; the old shards had about 370 s and 485 s. The three rinch-editor
+crates stay in one shard (next paragraph). Rebalance from the same kind of numbers when the
+one-program change has landed, since one program runs its tests in parallel where many ran one
+after another.
+
+*Feature unification.* `--exclude` keeps every package without integration tests selected in
+both shards, so the examples that turn features on in the libraries (`rinch/gpu`,
+`rinch/clipboard`, `rinch/debug`, `rinch-rtc/media`, …) still do. What a shard loses is what
+the OTHER shard's test packages contribute by being selected: their default features and their
+dev-dependencies' features. `cargo tree -e normal,build,dev -f '{p} [{f}]'` of each command
+against `--workspace`'s (2026-12-03) differs, among the packages each shard builds, only in:
+
+- `integration-1` (rinch-core, rinch-dom, rinch-rtc and their dependencies): `rinch-words`
+  without `cost-counters` (rinch-editor-collab's dev-dependency turns it on; only
+  rinch-words' and rinch-editor-core's own code reads it, and both run in `integration-2`),
+  `wgpu` without `counters` (rinch's dev-dependency; only rinch reads the internal counters),
+  `syn` without `visit-mut`, and `idna`'s `default` marker (its features are all on);
+- `integration-2`: `rinch-dom`'s `default` marker (its default features, `software-renderer`
+  and `color-management`, are on through rinch) and `rand` without `small_rng` (rinch-rtc's
+  dev-dependencies).
+
+None of them gates a test or changes what a test sees. The test lists agree exactly: the two
+old commands' `-- --list` and the two new commands' list the same 7,804 tests in 516 programs, as
+`(program, test)` pairs (on develop at `aed613d3a`). A new dev-dependency feature that another
+package's test relies on by luck is the risk this split adds: a build error, or, silently, a
+`cfg`'d test that compiles out (only a `--list` count shows it). Name the combination in a `feature-gated` line, as for any
+feature a test needs, or keep the packages in one shard as the rinch-editor crates are
+(rinch-editor-collab's dev-dependency turns on the `cost-counters` a rinch-editor-core test
+needs).
+
+The `test-changed` jobs use the same assignment: each runs the selected packages of its shard,
+with `-p` (see "Tests of what changed").
+
+The explicit feature sets are split in two:
 `feature-gated` runs `rinch`'s own sets, which share most of their build, and
 `feature-gated-2` runs the other crates' (`rinch-editor-core`, `rinch-editor-view`,
 `rinch-rtc` with VP8, `rinch-dom`'s embed build). Until 2026-12-01 they were one
@@ -414,6 +463,29 @@ cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tes
 `VK_ICD_FILENAMES` out to run them on the host's own GPU. Not in the job:
 `a_later_window_presents_with_the_shared_device`, which opens a window, and
 `gpu_hover_probe`, a timing printout.
+
+## One integration-test program per crate
+
+A crate's integration tests are **one program**, `tests/it/main.rs`. Every top-level
+`tests/*.rs` (and `tests/<dir>/main.rs`) is a test executable of its own that statically links
+the whole dependency tree, 68 to 300 MB each, so one edit to a low-level crate relinked hundreds
+of nearly identical programs: tens of GB of build directory per worktree and much of the
+machine's CPU.
+
+- **A new test goes in as a module of `tests/it/`**, with a `mod` line in `main.rs` (or in the
+  area's `mod.rs`), never as a new top-level file under `tests/`. A file no `mod` line reaches is
+  skipped by cargo without a word; the crate's `every_file_is_a_module` guard fails on it.
+- **A separate program only when a test truly needs its own process** (process-wide state it
+  cannot scope to a document or a test, environment variables it sets, `std::process::exit`, a
+  custom `#[global_allocator]`, a single-instance event loop or GPU singleton,
+  `harness = false`). Such a file stays top-level and starts with a header line saying why:
+  `//! **A program of its own**: <the reason>`. "CI names it with `--test`" is not a reason: CI
+  runs a module with `--test it -- <module path>::`.
+- A feature-gated test module is gated on its `mod` line (`#[cfg(feature = "…")] mod x;`).
+- Modules of one program run in parallel threads of one process: a module may not assume it is
+  alone in its process (rinch-dom's section below lists what is shared).
+
+The CI shards do not depend on program names ("The `test` shards").
 
 ## rinch-web's test programs
 
@@ -502,9 +574,9 @@ The link is most of a small program's compile (`-Ztime-passes`: 0.78 s of `selec
 rebuilds its whole program (about 5 s incremental for the trial's 39, against 1.5 s for its own
 program before).
 
-**The integration shards.** The programs' names decide their shard (`[a-m]*` or `[!a-m]*`,
-"The `test` shards" above). Before the merge, rinch-dom's programs took about 193 s of
-`integration-a-m`'s run and 199 s of `integration-n-z`'s (run 46807209365), whose runs were 559 s
+**The integration shards.** The programs' names decided their shard then (`[a-m]*` or
+`[!a-m]*`); since 2026-12-03 the shards split by package ("The `test` shards" above).
+Before the merge, rinch-dom's programs took about 193 s of `integration-a-m`'s run and 199 s of `integration-n-z`'s (run 46807209365), whose runs were 559 s
 and 763 s: `n-z` was the longer by about three minutes already, from other crates' programs
 (`rv6_collab_freeze`, `review_1422`, rinch-editor's `table_*`). Scaling the local times above by
 CI's, the merge takes about 70 s off `a-m` and 40 s off `n-z`. A split at `[a-q]*` would bring
@@ -549,6 +621,27 @@ loopback `connect()`s got an even port, and a listener's bind to such a port fai
 connection is open and through its TIME_WAIT (60 s, when the client closed first), even with
 `SO_REUSEADDR`, which Rust's `TcpListener` sets. The job did not record which process held 47812.
 The "Check the echo ports" step prints the range and fails if a port is inside it.
+
+## Asserting a log line in a test
+
+Capture `tracing` events with `rinch_core::log_capture::capture_events` (the `test-util`
+feature), never with `tracing::subscriber::with_default` or `set_default`. `tracing` caches each
+callsite's interest for the whole process, and while one dispatcher is alive it asks the
+registering thread's default: a test thread with no subscriber that reaches the callsite first
+caches `never`, and the capturing thread's event is skipped. That lost `rinch-ws`'s prune line on
+`develop` (run 47205478751; locally 15 of 9,000 runs, in three runs of 3,000), even with
+`rebuild_interest_cache` inside the capture.
+
+`capture_events` relies on one global subscriber per test binary that answers "sometimes" and
+keeps each thread's events in a thread-local buffer. **Invoke `rinch_core::install_log_capture!();`
+once in every test binary that captures** (at the top of the integration test file, or in the
+library's test module). It sets that subscriber in a constructor (the `ctor` crate) **before
+`main`**, before any test thread can reach a callsite. Setting it lazily, on the first capture, is
+not enough: a registration that computed `never` against the no-op default just before can store
+it just after. Without the macro, `capture_events` panics and names it, so a binary that forgets
+fails at once rather than flaking. A binary that uses it must not also install a scoped or other
+global subscriber; the module docs (`crates/rinch-core/src/log_capture.rs`) say why. Matters more
+as test programs merge, since more tests then share a process.
 
 ## Retargets and other trigger traps
 

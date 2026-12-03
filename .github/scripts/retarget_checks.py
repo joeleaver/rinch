@@ -50,14 +50,14 @@ REQUIRED = {
     "develop": {
         **{name: "ci" for name in LINTS},
         "test-changed (unit)": "ci",
-        "test-changed (integration-a-m)": "ci",
-        "test-changed (integration-n-z)": "ci",
+        "test-changed (integration-1)": "ci",
+        "test-changed (integration-2)": "ci",
         "docs (rustdoc)": "docs",
     },
     "main": {
         "test (unit)": "landing",
-        "test (integration-a-m)": "landing",
-        "test (integration-n-z)": "landing",
+        "test (integration-1)": "landing",
+        "test (integration-2)": "landing",
         "test (feature-gated)": "landing",
         "test (feature-gated-2)": "landing",
         "test-wasm": "landing",
