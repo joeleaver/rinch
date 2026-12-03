@@ -6,7 +6,8 @@
 //! every picture it had shown, decoded. These tests page through pictures and
 //! pin that the cache stays bounded and the old pictures are freed, and that
 //! a picture some node still uses (detached but alive, `display: none`, a
-//! background) is kept.
+//! background), one the app put there itself, and one a view toggled away
+//! and back used at the sweep before, are kept.
 //!
 //! Every source here is unique to its test, and each document has a loader of
 //! its own, so no other test's document can hold one of these pictures.
@@ -21,7 +22,7 @@ use rinch_dom::image_cache::{
     DecodedImage, SWEEP_FLOOR_BYTES, SWEEP_FLOOR_ENTRIES, shared_store_has_slot,
 };
 use rinch_dom::perf::Counter;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 /// A loader answering `<prefix>:<w>x<h>:<n>` with `w` x `h` decoded pixels,
@@ -46,6 +47,26 @@ fn new_doc() -> RinchDocument {
     doc.tree.image_loader = Some(sized_loader());
     doc.load_css("html, body { margin: 0; } img { display: block; }");
     doc
+}
+
+/// [`new_doc`] whose loader also records every source it is asked for.
+fn recording_doc() -> (RinchDocument, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let inner = sized_loader();
+    let log = asked.clone();
+    let mut doc = new_doc();
+    doc.tree.image_loader = Some(Arc::new(move |src: &str| {
+        log.lock().unwrap().push(src.to_string());
+        inner.load(src)
+    }));
+    (doc, asked)
+}
+
+/// The most entries (or bytes) a cache holds whose sweeps each need `n`
+/// (the pictures in use), with sweeps brought on by growth `floor` or `2 n`:
+/// `2 T + 3 n` (`image_cache::retention`'s module docs).
+fn bound(floor: usize, n: usize) -> usize {
+    2 * floor.max(2 * n) + 3 * n
 }
 
 /// Lay out until no load is outstanding for the sources the page names.
@@ -88,8 +109,8 @@ fn weak(doc: &RinchDocument, src: &str) -> Weak<DecodedImage> {
 }
 
 /// Twelve small pictures a page, thirty pages, each page discarded for the
-/// next: the cache holds no more than the floor, or twice what a sweep kept,
-/// plus one page, and the first page's pictures are freed. Without the sweep
+/// next: the cache holds no more than the bound the pictures in use set
+/// (164 entries), and the first page's pictures are freed. Without the sweep
 /// it held all 360.
 #[test]
 fn paging_through_pictures_keeps_the_entries_bounded_and_frees_the_old() {
@@ -110,11 +131,11 @@ fn paging_through_pictures_keeps_the_entries_bounded_and_frees_the_old() {
         most = most.max(doc.tree.image_cache.entry_count());
     }
     assert!(
-        most <= SWEEP_FLOOR_ENTRIES + 12,
+        most <= bound(SWEEP_FLOOR_ENTRIES, 12),
         "the cache held {most} entries at most; 12 are in use"
     );
-    assert!(doc.tree.image_cache.sweeps() > 0);
-    assert!(doc.tree.image_cache.evictions() >= 12 * 20);
+    assert!(doc.tree.image_cache.sweeps() > 1);
+    assert!(doc.tree.image_cache.evictions() >= 12 * 10);
     assert!(
         first.iter().all(|w| w.upgrade().is_none()),
         "the first page's pictures are freed"
@@ -127,15 +148,16 @@ fn paging_through_pictures_keeps_the_entries_bounded_and_frees_the_old() {
     );
 }
 
-/// Large pictures (2 MiB each, 8 MiB a page): the bytes rule sweeps well
-/// before the entry floor is reached.
+/// Large pictures (2 MiB each, 8 MiB a page), thirty pages (240 MiB): the
+/// bytes rule sweeps well before the entry floor is reached, and the cache
+/// holds no more than the bound (88 MiB).
 #[test]
 fn paging_through_large_pictures_keeps_the_bytes_bounded() {
     let mut doc = new_doc();
     let mut previous: Option<NodeId> = None;
     let page_bytes = 4 * 1024 * 512 * 4;
     let mut most = 0;
-    for p in 0..20 {
+    for p in 0..30 {
         if let Some(old) = previous.take() {
             doc.discard_node(old);
         }
@@ -145,10 +167,10 @@ fn paging_through_large_pictures_keeps_the_bytes_bounded() {
         most = most.max(doc.tree.image_cache.decoded_bytes());
     }
     assert!(
-        most <= SWEEP_FLOOR_BYTES + page_bytes,
+        most <= bound(SWEEP_FLOOR_BYTES, page_bytes),
         "the cache held {most} bytes at most"
     );
-    assert!(doc.tree.image_cache.sweeps() > 0);
+    assert!(doc.tree.image_cache.sweeps() > 1);
 }
 
 /// A picture some node still uses is kept through the sweeps: an `<img>`
@@ -197,7 +219,7 @@ fn a_used_picture_is_kept_and_a_dropped_one_loads_again() {
     doc.discard_node(first);
 
     let mut previous: Option<NodeId> = None;
-    for p in 0..12 {
+    for p in 0..24 {
         if let Some(old) = previous.take() {
             doc.discard_node(old);
         }
@@ -205,7 +227,7 @@ fn a_used_picture_is_kept_and_a_dropped_one_loads_again() {
         previous = Some(page(&mut doc, &names));
         settle(&mut doc, &names);
     }
-    assert!(doc.tree.image_cache.sweeps() > 0, "the churn swept");
+    assert!(doc.tree.image_cache.sweeps() > 1, "the churn swept");
     for (src, weak) in &kept {
         let now = doc.tree.image_cache.get_shared(src).expect("still cached");
         assert!(
@@ -275,7 +297,7 @@ fn reading_messages_with_data_url_pictures_lets_their_keys_go() {
     doc.append_child(body, pane);
     let mut first: Vec<String> = Vec::new();
     let mut most = 0;
-    for m in 0..40u32 {
+    for m in 0..100u32 {
         let pictures: Vec<String> = (0..3).map(|i| data_url(160, 120, m * 3 + i)).collect();
         assert!(pictures[0].len() > 50_000, "a large key");
         let html: String = pictures
@@ -301,8 +323,8 @@ fn reading_messages_with_data_url_pictures_lets_their_keys_go() {
         most = most.max(doc.tree.image_cache.entry_count());
     }
     assert!(
-        most <= SWEEP_FLOOR_ENTRIES + 3,
-        "held {most} entries at most"
+        most <= bound(SWEEP_FLOOR_ENTRIES, 3),
+        "held {most} entries at most of 300"
     );
     for src in &first {
         assert!(
@@ -311,4 +333,98 @@ fn reading_messages_with_data_url_pictures_lets_their_keys_go() {
         );
         assert!(!shared_store_has_slot(src), "the store's key is gone");
     }
+}
+
+/// Pictures the app put in the cache itself (`insert_decoded`), for sources
+/// no loader answers: a hundred thumbnails, shown ten at a time as a `for`
+/// would, each ten discarded for the next, while other pictures load and the
+/// cache is swept. Every thumbnail is there whenever it is shown again, and
+/// the loader is never asked for one: dropped, it would have come back as a
+/// broken image.
+#[test]
+fn a_picture_the_app_put_in_the_cache_is_never_dropped() {
+    let (mut doc, asked) = recording_doc();
+    let thumbs: Vec<String> = (0..100).map(|i| format!("thumb-2026:{i}")).collect();
+    for src in &thumbs {
+        doc.tree
+            .image_cache
+            .insert_decoded(src.clone(), DecodedImage::new(vec![90; 4 * 4 * 4], 4, 4));
+    }
+    let mut previous: Option<NodeId> = None;
+    for step in 0..60 {
+        if let Some(old) = previous.take() {
+            doc.discard_node(old);
+        }
+        let shown = &thumbs[(step % 10) * 10..(step % 10) * 10 + 10];
+        let loaded = srcs("ret-pinned", "4x4", step, 12);
+        let names: Vec<String> = shown.iter().chain(&loaded).cloned().collect();
+        previous = Some(page(&mut doc, &names));
+        for src in shown {
+            assert!(
+                doc.tree.image_cache.get(src).is_some(),
+                "{src} is in the cache when shown again (step {step})"
+            );
+        }
+        settle(&mut doc, &names);
+    }
+    assert!(doc.tree.image_cache.sweeps() > 1, "the cache was swept");
+    assert!(doc.tree.image_cache.evictions() > 0, "and let go of some");
+    let asked = asked.lock().unwrap();
+    assert!(
+        !asked.iter().any(|s| s.starts_with("thumb-2026:")),
+        "the loader was asked for a thumbnail: {asked:?}"
+    );
+}
+
+/// A view toggled away and back (its nodes discarded, then made again, as an
+/// `if` does) while one sweep runs finds its pictures still cached, and asks
+/// the loader for none of them: the sweep that first finds an entry unused
+/// only marks it idle. Away through a second sweep, they are dropped.
+#[test]
+fn a_view_toggled_away_and_back_keeps_its_pictures_through_one_sweep() {
+    let (mut doc, asked) = recording_doc();
+    let view = srcs("ret-grace", "4x4", 0, 8);
+    let shown = page(&mut doc, &view);
+    settle(&mut doc, &view);
+    let first: Vec<Weak<DecodedImage>> = view.iter().map(|s| weak(&doc, s)).collect();
+    doc.discard_node(shown);
+
+    // Other pictures load, past one sweep and short of a second.
+    let sweeps = doc.tree.image_cache.sweeps();
+    let mut p = 1;
+    while doc.tree.image_cache.sweeps() == sweeps {
+        let names = srcs("ret-grace", "4x4", p, 12);
+        let other = page(&mut doc, &names);
+        settle(&mut doc, &names);
+        doc.discard_node(other);
+        p += 1;
+    }
+    assert_eq!(doc.tree.image_cache.sweeps(), sweeps + 1);
+
+    // Back: the very pictures it had, with no load asked for.
+    let asked_before = asked.lock().unwrap().len();
+    let back = page(&mut doc, &view);
+    for (src, was) in view.iter().zip(&first) {
+        let now = doc.tree.image_cache.get_shared(src).expect("still cached");
+        assert!(Arc::ptr_eq(now, &was.upgrade().expect("alive")), "{src}");
+    }
+    doc.resolve_layout(800.0, 600.0);
+    let asked_after: Vec<String> = asked.lock().unwrap()[asked_before..].to_vec();
+    assert!(
+        !asked_after.iter().any(|s| view.contains(s)),
+        "a picture of the view was loaded again: {asked_after:?}"
+    );
+
+    // Away through two sweeps: dropped and freed.
+    doc.discard_node(back);
+    let sweeps = doc.tree.image_cache.sweeps();
+    while doc.tree.image_cache.sweeps() < sweeps + 2 {
+        let names = srcs("ret-grace", "4x4", p, 12);
+        let other = page(&mut doc, &names);
+        settle(&mut doc, &names);
+        doc.discard_node(other);
+        p += 1;
+    }
+    assert!(view.iter().all(|s| !doc.tree.image_cache.contains(s)));
+    assert!(first.iter().all(|w| w.upgrade().is_none()));
 }

@@ -20,9 +20,22 @@ pub(super) enum ImageState {
     Failed(String),
 }
 
+/// One source's entry in an [`ImageCache`]: its state, and what the sweep
+/// that lets go of unused pictures ([`super::retention`]) needs to know of it.
+pub(super) struct Entry {
+    pub(super) state: ImageState,
+    /// Put there by the app ([`ImageCache::insert_decoded`],
+    /// [`ImageCache::insert_shared`]): no loader is known to answer the
+    /// source, so the entry is never swept.
+    pub(super) pinned: bool,
+    /// No node used the source at the last sweep, which kept the entry for
+    /// one more: the next sweep drops it if still no node uses it.
+    pub(super) idle: bool,
+}
+
 /// Cache of loaded images, keyed by source string (file path or URL).
 pub struct ImageCache {
-    pub(super) entries: HashMap<String, ImageState>,
+    pub(super) entries: HashMap<String, Entry>,
     /// The document this cache belongs to (`0`: none, as for a cache made on
     /// its own), whose entry in [`LIVE_DOCUMENTS`] records each source the
     /// cache comes to hold, so that [`reload_image`] reaches it.
@@ -87,7 +100,13 @@ impl ImageCache {
 
     /// Record `src` in `state`. Every entry is made here, so that a source
     /// new to the cache is noted in [`LIVE_DOCUMENTS`] for [`reload_image`].
+    /// An entry replaced stays pinned if it was, and is no longer idle.
     fn put(&mut self, src: String, state: ImageState) {
+        self.put_entry(src, state, false);
+    }
+
+    /// [`Self::put`], pinning the entry when `pin` is set.
+    fn put_entry(&mut self, src: String, state: ImageState, pin: bool) {
         if self.doc_key != 0 && !src.starts_with("data:") && !self.entries.contains_key(&src) {
             let mut live = LIVE_DOCUMENTS.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(held) = live.get_mut(&self.doc_key)
@@ -97,8 +116,21 @@ impl ImageCache {
             }
         }
         self.retention.note_put(&state);
-        if let Some(old) = self.entries.insert(src, state) {
-            self.retention.note_dropped(&old);
+        match self.entries.entry(src) {
+            std::collections::hash_map::Entry::Occupied(mut held) => {
+                let held = held.get_mut();
+                self.retention.note_dropped(&held.state);
+                held.state = state;
+                held.pinned |= pin;
+                held.idle = false;
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(Entry {
+                    state,
+                    pinned: pin,
+                    idle: false,
+                });
+            }
         }
     }
 
@@ -110,7 +142,7 @@ impl ImageCache {
     /// [`Self::get`] as the shared handle the cache holds: the same `Arc` in
     /// every document showing `src` through the same loader (#2757).
     pub fn get_shared(&self, src: &str) -> Option<&Arc<DecodedImage>> {
-        match self.entries.get(src) {
+        match self.entries.get(src).map(|e| &e.state) {
             Some(ImageState::Decoded(img)) => Some(img),
             _ => None,
         }
@@ -129,7 +161,10 @@ impl ImageCache {
     /// Whether loading or decoding `src` failed (and nothing has asked for it
     /// again since).
     pub fn is_failed(&self, src: &str) -> bool {
-        matches!(self.entries.get(src), Some(ImageState::Failed(_)))
+        matches!(
+            self.entries.get(src).map(|e| &e.state),
+            Some(ImageState::Failed(_))
+        )
     }
 
     /// Whether `src` has no picture because its load failed, including while
@@ -161,7 +196,7 @@ impl ImageCache {
     /// ([`request_image_load`]): the source counts as in flight until that
     /// load's answer is drained.
     pub fn begin_reload(&mut self, src: &str) -> bool {
-        match self.entries.get_mut(src) {
+        match self.entries.get_mut(src).map(|e| &mut e.state) {
             Some(state @ ImageState::Failed(_)) => {
                 *state = ImageState::Loading { reload: false };
                 self.retrying_failed.insert(src.to_string());
@@ -200,8 +235,22 @@ impl ImageCache {
     }
 
     /// Insert a decoded image into the cache.
+    ///
+    /// The app's own picture: the cache keeps it for the document's life,
+    /// used or not, since no loader may know the source (the sweep that lets
+    /// go of unused pictures, [`super::retention`], passes it by). A load the
+    /// document later takes in for the source replaces the pixels and keeps
+    /// it so.
     pub fn insert_decoded(&mut self, src: String, image: DecodedImage) {
         self.insert_shared(src, Arc::new(image));
+    }
+
+    /// A picture the document can get again from its source (a `data:` URL
+    /// decoded in place, a `register_rgba` picture resolved in place): put in
+    /// the cache as a load's answer is, so the sweep may drop it once no node
+    /// uses it.
+    pub(crate) fn insert_reloadable(&mut self, src: String, image: Arc<DecodedImage>) {
+        self.put(src, ImageState::Decoded(image));
     }
 
     /// Take the picture another document shows for `src` (through the loader
@@ -235,8 +284,9 @@ impl ImageCache {
     }
 
     /// [`Self::insert_decoded`] for a picture another document may hold too.
+    /// Kept for the document's life, as that is.
     pub fn insert_shared(&mut self, src: String, image: Arc<DecodedImage>) {
-        self.put(src, ImageState::Decoded(image));
+        self.put_entry(src, ImageState::Decoded(image), true);
     }
 
     /// Mark a source as failed.
@@ -251,7 +301,7 @@ impl ImageCache {
     /// before this frame's layout.
     pub(crate) fn take_resolved(&mut self, src: &str, answer: Result<Arc<DecodedImage>, String>) {
         match answer {
-            Ok(image) => self.insert_shared(src.to_string(), image),
+            Ok(image) => self.insert_reloadable(src.to_string(), image),
             Err(error) => {
                 tracing::warn!("Image load failed for {src}: {error}");
                 self.newly_failed.push(src.to_string());
@@ -275,7 +325,8 @@ impl ImageCache {
         for item in pending {
             // A reload was asked for while this load was in flight: its answer
             // predates whatever changed, so it is dropped and asked for again.
-            if let Some(ImageState::Loading { reload }) = self.entries.get_mut(&item.src)
+            if let Some(ImageState::Loading { reload }) =
+                self.entries.get_mut(&item.src).map(|e| &mut e.state)
                 && *reload
             {
                 *reload = false;
@@ -305,8 +356,10 @@ impl ImageCache {
                     // A reload of a picture that is on screen keeps it there,
                     // unless the picture was taken away: a `register_rgba`
                     // name unregistered draws nothing, not a stale picture.
-                    if !matches!(self.entries.get(&item.src), Some(ImageState::Decoded(_)))
-                        || rinch_core::image::is_unregistered_rgba(&item.src)
+                    if !matches!(
+                        self.entries.get(&item.src).map(|e| &e.state),
+                        Some(ImageState::Decoded(_))
+                    ) || rinch_core::image::is_unregistered_rgba(&item.src)
                     {
                         self.newly_failed.push(item.src.clone());
                         self.put(item.src, ImageState::Failed(e));

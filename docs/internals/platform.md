@@ -729,26 +729,36 @@ every source a **live slab node** uses (`sources_used_by`: the `src` attribute a
 `ComputedStyle::paint_image_urls`, the background layers' and `mask-image`'s
 `url()`s; attached or not, so a node taken out with `remove` and kept, or a
 `display: none` one, keeps its picture), and `ImageCache::sweep` drops every entry
-not marked, `Decoded` and `Failed` alike, `data:` URLs too. Never dropped: a
-`Loading` entry, a source in `reloading`, `retrying_failed`, `retries` or
-`newly_failed` (an answer is owed to it or its placeholder and `error` event are
-still to come; dropped, its answer would land as a fresh entry and a failure would
-skip `onerror`). It runs only when `Retention::due`: the cache holds more than
-`max(SWEEP_FLOOR_ENTRIES (64), 2 x entries the last sweep kept)` entries or more
-than `max(SWEEP_FLOOR_BYTES (32 MiB), 2 x bytes it kept)` decoded bytes. Only a new
-entry moves either, so a frame that loads nothing pays one comparison, and each
-walk is paid for by at least as many new entries or bytes as the last sweep kept.
+not marked now **nor at the sweep before**, `Decoded` and `Failed` alike, `data:`
+URLs too. The first sweep to find an entry unused sets its `Entry::idle` and keeps
+it (a grace period of one sweep: a view an `if` toggles away and back does not
+reload). Never dropped: a **pinned** entry (put by the app through the public
+`insert_decoded`/`insert_shared`: no loader may answer its source, so dropped it
+would come back as a broken image; the document's own in-place decodes, a `data:`
+URL and a resolved `register_rgba` picture, go through the crate-private
+`insert_reloadable` and are not pinned), a `Loading` entry, a source in
+`reloading`, `retrying_failed`, `retries` or `newly_failed` (an answer is owed to
+it or its placeholder and `error` event are still to come; dropped, its answer would
+land as a fresh entry and a failure would skip `onerror`). It runs only when
+`Retention::due`: the cache has grown since the last sweep by more than
+`T = max(SWEEP_FLOOR_ENTRIES (64), 2 x the entries that sweep needed)` (used, in
+flight or pinned, not idle) or by more than `max(SWEEP_FLOOR_BYTES (32 MiB), 2 x
+their bytes)`. Only a new entry moves either, so a frame that loads nothing pays
+one comparison, and each walk is paid for by at least the floor in new entries or
+bytes. A sweep keeps the `N` it needs plus the idle entries (at most `T + N`), so
+the cache holds at most `2T + 3N`. Growth is measured from what was needed, not
+from what was kept: measured from the kept count, idle entries included, each sweep
+could keep more than the last, without bound.
 `ImageCache` keeps `decoded_bytes` up to date in `put`/`clear` (`Retention::note_*`).
 After the drop (the document's `Arc`s are gone), `forget_held` removes the sources
 from the document's `LIVE_DOCUMENTS` set and `bury_released` drops the store's dead
 slots for them, so neither grows per page. A source used again loads again: an
-`<img src>` write asks, and the cascade notes a `url()` it does not find in the
-cache (`note_background_image`). Mark and sweep was chosen over per-source reference
+`<img src>` write asks (a `data:` URL is decoded again from its key), and the
+cascade notes a `url()` it does not find in the cache (`note_background_image`).
+Mark and sweep was chosen over per-source reference
 counts, which every `src` write, style swap, discard and re-insert would have to keep
 exact; the sweep reads what paint reads. Counted by `image_cache_sweeps` and
-`image_cache_evictions` (0 on every baseline frame). An app that seeds the cache
-itself (`insert_decoded`) for a source no node names yet can see it dropped once the
-cache passes the floor; an element naming it then asks the loader. Pins:
+`image_cache_evictions` (0 on every baseline frame). Pins:
 `rinch-dom/tests/images_and_svg/image_cache_retention_tests.rs`. Slots are
 always dropped after the store's lock is released (`bury_dead`): a slot holds a
 loader, app code. On wasm32 the purge also drops a queued load nobody waits for any

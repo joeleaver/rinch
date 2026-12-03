@@ -10,17 +10,35 @@
 //!
 //! **Mark and sweep, amortized.** [`NodeTree::release_unused_images`] runs at
 //! each layout, after the cascade has noted this frame's image URLs and
-//! their loads have started. It does nothing unless the cache has grown past
-//! what the last sweep kept ([`Retention::due`]): more than twice the entries
-//! or twice the decoded bytes it kept, and more than a floor of
-//! [`SWEEP_FLOOR_ENTRIES`] entries or [`SWEEP_FLOOR_BYTES`] bytes. Only an
-//! entry added to the cache moves it towards that, so a frame that loads
-//! nothing pays one comparison, and each sweep's walk over the node slab is
-//! paid for by at least as many new entries (or bytes) as the sweep before it
-//! kept. Then it marks every source a live slab node uses
-//! ([`sources_used_by`]) and drops every entry no node uses, but never one a
-//! load is in flight for (see [`ImageCache::sweep`]). The document holds no
-//! more than about twice the pictures its elements use, or the floor.
+//! their loads have started. It does nothing unless the cache has grown
+//! enough since the last sweep ([`Retention::due`]): by more than
+//! [`SWEEP_FLOOR_ENTRIES`] entries and twice the entries the last sweep
+//! *needed* (used, in flight or pinned), or by more than [`SWEEP_FLOOR_BYTES`]
+//! and twice the decoded bytes those held. Only an entry added to the cache
+//! moves it towards that, so a frame that loads nothing pays one comparison,
+//! and each sweep's walk over the node slab is paid for by at least the floor
+//! in new entries (or bytes). Then it marks every source a live slab node uses
+//! ([`sources_used_by`]) and drops the entries no node uses, but never one a
+//! load is in flight for, one the app put there itself, or one that was still
+//! used at the sweep before (see [`ImageCache::sweep`]).
+//!
+//! **A grace period of one sweep.** An entry is dropped only when no node used
+//! it at this sweep *and* at the one before: the first sweep to find it
+//! unused marks it idle and keeps it. So a view toggled away and back (an
+//! `if`, a tab, a collapsed panel, all of which discard their nodes) finds its
+//! pictures still there unless the cache took in at least the floor's worth
+//! of others meanwhile, rather than reloading them and drawing empty boxes
+//! until they land.
+//!
+//! **The bound.** With `N` the entries a sweep needs and `T` =
+//! `max(SWEEP_FLOOR_ENTRIES, 2 N)` the growth that brings on the next sweep,
+//! a sweep keeps the `N` it needs and the idle entries, which are those that
+//! came in or went out of use since the sweep before: at most `T + N` more.
+//! So the cache holds at most `2 T + 3 N` entries, and the same of decoded
+//! bytes with [`SWEEP_FLOOR_BYTES`]: a bound set by what the document uses,
+//! not by how much it has shown. Basing `T` on what a sweep kept, idle
+//! entries included, would let each sweep keep more than the last, without
+//! bound.
 //!
 //! Reference counting per source was the alternative: a count on every
 //! `src` write, every cascade's style swap, every node discarded, kept exact
@@ -34,14 +52,22 @@
 //! stays. A `display: none` element is in the slab too, and keeps its
 //! `src` and its computed style's URLs.
 //!
+//! **Pinned.** A picture the app put in the cache itself
+//! ([`ImageCache::insert_decoded`], [`ImageCache::insert_shared`]) is never
+//! dropped: nothing says a loader can answer its source, so dropped it would
+//! come back as a broken image. It stays for the document's life, as every
+//! entry did before. What the document decodes in place (a `data:` URL, a
+//! `register_rgba` picture) is not pinned: its source gives it again.
+//!
 //! **Freed:** the dropped `Arc<DecodedImage>` was the document's hold on the
 //! shared store's picture (#2757); when no other document holds it the
 //! pixels are freed, and the store's dead slot for the source is dropped
 //! with it ([`bury_released`]), as is the source in the document's
 //! `LIVE_DOCUMENTS` entry ([`forget_held`]), so neither grows with pages
 //! either. A source used again after its entry was dropped loads again, as a
-//! first use does: an `<img src>` written asks for it, and the cascade notes a
-//! `url()` it does not find in the cache.
+//! first use does: an `<img src>` written asks for it (a `data:` URL is
+//! decoded again from its key), and the cascade notes a `url()` it does not
+//! find in the cache.
 
 use super::*;
 use crate::node::{Node, NodeTree};
@@ -60,10 +86,16 @@ pub const SWEEP_FLOOR_BYTES: usize = 32 << 20;
 pub(super) struct Retention {
     /// The pixel bytes of the decoded entries (`DecodedImage::data`).
     held_bytes: usize,
-    /// The entries the last sweep kept (`0` before the first).
+    /// The entries the last sweep kept, idle ones included (`0` before the
+    /// first): what the cache's growth is measured from.
     kept_entries: usize,
     /// The decoded bytes the last sweep kept.
     kept_bytes: usize,
+    /// The entries the last sweep needed: used, in flight or pinned (not the
+    /// idle ones it kept for their grace period).
+    needed_entries: usize,
+    /// The decoded bytes those held.
+    needed_bytes: usize,
     /// Sweeps run.
     sweeps: u64,
     /// Entries dropped by them.
@@ -86,13 +118,16 @@ impl Retention {
         self.held_bytes = 0;
         self.kept_entries = 0;
         self.kept_bytes = 0;
+        self.needed_entries = 0;
+        self.needed_bytes = 0;
     }
 
     /// Whether a cache of `entries` entries has grown enough since the last
-    /// sweep for another to pay for its walk.
+    /// sweep for another to pay for its walk (see the module docs' bound).
     fn due(&self, entries: usize) -> bool {
-        entries > SWEEP_FLOOR_ENTRIES.max(2 * self.kept_entries)
-            || self.held_bytes > SWEEP_FLOOR_BYTES.max(2 * self.kept_bytes)
+        entries.saturating_sub(self.kept_entries) > SWEEP_FLOOR_ENTRIES.max(2 * self.needed_entries)
+            || self.held_bytes.saturating_sub(self.kept_bytes)
+                > SWEEP_FLOOR_BYTES.max(2 * self.needed_bytes)
     }
 }
 
@@ -133,10 +168,13 @@ impl ImageCache {
         self.retention.due(self.entries.len())
     }
 
-    /// Drop every entry whose source `in_use` says no node uses, and return
-    /// how many were dropped.
+    /// Drop every entry whose source `in_use` says no node uses now or at
+    /// the last sweep, and return how many were dropped. An entry unused now
+    /// but used then (or new since) is marked idle and kept for one more
+    /// sweep (the module docs' grace period).
     ///
-    /// Never dropped, used or not, is an entry a load's answer is still owed
+    /// Never dropped, used or not, is an entry the app put there itself
+    /// (`pinned`: no loader may know its source), or one a load's answer is still owed
     /// to or acted on: one `Loading` (a first load, or a failed source's
     /// reload), a picture whose reload is out (`reloading`), a failure being
     /// retried (`retrying_failed`), a source whose retry the document has not
@@ -158,21 +196,33 @@ impl ImageCache {
             ..
         } = self;
         let mut released = Vec::new();
-        entries.retain(|src, state| {
-            let keep = in_use(src)
-                || matches!(state, ImageState::Loading { .. })
+        let (mut needed_entries, mut needed_bytes) = (0, 0);
+        entries.retain(|src, entry| {
+            let needed = entry.pinned
+                || in_use(src)
+                || matches!(entry.state, ImageState::Loading { .. })
                 || reloading.contains_key(src)
                 || retrying_failed.contains(src)
                 || retries.iter().any(|s| s == src)
                 || newly_failed.iter().any(|s| s == src);
-            if !keep {
-                retention.note_dropped(state);
-                released.push(src.clone());
+            if needed {
+                entry.idle = false;
+                needed_entries += 1;
+                needed_bytes += bytes_of(&entry.state);
+                return true;
             }
-            keep
+            if !entry.idle {
+                entry.idle = true;
+                return true;
+            }
+            retention.note_dropped(&entry.state);
+            released.push(src.clone());
+            false
         });
         retention.kept_entries = entries.len();
         retention.kept_bytes = retention.held_bytes;
+        retention.needed_entries = needed_entries;
+        retention.needed_bytes = needed_bytes;
         retention.sweeps += 1;
         retention.evicted += released.len() as u64;
         // The entries' `Arc`s are dropped already, so a picture only this

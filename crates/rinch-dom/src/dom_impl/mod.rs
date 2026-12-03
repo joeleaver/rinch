@@ -2085,7 +2085,10 @@ impl RinchDocument {
     /// recorded as failed, so it is not decoded again per element.
     fn decode_data_url_in_place(&mut self, src: &str) {
         match crate::image_cache::decode_data_url_image(src) {
-            Ok(img) => self.tree.image_cache.insert_decoded(src.to_string(), img),
+            Ok(img) => self
+                .tree
+                .image_cache
+                .insert_reloadable(src.to_string(), std::sync::Arc::new(img)),
             Err(e) => {
                 tracing::warn!("Failed to decode data URI image: {}", e);
                 self.tree.image_cache.mark_failed(src.to_string(), e);

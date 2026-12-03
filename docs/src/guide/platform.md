@@ -703,12 +703,16 @@ What a loader must know:
   failed is not asked for again on its own.
 - **The cache holds what the window uses, not everything it ever showed.** Once
   no element names a source any more (none in the document, attached or taken
-  out with `remove` and kept), the window lets go of its picture or failure the
-  next time its cache has grown to about twice what it last kept (and past 64
-  entries or 32 MiB of pixels), and the pixels are freed when no other window
-  shows them. An element that names the source again asks the loader again,
-  as for a first use. So a viewer paging through pictures holds about one or
-  two pages of them, not every page.
+  out with `remove` and kept), the window lets go of its picture or failure
+  after its cache has twice taken in another 64 entries or 32 MiB of pixels
+  (or twice what is in use, if more) with that source unused, and the pixels
+  are freed when no other window shows them. So a view toggled away and back
+  soon after finds its pictures still there. An element that names a dropped
+  source again asks the loader again, as for a first use. So a viewer paging
+  through pictures holds a few pages of them, not every page. A picture you
+  put in the cache yourself (`insert_decoded`, `insert_shared`) is never
+  dropped, since no loader may know its source: it stays for the window's
+  life.
 - **On desktop, a panic is a failed load.** It is caught on the load's thread and
   cached as a failure carrying the panic's message, so `reload_image` can ask
   again. In the browser (and on a native build with `panic = "abort"`) a
