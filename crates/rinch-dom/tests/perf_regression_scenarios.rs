@@ -4056,7 +4056,7 @@ fn static_boxes_in_one_paragraph(n: usize) -> RinchDocument {
 /// however many boxes the paragraph holds (review of #1494, F6: it was a
 /// search of the paragraph's notes per box, so 8000 boxes cost 10.4 ms a
 /// relayout where 1.9 was owed). The box carries the index of its note
-/// (`Node::static_ifc_root`); `abs_static_lookup_steps` doubles when the
+/// (`RareLayout::static_ifc_root`); `abs_static_lookup_steps` doubles when the
 /// paragraph does. A relayout that rebuilds no line: each box is read back
 /// once.
 #[test]

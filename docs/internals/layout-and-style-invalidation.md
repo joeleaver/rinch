@@ -1117,3 +1117,33 @@ and settle: a root paint keeps drawing — sticky, overflowing a one-axis
 clip, moved into view by a transform — is never evicted or shaped again on
 the spot; one painted frame drops what it did not draw; only a partial frame
 whose damage repaints a root can age it) and `text_residency_memory_tests.rs`.
+
+## Memory per node
+
+Every element, text node and comment is one `Node` in one
+`slab::Slab<Node>` (`node_slab.rs`), which grows by doubling, so every byte
+of `Node` is paid by every node: tens of thousands in a long list or editor
+document. `size_of::<Node>()` was 3,152 bytes (release; 3,160 debug) until
+the cold state moved out of line, and is 2,448 (2,456 debug) since.
+`node::cold::tests::node_stays_small` pins it at 2,480 on 64-bit targets.
+
+What moved, into `crates/rinch-dom/src/node/cold.rs`:
+
+- **`FormCaches`**, behind `Node::form_caches: OnceCell<Box<_>>`: a form
+  control's shaping caches (`select_label_width`, `form_char_metrics`,
+  `form_label_width`, `input_line_metrics`, and `input_text_layout`, a
+  parley `Layout` of ~500 bytes). Written through `&Node` like the `Cell`s
+  they were, so the box is allocated on a control's first write
+  (`Node::form_caches_or_init`); readers ask `Node::form_caches()` and
+  treat `None` as a miss.
+- **`RareLayout`**, behind `Option<Box<_>>`: `static_ifc_root`,
+  `run_out_of_flow`, `marker_line_floor`, `clamp_lines` and
+  `clamp_height`. Read through `Node::rare_layout()` (all defaults when the
+  node has none); written only through `Node::set_rare_layout`, which
+  allocates nothing for a default value and drops the box once every field
+  is back to its default.
+
+A field most nodes never use belongs in one of these (or a box of its own),
+not inline. Of what is left, `computed_style` (`ComputedStyle`, 1,648 bytes,
+two thirds of the node) is the big one; it is a `pub` field, so sharing or
+boxing it changes rinch-dom's public API and is a separate decision.

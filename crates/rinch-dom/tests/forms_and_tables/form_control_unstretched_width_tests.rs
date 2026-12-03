@@ -277,7 +277,7 @@ fn rewriting_the_average_does_not_move_the_picker_width() {
 }
 
 /// A `submit`/`reset`/`button` label and a picker's representative string
-/// are shaped once and cached on the node (`Node::form_label_width`,
+/// are shaped once and cached on the node (`FormCaches::form_label_width`,
 /// `cached_label_width`): an unrelated restyle (one that moves no font
 /// property, no `letter-spacing`/`word-spacing`, and no label) re-shapes
 /// nothing, so the counter `shape_form_control_label` stays at 1 (the

@@ -1459,11 +1459,11 @@ impl crate::RinchDocument {
     /// Chrome 155 counts the lines of the clamp's block formatting context in
     /// order, through nested blocks (not into a box that starts a context of
     /// its own, `in_clamp_flow`). The IFC root holding the Nth line ends
-    /// after it (`Node::clamp_lines`, which `InlineLayout::line_clamp`
+    /// after it (`RareLayout::clamp_lines`, which `InlineLayout::line_clamp`
     /// carries), with the "…" on it when anything follows; every box from
     /// the clamp down to it ends right after the box it holds, its own
     /// padding and border after that and that box's margin dropped
-    /// (`Node::clamp_height`). What follows is laid out as it is, below.
+    /// (`RareLayout::clamp_height`). What follows is laid out as it is, below.
     pub(crate) fn resolve_block_line_clamps(&mut self) -> bool {
         let tree = &mut self.tree;
         if tree.line_clamp_roots.is_empty() && tree.line_clamped.is_empty() {
@@ -1551,30 +1551,30 @@ impl crate::RinchDocument {
             let Some(node) = tree.nodes.get_mut(id) else {
                 continue;
             };
-            if node.clamp_lines.is_some() && !lines.iter().any(|&(r, _)| r == id) {
-                node.clamp_lines = None;
+            if node.rare_layout().clamp_lines.is_some() && !lines.iter().any(|&(r, _)| r == id) {
+                node.set_rare_layout(|r| &mut r.clamp_lines, None);
                 changed_roots.push(id);
             }
-            if node.clamp_height.is_some() && !heights.iter().any(|&(b, _)| b == id) {
-                node.clamp_height = None;
+            if node.rare_layout().clamp_height.is_some() && !heights.iter().any(|&(b, _)| b == id) {
+                node.set_rare_layout(|r| &mut r.clamp_height, None);
                 changed_boxes.push(id);
             }
         }
         for &(id, value) in &lines {
             let node = &mut tree.nodes[id];
-            if node.clamp_lines != Some(value) {
-                node.clamp_lines = Some(value);
+            if node.rare_layout().clamp_lines != Some(value) {
+                node.set_rare_layout(|r| &mut r.clamp_lines, Some(value));
                 changed_roots.push(id);
             }
             tree.line_clamped.push(id);
         }
         for &(id, (border_box, content)) in &heights {
             let node = &mut tree.nodes[id];
-            let same = node.clamp_height.is_some_and(|(b, c)| {
+            let same = node.rare_layout().clamp_height.is_some_and(|(b, c)| {
                 (b - border_box).abs() < 0.001 && (c - content).abs() < 0.001
             });
             if !same {
-                node.clamp_height = Some((border_box, content));
+                node.set_rare_layout(|r| &mut r.clamp_height, Some((border_box, content)));
                 changed_boxes.push(id);
             }
             tree.line_clamped.push(id);

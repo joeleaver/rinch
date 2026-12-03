@@ -2,11 +2,11 @@ name: Documentation
 
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
   pull_request:
-    branches: [main]
-  # Called by `base-changed.yml` when a PR's base branch becomes `main` (#448):
-  # a base change fires only `edited`, which is not listed above on purpose.
+    branches: [develop, main]
+  # Called by `base-changed.yml` when a PR's base branch becomes `develop` or
+  # `main` (#448): a base change fires only `edited`, not listed above on purpose.
   workflow_call:
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
@@ -20,65 +20,45 @@ permissions:
 # kill an in-flight PR's build, and PRs opened close together cancelled each other,
 # so a green-looking queue was really a queue of cancellations. Keying on the ref
 # still supersedes older runs of the *same* branch (the useful behaviour) while
-# letting main and each PR build independently. Only `deploy` touches Pages, and it
-# runs on main pushes alone, so per-ref groups cannot produce concurrent deploys.
+# letting each branch and each PR build independently. Only `deploy` touches Pages,
+# and it runs on `main` pushes alone, so per-ref groups cannot produce concurrent
+# deploys.
 #
-# A run in progress is cancelled on a pull request only: a `main` run (the one
-# that deploys) is never cancelled mid-way. A `main` run still WAITING behind
-# another one is replaced by a newer `main` push, as any concurrency group
-# does, and that newer run deploys the newer docs.
+# A run in progress is cancelled on a pull request and on `develop` (a newer
+# push's run covers it). A `main` run (the one that deploys) is never cancelled
+# mid-way. A `main` run still WAITING behind another one is replaced by a newer
+# `main` push, as any concurrency group does, and that newer run deploys the
+# newer docs.
+#
+# A retarget's call from `base-changed.yml` (`action == 'edited'`; the ref is
+# the PR's `refs/pull/N/merge`, the same as the PR's own runs) has a group of
+# its own, `pages-retarget-…`, as ci.yml's does: in the PR's group the two
+# would cancel each other, and whichever lost left its checks cancelled.
 concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    pages-${{ github.event_name == 'pull_request' && github.event.action == 'edited'
+    && 'retarget-' || '' }}${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
-# Batched merges (docs/internals/ci.md). The full `build` (rustdoc for the whole
-# workspace, the mdBook, the UI Zoo wasm build, the Pages artifact) runs on a
-# pull request whose head branch starts with `batch/` and on a push to `main`.
-# An ordinary component PR into `main` skips it and gets `book` instead: the
-# mdBook alone, and only when the PR changes `docs/` (or this file). Both are
-# job-level `if`s rather than trigger path filters, so a skipped check reports
-# as skipped and never sits pending (a path-filtered required check stays
-# pending for ever on a PR it filtered out). Rustdoc and the UI Zoo build follow
-# every Rust change, so they are batch-only rather than path-gated.
+# The tiers (docs/internals/ci.md):
 #
-# `github.head_ref` is the caller's inside a call from `base-changed.yml`, so a
-# retargeted PR is classified the same way as its own runs.
+#   * `docs (rustdoc)`, on every pull request: rustdoc for the whole workspace
+#     with warnings denied, and the mdBook. The per-PR docs check; it has
+#     caught real breaks (a broken intra-doc link, a link to a private item).
+#   * `docs (full)`, on every push to `develop` (the landing tier, required on
+#     `main`), on every push to `main` (whose run deploys), and on a pull
+#     request into `main` (the urgent-fix path): rustdoc, the mdBook, the UI
+#     Zoo wasm build and the Pages artifact.
+#
+# `docs (full)` skips a pull request into `develop` by a job-level `if` on the
+# BASE branch, which no PR can change from its own commits; `develop` does not
+# require it. `github.base_ref` is the caller's inside a call from
+# `base-changed.yml`, so a retargeted PR is treated like its own runs.
 
 jobs:
-  # Which docs paths the component PR changes: the merge commit GitHub builds
-  # for the PR (what `actions/checkout` checks out on `pull_request`) against
-  # its first parent, the `main` tip it was merged onto, as `perf.yml` reads it.
-  changes:
-    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'batch/')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    outputs:
-      book: ${{ steps.diff.outputs.book }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: List the changed paths
-        id: diff
-        run: |
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          printf '%s\n' "$changed"
-          # The book is `docs/src` (`docs/book.toml`); it includes nothing from
-          # outside `docs/`.
-          if printf '%s\n' "$changed" | grep -qE '^docs/|^\.github/workflows/docs\.yml$'; then
-            echo "book=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "book=false" >> "$GITHUB_OUTPUT"
-          fi
-
-  # The mdBook alone, for a component PR that changes it: a broken SUMMARY.md
-  # or a missing page fails here rather than in the next batch.
-  book:
-    needs: changes
-    if: needs.changes.outputs.book == 'true'
+  rustdoc:
+    name: docs (rustdoc)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -86,20 +66,44 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Install system dependencies
+        # The same packages as `docs (full)`, which explains them.
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libasound2-dev libxdo-dev
+            libpipewire-0.3-dev
 
       - name: Install Rust toolchain
         uses: ./.github/actions/rust-toolchain
 
-      # `--locked`: see the same step in `build`.
+      # `--locked`: see the same step in `docs (full)`.
       - name: Install mdbook
         run: cargo install mdbook --locked --no-default-features
+
+      # `docs (full)`'s entry, read-only: only a push writes it.
+      - name: Cache cargo (dependencies)
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: docs
+          save-if: false
+
+      # The same command as `docs (full)`'s, warnings denied (#2551).
+      - name: Build API documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          cargo doc --no-deps --workspace --document-private-items
 
       - name: Build mdbook
         run: |
           cd docs && mdbook build
 
   build:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/')
+    name: docs (full)
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -134,7 +138,7 @@ jobs:
       # workspace crate is fresh by comparing its source mtimes (the checkout
       # time) with its fingerprint's mtimes (the time they were built, kept by
       # tar). When another run built and saved the cache AFTER this job's
-      # checkout (a main push finishing while a batch was installing trunk),
+      # checkout (a main push finishing while a PR's run was installing trunk),
       # every restored fingerprint was newer than the sources: cargo printed
       # no `Checking rinch-core`, documented `rinch` against the cached
       # rinch-core metadata from an older main, and failed with E0432 on any
@@ -143,8 +147,8 @@ jobs:
       # artifacts before saving, so they are always built from this checkout;
       # it is what every cargo cache in the workflows uses (#3017 found the
       # same failure in ci.yml's `clippy`; docs/internals/ci.md, "The cargo
-      # caches"). Only a push to `main`
-      # writes the entry, as for `test`, so a PR or batch cannot evict it.
+      # caches"). Only a push writes the entry
+      # (to `develop`, which its PRs read, or to `main`), so a PR cannot evict it.
       - name: Cache cargo (dependencies)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -191,7 +195,7 @@ jobs:
           path: _site
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

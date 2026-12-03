@@ -1,620 +1,204 @@
 name: CI
 
+# The per-PR tier (docs/internals/ci.md): the checks a pull request into
+# `develop` merges on, so they have to catch most mistakes in minutes. Lints
+# (`fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
+# `check-macos`), the tests of what the PR changed (`test-changed (…)`), and
+# Documentation's `docs (rustdoc)` (docs.yml). The full suite runs once the PR
+# lands, on the push to `develop` (landing.yml).
+#
+# Every job runs on every pull request: none has an `if` that a PR can fail,
+# because GitHub counts a skipped required check as passing. `test-changed`
+# decides INSIDE the job what to run, and a PR that changes no Rust (the book,
+# the other tiers' workflows) reports an explicit pass that says so.
+#
+# A push to `develop` runs the lints again, on the merged commit, and is what
+# writes their caches (`save-if` below): pull requests only read them.
+# `test-changed` is a pull-request job (its `if` is on the event, never on the
+# PR), since the landing run tests everything on that push.
+
 on:
   push:
-    branches: [main]
+    branches: [develop]
   pull_request:
-    branches: [main]
-  # Called by `base-changed.yml` when a PR's base branch becomes `main` (#448):
-  # a base change fires only `edited`, which is not listed above on purpose.
+    branches: [develop, main]
+  # Called by `base-changed.yml` when a PR's base branch becomes `develop` or
+  # `main` (#448): a base change fires only `edited`, not listed above on purpose.
   workflow_call:
-  # A full run (every job, the slow ones included) on any branch, by hand.
   workflow_dispatch:
 
-# Batched merges (docs/internals/ci.md). An ordinary pull request into `main` (a
-# *component* PR) runs only the fast jobs: `fmt`, `clippy`, `clippy-wasm`,
-# `clippy-android`, `check-android` and `check-macos`. The slow ones (the `test` shards,
-# `test-wasm` and `test-gpu`) run on a pull request whose head branch starts with `batch/`, on
-# every push to `main`, and on a manual dispatch. The lead merges several
-# reviewed component PRs into one `batch/YYYY-MM-DD-N` branch and opens one PR
-# for it, so the full suite runs once per batch rather than once per push to
-# every PR. The slow jobs are skipped by a JOB-LEVEL `if`, never by a path or
-# branch filter on the trigger: a skipped job reports as skipped, while a check
-# filtered out of a run never reports at all, and a required check waiting on
-# it stays pending for ever.
-#
-# The test is `github.head_ref`, which is the PR's head branch on a
-# `pull_request` event and also inside a call from `base-changed.yml` (a called
-# workflow sees its caller's `github` context), so a retargeted batch PR runs
-# everything and a retargeted component PR runs the fast jobs.
-
-# One run per pull request: a push supersedes the run of the push before it.
-# Never on `main` (or a dispatch): those are grouped by their own run id, so no
-# run there is cancelled or replaced. A retarget's call from `base-changed.yml`
-# (`action == 'edited'`) has a group of its own, so it does not cancel the PR's
-# own run in progress, and the PR's own runs (opened, synchronize, reopened)
-# share one. A skipped caller job in `base-changed.yml` (a body edit) never
-# starts this workflow, so it cannot cancel anything.
+# One run per pull request: a push supersedes the run of the push before it,
+# and a push to `develop` supersedes the previous push's run. A retarget's call
+# from `base-changed.yml` (`action == 'edited'`) has a group of its own, so it
+# does not cancel the PR's own run in progress. A dispatch is grouped by its
+# own run id and never cancelled.
 concurrency:
-  group: ci-${{ github.event.action == 'edited' && 'retarget-' || '' }}${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ci-${{ github.event_name == 'pull_request'
+       && format('{0}pr-{1}', github.event.action == 'edited' && 'retarget-' || '', github.event.pull_request.number)
+    || github.event_name == 'push' && github.ref
+    || github.run_id }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
+# The same as landing.yml's, which explains each.
 env:
   CARGO_TERM_COLOR: always
-  # This workspace links wgpu, stylo, vello and parley; a full debug build with
-  # symbols overruns a runner's ~14 GB of free disk, which surfaces as a linker
-  # "Bus error" or `rustc-LLVM ERROR: IO failure ... No space left on device`
-  # rather than as a test failure (it took down the `test` job on #114). Debug
-  # info is the bulk of that and is useless in CI, where nothing runs a debugger.
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  # Sweep the layout-tree invariants after every `resolve_layout` in every test
-  # (#584). Debug builds only, and every `cargo test` here is one.
-  #
-  # This flag existed from #476 and **had never run in CI at all** — nothing in
-  # this file set it — on top of the two silences #584 records: a violation was
-  # an `eprintln!` that failed nothing, and `cargo test` captures stderr for
-  # every test that passes, which was all of them. Three ways for the same check
-  # to report nothing and mean nothing. It fails now, on
-  # `RinchDocument::tree_check_verdict`'s partition, so a violation cannot reach
-  # `main` unseen; #513's known block-in-inline detachment is waived by shape
-  # (15 lines on `fdc01d5`) and reported rather than failed.
-  #
-  # Setting it at the workflow level covers every `test (…)` shard's `cargo test
-  # --workspace` and its feature-gated runs. Measured on `fdc01d5` with the
-  # failing hook: 163 targets, 2604 tests, 0 failures. The `clippy`/`check` jobs
-  # run no tests, so it is inert there.
-  #
-  # `RINCH_TREE_CHECK=warn` is the print-only mode, for driving a real app under
-  # the flag. Do not use it here: a warn is exactly what this change exists to
-  # stop relying on.
   RINCH_TREE_CHECK: "1"
 
 jobs:
-  # Whether a push to `main` may skip the test jobs below: when the pushed merge
-  # commit has the tree of a batch head whose own CI run ran every test job and
-  # passed, they would test that tree a second time. The answer, `skip`, is
-  # `true` only after every check in `.github/scripts/tested_tree.py` (and
-  # docs/internals/ci.md, "Skipping a tested tree") holds; anything else,
-  # including an error, runs them. On any other event the decision step is
-  # skipped, the output is empty and the tests run as before. The self-test
-  # runs on every event, so a pull request that breaks the script is red.
+  # The tests of what the PR changed, split into the landing tier's first three
+  # shards (lib/bin/doc tests and the examples; integration tests by the first
+  # letter of their target name). `.github/scripts/changed_crates.py` reads the
+  # PR's diff (GitHub's merge commit against its first parent, the `develop`
+  # it merges onto) and selects the workspace packages it changes, every
+  # package that depends on one of them, and every package that declares it
+  # reads a changed file (`[package.metadata.ci.reads]`; the script fails when
+  # a source reads outside its package undeclared); a change to the lockfile,
+  # the workspace manifest, the toolchain or the setup actions selects the
+  # whole workspace (`--workspace`, unified as the landing shards are).
+  # docs/internals/ci.md, "Tests of what changed".
   #
-  # The gated jobs run on `!cancelled()`, not the default `success()`: a
-  # failed or skipped `tested-tree` must still run the tests, never skip them.
-  # Perf (perf.yml) and the docs (docs.yml) are separate workflows and are
-  # unaffected.
-  tested-tree:
+  # The job always runs and always reports a real result: with nothing
+  # selected, or no selected package having this shard's targets, it says so
+  # in its summary and passes, and the setup steps are skipped (steps, never
+  # the job). The selection self-tests first, so a PR that breaks the script
+  # is red rather than quietly testing nothing.
+  #
+  # Not here: the `feature-gated` shards, `test-wasm` and the GPU tests. They
+  # run on the landing (and the GPU tests on release). With `-p` rather than
+  # `--workspace`, cargo unifies features over the selected packages only, so
+  # a test alive only because an unrelated example turns its feature on may not
+  # run here; it runs on the landing.
+  test-changed:
+    name: test-changed (${{ matrix.shard }})
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-    outputs:
-      skip: ${{ steps.decide.outputs.skip }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - unit
+          - integration-a-m
+          - integration-n-z
     steps:
       - uses: actions/checkout@v4
         with:
-          # The whole commit graph (merge-base, both parents) without the
-          # trees and blobs of history, which git fetches when asked.
-          fetch-depth: 0
-          filter: tree:0
+          # The merge commit and its first parent, the `develop` tip.
+          fetch-depth: 2
 
-      - name: Self-test
-        run: python3 .github/scripts/test_tested_tree.py
+      - name: Self-test the selection
+        run: python3 .github/scripts/test_changed_crates.py
 
-      - name: Decide
-        id: decide
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # The selection diffs the merge commit against its first parent, which
+      # must be a commit of the base branch. Right after a retarget GitHub may
+      # not yet have remade `refs/pull/N/merge` onto the new base, and a run
+      # on the old merge would select (and test) against the old base under
+      # the new base's checks. `compare A...B` is `identical` or `ahead` when
+      # A is on B's history.
+      #
+      # Being on the base's history is not enough: promotion fast-forwards
+      # `main` to `develop` commits, so every `main` commit is also on
+      # `develop`, and a stale merge onto `main` would pass that test after a
+      # retarget from `main` to `develop`. The first parent must also contain
+      # the base commit the event names (`pull_request.base.sha`: on a
+      # retarget, the new base's tip; on other events it can be older, which
+      # only loosens the check), which a merge onto an older `main` does not.
+      - name: Check the merge is onto the base
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/tested_tree.py
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          parent=$(git rev-parse HEAD^1)
+          fail() {
+            echo "::error::The merge commit's first parent $parent $1: GitHub had not remade the PR's merge onto its base. A re-run replays the same commit: push a commit, or close and reopen the PR."
+            exit 1
+          }
+          if [ -z "$BASE_SHA" ]; then
+            echo "::error::The event names no pull_request.base.sha; this job runs only for pull requests."
+            exit 1
+          fi
+          on_base=$(gh api "repos/$REPO/compare/$parent...$BASE_REF" --jq .status)
+          echo "first parent $parent is $on_base of $BASE_REF"
+          case "$on_base" in
+            identical|ahead) ;;
+            *) fail "is not on $BASE_REF ($on_base)" ;;
+          esac
+          has_base=$(gh api "repos/$REPO/compare/$BASE_SHA...$parent" --jq .status)
+          echo "first parent $parent is $has_base of the event's base $BASE_SHA"
+          case "$has_base" in
+            identical|ahead) ;;
+            *) fail "does not contain the event's $BASE_REF commit $BASE_SHA ($has_base)" ;;
+          esac
 
-  # `cargo test`, in five shards that together run exactly what one `test` job
-  # ran before the batched-merge change (one `cargo test --workspace` step, then
-  # the feature-gated step): about 41 minutes in one job on a cold cache, where
-  # the five now run side by side.
-  #
-  # The first three shards each select `--workspace`, and only the TARGETS
-  # differ, so cargo resolves features exactly as `cargo test --workspace` does:
-  # a test alive only because an unrelated example turns its feature on (see
-  # the feature-gated shard's comment) is alive in its shard too. Splitting by
-  # PACKAGE (`-p`, `--exclude`) would change that unification and kill such
-  # tests silently, so do not.
-  #
-  #   unit:          lib and bin unit tests, doctests, and the examples built
-  #                  (`cargo test` builds every example to check it compiles).
-  #                  `--lib` is explicit here, so it also builds `rinch-bench`'s
-  #                  `test = false` library as a test (0 tests).
-  #   integration-*: the integration-test targets, split by the first letter of
-  #                  the target name. `[!a-m]*` is the exact complement of
-  #                  `[a-m]*` (cargo matches `--test` with `glob::Pattern`), so
-  #                  every target is in exactly one shard whatever it is named.
-  #   feature-gated, feature-gated-2: the explicit feature sets, in two jobs
-  #                  (`rinch`'s, then the other crates').
-  #
-  # Cache: `Swatinem/rust-cache` keeps the dependency artifacts only (it prunes
-  # the workspace crates', which a fresh checkout rebuilds anyway), under ONE
-  # key shared by the five shards, written only by the `unit` shard on a push
-  # to `main`. Five `actions/cache` entries of a whole `target/` each would
-  # multiply the job's share of the repository's 10 GB cache by five.
-  test:
-    name: test (${{ matrix.shard }})
-    needs: tested-tree
-    if: >-
-      !cancelled()
-      && needs.tested-tree.outputs.skip != 'true'
-      && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/'))
-    runs-on: ubuntu-24.04
-    strategy:
-      # One shard failing says nothing about the others; let them all finish.
-      fail-fast: false
-      matrix:
-        include:
-          - shard: unit
-            run: |
-              cargo test --workspace --lib --bins
-              cargo test --workspace --doc
-              cargo build --workspace --examples
-          - shard: integration-a-m
-            run: cargo test --workspace --test '[a-m]*'
-          - shard: integration-n-z
-            run: cargo test --workspace --test '[!a-m]*'
-          # Feature-gated tests. A test file whose `cfg` is false is not "skipped" —
-          # it compiles to an EMPTY binary that still prints `Running tests/x.rs` and
-          # then `running 0 tests`. Only the COUNT reveals it; grepping for the
-          # `Running` line will report a dead file as alive.
-          #
-          # `cargo test --workspace` unifies features across members, so a gated test
-          # can be alive purely because some unrelated example turns its feature on:
-          #   * rinch/tests/multi_context.rs (cfg(any(gpu-renderer, embed)) — the #134/#136/#138
-          #     pins) and rinch/tests/input_routing.rs (same cfg — the #139 per-document
-          #     drag routing pins) run only because examples/game-embed and
-          #     examples/gpu-device-config enable `rinch/gpu`.
-          #   * event_dispatch.rs::paste_image_tests (cfg(all(test, windowing, clipboard)))
-          #     runs only because four examples enable `rinch/clipboard`.
-          # Retarget or drop those examples and the pins go dead silently, so name the
-          # combinations here rather than inheriting them by luck.
-          #
-          # One set was genuinely dead: rinch-editor-core/tests/serialize.rs is
-          # cfg(all(serde, markdown)) and NOTHING in the workspace enables `markdown`,
-          # so its 13 tests — the round-trip surface this step was added for in #123 —
-          # ran nowhere at all. `--features serde` alone was never enough.
-          #
-          # `--all-features` would cover the whole class, but it does not build: it
-          # pulls a transitive `ashpd` 0.11.1 that fails to compile. Hence explicit sets.
-          # When adding a feature-gated test, add its combination here.
-          #
-          # `debug` is listed for the same reason: app/debug_commands.rs is
-          # cfg(feature = "debug") and its #401 pins (MCP `scroll()` drives the real
-          # wheel path) run under `--workspace` only because examples/ui-zoo-desktop
-          # enables `rinch/debug`.
-          #
-          # The software-only shell. `gpu` is a default feature of `rinch` (with
-          # `desktop`), and `--workspace` unifies `rinch/gpu` on, so the shell's
-          # `cfg(not(feature = "gpu-renderer"))` paths (the software-only paint,
-          # window creation and pacing in shell/rinch_runtime/) are compiled and
-          # tested only on the `--no-default-features` lines here: the first one
-          # below (with native menus) and the `windowing` one (without). The GPU
-          # half of the same shell runs under `--workspace` and in `test-gpu`.
-          # `desktop` is named on those lines rather than inherited, so the
-          # #183 menu pins (menu/mod.rs's muda half is cfg(feature =
-          # "native-menus"), its winit half cfg(feature = "windowing")) cannot
-          # die silently with a change of defaults.
-          #
-          # The feature sets run in two jobs, `feature-gated` (`rinch`'s own
-          # sets) and `feature-gated-2` (the other crates'), balanced on batch
-          # run 46773916939's timings: about 15 minutes of commands each, where
-          # the one job took 31 (36 with its setup). `rinch`'s sets stay
-          # together because they share most of their build.
-          - shard: feature-gated
-            run: |
-              cargo test -p rinch --no-default-features --features desktop,embed,theme,clipboard,debug
-              # #2435: the lib's tests without the native menus, where a
-              # window's chords are armed at mount (`menu_bar_2435_tests`).
-              #
-              # This line is also where the text context menu's no-clipboard
-              # pin (#813,
-              # `without_the_clipboard_feature_a_selected_field_greys_cut_and_copy`)
-              # runs: it is cfg(not(feature = "clipboard")), the line above
-              # enables the feature, `--workspace` unifies it on, and the
-              # `components,theme` line below compiles no `app` module at all.
-              # It used to have a line of its own, `--features desktop --lib
-              # text_context_menu`; every one of that line's 55 tests is in this
-              # line's `--list`, and no text-context-menu code is cfg'd on
-              # `native-menus`, the one feature `desktop` adds to `windowing`.
-              cargo test -p rinch --no-default-features --features windowing --lib
-              # The menu system without a desktop backend — the configuration
-              # `rinch-web` resolves `rinch` to. It is the **decoupling** check, not
-              # extra coverage: `menu::app_menu_bar`'s `portable_tests` and
-              # `menu::tests` both run in the `--workspace` job above (`desktop` is a
-              # default feature and `--workspace` unifies it on), and what this line
-              # alone would notice is a `use muda::…` or a `winit::keyboard::KeyCode`
-              # creeping above the `#[cfg(feature = "native-menus")]` or
-              # `#[cfg(feature = "windowing")]` lines and taking the
-              # whole web menu bar with it. The `cargo check` in the `check` job below
-              # is the compile-only half of the same question; this one also runs the
-              # tests in that configuration, which is where a *behavioural* regression
-              # in the cfg'd-down half would show.
-              cargo test -p rinch --no-default-features --features components,theme
-              # `rinch::worker` (#1772) on the desktop: off by default, and nothing
-              # in the workspace turns it on for a host build.
-              cargo test -p rinch --no-default-features --features worker --test worker_1772
-              # #1526: rfd's portal dialogs in both of zbus's modes. zbus is one
-              # crate per build and any crate can turn on its `tokio` mode, in
-              # which a portal call outside a tokio runtime panicked ("there is
-              # no reactor running"). `system-tray` (ksni) puts zbus in tokio
-              # mode, the configuration of an app with a tray; `file-dialogs`
-              # alone leaves it in async-io mode. Nothing in the workspace turns
-              # `file-dialogs` on, so these two lines are where the test runs;
-              # the tray's own tests run in tokio mode under `--workspace`
-              # (rinch-screen-capture's ashpd turns it on there). The variable makes the test assert the mode it found, so a change of
-              # features cannot quietly turn one line into the other.
-              RINCH_1526_ZBUS_MODE=tokio cargo test -p rinch --no-default-features --features file-dialogs,system-tray --lib dialogs::
-              RINCH_1526_ZBUS_MODE=async-io cargo test -p rinch --no-default-features --features file-dialogs --lib dialogs::
-          - shard: feature-gated-2
-            run: |
-              cargo test -p rinch-editor-core --features serde,markdown
-              cargo test -p rinch-editor-view --features collaboration
-              # rinch-rtc's `media` feature (#1916) with `media-vp8`: its unit
-              # tests (src/tests.rs `media_events`, the codecs' round trips) and
-              # the native media tests (tests/media_*.rs: two peers in the
-              # process, synthetic sources, no audio device), with VP8. The only
-              # line in these shards that builds VP8 (libvpx). Without
-              # `media-vp8` they run under `--workspace` in the integration-a-m
-              # shard, where ui-zoo and video-call turn `media` on: H.264 alone,
-              # and a browser-shaped VP8-first offer answered in H.264.
-              cargo test -p rinch-rtc --features media,media-vp8
-              # rinch-dom without the software painter (the `embed` build): its
-              # background pattern path (#468, #1158) is cfg'd on that, and
-              # `--workspace` unifies `software-renderer` on.
-              cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tests
-    steps:
-      - uses: actions/checkout@v4
+      # `cargo metadata` needs the pinned toolchain; the tests need it anyway.
+      - name: Install Rust toolchain
+        id: rust
+        uses: ./.github/actions/rust-toolchain
 
-      # Reclaim disk before building. The runner image ships several GB of
-      # toolchains this workspace never uses, and the build needs the headroom
-      # (see the debug-info note in `env` above). Every shard builds the whole
-      # dependency graph, so every shard needs it.
+      - name: Select the packages to test
+        id: select
+        run: >-
+          python3 .github/scripts/changed_crates.py
+          --base HEAD^1 --head HEAD --shard "${{ matrix.shard }}"
+
       - name: Free disk space
+        if: steps.select.outputs.run == 'true'
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
                       /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
           df -h /
 
+      # The landing shards' packages (landing.yml explains each); libvpx is
+      # only for rinch-rtc's `media-vp8`, which only a feature-gated shard builds.
       - name: Install system dependencies
-        # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792).
+        if: steps.select.outputs.run == 'true'
         uses: ./.github/actions/apt-install
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev libpipewire-0.3-dev
+            libasound2-dev libpipewire-0.3-dev libmpv2 nasm valgrind
 
-      # rinch-video loads libmpv at run time and needs nothing of it to build
-      # (#3116). Its tests play real files with it, so every shard that can run
-      # them has the library, and `RINCH_REQUIRE_LIBMPV` below makes them fail
-      # rather than skip without it.
-      - name: Install libmpv (rinch-video's tests)
-        uses: ./.github/actions/apt-install
-        with:
-          packages: libmpv2
-
-      # rinch-rtc's `media` feature (#1916). The shards build it: the
-      # feature-gated-2 one names it (`cargo test -p rinch-rtc --features
-      # media,media-vp8`), and the `--workspace` ones build ui-zoo and
-      # video-call, which turn `media` on since the call demos were ported
-      # onto rinch-rtc. (`feature-gated`'s `rinch` sets do not reach
-      # rinch-rtc; the step is cheap and stays unconditional.)
-      # - nasm: openh264's assembly. Without it openh264 builds C only: no
-      #   slower to build (its build script: 30.5 s vs 28.4 s), but encoding
-      #   runs 2.8x slower (640x480: 6.75 -> 2.37 ms/frame), and CI should
-      #   build what an app's release build does.
-      - name: Install rinch-rtc media dependencies
-        uses: ./.github/actions/apt-install
-        with:
-          packages: nasm
-
-      # - libvpx-dev: VP8, rinch-rtc's opt-in `media-vp8` (M2, amended
-      #   2026-10-28), which only the feature-gated-2 shard builds; nothing
-      #   under `--workspace` turns it on. env-libvpx-sys finds it by
-      #   pkg-config and generates its bindings with bindgen, which uses the
-      #   image's libclang (as nokhwa's v4l2-sys already does).
-      - name: Install libvpx (rinch-rtc media-vp8)
-        if: matrix.shard == 'feature-gated-2'
-        uses: ./.github/actions/apt-install
-        with:
-          packages: libvpx-dev
-
-      # - valgrind: `font_warmup::tests::the_warm_up_runs_under_valgrind_3016`
-      #   runs the font warm-up thread under Callgrind and Memcheck (#3016:
-      #   rustix's first vDSO look-up died under Valgrind). This shard runs
-      #   rinch's lib tests; `RINCH_REQUIRE_VALGRIND` below makes the test fail
-      #   rather than skip when valgrind is missing, so it cannot pass unrun.
-      - name: Install valgrind (the font warm-up under Valgrind)
-        if: matrix.shard == 'unit'
-        uses: ./.github/actions/apt-install
-        with:
-          packages: valgrind
-
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-
-      # Dependencies at opt-level 1, CI only; the key names the level
-      # (.github/actions/deps-opt-level, docs/internals/ci.md).
       - name: Build dependencies at opt-level 1
+        if: steps.select.outputs.run == 'true'
         id: deps-opt
         uses: ./.github/actions/deps-opt-level
 
+      # The landing shards' entry, read-only: `develop` writes it.
       - name: Cache cargo (dependencies)
+        if: steps.select.outputs.run == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test-${{ steps.deps-opt.outputs.cache-key }}
-          save-if: ${{ github.event_name == 'push' && matrix.shard == 'unit' }}
+          save-if: false
 
-      - name: Run tests
+      - name: Run the tests of what changed
+        if: steps.select.outputs.run == 'true'
         env:
+          COMMANDS: ${{ steps.select.outputs.commands }}
           RINCH_REQUIRE_LIBMPV: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
-        run: ${{ matrix.run }}
-
-      # How much of the disk the job used, so we can learn whether "Free disk
-      # space" (99-196 s) is still needed (docs/internals/ci.md).
-      - name: Disk space at the end
-        if: always()
-        run: df -h /
-
-  # The `#[ignore]`d GPU pixel tests (#1865 D9), on lavapipe: Mesa's software
-  # Vulkan driver, so a runner with no GPU still has a Vulkan adapter. They
-  # render real Vello scenes and compositor passes through wgpu and read the
-  # pixels back; every other job skips them (`#[ignore]`, "needs a GPU
-  # adapter"), so until this job they ran only on a developer's machine.
-  #
-  # A batch / `main` job like the `test` shards (same job-level `if`).
-  #
-  # The adapter is pinned, not hoped for. `VK_ICD_FILENAMES` (set by the
-  # check step to the ICD file the package installed, `lvp_icd.json` or
-  # `lvp_icd.x86_64.json` by Mesa version) makes the Vulkan loader see
-  # lavapipe alone, and `WGPU_BACKEND=vulkan` makes wgpu
-  # enumerate Vulkan alone — the fixtures build their instance with
-  # `InstanceDescriptor::from_env_or_default()` so that they read it. With no
-  # lavapipe there is then no adapter at all, and every fixture fails on its
-  # `.expect("a GPU adapter")`, instead of wgpu falling back to Mesa's GL
-  # (llvmpipe) and testing something else. The first step checks the device
-  # before anything is built.
-  #
-  # The counts are exact. A filtered `cargo test` that matches nothing prints
-  # `0 passed` and exits 0, and a fixture whose `cfg` went false compiles to
-  # nothing; either would turn this job into a green no-op. So each run states
-  # how many tests it passes, and a GPU fixture added or removed changes the
-  # number here in the same PR.
-  #
-  # `a_later_window_presents_with_the_shared_device` (`render_surface`) is
-  # `#[ignore]`d for an adapter too but also opens a window, which a runner
-  # has no display for; `gpu_` does not match it. `gpu_hover_probe` is a
-  # timing printout, not a test.
-  #
-  # Its own cache key: `-p rinch --features gpu,video` and `-p rinch-dom
-  # --no-default-features` resolve features differently from the `test`
-  # shards' `--workspace`, so their dependency artifacts would not match.
-  test-gpu:
-    name: test-gpu (lavapipe)
-    needs: tested-tree
-    if: >-
-      !cancelled()
-      && needs.tested-tree.outputs.skip != 'true'
-      && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      WGPU_BACKEND: vulkan
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-                      /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
-          df -h /
-
-      - name: Install system dependencies
-        # The desktop stack's packages, plus lavapipe (mesa-vulkan-drivers)
-        # and vulkaninfo (vulkan-tools).
-        uses: ./.github/actions/apt-install
-        with:
-          packages: >-
-            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev libpipewire-0.3-dev
-            mesa-vulkan-drivers vulkan-tools
-
-      - name: Check the Vulkan device is lavapipe
-        run: |
-          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n 1)
-          [ -n "$icd" ] || { echo "::error::no lavapipe ICD in /usr/share/vulkan/icd.d"; exit 1; }
-          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
-          VK_ICD_FILENAMES=$icd vulkaninfo --summary | tee vulkan-summary.txt
-          grep -Eq 'driverName += llvmpipe' vulkan-summary.txt \
-            || { echo "::error::the Vulkan loader shows no lavapipe (llvmpipe) device"; exit 1; }
-
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-
-      # Dependencies at opt-level 1, CI only; the key names the level
-      # (.github/actions/deps-opt-level, docs/internals/ci.md).
-      - name: Build dependencies at opt-level 1
-        id: deps-opt
-        uses: ./.github/actions/deps-opt-level
-
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: test-gpu-${{ steps.deps-opt.outputs.cache-key }}
-          save-if: ${{ github.event_name == 'push' }}
-
-      - name: Run the GPU tests
         run: |
           set -euo pipefail
-          # run <expected passed> <cargo test args...>: the run must pass and
-          # pass exactly that many tests (summed over its `test result:` lines).
-          run() {
-            local want=$1; shift
-            cargo test "$@" 2>&1 | tee gpu-test.log
-            local got
-            got=$(sed -nE 's/^test result: .* ([0-9]+) passed;.*/\1/p' gpu-test.log \
-                  | awk '{ s += $1 } END { print s + 0 }')
-            if [ "$got" -ne "$want" ]; then
-              echo "::error::cargo test $* passed $got tests; this job expects $want (update the count in ci.yml if a GPU fixture was added or removed)"
-              exit 1
-            fi
-          }
-          # The render-surface, compositor and partial-frame fixtures, and
-          # the split oracles (`gpu_split_*`, #1865: 25 compositor, 41 runtime incl.
-          # #2511's seven single-window tests,
-          # 3 pages incl. #2103's), #1866's GameViewport base layer (7), #2071's bump overflow (5),
-          # #2466's bump sizes (3: a small window's Vello buffers, first frames at
-          # 1080p and 4K, and blend spill only past 4 nested layers),
-          # #2085's optional device features (1), #2473's 8 MiB memory blocks (1), #2137's hidden-subtree skip (4),
-          # #2215's composited frame handed to the app (2), and #1356's outside
-          # list marker clipped by its scroller
-          # (`gpu_an_outside_marker_is_clipped_by_its_items_scroller`, 1), and
-          # #2286's area-coverage text and light-text darkening (2; its cost
-          # probe and stage 3's are skipped), and #2669's held present resized
-          # meanwhile and drawn at its new size (1), and #2688's hal command
-          # encoders: an idle presenter's four, the limit on frames in flight
-          # for a window and for the embed overlay, and a held partial
-          # frame's copies drawn by the next present (4; its probes, which
-          # read RADV's GTT or only print, are skipped), and #2781's second
-          # window's lost frame, shown and hidden-prepared, healed by the
-          # loop's look (2), #549's fixed box escaping a clip around a split
-          # surface (1), and #1788's device loss: a real loss is due once,
-          # a retired device's is ignored, an external replacement, errors on
-          # a lost device, a surface's fresh target and frame, one unmounted
-          # across the loss remounting with a fresh target, and a late
-          # registration of the old device's texture dropped (7), and #2891's
-          # hidden prepared window prepared again on the renderer the rebuild
-          # built it (1), and #2552's closed popup's renderer kept for the
-          # next popup (1).
-          run 135 -p rinch --features gpu,video --lib -- \
-            --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
-            --skip probe_2688 --test-threads=1
-          # #2688's limit on the embed overlay's frames in flight (1; the
-          # probes only print).
-          run 2 -p rinch --features gpu,video --test embed_frames_in_flight_2688 -- \
-            --ignored --skip probe_2688 --test-threads=1
-          # #1866's GameViewport on the embed overlay (`render(&mut ctx)`
-          # through the split compositor, and the band `ctx.scene()` leaves),
-          # #1976's renderer replaced or taking turns (2), and #2071's lost frame (1).
-          run 8 -p rinch --features gpu,video --test embed_game_viewport_base_layer_1866 -- \
-            --ignored --test-threads=1
-          # #2082's host textures on the embed overlay: a texture's life (draw
-          # into, swap, resize, OnChange, unregister), the converted formats and
-          # both alphas, refusals and the `scene_with_textures` route, children,
-          # and renderers or contexts taking turns.
-          run 5 -p rinch --features gpu,video --test embed_host_texture_2082 -- \
-            --ignored --test-threads=1
-          # #2466's bump reports on the embed overlay: off until asked, a
-          # frame's needs beside its sizes, drained by a take, stopped by 0.
-          run 1 -p rinch --features gpu,video --test embed_bump_reports_2466 -- \
-            --ignored --test-threads=1
-          # #2719's `filter: blur()` and `drop-shadow()` against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_filter_2719 -- \
-            --ignored --test-threads=1
-          # #2719's `backdrop-filter` against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_backdrop_2719 -- \
-            --ignored --test-threads=1
-          # #1798's gradients and masks against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_gradient_mask_1798 -- \
-            --ignored --test-threads=1
-          # #2098's image-rendering and #2099's url masks against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_image_rendering_mask_2098 -- \
-            --ignored --test-threads=1
-          # #2221's background-blend-mode against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_background_blend_2221 -- \
-            --ignored --test-threads=1
-          # #1661/#1753/#1755's repeating backgrounds: scaled url tiles against
-          # Chrome's pixels, and a sub-pixel position animation against tiny-skia.
-          run 2 -p rinch --features gpu,video --test gpu_background_tiles_1661 -- \
-            --ignored --test-threads=1
-          # #2111's SVG files as images against Chrome's pixels, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_svg_images_2111 -- \
-            --ignored --test-threads=1
-          # #2286's glyph-mask atlas: GPU glyphs against the software painter's,
-          # one mask in two colours, the fallbacks, a new renderer, eviction, and
-          # outlines on request.
-          run 6 -p rinch --features gpu,video --test gpu_glyph_atlas_2286 -- \
-            --ignored --test-threads=1
-          # #2296's synthetic (faux) bold: the GPU atlas against the software
-          # painter, and Vello's outlines growing stems by Chrome's amount.
-          run 2 -p rinch --features gpu,video --test gpu_faux_bold_2296 -- \
-            --ignored --test-threads=1
-          # #2614's hyphen at a soft hyphen a line breaks at.
-          run 1 -p rinch --features gpu,video --test gpu_soft_hyphen_2614 -- \
-            --ignored --test-threads=1
-          # #2286 stage 3's subpixel (LCD) text: against the software painter
-          # under Area and Msaa16, inside nested clips, the page found in the
-          # blend stack's spill, grey in layers and over transparency, and BGR.
-          run 5 -p rinch --features gpu,video --test gpu_subpixel_text_2286 -- \
-            --ignored --test-threads=1
-          # #2309's image placeholders (the box, its ring and alt text), at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_img_placeholder_2309 -- \
-            --ignored --test-threads=1
-          # #2857's background and <img> moved from one registered name to
-          # another, drawn with the new picture in the frame that applies it.
-          run 2 -p rinch --features gpu,video --test gpu_registered_rgba_same_frame_2857 -- \
-            --ignored --test-threads=1
-          # #2311's <img> picture in its content box (padding, border,
-          # object-fit, a rounded clip) against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_img_content_box_2311 -- \
-            --ignored --test-threads=1
-          # #2344's uniform 1px border and outline, solid on every side, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_border_edges_2344 -- \
-            --ignored --test-threads=1
-          # #2371/#2372's dashed and dotted borders against Chrome's pixels, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_border_dashes_2371 -- \
-            --ignored --test-threads=1
-          # #2321's rounded corners (clips, nested clips, backgrounds, borders,
-          # a scaled clip) against Chrome's pixels and the area, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_rounded_corners_2321 -- \
-            --ignored --test-threads=1
-          # #2368's box edges, borders and clips on whole device pixels (and a
-          # transform that is not snapped) against Chrome's pixels, at 1.25x and 1.5x.
-          run 1 -p rinch --features gpu,video --test gpu_box_snap_2368 -- \
-            --ignored --test-threads=1
-          # #2335's <img> shadows, outline and background image, #2375's
-          # four-colour rounded border, #2396's inline border styles (and its
-          # wrapped border, exact since #2607) and #2373's decorations on whole
-          # rows: the software painter's checks.
-          run 5 -p rinch --features gpu,video --test gpu_paint_decorations_2396 -- \
-            --ignored --test-threads=1
-          # #2597's inline elements holding only atomic inlines and #2607's
-          # wrapped fragments against Chrome's boxes, at 1x and 2x, and solid
-          # sides' ends on whole pixels with no seam between boxes (2).
-          run 2 -p rinch --features gpu,video --test gpu_inline_fragments_2597 -- \
-            --ignored --test-threads=1
-          # #2666's highlight owner: a wash over its owner's backgrounds
-          # (block and inline) and under its glyphs, and an unowned one under.
-          run 2 -p rinch --features gpu,video --test gpu_highlight_owner_2666 -- \
-            --ignored --test-threads=1
-          # #549's fixed box escaping the clips above its stacking context.
-          run 3 -p rinch --features gpu,video --test gpu_fixed_escape_549 -- \
-            --ignored --test-threads=1
-          # #2815's absolute box escaping the clips above its stacking context.
-          run 3 -p rinch --features gpu,video --test gpu_absolute_escape_2815 -- \
-            --ignored --test-threads=1
-          # The image-brush background path, which is cfg'd on the software
-          # painter being off (the `embed` build).
-          run 3 -p rinch-dom --no-default-features --test background_tiling_embed_tests -- \
-            --ignored gpu_ --test-threads=1
+          # One cargo command per line, made by changed_crates.py from package
+          # names it checked against `^[A-Za-z0-9_-]+$` and fixed flags.
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            echo "::group::cargo $line"
+            eval "cargo $line"
+            echo "::endgroup::"
+          done <<< "$COMMANDS"
 
-      # How much of the disk the job used, so we can learn whether "Free disk
-      # space" (99-196 s) is still needed (docs/internals/ci.md).
+      - name: Nothing to test
+        if: steps.select.outputs.run != 'true'
+        run: echo "This PR changes no workspace package with targets in this shard (see the job summary). Passing."
+
       - name: Disk space at the end
         if: always()
         run: df -h /
@@ -653,8 +237,8 @@ jobs:
       # crate the PR changed could as easily have passed unchecked.
       # `Swatinem/rust-cache` deletes the workspace members' artifacts before
       # it saves, so they are always built from this checkout. Every cargo
-      # cache in the workflows is one; only a push to `main` writes it, so PR
-      # runs read `main`'s entry and cannot evict it with their own.
+      # cache in the workflows is one; only a push to `develop` writes it, so
+      # PR runs read `develop`'s entry and cannot evict it with their own.
       - name: Cache cargo (dependencies)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -970,362 +554,6 @@ jobs:
             --all-targets -- -D warnings
           echo "::endgroup::"
 
-  # Run the browser-backed wasm tests. `IdbStore` talks to a real IndexedDB, so it
-  # cannot be exercised by a native `cargo test` — it needs an actual browser.
-  # Shipping it unverified is how the crate arrived: the first run of these tests
-  # found IndexedDB accepting an empty key that the filesystem backend rejects.
-  test-wasm:
-    # Slow: batches, `main` and dispatches only (see the note under `on:`).
-    needs: tested-tree
-    if: >-
-      !cancelled()
-      && needs.tested-tree.outputs.skip != 'true'
-      && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/'))
-    runs-on: ubuntu-24.04
-    env:
-      # Per test binary, the whole run's budget (seconds). wasm-bindgen-test-runner
-      # 0.2.129 (wgpu 30 needs >= 0.2.127, #1955) spends it across every
-      # WebDriver poll of the page, and a poll waits for the page's main thread:
-      # a binary that keeps the thread busy longer than the budget is killed
-      # mid-run. 0.2.126 waited on a blocked poll without limit. The default 20 s
-      # is under what review_1449_caret_point takes in Firefox (40 s on main's
-      # CI, a grid of synchronous caret-from-point calls; killed at 20 s in batch
-      # 35), and review2_1592 and web_media take 19-20 s. Steps that set their own
-      # (rinch-rtc's 180) keep theirs.
-      WASM_BINDGEN_TEST_TIMEOUT: "180"
-      # rinch-rtc's echo peers. Fixed, because the tests bake the URLs in at
-      # build time and the Firefox step reuses the Chrome step's binaries. Below
-      # the kernel's ephemeral range (32768-60999 on the runner), which the step
-      # "Check the echo ports" holds them to: inside it, any outgoing loopback
-      # connection can be given the port first (docs/internals/ci.md).
-      LITE_ECHO_PORT: "27811"
-      MEDIA_ECHO_PORT: "27812"
-      MEDIA_ECHO_H264_PORT: "27813"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check the echo ports
-        run: |
-          read -r low high < /proc/sys/net/ipv4/ip_local_port_range
-          echo "ephemeral ports: $low-$high"
-          for port in "$LITE_ECHO_PORT" "$MEDIA_ECHO_PORT" "$MEDIA_ECHO_H264_PORT"; do
-            if [ "$port" -ge "$low" ] && [ "$port" -le "$high" ]; then
-              echo "::error::echo port $port is inside the ephemeral range $low-$high: a connection can hold it"
-              exit 1
-            fi
-          done
-
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          targets: wasm32-unknown-unknown
-
-      - name: Install wasm-bindgen-test-runner
-        run: |
-          # Must match the wasm-bindgen version in Cargo.lock, or the runner
-          # refuses the generated module.
-          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep '^version' | head -1 | cut -d'"' -f2)
-          echo "wasm-bindgen $version"
-          cargo install wasm-bindgen-cli --version "$version" --locked
-
-      - name: Install chromedriver matching the runner's Chrome
-        run: |
-          chrome_version=$(google-chrome --version | grep -oE '[0-9.]+')
-          echo "Chrome $chrome_version"
-          npx --yes @puppeteer/browsers install "chromedriver@$chrome_version"
-          echo "CHROMEDRIVER=$(find "$PWD/chromedriver" -name chromedriver -type f | head -1)" >> "$GITHUB_ENV"
-
-      # media_echo (rinch-rtc's native media peer, #1916) links rinch-av's
-      # cpal (ALSA), openh264 (nasm: its assembly) and, built with
-      # `media-vp8`, libvpx (VP8).
-      - name: Install system dependencies
-        uses: ./.github/actions/apt-install
-        with:
-          packages: libasound2-dev libvpx-dev nasm
-
-      # Dependencies at opt-level 1, CI only; the key names the level
-      # (.github/actions/deps-opt-level, docs/internals/ci.md).
-      - name: Build dependencies at opt-level 1
-        id: deps-opt
-        uses: ./.github/actions/deps-opt-level
-
-      # Dependency artifacts only (see the `clippy` job, and
-      # docs/internals/ci.md "The cargo caches").
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: test-wasm-${{ steps.deps-opt.outputs.cache-key }}
-          save-if: ${{ github.event_name == 'push' }}
-
-      - name: Run wasm tests (headless Chrome)
-        env:
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: ${{ github.workspace }}/crates/rinch-web/tests/support/wasm_test_runner.sh
-        run: |
-          cargo test -p rinch-storage --target wasm32-unknown-unknown
-          cargo test -p rinch-ws --target wasm32-unknown-unknown
-          # Most of its files are modules of a few merged programs, each module
-          # in a page of its own (docs/internals/ci.md "rinch-web's test
-          # programs"). --no-fail-fast, so a red program hides no other.
-          cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
-          # The GPU render callback on the web (#1768): without a WebGPU adapter
-          # (headless, as here) it pins the fallback; with one, the frames.
-          cargo test -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
-            --test render_surface_gpu_1768 --test render_surface_gpu_lost_1768
-          # rinch-av's web capture against synthetic sources (an oscillator,
-          # a canvas stream; no device). Its crates/rinch-av/webdriver.json
-          # lets Chrome run audio without a user gesture.
-          cargo test -p rinch-av --features audio,camera --target wasm32-unknown-unknown
-          # rinch-rtc against the interop target (design record
-          # docs/design/webrtc-data-channels.md, section 4): a str0m ICE-lite
-          # echo peer behind `lite_echo`'s HTTP signalling. Its URL is baked in
-          # at build time, and RINCH_RTC_REQUIRE_LIVE makes the live test FAIL
-          # rather than skip if it is missing: a skip must not read as a pass.
-          # The URL is fixed (LITE_ECHO_PORT), so the Firefox step below builds
-          # the same test binaries and rebuilds nothing.
-          # The runner's timeout is set here, not only inherited from the job:
-          # web_live_lite's whole run is held to 12 s, and a timed-out wait
-          # then spends at most 4 s reading lite_echo's /stats, so its report
-          # prints well inside 180 s (and inside the runner's default 20 s).
-          cargo build -p rinch-rtc --example lite_echo
-          target/debug/examples/lite_echo --port $LITE_ECHO_PORT --url-file lite_echo.url &
-          for i in $(seq 1 50); do [ -s lite_echo.url ] && break; sleep 0.2; done
-          test "$(cat lite_echo.url)" = http://127.0.0.1:$LITE_ECHO_PORT
-          RINCH_RTC_TEST_URL=http://127.0.0.1:$LITE_ECHO_PORT RINCH_RTC_REQUIRE_LIVE=1 \
-            WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown
-          # rinch-rtc's audio and video (#1916), behind its `media` feature:
-          # two peers in the page, synthetic sources only (no getUserMedia).
-          # The crate's webdriver.json lets audio play without a gesture.
-          # The runner's timeout covers the whole binary (20 s by default),
-          # and these 15 tests take about 25 s in Firefox: in batch 30 the
-          # runner killed a suite that was still passing (each test alone:
-          # 0.03-15 s; every wait inside a test is bounded and fails with
-          # its name).
-          WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown \
-            --features media --test web_media
-          # Browser <-> native media (#1916, design record section 6): the
-          # browser sends a box to media_echo, a native rinch-rtc peer that
-          # decodes it and sends it back re-encoded. Two echoes, two builds:
-          # `media,media-vp8` on MEDIA_ECHO_PORT (a browser offers VP8 first: VP8
-          # through libvpx; Firefox without OpenH264 needs it), and plain
-          # `media` on MEDIA_ECHO_H264_PORT, an app's default build: H.264 alone, through
-          # openh264, which a browser's VP8-first offer must still reach. The
-          # `media` build is kept as media_echo_h264. The URLs are fixed so
-          # the Firefox step reuses these binaries.
-          cargo build -p rinch-rtc --features media --example media_echo
-          cp target/debug/examples/media_echo target/debug/examples/media_echo_h264
-          cargo build -p rinch-rtc --features media,media-vp8 --example media_echo
-          target/debug/examples/media_echo --port $MEDIA_ECHO_PORT --url-file media_echo.url &
-          target/debug/examples/media_echo_h264 --port $MEDIA_ECHO_H264_PORT --url-file media_echo_h264.url &
-          for i in $(seq 1 100); do [ -s media_echo.url ] && [ -s media_echo_h264.url ] && break; sleep 0.2; done
-          test "$(cat media_echo.url)" = http://127.0.0.1:$MEDIA_ECHO_PORT
-          test "$(cat media_echo_h264.url)" = http://127.0.0.1:$MEDIA_ECHO_H264_PORT
-          RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
-            RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
-            --target wasm32-unknown-unknown --features media --test web_media_native
-          # The editor's read-only collaboration fixture is
-          # `#[cfg(feature = "collaboration")]`, which the bare run above does not
-          # turn on — it would have run nowhere, and a test that never runs reads
-          # exactly like a passing one. rv6_frozen_keys is all of it behind that
-          # feature, and editor_scroll_into_view has one such test in the
-          # `editor` program, run alone by its module's name (a filter applies
-          # to every `--test`, hence its own line). Only those targets, so the
-          # rest of the suite is not compiled and re-run a second time.
-          # crates/rinch-web-test-macro/tests/rinch_web_programs fails for a
-          # test that no line here runs in a browser.
-          cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor_read_only --test rv6_frozen_keys
-          cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor -- editor_scroll_into_view::
-          # Likewise the opt-in ICU word dictionary (#939): the bare run above
-          # runs this file's no-dictionary half, this its dictionary half (here
-          # and in the Firefox step, the only places CI compiles rinch-web with
-          # `word-dictionary` on).
-          cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features word-dictionary --test editor_word_dictionary
-          # `rinch` alone with `embed` (#1956): a RinchContext installs the
-          # browser's timers and task scheduler, loads images (#2100), and
-          # fills an empty generic slot only by a face's class (#2102).
-          # rinch-web's run above builds `rinch` without `embed`, so these
-          # files would run nowhere else.
-          cargo test -p rinch --no-default-features --features embed \
-            --target wasm32-unknown-unknown --test embed_web_runtime_1956 \
-            --test embed_web_images_2100 --test embed_web_fonts_2102
-
-      # rinch-av's audio capture where the browser holds an AudioContext
-      # until a user gesture (Chrome's default; the step above allows
-      # autoplay). The capture must say `WaitingForGesture`, not deliver
-      # silence with no error (#1928's review). Built with
-      # RINCH_AV_NO_AUTOPLAY=1, the test asserts that state, so a run
-      # under the permissive webdriver.json fails rather than passes.
-      - name: Run rinch-av capture without autoplay (headless Chrome)
-        env:
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
-        working-directory: crates/rinch-av
-        run: |
-          set -o pipefail
-          cp webdriver.json webdriver.json.keep
-          echo '{"goog:chromeOptions":{"args":["--headless=new"]}}' > webdriver.json
-          RINCH_AV_NO_AUTOPLAY=1 cargo test -p rinch-av --features audio,camera \
-            --target wasm32-unknown-unknown --test web_capture_lifetimes \
-            -- audio_status 2>&1 | tee noautoplay.log
-          mv webdriver.json.keep webdriver.json
-          # Positive control: the one test ran.
-          grep -q 'test result: ok. 1 passed' noautoplay.log
-
-      # `editor_node_view_real_tab` is `#[ignore]`d above (a synthetic keydown moves
-      # no focus): this step builds it with RINCH_REAL_KEYS=1 and runs it with
-      # trusted keys sent over the DevTools protocol by `real_keys.mjs`, which needs
-      # node >= 22 for its global `WebSocket`. Chrome only: Firefox has no CDP
-      # `Input.dispatchKeyEvent` here. The real Tab is the only evidence that focus
-      # actually leaves a node view (review 2 of #1595). The same script runs
-      # `real_touch_1582_1588` with trusted touches (`Input.dispatchTouchEvent`):
-      # a real pan and the compatibility mouse events after a real tap. And
-      # `clipboard_copy_then` with a trusted click: a clipboard write the browser
-      # accepts needs a user activation (#1780).
-      - name: Set up Node (trusted-key test)
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Run the trusted-key test (headless Chrome)
-        run: bash crates/rinch-web/tests/support/run_real_keys.sh
-
-      # rinch-rtc's app-fed audio source where the browser holds an
-      # AudioContext until a user gesture (Chrome's default; the steps above
-      # allow autoplay). The track must say `WaitingForGesture`, not read
-      # `live` while sending silence (#1933's review). Built with
-      # RINCH_RTC_NO_AUTOPLAY=1 the test asserts that state, so a run under
-      # the permissive webdriver.json fails rather than passes.
-      - name: Run rinch-rtc audio source without autoplay (headless Chrome)
-        env:
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
-        working-directory: crates/rinch-rtc
-        run: |
-          set -o pipefail
-          cp webdriver.json webdriver.json.keep
-          echo '{"goog:chromeOptions":{"args":["--headless=new"]}}' > webdriver.json
-          RINCH_RTC_NO_AUTOPLAY=1 cargo test -p rinch-rtc --features media \
-            --target wasm32-unknown-unknown --test web_media \
-            -- audio_source_status 2>&1 | tee noautoplay.log
-          mv webdriver.json.keep webdriver.json
-          # Positive control: the one test ran.
-          grep -q 'test result: ok. 1 passed' noautoplay.log
-
-      # The drag auto-scroll fixtures again at a fractional devicePixelRatio
-      # (#1592): at DPR 1 a scroll offset is always whole, so the loop's
-      # end-of-list test was right there and spun for ever at 1.5. The runner
-      # reads `webdriver.json` from the crate directory cargo runs it in.
-      - name: Run drag auto-scroll tests (headless Chrome, DPR 1.5)
-        env:
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
-        working-directory: crates/rinch-web
-        run: |
-          # `run:` is `bash -e` without pipefail, so without this a failing
-          # test would be hidden by `tee`.
-          set -o pipefail
-          # Its own capabilities file, named by the runner's variable: the
-          # crate's committed webdriver.json (Firefox's scrollbar pin) stays
-          # in place for the steps after this one.
-          dpr_json="$RUNNER_TEMP/dpr-webdriver.json"
-          echo '{"goog:chromeOptions":{"args":["--headless=new","--window-size=1024,768","--force-device-scale-factor=1.5"]}}' > "$dpr_json"
-          WASM_BINDGEN_TEST_WEBDRIVER_JSON="$dpr_json" \
-            cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --test drag_auto_scroll --test review2_1592 -- --nocapture 2>&1 | tee dpr.log
-          # Positive control: the browser really ran at 1.5 (review2_1592 logs it).
-          grep -q '^dpr 1.5 ' dpr.log
-
-      # Firefox opens an AudioContext only with a working audio output, and
-      # the runner has no sound server: without one every AudioContext stays
-      # `suspended` for ever (measured on ubuntu-24.04, Firefox 157). The
-      # rinch-av capture tests then fail (they used to hang until the
-      # runner killed them). Headless Chrome plays into its own null sink
-      # and needs none of this. A null PulseAudio sink costs about 16 s.
-      - name: Start a null audio sink (for Firefox's AudioContext)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends pulseaudio
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=ci_null
-          pactl set-default-sink ci_null
-          pactl info | grep -E 'Server String|Default Sink'
-
-      # The same test binaries, a second engine. The suite was written against
-      # Chrome alone, and the first Firefox run found a real bug (the caret on
-      # the last line of a code block drawn a line too high: Firefox answers a
-      # collapsed range after a newline differently) beside two dozen tests that
-      # asserted Chrome's own answers. Nothing is rebuilt: only the runner's
-      # browser changes. `GECKODRIVER` outranks the `CHROMEDRIVER` the step
-      # above exported (wasm-bindgen-test-runner reads the variables in that
-      # order), and the runner image ships Firefox with a matching geckodriver
-      # at `$GECKOWEBDRIVER`.
-      - name: Run wasm tests (headless Firefox)
-        env:
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: ${{ github.workspace }}/crates/rinch-web/tests/support/wasm_test_runner.sh
-        run: |
-          export GECKODRIVER="$GECKOWEBDRIVER/geckodriver"
-          # The classic-scrollbar pin must still be there (an earlier step
-          # rewriting or removing it once undid it silently).
-          grep -q '"ui.useOverlayScrollbars": *0' crates/rinch-web/webdriver.json
-          firefox --version
-          "$GECKODRIVER" --version | head -1
-          cargo test -p rinch-storage --target wasm32-unknown-unknown
-          cargo test -p rinch-ws --target wasm32-unknown-unknown
-          # Most of its files are modules of a few merged programs, each module
-          # in a page of its own (docs/internals/ci.md "rinch-web's test
-          # programs"). --no-fail-fast, so a red program hides no other.
-          cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
-          # The GPU render callback on the web (#1768): without a WebGPU adapter
-          # (headless, as here) it pins the fallback; with one, the frames.
-          cargo test -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
-            --test render_surface_gpu_1768 --test render_surface_gpu_lost_1768
-          cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor_read_only --test rv6_frozen_keys
-          cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor -- editor_scroll_into_view::
-          cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features word-dictionary --test editor_word_dictionary
-          cargo test -p rinch --no-default-features --features embed \
-            --target wasm32-unknown-unknown --test embed_web_runtime_1956 \
-            --test embed_web_images_2100 --test embed_web_fonts_2102
-          cargo test -p rinch-av --features audio,camera --target wasm32-unknown-unknown
-          # The Chrome step's lite_echo, or a new one on the same port if that
-          # one did not outlive its step: the same URL keeps the test binaries
-          # the Chrome step built (no rebuild).
-          if ! curl -s -o /dev/null -X OPTIONS http://127.0.0.1:$LITE_ECHO_PORT/offer; then
-            rm -f lite_echo_ff.url
-            target/debug/examples/lite_echo --port $LITE_ECHO_PORT --url-file lite_echo_ff.url &
-            for i in $(seq 1 50); do [ -s lite_echo_ff.url ] && break; sleep 0.2; done
-            test "$(cat lite_echo_ff.url)" = http://127.0.0.1:$LITE_ECHO_PORT
-          fi
-          RINCH_RTC_TEST_URL=http://127.0.0.1:$LITE_ECHO_PORT RINCH_RTC_REQUIRE_LIVE=1 \
-            WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown
-          WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown \
-            --features media --test web_media
-          # Browser <-> native media in Firefox. The runner's Firefox has no
-          # OpenH264 plugin and encodes no H.264 at all, so its video is VP8
-          # (M2, 2026-10-27), which is why the echo on MEDIA_ECHO_PORT is built
-          # with `media-vp8`; the test logs that it skips the H.264 half
-          # (MEDIA_ECHO_H264_PORT) and why. The Chrome step's media_echo peers, or new ones on the
-          # same ports.
-          for spec in "$MEDIA_ECHO_PORT:media_echo" "$MEDIA_ECHO_H264_PORT:media_echo_h264"; do
-            port=${spec%%:*}; bin=${spec#*:}
-            if ! curl -s -o /dev/null -X OPTIONS "http://127.0.0.1:$port/offer"; then
-              rm -f "media_echo_ff_$port.url"
-              "target/debug/examples/$bin" --port "$port" --url-file "media_echo_ff_$port.url" &
-              for i in $(seq 1 100); do [ -s "media_echo_ff_$port.url" ] && break; sleep 0.2; done
-            fi
-          done
-          RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
-            RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
-            --target wasm32-unknown-unknown --features media --test web_media_native
-
-      # How much of the disk the job used, so we can learn whether "Free disk
-      # space" (99-196 s) is still needed (docs/internals/ci.md).
-      - name: Disk space at the end
-        if: always()
-        run: df -h /
-
   # Type-check and lint the Android target. Nothing else in this pipeline compiles it.
   #
   # Almost every module in `crates/rinch-android` is `#[cfg(target_os =
@@ -1447,3 +675,8 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --all -- --check
+
+      # base-changed.yml's script: its lists of required checks must match
+      # docs/internals/ci.md and the workflows' job names (seconds).
+      - name: Self-test the retarget checks
+        run: python3 .github/scripts/test_retarget_checks.py

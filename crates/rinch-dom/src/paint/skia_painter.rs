@@ -16,6 +16,7 @@ use super::glyph_atlas::{
 };
 use super::painter::{BlendMode, GlyphSynthesis, PaintGlyph, PaintImage, PaintShape, Painter};
 
+mod resize;
 mod try_new;
 
 // ── Conversion helpers ────────────────────────────────────────────────────
@@ -1112,25 +1113,6 @@ impl TinySkiaPainter {
     /// How many (masks, layer pixmaps) the pool holds right now.
     pub fn pooled_buffers(&self) -> (usize, usize) {
         (self.mask_pool.len(), self.layer_pool.len())
-    }
-
-    /// Resize the painting surface, clearing all content.
-    pub fn resize(&mut self, width: u32, height: u32) {
-        if width == 0 || height == 0 {
-            return;
-        }
-        if width != self.pixmap.width() || height != self.pixmap.height() {
-            self.pixmap = Pixmap::new(width, height).expect("invalid pixmap dimensions");
-            self.clip_mask = None;
-            self.layer_stack.clear();
-            self.lifted.clear();
-            self.layer_marks.clear();
-            self.touched = None;
-            self.mask_pool.clear();
-            self.layer_pool.clear();
-            self.mask_use.live = 0;
-            self.layer_use.live = 0;
-        }
     }
 
     /// Get the raw RGBA pixel data (straight alpha, 4 bytes per pixel).

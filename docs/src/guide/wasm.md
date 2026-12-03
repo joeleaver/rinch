@@ -426,8 +426,8 @@ wasm-bindgen target/wasm32-unknown-unknown/release/my_app_web.wasm --out-dir pkg
 
 The browser backend is tested in **Chrome and Firefox**: CI runs
 `crates/rinch-web`'s browser tests (and `rinch-storage`'s IndexedDB tests) in
-both, headless, on every batch and every push to `main` (`test-wasm` in
-`.github/workflows/ci.yml`). Safari is not run anywhere.
+both, headless, on every push to `develop` and on every pull request into `main`
+(`test-wasm` in `.github/workflows/landing.yml`). Safari is not run anywhere.
 
 The tests are `wasm-bindgen-test` tests under `crates/rinch-web/tests/`. Most
 files are modules of a few programs grouped by area (`focus`, `pointer`,
@@ -464,7 +464,7 @@ GECKODRIVER=/path/to/geckodriver \
 
 # One program, and the tests behind the `collaboration` feature (CI runs every
 # such test: `crates/rinch-web-test-macro/tests/rinch_web_programs` fails for a
-# test no command of ci.yml runs, in either browser):
+# test no command of landing.yml runs, in either browser):
 GECKODRIVER=/path/to/geckodriver \
   cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test editor_read_only
 GECKODRIVER=/path/to/geckodriver \

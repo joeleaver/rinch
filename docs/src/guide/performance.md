@@ -274,6 +274,7 @@ assert_eq!(frame.get(Counter::TaffyRootComputes), 0, "a colour change must not l
 | | `filter_cache_hits` | Filtered elements drawn from the image kept from an earlier paint: nothing inside them changed, so no raster and no filter, one image draw (#2719) |
 | | `text_lines_culled` | Lines of text paint skipped without drawing a glyph, because their ink — each glyph's face bounding box where it is drawn, faux bold, a relative inline element's offset, the straight decorations — cannot reach the window, the clips the painter has open or a partial repaint's damage (#2314). Counted per pass (a shadow's pass and the text's each count). The paint cull is per node and a long paragraph is one node: before, every line was drawn, a glyph-atlas lookup per glyph |
 | | `image_draws` | Images painted, on either painter (#2769): one per `<img>` whose decoded image was drawn and one per `background-image` `url()` layer drawn on an element — once per element and layer, however many tiles it repeats into or draw calls it takes. Counted after the cull, so an image outside the window, the open clips or a partial repaint's damage (a background's tiles, not just its box) counts nothing, nor does an `<img>` still showing its placeholder. SVG files count like raster images. Gradients, `mask-image`, `border-image` and live frame sources (`RenderSurface`, video, `GameViewport`) do not count, and a filtered element drawn from its kept raster (`filter_cache_hits`) does not redraw the images inside it. The first frame carrying it is the first that showed a picture |
+| | `image_cache_sweeps` / `image_cache_evictions` | Sweeps of the document's image cache for pictures no node uses any more, and the entries they dropped. A sweep walks the node slab once and runs only at a layout after the cache grew past twice what the last sweep kept and past its floor (64 entries or 32 MiB of decoded pixels), so a frame that loads no new picture never sweeps. A source used again after its entry was dropped loads again |
 | Present | `soft_presents` / `soft_presents_skipped` | Software frames copied into the window's surface, and software redraws that presented nothing because the surface already showed that frame (a Wayland surface keeps its last buffer; a configure at the same size changed no pixel, #2698) |
 | Glyphs (both painters) | `glyph_atlas_hits` / `glyph_atlas_misses` | Glyphs drawn from the glyph-mask atlas, and glyphs rasterised (then kept). A mask is per font, device size and quarter-pixel x position, so a glyph moved by a fraction of a pixel can miss. A steady frame has no misses |
 | | `glyph_atlas_uploads` | GPU only: masks a Vello scene drew for the first time (each becomes the image Vello uploads once and keeps while it is drawn). Vello's own re-uploads, after a renderer is made again or its atlas ran short, are not counted |
@@ -601,20 +602,22 @@ workflow (`.github/workflows/perf.yml`) covers cost. It counts the
 **instructions** each hot path executes on a commit and on that commit's first
 parent, and fails when one count grew by more than a threshold. It runs:
 
-- on every **push to `main`**. Reviewed pull requests are merged into a batch
-  branch and land on `main` together (see `docs/internals/ci.md`), so the
-  pushed commit is a batch's merge commit and its first parent is the `main` it
-  landed on: each batch's cost is measured once, after it lands. A failure
-  there is a red `main`, fixed forward or reverted; no label excuses it.
-- on a **batch** pull request (head branch `batch/…`) only when it carries the
-  **`perf`** label, to see the cost before merging. It then counts the merge
-  commit GitHub builds for the PR against that commit's first parent, the tip
-  of `main` it was merged onto. Every run re-bases on `main` as it is at that
-  moment, so the Δ says what merging the PR would do now. Changes other PRs
-  landed on `main` are not counted against it.
+- on every **push to `main`**. Reviewed pull requests land on `develop`, and
+  `main` is promoted to a tested `develop` commit (see `docs/internals/ci.md`),
+  so a push to `main` is compared against the commit `main` was on before it
+  (`github.event.before`): each promotion's range is measured once. A failure
+  there is a red release check, fixed on `develop` or reverted; no label
+  excuses it.
+- on a pull request into `develop` only when it carries the **`perf`** label,
+  to see the cost before merging. It then counts the merge commit GitHub builds
+  for the PR against that commit's first parent, the tip of `develop` it was
+  merged onto. Every run re-bases on `develop` as it is at that moment, so the
+  Δ says what merging the PR would do now. Changes other PRs landed on
+  `develop` are not counted against it.
+- by hand (`workflow_dispatch`): a commit against its first parent, or against
+  the `base` input.
 
-Every other pull request, a batch without the label included, reports the job
-as skipped.
+Every other pull request reports the job as skipped.
 
 It counts instructions and not time because a hosted runner's timings move with
 whatever else shares the machine, while an instruction count moves only when
@@ -730,12 +733,12 @@ percent.
 
 A PR that makes a path more expensive on purpose can carry the
 **`perf-regression-accepted`** label. The label is read only by a run on a
-pull request, so it goes on the batch PR, together with `perf` so that the job
+pull request, so it goes on the PR, together with `perf` so that the job
 runs there before the merge. With the label, the regression is still
 reported, as a warning, and the job passes. Adding or removing either label
-runs the job again. A push to `main` has no such hatch. So does changing the PR's base branch to `main`: that run
+runs the job again. A push to `main` has no such hatch. A run started by changing the PR's base branch to `develop` reads them too: that run
 comes from `.github/workflows/base-changed.yml`, which calls `perf.yml`, and
-its check is named `perf / instruction-counts`. A batch PR that changes only
+its check is named `perf / instruction-counts`. A PR that changes only
 `docs/**` and `*.md` files is skipped there too, label or not, as it is on its
 own runs: its `instruction-counts` check reports as skipped, which passes. Say in the PR which benchmark moved and why, in the pull request
 template's *Performance* section, the same way a counter-baseline update does
@@ -749,12 +752,12 @@ The comment is posted by a separate `comment` job, which is the only job with
 that carries the `<!-- rinch-perf-bench -->` marker **and** is authored by
 `github-actions[bot]`, so a human comment that quotes the marker is left alone.
 A pull request from a fork gets a read-only token and cannot comment. For those
-PRs the report is on the job's summary page only. A batch PR or a push to
+PRs the report is on the job's summary page only. A labelled PR or a push to
 `main` that changes only `docs/**` or Markdown files does not run the job.
 
 The cargo cache holds only dependency artifacts. A fresh checkout makes every
 workspace crate look stale to cargo, so those rebuild on every run anyway. Only
-a push to `main` writes the cache, and only when its key misses. The key hashes
+a push (to `develop` or `main`) writes the cache, and only when its key misses. The key hashes
 every `Cargo.lock` and `Cargo.toml`, the toolchain and the compiler environment.
 Pull requests only read it.
 

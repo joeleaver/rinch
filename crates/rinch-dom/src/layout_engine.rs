@@ -300,6 +300,9 @@ impl RinchDocument {
         // (on wasm32 only queued: the host runs them outside this borrow,
         // `image_cache::run_queued_loads`).
         self.request_background_image_loads();
+        // Then let go of the pictures no node uses any more, when the cache
+        // has grown enough to pay for looking (`image_cache::retention`).
+        self.tree.release_unused_images();
 
         // Skip full layout recompute when no layout-affecting properties changed.
         // Paint-only changes (background-color, opacity, cursor on hover) set
@@ -2166,7 +2169,12 @@ impl RinchDocument {
                     // which is checked once the lines are built (#1404).
                     self.tree.abs_static_fits.push((node_id, None));
                 }
-                if kind.is_none() && self.tree.nodes[node_id].static_ifc_root.is_some() {
+                if kind.is_none()
+                    && self.tree.nodes[node_id]
+                        .rare_layout()
+                        .static_ifc_root
+                        .is_some()
+                {
                     // Taffy's own answer — the layout parent is the
                     // containing block — except on an axis with no inset,
                     // when the box sits among inline content: its static
