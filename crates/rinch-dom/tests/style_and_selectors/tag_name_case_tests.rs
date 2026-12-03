@@ -154,8 +154,9 @@ fn uppercase_input_is_a_form_control_tag() {
 }
 
 /// Default display mode also keys on the exact lowercase tag
-/// (`default_display_for_tag`, private to `node/display.rs`, read straight from
-/// `Node::display_mode` before any cascade has run) — an uppercase `<SPAN>`
+/// (`default_display_for_tag`, private to the `node` module, in
+/// `node/display.rs`, read straight from `Node::display_mode` before any
+/// cascade has run) — an uppercase `<SPAN>`
 /// used to fall through to the `_ => Block` arm instead of `Inline`.
 /// `<SPAN>` must behave like `<span>`, not like a `<div>`.
 ///

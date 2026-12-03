@@ -1,6 +1,7 @@
 //! Building a [`Node`]: the document, element, text and comment constructors,
-//! and the attribute writes that keep its interned `id` and its text-selection
-//! mark in step with its attributes.
+//! the attribute writes that keep its interned `id` and its text-selection
+//! mark in step with its attributes, and the accessors that read them back
+//! (`id_atom`, `highlight_owner`, `carries_text_selection`).
 
 use std::cell::Cell;
 use std::collections::HashMap;

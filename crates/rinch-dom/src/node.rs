@@ -13,7 +13,7 @@
 //! | `inline_shift` | `InlineLayout`'s relative and `vertical-align` shifts |
 //! | `inline_measure` | `InlineLayout`'s content widths, `measured_width_of`, `unbroken_min_content` |
 //! | `node_struct` | the `Node` struct |
-//! | `node_ctor` | `Node`'s constructors and attribute writes |
+//! | `node_ctor` | `Node`'s constructors, attribute writes and the id / selection-mark accessors |
 //! | `node_queries` | what kind of box a `Node` is, its tag, its inline-flow role |
 //! | `node_box_queries` | stacking, transforms, scrolling, clipping and containing blocks |
 //! | `cold` | the out-of-line state few nodes hold (form caches, rare layout) |

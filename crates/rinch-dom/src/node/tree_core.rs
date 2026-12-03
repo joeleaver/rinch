@@ -1,5 +1,5 @@
 //! Building a [`NodeTree`] and looking its nodes up, plus the bookkeeping for
-//! the background-tile and raster caches.
+//! deferred image minification and the background-tile and raster caches.
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
