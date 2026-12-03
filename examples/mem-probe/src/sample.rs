@@ -26,6 +26,12 @@ pub struct Sample {
     /// Resident in mappings of a GPU device file (`/dev/dri/*`, amdgpu
     /// buffer objects): the driver's buffers the CPU maps.
     pub gpu_mapped_kb: u64,
+    /// The glyph-mask atlas of this thread (both painters draw from it): its
+    /// accounted bytes, the masks it holds and its runs (one per font, size,
+    /// hinting, synthesis and LCD mode).
+    pub atlas_kb: u64,
+    pub atlas_masks: u64,
+    pub atlas_runs: u64,
 }
 
 impl Sample {
@@ -58,6 +64,13 @@ impl Sample {
             }
         }
         s.gpu_mapped_kb = gpu_mapped_kb();
+        {
+            let atlas = rinch_dom::paint::glyph_atlas::thread_atlas();
+            let atlas = atlas.borrow();
+            s.atlas_kb = (atlas.bytes() / 1024) as u64;
+            s.atlas_masks = atlas.len() as u64;
+            s.atlas_runs = atlas.run_keys().len() as u64;
+        }
         s
     }
 
@@ -75,7 +88,8 @@ impl Sample {
             o,
             "\"heap_kb\":{},\"heap_peak_kb\":{},\"malloc_used_kb\":{},\"malloc_free_kb\":{},\
              \"malloc_mmap_kb\":{},\"rss_kb\":{},\"hwm_kb\":{},\"rss_anon_kb\":{},\
-             \"rss_file_kb\":{},\"rss_shmem_kb\":{},\"gpu_mapped_kb\":{}",
+             \"rss_file_kb\":{},\"rss_shmem_kb\":{},\"gpu_mapped_kb\":{},\"atlas_kb\":{},\
+             \"atlas_masks\":{},\"atlas_runs\":{}",
             self.heap_kb,
             self.heap_peak_kb,
             self.malloc_used_kb,
@@ -86,7 +100,10 @@ impl Sample {
             self.rss_anon_kb,
             self.rss_file_kb,
             self.rss_shmem_kb,
-            self.gpu_mapped_kb
+            self.gpu_mapped_kb,
+            self.atlas_kb,
+            self.atlas_masks,
+            self.atlas_runs
         );
         o
     }

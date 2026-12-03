@@ -318,6 +318,13 @@ impl<'a> Looked<'a> {
 
 struct Run {
     key: RunKey,
+    /// The font file `key.font_id` names, held while the run is: the shared
+    /// source cache (`fonts::shared_source_cache`) hands a file it loaded back
+    /// as the same blob while anything holds it, so a layout made after every
+    /// earlier layout of this face was dropped (a view torn down and built
+    /// again) still finds these masks. Without it the file came back under a
+    /// new id and the run was rasterised again from nothing.
+    _font: Blob<u8>,
     /// Keyed by `glyph_id << 2 | bucket`. Fx-hashed: a lookup a glyph a frame
     /// is on the hottest draw path.
     glyphs: rustc_hash::FxHashMap<u32, Entry>,
@@ -664,6 +671,7 @@ impl GlyphAtlas {
                 colr: super::colr::face_has_colr(spec.font.data.as_ref(), spec.font.index),
                 foreground: spec.foreground,
             },
+            _font: spec.font.data.clone(),
             glyphs: Default::default(),
             outlines: Default::default(),
             outline_bytes: 0,

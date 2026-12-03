@@ -48,13 +48,37 @@ use std::sync::{Condvar, Mutex, PoisonError};
 pub fn new_font_context() -> parley::FontContext {
     let mut font_cx = parley::FontContext {
         collection: system_collection(),
-        source_cache: SourceCache::default(),
+        source_cache: shared_source_cache(),
     };
     repair_generic_families(&mut font_cx.collection);
     #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
     FONT_DEFAULTS
         .with(|defaults| apply_generic_defaults(&mut font_cx.collection, &defaults.borrow()));
     font_cx
+}
+
+/// A source cache over the process's one store of loaded font files.
+///
+/// parley prunes a context's own source cache every time it starts a layout
+/// (`SourceCache::prune(128, ..)` in each builder): a font file no layout
+/// asked for in the last 128 builds leaves it, and the next layout that needs
+/// it loads the file again, as a new [`Blob`](parley::fontique::Blob) with a
+/// new id. Everything keyed by a font's blob id then starts over for the same
+/// face: the glyph atlas rasterised every mask again in a new run (ui-zoo's
+/// sections, built over and over, made about 85 new runs and 1.3 MiB of masks
+/// a round, never reused), as did swash's scaler cache and the metrics caches
+/// keyed the same way. Every context also loaded its own copy, so two windows
+/// (or the document's and the hit-test context) drew one face under two ids.
+///
+/// fontique's shared mode keeps a weak reference to every blob it loaded,
+/// process wide: a file whose blob is still held anywhere (a live layout, the
+/// glyph atlas's runs, another context) comes back as that same blob, so its
+/// id is stable for as long as anything still uses it. Pruning still drops
+/// the context's own strong reference, so a font nothing holds is unmapped.
+fn shared_source_cache() -> SourceCache {
+    static SHARED: std::sync::LazyLock<SourceCache> =
+        std::sync::LazyLock::new(SourceCache::new_shared);
+    SHARED.clone()
 }
 
 /// How many times this process has enumerated the installed fonts: 0 before
