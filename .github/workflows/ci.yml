@@ -103,8 +103,9 @@ jobs:
       # `main` to `develop` commits, so every `main` commit is also on
       # `develop`, and a stale merge onto `main` would pass that test after a
       # retarget from `main` to `develop`. The first parent must also contain
-      # the base commit the event names (`pull_request.base.sha`, the base tip
-      # when the event fired), which a merge onto an older `main` does not.
+      # the base commit the event names (`pull_request.base.sha`: on a
+      # retarget, the new base's tip; on other events it can be older, which
+      # only loosens the check), which a merge onto an older `main` does not.
       - name: Check the merge is onto the base
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,7 +132,7 @@ jobs:
           echo "first parent $parent is $has_base of the event's base $BASE_SHA"
           case "$has_base" in
             identical|ahead) ;;
-            *) fail "does not contain $BASE_REF's tip $BASE_SHA ($has_base)" ;;
+            *) fail "does not contain the event's $BASE_REF commit $BASE_SHA ($has_base)" ;;
           esac
 
       # `cargo metadata` needs the pinned toolchain; the tests need it anyway.
