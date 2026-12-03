@@ -2896,6 +2896,9 @@ impl RinchApp {
                     &mut d.font_cx,
                     &mut d.layout_cx,
                 );
+                // Drop the shaped lines of text paint stopped drawing
+                // (`rinch_dom::text_residency`).
+                d.settle_text_residency();
             }
 
             // Render drag-and-drop snapshot overlay (if not suppressed by drop target)
@@ -3018,6 +3021,9 @@ impl RinchApp {
                 &mut d.font_cx,
                 &mut d.layout_cx,
             );
+            // Drop the shaped lines of text paint stopped drawing
+            // (`rinch_dom::text_residency`).
+            d.settle_text_residency();
         }
         rinch_dom::paint::set_dirty_region(None);
         if let (Some(drag), Some(_)) = (&self.active_dnd, ghost_now) {
@@ -3799,6 +3805,14 @@ impl RinchApp {
             // attributed, and none reached a visible pixel. The pixels on
             // screen are this frame's pixels. No overlay is up either — an
             // overlay always damages its own rect.
+
+            // Drop the shaped lines of text this paint and the ones before it
+            // stopped drawing (`rinch_dom::text_residency`).
+            if full_reason.is_some() || !damage.is_empty() {
+                if let Some(doc) = &self.doc {
+                    doc.borrow_mut().settle_text_residency();
+                }
+            }
 
             // The device pixels past the document's edge (#2786), before the
             // overlays, which draw over them like any other pixel.

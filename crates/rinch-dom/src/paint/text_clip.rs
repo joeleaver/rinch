@@ -115,6 +115,10 @@ fn visit(
     }
     let scroll_x = node.scroll_offset.0 * scale;
     let scroll_y = node.scroll_offset.1 * scale;
+    if node.text_layout.is_some() {
+        // Its glyphs, shaped again if they were evicted.
+        super::drawn_text::ensure_drawn_somewhere(tree, node.id);
+    }
     if let Some(inline_layout) = &node.text_layout {
         let (off_x, off_y) = super::ifc_root_content_origin(node);
         let mut text = PaintText::of_ifc(inline_layout);

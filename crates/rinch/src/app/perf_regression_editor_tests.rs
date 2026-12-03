@@ -414,6 +414,10 @@ fn backspace_joins_two_paragraphs() {
             // #536, see `enter_splits_a_paragraph` above.
             (ClipMasks, 1),
             (ClipMaskPx, 301702),
+            // The join brings a paragraph up into view that was evicted
+            // (`text_residency`): the paint that first draws it shapes it
+            // again.
+            (TextLayoutsRestored, 1),
         ],
     );
 }
@@ -634,6 +638,10 @@ fn delete_the_first_row_of_a_table() {
             (GlyphAtlasHits, 164),
             (ClipMasks, 1),
             (ClipMaskPx, 301101),
+            // The row the deletion brings up into view was evicted
+            // (`text_residency`): the paint that first draws it shapes its
+            // four cells again.
+            (TextLayoutsRestored, 4),
         ],
     );
 }

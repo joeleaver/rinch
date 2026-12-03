@@ -2020,13 +2020,7 @@ impl RinchDocument {
     /// The first line's baseline of an inline layout, from its top; `None`
     /// when it has no line box (CSS 2.1 §9.4.2: an IFC with no content).
     fn first_line_of(l: &crate::node::InlineLayout) -> Option<f32> {
-        if l.layout
-            .inline_boxes()
-            .any(|b| b.id == crate::ifc::EMPTY_IFC_BOX)
-        {
-            return None;
-        }
-        crate::ifc::first_line_baseline(&l.layout)
+        l.layout.first_baseline()
     }
 
     /// The first in-flow baseline among the boxes Taffy places in `id`, from

@@ -456,19 +456,20 @@ fn text_lines(node: &rinch_dom::Node, ox: f64, oy: f64) -> Vec<Rect> {
     }
     let (cx, cy) = rinch_dom::paint::ifc_root_content_origin(node);
     let (x, y) = (ox + cx as f64, oy + cy as f64);
+    // Their metrics, which an evicted layout keeps
+    // (`rinch_dom::text_residency`).
     inline
         .layout
-        .lines()
-        .filter_map(|line| {
-            let m = line.metrics();
-            (m.advance > 0.0).then(|| {
-                Rect::new(
-                    x + m.offset as f64,
-                    y + m.block_min_coord as f64,
-                    x + (m.offset + m.advance) as f64,
-                    y + m.block_max_coord as f64,
-                )
-            })
+        .lines_metrics()
+        .into_iter()
+        .filter(|m| m.advance > 0.0)
+        .map(|m| {
+            Rect::new(
+                x + m.offset as f64,
+                y + m.block_min_coord as f64,
+                x + (m.offset + m.advance) as f64,
+                y + m.block_max_coord as f64,
+            )
         })
         .collect()
 }
