@@ -289,7 +289,7 @@ impl IntrinsicSize {
 }
 
 /// CSS dimension value (width, height, min-*, max-*).
-#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub enum DimensionValue {
     #[default]
     Auto,
@@ -485,7 +485,7 @@ impl LengthPercentageValue {
 }
 
 /// CSS length-percentage-auto value (margin, inset).
-#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub enum LengthPercentageAutoValue {
     #[default]
     Auto,
@@ -935,7 +935,7 @@ impl FontStyleValue {
 }
 
 /// CSS line-height property values.
-#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub enum LineHeightValue {
     #[default]
     Normal,
@@ -1432,7 +1432,7 @@ impl Default for TextPaintValue {
 }
 
 /// A single box-shadow value.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BoxShadowValue {
     pub offset_x: f32,
     pub offset_y: f32,
@@ -1459,7 +1459,7 @@ pub struct BoxShadowValue {
 /// position in the list. So four coefficients suffice however many translate
 /// functions appear, and `compose_node_transform` resolves them with two
 /// multiply-adds once the box is known.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TransformValue {
     /// Pre-computed 2D affine matrix [a, b, c, d, e, f], with the percentage
     /// part of every `translate` excluded (see the type doc).
@@ -1726,7 +1726,7 @@ impl UserSelectValue {
 }
 
 /// CSS background value — solid color, gradient, or image URL.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub enum BackgroundValue {
     #[default]
     None,
@@ -1778,7 +1778,7 @@ pub enum BackgroundValue {
 ///
 /// `Explicit` carries `auto` per axis as `LengthPercentageAutoValue::Auto`,
 /// so the initial value `auto auto` is `Explicit { Auto, Auto }`.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub enum BackgroundSizeValue {
     Explicit {
         width: LengthPercentageAutoValue,
@@ -1820,7 +1820,7 @@ pub enum BackgroundOriginValue {
 /// How one background layer is sized, positioned and tiled: the per-layer
 /// entries of `background-size`, `-position`, `-repeat` and `-origin` (#468,
 /// #1142).
-#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 pub struct BackgroundLayerGeometry {
     pub size: BackgroundSizeValue,
     pub position_x: LengthPercentageValue,
@@ -1833,7 +1833,7 @@ pub struct BackgroundLayerGeometry {
 /// A `background-image` layer below the first (#1142): its image and the
 /// entries of the other background lists at its index, each list repeated
 /// to the number of images (css-backgrounds-3 §2.2).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BackgroundLayer {
     /// `LinearGradient`, `RadialGradient`, `ConicGradient` or `Image`, never `None` or
     /// `Color`: a layer with nothing rinch can paint is not kept.
@@ -1847,7 +1847,7 @@ pub struct BackgroundLayer {
 
 /// A gradient color stop. `#[non_exhaustive]`, as the gradient variants
 /// are (#1798).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct GradientStop {
     /// Where the stop is along the gradient line (a percentage of its

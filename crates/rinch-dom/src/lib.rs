@@ -58,7 +58,7 @@ pub mod transition;
 pub mod visibility;
 mod webkit_box;
 
-pub use computed_style::ComputedStyle;
+pub use computed_style::{ComputedStyle, SharedComputedStyle};
 pub use dom_impl::RinchDocument;
 pub use ifc::{HangStats, TreeCheckVerdict};
 pub use node::{
@@ -66,3 +66,4 @@ pub use node::{
     Node, NodeContext, NodeKind, NodeTree, SpellingMarks, TextData, TextMeasure,
     first_legend_child, node_is_disabled, node_is_disabled_in_tree, tag_is_disableable,
 };
+pub use style_resolution::ComputedStyleSharing;

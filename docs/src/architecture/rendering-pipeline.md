@@ -110,7 +110,8 @@ glyphs and moves nothing, and keeping it out of the first list is what keeps the
 cheap path cheap.
 
 A transition or an animation writes `computed_style` directly rather than through
-the cascade, so a `transition: font-size` frame reaches none of that gating on
+the cascade (through `SharedComputedStyle::make_mut`, which first copies a style
+other nodes share, so a frame of one node's transition reaches no other node), so a `transition: font-size` frame reaches none of that gating on
 its own; both ticks invalidate the text measure of the nodes they are
 interpolating.
 

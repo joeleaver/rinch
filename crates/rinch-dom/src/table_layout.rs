@@ -869,7 +869,10 @@ impl RinchDocument {
         let cs = &self.tree.nodes[node_id].computed_style;
         if cs.table_part == TablePart::None {
             if qualifies_as_host(&self.tree, node_id) {
-                self.tree.nodes[node_id].computed_style.table_part = TablePart::Table;
+                self.tree.nodes[node_id]
+                    .computed_style
+                    .make_mut()
+                    .table_part = TablePart::Table;
                 self.owe_table(node_id);
                 // The table it stands in, if any, now holds it as a cell.
                 if let Some(p) = self.tree.nodes[node_id].parent {
@@ -895,7 +898,7 @@ impl RinchDocument {
         };
         let part = self.tree.nodes[block].computed_style.table_part;
         if part == TablePart::None && qualifies_as_host(&self.tree, block) {
-            self.tree.nodes[block].computed_style.table_part = TablePart::Table;
+            self.tree.nodes[block].computed_style.make_mut().table_part = TablePart::Table;
             self.owe_table(block);
         } else if is_host(&self.tree.nodes[block]) {
             self.owe_table(block);
@@ -920,7 +923,7 @@ impl RinchDocument {
                 DisplayValue::Block | DisplayValue::ListItem | DisplayValue::InlineBlock
             )
         {
-            node.computed_style.table_part = TablePart::None;
+            node.computed_style.make_mut().table_part = TablePart::None;
         }
         let placed = node.table_box.take().map(|b| b.placed).unwrap_or_default();
         self.tree.tables.retain(|&t| t != host);
@@ -986,7 +989,7 @@ impl RinchDocument {
                 if !qualifies_as_host(&self.tree, id) {
                     continue;
                 }
-                self.tree.nodes[id].computed_style.table_part = TablePart::Table;
+                self.tree.nodes[id].computed_style.make_mut().table_part = TablePart::Table;
                 if let Some(p) = self.tree.nodes[id].parent {
                     self.note_table_children_changed(p);
                 }
@@ -1155,7 +1158,9 @@ impl RinchDocument {
             .as_mut()
             .and_then(|b| b.base.take())
         {
-            write_sides(&mut self.tree.nodes[table].computed_style, &base);
+            if sides_of(&self.tree.nodes[table].computed_style) != base {
+                write_sides(self.tree.nodes[table].computed_style.make_mut(), &base);
+            }
         }
 
         // Captions take the whole width, above or below every row.
@@ -1605,7 +1610,12 @@ impl RinchDocument {
             let bx = n.table_box.get_or_insert_with(Default::default);
             *bx.base.get_or_insert(cur)
         };
-        write_sides(&mut self.tree.nodes[table].computed_style, &[NO_SIDE; 4]);
+        if sides_of(&self.tree.nodes[table].computed_style) != [NO_SIDE; 4] {
+            write_sides(
+                self.tree.nodes[table].computed_style.make_mut(),
+                &[NO_SIDE; 4],
+            );
+        }
 
         // `h[y][x]`: the edge above row y of column x. `v[y][x]`: left of it.
         let mut h = vec![vec![NO_SIDE; nc]; nr + 1];
@@ -1687,9 +1697,9 @@ impl RinchDocument {
             let top = if y0 == 0 { hidden(h[0][x0]) } else { NO_SIDE };
             let left = if x0 == 0 { hidden(v[y0][0]) } else { NO_SIDE };
             let sides = [top, right, bottom, left];
-            let cs = &mut self.tree.nodes[*id].computed_style;
-            if sides_of(cs) != sides {
-                write_sides(cs, &sides);
+            // Compared before the write, which copies a shared style.
+            if sides_of(&self.tree.nodes[*id].computed_style) != sides {
+                write_sides(self.tree.nodes[*id].computed_style.make_mut(), &sides);
                 let px = |s: BorderSide| length(s.width.to_px());
                 if let Some(t) = self.tree.nodes[*id].taffy_id
                     && let Ok(old) = self.tree.taffy.style(t).cloned()
@@ -1815,7 +1825,7 @@ impl RinchDocument {
         let shift = std::mem::take(shift);
         if shift != 0.0 {
             let top = node.computed_style.padding_top.to_px() - shift;
-            node.computed_style.padding_top = if top == 0.0 {
+            node.computed_style.make_mut().padding_top = if top == 0.0 {
                 LengthPercentageValue::Zero
             } else {
                 LengthPercentageValue::Length(top)
@@ -2242,7 +2252,7 @@ impl RinchDocument {
         }
         if plain {
             let top = base_top + shift;
-            node.computed_style.padding_top = if top == 0.0 {
+            node.computed_style.make_mut().padding_top = if top == 0.0 {
                 LengthPercentageValue::Zero
             } else {
                 LengthPercentageValue::Length(top)

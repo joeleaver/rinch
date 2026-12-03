@@ -513,7 +513,11 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
             if anim.is_paused() {
                 if let AnimationResult::Values(values) = anim.values_at(current_time_ms) {
                     for (prop, value) in &values {
-                        apply_value_to_style(&mut tree.nodes[node_id].computed_style, *prop, value);
+                        apply_value_to_style(
+                            tree.nodes[node_id].computed_style.make_mut(),
+                            *prop,
+                            value,
+                        );
                     }
                 }
                 kept_animations.push(anim.clone());
@@ -530,7 +534,11 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
                 let newly_finished = !anim.settled;
                 if let AnimationResult::Values(values) = anim.values_at(current_time_ms) {
                     for (prop, value) in &values {
-                        apply_value_to_style(&mut tree.nodes[node_id].computed_style, *prop, value);
+                        apply_value_to_style(
+                            tree.nodes[node_id].computed_style.make_mut(),
+                            *prop,
+                            value,
+                        );
                         if newly_finished {
                             needs_paint = true;
                             if prop.affects_layout() {
@@ -550,7 +558,11 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
             match result {
                 AnimationResult::Values(values) => {
                     for (prop, value) in &values {
-                        apply_value_to_style(&mut tree.nodes[node_id].computed_style, *prop, value);
+                        apply_value_to_style(
+                            tree.nodes[node_id].computed_style.make_mut(),
+                            *prop,
+                            value,
+                        );
                         needs_paint = true;
                         if prop.affects_layout() {
                             needs_layout = true;

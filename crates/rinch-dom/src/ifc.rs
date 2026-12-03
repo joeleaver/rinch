@@ -7087,6 +7087,13 @@ impl RinchDocument {
         // *is* the fix.
         for (parent_id, runs) in containers {
             let guard = self.tree.guard.clone();
+            // Every box of one container has the same style, so they share
+            // one (`SharedComputedStyle`).
+            let anon_style: crate::computed_style::SharedComputedStyle =
+                crate::computed_style::ComputedStyle::for_anonymous_box(
+                    &self.tree.nodes[parent_id].computed_style,
+                )
+                .into();
 
             for (run, run_out_of_flow) in runs {
                 // The box this run had last pass, retired by
@@ -7155,9 +7162,7 @@ impl RinchDocument {
                 // has, which on this base is the container: a box that inherits
                 // from the wrong node draws its text in the wrong colour and at
                 // the wrong size, and nothing else in the suite sees it.
-                anon_node.computed_style = crate::computed_style::ComputedStyle::for_anonymous_box(
-                    &self.tree.nodes[parent_id].computed_style,
-                );
+                anon_node.computed_style = anon_style.clone();
 
                 // Create Taffy node for the anonymous box. In a grid container
                 // a run of nothing but white space is not rendered, "just as if
