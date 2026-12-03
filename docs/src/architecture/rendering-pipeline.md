@@ -110,7 +110,8 @@ glyphs and moves nothing, and keeping it out of the first list is what keeps the
 cheap path cheap.
 
 A transition or an animation writes `computed_style` directly rather than through
-the cascade, so a `transition: font-size` frame reaches none of that gating on
+the cascade (through `SharedComputedStyle::make_mut`, which first copies a style
+other nodes share, so a frame of one node's transition reaches no other node), so a `transition: font-size` frame reaches none of that gating on
 its own; both ticks invalidate the text measure of the nodes they are
 interpolating.
 
@@ -210,6 +211,16 @@ Mozilla's CSS engine (from Firefox) provides:
 - Efficient style computation
 - Media query handling
 - CSS custom properties
+
+rinch converts each element's Stylo style into a typed `ComputedStyle`, which
+layout and paint read. A node holds it as a `SharedComputedStyle` in
+`Node::computed_style`: nodes whose styles are equal share one allocation (the
+paragraphs of a page, the items of a list, every text node), so the field is
+read like a `ComputedStyle` (`node.computed_style.display`) and written through
+`node.computed_style.make_mut()`, which copies a shared style before changing
+it, or replaced with `node.computed_style = style.into()`.
+`RinchDocument::computed_style_sharing()` counts the nodes and the distinct
+styles they hold.
 
 ### Taffy
 

@@ -194,7 +194,10 @@ mod painted {
     /// Taffy is **not** additionally needed (also measured).
     fn force_offsets(doc: &mut RinchDocument, ifc_root: NodeId, patches: &[(NodeId, f32)]) {
         for &(node, offset) in patches {
-            doc.tree.nodes[node.0].computed_style.text_underline_offset = Some(offset);
+            doc.tree.nodes[node.0]
+                .computed_style
+                .make_mut()
+                .text_underline_offset = Some(offset);
         }
         doc.tree.nodes[ifc_root.0].text_layout = None;
         doc.tree.layout_dirty = true;

@@ -242,7 +242,10 @@ fn an_underline_in_the_damage_is_drawn() {
     let html = format!("<p>{}{}{}</p>", words(4), "<br>".repeat(25), words(60));
     let mut doc = doc_with(css, &html);
     let p = doc.query_selector("p").unwrap();
-    doc.tree.nodes[p.0].computed_style.text_underline_offset = Some(40.0);
+    doc.tree.nodes[p.0]
+        .computed_style
+        .make_mut()
+        .text_underline_offset = Some(40.0);
     doc.tree.nodes[p.0].text_layout = None;
     doc.tree.layout_dirty = true;
     doc.resolve_layout(VW, VH);

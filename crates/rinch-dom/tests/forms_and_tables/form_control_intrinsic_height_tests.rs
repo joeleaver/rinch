@@ -327,7 +327,7 @@ fn a_transition_tick_re_measures_the_control() {
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(height(&doc, input), 20.0);
 
-    doc.tree.nodes[input.0].computed_style.font_size = 17.0;
+    doc.tree.nodes[input.0].computed_style.make_mut().font_size = 17.0;
     doc.tree.dirty_nodes.insert(input.0);
     doc.tick_transitions();
     doc.tree.layout_dirty = true;
@@ -351,7 +351,7 @@ fn an_animation_tick_re_measures_the_control() {
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(height(&doc, input), 20.0);
 
-    doc.tree.nodes[input.0].computed_style.font_size = 17.0;
+    doc.tree.nodes[input.0].computed_style.make_mut().font_size = 17.0;
     doc.tree.dirty_nodes.insert(input.0);
     doc.tick_animations();
     doc.tree.layout_dirty = true;

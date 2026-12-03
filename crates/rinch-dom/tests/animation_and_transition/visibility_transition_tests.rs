@@ -461,7 +461,7 @@ fn the_walk_does_not_overwrite_a_descendants_own_transition() {
         .entry(child.0)
         .or_default()
         .insert(TransitionProperty::Visibility, own);
-    doc.tree.nodes[child.0].computed_style.visibility = VisibilityValue::Hidden;
+    doc.tree.nodes[child.0].computed_style.make_mut().visibility = VisibilityValue::Hidden;
 
     rinch_dom::transition::propagate_inherited_visibility(&mut doc.tree, root.0, start + 10.0);
     assert_eq!(

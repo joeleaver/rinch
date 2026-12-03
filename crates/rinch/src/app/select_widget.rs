@@ -257,7 +257,7 @@ impl RinchApp {
         let mut row_style = d
             .tree
             .get(body.0)
-            .map(|n| n.computed_style.clone())
+            .map(|n| rinch_dom::ComputedStyle::clone(&n.computed_style))
             .unwrap_or_default();
         row_style.font_size = POPUP_ROW_FONT_SIZE;
         row_style.letter_spacing = 0.0;

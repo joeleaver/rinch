@@ -3098,12 +3098,18 @@ impl RinchDocument {
         // boxes start from that style's strut (font size, line height), so a
         // `font-size` change of the container laid its text out against the
         // old strut (#663: 22px lines where a fresh layout made 20).
+        // One style for all of them, shared (`SharedComputedStyle`), made
+        // only when there is a box to take it.
+        let mut style: Option<crate::computed_style::SharedComputedStyle> = None;
         for b in self.tree.nodes[node_id].run_boxes.clone() {
             if self.tree.nodes.contains(b) {
-                let style = crate::computed_style::ComputedStyle::for_anonymous_box(
-                    &self.tree.nodes[node_id].computed_style,
-                );
-                self.tree.nodes[b].computed_style = style;
+                let style = style.get_or_insert_with(|| {
+                    crate::computed_style::ComputedStyle::for_anonymous_box(
+                        &self.tree.nodes[node_id].computed_style,
+                    )
+                    .into()
+                });
+                self.tree.nodes[b].computed_style = style.clone();
             }
             self.invalidate_ifc_root(b);
         }

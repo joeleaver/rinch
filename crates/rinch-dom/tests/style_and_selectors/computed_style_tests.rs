@@ -1280,7 +1280,7 @@ fn computed(style: &str) -> rinch_dom::computed_style::ComputedStyle {
     doc.set_attribute(div, "style", &format!("width: 10px; height: 10px; {style}"));
     doc.append_child(body, div);
     doc.resolve_layout(800.0, 600.0);
-    doc.tree.get(div.0).unwrap().computed_style.clone()
+    rinch_dom::computed_style::ComputedStyle::clone(&doc.tree.get(div.0).unwrap().computed_style)
 }
 
 fn rgba8(color: Option<peniko::Color>) -> Option<(u8, u8, u8, u8)> {
