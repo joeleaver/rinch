@@ -163,7 +163,12 @@ let props = WindowProps {
 };
 ```
 
-It applies to the software renderer on Wayland (issue #2843). A hidden window
+A software window made much smaller gives back memory too, on every desktop
+platform: once it presents at a quarter of the largest area its buffers have
+held, or less, it replaces them with buffers of its new size. A window
+resized to 4K and back no longer keeps 4K buffers for the rest of its life.
+
+The idle trim applies to the software renderer on Wayland (issue #2843). A hidden window
 holds no presentation buffers on any platform: they go with its OS window.
 The GPU renderer keeps its swapchain for as long as the window is shown, and
 this setting does not change that.
