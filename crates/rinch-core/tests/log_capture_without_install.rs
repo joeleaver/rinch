@@ -1,3 +1,6 @@
+//! **A program of its own**: it checks the panic of a program that never
+//! invokes `rinch_core::install_log_capture!`, which the `it` program does.
+//!
 //! A test binary that uses `capture_events` but forgot
 //! `rinch_core::install_log_capture!` fails at once, naming the macro, rather
 //! than installing lazily and racing other threads' first registration of a

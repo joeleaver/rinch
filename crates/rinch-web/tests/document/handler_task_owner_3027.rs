@@ -12,7 +12,7 @@
 //! when the click's batch ends; the task used to be adopted by that render's
 //! scope and dropped before its first poll, so the request was never sent. The
 //! desktop twin, with the `for`-row case, is
-//! `rinch-macros/tests/rsx_handler_task_owner_3027.rs`.
+//! `rinch-macros/tests/it/rsx_handler_task_owner_3027.rs`.
 
 use std::cell::Cell;
 use std::rc::Rc;

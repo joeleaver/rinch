@@ -291,7 +291,7 @@ Cost: one ancestry lookup per `remove()`. Pins: `node_lifetime_tests`
 captured-child fixtures, `a_dropped_cache_of_pairs_no_longer_leaks_its_rows`),
 `cache_scope_733_tests::r4_a_dropped_cache_leaks_no_cached_node`.
 Pins: `reinsertion_tests::text_over_children_1487`,
-`rinch-macros/tests/text_over_handed_children_1487.rs`,
+`rinch-macros/tests/it/text_over_handed_children_1487.rs`,
 `rinch-dom/tests/bidi_caret_and_selection/text_over_children_1487_tests.rs`,
 `rinch-web/tests/document/text_over_children_1487.rs`. Cost: one
 hash insert per minted node, and the sweep per hide — and every plain
@@ -300,9 +300,9 @@ hash insert per minted node, and the sweep per hide — and every plain
 there is a JS call. Measured: +9.8% instructions on a 1000-row hide (`shell::branch_hide` in
 `rinch-bench`). Pins: `reinsertion_tests` (the `*_nested_*`, `*_later_*`,
 `virtual_list_*`, `a_late_child_*`, `depth_three_*` and table-growth fixtures),
-`render_scope::ancestry_tests`, `rinch-core/tests/raw_minted_nodes_732.rs`,
+`render_scope::ancestry_tests`, `rinch-core/tests/it/raw_minted_nodes_732.rs`,
 `rinch-editor-view/tests/editor_in_branch_732.rs`,
-`rinch-components/tests/list_in_branch_732.rs`,
+`rinch-components/tests/it/list_in_branch_732.rs`,
 `rinch-web/tests/{reinsertion,branch_reclaim_732,editor_in_branch_732}.rs`,
 `rinch/tests/embed_drop_minting_732.rs`.
 
@@ -329,7 +329,7 @@ move |id: u32, s: &mut RenderScope| {
 
 In `rsx!` that closure is the `for` body, where `__scope` is the row's scope:
 `for id in ids.get() { {cached_tab(__scope, &cache, id)} }`
-(`rinch-macros/tests/rsx_for_cache_scope_733.rs`).
+(`rinch-macros/tests/it/rsx_for_cache_scope_733.rs`).
 
 `RenderScope::build_cached(&self, f) -> Cached` is `cache_scope()` plus
 `build(f)` with both results kept in one value. `cache_scope()` is
@@ -379,7 +379,7 @@ is seen as well as a returned root. Limits:
 Pins: `reinsertion_tests::lazy_memo_733`, `cache_scope_733_tests` and
 `node_lifetime_tests` (mock), `rinch-web/tests/document/for_memo_733.rs`,
 `for_memo_733_shapes.rs` and `node_lifetime.rs` (Chrome),
-`rinch-macros/tests/rsx_for_cache_scope_733.rs` (the guide's recipe, compiled).
+`rinch-macros/tests/it/rsx_for_cache_scope_733.rs` (the guide's recipe, compiled).
 
 Every other release site says the verb outright, because it knows: the editor's
 `ViewDesc` diff (popped children, kind-changed blocks, placeholder, selection
@@ -525,8 +525,8 @@ conversion to a callback runs under the caller's owner.
   `rsx!`, and its handlers are that render's, as is everything else the helper
   made while running inside it.
 
-Pins: `rinch-macros/tests/rsx_handler_task_owner_3027.rs` (the repro, unmount,
-a `for` row), `rinch-macros/tests/rsx_handler_task_owner_3030.rs` (an element
+Pins: `rinch-macros/tests/it/rsx_handler_task_owner_3027.rs` (the repro, unmount,
+a `for` row), `rinch-macros/tests/it/rsx_handler_task_owner_3030.rs` (an element
 handler, a plain and a re-rendering component, each in a re-rendering parent
 and two deep; an `oninput`; a `for` row; a handler whose expression creates a
 signal; no per-render signal on the caller), `handler_owner::tests` (the
