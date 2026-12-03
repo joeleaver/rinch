@@ -5,7 +5,10 @@
 //! **Kept.** Each box holds at most one filter raster and one backdrop
 //! ([`RasterCache`] in `Node::raster_cache`), with the [`CacheKey`] it was
 //! drawn under. A paint whose key matches draws the kept image (on the GPU,
-//! the image Vello already holds: the pixels are a shared blob).
+//! the image Vello already holds: the pixels are a shared blob). A filter
+//! raster also keeps the IFC roots drawn into it and where: drawing it again
+//! shows that text again without walking to it, and counts as reading it
+//! (`paint::drawn_text`, `crate::text_residency`).
 //!
 //! **Stale.** [`invalidate`] clears what a change may have made stale. It runs
 //! where the change lists are drained, at the start of
@@ -29,6 +32,7 @@ use std::cell::Cell;
 
 use crate::node::{Node, NodeTree, RawNodeId};
 
+use super::drawn_text::DrawnText;
 use super::painter::RasterImage;
 
 /// What all kept rasters together may hold: 48 MiB. A 300x100 glass panel at
@@ -65,20 +69,29 @@ pub(crate) struct CacheKey {
     pub(super) tag: RawNodeId,
 }
 
+/// A raster to keep: its image, where its top-left texel goes, and the IFC
+/// roots drawn into it with where on the frame each was drawn (empty for a
+/// backdrop, whose text the frame paints itself, beneath it).
+#[derive(Debug)]
+pub(crate) struct Kept {
+    pub(super) image: RasterImage,
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) texts: Box<[DrawnText]>,
+}
+
 /// One kept raster.
 #[derive(Debug)]
 pub(crate) struct CacheEntry {
     key: CacheKey,
-    image: RasterImage,
-    x: i32,
-    y: i32,
+    kept: Kept,
     /// The paint that last drew it ([`NodeTree::raster_serial`]).
     used: Cell<u64>,
 }
 
 impl CacheEntry {
     fn bytes(&self) -> usize {
-        self.image.width as usize * self.image.height as usize * 4
+        self.kept.image.width as usize * self.kept.image.height as usize * 4
     }
 }
 
@@ -104,7 +117,8 @@ impl RasterCache {
 }
 
 /// The kept raster of `kind` for `node` when it was drawn under `key`: its
-/// image and where its top-left texel goes.
+/// image and where its top-left texel goes. The paint is about to draw it,
+/// so the text drawn into it is read again ([`super::drawn_text::drawn_again`]).
 pub(super) fn lookup(
     tree: &NodeTree,
     node: &Node,
@@ -117,27 +131,23 @@ pub(super) fn lookup(
         return None;
     }
     e.used.set(tree.raster_serial.get());
-    Some((e.image.clone(), e.x, e.y))
+    super::drawn_text::drawn_again(tree, &e.kept.texts);
+    Some((e.kept.image.clone(), e.kept.x, e.kept.y))
 }
 
-/// Keep `image` as `node_id`'s raster of `kind`, then drop the least recently
+/// Keep `kept` as `node_id`'s raster of `kind`, then drop the least recently
 /// drawn rasters until all of them fit [`BUDGET_BYTES`].
-#[allow(clippy::too_many_arguments)]
 pub(super) fn store(
     tree: &NodeTree,
     node_id: RawNodeId,
     node: &Node,
     kind: Kind,
     key: CacheKey,
-    image: RasterImage,
-    x: i32,
-    y: i32,
+    kept: Kept,
 ) {
     let entry = CacheEntry {
         key,
-        image,
-        x,
-        y,
+        kept,
         used: Cell::new(tree.raster_serial.get()),
     };
     let added = entry.bytes();

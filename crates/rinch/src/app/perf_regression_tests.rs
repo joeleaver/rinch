@@ -768,6 +768,11 @@ fn a_keyed_for_moves_one_row() {
             (PaintSurfaceAllocs, 1),
             (EffectRuns, 1),
             (SignalNotifies, 1),
+            // The moved row was out of view, its lines evicted
+            // (`text_residency`): in view now, the paint that draws it shapes
+            // them again from its kept text. The row the move pushed out,
+            // drawn last frame, is kept for now.
+            (TextLayoutsRestored, 1),
         ],
     );
 }
@@ -821,6 +826,10 @@ fn a_keyed_for_inserts_one_row_in_the_middle() {
             (PaintSurfaceAllocs, 1),
             (EffectRuns, 1),
             (SignalNotifies, 1),
+            // The new row is below the scroller's view: shaped by layout,
+            // not drawn by the paint, so evicted by the pass after it
+            // (`text_residency`).
+            (TextLayoutsEvicted, 1),
         ],
     );
 }
@@ -905,6 +914,10 @@ fn a_keyed_for_replaces_every_row() {
             (PaintSurfaceAllocs, 1),
             (EffectRuns, 1),
             (SignalNotifies, 1),
+            // Of the new rows, the 179 the paint does not draw (outside the
+            // scroller's view) are evicted by the pass after it
+            // (`text_residency`).
+            (TextLayoutsEvicted, 179),
         ],
     );
 }
@@ -1045,6 +1058,10 @@ fn a_wheel_scroll_repaints_the_scroller_and_restyles_nothing() {
             (HitTests, 1),
             (HitTestNodesVisited, 4),
             (HitExtentsComputed, 499),
+            // The rows the scroll brings into view were evicted
+            // (`text_residency`): the paint that first draws them shapes
+            // them again.
+            (TextLayoutsRestored, 2),
         ],
     );
 }
@@ -1103,6 +1120,10 @@ fn a_second_wheel_notch_recomputes_no_extent() {
             (ClipMaskPx, 245640),
             (HitTests, 1),
             (HitTestNodesVisited, 4),
+            // The rows the scroll brings into view were evicted
+            // (`text_residency`): the paint that first draws them shapes
+            // them again.
+            (TextLayoutsRestored, 5),
         ],
     );
 }
@@ -2639,6 +2660,10 @@ fn a_second_wheel_notch_with_an_escaping_absolute_recomputes_no_extent() {
             (ClipMaskPx, 290300),
             (HitTests, 1),
             (HitTestNodesVisited, 4),
+            // The rows the scroll brings into view were evicted
+            // (`text_residency`): the paint that first draws them shapes
+            // them again.
+            (TextLayoutsRestored, 5),
         ],
     );
 }
@@ -3006,6 +3031,10 @@ fn a_scrolled_open_tree_paints_the_rows_on_screen() {
             (ClipMaskPx, 367044),
             (HitTests, 1),
             (HitTestNodesVisited, 135),
+            // The rows the scroll brings into view were evicted
+            // (`text_residency`): the paint that first draws them shapes
+            // them again.
+            (TextLayoutsRestored, 3),
         ],
     );
 }

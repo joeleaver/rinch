@@ -8,7 +8,7 @@
 //! kept walk reads of each box ([`WalkSnap`]).
 
 use super::extents::Reach;
-use super::measure::{is_empty_box, lines_left};
+use super::measure::is_empty_box;
 use crate::NodeTree;
 use crate::computed_style::PositionValue;
 use crate::node::RawNodeId;
@@ -74,7 +74,7 @@ pub(super) fn lines_span(node: &crate::node::Node, x: f64, y: f64) -> Option<(f6
     let (ox, oy) = crate::paint::ifc_root_content_origin(node);
     let (lx, ly) = (x + ox as f64, y + oy as f64);
     Some((
-        lx + lines_left(&inline.layout).min(0.0),
+        lx + inline.layout.lines_left().min(0.0),
         lx + inline.layout.width() as f64,
         ly + inline.layout.height() as f64,
     ))
@@ -250,7 +250,7 @@ impl WalkSnap {
                 (
                     t.layout.width(),
                     t.layout.height(),
-                    lines_left(&t.layout) as f32,
+                    t.layout.lines_left() as f32,
                 )
             }),
             mode: node.display_mode,

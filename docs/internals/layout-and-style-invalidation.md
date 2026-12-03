@@ -1046,6 +1046,138 @@ whole-window restyle (#2636).
   inherits, as in Chrome; `HtmlView { paper: true }` restores black on white
   through a zero-specificity class rule.
 
+## Text out of view (eviction)
+
+`crate::text_residency` and `crate::shaped_text`. An IFC root's
+`InlineLayout::layout` is a `ShapedText`: either **resident** (it holds the
+`parley::Layout` the root was shaped into) or **evicted** (the layout was
+dropped and a `LinesSummary` kept: width, full width, height, each line's
+`LineMetrics`, whether a line wrapped, the measured and unbroken min-content
+widths, the root span's ascent and descent). The shaped lines are about 25
+times the bytes of the text; on a 3000-paragraph scroller they were half of
+everything the document held.
+
+**When: paint decides.** Nothing in residency models where paint puts a box.
+An earlier version measured each root's box against the window and its
+clipping ancestors and evicted roots more than two views away; that second
+copy of paint's geometry disagreed with paint twice (a `position: sticky`
+header, then #535's one-axis `overflow-x: clip`, whose text overflowing into
+view on the other axis was evicted after every frame that drew it and shaped
+again by the next). Now:
+
+- Every glyph read stamps the root with the painted frame it happened in
+  (`ShapedText::seen`). Paint reads a root only past its culls
+  (`paint::drawn_text`), and also records where on the target it drew it: its
+  ink rect (the one paint's prune tests) through its transform, cut to the
+  window and to the clips open (`Drawn::At`); the sites that do not measure
+  record `Drawn::Somewhere`. A root culled by paint is not read, so not kept.
+- `paint_document` logs each frame with its damage
+  (`TextResidency::begin_frame`; `None` for a full frame), the last 16.
+- `settle_text_residency` runs after each paint in the shell (and after
+  layout, where it only settles what was restored) and does nothing more
+  when no frame was painted since it last ran: one flat pass over the nodes,
+  no ancestor walk. It evicts a root once **3** (`EVICT_AFTER`) remembered
+  frames that *would have drawn it* went by unread: a full frame; a partial
+  frame whose damage holds all of where paint last drew it (a box that moves,
+  or whose clip or scroll moves, damages its old and new place, so a root
+  still in view is reached); for a root never drawn since it was shaped, any
+  frame. A root paint never drew needs only **one** such frame: the grace is
+  for text paint drew, which may come back within a frame or two, and a page
+  painted once and then left alone must not keep its off-screen text waiting
+  for frames that may not come. Layout stamps the lines it shapes
+  (`TextResidency::note_shaped`), so the frame after a layout counts.
+- Detached roots and roots under `display: none` are not painted, so they
+  age out by the same rule.
+
+**Paint that shows text without walking to it** (`paint::drawn_text`, whose
+module doc lists every reuse path and why the rest need nothing):
+
+- A `filter` box's kept raster (#2719) is drawn again without walking its
+  subtree. While a raster that will be kept is painted, every root read into
+  it is recorded with where it was drawn (`drawn_text::Recording`); the cache
+  keeps that list with the image (`raster_cache::Kept`), and a hit stamps each
+  root again (`drawn_again` → `text_residency::note_drawn_again`), recording
+  it into any raster being painted around it too, so a raster reused inside
+  another keeps its text. Before this, text in a blurred box was evicted three
+  frames in and shaped again by every change inside the box.
+- A filter raster is painted with the window and the clips grown by the
+  filter's reach, and a backdrop repaints its root without the clips above
+  it. `drawn_text::FrameCut` holds the frame's own window and clips taken
+  before they change, and every `Drawn::At` inside is cut to it: where the
+  text is seen, not where the raster was painted.
+- A drag ghost (`paint_subtree`, under `SNAPSHOT_PAINT`) reads its roots but
+  records no rect: its scene is not the frame.
+
+**Cost.** Whether a root can be evicted at all is cached on its `ShapedText`
+per `NodeTree::layout_epoch` (`ShapedText::evictable_at`), so the settle pass
+does not walk the spans of roots that can never go every frame; the selection
+and dirty checks, which change without a layout, are asked each time. The
+eviction itself takes a glyph fingerprint (`shaped_text::fingerprint`, Fx
+hash) and drops the lines: in a frame that reshapes a 1000-paragraph page
+(the `font_size_animation_over_1000_children` baseline: 966 evicted per
+frame) that settle measured 0.6–2.8 ms in release, beside 14–57 ms of layout
+on the same frame; a steady frame's settle is a few microseconds.
+
+Nothing is shaped ahead of paint: a root scrolled back into view is shaped
+again by the paint that first draws it (`text_layouts_restored` on that
+frame; a wheel notch over a long scroller restores the two to five
+paragraphs it brings in). A prefetch would need the geometry model this
+replaced, and a walk per scroll frame, to move the same shaping one frame
+earlier.
+
+**Which roots.** Only those whose glyphs no whole-document walk reads
+(`text_residency::evictable`): text and `<br>` only (no inline element: hit
+extents, ink past the lines and outlines find an element's fragments in the
+glyphs), no atomic inline, no `text-overflow` cut, no `line-clamp`, no
+out-of-flow box placed on the lines, no span fragments, not carrying a
+read-only text selection (setting `data-text-sel*` shapes an evicted root
+again), and not dirty. Plain
+paragraphs, the bulk of a long document, qualify; a paragraph with a `<b>` in
+it does not yet.
+
+**Readers.** The scalar readers (scrollable overflow, layer bounds, baselines,
+list markers, `-webkit-box`, the input region) use `ShapedText`'s inherent
+methods (`width`, `height`, `len`, `line_metrics`, `lines_metrics`,
+`lines_left`, `first_baseline`, `root_span_metrics`), which shadow parley's
+and answer from the summary while evicted. Anything that reads glyphs calls
+`text_residency::ensure_shaped(tree, root)` first: paint where it draws an
+IFC root, the `text_query` entry points, `DomLayout`'s caret/line/selection
+queries, and the shell's hit testing, click and selection code. It shapes the
+root again from a **shared** borrow (the layout sits in a `OnceCell`), which
+is all a query holds. A `Deref` of an evicted layout that was not restored is
+a bug: debug builds panic, release builds read an empty layout and log the
+first reader. There is no `DerefMut`: an evicted layout cannot be restored
+without the tree, so a mutable borrow could only have installed an empty one.
+
+**Exactness.** The root is shaped again by `build_inline_layout` with the
+widths and float bands it kept, and with a frozen copy of the document's
+`FontContext` taken at the font generation it was shaped in (one copy per
+generation, shared). Its tree is the one it was shaped from: a change to its
+text, styles or width makes it a dirty root, shaped afresh, not restored. The
+restored layout is checked against the summary and a glyph fingerprint (every
+glyph's id, position and advance); a mismatch is counted
+(`text_restore_mismatches`) and the root is laid out again. Fonts added to
+`font_cx` without `note_fonts_registered` break this, as they already break
+the measure cache. `note_fonts_registered` invalidates every IFC root, which
+drops its lines whether resident or evicted: a root evicted before the
+registration is never restored with the old fonts, the next layout shapes it
+afresh with the new ones, and the next eviction freezes the new ones.
+
+**Counters.** `text_layouts_evicted`, `text_layouts_restored`,
+`text_restore_mismatches` (`docs/src/guide/performance.md`).
+
+**Checking a new reader.** `RINCH_TEXT_EVICT_CHECK=1` (debug builds) evicts
+every evictable root at every pass, read or not, so any glyph read without `ensure_shaped` panics in the tests that
+reach it. `TextResidency::set_evict_everything` does the same for one tree.
+Tests: `crates/rinch-dom/tests/text_residency_tests.rs`,
+`text_residency_paint_tests.rs` (frames of scroll, layout, software paint
+and settle: a root paint keeps drawing — sticky, overflowing a one-axis
+clip, moved into view by a transform — is never evicted or shaped again on
+the spot; one painted frame drops what it did not draw; only a partial frame
+whose damage repaints a root can age it), `text_residency_reuse_tests.rs`
+(kept filter rasters, nested rasters, partial frames over them, the frame cut
+under a filter and a backdrop, a drag ghost) and `text_residency_memory_tests.rs`.
+
 ## Memory per node
 
 Every element, text node and comment is one `Node` in one

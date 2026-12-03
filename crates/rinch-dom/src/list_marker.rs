@@ -86,24 +86,27 @@ fn is_content(text: &str) -> bool {
 /// other than collapsible white space, or an inline box with a size (an
 /// atomic inline or an image; an out-of-flow box's placeholder has none).
 /// A no-break space is content, as in a browser.
-fn has_line_content(text: &str, layout: &parley::layout::Layout<peniko::Brush>) -> bool {
+fn has_line_content(text: &str, layout: &crate::shaped_text::ShapedText) -> bool {
     if is_content(text) {
         return true;
     }
-    layout.lines().any(|line| {
-        line.items().any(|item| match item {
-            parley::layout::PositionedLayoutItem::InlineBox(b) => b.width > 0.0 || b.height > 0.0,
-            _ => false,
+    // An evicted layout holds no inline box (`crate::text_residency`).
+    layout.resident().is_some_and(|layout| {
+        layout.lines().any(|line| {
+            line.items().any(|item| match item {
+                parley::layout::PositionedLayoutItem::InlineBox(b) => {
+                    b.width > 0.0 || b.height > 0.0
+                }
+                _ => false,
+            })
         })
     })
 }
 
-fn first_line_of(layout: &parley::layout::Layout<peniko::Brush>, top: f32) -> Option<Line> {
-    let baseline = layout.lines().next()?.metrics().baseline;
+fn first_line_of(layout: &crate::shaped_text::ShapedText, top: f32) -> Option<Line> {
+    let baseline = layout.line_metrics(0)?.baseline;
     // The root span's first available font, as Blink sizes a symbol by.
-    let (ascent, descent) = layout
-        .root_span_metrics()
-        .map_or((0.0, 0.0), |m| (m.ascent, m.descent));
+    let (ascent, descent) = layout.root_span_metrics().unwrap_or((0.0, 0.0));
     Some(Line {
         baseline: top + baseline,
         ascent,

@@ -289,6 +289,10 @@ pub(super) fn draw(
     let mut raster = TinySkiaPainter::new(rw, rh);
     raster.set_subpixel_text(false);
     {
+        // What is painted again behind the element is seen through what of
+        // it shows; the repaint opens no clip cull of the frame's.
+        let cut = super::drawn_text::cut_now(scale).map_or(wanted, |c| c.intersect(wanted));
+        let _cut = super::drawn_text::FrameCut::enter(Some(cut));
         let _state = Repaint::enter(node_id, root.node, region);
         let mut shifted = super::filter::Shifted {
             inner: &mut raster,
@@ -344,15 +348,21 @@ pub(super) fn draw(
     painter.draw_raster(&image, kx0, ky0, 1.0);
     painter.pop_layer();
     if keep_it {
+        // No text with it: what is behind the element, the frame paints
+        // itself, beneath it, whether or not this raster is reused.
+        let kept = super::raster_cache::Kept {
+            image,
+            x: kx0,
+            y: ky0,
+            texts: Box::default(),
+        };
         super::raster_cache::store(
             tree,
             node_id,
             node,
             super::raster_cache::Kind::Backdrop,
             key,
-            image,
-            kx0,
-            ky0,
+            kept,
         );
     }
 }
