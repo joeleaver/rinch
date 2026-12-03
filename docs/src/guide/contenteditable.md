@@ -1093,7 +1093,7 @@ the attributes only beside that mark), and the copy gets a view of its own. If
 your views key app state to an attribute (a sheet id), give the copy a new one in
 `Plugin::handle_paste`: read the html with `slice_from_pasted_html`, rewrite the
 attribute on the atoms, and `tr.replace_selection(slice)`
-(`rinch-editor-view/tests/node_view_paste.rs` does exactly this).
+(`rinch-editor-view/tests/it/node_view_paste.rs` does exactly this).
 
 ### Placeholder
 

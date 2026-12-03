@@ -635,7 +635,7 @@ impl Step for BatchStep {
             // the node is the only one that can cover it. Reached when one
             // step map has adjacent ranges: the position ends one range, the
             // next deletes what follows it, and the result reports no
-            // deletion after it (`tests/batch_step_map.rs`,
+            // deletion after it (`tests/it/batch_step_map.rs`,
             // `attr_guard_is_reachable`). Without it `new` refuses the step.
             let k = ranges.partition_point(|&(f, _)| f <= pos.pos);
             if k > 0 && pos.pos < ranges[k - 1].1 {

@@ -295,7 +295,7 @@ fn selectable_atom(node: &Node) -> bool {
 /// `selectNodeForward`: those delete the atom in one press when the caret's block
 /// is not empty (and `joinForward` from an empty one too). An atom can be an
 /// `embed` holding an app's component and its state, so rinch selects it first —
-/// for every selectable atom alike (`tests/backspace_selects_atom.rs`).
+/// for every selectable atom alike (`tests/it/backspace_selects_atom.rs`).
 fn select_atom_across(
     state: &EditorState,
     r: &ResolvedPos,
