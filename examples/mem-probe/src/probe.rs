@@ -97,7 +97,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|images|editor|zoo|resize|gallery|notes] [--period MS]"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]"
     );
     std::process::exit(2);
 }

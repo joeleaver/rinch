@@ -9,6 +9,9 @@ use std::cell::{Cell, RefCell};
 pub enum Scene {
     /// 3000 paragraphs of mixed text in a scroller, scrolled a screen a step.
     Text,
+    /// The text page with markup: each paragraph holds a link, bold and
+    /// emphasis, as an article or a mail does. Scrolled the same way.
+    Markup,
     /// 120 decoded pictures (480x320, half of them translucent), scrolled.
     Images,
     /// The rich-text editor holding a 4000-block document, scrolled.
@@ -27,8 +30,9 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Scene; 7] = [
+    pub const ALL: [Scene; 8] = [
         Scene::Text,
+        Scene::Markup,
         Scene::Images,
         Scene::Editor,
         Scene::Zoo,
@@ -40,6 +44,7 @@ impl Scene {
     pub fn name(self) -> &'static str {
         match self {
             Scene::Text => "text",
+            Scene::Markup => "markup",
             Scene::Images => "images",
             Scene::Editor => "editor",
             Scene::Zoo => "zoo",
@@ -58,7 +63,12 @@ impl Scene {
         match self {
             Scene::Zoo => zoo_sections().len() * zoo_rounds(),
             Scene::Resize => RESIZES.len(),
-            Scene::Text | Scene::Images | Scene::Editor | Scene::Gallery | Scene::Notes => 24,
+            Scene::Text
+            | Scene::Markup
+            | Scene::Images
+            | Scene::Editor
+            | Scene::Gallery
+            | Scene::Notes => 24,
         }
     }
 }
@@ -107,6 +117,7 @@ thread_local! {
 pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
     match scene {
         Scene::Text | Scene::Resize => scroller(scope, text_page),
+        Scene::Markup => scroller(scope, markup_page),
         Scene::Images => scroller(scope, image_page),
         Scene::Editor => scroller(scope, |__scope, root| {
             let editor = create_editor();
@@ -139,7 +150,7 @@ pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
 /// Takes step `i` (from 0) of the scene.
 pub fn step(scene: Scene, i: usize) {
     match scene {
-        Scene::Text | Scene::Images | Scene::Editor => SCROLLER.with(|s| {
+        Scene::Text | Scene::Markup | Scene::Images | Scene::Editor => SCROLLER.with(|s| {
             if let Some(s) = s.borrow().as_ref() {
                 s.set_scroll_top(s.scroll_top() + 700.0);
             }
@@ -200,19 +211,56 @@ fn words(seed: usize, n: usize) -> String {
     out
 }
 
+/// The text pages' paragraph styles, one a paragraph in turn.
+const PAGE_STYLES: [&str; 5] = [
+    "font-size: 14px;",
+    "font-size: 16px; font-weight: bold;",
+    "font-size: 13px; font-style: italic; color: #445;",
+    "font-size: 18px; font-family: serif;",
+    "font-size: 15px; font-family: monospace;",
+];
+
 fn text_page(scope: &mut RenderScope, root: &NodeHandle) {
     for i in 0..3000 {
         let p = scope.create_element(if i % 40 == 0 { "h2" } else { "p" });
-        let style = match i % 5 {
-            0 => "font-size: 14px;",
-            1 => "font-size: 16px; font-weight: bold;",
-            2 => "font-size: 13px; font-style: italic; color: #445;",
-            3 => "font-size: 18px; font-family: serif;",
-            _ => "font-size: 15px; font-family: monospace;",
-        };
-        p.set_attribute("style", style);
+        p.set_attribute("style", PAGE_STYLES[i % PAGE_STYLES.len()]);
         let t = scope.create_text(&words(i, 40 + i % 60));
         p.append_child(&t);
+        root.append_child(&p);
+    }
+}
+
+/// The text page's paragraphs, in the same five styles and of the same
+/// lengths, each with a link, a bold run and an emphasised run inside it.
+fn markup_page(scope: &mut RenderScope, root: &NodeHandle) {
+    for i in 0..3000 {
+        let p = scope.create_element(if i % 40 == 0 { "h2" } else { "p" });
+        p.set_attribute("style", PAGE_STYLES[i % PAGE_STYLES.len()]);
+        let text = words(i, 40 + i % 60);
+        let w: Vec<&str> = text.split(' ').collect();
+        // Five runs of a fifth each: plain, a link, plain, bold, emphasis.
+        let f = w.len() / 5;
+        let runs = [
+            ("", &w[..f]),
+            ("a", &w[f..2 * f]),
+            ("", &w[2 * f..3 * f]),
+            ("b", &w[3 * f..4 * f]),
+            ("em", &w[4 * f..]),
+        ];
+        for (k, (tag, run)) in runs.into_iter().enumerate() {
+            let space = if k + 1 < 5 { " " } else { "" };
+            let t = scope.create_text(&format!("{}{space}", run.join(" ")));
+            if tag.is_empty() {
+                p.append_child(&t);
+            } else {
+                let e = scope.create_element(tag);
+                if tag == "a" {
+                    e.set_attribute("href", "#");
+                }
+                e.append_child(&t);
+                p.append_child(&e);
+            }
+        }
         root.append_child(&p);
     }
 }

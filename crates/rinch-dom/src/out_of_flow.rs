@@ -957,6 +957,9 @@ fn measure_span_fragments(
 
     let mut out: HashMap<RawNodeId, Option<SpanFragments>> =
         spans.iter().map(|&s| (s, None)).collect();
+    // The clusters are read below: an evicted root is shaped again first
+    // (`text_residency`), whether a query or the layout pass asks.
+    crate::text_residency::ensure_shaped(tree, root_id);
     let Some(root) = tree.get(root_id) else {
         return out;
     };

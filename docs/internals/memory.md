@@ -33,7 +33,9 @@ python3 -I examples/mem-probe/summary.py OUTDIR/*.jsonl
 ```
 
 Scenes (`scenes.rs`): `text` (3000 paragraphs, ~210k words, five font
-styles, scrolled a screen a step), `images` (120 registered 480x320 RGBA
+styles, scrolled a screen a step), `markup` (the same paragraphs, each
+holding a link, bold and emphasis, as an article or a mail does, scrolled the
+same way), `images` (120 registered 480x320 RGBA
 pictures, half translucent, scrolled), `editor` (the rich-text editor with a
 4000-block document, scrolled), `zoo` (ui-zoo's sections but the media ones,
 one a step), `resize` (the text page through 1280x800 … 3840x2160 … 800x600),
@@ -186,6 +188,38 @@ atlas) is outside RSS and outside this probe.
 
 **glibc** does not hold much on the software path: free memory in its arenas
 stays under 10 MiB and `malloc_trim` returns under 8 MiB in every scene.
+
+## Shaped text out of view (2026-12-03, develop `62e89627e`, release)
+
+An IFC root's Parley layout is dropped once paint has not drawn it for three
+frames that would have, and shaped again when something reads it
+(`docs/internals/layout-and-style-invalidation.md`, "Text out of view").
+#3167 did this for roots of plain text; #PRNUM extends it to roots holding
+inline elements (links, `<b>`, `<em>`, plain spans). Roots with an atomic
+inline, an element's horizontal padding, border or margin, a background,
+`vertical-align` or a relative element are still kept.
+
+Settled heap in MiB, software / GPU, `run.sh OUT text markup editor notes zoo`
+(develop before #PRNUM, then with it, same machine, same run):
+
+| scene | before | with #PRNUM | saved |
+|---|---|---|---|
+| `markup` (3000 marked-up paragraphs) | 133.1 / 132.8 | 96.3 / 96.1 | 36.8 / 36.7 |
+| `text` (3000 plain paragraphs, #3167 already evicts them) | 37.3 / 36.7 | 37.3 / 36.7 | 0 |
+| `editor` (4000 blocks) | 54.0 / 52.2 | 53.9 / 52.1 | 0.1 |
+| `notes` | 12.5 / 10.8 | 12.2 / 10.5 | 0.3 |
+| `zoo` | 9.0 / 6.8 | 9.0 / 6.8 | 0 (end heap 24.2 / 17.5 → 24.2 / 17.0) |
+
+- **Where it pays:** long pages of marked-up text (articles, mail, docs).
+  The marked-up page held 96 MiB more than the plain one before; the layouts
+  of its paragraphs out of view were 37 MiB of that.
+- **Where it does not:** ui-zoo's sections are short. At the probe's 4K
+  output the most text roots a section mounts at once is 112, nearly all on
+  screen (31 more keep an ellipsis). In the editor scene one block in 25 holds
+  markup; the rest are plain paragraphs #3167 already evicts (633 of its 669
+  roots were evicted at the end).
+- **RSS** does not fall with the heap at once: glibc keeps the freed blocks
+  (`malloc_trim` gave back 24 MiB on `markup`).
 
 ## Fixes, ranked by memory saved against risk
 

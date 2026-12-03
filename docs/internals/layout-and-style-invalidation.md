@@ -1097,14 +1097,40 @@ replaced, and a walk per scroll frame, to move the same shaping one frame
 earlier.
 
 **Which roots.** Only those whose glyphs no whole-document walk reads
-(`text_residency::evictable`): text and `<br>` only (no inline element: hit
-extents, ink past the lines and outlines find an element's fragments in the
-glyphs), no atomic inline, no `text-overflow` cut, no `line-clamp`, no
-out-of-flow box placed on the lines, no span fragments, not carrying a
+(`text_residency::lines_evictable`): text, `<br>` and inline elements
+(links, `<b>`, `<em>`, a span with a colour or vertical padding), but no
+inline box (an atomic inline, an element's horizontal padding, border or
+margin, which are laid out as edge boxes, or the empty box an element holding
+nothing gets), no inline background or border (`background_spans`), no wavy
+underline, no text moved off its line (`vertical-align`, a relative element),
+no element painted in its own entry (`relative_spans_resting`), no
+`text-overflow` cut, no `line-clamp`, no positioned span measured
+(`span_fragments`) and no out-of-flow box placed on the lines; not carrying a
 read-only text selection (setting `data-text-sel*` shapes an evicted root
-again), and not dirty. Plain
-paragraphs, the bulk of a long document, qualify; a paragraph with a `<b>` in
-it does not yet.
+again), and not dirty. Plain paragraphs and paragraphs of links and bold
+text, the bulk of a long document and of ui-zoo's pages, qualify.
+
+The walks that look at an evicted root's inline elements read only what it
+keeps:
+
+- hit testing's reach for their vertical padding (`paint::inline_box_reach`,
+  #2647) reads the line metrics;
+- the outlines round them (#2973), which the clip proof and damage ink
+  measure from the fragments in the glyphs, are measured instead by
+  `paint::evicted_ink::outline_reach`: one rect per outlined element, every
+  line's reach from its ascent to its descent grown by the element's top and
+  bottom padding and border, widened to whole device pixels. It holds every
+  fragment because the roots that can be evicted hold no inline box and no
+  moved text (a unit test checks it over wrapping, alignment, indent, a short
+  line box, `pre`, rtl, padding and scales). It is larger than the exact
+  fragments, so while the root is evicted a clip may be kept that the exact
+  proof would elide and damage may be a little larger; paint shapes the root
+  again before it draws, and the walks are exact again from then. An outline
+  given to an element of an evicted root (a `:focus` style) needs nothing
+  more;
+- an element's bounding rect, and the fragments a positioned span's absolute
+  box hangs from, are measured in the glyphs, so
+  `out_of_flow::measure_span_fragments` calls `ensure_shaped` first.
 
 **Readers.** The scalar readers (scrollable overflow, layer bounds, baselines,
 list markers, `-webkit-box`, the input region) use `ShapedText`'s inherent
