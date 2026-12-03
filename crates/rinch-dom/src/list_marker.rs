@@ -20,7 +20,7 @@
 //!   is not entered: its marker's baseline is its first row's content bottom.
 //!   An item with no line box at all puts the marker's own line at the top
 //!   of its content box, and is made at least that line high
-//!   (`Node::marker_line_floor`); an atomic inline around the item (an
+//!   (`RareLayout::marker_line_floor`); an atomic inline around the item (an
 //!   `inline-block` list) is queued to be sized again with it.
 //! - **horizontally**, outside the item's border box on its inline-start
 //!   side, in the list's padding, whatever the item's own padding and
@@ -227,7 +227,7 @@ fn first_line(
 
 impl RinchDocument {
     /// Place every outside list marker (module doc). Answers whether an
-    /// item's [`Node::marker_line_floor`](crate::node::Node) changed, which
+    /// item's `RareLayout::marker_line_floor` changed, which
     /// changes its Taffy style: the caller lays the document out again.
     ///
     /// Only the markers that can have moved are placed (review of #2271):
@@ -358,8 +358,8 @@ impl RinchDocument {
             node.layout.y = y;
             self.tree.paint_dirty_nodes.push(marker_id);
         }
-        if self.tree.nodes[li_id].marker_line_floor != floor {
-            self.tree.nodes[li_id].marker_line_floor = floor;
+        if self.tree.nodes[li_id].rare_layout().marker_line_floor != floor {
+            self.tree.nodes[li_id].set_rare_layout(|r| &mut r.marker_line_floor, floor);
             self.rewrite_taffy_style(li_id);
             // An atomic inline around the item is sized by a compute of its
             // own, which the layout this asks for does not run unless the box

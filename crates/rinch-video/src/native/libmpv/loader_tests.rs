@@ -208,6 +208,7 @@ fn a_relative_path_is_refused_even_with_a_library_loaded() {
     let good = stub::build(dir.path(), "good", GOOD, &stub::symbols());
     let loader = loader(&[]);
     let refused = || {
+        // ci-reads: not a read: library names the loader must refuse.
         for path in ["", "libmpv.so.2", "./libmpv.so.2", "../libmpv.so.2"] {
             assert_eq!(
                 loader.load_from(path.as_ref()).unwrap_err(),

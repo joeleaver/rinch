@@ -322,15 +322,16 @@ WASM: `cargo check --target wasm32-unknown-unknown`, or
 
 **CI is the correctness gate; the pre-commit hook is a quick check.**
 `./scripts/setup-hooks.sh` installs a hook that runs fmt and `cargo check --workspace`.
-Clippy (`-D warnings`) runs on every pull request into `main`, and the tests and
-the `ui-zoo-web` wasm build on every batch pull request, so a clean hook run does not mean a
-clean CI run. Run the clippy command above before pushing.
+Clippy (`-D warnings`) and the tests of what changed run on every pull request into
+`develop`, and the full test suite and the `ui-zoo-web` wasm build on every push to `develop`
+(`docs/internals/ci.md`), so a clean hook run does not mean a clean CI run. Run the clippy command above before pushing.
 
-**CI jobs** (`.github/workflows/ci.yml`): `test` (workspace tests **plus** an explicit
-feature-gated set), `clippy`, `clippy-wasm` (per-crate `wasm32` lint for
-`rinch-core`, `rinch-editor-core`, `rinch-editor-collab`, `rinch-editor-view`,
-`rinch-http`, `rinch-ws`, `rinch-web`), `test-wasm` (headless Chrome, for
-`rinch-storage` and `rinch-web`), and `fmt`.
+**CI jobs**: per PR (`.github/workflows/ci.yml`), `test-changed` (the tests of the
+packages a PR changes and their dependents), `clippy`, `clippy-wasm` (per-crate `wasm32` lint
+for `rinch-core`, `rinch-editor-core`, `rinch-editor-collab`, `rinch-editor-view`,
+`rinch-http`, `rinch-ws`, `rinch-web`) and `fmt`; on landing on `develop`
+(`.github/workflows/landing.yml`), `test` (workspace tests **plus** explicit feature-gated
+sets) and `test-wasm` (headless Chrome and Firefox, for `rinch-storage` and `rinch-web`).
 
 **Live tests that need a compositor or a D-Bus bus run in an isolated session,
 always** (issue #2429): `scripts/isolated-session.sh [--kwin [KWIN_OPTION...]] --

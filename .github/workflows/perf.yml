@@ -2,27 +2,31 @@ name: Perf
 
 # Instruction-count regression check (`crates/rinch-bench`).
 #
-# It runs the Gungraun/Callgrind benchmarks on a commit and on that commit's
-# FIRST PARENT, and compares Callgrind's `Ir` (instructions executed by each
-# measured operation) per benchmark. Two events run it (see
-# `instruction-counts` below; every other run reports the job as skipped):
+# It runs the Gungraun/Callgrind benchmarks on a head commit and on a base
+# commit, and compares Callgrind's `Ir` (instructions executed by each measured
+# operation) per benchmark. It is in the release tier (docs/internals/ci.md).
+# Three events run it (see `instruction-counts` below; every other run reports
+# the job as skipped):
 #
-#   * a PUSH to `main` (a batch's merge commit): head `github.sha`, base its
-#     first parent, the `main` it landed on. So each batch's cost is measured
-#     exactly once, after it lands. There is no label escape hatch here: a
-#     failure is a red `main`, which the lead fixes forward or reverts. The
-#     report is the job summary only.
-#   * a BATCH pull request (head branch `batch/…`) that carries the `perf`
-#     label, an opt-in for measuring before merging: head is the merge commit
-#     GitHub builds for the PR (`refs/pull/N/merge`), base its first parent,
-#     the tip of `main` it was merged onto. So the Δ answers "what does merging
-#     this do to main as it is now". Every re-run, label event included,
-#     re-bases on the main of that moment. Comparing against
-#     `pull_request.base.sha` instead would be wrong: that is the base recorded
-#     at the PR's last push, so once main moves, other PRs' changes count as
-#     this one's (review of #903, D1). A component PR, a batch PR without
-#     the label, and a batch PR that changes only `docs/**` and `*.md` files
-#     (the `changes` job) skip the job.
+#   * a PUSH to `main`, which is a promotion (`git push origin <sha>:main`, a
+#     fast-forward to a tested `develop` commit): head `github.sha`, base
+#     `github.event.before`, the `main` it replaced. So the table covers every
+#     commit the promotion ships, and each promotion is measured once. There
+#     is no label escape hatch here: a failure is fixed on `develop` (or the
+#     merge that caused it reverted there) and promoted again. The report is
+#     the job summary only.
+#   * a pull request into `develop` that carries the `perf` label, an opt-in
+#     for measuring before merging: head is the merge commit GitHub builds for
+#     the PR (`refs/pull/N/merge`), base its first parent, the tip of
+#     `develop` it was merged onto. So the Δ answers "what does merging this do
+#     to develop as it is now". Every re-run, label event included, re-bases on
+#     the develop of that moment. Comparing against `pull_request.base.sha`
+#     instead would be wrong: that is the base recorded at the PR's last push,
+#     so once develop moves, other PRs' changes count as this one's (review of
+#     #903, D1). A PR without the label, and one that changes only `docs/**`
+#     and `*.md` files (the `changes` job), skip the job.
+#   * a manual dispatch (`gh workflow run Perf --ref <branch> [-f base=<sha>]`):
+#     head the branch's tip, base the `base` input or else its first parent.
 #
 # Instruction counts, not wall time: a hosted runner's timings move with its
 # neighbours' load, and a count moves only when the code does. Two runs of one
@@ -75,36 +79,45 @@ name: Perf
 # saving, which rules that out and keeps the
 # entry to one dependency tree rather than two full release target dirs. That
 # matters because this entry shares the repository's 10 GB Actions cache with
-# ci.yml's. Only a push to `main` writes it (`seed-cache`), and only when
+# ci.yml's. Only a push writes it (`seed-cache`, on `develop`, which its PRs
+# read, and on `main`), and only when
 # the key misses. The key hashes every Cargo.lock/Cargo.toml, the toolchain
-# and the compiler env, so a main push that changes none of them finishes in
-# about a minute on an exact hit. PR runs only read it, which gives every PR the main-scoped entry and no
+# and the compiler env, so a push that changes none of them finishes in
+# about a minute on an exact hit. PR runs only read it, which gives every PR the develop-scoped entry and no
 # PR can evict it with its own. PR runs restore it into the head's target dir
 # and copy that to the base's: both sides build the same dependency graph
 # unless the PR changes Cargo.lock.
 
 on:
   pull_request:
-    branches: [main]
+    branches: [develop]
     types: [opened, synchronize, reopened, labeled, unlabeled]
-    # No `paths-ignore` here: `instruction-counts` is a REQUIRED check on
-    # `main`, and a check whose workflow a path filter kept from starting never
-    # reports at all, so the PR waits on it for ever (batch #3069, docs only,
-    # sat blocked with every other check green). A docs-only PR changes no
-    # benchmarked code (S4), so the `changes` job below finds that out and
-    # `instruction-counts` reports as SKIPPED, which passes.
-  # Called by `base-changed.yml` when a PR's base branch becomes `main` (#448):
-  # a base change fires only `edited`, which is not listed above on purpose.
-  # Inside a call `github.event_name` is still `pull_request` (the caller's
-  # context), so `changes` gates a retarget exactly as it gates the PR's own runs.
+    # No `paths-ignore` here: a check whose workflow a path filter kept from
+    # starting never reports at all, and one that a branch protection rule
+    # names then waits for ever (batch #3069, docs only, sat blocked with
+    # every other check green). No branch requires `instruction-counts` now,
+    # but the `changes` job below costs a few seconds, and a docs-only PR (S4)
+    # reports the check as SKIPPED either way.
+  # Called by `base-changed.yml` when a PR's base branch becomes `develop`
+  # (#448): a base change fires only `edited`, which is not listed above on
+  # purpose. Inside a call `github.event_name` is still `pull_request` (the
+  # caller's context), so a retarget is gated exactly as the PR's own runs.
   workflow_call:
-  # On a push the path filter is fine: branch protection requires checks of
-  # pull requests only, and a docs-only push to `main` has nothing to measure.
+  # A push to `develop` only seeds the cache its PRs read; a push to `main` (a
+  # promotion) is measured. The path filter is fine on a push: no check of a
+  # push is required before it, and a docs-only promotion has nothing to
+  # measure.
   push:
-    branches: [main]
+    branches: [develop, main]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit to compare against (default the head's first parent).
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -128,13 +141,14 @@ env:
   ACCEPT_LABEL: perf-regression-accepted
 
 jobs:
-  # Push to main: build the dependency graph and save it for PRs. No benchmarks.
+  # A push: build the dependency graph and save it for this branch's runs (on
+  # `develop`, the PRs into it). No benchmarks.
   seed-cache:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Check out main
+      - name: Check out the pushed commit
         uses: actions/checkout@v4
         with:
           path: head
@@ -182,15 +196,14 @@ jobs:
 
   # Whether the PR changes anything outside the docs: the merge commit GitHub
   # builds for the PR (what `actions/checkout` checks out on `pull_request`,
-  # also in a call) against its first parent, the `main` tip it was merged
-  # onto, the same pair `instruction-counts` measures and the same diff
-  # `docs.yml`'s `changes` job reads. "Docs" is what the old trigger filter
-  # ignored: `docs/**` and any `*.md`. Batch PRs only: `instruction-counts`
-  # skips every other pull request anyway, so a component PR starts no runner
-  # for this. No concurrency group, so an unrelated label's run cannot cancel
-  # anything (D2).
+  # also in a call) against its first parent, the `develop` tip it was merged
+  # onto, the same pair `instruction-counts` measures. "Docs" is what the old
+  # trigger filter ignored: `docs/**` and any `*.md`. Labelled PRs only:
+  # `instruction-counts` skips every other pull request anyway, so an
+  # unlabelled PR starts no runner for this. No concurrency group, so an
+  # unrelated label's run cannot cancel anything (D2).
   changes:
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'batch/')
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'perf')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -223,15 +236,13 @@ jobs:
 
   instruction-counts:
     needs: changes
-    # Batched merges (docs/internals/ci.md): a push to `main` is always
-    # measured, against its first parent. A pull request is measured only when
-    # its head branch starts with `batch/` AND it carries the `perf` label. Any
-    # other run skips this job by this job-level `if`, so the required
-    # `instruction-counts` check reports as skipped (which passes) rather than
-    # pending; never move this into a trigger path filter. Put the `perf` and
-    # `perf-regression-accepted` labels on the BATCH PR. `github.head_ref` is
-    # the caller's inside a call from `base-changed.yml`, so a retargeted
-    # labelled batch PR is measured too.
+    # The release tier (docs/internals/ci.md): a push to `main` (a promotion)
+    # and a dispatch are always measured. A pull request is measured only when
+    # it carries the `perf` label. Any other run (a push to `develop`, an
+    # unlabelled PR) skips this job by this job-level `if`; never move this
+    # into a trigger path filter. The `perf` and `perf-regression-accepted`
+    # labels go on the PR. `github.event` is the caller's inside a call from
+    # `base-changed.yml`, so a retargeted labelled PR is measured too.
     #
     # A label event re-runs the check only for a label that changes whether it
     # runs (`perf`) or its verdict (`perf-regression-accepted`). Removing
@@ -239,15 +250,15 @@ jobs:
     #
     # A pull request that changes only docs (`changes` says `code=false`) is
     # skipped too, labels or not. `!cancelled()` because `changes` is skipped
-    # on a push (and on a component PR), and a skipped `needs` would otherwise
+    # on a push (and on an unlabelled PR), and a skipped `needs` would otherwise
     # skip this job. The test is `!= 'false'`, not `== 'true'`, so a `changes`
     # job that FAILED (no output) measures rather than passing unmeasured.
     if: >-
       !cancelled() &&
-      (github.event_name == 'push' ||
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' &&
        needs.changes.outputs.code != 'false' &&
-       startsWith(github.head_ref, 'batch/') &&
        contains(github.event.pull_request.labels.*.name, 'perf') &&
        ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
         github.event.label.name == 'perf' ||
@@ -256,36 +267,74 @@ jobs:
     # label) never enters the group, so it cannot cancel a real run (D2).
     # A PR's superseded run is cancelled. Each push to `main` has a group of
     # its own (keyed on `github.sha`), so no push waits for, cancels or
-    # replaces another: every batch merge is measured. Keying on the ref would
+    # replaces another: every promotion is measured. Keying on the ref would
     # not do that, since GitHub keeps one PENDING run per group and a third
     # push would replace the waiting one. Parallel runs are fine: instruction
     # counts do not depend on the runner's load.
     concurrency:
-      group: perf-${{ github.event_name == 'push' && github.sha || github.event.pull_request.number }}
-      cancel-in-progress: ${{ github.event_name != 'push' }}
+      group: perf-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
-      # A PR's merge commit (`refs/pull/N/merge`), or on a push the pushed
-      # commit (`github.sha`): the default ref of each event.
+      # A PR's merge commit (`refs/pull/N/merge`), or on a push or a dispatch
+      # the commit (`github.sha`): the default ref of each event.
       - name: Check out the head
         uses: actions/checkout@v4
         with:
           path: head
-          # HEAD^1, the first parent, is the base this run compares against.
-          fetch-depth: 2
+          # The whole commit graph without the trees and blobs of history
+          # (git fetches those when asked): the base is HEAD^1 on a PR, but on
+          # a promotion it is the old `main`, and "Resolve the base" asks
+          # whether that is an ancestor, which a shallow clone cannot answer.
+          fetch-depth: 0
+          filter: tree:0
           persist-credentials: false
 
-      - name: Resolve the base (the head's first parent)
+      # A PR: the merge commit's first parent, the `develop` it merges onto.
+      # A promotion: the `main` it replaced (`github.event.before`), so every
+      # promoted commit is in the range; the first parent instead when that is
+      # all zeros (a new branch) or not an ancestor (a forced push). A
+      # dispatch: its `base` input, or the first parent.
+      - name: Resolve the base
         id: refs
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          INPUT_BASE: ${{ inputs.base }}
         run: |
+          set -euo pipefail
           head_sha=$(git -C head rev-parse HEAD)
           base_sha=$(git -C head rev-parse HEAD^1)
-          echo "head=$head_sha" >> "$GITHUB_OUTPUT"
-          echo "base=$base_sha" >> "$GITHUB_OUTPUT"
-          echo "merge $head_sha, first parent $base_sha"
+          note="Base is the merge commit's first parent (the tip of \`develop\` the PR was merged onto); head is the merge commit."
+          if [ "$EVENT" = push ]; then
+            note="Push to \`main\` with no earlier \`main\` to compare against: head is the pushed commit, base its first parent."
+            if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+              # A failed fetch fails the step: it never narrows the range quietly.
+              git -C head fetch --quiet --no-tags origin "$BEFORE"
+              if git -C head merge-base --is-ancestor "$BEFORE" HEAD; then
+                base_sha=$BEFORE
+                note="Promotion to \`main\`: head is the pushed commit, base the \`main\` it replaced, so every promoted commit is measured."
+              else
+                note="Push to \`main\` that is not a fast-forward of \`$BEFORE\`: head is the pushed commit, base its first parent."
+              fi
+            fi
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            note="Dispatch: head is the branch's tip, base its first parent."
+            if [ -n "$INPUT_BASE" ]; then
+              git -C head fetch --quiet --no-tags origin "$INPUT_BASE"
+              base_sha=$(git -C head rev-parse --verify "FETCH_HEAD^{commit}")
+              note="Dispatch: head is the branch's tip, base the commit asked for."
+            fi
+          fi
+          {
+            echo "head=$head_sha"
+            echo "base=$base_sha"
+            echo "note=$note"
+          } >> "$GITHUB_OUTPUT"
+          echo "head $head_sha, base $base_sha"
 
       # The scripts this job runs, against fakes: seconds, and before any build.
       - name: Self-test the Perf scripts
@@ -409,6 +458,7 @@ jobs:
           BASE_SHA: ${{ steps.refs.outputs.base }}
           HEAD_SHA: ${{ steps.refs.outputs.head }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_NOTE: ${{ steps.refs.outputs.note }}
           BASE_HAS_CRATE: ${{ steps.base.outputs.has_crate }}
           BASE_RAN: ${{ steps.base.outputs.ran }}
           BASE_SOURCES: ${{ steps.base.outputs.sources }}
@@ -437,7 +487,7 @@ jobs:
           case "$STATUS" in
             1) echo "A benchmark regressed past the threshold, the base ran its own benchmark sources and this change edits an existing scenario, or neither copy ran on a base that has them; see the job summary."
                if [ "$EVENT" = "push" ]; then
-                 echo "This is main: fix it forward or revert the batch (no label applies to a push)."
+                 echo "This is main: fix it on develop, or revert the merge that caused it there, and promote again (no label applies to a push)."
                else
                  echo "If that is intended, add the '${ACCEPT_LABEL}' label."
                fi ;;

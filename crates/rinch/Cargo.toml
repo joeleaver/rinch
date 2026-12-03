@@ -560,3 +560,37 @@ required-features = ["windowing"]
 [[example]]
 name = "display_loss_probe"
 required-features = ["windowing"]
+
+# What this package's sources read beyond its own directory, so that a pull
+# request changing those files runs this package's tests (`test-changed`,
+# docs/internals/ci.md "Tests of what changed"). `changed_crates.py` fails
+# the job when a source reads outside the package without an entry here.
+[package.metadata.ci.reads]
+"src/app/editor_spellcheck_tests.rs" = ["crates/rinch-spell/tests/fixtures/"]
+"src/app/inline_box_hit_2618_tests.rs" = ["crates/rinch-dom/tests/support/inline_geom_2616.rs"]
+"src/app/spellcheck_menu_tests.rs" = ["crates/rinch-spell/tests/fixtures/"]
+"src/app/spellcheck_tests.rs" = ["crates/rinch-spell/tests/fixtures/"]
+"src/font/ink/tests.rs" = ["crates/rinch-dom/assets/fonts/ink-test/"]
+"src/hotkey/tests.rs" = ["Cargo.lock"]
+# The test binary's own target directory, where it finds its probe.
+"tests/activation_token_2501/main.rs" = ["target/"]
+"tests/first_frame_scale_2652.rs" = ["target/"]
+"tests/focus_race_2731/main.rs" = ["target/"]
+"tests/input_region_2741/main.rs" = ["target/"]
+"tests/support/layer_probe.rs" = ["target/"]
+# rinch-dom's shared test tables and fonts, run here on the GPU.
+"tests/gpu_backdrop_2719.rs" = ["crates/rinch-dom/tests/support/backdrop_2719_chrome.rs", "crates/rinch-dom/tests/support/filter_2719_chrome.rs"]
+"tests/gpu_border_dashes_2371.rs" = ["crates/rinch-dom/tests/support/border_dashes_2371.rs"]
+"tests/gpu_border_edges_2344.rs" = ["crates/rinch-dom/tests/support/border_edges_2344.rs"]
+"tests/gpu_box_snap_2368.rs" = ["crates/rinch-dom/tests/support/box_snap_2368.rs"]
+"tests/gpu_conic_gradient_2719.rs" = ["crates/rinch-dom/tests/support/conic_gradient_2719.rs"]
+"tests/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/gpu_filter_2719.rs" = ["crates/rinch-dom/tests/support/filter_2719_chrome.rs"]
+"tests/gpu_glyph_atlas_2286.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf", "crates/rinch-dom/assets/fonts/NotoColorEmoji-U1F600.ttf"]
+"tests/gpu_highlight_owner_2666.rs" = ["crates/rinch-dom/tests/support/highlight_owner_2666.rs"]
+"tests/gpu_inline_fragments_2597.rs" = ["crates/rinch-dom/tests/support/inline_fragments_2597.rs"]
+"tests/gpu_paint_decorations_2396.rs" = ["crates/rinch-dom/tests/support/paint_decorations_2396.rs"]
+"tests/gpu_soft_hyphen_2614.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/gpu_subpixel_text_2286.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/gpu_text_clip_stroke_2719.rs" = ["crates/rinch-dom/tests/support/text_clip_stroke_2719.rs"]
+"tests/system_font_refresh_2486.rs" = ["crates/rinch-dom/assets/fonts/SpaceGrotesk-VariableFont_wght.ttf"]

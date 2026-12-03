@@ -61,12 +61,13 @@ jobs:
       # Dependency artifacts only, as in ci.yml (#3017; docs/internals/ci.md,
       # "The cargo caches"): a whole cached `target/` can hold workspace crates
       # that cargo takes for fresh although they were built from another commit.
-      # Only a run on `main` writes the entry; this workflow is dispatch-only.
+      # Only a run on `develop` writes the entry (the default branch, whose
+      # entries every branch can read); this workflow is dispatch-only.
       - name: Cache cargo (dependencies)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: visual
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # One invocation: the two packages share almost all their dependencies, so
       # building them separately pays for the resolve and link twice.
