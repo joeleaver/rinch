@@ -96,11 +96,16 @@ rinch-android = { path = "crates/rinch-android" }
 # `DrawGlyphs::draw` draws a glyph from (COLR, a bitmap strike, the outline)
 # and a bitmap's decoded image are public functions `draw` itself calls, which
 # `rinch_dom::ink` asks to tell which glyphs Vello draws blank.
-# Pinned at #15's merge into the fork's `rinch-patch` (867255c7).
+# And its image atlas keeping no image (joeleaver/vello-fork#16): an atlas
+# entry is a blob id and a place, uploads take the pixels from the image the
+# scene draws, and the resolver lets go of its upload and pending lists after
+# each render, so a picture or frame rinch drops is freed with the renderer
+# alive (the atlas held up to 256 MiB of dead pixels per renderer).
+# Pinned at #16's head (433e3e6e), on top of #15's merge into `rinch-patch`.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "867255c7769bec6c43cf4c8eda177edada43cb94" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "433e3e6e5a325e05bebcfe0e4b12cda07216b205" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch
