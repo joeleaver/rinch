@@ -26,7 +26,7 @@ impl RinchDocument {
         node_id: RawNodeId,
         computed_values: &ServoArc<ComputedValues>,
         new_style: &mut ComputedStyle,
-        mut animated_style: Option<ComputedStyle>,
+        animated_style: &mut Option<ComputedStyle>,
         old_display: DisplayValue,
         pass: &mut TaffySyncPass,
     ) {

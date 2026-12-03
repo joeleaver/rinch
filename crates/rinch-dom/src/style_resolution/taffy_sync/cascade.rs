@@ -6,15 +6,17 @@ use crate::computed_style::ComputedStyle;
 use crate::node::DisplayMode;
 use crate::node::RawNodeId;
 
-use super::{CascadedStyle, PriorStyle};
+use style::properties::ComputedValues;
+
+use super::{CascadeInputs, PriorStyle};
 
 impl RinchDocument {
-    /// Read `node_id`'s cascaded style from Stylo and make the adjustments
-    /// CSS makes after the cascade. `None` for a node with nothing to sync:
-    /// the root and `<html>`, a non-element, an element that never takes part
-    /// in layout, or one with no Taffy node or no Stylo style yet.
+    /// Read what `node_id`'s cascade gave it from Stylo. `None` for a node
+    /// with nothing to sync: the root and `<html>`, a non-element, an element
+    /// that never takes part in layout, or one with no Taffy node or no Stylo
+    /// style yet.
     #[inline(always)] // One call site: see the `taffy_sync` module doc.
-    pub(super) fn cascaded_style(&mut self, node_id: RawNodeId) -> Option<CascadedStyle> {
+    pub(super) fn cascade_inputs(&mut self, node_id: RawNodeId) -> Option<CascadeInputs> {
         // Skip root and html nodes - their Taffy styles are manually set
         if node_id == self.tree.root_id || node_id == self.tree.html_id {
             return None;
@@ -76,18 +78,34 @@ impl RinchDocument {
             None => (primary, None),
         };
 
-        // Convert Stylo ComputedValues to our ComputedStyle
-        let mut new_style = ComputedStyle::from_stylo(&computed_values);
+        Some(CascadeInputs {
+            taffy_id,
+            computed_values,
+            animated_values,
+        })
+    }
+
+    /// Make the adjustments CSS makes after the cascade to `new_style`,
+    /// `node_id`'s style converted from `computed_values`. Returns whether the
+    /// node was a containing block for absolute descendants before.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
+    pub(super) fn adjust_cascaded_style(
+        &mut self,
+        node_id: RawNodeId,
+        computed_values: &ComputedValues,
+        new_style: &mut ComputedStyle,
+    ) -> bool {
+        let node = &self.tree.nodes[node_id];
         // `display: -webkit-box`, `-webkit-box-orient` and
         // `-webkit-line-clamp`, from the element's own declarations
         // (#1703).
-        if crate::webkit_box::may_declare(&computed_values) {
+        if crate::webkit_box::may_declare(computed_values) {
             let guard = self.tree.guard.read();
             let parent = node
                 .parent
                 .and_then(|p| self.tree.nodes.get(p))
                 .map(|p| &*p.computed_style);
-            crate::webkit_box::apply(&computed_values, &guard, parent, &mut new_style);
+            crate::webkit_box::apply(computed_values, &guard, parent, new_style);
             // A clamp whose lines are in its block children is resolved
             // after the lines are built (`resolve_block_line_clamps`).
             if new_style.line_clamp.is_some() && !self.tree.line_clamp_roots.contains(&node_id) {
@@ -106,7 +124,7 @@ impl RinchDocument {
                 .filter(|p| !p.text_paint.is_plain())
         {
             let guard = self.tree.guard.read();
-            new_style.inherit_invalid_text_paint(&computed_values, &guard, parent);
+            new_style.inherit_invalid_text_paint(computed_values, &guard, parent);
         }
 
         // `hyphens`, `word-break` and `text-indent` values a `var()` left
@@ -118,7 +136,7 @@ impl RinchDocument {
                 .map(|p| &p.computed_style)
         {
             let guard = self.tree.guard.read();
-            new_style.inherit_invalid_text(&computed_values, &guard, parent);
+            new_style.inherit_invalid_text(computed_values, &guard, parent);
         }
 
         // Whether it was a containing block for absolute descendants,
@@ -162,7 +180,7 @@ impl RinchDocument {
         // minimum size: in a 100px row it shrinks to 100px.
         let is_textarea = node.tag() == Some("textarea");
         if is_textarea {
-            textarea_overflow(&mut new_style);
+            textarea_overflow(new_style);
         }
 
         // A closed `<select>` shows one option's label, so browsers size it to
@@ -194,7 +212,7 @@ impl RinchDocument {
             let (key, widest) = crate::select::widest_select_label(
                 &mut self.font_cx,
                 &mut self.layout_cx,
-                &new_style,
+                new_style,
                 &labels,
                 node.form_caches().and_then(|c| c.select_label_width.get()),
                 &self.tree.perf,
@@ -206,26 +224,26 @@ impl RinchDocument {
 
         // A cell in an inline is the anonymous inline-table CSS wraps it
         // in (CSS 2.1 §17.2.1).
-        crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut new_style);
+        crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, new_style);
 
-        // The style this node is assigned when it was cascaded with its
-        // samples: the animated one, with the same adjustments.
-        let animated_style = animated_values.map(|v| {
-            let mut a = ComputedStyle::from_stylo(&v);
-            if is_textarea {
-                textarea_overflow(&mut a);
-            }
-            crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut a);
-            a
-        });
+        was_abs_containing_block
+    }
 
-        Some(CascadedStyle {
-            taffy_id,
-            computed_values,
-            new_style,
-            animated_style,
-            was_abs_containing_block,
-        })
+    /// The style `node_id` is assigned when it was cascaded with its samples
+    /// (#777, #787): its animated `values`, converted and adjusted as
+    /// [`RinchDocument::adjust_cascaded_style`] adjusts its cascaded ones.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
+    pub(super) fn animated_style(
+        &self,
+        node_id: RawNodeId,
+        values: &ComputedValues,
+    ) -> ComputedStyle {
+        let mut a = ComputedStyle::from_stylo(values);
+        if self.tree.nodes[node_id].tag() == Some("textarea") {
+            textarea_overflow(&mut a);
+        }
+        crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut a);
+        a
     }
 
     /// What `node_id`'s style was before this cascade assigns `new_style`,
@@ -351,7 +369,7 @@ impl RinchDocument {
 
 /// A `<textarea>` is a scroll container whatever the author says (#1194): a
 /// `visible` overflow computes as `auto`. See the call in
-/// `RinchDocument::cascaded_style`.
+/// `RinchDocument::adjust_cascaded_style`.
 fn textarea_overflow(style: &mut ComputedStyle) {
     use crate::computed_style::OverflowValue;
     for axis in [&mut style.overflow_x, &mut style.overflow_y] {

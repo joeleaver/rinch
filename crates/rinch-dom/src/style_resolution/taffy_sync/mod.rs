@@ -5,8 +5,9 @@
 //! ([`RinchDocument::sync_node_to_taffy`]), through the steps of its own
 //! files, in this order:
 //!
-//! 1. `cascade` — the cascaded style, adjusted as CSS adjusts it after the
-//!    cascade, and what the node's style was before ([`PriorStyle`]); then
+//! 1. `cascade` — what the cascade gave the node ([`CascadeInputs`]), its
+//!    style converted and adjusted as CSS adjusts it after the cascade, and
+//!    what its style was before ([`PriorStyle`]); then
 //!    the background image it names is noted (`NodeTree::note_background_image`);
 //! 2. `transitions` — its transitions, and the assignment of its new style;
 //! 3. `document_notes` — the paint and damage features that style turns on;
@@ -19,12 +20,17 @@
 //! What the steps gather across nodes is carried in a [`TaffySyncPass`] and
 //! acted on once the loop is done.
 //!
+//! The loop keeps the node's `ComputedStyle`s where it built them: the
+//! steps borrow them, and none is returned in a struct or passed by value.
+//! A `ComputedStyle` is large, and every move of one is a `memcpy`. When the
+//! cascade step returned the styles in an `Option` of a struct, the loop did
+//! five more per node, and `drawer_toggle.list_500_closed` ran 1.9% more
+//! instructions than before the split (#3173, measured locally with
+//! Callgrind).
+//!
 //! Every step method, and `sync_node_to_taffy` itself, has one call site and
-//! is `#[inline(always)]`, so the loop compiles to the one body it was before
-//! these files were split out of it. Without the attribute, the split cost
-//! `drawer_toggle.list_500_closed` 2.15% more instructions and
-//! `animated_list_color.list_500` 1.00% (Perf on #3173's first head), which
-//! is what passing `ComputedStyle`s between steps left out of line would cost.
+//! is `#[inline(always)]`. Without it the same benchmark runs about 0.4% more
+//! instructions (#3173).
 
 mod animations;
 mod cascade;
@@ -66,21 +72,18 @@ pub(super) struct TaffySyncPass {
     visibility_roots: Vec<RawNodeId>,
 }
 
-/// A node's cascaded style, as [`RinchDocument::cascaded_style`] reads it.
-pub(super) struct CascadedStyle {
+/// What a node's cascade gave it, as [`RinchDocument::cascade_inputs`] reads
+/// it. Its `ComputedStyle`s are built where the loop holds them
+/// (`sync_node_to_taffy`), not carried here: see the module doc.
+pub(super) struct CascadeInputs {
     /// The node's Taffy node.
     taffy_id: taffy::NodeId,
     /// Stylo's rules-only computed values: the cascaded value a transition
     /// diffs against and an animation's implicit stop takes.
     computed_values: ServoArc<ComputedValues>,
-    /// Those values converted and adjusted.
-    new_style: ComputedStyle,
-    /// The style the node is assigned when it was cascaded with its samples
-    /// (#777, #787): the animated one, with the same adjustments.
-    animated_style: Option<ComputedStyle>,
-    /// Whether the node was a containing block for absolute descendants,
-    /// asked before the filter bit changed (#2719).
-    was_abs_containing_block: bool,
+    /// The values it was cascaded with its samples to (#777, #787), when it
+    /// was: the ones it is assigned.
+    animated_values: Option<ServoArc<ComputedValues>>,
 }
 
 /// What a node's style was before this cascade assigned its new one, and what
@@ -218,16 +221,20 @@ impl RinchDocument {
     /// documentation, in order. Each reads what the ones before it wrote.
     #[inline(always)] // One call site: see the module doc.
     fn sync_node_to_taffy(&mut self, node_id: RawNodeId, pass: &mut TaffySyncPass) {
-        let Some(CascadedStyle {
+        let Some(CascadeInputs {
             taffy_id,
             computed_values,
-            mut new_style,
-            animated_style,
-            was_abs_containing_block,
-        }) = self.cascaded_style(node_id)
+            animated_values,
+        }) = self.cascade_inputs(node_id)
         else {
             return;
         };
+
+        // Convert Stylo ComputedValues to our ComputedStyle
+        let mut new_style = ComputedStyle::from_stylo(&computed_values);
+        let was_abs_containing_block =
+            self.adjust_cascaded_style(node_id, &computed_values, &mut new_style);
+        let mut animated_style = animated_values.map(|v| self.animated_style(node_id, &v));
 
         // Capture the old style before transitions overwrite computed_style.
         let prior = self.prior_style(
@@ -244,7 +251,7 @@ impl RinchDocument {
             node_id,
             &computed_values,
             &mut new_style,
-            animated_style,
+            &mut animated_style,
             prior.old_display,
             pass,
         );
