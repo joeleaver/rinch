@@ -465,7 +465,10 @@ fn form_control_content_width_any(
         // cascade (`apply_stylo_styles_to_taffy`), plus the label inset and
         // the arrow box (#1098). No label shaped yet (a `px` width, which
         // never asks) is the inner box alone.
-        let label = node.select_label_width.get().map_or(0.0, |(_, w)| w.ceil());
+        let label = node
+            .form_caches()
+            .and_then(|c| c.select_label_width.get())
+            .map_or(0.0, |(_, w)| w.ceil());
         return label + crate::select::SELECT_LABEL_INSET + crate::select::SELECT_ARROW_BOX;
     }
     if node.tag() == Some("textarea") {
@@ -643,7 +646,7 @@ fn button_label_content_width(
     cached_label_width(node, &label, font_cx, layout_cx, font_generation, perf).round()
 }
 
-/// [`label_text_width`] from [`Node::form_label_width`], re-shaping only when
+/// [`label_text_width`] from `FormCaches::form_label_width`, re-shaping only when
 /// the hash of what the label is shaped from — the label text itself, the
 /// font generation (a face registered after layout re-sizes the control,
 /// same as [`cached_char_metrics`]), family, weight, style, letter-spacing
@@ -674,14 +677,15 @@ fn cached_label_width(
     style.letter_spacing.to_bits().hash(&mut h);
     style.word_spacing.to_bits().hash(&mut h);
     let key = h.finish();
-    if let Some((k, w)) = node.form_label_width.get()
+    let caches = node.form_caches_or_init();
+    if let Some((k, w)) = caches.form_label_width.get()
         && k == key
     {
         return w;
     }
     perf.bump(crate::perf::Counter::ShapeFormControlLabel);
     let w = label_text_width(node, label, font_cx, layout_cx);
-    node.form_label_width.set(Some((key, w)));
+    caches.form_label_width.set(Some((key, w)));
     w
 }
 
@@ -860,14 +864,15 @@ fn cached_char_metrics(
     style.font_weight.to_bits().hash(&mut h);
     (style.font_style as u8).hash(&mut h);
     let key = h.finish();
-    if let Some((k, m)) = node.form_char_metrics.get()
+    let caches = node.form_caches_or_init();
+    if let Some((k, m)) = caches.form_char_metrics.get()
         && k == key
     {
         return m;
     }
     perf.bump(crate::perf::Counter::ShapeFormControlMetrics);
     let m = char_metrics(font_cx, layout_cx, style);
-    node.form_char_metrics.set(Some((key, m)));
+    caches.form_char_metrics.set(Some((key, m)));
     m
 }
 
@@ -1039,7 +1044,7 @@ pub(crate) fn input_baseline(node: &Node, height: f32) -> Option<f32> {
     if !is_single_line(node) {
         return None;
     }
-    let (_, m) = node.form_char_metrics.get()?;
+    let (_, m) = node.form_caches()?.form_char_metrics.get()?;
     if m.ascent_em <= 0.0 {
         return None;
     }
@@ -1327,7 +1332,9 @@ fn textarea_text_height(
     match caret {
         Some(caret) => displayed_metrics(node, &text, caret, font_cx, layout_cx, tree).3,
         None => {
-            node.input_line_metrics.set(None);
+            if let Some(caches) = node.form_caches() {
+                caches.input_line_metrics.set(None);
+            }
             0.0
         }
     }
@@ -1343,7 +1350,10 @@ pub fn textarea_scroll_extent(node: &Node) -> Option<f32> {
     if node.tag() != Some("textarea") {
         return None;
     }
-    node.input_line_metrics.get().map(|(_, m)| m.3)
+    node.form_caches()?
+        .input_line_metrics
+        .get()
+        .map(|(_, m)| m.3)
 }
 
 /// Shape a `<textarea>`'s text for its scroll extent if what it is shaped
@@ -1400,13 +1410,13 @@ fn displayed_text(node: &Node, value: &str) -> (String, Option<usize>) {
 /// (one unwrapped line for an `<input>`, wrapped at the column for a
 /// `<textarea>`), and the downstream caret at byte `caret` in it — or, for a
 /// textarea, the caret with the field's own affinity, as paint draws it. Kept
-/// on the node ([`Node::input_line_metrics`]) under a hash of everything it is
+/// on the node (`FormCaches::input_line_metrics`) under a hash of everything it is
 /// shaped from — the text, the caret, the wrap width, the font generation and
 /// every style input of the builder
 /// (`ComputedStyle::hash_text_layout_inputs`) — so the calls a frame or an event-loop pass makes
 /// at an unchanged state (paint, the IME poll, a click, the caret rect, the
 /// wheel's extent) shape nothing. A focused field also keeps the layout
-/// itself ([`Node::input_text_layout`]) under the same hash less the caret,
+/// itself (`FormCaches::input_text_layout`) under the same hash less the caret,
 /// so a caret move — an arrow, a click — reads the new caret off it and
 /// shapes nothing either. Each shape is counted as
 /// [`Counter::ShapeInputScroll`](crate::perf::Counter::ShapeInputScroll).
@@ -1445,15 +1455,16 @@ fn displayed_metrics(
     caret.hash(&mut h);
     (affinity == rinch_core::dom::CaretAffinity::Upstream).hash(&mut h);
     let key = h.finish();
-    if let Some((k, m)) = node.input_line_metrics.get()
+    let caches = node.form_caches_or_init();
+    if let Some((k, m)) = caches.input_line_metrics.get()
         && k == key
     {
         return m;
     }
     // A caret move in the focused field reuses the layout it was shaped into
-    // (`Node::input_text_layout`); anything else shapes.
+    // (`FormCaches::input_text_layout`); anything else shapes.
     let focused = node.attributes.get("data-focused").map(String::as_str) == Some("true");
-    let mut kept = node.input_text_layout.borrow_mut();
+    let mut kept = caches.input_text_layout.borrow_mut();
     if !matches!(&*kept, Some((k, _)) if *k == text_key) {
         tree.perf.bump(crate::perf::Counter::ShapeInputScroll);
         *kept = Some((
@@ -1473,7 +1484,7 @@ fn displayed_metrics(
     if !focused {
         *kept = None;
     }
-    node.input_line_metrics.set(Some((key, m)));
+    caches.input_line_metrics.set(Some((key, m)));
     m
 }
 

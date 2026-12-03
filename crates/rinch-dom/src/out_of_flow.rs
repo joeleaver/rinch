@@ -172,7 +172,7 @@
 //! - the inline walk notes each out-of-flow box it passes
 //!   (`IfcText::note_out_of_flow`; a direct child standing inside an
 //!   anonymous box's run is not one of the run's members, and is noted from
-//!   `Node::run_out_of_flow` — one before the run's first member too, when
+//!   `RareLayout::run_out_of_flow` — one before the run's first member too, when
 //!   no block stands between), and once the lines are broken each note is
 //!   turned into two positions (`ifc::resolve_out_of_flow_marks`, kept as
 //!   `InlineLayout::out_of_flow`): in the line where the content before the
@@ -182,7 +182,7 @@
 //! - which of the two is the box's is its own style
 //!   (`ComputedStyle::inline_level_before_blockify`, Stylo's
 //!   `original_display`), read when the box is placed;
-//! - `Node::static_ifc_root` names the root whose lines hold the box's
+//! - `RareLayout::static_ifc_root` names the root whose lines hold the box's
 //!   place and the index of its note there, so a box with none — every box
 //!   outside inline content — costs one flag read and keeps Taffy's answer,
 //!   and one with a place costs one indexed look, not a search of its
@@ -2185,14 +2185,14 @@ pub(crate) fn layout_parent(tree: &NodeTree, node_id: RawNodeId) -> Option<RawNo
 /// two answers is its: in the line for a box that was inline-level before
 /// `position` blockified it (#634), below it for a block-level one (#632).
 ///
-/// `Node::static_ifc_root` is only a hint: the root must still hold lines,
+/// `RareLayout::static_ifc_root` is only a hint: the root must still hold lines,
 /// with the box among their content. (A box moved elsewhere is not left in
 /// them: every verb that moves a node drops the lines of the context it
 /// left.) The lines' host is the box's layout parent — the block container
 /// an out-of-flow box among inline content is laid out in ([`inline_host`]).
 fn inline_static_position(tree: &NodeTree, node_id: RawNodeId) -> Option<(f32, f32)> {
     let node = tree.get_live(node_id)?;
-    let (root_id, index) = node.static_ifc_root?;
+    let (root_id, index) = node.rare_layout().static_ifc_root?;
     let inline = tree.get(root_id)?.text_layout.as_ref()?;
     // By index, not by search: a paragraph of N such boxes is looked at N
     // times per layout (`abs_static_lookup_steps`).
@@ -2227,7 +2227,7 @@ pub(crate) fn static_location(
     let Some(node) = tree.nodes.get_live(node_id) else {
         return taffy_location;
     };
-    if node.static_ifc_root.is_none() {
+    if node.rare_layout().static_ifc_root.is_none() {
         // A grid container that is not the box's containing block aligns
         // it in its content box (#1986); one with an inset on each axis
         // has no use for it, and stops at the style read.

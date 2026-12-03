@@ -2166,7 +2166,12 @@ impl RinchDocument {
                     // which is checked once the lines are built (#1404).
                     self.tree.abs_static_fits.push((node_id, None));
                 }
-                if kind.is_none() && self.tree.nodes[node_id].static_ifc_root.is_some() {
+                if kind.is_none()
+                    && self.tree.nodes[node_id]
+                        .rare_layout()
+                        .static_ifc_root
+                        .is_some()
+                {
                     // Taffy's own answer — the layout parent is the
                     // containing block — except on an axis with no inset,
                     // when the box sits among inline content: its static
