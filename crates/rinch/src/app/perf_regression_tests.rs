@@ -351,6 +351,7 @@ fn a_paused_animation_idles_for_free() {
             .unwrap()
             .borrow()
             .tree
+            .animations
             .active_animations
             .len(),
         1,
@@ -481,7 +482,13 @@ fn a_loader_in_a_closed_drawer_idles() {
     let mut app = mount_loader(true);
     {
         let d = app.doc.as_ref().unwrap().borrow();
-        let all: Vec<_> = d.tree.active_animations.values().flatten().collect();
+        let all: Vec<_> = d
+            .tree
+            .animations
+            .active_animations
+            .values()
+            .flatten()
+            .collect();
         assert_eq!(
             all.len(),
             1,
@@ -2237,7 +2244,13 @@ fn review_1143_a_striped_progress_in_a_closed_drawer_idles() {
         settle(&mut app);
         {
             let d = app.doc.as_ref().unwrap().borrow();
-            let all: Vec<_> = d.tree.active_animations.values().flatten().collect();
+            let all: Vec<_> = d
+                .tree
+                .animations
+                .active_animations
+                .values()
+                .flatten()
+                .collect();
             assert!(!all.is_empty(), "positive control: registered");
             let paused = all
                 .iter()
@@ -2456,6 +2469,7 @@ fn idle_viewports_repaint_nothing() {
                 .unwrap()
                 .borrow()
                 .tree
+                .damage
                 .paint_dirty_nodes
                 .is_empty(),
             "turn {turn}: and marks no node"
@@ -3319,13 +3333,25 @@ fn a_wake_wants_a_frame_for_paint_or_layout_left_pending_and_not_for_a_signal() 
     paint(&mut app);
 
     // Layout owed with no node dirty: what a system font rescan leaves.
-    app.doc.as_ref().unwrap().borrow_mut().tree.layout_dirty = true;
+    app.doc
+        .as_ref()
+        .unwrap()
+        .borrow_mut()
+        .tree
+        .invalidation
+        .layout_dirty = true;
     assert!(!app.has_dirty_nodes(), "precondition: no node is dirty");
     assert!(
         app.wake_wants_frame(false),
         "a layout owed with no node dirty"
     );
-    app.doc.as_ref().unwrap().borrow_mut().tree.layout_dirty = false;
+    app.doc
+        .as_ref()
+        .unwrap()
+        .borrow_mut()
+        .tree
+        .invalidation
+        .layout_dirty = false;
 
     // Work another thread sent the app (#328) asks on its own.
     assert!(!app.wake_wants_frame(false), "precondition: settled");

@@ -242,9 +242,9 @@ pub(super) fn device_outsets(ops: &[DeviceOp]) -> [i32; 4] {
 /// inside them, in device px (the largest side, summed over every ancestor
 /// with one): what a damage rect for a change in their subtree is grown by.
 /// `0.0` while no element has ever had such a filter
-/// ([`NodeTree::raster_filters`]), without a walk.
+/// ([`PaintFeatures::raster_filters`](crate::PaintFeatures::raster_filters)), without a walk.
 pub(crate) fn ancestor_reach(tree: &NodeTree, node_id: RawNodeId, scale: f64) -> f64 {
-    if !tree.raster_filters {
+    if !tree.paint_features.raster_filters {
         return 0.0;
     }
     let mut total = 0.0;

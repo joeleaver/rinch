@@ -132,8 +132,8 @@ fn a_queued_request_is_pending_work_until_it_is_applied() {
     // queue itself is empty now.
     let doc = app.doc.as_ref().unwrap().clone();
     let d = doc.borrow();
-    assert!(d.tree.scroll_into_view_requests.is_empty());
-    assert!(d.tree.scroll_to_fraction_requests.is_empty());
+    assert!(d.tree.scroll.scroll_into_view_requests.is_empty());
+    assert!(d.tree.scroll.scroll_to_fraction_requests.is_empty());
 }
 
 /// The fraction queue on its own is pending work too.

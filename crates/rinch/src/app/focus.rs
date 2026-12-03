@@ -158,7 +158,7 @@ impl RinchApp {
         // document borrow held (the arbiter's teardown borrows it too), and a
         // skipped write would leave the mirror naming the wrong editor.
         if let Some(doc) = &self.doc {
-            doc.borrow_mut().tree.keyboard_editor = editor;
+            doc.borrow_mut().tree.interaction.keyboard_editor = editor;
         }
     }
 
@@ -483,7 +483,7 @@ impl RinchApp {
                 if let Some(doc) = &self.doc {
                     let mut d = doc.borrow_mut();
                     d.set_focus_visible(prev, false);
-                    if d.tree.focused_node == Some(prev) {
+                    if d.tree.interaction.focused_node == Some(prev) {
                         d.update_focus(None);
                     }
                 }
@@ -501,7 +501,7 @@ impl RinchApp {
                 if let Some(doc) = &self.doc {
                     let mut d = doc.borrow_mut();
                     d.set_focus_visible(prev, false);
-                    if d.tree.focused_node == Some(prev) {
+                    if d.tree.interaction.focused_node == Some(prev) {
                         d.update_focus(None);
                     }
                 }

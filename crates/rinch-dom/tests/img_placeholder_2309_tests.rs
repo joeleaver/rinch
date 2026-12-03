@@ -344,7 +344,7 @@ fn a_load_that_fails_later_turns_into_the_box() {
         doc.resolve_layout(VP.0, VP.1);
     }
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&i.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&i.0),
         "the failure queues the image for paint"
     );
     let p = paint(&mut doc);
@@ -1004,7 +1004,7 @@ fn reloading_a_failed_source_keeps_its_placeholder() {
     gate.release();
     wait(&mut doc);
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&i.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&i.0),
         "the answer repaints it"
     );
     let p = paint(&mut doc);
@@ -1040,7 +1040,7 @@ fn toggling_the_escape_hatch_repaints() {
     doc.set_attribute(body, "class", "off");
     doc.resolve_layout(VP.0, VP.1);
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&i.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&i.0),
         "the box repaints"
     );
     assert_eq!(size(&doc, j), (0.0, 0.0));

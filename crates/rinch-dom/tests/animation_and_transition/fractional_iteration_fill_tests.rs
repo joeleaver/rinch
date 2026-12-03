@@ -58,7 +58,7 @@ fn filled_width(animation: &str) -> Option<f32> {
     doc.set_attribute(node, "class", "box");
     doc.set_attribute(node, "style", &format!("animation: {animation}"));
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     doc.tick_animations();
     doc.resolve_layout(VP.0, VP.1);

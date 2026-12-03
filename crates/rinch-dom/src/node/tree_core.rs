@@ -1,13 +1,16 @@
 //! Building a [`NodeTree`] and looking its nodes up, plus the bookkeeping for
 //! deferred image minification and the background-tile and raster caches.
 
-use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashMap;
 
 use style::shared_lock::SharedRwLock;
 
 use crate::image_cache::ImageCache;
 
+use super::tree::{
+    Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,
+    Invalidation, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ScrollState,
+};
 use super::{Node, NodeTree, RawNodeId};
 
 impl NodeTree {
@@ -16,13 +19,13 @@ impl NodeTree {
     /// a host whose loop runs only when something is dirty must ask about
     /// (`App::has_dirty_nodes` does).
     pub fn has_deferred_minify(&self) -> bool {
-        !self.minify_deferred.borrow().is_empty()
+        !self.damage.minify_deferred.borrow().is_empty()
     }
 
     /// Mark the nodes [`Self::has_deferred_minify`] names paint-dirty
     /// (`resolve_layout` does too, for a host that calls only that).
     pub fn drain_deferred_minify(&mut self) {
-        for id in std::mem::take(self.minify_deferred.get_mut()) {
+        for id in std::mem::take(self.damage.minify_deferred.get_mut()) {
             self.mark_paint_dirty(id);
         }
     }
@@ -30,7 +33,7 @@ impl NodeTree {
     /// The bytes of rasterised background tiles this document holds (#1157).
     #[cfg(feature = "software-renderer")]
     pub fn background_tile_cache_bytes(&self) -> usize {
-        self.background_tiles.borrow().bytes()
+        self.damage.background_tiles.borrow().bytes()
     }
 
     /// Record `style`'s `background-image` URLs (every layer's, #1142) and
@@ -41,9 +44,9 @@ impl NodeTree {
     pub(crate) fn note_background_image(&mut self, style: &crate::computed_style::ComputedStyle) {
         for url in style.paint_image_urls() {
             if !self.image_cache.contains(url)
-                && !self.pending_background_urls.iter().any(|u| u == url)
+                && !self.images.pending_background_urls.iter().any(|u| u == url)
             {
-                self.pending_background_urls.push(url.to_string());
+                self.images.pending_background_urls.push(url.to_string());
             }
         }
     }
@@ -123,89 +126,14 @@ impl NodeTree {
             root_id,
             html_id,
             body_id,
-            dirty_nodes: HashSet::new(),
-            paint_dirty_nodes: Vec::new(),
-            paint_dirty_removed_rects: Vec::new(),
-            bar_check_parents: Vec::new(),
-            painted_bars: HashMap::new(),
-            whole_document_damaged: false,
-            inline_text_shadows: false,
-            inline_outlines: false,
-            raster_filters: false,
-            backdrop_filters: false,
-            backdrop_nodes: Vec::new(),
-            raster_cached: std::cell::RefCell::new(Vec::new()),
-            raster_cache_bytes: Cell::new(0),
-            raster_serial: Cell::new(0),
-            font_synthesis_weight_off: false,
-            text_paint_effects: false,
-            style_dirty_nodes: Vec::new(),
-            tables_owed: Vec::new(),
-            tables: Vec::new(),
-            floats: Vec::new(),
-            line_clamp_roots: Vec::new(),
-            line_clamped: Vec::new(),
-            float_avoiders: Vec::new(),
-            float_blank_runs: Vec::new(),
-            ifc_float_bands: Default::default(),
-            cells_to_align: Vec::new(),
             cell_hints: Default::default(),
             dir_auto_seen: Default::default(),
-            style_roots: Vec::new(),
-            free_prune_steps: 0,
-            sibling_mark_steps: 0,
-            full_style_walk: true, // The first resolve styles everything
-            styles_dirty: true,    // Initial render needs styles
-            layout_dirty: true,    // Initial render needs layout
-            suppress_inline_restyle: false,
-            ifc_dirty: true, // Initial render needs IFC setup
-            ifc_full_reason: Some(crate::ifc_scope::IfcFullReason::Initial),
-            ifc_seeds: Vec::new(),
-            ifc_root_registry: BTreeSet::new(),
-            atomic_inline_registry: BTreeSet::new(),
-            ancestor_absolutes: BTreeSet::new(),
-            placed_absolutes: Vec::new(),
-            overflow_absolutes: Default::default(),
-            exact_flow: Default::default(),
-            deep_overflow: Default::default(),
-            inline_font_boxes: Default::default(),
-            layout_epoch: 0,
-            scroll_epoch: 0,
-            smooth_scroll_requests: Vec::new(),
-            abs_static_fits: Vec::new(),
-            abs_chain_marked: Vec::new(),
-            abs_resolve_owed: false,
-            abs_late_moves: false,
-            abs_inline_cb_seen: false,
-            html_align_seen: false,
             taffy,
             taffy_map,
             viewport: crate::layout::Viewport::default(),
-            hovered_node: None,
-            focused_node: None,
-            keyboard_editor: None,
-            active_node: None,
-            scroll_lock_roots: Vec::new(),
-            scroll_lock_exempt: Vec::new(),
-            select_value_fresh: HashSet::new(),
-            text_selections: HashMap::new(),
-            isolated_nodes: 0,
             guard,
-            anonymous_block_boxes: Vec::new(),
-            split_inlines: Vec::new(),
-            ifc_measure_leaves: HashMap::new(),
-            active_transitions: HashMap::new(),
-            active_animations: HashMap::new(),
-            finished_animations: HashMap::new(),
-            ended_animations: Vec::new(),
-            transitions_enabled: false,
             image_cache: ImageCache::new(),
             image_loader: None,
-            pending_background_urls: Vec::new(),
-            dirty_ifc_text_roots: Default::default(),
-            text_layout_epoch: 0,
-            text_layout_stamps: Default::default(),
-            relative_offset_roots: Default::default(),
             taffy_computes: 0,
             ifc_setup_passes: 0,
             perf: crate::perf::PerfCounters::default(),
@@ -213,41 +141,20 @@ impl NodeTree {
             text_residency: Default::default(),
             hit_cache: Default::default(),
             region_generation: 0,
-            #[cfg(feature = "software-renderer")]
-            background_tiles: Default::default(),
-            minify_deferred: Default::default(),
-            mousemove_handlers: 0,
-            title_sources: 0,
-            option_elements: 0,
-            textarea_elements: 0,
-            dirty_text_contexts: HashSet::new(),
-            dirty_atomic_inlines: BTreeSet::new(),
-            keyword_inline_cb_width: HashMap::new(),
-            percent_inline_cb_width: HashMap::new(),
-            atomic_cb_height: HashMap::new(),
-            auto_inline_percent_content: HashSet::new(),
-            atomic_min_content: HashMap::new(),
-            atomic_min_dropped: HashSet::new(),
-            atomic_min_requests: std::cell::RefCell::new(Vec::new()),
-            atomic_contributions_changed: false,
-            styled_unrendered: Vec::new(),
-            animated_recascade: Vec::new(),
-            ifc_measure_cache: Default::default(),
-            atomic_leaf_layouts: HashMap::new(),
-            atomic_line_baselines: Default::default(),
-            line_baselines_superseded: Default::default(),
-            stale_line_baselines: Default::default(),
-            outside_markers: Vec::new(),
-            has_outside_markers: false,
-            marker_moves: Vec::new(),
-            marker_walk_stamp: 0,
-            scroll_into_view_requests: Vec::new(),
-            scroll_to_fraction_requests: Vec::new(),
-            pending_scroll_clamps: Vec::new(),
-            pending_img_errors: Vec::new(),
-            textarea_extent_dirty: Vec::new(),
             device_scale: 1.0,
             text_scale: 1.0,
+            invalidation: Invalidation::new(),
+            damage: PaintDamage::new(),
+            paint_features: PaintFeatures::new(),
+            ifc: IfcState::new(),
+            atomic: AtomicInlineCaches::new(),
+            blocks: BlockStructure::new(),
+            out_of_flow: OutOfFlowState::new(),
+            scroll: ScrollState::new(),
+            interaction: Interaction::new(),
+            animations: Animations::new(),
+            images: PendingImages::new(),
+            counts: ElementCounts::new(),
             taffy_attach_faults: 0,
         }
     }
@@ -266,7 +173,7 @@ impl NodeTree {
     /// The bytes the rasters kept for `filter` and `backdrop-filter` hold
     /// (#2719), at most [`crate::paint::RASTER_CACHE_BUDGET_BYTES`].
     pub fn raster_cache_bytes(&self) -> usize {
-        self.raster_cache_bytes.get()
+        self.damage.raster_cache_bytes.get()
     }
 
     /// The node a **tree-internal** id names — see

@@ -200,7 +200,7 @@ mod painted {
                 .text_underline_offset = Some(offset);
         }
         doc.tree.nodes[ifc_root.0].text_layout = None;
-        doc.tree.layout_dirty = true;
+        doc.tree.invalidation.layout_dirty = true;
         doc.resolve_layout(VW, VH);
     }
 

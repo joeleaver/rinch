@@ -899,7 +899,7 @@ mod review_2028 {
                 "control: the page overflows"
             );
             assert_eq!(
-                !d.tree.scroll_lock_roots.is_empty(),
+                !d.tree.scroll.scroll_lock_roots.is_empty(),
                 lock_scroll,
                 "control: the lock is as asked"
             );
@@ -1017,6 +1017,7 @@ mod review_2028 {
                 .unwrap()
                 .borrow_mut()
                 .tree
+                .scroll
                 .scroll_lock_roots
                 .push(other.get());
         }

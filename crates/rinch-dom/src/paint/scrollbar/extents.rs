@@ -29,7 +29,7 @@ use crate::node::RawNodeId;
 /// scrollable overflow of the nearest scroll container at or above its
 /// containing block (`out_of_flow::overflow_scroller`; the page's is the
 /// `<body>`'s). The layout read-back lists them
-/// (`NodeTree::overflow_absolutes`), and `extend_with_overflow_absolutes`
+/// (`OutOfFlowState::overflow_absolutes`), and `extend_with_overflow_absolutes`
 /// measures this container's through every box between them, once per
 /// geometry (`OverflowAbsolutes`).
 ///
@@ -144,7 +144,7 @@ pub fn scroll_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
 }
 
 /// [`content_extents`] without the absolute boxes listed for `node_id` from
-/// below its children (#770, `NodeTree::overflow_absolutes`). They only add
+/// below its children (#770, `OutOfFlowState::overflow_absolutes`). They only add
 /// to it, so a scroll offset inside this range is inside that one: the
 /// layout's clamp asks this first, and measures them only for an offset past
 /// it.
@@ -254,7 +254,7 @@ pub(super) fn scroller_extents(
     let border_v = (cs.border_top_width.to_px() + cs.border_bottom_width.to_px()) as f64;
     let client_w = (u.size.width as f64 - border_h).max(pad_h);
     let client_h = (u.size.height as f64 - border_v).max(pad_v);
-    let flow = tree.exact_flow.get(tree, node_id, || {
+    let flow = tree.out_of_flow.exact_flow.get(tree, node_id, || {
         measure_content(tree, node_id, false, Some(taffy_id)).flow
     });
     let (content_w, content_h) = rounded.content(flow);
@@ -343,7 +343,7 @@ impl Reach {
 
 /// Each scroll container's in-flow reach measured unrounded
 /// ([`scroller_extents`], #2116), for the geometry it was measured in —
-/// **keyed on `NodeTree::layout_epoch`**: the in-flow margin boxes are the
+/// **keyed on `Invalidation::layout_epoch`**: the in-flow margin boxes are the
 /// layout's rects and the styles that layout read (no scroll, no transform,
 /// nothing a paint-only restyle changes), and every layout pass moves it. Not
 /// on `HitCache::shape_generation`, which every paint-dirty push moves too:
@@ -364,7 +364,7 @@ pub(super) struct ExactFlowState {
 
 impl ExactFlow {
     fn get(&self, tree: &NodeTree, id: RawNodeId, measure: impl FnOnce() -> Reach) -> Reach {
-        let generation = tree.layout_epoch;
+        let generation = tree.invalidation.layout_epoch;
         {
             let mut state = self.state.borrow_mut();
             if state.epoch != Some(generation) {

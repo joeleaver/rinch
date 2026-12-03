@@ -44,7 +44,7 @@
 //!
 //! How a layout's cause is told: before each layout (the frame's,
 //! `resolve_and_repaint`, and a `Resized` event's, `resize_layout`), the
-//! nodes waiting for it (`NodeTree::dirty_nodes` and `style_dirty_nodes`,
+//! nodes waiting for it (`Invalidation::dirty_nodes` and `style_dirty_nodes`,
 //! which every layout empties) are read; any is a change of the document.
 //! Passes inside one of those (bounds subscribers' writes settled in the same
 //! frame) belong to its cause. A grant that changes
@@ -337,7 +337,9 @@ impl RinchApp {
             return;
         }
         let tree = &doc.borrow().tree;
-        if !tree.dirty_nodes.is_empty() || !tree.style_dirty_nodes.is_empty() {
+        if !tree.invalidation.dirty_nodes.is_empty()
+            || !tree.invalidation.style_dirty_nodes.is_empty()
+        {
             cs.document_changed = true;
         }
     }

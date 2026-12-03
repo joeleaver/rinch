@@ -4,7 +4,7 @@
 //! `request_background_image_loads` used to scan the whole node slab each
 //! `resolve_layout` — O(document) on a one-row hover, and the largest single
 //! cost of `dom::hover.list_500` in `rinch-bench`. It now drains
-//! `NodeTree::pending_background_urls`, which the cascade fills. These pin that
+//! `PendingImages::pending_background_urls`, which the cascade fills. These pin that
 //! nothing the scan used to start is lost: a URL reached by a later restyle,
 //! a URL cascaded while no loader was installed, and a URL shared by two nodes
 //! (started once).
@@ -65,7 +65,7 @@ fn a_background_image_reached_by_a_class_change_is_requested() {
     doc.set_attribute(div, "style", "width: 11px; height: 10px");
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(loads_settle_at(&count, 1), 1);
-    assert!(doc.tree.pending_background_urls.is_empty());
+    assert!(doc.tree.images.pending_background_urls.is_empty());
 }
 
 #[test]

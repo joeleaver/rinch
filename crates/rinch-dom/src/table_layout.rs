@@ -906,10 +906,10 @@ impl RinchDocument {
     }
 
     fn owe_table(&mut self, table: RawNodeId) {
-        if self.tree.tables_owed.last() != Some(&table) {
-            self.tree.tables_owed.push(table);
+        if self.tree.blocks.tables_owed.last() != Some(&table) {
+            self.tree.blocks.tables_owed.push(table);
         }
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
     }
 
     /// A block that stood for a table ([`Self::note_table_host`]) and no
@@ -926,7 +926,7 @@ impl RinchDocument {
             node.computed_style.make_mut().table_part = TablePart::None;
         }
         let placed = node.table_box.take().map(|b| b.placed).unwrap_or_default();
-        self.tree.tables.retain(|&t| t != host);
+        self.tree.blocks.tables.retain(|&t| t != host);
         self.show_blank_runs(host);
         for id in placed.into_iter().chain([host]) {
             let Some(n) = self.tree.nodes.get_mut(id) else {
@@ -935,7 +935,7 @@ impl RinchDocument {
             n.table_cell = None;
             self.rewrite_taffy_style(id);
         }
-        self.tree.layout_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
         if let Some(p) = self.tree.nodes[host].parent {
             self.note_table_children_changed(p);
         }
@@ -959,10 +959,10 @@ impl RinchDocument {
             .then_some(parent)
         });
         if let Some(table) = owed
-            && self.tree.tables_owed.last() != Some(&table)
+            && self.tree.blocks.tables_owed.last() != Some(&table)
         {
-            self.tree.tables_owed.push(table);
-            self.tree.layout_dirty = true;
+            self.tree.blocks.tables_owed.push(table);
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 
@@ -970,10 +970,10 @@ impl RinchDocument {
     /// every layout compute. A rebuild writes only the Taffy styles that
     /// moved, so a rebuild that changes nothing dirties nothing.
     pub(crate) fn resolve_tables(&mut self) {
-        if self.tree.tables_owed.is_empty() {
+        if self.tree.blocks.tables_owed.is_empty() {
             return;
         }
-        let mut owed = std::mem::take(&mut self.tree.tables_owed);
+        let mut owed = std::mem::take(&mut self.tree.blocks.tables_owed);
         owed.sort_unstable();
         owed.dedup();
         for id in owed {
@@ -1001,8 +1001,8 @@ impl RinchDocument {
     }
 
     fn rebuild_table(&mut self, table: RawNodeId) {
-        if !self.tree.tables.contains(&table) {
-            self.tree.tables.push(table);
+        if !self.tree.blocks.tables.contains(&table) {
+            self.tree.blocks.tables.push(table);
         }
         let s = structure_of(&self.tree, table);
         let rows: Vec<&Row> = s.head.iter().chain(&s.body).chain(&s.foot).collect();
@@ -1247,7 +1247,7 @@ impl RinchDocument {
                 let style = self.taffy_style_from_computed(id);
                 if let Some(t) = self.tree.nodes[id].taffy_id {
                     let _ = self.tree.taffy.set_style(t, style);
-                    self.tree.layout_dirty = true;
+                    self.tree.invalidation.layout_dirty = true;
                 }
             }
         }
@@ -1275,7 +1275,7 @@ impl RinchDocument {
             slot.shift = old.shift;
             slot.kids_shift = old.kids_shift;
             if old.under != slot.under {
-                self.tree.paint_dirty_nodes.push(id);
+                self.tree.damage.paint_dirty_nodes.push(id);
             }
         }
         self.tree.nodes[id].table_cell = Some(Box::new(slot));
@@ -1293,7 +1293,7 @@ impl RinchDocument {
         self.apply_table_style(id, &mut style);
         if style != old {
             let _ = self.tree.taffy.set_style(t, style);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
             self.mark_atomic_inline_dirty(id);
             self.tree.perf.bump(crate::perf::Counter::TaffyStyleChanges);
         }
@@ -1712,9 +1712,9 @@ impl RinchDocument {
                         left: px(left),
                     };
                     let _ = self.tree.taffy.set_style(t, st);
-                    self.tree.layout_dirty = true;
+                    self.tree.invalidation.layout_dirty = true;
                 }
-                self.tree.paint_dirty_nodes.push(*id);
+                self.tree.damage.paint_dirty_nodes.push(*id);
             }
         }
         if let Some(t) = self.tree.nodes[table].taffy_id
@@ -1724,7 +1724,7 @@ impl RinchDocument {
             let mut st = old;
             st.border = taffy::Rect::length(0.0);
             let _ = self.tree.taffy.set_style(t, st);
-            self.tree.layout_dirty = true;
+            self.tree.invalidation.layout_dirty = true;
         }
     }
 
@@ -1732,17 +1732,17 @@ impl RinchDocument {
     /// runs between the rows and cells of the rest ([`Self::hide_blank_runs`]),
     /// before the root compute.
     pub(crate) fn tidy_tables(&mut self) {
-        if self.tree.tables.is_empty() {
+        if self.tree.blocks.tables.is_empty() {
             return;
         }
         let nodes = &self.tree.nodes;
-        self.tree.tables.retain(|&id| {
+        self.tree.blocks.tables.retain(|&id| {
             nodes
                 .get_live(id)
                 .is_some_and(|n| n.computed_style.table_part == TablePart::Table)
         });
-        for i in 0..self.tree.tables.len() {
-            let id = self.tree.tables[i];
+        for i in 0..self.tree.blocks.tables.len() {
+            let id = self.tree.blocks.tables[i];
             self.hide_blank_runs(id);
         }
     }
@@ -1765,7 +1765,7 @@ impl RinchDocument {
                 let mut st = old;
                 st.display = taffy::Display::Block;
                 let _ = self.tree.taffy.set_style(t, st);
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
             }
         }
     }
@@ -1831,14 +1831,14 @@ impl RinchDocument {
                 LengthPercentageValue::Length(top)
             };
         }
-        self.tree.cells_to_align.push(id);
+        self.tree.blocks.cells_to_align.push(id);
     }
 
     /// Apply `vertical-align` to every cell read back this layout. See the
     /// module docs.
     pub(crate) fn align_table_cells(&mut self) {
         let mut baseline_tables: Vec<RawNodeId> = Vec::new();
-        for id in std::mem::take(&mut self.tree.cells_to_align) {
+        for id in std::mem::take(&mut self.tree.blocks.cells_to_align) {
             if self.tree.contains(id)
                 && let Some(table) = self.align_table_cell(id)
                 && !baseline_tables.contains(&table)
@@ -1949,7 +1949,7 @@ impl RinchDocument {
                     if delta != 0.0 {
                         cell.kids_shift = shift;
                         node.layout.y += delta;
-                        self.tree.paint_dirty_nodes.push(id);
+                        self.tree.damage.paint_dirty_nodes.push(id);
                     }
                 }
             }

@@ -151,6 +151,7 @@ fn width_px(doc: &RinchDocument, node: NodeId) -> Option<f32> {
 /// How many transitions are running on a node.
 fn running(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_transitions
         .get(&node.0)
         .map(|m| m.len())
@@ -175,7 +176,7 @@ fn mounted_box() -> (RinchDocument, NodeId, NodeId) {
     let boxed = doc.create_element("div");
     doc.set_attribute(boxed, "class", "box");
     doc.append_child(wrap, boxed);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(
         width_px(&doc, boxed),
@@ -252,7 +253,7 @@ fn a_deep_node_in_a_reinserted_subtree_does_not_animate_either() {
     doc.append_child(mid, boxed);
     doc.append_child(panel, mid);
     doc.append_child(wrap, panel);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(width_px(&doc, boxed), Some(20.0), "precondition");
 
@@ -280,7 +281,7 @@ fn a_deep_node_in_a_reinserted_subtree_does_not_animate_either() {
 /// not resume when it comes back.
 ///
 /// Resetting the flag alone does not achieve this, and that is the whole reason
-/// the helper touches `tree.active_transitions` too: `tick_transitions` walks
+/// the helper touches `tree.animations.active_transitions` too: `tick_transitions` walks
 /// that map, not the document, so a transition left behind by a detach goes on
 /// writing interpolated values into `computed_style` — and would go on doing so
 /// after the re-insertion, reinstating the very animation the flag reset
@@ -381,7 +382,7 @@ fn a_reparenting_move_does_not_restart_a_running_transition() {
     doc.set_attribute(wrap, "class", "w--b");
     doc.resolve_layout(802.0, 600.0);
     assert_eq!(running(&doc, boxed), 1, "precondition: in flight");
-    let started_at = doc.tree.active_transitions[&boxed.0]
+    let started_at = doc.tree.animations.active_transitions[&boxed.0]
         .values()
         .next()
         .unwrap()
@@ -400,7 +401,7 @@ fn a_reparenting_move_does_not_restart_a_running_transition() {
         "and its transition is still running — a reorder is not a remount"
     );
     assert_eq!(
-        doc.tree.active_transitions[&boxed.0]
+        doc.tree.animations.active_transitions[&boxed.0]
             .values()
             .next()
             .unwrap()
@@ -431,7 +432,7 @@ fn a_reparenting_move_does_not_restart_a_running_transition() {
 fn a_keyed_for_reorder_does_not_restart_a_running_transition() {
     let doc = Rc::new(RefCell::new(RinchDocument::new()));
     doc.borrow_mut().load_css(CSS);
-    doc.borrow_mut().tree.transitions_enabled = true;
+    doc.borrow_mut().tree.animations.transitions_enabled = true;
     let body = doc.borrow().body();
     let dyn_doc: Rc<RefCell<dyn DomDocument>> = doc.clone();
 
@@ -701,7 +702,7 @@ fn set_text_content_is_a_detach_too() {
 /// duration and dies after it. An **animation** does not: `animation: spin 1s
 /// linear infinite` on a removed-but-not-freed node runs forever, and the
 /// desktop shell decides whether to schedule another frame from
-/// whether `tree.active_animations` holds a running (not paused, #763) animation
+/// whether `tree.animations.active_animations` holds a running (not paused, #763) animation
 /// (`rinch/src/app/event_dispatch.rs`), so a
 /// removed `Loader` kept a desktop app rendering at full rate with nothing on
 /// screen to show for it. Since #704 deleted `NodeHandle::clear_animations`,
@@ -737,17 +738,17 @@ fn a_detached_animation_stops_asking_for_frames() {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(body, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        !doc.tree.active_animations.is_empty(),
+        !doc.tree.animations.active_animations.is_empty(),
         "precondition: the shell is being asked for frames"
     );
 
     doc.remove_node(spinner);
 
     assert!(
-        doc.tree.active_animations.is_empty(),
+        doc.tree.animations.active_animations.is_empty(),
         "a removed spinner must stop asking for frames — it has no duration to \
          expire and nothing else ever clears it"
     );
@@ -838,7 +839,7 @@ fn a_subtree_that_has_been_round_tripped_can_still_transition() {
 fn the_reactive_branch_helpers_reach_this_fix_too() {
     let doc = Rc::new(RefCell::new(RinchDocument::new()));
     doc.borrow_mut().load_css(CSS);
-    doc.borrow_mut().tree.transitions_enabled = true;
+    doc.borrow_mut().tree.animations.transitions_enabled = true;
     let body = doc.borrow().body();
     let dyn_doc: Rc<RefCell<dyn DomDocument>> = doc.clone();
 

@@ -118,7 +118,7 @@ impl Rig {
                 None => d.request_scroll_into_view(rinch_core::dom::NodeId(t)),
                 Some(f) => d.request_scroll_to_fraction(rinch_core::dom::NodeId(t), f, 16.0),
             }
-            d.tree.dirty_nodes.insert(t);
+            d.tree.invalidation.dirty_nodes.insert(t);
         }
         self.app.resolve_and_repaint(VP.0, VP.1);
     }

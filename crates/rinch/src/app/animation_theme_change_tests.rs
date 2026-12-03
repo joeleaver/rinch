@@ -51,13 +51,18 @@ fn node_with_class(app: &RinchApp, class: &str) -> u64 {
 fn running(app: &RinchApp, node: u64) -> usize {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    d.tree.active_animations.get(&node).map_or(0, |a| a.len())
+    d.tree
+        .animations
+        .active_animations
+        .get(&node)
+        .map_or(0, |a| a.len())
 }
 
 fn start_time(app: &RinchApp, node: u64) -> f64 {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree
+        .animations
         .active_animations
         .get(&node)
         .expect("the loader's spin should be running")[0]
@@ -73,6 +78,7 @@ fn backdate(app: &mut RinchApp, node: u64, ms: f64) -> f64 {
     let mut d = doc.borrow_mut();
     let anim = &mut d
         .tree
+        .animations
         .active_animations
         .get_mut(&node)
         .expect("the loader's spin should be running")[0];
@@ -126,7 +132,7 @@ fn mount_loader() -> RinchApp {
 /// only thing starting a spinner before #762 — with no such event, the
 /// animation stayed dead for the life of the context.
 ///
-/// Kills the mutant "restore `if self.tree.transitions_enabled` around the
+/// Kills the mutant "restore `if self.tree.animations.transitions_enabled` around the
 /// animation block".
 #[test]
 fn a_loader_spins_in_the_frame_it_is_mounted_in() {

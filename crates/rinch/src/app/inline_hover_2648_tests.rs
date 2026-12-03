@@ -698,7 +698,7 @@ fn a_press_on_a_focusable_inline_element_focuses_it_as_in_chrome() {
         app.handle_event(PlatformEvent::MouseUp { x, y, button: left }, VP, 1.0);
         let focused = {
             let d = app.doc.as_ref().unwrap().borrow();
-            d.tree.focused_node
+            d.tree.interaction.focused_node
         };
         let got = focused.and_then(|n| id_of(&app, n));
         let claim = match app.focus_target {

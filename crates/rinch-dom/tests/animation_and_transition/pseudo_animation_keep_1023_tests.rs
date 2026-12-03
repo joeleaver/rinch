@@ -83,6 +83,7 @@ fn before(doc: &RinchDocument, owner: NodeId) -> u64 {
 
 fn start_time(doc: &RinchDocument, node: u64) -> f64 {
     doc.tree
+        .animations
         .active_animations
         .get(&node)
         .expect("the ::before runs an animation")[0]
@@ -92,6 +93,7 @@ fn start_time(doc: &RinchDocument, node: u64) -> f64 {
 fn backdate(doc: &mut RinchDocument, node: u64, ms: f64) -> f64 {
     let anim = &mut doc
         .tree
+        .animations
         .active_animations
         .get_mut(&node)
         .expect("the ::before runs an animation")[0];
@@ -100,7 +102,11 @@ fn backdate(doc: &mut RinchDocument, node: u64, ms: f64) -> f64 {
 }
 
 fn anim_name(doc: &RinchDocument, node: u64) -> String {
-    doc.tree.active_animations.get(&node).expect("animation")[0]
+    doc.tree
+        .animations
+        .active_animations
+        .get(&node)
+        .expect("animation")[0]
         .name
         .clone()
 }
@@ -130,7 +136,11 @@ fn a_class_change_on_the_originator_keeps_the_before_and_its_clock() {
         started,
         "the animation keeps its clock across an unrelated class change"
     );
-    assert_eq!(doc.tree.active_animations.len(), 1, "no stray animation");
+    assert_eq!(
+        doc.tree.animations.active_animations.len(),
+        1,
+        "no stray animation"
+    );
 }
 
 #[test]
@@ -191,7 +201,7 @@ fn a_pseudo_that_stops_and_starts_being_generated_restarts() {
         "content: none generates no ::before, the ::after stays"
     );
     assert!(
-        !doc.tree.active_animations.contains_key(&b) || doc.tree.get(b).is_none(),
+        !doc.tree.animations.active_animations.contains_key(&b) || doc.tree.get(b).is_none(),
         "the old box's animation is gone"
     );
 
@@ -208,7 +218,7 @@ fn a_pseudo_that_stops_and_starts_being_generated_restarts() {
 fn a_transition_declared_on_a_before_runs() {
     let (mut doc, _p, w) = doc_with("t");
     let b = before(&doc, w);
-    assert!(doc.tree.active_transitions.is_empty());
+    assert!(doc.tree.animations.active_transitions.is_empty());
 
     doc.set_attribute(w, "class", "t on");
     doc.resolve_layout(VW, VH);
@@ -216,6 +226,7 @@ fn a_transition_declared_on_a_before_runs() {
     assert_eq!(before(&doc, w), b, "the ::before is the same node");
     let running = doc
         .tree
+        .animations
         .active_transitions
         .get(&b)
         .is_some_and(|m| m.contains_key(&TransitionProperty::Color));

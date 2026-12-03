@@ -264,7 +264,7 @@ fn a_track_press_that_cannot_move_the_scroll_fires_nothing() {
                 "premise: on the strip"
             );
             assert!(
-                !d.tree.dirty_nodes.contains(&id),
+                !d.tree.invalidation.dirty_nodes.contains(&id),
                 "premise: clean before the press"
             );
         }
@@ -283,6 +283,7 @@ fn a_track_press_that_cannot_move_the_scroll_fires_nothing() {
                 .unwrap()
                 .borrow()
                 .tree
+                .invalidation
                 .dirty_nodes
                 .contains(&id),
             "and dirties nothing"

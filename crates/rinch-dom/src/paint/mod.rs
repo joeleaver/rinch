@@ -144,7 +144,7 @@ pub fn compute_dirty_region(
     viewport_w: f64,
     viewport_h: f64,
 ) -> Option<Rect> {
-    if tree.paint_dirty_nodes.is_empty() {
+    if tree.damage.paint_dirty_nodes.is_empty() {
         return None;
     }
     let damage = compute_damage(tree, scale, viewport_w, viewport_h);
@@ -210,7 +210,7 @@ fn compute_damage_impl(
     mut by_node: Option<&mut Vec<NodeDamage>>,
 ) -> DamageRegion {
     let mut region = DamageRegion::new(viewport_w, viewport_h);
-    if tree.paint_dirty_nodes.is_empty() {
+    if tree.damage.paint_dirty_nodes.is_empty() {
         return region;
     }
     // The rects the node being measured names, and the node that paints
@@ -267,10 +267,11 @@ fn compute_damage_impl(
                 let mut above = Vec::new();
                 let mut last = None;
                 let starts = tree
+                    .damage
                     .paint_dirty_nodes
                     .iter()
                     .map(|&d| tree.get(d).and_then(|n| n.parent))
-                    .chain(tree.bar_check_parents.iter().map(|&p| Some(p)));
+                    .chain(tree.damage.bar_check_parents.iter().map(|&p| Some(p)));
                 for start in starts {
                     // A sibling of the last one: its chain is in already.
                     if start.is_none() || start == last {
@@ -293,7 +294,7 @@ fn compute_damage_impl(
 
     // Deduplicate — paint_dirty_nodes may have duplicates
     let mut seen = HashSet::new();
-    for &node_id in &tree.paint_dirty_nodes {
+    for &node_id in &tree.damage.paint_dirty_nodes {
         if !seen.insert(node_id) {
             continue;
         }
@@ -683,7 +684,7 @@ fn compute_damage_impl(
     // by their ancestors' filter reach.
     spread.set(0.0);
     named_rects.borrow_mut().clear();
-    for &(rx, ry, rw, rh) in &tree.paint_dirty_removed_rects {
+    for &(rx, ry, rw, rh) in &tree.damage.paint_dirty_removed_rects {
         // Rects stored at scale=1; apply current scale
         if rw > 0.0
             && rh > 0.0
@@ -711,15 +712,16 @@ fn compute_damage_impl(
         let now = scrollbar::scrollbars(tree, scroller, 1.0);
         // A container with no record painted no bar: every scroll container
         // a paint draws is recorded (`NodeTree::consume_paint_dirty`).
-        let was = tree
-            .painted_bars
-            .get(&scroller)
-            .copied()
-            .unwrap_or(scrollbar::Scrollbars {
-                vertical: None,
-                horizontal: None,
-                ..now
-            });
+        let was =
+            tree.damage
+                .painted_bars
+                .get(&scroller)
+                .copied()
+                .unwrap_or(scrollbar::Scrollbars {
+                    vertical: None,
+                    horizontal: None,
+                    ..now
+                });
         if was == now {
             continue;
         }
@@ -819,18 +821,18 @@ fn compute_damage_impl(
 /// axis) that is an ancestor of a paint-dirty node whose **geometry** may have
 /// changed — never painted, its box moved or resized since, its `position`
 /// changed, or a transform on it now or when painted — or of a parent a
-/// subtree was removed or moved from (`NodeTree::bar_check_parents`). Any box
+/// subtree was removed or moved from (`PaintDamage::bar_check_parents`). Any box
 /// whose range a node can reach is an ancestor of it: an absolute box's
 /// container is at or above its containing block. A dirty node whose geometry
 /// held (a colour, a caret blink) asks nothing, so it measures no range. Each
 /// ancestor is walked once.
 ///
-/// The damage compares each one's bars now against `NodeTree::painted_bars`
+/// The damage compares each one's bars now against `PaintDamage::painted_bars`
 /// and names its two bar strips when they differ (or were never recorded);
 /// `NodeTree::consume_paint_dirty` records them.
 pub(crate) fn bar_watch_scrollers(tree: &NodeTree) -> Vec<RawNodeId> {
     let mut out = Vec::new();
-    if tree.paint_dirty_nodes.is_empty() && tree.bar_check_parents.is_empty() {
+    if tree.damage.paint_dirty_nodes.is_empty() && tree.damage.bar_check_parents.is_empty() {
         return out;
     }
     let mut seen: HashSet<RawNodeId> = HashSet::new();
@@ -853,7 +855,7 @@ pub(crate) fn bar_watch_scrollers(tree: &NodeTree) -> Vec<RawNodeId> {
     // freed since it was pushed (`NodeTree::remove_subtree` leaves these
     // frame-scoped lists to their readers, #723). The climb from a live node
     // follows `parent` links, which are live.
-    for &id in &tree.paint_dirty_nodes {
+    for &id in &tree.damage.paint_dirty_nodes {
         let Some(node) = tree.get(id) else {
             continue;
         };
@@ -865,7 +867,7 @@ pub(crate) fn bar_watch_scrollers(tree: &NodeTree) -> Vec<RawNodeId> {
             climb(node.parent, &mut out);
         }
     }
-    for &id in &tree.bar_check_parents {
+    for &id in &tree.damage.bar_check_parents {
         if tree.nodes.contains(id) {
             climb(Some(id), &mut out);
         }
@@ -1344,7 +1346,7 @@ fn ink_rect(tree: &NodeTree, node: &Node, x: f64, y: f64, w: f64, h: f64, scale:
 /// `node`'s own: those an inline element on the way down to a text run
 /// declared (#1048). Empty for anything that is not an IFC root, and for a
 /// root whose every run inherits its list. `get` looks a node up; `enabled` is
-/// [`NodeTree::inline_text_shadows`] — while no inline element has ever cast
+/// [`PaintFeatures::inline_text_shadows`](crate::PaintFeatures::inline_text_shadows) — while no inline element has ever cast
 /// a list of its own, nothing is walked.
 pub(crate) fn member_text_shadows<'a>(
     node: &'a Node,
@@ -4442,17 +4444,20 @@ pub fn paint_document(
     // before it drains the change lists; the shell drains first, and
     // `consume_paint_dirty` has already done this.
     raster_cache::invalidate(tree);
-    tree.raster_serial.set(tree.raster_serial.get() + 1);
+    tree.damage
+        .raster_serial
+        .set(tree.damage.raster_serial.get() + 1);
     // One painted frame on the background-tile cache's clock: tiles unused
     // for a while are forgotten (#1157).
     #[cfg(feature = "software-renderer")]
-    tree.background_tiles.borrow_mut().begin_frame();
+    tree.damage.background_tiles.borrow_mut().begin_frame();
     // And the SVG rasters (#2111): ones this frame draws are kept.
     crate::svg_image::begin_frame();
     // And the minified image copies (#2456).
     crate::image_minify::begin_frame();
     // The document is the outermost backdrop root (#2719).
     let _backdrop_root = tree
+        .paint_features
         .backdrop_filters
         .then(|| backdrop::RootGuard::push(tree.body_id, 0.0, 0.0, Affine::IDENTITY));
     ClipTrackingPainter::run(painter, scale, &tree.perf, |painter| {
@@ -5177,7 +5182,7 @@ fn paint_layered_span(
             span_id,
             span.computed_style.font_size as f64,
             scale,
-            tree.inline_outlines,
+            tree.paint_features.inline_outlines,
         )
     {
         filter::paint_filtered_span(
@@ -5817,7 +5822,7 @@ fn paint_node(
         return;
     };
     // A backdrop being painted stops at its element (#2719).
-    if tree.backdrop_filters && backdrop::stop_here(node_id) {
+    if tree.paint_features.backdrop_filters && backdrop::stop_here(node_id) {
         return;
     }
     // Paint's own callers ask this one level up, without a visit
@@ -5832,7 +5837,7 @@ fn paint_node(
     // through an offscreen raster, which paints it again through here.
     // A backdrop root, while there is a `backdrop-filter` anywhere: a
     // backdrop inside it is painted again from here (#2719).
-    let _backdrop_root = (tree.backdrop_filters
+    let _backdrop_root = (tree.paint_features.backdrop_filters
         && node.computed_style.display != DisplayValue::Contents
         && backdrop::is_root(node))
     .then(|| backdrop::RootGuard::push(node_id, offset_x, offset_y, parent_transform));
@@ -5841,7 +5846,7 @@ fn paint_node(
         && node.computed_style.has_raster_filter()
         && node.computed_style.display != DisplayValue::Contents
         && !filter::is_filtering(node_id)
-        && !(tree.backdrop_filters && backdrop::is_bare(node_id))
+        && !(tree.paint_features.backdrop_filters && backdrop::is_bare(node_id))
     {
         filter::paint_filtered(
             tree,
@@ -5859,7 +5864,7 @@ fn paint_node(
     let mask = &node.computed_style.mask_image;
     if mask.is_empty()
         || node.computed_style.display == DisplayValue::Contents
-        || (tree.backdrop_filters && backdrop::is_bare(node_id))
+        || (tree.paint_features.backdrop_filters && backdrop::is_bare(node_id))
     {
         paint_node_unmasked(
             tree,
@@ -6001,7 +6006,7 @@ fn parent_weight_synthesis(tree: &NodeTree, node: &Node) -> bool {
 /// refused one of its pictures since `refused` was read (#2456).
 fn defer_if_refused(tree: &NodeTree, node_id: RawNodeId, refused: u64) {
     if crate::image_minify::refusals() != refused {
-        tree.minify_deferred.borrow_mut().push(node_id);
+        tree.damage.minify_deferred.borrow_mut().push(node_id);
     }
 }
 
@@ -6687,7 +6692,7 @@ fn paint_node_unmasked(
             // for another backdrop, whose own backdrop is not in its image.
             #[cfg(feature = "filter-raster")]
             if visible
-                && tree.backdrop_filters
+                && tree.paint_features.backdrop_filters
                 && !node.computed_style.backdrop_filter.is_empty()
                 && node.computed_style.has_backdrop_effect()
                 && !backdrop::is_bare(node_id)
@@ -7191,7 +7196,7 @@ fn paint_node_unmasked(
             // draws none (#829) — hit testing already offers none to press.
             // Past the element of a backdrop being painted, nothing is drawn
             // (#2719).
-            let past_backdrop = tree.backdrop_filters && backdrop::stopped();
+            let past_backdrop = tree.paint_features.backdrop_filters && backdrop::stopped();
             if visible
                 && phase.draws_content()
                 && !past_backdrop
@@ -7879,8 +7884,8 @@ mod tests {
         doc.append_child(container, button);
         doc.resolve_layout(800.0, 600.0);
 
-        doc.tree.paint_dirty_nodes.clear();
-        doc.tree.paint_dirty_nodes.push(button.0);
+        doc.tree.damage.paint_dirty_nodes.clear();
+        doc.tree.damage.paint_dirty_nodes.push(button.0);
         let region =
             super::compute_dirty_region(&doc.tree, 1.0, 800.0, 600.0).expect("a dirty node");
         let painted = super::painted_border_box(&doc.tree, button.0, 1.0);

@@ -26,13 +26,15 @@ fn settled() -> (RinchDocument, NodeId) {
     let text = doc.create_text("inside");
     doc.append_child(div, text);
     doc.resolve_layout(800.0, 600.0);
-    doc.tree.dirty_nodes.clear();
-    assert!(!doc.tree.styles_dirty && doc.tree.style_roots.is_empty());
+    doc.tree.invalidation.dirty_nodes.clear();
+    assert!(!doc.tree.invalidation.styles_dirty && doc.tree.invalidation.style_roots.is_empty());
     (doc, div)
 }
 
 fn restyle_queued(doc: &RinchDocument) -> bool {
-    doc.tree.styles_dirty || !doc.tree.style_roots.is_empty() || !doc.tree.dirty_nodes.is_empty()
+    doc.tree.invalidation.styles_dirty
+        || !doc.tree.invalidation.style_roots.is_empty()
+        || !doc.tree.invalidation.dirty_nodes.is_empty()
 }
 
 #[test]

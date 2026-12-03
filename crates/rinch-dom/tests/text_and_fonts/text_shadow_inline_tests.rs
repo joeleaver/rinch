@@ -543,13 +543,19 @@ fn only_an_inline_casting_its_own_list_turns_the_walk_on() {
         r#"<div class="red"><p class="t">Ham<span>burg</span></p></div>"#,
         r#"<p class="t"><span style="display: inline-block" class="red">Ham</span></p>"#,
     ] {
-        assert!(!doc_with(html).tree.inline_text_shadows, "{html}");
+        assert!(
+            !doc_with(html).tree.paint_features.inline_text_shadows,
+            "{html}"
+        );
     }
     for html in [
         r#"<p class="t">Ham<span class="red">burg</span></p>"#,
         r#"<p class="t red">Ham<span class="none">burg</span></p>"#,
     ] {
-        assert!(doc_with(html).tree.inline_text_shadows, "{html}");
+        assert!(
+            doc_with(html).tree.paint_features.inline_text_shadows,
+            "{html}"
+        );
     }
 }
 

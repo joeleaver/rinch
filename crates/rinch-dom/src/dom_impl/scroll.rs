@@ -47,6 +47,7 @@ impl DomScroll for RinchDocument {
                 continue;
             }
             self.tree
+                .scroll
                 .smooth_scroll_requests
                 .retain(|r| !(r.node == node.0 && r.vertical == vertical));
             if let Some(n) = self.tree.nodes.get_mut(node.0) {
@@ -81,14 +82,15 @@ impl DomScroll for RinchDocument {
     /// already have released.
     fn set_scroll_locked(&mut self, locked: bool, root: NodeId) {
         if locked {
-            self.tree.scroll_lock_roots.push(root.0);
+            self.tree.scroll.scroll_lock_roots.push(root.0);
         } else if let Some(i) = self
             .tree
+            .scroll
             .scroll_lock_roots
             .iter()
             .rposition(|n| *n == root.0)
         {
-            self.tree.scroll_lock_roots.remove(i);
+            self.tree.scroll.scroll_lock_roots.remove(i);
         }
     }
 
@@ -162,31 +164,32 @@ impl DomScroll for RinchDocument {
     }
 
     fn request_scroll_into_view(&mut self, node: NodeId) {
-        self.tree.scroll_into_view_requests.push(node.0);
+        self.tree.scroll.scroll_into_view_requests.push(node.0);
     }
 
     fn request_scroll_to_fraction(&mut self, node: NodeId, fraction: f32, margin: f32) {
         self.tree
+            .scroll
             .scroll_to_fraction_requests
             .push((node.0, fraction, margin));
     }
 
     fn drain_scroll_to_fraction_requests(&mut self) -> Vec<(NodeId, f32, f32)> {
-        std::mem::take(&mut self.tree.scroll_to_fraction_requests)
+        std::mem::take(&mut self.tree.scroll.scroll_to_fraction_requests)
             .into_iter()
             .map(|(n, f, m)| (NodeId(n), f, m))
             .collect()
     }
 
     fn drain_scroll_into_view_requests(&mut self) -> Vec<NodeId> {
-        std::mem::take(&mut self.tree.scroll_into_view_requests)
+        std::mem::take(&mut self.tree.scroll.scroll_into_view_requests)
             .into_iter()
             .map(NodeId)
             .collect()
     }
 
     fn drain_scroll_clamps(&mut self) -> Vec<(NodeId, f64)> {
-        std::mem::take(&mut self.tree.pending_scroll_clamps)
+        std::mem::take(&mut self.tree.scroll.pending_scroll_clamps)
             .into_iter()
             .map(|(id, offset)| (NodeId(id), offset))
             .collect()

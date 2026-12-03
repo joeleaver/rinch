@@ -239,7 +239,7 @@ html, body { margin: 0; background: #fff; }
 </style></head><body><div id="o"></div></body></html>"#;
     let mut doc = document(page);
     assert!(
-        !doc.tree.backdrop_filters,
+        !doc.tree.paint_features.backdrop_filters,
         "an identity list turned the backdrop machinery on"
     );
     assert!(

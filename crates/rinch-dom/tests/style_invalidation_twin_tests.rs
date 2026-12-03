@@ -245,7 +245,7 @@ fn fresh(spec: &Spec) -> RinchDocument {
         }
         doc.tree.nodes[html].is_hovered = true;
         doc.tree.nodes[body].is_hovered = true;
-        doc.tree.hovered_node = Some(map[&h].0);
+        doc.tree.interaction.hovered_node = Some(map[&h].0);
     }
     if let Some(a) = spec.active {
         for id in spec_chain(a) {
@@ -253,11 +253,11 @@ fn fresh(spec: &Spec) -> RinchDocument {
         }
         doc.tree.nodes[html].is_active = true;
         doc.tree.nodes[body].is_active = true;
-        doc.tree.active_node = Some(map[&a].0);
+        doc.tree.interaction.active_node = Some(map[&a].0);
     }
     if let Some(f) = spec.focus {
         doc.tree.nodes[map[&f].0].is_focused = true;
-        doc.tree.focused_node = Some(map[&f].0);
+        doc.tree.interaction.focused_node = Some(map[&f].0);
     }
     fn attach(doc: &mut RinchDocument, spec: &Spec, id: usize, map: &BTreeMap<usize, NodeId>) {
         for &c in &spec.els[&id].children {
@@ -532,14 +532,29 @@ fn clear_state_in(l: &mut Live, sub: &[usize]) {
         .filter_map(|s| l.map.get(s))
         .map(|n| n.0)
         .collect();
-    if l.doc.tree.hovered_node.is_some_and(|h| raw.contains(&h)) {
+    if l.doc
+        .tree
+        .interaction
+        .hovered_node
+        .is_some_and(|h| raw.contains(&h))
+    {
         let mut c = false;
         l.doc.update_hover(None, &mut c);
     }
-    if l.doc.tree.focused_node.is_some_and(|h| raw.contains(&h)) {
+    if l.doc
+        .tree
+        .interaction
+        .focused_node
+        .is_some_and(|h| raw.contains(&h))
+    {
         l.doc.update_focus(None);
     }
-    if l.doc.tree.active_node.is_some_and(|h| raw.contains(&h)) {
+    if l.doc
+        .tree
+        .interaction
+        .active_node
+        .is_some_and(|h| raw.contains(&h))
+    {
         l.doc.update_active(None);
     }
 }
@@ -1408,7 +1423,7 @@ fn live_unlaid(spec: &Spec, forced: bool) -> Live {
     spec.subtree(0, &mut order);
     for &id in &order {
         if forced {
-            doc.tree.full_style_walk = true;
+            doc.tree.invalidation.full_style_walk = true;
         }
         create(&mut doc, spec, id, &mut map, &mut texts);
     }
@@ -1421,7 +1436,7 @@ fn live_unlaid(spec: &Spec, forced: bool) -> Live {
     ) {
         for &c in &spec.els[&id].children {
             if forced {
-                doc.tree.full_style_walk = true;
+                doc.tree.invalidation.full_style_walk = true;
             }
             doc.append_child(map[&id], map[&c]);
             attach(doc, spec, c, map, forced);
@@ -1429,11 +1444,14 @@ fn live_unlaid(spec: &Spec, forced: bool) -> Live {
     }
     let body_n = doc.body();
     if forced {
-        doc.tree.full_style_walk = true;
+        doc.tree.invalidation.full_style_walk = true;
     }
     doc.append_child(body_n, map[&0]);
     attach(&mut doc, spec, 0, &map, forced);
-    assert!(!doc.tree.transitions_enabled, "laid out too early");
+    assert!(
+        !doc.tree.animations.transitions_enabled,
+        "laid out too early"
+    );
     Live { doc, map, texts }
 }
 
@@ -1486,27 +1504,32 @@ fn run_pre_layout_seed(seed: u64, transitions: bool) -> usize {
     for _ in 0..12 {
         let op = random_pre_layout_op(&mut rng, &spec);
         apply(&mut spec, &mut l, &op);
-        lf.doc.tree.full_style_walk = true;
+        lf.doc.tree.invalidation.full_style_walk = true;
         apply(&mut spec_forced, &mut lf, &op);
         let resolve_now = rng.below(3) == 0;
         if resolve_now {
             l.doc.resolve_styles();
-            lf.doc.tree.full_style_walk = true;
+            lf.doc.tree.invalidation.full_style_walk = true;
             lf.doc.resolve_styles();
         }
         ops.push((op, resolve_now));
     }
     BATCH.with(|b| b.set(false));
-    assert!(!l.doc.tree.transitions_enabled);
-    lf.doc.tree.full_style_walk = true;
+    assert!(!l.doc.tree.animations.transitions_enabled);
+    lf.doc.tree.invalidation.full_style_walk = true;
     l.doc.resolve_layout(800.0, 600.0);
     lf.doc.resolve_layout(800.0, 600.0);
     let label = format!("seed {seed} (transitions {transitions}): {ops:?}");
     if transitions {
         assert!(
-            l.doc.tree.active_transitions.is_empty(),
+            l.doc.tree.animations.active_transitions.is_empty(),
             "{label}: a transition started for a change made before the first layout: {:?}",
-            l.doc.tree.active_transitions.keys().collect::<Vec<_>>()
+            l.doc
+                .tree
+                .animations
+                .active_transitions
+                .keys()
+                .collect::<Vec<_>>()
         );
     }
     // Boxes too against the forced twin: both took the same mutations and the
@@ -1536,7 +1559,7 @@ fn run_pre_layout_seed(seed: u64, transitions: bool) -> usize {
         for _ in 0..4 {
             let op = random_pre_layout_op(&mut rng, &spec);
             apply(&mut spec, &mut l, &op);
-            started += l.doc.tree.active_transitions.len();
+            started += l.doc.tree.animations.active_transitions.len();
         }
     }
     started
@@ -1601,13 +1624,13 @@ fn pre_layout_scenario(name: &str, spec: Spec, ops: &[Op]) {
     for op in ops {
         apply(&mut spec, &mut l, op);
         l.doc.resolve_styles();
-        lf.doc.tree.full_style_walk = true;
+        lf.doc.tree.invalidation.full_style_walk = true;
         apply(&mut spec_f, &mut lf, op);
-        lf.doc.tree.full_style_walk = true;
+        lf.doc.tree.invalidation.full_style_walk = true;
         lf.doc.resolve_styles();
     }
     BATCH.with(|b| b.set(false));
-    assert!(!l.doc.tree.transitions_enabled);
+    assert!(!l.doc.tree.animations.transitions_enabled);
     l.doc.resolve_layout(800.0, 600.0);
     lf.doc.resolve_layout(800.0, 600.0);
     assert_twin(&l.doc, &lf.doc, &format!("{name}: vs forced"));

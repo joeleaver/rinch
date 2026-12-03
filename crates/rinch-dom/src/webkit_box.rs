@@ -1466,7 +1466,7 @@ impl crate::RinchDocument {
     /// (`RareLayout::clamp_height`). What follows is laid out as it is, below.
     pub(crate) fn resolve_block_line_clamps(&mut self) -> bool {
         let tree = &mut self.tree;
-        if tree.line_clamp_roots.is_empty() && tree.line_clamped.is_empty() {
+        if tree.blocks.line_clamp_roots.is_empty() && tree.blocks.line_clamped.is_empty() {
             return false;
         }
         let nodes = &tree.nodes;
@@ -1474,14 +1474,14 @@ impl crate::RinchDocument {
         // been freed since — and their slots handed to new nodes — so they are
         // read through the generation-checked lookups (#2748): a stale id
         // names nothing and drops out.
-        tree.line_clamp_roots.retain(|&id| {
+        tree.blocks.line_clamp_roots.retain(|&id| {
             nodes
                 .get(id)
                 .is_some_and(|n| n.computed_style.line_clamp.is_some())
         });
         let mut lines: Vec<(RawNodeId, (usize, bool))> = Vec::new();
         let mut heights: Vec<(RawNodeId, (f32, f32))> = Vec::new();
-        for &clamp in &tree.line_clamp_roots {
+        for &clamp in &tree.blocks.line_clamp_roots {
             let node = &nodes[clamp];
             // One whose lines are its own is clamped by its own layout.
             if node.text_layout.is_some() {
@@ -1546,7 +1546,7 @@ impl crate::RinchDocument {
         // Take back what no clamp gives now, and give what changed.
         let mut changed_roots: Vec<RawNodeId> = Vec::new();
         let mut changed_boxes: Vec<RawNodeId> = Vec::new();
-        let old = std::mem::take(&mut tree.line_clamped);
+        let old = std::mem::take(&mut tree.blocks.line_clamped);
         for id in old {
             let Some(node) = tree.nodes.get_mut(id) else {
                 continue;
@@ -1566,7 +1566,7 @@ impl crate::RinchDocument {
                 node.set_rare_layout(|r| &mut r.clamp_lines, Some(value));
                 changed_roots.push(id);
             }
-            tree.line_clamped.push(id);
+            tree.blocks.line_clamped.push(id);
         }
         for &(id, (border_box, content)) in &heights {
             let node = &mut tree.nodes[id];
@@ -1577,7 +1577,7 @@ impl crate::RinchDocument {
                 node.set_rare_layout(|r| &mut r.clamp_height, Some((border_box, content)));
                 changed_boxes.push(id);
             }
-            tree.line_clamped.push(id);
+            tree.blocks.line_clamped.push(id);
         }
         let changed = !changed_roots.is_empty() || !changed_boxes.is_empty();
         for id in changed_roots {

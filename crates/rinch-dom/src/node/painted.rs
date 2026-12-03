@@ -113,7 +113,7 @@ impl PaintedState {
 
     /// [`Self::of`], with the ink an IFC root's text casts through its
     /// inline elements' own `text-shadow`s (#1048) — `get` looks them up —
-    /// when `members` ([`NodeTree::inline_text_shadows`](super::NodeTree::inline_text_shadows)).
+    /// when `members` ([`PaintFeatures::inline_text_shadows`](crate::PaintFeatures::inline_text_shadows)).
     pub fn of_in<'a>(
         node: &'a Node,
         members: bool,

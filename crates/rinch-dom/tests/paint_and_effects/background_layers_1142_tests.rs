@@ -243,7 +243,7 @@ fn a_change_to_a_lower_layer_repaints() {
          background-image: none, linear-gradient(rgb(0, 0, 255), rgb(0, 0, 255));",
     );
     let _ = paint(&mut doc);
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     doc.set_attribute(
         node,
         "style",
@@ -252,7 +252,7 @@ fn a_change_to_a_lower_layer_repaints() {
     );
     doc.resolve_layout(100.0, 100.0);
     assert!(
-        doc.tree.paint_dirty_nodes.contains(&node.0),
+        doc.tree.damage.paint_dirty_nodes.contains(&node.0),
         "the node must be repainted"
     );
     let p = paint(&mut doc);

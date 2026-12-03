@@ -11,8 +11,8 @@
 //! - `note_child_list_changed` marked every later sibling for restyle on every
 //!   removal, after cloning the child list (older: before #2619 too).
 //!
-//! The fixtures count the work (`NodeTree::free_prune_steps`,
-//! `NodeTree::sibling_mark_steps`), not wall time: at N and 2N the counts must
+//! The fixtures count the work (`Invalidation::free_prune_steps`,
+//! `Invalidation::sibling_mark_steps`), not wall time: at N and 2N the counts must
 //! double, not quadruple, and stay under a small multiple of N.
 
 #![cfg(feature = "software-renderer")]
@@ -66,13 +66,16 @@ fn discard_phase_work(n: usize) -> (u64, u64) {
         let li = doc.create_element("li");
         doc.insert_before(ul, li, first);
     }
-    let (p0, m0) = (doc.tree.free_prune_steps, doc.tree.sibling_mark_steps);
+    let (p0, m0) = (
+        doc.tree.invalidation.free_prune_steps,
+        doc.tree.invalidation.sibling_mark_steps,
+    );
     for &id in &old[..n] {
         doc.discard_node(id);
     }
     let work = (
-        doc.tree.free_prune_steps - p0,
-        doc.tree.sibling_mark_steps - m0,
+        doc.tree.invalidation.free_prune_steps - p0,
+        doc.tree.invalidation.sibling_mark_steps - m0,
     );
     // Not a lost restyle: every remaining row is restyled to its new place.
     // A different viewport, so the resolve does not early-return.
@@ -131,12 +134,12 @@ fn a_stale_style_root_does_not_style_the_node_in_its_slot() {
     doc.discard_node(rows[0]);
     let stale = rows[1];
     assert!(
-        doc.tree.style_roots.contains(&stale.0),
+        doc.tree.invalidation.style_roots.contains(&stale.0),
         "precondition: the row is a pending style root"
     );
     doc.discard_node(stale);
     assert!(
-        doc.tree.style_roots.contains(&stale.0),
+        doc.tree.invalidation.style_roots.contains(&stale.0),
         "the free leaves its root to the resolve (#2627)"
     );
     let fresh = (0..8)
@@ -149,7 +152,7 @@ fn a_stale_style_root_does_not_style_the_node_in_its_slot() {
     // Detached: the resolve must not cascade it through the stale root.
     doc.resolve_layout(801.0, 600.0);
     assert!(
-        !doc.tree.style_roots.contains(&stale.0),
+        !doc.tree.invalidation.style_roots.contains(&stale.0),
         "the resolve drained the stale root"
     );
     assert!(

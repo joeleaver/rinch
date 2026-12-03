@@ -230,7 +230,7 @@ SelectionDirection)` in UTF-16 units, `start <= end`
 (`DomFocus::text_selection_range`; web: the element's properties; desktop:
 a posted request (`peek_pending_text_selection_request`), else the focused
 field's `data-selection-start`/`data-cursor-pos` bytes, else
-`NodeTree::text_selections` — written at blur by `clear_input_focus_attrs` and
+`Interaction::text_selections` — written at blur by `clear_input_focus_attrs` and
 when a request is stashed, set to the end by a `set_attribute("value")`
 that changes an unfocused control's value (a browser's value setter; a
 parsed `value` does not), dropped in `remove_subtree` — else `(0, 0,
@@ -646,7 +646,7 @@ reads it through `editor_input::keyboard_editor` / `effective_active_element`
 releases an editor inside the closing overlay (`release_editor`, the
 `EditorHandle::blur` path) before restoring, and `release_focus_within`
 releases one inside the part that goes. Desktop's arbiter mirrors an
-`FocusTarget::Editor` claim into `NodeTree::keyboard_editor`
+`FocusTarget::Editor` claim into `Interaction::keyboard_editor`
 (`RinchApp::sync_keyboard_editor`, at every `focus_target` write), which its
 `active_element` answers. So an overlay opened from an editor gives the
 keyboard back to it on close, on both backends (`try_focus_input` /
@@ -871,7 +871,7 @@ register_focus_target(
   session. A scrollbar drag already **in flight** when the lock arrives is
   ended rather than left scrolling (the #189 shape, re-checked in `MouseMove`),
   and the native `<select>` popup is **exempt** through a second list,
-  `NodeTree::scroll_lock_exempt` — its option panel is a `<body>` portal, so it
+  `ScrollState::scroll_lock_exempt` — its option panel is a `<body>` portal, so it
   is inside no overlay's root and a long list in a dialog was unscrollable.
   Exempt is a separate list because `scroll_lock_roots` is also the count:
   putting the popup there would freeze the page whenever a `<select>` was open.

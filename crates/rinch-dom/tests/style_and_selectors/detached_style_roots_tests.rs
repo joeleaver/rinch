@@ -1,7 +1,7 @@
 //! #651 / #668 — a `style_roots` entry whose node is not in the document.
 //!
 //! `set_attribute`, `remove_attribute` and `set_style` all push the node onto
-//! `tree.style_roots` and clear its cached Stylo data. The next
+//! `tree.invalidation.style_roots` and clear its cached Stylo data. The next
 //! `resolve_styles` takes that list and, on the targeted path, cascades each
 //! entry against `find_parent_computed_style`. For a node that is not
 //! connected to the document that walk answers `None`, and Stylo happily
@@ -280,7 +280,7 @@ fn checkbox_shaped_document() -> (RinchDocument, rinch_core::dom::NodeId) {
     // takes the full-walk branch and never reaches a detached node at all.
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        doc.tree.transitions_enabled,
+        doc.tree.animations.transitions_enabled,
         "precondition: the first layout arms transitions"
     );
     (doc, wrapper)
@@ -306,6 +306,7 @@ fn a_child_styled_before_it_is_spliced_in_does_not_animate() {
 
     assert!(
         doc.tree
+            .animations
             .active_transitions
             .get(&boxel.0)
             .is_none_or(|t| t.is_empty()),
@@ -337,7 +338,7 @@ fn a_node_skipped_while_detached_is_styled_when_it_attaches() {
     let filler = doc.create_element("span");
     doc.append_child(late, filler);
     assert!(
-        doc.tree.style_roots.is_empty(),
+        doc.tree.invalidation.style_roots.is_empty(),
         "precondition: the append's own resolve drained the pending entry"
     );
 
@@ -370,7 +371,7 @@ fn a_node_skipped_while_detached_is_styled_when_it_attaches() {
 /// against `resolve_styles`' fallback to a **full tree walk** on an empty
 /// `style_roots`, which would have made this fixture pass without the targeted
 /// path running at all; that fallback is gone (a full walk now needs
-/// `NodeTree::full_style_walk`), and an attribute write no longer records a
+/// `Invalidation::full_style_walk`), and an attribute write no longer records a
 /// root at all — it records an invalidation snapshot, which becomes a root at
 /// resolve time if some selector's answer changed.
 ///
@@ -394,13 +395,14 @@ fn a_node_attached_before_the_next_resolve_is_not_skipped() {
     doc.set_attribute(child, "class", "w");
     // Spliced in without the insertion's own restyle, so that entry is the only
     // thing that can carry the style.
-    doc.tree.suppress_inline_restyle = true;
+    doc.tree.invalidation.suppress_inline_restyle = true;
     doc.append_child(host, child);
-    doc.tree.suppress_inline_restyle = false;
+    doc.tree.invalidation.suppress_inline_restyle = false;
     // ...alongside a connected entry, so the list cannot empty out.
     doc.set_attribute(neighbour, "class", "n");
     assert!(
-        doc.tree.style_roots.contains(&child.0) && doc.has_pending_style_snapshot(neighbour),
+        doc.tree.invalidation.style_roots.contains(&child.0)
+            && doc.has_pending_style_snapshot(neighbour),
         "positive control: the deferred insertion is a root, the class write a snapshot"
     );
     doc.resolve_layout(800.0, 600.0);
@@ -576,10 +578,10 @@ fn the_document_nodes_own_entry_is_resolved() {
     for id in [doc.tree.html_id, doc.tree.body_id, kid.0] {
         doc.tree.nodes[id].stylo_element_data.clear();
     }
-    doc.tree.style_roots.push(doc.tree.root_id);
-    doc.tree.styles_dirty = true;
+    doc.tree.invalidation.style_roots.push(doc.tree.root_id);
+    doc.tree.invalidation.styles_dirty = true;
     assert_eq!(
-        doc.tree.style_roots.as_slice(),
+        doc.tree.invalidation.style_roots.as_slice(),
         &[doc.tree.root_id],
         "positive control: the document node is the only entry, so the targeted \
          path decides the outcome on its own"

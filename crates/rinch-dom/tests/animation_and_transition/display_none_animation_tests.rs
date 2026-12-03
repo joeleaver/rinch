@@ -12,7 +12,7 @@
 //! rinch ran them. A `display: none` element's `ActiveAnimation` entries stayed
 //! alive across the hide, interpolating into a `computed_style` nobody paints —
 //! and, worse, the desktop frame clock schedules another frame whenever
-//! `tree.active_animations` holds a running (not paused, #763) animation
+//! `tree.animations.active_animations` holds a running (not paused, #763) animation
 //! (`rinch/src/app/event_dispatch.rs`),
 //! so a `Loader` in a closed panel or an inactive tab kept an app rendering at
 //! full rate with nothing on screen moving. `a_spinner_in_a_hidden_branch_stops_
@@ -155,6 +155,7 @@ const VP: (f32, f32) = (800.0, 600.0);
 /// How many animations are running on a node.
 fn animations(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_animations
         .get(&node.0)
         .map(|v| v.len())
@@ -165,6 +166,7 @@ fn animations(doc: &RinchDocument, node: NodeId) -> usize {
 fn start_time(doc: &RinchDocument, node: NodeId) -> f64 {
     let running = doc
         .tree
+        .animations
         .active_animations
         .get(&node.0)
         .expect("no animation is running on this node");
@@ -190,7 +192,7 @@ fn mounted_spinner() -> (RinchDocument, NodeId, NodeId) {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(wrap, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(
         animations(&doc, spinner),
@@ -277,7 +279,7 @@ fn hiding_a_grandparent_stops_a_descendant_animation() {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(mid, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(animations(&doc, spinner), 1, "precondition: running");
 
@@ -306,7 +308,7 @@ fn an_animation_declared_under_a_hidden_ancestor_never_starts() {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(wrap, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
 
     assert_eq!(
@@ -345,7 +347,7 @@ fn an_animation_declared_two_levels_under_a_hidden_ancestor_never_starts() {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(mid, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
 
     assert_eq!(
@@ -428,7 +430,7 @@ fn showing_a_panel_restarts_a_spinner_three_levels_down() {
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(b, spinner);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(animations(&doc, spinner), 1, "precondition: running");
 
@@ -532,7 +534,7 @@ fn showing_a_panel_leaves_a_box_hidden_in_its_own_right_alone() {
     doc.set_attribute(visible, "class", "spin");
     doc.append_child(wrap, visible);
 
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(animations(&doc, buried), 0, "precondition: never started");
     assert_eq!(animations(&doc, visible), 1, "precondition: running");
@@ -614,7 +616,7 @@ fn a_paused_animation_on_a_rendered_box_is_untouched() {
     let held = doc.create_element("div");
     doc.set_attribute(held, "class", "held");
     doc.append_child(wrap, held);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(animations(&doc, held), 1, "precondition: registered");
 
@@ -625,7 +627,7 @@ fn a_paused_animation_on_a_rendered_box_is_untouched() {
 
     assert_eq!(animations(&doc, held), 1, "a rendered box keeps it");
     assert_eq!(
-        doc.tree.active_animations[&held.0][0].play_state,
+        doc.tree.animations.active_animations[&held.0][0].play_state,
         rinch_dom::animation::AnimationPlayState::Paused,
         "and it is still the paused one"
     );
@@ -649,7 +651,7 @@ fn hiding_a_box_drops_its_paused_animation_too() {
     let held = doc.create_element("div");
     doc.set_attribute(held, "class", "held");
     doc.append_child(wrap, held);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(animations(&doc, held), 1, "precondition: registered");
 
@@ -687,7 +689,7 @@ fn moving_a_spinner_into_a_hidden_panel_stops_it() {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(open, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     assert_eq!(animations(&doc, spinner), 1, "precondition: running");
 
@@ -738,7 +740,7 @@ fn showing_two_nested_wrappers_in_one_pass_restarts_the_spinner() {
     let spinner = doc.create_element("div");
     doc.set_attribute(spinner, "class", "spin");
     doc.append_child(mid, spinner);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     let first = start_time(&doc, spinner);
 

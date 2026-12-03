@@ -113,6 +113,7 @@ fn dirty(app: &mut RinchApp, label: u64) {
         .unwrap()
         .borrow_mut()
         .tree
+        .damage
         .paint_dirty_nodes
         .push(label);
     app.request_repaint();
@@ -145,6 +146,7 @@ fn a_hud_above_a_game_viewport_keeps_its_pixels_through_game_frames() {
         .unwrap()
         .borrow_mut()
         .tree
+        .damage
         .paint_dirty_nodes
         .push(label);
     submit(&game, CYAN);

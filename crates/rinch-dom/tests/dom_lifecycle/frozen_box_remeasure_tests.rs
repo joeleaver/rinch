@@ -311,7 +311,7 @@ fn contents_tick_doc(root_class: &str, wrapper_extra: &str) -> (RinchDocument, N
     doc.append_child(ifc, wrapper);
     let text = doc.create_text("hello world hello world");
     doc.append_child(wrapper, text);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, root, wrapper)
 }
@@ -348,6 +348,7 @@ fn a_transition_ticking_on_a_contents_wrapper_keeps_the_cheap_path() {
 
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&wrapper.0)
         .expect("positive control: the class change started a width transition on the wrapper")
@@ -387,6 +388,7 @@ fn an_animation_ticking_on_a_contents_wrapper_keeps_the_cheap_path() {
 
     for a in doc
         .tree
+        .animations
         .active_animations
         .get_mut(&wrapper.0)
         .expect("positive control: the wrapper's class started a width animation")
@@ -626,7 +628,7 @@ fn a_font_size_transition_on_a_flex_row_remeasures_its_text() {
         doc.append_child(body, d);
         let t = doc.create_text("Hello world, wrap me please, several words here");
         doc.append_child(d, t);
-        doc.tree.transitions_enabled = true;
+        doc.tree.animations.transitions_enabled = true;
         doc.resolve_layout(800.0, 600.0);
         (doc, d)
     }
@@ -648,6 +650,7 @@ fn a_font_size_transition_on_a_flex_row_remeasures_its_text() {
 
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&d.0)
         .expect("the class change started a font-size transition")
@@ -691,7 +694,7 @@ fn a_font_size_animation_on_a_flex_row_remeasures_its_text() {
         doc.append_child(body, d);
         let t = doc.create_text("Hello world, wrap me please, several words here");
         doc.append_child(d, t);
-        doc.tree.transitions_enabled = true;
+        doc.tree.animations.transitions_enabled = true;
         doc.resolve_layout(800.0, 600.0);
         (doc, d)
     }
@@ -710,6 +713,7 @@ fn a_font_size_animation_on_a_flex_row_remeasures_its_text() {
 
     for a in doc
         .tree
+        .animations
         .active_animations
         .get_mut(&d.0)
         .expect("the class should have started a font-size animation")
@@ -753,7 +757,7 @@ fn block_in_atomic_inline(extra: &str) -> (RinchDocument, NodeId, NodeId) {
     let b = doc.create_element("div");
     doc.set_attribute(b, "class", &format!("box {extra}"));
     doc.append_child(ib, b);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(900.0, 600.0);
     (doc, ib, b)
 }
@@ -820,6 +824,7 @@ fn a_width_transition_inside_an_atomic_inline_regrows_it() {
 
     for t in doc
         .tree
+        .animations
         .active_transitions
         .get_mut(&b.0)
         .expect("the class change started a width transition")
@@ -872,7 +877,7 @@ fn a_width_animation_inside_an_atomic_inline_regrows_it() {
         let b = doc.create_element("div");
         doc.set_attribute(b, "class", &format!("box {extra}"));
         doc.append_child(ib, b);
-        doc.tree.transitions_enabled = true;
+        doc.tree.animations.transitions_enabled = true;
         doc.resolve_layout(900.0, 600.0);
         (doc, ib, b)
     }
@@ -888,6 +893,7 @@ fn a_width_animation_inside_an_atomic_inline_regrows_it() {
 
     for a in doc
         .tree
+        .animations
         .active_animations
         .get_mut(&b.0)
         .expect("the class started a width animation")
@@ -957,7 +963,7 @@ fn a_measure_leaf_root_reflows_when_an_atomic_inline_inside_it_grows() {
     let (mut doc, wrap, ib, t) = build("x");
     let before_wrap = size_of(&doc, wrap);
     assert!(
-        doc.tree.ifc_measure_leaves.contains_key(&wrap.0),
+        doc.tree.ifc.ifc_measure_leaves.contains_key(&wrap.0),
         "positive control: this shape must actually own a measure leaf, or the \
          fixture pins nothing about `mark_ifc_measure_dirty`"
     );
@@ -1101,7 +1107,7 @@ fn a_percentage_atomic_inline_tracks_a_viewport_resize() {
     );
     let _ = doc.take_dirty_nodes();
     assert!(
-        doc.tree.dirty_atomic_inlines.is_empty(),
+        doc.tree.ifc.dirty_atomic_inlines.is_empty(),
         "positive control: nothing may be marked going INTO the resize, or this \
          fixture is pinning `remeasure_dirty_atomic_inlines` and not the third \
          pass it is about. Asked before rather than after, and with nothing \

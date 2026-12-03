@@ -60,6 +60,7 @@ fn width_px(doc: &RinchDocument, node: NodeId) -> Option<f32> {
 
 fn animations(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_animations
         .get(&node.0)
         .map(|v| v.len())
@@ -74,7 +75,7 @@ fn mount(class: &str) -> (RinchDocument, NodeId) {
     let node = doc.create_element("div");
     doc.set_attribute(node, "class", class);
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     (doc, node)
 }
@@ -85,7 +86,7 @@ fn mount(class: &str) -> (RinchDocument, NodeId) {
 fn hand_off(doc: &mut RinchDocument, node: NodeId) {
     doc.resolve_layout(VP.0, VP.1);
     let _ = doc.take_dirty_nodes();
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     doc.tree.get_mut(node.0).unwrap().dirty = rinch_dom::DirtyFlags::empty();
 }
 
@@ -106,7 +107,7 @@ fn finished(class: &str) -> (RinchDocument, NodeId) {
         "precondition: the finishing tick wrote the `forwards` value"
     );
     assert!(
-        doc.tree.dirty_nodes.contains(&node.0),
+        doc.tree.invalidation.dirty_nodes.contains(&node.0),
         "the finishing tick changed the box, so it has to say so — this is the \
          frame that shows the animation's end"
     );
@@ -128,10 +129,14 @@ fn a_finished_forwards_animation_asks_for_no_frames() {
             "round {round}: so it must not ask the shell for another frame"
         );
         assert!(
-            doc.tree.dirty_nodes.is_empty() && doc.tree.paint_dirty_nodes.is_empty(),
+            doc.tree.invalidation.dirty_nodes.is_empty()
+                && doc.tree.damage.paint_dirty_nodes.is_empty(),
             "round {round}: nor dirty the box it has already painted"
         );
-        assert!(!doc.tree.layout_dirty, "round {round}: nor owe a layout");
+        assert!(
+            !doc.tree.invalidation.layout_dirty,
+            "round {round}: nor owe a layout"
+        );
         assert_eq!(
             doc.tree.get(node.0).unwrap().dirty,
             rinch_dom::DirtyFlags::empty(),
@@ -153,7 +158,10 @@ fn a_finished_both_animation_asks_for_no_frames() {
     let (mut doc, node) = finished("box once-both");
     hand_off(&mut doc, node);
     assert!(!doc.tick_animations(), "no frame");
-    assert!(doc.tree.dirty_nodes.is_empty(), "and nothing dirtied");
+    assert!(
+        doc.tree.invalidation.dirty_nodes.is_empty(),
+        "and nothing dirtied"
+    );
     assert_eq!(width_px(&doc, node), Some(100.0));
 }
 
@@ -178,7 +186,10 @@ fn a_restyle_keeps_showing_the_fill() {
     );
     hand_off(&mut doc, node);
     assert!(!doc.tick_animations(), "no frame after the restyle either");
-    assert!(doc.tree.dirty_nodes.is_empty(), "and nothing dirtied");
+    assert!(
+        doc.tree.invalidation.dirty_nodes.is_empty(),
+        "and nothing dirtied"
+    );
     assert_eq!(width_px(&doc, node), Some(100.0), "still filled");
 }
 
@@ -220,7 +231,7 @@ fn a_finished_font_size_fill_owes_no_layout() {
         hand_off(&mut doc, node);
         assert!(!doc.tick_animations(), "round {round}: no frame");
         assert!(
-            !doc.tree.layout_dirty,
+            !doc.tree.invalidation.layout_dirty,
             "round {round}: and no re-measure of a font size that cannot change"
         );
     }
@@ -269,7 +280,7 @@ fn a_theme_change_that_lengthens_a_finished_animation_runs_it_again() {
     hand_off(&mut doc, node);
     doc.tick_animations();
     assert!(
-        doc.tree.dirty_nodes.contains(&node.0),
+        doc.tree.invalidation.dirty_nodes.contains(&node.0),
         "the tick that finishes it again shows its end, so it dirties"
     );
     assert_eq!(width_px(&doc, node), Some(100.0), "at the fill");

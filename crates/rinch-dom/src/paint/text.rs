@@ -305,7 +305,7 @@ pub(super) fn paint_inline_layout(
 
     // The outlines of its inline elements, over everything they hold
     // (#2973). Nothing to look for until an inline element has had one.
-    if tree.inline_outlines {
+    if tree.paint_features.inline_outlines {
         paint_inline_outlines(
             tree,
             painter,
@@ -568,7 +568,7 @@ fn paint_inline_backgrounds(
 /// empty `<a>`) and a split inline (#513, whose blocks are boxes of their
 /// own) are left out.
 /// Called only once some inline element has had an outline
-/// ([`NodeTree::inline_outlines`]).
+/// ([`PaintFeatures::inline_outlines`](crate::PaintFeatures::inline_outlines)).
 pub(crate) fn inline_outline_spans<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node>,
     inline_layout: &crate::node::InlineLayout,
@@ -1881,7 +1881,7 @@ pub(crate) fn inline_ink_past_lines<'a>(
 ) -> Option<Rect> {
     // The outlines round inline fragments (#2973), each fragment grown by
     // its owner's offset and width: looked for only once an inline element
-    // has had an outline (`outlines`, `NodeTree::inline_outlines`).
+    // has had an outline (`outlines`, `PaintFeatures::inline_outlines`).
     let outline_ink: Option<Rect> = outlines
         .then(|| {
             let mut ink: Option<Rect> = None;
@@ -2065,7 +2065,7 @@ impl<'a> ShadowGroup<'a> {
         // Asked of every IFC on every paint: answer the common case without
         // allocating, and without walking the runs at all while no inline
         // element has ever cast a list of its own.
-        if !tree.inline_text_shadows
+        if !tree.paint_features.inline_text_shadows
             || inline_layout
                 .text_ranges
                 .iter()
@@ -2268,7 +2268,7 @@ impl<'a> TextFragment<'a> {
     ) -> Option<Vec<Self>> {
         // Asked of every IFC on every paint: answer the common cases without
         // allocating — no shadow anywhere, or one line holding one text node.
-        if root_shadows.is_empty() && !tree.inline_text_shadows {
+        if root_shadows.is_empty() && !tree.paint_features.inline_text_shadows {
             return None;
         }
         let layout = &inline_layout.layout;
@@ -3282,13 +3282,13 @@ impl TextEffects {
 
     /// An IFC's text, per element. `None` when all of it is plain, which is
     /// always the answer, with no walk, until some element has computed one
-    /// ([`NodeTree::text_paint_effects`]).
+    /// ([`PaintFeatures::text_paint_effects`](crate::PaintFeatures::text_paint_effects)).
     pub(super) fn for_ifc(
         tree: &NodeTree,
         inline_layout: &crate::node::InlineLayout,
         root: &Node,
     ) -> Option<Self> {
-        if !tree.text_paint_effects {
+        if !tree.paint_features.text_paint_effects {
             return None;
         }
         let mut styles = vec![TextPaintValue::PLAIN];
@@ -3371,13 +3371,13 @@ impl WeightSynthesisOff {
 
     /// An IFC's text, per element. `None` when every byte synthesises, which
     /// is always the answer, with no walk, until some element has computed
-    /// `none` ([`NodeTree::font_synthesis_weight_off`]).
+    /// `none` ([`PaintFeatures::font_synthesis_weight_off`](crate::PaintFeatures::font_synthesis_weight_off)).
     pub(super) fn for_ifc(
         tree: &NodeTree,
         inline_layout: &crate::node::InlineLayout,
         root: &Node,
     ) -> Option<Self> {
-        if !tree.font_synthesis_weight_off {
+        if !tree.paint_features.font_synthesis_weight_off {
             return None;
         }
         let default_off = !root.computed_style.font_synthesis_weight;

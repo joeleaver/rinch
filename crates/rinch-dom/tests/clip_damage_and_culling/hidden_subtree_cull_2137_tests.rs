@@ -576,7 +576,8 @@ fn tick(doc: &mut RinchDocument, at_ms: f64) {
 }
 
 fn start_of(doc: &RinchDocument, node: NodeId) -> f64 {
-    doc.tree.active_transitions[&node.0][&rinch_dom::transition::TransitionProperty::Visibility]
+    doc.tree.animations.active_transitions[&node.0]
+        [&rinch_dom::transition::TransitionProperty::Visibility]
         .start_time_ms
 }
 
@@ -596,7 +597,7 @@ fn blue(px: &[u8]) -> usize {
 fn a_tick_that_reveals_a_descendant_reaches_paint() {
     let (mut doc, body) = page();
     doc.load_css(TRANSITION_CSS);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     let root = doc.create_element("div");
     doc.set_attribute(root, "class", "root");
     doc.append_child(body, root);
@@ -636,7 +637,7 @@ fn a_tick_that_reveals_a_descendant_reaches_paint() {
 fn a_closing_overlay_paints_through_its_delay_and_is_skipped_after() {
     let (mut doc, body) = page();
     doc.load_css(TRANSITION_CSS);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     let panel = doc.create_element("div");
     doc.set_attribute(panel, "class", "panel");
     doc.append_child(body, panel);

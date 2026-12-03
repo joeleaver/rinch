@@ -131,7 +131,7 @@ fn finish_transitions(app: &mut RinchApp) {
         }
         app.resolve_and_repaint(VIEWPORT.0 + 0.5 * round as f32, VIEWPORT.1);
         let doc = app.doc.as_ref().unwrap();
-        if doc.borrow().tree.active_transitions.is_empty() {
+        if doc.borrow().tree.animations.active_transitions.is_empty() {
             return;
         }
     }
@@ -241,6 +241,7 @@ fn animations(app: &RinchApp, node: u64) -> usize {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree
+        .animations
         .active_animations
         .get(&node)
         .map(|v| v.len())
@@ -251,6 +252,7 @@ fn is_paused(app: &RinchApp, node: u64) -> bool {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree
+        .animations
         .active_animations
         .get(&node)
         .and_then(|v| v.first())

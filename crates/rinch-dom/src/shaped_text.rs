@@ -50,7 +50,7 @@ pub struct ShapedText {
     /// across an eviction and a restore; a root shaped afresh starts anew.
     seen: Cell<Seen>,
     /// Whether no whole-document walk reads these lines' glyphs, as last
-    /// answered, with the `NodeTree::layout_epoch` it was answered at
+    /// answered, with the `Invalidation::layout_epoch` it was answered at
     /// ([`Self::evictable_at`]).
     evictable: Cell<Option<(u64, bool)>>,
 }

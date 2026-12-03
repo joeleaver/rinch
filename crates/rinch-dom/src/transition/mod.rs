@@ -303,6 +303,7 @@ pub(crate) fn animated_inherited_visibility(
             return None;
         }
         let transitioning = tree
+            .animations
             .active_transitions
             .get(&id)
             .is_some_and(|m| m.contains_key(&TransitionProperty::Visibility));
@@ -380,6 +381,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
             // reopened while a `Checkbox` under it runs its own hide (round-3
             // review of #991).
             let stale = tree
+                .animations
                 .active_transitions
                 .get(&id)
                 .and_then(|m| m.get(&TransitionProperty::Visibility))
@@ -389,11 +391,11 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
                 });
             if stale
                 && visibility_is_inherited(tree, id)
-                && let Some(m) = tree.active_transitions.get_mut(&id)
+                && let Some(m) = tree.animations.active_transitions.get_mut(&id)
             {
                 m.remove(&TransitionProperty::Visibility);
                 if m.is_empty() {
-                    tree.active_transitions.remove(&id);
+                    tree.animations.active_transitions.remove(&id);
                 }
             }
             let node = &tree.nodes[id];
@@ -401,6 +403,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
             continue;
         }
         let own_transition = tree
+            .animations
             .active_transitions
             .get(&id)
             .is_some_and(|m| m.contains_key(&TransitionProperty::Visibility));
@@ -411,7 +414,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
         if old != inherited {
             let mut value = inherited;
             let node = &tree.nodes[id];
-            if tree.transitions_enabled
+            if tree.animations.transitions_enabled
                 && node.computed_style.display != crate::computed_style::DisplayValue::None
                 && find_matching_spec(&node.transition_specs, TransitionProperty::Visibility)
                     .is_some()
@@ -422,7 +425,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
                     old_value: AnimatableValue::Visibility(old),
                     new_value: AnimatableValue::Visibility(inherited),
                 };
-                let map = tree.active_transitions.entry(id).or_default();
+                let map = tree.animations.active_transitions.entry(id).or_default();
                 start_transitions(map, &specs, std::slice::from_ref(&change), now);
                 if let Some(AnimatableValue::Visibility(v)) = map
                     .get(&TransitionProperty::Visibility)
@@ -431,14 +434,14 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
                     value = v;
                 }
                 if map.is_empty() {
-                    tree.active_transitions.remove(&id);
+                    tree.animations.active_transitions.remove(&id);
                 }
             }
             let node = &mut tree.nodes[id];
             if node.computed_style.visibility != value {
                 node.computed_style.make_mut().visibility = value;
                 node.dirty.insert(DirtyFlags::PAINT);
-                tree.paint_dirty_nodes.push(id);
+                tree.damage.paint_dirty_nodes.push(id);
                 changed = true;
             }
             let value = tree.nodes[id].computed_style.visibility;
@@ -469,19 +472,19 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
     if !cascade_nodes.is_empty() {
         // A style change is owed: a host that skips a clean frame
         // (`RinchApp::resolve_and_repaint`) must still run the cascade.
-        tree.styles_dirty = true;
-        tree.animated_recascade.extend(cascade_nodes);
+        tree.invalidation.styles_dirty = true;
+        tree.animations.animated_recascade.extend(cascade_nodes);
     }
-    let node_ids: Vec<RawNodeId> = tree.active_transitions.keys().copied().collect();
+    let node_ids: Vec<RawNodeId> = tree.animations.active_transitions.keys().copied().collect();
     let mut any_active = false;
 
     for node_id in node_ids {
         if !tree.nodes.contains(node_id) {
-            tree.active_transitions.remove(&node_id);
+            tree.animations.active_transitions.remove(&node_id);
             continue;
         }
 
-        let transitions = match tree.active_transitions.get(&node_id) {
+        let transitions = match tree.animations.active_transitions.get(&node_id) {
             Some(t) => t.clone(),
             None => continue,
         };
@@ -556,22 +559,22 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
         // Mark dirty
         if needs_paint {
             tree.nodes[node_id].dirty.insert(DirtyFlags::PAINT);
-            tree.paint_dirty_nodes.push(node_id);
+            tree.damage.paint_dirty_nodes.push(node_id);
         }
         if needs_layout {
             tree.nodes[node_id]
                 .dirty
                 .insert(DirtyFlags::LAYOUT | DirtyFlags::PAINT);
-            tree.dirty_nodes.insert(node_id);
+            tree.invalidation.dirty_nodes.insert(node_id);
         }
 
         // Remove completed
-        if let Some(map) = tree.active_transitions.get_mut(&node_id) {
+        if let Some(map) = tree.animations.active_transitions.get_mut(&node_id) {
             for prop in completed {
                 map.remove(&prop);
             }
             if map.is_empty() {
-                tree.active_transitions.remove(&node_id);
+                tree.animations.active_transitions.remove(&node_id);
             }
         }
 

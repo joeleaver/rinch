@@ -313,7 +313,7 @@ impl RinchDocument {
         if !self.tree.nodes.get(node).is_some_and(|n| n.is_element()) {
             return;
         }
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
         if self.ensure_snapshot(node) {
             let snapshot = self
                 .snapshots
@@ -340,7 +340,7 @@ impl RinchDocument {
         if !self.tree.nodes.get(node).is_some_and(|n| n.is_element()) {
             return;
         }
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.styles_dirty = true;
         self.ensure_snapshot(node);
     }
 
@@ -513,12 +513,12 @@ impl RinchDocument {
                 .perf
                 .bump(crate::perf::Counter::StyleInvalidations);
             if invalidated_self || descendants {
-                self.tree.style_roots.push(id);
+                self.tree.invalidation.style_roots.push(id);
             }
             let parent = self.tree.nodes[id].parent;
             if siblings && let Some(p) = parent {
                 self.tree.nodes[p].style_dirty_descendants.set(true);
-                self.tree.style_roots.push(p);
+                self.tree.invalidation.style_roots.push(p);
             }
         }
     }
@@ -594,15 +594,15 @@ impl RinchDocument {
             }
             data.hint.insert(wanted);
         }
-        self.tree.style_roots.push(node);
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.style_roots.push(node);
+        self.tree.invalidation.styles_dirty = true;
         self.push_dirty_flags(node, DirtyFlags::STYLE | DirtyFlags::PAINT);
     }
 
     /// Cascade `node` again at the next resolve **without matching**
     /// (`RECASCADE_SELF`, #2571): its rules are unchanged and only something
     /// the cascade reads besides them moved — a `color` / `font-size`
-    /// animation sample (`NodeTree::animated_recascade`). Any other hint the
+    /// animation sample (`Animations::animated_recascade`). Any other hint the
     /// node gets before the resolve (the invalidator's, `mark_restyle`'s)
     /// still makes it match.
     pub(crate) fn mark_recascade(&mut self, node: RawNodeId) {
@@ -619,8 +619,8 @@ impl RinchDocument {
             }
             data.hint.insert(RestyleHint::RECASCADE_SELF);
         }
-        self.tree.style_roots.push(node);
-        self.tree.styles_dirty = true;
+        self.tree.invalidation.style_roots.push(node);
+        self.tree.invalidation.styles_dirty = true;
         self.push_dirty_flags(node, DirtyFlags::STYLE | DirtyFlags::PAINT);
     }
 
@@ -782,7 +782,7 @@ impl RinchDocument {
             if i > from && self.tree.nodes[c].later_siblings_marked.get() == epoch {
                 break;
             }
-            self.tree.sibling_mark_steps += 1;
+            self.tree.invalidation.sibling_mark_steps += 1;
             self.mark_restyle(c, true);
             i += 1;
         }

@@ -4,7 +4,7 @@
 //!
 //! A structural change — an append, a removal, a reorder, an `if` toggle, a
 //! component re-render, a `display` or `position` flip — used to set one
-//! document-global flag, `NodeTree::ifc_dirty`, and the next layout re-ran the
+//! document-global flag, `IfcState::ifc_dirty`, and the next layout re-ran the
 //! whole structural pass over the **whole document**: every `display: contents`
 //! wrapper re-spliced (dirtying every row that held one), every anonymous
 //! block box destroyed and minted again, every split inline restored and split
@@ -58,7 +58,7 @@
 //! # Seeds
 //!
 //! So the mutation verbs record *where* the tree changed, as seeds
-//! ([`IfcSeed`], `NodeTree::ifc_seeds`), and the next layout sets up again only
+//! ([`IfcSeed`], `IfcState::ifc_seeds`), and the next layout sets up again only
 //! the containers they reach (`RinchDocument::compute_ifc_scope`):
 //!
 //! - [`IfcSeed::Children`] on `n` — `n`'s child list changed. Scope: the
@@ -80,7 +80,7 @@
 //!
 //! # The fallback
 //!
-//! `NodeTree::ifc_dirty` still asks for the whole-document pass, and every
+//! `IfcState::ifc_dirty` still asks for the whole-document pass, and every
 //! writer that does not say *where* the tree changed gets it — a test forcing a
 //! pass, a site nobody converted, the first layout, a whole-document restyle.
 //! Each is counted under an `ifc_full_*` reason ([`IfcFullReason`]).
@@ -136,30 +136,30 @@ impl NodeTree {
     /// Record that the tree changed at `node` ([`IfcSeed`]), for the next
     /// layout's scoped structural pass. The caller also sets `layout_dirty`.
     pub fn seed_ifc(&mut self, node: RawNodeId, seed: IfcSeed) {
-        if self.ifc_dirty {
+        if self.ifc.ifc_dirty {
             // A whole-document pass is already pending; it covers this.
             return;
         }
-        if self.ifc_seeds.len() >= MAX_SEEDS {
-            self.ifc_seeds.clear();
-            self.ifc_dirty = true;
+        if self.ifc.ifc_seeds.len() >= MAX_SEEDS {
+            self.ifc.ifc_seeds.clear();
+            self.ifc.ifc_dirty = true;
             return;
         }
-        self.ifc_seeds.push((node, seed));
+        self.ifc.ifc_seeds.push((node, seed));
     }
 
     /// Ask for a whole-document structural pass, saying why.
     pub fn request_full_ifc(&mut self, reason: IfcFullReason) {
-        if !self.ifc_dirty || self.ifc_full_reason.is_none() {
-            self.ifc_full_reason = Some(reason);
+        if !self.ifc.ifc_dirty || self.ifc.ifc_full_reason.is_none() {
+            self.ifc.ifc_full_reason = Some(reason);
         }
-        self.ifc_dirty = true;
-        self.ifc_seeds.clear();
+        self.ifc.ifc_dirty = true;
+        self.ifc.ifc_seeds.clear();
     }
 
     /// Whether a structural pass — whole-document or scoped — is pending.
     pub fn structural_pass_pending(&self) -> bool {
-        self.ifc_dirty || !self.ifc_seeds.is_empty()
+        self.ifc.ifc_dirty || !self.ifc.ifc_seeds.is_empty()
     }
 }
 
@@ -220,7 +220,7 @@ impl RinchDocument {
     /// Drain `ifc_seeds` into the scope of a structural pass; see the
     /// [module docs](self).
     pub(crate) fn compute_ifc_scope(&mut self) -> IfcScope {
-        let mut seeds = std::mem::take(&mut self.tree.ifc_seeds);
+        let mut seeds = std::mem::take(&mut self.tree.ifc.ifc_seeds);
         let nodes = &self.tree.nodes;
         // A seed whose node has been freed since it was pushed names nothing
         // to set up: its parent's own seed (pushed by the removal) covers the

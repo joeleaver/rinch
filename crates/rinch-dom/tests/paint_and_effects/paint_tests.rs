@@ -910,12 +910,12 @@ mod transform_paint {
 
         // Initial layout marks every node paint-dirty — reset so the region
         // reflects only the transformed div.
-        doc.tree.paint_dirty_nodes.clear();
-        doc.tree.paint_dirty_removed_rects.clear();
-        doc.tree.paint_dirty_nodes.push(div.0);
+        doc.tree.damage.paint_dirty_nodes.clear();
+        doc.tree.damage.paint_dirty_removed_rects.clear();
+        doc.tree.damage.paint_dirty_nodes.push(div.0);
         let region = rinch_dom::paint::compute_dirty_region(&doc.tree, 1.0, 800.0, 600.0)
             .expect("dirty node should produce a region");
-        doc.tree.paint_dirty_nodes.clear();
+        doc.tree.damage.paint_dirty_nodes.clear();
 
         assert!(
             region.y1 > 200.0,

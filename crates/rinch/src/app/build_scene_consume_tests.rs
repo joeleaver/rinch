@@ -43,7 +43,7 @@ fn build_scene_consumes_the_dirty_lists_and_records_what_it_painted() {
     {
         let d = app.doc.as_ref().unwrap().borrow();
         assert!(
-            d.tree.paint_dirty_nodes.contains(&id),
+            d.tree.damage.paint_dirty_nodes.contains(&id),
             "positive control: the move is pending"
         );
     }
@@ -51,9 +51,9 @@ fn build_scene_consumes_the_dirty_lists_and_records_what_it_painted() {
     let _ = app.build_scene(1.0, SIZE);
     let d = app.doc.as_ref().unwrap().borrow();
     assert!(
-        d.tree.paint_dirty_nodes.is_empty(),
+        d.tree.damage.paint_dirty_nodes.is_empty(),
         "build_scene left {} paint-dirty entries",
-        d.tree.paint_dirty_nodes.len()
+        d.tree.damage.paint_dirty_nodes.len()
     );
     let node = &d.tree.nodes[id];
     assert_eq!(

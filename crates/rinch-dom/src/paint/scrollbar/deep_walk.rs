@@ -390,5 +390,5 @@ impl WalkSnap {
 /// of the transformed boxes it found, whose transform may change with no
 /// layout.
 pub(super) fn deep_overflow(tree: &NodeTree, container_id: RawNodeId) -> Reach {
-    tree.deep_overflow.reach(tree, container_id)
+    tree.out_of_flow.deep_overflow.reach(tree, container_id)
 }

@@ -620,7 +620,7 @@ fn a_healed_out_of_flow_child_leaves_its_roots_measure_leaf_alone() {
     let (panel, text, btn) = (NodeId(3), NodeId(4), NodeId(5));
 
     assert!(
-        r.tree.ifc_measure_leaves.contains_key(&panel.0),
+        r.tree.ifc.ifc_measure_leaves.contains_key(&panel.0),
         "the root lost its measure leaf, so its inline content is measured by nobody"
     );
     assert!(

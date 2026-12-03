@@ -69,7 +69,7 @@ fn a_subtree_reinserted_while_no_node_is_isolated_is_not_left_isolated() {
 
     t.doc.remove_child(view1, d);
     t.doc.set_inner_html(host1, "");
-    assert_eq!(t.doc.tree.isolated_nodes, 0, "the view was freed");
+    assert_eq!(t.doc.tree.counts.isolated_nodes, 0, "the view was freed");
     t.doc.append_child(body, d);
     t.resolve();
 

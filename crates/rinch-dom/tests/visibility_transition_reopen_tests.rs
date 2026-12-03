@@ -34,6 +34,7 @@ fn tick(doc: &mut RinchDocument, at: f64) {
 }
 fn vstart(doc: &RinchDocument, n: NodeId) -> Option<f64> {
     doc.tree
+        .animations
         .active_transitions
         .get(&n.0)
         .and_then(|m| m.get(&TP::Visibility))
@@ -54,7 +55,7 @@ fn setup(kid_class: &str) -> (RinchDocument, NodeId, NodeId, NodeId) {
     let gk = doc.create_element("div");
     doc.set_attribute(gk, "class", "kid");
     doc.append_child(kid, gk);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     (doc, root, kid, gk)
 }
@@ -103,15 +104,19 @@ fn p1_kid_starts_one_transition_at_flip_and_not_again() {
     assert_eq!(vis(&doc, kid), VisibilityValue::Hidden);
     assert_eq!(vis(&doc, gk), VisibilityValue::Hidden);
     assert!(
-        doc.tree.active_transitions.is_empty(),
+        doc.tree.animations.active_transitions.is_empty(),
         "{:?}",
-        doc.tree.active_transitions.keys().collect::<Vec<_>>()
+        doc.tree
+            .animations
+            .active_transitions
+            .keys()
+            .collect::<Vec<_>>()
     );
     for t in [500.0, 600.0] {
         tick(&mut doc, s + t);
         doc.resolve_layout(830.0 + t as f32 / 100.0, 600.0);
     }
-    assert!(doc.tree.active_transitions.is_empty());
+    assert!(doc.tree.animations.active_transitions.is_empty());
     assert_eq!(vis(&doc, kid), VisibilityValue::Hidden);
 }
 
@@ -155,6 +160,7 @@ fn p3_reopen_during_kid_hide_kid_stays_visible() {
             VisibilityValue::Visible,
             "kid visible in a reopened drawer at {t}; kid transition {:?}",
             doc.tree
+                .animations
                 .active_transitions
                 .get(&kid.0)
                 .map(|m| m.keys().collect::<Vec<_>>())
@@ -176,9 +182,13 @@ fn p4_root_removed_mid_close() {
     }
     assert_eq!(vstart(&doc, kid), None);
     assert!(
-        doc.tree.active_transitions.is_empty(),
+        doc.tree.animations.active_transitions.is_empty(),
         "{:?}",
-        doc.tree.active_transitions.keys().collect::<Vec<_>>()
+        doc.tree
+            .animations
+            .active_transitions
+            .keys()
+            .collect::<Vec<_>>()
     );
 }
 
@@ -193,7 +203,7 @@ fn p5_kid_removed_mid_close() {
     tick(&mut doc, s + 301.0);
     tick(&mut doc, s + 500.0);
     assert_eq!(vstart(&doc, kid), None);
-    assert!(doc.tree.active_transitions.is_empty());
+    assert!(doc.tree.animations.active_transitions.is_empty());
 }
 
 /// (2) kid with longer delay: Chrome — root flips at 300, kid starts its own 0s/500ms
@@ -287,7 +297,7 @@ fn p8_reopen_with_child_queued_before_parent() {
     doc.set_attribute(other, "class", "kid anim wide");
     doc.resolve_layout(804.0, 600.0);
     assert!(
-        !doc.tree.active_transitions.is_empty(),
+        !doc.tree.animations.active_transitions.is_empty(),
         "precondition: unrelated transition running"
     );
     let n = doc.create_element("div");
@@ -369,7 +379,7 @@ fn p9_fade_root_reopened_mid_close_stays_visible() {
     let root = doc.create_element("div");
     doc.set_attribute(root, "class", "r");
     doc.append_child(body, root);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     doc.set_attribute(root, "class", "r shut");
     doc.resolve_layout(801.0, 600.0);

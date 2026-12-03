@@ -93,7 +93,7 @@ fn user_scrolls_to(app: &mut RinchApp, id: u64, y: f64) {
     let doc = app.doc.as_ref().unwrap();
     let mut d = doc.borrow_mut();
     d.tree.nodes[id].scroll_offset.1 = y;
-    d.tree.dirty_nodes.insert(id);
+    d.tree.invalidation.dirty_nodes.insert(id);
 }
 
 fn caret_to_end(r: &mut Rig, vw: f32) {

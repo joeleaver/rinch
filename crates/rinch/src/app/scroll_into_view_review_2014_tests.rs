@@ -47,7 +47,7 @@ fn request(app: &mut RinchApp, t: u64) {
         let doc = app.doc.as_ref().unwrap();
         let mut d = doc.borrow_mut();
         d.request_scroll_into_view(rinch_core::dom::NodeId(t));
-        d.tree.dirty_nodes.insert(t);
+        d.tree.invalidation.dirty_nodes.insert(t);
     }
     app.resolve_and_repaint(VP.0, VP.1);
 }
@@ -252,7 +252,7 @@ fn review_2014_placement_skips_an_x_only_scroller() {
         let doc = app.doc.as_ref().unwrap();
         let mut d = doc.borrow_mut();
         d.request_scroll_to_fraction(rinch_core::dom::NodeId(ids[5]), 0.5, 16.0);
-        d.tree.dirty_nodes.insert(ids[5]);
+        d.tree.invalidation.dirty_nodes.insert(ids[5]);
     }
     app.resolve_and_repaint(VP.0, VP.1);
     assert_eq!(off(&app, ids[1]).1, 900.0, "placed in s1, not nearest");

@@ -230,7 +230,7 @@ fn scroll_into_view_reveals_in_an_rtl_scroller_as_chrome() {
             let doc = app.doc.as_ref().unwrap();
             let mut d = doc.borrow_mut();
             d.request_scroll_into_view(rinch_core::dom::NodeId(t));
-            d.tree.dirty_nodes.insert(t);
+            d.tree.invalidation.dirty_nodes.insert(t);
         }
         app.resolve_and_repaint(800.0, 600.0);
         left(&app, id)
@@ -284,7 +284,7 @@ fn an_rtl_reveal_at_a_fractional_scale_reaches_the_whole_target() {
         let doc = app.doc.as_ref().unwrap();
         let mut d = doc.borrow_mut();
         d.request_scroll_into_view(rinch_core::dom::NodeId(t));
-        d.tree.dirty_nodes.insert(t);
+        d.tree.invalidation.dirty_nodes.insert(t);
     }
     app.resolve_and_repaint(800.0, 600.0);
     let x = left(&app, id);

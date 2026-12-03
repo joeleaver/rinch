@@ -54,7 +54,7 @@
 //! `scroll_top` / `scroll_left` write, `NodeHandle::scroll_to` with
 //! `ScrollBehavior::Smooth`, a scroll-into-view — the editor's caret reveal
 //! included, as Chrome's is) does not move the offset: `rinch-dom` queues it
-//! (`NodeTree::smooth_scroll_requests`) and [`RinchApp::tick_wheel_scroll`]
+//! (`ScrollState::smooth_scroll_requests`) and [`RinchApp::tick_wheel_scroll`]
 //! starts an animation toward it, on the same frames as a wheel glide, with
 //! [`CurveKind::Programmatic`]'s duration and ease. Measured in Chrome 158
 //! (headless, `scrollTop` sampled every rAF after a smooth `scrollTop`
@@ -483,7 +483,7 @@ impl RinchApp {
             || self
                 .doc
                 .as_ref()
-                .is_some_and(|d| !d.borrow().tree.smooth_scroll_requests.is_empty())
+                .is_some_and(|d| !d.borrow().tree.scroll.smooth_scroll_requests.is_empty())
     }
 
     /// Turn `scroll-behavior: smooth` for programmatic scrolls on (the

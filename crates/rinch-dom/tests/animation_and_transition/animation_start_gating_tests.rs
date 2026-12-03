@@ -47,13 +47,13 @@
 //!
 //! | Mutant | Killed by |
 //! |---|---|
-//! | **M1** `if self.tree.transitions_enabled` back around the animation block | `an_animation_declared_before_the_first_layout_runs_in_the_first_frame`, `the_first_frames_computed_style_carries_the_animated_value`, both `rinch` fixtures, and — through a failed precondition rather than their subject — `a_theme_change_keeps_a_running_animation_and_its_clock`, `a_theme_change_that_removes_the_declaration_stops_the_animation` and `a_spinner_hidden_and_shown_before_the_first_layout_restarts_from_zero` — 7 at `41c9119`; **39 at `bc451f0`** (1781 passed / 39 failed over `-p rinch-dom -p rinch`), the rise being all 8 `full_restyle_animation_refresh_tests` fixtures and 24 `transition_tests` animation fixtures whose two helpers stopped arming the flag by hand in round 3 |
+//! | **M1** `if self.tree.animations.transitions_enabled` back around the animation block | `an_animation_declared_before_the_first_layout_runs_in_the_first_frame`, `the_first_frames_computed_style_carries_the_animated_value`, both `rinch` fixtures, and — through a failed precondition rather than their subject — `a_theme_change_keeps_a_running_animation_and_its_clock`, `a_theme_change_that_removes_the_declaration_stops_the_animation` and `a_spinner_hidden_and_shown_before_the_first_layout_restarts_from_zero` — 7 at `41c9119`; **39 at `bc451f0`** (1781 passed / 39 failed over `-p rinch-dom -p rinch`), the rise being all 8 `full_restyle_animation_refresh_tests` fixtures and 24 `transition_tests` animation fixtures whose two helpers stopped arming the flag by hand in round 3 |
 //! | **M2** `active_animations.clear()` back in `recompute_all_styles_full` | `a_theme_change_keeps_a_running_animation_and_its_clock`, `a_theme_restyle_keeps_the_loader_spinning_without_restarting_it` |
-//! | **M4** `self.tree.transitions_enabled &&` dropped from the *transition* gate | `a_stylesheet_appended_during_construction_does_not_transition`, `a_theme_change_starts_no_transitions` |
+//! | **M4** `self.tree.animations.transitions_enabled &&` dropped from the *transition* gate | `a_stylesheet_appended_during_construction_does_not_transition`, `a_theme_change_starts_no_transitions` |
 //! | **M5** the `transitions_enabled = false` bracket dropped from `recompute_all_styles_full` | `a_theme_change_starts_no_transitions` |
 //! | **M7** `transitions_enabled` initialised `true` | `a_stylesheet_appended_during_construction_does_not_transition` |
 //! | **M8** the first layout never arms the flag | `a_transition_declared_before_the_first_layout_does_not_run` |
-//! | **M9** `self.tree.transitions_enabled &&` kept in front of #747's restart walk | `a_panel_shown_before_the_first_layout_starts_its_spinner`, `a_spinner_hidden_and_shown_before_the_first_layout_restarts_from_zero` |
+//! | **M9** `self.tree.animations.transitions_enabled &&` kept in front of #747's restart walk | `a_panel_shown_before_the_first_layout_starts_its_spinner`, `a_spinner_hidden_and_shown_before_the_first_layout_restarts_from_zero` |
 //!
 //! # One consequence, and it is pre-existing
 //!
@@ -136,6 +136,7 @@ fn spinner_document_ms(duration_ms: f64) -> (RinchDocument, NodeId) {
 /// How many animations are running on `div`.
 fn running(doc: &RinchDocument, div: NodeId) -> usize {
     doc.tree
+        .animations
         .active_animations
         .get(&div.0)
         .map_or(0, |anims| anims.len())
@@ -144,6 +145,7 @@ fn running(doc: &RinchDocument, div: NodeId) -> usize {
 /// The one running animation's start timestamp.
 fn start_time(doc: &RinchDocument, div: NodeId) -> f64 {
     doc.tree
+        .animations
         .active_animations
         .get(&div.0)
         .expect("an animation should be running")[0]
@@ -160,6 +162,7 @@ fn start_time(doc: &RinchDocument, div: NodeId) -> f64 {
 fn backdate(doc: &mut RinchDocument, div: NodeId, ms: f64) -> f64 {
     let anim = &mut doc
         .tree
+        .animations
         .active_animations
         .get_mut(&div.0)
         .expect("an animation should be running")[0];
@@ -171,6 +174,7 @@ fn backdate(doc: &mut RinchDocument, div: NodeId, ms: f64) -> f64 {
 fn animated_colour(doc: &RinchDocument, div: NodeId, elapsed_ms: f64) -> peniko::Color {
     let anim = &doc
         .tree
+        .animations
         .active_animations
         .get(&div.0)
         .expect("an animation should be running")[0];
@@ -198,7 +202,7 @@ fn rgb(c: peniko::Color) -> (u8, u8, u8) {
 /// created. Nothing re-cascades the node afterwards, so the animation was
 /// simply gone — a `Loader` that is the first thing on screen never spun.
 ///
-/// Kills the mutant "put `if self.tree.transitions_enabled` back around the
+/// Kills the mutant "put `if self.tree.animations.transitions_enabled` back around the
 /// animation block".
 #[test]
 fn an_animation_declared_before_the_first_layout_runs_in_the_first_frame() {
@@ -392,7 +396,7 @@ fn a_transition_declared_before_the_first_layout_does_not_run() {
         "precondition: the box declares a transition"
     );
     assert!(
-        doc.tree.active_transitions.is_empty(),
+        doc.tree.animations.active_transitions.is_empty(),
         "nothing transitions on the first frame — a node being styled for the \
          first time has no before-change style"
     );
@@ -404,6 +408,7 @@ fn a_transition_declared_before_the_first_layout_does_not_run() {
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     assert_eq!(
         doc.tree
+            .animations
             .active_transitions
             .get(&div.0)
             .map_or(0, |m| m.len()),
@@ -424,7 +429,7 @@ fn a_transition_declared_before_the_first_layout_does_not_run() {
 /// flag that is a transition running on page load, which is the thing the flag
 /// exists to prevent.
 ///
-/// Kills M4, "drop `self.tree.transitions_enabled &&` from the transition
+/// Kills M4, "drop `self.tree.animations.transitions_enabled &&` from the transition
 /// gate", and M7, "initialise the flag `true`". The fixture above kills
 /// neither — measured — which is why this one exists.
 #[test]
@@ -475,7 +480,7 @@ fn a_stylesheet_appended_during_construction_does_not_transition() {
         "precondition: the second sheet really did retarget the colour"
     );
     assert!(
-        doc.tree.active_transitions.is_empty(),
+        doc.tree.animations.active_transitions.is_empty(),
         "nothing transitions before the first layout has completed, however many \
          times the tree was cascaded on the way there"
     );
@@ -525,7 +530,7 @@ fn a_theme_change_starts_no_transitions() {
         "precondition: the new theme variable really did reach the element"
     );
     assert!(
-        doc.tree.active_transitions.is_empty(),
+        doc.tree.animations.active_transitions.is_empty(),
         "a theme change applies instantly — no element transitions from the old \
          palette to the new one"
     );
@@ -607,7 +612,7 @@ fn panel_document(panel_display: &str) -> (RinchDocument, NodeId, NodeId) {
 /// `full_restyle_animation_refresh_tests::a_panel_shown_by_the_theme_starts_its_spinner_on_the_new_em_basis`
 /// is that pin.
 ///
-/// Kills **M9**, "keep `self.tree.transitions_enabled &&` in front of the
+/// Kills **M9**, "keep `self.tree.animations.transitions_enabled &&` in front of the
 /// restart walk" (the guard as #764 shipped it): the spinner stays still until
 /// something unrelated re-cascades it, which at a fixed viewport is never.
 #[test]
@@ -626,7 +631,7 @@ fn a_panel_shown_before_the_first_layout_starts_its_spinner() {
 
     doc.set_style(panel, "display", "block");
     assert!(
-        !doc.tree.transitions_enabled,
+        !doc.tree.animations.transitions_enabled,
         "precondition: the pass below is the first layout, with the flag off"
     );
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
@@ -683,7 +688,7 @@ fn a_spinner_hidden_and_shown_before_the_first_layout_restarts_from_zero() {
 
     doc.set_style(panel, "display", "block");
     assert!(
-        !doc.tree.transitions_enabled,
+        !doc.tree.animations.transitions_enabled,
         "precondition: the pass below is the first layout, with the flag off"
     );
     let show_started = doc.animation_now_ms();

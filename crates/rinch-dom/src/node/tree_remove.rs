@@ -26,99 +26,99 @@ impl NodeTree {
             return;
         }
         self.hit_cache.invalidate();
-        self.layout_epoch = self.layout_epoch.wrapping_add(1);
+        self.invalidation.layout_epoch = self.invalidation.layout_epoch.wrapping_add(1);
         // Collect all descendant IDs first
         let mut to_remove = Vec::new();
         self.collect_descendants(id, &mut to_remove);
         // The scroll ranges' kept walks forget the freed boxes, and the
         // walks of the freed scroll containers (#2054).
-        self.deep_overflow.forget_freed(&to_remove);
+        self.out_of_flow.deep_overflow.forget_freed(&to_remove);
         for node_id in &to_remove {
-            self.active_transitions.remove(node_id);
-            self.active_animations.remove(node_id);
+            self.animations.active_transitions.remove(node_id);
+            self.animations.active_animations.remove(node_id);
             // Guarded: `remove` hashes the key even on an empty map (#783).
-            if !self.finished_animations.is_empty() {
-                self.finished_animations.remove(node_id);
+            if !self.animations.finished_animations.is_empty() {
+                self.animations.finished_animations.remove(node_id);
             }
             // The slab recycles slots: a node created later may be handed this
             // one, and must not inherit this node's measured sizes.
-            self.ifc_measure_cache.remove(node_id);
-            self.atomic_line_baselines.remove(node_id);
-            self.line_baselines_superseded.remove(node_id);
-            self.stale_line_baselines.remove(node_id);
-            self.text_layout_stamps.remove(node_id);
+            self.ifc.ifc_measure_cache.remove(node_id);
+            self.atomic.atomic_line_baselines.remove(node_id);
+            self.atomic.line_baselines_superseded.remove(node_id);
+            self.atomic.stale_line_baselines.remove(node_id);
+            self.ifc.text_layout_stamps.remove(node_id);
             // Nor a freshness flag meant for a now-gone `<select>` (#757).
-            self.select_value_fresh.remove(node_id);
+            self.interaction.select_value_fresh.remove(node_id);
             // Nor a selection remembered for a now-gone text control (#1678).
-            if !self.text_selections.is_empty() {
-                self.text_selections.remove(node_id);
+            if !self.interaction.text_selections.is_empty() {
+                self.interaction.text_selections.remove(node_id);
             }
             // Nor what was recorded about a now-gone atomic inline (#1476;
             // the first two leaked until then, review of #1477).
-            if !self.keyword_inline_cb_width.is_empty() {
-                self.keyword_inline_cb_width.remove(node_id);
+            if !self.atomic.keyword_inline_cb_width.is_empty() {
+                self.atomic.keyword_inline_cb_width.remove(node_id);
             }
-            if !self.percent_inline_cb_width.is_empty() {
-                self.percent_inline_cb_width.remove(node_id);
+            if !self.atomic.percent_inline_cb_width.is_empty() {
+                self.atomic.percent_inline_cb_width.remove(node_id);
             }
-            if !self.atomic_cb_height.is_empty() {
-                self.atomic_cb_height.remove(node_id);
+            if !self.atomic.atomic_cb_height.is_empty() {
+                self.atomic.atomic_cb_height.remove(node_id);
             }
-            if !self.auto_inline_percent_content.is_empty() {
-                self.auto_inline_percent_content.remove(node_id);
+            if !self.atomic.auto_inline_percent_content.is_empty() {
+                self.atomic.auto_inline_percent_content.remove(node_id);
             }
-            if !self.atomic_min_content.is_empty() {
-                self.atomic_min_content.remove(node_id);
+            if !self.atomic.atomic_min_content.is_empty() {
+                self.atomic.atomic_min_content.remove(node_id);
             }
-            if !self.atomic_min_dropped.is_empty() {
-                self.atomic_min_dropped.remove(node_id);
+            if !self.atomic.atomic_min_dropped.is_empty() {
+                self.atomic.atomic_min_dropped.remove(node_id);
             }
             // The rest of the tables keyed by node id (#723 PR 2). Each is
             // guarded the way the ones above are: most are empty between
             // frames, and a discard of a long list asks once per node.
-            if !self.dirty_nodes.is_empty() {
-                self.dirty_nodes.remove(node_id);
+            if !self.invalidation.dirty_nodes.is_empty() {
+                self.invalidation.dirty_nodes.remove(node_id);
             }
-            if !self.painted_bars.is_empty() {
-                self.painted_bars.remove(node_id);
+            if !self.damage.painted_bars.is_empty() {
+                self.damage.painted_bars.remove(node_id);
             }
-            if !self.ifc_float_bands.is_empty() {
-                self.ifc_float_bands.remove(node_id);
+            if !self.blocks.ifc_float_bands.is_empty() {
+                self.blocks.ifc_float_bands.remove(node_id);
             }
-            if !self.ifc_root_registry.is_empty() {
-                self.ifc_root_registry.remove(node_id);
+            if !self.ifc.ifc_root_registry.is_empty() {
+                self.ifc.ifc_root_registry.remove(node_id);
             }
-            if !self.atomic_inline_registry.is_empty() {
-                self.atomic_inline_registry.remove(node_id);
+            if !self.ifc.atomic_inline_registry.is_empty() {
+                self.ifc.atomic_inline_registry.remove(node_id);
             }
-            if !self.ancestor_absolutes.is_empty() {
-                self.ancestor_absolutes.remove(node_id);
+            if !self.out_of_flow.ancestor_absolutes.is_empty() {
+                self.out_of_flow.ancestor_absolutes.remove(node_id);
             }
-            if !self.dirty_ifc_text_roots.is_empty() {
-                self.dirty_ifc_text_roots.remove(node_id);
+            if !self.ifc.dirty_ifc_text_roots.is_empty() {
+                self.ifc.dirty_ifc_text_roots.remove(node_id);
             }
-            if !self.relative_offset_roots.is_empty() {
-                self.relative_offset_roots.remove(node_id);
+            if !self.invalidation.relative_offset_roots.is_empty() {
+                self.invalidation.relative_offset_roots.remove(node_id);
             }
-            if !self.dirty_text_contexts.is_empty() {
-                self.dirty_text_contexts.remove(node_id);
+            if !self.ifc.dirty_text_contexts.is_empty() {
+                self.ifc.dirty_text_contexts.remove(node_id);
             }
-            if !self.dirty_atomic_inlines.is_empty() {
-                self.dirty_atomic_inlines.remove(node_id);
+            if !self.ifc.dirty_atomic_inlines.is_empty() {
+                self.ifc.dirty_atomic_inlines.remove(node_id);
             }
             // A measure leaf is a Taffy node of the root's own, absent from
             // `taffy_map` (#466).
-            if !self.ifc_measure_leaves.is_empty()
-                && let Some(leaf) = self.ifc_measure_leaves.remove(node_id)
+            if !self.ifc.ifc_measure_leaves.is_empty()
+                && let Some(leaf) = self.ifc.ifc_measure_leaves.remove(node_id)
             {
                 let _ = self.taffy.remove(leaf);
             }
             // The interaction state names one node each.
             for slot in [
-                &mut self.hovered_node,
-                &mut self.focused_node,
-                &mut self.keyboard_editor,
-                &mut self.active_node,
+                &mut self.interaction.hovered_node,
+                &mut self.interaction.focused_node,
+                &mut self.interaction.keyboard_editor,
+                &mut self.interaction.active_node,
             ] {
                 if *slot == Some(*node_id) {
                     *slot = None;
@@ -168,49 +168,61 @@ impl NodeTree {
             }
         }
         let mut steps = 0u64;
-        prune(&mut self.tables_owed, gone, &mut steps);
-        prune(&mut self.cells_to_align, gone, &mut steps);
-        prune(&mut self.floats, gone, &mut steps);
-        prune(&mut self.line_clamp_roots, gone, &mut steps);
-        prune(&mut self.line_clamped, gone, &mut steps);
-        prune(&mut self.float_avoiders, gone, &mut steps);
-        prune(&mut self.float_blank_runs, gone, &mut steps);
-        prune(&mut self.tables, gone, &mut steps);
-        prune(&mut self.placed_absolutes, |(x, _)| gone(x), &mut steps);
-        prune(&mut self.abs_static_fits, |(x, _)| gone(x), &mut steps);
-        prune(&mut self.abs_chain_marked, gone, &mut steps);
-        prune(&mut self.scroll_lock_roots, gone, &mut steps);
-        prune(&mut self.scroll_lock_exempt, gone, &mut steps);
-        prune(&mut self.anonymous_block_boxes, gone, &mut steps);
-        prune(&mut self.split_inlines, gone, &mut steps);
-        prune(&mut self.ended_animations, gone, &mut steps);
-        prune(self.minify_deferred.get_mut(), gone, &mut steps);
-        prune(self.atomic_min_requests.get_mut(), gone, &mut steps);
-        prune(&mut self.animated_recascade, gone, &mut steps);
-        prune(&mut self.outside_markers, gone, &mut steps);
-        prune(&mut self.marker_moves, |(x, _)| gone(x), &mut steps);
-        prune(&mut self.scroll_into_view_requests, gone, &mut steps);
+        prune(&mut self.blocks.tables_owed, gone, &mut steps);
+        prune(&mut self.blocks.cells_to_align, gone, &mut steps);
+        prune(&mut self.blocks.floats, gone, &mut steps);
+        prune(&mut self.blocks.line_clamp_roots, gone, &mut steps);
+        prune(&mut self.blocks.line_clamped, gone, &mut steps);
+        prune(&mut self.blocks.float_avoiders, gone, &mut steps);
+        prune(&mut self.blocks.float_blank_runs, gone, &mut steps);
+        prune(&mut self.blocks.tables, gone, &mut steps);
         prune(
-            &mut self.scroll_to_fraction_requests,
+            &mut self.out_of_flow.placed_absolutes,
+            |(x, _)| gone(x),
+            &mut steps,
+        );
+        prune(
+            &mut self.out_of_flow.abs_static_fits,
+            |(x, _)| gone(x),
+            &mut steps,
+        );
+        prune(&mut self.out_of_flow.abs_chain_marked, gone, &mut steps);
+        prune(&mut self.scroll.scroll_lock_roots, gone, &mut steps);
+        prune(&mut self.scroll.scroll_lock_exempt, gone, &mut steps);
+        prune(&mut self.blocks.anonymous_block_boxes, gone, &mut steps);
+        prune(&mut self.blocks.split_inlines, gone, &mut steps);
+        prune(&mut self.animations.ended_animations, gone, &mut steps);
+        prune(self.damage.minify_deferred.get_mut(), gone, &mut steps);
+        prune(self.atomic.atomic_min_requests.get_mut(), gone, &mut steps);
+        prune(&mut self.animations.animated_recascade, gone, &mut steps);
+        prune(&mut self.blocks.outside_markers, gone, &mut steps);
+        prune(&mut self.blocks.marker_moves, |(x, _)| gone(x), &mut steps);
+        prune(&mut self.scroll.scroll_into_view_requests, gone, &mut steps);
+        prune(
+            &mut self.scroll.scroll_to_fraction_requests,
             |(x, _, _)| gone(x),
             &mut steps,
         );
         prune(
-            &mut self.pending_scroll_clamps,
+            &mut self.scroll.pending_scroll_clamps,
             |(x, _)| gone(x),
             &mut steps,
         );
-        prune(&mut self.pending_img_errors, gone, &mut steps);
-        prune(&mut self.textarea_extent_dirty, gone, &mut steps);
-        if !self.atomic_leaf_layouts.is_empty() {
-            steps += self.atomic_leaf_layouts.len() as u64;
-            self.atomic_leaf_layouts.retain(|(x, _), _| !gone(x));
+        prune(&mut self.images.pending_img_errors, gone, &mut steps);
+        prune(
+            &mut self.invalidation.textarea_extent_dirty,
+            gone,
+            &mut steps,
+        );
+        if !self.atomic.atomic_leaf_layouts.is_empty() {
+            steps += self.atomic.atomic_leaf_layouts.len() as u64;
+            self.atomic.atomic_leaf_layouts.retain(|(x, _), _| !gone(x));
         }
-        self.free_prune_steps += steps;
+        self.invalidation.free_prune_steps += steps;
         for node_id in to_remove {
             let node = self.nodes.remove(node_id);
             if node.style_isolated {
-                self.isolated_nodes -= 1;
+                self.counts.isolated_nodes -= 1;
             }
             // Its Taffy node goes with it, and `taffy_map` forgets it (#723:
             // `set_inner_html` leaked one Taffy node per freed node until

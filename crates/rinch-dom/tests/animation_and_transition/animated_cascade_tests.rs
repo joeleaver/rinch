@@ -95,7 +95,7 @@ fn colour_transition() -> (RinchDocument, NodeId, NodeId) {
     doc.append_child(body, p);
     let label = child(&mut doc, p, "span", "", "label");
     doc.resolve_layout(800.0, 600.0);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(
         colour_of(&doc, label),
@@ -106,7 +106,7 @@ fn colour_transition() -> (RinchDocument, NodeId, NodeId) {
     doc.set_attribute(p, "class", "p on");
     frame(&mut doc, T0);
     assert!(
-        doc.tree.active_transitions.contains_key(&p.0),
+        doc.tree.animations.active_transitions.contains_key(&p.0),
         "positive control: the class change starts a colour transition"
     );
     (doc, p, label)
@@ -148,9 +148,9 @@ fn a_child_lands_on_the_end_colour_when_the_transition_ends() {
     frame(&mut doc, T0 + 500.0);
     frame(&mut doc, T0 + 1500.0);
     assert!(
-        !doc.tree.active_transitions.contains_key(&p.0),
+        !doc.tree.animations.active_transitions.contains_key(&p.0),
         "{:?}",
-        doc.tree.active_transitions.get(&p.0)
+        doc.tree.animations.active_transitions.get(&p.0)
     );
     assert_eq!(colour_of(&doc, p), (200, 100, 0));
     assert_eq!(colour_of(&doc, label), (200, 100, 0));
@@ -170,7 +170,7 @@ fn a_child_inherits_the_animated_colour_of_an_animation() {
     let label = child(&mut doc, a, "span", "", "label");
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        doc.tree.active_animations.contains_key(&a.0),
+        doc.tree.animations.active_animations.contains_key(&a.0),
         "positive control"
     );
     frame(&mut doc, T0 + 500.0);
@@ -196,7 +196,7 @@ fn font_size_animation() -> (RinchDocument, NodeId, NodeId, NodeId) {
     let w2 = child(&mut doc, tb, "span", "w2", "y");
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        doc.tree.active_animations.contains_key(&tb.0),
+        doc.tree.animations.active_animations.contains_key(&tb.0),
         "positive control"
     );
     (doc, tb, span, w2)
@@ -236,13 +236,13 @@ fn a_font_size_transition_reaches_em_and_children() {
     let span = child(&mut doc, ft, "span", "", "x");
     let w2 = child(&mut doc, ft, "span", "w2", "y");
     doc.resolve_layout(800.0, 600.0);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
 
     doc.set_attribute(ft, "class", "ft on");
     frame(&mut doc, T0);
     assert!(
-        doc.tree.active_transitions.contains_key(&ft.0),
+        doc.tree.animations.active_transitions.contains_key(&ft.0),
         "positive control"
     );
     // The start frame keeps the before-change size everywhere.
@@ -281,7 +281,7 @@ fn an_animation_starts_at_the_first_frame_that_renders_its_element() {
     doc.set_animation_clock_ms(Some(T0 + 300.0));
     doc.resolve_layout(800.0, 600.0);
     assert!(
-        doc.tree.active_animations.contains_key(&g.0),
+        doc.tree.animations.active_animations.contains_key(&g.0),
         "positive control"
     );
     assert_eq!(width_of(&doc, g), 100.0, "the first frame shows t = 0");

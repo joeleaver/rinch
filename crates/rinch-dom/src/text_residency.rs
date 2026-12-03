@@ -6,7 +6,7 @@
 //! shaped into: every glyph, cluster and run of every line, about 25 times
 //! the bytes of the text itself. Paint, hit testing, carets, selection and
 //! the text queries read it; layout does not (an IFC root is measured
-//! through `NodeTree::ifc_measure_cache`, and its box is final once laid
+//! through `IfcState::ifc_measure_cache`, and its box is final once laid
 //! out). So for a root nobody can see — scrolled out of its scroll
 //! container, cut off by an `overflow` clip, outside the window, or not in
 //! the document at all — the glyphs are dead weight until something looks
@@ -427,10 +427,10 @@ fn unbroken_of(layout: &parley::Layout<Brush>) -> f32 {
 /// evicted costs the pass a flag, a set lookup and a compare.
 fn evictable(tree: &NodeTree, root: RawNodeId, inline: &InlineLayout) -> bool {
     !tree.nodes[root].carries_text_selection()
-        && !tree.dirty_ifc_text_roots.contains(&root)
+        && !tree.ifc.dirty_ifc_text_roots.contains(&root)
         && inline
             .layout
-            .evictable_at(tree.layout_epoch, || lines_evictable(inline))
+            .evictable_at(tree.invalidation.layout_epoch, || lines_evictable(inline))
 }
 
 /// Whether `inline`'s lines are read by no whole-document walk but through
@@ -455,7 +455,7 @@ fn evictable(tree: &NodeTree, root: RawNodeId, inline: &InlineLayout) -> bool {
 ///
 /// All of it is set when the root is shaped or by the layout pass that
 /// follows (span fragments, out-of-flow marks, resting relative spans), and
-/// every layout pass moves `NodeTree::layout_epoch`, which the kept answer is
+/// every layout pass moves `Invalidation::layout_epoch`, which the kept answer is
 /// keyed on.
 fn lines_evictable(inline: &InlineLayout) -> bool {
     let Some(layout) = inline.layout.resident() else {
@@ -481,11 +481,11 @@ impl RinchDocument {
     /// nothing more when no frame was painted since it last ran. One flat
     /// pass over the nodes, no walk of ancestors.
     pub fn settle_text_residency(&mut self) {
-        if self.tree.layout_dirty {
+        if self.tree.invalidation.layout_dirty {
             return;
         }
         self.settle_restored();
-        if self.tree.layout_dirty {
+        if self.tree.invalidation.layout_dirty {
             // A restore did not give the dropped lines: lay out first.
             return;
         }
@@ -581,7 +581,7 @@ impl RinchDocument {
         for id in mismatched {
             if self.tree.nodes.get(id).is_some() {
                 self.invalidate_ifc_root(id);
-                self.tree.layout_dirty = true;
+                self.tree.invalidation.layout_dirty = true;
             }
         }
     }

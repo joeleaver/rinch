@@ -466,13 +466,14 @@ fn a_radius_transition_interpolates_both_axes() {
     let div = doc.create_element("div");
     doc.set_attribute(div, "class", "b");
     doc.append_child(body, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
 
     doc.set_attribute(div, "class", "b on");
     doc.resolve_layout(800.0, 600.0);
     let start = doc
         .tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&TransitionProperty::BorderRadiusTopLeft))
@@ -603,12 +604,13 @@ fn radius_mid_transition(from: &str, to: &str) -> Option<(f32, f32)> {
     let div = doc.create_element("div");
     doc.set_attribute(div, "class", "b");
     doc.append_child(body, div);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(800.0, 600.0);
     doc.set_attribute(div, "class", "b on");
     doc.resolve_layout(800.0, 600.0);
     let start = doc
         .tree
+        .animations
         .active_transitions
         .get(&div.0)
         .and_then(|t| t.get(&TransitionProperty::BorderRadiusTopLeft))?

@@ -138,8 +138,8 @@ pub struct Node {
     /// Computed layout result.
     pub layout: LayoutResult,
     /// For an atomic inline with an entry in
-    /// `NodeTree::keyword_inline_cb_width` (or, for a box with a percentage
-    /// inline size, in `NodeTree::percent_inline_cb_width`, regress-017):
+    /// `AtomicInlineCaches::keyword_inline_cb_width` (or, for a box with a percentage
+    /// inline size, in `AtomicInlineCaches::percent_inline_cb_width`, regress-017):
     /// the size it had before
     /// `resolve_percentage_inline_blocks` first resolved it against a
     /// containing block — measured as `auto`, under max-content space, which
@@ -411,7 +411,7 @@ pub struct Node {
     /// and for every fixed descendant of a box that starts or stops being
     /// such a containing block.
     pub(crate) fixed_contained: bool,
-    /// Whether this node is in [`NodeTree::ancestor_absolutes`](super::NodeTree::ancestor_absolutes): the set's
+    /// Whether this node is in [`OutOfFlowState::ancestor_absolutes`](crate::OutOfFlowState::ancestor_absolutes): the set's
     /// membership test without the lookup, for the two places that ask it of
     /// every absolute box (a style site, the layout read-back).
     pub(crate) abs_ancestor_recorded: bool,
@@ -420,7 +420,7 @@ pub struct Node {
     /// (`OutOfFlowKind::AncestorAbsolute`) — so that a box which stops
     /// resolving against an ancestor with no restyle of its own (a box
     /// between them became `display: contents`) can be put back. Only ever
-    /// set on a node in [`NodeTree::ancestor_absolutes`](super::NodeTree::ancestor_absolutes).
+    /// set on a node in [`OutOfFlowState::ancestor_absolutes`](crate::OutOfFlowState::ancestor_absolutes).
     pub(crate) abs_ancestor_baked: bool,
     /// Where this absolute box's **static position** lies on the inline
     /// axis of its containing block, as the last layout found it — start,
@@ -446,7 +446,7 @@ pub struct Node {
     /// `::marker`. `None` for every other node.
     pub(crate) outside_marker: Option<crate::list_marker::OutsideMarker>,
     /// The marker pass that last walked up through this node
-    /// (`NodeTree::marker_walk_stamp`).
+    /// (`BlockStructure::marker_walk_stamp`).
     pub(crate) marker_walk: u64,
     /// Typed computed style derived from Stylo, the primary source for layout
     /// and paint. **Shared** with every node whose style is equal and copied
@@ -468,7 +468,7 @@ pub struct Node {
     /// subtree on the spot and a later insertion in the same frame can move
     /// it (`li:nth-child(odd)` under two prepends); that second cascade is
     /// still its first rendered style. Cleared by `resolve_layout` after the
-    /// frame's style pass, from `NodeTree::styled_unrendered`.
+    /// frame's style pass, from `Invalidation::styled_unrendered`.
     pub styled_unrendered: bool,
 
     // === Stylo CSS engine fields ===

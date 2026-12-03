@@ -56,6 +56,7 @@ fn width_px(doc: &RinchDocument, node: NodeId) -> Option<f32> {
 
 fn animations(doc: &RinchDocument, node: NodeId) -> usize {
     doc.tree
+        .animations
         .active_animations
         .get(&node.0)
         .map(|v| v.len())
@@ -70,7 +71,7 @@ fn mount(class: &str) -> (RinchDocument, NodeId) {
     let node = doc.create_element("div");
     doc.set_attribute(node, "class", class);
     doc.append_child(body, node);
-    doc.tree.transitions_enabled = true;
+    doc.tree.animations.transitions_enabled = true;
     doc.resolve_layout(VP.0, VP.1);
     (doc, node)
 }
@@ -79,7 +80,7 @@ fn mount(class: &str) -> (RinchDocument, NodeId) {
 fn hand_off(doc: &mut RinchDocument, node: NodeId) {
     doc.resolve_layout(VP.0, VP.1);
     let _ = doc.take_dirty_nodes();
-    doc.tree.paint_dirty_nodes.clear();
+    doc.tree.damage.paint_dirty_nodes.clear();
     doc.tree.get_mut(node.0).unwrap().dirty = rinch_dom::DirtyFlags::empty();
 }
 
@@ -108,11 +109,12 @@ fn assert_settles(class: &str, expected: f32) {
             "{class} round {round}: so no frame is asked for"
         );
         assert!(
-            doc.tree.dirty_nodes.is_empty() && doc.tree.paint_dirty_nodes.is_empty(),
+            doc.tree.invalidation.dirty_nodes.is_empty()
+                && doc.tree.damage.paint_dirty_nodes.is_empty(),
             "{class} round {round}: and the box is not dirtied again"
         );
         assert!(
-            !doc.tree.layout_dirty,
+            !doc.tree.invalidation.layout_dirty,
             "{class} round {round}: no layout owed"
         );
         assert_eq!(
@@ -160,12 +162,12 @@ fn a_zero_duration_infinite_animation_without_fill_has_no_effect() {
     // Kept as a settled marker, not dropped (#783): a later restyle of the
     // box must find it by name rather than start it again.
     assert_eq!(
-        doc.tree.finished_animations[&node.0].len(),
+        doc.tree.animations.finished_animations[&node.0].len(),
         1,
         "the entry is kept, finished"
     );
     assert!(
-        doc.tree.finished_animations[&node.0][0].settled,
+        doc.tree.animations.finished_animations[&node.0][0].settled,
         "and settled, so nothing counts it"
     );
     assert_eq!(animations(&doc, node), 0, "and no tick walks it");
@@ -194,14 +196,17 @@ fn a_positive_delay_runs_until_it_ends_then_settles() {
     hand_off(&mut doc, node);
     assert!(!doc.tick_animations(), "after the delay it is finished");
     assert!(
-        doc.tree.dirty_nodes.contains(&node.0),
+        doc.tree.invalidation.dirty_nodes.contains(&node.0),
         "and the tick that finishes it shows the fill, so it dirties the box"
     );
     assert_eq!(width_px(&doc, node), Some(100.0), "the forwards fill");
 
     hand_off(&mut doc, node);
     assert!(!doc.tick_animations(), "then quiet");
-    assert!(doc.tree.dirty_nodes.is_empty(), "and nothing dirtied");
+    assert!(
+        doc.tree.invalidation.dirty_nodes.is_empty(),
+        "and nothing dirtied"
+    );
     assert!(!doc.tree.has_running_animations());
 }
 
@@ -217,7 +222,7 @@ fn a_non_zero_infinite_animation_still_runs() {
         "an infinite 50ms animation never ends"
     );
     assert!(
-        doc.tree.dirty_nodes.contains(&node.0),
+        doc.tree.invalidation.dirty_nodes.contains(&node.0),
         "and each tick moves it"
     );
 }
