@@ -1,5 +1,5 @@
 //! The `cargo test -p rinch-web --target wasm32-unknown-unknown` lines of
-//! `.github/workflows/ci.yml`: which programs, features and test names each
+//! `.github/workflows/landing.yml`: which programs, features and test names each
 //! one runs, and in which browser.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +14,7 @@ pub const BROWSERS: [Browser; 2] = [Browser::Chrome, Browser::Firefox];
 
 #[derive(Debug)]
 pub struct Step {
-    /// 1-based line of `ci.yml` the command starts on.
+    /// 1-based line of `landing.yml` the command starts on.
     pub line: usize,
     pub browser: Browser,
     /// `--test` programs; empty is every program.
@@ -136,7 +136,9 @@ fn parse(command: &str, line: usize, step_name: &str, features: &Features) -> Op
     } else if step_name.contains("Chrome") {
         Browser::Chrome
     } else {
-        panic!("ci.yml:{line}: a rinch-web wasm step whose name names no browser: `{step_name}`")
+        panic!(
+            "landing.yml:{line}: a rinch-web wasm step whose name names no browser: `{step_name}`"
+        )
     };
     let mut step = Step {
         line,
@@ -154,11 +156,11 @@ fn parse(command: &str, line: usize, step_name: &str, features: &Features) -> Op
     while let Some(arg) = args.next() {
         let mut value = || {
             args.next()
-                .unwrap_or_else(|| panic!("ci.yml:{line}: `{arg}` with no value"))
+                .unwrap_or_else(|| panic!("landing.yml:{line}: `{arg}` with no value"))
         };
         assert!(
             !arg.contains('$'),
-            "ci.yml:{line}: `{arg}` is not known until the step runs"
+            "landing.yml:{line}: `{arg}` is not known until the step runs"
         );
         match (harness, arg) {
             (false, "--") => harness = true,
@@ -182,7 +184,7 @@ fn parse(command: &str, line: usize, step_name: &str, features: &Features) -> Op
             (_, filter) if !filter.starts_with('-') && step.filter.is_none() => {
                 step.filter = Some(filter.to_owned());
             }
-            _ => panic!("ci.yml:{line}: `{arg}` is not understood here: teach ci_steps.rs"),
+            _ => panic!("landing.yml:{line}: `{arg}` is not understood here: teach ci_steps.rs"),
         }
     }
     step.features = features.resolve(requested);

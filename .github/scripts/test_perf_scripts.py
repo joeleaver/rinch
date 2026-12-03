@@ -148,9 +148,10 @@ class Harness(unittest.TestCase):
         self.run_head()
         return self.compare(outputs, accepted)
 
-    def compare(self, outputs, accepted=False, pr_head="p" * 40):
+    def compare(self, outputs, accepted=False, pr_head="p" * 40, base_note=""):
         """Run the Compare step's script as perf.yml runs it; (status, report).
-        `pr_head=""` is a push to main, where perf.yml's PR_HEAD_SHA is empty."""
+        `pr_head=""` is a push or a dispatch, where perf.yml's PR_HEAD_SHA is
+        empty. `base_note` is the "Resolve the base" step's `note`."""
         gh_out = os.path.join(self.tmp, "compare_output")
         summary = os.path.join(self.tmp, "summary")
         open(gh_out, "w").close()
@@ -158,6 +159,7 @@ class Harness(unittest.TestCase):
                    GITHUB_STEP_SUMMARY=summary, HEAD_OUTCOME="success",
                    THRESHOLD="3", ACCEPTED="true" if accepted else "false",
                    BASE_SHA="b" * 40, HEAD_SHA="h" * 40, PR_HEAD_SHA=pr_head,
+                   BASE_NOTE=base_note,
                    RUN_URL="https://example.invalid/run",
                    **compare_env_from_base_outputs(outputs))
         p = subprocess.run(["bash", COMPARE_STEP], env=env, capture_output=True, text=True)
@@ -179,17 +181,21 @@ class BaseStep(Harness):
         self.assertEqual(code, 0, report)
         self.assertIn("Compared 2 of 2 benchmarks", report)
 
-    def test_a_push_to_main_says_so_and_names_no_pr_head(self):
+    def test_the_report_says_how_the_base_was_chosen_and_names_a_pr_head_only_on_a_pr(self):
         checkout(self.base, ["a"], OLD)
         checkout(self.head, ["a"], OLD)
         outputs, _ = self.run_base()
         self.run_head()
-        code, report = self.compare(outputs, pr_head="")
+        promotion = "Promotion to `main`: head is the pushed commit, base the `main` it replaced."
+        code, report = self.compare(outputs, pr_head="", base_note=promotion)
         self.assertEqual(code, 0, report)
-        self.assertIn("Push to `main`", report)
+        self.assertIn(promotion, report)
         self.assertNotIn("PR head", report)
-        _, pr_report = self.compare(outputs)
-        self.assertIn("PR head `ppppppp`", pr_report)
+        _, pr_report = self.compare(outputs, base_note="Base is the first parent.")
+        self.assertIn("Base is the first parent. (PR head `ppppppp`.)", pr_report)
+        # No note (a step that did not set one): the two commits, still named.
+        _, bare = self.compare(outputs, pr_head="")
+        self.assertIn("Head `hhhhhhh`, base `bbbbbbb`.", bare)
 
     def test_a_new_bench_calling_a_new_api_still_compares_the_old_ones(self):
         # The #1020 shape: the PR adds `clear_cache` AND a bench that calls it.

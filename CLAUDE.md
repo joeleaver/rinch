@@ -46,7 +46,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 | `video.md` | `rinch-video` on the desktop: libmpv loaded at run time (#3116), the untrusted player's layers and options, mpv traps, running its tests against other versions |
 | `spellcheck.md` | `rinch-spell` (#2862): the `SpellChecker` trait, the spellbook Hunspell backend, dictionary loading and system discovery, word segmentation and skip rules, the personal dictionary and session ignores |
 | `html-cleaning.md` | `rinch-html`'s `clean` pipeline, `Policy::allow`/`AllowList`, carried attributes and why they are renamed after ammonia, `<pre>` newlines through re-serializing |
-| `ci.md` | GitHub Actions workflows, which checks a PR gets, batched merges and the batch procedure, a red batch, the `test` shards, retargets |
+| `ci.md` | GitHub Actions workflows, the per-PR/landing/release tiers and required checks, promotion to `main`, a red `develop`, the urgent-fix path, tests of what changed, the `test` shards, retargets |
 
 User-facing guides are in `docs/src/guide/`, architecture write-ups in `docs/src/architecture/`, design records in `docs/design/`. The rsx usage rules every UI change needs are in `.claude/rules/rinch-best-practices.md` (loaded automatically).
 
@@ -106,7 +106,7 @@ repository to "match CI" any more; a `+toolchain` overrides the pin.
   broken build.
 - **After pulling a bump**, `cargo clean`: cargo keeps the old compiler's
   artifacts beside the new ones, and a gated `target/` is 20 GB or more.
-- **CI caches** in `ci.yml` carry the version in their key, so a bump starts
+- **CI caches** carry the version in their key, so a bump starts
   each job from a cold `target/` once, not from the old compiler's.
 - **`perf.yml` compiles base and head with the head's pin** (it exports
   `RUSTUP_TOOLCHAIN`), so a bump PR's table shows no codegen difference and the
@@ -546,17 +546,17 @@ not on the whole frame.
 **The baselines say which work a frame did; CI's `Perf` workflow says what it
 cost** (`.github/workflows/perf.yml`, benchmarks in `crates/rinch-bench`).
 It records Callgrind instruction counts (Gungraun) for every benchmark in the crate, on
-each **push to `main`** (a batch's merge commit) and on its first parent (the
-`main` it landed on); a pull request skips it unless it is a batch PR with the
-`perf` label, which measures its merge commit against the current `main` tip
-before merging (see CI below). The report
+each **push to `main`** (a promotion) and on the commit `main` was on before it,
+so each promotion's range is measured once; a pull request into `develop` skips
+it unless it carries the `perf` label, which measures its merge commit against
+the current `develop` tip before merging (see CI below). The report
 is a table in the job summary and, on a PR, one PR comment. The job fails past +3%
 (`vars.PERF_REGRESSION_THRESHOLD`), or when a base that has the benchmarks
 cannot run them. The base runs the head's benchmark sources, and its own when
 those do not build there — a new bench calling a new API (#1036) — so the rest
 are still compared and the new one shows as `new`; the report names what was
 not compared, and fails unlabelled if the head's copy also edits an existing
-scenario rather than only adding. The `perf-regression-accepted` label (on a `perf`-labelled batch PR; a push to
+scenario rather than only adding. The `perf-regression-accepted` label (on a `perf`-labelled PR; a push to
 `main` has none) turns either failure into a warning, and the PR then explains the cost the same way a baseline change
 does. Inside the measured operation the bench binary bump-allocates
 (`rinch_bench::alloc`): glibc's malloc cost depends on heap history and moved
@@ -564,20 +564,24 @@ one count 7% between identical runs, and with the bump allocator runs agree to
 about 0.03%. Counts are comparable only between runs on one machine.
 `docs/src/guide/performance.md#ci-regression-job`.
 
-## CI: batched merges
+## CI: develop and promotion
 
-An ordinary PR into `main` (a **component** PR) runs only the fast jobs: `fmt`,
-the `clippy` jobs, `check-android` and `check-macos`. The `test (…)` shards, `test-wasm`
-and the full Documentation build run on a PR whose head branch starts with
-`batch/`, and on every push to `main`; Perf runs on every push to `main` and on
-a batch PR only with the `perf` label. To land reviewed PRs, the lead merges
-their heads (`git merge --no-ff`) into `batch/YYYY-MM-DD-N` cut from `main`,
-opens one `batch: …` PR listing them (`Refs #N`), and merges it with a **merge
-commit** once green, which marks each component PR merged. A red batch is the
-top priority: fix or drop the culprit. Procedure, the test shards, and the
-trigger traps (a retarget runs through `base-changed.yml`; retarget a stacked
-PR before deleting its base; a conflicting PR gets no run; a re-run does not
-re-base): `docs/internals/ci.md`. "No checks" is never a pass.
+Branch from `develop` and open every PR into it (`git switch -c <branch>
+origin/develop`, `gh pr create --base develop`). A PR runs the **per-PR tier**:
+`fmt`, the `clippy` jobs, `check-android`, `check-macos`, `docs (rustdoc)` and
+`test-changed (…)`, the tests of the packages its diff touches and their
+dependents. Merged (merge commit) once reviewed and green, it lands on
+`develop`, whose push runs the **landing tier**: every `test (…)` shard,
+`test-wasm` and `docs (full)`. **Promotion** fast-forwards `main` to a `develop`
+commit whose landing run passed (`git push origin <sha>:main`, at least daily);
+`main` requires those checks, so an untested commit cannot get there. The
+**release tier** (`test-gpu (lavapipe)`, Perf) runs on each promotion and
+nightly. A red `develop` is the top priority: revert the culprit's merge
+(`git revert -m 1 <merge>`) and send the failure back to its author. An urgent
+fix to `main` is a PR into `main`, then merged back into `develop`. Details,
+required checks and the trigger traps (a retarget runs through
+`base-changed.yml`; retarget a stacked PR before deleting its base; a
+conflicting PR gets no run): `docs/internals/ci.md`. "No checks" is never a pass.
 
 ## Documentation Requirements
 

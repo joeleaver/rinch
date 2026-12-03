@@ -6,7 +6,7 @@
 #
 # Inputs (environment, set by perf.yml): RUNNER_TEMP (holds base.jsonl,
 # head.jsonl, base.sources-diff; report.md is written there), THRESHOLD,
-# ACCEPTED, BASE_SHA, HEAD_SHA, PR_HEAD_SHA, BASE_HAS_CRATE, BASE_RAN,
+# ACCEPTED, BASE_SHA, HEAD_SHA, PR_HEAD_SHA, BASE_NOTE, BASE_HAS_CRATE, BASE_RAN,
 # BASE_SOURCES, BASE_SOURCES_CHANGED, HEAD_OUTCOME, RUN_URL, GITHUB_OUTPUT,
 # GITHUB_STEP_SUMMARY. The self-test runs this script with the env mapping
 # read out of perf.yml itself (`.github/scripts/test_perf_scripts.py`).
@@ -27,16 +27,16 @@ if [ "${HEAD_OUTCOME:-}" != "success" ] || [ ! -s "$RUNNER_TEMP/head.jsonl" ]; t
   echo "status=3" >> "$GITHUB_OUTPUT"
   exit 0
 fi
-# PR_HEAD_SHA is empty on a push to main: head is then the pushed commit.
+# BASE_NOTE says how perf.yml chose the base (its "Resolve the base" step).
+# PR_HEAD_SHA is empty on a push or a dispatch: head is then the commit itself.
+note=${BASE_NOTE:-"Head \`${HEAD_SHA:0:7}\`, base \`${BASE_SHA:0:7}\`."}
 if [ -n "${PR_HEAD_SHA:-}" ]; then
-  note="Base is the merge commit's first parent (the tip of \`main\` the PR was merged onto); head is the merge commit (PR head \`${PR_HEAD_SHA:0:7}\`)."
-else
-  note="Push to \`main\`: head is the pushed commit, base its first parent (the \`main\` it landed on)."
+  note="$note (PR head \`${PR_HEAD_SHA:0:7}\`.)"
 fi
 args=(--head "$RUNNER_TEMP/head.jsonl" --threshold "${THRESHOLD:-3}"
-      --head-label "merge ${HEAD_SHA:0:7}"
+      --head-label "head ${HEAD_SHA:0:7}"
       --base "$RUNNER_TEMP/base.jsonl"
-      --base-label "main ${BASE_SHA:0:7}"
+      --base-label "base ${BASE_SHA:0:7}"
       --note "$note"
       --out "$report")
 if [ "${BASE_RAN:-}" != "true" ] && [ "${BASE_HAS_CRATE:-}" = "true" ]; then
