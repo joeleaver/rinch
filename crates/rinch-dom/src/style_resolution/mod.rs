@@ -1246,10 +1246,12 @@ impl RinchDocument {
                     &mut self.layout_cx,
                     &new_style,
                     &labels,
-                    node.select_label_width.get(),
+                    node.form_caches().and_then(|c| c.select_label_width.get()),
                     &self.tree.perf,
                 );
-                node.select_label_width.set(Some((key, widest)));
+                node.form_caches_or_init()
+                    .select_label_width
+                    .set(Some((key, widest)));
             }
 
             // A cell in an inline is the anonymous inline-table CSS wraps it
@@ -2489,7 +2491,8 @@ impl RinchDocument {
         }
         // A box between a `-webkit-line-clamp` and its last line ends with
         // that line (#2581).
-        if let Some((border_box, content_box)) = self.tree.nodes[node_id].clamp_height {
+        if let Some((border_box, content_box)) = self.tree.nodes[node_id].rare_layout().clamp_height
+        {
             style.size.height = taffy::Dimension::length(
                 if self.tree.nodes[node_id]
                     .computed_style
@@ -2521,7 +2524,7 @@ impl RinchDocument {
     }
 
     /// An `<li>` whose outside marker found no line box is at least the
-    /// marker's line high (`Node::marker_line_floor`, #1356): a minimum
+    /// marker's line high (`RareLayout::marker_line_floor`, #1356): a minimum
     /// content height, raised by the box's padding and border when it sizes
     /// its border box. An `auto` height only — Chrome keeps a declared one
     /// (`<li style="height: 5px">` is 5px with its marker overflowing) — and
@@ -2530,7 +2533,7 @@ impl RinchDocument {
     fn apply_marker_line_floor(&self, node_id: RawNodeId, style: &mut taffy::Style) {
         use crate::computed_style::DimensionValue;
         let node = &self.tree.nodes[node_id];
-        let Some(floor) = node.marker_line_floor else {
+        let Some(floor) = node.rare_layout().marker_line_floor else {
             return;
         };
         // Only while the item still has its outside marker (generated as its

@@ -172,10 +172,10 @@ The mechanism: `walk_inline_children` notes each out-of-flow box it passes
 (`IfcText::note_out_of_flow`; a direct child standing inside an anonymous box's
 run — or before its first member, with no block between: an inline-level box
 there starts the first line, which `text-align` moves — joins no run, #406, so
-it is noted from `Node::run_out_of_flow`, recorded where the runs are
+it is noted from `RareLayout::run_out_of_flow`, recorded where the runs are
 grouped); `ifc::resolve_out_of_flow_marks` turns each note
 into both positions once the lines are broken (`InlineLayout::out_of_flow`; a
-`text-overflow: ellipsis` cut keeps the lines, #1100); `Node::static_ifc_root` names the root and
+`text-overflow: ellipsis` cut keeps the lines, #1100); `RareLayout::static_ifc_root` names the root and
 the note's index on the box, so `out_of_flow::static_location` costs one flag
 read for a box outside inline content and one indexed look for one inside
 (`abs_static_lookup_steps`: N looks for N boxes in one paragraph, pinned at two
