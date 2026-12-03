@@ -75,21 +75,30 @@ jobs:
   # the feature-gated step): about 41 minutes in one job on a cold cache, where
   # the five now run side by side.
   #
-  # The first three shards each select `--workspace`, and only the TARGETS
-  # differ, so cargo resolves features exactly as `cargo test --workspace` does:
-  # a test alive only because an unrelated example turns its feature on (see
-  # the feature-gated shard's comment) is alive in its shard too. Splitting by
-  # PACKAGE (`-p`, `--exclude`) would change that unification and kill such
-  # tests silently, so do not.
+  # The first three shards each select `--workspace` (the integration ones
+  # minus the other shard's test packages), so cargo resolves features as
+  # `cargo test --workspace` does: a test alive only because an unrelated
+  # example turns its feature on (see the feature-gated shard's comment) is
+  # alive in its shard too.
   #
   #   unit:          lib and bin unit tests, doctests, and the examples built
   #                  (`cargo test` builds every example to check it compiles).
   #                  `--lib` is explicit here, so it also builds `rinch-bench`'s
   #                  `test = false` library as a test (0 tests).
-  #   integration-*: the integration-test targets, split by the first letter of
-  #                  the target name. `[!a-m]*` is the exact complement of
-  #                  `[a-m]*` (cargo matches `--test` with `glob::Pattern`), so
-  #                  every target is in exactly one shard whatever it is named.
+  #   integration-1, integration-2: the integration tests, split by PACKAGE
+  #                  (a crate's integration tests are one program, `tests/it`,
+  #                  so a program's name says nothing). integration-1 holds the
+  #                  packages `.github/scripts/integration_shards.py` names
+  #                  (rinch-core, rinch-dom, rinch-rtc), integration-2 every
+  #                  other package, so a new crate lands there by itself. The
+  #                  script prints each command: `--workspace` with only the
+  #                  OTHER shard's test packages `--exclude`d, so the packages
+  #                  with no integration tests (the examples) unify their
+  #                  features in both. What an excluded package contributes by
+  #                  being selected (its defaults, its dev-dependencies) is
+  #                  lost to the other shard; docs/internals/ci.md ("The `test`
+  #                  shards") lists what that changes, and how the two shards'
+  #                  test lists were compared with `--workspace`'s.
   #   feature-gated, feature-gated-2: the explicit feature sets, in two jobs
   #                  (`rinch`'s, then the other crates').
   #
@@ -111,10 +120,18 @@ jobs:
               cargo test --workspace --lib --bins
               cargo test --workspace --doc
               cargo build --workspace --examples
-          - shard: integration-a-m
-            run: cargo test --workspace --test '[a-m]*'
-          - shard: integration-n-z
-            run: cargo test --workspace --test '[!a-m]*'
+          # Two lines, so that a failing script fails the step (`bash -e`)
+          # rather than leaving `cargo` with no arguments.
+          - shard: integration-1
+            run: |
+              args=$(python3 .github/scripts/integration_shards.py integration-1)
+              echo "cargo $args"
+              eval "cargo $args"
+          - shard: integration-2
+            run: |
+              args=$(python3 .github/scripts/integration_shards.py integration-2)
+              echo "cargo $args"
+              eval "cargo $args"
           # Feature-gated tests. A test file whose `cfg` is false is not "skipped" —
           # it compiles to an EMPTY binary that still prints `Running tests/x.rs` and
           # then `running 0 tests`. Only the COUNT reveals it; grepping for the
@@ -216,9 +233,10 @@ jobs:
               # the native media tests (tests/media_*.rs: two peers in the
               # process, synthetic sources, no audio device), with VP8. The only
               # line in these shards that builds VP8 (libvpx). Without
-              # `media-vp8` they run under `--workspace` in the integration-a-m
-              # shard, where ui-zoo and video-call turn `media` on: H.264 alone,
-              # and a browser-shaped VP8-first offer answered in H.264.
+              # `media-vp8` they run in the integration-1 shard, where
+              # video-call (selected there: it has no integration tests)
+              # turns `media` on: H.264 alone, and a browser-shaped VP8-first
+              # offer answered in H.264.
               cargo test -p rinch-rtc --features media,media-vp8
               # rinch-dom without the software painter (the `embed` build): its
               # background pattern path (#468, #1158) is cfg'd on that, and

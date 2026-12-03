@@ -922,7 +922,7 @@ Where the ports and the removal differ from 5.1–5.3, the code holds:
   what its test asserts on.
 - **CI does change** (5.3 said it would not): ui-zoo and video-call turn
   `media` on under `--workspace`, so every `test` shard installs nasm, and
-  the native media tests also run in the integration-a-m shard now (H.264
+  the native media tests also run in the integration-1 shard now (H.264
   only). VP8 (M2) first made `media` need the system libvpx, so every
   shard, the docs build and the visual tests installed `libvpx-dev`; since
   M2's amendment (2026-10-28) only the jobs that build `media-vp8` do: the
