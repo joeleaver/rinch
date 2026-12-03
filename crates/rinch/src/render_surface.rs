@@ -5722,3 +5722,7 @@ mod focused_surface_per_document_tests {
         assert_eq!(focused_surface_id(), None);
     }
 }
+
+#[cfg(all(test, feature = "windowing", feature = "gpu-renderer"))]
+#[path = "render_surface_frame_release_tests.rs"]
+mod frame_release_tests;

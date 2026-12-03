@@ -464,12 +464,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`c1b43f9a8967a12e37982875baf327d675ed133b`, branch `rinch-patch`, with fork PRs joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): fifty-two commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`0ff38d82a41146194cca6e6f8fcef555a59a36b4`, the head of fork PR joeleaver/taffy-fork#27 (item 34) on branch `rinch-patch`, with fork PRs joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): fifty-four commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the fifty-two commits onto the new tag. All are upstream
+and a Taffy bump rebases the fifty-four commits onto the new tag. All are upstream
 candidates.
 
 1. **`TaffyTree::compute_layout_with_block_measure`.** Taffy's block algorithm
@@ -1013,23 +1013,63 @@ candidates.
    before the grid (it was row 2). Pins: the fork's `named.rs` unit tests and
    `tests/named_lines_before_grid.rs`, and `crates/rinch-dom/tests/block_flex_and_grid/grid_named_lines_2704_tests.rs` (`c07`, `c09`, `c25`, `k01`–`k11`).
 
+34. **A node costs 344 bytes in the tree, not 1,432** (fork PR #27; commits `65b434e9` and
+   `0ff38d82`). Taffy's node slotmap was 12.0 MiB of the text page's 134 MiB heap and 24.0 MiB
+   of the 4000-block editor's 111.5 (`examples/mem-probe`, dhat): every node's slot held a
+   592-byte `Style` and a 648-byte `Cache` inline, and the slotmap grows by doubling (the editor's
+   10,407 nodes sit in 16,384 slots). Two changes, neither moving a layout nor a public type:
+   - **The measure cache's sixteen entries grow as they are filled.** They were a
+     `[Option<CacheEntry<Size<f32>>>; 16]`, 512 bytes in every node; they are a `Vec` now (an
+     `ArrayVec` without an allocator), and `CacheKey` is 4-byte aligned (20 bytes, was 24).
+     Entries are filled only at the clock cursor, which walks the slots in order from the first,
+     and only `clear()` empties one, so until all sixteen are full the filled ones are exactly the
+     first `len`: a push fills the slot the array did, and every hit, miss and eviction is the
+     array's (item 6's eviction is unchanged; `measure_entries_answer_as_the_fixed_array_did`
+     runs both through 20,000 random measures, lookups and clears, slot for slot). `clear()` keeps
+     the allocation. Measured, almost nothing is kept: 34 KB of entries at the end of the editor
+     scene, because rinch's blocks and IFC roots are laid out, not measured by size. `Cache` is
+     144 bytes (was 648).
+   - **A node holds its style boxed, and the default style not at all** (`StoredStyle`,
+     `src/tree/stored_style.rs`). `None` is `Style::DEFAULT`, read from the tree's one copy (a
+     `static` cannot hold a `Style`: it is not `Sync`, as a length can point at a calc value);
+     otherwise a `Box`, which `set_style` overwrites in place, so a restyle does not allocate.
+     rinch gives every **text node** a Taffy leaf with the default style, detached from Taffy's
+     tree when it is an IFC member (as they all are on the text page and in the editor): 3,000 of
+     the text page's 6,004 Taffy nodes and 5,121 of the editor's 10,407, which now hold 8 bytes
+     of style each. Elements pay a box (608 bytes with its header) beside the slot, outside the
+     slotmap's doubling.
+
+   `size_of::<NodeData>()` with rinch's features is 344 (pinned by the fork's
+   `a_node_is_small_until_it_holds_a_style_or_measurements`, and `Cache`'s 144 by
+   `the_cache_holds_its_measure_entries_out_of_line`). Measured with the probe (release,
+   software renderer, end of the scene): text heap 133.6 → 126.2 MiB, Taffy's share 12.0 →
+   4.7 (slotmaps 3.0, boxed styles 1.7); editor heap 110.3 → 95.3 MiB, Taffy's share 24.0 → 9.0
+   (slotmaps 6.0, boxed styles 3.0). Left: the two `Layout`s (92 bytes each) in every slot, the
+   slotmap's doubling, and the node contexts (`NodeContext` is 144 bytes in Taffy's
+   `SparseSecondaryMap`: dhat puts 1.3 MiB on the text page and 2.5 in the editor at its main
+   insertion site, `ifc.rs`'s `setup_inline_formatting_contexts`; a text node's `TextMeasure`
+   (`build_text`) also keeps a copy of its text).
+   Rinch's own way out of most of the rest would be no Taffy node at all for an IFC member,
+   which nothing lays out; its Taffy node is today its identity in `taffy_map` and the holder of
+   its context, so that is a larger change than this one.
+
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
 and 9, (6,286 tests) with 10, (6,021 generated tests, 6,293 in all) with 12, (6,298 in all)
 with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 generated, plus
-`tests/fit_content_flex.rs`) with 18, (6,345 in all) with 19, (6,348 in all) with 20, with 21 and with 22, and with 23 (eight generated expectations updated, item 23; 6,349 in all), with 24 (6,021 generated), with 26 (6,021 generated), with 28 (6,021 generated, 6,357 in all), with 29 (6,021 generated, 31 in `tests/fit_content_flex.rs`), with 30 (6,363 in all), with 31 (6,021 generated, 6,369 in all), and with 32 (6,373 in all on `6e4523b9`), and with 33 (6,021 generated, 6,380 in all on `c1b43f9a`).
+`tests/fit_content_flex.rs`) with 18, (6,345 in all) with 19, (6,348 in all) with 20, with 21 and with 22, and with 23 (eight generated expectations updated, item 23; 6,349 in all), with 24 (6,021 generated), with 26 (6,021 generated), with 28 (6,021 generated, 6,357 in all), with 29 (6,021 generated, 31 in `tests/fit_content_flex.rs`), with 30 (6,363 in all), with 31 (6,021 generated, 6,369 in all), and with 32 (6,373 in all on `6e4523b9`), and with 33 (6,021 generated, 6,380 in all on `c1b43f9a`), and with 34 (6,021 generated, with rinch's features and with the defaults; `tree::cache` and `tree::stored_style` unit tests pin 34).
 
 
 ## Parley Fork
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`909eb3bf8ab37247a6ad79df816bd7a2f2f7502b`, branch `fix-2962`: fork PR joeleaver/parley-fork#17
-(item 22, rinch #2962, open against `rinch-patch`), on the current `rinch-patch`). `rinch-patch`
-has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item 10), #10
-(items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14 (items 16
-and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950) and #18 (item 21, rinch
-#2944) merged. All of them are commits on parley's
+(`3f0748fb598fc40ed09a7447f960c22f992e41f9`, on `rinch-patch`, whose merge of fork PR
+joeleaver/parley-fork#19, item 23, keeps that commit).
+`rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
+10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
+(items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
+rinch #2962) and #18 (item 21, rinch #2944) merged. All of them are commits on parley's
 `v0.12.0` tag. Like the Taffy and Vello forks it is a dependency, not a `[patch]` entry. The git
 dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1501,6 +1541,41 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     and `crates/rinch-dom/tests/bidi_caret_and_selection/explicit_direction_paragraphs_2962_tests.rs` (Chrome 158: the
     reopened embedding, isolate and override, three paragraphs, an element closed between two
     breaks, an isolate in a `plaintext` block, and the text's own controls).
+
+23. **A layout keeps about half the bytes a character** (`3f0748fb`, `parley_engine/src/shape/`,
+    `parley/src/layout/`; fork PR joeleaver/parley-fork#19). Every IFC keeps its whole
+    `parley::Layout` so that a width change breaks its lines again without shaping, so what a
+    layout holds per character is held for every character on the page. The mem-probe's text
+    page (`examples/mem-probe`, 3000 paragraphs, ~1.3 million characters) measured it at
+    ~58 bytes a character, Parley holding 72.0 MiB of a 133.6 MiB heap (dhat, at the end);
+    with these changes it holds 36.0 MiB of 97.4 MiB, ~29 bytes a character. Who reads what: paint reads clusters,
+    glyphs, runs and styles; hit testing, carets and selection read clusters and the
+    `Character`s' byte offsets and grapheme starts; re-breaking reads clusters (their cached
+    first-character flags), and characters only for a cluster of several; nothing reads the
+    glyph array for a cluster that holds its glyph inline, which is nearly every cluster of
+    Latin text. So the per-character records all stay, made smaller, and the slack goes:
+    - **The glyph array was capacity.** `ShapedText::reserve` reserved a glyph per *byte* of
+      text (19.8 MiB of `Glyph` on the page, nearly all unused). It now reserves characters and
+      clusters by the character count and no glyphs, and the builder shrinks a layout's shaping
+      results to fit once built (`LayoutData::shrink_shaped_to_fit`).
+    - **`Character` is 8 bytes** (12): its whitespace class and grapheme start are bits of
+      `CharacterFlags`, now a `u16` (`Character::whitespace()`, `is_grapheme_start()`).
+    - **`ShapedCluster` is 16 bytes** (20): it stores where its characters start
+      (`chars_start()`). Clusters tile the characters in logical order, so a cluster's end is
+      the next one's start; `ShapedText::cluster_chars` / `ShapedSlice::cluster_chars` answer
+      the range.
+    - **A style's underline and strikethrough are boxed**: each held a whole brush, so a
+      `Style<peniko::Brush>` was three brushes big; rinch draws its own decorations and hands
+      parley none.
+    `Layout::heap_bytes` counts what a layout holds, capacity included. Pinned by the fork's
+    `per_character_records_are_compact` (the two sizes) and
+    `crates/rinch-dom/tests/text_and_fonts/parley_retained_bytes_tests.rs` (a paragraph's bytes a
+    character, and that it breaks the same after a narrower layout). What is left per
+    character is the two records, 24 bytes; going lower (a browser keeps about 10–16) means
+    taking `text_byte_start` and `style_index` out of `Character` (byte offsets from a
+    checkpoint every few dozen characters plus `len_utf8`, styles as runs) and a cluster's
+    `style_index` with them, which touches every reader in `atom.rs` and the line breaker: a
+    change of its own.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

@@ -2069,7 +2069,7 @@ dependencies = [
 [[package]]
 name = "fontique"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=909eb3bf8ab37247a6ad79df816bd7a2f2f7502b#909eb3bf8ab37247a6ad79df816bd7a2f2f7502b"
+source = "git+https://github.com/joeleaver/parley-fork?rev=3f0748fb598fc40ed09a7447f960c22f992e41f9#3f0748fb598fc40ed09a7447f960c22f992e41f9"
 dependencies = [
  "hashbrown 0.17.1",
  "libc",
@@ -4515,7 +4515,7 @@ dependencies = [
 [[package]]
 name = "parlance"
 version = "0.1.1"
-source = "git+https://github.com/joeleaver/parley-fork?rev=909eb3bf8ab37247a6ad79df816bd7a2f2f7502b#909eb3bf8ab37247a6ad79df816bd7a2f2f7502b"
+source = "git+https://github.com/joeleaver/parley-fork?rev=3f0748fb598fc40ed09a7447f960c22f992e41f9#3f0748fb598fc40ed09a7447f960c22f992e41f9"
 dependencies = [
  "bytemuck",
 ]
@@ -4523,7 +4523,7 @@ dependencies = [
 [[package]]
 name = "parley"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=909eb3bf8ab37247a6ad79df816bd7a2f2f7502b#909eb3bf8ab37247a6ad79df816bd7a2f2f7502b"
+source = "git+https://github.com/joeleaver/parley-fork?rev=3f0748fb598fc40ed09a7447f960c22f992e41f9#3f0748fb598fc40ed09a7447f960c22f992e41f9"
 dependencies = [
  "fontique",
  "hashbrown 0.17.1",
@@ -4536,7 +4536,7 @@ dependencies = [
 [[package]]
 name = "parley_data"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=909eb3bf8ab37247a6ad79df816bd7a2f2f7502b#909eb3bf8ab37247a6ad79df816bd7a2f2f7502b"
+source = "git+https://github.com/joeleaver/parley-fork?rev=3f0748fb598fc40ed09a7447f960c22f992e41f9#3f0748fb598fc40ed09a7447f960c22f992e41f9"
 dependencies = [
  "icu_collections",
  "icu_properties",
@@ -4545,12 +4545,12 @@ dependencies = [
 [[package]]
 name = "parley_emoji"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=909eb3bf8ab37247a6ad79df816bd7a2f2f7502b#909eb3bf8ab37247a6ad79df816bd7a2f2f7502b"
+source = "git+https://github.com/joeleaver/parley-fork?rev=3f0748fb598fc40ed09a7447f960c22f992e41f9#3f0748fb598fc40ed09a7447f960c22f992e41f9"
 
 [[package]]
 name = "parley_engine"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/parley-fork?rev=909eb3bf8ab37247a6ad79df816bd7a2f2f7502b#909eb3bf8ab37247a6ad79df816bd7a2f2f7502b"
+source = "git+https://github.com/joeleaver/parley-fork?rev=3f0748fb598fc40ed09a7447f960c22f992e41f9#3f0748fb598fc40ed09a7447f960c22f992e41f9"
 dependencies = [
  "fontique",
  "harfrust",
@@ -7365,7 +7365,7 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.14.0"
-source = "git+https://github.com/joeleaver/taffy-fork?rev=c1b43f9a8967a12e37982875baf327d675ed133b#c1b43f9a8967a12e37982875baf327d675ed133b"
+source = "git+https://github.com/joeleaver/taffy-fork?rev=0ff38d82a41146194cca6e6f8fcef555a59a36b4#0ff38d82a41146194cca6e6f8fcef555a59a36b4"
 dependencies = [
  "arrayvec",
  "serde",
@@ -8099,7 +8099,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vello"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
+source = "git+https://github.com/joeleaver/vello-fork?rev=433e3e6e5a325e05bebcfe0e4b12cda07216b205#433e3e6e5a325e05bebcfe0e4b12cda07216b205"
 dependencies = [
  "bytemuck",
  "futures-intrusive",
@@ -8119,7 +8119,7 @@ dependencies = [
 [[package]]
 name = "vello_encoding"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
+source = "git+https://github.com/joeleaver/vello-fork?rev=433e3e6e5a325e05bebcfe0e4b12cda07216b205#433e3e6e5a325e05bebcfe0e4b12cda07216b205"
 dependencies = [
  "bytemuck",
  "guillotiere",
@@ -8131,7 +8131,7 @@ dependencies = [
 [[package]]
 name = "vello_shaders"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
+source = "git+https://github.com/joeleaver/vello-fork?rev=433e3e6e5a325e05bebcfe0e4b12cda07216b205#433e3e6e5a325e05bebcfe0e4b12cda07216b205"
 dependencies = [
  "bytemuck",
  "log",

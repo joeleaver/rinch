@@ -2919,8 +2919,9 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`867255c7769bec6c43cf4c8eda177edada43cb94`, the merge of joeleaver/vello-fork#15's
-glyph sources (#3148) into branch `rinch-patch` at `b800513d`: joeleaver/vello-fork#11's
+(`433e3e6e5a325e05bebcfe0e4b12cda07216b205`, the head of joeleaver/vello-fork#16,
+the atlas keeping no image, on top of the merge of #15's glyph sources (#3148) into
+branch `rinch-patch` at `867255c7`, itself over `b800513d`: joeleaver/vello-fork#11's
 bilinear taps (#2528) merged with #13's bump reports and #14, over #10, #9 and #8):
 the vello `v0.11.0` tag plus the image atlas below, **Bump buffers**, the **Blend
 stack**, **Tinted alpha-mask images**, **Subpixel (LCD) mask images**, **Shaders
@@ -2941,7 +2942,7 @@ fork's branch never changes rinch; moving it is a commit here.
 
 Vello 0.9 made the image atlas persistent: an image stays resident across
 renders, keyed on its blob's id, and is uploaded again only when new or marked
-dirty. Two parts of that broke rinch, and neither has a cheap rinch-side fix:
+dirty. Three parts of that broke rinch, and none has a cheap rinch-side fix:
 
 1. **A render of a scene with no late-bound resources wiped the atlas.**
    `Resolver::resolve` returned `Images::default()` (size 0) for a scene with
@@ -2957,6 +2958,22 @@ dirty. Two parts of that broke rinch, and neither has a cheap rinch-side fix:
    paint, live frames, and a resized `RenderSurface`'s old texture beside its
    new one (#1861 item 2) went undrawn. The patch sets it to 0: when an image
    does not fit, any image the current render does not draw gives up its space.
+3. **The atlas kept every image it drew alive** (joeleaver/vello-fork#16). A
+   resident entry held the image's `ImageData`, so its pixel buffer, for as
+   long as the image stayed resident (it leaves only when a new image does not
+   fit, so up to the 8192x8192 atlas, about 256 MiB of pixels per renderer),
+   to repack the atlas from when it grew; and the upload and pending lists
+   held the last uploads until the next render that had images. A picture
+   rinch's image cache dropped, or a `RenderSurface` frame after unmount,
+   stayed in memory until then or until the renderer was dropped (a frame's
+   buffer was still held three times after unmount and another render). The
+   patch keeps a blob id and a place per entry; an upload, new or marked
+   dirty, takes the pixels from the image the scene draws (the same bytes: a
+   `Blob` is immutable and its id never reused); a grown atlas starts empty,
+   since its new texture is empty and every image was uploaded again anyway
+   (the current scene's at once, any other when next drawn); and the resolver
+   drops its pending images after each resolve and its uploads when the
+   renderer has recorded them (`Resolver::release_uploads`).
 
 **Why 0 is safe.** A render's atlas writes are `Queue::write_texture` for CPU
 images and `copy_texture_to_texture` for override textures, recorded in that
@@ -2976,12 +2993,23 @@ it created a new atlas texture every render.)
 Pins: `compositor::gpu_alpha_tests::gpu_alpha_vello_image_survives_a_solid_only_render`
 (1), `gpu_alpha_vello_repaints_keep_every_large_image` and
 `render_surface::compositor_routing_tests::gpu_render_callback_atlas_share_holds_for_idle_surfaces`
-(2); each fails with stock `vello_encoding`. The fork carries two unit tests in
-`image_cache.rs`.
+(2); each fails with stock `vello_encoding`.
+`render_surface::frame_release_tests::gpu_an_unmounted_surface_frame_is_held_by_its_handle_alone`
+and `gpu_vello_keeps_no_image_it_drew` (3), on a real device with the renderer
+alive; each fails at the fork's `867255c7`. The fork carries unit tests in
+`image_cache.rs` and `resolve.rs`.
 
 rinch also hands Vello one blob per image (`DecodedImage::blob`, and
-`vello_painter::frame_blob` for a live frame's shared buffer), so an image
-repainted unchanged stays resident and is not uploaded again, and keeps a
+`paint::frame_blob::frame_blob` for a live frame's shared buffer), so an image
+repainted unchanged stays resident and is not uploaded again. Since the atlas
+keeps no blob, the id has to last between paints without anything holding the
+pixels for it: a picture's blob lives in its `DecodedImage`, and a frame's is
+the frame's own `Arc` (the `Arc<Vec<u8>>` becomes the blob's
+`Arc<dyn AsRef<[u8]>>`, one allocation), so the weak blob `frame_blob` keeps
+upgrades, same id, for as long as anything holds the buffer, the surface's
+`SurfaceBuffer` between paints, and keeps nothing alive itself. Its weak
+reference also makes `submit_frame`'s `Arc::get_mut` fail, so a new frame goes
+into a new buffer, a new id. rinch keeps a
 `RenderSurface` texture it draws into in place fresh with
 `mark_override_image_dirty` (`SurfaceImages::sync`).
 

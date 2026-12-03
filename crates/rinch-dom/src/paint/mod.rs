@@ -14,6 +14,7 @@ mod colr;
 mod contenteditable;
 pub mod damage;
 pub(crate) mod filter;
+mod frame_blob;
 #[cfg(feature = "glyph-atlas")]
 pub mod glyph_atlas;
 mod gradient;

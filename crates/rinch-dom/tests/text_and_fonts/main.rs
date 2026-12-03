@@ -36,6 +36,7 @@ mod half_pixel_glyph_blit_tests;
 mod inkless_chars_3148_tests;
 mod late_font_registration_text_remeasure_tests;
 mod missing_family_fallback_tests;
+mod parley_retained_bytes_tests;
 mod spelling_marks_tests;
 mod stem_darkening_2286_tests;
 mod text_shadow_blur_tests;

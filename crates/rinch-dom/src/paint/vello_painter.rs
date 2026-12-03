@@ -4,6 +4,7 @@ use peniko::kurbo::{Affine, Point, Vec2};
 use peniko::{Blob, Brush, Fill, FontData, ImageAlphaType, ImageData, ImageFormat};
 use vello::Scene;
 
+use super::frame_blob::frame_blob;
 use super::painter::{
     BlendMode, GlyphSynthesis, ImageSampling, PaintGlyph, PaintImage, PaintShape, Painter,
 };
@@ -830,37 +831,6 @@ pub(crate) fn centre_sampling(transform: Affine, brush: Affine) -> Affine {
         return brush;
     }
     transform.inverse() * Affine::translate((-0.5, -0.5)) * transform * brush
-}
-
-thread_local! {
-    /// Each live frame buffer's blob, by buffer address, held weakly: the
-    /// blob holds the buffer, so the address cannot be reused while the blob
-    /// lives, and a dead entry is skipped and pruned.
-    static FRAME_BLOBS: std::cell::RefCell<std::collections::HashMap<usize, peniko::WeakBlob<u8>>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-/// The blob for a live frame buffer: the same one while any holder (a scene,
-/// Vello's atlas) keeps it, so a frame repainted unchanged keeps one Vello
-/// image and is not uploaded again; a new frame (a new buffer) is a new
-/// image. Shares the buffer, copies nothing (#1955).
-pub(crate) fn frame_blob(frame: &std::sync::Arc<Vec<u8>>) -> Blob<u8> {
-    let key = std::sync::Arc::as_ptr(frame) as usize;
-    FRAME_BLOBS.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if let Some(blob) = cache.get(&key).and_then(|weak| weak.upgrade())
-            && std::ptr::eq(blob.data().as_ptr(), frame.as_ptr())
-            && blob.len() == frame.len()
-        {
-            return blob;
-        }
-        if cache.len() >= 64 {
-            cache.retain(|_, weak| weak.upgrade().is_some());
-        }
-        let blob = Blob::new(frame.clone());
-        cache.insert(key, blob.downgrade());
-        blob
-    })
 }
 
 /// The most, in device px, a curve `VelloPainter` hands Vello strays from the
