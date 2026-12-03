@@ -441,7 +441,7 @@ fn evictable(tree: &NodeTree, root: RawNodeId, inline: &InlineLayout) -> bool {
 /// reach for their padding and border (`paint::text::inline_box_reach`), and
 /// the ink of an outline round them, for which an evicted root answers a
 /// rect holding every fragment, from the line metrics
-/// (`paint::text::inline_outline_fragments`). What those walks find in the
+/// (`paint::text::outlines::inline_outline_fragments`). What those walks find in the
 /// glyphs is kept out:
 ///
 /// - inline boxes: atomic inlines, the edge boxes an element's horizontal

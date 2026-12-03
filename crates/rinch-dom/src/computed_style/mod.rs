@@ -471,7 +471,7 @@ pub struct ComputedStyle {
     /// 6px above.
     ///
     /// **parley's `underline_offset` is the same quantity with the opposite
-    /// sign** — baseline-*up*, since `paint/text.rs` draws the line at
+    /// sign** — baseline-*up*, since `paint/text/draw.rs` draws the line at
     /// `gy - offset`. So the two `ifc.rs` consumers negate on the way out, and
     /// that sign is the entire conversion: both spellings replace the font
     /// metric, so nothing per-font is involved. The fixtures in

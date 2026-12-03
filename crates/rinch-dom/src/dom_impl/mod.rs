@@ -1317,7 +1317,7 @@ impl RinchDocument {
     /// does not re-measure (#679). A tick writes `computed_style` with no
     /// cascade, and a frame of a colour or an inline background needs no new
     /// layout: paint reads both from the style as it is
-    /// (`paint::text::LiveColours`, `ifc::inline_background_span`). What paint
+    /// (`paint::text::live_colours::LiveColours`, `ifc::inline_background_span`). What paint
     /// cannot do is:
     ///
     /// - **Draw a background the layout has no span for.** One is recorded
