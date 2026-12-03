@@ -223,8 +223,9 @@ struct Run {
     /// as the same blob while anything holds it, so a layout made after every
     /// earlier layout of this face was dropped (a view torn down and built
     /// again) still finds these masks. Without it the file came back under a
-    /// new id and the run was rasterised again from nothing.
-    _font: Blob<u8>,
+    /// new id and the run was rasterised again from nothing. Bytes an app
+    /// owns are released with the app ([`forget_thread_font_bytes`]).
+    font: Blob<u8>,
     /// Keyed by `glyph_id << 2 | bucket`. Fx-hashed: a lookup a glyph a frame
     /// is on the hottest draw path.
     glyphs: rustc_hash::FxHashMap<u32, Entry>,
@@ -470,7 +471,7 @@ impl GlyphAtlas {
                 colr: super::colr::face_has_colr(spec.font.data.as_ref(), spec.font.index),
                 foreground: spec.foreground,
             },
-            _font: spec.font.data.clone(),
+            font: spec.font.data.clone(),
             glyphs: Default::default(),
             outlines: Default::default(),
             outline_bytes: 0,
@@ -649,6 +650,22 @@ pub type SharedAtlas = std::rc::Rc<std::cell::RefCell<GlyphAtlas>>;
 /// This thread's atlas, which every painter made on the thread draws from.
 pub fn thread_atlas() -> SharedAtlas {
     THREAD_ATLAS.with(|a| a.clone())
+}
+
+/// Drop this thread's atlas's runs drawn in the font file at `bytes`
+/// ([`GlyphAtlas::forget_font_bytes`]): the owner of in-memory font bytes is
+/// going away (`rinch_dom::fonts::release_font_bytes`).
+///
+/// Does nothing while the thread's locals are being torn down (the atlas is
+/// gone with them) or while the atlas is borrowed: only a paint in progress
+/// borrows it, and that paint drew with the bytes, so nothing owning them is
+/// being dropped under it.
+pub fn forget_thread_font_bytes(bytes: &[u8]) {
+    let _ = THREAD_ATLAS.try_with(|atlas| {
+        if let Ok(mut atlas) = atlas.try_borrow_mut() {
+            atlas.forget_font_bytes(bytes);
+        }
+    });
 }
 
 fn key(id: u32, bucket: u8) -> u32 {

@@ -127,3 +127,20 @@ pub fn rebuild_font_context(font_cx: &mut parley::FontContext) {
     STACK_CACHE.with(|cache| cache.borrow_mut().clear());
     SYSTEM_MATCH_CACHE.with(|cache| cache.borrow_mut().clear());
 }
+
+/// Release every hold rinch-dom's process- and thread-wide caches keep on the
+/// font file at `bytes`, for the owner of in-memory font bytes going away (an
+/// app dropped with the faces it registered, #2101).
+///
+/// The glyph atlas is the one such hold: each of its runs keeps its font file
+/// so the shared source cache hands a system font back under the same id
+/// (see `new_font_context`'s shared source cache). An app's own bytes never reload, so for them
+/// that hold buys nothing and would keep them alive past the app. Font
+/// contexts are not touched: the owner drops its own. Call it on the thread
+/// that painted the text (the thread's atlas is the one released).
+pub fn release_font_bytes(bytes: &[u8]) {
+    #[cfg(feature = "glyph-atlas")]
+    crate::paint::glyph_atlas::forget_thread_font_bytes(bytes);
+    #[cfg(not(feature = "glyph-atlas"))]
+    let _ = bytes;
+}

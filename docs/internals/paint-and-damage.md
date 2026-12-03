@@ -1392,6 +1392,12 @@ in the `embed` build without it). Stage 2 of the text-antialiasing plan in
   mode (`fonts::shared_source_cache`), which hands a file back as the blob it
   already loaded while anything holds it, and each run holds its font's blob,
   so the face keeps its id for as long as the atlas has masks for it.
+  That hold must not keep an app's own bytes alive past the app (#2101): the
+  thread's atlas outlives any one app, so when an app's font list is dropped
+  (`font::registry::AppFontList`) each owned face goes through
+  `rinch_dom::fonts::release_font_bytes`, which drops the runs drawn in those
+  bytes (`GlyphAtlas::forget_font_bytes`, matched by address, since every font
+  context wraps them in a blob of its own). `'static` faces keep their masks.
 - **Transforms.** `atlas_scale` admits a transform with no rotation or skew and
   the same positive scale on both axes: the glyph is rasterised at `font_size ×
   scale` (so a HiDPI factor or a CSS `scale()` stays crisp) and its origin

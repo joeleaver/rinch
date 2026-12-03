@@ -125,3 +125,47 @@ fn a_run_holds_its_font_file_until_it_is_evicted() {
     assert!(atlas.is_empty(), "the run was evicted");
     assert!(weak.upgrade().is_none(), "and its blob let go");
 }
+
+/// Forgetting a font file's bytes drops every run drawn in them, under each
+/// blob that wraps them (an app's face is registered once per font context),
+/// and lets the bytes go; a run in other bytes, even an identical copy, stays
+/// (#2101: an app's owned faces must not outlive it in the thread's atlas).
+#[test]
+fn forgetting_font_bytes_drops_their_runs_under_every_blob() {
+    let owned: std::sync::Arc<[u8]> = INTER.into();
+    let blob =
+        |b: &std::sync::Arc<[u8]>| FontData::new(Blob::new(std::sync::Arc::new(b.clone())), 0);
+    let (one, two) = (blob(&owned), blob(&owned));
+    assert_ne!(one.data.id(), two.data.id(), "two blobs over the bytes");
+    let other = font(INTER);
+    let a = glyph_id(INTER, 'a');
+    let mut atlas = GlyphAtlas::default();
+    let mut stats = AtlasStats::default();
+    atlas.begin_frame();
+    for f in [&one, &two, &other] {
+        atlas.lookup(&spec(f, 13.0), &[(a, 0)], false, &mut stats, |_, _| {});
+    }
+    assert_eq!(atlas.run_keys().len(), 3);
+    let other_bytes = {
+        let mut alone = GlyphAtlas::default();
+        alone.begin_frame();
+        alone.lookup(&spec(&other, 13.0), &[(a, 0)], false, &mut stats, |_, _| {});
+        alone.bytes()
+    };
+    drop((one, two));
+    assert!(
+        std::sync::Arc::strong_count(&owned) > 1,
+        "the runs hold the bytes"
+    );
+
+    assert_eq!(atlas.forget_font_bytes(&owned), 2);
+    assert_eq!(std::sync::Arc::strong_count(&owned), 1, "and let them go");
+    assert_eq!(atlas.run_keys().len(), 1, "the copy's run stays");
+    assert_eq!(
+        atlas.bytes(),
+        other_bytes,
+        "the dropped runs' bytes are unaccounted"
+    );
+    assert_eq!(atlas.forget_font_bytes(&owned), 0, "nothing left to forget");
+    assert!(atlas.holds(&spec(&other, 13.0), a, 0));
+}

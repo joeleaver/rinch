@@ -141,4 +141,41 @@ impl GlyphAtlas {
             .collect();
         self.font_keys.retain(|k, _| live.contains(k));
     }
+
+    /// Drop every run drawn in the font file at `bytes` (the same bytes by
+    /// address and length, whichever blob wraps them: each font context
+    /// registers an app's face under a blob of its own), and with them the
+    /// atlas's hold on the file. Returns how many runs went.
+    ///
+    /// For in-memory bytes whose owner is going away, an app dropped with the
+    /// faces it registered (#2101): a run holds its font file
+    /// (`Run::font`), so without this the bytes would outlive
+    /// the app until eviction reached its runs. Unlike eviction it drops a run
+    /// a painter's frame drew: the painter that drew it is the owner's.
+    pub fn forget_font_bytes(&mut self, bytes: &[u8]) -> usize {
+        let same = |r: &super::Run| {
+            let data = r.font.data();
+            data.as_ptr() == bytes.as_ptr() && data.len() == bytes.len()
+        };
+        let before = self.runs.len();
+        let total = &mut self.bytes;
+        self.runs.retain(|r| {
+            let keep = !same(r);
+            if !keep {
+                *total -= r.bytes();
+            }
+            keep
+        });
+        let gone = before - self.runs.len();
+        if gone > 0 {
+            self.last = 0;
+            let live: std::collections::HashSet<(u64, u32)> = self
+                .runs
+                .iter()
+                .map(|r| (r.key.font_id, r.key.font_index))
+                .collect();
+            self.font_keys.retain(|k, _| live.contains(k));
+        }
+        gone
+    }
 }

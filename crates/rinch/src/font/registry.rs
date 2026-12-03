@@ -161,6 +161,14 @@ impl Drop for AppFontList {
         if had_fonts {
             self.registry.forget_context();
         }
+        // The glyph atlas holds the font file of every run it drew, for the
+        // life of the thread; owned bytes must not outlive the app (#2101).
+        // `'static` ones cannot leak, and another app on the thread may still
+        // be drawing them, so their masks stay. (Owned bytes another app on
+        // the thread also registered are drawn again there, once.)
+        for font in self.fonts.iter().filter(|f| !f.font.data.is_static()) {
+            rinch_dom::fonts::release_font_bytes(font.font.data.as_bytes());
+        }
     }
 }
 
