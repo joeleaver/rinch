@@ -3865,7 +3865,7 @@ impl TextView {
 /// from its new chars in the same transaction. But a peer that is not this projection
 /// (any Yjs client, or a projection built before the per-char resync) sends exactly
 /// that, and `a_stray_atom_attribute_from_a_peer_is_text_and_is_cleared_by_the_next_local_edit`
-/// in `tests/collab.rs` delivers one through `integrate_incremental`. Refusing it would
+/// in `tests/it/collab.rs` delivers one through `integrate_incremental`. Refusing it would
 /// turn "a peer typed just after a picture" into a poisoned session (issue #196) over a
 /// formatting artifact that carries no content at all.
 fn is_atom_char(spans: &[SpanMark], chars: &[char], i: usize) -> bool {

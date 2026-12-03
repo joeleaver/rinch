@@ -166,7 +166,7 @@ class Workspace:
         A package declares them in its `Cargo.toml`, per source file:
 
             [package.metadata.ci.reads]
-            "tests/data_attr_ratchet.rs" = ["crates/"]
+            "tests/it/data_attr_ratchet.rs" = ["crates/"]
 
         The values are repository-relative files or directories (a trailing
         `/` is optional). `audit` checks the declarations against the sources;

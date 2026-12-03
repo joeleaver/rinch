@@ -5,7 +5,7 @@
 //!
 //! # Why this exists
 //!
-//! The fuzz suites (`tests/fuzz.rs`) drive a swarm of peers from a fixed-seed PRNG, so
+//! The fuzz suites (`tests/it/fuzz.rs`) drive a swarm of peers from a fixed-seed PRNG, so
 //! the *edit script* is deterministic. The resulting document was not. yrs breaks a tie
 //! between two concurrent inserts at the same position by **client id**, and
 //! `Options::default()` calls `ClientID::random()` — so the converged document, and with

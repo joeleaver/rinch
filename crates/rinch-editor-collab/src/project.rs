@@ -21,7 +21,7 @@
 //! concurrent deletions reads as absent, so it is skipped by the diff and by the count
 //! gate alike. The top level finds its void containers only when a remote merge has
 //! left one (`CollabDoc::top_void`), so a keystroke in a document without one reads the
-//! block it changed and nothing else (`tests/projection_cost.rs`). A keystroke in a
+//! block it changed and nothing else (`tests/it/projection_cost.rs`). A keystroke in a
 //! cell of a top-level table reads and writes that cell's blocks, not the table
 //! (`CollabDoc::project_cell_edit`, #1241). Any node outside the supported scope (a task list, a ragged table) anywhere in
 //! `before` or `after` fails loud ([`CollabError::Unsupported`], design A22).
@@ -549,7 +549,7 @@ mod tests {
     //! next broadcast delta — holding a partial edit. Each test therefore asserts three
     //! things: the error is loud, the CRDT bytes are untouched, and the outbox holds no
     //! delta for a peer to receive. The model-side twin of these pins lives in
-    //! `tests/collab.rs` (`unsupported_change_does_not_partially_mutate`).
+    //! `tests/it/collab.rs` (`unsupported_change_does_not_partially_mutate`).
 
     use std::rc::Rc;
 
