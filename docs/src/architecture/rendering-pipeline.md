@@ -212,6 +212,16 @@ Mozilla's CSS engine (from Firefox) provides:
 - Media query handling
 - CSS custom properties
 
+rinch converts each element's Stylo style into a typed `ComputedStyle`, which
+layout and paint read. A node holds it as a `SharedComputedStyle` in
+`Node::computed_style`: nodes whose styles are equal share one allocation (the
+paragraphs of a page, the items of a list, every text node), so the field is
+read like a `ComputedStyle` (`node.computed_style.display`) and written through
+`node.computed_style.make_mut()`, which copies a shared style before changing
+it, or replaced with `node.computed_style = style.into()`.
+`RinchDocument::computed_style_sharing()` counts the nodes and the distinct
+styles they hold.
+
 ### Taffy
 
 A flexbox/grid layout engine that computes:
