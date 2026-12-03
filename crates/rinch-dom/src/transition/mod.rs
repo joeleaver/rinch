@@ -436,7 +436,7 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
             }
             let node = &mut tree.nodes[id];
             if node.computed_style.visibility != value {
-                node.computed_style.visibility = value;
+                node.computed_style.make_mut().visibility = value;
                 node.dirty.insert(DirtyFlags::PAINT);
                 tree.paint_dirty_nodes.push(id);
                 changed = true;
@@ -500,7 +500,7 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
             if transition.is_complete(current_time_ms) {
                 // Apply final value
                 apply_value_to_style(
-                    &mut tree.nodes[node_id].computed_style,
+                    tree.nodes[node_id].computed_style.make_mut(),
                     *prop,
                     &transition.to,
                 );
@@ -514,7 +514,7 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
                 if let AnimatableValue::Transform(t) = &transition.to
                     && t.functions.is_empty()
                 {
-                    tree.nodes[node_id].computed_style.transform =
+                    tree.nodes[node_id].computed_style.make_mut().transform =
                         crate::computed_style::TransformValue::default();
                 }
                 completed.push(*prop);
@@ -525,7 +525,11 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
             } else {
                 // Apply interpolated value
                 if let Some(value) = transition.value_at(current_time_ms) {
-                    apply_value_to_style(&mut tree.nodes[node_id].computed_style, *prop, &value);
+                    apply_value_to_style(
+                        tree.nodes[node_id].computed_style.make_mut(),
+                        *prop,
+                        &value,
+                    );
                     needs_paint = true;
                     if prop.affects_layout() {
                         needs_layout = true;

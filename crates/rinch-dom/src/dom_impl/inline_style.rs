@@ -366,7 +366,7 @@ impl RinchDocument {
     /// its children's, so the recompute repositions the node and reuses
     /// everything below it. Writing the position by hand is how #236 happened.
     pub(super) fn apply_inset_fast_path(&mut self, node_id: RawNodeId, insets: &InsetBatch) {
-        let computed = &mut self.tree.nodes[node_id].computed_style;
+        let computed = self.tree.nodes[node_id].computed_style.make_mut();
         let [left, top, right, bottom] = *insets;
         if let Some(v) = left {
             computed.left = v;

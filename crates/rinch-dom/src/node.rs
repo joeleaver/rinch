@@ -21,7 +21,7 @@ use style::Atom;
 use style::properties::PropertyDeclarationBlock;
 use style::shared_lock::{Locked, SharedRwLock};
 
-use crate::computed_style::ComputedStyle;
+use crate::computed_style::SharedComputedStyle;
 
 mod cold;
 
@@ -1982,9 +1982,13 @@ pub struct Node {
     /// The marker pass that last walked up through this node
     /// (`NodeTree::marker_walk_stamp`).
     pub(crate) marker_walk: u64,
-    /// Typed computed style derived from Stylo.
-    /// This is the primary source for layout and paint after Stylo migration.
-    pub computed_style: ComputedStyle,
+    /// Typed computed style derived from Stylo, the primary source for layout
+    /// and paint. **Shared** with every node whose style is equal and copied
+    /// on write ([`SharedComputedStyle`]): read it as a `ComputedStyle`
+    /// (`node.computed_style.display`), change it in place through
+    /// [`SharedComputedStyle::make_mut`], or assign a new one with
+    /// `node.computed_style = style.into()`.
+    pub computed_style: SharedComputedStyle,
     /// Parsed CSS transition specs for this node.
     pub transition_specs: Vec<TransitionSpec>,
     /// Parsed CSS animation specs for this node.
@@ -2493,7 +2497,7 @@ impl Node {
             is_generated_after: false,
             outside_marker: None,
             marker_walk: 0,
-            computed_style: ComputedStyle::default(),
+            computed_style: SharedComputedStyle::default(),
             transition_specs: Vec::new(),
             animation_specs: Vec::new(),
             has_been_styled: false,
@@ -2590,7 +2594,7 @@ impl Node {
             is_generated_after: false,
             outside_marker: None,
             marker_walk: 0,
-            computed_style: ComputedStyle::default(),
+            computed_style: SharedComputedStyle::default(),
             transition_specs: Vec::new(),
             animation_specs: Vec::new(),
             has_been_styled: false,
@@ -2686,7 +2690,7 @@ impl Node {
             is_generated_after: false,
             outside_marker: None,
             marker_walk: 0,
-            computed_style: ComputedStyle::default(),
+            computed_style: SharedComputedStyle::default(),
             transition_specs: Vec::new(),
             animation_specs: Vec::new(),
             has_been_styled: false,
@@ -2780,7 +2784,7 @@ impl Node {
             is_generated_after: false,
             outside_marker: None,
             marker_walk: 0,
-            computed_style: ComputedStyle::default(),
+            computed_style: SharedComputedStyle::default(),
             transition_specs: Vec::new(),
             animation_specs: Vec::new(),
             has_been_styled: false,

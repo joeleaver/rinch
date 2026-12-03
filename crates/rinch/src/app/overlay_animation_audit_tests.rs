@@ -102,7 +102,7 @@ fn snapshot(app: &RinchApp) -> HashMap<u64, ComputedStyle> {
     d.tree
         .nodes
         .iter()
-        .map(|(id, n)| (id, n.computed_style.clone()))
+        .map(|(id, n)| (id, rinch_dom::ComputedStyle::clone(&n.computed_style)))
         .collect()
 }
 

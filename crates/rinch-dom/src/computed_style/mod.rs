@@ -6,7 +6,9 @@
 //! This file is the struct, its fields and their documentation. The initial
 //! values are in `initial.rs`, an anonymous box's style in `anonymous.rs`,
 //! and what paint and layout ask of a style beyond its fields in
-//! `queries.rs`; the cascade's conversion from Stylo is `from_stylo/`.
+//! `queries.rs`; the cascade's conversion from Stylo is `from_stylo/`. A
+//! node holds its style as a [`SharedComputedStyle`] (`shared.rs`), shared
+//! with the nodes whose style is equal and copied on write.
 
 mod anonymous;
 mod from_stylo;
@@ -15,6 +17,7 @@ mod queries;
 pub(crate) use from_stylo::{
     font_family_from_stylo as font_family_css, font_style_from_stylo as font_style_css,
 };
+mod shared;
 pub(crate) mod taffy_conversion;
 mod text_layout;
 pub mod values;
@@ -22,6 +25,7 @@ pub mod values;
 pub(crate) use from_stylo::color::{
     absolute_from_peniko, color_from_computed, color_from_specified, color_from_stylo,
 };
+pub use shared::SharedComputedStyle;
 pub use values::*;
 
 use serde::Serialize;
@@ -56,7 +60,7 @@ pub enum WebkitBoxAlign {
 }
 
 /// Pre-parsed CSS properties for efficient layout and paint.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ComputedStyle {
     // Display/position
     pub display: DisplayValue,
