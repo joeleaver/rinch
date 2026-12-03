@@ -894,6 +894,35 @@ mutation shape in 17 contexts, plus a lockstep randomized differential, each
 comparing the scoped pass with the whole-document pass on the same history and
 both with a fresh layout; its module doc lists what it found.
 
+**Text inside an IFC has no Taffy node** (`crates/rinch-dom/src/text_leaf.rs`,
+module doc). Taffy never lays out text an inline formatting context holds (the
+root is measured as a whole), so such a text node's `taffy_id` is `None`, like
+a comment's. A text node is born without one (`create_text`,
+`set_text_content`'s replacement); the structural pass, before
+`sync_display_contents`, gives a `NodeContext::Text` leaf to each connected
+text node in its scope that `text_leaf::may_be_taffy_box` says Taffy may lay
+out (a flex or grid item's own text, hidden text, and text inside or after a
+`display: contents` wrapper that holds an in-flow block), attached where an
+append would have put it, so the rest of the pass sees the tree it saw when
+every text node had a leaf. The predicate walks up through non-atomic inline
+elements and through wrappers that hold only inline content (rsx's `if`,
+`match` and `for` wrappers inside a paragraph), working out whether a wrapper
+holds a block from the DOM itself (`ContentsScan`), since
+`contributes_in_flow_block` is the previous pass's until the pass recomputes
+it. Text inside or after a block-holding wrapper in a block container is
+still given a leaf that the anonymous block boxes then claim, so it is made
+and freed once per structural pass over it: the one shape that pays. Where `mark_inline_descendants` used to
+**detach** a text node it claims, it now **releases** its leaf
+(`release_text_leaf`: `taffy.remove`, `taffy_map`, `cached_text_parley`). So the
+predicate only decides how often a leaf is made and freed again (counters
+`text_leaves_made` / `text_leaves_freed`); a wrong "no box" would lose the
+text, and the tree check's **F** (`text without a box`) catches it, while
+**G** (`IFC text holds a leaf`) holds the saving. `read_layout_results` reads a
+leafless text node as the zero Taffy layout its detached, never-computed leaf
+used to answer, then adjusts it as before (a root's direct text spans the
+root's lines). On the memory probe's text page this is 3,003 Taffy nodes
+where there were 6,003 (`tests/ifc_text_taffy_leaves_tests.rs`).
+
 **A `display: contents` splice that comes out the same is left alone**
 (#2136, `sync_display_contents`). A scoped structural pass reaches every
 wrapper in its containers' regions, and a grid built by a keyed `for` holds a

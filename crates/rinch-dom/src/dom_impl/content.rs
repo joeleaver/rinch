@@ -3,11 +3,9 @@
 
 use rinch_core::dom::{DomContent, NodeId};
 
-use peniko::color::{AlphaColor, Srgb};
-
 use crate::ifc_scope::IfcSeed;
 use crate::node::RawNodeId;
-use crate::node::{DirtyFlags, Node, NodeContext, NodeKind, TextMeasure};
+use crate::node::{DirtyFlags, Node, NodeContext, NodeKind};
 
 use super::{RinchDocument, parse_inline_style};
 
@@ -177,48 +175,10 @@ impl DomContent for RinchDocument {
                 let text_id = self.tree.nodes.vacant_key();
                 let mut text_node = Node::text(text_id, text, self.tree.guard.clone());
                 text_node.parent = Some(n);
-                let context = NodeContext::Text(TextMeasure {
-                    content: text.to_string(),
-                    font_size: 16.0,
-                    font_weight: 400.0,
-                    font_family: String::new(),
-                    line_height_css: String::new(),
-                    node_id: text_id,
-                    color: AlphaColor::<Srgb>::from_rgba8(0, 0, 0, 255),
-                    no_wrap: false,
-                    white_space: crate::computed_style::WhiteSpaceValue::Normal,
-                    letter_spacing: 0.0,
-                    word_spacing: 0.0,
-                    overflow_wrap: crate::computed_style::OverflowWrapValue::default(),
-                    word_break: crate::computed_style::WordBreakValue::default(),
-                    line_break: crate::computed_style::LineBreakValue::default(),
-                    hyphens_none: false,
-                    base_direction: parley::BaseDirection::Ltr,
-                    text_indent: crate::computed_style::TextIndentValue::default(),
-                    text_overflow: crate::computed_style::TextOverflowValue::default(),
-                    parent_overflow_hidden: false,
-                });
-                let taffy_id = self
-                    .tree
-                    .taffy
-                    .new_leaf_with_context(taffy::Style::default(), context)
-                    .unwrap();
-                text_node.taffy_id = Some(taffy_id);
-                self.tree.taffy_map.insert(taffy_id, text_id);
+                // No Taffy node: the structural pass the seed below runs
+                // gives it a leaf only if Taffy may lay it out (`text_leaf.rs`).
                 self.tree.nodes.insert(text_node);
-                // Between the generated boxes, at `lo`.
-                let len = self.tree.nodes[n].children.len();
                 self.tree.nodes[n].children.insert(lo, text_id);
-                // Add to taffy parent
-                if let Some(parent_taffy) = self.tree.nodes[n].taffy_id {
-                    if lo == len {
-                        self.taffy_add_child_checked(parent_taffy, taffy_id);
-                    } else {
-                        let taffy_idx = self.compute_taffy_child_index(n, lo);
-                        self.attach_taffy_child_at(parent_taffy, taffy_idx, taffy_id, n, text_id);
-                    }
-                }
-                // Structural change (children replaced).
                 self.tree.seed_ifc(n, IfcSeed::Children);
             }
         }

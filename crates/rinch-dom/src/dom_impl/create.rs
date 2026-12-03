@@ -3,9 +3,7 @@
 
 use rinch_core::dom::NodeId;
 
-use peniko::color::{AlphaColor, Srgb};
-
-use crate::node::{DisplayMode, Node, NodeContext, TextMeasure};
+use crate::node::{DisplayMode, Node, NodeContext};
 
 use super::RinchDocument;
 
@@ -94,39 +92,13 @@ impl RinchDocument {
         NodeId(id)
     }
 
-    /// [`DomTree::create_text`](rinch_core::dom::DomTree::create_text): a new, detached text node with its measured
-    /// Taffy leaf, styled from its parent before layout.
+    /// [`DomTree::create_text`](rinch_core::dom::DomTree::create_text): a new, detached text node.
+    /// It has no Taffy node: the next structural pass gives it a leaf only if
+    /// Taffy may lay it out (a flex or grid item's text), and text inside an
+    /// inline formatting context never gets one (`text_leaf.rs`).
     pub(super) fn build_text(&mut self, text: &str) -> NodeId {
         let id = self.tree.nodes.vacant_key();
-        let mut node = Node::text(id, text, self.tree.guard.clone());
-        let context = NodeContext::Text(TextMeasure {
-            content: text.to_string(),
-            font_size: 16.0, // default, will be updated from parent before layout
-            font_weight: 400.0,
-            font_family: String::new(),
-            line_height_css: String::new(),
-            node_id: id,
-            color: AlphaColor::<Srgb>::from_rgba8(0, 0, 0, 255), // default black, updated from parent
-            no_wrap: false,                                      // default, updated from parent
-            letter_spacing: 0.0,                                 // default, updated from parent
-            word_spacing: 0.0,                                   // default, updated from parent
-            white_space: crate::computed_style::WhiteSpaceValue::Normal,
-            overflow_wrap: crate::computed_style::OverflowWrapValue::default(),
-            word_break: crate::computed_style::WordBreakValue::default(),
-            line_break: crate::computed_style::LineBreakValue::default(),
-            hyphens_none: false,
-            base_direction: parley::BaseDirection::Ltr,
-            text_indent: crate::computed_style::TextIndentValue::default(),
-            text_overflow: crate::computed_style::TextOverflowValue::default(),
-            parent_overflow_hidden: false,
-        });
-        let taffy_id = self
-            .tree
-            .taffy
-            .new_leaf_with_context(taffy::Style::default(), context)
-            .unwrap();
-        node.taffy_id = Some(taffy_id);
-        self.tree.taffy_map.insert(taffy_id, id);
+        let node = Node::text(id, text, self.tree.guard.clone());
         self.tree.nodes.insert(node);
         NodeId(id)
     }
