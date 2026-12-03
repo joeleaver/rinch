@@ -213,6 +213,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             for (path, src) in files {
                 let path = root.join(path);
+                // ci-reads: not a read (the scratch tree under the temp dir, not the package's).
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(path, src).unwrap();
             }
