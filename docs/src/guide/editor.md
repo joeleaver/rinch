@@ -257,14 +257,14 @@ picture, and a concurrent change of the old one is dropped;
 so does cutting and pasting a picture, undoing its delete, or dragging it after an
 in-editor copy of it. Chosen by Joe (2026-10-09): a wrong attribution is worse than a
 lost one — app data keyed to a picture would show on the wrong picture
-(`rinch-editor-collab/tests/image_attrs.rs`, `atom_attr_merge.rs`,
+(`rinch-editor-collab/tests/it/image_attrs.rs`, `atom_attr_merge.rs`,
 `atom_identity_differential.rs`).
 
 **`embed`** is a selectable block-level leaf atom with no attrs of its own and the
 app's `data-*` attributes (the same reserved names, bounds and paste rule as an
 image's): a block an app draws itself, which the document stores only as the atom and
 those attributes. Commands, arrows and selection treat it exactly as a
-`horizontal_rule` (`tests/embed_node.rs` runs the two side by side). It has no HTML
+`horizontal_rule` (`tests/it/embed_node.rs` runs the two side by side). It has no HTML
 tag: a block leaf whose spec has no `parse_html_tags` — `embed`, or an app schema's
 own — is written as `<div data-pm-type="NAME" data-…></div>` and read back from a
 `<div>` carrying that marker (a `<div>` without it is a container as before; the
@@ -275,7 +275,7 @@ reader ignores what is inside; see
 [the guide](contenteditable.md#embeds-blocks-an-app-draws)). Markdown writes the bare
 element as an HTML block. Collaboration projects it as a leaf block atom (empty text)
 whose attrs merge per key, like any block's
-(`rinch-editor-collab/tests/embed.rs`).
+(`rinch-editor-collab/tests/it/embed.rs`).
 
 **Node views.** An app draws a component in place of a leaf node with
 `EditorHandle::register_node_view` ([the guide](contenteditable.md#node-views-your-component-in-the-document)).
@@ -404,10 +404,10 @@ tag ends it however many unclosed elements are inside. The reader (`serialize/ht
   element between them it is once a level, as before. Neighbouring text with the same
   marks is one text node, and a mark of a type replaces an outer mark of that type.
 
-`tests/html_reader_total_1397.rs` is the property test: a tag-soup generator that
+`tests/it/html_reader_total_1397.rs` is the property test: a tag-soup generator that
 knows what a browser shows, checked for text conservation, validity and reading back
 the same, plus a step-count pin that reading is linear;
-`tests/html_reader_clipboard_samples.rs` holds what Word, Excel, Sheets, Docs, Notion,
+`tests/it/html_reader_clipboard_samples.rs` holds what Word, Excel, Sheets, Docs, Notion,
 GitHub, VS Code, Apple Notes and Mail, Slack and Gmail write.
 
 The HTML import reads its three integer attributes as Chrome 153 does (#1164):
@@ -567,7 +567,7 @@ editor a pasted task list stalls outbound like any other (A22).
 **What round-trips.** A document of the starter kit's marks and nodes written with
 `doc_to_markdown` reads back with `doc_from_markdown_strict` as the same document, and
 writing it again changes nothing — except for the losses below.
-`tests/markdown_round_trip_fuzz.rs` holds the writer to that over seeded random
+`tests/it/markdown_round_trip_fuzz.rs` holds the writer to that over seeded random
 documents. Text is escaped so it reads back as text: Markdown punctuation, a block
 marker at a line's start, `<` (a tag or an autolink), an entity-shaped `&`, a trailing
 `#` run in a heading, and a line break inside text (written `&#10;`).
@@ -730,7 +730,7 @@ expression (`ContentMatch::start` / `advance` / `accepts_end`) and steps it once
 node placed, so a paste costs in proportion to its size
 (`a_fit_is_linear_in_what_it_places` counts the steps at n and 2n).
 
-`tests/replace_range_fuzz.rs` pastes random slices over random ranges of random
+`tests/it/replace_range_fuzz.rs` pastes random slices over random ranges of random
 documents: no panic, no invalid document, every step undoes exactly, and the content
 the HTML reader makes of the fuzz's markup (every starter-kit block, nested) always
 fits at a caret or a selection inside one textblock.
@@ -751,7 +751,7 @@ with an empty paragraph (#1945). Still refused: a range that
 holds only the boundary between two textblocks that cannot join (the end of a code
 block and the start of marked text), and `insertHardBreak` or an image insert over a
 selection whose ends are at different depths (#1460). A selected list item is emptied,
-not removed (#1460). `tests/review_1422.rs` checks every range of random nested
+not removed (#1460). `tests/it/review_1422.rs` checks every range of random nested
 documents against those rules.
 
 `Step::apply` is where **schema enforcement** lives: a `ReplaceStep` whose slice

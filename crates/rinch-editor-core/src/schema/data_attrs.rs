@@ -82,7 +82,7 @@
 //!   caret state, …). A reserved name pasted in from HTML is markup rinch
 //!   wrote, never an app's, and stamping one on a host element would change
 //!   what rinch does with it (a pasted `data-tcm-item` made a press on the
-//!   picture run a text-menu item). `tests/data_attr_ratchet.rs` scans every
+//!   picture run a text-menu item). `tests/it/data_attr_ratchet.rs` scans every
 //!   crate's sources for `"data-…"` literals and fails on one that is neither
 //!   reserved nor on its list of names that are safe to carry.
 //!

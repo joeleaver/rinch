@@ -301,7 +301,7 @@ there is a JS call. Measured: +9.8% instructions on a 1000-row hide (`shell::bra
 `rinch-bench`). Pins: `reinsertion_tests` (the `*_nested_*`, `*_later_*`,
 `virtual_list_*`, `a_late_child_*`, `depth_three_*` and table-growth fixtures),
 `render_scope::ancestry_tests`, `rinch-core/tests/raw_minted_nodes_732.rs`,
-`rinch-editor-view/tests/editor_in_branch_732.rs`,
+`rinch-editor-view/tests/it/editor_in_branch_732.rs`,
 `rinch-components/tests/list_in_branch_732.rs`,
 `rinch-web/tests/{reinsertion,branch_reclaim_732,editor_in_branch_732}.rs`,
 `rinch/tests/embed_drop_minting_732.rs`.

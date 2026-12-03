@@ -131,7 +131,7 @@ jobs:
           # Retarget or drop those examples and the pins go dead silently, so name the
           # combinations here rather than inheriting them by luck.
           #
-          # One set was genuinely dead: rinch-editor-core/tests/serialize.rs is
+          # One set was genuinely dead: rinch-editor-core/tests/it/serialize.rs is
           # cfg(all(serde, markdown)) and NOTHING in the workspace enables `markdown`,
           # so its 13 tests — the round-trip surface this step was added for in #123 —
           # ran nowhere at all. `--features serde` alone was never enough.

@@ -55,4 +55,4 @@ serde_json = "1"
 # the job when a source reads outside the package without an entry here.
 [package.metadata.ci.reads]
 # The ratchet scans every crate's sources for `data-…` attributes.
-"tests/data_attr_ratchet.rs" = ["crates/"]
+"tests/it/data_attr_ratchet.rs" = ["crates/"]

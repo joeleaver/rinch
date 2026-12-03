@@ -161,7 +161,7 @@ repository-relative paths (a directory ends in `/`):
 
 ```toml
 [package.metadata.ci.reads]
-"tests/data_attr_ratchet.rs" = ["crates/"]
+"tests/it/data_attr_ratchet.rs" = ["crates/"]
 "tests/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
 ```
 
