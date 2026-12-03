@@ -464,12 +464,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`c1b43f9a8967a12e37982875baf327d675ed133b`, branch `rinch-patch`, with fork PRs joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): fifty-two commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`0ff38d82a41146194cca6e6f8fcef555a59a36b4`, the head of fork PR joeleaver/taffy-fork#27 (item 34) on branch `rinch-patch`, with fork PRs joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): fifty-four commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the fifty-two commits onto the new tag. All are upstream
+and a Taffy bump rebases the fifty-four commits onto the new tag. All are upstream
 candidates.
 
 1. **`TaffyTree::compute_layout_with_block_measure`.** Taffy's block algorithm
@@ -1013,11 +1013,51 @@ candidates.
    before the grid (it was row 2). Pins: the fork's `named.rs` unit tests and
    `tests/named_lines_before_grid.rs`, and `crates/rinch-dom/tests/block_flex_and_grid/grid_named_lines_2704_tests.rs` (`c07`, `c09`, `c25`, `k01`–`k11`).
 
+34. **A node costs 344 bytes in the tree, not 1,432** (fork PR #27; commits `65b434e9` and
+   `0ff38d82`). Taffy's node slotmap was 12.0 MiB of the text page's 134 MiB heap and 24.0 MiB
+   of the 4000-block editor's 111.5 (`examples/mem-probe`, dhat): every node's slot held a
+   592-byte `Style` and a 648-byte `Cache` inline, and the slotmap grows by doubling (the editor's
+   10,407 nodes sit in 16,384 slots). Two changes, neither moving a layout nor a public type:
+   - **The measure cache's sixteen entries grow as they are filled.** They were a
+     `[Option<CacheEntry<Size<f32>>>; 16]`, 512 bytes in every node; they are a `Vec` now (an
+     `ArrayVec` without an allocator), and `CacheKey` is 4-byte aligned (20 bytes, was 24).
+     Entries are filled only at the clock cursor, which walks the slots in order from the first,
+     and only `clear()` empties one, so until all sixteen are full the filled ones are exactly the
+     first `len`: a push fills the slot the array did, and every hit, miss and eviction is the
+     array's (item 6's eviction is unchanged; `measure_entries_answer_as_the_fixed_array_did`
+     runs both through 20,000 random measures, lookups and clears, slot for slot). `clear()` keeps
+     the allocation. Measured, almost nothing is kept: 34 KB of entries at the end of the editor
+     scene, because rinch's blocks and IFC roots are laid out, not measured by size. `Cache` is
+     144 bytes (was 648).
+   - **A node holds its style boxed, and the default style not at all** (`StoredStyle`,
+     `src/tree/stored_style.rs`). `None` is `Style::DEFAULT`, read from the tree's one copy (a
+     `static` cannot hold a `Style`: it is not `Sync`, as a length can point at a calc value);
+     otherwise a `Box`, which `set_style` overwrites in place, so a restyle does not allocate.
+     rinch gives every **text node** a Taffy leaf with the default style, detached from Taffy's
+     tree when it is an IFC member (as they all are on the text page and in the editor): 3,000 of
+     the text page's 6,004 Taffy nodes and 5,121 of the editor's 10,407, which now hold 8 bytes
+     of style each. Elements pay a box (608 bytes with its header) beside the slot, outside the
+     slotmap's doubling.
+
+   `size_of::<NodeData>()` with rinch's features is 344 (pinned by the fork's
+   `a_node_is_small_until_it_holds_a_style_or_measurements`, and `Cache`'s 144 by
+   `the_cache_holds_its_measure_entries_out_of_line`). Measured with the probe (release,
+   software renderer, end of the scene): text heap 133.6 → 126.2 MiB, Taffy's share 12.0 →
+   4.7 (slotmaps 3.0, boxed styles 1.7); editor heap 110.3 → 95.3 MiB, Taffy's share 24.0 → 9.0
+   (slotmaps 6.0, boxed styles 3.0). Left: the two `Layout`s (92 bytes each) in every slot, the
+   slotmap's doubling, and the node contexts (`NodeContext` is 144 bytes in Taffy's
+   `SparseSecondaryMap`: dhat puts 1.3 MiB on the text page and 2.5 in the editor at its main
+   insertion site, `ifc.rs`'s `setup_inline_formatting_contexts`; a text node's `TextMeasure`
+   (`build_text`) also keeps a copy of its text).
+   Rinch's own way out of most of the rest would be no Taffy node at all for an IFC member,
+   which nothing lays out; its Taffy node is today its identity in `taffy_map` and the holder of
+   its context, so that is a larger change than this one.
+
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
 and 9, (6,286 tests) with 10, (6,021 generated tests, 6,293 in all) with 12, (6,298 in all)
 with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 generated, plus
-`tests/fit_content_flex.rs`) with 18, (6,345 in all) with 19, (6,348 in all) with 20, with 21 and with 22, and with 23 (eight generated expectations updated, item 23; 6,349 in all), with 24 (6,021 generated), with 26 (6,021 generated), with 28 (6,021 generated, 6,357 in all), with 29 (6,021 generated, 31 in `tests/fit_content_flex.rs`), with 30 (6,363 in all), with 31 (6,021 generated, 6,369 in all), and with 32 (6,373 in all on `6e4523b9`), and with 33 (6,021 generated, 6,380 in all on `c1b43f9a`).
+`tests/fit_content_flex.rs`) with 18, (6,345 in all) with 19, (6,348 in all) with 20, with 21 and with 22, and with 23 (eight generated expectations updated, item 23; 6,349 in all), with 24 (6,021 generated), with 26 (6,021 generated), with 28 (6,021 generated, 6,357 in all), with 29 (6,021 generated, 31 in `tests/fit_content_flex.rs`), with 30 (6,363 in all), with 31 (6,021 generated, 6,369 in all), and with 32 (6,373 in all on `6e4523b9`), and with 33 (6,021 generated, 6,380 in all on `c1b43f9a`), and with 34 (6,021 generated, with rinch's features and with the defaults; `tree::cache` and `tree::stored_style` unit tests pin 34).
 
 
 ## Parley Fork
