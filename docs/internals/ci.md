@@ -1,65 +1,221 @@
-# CI and batched merges
+# CI: develop, landing and promotion
 
-Read this page when your task touches: GitHub Actions workflows, which checks a pull request gets, merging reviewed PRs, a red batch, retargeting a stacked PR.
+Read this page when your task touches: GitHub Actions workflows, which checks a pull request gets, merging, a red `develop`, promoting to `main`, an urgent fix, retargeting a stacked PR.
 
 ## The model
 
-Two kinds of pull request into `main`:
+Work lands on **`develop`**; **`main`** only ever moves to a `develop` commit that passed the
+full suite. Three tiers of checks:
 
-| | Component PR (any head branch) | Batch PR (head branch `batch/…`) |
+| Tier | Runs on | Checks (exact names) |
 |---|---|---|
-| `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos` | run | run |
-| `tested-tree` (its self-test; it decides only on a push to `main`) | run | run |
-| `test (unit)`, `test (integration-a-m)`, `test (integration-n-z)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-gpu (lavapipe)`, `test-wasm` | skipped | run |
-| Perf `instruction-counts` (and its `comment`) | skipped | skipped, unless it carries the `perf` label and changes something outside `docs/**` and `*.md`: then run, against `main` |
-| Documentation `build` (rustdoc, mdBook, UI Zoo, Pages artifact) | skipped | run |
-| Documentation `book` (mdBook only) | run when the PR changes `docs/` | skipped |
+| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` (and into `main`) | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-a-m)`, `test-changed (integration-n-z)`, `docs (rustdoc)` |
+| **Landing** (`landing.yml`, `docs.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-a-m)`, `test (integration-n-z)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)` |
+| **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` also on a pull request into `main` | `test-gpu (lavapipe)`, `instruction-counts` (and its `comment`) |
 
-A push to `main` runs everything a batch does and deploys the docs, except
-that CI's test jobs are skipped when the pushed commit's tree is a batch head's
-that its own run already tested (see "Skipping a tested tree" below). It is also
-where Perf measures by default: `instruction-counts` compares the pushed commit
-(a batch's merge commit) against its first parent, the `main` it landed on, so
-each batch's cost is measured once, after it lands (about 40 minutes; each
-push's run has its own concurrency group, keyed on the commit, so runs of
-successive pushes go in parallel and none is cancelled). There is no label escape hatch on a push: a Perf failure
-there is a red `main`, which the lead fixes forward or reverts. The report is
-the job summary only. To measure a batch **before** merging it, put the `perf`
-label on the batch PR. A manual dispatch of `CI`
-(`gh workflow run CI --ref <branch>`) runs every CI job on any branch.
+A push to `develop` also runs the per-PR lints again, on the merged commit; that run is what
+writes their caches. Perf's `instruction-counts` is an opt-in on a pull request into
+`develop`: the `perf` label runs it against the current `develop` tip ("Perf" below). The
+visual tests (`visual-tests.yml`) are dispatch-only. The docs deploy runs on a push to `main`.
 
-The slow jobs are skipped by a **job-level `if`** on `github.head_ref`, never by
-a trigger path or branch filter: a skipped job reports as skipped, while a
-filtered-out check never reports, and a required check waiting on it stays
-pending for ever. `github.head_ref` is the caller's inside a call from
-`base-changed.yml`, so a retarget is classified like the PR's own runs.
+**Required checks.**
 
-**Required checks.** Branch protection on `main` requires `fmt`, `clippy`,
-`clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, the
-`test (…)` shards (`test (feature-gated-2)` since 2026-12-02), `test-gpu (lavapipe)`,
-`test-wasm`, `instruction-counts` and `build`
-(`gh api repos/joeleaver/rinch/branches/main/protection/required_status_checks`).
-A new or renamed required job is added to that list in the same change, or a
-batch can merge with it red.
-`tested-tree` is not required: on a pull request it only runs its self-test.
-So no workflow that holds one may filter its `pull_request` trigger by path or
-branch beyond `branches: [main]`. Perf's used to (`paths-ignore` of `docs/**`
-and `*.md`), and a docs-only batch PR (#3069) then had no `instruction-counts`
-at all and sat blocked with every check green. It now runs on every PR and
-skips a docs-only batch by its `changes` job, the way `docs.yml`'s `changes`
-gates `book`: `instruction-counts` reports as skipped, which passes. The `push`
-trigger keeps its path filter, since protection requires checks of pull
-requests only.
+- **`develop`** requires the per-PR tier: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`,
+  `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-a-m)`,
+  `test-changed (integration-n-z)`, `docs (rustdoc)`.
+- **`main`** requires the landing tier and the lints: `test (unit)`, `test (integration-a-m)`,
+  `test (integration-n-z)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`,
+  `docs (full)`, `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
+  `check-macos`. All of them run on the push to `develop` and attach to that commit, so the
+  promotion push of that commit satisfies them (next section). `main` must not require a pull
+  request, or the promotion push is refused.
+- The release tier is not required: it runs *after* promotion. A release is cut only from a
+  `main` commit whose Release checks and Perf run passed.
 
-Every PR workflow cancels its own superseded run (a push replaces the run of
-the push before it). A run on `main` is never cancelled in progress.
+A new or renamed required job is added to the branch's list in the same change
+(`gh api repos/joeleaver/rinch/branches/<branch>/protection/required_status_checks`), or a PR
+merges with it red.
+
+**No required check may be skipped by anything a PR controls.** GitHub counts a skipped check
+as passing, and a check that a trigger's path or branch filter kept from running never reports,
+so a branch requiring it waits for ever. So every per-PR job runs on every pull request, with
+no job-level `if` but one on the event or the base branch. `test-changed` decides *inside* the
+job what to test and, when a PR changes no Rust, says so and passes. The `test (…)` shards and
+`test-wasm` have no `if` at all, and `docs (full)` skips only a pull request into `develop`
+(an `if` on `github.base_ref`, which a PR cannot change from its own commits).
+
+Every workflow cancels its own superseded run: a PR's push replaces its previous run, and a push
+to `develop` replaces the run of the push before it (the newer commit contains the older one).
+A run of a push to `main` that has started is never cancelled. A `main` run of `docs.yml` still *waiting*
+for the one before it is replaced by the next push's, as GitHub does in any concurrency group;
+the newer run builds and deploys the newer docs. (`docs (full)` on `main` is not what promotion
+checks: the promoted commit already passed it on its push to `develop`.) The release tier keys
+its `main` runs by commit, so none replaces another.
+
+## Promotion
+
+Promotion moves `main` to a `develop` commit whose landing run passed, at least once a day:
+
+```bash
+git fetch origin
+sha=$(git rev-parse origin/develop)      # or an older develop commit, see below
+gh api "repos/joeleaver/rinch/commits/$sha/check-runs?per_page=100" \
+  --jq '.check_runs[] | "\(.conclusion // .status)\t\(.name)"' | sort
+git push origin "$sha:main"
+```
+
+It is a fast-forward of a tested commit: no merge, no new commit, no `--force`. Branch
+protection checks the required checks on `$sha` and refuses the push unless all of them passed.
+If the newest `develop` commit's landing run is red or still running, promote the newest one
+whose run passed. A superseded landing run is cancelled, so a commit merged within minutes of the
+next one may never get checks; promote the later one, which contains it.
+
+**Why the base cannot move between test and merge on `main`** (audit hole 2). A pull request's
+run tests GitHub's merge of its head into the base *of that moment*; if the base moves before
+the merge, the merged tree is one no run tested. On `develop` that remains possible, and the
+landing run on the push is what catches it. On `main` it cannot happen: the landing run of a
+push checks out the pushed commit itself, the promotion pushes that same commit, and a
+fast-forward adds nothing beside it. The tree on `main` is exactly the tree that passed, and the
+protection rule refuses any commit that did not pass.
+
+**After promotion** the Release checks and Perf run on the push to `main`. A failure there is a
+red check like any other: fix it on `develop` (or revert the merge that caused it), and the fix
+reaches `main` with the next promotion. `main` is never fixed directly except by the urgent-fix
+path below.
+
+## A red `develop`
+
+A red landing run blocks promotion, so it is the top priority. Find the merge that broke it (the
+failing test's area, or the landing runs of the merges in between) and revert it at once rather
+than fixing forward on `develop`:
+
+```bash
+git switch -c revert-<pr> origin/develop
+git revert -m 1 <merge-sha>
+gh pr create --base develop --title "revert: #<pr> (red develop)" --body "…"
+```
+
+The failure goes back to the PR's author, with the failing job's link. The author reopens the
+work on a new branch from `develop` (a revert of the revert plus the fix) and it lands through a
+new PR.
+
+## The urgent-fix path
+
+When `main` itself needs a fix that cannot wait for a promotion (a broken release, a security
+fix), open a pull request into `main` from a branch cut from `main`:
+
+```bash
+git switch -c fix/<what> origin/main
+gh pr create --base main
+```
+
+A pull request into `main` runs all three tiers before it merges (per-PR, landing and
+`test-gpu`). Merge it with a merge commit, then bring `main` back into `develop` at once with a
+pull request from a branch of `main` into `develop`. Until that lands, `main` has a commit
+`develop` lacks, and a promotion push is not a fast-forward and is refused.
+
+## Branches, worktrees and pull requests
+
+Every branch starts from `develop` and every PR targets it:
+
+```bash
+git fetch origin
+git switch -c fix/<issue>-<what> origin/develop
+gh pr create --base develop
+```
+
+`develop` is the default branch, so a new worktree or a PR opened without `--base` gets it. A
+stacked PR targets its parent's branch; retarget it to `develop` before the parent's branch is
+deleted ("Retargets" below). Merge into `develop` with a merge commit once review passes and the
+per-PR checks are green. There are no `batch/` branches any more: each PR lands on its own, and
+the landing run of its merge tests it with everything before it.
+
+## Tests of what changed
+
+`test-changed (…)` runs, on a pull request, the tests of the packages its diff touches, in the
+landing tier's first three shards (`unit`: lib, bin and doc tests and the examples' build;
+`integration-a-m` and `integration-n-z`: integration tests by the first letter of their target
+name). `.github/scripts/changed_crates.py` selects them from GitHub's merge commit against its
+first parent (`HEAD^1`, the base tip):
+
+- a changed file belongs to the workspace member whose directory holds it (the deepest one);
+- then every package that depends on a selected one, by any kind of path dependency, is
+  selected, transitively;
+- a changed file is also a change to each package that **declares** it reads it (below): a
+  reader whose declaring file is a library source or build script brings its dependents too; a
+  reader whose declaring files are only integration tests, benches or examples (under `tests/`,
+  `benches/`, `examples/`, and pulled into no library by `#[path]` or `include!`) is selected
+  alone, since what they read changes no other package;
+- a change to `Cargo.lock`, the workspace `Cargo.toml`, `rust-toolchain.toml`, `.cargo/` or the
+  `apt-install`, `deps-opt-level` or `rust-toolchain` action selects the whole workspace
+  (`--workspace`, as the landing shards). Those change what every package is built with or
+  tested against: the compiler, the dependencies' code, the system libraries and the fonts the
+  text tests measure with. A canary would show only that the job still runs;
+- a change to `ci.yml`, the selection script or any other composite action adds `rinch-core`, a
+  canary package, so a PR that edits how the job runs proves it still runs tests.
+
+**Reads outside a package are declared.** A source that reads a file outside its own package
+(another crate's fixture or font, a shared test table, a ratchet that scans every crate, a test
+that parses a workflow) declares it in its package's `Cargo.toml`, per file, with
+repository-relative paths (a directory ends in `/`):
+
+```toml
+[package.metadata.ci.reads]
+"tests/data_attr_ratchet.rs" = ["crates/"]
+"tests/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+```
+
+Before it selects anything, the script audits every member's `.rs` files (sources, tests,
+benches, examples, build scripts) and fails the job when a file shows one of these shapes
+without an entry: `include!`/`include_str!`/`include_bytes!` or `#[path]` of a path outside the
+package; a string literal that climbs (`"../x"`, `"/../x"` after `env!("CARGO_MANIFEST_DIR")`,
+`".."`); `.parent()` or `.ancestors()` in a file that starts from `CARGO_MANIFEST_DIR` or
+`current_dir()`; a lookup of the repository root (`CARGO_WORKSPACE_DIR`, `--show-toplevel`,
+`ls-files`). Where the literal resolves to a tracked file, the entry must cover it. An entry
+must name a tracked file of the package and tracked paths outside it, or `target/` or
+`.scratch/` for a test that only touches build output or writes review images there (those
+select nothing). A literal that is not a path at all (a `".."` key, a `lo..hi` separator, a
+library name the loader must refuse) is marked on its line, or the comment line above it, with
+`// ci-reads: not a read: <why>`. Comment lines are not searched. The self-test
+(`test_changed_crates.py`) proves each shape fails undeclared.
+
+Each shard turns the selection into cargo commands: `test -p … --lib --bins` and `test -p …
+--doc` and `build -p … --examples` for `unit`, `test -p … --test '[a-m]*'` (or `'[!a-m]*'`) for
+the integration shards, each only when some selected package has such a target (cargo fails a
+`--lib` or `--test` that matches nothing). With nothing to run, the job says so in its summary
+and passes, and its setup steps are skipped (steps, never the job). The script's self-test
+(`test_changed_crates.py`) runs first, so a PR that breaks the selection is red.
+
+**What it does not catch**, and the landing run does: the `feature-gated` shards, `test-wasm` and
+the GPU tests; a test alive only because an unrelated package turns its feature on (with `-p`,
+cargo unifies features over the selected packages only); and a read outside the package that
+none of the audited shapes shows, such as a path assembled by `format!` from pieces that do not
+climb, or taken from an environment variable, or a file that climbs from a directory handed to
+it by another file. The audit is a tripwire for the ordinary shapes, not a proof: a test written
+in another shape must still be declared, and review checks that it is. Its last line of defence
+is the landing run, which tests everything. To run a shard's selection (and the audit) locally:
+
+```bash
+python3 .github/scripts/changed_crates.py --base origin/develop --head HEAD --shard unit
+```
+
+## Perf
+
+`perf.yml`'s `instruction-counts` measures every push to `main` against the commit `main` was on
+before it (`github.event.before`), so a promotion is measured once over everything it promotes.
+The report is the job summary. A failure there is a red release check: fix it on `develop`, or
+revert the merge that caused it, before the next promotion. To measure a PR before it lands, put
+the `perf` label on it (and `perf-regression-accepted` with it if the cost is accepted): it then
+runs against the current `develop` tip and posts one PR comment. `workflow_dispatch` measures
+any commit against its first parent, or against the `base` input.
+`docs/src/guide/performance.md#ci-regression-job`.
 
 ## The runner image
 
 Every workflow runs on **`ubuntu-24.04`**, pinned rather than `ubuntu-latest` (#1901). On 2026-10-25
 `ubuntu-latest` moved to Ubuntu 26.04 with no change on our side, and main went red: the
 transitional `libgdk-pixbuf2.0-dev` was gone, and `libspa` 0.8's bindgen output lost
-`spa_pod_builder`'s fields. Moving to a new image is its own PR with a green batch
+`spa_pod_builder`'s fields. Moving to a new image is its own PR with a green landing run
 (#1902 tracks 26.04). The apt cache key carries `ImageOS`, so a new image starts with a
 cold `.deb` cache.
 
@@ -113,10 +269,14 @@ correctness resting on mtimes again.
   reaches by `path`, which lie outside *its* root, and cache them stale. `clippy-wasm` therefore
   builds `menu-bar-web` with `--target-dir target`, inside the main workspace's target, where
   the main workspace's pruning removes them.
-- **Only `main` writes** (`save-if: github.event_name == 'push'`; `visual-tests.yml`, which is
-  dispatch-only, saves on `refs/heads/main`). A PR or batch run reads `main`'s entry (the
-  cache scope falls back to the base branch) and never writes its own, which used to put an
-  entry of up to 1.3 GB per job per PR into the repository's 10 GB budget and evict `main`'s.
+- **Only a push writes** (`save-if: github.event_name == 'push'`; the landing `test` entry by
+  its `unit` shard alone; `visual-tests.yml`, which is dispatch-only, saves on
+  `refs/heads/develop`). The lint and test entries are written by pushes to `develop`, the
+  default branch, and every PR reads them (a run's cache scope falls back to its base branch
+  and to the default branch). A PR never writes its own, which used to put an entry of up to
+  1.3 GB per job per PR into the repository's 10 GB budget and evict the base's.
+  `test-changed` reads the landing shards' `test-deps-opt1` entry and `docs (rustdoc)` reads
+  `docs (full)`'s `docs`.
 - Each job has its own `shared-key` (`clippy`, `clippy-wasm`, `clippy-android`,
   `test-wasm-deps-opt1`, `android`, `macos`, `test-deps-opt1`, `test-gpu-deps-opt1`, `docs`,
   `perf`, `visual`). The key also hashes the toolchain, every `Cargo.toml`/`Cargo.lock` and the
@@ -126,7 +286,7 @@ correctness resting on mtimes again.
 **Cost.** None in the steady state: workspace crates were already rebuilt on every run that got
 the cache the ordinary way round, which is every run but the unlucky ones. The first run of each
 job after this change is cold (no rust-cache entry exists yet), and so is a PR run whose base
-`main` has not yet saved for the current lockfile. Measured on `main` (2026-11-24): the two
+`develop` has not yet saved for the current lockfile. Measured on `main` (2026-11-24): the two
 `clippy` steps took about 4.5 minutes cold (run 45311422899, a cache miss) and 1.4–2.2 minutes
 warm.
 
@@ -134,11 +294,11 @@ After this landed, the old `Linux-cargo-*` / `macOS-cargo-*` entries (about 6.7 
 with `gh cache delete`: until they expired they used the 10 GB budget and could evict `main`'s
 new entries. A `workflow_dispatch` run of CI never saves, and a runner-image update to its
 preinstalled stable toolchain changes the key (rust-cache hashes every installed toolchain)
-until `main` saves again.
+until `develop` saves again.
 
 ## Dependencies at opt-level 1
 
-The jobs that build and run tests (the `test (…)` shards, `test-gpu (lavapipe)` and `test-wasm`)
+The jobs that build and run tests (the `test (…)` and `test-changed (…)` shards, `test-gpu (lavapipe)` and `test-wasm`)
 compile every **third-party dependency at `opt-level = 1`**; the workspace crates stay at the
 profile's 0. The step "Build dependencies at opt-level 1" (`.github/actions/deps-opt-level`)
 appends this to `$CARGO_HOME/config.toml`, before the cache restore:
@@ -178,73 +338,9 @@ environment and the workspace's `.cargo/config.toml`, `rust-toolchain*`, `Cargo.
 `key` input. So the action outputs `cache-key` (`deps-opt1`) and each job puts it into its
 `shared-key` (`test-deps-opt1`, `test-gpu-deps-opt1`, `test-wasm-deps-opt1`): an entry built at
 one level is never restored into a build at another, and changing the action's level changes
-the key by itself. The first `main` push after a change misses that key in its batch's run, so
-`tested-tree` (rule 4 below) runs the tests there and `main` saves the new entries; the action's
-directory is also in `tested_tree.py`'s `CACHE_KEY_PATHS`, so a merge that edits it never skips
-them.
-
-## Skipping a tested tree
-
-A batch PR is merged with a merge commit `M`, whose parents are `main`'s previous
-tip (`M^1`) and the batch head (`M^2`). When nothing landed on `main` after the
-batch was cut, `M`'s tree is the batch head's, and the batch PR's run has already
-run every test job on that tree. Of 35 such `main` runs measured on 2026-12-01,
-all 35 passed. So `ci.yml`'s first job, `tested-tree`
-(`.github/scripts/tested_tree.py`), runs on a push to `main` and answers
-`skip=true` only when all of these hold:
-
-1. `M` has two parents, `M^1` is an ancestor of `M^2`, and `M^{tree}` is
-   `M^2^{tree}`. The ancestor check matters because a `pull_request` run tests
-   GitHub's merge of the head into the base *of that moment*, not the head. With
-   every earlier base an ancestor of `M^1`, and so of `M^2`, that merge is the
-   head's own tree.
-2. A merged PR into `main` has `M` as its merge commit and `M^2` as its head.
-3. A `pull_request` run of `ci.yml` on `M^2`, from that PR's branch, concluded
-   `success`, and in its latest attempt every job but `tested-tree` concluded
-   `success`. None was skipped, and every gated job is among them. A component
-   PR merged straight into `main` fails this, since its run skipped the tests.
-   Each gated job must also have tested `M^2`'s own tree: its checkout's log
-   line `HEAD is now at … Merge <head> into <base>` (GitHub's test merge, both
-   full shas) must name `M^2` and a base that is `M^1` or an ancestor of it.
-   Without this, a batch opened against another branch X (stacked) passes on
-   its merge into X, is retargeted to `main` (that run is `base-changed.yml`'s,
-   which the gate does not read) and lands with `M^2`'s tree, which no run
-   tested. The run's own `pull_requests` list would name the base branch, but
-   GitHub empties it once the PR is merged, so it is checked only when present.
-4. The skipped jobs would save nothing `main` lacks. Only `main` writes the
-   caches (see "The cargo caches"), so a skipped job's save never happens. The
-   merge must change no input of the cargo cache key (`Cargo.lock`, a
-   `Cargo.toml`, `rust-toolchain.toml`, `.github/actions/rust-toolchain`,
-   `.github/actions/deps-opt-level`), and
-   every cache restore of every gated job in that run (cargo and apt) must have
-   found its exact key. A restore through the restore-key prefix (rust-cache's
-   `full match: false`, or an apt `Cache restored from key:` other than the
-   `key:` asked for) is a miss, since the exact key is saved only by `main`'s
-   run. Without this rule, a lockfile change, a runner image with a
-   new preinstalled toolchain, or an evicted entry would never be saved again,
-   and every later batch would build cold.
-
-Anything else runs the tests, including an error in the script or the API
-(`skip=false`, with the reason in the job summary). The gated jobs (the
-`test (…)` shards, `test-gpu (lavapipe)` and `test-wasm`) say `needs:
-tested-tree` and run on `!cancelled() && needs.tested-tree.outputs.skip !=
-'true'` plus their usual batch condition. `!cancelled()` rather than the
-implicit `success()` means a failed `tested-tree` still runs them. On a pull
-request or a dispatch the decision step is skipped, the output is empty, and
-nothing changes. The self-test (`.github/scripts/test_tested_tree.py`) runs
-first on every event, so a PR that breaks the script goes red. It also checks
-the script's list of gated jobs against `ci.yml`. Perf (`perf.yml`) and the
-docs (`docs.yml`) are other workflows and still run on every push.
-
-Measured against the last 20 batch merges into `main` before this landed
-(2026-12-01, not requiring `test (feature-gated-2)`, which is new), the gate
-would have skipped 3. Of the other 17, 6 changed a cache key input and 8
-restored a cache by prefix or missed one in the batch's run (both rule 4), and
-3 landed after a second batch (rule 1).
-
-`tested-tree` asks for `actions: read` and `pull-requests: read`. A called
-workflow's jobs may not ask for more than their caller grants, or the whole run
-fails at startup, so `base-changed.yml`'s `ci` job grants both.
+the key by itself. The landing run of the merge that changes it saves the new entries on
+`develop`. The action's directory is also in `changed_crates.py`'s `ALL_PATHS`, so the PR that
+edits it runs every package's tests in `test-changed`.
 
 ## The `test` shards
 
@@ -261,7 +357,7 @@ one of them whatever it is called. The explicit feature sets are split in two:
 `rinch-rtc` with VP8, `rinch-dom`'s embed build). Until 2026-12-01 they were one
 job, the longest at about 36 minutes. Balanced on batch run 46773916939's
 per-command times, each now has about 15 minutes of commands. A new
-feature-gated combination goes in the shard of its crate. `ci.yml` has the full
+feature-gated combination goes in the shard of its crate. `landing.yml` has the full
 reasoning.
 
 That split also dropped a line, `cargo test -p rinch --no-default-features
@@ -293,7 +389,8 @@ failure. libmpv-dev used to bring in the ALSA and PipeWire development packages 
 The `#[ignore]`d fixtures that need a GPU adapter (they render Vello scenes and
 the compositor's passes through wgpu and read the pixels back) run in the
 `test-gpu (lavapipe)` job, on Mesa's software Vulkan driver, so a runner with no
-GPU has an adapter (#1865 D9). It runs where the `test` shards do. Its check
+GPU has an adapter (#1865 D9). It is in the release tier (`release.yml`): after each promotion, nightly, and on
+a pull request into `main`. Its check
 step finds lavapipe's ICD file, puts it in `VK_ICD_FILENAMES` and fails if
 `vulkaninfo` shows no `llvmpipe` device; `WGPU_BACKEND=vulkan` keeps wgpu off
 Mesa's GL, which the fixtures honour because they build their instance with
@@ -303,7 +400,7 @@ no lavapipe every fixture then fails on its `.expect("a GPU adapter")`.
 Each `cargo test` in the job states the **exact** number of tests it passes,
 and the job fails on any other number: a filter that matches nothing, or a
 fixture whose `cfg` went false, prints `0 passed` and exits 0. **A PR that adds
-or removes a GPU fixture changes the count in `ci.yml`** (or the next batch goes
+or removes a GPU fixture changes the count in `release.yml`** (or the next release run goes
 red saying so). To run the job's tests locally on lavapipe:
 
 ```bash
@@ -363,7 +460,7 @@ does the same between programs.
 **No file or test can be forgotten.** `crates/rinch-web-test-macro/tests/rinch_web_programs/` (on
 the host, in the `test` shards) reads the `mod` lines and fails for a file under `tests/` no program
 reaches, for a plain test in a merged program (inline and `cfg`'d modules included), and for a
-program that does not say why it is one. It also reads `ci.yml`'s `cargo test -p rinch-web --target
+program that does not say why it is one. It also reads `landing.yml`'s `cargo test -p rinch-web --target
 wasm32-unknown-unknown` lines and fails for a test that is not `#[ignore]`d and that no line runs in
 Chrome and in Firefox: its program, its name against the line's filter and `--skip`s, and every
 `cfg` it sits under against the line's features (defaults included). A test behind a feature no
@@ -453,77 +550,55 @@ connection is open and through its TIME_WAIT (60 s, when the client closed first
 `SO_REUSEADDR`, which Rust's `TcpListener` sets. The job did not record which process held 47812.
 The "Check the echo ports" step prints the range and fails if a port is inside it.
 
-## The batch procedure
-
-1. Review each component PR as usual; its fast checks must be green.
-2. Make the batch branch from the current `main`:
-
-   ```bash
-   git fetch origin
-   git switch -c batch/2026-10-22-1 origin/main
-   ```
-
-   Name it `batch/YYYY-MM-DD-N`. The `batch/` prefix is what turns the full
-   suite on; anything else is a component PR.
-3. Merge each reviewed PR's head into it, keeping one merge commit per PR:
-
-   ```bash
-   for pr in 1801 1803 1807; do
-     git fetch origin "pull/$pr/head:pr-$pr"
-     git merge --no-ff "pr-$pr" -m "Merge #$pr into batch"
-   done
-   ```
-
-   Resolve conflicts once, here, in the merge that meets them.
-4. Push and open one PR titled `batch: …` listing the PRs it carries, one
-   `Refs #N` line each (not `Fixes`: each component PR closes its own issues
-   when it is merged). Carry over each PR's *Performance* notes. Perf then
-   runs after the merge, on `main`. If one of them expects a cost, or you want
-   the Δ before merging, put the `perf` label on the **batch** PR (and
-   `perf-regression-accepted` with it if the cost is accepted).
-5. When it is green, merge the batch PR with a **merge commit** (never squash or
-   rebase). The component PRs' head commits are then in `main`, so GitHub marks
-   each of them merged and closes the issues they fix. Delete the batch branch.
-
-A component PR pushed to after it was batched is no longer the commit in the
-batch: drop it from the batch or rebuild the batch.
-
-## A red batch
-
-A red batch blocks everything behind it, so it is the top priority. Find the
-PR that broke it (the failing test's area, or bisect the batch's merge
-commits), then either fix it on that PR's branch and rebuild the batch, or
-drop that PR (rebuild the batch without its merge) and send it back to its
-author. Do not merge a batch with a red check.
-
 ## Retargets and other trigger traps
 
-`ci.yml`, `perf.yml` and `docs.yml` run on `pull_request` events whose base is
-`main`: opened, `synchronize`, reopened (and Perf on its `perf` and
-`perf-regression-accepted` labels).
+`ci.yml`, `docs.yml` and `perf.yml` run on `pull_request` events into `develop` (`ci.yml` and
+`docs.yml` into `main` too, with `landing.yml` and `release.yml`): opened, `synchronize`,
+reopened (and Perf on its `perf` and `perf-regression-accepted` labels).
 
-- **A base change to `main`** fires only `edited`, which those three do not
-  list. `base-changed.yml` listens for `edited` and calls them as reusable
-  workflows when `github.event.changes.base` is present. Those checks are named
-  `ci / test (unit)`, `perf / instruction-counts`, `docs / build`, …; the same PR
-  pushed to afterwards gets the plain names. A title or body edit shows three
-  skipped checks named `ci`, `perf` and `docs` and runs nothing. Do not
-  "simplify" this into `edited` plus a job-level `if:` inside `ci.yml`: a body
-  edit would then start a run whose jobs are skipped under the real checks'
-  names, and the newest check of a name is the one the merge box shows, so a red
-  `test` would read as passed (#448).
-- **Retarget a stacked PR before its base branch is deleted.** Deleting the
-  parent's branch closes the child instead of retargeting it, and a PR whose
-  base branch is gone cannot be reopened. Change the base first
-  (`gh api -X PATCH repos/OWNER/REPO/pulls/N -f base=main`).
-- **A PR that conflicts with its base gets no run of any workflow**: GitHub has
-  no merge commit to run on. Check `gh pr view N --json mergeable,mergeStateStatus`.
-- **Re-running a run does not move it to a newer `main`**; push to the branch
-  to test against the current base.
+- **A base change** fires only `edited`, which none of them lists. `base-changed.yml` listens
+  for `edited` and, when `github.event.changes.base` is present, calls the new base's tiers as
+  reusable workflows: onto `develop`, `ci.yml`, `docs.yml` and `perf.yml`; onto `main`, `ci.yml`,
+  `docs.yml`, `landing.yml` and `release.yml`. Those checks are named `ci / test-changed (unit)`,
+  `docs / docs (rustdoc)`, …, which are not the names a branch requires, so the same run carries
+  the results over (`.github/scripts/retarget_checks.py`):
+  - `hold`, at once, cancels the head commit's unfinished pull-request runs (they test the old
+    base) and posts every required check of the new base ("Required checks" above) on the head
+    commit, under its exact name, in progress. Branch protection reads the newest check of a
+    name, so what the PR earned against its old base stops counting: a PR moved from `main` to
+    `develop` cannot merge on the green `test-changed (…)` it got against `main`, and waits for
+    the per-PR tier against `develop`.
+  - `report`, when the calls finish, completes each held check with its workflow's result:
+    success only if the whole called workflow succeeded, so one red job fails every check that
+    workflow stands for (its log is under `ci / …`).
+
+  A retargeted PR therefore needs no push. If this run is cancelled before `report`, the held
+  checks stay in progress and the PR cannot merge: push a commit (or close and reopen it).
+  `test-changed` also checks that the merge it tests is onto the base: the merge commit's first
+  parent is on `github.base_ref` *and* contains the event's `pull_request.base.sha`. The second
+  half matters because promotion makes every `main` commit a `develop` commit, so a stale merge
+  onto `main` after a retarget to `develop` passes the first half alone. A run on a merge GitHub
+  had not yet remade onto the new base fails rather than testing the old one. The check runs
+  come from the workflow's `GITHUB_TOKEN`, whose app is GitHub Actions, the source branch
+  protection names. A title or body edit shows
+  skipped checks named `hold`, `ci`, `docs`, `perf`, `landing`, `release` and `report` and runs
+  nothing. Do not "simplify" this into `edited` plus a job-level `if:` inside `ci.yml`: a body
+  edit would then start a run whose jobs are skipped under the real checks' names, and the newest
+  check of a name is the one the merge box shows, so a red `test-changed` would read as passed
+  (#448). Each required list lives in `retarget_checks.py` too, and its self-test (run by `fmt`)
+  fails when that, this page and the workflows' job names disagree.
+- **Retarget a stacked PR before its base branch is deleted.** Deleting the parent's branch
+  closes the child instead of retargeting it, and a PR whose base branch is gone cannot be
+  reopened. Change the base first (`gh api -X PATCH repos/OWNER/REPO/pulls/N -f base=develop`),
+  then push to it. Check with `gh pr list --base <branch>` before `--delete-branch`.
+- **A PR that conflicts with its base gets no run of any workflow**: GitHub has no merge commit
+  to run on. Check `gh pr view N --json mergeable,mergeStateStatus`.
+- **Re-running a run does not move it to a newer `develop`**; push to the branch (or merge
+  `develop` into it) to test against the current base.
 
 "No checks" is never a pass: confirm a run exists for the PR's head commit.
 
-**Feature-gated test files use `#![cfg(feature = "…")]`, never `[[test]] required-features`.** The integration shards select targets with `--test '<glob>'`, and cargo refuses a target named that way whose required features are off (batch #1793 failed on it). Name the feature combination in the `feature-gated` shard instead.
+**Feature-gated test files use `#![cfg(feature = "…")]`, never `[[test]] required-features`.** The integration shards select targets with `--test '<glob>'`, and cargo refuses a target named that way whose required features are off (batch #1793 failed on it; `test-changed`'s integration shards select the same way). Name the feature combination in the `feature-gated` shard instead.
 
 ## `test-wasm`'s Firefox: classic scrollbars
 

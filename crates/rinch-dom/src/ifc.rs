@@ -1613,7 +1613,7 @@ fn taffy_baseline(
 }
 
 /// The baseline of the line an empty list item's outside marker stands in
-/// (`Node::marker_line_floor`): an item with no line box of its own is given
+/// (`RareLayout::marker_line_floor`): an item with no line box of its own is given
 /// the marker's line, at the top of its content box, and lines an
 /// `inline-block` list up by it as Chrome 157 does — by the bottom edge, the
 /// line around `<ul style="display: inline-block"><li></li></ul>` stood 25px
@@ -1621,7 +1621,7 @@ fn taffy_baseline(
 fn marker_line_baseline(tree: &crate::node::NodeTree, taffy_id: taffy::NodeId) -> Option<f32> {
     let &dom = tree.taffy_map.get(&taffy_id)?;
     let node = tree.nodes.get(dom)?;
-    node.marker_line_floor?;
+    node.rare_layout().marker_line_floor?;
     let marker = node.children.iter().copied().find(|&c| {
         tree.nodes
             .get(c)
@@ -6108,7 +6108,7 @@ impl RinchDocument {
         // keeps the first, its real place.
         for (index, &id) in marked.iter().enumerate().rev() {
             if let Some(node) = self.tree.nodes.get_mut(id) {
-                node.static_ifc_root = Some((root_id, index));
+                node.set_rare_layout(|r| &mut r.static_ifc_root, Some((root_id, index)));
             }
         }
         for id in marked {
@@ -6610,7 +6610,7 @@ impl RinchDocument {
                 // same id.
                 let node = &mut self.tree.nodes[anon_id];
                 node.parent = None;
-                node.run_out_of_flow.clear();
+                node.set_rare_layout(|r| &mut r.run_out_of_flow, Vec::new());
                 retired.push(RetiredAnonBox {
                     id: anon_id,
                     parent,
@@ -6903,7 +6903,7 @@ impl RinchDocument {
     ) {
         // Phase 1: Detect mixed-content block containers
         // Each run with the out-of-flow boxes standing inside it
-        // (`Node::run_out_of_flow`).
+        // (`RareLayout::run_out_of_flow`).
         type Run = (Vec<RawNodeId>, Vec<(usize, RawNodeId)>);
         let mut containers: Vec<(RawNodeId, Vec<Run>)> = Vec::new();
         // Reused across containers so the per-node walk allocates once.
@@ -7143,7 +7143,7 @@ impl RinchDocument {
                 // construction rather than by enumeration.
                 anon_node.parent = Some(parent_id);
                 anon_node.run_members = run.clone();
-                anon_node.run_out_of_flow = run_out_of_flow;
+                anon_node.set_rare_layout(|r| &mut r.run_out_of_flow, run_out_of_flow);
                 // Inherited properties only (CSS 2.1 §9.2.1.1). Cloning the
                 // parent's whole style gave the anonymous box a box model its
                 // Taffy style (below) does not have, and paint double-counted
@@ -12649,8 +12649,11 @@ impl RinchDocument {
                 line_clamp: root_computed
                     .line_clamp
                     .map(|n| n as usize)
-                    .or(nodes[root_id].clamp_lines.map(|(n, _)| n)),
-                clamp_continues: nodes[root_id].clamp_lines.is_some_and(|(_, more)| more),
+                    .or(nodes[root_id].rare_layout().clamp_lines.map(|(n, _)| n)),
+                clamp_continues: nodes[root_id]
+                    .rare_layout()
+                    .clamp_lines
+                    .is_some_and(|(_, more)| more),
                 float_bands: floats.filter(|f| !f.is_empty()).cloned(),
                 glyph_overflow,
                 lines_x_reach,
@@ -13676,9 +13679,9 @@ impl RinchDocument {
         // An out-of-flow box that is a child of the container itself joins
         // no run (#406), so an anonymous box's member list does not hold it.
         // The ones standing inside this run are met here, each before the
-        // member it precedes (`Node::run_out_of_flow`, #632).
+        // member it precedes (`RareLayout::run_out_of_flow`, #632).
         let between: &[(usize, RawNodeId)] = if bridging {
-            &nodes[parent_id].run_out_of_flow
+            &nodes[parent_id].rare_layout().run_out_of_flow
         } else {
             &[]
         };

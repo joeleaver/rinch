@@ -42,3 +42,10 @@ yrs = "0.27"
 # the view that an app links resolves it, and the lib's own collab dependency stays
 # behind the `collaboration` feature.
 rinch-editor-collab = { workspace = true, features = ["test-util"] }
+
+# What this package's sources read beyond its own directory, so that a pull
+# request changing those files runs this package's tests (`test-changed`,
+# docs/internals/ci.md "Tests of what changed"). `changed_crates.py` fails
+# the job when a source reads outside the package without an entry here.
+[package.metadata.ci.reads]
+"src/spellcheck.rs" = ["crates/rinch-spell/tests/fixtures/"]

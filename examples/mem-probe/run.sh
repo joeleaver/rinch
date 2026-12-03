@@ -1,0 +1,22 @@
+#!/bin/bash
+# Runs every mem-probe scene on both renderers in an isolated headless KWin
+# (4K output, so the resize scene can reach 3840x2160) and writes one JSONL
+# per run to OUT (default: target/mem-probe), then the summary table.
+#
+#   examples/mem-probe/run.sh [OUT] [SCENE...]
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+out=${1:-$root/target/mem-probe}
+shift || true
+scenes=${*:-text images editor zoo resize gallery notes}
+bin=$root/target/release/mem-probe
+mkdir -p "$out"
+for scene in $scenes; do
+    for renderer in software gpu; do
+        echo "mem-probe: $scene on $renderer" >&2
+        RINCH_RENDERER=$renderer "$root/scripts/isolated-session.sh" --kwin --width 3840 --height 2160 -- \
+            "$bin" --scene "$scene" >"$out/$scene-$renderer.jsonl" 2>"$out/$scene-$renderer.log" ||
+            echo "mem-probe: $scene on $renderer exited $?" >&2
+    done
+done
+python3 -I "$root/examples/mem-probe/summary.py" "$out"/*.jsonl

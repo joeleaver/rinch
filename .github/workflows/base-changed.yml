@@ -1,17 +1,16 @@
 name: Base changed
 
-# Runs the pull-request checks when a PR's BASE BRANCH is changed to `main`
-# (#448).
+# Runs the pull-request checks when a PR's BASE BRANCH is changed to `develop`
+# or `main` (#448).
 #
-# `ci.yml`, `perf.yml` and `docs.yml` all trigger on `pull_request` with
-# `branches: [main]`. None of them lists `edited`, which is the only event a
-# base change fires, so a stacked PR retargeted to `main` got no run of any of
-# them: its head never changed (no `synchronize`), and while it targeted its
-# parent branch the `branches: [main]` filter had kept every earlier event out.
-# It showed "no checks", which reads the same as "not started yet", and could be
-# merged like that.
+# The PR workflows trigger on `pull_request` with a `branches` filter. None of
+# them lists `edited`, which is the only event a base change fires, so a
+# stacked PR retargeted onto `develop` (its parent merged) got no run of any
+# of them: its head never changed (no `synchronize`), and while it targeted
+# its parent branch the `branches` filter had kept every earlier event out. It
+# showed "no checks", which reads the same as "not started yet".
 #
-# Why a separate workflow and not `edited` in those three files:
+# Why a separate workflow and not `edited` in those files:
 #
 #   * `edited` also fires for every title and body edit, and a trigger cannot
 #     filter on what was edited. Only an `if:` can, and `if:` is per job.
@@ -19,38 +18,56 @@ name: Base changed
 #     whose jobs are all SKIPPED, under the same names as the real ones. A
 #     skipped job reports as passed, and `gh pr checks` (and the PR's merge
 #     box) show the newest check of each name, so editing the description of a
-#     PR whose `test` is red would replace that red with a skip. That is worse
-#     than the hole this closes.
+#     PR whose `test-changed (unit)` is red would replace that red with a
+#     skip. That is worse than the hole this closes.
 #
-# Here a title or body edit skips three jobs named `ci`, `perf` and `docs` in
-# THIS workflow, and those names belong to no real check. A base change runs
-# the three workflows as reusable workflows, and their checks are named
-# `ci / test (unit)`, `perf / instruction-counts`, `docs / build` and so on.
+# Here a title or body edit skips this workflow's jobs, whose names (`hold`,
+# `ci`, `docs`, `perf`, `landing`, `release`, `report`) belong to no real
+# check. A base change runs the workflows of the new base's tiers as reusable
+# workflows:
+#
+#   * onto `develop`: the per-PR tier, `ci.yml` and `docs.yml`, and Perf's
+#     opt-in (`perf.yml`, label-gated inside).
+#   * onto `main` (the urgent-fix path): `ci.yml` and `docs.yml`, the landing
+#     tier (`landing.yml`) and the release tier (`release.yml`).
+#
+# Their checks are named `ci / test-changed (unit)`, `docs / docs (rustdoc)`
+# and so on, which are not the names a branch requires. So `hold` and
+# `report` (`.github/scripts/retarget_checks.py`) carry the results over to
+# the required names:
+#
+#   * `hold`, at once: cancels the head commit's unfinished pull-request runs
+#     (they test the OLD base), then posts each required check of the new
+#     base on the head commit, under its exact name, in progress. Branch
+#     protection reads the newest check of a name, so whatever the PR earned
+#     against its old base stops counting: a PR moved from `main` to
+#     `develop` cannot merge on the `test-changed (…)` it passed against
+#     `main`.
+#   * `report`, when the calls finish: completes each held check with the
+#     result of the workflow that ran its job against the new base (success
+#     only if that whole workflow succeeded; a failed, cancelled or skipped
+#     call fails or cancels every check it stands for).
+#
+# So a retargeted PR gets its required checks without a push. If `report`
+# never runs (this run cancelled), the held checks stay in progress and the
+# PR cannot merge: push a commit, or re-run this workflow.
 #
 # `github.event.changes.base` is present only when the base changed. The event
-# carries the NEW base, so the `branches` filter below passes a retarget TO
-# main and drops one away from it.
+# carries the NEW base, so the `branches` filter below passes a retarget onto
+# `develop` or `main` and drops one away from them.
 #
 # In a called workflow the `github` context is this run's: the event is
 # `pull_request`, the ref is `refs/pull/N/merge`, so each one checks out and
 # tests the merge with the new base exactly as it does on a push to the PR.
-# `perf.yml` has no trigger path filter on `pull_request` (a filter would not
-# apply to a call anyway); its `changes` job decides inside, so a retargeted
-# docs-only batch PR with the `perf` label reports `perf / instruction-counts`
-# as skipped, as its own runs do.
-#
-# Batched merges (docs/internals/ci.md): the three called workflows decide
-# inside, by job-level `if`s on `github.head_ref` (which is this run's PR head
-# branch in a call too), whether the PR is a component PR (fast jobs only, no
-# Perf, the mdBook only if `docs/` changed) or a `batch/…` PR (everything;
-# Perf only with the `perf` label).
-# Nothing here needs to know which.
 #
 # No workflow-level `concurrency:` here, on purpose: a run whose jobs are all
 # skipped (a body edit) would enter the group and cancel a retarget's run in
-# progress. `ci.yml`'s workflow-level group (one of its own for a retarget,
-# `ci-retarget-N`), `perf.yml`'s job-level group and `docs.yml`'s per-ref group
-# still apply inside the calls, and a skipped caller job never reaches them.
+# progress. The called workflows' own groups (one of their own for a
+# retarget, `…retarget-pr-N`, so a retarget's call and the PR's own run never
+# cancel each other) still apply inside the calls, and a skipped caller job
+# never reaches them. Two retargets in quick succession each hold and report
+# their own check runs (by id); the later hold is the newer, and the later
+# call cancels the earlier one in the shared `…retarget-pr-N` group.
 #
 # Not covered, because no run can exist for them (#448's comments):
 #   * a PR that CONFLICTS with its new base has no merge commit, so GitHub
@@ -60,7 +77,7 @@ name: Base changed
 
 on:
   pull_request:
-    branches: [main]
+    branches: [develop, main]
     types: [edited]
 
 # Each call is given exactly what the called workflow's jobs ask for; a nested
@@ -69,22 +86,38 @@ permissions:
   contents: read
 
 jobs:
+  hold:
+    if: github.event.action == 'edited' && github.event.changes.base != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: write
+    outputs:
+      runs: ${{ steps.hold.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Self-test
+        run: python3 .github/scripts/test_retarget_checks.py
+
+      - name: Hold the new base's required checks
+        id: hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          DETAILS: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN: ${{ github.run_id }}
+        run: >-
+          python3 .github/scripts/retarget_checks.py hold
+          --base "$BASE" --sha "$SHA" --details "$DETAILS" --run "$RUN"
+
   ci:
     if: github.event.action == 'edited' && github.event.changes.base != null
-    # ci.yml's `tested-tree` reads the Actions and pull-request APIs (on a
-    # push to `main` only, but a job's permissions are checked at startup).
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
     uses: ./.github/workflows/ci.yml
-
-  perf:
-    if: github.event.action == 'edited' && github.event.changes.base != null
-    permissions:
-      contents: read
-      pull-requests: write
-    uses: ./.github/workflows/perf.yml
 
   docs:
     if: github.event.action == 'edited' && github.event.changes.base != null
@@ -93,3 +126,50 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/docs.yml
+
+  perf:
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base != null
+      && github.event.pull_request.base.ref == 'develop'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/perf.yml
+
+  landing:
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base != null
+      && github.event.pull_request.base.ref == 'main'
+    uses: ./.github/workflows/landing.yml
+
+  release:
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base != null
+      && github.event.pull_request.base.ref == 'main'
+    uses: ./.github/workflows/release.yml
+
+  report:
+    if: >-
+      always() && github.event.action == 'edited' && github.event.changes.base != null
+      && needs.hold.result == 'success'
+    needs: [hold, ci, docs, landing]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Complete the held checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          RUNS: ${{ needs.hold.outputs.runs }}
+          RESULTS: >-
+            {"ci": "${{ needs.ci.result }}", "docs": "${{ needs.docs.result }}",
+            "landing": "${{ needs.landing.result }}"}
+        run: >-
+          python3 .github/scripts/retarget_checks.py report
+          --base "$BASE" --runs "$RUNS" --results "$RESULTS"

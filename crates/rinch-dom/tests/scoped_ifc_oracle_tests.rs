@@ -1533,7 +1533,7 @@ fn scoped_pass_matches_the_whole_document_pass_long() {
         // `SCOPED_ORACLE_SEEDS=lo..hi` runs another range.
         Err(_) => match std::env::var("SCOPED_ORACLE_SEEDS") {
             Ok(r) => {
-                let (lo, hi) = r.split_once("..").expect("SCOPED_ORACLE_SEEDS is lo..hi");
+                let (lo, hi) = r.split_once("..").expect("SCOPED_ORACLE_SEEDS is lo..hi"); // ci-reads: not a read: the `lo..hi` separator
                 lo.parse().expect("a number")..hi.parse().expect("a number")
             }
             Err(_) => 1000..3000,
