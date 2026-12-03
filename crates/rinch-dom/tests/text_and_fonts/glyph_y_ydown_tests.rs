@@ -5,7 +5,8 @@
 //! parley fills it with is negated (`layout/data.rs`, "Convert from font space
 //! (Y-up) to layout space (Y-down)"). rinch's two glyph consumers therefore had
 //! to stop subtracting it and start adding it —
-//! `crates/rinch-dom/src/paint/text.rs`, the main pass and the shadow pass.
+//! `crates/rinch-dom/src/paint/text/draw.rs` (the main pass) and
+//! `crates/rinch-dom/src/paint/text_shadow.rs` (the shadow pass).
 //!
 //! Nothing in the suite noticed. `y_offset` is **0** for ordinary Latin
 //! shaping, so every Latin fixture and every English screenshot agrees whether
@@ -161,7 +162,8 @@ fn stacked_mark_gap(extra: &str) -> usize {
     one - two
 }
 
-/// The main glyph pass: `paint/text.rs`'s `render_text`.
+/// The main glyph pass: `paint/text/draw.rs`'s `draw_text`, which
+/// `render_text` draws through.
 ///
 /// Fails against `let py = gy - glyph.y * sf;` — measured, gap 0 instead of 7.
 #[test]
@@ -172,12 +174,12 @@ fn a_second_stacked_mark_inks_above_the_first_in_the_main_pass() {
         "the second stacked combining mark did not stack: the two-mark string's \
          topmost ink is only {gap} rows above the one-mark string's. \
          `parley::Glyph::y` is Y-DOWN since parley #528, so \
-         `crates/rinch-dom/src/paint/text.rs`'s main pass must ADD it to the \
+         `crates/rinch-dom/src/paint/text/draw.rs`'s main pass must ADD it to the \
          baseline, not subtract it."
     );
 }
 
-/// The shadow pass: `paint/text.rs`'s `render_text_shadow_pass`, a second copy
+/// The shadow pass: `paint/text_shadow.rs`'s `render_text_shadow_pass`, a second copy
 /// of the same arithmetic that the main fixture does not reach.
 ///
 /// The shadow is offset 40px **up**, clear of the glyphs themselves, so the
@@ -191,7 +193,7 @@ fn a_second_stacked_mark_inks_above_the_first_in_the_shadow_pass() {
     assert!(
         gap >= MIN_GAP,
         "the second stacked combining mark did not stack in the text-shadow \
-         pass: only {gap} rows. `crates/rinch-dom/src/paint/text.rs`'s \
+         pass: only {gap} rows. `crates/rinch-dom/src/paint/text_shadow.rs`'s \
          `render_text_shadow_pass` must ADD `parley::Glyph::y`, not subtract it."
     );
 }

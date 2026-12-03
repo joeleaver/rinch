@@ -139,7 +139,7 @@ pub struct SpellingMarks {
 /// A **wavy underline** span within an IFC — the spellcheck squiggle.
 ///
 /// Every other `text-decoration` is a straight line Parley already strokes from
-/// the run metrics (`paint::text::render_text`). A wave is not expressible as a
+/// the run metrics (`paint::text::paint_text::render_text`). A wave is not expressible as a
 /// Parley style, so `text-decoration-style: wavy` is recorded here instead, as a
 /// byte range over the flat IFC text, and painted as a zigzag path — the same
 /// shape [`InlineBackgroundSpan`] takes, and for the same reason.

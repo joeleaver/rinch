@@ -11,7 +11,7 @@ nearest ancestor that establishes a containing block**
 for fixed boxes — see "A fixed box under a transformed ancestor" below — or
 `will-change: position`; Chrome 158 and Firefox 160 agree on that set, #3065) — or,
 when it has none, against the initial containing block. rinch corrects both
-(`crates/rinch-dom/src/out_of_flow.rs`, whose module doc has the detail):
+(`crates/rinch-dom/src/out_of_flow/`, whose `mod.rs` doc has the detail):
 
 - **No such ancestor** (#204, `OutOfFlowKind::IcbAbsolute`): the viewport.
   `inset: 0` inside an unpositioned 300x200 div gives an 800x600 box.
@@ -466,7 +466,7 @@ unbounded (its extent is its lines', which no box records).
 **Highlights:** the root draws its read-only selection and the editor's held
 highlight boxes (#2666) under its text, and the span's entry, drawn after,
 draws them again over its own opaque background, clipped to it
-(`paint::text::layered_background_path`, the boxes replayed from
+(`paint::text::backgrounds::layered_background_path`, the boxes replayed from
 `PAINTED_HIGHLIGHTS`), so a selection shows over a relative span's background
 as over a static one's. **Snapshots:** in a `paint_subtree` (a drag ghost) a
 span whose entry is held by a stacking context outside the snapshot (a plain

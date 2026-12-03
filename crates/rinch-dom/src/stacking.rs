@@ -87,7 +87,7 @@
 //! truncated at the nearest such ancestor, as an absolute one's is at its own.
 //!
 //! This is also what keeps #204's initial-containing-block correction correct:
-//! an absolute that `out_of_flow.rs` resolved against the viewport must not then
+//! an absolute that `out_of_flow` resolved against the viewport must not then
 //! be clipped by the unpositioned scroller it was written inside.
 //!
 //! **A containing block above the root** (#2815). The chain says nothing
@@ -210,7 +210,7 @@
 //!   coordinates live and what `paint::compute_absolute_position_and_transform`
 //!   reports for it. (A transformed ancestor should really *contain* a fixed box
 //!   — position, clip and transform together — and rinch models only the
-//!   clips, its own and above it (#549); `out_of_flow.rs` answers "the
+//!   clips, its own and above it (#549); `out_of_flow` answers "the
 //!   viewport" for every fixed box, #1372. Keeping the
 //!   body's transform here leaves that case exactly as wrong as it already was,
 //!   rather than letting paint and hit testing disagree about it.)

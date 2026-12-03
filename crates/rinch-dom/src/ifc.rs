@@ -190,7 +190,7 @@ pub(crate) fn line_descent(m: &parley::LineMetrics) -> f32 {
 /// What one line holds, for the boxes of the inline elements on it: their
 /// edge boxes, the atomic inlines, and the glyph clusters but for the white
 /// space the line hangs at its end (#2607). Read by paint
-/// (`paint::text::inline_background_rects`) and by hit testing
+/// (`paint::text::backgrounds::inline_background_rects`) and by hit testing
 /// ([`crate::text_query::glyph_cluster_in_inline`]), so the box an element
 /// draws and the text a point over it finds agree.
 #[derive(Default)]
@@ -214,7 +214,7 @@ impl LineContent {
     /// element's fragment in Chrome 157 (its box closes against the content
     /// before them, and an end edge box after them is moved back over them),
     /// no text a point finds, and no part of a fragment in `getClientRects`
-    /// (`out_of_flow::measure_span_fragments`, #1779). Their visual end is
+    /// (`out_of_flow::span_fragments::measure_span_fragments`, #1779). Their visual end is
     /// the right of a left-to-right line and the left of a right-to-left one
     /// (or of a left-to-right word set in one); with an atomic inline past
     /// them they are not at the end. An NBSP is no collapsible space, and
@@ -12287,7 +12287,7 @@ impl RinchDocument {
         // CSS pixels with CSS's sign — positive is *away from* the text, i.e.
         // below the baseline for horizontal text — while parley's
         // `underline_offset` is measured **up** from the baseline, which is how
-        // `paint/text.rs` draws it (`gy - offset`). Both spellings replace the
+        // `paint/text/draw.rs` draws it (`gy - offset`). Both spellings replace the
         // font's own metric rather than adding to it, so nothing per-font is
         // needed here and the two agree up to this sign. See
         // [`crate::computed_style::ComputedStyle::text_underline_offset`].

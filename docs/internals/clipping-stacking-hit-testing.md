@@ -36,7 +36,7 @@ subtree fitting the box does not mean the shape cuts nothing.
 
 "Reaches past it" counts an inline element's background, not only the line boxes: an
 IFC root's extent includes the rectangles `paint_inline_backgrounds` fills for
-an inline element's background (`paint::text::inline_background_rects`, one
+an inline element's background (`paint::text::backgrounds::inline_background_rects`, one
 function for both), which reach past the line by the element's padding (#1762).
 Before that, a clip was elided whenever the text alone fitted, so in a column of
 identical `overflow: hidden` cells a padded pill was clipped only in the cells

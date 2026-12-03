@@ -48,7 +48,7 @@
 //!
 //! **parley's `underline_offset` is the same quantity with the opposite sign.**
 //! `RunMetrics::underline_offset` is "the offset of the top of underline
-//! decoration from the baseline" and `paint/text.rs` draws the line at
+//! decoration from the baseline" and `paint/text/draw.rs` draws the line at
 //! `gy - offset`, so positive is baseline-*up*. The two `ifc.rs` consumers
 //! therefore **negate**, and that sign is the entire conversion: both spellings
 //! replace the font metric, so nothing per-font enters into it.

@@ -176,7 +176,7 @@ box:
   carries each run's colour as a brush, so paint asks every text range for its
   colour again (#679): `ifc::text_color` — the `color` of the text node's DOM
   parent — recorded at the build as `IfcTextRange::color` (the root's own as
-  `InlineLayout::root_color`), and `paint::text::LiveColours` draws the ranges that
+  `InlineLayout::root_color`), and `paint::text::live_colours::LiveColours` draws the ranges that
   answer differently in the new colour, glyph by glyph where two ranges share a
   Parley run. An underline or line-through follows only where it was
   `currentcolor` (no `text-decoration-color` from the range's element up to the
@@ -643,7 +643,7 @@ input a shaped layout is built from:
   alignment, as CSS does. Since a line's `inline_max_coord` is then the
   box's width, an overflowing line's content passes it: what reads a line's
   horizontal extent for ink takes its placed content too
-  (`paint::text::line_reach`), and the paint layout is rebuilt when the
+  (`paint::text::ink_reach::line_reach`), and the paint layout is rebuilt when the
   alignment width changes as well as the break width
   (`InlineLayout::align_width`; an auto-width root and a declared one a pixel
   wider break at the same width). It is not broken *at* that width:
@@ -792,7 +792,7 @@ input a shaped layout is built from:
   visual left, where Chrome under `direction: rtl` shows its logical start.
   Nothing but the "…" is shaped, so `ellipsis_shapes` is 1 per layout
   however many lines are cut. A paint walks a line cut at its right only up
-  to the cut (`EllipsisMark::hidden_past`, `paint::text::shown_clusters`:
+  to the cut (`EllipsisMark::hidden_past`, `paint::text::mask::shown_clusters`:
   the glyph collection, the hidden-glyph cursor and the shadow extent stop
   there; the limits are by line index, since parley's text ranges wrap past
   65,535 bytes, #1267), so the glyphs collected do not grow with the hidden

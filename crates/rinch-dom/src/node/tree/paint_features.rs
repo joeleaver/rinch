@@ -15,7 +15,7 @@ pub struct PaintFeatures {
     /// Whether a non-atomic inline element has ever computed an outline
     /// (#2973). Until one has, paint, damage and the clip proof do not look
     /// through an IFC's elements for the outlines drawn round their
-    /// fragments (`paint::text::inline_outline_spans`). Set by the cascade;
+    /// fragments (`paint::text::outlines::inline_outline_spans`). Set by the cascade;
     /// sticky, as [`Self::inline_text_shadows`] is.
     pub inline_outlines: bool,
     /// Whether any element has ever computed a `filter` that moves pixels

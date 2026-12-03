@@ -279,7 +279,7 @@ paint-dirty mark (`spelling_mark_writes` counts it). Paint
 control shows exactly `text` (so an app's `value` write never shows a mark
 under the wrong letters before the next check), never on the placeholder or
 a password, only while focused for an `<input>`, and shifted past an IME
-preedit. The wave is `paint/text.rs` `paint_layout_mark`, the
+preedit. The wave is `paint/text/decorations.rs` `paint_layout_mark`, the
 `text-decoration-style: wavy` geometry (`wavy_wave_in`, `push_wave`) over
 the control's device-px layout. Colour and line come from the inherited
 custom properties `--rinch-spellcheck-color` (default `#ff0000`) and

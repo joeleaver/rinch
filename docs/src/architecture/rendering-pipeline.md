@@ -118,7 +118,7 @@ interpolating.
 A `color` frame needs no new layout at all, and gets none (issue #679). The
 colour of each run is a brush inside the shaped layout, so paint asks every text
 range what colour its element computes now and draws the ranges that answer
-differently from the build in the new colour (`paint::text::LiveColours`); an
+differently from the build in the new colour (`paint::text::live_colours::LiveColours`); an
 underline follows where it was `currentcolor`, and a wavy underline and an
 inline element's background are read from their element's style on every paint.
 The layout is rebuilt once, with no Taffy compute, on the frame the colour stops
@@ -162,7 +162,7 @@ whenever it sits beside text rather than inside a `Stack`.
 Taffy lays an out-of-flow box out against its **direct parent**. CSS lays a
 `position: absolute` box out against its *containing block*: the padding box of
 the nearest positioned or transformed ancestor, or the viewport when there is
-none. `crates/rinch-dom/src/out_of_flow.rs` closes the gap in two halves.
+none. `crates/rinch-dom/src/out_of_flow/` closes the gap in two halves.
 
 The **size** is baked into the box's Taffy style before the compute, so the
 box's own children — a percentage child, wrapping content — are laid out inside
@@ -254,7 +254,7 @@ is inherited, so an IFC's text casts its root's list unless an inline element on
 the way down declared another (`none` included). When every run casts the
 root's list the text is drawn exactly as one list; otherwise each distinct list
 is drawn through a mask that keeps it to the text casting it
-(`paint::text::ShadowGroup`, the #829 visibility mask's per-range rule), every
+(`paint::text::fragments::ShadowGroup`, the #829 visibility mask's per-range rule), every
 shadow before any text, as for one list.
 
 **Chrome paints shadow-then-text per text fragment** (#1060) — one text node's
@@ -271,7 +271,7 @@ in visual order; rinch does neither (#1675, pinned in
 
 rinch keeps the one-pass order wherever drawing in Chrome's order would change
 no pixel by more than 2 levels of 255 (`ORDER_TOLERANCE_LEVELS`), decided on
-boxes (`paint::text::TextFragment::in_paint_order`). That covers the *order*
+boxes (`paint::text::fragments::TextFragment::in_paint_order`). That covers the *order*
 only: the one-pass path blurs all fragments of one shadow list as one mask,
 the per-fragment path one mask a fragment, and where two adjacent fragments'
 blurs overlap the two composites differ by up to about 10 levels whichever

@@ -324,7 +324,7 @@ impl RinchDocument {
         // A colour that moves only because a `color` sample is in the
         // cascade — this node's own, or one it inherits (#777) — re-shapes
         // nothing: paint recolours the text from the live style
-        // (`paint::text::LiveColours`, #679), as it does for a tick's own
+        // (`paint::text::live_colours::LiveColours`, #679), as it does for a tick's own
         // colour. The frame that ends the run has no sample left in the
         // cascade, and re-shapes once, back onto the layout's brushes.
         let text_layout_stale = text_layout_stale
