@@ -296,6 +296,9 @@ impl RinchDocument {
         // (on wasm32 only queued: the host runs them outside this borrow,
         // `image_cache::run_queued_loads`).
         self.request_background_image_loads();
+        // Then let go of the pictures no node uses any more, when the cache
+        // has grown enough to pay for looking (`image_cache::retention`).
+        self.tree.release_unused_images();
 
         // Skip full layout recompute when no layout-affecting properties changed.
         // Paint-only changes (background-color, opacity, cursor on hover) set
