@@ -1,7 +1,7 @@
 //! The shaped lines an IFC root keeps ([`InlineLayout::layout`]), which can be
-//! **evicted** while the root is far from anything that can be seen and
-//! shaped again when something reads them (`docs/internals/layout-and-style-invalidation.md`,
-//! "Text far from view").
+//! **evicted** once paint stops drawing the root and shaped again when
+//! something reads them (`docs/internals/layout-and-style-invalidation.md`,
+//! "Text out of view").
 //!
 //! A [`ShapedText`] is either *resident* — it holds the `parley::Layout` the
 //! root was shaped into — or *evicted*: the layout was dropped and only a
@@ -28,10 +28,10 @@
 //!
 //! [`InlineLayout::layout`]: crate::node::InlineLayout::layout
 
-use crate::text_residency::RestoreContext;
+use crate::text_residency::{RestoreContext, Seen};
 use parley::layout::{Layout, LineMetrics};
 use peniko::Brush;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 
 /// An IFC root's shaped lines: resident, or evicted with a summary kept.
@@ -45,6 +45,10 @@ pub struct ShapedText {
     /// evicted. Stays after a restore until the next residency pass (which
     /// holds the tree mutably) clears it.
     evicted: Option<Box<Evicted>>,
+    /// When something last read the glyphs, and where paint last drew
+    /// them: what [`crate::text_residency`] decides eviction from. Kept
+    /// across an eviction and a restore; a root shaped afresh starts anew.
+    seen: Cell<Seen>,
 }
 
 /// What an evicted layout keeps.
@@ -113,6 +117,7 @@ impl From<Layout<Brush>> for ShapedText {
         Self {
             shaped: OnceCell::from(layout),
             evicted: None,
+            seen: Cell::new(Seen::default()),
         }
     }
 }
@@ -153,6 +158,12 @@ impl ShapedText {
 
     pub(crate) fn evicted(&self) -> Option<&Evicted> {
         self.evicted.as_deref()
+    }
+
+    /// When the glyphs were last read and where paint last drew them
+    /// (`text_residency`).
+    pub(crate) fn seen(&self) -> &Cell<Seen> {
+        &self.seen
     }
 
     /// Drop the glyphs, keeping `evicted`. The caller has checked the

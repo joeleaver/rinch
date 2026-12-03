@@ -199,9 +199,9 @@ impl RinchDocument {
         self.tree
             .perf
             .add(Counter::TimeLayoutNs, total.saturating_sub(style));
-        // The boxes are final: drop the shaped lines of text far from view
-        // and shape again what came near, before paint reads them
-        // (`crate::text_residency`).
+        // The boxes are final: settle the roots a query shaped again, and
+        // drop the lines of text paint stopped drawing, if it painted since
+        // the last pass (`crate::text_residency`).
         self.settle_text_residency();
     }
 

@@ -13,6 +13,7 @@ pub mod clip;
 mod colr;
 mod contenteditable;
 pub mod damage;
+mod drawn_text;
 pub(crate) mod filter;
 #[cfg(feature = "glyph-atlas")]
 pub mod glyph_atlas;
@@ -4431,6 +4432,10 @@ pub fn paint_document(
             None
         })
     });
+    // One painted frame on text residency's clock, with what it repaints:
+    // the roots this frame would have drawn and does not reach are the ones
+    // that left the view (`crate::text_residency`).
+    DIRTY_REGION.with(|d| tree.text_residency.begin_frame(d.borrow().as_deref()));
     // Kept rasters a change made stale (#2719), for a caller that paints
     // before it drains the change lists; the shell drains first, and
     // `consume_paint_dirty` has already done this.
@@ -5144,7 +5149,7 @@ fn paint_layered_span(
     let Some(root_id) = span.ifc_root else {
         return;
     };
-    crate::text_residency::ensure_shaped(tree, root_id);
+    drawn_text::ensure_drawn_somewhere(tree, root_id);
     let Some(root) = tree.get_live(root_id) else {
         return;
     };
@@ -6244,7 +6249,7 @@ fn paint_node_unmasked(
             // generic arm draws it.
             if phase.draws_content() {
                 // Its glyphs, shaped again if they were evicted.
-                crate::text_residency::ensure_shaped(tree, node_id);
+                drawn_text::ensure_drawn_somewhere(tree, node_id);
             }
             if let Some(inline_layout) = node.text_layout.as_ref().filter(|_| phase.draws_content())
             {
@@ -7078,8 +7083,9 @@ fn paint_node_unmasked(
             // with it (#829), and is moved by the box's scroll offset as that
             // text is (#1707).
             // Its glyphs, shaped again if they were evicted: drawn below,
-            // and read by the selection highlight.
-            crate::text_residency::ensure_shaped(tree, node_id);
+            // and read by the selection highlight. Residency keeps what
+            // paint draws (`drawn_text`).
+            drawn_text::ensure_drawn(tree, node_id, node, ink, scale, node_transform);
             let mut under_text =
                 |painter: &mut dyn Painter,
                  font_cx: &mut parley::FontContext,

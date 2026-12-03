@@ -222,8 +222,8 @@ assert_eq!(frame.get(Counter::TaffyRootComputes), 0, "a colour change must not l
 | Text | `shape_measure_ifc` / `shape_measure_text` | Parley layouts built inside the Taffy measure function |
 | | `ifc_rebreak_at_width` | Parley layouts an IFC root's measure built a second time, at the width it answered: a box sized by its content wider than the room it was offered has the lines of its own width (#2425). None when the room's lines have no soft wrap and no atomic inline: they are already those lines (#2540) |
 | | `shape_ifc_build` | Parley layouts built by `build_ifc_layouts` (the layouts paint uses) |
-| | `text_layouts_evicted` | IFC roots whose shaped lines were dropped because they were far from view (`rinch_dom::text_residency`) |
-| | `text_layouts_restored` | Evicted IFC roots shaped again: scrolled near, or read by paint, a hit test or a query. Not counted in `shape_ifc_build` |
+| | `text_layouts_evicted` | IFC roots whose shaped lines were dropped because paint stopped drawing them, or never drew them (`rinch_dom::text_residency`) |
+| | `text_layouts_restored` | Evicted IFC roots shaped again: drawn by paint again (scrolled back into view), or read by a hit test or a query. Not counted in `shape_ifc_build` |
 | | `text_restore_mismatches` | Restored roots whose lines were not the dropped ones, laid out again. A finding whenever it is not 0 |
 | | `relative_span_refreshes` | IFC roots whose kept lines had their relative inline offsets moved without a rebuild (an inset change, a containing block's new height) |
 | | `shape_atomic_inline` | Parley layouts built while sizing an `inline-block`/`-flex`/`-grid` box |

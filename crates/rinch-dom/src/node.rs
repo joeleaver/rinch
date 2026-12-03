@@ -778,7 +778,7 @@ pub struct InlineRelativeSpan {
 /// Stored on the IFC root element. Rebuilt when any inline child mutates.
 pub struct InlineLayout {
     /// The Parley text layout covering all inline content: resident, or
-    /// evicted while the root is far from view (`crate::text_residency`).
+    /// evicted once paint stops drawing the root (`crate::text_residency`).
     /// Read its glyphs only after [`crate::text_residency::ensure_shaped`].
     pub layout: crate::shaped_text::ShapedText,
     /// The concatenated text content that was laid out.

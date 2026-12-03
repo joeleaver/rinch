@@ -1,23 +1,56 @@
 //! Which IFC roots keep their shaped lines, and putting back the ones that
-//! did not (`docs/internals/layout-and-style-invalidation.md`, "Text far from view").
+//! did not (`docs/internals/layout-and-style-invalidation.md`, "Text out of
+//! view").
 //!
 //! An IFC root's [`InlineLayout`] holds the `parley::Layout` its text was
 //! shaped into: every glyph, cluster and run of every line, about 25 times
 //! the bytes of the text itself. Paint, hit testing, carets, selection and
 //! the text queries read it; layout does not (an IFC root is measured
 //! through `NodeTree::ifc_measure_cache`, and its box is final once laid
-//! out). So for a root nobody can see — scrolled a few views out of its
-//! scroll container, cut off by an `overflow` clip, outside the window, or
-//! not in the document at all — the glyphs are dead weight until something
-//! looks again.
+//! out). So for a root nobody can see — scrolled out of its scroll
+//! container, cut off by an `overflow` clip, outside the window, or not in
+//! the document at all — the glyphs are dead weight until something looks
+//! again.
 //!
 //! [`RinchDocument::settle_text_residency`] **evicts** them: it drops the
-//! layout of each root that is far from everything that could show it,
+//! layout of each root that nothing has read for a few painted frames,
 //! keeping the [`LinesSummary`] the whole-document walks read every frame
-//! (see [`crate::shaped_text`]), and shapes again, ahead of time, each evicted
-//! root that has come near. Anything that reads glyphs calls
+//! (see [`crate::shaped_text`]). Anything that reads glyphs calls
 //! [`ensure_shaped`] first, which shapes an evicted root again on the spot,
 //! from a shared borrow of the tree — what a query holds.
+//!
+//! **Paint decides what is seen.** Nothing here models where paint puts a
+//! box. A scroll offset, a one-axis clip, a sticky offset, a transform, a box
+//! hoisted past its clips: all of them are paint's to apply, and a second
+//! copy of that geometry here disagreed with paint case after case (a sticky
+//! header, then #535's one-axis clip, were each evicted after every frame
+//! that drew them and shaped again by the next). Instead every reader stamps
+//! the root it reads ([`Seen`]), and paint, which reads only the roots its
+//! culls let through, also records where on the target it drew the root
+//! ([`ensure_drawn`]). Each painted frame is logged with what it repaints:
+//! all of the target, or a partial frame's damage
+//! ([`TextResidency::begin_frame`]). A root is evicted once [`EVICT_AFTER`]
+//! frames that would have drawn it, had it been in view, went by with
+//! nothing reading it — one such frame, for a root paint has not drawn since
+//! it was shaped (the grace is for text paint drew, which may come back in a
+//! frame or two; a page painted once and then still drops its off-screen
+//! text after that frame):
+//!
+//! - a full frame would have;
+//! - a partial frame would have if its damage holds all of where paint last
+//!   drew the root. A box that moves, or whose clip or scroll offset moves,
+//!   damages where it was and where it goes, so a root still in view after
+//!   such a change is inside the damage, and paint reaches it;
+//! - for a root paint never drew (shaped by layout out of view, or read only
+//!   by a query), every frame would have: a newly shaped root is damaged
+//!   where it lands. Were that ever wrong, it would cost one shaping: paint
+//!   shapes the root again and from then on records where it is.
+//!
+//! So a root paint keeps drawing is never evicted, and one it stopped
+//! drawing goes a few frames later. A root paint culls (outside the window,
+//! a clip or the damage) is not read, so it is not kept. Nothing is shaped
+//! ahead of paint: the shaping a root needs when it comes back into view is
+//! done by the paint that draws it.
 //!
 //! **Exactness.** Shaping again must give the lines that were dropped, glyph
 //! for glyph, or a box laid out for the old lines would draw different ones.
@@ -29,10 +62,10 @@
 //! invalidates every IFC root, dropping its lines whether resident or
 //! evicted, so no root shaped with the old fonts is frozen with the new
 //! ones, and none evicted with the old ones is restored: the next layout
-//! shapes them all afresh. And it is
-//! checked: the restored layout must give the dropped one's summary and
-//! glyph [`fingerprint`]. A root that does not is counted
-//! (`text_restore_mismatches`) and laid out again at the next pass.
+//! shapes them all afresh. And it is checked: the restored layout must give
+//! the dropped one's summary and glyph [`fingerprint`]. A root that does not
+//! is counted (`text_restore_mismatches`) and laid out again at the next
+//! pass.
 //!
 //! **Which roots.** Only roots whose lines no whole-document walk reads the
 //! glyphs of (see [`evictable`]): text and `<br>` only, no inline element,
@@ -51,15 +84,77 @@ use crate::node_slab::NodeSlab;
 use crate::perf::Counter;
 use crate::shaped_text::{Evicted, LinesSummary, fingerprint};
 use peniko::Brush;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-/// How many of its clip's (or the window's) sizes away from it a root must
-/// be to be evicted: two views beyond what can be seen.
-const EVICT_AT: f64 = 2.0;
-/// How near an evicted root must come to be shaped again ahead of the paint
-/// that would draw it: within one view.
-const RESTORE_AT: f64 = 1.0;
+type Rect = peniko::kurbo::Rect;
+
+/// How many painted frames that would have drawn a root (see the
+/// [module documentation](self)) go by with nothing reading it before its
+/// lines are evicted. More than one, so a root out of view for a frame or
+/// two (scrolled back and forth) is not shaped again for it.
+pub const EVICT_AFTER: usize = 3;
+
+/// How many painted frames [`TextResidency`] remembers the damage of. A root
+/// counts only remembered frames, so a root drawn somewhere no later damage
+/// holds whole is kept, however many frames go by: never evicted wrongly.
+/// Passes run after every paint; a few more than [`EVICT_AFTER`] is plenty.
+const FRAMES_KEPT: usize = 16;
+
+/// What reading an IFC root's glyphs leaves on it: when it was last read,
+/// and where paint last drew it (`ShapedText::seen`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Seen {
+    /// The painted frame (a [`TextResidency::begin_frame`] count) in which
+    /// something last read the glyphs, or, for a root shaped since, in which
+    /// a pass first met it. `None` until then.
+    at: Option<u64>,
+    /// Where paint last drew the root.
+    drawn: Drawn,
+    /// The frame `drawn` was written in, so two draws in one frame combine.
+    drawn_in: Option<u64>,
+}
+
+/// Where paint last drew an IFC root.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Drawn {
+    /// Never: any painted frame would have drawn it, had it been in view.
+    #[default]
+    Never,
+    /// Somewhere paint does not say: only a full frame surely would have
+    /// drawn it again.
+    Somewhere,
+    /// Within this rect of the target, in the device pixels paint's damage
+    /// is in: a partial frame whose damage holds all of it would have.
+    At(Rect),
+}
+
+impl Drawn {
+    /// Two draws of one root in one frame.
+    fn and(self, other: Drawn) -> Drawn {
+        match (self, other) {
+            (Drawn::Never, d) | (d, Drawn::Never) => d,
+            (Drawn::At(a), Drawn::At(b)) => Drawn::At(a.union(b)),
+            _ => Drawn::Somewhere,
+        }
+    }
+
+    /// Whether a frame that repainted `damage` (`None`: all of the target)
+    /// would have drawn a root last drawn here, had it still been in view.
+    fn redrawn_by(self, damage: Option<&[Rect]>) -> bool {
+        let Some(damage) = damage else {
+            return true;
+        };
+        match self {
+            Drawn::Never => true,
+            Drawn::Somewhere => false,
+            Drawn::At(r) => damage
+                .iter()
+                .any(|d| d.x0 <= r.x0 && d.y0 <= r.y0 && d.x1 >= r.x1 && d.y1 >= r.y1),
+        }
+    }
+}
 
 /// The fonts an evicted root was shaped with, frozen, and a layout context
 /// to shape it again in: one per font generation, shared by every root
@@ -68,24 +163,32 @@ pub(crate) struct RestoreContext {
     cx: Mutex<(parley::FontContext, parley::LayoutContext<Brush>)>,
 }
 
+/// Painted frames, oldest first: `(frame, damage)`, the damage `None` for a
+/// frame that repainted everything.
+type FrameLog = VecDeque<(u64, Option<Box<[Rect]>>)>;
+
 /// The residency state a [`NodeTree`] keeps (`NodeTree::text_residency`).
 #[derive(Default)]
 pub struct TextResidency {
     /// The frozen fonts of the current font generation, once a root was
     /// evicted in it: `(font_generation, context)`.
     snapshot: Option<(u64, Arc<RestoreContext>)>,
-    /// What the last pass looked at, `(hit generation, text epoch, viewport
-    /// width bits, viewport height bits)`: nothing moved, nothing to do.
-    last_pass: Option<(u64, u64, u32, u32)>,
+    /// How many frames paint has started ([`TextResidency::begin_frame`]).
+    frame: Cell<u64>,
+    /// The last [`FRAMES_KEPT`] painted frames, oldest first: `(frame,
+    /// damage)`, the damage `None` for a frame that repainted everything.
+    frames: RefCell<FrameLog>,
+    /// The frame the last pass ran after: no frame painted since, nothing
+    /// to do.
+    swept: Option<u64>,
     /// Roots [`ensure_shaped`] put back since the last pass.
     restored: RefCell<Vec<RawNodeId>>,
     /// Roots whose restored lines were not the dropped ones.
     mismatched: RefCell<Vec<RawNodeId>>,
-    /// Evict every evictable root at every pass, near or not, and restore
-    /// none ahead of time: every read of glyphs then has to go through
-    /// [`ensure_shaped`], so a test suite run this way finds a reader that
-    /// does not. `RINCH_TEXT_EVICT_CHECK=1` in debug builds, or
-    /// [`TextResidency::set_evict_everything`].
+    /// Evict every evictable root at every pass, read or not: every read of
+    /// glyphs then has to go through [`ensure_shaped`], so a test suite run
+    /// this way finds a reader that does not. `RINCH_TEXT_EVICT_CHECK=1` in
+    /// debug builds, or [`TextResidency::set_evict_everything`].
     evict_everything: Option<bool>,
 }
 
@@ -94,15 +197,80 @@ impl TextResidency {
     /// next eviction freezes the new fonts.
     pub(crate) fn note_fonts_changed(&mut self) {
         self.snapshot = None;
-        self.last_pass = None;
+    }
+
+    /// Paint starts a frame that repaints `damage` (`None`: all of the
+    /// target). `paint::paint_document` calls it.
+    pub(crate) fn begin_frame(&self, damage: Option<&[Rect]>) {
+        let frame = self.frame.get() + 1;
+        self.frame.set(frame);
+        let mut frames = self.frames.borrow_mut();
+        if frames.len() == FRAMES_KEPT {
+            frames.pop_front();
+        }
+        frames.push_back((frame, damage.map(Box::from)));
+    }
+
+    /// Stamp a read of the glyphs whose stamp is `seen`; paint's read also
+    /// says where it drew them (`drawn`).
+    fn note_read(&self, seen: &Cell<Seen>, drawn: Option<Drawn>) {
+        let frame = self.frame.get();
+        let mut s = seen.get();
+        s.at = Some(frame);
+        if let Some(d) = drawn {
+            s.drawn = if s.drawn_in == Some(frame) {
+                s.drawn.and(d)
+            } else {
+                d
+            };
+            s.drawn_in = Some(frame);
+        }
+        seen.set(s);
+    }
+
+    /// Stamp lines just shaped by layout, after the last painted frame:
+    /// read now, never drawn.
+    pub(crate) fn note_shaped(&self, seen: &Cell<Seen>) {
+        seen.set(Seen::default());
+        self.note_read(seen, None);
+    }
+
+    /// Whether a root last read as `seen` has gone unread for long enough
+    /// to be evicted: [`EVICT_AFTER`] remembered frames that would have
+    /// drawn it, or, for a root paint has not drawn since it was shaped,
+    /// one. Those frames are the grace for text paint did draw, which can
+    /// come back within a frame or two; text paint has never drawn has no
+    /// such claim, and a frame that would have drawn it and did not says it
+    /// is out of view. So a page painted once and then still drops its
+    /// off-screen text after that one frame, not after frames that may
+    /// never come.
+    fn unread_long_enough(&self, seen: Seen) -> bool {
+        let after = match seen.drawn {
+            Drawn::Never => 1,
+            _ => EVICT_AFTER,
+        };
+        self.unread_frames(seen) >= after
+    }
+
+    /// How many remembered frames since the root's last read would have
+    /// drawn it, had it been in view.
+    fn unread_frames(&self, seen: Seen) -> usize {
+        let Some(at) = seen.at else {
+            return 0;
+        };
+        self.frames
+            .borrow()
+            .iter()
+            .filter(|(frame, damage)| *frame > at && seen.drawn.redrawn_by(damage.as_deref()))
+            .count()
     }
 
     /// Test support: evict every evictable root at each pass, whether or
-    /// not it is near (see the field's documentation).
+    /// not it was read (see the field's documentation).
     #[doc(hidden)]
     pub fn set_evict_everything(&mut self, on: bool) {
         self.evict_everything = Some(on);
-        self.last_pass = None;
+        self.swept = None;
     }
 
     fn evicts_everything(&self) -> bool {
@@ -138,12 +306,31 @@ pub fn evicted_count(tree: &NodeTree) -> usize {
 /// Make IFC root `root`'s glyphs readable: shape them again if they were
 /// evicted. Call it before reading anything of `InlineLayout::layout` that
 /// is not one of [`crate::shaped_text::ShapedText`]'s summary methods. Cheap
-/// when they are here. Answers whether they are (`false`: `root` has no
-/// lines).
+/// when they are here. It stamps the root as read, which keeps it resident
+/// for the next few frames. Answers whether the glyphs are here (`false`:
+/// `root` has no lines).
 pub fn ensure_shaped(tree: &NodeTree, root: RawNodeId) -> bool {
+    read(tree, root, None)
+}
+
+/// [`ensure_shaped`] for paint, which draws IFC root `root` now: `visible`
+/// is where on the target it can be seen (its box's ink through its
+/// transform, inside the window and the clips open), in the device pixels
+/// of paint's damage, or `None` where paint does not say. Paint calls it
+/// only past its culls, so a root it culls is not read.
+pub(crate) fn ensure_drawn(tree: &NodeTree, root: RawNodeId, visible: Option<Rect>) -> bool {
+    let drawn = match visible {
+        Some(r) if r.width() > 0.0 && r.height() > 0.0 => Drawn::At(r),
+        _ => Drawn::Somewhere,
+    };
+    read(tree, root, Some(drawn))
+}
+
+fn read(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn>) -> bool {
     let Some(inline) = tree.nodes.get(root).and_then(|n| n.text_layout.as_deref()) else {
         return false;
     };
+    tree.text_residency.note_read(inline.layout.seen(), drawn);
     if inline.layout.is_resident() {
         return true;
     }
@@ -244,171 +431,52 @@ fn evictable(tree: &NodeTree, root: RawNodeId) -> bool {
         })
 }
 
-/// How far a root is from being seen.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Distance {
-    /// Within [`RESTORE_AT`] views of every clip and the window.
-    Near,
-    /// Between the two.
-    Between,
-    /// More than [`EVICT_AT`] views from a clip or the window, or out of the
-    /// document, or under `display: none`.
-    Far,
-}
-
-type Rect = peniko::kurbo::Rect;
-
-/// Whether `r` meets `clip` grown by `k` times its size on each axis.
-fn meets_grown(r: Rect, clip: Rect, k: f64) -> bool {
-    let (gx, gy) = (clip.width() * k, clip.height() * k);
-    r.x0 <= clip.x1 + gx && r.x1 >= clip.x0 - gx && r.y0 <= clip.y1 + gy && r.y1 >= clip.y0 - gy
-}
-
-/// How far IFC root `root` is from being seen: its painted box against the
-/// painted box of each ancestor that clips its overflow, up to the first
-/// absolutely or fixed positioned box (which can escape the clips above it),
-/// and against the window. `clips` memoizes the clip boxes for one pass.
-///
-/// A root that is, or is inside, a `position: sticky` box is always
-/// [`Distance::Near`]. Paint places a sticky box by walking *up* to its
-/// nearest scroll container and holding it at its `top` below the scrolled
-/// edge (`paint::sticky_y`), an offset [`crate::paint::painted_border_box`]
-/// does not apply: measured from that box, a sticky header at the top of a
-/// scroller scrolled a few views down is "far", and was evicted after every
-/// frame that painted it. Rather than a second copy of paint's sticky walk to
-/// drift from the first (the layer-bounds walk declines it for the same
-/// reason, answering `Unknown`), such a root is kept: a sticky box is held
-/// in view by design.
-fn distance(
-    tree: &NodeTree,
-    root: RawNodeId,
-    window: Rect,
-    clips: &mut rustc_hash::FxHashMap<RawNodeId, Rect>,
-) -> Distance {
-    use crate::computed_style::{DisplayValue, PositionValue};
-    // In the document, not hidden, and placed by a sticky box?
-    let mut at = Some(root);
-    let mut connected = false;
-    let mut sticky = false;
-    while let Some(id) = at {
-        let Some(node) = tree.nodes.get(id) else {
-            break;
-        };
-        if node.computed_style.display == DisplayValue::None {
-            return Distance::Far;
-        }
-        // The value `paint::sticky_y` keys on.
-        sticky |= node.computed_style.position == PositionValue::Sticky;
-        if id == tree.root_id {
-            connected = true;
-            break;
-        }
-        at = node.parent;
-    }
-    if !connected {
-        return Distance::Far;
-    }
-    if sticky {
-        return Distance::Near;
-    }
-    let r = crate::paint::painted_border_box(tree, root, 1.0);
-    let mut near = meets_grown(r, window, RESTORE_AT);
-    if !meets_grown(r, window, EVICT_AT) {
-        return Distance::Far;
-    }
-    let escapes = |id: RawNodeId| {
-        tree.nodes.get(id).is_some_and(|n| {
-            matches!(
-                n.computed_style.position,
-                PositionValue::Absolute | PositionValue::Fixed
-            )
-        })
-    };
-    let mut at = if escapes(root) {
-        None
-    } else {
-        tree.nodes.get(root).and_then(|n| n.parent)
-    };
-    while let Some(id) = at {
-        let Some(node) = tree.nodes.get(id) else {
-            break;
-        };
-        if node.clips_overflow() {
-            let clip = *clips
-                .entry(id)
-                .or_insert_with(|| crate::paint::painted_border_box(tree, id, 1.0));
-            if !meets_grown(r, clip, EVICT_AT) {
-                return Distance::Far;
-            }
-            near &= meets_grown(r, clip, RESTORE_AT);
-        }
-        if escapes(id) {
-            break;
-        }
-        at = node.parent;
-    }
-    if near {
-        Distance::Near
-    } else {
-        Distance::Between
-    }
-}
-
 impl RinchDocument {
-    /// Evict the shaped lines of the IFC roots far from view, and shape
-    /// again the evicted ones that came near (see the
-    /// [module documentation](crate::text_residency)). Run after layout and
-    /// after each paint; it does nothing when no box moved, no scroll offset
-    /// changed and no text was shaped since it last ran.
+    /// Evict the shaped lines of the IFC roots nothing has read for
+    /// [`EVICT_AFTER`] painted frames that would have drawn them, or one for
+    /// a root paint never drew (see the
+    /// [module documentation](crate::text_residency)). Run after each paint
+    /// (and after layout, where it only settles what was restored); it does
+    /// nothing more when no frame was painted since it last ran. One flat
+    /// pass over the nodes, no walk of ancestors.
     pub fn settle_text_residency(&mut self) {
         if self.tree.layout_dirty {
             return;
         }
         self.settle_restored();
-        let tree = &mut self.tree;
-        let everything = tree.text_residency.evicts_everything();
-        let key = (
-            tree.hit_cache.generation(),
-            tree.text_layout_epoch,
-            tree.viewport.width.to_bits(),
-            tree.viewport.height.to_bits(),
-        );
-        if !everything && tree.text_residency.last_pass == Some(key) {
+        if self.tree.layout_dirty {
+            // A restore did not give the dropped lines: lay out first.
             return;
         }
-        tree.text_residency.last_pass = Some(key);
-        let window = Rect::new(
-            0.0,
-            0.0,
-            tree.viewport.width as f64,
-            tree.viewport.height as f64,
-        );
-        let mut clips = rustc_hash::FxHashMap::default();
+        let tree = &mut self.tree;
+        let everything = tree.text_residency.evicts_everything();
+        let frame = tree.text_residency.frame.get();
+        if !everything && tree.text_residency.swept == Some(frame) {
+            return;
+        }
+        tree.text_residency.swept = Some(frame);
+        let residency = &tree.text_residency;
         let mut evict = Vec::new();
-        let mut restore = Vec::new();
         for (id, node) in tree.nodes.iter() {
             let Some(inline) = node.text_layout.as_deref() else {
                 continue;
             };
-            let resident = inline.layout.is_resident();
-            if everything {
-                if resident && evictable(tree, id) {
-                    evict.push(id);
-                }
+            if !inline.layout.is_resident() {
                 continue;
             }
-            match distance(tree, id, window, &mut clips) {
-                Distance::Far if resident && evictable(tree, id) => evict.push(id),
-                Distance::Near if !resident => restore.push(id),
-                _ => {}
+            let seen = inline.layout.seen();
+            if seen.get().at.is_none() {
+                // Shaped since the last pass: its frames count from now.
+                residency.note_read(seen, None);
+                if !everything {
+                    continue;
+                }
+            }
+            if (everything || residency.unread_long_enough(seen.get())) && evictable(tree, id) {
+                evict.push(id);
             }
         }
-        for id in restore {
-            ensure_shaped(tree, id);
-        }
-        self.settle_restored();
-        let tree = &mut self.tree;
-        if evict.is_empty() || tree.layout_dirty {
+        if evict.is_empty() {
             return;
         }
         let restore_cx = match &tree.text_residency.snapshot {
@@ -471,5 +539,93 @@ impl RinchDocument {
                 self.tree.layout_dirty = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+        Rect::new(x0, y0, x1, y1)
+    }
+
+    /// A full frame redraws every root; a partial one only a root drawn
+    /// wholly inside one of its rects, or never drawn.
+    #[test]
+    fn which_frames_would_have_redrawn_a_root() {
+        let at = Drawn::At(r(10.0, 10.0, 50.0, 30.0));
+        assert!(at.redrawn_by(None));
+        assert!(at.redrawn_by(Some(&[r(0.0, 0.0, 100.0, 100.0)])));
+        assert!(at.redrawn_by(Some(&[
+            r(500.0, 0.0, 600.0, 10.0),
+            r(10.0, 10.0, 50.0, 30.0)
+        ])));
+        assert!(!at.redrawn_by(Some(&[r(0.0, 0.0, 40.0, 100.0)])));
+        assert!(!at.redrawn_by(Some(&[
+            r(0.0, 0.0, 40.0, 100.0),
+            r(40.0, 0.0, 100.0, 100.0)
+        ])));
+        assert!(Drawn::Never.redrawn_by(Some(&[r(0.0, 0.0, 1.0, 1.0)])));
+        assert!(!Drawn::Somewhere.redrawn_by(Some(&[r(0.0, 0.0, 1e9, 1e9)])));
+        assert!(Drawn::Somewhere.redrawn_by(None));
+    }
+
+    /// Frames count from the last read, only the ones that would have drawn
+    /// the root, and only as many as are remembered.
+    #[test]
+    fn unread_frames_count_from_the_last_read() {
+        let res = TextResidency::default();
+        let seen = Cell::new(Seen::default());
+        assert_eq!(res.unread_frames(seen.get()), 0, "never stamped");
+        res.begin_frame(None);
+        res.note_read(&seen, Some(Drawn::At(r(0.0, 0.0, 10.0, 10.0))));
+        res.begin_frame(Some(&[r(0.0, 0.0, 5.0, 5.0)]));
+        assert_eq!(res.unread_frames(seen.get()), 0, "damage short of the root");
+        res.begin_frame(Some(&[r(0.0, 0.0, 20.0, 20.0)]));
+        res.begin_frame(None);
+        assert_eq!(res.unread_frames(seen.get()), 2);
+        res.note_read(&seen, None);
+        assert_eq!(res.unread_frames(seen.get()), 0, "a read starts again");
+        for _ in 0..FRAMES_KEPT + 4 {
+            res.begin_frame(None);
+        }
+        assert_eq!(res.unread_frames(seen.get()), FRAMES_KEPT);
+    }
+
+    /// Text paint never drew goes after one frame that would have drawn
+    /// it; text paint drew after [`EVICT_AFTER`].
+    #[test]
+    fn text_paint_never_drew_goes_after_one_frame() {
+        let res = TextResidency::default();
+        res.begin_frame(None);
+        let shaped = Cell::new(Seen::default());
+        res.note_shaped(&shaped);
+        let drawn = Cell::new(Seen::default());
+        res.note_read(&drawn, Some(Drawn::At(r(0.0, 0.0, 10.0, 10.0))));
+        assert!(!res.unread_long_enough(shaped.get()), "not a frame since");
+        res.begin_frame(None);
+        assert!(res.unread_long_enough(shaped.get()));
+        for _ in 1..EVICT_AFTER {
+            assert!(!res.unread_long_enough(drawn.get()));
+            res.begin_frame(None);
+        }
+        assert!(res.unread_long_enough(drawn.get()));
+    }
+
+    /// Two draws in one frame combine; a draw in a later frame replaces.
+    #[test]
+    fn draws_in_one_frame_combine() {
+        let res = TextResidency::default();
+        let seen = Cell::new(Seen::default());
+        res.begin_frame(None);
+        res.note_read(&seen, Some(Drawn::At(r(0.0, 0.0, 10.0, 10.0))));
+        res.note_read(&seen, Some(Drawn::At(r(20.0, 0.0, 30.0, 10.0))));
+        assert_eq!(seen.get().drawn, Drawn::At(r(0.0, 0.0, 30.0, 10.0)));
+        res.note_read(&seen, None);
+        assert_eq!(seen.get().drawn, Drawn::At(r(0.0, 0.0, 30.0, 10.0)));
+        res.begin_frame(None);
+        res.note_read(&seen, Some(Drawn::Somewhere));
+        assert_eq!(seen.get().drawn, Drawn::Somewhere);
     }
 }

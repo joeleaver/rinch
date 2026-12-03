@@ -113,6 +113,8 @@ fn text(doc: &mut RinchDocument, parent: NodeId, s: &str) -> NodeId {
     t
 }
 
+/// Paint the whole window, then settle text residency, as the shell does
+/// after each paint.
 fn paint(doc: &mut RinchDocument) {
     let mut painter = TinySkiaPainter::new(VP.0 as u32, VP.1 as u32);
     rinch_dom::paint::paint_document(
@@ -123,6 +125,7 @@ fn paint(doc: &mut RinchDocument) {
         &mut doc.font_cx,
         &mut doc.layout_cx,
     );
+    doc.settle_text_residency();
 }
 
 /// Everything from an empty document to its first painted frame: the build,
@@ -3083,10 +3086,6 @@ fn a_structural_change_in_a_grid_of_contents_wrappers_measures_only_what_moved()
                 (IfcScopeNodes, scope_nodes),
                 (TaffyRootComputes, 1),
                 (TaffyMeasureCalls, 87),
-                // The new card is the last, far below the well's view: its
-                // text, shaped, is evicted after layout
-                // (`text_residency`).
-                (TextLayoutsEvicted, 1),
             ],
         );
 
@@ -5133,6 +5132,10 @@ fn outside_list_markers_are_placed_only_when_they_can_have_moved() {
             (ListMarkersPlaced, 20),
             (PaintNodesVisited, 60),
             (StackingOrderBuilds, 1),
+            // Below the 300px window, so not drawn: the last item, its
+            // marker and the box below, evicted by the pass after the paint
+            // (`text_residency`).
+            (TextLayoutsEvicted, 3),
         ],
     );
 
@@ -5210,6 +5213,10 @@ fn outside_list_markers_are_placed_only_when_they_can_have_moved() {
             (ListMarkersPlaced, 1),
             (PaintNodesVisited, 57),
             (StackingOrderBuilds, 1),
+            // The new item and its marker, shaped below the window and not
+            // drawn, are evicted by the pass after the paint
+            // (`text_residency`).
+            (TextLayoutsEvicted, 2),
         ],
     );
 
@@ -5230,6 +5237,10 @@ fn outside_list_markers_are_placed_only_when_they_can_have_moved() {
             (ListMarkersPlaced, 1),
             (PaintNodesVisited, 57),
             (StackingOrderBuilds, 1),
+            // The item and its marker the box above pushed out of the
+            // window three frames ago, not drawn since, are evicted by the
+            // pass after the paint (`text_residency`, `EVICT_AFTER`).
+            (TextLayoutsEvicted, 2),
         ],
     );
 }

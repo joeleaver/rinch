@@ -1,83 +1,39 @@
-//! Text far from view (`rinch_dom::text_residency`): the shaped lines of an
-//! IFC root several views away from what can be seen are dropped, and shaped
-//! again — glyph for glyph the same — when it comes near or something reads
-//! them. These tests pin that eviction happens, that it is bounded by what
-//! is near rather than by the document's length, and that nothing read from
+//! Text out of view (`rinch_dom::text_residency`): the shaped lines of an
+//! IFC root paint has stopped drawing are dropped, and shaped again — glyph
+//! for glyph the same — when paint draws it again or something reads them.
+//! These tests pin that eviction happens, that it is bounded by what paint
+//! draws rather than by the document's length, and that nothing read from
 //! an evicted root (glyphs, carets, selection, a hit's byte, a new width)
 //! differs from a root that was never evicted.
 
-use rinch_core::dom::{CaretAffinity, DomContent, DomLayout, DomScroll, DomTree, NodeId};
+#![cfg(feature = "software-renderer")]
+
+#[path = "support/text_residency.rs"]
+mod support;
+
+use rinch_core::dom::{CaretAffinity, DomContent, DomLayout, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::node::RawNodeId;
 use rinch_dom::perf::Counter;
 use rinch_dom::text_residency::ensure_shaped;
-
-const FACE: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
-
-/// The text of paragraph `i`: long enough to wrap in the 400px scroller.
-fn words(i: usize) -> String {
-    let w = [
-        "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
-    ];
-    (0..30 + i % 17)
-        .map(|k| w[(i * 7 + k * 3) % w.len()])
-        .collect::<Vec<_>>()
-        .join(" ")
-}
+use support::*;
 
 /// A 200px-tall, 400px-wide scroller holding `n` paragraphs `p0`..; the
-/// window is 420x300.
+/// window is 420x300. Painted until what paint does not draw is evicted.
 fn page(n: usize) -> RinchDocument {
     page_in(n, "ProbeFace", false)
-}
-
-/// Register `face` as family `family` on `doc`'s fonts.
-fn register(doc: &mut RinchDocument, face: &'static [u8], family: &'static str) {
-    use parley::fontique::{Blob, FontInfoOverride};
-    doc.font_cx.collection.register_fonts(
-        Blob::new(std::sync::Arc::new(face)),
-        Some(FontInfoOverride {
-            family_name: Some(family),
-            ..Default::default()
-        }),
-    );
 }
 
 /// [`page`] with the paragraphs set in the font stack `families`, and
 /// [`LATE`] registered as `LateFace` from the start when `late`.
 fn page_in(n: usize, families: &str, late: bool) -> RinchDocument {
-    let mut doc = RinchDocument::new();
-    register(&mut doc, FACE, "ProbeFace");
+    let mut doc = mount_in(families, "", &paragraphs(n));
     if late {
         register(&mut doc, LATE, "LateFace");
+        doc.note_fonts_registered();
     }
-    doc.load_css(&format!(
-        "body {{ margin: 0; }} #sc {{ height: 200px; width: 400px; overflow: auto; }} \
-         p {{ margin: 0 0 8px; font: 14px/18px {families}; }}"
-    ));
-    let html: String = (0..n)
-        .map(|i| format!("<p id=\"p{i}\">{}</p>", words(i)))
-        .collect();
-    let body = doc.body();
-    doc.set_inner_html(body, &format!("<div id=\"sc\">{html}</div>"));
-    doc.resolve_layout(420.0, 300.0);
+    settle(&mut doc);
     doc
-}
-
-fn id(doc: &RinchDocument, selector: &str) -> RawNodeId {
-    doc.query_selector(selector).expect(selector).0
-}
-
-/// Whether paragraph `root`'s glyphs are here.
-fn resident(doc: &RinchDocument, root: RawNodeId) -> bool {
-    doc.tree
-        .get(root)
-        .unwrap()
-        .text_layout
-        .as_ref()
-        .unwrap()
-        .layout
-        .is_resident()
 }
 
 /// Every glyph of `root`'s lines: `(line, glyph id, x, y, advance)`, after
@@ -100,20 +56,9 @@ fn glyphs(doc: &RinchDocument, root: RawNodeId) -> Vec<(usize, u32, f32, f32, f3
     out
 }
 
-fn residents(doc: &RinchDocument) -> usize {
-    doc.tree
-        .nodes
-        .iter()
-        .filter(|(_, n)| {
-            n.text_layout
-                .as_ref()
-                .is_some_and(|l| l.layout.is_resident())
-        })
-        .count()
-}
-
-/// The far paragraphs of a long scroller are evicted at layout, the near
-/// ones are not, and how many stay shaped does not grow with the document.
+/// The paragraphs of a long scroller that paint does not draw are evicted,
+/// the ones it draws are not, and how many stay shaped does not grow with the
+/// document.
 #[test]
 fn far_paragraphs_are_evicted_and_what_stays_is_bounded_by_the_view() {
     let short = page(200);
@@ -132,13 +77,13 @@ fn far_paragraphs_are_evicted_and_what_stays_is_bounded_by_the_view() {
         residents(&long),
         "what stays shaped is what is near the view, whatever the length"
     );
-    assert!(residents(&long) < 60, "{} shaped", residents(&long));
+    assert!(residents(&long) < 10, "{} shaped", residents(&long));
     assert_eq!(long.tree.perf.get(Counter::TextRestoreMismatches), 0);
 }
 
-/// Scrolling an evicted paragraph into view shapes it again before paint,
-/// glyph for glyph as a paragraph never evicted, and scrolling away evicts
-/// what was at the top.
+/// Scrolling an evicted paragraph into view shapes it again when paint
+/// draws it, glyph for glyph as a paragraph never evicted, and what scrolled
+/// away from the top is evicted a few frames later.
 #[test]
 fn scrolling_in_restores_the_same_glyphs_and_scrolling_away_evicts() {
     // `p0` of `fresh` has the text of `p600`; its lines are laid out at the
@@ -146,40 +91,28 @@ fn scrolling_in_restores_the_same_glyphs_and_scrolling_away_evicts() {
     let mut doc = page(800);
     let far = id(&doc, "#p600");
     assert!(!resident(&doc, far));
-    let mut fresh = RinchDocument::new();
-    {
-        use parley::fontique::{Blob, FontInfoOverride};
-        fresh.font_cx.collection.register_fonts(
-            Blob::new(std::sync::Arc::new(FACE)),
-            Some(FontInfoOverride {
-                family_name: Some("ProbeFace"),
-                ..Default::default()
-            }),
-        );
-        fresh.load_css(
-            "body { margin: 0; } #sc { height: 200px; width: 400px; overflow: auto; } \
-             p { margin: 0 0 8px; font: 14px/18px ProbeFace; }",
-        );
-        let body = fresh.body();
-        fresh.set_inner_html(
-            body,
-            &format!("<div id=\"sc\"><p id=\"x\">{}</p></div>", words(600)),
-        );
-        fresh.resolve_layout(420.0, 300.0);
-    }
+    let fresh = mount(
+        "",
+        &format!("<div id=\"sc\"><p id=\"x\">{}</p></div>", words(600)),
+    );
     let never_evicted = glyphs(&fresh, id(&fresh, "#x"));
 
-    let sc = NodeId(id(&doc, "#sc"));
     let top = doc.tree.get(far).unwrap().layout.y as f64;
-    doc.set_scroll_top(sc, top);
-    doc.resolve_layout(420.0, 300.0);
+    scroll_to(&mut doc, top);
+    frame_with(&mut doc, |_, _| {});
     assert!(
         resident(&doc, far),
-        "the paragraph scrolled into view is shaped again"
+        "the paragraph scrolled into view is shaped again by paint"
     );
     assert!(
+        resident(&doc, id(&doc, "#p0")),
+        "the top is kept for a few frames"
+    );
+    settle(&mut doc);
+    assert!(resident(&doc, far), "and what paint draws stays");
+    assert!(
         !resident(&doc, id(&doc, "#p0")),
-        "the top, now far, is evicted"
+        "the top, out of view, is evicted"
     );
     assert_eq!(glyphs(&doc, far), never_evicted);
     assert!(doc.tree.perf.get(Counter::TextLayoutsRestored) > 0);
@@ -230,10 +163,10 @@ fn a_width_change_while_evicted_breaks_the_lines_at_the_new_width() {
     assert!(!resident(&doc, far));
     let narrow = "#sc { width: 250px; }";
     doc.load_css(narrow);
-    doc.resolve_layout(420.0, 300.0);
+    doc.resolve_layout(VW, VH);
     let mut fresh = page(800);
     fresh.load_css(narrow);
-    fresh.resolve_layout(420.0, 300.0);
+    fresh.resolve_layout(VW, VH);
     let (a, b) = (id(&doc, "#p500"), id(&fresh, "#p500"));
     assert_eq!(
         doc.tree.get(a).unwrap().layout.height,
@@ -248,9 +181,7 @@ fn a_width_change_while_evicted_breaks_the_lines_at_the_new_width() {
 #[test]
 fn roots_whose_glyphs_the_walks_read_are_not_evicted() {
     let mut doc = page(800);
-    let body = doc.body();
     let sc = NodeId(id(&doc, "#sc"));
-    let _ = body;
     let tail = (0..3)
         .map(|i| match i {
             0 => format!("<p id=\"span\">{} <b>bold</b></p>", words(1)),
@@ -265,7 +196,7 @@ fn roots_whose_glyphs_the_walks_read_are_not_evicted() {
         .map(|i| format!("<p id=\"p{i}\">{}</p>", words(i)))
         .collect();
     doc.set_inner_html(sc, &format!("{html}{tail}"));
-    doc.resolve_layout(420.0, 300.0);
+    settle(&mut doc);
     assert!(resident(&doc, id(&doc, "#span")));
     assert!(resident(&doc, id(&doc, "#box")));
     assert!(!resident(&doc, id(&doc, "#plain")));
@@ -277,7 +208,7 @@ fn roots_whose_glyphs_the_walks_read_are_not_evicted() {
     doc.set_attribute(far, "data-text-sel-start", "0");
     doc.set_attribute(far, "data-text-sel-end", "10");
     assert!(resident(&doc, far.0));
-    doc.resolve_layout(420.0, 300.0);
+    settle(&mut doc);
     assert!(resident(&doc, far.0));
 }
 
@@ -305,10 +236,10 @@ fn never_evicted_p0(late: bool) -> Vec<(usize, u32, f32, f32, f32)> {
 fn a_root_evicted_before_a_font_registration_is_shaped_afresh_with_the_new_fonts() {
     let mut doc = page_in(60, LATE_STACK, false);
     let first = id(&doc, "#p0");
-    let sc = NodeId(id(&doc, "#sc"));
-    doc.set_scroll_top(sc, 1.0e6);
-    doc.resolve_layout(420.0, 300.0);
-    assert!(doc.tree.get(sc.0).unwrap().scroll_offset.1 > 1000.0);
+    let sc = id(&doc, "#sc");
+    scroll_to(&mut doc, 1.0e6);
+    settle(&mut doc);
+    assert!(doc.tree.get(sc).unwrap().scroll_offset.1 > 1000.0);
     assert!(!resident(&doc, first));
     register(&mut doc, LATE, "LateFace");
     doc.note_fonts_registered();
@@ -317,8 +248,8 @@ fn a_root_evicted_before_a_font_registration_is_shaped_afresh_with_the_new_fonts
         "nothing of the lines frozen with the old fonts is left to restore"
     );
     let restored = doc.tree.perf.get(Counter::TextLayoutsRestored);
-    doc.set_scroll_top(sc, 0.0);
-    doc.resolve_layout(420.0, 300.0);
+    scroll_to(&mut doc, 0.0);
+    doc.resolve_layout(VW, VH);
     assert!(resident(&doc, first));
     assert_eq!(
         doc.tree.perf.get(Counter::TextLayoutsRestored),
@@ -342,14 +273,14 @@ fn a_root_evicted_before_a_font_registration_is_shaped_afresh_with_the_new_fonts
 fn a_root_evicted_after_a_font_registration_is_shaped_again_with_the_new_fonts() {
     let mut doc = page_in(60, LATE_STACK, false);
     let first = id(&doc, "#p0");
-    let sc = NodeId(id(&doc, "#sc"));
+    let sc = id(&doc, "#sc");
     register(&mut doc, LATE, "LateFace");
     doc.note_fonts_registered();
-    doc.resolve_layout(420.0, 300.0);
+    doc.resolve_layout(VW, VH);
     assert!(resident(&doc, first));
-    doc.set_scroll_top(sc, 1.0e6);
-    doc.resolve_layout(420.0, 300.0);
-    assert!(doc.tree.get(sc.0).unwrap().scroll_offset.1 > 1000.0);
+    scroll_to(&mut doc, 1.0e6);
+    settle(&mut doc);
+    assert!(doc.tree.get(sc).unwrap().scroll_offset.1 > 1000.0);
     assert!(!resident(&doc, first));
     let restored = doc.tree.perf.get(Counter::TextLayoutsRestored);
     let new_glyphs = never_evicted_p0(true);
