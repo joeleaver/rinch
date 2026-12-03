@@ -4,7 +4,7 @@
 //!
 //! Every expected pixel is Chrome 156's (headless, `--force-device-scale-factor=1`,
 //! the same markup with the images as `data:` PNGs), unless a test says
-//! otherwise. The GPU twin is `crates/rinch/tests/gpu_image_rendering_mask_2098.rs`.
+//! otherwise. The GPU twin is `crates/rinch/tests/it/gpu_image_rendering_mask_2098.rs`.
 #![cfg(feature = "software-renderer")]
 
 use peniko::Brush;

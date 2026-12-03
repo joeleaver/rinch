@@ -7,6 +7,11 @@
 //! `support/parallel_send.rs`.
 //!
 //! Its own binary: registering the main thread is per process.
+//!
+//! **A program of its own**: it registers the process's main thread on a thread
+//! of its own that never drains. `tests/it/` must have no registered main
+//! thread (`testing_parallel_send_2778` pins that process), and
+//! `tests/main_thread/`'s drains.
 
 #![cfg(all(feature = "testing", feature = "windowing"))]
 

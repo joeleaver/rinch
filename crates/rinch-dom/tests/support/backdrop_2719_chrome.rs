@@ -1,7 +1,7 @@
 //! The Chrome 157 screenshots of `fixtures/backdrop_2719.html` (#2719) and
 //! the cases compared on them, shared by the software painter's tests
 //! (`backdrop_filter_2719_tests.rs`) and the GPU painter's
-//! (`crates/rinch/tests/gpu_backdrop_2719.rs`). The comparison itself is
+//! (`crates/rinch/tests/it/gpu_backdrop_2719.rs`). The comparison itself is
 //! `filter_2719_chrome.rs`'s.
 #![allow(dead_code)]
 

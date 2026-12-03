@@ -9,6 +9,10 @@
 //! fontconfig runs on a configuration of its own, as in
 //! `system_font_watch_2537.rs`; its own test binary so `FONTCONFIG_FILE` is
 //! set before fontconfig first loads. Linux only: elsewhere nothing watches.
+//!
+//! **A program of its own**: `FONTCONFIG_FILE` has to be set before
+//! fontconfig's one initialisation in the process, and the system-font scan it
+//! changes is the process's.
 
 #![cfg(all(feature = "windowing", target_os = "linux"))]
 

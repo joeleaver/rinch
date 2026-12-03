@@ -499,7 +499,7 @@ launch's `XDG_ACTIVATION_TOKEN`, which `take_launch_activation_token()`
 since `std::env::remove_var` is unsound with another thread reading the
 environment). `TestApp` models it: a `Focus` or `ActivateWithToken` request
 shows a hidden window and focuses any window but a non-activating one. Live,
-on sway and KWin: `tests/activation_token_2501/raise_2817.rs` (below, "Activation
+on sway and KWin: `tests/it/activation_token_2501/raise_2817.rs` (below, "Activation
 Tokens").
 
 **Hide / show keeps the geometry** (#1546, `shell/window_geometry.rs`).
@@ -612,7 +612,7 @@ creation, `Moved`, `SurfaceResized`, `ScaleFactorChanged` and hide. The native
 menu bar is detached at hide (Windows: `remove_for_hwnd`, which also clears
 `NATIVE_ACCELERATOR_ATTACHED`) and attached to the re-created window (#1533).
 Pins: `shell::window_geometry::tests`, and the `#[ignore]`d live
-`crates/rinch/tests/hide_show_geometry.rs` (a windowed Xwayland on the
+`crates/rinch/tests/it/hide_show_geometry.rs` (a windowed Xwayland on the
 session's own headless KWin, or an Xvfb where one is installed, and for its
 `wm_` tests a headless KWin with Xwayland, each inside
 `scripts/isolated-session.sh`; the recipes are in the file). Its
@@ -776,7 +776,7 @@ a frame at it and then one at the real scale (115200 then 28800 px for the
 start at 1 painted one; a guess too low paints the frame the old start
 painted.
 Pins: `rinch_runtime/initial_scale_2652_tests.rs` (the guess and the
-attributes) and the live `tests/first_frame_scale_2652.rs` (`#[ignore]`d;
+attributes) and the live `tests/it/first_frame_scale_2652.rs` (`#[ignore]`d;
 sway in `scripts/isolated-session.sh`, the probe
 `examples/first_frame_scale_probe.rs`: toplevel, fractional 1.5, hidden start,
 re-show, layer surface, and a re-show after the output went from 2 to 1 while
@@ -955,7 +955,7 @@ are this size too (#2786; see `paint-and-damage.md` "The software buffer is
 the surface"); they were round(round(W/s) × s), a pixel off the surface at a
 fractional scale off Wayland. Pins: `shell/rinch_runtime/physical_size_tests.rs`
 (1282 px at 1.25, whose recomputation is 1283; the software buffer at 1.75
-and 0.75), `tests/embed_scale_factor.rs`.
+and 0.75), `tests/main_thread/embed_scale_factor.rs`.
 
 Web (`cfg(wasm32)`, in `rinch` itself, no rinch-web code): the first read
 installs window `resize`, `focus`/`blur` (bubble phase, target must be the
@@ -1131,7 +1131,7 @@ harness's main window is sized by the shell's own `content_max_of`
 no layer position and no output chosen at run time: a copy in the harness
 drifted twice (the output, then a window whose compositor sizes both axes,
 which is not content-sized). Pins:
-`tests/test_app_outputs_2836.rs`,
+`tests/it/test_app_outputs_2836.rs`,
 `testing::children::tests::a_content_sized_childs_largest_size_follows_its_output`.
 
 Windows and macOS (in issue #2414): winit-win32's thread event-target window is
@@ -1416,7 +1416,7 @@ later turn; inside a key press it reaches the shell as the asking document's
 request; a drag source's `onclick`, which comes on the release, asks and is
 not refused; a move handler is refused; an unmounted component is never
 called). Live, on a compositor:
-`tests/activation_token_2501/`.
+`tests/it/activation_token_2501/`.
 
 **Using a token given to the app** (#2817) is the other direction: a
 single-instance app's second launch takes the token it was started with
@@ -1424,8 +1424,8 @@ single-instance app's second launch takes the token it was started with
 calls `activate_current_window_with_token` (see "Focus" above for the
 shell's side). The protocol answers nothing to an `activate`, so there is no
 callback and no error: a token the compositor does not trust changes
-nothing. Live: `tests/activation_token_2501/raise_2817.rs`, a module of the
-2501 test binary (its sway, keyboard, waiter and probe): the probe
+nothing. Live: `tests/it/activation_token_2501/raise_2817.rs`, a submodule of the
+2501 test (its sway, keyboard, waiter and probe): the probe
 (`examples/activation_token_probe.rs`, with `PROBE_ACTIVATE_FILE`) is mapped
 first, the waiter maps over it and takes the keyboard, Enter is pressed into
 the waiter, which asks for a token naming that press, and the token goes to
@@ -1620,7 +1620,7 @@ winit cannot make at creation is created hidden, adjusted, and then shown:
 
 Tests: `app/input_region_tests.rs` (painted/marked/nested/transformed/
 scrolled/hidden/rounded/recompute/press filter) and the live
-`tests/input_region_2741/` on headless sway with a virtual pointer (a gap click
+`tests/it/input_region_2741/` on headless sway with a virtual pointer (a gap click
 reaches the window below with `Painted` and not with `All`; the region goes in
 the commit of the first buffer of the grown size; a click-through toggle needs
 no frame), driven by `examples/input_region_probe.rs`.
@@ -1862,7 +1862,7 @@ a dock, a wallpaper, kiosk or signage. Everything goes through
   is hidden (#2829). A
   move gesture still places the surface at once (`place_layer`), since it
   is not a native event. Pinned live (`#[ignore]`d) by
-  `crates/rinch/tests/layer_one_commit_2464.rs`, which counts the commits
+  `crates/rinch/tests/it/layer_one_commit_2464.rs`, which counts the commits
   that carry layer state in `WAYLAND_DEBUG=client` output, in both orders,
   for a panel and an overlay, and by `main_window::layer_commit_2464_tests`,
   which pin without a compositor that a turn's changes and size, in either
@@ -1899,10 +1899,10 @@ a dock, a wallpaper, kiosk or signage. Everything goes through
   window not made yet, hidden, waiting for an output after the compositor
   closed its surface (`layer_awaiting_output`), or a toplevel becoming a layer surface has no
   live surface, and is made with the namespace given. Pinned live
-  (`#[ignore]`d) by `crates/rinch/tests/layer_namespace_2821.rs`, which reads
+  (`#[ignore]`d) by `crates/rinch/tests/it/layer_namespace_2821.rs`, which reads
   the namespace from the probe's `get_layer_surface` request in
   `WAYLAND_DEBUG=client` output (the probe and its parsing are shared with
-  the 2464 test, `tests/support/layer_probe.rs`).
+  the 2464 test, `tests/it/support/layer_probe.rs`).
 - **GNOME.** No `zwlr_layer_shell_v1`: the fork makes an xdg-toplevel of
   `width` x `height`, `AfterCreate::CheckLayerShell` warns once, and
   `take_surface_kind(Toplevel)` keeps no layer state, so moves and resizes go
@@ -3141,7 +3141,7 @@ gives #2466's figures for these scenes exactly (curves at 4K: 27.58 tiles and
 64.5 ptcl words a target tile; ui-zoo at 720p: 5.90 and 81.0). The calibration's
 other examples (markdown-editor, node-graph-demo, tree-demo, todo-app,
 floating-panels-demo) are not in it: their component functions are not
-exported. Pinned by `tests/embed_bump_reports_2466.rs` (off until asked, a
+exported. Pinned by `tests/main_thread/embed_bump_reports_2466.rs` (off until asked, a
 frame's needs beside its sizes, drained by a take, stopped by 0).
 
 **Blend stack (#2103).** `fine.wgsl` keeps the backdrop of each open clip or

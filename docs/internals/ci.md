@@ -162,7 +162,7 @@ repository-relative paths (a directory ends in `/`):
 ```toml
 [package.metadata.ci.reads]
 "tests/data_attr_ratchet.rs" = ["crates/"]
-"tests/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/it/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
 ```
 
 Before it selects anything, the script audits every member's `.rs` files (sources, tests,
@@ -406,7 +406,7 @@ red saying so). To run the job's tests locally on lavapipe:
 ```bash
 export WGPU_BACKEND=vulkan VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 cargo test -p rinch --features gpu,video --lib -- --ignored gpu_ --skip gpu_hover_probe --test-threads=1
-cargo test -p rinch --features gpu,video --test gpu_gradient_mask_1798 -- --ignored --test-threads=1
+cargo test -p rinch --features gpu,video --test it -- gpu_gradient_mask_1798:: --ignored --test-threads=1
 cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tests -- --ignored gpu_ --test-threads=1
 ```
 
@@ -530,6 +530,45 @@ Moving a file one level down changes its relative paths: `include_bytes!("../ass
 `"../../assets/…"`. `every_file_is_a_module` in each `main.rs`
 (`tests/support/program_modules.rs`) fails for a file in the directory that no `mod` line
 reaches, which cargo would otherwise skip without a word.
+
+## rinch's test programs
+
+`crates/rinch/tests/` had 106 test programs, each linking rinch, rinch-dom, wgpu, Vello and winit
+again. Since 2026-12-03 almost all of them are modules of two programs, and 17 are programs of
+their own, each saying why in its header (`**A program of its own**`). The test names are the
+same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` per merged program.
+
+- **`tests/it/`** is the default home of a new test file: a `mod` line in `it/main.rs`, under the
+  `cfg` its features need. Its tests run on parallel threads of one process beside `TestApp`s,
+  which are host threads of their own (#2778), so **nothing in `it` may register the process's main
+  thread**: no `RinchContext::new`, no `rinch_core::register_main_thread`. A registered main thread
+  is a different process from the one `testing_parallel_send_2778` pins, and a `TestApp`'s turns
+  would run work queued for it. The `gpu_*` pixel tests, the live-compositor tests
+  (`activation_token_2501`, `focus_race_2731`, `input_region_2741`, `layer_*`) and the wasm modules
+  `embed_web_images_2100` and `embed_web_fonts_2102` are modules of it too, and are run by name:
+  `--test it -- --ignored gpu_filter_2719::` (`release.yml`), `--test it -- activation_token_2501::`.
+- **`tests/main_thread/`** holds what needs the registered main thread: embedded `RinchContext`s,
+  a worker's `run_on_main_thread`, the clipboard's completions. Every test body runs on its one UI
+  thread (`ui_thread::on_ui_thread`), registered as the main thread before the first test, so the
+  bodies run one at a time. Its modules make no desktop runtime and no `TestApp`, and each drops
+  its contexts, surfaces and editors before it returns: the blink clocks, the surface registry and
+  the window requests are that thread's, and `embed_caret_blink_clock_leak` and
+  `embed_scene_no_surface` count them from zero.
+- **A program of its own** is a file that changes process-wide state another test would see (the
+  environment, the tracing subscriber, the reduced-motion preference, fontconfig's one
+  initialisation, a `OnceLock` it needs unset), needs a process where nothing was made before it
+  (`exit_before_run_3015`, `embed_timer_due_during_mount_1032`, `embed_cross_thread`), re-runs
+  its own binary (`start_without_display_2761`, `init_logging_1773`), or whose failure is the
+  process's exit (`video_sink_thread_exit`). Being named by `--test` in CI is not a reason.
+
+Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`
+and named from a module with `use crate::support::<it> as <name>;`, as one file loaded as two
+modules is clippy's `duplicate_mod`), and `main_thread/ui_thread.rs`. `tests/support/` keeps the
+files a merged program and a program of its own both use (`font_variants.rs`, `parallel_send.rs`,
+`program_modules.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
+a module's `include_bytes!("../…")` became `"../../…"`. `every_file_is_a_module` in each
+`main.rs` (`tests/support/program_modules.rs`) fails for a file under the program's directory
+that no `mod` line reaches, which cargo would otherwise skip without a word.
 
 ## `test-wasm`'s echo ports
 

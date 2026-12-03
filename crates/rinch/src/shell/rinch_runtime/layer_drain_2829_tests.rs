@@ -6,7 +6,7 @@
 //! `set_layer_shell_changes_and_size` falls back to `request_surface_size`
 //! for it and the turn's one request is the one size request it records.
 //! The commits themselves, on a compositor, are pinned live by
-//! `tests/layer_one_commit_2464.rs`.
+//! `tests/it/layer_one_commit_2464.rs`.
 
 use super::*;
 use crate::shell::layer_shell::LayerTurn;

@@ -545,7 +545,7 @@ thread_local! {
     /// of the main window's entry landed between another's publish and its
     /// read, which then saw a stale or missing geometry. libtest runs each
     /// test on a thread of its own, and no unit test reads the store from a
-    /// thread it spawned. The integration tests (`tests/hide_show_geometry.rs`)
+    /// thread it spawned. The integration tests (`tests/it/hide_show_geometry.rs`)
     /// build the crate without `cfg(test)`, so they use the process-wide store.
     static PUBLISHED: std::cell::RefCell<Published> = const { std::cell::RefCell::new(Vec::new()) };
 }

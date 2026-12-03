@@ -424,6 +424,6 @@ fn gpu_a_held_partial_frame_is_drawn_by_the_next_present_2688() {
     }
 }
 
-// The embed overlay's limit is pinned in `tests/embed_frames_in_flight_2688.rs`:
+// The embed overlay's limit is pinned in `tests/main_thread/embed_frames_in_flight_2688.rs`:
 // a `RinchContext` registers its thread as the process's main thread, so it
 // cannot be made in this binary, whose other tests run on other threads.

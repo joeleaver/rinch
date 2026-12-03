@@ -180,108 +180,108 @@ jobs:
             --skip probe_2688 --test-threads=1
           # #2688's limit on the embed overlay's frames in flight (1; the
           # probes only print).
-          run 2 -p rinch --features gpu,video --test embed_frames_in_flight_2688 -- \
-            --ignored --skip probe_2688 --test-threads=1
+          run 2 -p rinch --features gpu,video --test main_thread -- \
+            --ignored embed_frames_in_flight_2688:: --skip probe_2688 --test-threads=1
           # #1866's GameViewport on the embed overlay (`render(&mut ctx)`
           # through the split compositor, and the band `ctx.scene()` leaves),
           # #1976's renderer replaced or taking turns (2), and #2071's lost frame (1).
-          run 8 -p rinch --features gpu,video --test embed_game_viewport_base_layer_1866 -- \
-            --ignored --test-threads=1
+          run 8 -p rinch --features gpu,video --test main_thread -- \
+            --ignored embed_game_viewport_base_layer_1866:: --test-threads=1
           # #2082's host textures on the embed overlay: a texture's life (draw
           # into, swap, resize, OnChange, unregister), the converted formats and
           # both alphas, refusals and the `scene_with_textures` route, children,
           # and renderers or contexts taking turns.
-          run 5 -p rinch --features gpu,video --test embed_host_texture_2082 -- \
-            --ignored --test-threads=1
+          run 5 -p rinch --features gpu,video --test main_thread -- \
+            --ignored embed_host_texture_2082:: --test-threads=1
           # #2466's bump reports on the embed overlay: off until asked, a
           # frame's needs beside its sizes, drained by a take, stopped by 0.
-          run 1 -p rinch --features gpu,video --test embed_bump_reports_2466 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test main_thread -- \
+            --ignored embed_bump_reports_2466:: --test-threads=1
           # #2719's `filter: blur()` and `drop-shadow()` against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_filter_2719 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_filter_2719:: --test-threads=1
           # #2719's `backdrop-filter` against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_backdrop_2719 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_backdrop_2719:: --test-threads=1
           # #1798's gradients and masks against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_gradient_mask_1798 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_gradient_mask_1798:: --test-threads=1
           # #2098's image-rendering and #2099's url masks against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_image_rendering_mask_2098 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_image_rendering_mask_2098:: --test-threads=1
           # #2221's background-blend-mode against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_background_blend_2221 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_background_blend_2221:: --test-threads=1
           # #1661/#1753/#1755's repeating backgrounds: scaled url tiles against
           # Chrome's pixels, and a sub-pixel position animation against tiny-skia.
-          run 2 -p rinch --features gpu,video --test gpu_background_tiles_1661 -- \
-            --ignored --test-threads=1
+          run 2 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_background_tiles_1661:: --test-threads=1
           # #2111's SVG files as images against Chrome's pixels, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_svg_images_2111 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_svg_images_2111:: --test-threads=1
           # #2286's glyph-mask atlas: GPU glyphs against the software painter's,
           # one mask in two colours, the fallbacks, a new renderer, eviction, and
           # outlines on request.
-          run 6 -p rinch --features gpu,video --test gpu_glyph_atlas_2286 -- \
-            --ignored --test-threads=1
+          run 6 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_glyph_atlas_2286:: --test-threads=1
           # #2296's synthetic (faux) bold: the GPU atlas against the software
           # painter, and Vello's outlines growing stems by Chrome's amount.
-          run 2 -p rinch --features gpu,video --test gpu_faux_bold_2296 -- \
-            --ignored --test-threads=1
+          run 2 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_faux_bold_2296:: --test-threads=1
           # #2614's hyphen at a soft hyphen a line breaks at.
-          run 1 -p rinch --features gpu,video --test gpu_soft_hyphen_2614 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_soft_hyphen_2614:: --test-threads=1
           # #2286 stage 3's subpixel (LCD) text: against the software painter
           # under Area and Msaa16, inside nested clips, the page found in the
           # blend stack's spill, grey in layers and over transparency, and BGR.
-          run 5 -p rinch --features gpu,video --test gpu_subpixel_text_2286 -- \
-            --ignored --test-threads=1
+          run 5 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_subpixel_text_2286:: --test-threads=1
           # #2309's image placeholders (the box, its ring and alt text), at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_img_placeholder_2309 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_img_placeholder_2309:: --test-threads=1
           # #2857's background and <img> moved from one registered name to
           # another, drawn with the new picture in the frame that applies it.
-          run 2 -p rinch --features gpu,video --test gpu_registered_rgba_same_frame_2857 -- \
-            --ignored --test-threads=1
+          run 2 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_registered_rgba_same_frame_2857:: --test-threads=1
           # #2311's <img> picture in its content box (padding, border,
           # object-fit, a rounded clip) against Chrome's pixels.
-          run 1 -p rinch --features gpu,video --test gpu_img_content_box_2311 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_img_content_box_2311:: --test-threads=1
           # #2344's uniform 1px border and outline, solid on every side, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_border_edges_2344 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_border_edges_2344:: --test-threads=1
           # #2371/#2372's dashed and dotted borders against Chrome's pixels, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_border_dashes_2371 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_border_dashes_2371:: --test-threads=1
           # #2321's rounded corners (clips, nested clips, backgrounds, borders,
           # a scaled clip) against Chrome's pixels and the area, at 1x and 2x.
-          run 1 -p rinch --features gpu,video --test gpu_rounded_corners_2321 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_rounded_corners_2321:: --test-threads=1
           # #2368's box edges, borders and clips on whole device pixels (and a
           # transform that is not snapped) against Chrome's pixels, at 1.25x and 1.5x.
-          run 1 -p rinch --features gpu,video --test gpu_box_snap_2368 -- \
-            --ignored --test-threads=1
+          run 1 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_box_snap_2368:: --test-threads=1
           # #2335's <img> shadows, outline and background image, #2375's
           # four-colour rounded border, #2396's inline border styles (and its
           # wrapped border, exact since #2607) and #2373's decorations on whole
           # rows: the software painter's checks.
-          run 5 -p rinch --features gpu,video --test gpu_paint_decorations_2396 -- \
-            --ignored --test-threads=1
+          run 5 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_paint_decorations_2396:: --test-threads=1
           # #2597's inline elements holding only atomic inlines and #2607's
           # wrapped fragments against Chrome's boxes, at 1x and 2x, and solid
           # sides' ends on whole pixels with no seam between boxes (2).
-          run 2 -p rinch --features gpu,video --test gpu_inline_fragments_2597 -- \
-            --ignored --test-threads=1
+          run 2 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_inline_fragments_2597:: --test-threads=1
           # #2666's highlight owner: a wash over its owner's backgrounds
           # (block and inline) and under its glyphs, and an unowned one under.
-          run 2 -p rinch --features gpu,video --test gpu_highlight_owner_2666 -- \
-            --ignored --test-threads=1
+          run 2 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_highlight_owner_2666:: --test-threads=1
           # #549's fixed box escaping the clips above its stacking context.
-          run 3 -p rinch --features gpu,video --test gpu_fixed_escape_549 -- \
-            --ignored --test-threads=1
+          run 3 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_fixed_escape_549:: --test-threads=1
           # #2815's absolute box escaping the clips above its stacking context.
-          run 3 -p rinch --features gpu,video --test gpu_absolute_escape_2815 -- \
-            --ignored --test-threads=1
+          run 3 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_absolute_escape_2815:: --test-threads=1
           # The image-brush background path, which is cfg'd on the software
           # painter being off (the `embed` build).
           run 3 -p rinch-dom --no-default-features --test background_tiling_embed_tests -- \

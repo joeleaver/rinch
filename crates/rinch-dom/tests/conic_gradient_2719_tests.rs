@@ -2,7 +2,7 @@
 //! the software painter, against Chrome 157.
 //!
 //! The scene and Chrome's pixels are shared with the GPU twin
-//! (`crates/rinch/tests/gpu_conic_gradient_2719.rs`) through
+//! (`crates/rinch/tests/it/gpu_conic_gradient_2719.rs`) through
 //! `tests/support/conic_gradient_2719.rs`: `from <angle>`, `at <position>`,
 //! stops at angles and percentages, hard stops, repeating, transparency,
 //! layers, `background-size`/`-position`/`-repeat`, a border, `border-radius`,

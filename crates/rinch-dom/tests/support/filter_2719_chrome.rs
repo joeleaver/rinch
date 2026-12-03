@@ -1,7 +1,7 @@
 //! The Chrome 157 screenshots of `fixtures/filter_2719.html` and how a
 //! painter's pixels are compared with them (#2719), shared by the software
 //! painter's tests (`filter_blur_2719_tests.rs`) and the GPU painter's
-//! (`crates/rinch/tests/gpu_filter_2719.rs`). See the first's module doc for
+//! (`crates/rinch/tests/it/gpu_filter_2719.rs`). See the first's module doc for
 //! the tolerances and why.
 #![allow(dead_code)]
 

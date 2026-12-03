@@ -303,7 +303,7 @@ for `d` fires exactly when `now()` has moved by `d`. Natively the scheduler
 thread reads `std::time::Instant::now()`, the same clock `now()` reads without
 a harness. The clock is thread-local and installs nest, so two `TestApp`s on
 one thread share one; another thread (with or without a harness) has its own.
-Pins: `timer::tests::now_*`, `rinch/tests/testing_harness.rs` `*_2839`.
+Pins: `timer::tests::now_*`, `rinch/tests/it/testing_harness.rs` `*_2839`.
 
 ### UI timing on `now()` (#2842)
 
@@ -322,7 +322,7 @@ clock is set. In an app `now()` is `Instant::now()`, so the shell's
 `WaitUntil` deadlines (`title_tooltip_deadline`, blink) are unchanged. Kept on
 the wall clock on purpose: touch and long-press timing (shell, Android), WM
 and OS drag waits, host wake scheduling, and perf timings. Pins:
-`rinch/tests/ui_clock_2842.rs`, `blink::tests::the_phase_follows_the_virtual_clock_2842`,
+`rinch/tests/it/ui_clock_2842.rs`, `blink::tests::the_phase_follows_the_virtual_clock_2842`,
 `rinch-editor-view/tests/history_time_940.rs`, `rinch-components/tests/select_keyboard_434.rs`,
 `canvas::wheel_tests::the_gesture_clock_follows_the_virtual_clock_2842`.
 
@@ -537,8 +537,9 @@ was a `drain(..)`, with the same one allocation. No lock or allocation per send
 was added. Pins: `rinch-core/tests/host_threads_2778.rs`,
 `reactive::tests::a_reused_thread_tag_continues_its_generation_counter`,
 `a_signals_id_names_its_thread`, `a_signals_generation_keeps_its_32_bits`,
-`rinch/tests/testing_parallel_send_2778.rs` (no main thread registered) and
-`testing_parallel_send_registered_2778.rs` (one registered on another thread).
+`rinch/tests/it/testing_parallel_send_2778.rs` (no main thread registered) and
+`rinch/tests/testing_parallel_send_registered_2778.rs` (one registered on another
+thread, a program of its own).
 
 **A wake asks for a frame only when the document has something to draw**
 (#2608). After `proxy_wake_up`'s drain (and `monitors_changed`'s outputs
@@ -674,7 +675,7 @@ or a failed start posts `{rinchFailed}` and closes the worker, and the worker's
 `Failed` too. `terminate` is `Worker.terminate()`: Firefox stops a busy
 worker at once, Chrome after its ~2 s forcible-termination delay (measured: a
 1.5 s busy loop runs to its end, a 5 s one does not). Pins:
-`crates/rinch/tests/worker_1772.rs` (desktop), `crates/rinch-web/tests/document/worker_1772.rs`
+`crates/rinch/tests/main_thread/worker_1772.rs` (desktop), `crates/rinch-web/tests/document/worker_1772.rs`
 (Chrome 155 and Firefox 155; a `BroadcastChannel` shows whether a terminated
 handler reached its end), `crates/rinch-web/tests/document/worker_start_failure_1772.rs`
 (a failed start before any mount). CI runs the desktop file through its own

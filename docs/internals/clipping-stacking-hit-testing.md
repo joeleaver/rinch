@@ -479,7 +479,7 @@ correct, and each has a fixture in
   `rinch-dom/tests/positioning/fixed_escape_549_tests.rs` (pixels),
   `rinch/src/app/fixed_escape_hit_549_tests.rs`, `damage_clip_chain_tests`'
   `a_fixed_box_under_a_context_inside_a_clipper_is_damaged_outside_it`, and
-  `rinch/tests/gpu_fixed_escape_549.rs` (Vello, `test-gpu`), and
+  `rinch/tests/it/gpu_fixed_escape_549.rs` (Vello, `test-gpu`), and
   `split_runtime_1865_tests`'
   `gpu_split_runtime_a_fixed_box_escapes_a_clip_around_a_split_surface` (a
   GPU surface beside or inside the fixed box still splits). An absolute box

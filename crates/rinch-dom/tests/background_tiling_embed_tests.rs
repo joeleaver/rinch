@@ -392,7 +392,7 @@ mod gpu {
             ("", (5.0, 4.0), (3.0, 2.0)),
             // Not a fractional position any more: the pattern keeps it and
             // blends (#1755), where the tiles round to a whole pixel
-            // (`DeviceSnap`). `rinch/tests/gpu_background_tiles_1661.rs`
+            // (`DeviceSnap`). `rinch/tests/it/gpu_background_tiles_1661.rs`
             // compares that pattern with the software painter's.
             // Off the identity: a scaled tile, sampled bilinearly. Away from
             // the seams only: there the pattern blends the two tiles, as

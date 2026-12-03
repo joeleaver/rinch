@@ -1,7 +1,7 @@
 //! Probe for issue #2501: a window that asks for an xdg-activation token
 //! when Enter is pressed in it, and hands the token on.
 //!
-//! Driven by `tests/activation_token_2501/`. Environment:
+//! Driven by `tests/it/activation_token_2501/`. Environment:
 //!
 //! - `PROBE_TOKEN_FILE`: write the token to this file, for a program that
 //!   is already running to activate its window with;
@@ -14,7 +14,7 @@
 //! `PROBE token ok` or `PROBE token <error>`, and `PROBE started` when it
 //! started the child.
 //!
-//! For issue #2817 (`tests/activation_token_2501/raise_2817.rs`), the other direction:
+//! For issue #2817 (`tests/it/activation_token_2501/raise_2817.rs`), the other direction:
 //!
 //! - `PROBE_ACTIVATE_FILE`: the running copy. It watches this file; when it
 //!   appears it is read and removed, and the window is activated with the

@@ -1,7 +1,7 @@
 //! Probe for issue #1546: a window hidden and shown again comes back where it
 //! was and at the size it had.
 //!
-//! Driven by `tests/hide_show_geometry.rs` over stdin, one command per line:
+//! Driven by `tests/it/hide_show_geometry.rs` over stdin, one command per line:
 //! `hide`, `show`, `move X Y`, `size W H`, `geom` (prints
 //! `geom <x> <y> <w> <h>` from `current_window_position`/`_size`, `none` for
 //! an absent value) and `quit`. The test moves and resizes the window from

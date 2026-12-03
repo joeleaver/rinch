@@ -10,6 +10,10 @@
 //! are all different from fontconfig's defaults and from each other, so a
 //! property read from the wrong place shows. Its own test binary so
 //! `FONTCONFIG_FILE` is set before fontconfig first loads.
+//!
+//! **A program of its own**: `FONTCONFIG_FILE` has to be set before
+//! fontconfig's one initialisation in the process, and the system-font scan it
+//! changes is the process's.
 
 #![cfg(all(feature = "windowing", target_os = "linux"))]
 

@@ -6,7 +6,7 @@
 //! (`initial_surface_scale`, given to the winit fork's
 //! `WindowAttributesWayland::with_initial_scale_factor`) and its first
 //! frame is painted at it. The live half, the frames themselves on sway, is
-//! `tests/first_frame_scale_2652.rs`.
+//! `tests/it/first_frame_scale_2652.rs`.
 
 use super::*;
 use crate::outputs::{Output, OutputId, OutputTracking};
