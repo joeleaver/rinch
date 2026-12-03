@@ -8099,7 +8099,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vello"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
+source = "git+https://github.com/joeleaver/vello-fork?rev=433e3e6e5a325e05bebcfe0e4b12cda07216b205#433e3e6e5a325e05bebcfe0e4b12cda07216b205"
 dependencies = [
  "bytemuck",
  "futures-intrusive",
@@ -8119,7 +8119,7 @@ dependencies = [
 [[package]]
 name = "vello_encoding"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
+source = "git+https://github.com/joeleaver/vello-fork?rev=433e3e6e5a325e05bebcfe0e4b12cda07216b205#433e3e6e5a325e05bebcfe0e4b12cda07216b205"
 dependencies = [
  "bytemuck",
  "guillotiere",
@@ -8131,7 +8131,7 @@ dependencies = [
 [[package]]
 name = "vello_shaders"
 version = "0.11.0"
-source = "git+https://github.com/joeleaver/vello-fork?rev=867255c7769bec6c43cf4c8eda177edada43cb94#867255c7769bec6c43cf4c8eda177edada43cb94"
+source = "git+https://github.com/joeleaver/vello-fork?rev=433e3e6e5a325e05bebcfe0e4b12cda07216b205#433e3e6e5a325e05bebcfe0e4b12cda07216b205"
 dependencies = [
  "bytemuck",
  "log",
