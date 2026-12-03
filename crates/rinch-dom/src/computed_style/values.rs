@@ -316,7 +316,7 @@ pub enum DimensionValue {
     ///   `ifc.rs::pin_containing_block_sizes` resolves `height: stretch`
     ///   against a definite containing-block height (#1277);
     /// - an out-of-flow box whose containing block is the **viewport** would
-    ///   take `stretch` from its Taffy parent — `out_of_flow.rs` bakes it from
+    ///   take `stretch` from its Taffy parent — `out_of_flow/size.rs` bakes it from
     ///   the viewport.
     ///
     /// **On `min-*`/`max-*` it still lays out as `auto`** (#1275): Taffy 0.14
