@@ -19,6 +19,7 @@ pub(super) fn visible_text_at(
     lx: f32,
     ly: f32,
 ) -> bool {
+    rinch_dom::text_residency::ensure_shaped(tree, node.id);
     let Some(inline) = node.text_layout.as_ref() else {
         return false;
     };
@@ -85,6 +86,7 @@ pub(super) fn inline_box_outside(
     lx: f32,
     ly: f32,
 ) -> bool {
+    rinch_dom::text_residency::ensure_shaped(tree, node.id);
     let Some(inline) = node.text_layout.as_ref() else {
         return false;
     };
@@ -112,6 +114,7 @@ pub(crate) fn text_node_at(
     x: f32,
     y: f32,
 ) -> Option<u64> {
+    rinch_dom::text_residency::ensure_shaped(tree, root_id);
     let node = tree.get(root_id)?;
     let inline = node.text_layout.as_ref()?;
     let (lx, ly) = pointer_in_node(tree, root_id, x, y);
@@ -137,6 +140,7 @@ pub(crate) fn event_target_at(
     x: f32,
     y: f32,
 ) -> Option<u64> {
+    rinch_dom::text_residency::ensure_shaped(tree, root_id);
     let node = tree.get(root_id)?;
     let inline = node.text_layout.as_ref()?;
     let (lx, ly) = pointer_in_node(tree, root_id, x, y);

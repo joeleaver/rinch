@@ -5608,6 +5608,7 @@ impl RinchApp {
         x: f32,
         y: f32,
     ) -> Option<EditorPoint> {
+        rinch_dom::text_residency::ensure_shaped(&d.tree, tb);
         let node = d.tree.get(tb)?;
         // An empty textblock has no inline content and so no Parley layout — the
         // only cursor position in it is offset 0.
@@ -5958,6 +5959,7 @@ impl RinchApp {
                 .filter(|&(leaf_tb, _, _)| leaf_tb == tb)
                 .map(|(_, leaf, _)| leaf);
             let d = doc.borrow();
+            rinch_dom::text_residency::ensure_shaped(&d.tree, tb);
             let layout = &d.tree.get(tb)?.text_layout.as_ref()?.layout;
             leaf.and_then(|leaf| line_index_of(layout, LineOf::InlineBox(leaf)))
                 .or_else(|| line_index_of(layout, LineOf::Caret(flat, aff)))
@@ -5966,6 +5968,7 @@ impl RinchApp {
         let target = if down { own + 1 } else { own.checked_sub(1)? };
         let (byte, inline_box) = {
             let d = doc.borrow();
+            rinch_dom::text_residency::ensure_shaped(&d.tree, tb);
             let node = d.tree.get(tb)?;
             let layout = node.text_layout.as_ref()?;
             if target >= layout.layout.len() {
@@ -6177,6 +6180,7 @@ impl RinchApp {
                 cur = node.parent;
             }
             let (container, tb) = (container?, textblock?);
+            rinch_dom::text_residency::ensure_shaped(&d.tree, tb);
             let node = d.tree.get(tb)?;
             let layout = node.text_layout.as_ref()?;
             // The same mapping into the textblock's layout space as
@@ -6212,6 +6216,7 @@ impl RinchApp {
             }
             let doc = self.doc.clone()?;
             let d = doc.borrow();
+            rinch_dom::text_residency::ensure_shaped(&d.tree, tb);
             let node = d.tree.get(tb)?;
             let layout = node.text_layout.as_ref()?;
             let pad_l = node.computed_style.padding_left.to_px() - node.scroll_offset.0 as f32;

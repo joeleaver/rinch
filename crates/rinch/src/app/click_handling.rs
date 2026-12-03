@@ -924,6 +924,7 @@ impl RinchApp {
         let rel_x = local_x.max(0.0);
         let rel_y = local_y.max(0.0);
 
+        rinch_dom::text_residency::ensure_shaped(tree, block_id);
         let byte_offset = if let Some(ref layout) = block_node.text_layout {
             // A caret never stands inside a grapheme cluster (#1684).
             // At the text drawn under the point (#2404).

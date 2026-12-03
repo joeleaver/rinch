@@ -6099,6 +6099,11 @@ impl RinchDocument {
             &inline_layout,
         );
 
+        // Shaped now, after the last painted frame: residency counts the
+        // frames that do not draw it from here.
+        self.tree
+            .text_residency
+            .note_shaped(inline_layout.layout.seen());
         self.tree.nodes[root_id].text_layout = Some(Box::new(inline_layout));
         self.tree.text_layout_epoch += 1;
         let stamp = self.tree.text_layout_epoch;
@@ -12632,7 +12637,7 @@ impl RinchDocument {
         let lines_x_reach = InlineLayout::lines_x_reach_of(&text_layout);
         (
             InlineLayout {
-                layout: text_layout,
+                layout: text_layout.into(),
                 text_content,
                 child_positions,
                 text_ranges,

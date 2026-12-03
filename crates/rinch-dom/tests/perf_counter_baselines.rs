@@ -145,6 +145,8 @@ fn build_with(n_rows: usize, contents_wrapper: bool, extra_css: &str) -> Fixture
     f
 }
 
+/// Paint the whole window, then settle text residency, as the shell does
+/// after each paint.
 fn paint(f: &mut Fixture) {
     let doc = &mut f.doc;
     rinch_dom::paint::paint_document(
@@ -155,6 +157,7 @@ fn paint(f: &mut Fixture) {
         &mut doc.font_cx,
         &mut doc.layout_cx,
     );
+    doc.settle_text_residency();
 }
 
 /// One operation, then the frame the shell would paint for it.
@@ -664,6 +667,10 @@ fn append_one_row() {
             (TaffyMeasureCalls, 44),
             (PaintNodesVisited, 50),
             (StackingOrderBuilds, 1),
+            // The new row is below the window: shaped by layout, not drawn
+            // by the paint, so evicted by the pass after it
+            // (`text_residency`).
+            (TextLayoutsEvicted, 1),
         ],
     );
 }
@@ -714,6 +721,10 @@ fn append_one_row_without_wrappers() {
             (TaffyMeasureCalls, 44),
             (PaintNodesVisited, 50),
             (StackingOrderBuilds, 1),
+            // The new row is below the window: shaped by layout, not drawn
+            // by the paint, so evicted by the pass after it
+            // (`text_residency`).
+            (TextLayoutsEvicted, 1),
         ],
     );
 }
@@ -751,6 +762,10 @@ fn remove_one_row() {
             // #966: `remove_child` records the removed row's painted rect, as
             // `remove_node` does: one clip-chain walk of 3 steps.
             (RemovalDamageSteps, 3),
+            // The row the removal brings up into the window was evicted
+            // (`text_residency`): the paint that first draws it shapes it
+            // again. The removed row, drawn last frame, is kept for now.
+            (TextLayoutsRestored, 1),
         ],
     );
 }
@@ -1242,6 +1257,10 @@ fn font_size_animation_over_1000_children() {
             (TaffyMeasureCalls, 1000),
             (PaintNodesVisited, 36),
             (StackingOrderBuilds, 1),
+            // Of the 1000 children shaped again, the 966 the paint does not
+            // draw are evicted by the pass after it (`text_residency`); the
+            // 34 in the window are kept.
+            (TextLayoutsEvicted, 966),
         ],
     );
 }

@@ -232,6 +232,7 @@ fn doc_edge(tree: &rinch_dom::NodeTree, cache: &RootsCache, end: bool) -> Option
 fn line_edge(tree: &rinch_dom::NodeTree, pos: Pos, end: bool) -> Pos {
     let (root, off, _) = pos;
     let text = root_text(tree, root).unwrap_or_default();
+    rinch_dom::text_residency::ensure_shaped(tree, root);
     let Some(layout) = tree.get(root).and_then(|n| n.text_layout.as_ref()) else {
         // A text leaf: one line.
         return if end {
@@ -264,6 +265,7 @@ fn vertical(d: &RinchDocument, cache: &RootsCache, pos: Pos, x: f32, down: bool)
     let tree = &d.tree;
     let (root, off, _) = pos;
     let lines_of = |r: u64| {
+        rinch_dom::text_residency::ensure_shaped(tree, r);
         tree.get(r)
             .and_then(|n| n.text_layout.as_ref())
             .map(|l| RinchApp::input_visual_lines(&l.layout))
@@ -278,6 +280,7 @@ fn vertical(d: &RinchDocument, cache: &RootsCache, pos: Pos, x: f32, down: bool)
     };
     let lines = lines_of(root);
     let affinity = rinch_core::dom::CaretAffinity::Downstream;
+    rinch_dom::text_residency::ensure_shaped(tree, root);
     let current = tree
         .get(root)
         .and_then(|n| n.text_layout.as_ref())

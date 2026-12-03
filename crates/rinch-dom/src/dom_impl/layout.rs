@@ -115,11 +115,12 @@ impl DomLayout for RinchDocument {
         byte_offset: usize,
         affinity: CaretAffinity,
     ) -> Option<(f32, f32)> {
+        crate::text_residency::ensure_shaped(&self.tree, node_id);
         let node = self.tree.nodes.get(node_id)?;
         let layout = node
             .text_layout
             .as_ref()
-            .map(|l| &l.layout)
+            .map(|l| &*l.layout)
             .or(node.cached_text_parley.as_deref())
             .or_else(|| {
                 node.children
@@ -213,6 +214,7 @@ impl DomLayout for RinchDocument {
         box_id: u64,
         after: bool,
     ) -> Option<(f32, f32, f32)> {
+        crate::text_residency::ensure_shaped(&self.tree, node_id);
         let inline = self.tree.nodes.get(node_id)?.text_layout.as_ref()?;
         let (x, y, h) = crate::text_query::inline_box_caret(&inline.layout, box_id, after)?;
         // Beside the box where it is drawn: moved by the relative inline
@@ -344,12 +346,13 @@ impl DomLayout for RinchDocument {
         byte_a: usize,
         byte_b: usize,
     ) -> Vec<(f32, f32, f32, f32)> {
+        crate::text_residency::ensure_shaped(&self.tree, node_id);
         let Some(node) = self.tree.nodes.get(node_id) else {
             return Vec::new();
         };
         let layout = match (&node.text_layout, &node.cached_text_parley) {
-            (Some(inline), _) => &inline.layout,
-            (None, Some(layout)) => layout,
+            (Some(inline), _) => &*inline.layout,
+            (None, Some(layout)) => &**layout,
             (None, None) => return Vec::new(),
         };
         let (ox, oy) = self.text_layout_origin(node_id);
@@ -373,12 +376,13 @@ impl DomLayout for RinchDocument {
         byte_b: usize,
         selected_boxes: &[u64],
     ) -> Vec<(f32, f32, f32, f32)> {
+        crate::text_residency::ensure_shaped(&self.tree, node_id);
         let Some(node) = self.tree.nodes.get(node_id) else {
             return Vec::new();
         };
         let layout = match (&node.text_layout, &node.cached_text_parley) {
-            (Some(inline), _) => &inline.layout,
-            (None, Some(layout)) => layout,
+            (Some(inline), _) => &*inline.layout,
+            (None, Some(layout)) => &**layout,
             (None, None) => return Vec::new(),
         };
         let (ox, oy) = self.text_layout_origin(node_id);
