@@ -427,7 +427,7 @@ painter drew faux italics upright.
   amounts with and without darkening and under
   `scale(2)` and a rotation; the software painter's under `scale(2)` on and off
   the grid; blurred and hard shadows; both painters' atlas keys),
-  `glyph_atlas::tests::synthesis_is_in_the_key`,
+  `glyph_atlas::tests::keys::synthesis_is_in_the_key`,
   `text_shadow::call_hasher_synthesis_tests`, the kept-outline parity cases
   with faux bold and skew, and `crates/rinch/tests/gpu_faux_bold_2296.rs` (GPU
   atlas against the software painter; Vello's outlines at 48px with the atlas
@@ -1383,6 +1383,21 @@ in the `embed` build without it). Stage 2 of the text-antialiasing plan in
   assumes and as Chrome draws text: so on the GPU too a line's glyphs now sit
   on whole rows (Vello's outlines were placed at the exact fractional
   baseline), the same rows as the software painter's.
+- **Font identity.** The blob id names a face only while the file keeps one
+  blob. parley prunes each context's source cache on every layout it starts,
+  and a file no layout asked for in 128 builds left it and came back as a new
+  blob, so the atlas rasterised the face again in a new run (ui-zoo's sections
+  over and over: ~85 runs a round, `docs/internals/memory.md` "The glyph
+  atlas"). Every font context now shares one fontique source cache in shared
+  mode (`fonts::shared_source_cache`), which hands a file back as the blob it
+  already loaded while anything holds it, and each run holds its font's blob,
+  so the face keeps its id for as long as the atlas has masks for it.
+  That hold must not keep an app's own bytes alive past the app (#2101): the
+  thread's atlas outlives any one app, so when an app's font list is dropped
+  (`font::registry::AppFontList`) each owned face goes through
+  `rinch_dom::fonts::release_font_bytes`, which drops the runs drawn in those
+  bytes (`GlyphAtlas::forget_font_bytes`, matched by address, since every font
+  context wraps them in a blob of its own). `'static` faces keep their masks.
 - **Transforms.** `atlas_scale` admits a transform with no rotation or skew and
   the same positive scale on both axes: the glyph is rasterised at `font_size ×
   scale` (so a HiDPI factor or a CSS `scale()` stays crisp) and its origin

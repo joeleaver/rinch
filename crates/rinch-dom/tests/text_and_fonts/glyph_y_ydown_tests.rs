@@ -53,7 +53,7 @@
 //!
 //! The face is registered under an override family name from
 //! `assets/fonts/Inter-Regular.ttf`, so the fixture does not depend on the host
-//! having any particular system font — the same discipline `fonts.rs`'s
+//! having any particular system font — the same discipline `fonts/`'s
 //! `claim_generic_families` tests use.
 
 #![cfg(feature = "software-renderer")]

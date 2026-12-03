@@ -22,6 +22,8 @@ the scene's steps one a tick (250 ms) and prints a JSON line a step:
   Shmem is where softbuffer's Wayland buffers show.
 - `gpu_mapped_kb`: resident mappings of `/dev/dri` (on a discrete GPU this
   stays near 0: VRAM is not RSS, and the probe cannot see it).
+- `atlas_kb` / `atlas_masks` / `atlas_runs`: the thread's glyph-mask atlas
+  (accounted bytes, masks, runs), which both painters draw text from.
 - An `after` line a tick after the last step's (work a step finishes a frame
   late, such as a resize's present, shows there), then a last `trim` line: RSS `malloc_trim(0)` gave back, i.e. what was only
   glibc's retained free memory.
@@ -151,15 +153,73 @@ Measured:
   2.7 MiB on the GPU path (25 → 40 MiB). `dhat-diff.py` between 2 and 6
   rounds names two owners:
   - **The glyph atlas** (software +3.1 MiB, mostly LCD masks, with swash's
-    outlines; GPU +3.8 MiB): identical rounds keep rasterising masks the
-    atlas does not hold yet. This is bounded by the atlas's 32 MiB budget
-    (`glyph_atlas.rs`, `DEFAULT_BUDGET`), so it is a cache filling, not a
-    leak — but a long-lived app's atlas ends at its budget, and why the same
-    text needs new masks each round (sizes that move through a transform's
-    scale animation, which are keyed exactly) is unexplained.
+    outlines; GPU +3.8 MiB): identical rounds kept rasterising masks the
+    atlas did not hold. The cause was font identity, not sizes: see "The
+    glyph atlas" below (fixed).
   - **A RenderSurface's last frame, GPU only** (+1 MiB a round, the frame
     `RenderSurfaceWriter::submit_frame` copied): the GPU path keeps each
     unmounted surface's frame alive. A leak; fix in progress.
+
+### The glyph atlas (fix 8, measured 2026-12-03)
+
+mem-probe samples the thread's atlas each step (`atlas_kb`, its accounted
+bytes; `atlas_masks`; `atlas_runs`, one per font file, size, hinting,
+synthesis and LCD mode). On `develop` `b66739fba`, KiB:
+
+| scene | software | GPU | runs |
+|---|---|---|---|
+| text (3000 paragraphs, five styles), end | 257 | 433 | 6 |
+| editor (4000 blocks), end | 246 | 422 | 7 |
+| zoo, settled | 196 | 322 | 12 |
+| zoo, one round | 1,572 | 2,495 | 106 / 102 |
+| zoo, six rounds, before the fix | 6,076 | 9,877 | 489 / 481 |
+| zoo, six rounds, after | 1,274 | 2,099 | 64 |
+
+(The GPU path holds each mask twice, the coverage and its RGBA copy for
+Vello: 5 bytes a pixel grey, 7 for LCD.)
+
+**Why identical rounds needed new masks.** parley prunes a font context's
+source cache every time it starts a layout (`SourceCache::prune(128, ..)` in
+each builder): a font file no layout asked for in the last 128 builds leaves
+it. The next layout that needs the file loads it again, as a new `Blob` with
+a new id, and the atlas keys runs by `Blob::id`. So every face a zoo section
+used and the next sections did not was a new font to the atlas when it came
+back: about 85 new runs and 0.9 MiB (software) / 1.5 MiB (GPU) of masks a
+round, growing toward `MAX_RUNS` (512) and the budget. The runs all printed
+the same sizes; the font ids were new (after two rounds, 191 runs over 46
+font ids; after the fix, 64 runs in all). Sizes were not the cause: two runs of all 106 had a
+fractional size (15.6 and 14.41, from a `scale()` transition).
+
+**The fix** (`fonts::shared_source_cache`): every font context is built over
+one process-wide fontique source cache in shared mode, which keeps a weak
+reference to each blob it loaded and hands a file back as that same blob
+while anything still holds it; and each atlas run holds its font file's blob
+(`Run::_font`), so a face the atlas has masks for keeps its id after every
+layout that used it was dropped. Six zoo rounds now end where one did
+(runs flat at 64 from round 2), and the heap at the end falls from 33.7 to
+27.4 MiB (software) and 30.8 to 20.8 MiB (GPU): the atlas's 4.8 / 7.8 MiB,
+and what else was keyed by blob id (swash's scaler cache, `font_keys`,
+`color_faces`, `SizeChurn`). It also gives each face one blob across font
+contexts: the document's, the hit-test context and a second window's no
+longer load their own copies under ids of their own. A file nothing holds
+any more is still unmapped by the prune. Pinned by
+`crates/rinch-dom/tests/text_and_fonts/glyph_atlas_font_reload_tests.rs` and
+the `fonts` and `glyph_atlas` unit tests on the shared cache and the run's
+blob.
+
+**The budget stays 32 MiB.** Keyed by the right identity, the atlas holds
+what the app's text needs, a few hundred KiB for a document and about 2 MiB
+for all of ui-zoo, an order of magnitude under the budget, so a smaller
+budget would change nothing in these scenes. What does fill it is many
+distinct glyphs and sizes: a CJK screen at 2x is about 40 MB of masks on its
+own (the protected frames keep it whatever the budget), and each zoom level
+is a new set of runs. There a smaller budget means rasterising again on
+scroll and zoom, for at most 32 MiB saved. No trim when idle and no size
+quantisation either: neither has a measurement behind it. One thing to
+watch: the software painter has no `SizeChurn` (only the Vello painter draws
+animating sizes as outlines), so a long `scale()` or `font-size` animation
+on the software path keeps a run per frame's size until the budget evicts
+it.
 
 ### In the field (2026-12-02, read from `/proc`, nothing attached)
 
@@ -199,4 +259,4 @@ stays under 10 MiB and `malloc_trim` returns under 8 MiB in every scene.
 | 5b | Taffy holds less per node (`Style` 592 bytes, the cache, layouts; 12 MiB text page, 24 MiB editor) | a large share of the editor | medium: in the taffy fork; layout must not change | in progress |
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
-| 8 | find why identical text keeps needing new glyph masks; trim the atlas when idle | up to the atlas's 32 MiB in a long-lived app | low–medium | to study |
+| 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |

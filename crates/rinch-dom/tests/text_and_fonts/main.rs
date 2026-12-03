@@ -30,6 +30,7 @@ mod font_family_serialization_tests;
 mod font_metric_units_2422_tests;
 mod font_weight_normal_tests;
 mod glyph_atlas_2286_tests;
+mod glyph_atlas_font_reload_tests;
 mod glyph_premultiply_tests;
 mod glyph_y_ydown_tests;
 mod half_pixel_glyph_blit_tests;

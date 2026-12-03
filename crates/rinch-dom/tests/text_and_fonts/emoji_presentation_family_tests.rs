@@ -340,7 +340,9 @@ fn no_source_pushes_a_font_family_by_hand() {
     let mut allowed = 0;
     for file in &files {
         let name = file.file_name().unwrap().to_string_lossy();
-        if name.ends_with("_tests.rs") || name == "tests.rs" || name == "fonts.rs" {
+        // `fonts/` is where the family is built.
+        let in_fonts = file.components().any(|c| c.as_os_str() == "fonts");
+        if name.ends_with("_tests.rs") || name == "tests.rs" || in_fonts {
             continue;
         }
         let text = std::fs::read_to_string(file).unwrap();
@@ -501,7 +503,7 @@ fn a_selector_after_a_non_emoji_base_keeps_the_stack_as_written() {
     assert!(sg.map('\u{416}').is_none() && inter.map('\u{416}').is_some());
     // Shaped as text, parley wants a face for the selector too, which Inter
     // lacks, so the face that answers is the host's. The rule itself is pinned
-    // by `fonts::tests::emoji_presentation::a_selector_after_a_non_emoji_base_is_text`;
+    // by `fonts::stack::tests::emoji_presentation::a_selector_after_a_non_emoji_base_is_text`;
     // this is the end-to-end shape (an emoji span would not reach the
     // `emoji` stand-in either, since it lacks U+FE0F too).
     let (runs, f) = ifc_runs("sans-serif", "\u{416}\u{fe0f}");

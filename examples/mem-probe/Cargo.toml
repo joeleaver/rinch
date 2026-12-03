@@ -8,6 +8,8 @@ description = "Measures rinch's memory while it draws: heap, RSS and the allocat
 
 [dependencies]
 rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme"] }
+# The glyph atlas's size, sampled each step (`sample.rs`).
+rinch-dom = { workspace = true }
 ui-zoo = { path = "../ui-zoo", features = ["desktop"] }
 libc = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
