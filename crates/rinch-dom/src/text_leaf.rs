@@ -289,6 +289,20 @@ impl RinchDocument {
             NodeKind::Text(t) => t.content.clone(),
             _ => return,
         };
+        // The parent lists every child it has; a text node missing from its
+        // parent's list is a corrupt tree, and attaching its leaf at a
+        // guessed index would put it out of DOM order.
+        let dom_index = self.tree.nodes[parent_id]
+            .children
+            .iter()
+            .position(|&c| c == id);
+        debug_assert!(
+            dom_index.is_some(),
+            "text node {id:?} is not among its parent {parent_id:?}'s children"
+        );
+        let Some(dom_index) = dom_index else {
+            return;
+        };
         let context = NodeContext::Text(unstyled_text_measure(id, &text));
         let Ok(leaf) = self
             .tree
@@ -302,11 +316,6 @@ impl RinchDocument {
         self.tree.dirty_text_contexts.insert(id);
         self.tree.perf.bump(crate::perf::Counter::TextLeavesMade);
         if let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id {
-            let dom_index = self.tree.nodes[parent_id]
-                .children
-                .iter()
-                .position(|&c| c == id)
-                .unwrap_or(0);
             let index = self.compute_taffy_child_index(parent_id, dom_index);
             self.attach_taffy_child_at(parent_taffy, index, leaf, parent_id, id);
             let _ = self.tree.taffy.mark_dirty(leaf);
