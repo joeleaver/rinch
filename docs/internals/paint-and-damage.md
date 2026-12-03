@@ -427,7 +427,7 @@ painter drew faux italics upright.
   amounts with and without darkening and under
   `scale(2)` and a rotation; the software painter's under `scale(2)` on and off
   the grid; blurred and hard shadows; both painters' atlas keys),
-  `glyph_atlas::tests::synthesis_is_in_the_key`,
+  `glyph_atlas::tests::keys::synthesis_is_in_the_key`,
   `text_shadow::call_hasher_synthesis_tests`, the kept-outline parity cases
   with faux bold and skew, and `crates/rinch/tests/gpu_faux_bold_2296.rs` (GPU
   atlas against the software painter; Vello's outlines at 48px with the atlas

@@ -1,6 +1,8 @@
 use super::defaults::FontDefaults;
 #[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 use super::defaults::apply_generic_defaults;
+#[cfg(doc)]
+use super::new_font_context;
 use super::repair::repair_generic_families;
 use parley::fontique::{Collection, CollectionOptions, FamilyId, GenericFamily};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

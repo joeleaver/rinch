@@ -77,6 +77,14 @@ pub fn new_font_context() -> parley::FontContext {
 /// glyph atlas's runs, another context) comes back as that same blob, so its
 /// id is stable for as long as anything still uses it. Pruning still drops
 /// the context's own strong reference, so a font nothing holds is unmapped.
+///
+/// What shared mode changes besides (fontique's `source_cache.rs`): a file
+/// that fails to load is remembered as failed for the whole process, where a
+/// private cache already kept it failed for that context (parley prunes with
+/// `prune_failed: false`); the shared map is never pruned, one small entry per
+/// font file ever loaded, which the set of installed files bounds; and if its
+/// mutex were poisoned, a context would quietly load files privately again, as
+/// before this cache.
 fn shared_source_cache() -> SourceCache {
     static SHARED: std::sync::LazyLock<SourceCache> =
         std::sync::LazyLock::new(SourceCache::new_shared);

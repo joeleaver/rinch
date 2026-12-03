@@ -1,6 +1,8 @@
 use super::cache::{STACK_CACHE, STACK_CACHE_LIMIT, SYSTEM_MATCH_CACHE};
 use super::defaults::{FontDefaults, font_defaults};
 use super::substitute::{SystemMatcher, installed_family, resolve_family, system_matcher};
+#[cfg(doc)]
+use super::{alternate_family_name, set_font_defaults};
 use parley::fontique::{Collection, GenericFamily};
 
 #[cfg(test)]

@@ -1,5 +1,7 @@
 use super::cache::{STACK_CACHE, SYSTEM_MATCH_CACHE};
 use super::substitute::{SystemMatcher, installed_family, system_matcher};
+#[cfg(doc)]
+use super::{alternate_family_name, new_font_context};
 use parley::fontique::{Collection, FamilyId, GenericFamily};
 
 pub use rinch_core::font_defaults::FontDefaults;

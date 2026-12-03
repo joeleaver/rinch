@@ -46,9 +46,12 @@ fn show(doc: &mut RinchDocument, html: &str) {
 
 /// A view in the system's `sans-serif` is drawn, torn down, and built again
 /// after more than 128 other layouts in another face: the masks it drew are
-/// found again (no miss, no new run). Red without the shared source cache, or
-/// without the atlas holding its runs' font files: the face comes back as a
-/// new blob and every glyph is rasterised again in a second run.
+/// found again (no miss, no new run). Red without the shared source cache:
+/// the face comes back as a new blob and every glyph is rasterised again in a
+/// second run. It is also red without the atlas holding its runs' font files
+/// when run alone; beside other tests another thread may hold the same blob,
+/// so that half is pinned by the atlas's own unit test
+/// `a_run_holds_its_font_file_until_it_is_evicted` (`glyph_atlas/tests/keys.rs`).
 #[test]
 fn a_view_built_again_after_the_source_cache_prunes_reuses_its_masks() {
     let mut doc = RinchDocument::new();

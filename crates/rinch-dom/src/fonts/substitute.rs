@@ -1,5 +1,7 @@
 use super::cache::{STACK_CACHE_LIMIT, SYSTEM_MATCH_CACHE};
 use super::defaults::FontDefaults;
+#[cfg(doc)]
+use super::set_font_defaults;
 use parley::fontique::{Collection, FamilyId, GenericFamily};
 
 #[cfg(test)]
