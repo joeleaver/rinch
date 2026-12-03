@@ -46,6 +46,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 | `video.md` | `rinch-video` on the desktop: libmpv loaded at run time (#3116), the untrusted player's layers and options, mpv traps, running its tests against other versions |
 | `spellcheck.md` | `rinch-spell` (#2862): the `SpellChecker` trait, the spellbook Hunspell backend, dictionary loading and system discovery, word segmentation and skip rules, the personal dictionary and session ignores |
 | `html-cleaning.md` | `rinch-html`'s `clean` pipeline, `Policy::allow`/`AllowList`, carried attributes and why they are renamed after ammonia, `<pre>` newlines through re-serializing |
+| `memory.md` | how much memory rinch holds and who holds it, the memory probe (`examples/mem-probe`), caches that must stay bounded, the ranked memory fixes |
 | `ci.md` | GitHub Actions workflows, the per-PR/landing/release tiers and required checks, promotion to `main`, a red `develop`, the urgent-fix path, tests of what changed, the `test` shards, retargets |
 
 User-facing guides are in `docs/src/guide/`, architecture write-ups in `docs/src/architecture/`, design records in `docs/design/`. The rsx usage rules every UI change needs are in `.claude/rules/rinch-best-practices.md` (loaded automatically).

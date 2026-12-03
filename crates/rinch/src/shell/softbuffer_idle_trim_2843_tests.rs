@@ -75,6 +75,11 @@ impl PresentTarget for FakeSurface {
         *back = Some(pixels.to_vec());
         self.back = 1 - self.back;
     }
+
+    /// These tests present at one size only.
+    fn resize(&mut self, width: u32, height: u32) {
+        assert_eq!((width, height), (W, H));
+    }
 }
 
 impl Drop for FakeSurface {

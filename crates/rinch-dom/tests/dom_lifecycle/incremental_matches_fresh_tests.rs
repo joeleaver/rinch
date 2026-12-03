@@ -346,7 +346,7 @@ fn an_inline_block_whose_last_line_empties_relines_896() {
 // ── list markers in an atomic inline ────────────────────────────────────────
 
 /// An empty `<li>` gets the line its outside marker sits in
-/// (`Node::marker_line_floor`), placed after the first layout and laid out
+/// (`RareLayout::marker_line_floor`), placed after the first layout and laid out
 /// again. Inside an `inline-block` list the item's box is sized by the
 /// list's own detached compute, which that second layout did not run, so the
 /// first layout left the item 0 tall; an edit later gave it its 20px, and the
