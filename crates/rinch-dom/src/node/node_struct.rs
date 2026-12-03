@@ -66,7 +66,7 @@ pub struct Node {
     /// `#a > p` is bucketed by the rightmost compound, `p`, so it was offered
     /// to every `<p>` whatever `id()` answered, and `has_id` then ran on the
     /// parent and matched. That asymmetry is why the bug was hard to see, and
-    /// `tests/style_and_selectors/id_selector_tests.rs` labels its `#a > p` assertion as the fixed
+    /// `tests/it/style_and_selectors/id_selector_tests.rs` labels its `#a > p` assertion as the fixed
     /// point it is.
     ///
     /// `id()` returns a **reference**, so the atom has to be stored — this is

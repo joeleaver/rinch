@@ -158,7 +158,7 @@ box:
   So a `calc()` box inside an `auto` box counts as `auto` toward that box's
   width. A new path that changes what sizes such a box without
   measuring it as `auto` must drop its entry. Pins:
-  `tests/inline_formatting/percent_atomic_inline_record_2136_tests.rs` (each history against a
+  `tests/it/inline_formatting/percent_atomic_inline_record_2136_tests.rs` (each history against a
   fresh layout), `perf_regression_scenarios::percentage_pills_in_a_grid_*`.
 - **A transition or animation writes `computed_style` directly**, so it reaches
   none of the cascade's invalidation; `tick_transitions` and `tick_animations`
@@ -197,7 +197,7 @@ box:
   its container's boxes, so `compute_damage` names each text child's `ifc_root`
   for a paint-dirty split inline — without it the software renderer kept such
   text in its start colour until the run ended (`rv_m5_damage_split_inline`).
-  Pins: `crates/rinch-dom/tests/animation_and_transition/animated_text_brush_679_tests.rs`; a span on a
+  Pins: `crates/rinch-dom/tests/it/animation_and_transition/animated_text_brush_679_tests.rs`; a span on a
   line cut by `text-overflow: ellipsis` follows too, since the cut keeps its
   lines and text ranges (#1451, #1100, `rv_b1_span_on_ellipsis_line_mid_run`). Not covered: the text of an ellipsis
   line laid out by an anonymous block box keeps a stale colour, after a plain
@@ -285,9 +285,9 @@ cascaded hidden — which is what a browser does, since it styles nothing
 between the two writes. `style_invalidation_twin_tests.rs` checks the
 pre-layout targeted walk against a fresh document, a full re-cascade and a
 forced-full-walk twin (`random_pre_layout_*`, `named_pre_layout_shapes_*`).
-`crates/rinch-dom/tests/block_flex_and_grid/sibling_scaling_tests.rs` asserts that no counter grows
+`crates/rinch-dom/tests/it/block_flex_and_grid/sibling_scaling_tests.rs` asserts that no counter grows
 faster than the row count between 1,000 and 4,000 rows.
-`crates/rinch-dom/tests/style_and_selectors/viewport_restyle_tests.rs` is the twin oracle.
+`crates/rinch-dom/tests/it/style_and_selectors/viewport_restyle_tests.rs` is the twin oracle.
 
 **Style invalidation: what a change restyles** (`style_resolution/invalidation.rs`,
 `resolve.rs`). An attribute, class, id or `:hover`/`:focus`/`:active` change used
@@ -428,7 +428,7 @@ went stale on class toggles, insertions and removals. Now:
   `style_roots.clear()`, and `take_dirty_nodes`. **A new place that takes a restyle hint off an element,
   or consumes `style_roots` or `dirty_nodes`, must move the epoch too**, or a
   sweep can skip a child that needs marking. `Invalidation::sibling_mark_steps`
-  counts the children swept (`crates/rinch-dom/tests/dom_lifecycle/discard_churn_tests.rs`;
+  counts the children swept (`crates/rinch-dom/tests/it/dom_lifecycle/discard_churn_tests.rs`;
   `structural_restyle_differential_tests.rs` checks random churn against a
   fresh build).
   An insertion that re-cascades still sweeps in full, so building a list one
@@ -514,7 +514,7 @@ went stale on class toggles, insertions and removals. Now:
   `testing::query_selector`, is the same matcher from `<body>` (included), with
   the old one-simple-selector matcher as the fallback for a string CSS rejects.
 
-`crates/rinch-dom/tests/style_invalidation_twin_tests.rs` is the oracle (named
+`crates/rinch-dom/tests/it/style_invalidation_twin_tests.rs` is the oracle (named
 scenarios plus a seeded random differential, `RINCH_TWIN_SEEDS=n` for more).
 
 **Two text caches survive across frames, and nothing drops either wholesale.**
@@ -596,7 +596,7 @@ input a shaped layout is built from:
   the sizes and baselines cached from when it had content. A fresh layout of
   the same tree has a plain empty leaf (no context, `0x0`, no baseline). Its
   context is now cleared through `set_node_context`, which dirties it.
-  `tests/dom_lifecycle/incremental_matches_fresh_tests.rs` compares each case with a fresh
+  `tests/it/dom_lifecycle/incremental_matches_fresh_tests.rs` compares each case with a fresh
   layout of the final tree.
 - **`invalidate_ifc_root` marks the root in Taffy on every route** (and its
   #466 measure leaf). An inline member is detached from Taffy, so a drop that
@@ -704,8 +704,8 @@ input a shaped layout is built from:
   ICU4X reports and UAX #14 (and Chrome) does not. ICU4X's dictionaries
   still split some words Chrome's keep whole (`ខ្មែរ|ភាសា`, `ລາວ|ພາສາ`), so a
   re-broken line can break inside them. Pins:
-  `tests/line_breaking/atomic_inline_soft_wrap_1238_tests.rs` (Chrome 155) and
-  `tests/line_breaking/atomic_inline_soft_wrap_1238_differential.rs`, a checked-in Chrome
+  `tests/it/line_breaking/atomic_inline_soft_wrap_1238_tests.rs` (Chrome 155) and
+  `tests/it/line_breaking/atomic_inline_soft_wrap_1238_differential.rs`, a checked-in Chrome
   155 corpus of 437 random trees (`tests/soft_wrap_1238/chrome155.tsv`, its
   known differences pinned). Only for `right`,
   `center` and `end` in a left-to-right block, and only in the paint layout
@@ -762,8 +762,8 @@ input a shaped layout is built from:
   (the review's no-`pre` corpora: 128 of 4,500 cases now match Chrome that
   did not, none stopped matching). Since #2369 they and parley's own
   breaks read one function, Blink's whole ASCII pair table
-  (`ifc::chrome_break`; `docs/internals/dependencies.md`). Pins: `tests/line_breaking/pre_space_seams_1243_tests.rs` and
-  `tests/line_breaking/pre_space_seams_1243_differential.rs`, a checked-in Chrome 155
+  (`ifc::chrome_break`; `docs/internals/dependencies.md`). Pins: `tests/it/line_breaking/pre_space_seams_1243_tests.rs` and
+  `tests/it/line_breaking/pre_space_seams_1243_differential.rs`, a checked-in Chrome 155
   corpus (`tests/pre_space_seams_1243/chrome155.tsv`, its known differences
   pinned). Not Chrome's yet (#1898): in the review's family corpus,
   8 of 78 `pre-wrap` and 11 of 42 `break-spaces` base cases, a word of a
@@ -808,7 +808,7 @@ input a shaped layout is built from:
   rebuilding the paragraph as flat text in the root's style, which lost
   every span's font, background and decoration and every chip, so a
   paragraph whose rebuild would not have been the same picture was clipped
-  with no "…". Pins: `tests/ellipsis_paint_cut_1100_tests.rs` (Chrome 155
+  with no "…". Pins: `tests/it/ellipsis_paint_cut_1100_tests.rs` (Chrome 155
   pixels), `ellipsis_overflowing_line_tests.rs`.
 - **An atomic inline is two roots' business.** An `inline-block` / `-flex` /
   `-grid` holding text is a member of the IFC around it *and* the root of its
@@ -889,7 +889,7 @@ layout; each is a superset filtered at use by the predicate the scan applied.
 measure function no longer bypasses the IFC measure cache for a dirty root: it
 drops that root's old sizes at the start of the compute and reuses what it
 shapes itself (one shape for a new row where there were four).
-`crates/rinch-dom/tests/scoped_ifc_oracle_tests.rs` is the oracle: every
+`crates/rinch-dom/tests/it/scoped_ifc_oracle_tests.rs` is the oracle: every
 mutation shape in 17 contexts, plus a lockstep randomized differential, each
 comparing the scoped pass with the whole-document pass on the same history and
 both with a fresh layout; its module doc lists what it found.
@@ -921,7 +921,7 @@ text, and the tree check's **F** (`text without a box`) catches it, while
 leafless text node as the zero Taffy layout its detached, never-computed leaf
 used to answer, then adjusts it as before (a root's direct text spans the
 root's lines). On the memory probe's text page this is 3,003 Taffy nodes
-where there were 6,003 (`tests/ifc_text_taffy_leaves_tests.rs`).
+where there were 6,003 (`tests/it/ifc_text_taffy_leaves_tests.rs`).
 
 **A `display: contents` splice that comes out the same is left alone**
 (#2136, `sync_display_contents`). A scoped structural pass reaches every
@@ -945,7 +945,7 @@ above zero ends at the viewport's height less its margins, clamped by
 `min-height`/`max-height`, whatever its basis. Measuring that basis was a whole
 `ComputeSize` pass over everything in `<body>` per compute — every row of a
 500-row list probed a second time per edit, about 22% of `rinch-bench`'s
-`append_row`. `tests/block_flex_and_grid/body_flex_basis_tests.rs` pins the box.
+`append_row`. `tests/it/block_flex_and_grid/body_flex_basis_tests.rs` pins the box.
 
 Still not done, and measured by `perf_counter_baselines`: appending a row still
 has Taffy *ask* every sibling row for its size once (a leaf's final-layout cache
@@ -957,7 +957,7 @@ still drops the root's cached measures along with its glyphs. (`set_style` of an
 **inherited** property used to reach no descendant with a cached style; the
 cascade now re-cascades the children of any element whose inherited style moved
 — see **Style invalidation** above.)
-`crates/rinch-dom/tests/inline_formatting/incremental_text_layout_oracle_tests.rs` is the pin:
+`crates/rinch-dom/tests/it/inline_formatting/incremental_text_layout_oracle_tests.rs` is the pin:
 each input above against a fresh layout of the final state, with the mutant
 that kills it named in the PR.
 
@@ -1198,7 +1198,7 @@ afresh with the new ones, and the next eviction freezes the new ones.
 **Checking a new reader.** `RINCH_TEXT_EVICT_CHECK=1` (debug builds) evicts
 every evictable root at every pass, read or not, so any glyph read without `ensure_shaped` panics in the tests that
 reach it. `TextResidency::set_evict_everything` does the same for one tree.
-Tests: `crates/rinch-dom/tests/text_residency_tests.rs`,
+Tests: `crates/rinch-dom/tests/it/text_residency_tests.rs`,
 `text_residency_paint_tests.rs` (frames of scroll, layout, software paint
 and settle: a root paint keeps drawing — sticky, overflowing a one-axis
 clip, moved into view by a transform — is never evicted or shaped again on

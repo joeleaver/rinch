@@ -340,7 +340,7 @@ impl ComputedStyle {
             // only place CSS could reach the field. The other two writers are
             // not CSS paths — `Default`, and `for_anonymous_box`, which copies
             // the parent's value because the property inherits. The witness is
-            // `crates/rinch-dom/tests/text_and_fonts/underline_offset_tests.rs`, whose header
+            // `crates/rinch-dom/tests/it/text_and_fonts/underline_offset_tests.rs`, whose header
             // records what the consumers do once the field is non-`None`.
             text_underline_offset: None,
             white_space: white_space_from_stylo(&text.white_space_collapse, &text.text_wrap_mode),

@@ -240,7 +240,7 @@ and what else was keyed by blob id (swash's scaler cache, `font_keys`,
 contexts: the document's, the hit-test context and a second window's no
 longer load their own copies under ids of their own. A file nothing holds
 any more is still unmapped by the prune. Pinned by
-`crates/rinch-dom/tests/text_and_fonts/glyph_atlas_font_reload_tests.rs` and
+`crates/rinch-dom/tests/it/text_and_fonts/glyph_atlas_font_reload_tests.rs` and
 the `fonts` and `glyph_atlas` unit tests on the shared cache and the run's
 blob.
 

@@ -85,6 +85,31 @@ impl RinchDocument {
         })
     }
 
+    /// `<html>`'s style as its children inherit from it: Stylo's computed
+    /// values for it (the rules-only ones under a running animation, as
+    /// [`Self::cascade_inputs`] reads every element's), converted, with its
+    /// own `-webkit-box` keywords applied. The root has no parent, so the
+    /// passes that inherit a value a `var()` left invalid have nothing to
+    /// give it. `None` before Stylo has styled it.
+    fn root_element_style(&self) -> Option<ComputedStyle> {
+        let html = self.tree.nodes.get(self.tree.html_id)?;
+        let computed_values = match &html.base_style {
+            Some(base) => base.clone(),
+            None => html
+                .stylo_element_data
+                .borrow()
+                .as_ref()
+                .and_then(|d| d.styles.get_primary())?
+                .clone(),
+        };
+        let mut style = ComputedStyle::from_stylo(&computed_values);
+        if crate::webkit_box::may_declare(&computed_values) {
+            let guard = self.tree.guard.read();
+            crate::webkit_box::apply(&computed_values, &guard, None, &mut style);
+        }
+        Some(style)
+    }
+
     /// Make the adjustments CSS makes after the cascade to `new_style`,
     /// `node_id`'s style converted from `computed_values`. Returns whether the
     /// node was a containing block for absolute descendants before.
@@ -95,16 +120,48 @@ impl RinchDocument {
         computed_values: &ComputedValues,
         new_style: &mut ComputedStyle,
     ) -> bool {
+        // The style each value below that inherits takes its parent's from:
+        // the parent element's cascaded style. Only read when one of the
+        // three passes below runs.
+        let root_style;
+        let parent = if crate::webkit_box::may_declare(computed_values)
+            || crate::webkit_box::text_paint_seen()
+            || crate::webkit_box::var_rewrite_seen()
+        {
+            match self.tree.nodes[node_id].parent {
+                // `<html>` is never cascaded into its `computed_style`
+                // (`cascade_inputs` skips it: its Taffy style is set by hand),
+                // which stays the default. That default is not `<html>`'s
+                // style: its `text-indent` is `Zero` where Stylo's initial `0`
+                // converts to `Length(0.0)`, and it ignores every declaration
+                // on `html`. Copied into `<body>` by the #2870 pass, the
+                // `Zero` reached every element, and each restyle that crossed
+                // the process-wide gate opening read it as a changed text
+                // input and re-shaped every text node. So its children read
+                // `<html>`'s real style, converted here.
+                Some(p) if p == self.tree.html_id => {
+                    root_style = self.root_element_style();
+                    root_style.as_ref()
+                }
+                // The document node above `<html>` is no element: the root
+                // inherits nothing.
+                Some(p) => self
+                    .tree
+                    .nodes
+                    .get(p)
+                    .filter(|p| p.is_element())
+                    .map(|p| &*p.computed_style),
+                None => None,
+            }
+        } else {
+            None
+        };
         let node = &self.tree.nodes[node_id];
         // `display: -webkit-box`, `-webkit-box-orient` and
         // `-webkit-line-clamp`, from the element's own declarations
         // (#1703).
         if crate::webkit_box::may_declare(computed_values) {
             let guard = self.tree.guard.read();
-            let parent = node
-                .parent
-                .and_then(|p| self.tree.nodes.get(p))
-                .map(|p| &*p.computed_style);
             crate::webkit_box::apply(computed_values, &guard, parent, new_style);
             // A clamp whose lines are in its block children is resolved
             // after the lines are built (`resolve_block_line_clamps`).
@@ -119,11 +176,7 @@ impl RinchDocument {
         // (#2820). Only a parent painting its text otherwise than
         // plainly can give it anything.
         if crate::webkit_box::text_paint_seen()
-            && let Some(parent) = node
-                .parent
-                .and_then(|p| self.tree.nodes.get(p))
-                .map(|p| &p.computed_style)
-                .filter(|p| !p.text_paint.is_plain())
+            && let Some(parent) = parent.filter(|p| !p.text_paint.is_plain())
         {
             let guard = self.tree.guard.read();
             new_style.inherit_invalid_text_paint(computed_values, &guard, parent);
@@ -132,10 +185,7 @@ impl RinchDocument {
         // `hyphens`, `word-break` and `text-indent` values a `var()` left
         // invalid are the parent's (#2870).
         if crate::webkit_box::var_rewrite_seen()
-            && let Some(parent) = node
-                .parent
-                .and_then(|p| self.tree.nodes.get(p))
-                .map(|p| &p.computed_style)
+            && let Some(parent) = parent
         {
             let guard = self.tree.guard.read();
             new_style.inherit_invalid_text(computed_values, &guard, parent);

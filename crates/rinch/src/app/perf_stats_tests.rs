@@ -1,6 +1,6 @@
 //! The shell half of `rinch_dom::perf`: what a painted frame records.
 //!
-//! `crates/rinch-dom/tests/perf_counter_baselines.rs` pins the style, text and
+//! `crates/rinch-dom/tests/it/perf_counter_baselines.rs` pins the style, text and
 //! layout counters on a bare document; these pin the counters only the
 //! desktop shell can fill — full-repaint reasons, the repainted area, hit
 //! testing, the reactive runtime — through a real `RinchApp` on the software

@@ -299,9 +299,9 @@ under `display: none` or for a `display: contents` element (Chrome's answer; the
 layout of such a box is zeroed, so a sum up the chain would give its parent's
 origin), and `None` for a text node or one not connected; rinch-web answers
 `getBoundingClientRect()` for a connected element. Pins:
-`rinch-dom/tests/bidi_caret_and_selection/bounding_rect_1779_tests.rs`,
+`rinch-dom/tests/it/bidi_caret_and_selection/bounding_rect_1779_tests.rs`,
 `rinch-web/tests/document/bounding_rect_and_ref_1779.rs` (Chrome 155, Firefox),
-`rinch-dom/tests/bidi_caret_and_selection/geometry_queries_2257_tests.rs` (the painted box, Chrome 158).
+`rinch-dom/tests/it/bidi_caret_and_selection/geometry_queries_2257_tests.rs` (the painted box, Chrome 158).
 
 ### RSX Prop Transformation Rules (IMPORTANT - Read Before Using Components)
 

@@ -4,7 +4,7 @@ use super::*;
 //
 // These drive the real `hit_test`, which reads
 // `rinch_dom::stacking::stacking_paint_order` backwards. The ordering itself
-// is pinned in `rinch-dom/tests/clip_damage_and_culling/stacking_tests.rs`, together with the pixels
+// is pinned in `rinch-dom/tests/it/clip_damage_and_culling/stacking_tests.rs`, together with the pixels
 // the same sequence produces read forwards; what is pinned here is that the
 // taps land where those pixels are.
 

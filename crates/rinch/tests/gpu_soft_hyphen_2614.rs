@@ -1,6 +1,6 @@
 //! #2614: the GPU painter draws the hyphen at a soft hyphen a line breaks
 //! at, as the software painter does
-//! (`rinch-dom/tests/line_breaking/soft_hyphen_2614_tests.rs`,
+//! (`rinch-dom/tests/it/line_breaking/soft_hyphen_2614_tests.rs`,
 //! `the_software_painter_draws_the_hyphen`): it is the soft hyphen's own
 //! glyph on that line, so both painters draw it from the same glyph runs.
 //! Red before #2614: nothing was drawn right of `Extra`.

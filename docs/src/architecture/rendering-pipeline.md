@@ -267,7 +267,7 @@ inline formatting context's rule; a flex or grid item's own text (a text leaf)
 is still painted in one pass however many lines it has. Chrome also splits a
 fragment at a bidi boundary inside one text node and paints a line's fragments
 in visual order; rinch does neither (#1675, pinned in
-`tests/review_fixtures/review_1673_fixtures.rs`).
+`tests/it/review_fixtures/review_1673_fixtures.rs`).
 
 rinch keeps the one-pass order wherever drawing in Chrome's order would change
 no pixel by more than 2 levels of 255 (`ORDER_TOLERANCE_LEVELS`), decided on
@@ -568,7 +568,7 @@ they interpolate, not a sign they are equal. Chrome starts an invisible
 transition there, and so does rinch since #2724, so `rotate(0deg)` → `none`
 stays a stacking context until its run ends. `@keyframes` stops go through the
 same code.
-`tests/scroll_and_transforms/transform_interpolation_tests.rs` pins it against Chrome 153's
+`tests/it/scroll_and_transforms/transform_interpolation_tests.rs` pins it against Chrome 153's
 `getComputedStyle` numbers.
 
 **The 3D transform functions are drawn flat** (#405). rinch paints in 2D, and
@@ -595,7 +595,7 @@ the identity, where flattening each function would draw a line. For
 interpolation every `rotate*` is one primitive (a common axis lerps the angle,
 two axes slerp a quaternion the shorter way), `perspective(d)` interpolates
 `1/d`, and `matrix3d()` pairs with `matrix3d()` but not with `matrix()`.
-`tests/scroll_and_transforms/transform_3d_tests.rs` pins all of it against Chrome 153. What is **not**
+`tests/it/scroll_and_transforms/transform_3d_tests.rs` pins all of it against Chrome 153. What is **not**
 Chrome's: the `perspective` and `transform-style` *properties* are not
 implemented at all, so a parent's `perspective` does nothing; a transform whose
 `w` depends on x or y (`perspective(200px) rotateY(30deg)`, a trapezoid in
@@ -921,8 +921,8 @@ colour, transform), so a `to`-only
 `transform` spin pinned the element's `color` at the value it had when the spin
 started, and a `to { background-color }` fade kept fading from the background
 the element no longer had.
-`crates/rinch-dom/tests/animation_and_transition/animation_restyle_refresh_tests.rs` pins those routes;
-`crates/rinch-dom/tests/animation_and_transition/full_restyle_animation_refresh_tests.rs` pins every row.
+`crates/rinch-dom/tests/it/animation_and_transition/animation_restyle_refresh_tests.rs` pins those routes;
+`crates/rinch-dom/tests/it/animation_and_transition/full_restyle_animation_refresh_tests.rs` pins every row.
 
 **A finished one-shot animation does not replay on a theme toggle** (issue
 **#783**). Until #783, an animation with a finite iteration count and no
@@ -944,7 +944,7 @@ appended element, which can run long before the frame — leaves it **pending**
 cascade, so the first frame was already some milliseconds in, and under load a
 short animation could finish before the frame that should have been its first.
 
-`crates/rinch-dom/tests/animation_and_transition/animation_start_gating_tests.rs` is the pin, and its
+`crates/rinch-dom/tests/it/animation_and_transition/animation_start_gating_tests.rs` is the pin, and its
 module doc carries the measurement above plus a table of which fixture kills
 which mutant — including the two results that are easy to get wrong by
 reasoning: no animation fixture moves when the flag is removed from the
@@ -1097,14 +1097,14 @@ more iterations runs it again, as with a fill (`start_animations` keeps
 as un-ending it). One known gap: a real change of an animated property in the
 same frame as the end starts no transition, because the diff drops that
 property whole. Pinned by
-`crates/rinch-dom/tests/animation_and_transition/finished_animation_no_fill_783_tests.rs`.
+`crates/rinch-dom/tests/it/animation_and_transition/finished_animation_no_fill_783_tests.rs`.
 
 The fill is the value at the end of the active duration (`duration × count`):
 iteration `floor(count)` at progress `fract(count)`, in that iteration's
 direction, so `2.5 forwards` over `40px → 100px` holds 70px and
 `1.25 alternate forwards` 85px; a whole count holds the end of its last
 iteration and a count of 0 its start (issue **#785**,
-`tests/animation_and_transition/fractional_iteration_fill_tests.rs`, Chrome 155's values).
+`tests/it/animation_and_transition/fractional_iteration_fill_tests.rs`, Chrome 155's values).
 
 The component library declares the pause itself (issue **#912**). `Drawer`'s
 closed rule, and the closed states of `Popover`'s and `HoverCard`'s dropdowns —

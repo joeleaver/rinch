@@ -3205,7 +3205,7 @@ impl TinySkiaPainter {
 /// have. (COLR is the whole of it: a colour bitmap strike — CBDT/CBLC, sbix —
 /// is premultiplied before it is scaled (#804, `scale_strike`) and drawn
 /// without this blitter; `strike_scale_tests` and
-/// `tests/text_and_fonts/color_bitmap_glyph_804_tests.rs` cover it.)
+/// `tests/it/text_and_fonts/color_bitmap_glyph_804_tests.rs` cover it.)
 ///
 /// The two blitters are tested through their own private methods rather than
 /// through `draw_glyphs`, for the same reason: a synthetic mask is the only way

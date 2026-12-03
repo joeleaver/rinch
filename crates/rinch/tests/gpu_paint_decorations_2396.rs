@@ -1,5 +1,5 @@
 //! #2335, #2375, #2396 and #2373 on the GPU painter: the scenes and checks
-//! of `rinch-dom/tests/paint_decorations_2396_tests.rs` (shared through
+//! of `rinch-dom/tests/it/paint_decorations_2396_tests.rs` (shared through
 //! `rinch-dom/tests/support/paint_decorations_2396.rs`), painted by
 //! `VelloPainter` and rendered by Vello (Area).
 //!

@@ -56,7 +56,7 @@ impl RinchDocument {
         // without interleaving the variants, on a host running at four times
         // its core count, and it is withdrawn: neither this PR's reviewer
         // nor a re-run with the binaries built once and alternated could
-        // reproduce it. `tests/restyle_invalidation_bench.rs` is that
+        // reproduce it. `tests/it/restyle_invalidation_bench.rs` is that
         // harness, `#[ignore]`d, so the next person measures rather than
         // inherits a number. Both variants are correct, so nothing
         // behavioural can tell them apart — `the_staleness_gate_lists_what_
