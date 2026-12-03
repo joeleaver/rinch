@@ -1,0 +1,292 @@
+name: Release checks
+
+# The release tier (docs/internals/ci.md): the GPU pixel tests on lavapipe.
+# They take about 12 minutes and fail rarely, so they run AFTER promotion
+# rather than gate it: on every push to `main` (a promotion), nightly, by
+# hand, and on a pull request into `main` (the urgent-fix path). A release is
+# cut only from a `main` commit whose run here passed. A failure here is fixed
+# on `develop` like any other red check, and the fix reaches `main` with the
+# next promotion.
+#
+# The nightly run is on the default branch, which is `develop`: it tests what
+# the next promotion would ship, so a failure shows up before it does.
+#
+# Perf's instruction counts (perf.yml) are in this tier too, and the visual
+# tests (visual-tests.yml) stay dispatch-only until their scenarios are green.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # 06:17 UTC, between the working days of the people who merge.
+    - cron: '17 6 * * *'
+  # Called by `base-changed.yml` when a PR's base branch becomes `main` (#448).
+  workflow_call:
+  workflow_dispatch:
+
+# Each push to `main` has a group of its own (keyed on the commit), so every
+# promotion is tested and none is cancelled. A pull request's push supersedes
+# its own previous run (a retarget has its own group, as in landing.yml).
+concurrency:
+  group: >-
+    release-${{ github.event_name == 'pull_request'
+       && format('{0}pr-{1}', github.event.action == 'edited' && 'retarget-' || '', github.event.pull_request.number)
+    || github.event_name == 'push' && github.sha
+    || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The same as landing.yml's, which explains each.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RINCH_TREE_CHECK: "1"
+
+jobs:
+  # The `#[ignore]`d GPU pixel tests (#1865 D9), on lavapipe: Mesa's software
+  # Vulkan driver, so a runner with no GPU still has a Vulkan adapter. They
+  # render real Vello scenes and compositor passes through wgpu and read the
+  # pixels back; every other job skips them (`#[ignore]`, "needs a GPU
+  # adapter"), so until this job they ran only on a developer's machine.
+  #
+  # A release-tier job (the note under `on:`).
+  #
+  # The adapter is pinned, not hoped for. `VK_ICD_FILENAMES` (set by the
+  # check step to the ICD file the package installed, `lvp_icd.json` or
+  # `lvp_icd.x86_64.json` by Mesa version) makes the Vulkan loader see
+  # lavapipe alone, and `WGPU_BACKEND=vulkan` makes wgpu
+  # enumerate Vulkan alone — the fixtures build their instance with
+  # `InstanceDescriptor::from_env_or_default()` so that they read it. With no
+  # lavapipe there is then no adapter at all, and every fixture fails on its
+  # `.expect("a GPU adapter")`, instead of wgpu falling back to Mesa's GL
+  # (llvmpipe) and testing something else. The first step checks the device
+  # before anything is built.
+  #
+  # The counts are exact. A filtered `cargo test` that matches nothing prints
+  # `0 passed` and exits 0, and a fixture whose `cfg` went false compiles to
+  # nothing; either would turn this job into a green no-op. So each run states
+  # how many tests it passes, and a GPU fixture added or removed changes the
+  # number here in the same PR.
+  #
+  # `a_later_window_presents_with_the_shared_device` (`render_surface`) is
+  # `#[ignore]`d for an adapter too but also opens a window, which a runner
+  # has no display for; `gpu_` does not match it. `gpu_hover_probe` is a
+  # timing printout, not a test.
+  #
+  # Its own cache key: `-p rinch --features gpu,video` and `-p rinch-dom
+  # --no-default-features` resolve features differently from the `test`
+  # shards' `--workspace`, so their dependency artifacts would not match.
+  test-gpu:
+    name: test-gpu (lavapipe)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      WGPU_BACKEND: vulkan
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
+
+      - name: Install system dependencies
+        # The desktop stack's packages, plus lavapipe (mesa-vulkan-drivers)
+        # and vulkaninfo (vulkan-tools).
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+            libasound2-dev libpipewire-0.3-dev
+            mesa-vulkan-drivers vulkan-tools
+
+      - name: Check the Vulkan device is lavapipe
+        run: |
+          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n 1)
+          [ -n "$icd" ] || { echo "::error::no lavapipe ICD in /usr/share/vulkan/icd.d"; exit 1; }
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+          VK_ICD_FILENAMES=$icd vulkaninfo --summary | tee vulkan-summary.txt
+          grep -Eq 'driverName += llvmpipe' vulkan-summary.txt \
+            || { echo "::error::the Vulkan loader shows no lavapipe (llvmpipe) device"; exit 1; }
+
+      - name: Install Rust toolchain
+        id: rust
+        uses: ./.github/actions/rust-toolchain
+
+      # Dependencies at opt-level 1, CI only; the key names the level
+      # (.github/actions/deps-opt-level, docs/internals/ci.md).
+      - name: Build dependencies at opt-level 1
+        id: deps-opt
+        uses: ./.github/actions/deps-opt-level
+
+      - name: Cache cargo (dependencies)
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test-gpu-${{ steps.deps-opt.outputs.cache-key }}
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Run the GPU tests
+        run: |
+          set -euo pipefail
+          # run <expected passed> <cargo test args...>: the run must pass and
+          # pass exactly that many tests (summed over its `test result:` lines).
+          run() {
+            local want=$1; shift
+            cargo test "$@" 2>&1 | tee gpu-test.log
+            local got
+            got=$(sed -nE 's/^test result: .* ([0-9]+) passed;.*/\1/p' gpu-test.log \
+                  | awk '{ s += $1 } END { print s + 0 }')
+            if [ "$got" -ne "$want" ]; then
+              echo "::error::cargo test $* passed $got tests; this job expects $want (update the count in release.yml if a GPU fixture was added or removed)"
+              exit 1
+            fi
+          }
+          # The render-surface, compositor and partial-frame fixtures, and
+          # the split oracles (`gpu_split_*`, #1865: 25 compositor, 41 runtime incl.
+          # #2511's seven single-window tests,
+          # 3 pages incl. #2103's), #1866's GameViewport base layer (7), #2071's bump overflow (5),
+          # #2466's bump sizes (3: a small window's Vello buffers, first frames at
+          # 1080p and 4K, and blend spill only past 4 nested layers),
+          # #2085's optional device features (1), #2473's 8 MiB memory blocks (1), #2137's hidden-subtree skip (4),
+          # #2215's composited frame handed to the app (2), and #1356's outside
+          # list marker clipped by its scroller
+          # (`gpu_an_outside_marker_is_clipped_by_its_items_scroller`, 1), and
+          # #2286's area-coverage text and light-text darkening (2; its cost
+          # probe and stage 3's are skipped), and #2669's held present resized
+          # meanwhile and drawn at its new size (1), and #2688's hal command
+          # encoders: an idle presenter's four, the limit on frames in flight
+          # for a window and for the embed overlay, and a held partial
+          # frame's copies drawn by the next present (4; its probes, which
+          # read RADV's GTT or only print, are skipped), and #2781's second
+          # window's lost frame, shown and hidden-prepared, healed by the
+          # loop's look (2), #549's fixed box escaping a clip around a split
+          # surface (1), and #1788's device loss: a real loss is due once,
+          # a retired device's is ignored, an external replacement, errors on
+          # a lost device, a surface's fresh target and frame, one unmounted
+          # across the loss remounting with a fresh target, and a late
+          # registration of the old device's texture dropped (7), and #2891's
+          # hidden prepared window prepared again on the renderer the rebuild
+          # built it (1), and #2552's closed popup's renderer kept for the
+          # next popup (1).
+          run 135 -p rinch --features gpu,video --lib -- \
+            --ignored gpu_ --skip gpu_hover_probe --skip text_aa_cost_probe_2286 --skip lcd_cost_probe_2286 \
+            --skip probe_2688 --test-threads=1
+          # #2688's limit on the embed overlay's frames in flight (1; the
+          # probes only print).
+          run 2 -p rinch --features gpu,video --test embed_frames_in_flight_2688 -- \
+            --ignored --skip probe_2688 --test-threads=1
+          # #1866's GameViewport on the embed overlay (`render(&mut ctx)`
+          # through the split compositor, and the band `ctx.scene()` leaves),
+          # #1976's renderer replaced or taking turns (2), and #2071's lost frame (1).
+          run 8 -p rinch --features gpu,video --test embed_game_viewport_base_layer_1866 -- \
+            --ignored --test-threads=1
+          # #2082's host textures on the embed overlay: a texture's life (draw
+          # into, swap, resize, OnChange, unregister), the converted formats and
+          # both alphas, refusals and the `scene_with_textures` route, children,
+          # and renderers or contexts taking turns.
+          run 5 -p rinch --features gpu,video --test embed_host_texture_2082 -- \
+            --ignored --test-threads=1
+          # #2466's bump reports on the embed overlay: off until asked, a
+          # frame's needs beside its sizes, drained by a take, stopped by 0.
+          run 1 -p rinch --features gpu,video --test embed_bump_reports_2466 -- \
+            --ignored --test-threads=1
+          # #2719's `filter: blur()` and `drop-shadow()` against Chrome's pixels.
+          run 1 -p rinch --features gpu,video --test gpu_filter_2719 -- \
+            --ignored --test-threads=1
+          # #2719's `backdrop-filter` against Chrome's pixels.
+          run 1 -p rinch --features gpu,video --test gpu_backdrop_2719 -- \
+            --ignored --test-threads=1
+          # #1798's gradients and masks against Chrome's pixels.
+          run 1 -p rinch --features gpu,video --test gpu_gradient_mask_1798 -- \
+            --ignored --test-threads=1
+          # #2098's image-rendering and #2099's url masks against Chrome's pixels.
+          run 1 -p rinch --features gpu,video --test gpu_image_rendering_mask_2098 -- \
+            --ignored --test-threads=1
+          # #2221's background-blend-mode against Chrome's pixels.
+          run 1 -p rinch --features gpu,video --test gpu_background_blend_2221 -- \
+            --ignored --test-threads=1
+          # #1661/#1753/#1755's repeating backgrounds: scaled url tiles against
+          # Chrome's pixels, and a sub-pixel position animation against tiny-skia.
+          run 2 -p rinch --features gpu,video --test gpu_background_tiles_1661 -- \
+            --ignored --test-threads=1
+          # #2111's SVG files as images against Chrome's pixels, at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test gpu_svg_images_2111 -- \
+            --ignored --test-threads=1
+          # #2286's glyph-mask atlas: GPU glyphs against the software painter's,
+          # one mask in two colours, the fallbacks, a new renderer, eviction, and
+          # outlines on request.
+          run 6 -p rinch --features gpu,video --test gpu_glyph_atlas_2286 -- \
+            --ignored --test-threads=1
+          # #2296's synthetic (faux) bold: the GPU atlas against the software
+          # painter, and Vello's outlines growing stems by Chrome's amount.
+          run 2 -p rinch --features gpu,video --test gpu_faux_bold_2296 -- \
+            --ignored --test-threads=1
+          # #2614's hyphen at a soft hyphen a line breaks at.
+          run 1 -p rinch --features gpu,video --test gpu_soft_hyphen_2614 -- \
+            --ignored --test-threads=1
+          # #2286 stage 3's subpixel (LCD) text: against the software painter
+          # under Area and Msaa16, inside nested clips, the page found in the
+          # blend stack's spill, grey in layers and over transparency, and BGR.
+          run 5 -p rinch --features gpu,video --test gpu_subpixel_text_2286 -- \
+            --ignored --test-threads=1
+          # #2309's image placeholders (the box, its ring and alt text), at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test gpu_img_placeholder_2309 -- \
+            --ignored --test-threads=1
+          # #2857's background and <img> moved from one registered name to
+          # another, drawn with the new picture in the frame that applies it.
+          run 2 -p rinch --features gpu,video --test gpu_registered_rgba_same_frame_2857 -- \
+            --ignored --test-threads=1
+          # #2311's <img> picture in its content box (padding, border,
+          # object-fit, a rounded clip) against Chrome's pixels.
+          run 1 -p rinch --features gpu,video --test gpu_img_content_box_2311 -- \
+            --ignored --test-threads=1
+          # #2344's uniform 1px border and outline, solid on every side, at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test gpu_border_edges_2344 -- \
+            --ignored --test-threads=1
+          # #2371/#2372's dashed and dotted borders against Chrome's pixels, at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test gpu_border_dashes_2371 -- \
+            --ignored --test-threads=1
+          # #2321's rounded corners (clips, nested clips, backgrounds, borders,
+          # a scaled clip) against Chrome's pixels and the area, at 1x and 2x.
+          run 1 -p rinch --features gpu,video --test gpu_rounded_corners_2321 -- \
+            --ignored --test-threads=1
+          # #2368's box edges, borders and clips on whole device pixels (and a
+          # transform that is not snapped) against Chrome's pixels, at 1.25x and 1.5x.
+          run 1 -p rinch --features gpu,video --test gpu_box_snap_2368 -- \
+            --ignored --test-threads=1
+          # #2335's <img> shadows, outline and background image, #2375's
+          # four-colour rounded border, #2396's inline border styles (and its
+          # wrapped border, exact since #2607) and #2373's decorations on whole
+          # rows: the software painter's checks.
+          run 5 -p rinch --features gpu,video --test gpu_paint_decorations_2396 -- \
+            --ignored --test-threads=1
+          # #2597's inline elements holding only atomic inlines and #2607's
+          # wrapped fragments against Chrome's boxes, at 1x and 2x, and solid
+          # sides' ends on whole pixels with no seam between boxes (2).
+          run 2 -p rinch --features gpu,video --test gpu_inline_fragments_2597 -- \
+            --ignored --test-threads=1
+          # #2666's highlight owner: a wash over its owner's backgrounds
+          # (block and inline) and under its glyphs, and an unowned one under.
+          run 2 -p rinch --features gpu,video --test gpu_highlight_owner_2666 -- \
+            --ignored --test-threads=1
+          # #549's fixed box escaping the clips above its stacking context.
+          run 3 -p rinch --features gpu,video --test gpu_fixed_escape_549 -- \
+            --ignored --test-threads=1
+          # #2815's absolute box escaping the clips above its stacking context.
+          run 3 -p rinch --features gpu,video --test gpu_absolute_escape_2815 -- \
+            --ignored --test-threads=1
+          # The image-brush background path, which is cfg'd on the software
+          # painter being off (the `embed` build).
+          run 3 -p rinch-dom --no-default-features --test background_tiling_embed_tests -- \
+            --ignored gpu_ --test-threads=1
+
+      # How much of the disk the job used, so we can learn whether "Free disk
+      # space" (99-196 s) is still needed (docs/internals/ci.md).
+      - name: Disk space at the end
+        if: always()
+        run: df -h /

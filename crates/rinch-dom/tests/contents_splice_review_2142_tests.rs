@@ -936,7 +936,7 @@ fn review_2142_random_per_seed() {
     let (lo, hi): (u64, u64) = std::env::var("R2142_SEEDS")
         .ok()
         .and_then(|r| {
-            r.split_once("..")
+            r.split_once("..") // ci-reads: not a read: the `lo..hi` separator
                 .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap()))
         })
         .unwrap_or((0, 400));

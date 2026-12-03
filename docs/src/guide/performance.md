@@ -599,20 +599,22 @@ workflow (`.github/workflows/perf.yml`) covers cost. It counts the
 **instructions** each hot path executes on a commit and on that commit's first
 parent, and fails when one count grew by more than a threshold. It runs:
 
-- on every **push to `main`**. Reviewed pull requests are merged into a batch
-  branch and land on `main` together (see `docs/internals/ci.md`), so the
-  pushed commit is a batch's merge commit and its first parent is the `main` it
-  landed on: each batch's cost is measured once, after it lands. A failure
-  there is a red `main`, fixed forward or reverted; no label excuses it.
-- on a **batch** pull request (head branch `batch/…`) only when it carries the
-  **`perf`** label, to see the cost before merging. It then counts the merge
-  commit GitHub builds for the PR against that commit's first parent, the tip
-  of `main` it was merged onto. Every run re-bases on `main` as it is at that
-  moment, so the Δ says what merging the PR would do now. Changes other PRs
-  landed on `main` are not counted against it.
+- on every **push to `main`**. Reviewed pull requests land on `develop`, and
+  `main` is promoted to a tested `develop` commit (see `docs/internals/ci.md`),
+  so a push to `main` is compared against the commit `main` was on before it
+  (`github.event.before`): each promotion's range is measured once. A failure
+  there is a red release check, fixed on `develop` or reverted; no label
+  excuses it.
+- on a pull request into `develop` only when it carries the **`perf`** label,
+  to see the cost before merging. It then counts the merge commit GitHub builds
+  for the PR against that commit's first parent, the tip of `develop` it was
+  merged onto. Every run re-bases on `develop` as it is at that moment, so the
+  Δ says what merging the PR would do now. Changes other PRs landed on
+  `develop` are not counted against it.
+- by hand (`workflow_dispatch`): a commit against its first parent, or against
+  the `base` input.
 
-Every other pull request, a batch without the label included, reports the job
-as skipped.
+Every other pull request reports the job as skipped.
 
 It counts instructions and not time because a hosted runner's timings move with
 whatever else shares the machine, while an instruction count moves only when
@@ -728,12 +730,12 @@ percent.
 
 A PR that makes a path more expensive on purpose can carry the
 **`perf-regression-accepted`** label. The label is read only by a run on a
-pull request, so it goes on the batch PR, together with `perf` so that the job
+pull request, so it goes on the PR, together with `perf` so that the job
 runs there before the merge. With the label, the regression is still
 reported, as a warning, and the job passes. Adding or removing either label
-runs the job again. A push to `main` has no such hatch. So does changing the PR's base branch to `main`: that run
+runs the job again. A push to `main` has no such hatch. A run started by changing the PR's base branch to `develop` reads them too: that run
 comes from `.github/workflows/base-changed.yml`, which calls `perf.yml`, and
-its check is named `perf / instruction-counts`. A batch PR that changes only
+its check is named `perf / instruction-counts`. A PR that changes only
 `docs/**` and `*.md` files is skipped there too, label or not, as it is on its
 own runs: its `instruction-counts` check reports as skipped, which passes. Say in the PR which benchmark moved and why, in the pull request
 template's *Performance* section, the same way a counter-baseline update does
@@ -747,12 +749,12 @@ The comment is posted by a separate `comment` job, which is the only job with
 that carries the `<!-- rinch-perf-bench -->` marker **and** is authored by
 `github-actions[bot]`, so a human comment that quotes the marker is left alone.
 A pull request from a fork gets a read-only token and cannot comment. For those
-PRs the report is on the job's summary page only. A batch PR or a push to
+PRs the report is on the job's summary page only. A labelled PR or a push to
 `main` that changes only `docs/**` or Markdown files does not run the job.
 
 The cargo cache holds only dependency artifacts. A fresh checkout makes every
 workspace crate look stale to cargo, so those rebuild on every run anyway. Only
-a push to `main` writes the cache, and only when its key misses. The key hashes
+a push (to `develop` or `main`) writes the cache, and only when its key misses. The key hashes
 every `Cargo.lock` and `Cargo.toml`, the toolchain and the compiler environment.
 Pull requests only read it.
 

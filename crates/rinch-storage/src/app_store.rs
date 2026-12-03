@@ -107,7 +107,7 @@ fn validate_name(what: &str, name: &str) -> StorageResult<()> {
     let stem = name.split('.').next().unwrap_or(name).trim_end();
     let bad = name.is_empty()
         || name == "."
-        || name == ".."
+        || name == ".." // ci-reads: not a read: a refused name
         || name.chars().any(|c| {
             c.is_ascii_control()
                 || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
@@ -146,7 +146,7 @@ mod tests {
         for bad in [
             "",
             ".",
-            "..",
+            "..", // ci-reads: not a read: a refused name
             "a/b",
             "a\\b",
             "a\0b",
