@@ -400,6 +400,8 @@ impl RinchDocument {
             self.tree.dirty_ifc_text_roots.clear();
 
             // Handle display:contents by rebuilding taffy children for affected nodes
+            // Text that may be a Taffy box gets its leaf first (`text_leaf.rs`).
+            self.materialize_text_leaves(None);
             self.sync_display_contents(None);
 
             // Detect and set up inline formatting contexts
@@ -458,6 +460,7 @@ impl RinchDocument {
                 self.tree
                     .perf
                     .add(Counter::IfcScopeNodes, scope.nodes.len() as u64);
+                self.materialize_text_leaves(Some(&scope));
                 self.sync_display_contents(Some(&scope));
                 self.setup_inline_formatting_contexts(Some(&scope));
                 // Before the atomic inlines are sized, for #625's reason (see
@@ -1990,9 +1993,16 @@ impl RinchDocument {
             return;
         }
 
-        if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id
-            && let Ok(taffy_layout) = self.tree.taffy.layout(taffy_id)
-        {
+        // A text node with no Taffy leaf is IFC content (`text_leaf.rs`): Taffy
+        // never laid it out, and it reads as the zero layout a detached,
+        // never-computed leaf answered, adjusted below like any other box (a
+        // root's direct text spans the root's lines).
+        let taffy_layout = match self.tree.nodes[node_id].taffy_id {
+            Some(taffy_id) => self.tree.taffy.layout(taffy_id).ok().copied(),
+            None if self.tree.nodes[node_id].is_text() => Some(taffy::Layout::new()),
+            None => None,
+        };
+        if let Some(taffy_layout) = taffy_layout {
             let mut new_layout = LayoutResult {
                 x: taffy_layout.location.x,
                 y: taffy_layout.location.y,

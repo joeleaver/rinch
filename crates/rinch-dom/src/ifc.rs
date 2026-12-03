@@ -8873,6 +8873,14 @@ impl RinchDocument {
     ///   approximation of this and D is the property itself — see below.
     /// - **E** no **ghost box**: a node C and D exempt *because it generates no
     ///   box* carries no box. See below.
+    /// - **F** no **lost text**: a displayed text node no IFC claimed has a
+    ///   Taffy leaf. Text is born without one (`text_leaf.rs`) and gets it
+    ///   before the structural pass only if `text_leaf::may_be_taffy_box`
+    ///   says Taffy may lay it out; a "no" for text the pass then leaves
+    ///   unclaimed would lay it out and paint it nowhere.
+    /// - **G** no **leaf on IFC text**: a text node an IFC claimed has no
+    ///   Taffy node. The marking pass releases the leaf it was given; one left
+    ///   behind is the memory `text_leaf.rs` exists to save.
     ///
     /// # D, and why C is not enough (#589)
     ///
@@ -9211,7 +9219,11 @@ impl RinchDocument {
             } else if node.ifc_root.is_some() {
                 // Inline content is detached from Taffy on purpose — Parley
                 // lays it out and the IFC root draws it. It carries a real
-                // box, so E has nothing to ask here.
+                // box, so E has nothing to ask here. G: inline text has no
+                // Taffy node at all (`text_leaf.rs`).
+                if node.is_text() && node.taffy_id.is_some() {
+                    out.push(describe("G IFC text holds a leaf"));
+                }
                 false
             } else if let Some(taffy_id) = node.taffy_id {
                 if self.tree.taffy.parent(taffy_id).is_none() {
@@ -9226,6 +9238,10 @@ impl RinchDocument {
                 } else {
                     false
                 }
+            } else if node.is_text() {
+                // F: text no IFC claimed is laid out by Taffy or by nobody.
+                out.push(describe("F text without a box"));
+                true
             } else {
                 false
             };
@@ -9639,14 +9655,16 @@ impl RinchDocument {
         // (#566). Every other node walks its children as before.
         let children: Vec<RawNodeId> = self.tree.nodes[node_id].ifc_children().to_vec();
         for child_id in children {
-            let (role, is_inline_element, child_taffy) = match self.tree.nodes.get_live(child_id) {
-                Some(c) => (
-                    c.inline_flow_role(),
-                    c.is_element() && c.display_mode == DisplayMode::Inline,
-                    c.taffy_id,
-                ),
-                None => continue,
-            };
+            let (role, is_inline_element, is_text, child_taffy) =
+                match self.tree.nodes.get_live(child_id) {
+                    Some(c) => (
+                        c.inline_flow_role(),
+                        c.is_element() && c.display_mode == DisplayMode::Inline,
+                        c.is_text(),
+                        c.taffy_id,
+                    ),
+                    None => continue,
+                };
             match role {
                 InlineFlowRole::Contents => {
                     // Only a wrapper that holds *no block-level box* is part of
@@ -9699,7 +9717,13 @@ impl RinchDocument {
                     // wherever it really is, at any nesting depth, so no
                     // lingering attachment is ever left for a later,
                     // unrelated reachability change to feed a real compute.
-                    if let Some(child_taffy) = child_taffy
+                    //
+                    // A text node is not detached but **released**: IFC
+                    // content has no Taffy node at all (`text_leaf.rs`), so
+                    // a leaf it was given as a possible Taffy box goes.
+                    if is_text {
+                        self.release_text_leaf(child_id);
+                    } else if let Some(child_taffy) = child_taffy
                         && let Some(actual_parent) = self.tree.taffy.parent(child_taffy)
                     {
                         let _ = self.tree.taffy.remove_child(actual_parent, child_taffy);
