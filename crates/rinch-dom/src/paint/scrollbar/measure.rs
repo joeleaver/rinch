@@ -48,7 +48,7 @@ pub(super) fn measure_content(
         reach.right = content_left + inline.layout.width() as f64;
         reach.bottom = content_top + inline.layout.height() as f64;
         if rtl {
-            reach.left = content_left + lines_left(&inline.layout);
+            reach.left = content_left + inline.layout.lines_left();
         }
         true
     } else {
@@ -508,20 +508,9 @@ pub(super) fn extend_with_child<const UNROUNDED: bool>(
     {
         reach.right = reach.right.max(x + inline.layout.width() as f64);
         if frame.rtl {
-            reach.left = reach.left.min(x + lines_left(&inline.layout));
+            reach.left = reach.left.min(x + inline.layout.lines_left());
         }
     }
-}
-
-/// Where an inline layout's leftmost line starts, from its origin: an rtl
-/// line wider than the box is aligned to its right edge and overflows to the
-/// left (parley's alignment), which an rtl scroll container can scroll to
-/// (#2546). `0` or more when no line overflows to the left.
-pub(super) fn lines_left(layout: &parley::layout::Layout<peniko::Brush>) -> f64 {
-    layout
-        .lines()
-        .map(|line| line.metrics().offset as f64)
-        .fold(f64::INFINITY, f64::min)
 }
 
 /// A box's layout rect `(x, y, width, height)` in its parent's frame, as

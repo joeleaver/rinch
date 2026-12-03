@@ -163,6 +163,15 @@ define_counters! {
     ShapeMeasureText = "shape_measure_text",
     /// Parley layouts built by `build_ifc_layouts` (the layouts paint uses).
     ShapeIfcBuild = "shape_ifc_build",
+    /// IFC roots whose shaped lines were dropped because they were far from
+    /// view (`crate::text_residency`).
+    TextLayoutsEvicted = "text_layouts_evicted",
+    /// Evicted IFC roots shaped again: come near, or read (paint, a hit
+    /// test, a query). Not counted in `shape_ifc_build`.
+    TextLayoutsRestored = "text_layouts_restored",
+    /// Restored IFC roots whose lines were not the dropped ones, laid out
+    /// again. A finding whenever it is not `0`.
+    TextRestoreMismatches = "text_restore_mismatches",
     /// IFC roots whose kept lines had their `position: relative` inline
     /// offsets moved without a rebuild (`refresh_relative_spans`, #2412,
     /// #2457): an inset changed, or the containing block's height did.

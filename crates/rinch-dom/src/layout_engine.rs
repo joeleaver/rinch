@@ -199,6 +199,10 @@ impl RinchDocument {
         self.tree
             .perf
             .add(Counter::TimeLayoutNs, total.saturating_sub(style));
+        // The boxes are final: drop the shaped lines of text far from view
+        // and shape again what came near, before paint reads them
+        // (`crate::text_residency`).
+        self.settle_text_residency();
     }
 
     fn resolve_layout_inner(&mut self, width: f32, height: f32) {
@@ -1292,8 +1296,7 @@ impl RinchDocument {
                                 at_width
                             });
                             let room_height = inline_layout.content_height();
-                            let room_baseline =
-                                crate::ifc::first_line_baseline(&inline_layout.layout);
+                            let room_baseline = inline_layout.layout.first_baseline();
                             let at_width = rebroken
                                 .as_ref()
                                 .map(|lines| {

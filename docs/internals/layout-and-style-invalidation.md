@@ -1016,3 +1016,71 @@ whole-window restyle (#2636).
   (it was black on white until the review of #2366), so the host's colour
   inherits, as in Chrome; `HtmlView { paper: true }` restores black on white
   through a zero-specificity class rule.
+
+## Text far from view (eviction)
+
+`crate::text_residency` and `crate::shaped_text`. An IFC root's
+`InlineLayout::layout` is a `ShapedText`: either **resident** (it holds the
+`parley::Layout` the root was shaped into) or **evicted** (the layout was
+dropped and a `LinesSummary` kept: width, full width, height, each line's
+`LineMetrics`, whether a line wrapped, the measured and unbroken min-content
+widths, the root span's ascent and descent). The shaped lines are about 25
+times the bytes of the text; on a 3000-paragraph scroller they were half of
+everything the document held.
+
+**When.** `RinchDocument::settle_text_residency` runs at the end of
+`resolve_layout` and after each paint in the shell. It does nothing when no
+box moved, no scroll offset changed, no text was shaped and the viewport is
+the same (`hit_cache.generation()`, `text_layout_epoch`, `viewport`). For
+each IFC root it measures how far the root's painted box is from the window
+and from every ancestor that clips overflow (up to the first absolute or
+fixed box, which can escape the clips above it): further than **2** of that
+clip's sizes on an axis, or out of the document, or under `display: none`,
+and it is evicted; within **1**, an evicted root is shaped again ahead of the
+paint that would draw it. Between the two nothing changes (hysteresis).
+
+**Which roots.** Only those whose glyphs no whole-document walk reads
+(`text_residency::evictable`): text and `<br>` only (no inline element: hit
+extents, ink past the lines and outlines find an element's fragments in the
+glyphs), no atomic inline, no `text-overflow` cut, no `line-clamp`, no
+out-of-flow box placed on the lines, no span fragments, not carrying a
+read-only text selection (setting `data-text-sel*` shapes an evicted root
+again), and not dirty. Plain
+paragraphs, the bulk of a long document, qualify; a paragraph with a `<b>` in
+it does not yet.
+
+**Readers.** The scalar readers (scrollable overflow, layer bounds, baselines,
+list markers, `-webkit-box`, the input region) use `ShapedText`'s inherent
+methods (`width`, `height`, `len`, `line_metrics`, `lines_metrics`,
+`lines_left`, `first_baseline`, `root_span_metrics`), which shadow parley's
+and answer from the summary while evicted. Anything that reads glyphs calls
+`text_residency::ensure_shaped(tree, root)` first: paint where it draws an
+IFC root, the `text_query` entry points, `DomLayout`'s caret/line/selection
+queries, and the shell's hit testing, click and selection code. It shapes the
+root again from a **shared** borrow (the layout sits in a `OnceCell`), which
+is all a query holds. A `Deref` of an evicted layout that was not restored is
+a bug: debug builds panic, release builds read an empty layout.
+
+**Exactness.** The root is shaped again by `build_inline_layout` with the
+widths and float bands it kept, and with a frozen copy of the document's
+`FontContext` taken at the font generation it was shaped in (one copy per
+generation, shared). Its tree is the one it was shaped from: a change to its
+text, styles or width makes it a dirty root, shaped afresh, not restored. The
+restored layout is checked against the summary and a glyph fingerprint (every
+glyph's id, position and advance); a mismatch is counted
+(`text_restore_mismatches`) and the root is laid out again. Fonts added to
+`font_cx` without `note_fonts_registered` break this, as they already break
+the measure cache. `note_fonts_registered` invalidates every IFC root, so a
+root shaped with the old fonts is dirty until the next layout shapes it with
+the new ones (or drops it); a root evicted before the registration keeps the
+frozen fonts it was shaped with, and the next eviction freezes the new ones.
+
+**Counters.** `text_layouts_evicted`, `text_layouts_restored`,
+`text_restore_mismatches` (`docs/src/guide/performance.md`).
+
+**Checking a new reader.** `RINCH_TEXT_EVICT_CHECK=1` (debug builds) evicts
+every evictable root at every pass, near or not, and restores none ahead of
+time, so any glyph read without `ensure_shaped` panics in the tests that
+reach it. `TextResidency::set_evict_everything` does the same for one tree.
+Tests: `crates/rinch-dom/tests/text_residency_tests.rs` and
+`text_residency_memory_tests.rs`.

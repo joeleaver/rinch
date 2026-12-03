@@ -1520,8 +1520,8 @@ impl crate::RinchDocument {
                 let il = root.text_layout.as_ref().expect("an IFC root");
                 let last = il
                     .layout
-                    .get(end.line - 1)
-                    .map_or(il.layout.height(), |l| l.metrics().block_max_coord);
+                    .line_metrics(end.line - 1)
+                    .map_or(il.layout.height(), |m| m.block_max_coord);
                 let (top, bottom) = insets(end.root);
                 root.layout.y + top + last + il.float_drop + bottom
             };

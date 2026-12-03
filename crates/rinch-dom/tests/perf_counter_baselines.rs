@@ -751,6 +751,9 @@ fn remove_one_row() {
             // #966: `remove_child` records the removed row's painted rect, as
             // `remove_node` does: one clip-chain walk of 3 steps.
             (RemovalDamageSteps, 3),
+            // The removed row is detached and kept: its shaped lines are
+            // evicted (`text_residency`), and shaped again if it comes back.
+            (TextLayoutsEvicted, 1),
         ],
     );
 }
@@ -1242,6 +1245,10 @@ fn font_size_animation_over_1000_children() {
             (TaffyMeasureCalls, 1000),
             (PaintNodesVisited, 36),
             (StackingOrderBuilds, 1),
+            // Of the 1000 children shaped again, the 909 more than two
+            // views below the window are evicted after layout
+            // (`text_residency`); the 91 near it are kept.
+            (TextLayoutsEvicted, 909),
         ],
     );
 }

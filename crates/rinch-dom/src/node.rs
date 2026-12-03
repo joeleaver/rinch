@@ -777,8 +777,10 @@ pub struct InlineRelativeSpan {
 ///
 /// Stored on the IFC root element. Rebuilt when any inline child mutates.
 pub struct InlineLayout {
-    /// The Parley text layout covering all inline content.
-    pub layout: parley::layout::Layout<Brush>,
+    /// The Parley text layout covering all inline content: resident, or
+    /// evicted while the root is far from view (`crate::text_residency`).
+    /// Read its glyphs only after [`crate::text_residency::ensure_shaped`].
+    pub layout: crate::shaped_text::ShapedText,
     /// The concatenated text content that was laid out.
     pub text_content: String,
     /// Map from inline child RawNodeId → computed position within the layout.
@@ -970,8 +972,11 @@ impl InlineLayout {
     /// Each atomic inline of [`Self::atomic_inline_offsets`] with its node id
     /// (its box's id in [`Self::layout`]), in order.
     pub fn atomic_inlines(&self) -> impl Iterator<Item = (RawNodeId, usize)> + '_ {
+        // An evicted layout holds no inline box (`crate::text_residency`).
         self.layout
-            .inline_boxes()
+            .resident()
+            .into_iter()
+            .flat_map(|l| l.inline_boxes())
             .filter(|b| !crate::ifc::is_edge_box(b.id) && b.kind == parley::InlineBoxKind::InFlow)
             .map(|b| (b.id, b.index))
     }
@@ -1332,6 +1337,9 @@ impl InlineLayout {
     /// only spaces and tabs. `x&nbsp;` is as wide as `x` and its NBSP in
     /// Chrome. See `width_keeping_nbsp`.
     pub fn measured_width(&self) -> f32 {
+        if let Some(kept) = self.layout.kept_summary() {
+            return kept.measured_width;
+        }
         measured_width_of(
             &self.layout,
             &self.text_content,
@@ -1356,16 +1364,20 @@ impl InlineLayout {
             return measured;
         }
         use parley::layout::BreakReason;
-        let wrapped = self.layout.lines().any(|line| {
-            matches!(
-                line.break_reason(),
-                BreakReason::Regular | BreakReason::Emergency
-            )
-        });
+        let (wrapped, unbroken) = match self.layout.kept_summary() {
+            Some(kept) => (kept.wrapped, kept.unbroken_min_content),
+            None => (
+                self.layout.lines().any(|line| {
+                    matches!(
+                        line.break_reason(),
+                        BreakReason::Regular | BreakReason::Emergency
+                    )
+                }),
+                unbroken_min_content(&self.layout),
+            ),
+        };
         if wrapped {
-            measured
-                .max(self.max_width)
-                .max(unbroken_min_content(&self.layout))
+            measured.max(self.max_width).max(unbroken)
         } else {
             measured
         }
@@ -4331,6 +4343,8 @@ pub struct NodeTree {
     /// registered on the document's `font_cx` after it was laid out. A text
     /// control's cached font metrics are keyed on it (#1177).
     pub font_generation: u64,
+    /// Which IFC roots keep their shaped lines (`crate::text_residency`).
+    pub text_residency: crate::text_residency::TextResidency,
     /// The hit tester's memo (subtree extents, stacking sequences), valid
     /// until something bumps its generation. See [`crate::hit_cache`].
     pub hit_cache: crate::hit_cache::HitCache,
@@ -4849,6 +4863,7 @@ impl NodeTree {
             ifc_setup_passes: 0,
             perf: crate::perf::PerfCounters::default(),
             font_generation: 0,
+            text_residency: Default::default(),
             hit_cache: Default::default(),
             region_generation: 0,
             #[cfg(feature = "software-renderer")]

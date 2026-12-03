@@ -3083,6 +3083,10 @@ fn a_structural_change_in_a_grid_of_contents_wrappers_measures_only_what_moved()
                 (IfcScopeNodes, scope_nodes),
                 (TaffyRootComputes, 1),
                 (TaffyMeasureCalls, 87),
+                // The new card is the last, far below the well's view: its
+                // text, shaped, is evicted after layout
+                // (`text_residency`).
+                (TextLayoutsEvicted, 1),
             ],
         );
 

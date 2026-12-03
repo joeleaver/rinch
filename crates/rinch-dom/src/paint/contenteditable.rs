@@ -625,6 +625,10 @@ impl crate::RinchDocument {
         node: crate::node::RawNodeId,
         ranges: &[(usize, usize)],
     ) {
+        // The highlight and its damage are measured from the glyphs: an
+        // evicted root's are shaped again, and it is not evicted while it
+        // carries a selection (`text_residency`).
+        crate::text_residency::ensure_shaped(&self.tree, node);
         if let Some(n) = self.tree.nodes.get_mut(node) {
             match (ranges.first(), ranges.last()) {
                 (Some(&(start, _)), Some(&(_, end))) => {

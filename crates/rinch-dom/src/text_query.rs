@@ -46,6 +46,8 @@ pub fn caret_position_for_offset_with_affinity(
     byte_offset: usize,
     affinity: CaretAffinity,
 ) -> Option<(f32, f32)> {
+    // Its glyphs, shaped again if they were evicted.
+    crate::text_residency::ensure_shaped(&doc.tree, node_id);
     let node = doc.tree.nodes.get(node_id)?;
     let at = |layout: &parley::layout::Layout<Brush>| {
         caret_position_for_offset_layout_with_affinity(layout, byte_offset, affinity)
@@ -142,6 +144,8 @@ pub fn glyph_bounds_for_offset(
     node_id: u64,
     byte_offset: usize,
 ) -> Option<GlyphBounds> {
+    // Its glyphs, shaped again if they were evicted.
+    crate::text_residency::ensure_shaped(&doc.tree, node_id);
     let node = doc.tree.nodes.get(node_id)?;
 
     // Check inline layout first (IFC root). A glyph `vertical-align` moved
@@ -266,6 +270,8 @@ pub fn visual_line_range_for_node(
     byte_offset: usize,
     affinity: CaretAffinity,
 ) -> Option<std::ops::Range<usize>> {
+    // Its glyphs, shaped again if they were evicted.
+    crate::text_residency::ensure_shaped(&doc.tree, node_id);
     let node = doc.tree.nodes.get(node_id)?;
     if let Some(ref inline_layout) = node.text_layout {
         return visual_line_range(&inline_layout.layout, byte_offset, affinity);
@@ -340,6 +346,8 @@ pub fn visual_line_edges_for_node(
     node_id: u64,
     at: LineOf,
 ) -> Option<VisualLineEdges> {
+    // Its glyphs, shaped again if they were evicted.
+    crate::text_residency::ensure_shaped(&doc.tree, node_id);
     let node = doc.tree.nodes.get(node_id)?;
     if let Some(ref inline_layout) = node.text_layout {
         return visual_line_edges(&inline_layout.layout, at);

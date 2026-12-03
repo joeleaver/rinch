@@ -768,6 +768,12 @@ fn a_keyed_for_moves_one_row() {
             (PaintSurfaceAllocs, 1),
             (EffectRuns, 1),
             (SignalNotifies, 1),
+            // The moved row was far down the list, its lines evicted
+            // (`text_residency`): near the top now, they are shaped again
+            // from its kept text, and the row pushed past the far line by
+            // the move is evicted.
+            (TextLayoutsEvicted, 1),
+            (TextLayoutsRestored, 1),
         ],
     );
 }
@@ -821,6 +827,9 @@ fn a_keyed_for_inserts_one_row_in_the_middle() {
             (PaintSurfaceAllocs, 1),
             (EffectRuns, 1),
             (SignalNotifies, 1),
+            // The new row is far below the scroller's view: shaped, then
+            // evicted after layout (`text_residency`).
+            (TextLayoutsEvicted, 1),
         ],
     );
 }
@@ -905,6 +914,9 @@ fn a_keyed_for_replaces_every_row() {
             (PaintSurfaceAllocs, 1),
             (EffectRuns, 1),
             (SignalNotifies, 1),
+            // Of the new rows, the 139 far below the scroller's view are
+            // evicted after layout (`text_residency`).
+            (TextLayoutsEvicted, 139),
         ],
     );
 }

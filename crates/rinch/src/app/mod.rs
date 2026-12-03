@@ -2896,6 +2896,9 @@ impl RinchApp {
                     &mut d.font_cx,
                     &mut d.layout_cx,
                 );
+                // Drop the shaped lines of text far from view, and shape
+                // again what scrolled near (`rinch_dom::text_residency`).
+                d.settle_text_residency();
             }
 
             // Render drag-and-drop snapshot overlay (if not suppressed by drop target)
@@ -3018,6 +3021,9 @@ impl RinchApp {
                 &mut d.font_cx,
                 &mut d.layout_cx,
             );
+            // Drop the shaped lines of text far from view, and shape again
+            // what scrolled near (`rinch_dom::text_residency`).
+            d.settle_text_residency();
         }
         rinch_dom::paint::set_dirty_region(None);
         if let (Some(drag), Some(_)) = (&self.active_dnd, ghost_now) {

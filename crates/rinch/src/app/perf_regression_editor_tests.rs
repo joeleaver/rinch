@@ -594,6 +594,9 @@ fn add_row_before_the_first_row_of_a_table() {
             (GlyphAtlasHits, 144),
             (ClipMasks, 1),
             (ClipMaskPx, 301101),
+            // The new row pushes one row past the far line below the view:
+            // its four cells' lines are evicted (`text_residency`).
+            (TextLayoutsEvicted, 4),
         ],
     );
 }

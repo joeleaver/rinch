@@ -253,6 +253,12 @@ impl DomContent for RinchDocument {
         // selector name. In SVG content it is case-sensitive and kept verbatim.
         let folded = crate::attr_name::fold_attribute_name(self.tree.nodes[node.0].tag(), name);
         let name: &str = &folded;
+        // A read-only text selection is measured from the glyphs, by the
+        // damage walks as well as by paint: an evicted root's are shaped
+        // again first, and it is not evicted while it carries one.
+        if name.starts_with("data-text-sel") {
+            crate::text_residency::ensure_shaped(&self.tree, node.0);
+        }
 
         // Writing the value an attribute already has changes nothing, so it
         // restyles nothing: no selector can match differently and no inline

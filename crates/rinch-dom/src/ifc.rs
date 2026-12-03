@@ -12627,7 +12627,7 @@ impl RinchDocument {
         let lines_x_reach = InlineLayout::lines_x_reach_of(&text_layout);
         (
             InlineLayout {
-                layout: text_layout,
+                layout: text_layout.into(),
                 text_content,
                 child_positions,
                 text_ranges,

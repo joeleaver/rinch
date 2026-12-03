@@ -690,6 +690,11 @@ impl RinchDocument {
     /// *resolution* changed.
     pub fn note_fonts_registered(&mut self) {
         self.tree.font_generation += 1;
+        // Evicted lines are shaped again with the fonts they were shaped
+        // with; lines evicted from now on, with these. Every IFC root is
+        // invalidated below, so none shaped with the old fonts is evicted
+        // under the new ones.
+        self.tree.text_residency.note_fonts_changed();
         // Text kept in a filter's raster or a backdrop was shaped with the old
         // fonts (#2719): drop every kept raster.
         crate::paint::raster_cache::clear_all(&self.tree);

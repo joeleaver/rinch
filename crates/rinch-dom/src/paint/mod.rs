@@ -5141,7 +5141,11 @@ fn paint_layered_span(
     let Some(span) = tree.get(span_id) else {
         return;
     };
-    let Some(root) = span.ifc_root.and_then(|r| tree.get_live(r)) else {
+    let Some(root_id) = span.ifc_root else {
+        return;
+    };
+    crate::text_residency::ensure_shaped(tree, root_id);
+    let Some(root) = tree.get_live(root_id) else {
         return;
     };
     let Some(inline_layout) = root.text_layout.as_ref() else {
@@ -6238,6 +6242,10 @@ fn paint_node_unmasked(
             // degenerate box too, as in Chrome 155. `paint_children_with_stacking`
             // skips every child its IFC draws, so it is drawn here, as the
             // generic arm draws it.
+            if phase.draws_content() {
+                // Its glyphs, shaped again if they were evicted.
+                crate::text_residency::ensure_shaped(tree, node_id);
+            }
             if let Some(inline_layout) = node.text_layout.as_ref().filter(|_| phase.draws_content())
             {
                 let (off_x, off_y) = ifc_root_content_origin(node);
@@ -7069,6 +7077,9 @@ fn paint_node_unmasked(
             // The read-only one highlights this box's own text, so it goes
             // with it (#829), and is moved by the box's scroll offset as that
             // text is (#1707).
+            // Its glyphs, shaped again if they were evicted: drawn below,
+            // and read by the selection highlight.
+            crate::text_residency::ensure_shaped(tree, node_id);
             let mut under_text =
                 |painter: &mut dyn Painter,
                  font_cx: &mut parley::FontContext,
