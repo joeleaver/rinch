@@ -1,0 +1,45 @@
+//! Measures rinch's memory while it draws (the memory investigation of
+//! 2026-12-02, `docs/internals/memory.md`).
+//!
+//! The probe opens one window on a scene, waits for it to settle, then takes
+//! the scene's steps (scroll a screen, switch a section, resize) one every
+//! `--period` ms. Before each step it prints a JSON line with the memory the
+//! step before left: the live heap and its high-water mark during the step
+//! (a counting allocator around glibc's), what glibc holds (`mallinfo2`),
+//! and RSS with its own high-water mark (`/proc/self/status`). The last line
+//! says how much RSS `malloc_trim` gave back: memory glibc kept, free.
+//!
+//! ```text
+//! scripts/isolated-session.sh --kwin --width 3840 --height 2160 -- \
+//!     target/release/mem-probe --scene text
+//! RINCH_RENDERER=software target/release/mem-probe --scene text
+//! ```
+//!
+//! With `--features dhat-heap` the heap is dhat's, which also writes
+//! `dhat-heap.json`: every allocation site with its bytes at the heap's peak
+//! and at the end (`examples/mem-probe/dhat-top.py` lists them).
+//!
+//! Linux only (`mallinfo2`, `/proc/self`, `clear_refs`); elsewhere it builds
+//! and says so.
+
+#[cfg(all(target_os = "linux", not(feature = "dhat-heap")))]
+mod alloc;
+#[cfg(target_os = "linux")]
+mod heap;
+#[cfg(target_os = "linux")]
+mod probe;
+#[cfg(target_os = "linux")]
+mod sample;
+#[cfg(target_os = "linux")]
+mod scenes;
+
+#[cfg(target_os = "linux")]
+fn main() {
+    probe::main();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    eprintln!("mem-probe reads glibc's and Linux's own counters: it runs on Linux only");
+    std::process::exit(2);
+}
