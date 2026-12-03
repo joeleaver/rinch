@@ -12,7 +12,9 @@ the scene's steps one a tick (250 ms) and prints a JSON line a step:
 - `heap_kb` / `heap_peak_kb`: live heap and its high-water mark during the
   step, from a counting `#[global_allocator]` around glibc's (`alloc.rs`).
   The peak is reset after every sample, so a step's peak is what that step's
-  frames needed at once.
+  frames needed at once (to within one block: a `realloc` is counted as
+  freeing the old block before taking the new one). Under `dhat-heap` the
+  peak is never reset: it is the run's.
 - `malloc_used_kb` / `malloc_free_kb` / `malloc_mmap_kb`: glibc's
   `mallinfo2` (in use, kept free, mmapped chunks).
 - `rss_kb` / `hwm_kb` / `rss_anon_kb` / `rss_file_kb` / `rss_shmem_kb`:
@@ -164,7 +166,7 @@ Measured:
   high-water mark of 802 MiB, 70 threads, several 64 MiB glibc arenas (one
   per thread that allocated). It shows mail pictures as `data:` URLs, so the
   image cache's keys are whole base64 payloads, kept with the decoded
-  pictures for the window's life (finding 1 below; the fix drops them).
+  pictures for the window's life (finding 1 above; its fix, PR #3159, drops them).
 - **Pimble** after 2 days 8 hours: 464 MiB resident plus 707 MiB swapped, a
   high-water mark of 1.42 GiB, 87 threads, almost all of it anonymous memory.
 

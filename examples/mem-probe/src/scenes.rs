@@ -106,8 +106,8 @@ thread_local! {
 /// Builds the scene's document.
 pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
     match scene {
-        Scene::Text | Scene::Resize => scroller(scope, |scope, root| text_page(scope, root)),
-        Scene::Images => scroller(scope, |scope, root| image_page(scope, root)),
+        Scene::Text | Scene::Resize => scroller(scope, text_page),
+        Scene::Images => scroller(scope, image_page),
         Scene::Editor => scroller(scope, |__scope, root| {
             let editor = create_editor();
             let html = editor_document();

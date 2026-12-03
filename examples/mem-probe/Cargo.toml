@@ -15,5 +15,5 @@ dhat = { version = "0.3", optional = true }
 
 [features]
 # Heap attribution: dhat's allocator in place of the counting one; writes
-# dhat-heap.json (open with dh_view.html, or `scripts/dhat-top.py`).
+# dhat-heap.json (open with dh_view.html, or `examples/mem-probe/dhat-top.py`).
 dhat-heap = ["dep:dhat"]
