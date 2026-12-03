@@ -16,6 +16,9 @@ use rinch_core::log_capture::capture_events;
 use rinch_core::{Scope, Signal, drain_main_callbacks, mark_host_thread};
 use tracing::Level;
 
+// `capture_events` needs its subscriber set before `main`.
+rinch_core::install_log_capture!();
+
 /// The issue's shape: a bare thread (no app) makes the signal, a worker sends
 /// to it, a host thread drains the write.
 #[test]

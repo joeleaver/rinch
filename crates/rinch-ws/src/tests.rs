@@ -4,6 +4,10 @@ use rinch_core::reactive::Scope;
 use std::cell::Cell;
 use std::rc::Rc;
 
+// Sets `capture_debug`'s subscriber before `main`, before any test thread can
+// reach a callsite (`rinch_core::log_capture`'s docs say why it must).
+rinch_core::install_log_capture!();
+
 #[test]
 fn connect_rejects_non_ws_scheme() {
     for url in [
@@ -500,9 +504,9 @@ fn pruning_a_dead_callback_logs_why() {
 }
 
 /// Every `DEBUG`-or-louder event's message emitted while `f` runs on this
-/// thread. Through `rinch_core`'s process-wide capture, not a scoped
-/// subscriber: a scoped one lost this test's line when another test thread
-/// reached the same callsite first (its module docs say why).
+/// thread. Through `rinch_core`'s process-wide capture (installed above), not
+/// a scoped subscriber: a scoped one lost this test's line when another test
+/// thread reached the same callsite first (its module docs say why).
 fn capture_debug(f: impl FnOnce()) -> Vec<String> {
     rinch_core::log_capture::capture_events(tracing::Level::DEBUG, f).1
 }

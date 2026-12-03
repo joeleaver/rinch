@@ -11,8 +11,9 @@ theme = []
 # Expose `dom::mock::MockDomDocument`, a headless `DomDocument` test double, and
 # `log_capture::capture_events`, a per-thread `tracing` capture, to downstream
 # crates' tests (e.g. the editor view in `rinch`). Test-only — enabled via
-# dev-dependencies, never in a production build.
-test-util = []
+# dev-dependencies, never in a production build. `ctor` sets the capture's
+# subscriber before `main` (`rinch_core::install_log_capture!`).
+test-util = ["dep:ctor"]
 
 [dependencies]
 thiserror.workspace = true
@@ -20,6 +21,9 @@ tracing.workspace = true
 # Wall/monotonic clock that works on wasm32-unknown-unknown (JS Date/performance.now).
 # On native it re-exports std::time verbatim, so this is zero-cost off the web.
 web-time = "1"
+# Only with `test-util`: `install_log_capture!` sets the log capture's global
+# subscriber before `main`, before any test thread can reach a callsite.
+ctor = { version = "1.0.14", optional = true, default-features = false, features = ["std"] }
 
 [dev-dependencies]
 # Turns `test-util` (the `MockDomDocument`, `capture_events`) on for this

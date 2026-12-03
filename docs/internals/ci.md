@@ -557,12 +557,19 @@ feature), never with `tracing::subscriber::with_default` or `set_default`. `trac
 callsite's interest for the whole process, and while one dispatcher is alive it asks the
 registering thread's default: a test thread with no subscriber that reaches the callsite first
 caches `never`, and the capturing thread's event is skipped. That lost `rinch-ws`'s prune line on
-`develop` (run 47205478751; locally 6 of 3,000 runs), even with `rebuild_interest_cache` inside
-the capture. `capture_events` installs one global subscriber per test binary that answers
-"sometimes" and keeps each thread's events in a thread-local buffer, so no thread can turn a
-callsite off. A binary that uses it must not also install a scoped or other global subscriber;
-the module docs (`crates/rinch-core/src/log_capture.rs`) say why. Matters more as test programs
-merge, since more tests then share a process.
+`develop` (run 47205478751; locally 15 of 9,000 runs, in three runs of 3,000), even with
+`rebuild_interest_cache` inside the capture.
+
+`capture_events` relies on one global subscriber per test binary that answers "sometimes" and
+keeps each thread's events in a thread-local buffer. **Invoke `rinch_core::install_log_capture!();`
+once in every test binary that captures** (at the top of the integration test file, or in the
+library's test module). It sets that subscriber in a constructor (the `ctor` crate) **before
+`main`**, before any test thread can reach a callsite. Setting it lazily, on the first capture, is
+not enough: a registration that computed `never` against the no-op default just before can store
+it just after. Without the macro, `capture_events` panics and names it, so a binary that forgets
+fails at once rather than flaking. A binary that uses it must not also install a scoped or other
+global subscriber; the module docs (`crates/rinch-core/src/log_capture.rs`) say why. Matters more
+as test programs merge, since more tests then share a process.
 
 ## Retargets and other trigger traps
 

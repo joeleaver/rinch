@@ -20,18 +20,33 @@
 //! (`tracing::callsite::rebuild_interest_cache`) only narrows the window: a
 //! registration on another thread can store `never` after the rebuild. That
 //! dropped `rinch-ws`'s prune line in a `develop` landing run (run
-//! 47205478751); a local stress loop lost it in 9 of 6,000 runs.
+//! 47205478751); a local stress loop lost it in 15 of 9,000 runs (three runs of
+//! 3,000, which failed 4, 5 and 6 times).
 //!
-//! Here one subscriber is the global default for the whole test binary,
-//! installed once. Every thread that has no scoped default resolves to it, so
-//! every interest computation asks it, and it answers
-//! [`Interest::sometimes`](tracing::subscriber::Interest::sometimes): "ask
-//! [`enabled`](tracing::Subscriber::enabled) per event". `enabled` and `event`
-//! then consult a thread-local buffer that only [`capture_events`] turns on.
-//! No thread can make a callsite `never`.
+//! Here one subscriber is the global default for the whole test binary, set
+//! **before `main`**, by a constructor that
+//! [`install_log_capture!`](crate::install_log_capture) adds to the binary. Every thread that has no
+//! scoped default resolves to it, so every interest computation asks it, and
+//! it answers [`Interest::sometimes`](tracing::subscriber::Interest::sometimes):
+//! "ask [`enabled`](tracing::Subscriber::enabled) per event". `enabled` and
+//! `event` then consult a thread-local buffer that only [`capture_events`]
+//! turns on.
+//!
+//! Setting it before `main` is what makes it race-free. `tracing` registers a
+//! callsite by adding it to the list, computing its interest from the current
+//! default, and then storing that interest. Had the subscriber been set lazily,
+//! inside the first capture, a thread that computed `never` against the no-op
+//! default just before could store it just after the capture rebuilt the cache,
+//! and the capture would miss its event. Before `main` no test thread exists
+//! and no callsite has been reached, so every registration in the binary
+//! computes its interest against this subscriber, and none can be `never`.
 //!
 //! # Rules for a test binary that uses it
 //!
+//! - **Invoke [`install_log_capture!`](crate::install_log_capture) once**, at
+//!   the top level of the binary (an integration test file, or the library's
+//!   test module). Without it, [`capture_events`] panics and names the macro:
+//!   the failure is deterministic rather than a flake.
 //! - **No scoped subscribers** (`with_default`, `set_default`) anywhere in the
 //!   binary: while one is alive, interest is again asked of single threads'
 //!   defaults, which is the race above.
@@ -42,7 +57,7 @@
 //!   [`capture_events`] there.
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use tracing::field::{Field, Visit};
 use tracing::level_filters::LevelFilter;
@@ -128,43 +143,104 @@ impl Subscriber for ThreadCapture {
     fn exit(&self, _: &Id) {}
 }
 
-/// Install [`ThreadCapture`] as the global default, once per process.
+/// `ctor`, for [`install_log_capture!`](crate::install_log_capture)'s
+/// expansion, so a crate using the macro needs no dependency of its own.
+#[doc(hidden)]
+pub use ctor as __ctor;
+
+/// Whether the process-start install ran, and how it went: one of
+/// [`NOT_INSTALLED`], [`INSTALLED`] or [`ANOTHER_WAS_SET`].
+static STATE: AtomicU8 = AtomicU8::new(NOT_INSTALLED);
+const NOT_INSTALLED: u8 = 0;
+const INSTALLED: u8 = 1;
+const ANOTHER_WAS_SET: u8 = 2;
+
+/// Add a constructor to this test binary that sets the capture subscriber as
+/// the global default before `main`, which [`capture_events`] needs. Invoke it
+/// once per test binary, at the top level of a module:
+///
+/// ```ignore
+/// rinch_core::install_log_capture!();
+/// ```
+///
+/// The [module docs](crate::log_capture) say why it must happen before `main`
+/// rather than on the first capture.
+#[macro_export]
+macro_rules! install_log_capture {
+    () => {
+        $crate::log_capture::__ctor::declarative::ctor! {
+            // SAFETY (the `unsafe` marker `ctor` asks for): the constructor
+            // runs before `main`, where the standard library's runtime is not
+            // set up. It only calls `__install_at_process_start`, which
+            // allocates, takes `tracing`'s registry locks and stores an
+            // atomic; it never panics, prints or touches thread-locals.
+            #[ctor(unsafe)]
+            fn __rinch_core_install_log_capture() {
+                $crate::log_capture::__install_at_process_start();
+            }
+        }
+    };
+}
+
+/// The body of [`install_log_capture!`]'s constructor: set [`ThreadCapture`]
+/// as the global default and record how that went.
+///
+/// Runs before `main`, so it must not panic (a panic there cannot be caught,
+/// and may abort without a message); a failure is recorded in [`STATE`] and
+/// reported by [`capture_events`] instead. Idempotent, so a binary that ends up
+/// with the constructor twice still installs once.
+#[doc(hidden)]
+pub fn __install_at_process_start() {
+    if STATE.load(Ordering::SeqCst) == INSTALLED {
+        return;
+    }
+    let state = if tracing::subscriber::set_global_default(ThreadCapture).is_ok() {
+        INSTALLED
+    } else {
+        ANOTHER_WAS_SET
+    };
+    STATE.store(state, Ordering::SeqCst);
+}
+
+/// Panic unless the process-start install set our subscriber.
 ///
 /// # Panics
 ///
-/// If another global subscriber was set first: captures could then never
-/// see an event, and a test asserting that nothing was logged would pass
-/// for the wrong reason.
-fn install() {
-    static INSTALLED: OnceLock<bool> = OnceLock::new();
-    let ours = *INSTALLED.get_or_init(|| {
-        let ok = tracing::subscriber::set_global_default(ThreadCapture).is_ok();
-        // Callsites reached before this point were registered with no
-        // subscriber at all and cached `never`; recompute them against this
-        // one. A registration that starts from here on finds it already.
-        tracing::callsite::rebuild_interest_cache();
-        ok
-    });
-    assert!(
-        ours,
-        "another global tracing subscriber was installed in this test binary, \
-         so `capture_events` cannot see any event"
-    );
+/// If [`install_log_capture!`](crate::install_log_capture) is missing from
+/// this test binary, or another global subscriber was set first: a capture
+/// could then miss its events, and a test asserting that nothing was logged
+/// would pass for the wrong reason.
+fn assert_installed() {
+    match STATE.load(Ordering::SeqCst) {
+        INSTALLED => {}
+        ANOTHER_WAS_SET => panic!(
+            "another global tracing subscriber was set in this test binary before \
+             `rinch_core::install_log_capture!` ran, so `capture_events` cannot see \
+             any event"
+        ),
+        _ => panic!(
+            "`capture_events` needs `rinch_core::install_log_capture!();` once in this \
+             test binary, to set its subscriber before `main` (see \
+             `rinch_core::log_capture`'s docs)"
+        ),
+    }
 }
 
 /// Run `f`, and return its result with the message of every event at `min`
 /// or louder that this thread emitted while it ran, in order.
 ///
-/// Read the [module docs](self) for what a test binary using it must not do.
+/// The test binary must invoke
+/// [`install_log_capture!`](crate::install_log_capture) once; read the
+/// [module docs](self) for what else it must not do.
+///
+/// # Panics
+///
+/// If the binary does not invoke `install_log_capture!`, or another global
+/// subscriber was set before it ran.
 /// A capture inside a capture collects into the inner one only, and the outer
 /// one resumes after it.
 pub fn capture_events<R>(min: Level, f: impl FnOnce() -> R) -> (R, Vec<String>) {
-    install();
-    // Recomputed on every capture, not only at install: a callsite whose
-    // registration began on another thread before the subscriber existed may
-    // finish after the rebuild in `install` and store `never`. Once it has
-    // finished, this pass corrects it.
-    tracing::callsite::rebuild_interest_cache();
+    assert_installed();
 
     /// Restores the enclosing capture (or none) when the closure returns or
     /// unwinds, so a panicking `f` leaves the thread as it found it.
@@ -192,6 +268,14 @@ pub fn capture_events<R>(min: Level, f: impl FnOnce() -> R) -> (R, Vec<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    crate::install_log_capture!();
+
+    #[test]
+    fn the_subscriber_is_set_before_any_test_runs() {
+        assert_eq!(STATE.load(Ordering::SeqCst), INSTALLED);
+        assert!(tracing::dispatcher::has_been_set());
+    }
 
     #[test]
     fn captures_this_threads_events_at_or_above_the_level() {
@@ -226,23 +310,50 @@ mod tests {
         assert_eq!(outer, ["before", "after"]);
     }
 
-    /// The race this module exists for: threads with no capture reach the
-    /// callsite a capturing thread is emitting from, starting with its first
-    /// registration, which the five threads of round 0 contend for.
+    /// A callsite first reached on a thread that is not capturing still
+    /// reaches a capture afterwards: its interest was computed against the
+    /// capture subscriber, which never answers `never`. With the old scoped
+    /// subscriber inside the capture, the registration here cached `never`
+    /// and the capture came back empty.
     #[test]
-    fn a_capture_sees_its_event_while_other_threads_reach_the_same_callsite() {
-        fn emit(round: u32) {
-            tracing::debug!("round {round}");
+    fn a_callsite_first_reached_outside_any_capture_is_still_captured() {
+        fn emit() {
+            tracing::debug!("first reached elsewhere");
         }
-        for round in 0..200 {
-            let others: Vec<_> = (0..4)
-                .map(|_| std::thread::spawn(move || emit(round)))
-                .collect();
-            let ((), lines) = capture_events(Level::DEBUG, || emit(round));
-            for t in others {
-                t.join().unwrap();
+        std::thread::spawn(emit).join().unwrap();
+        let ((), lines) = capture_events(Level::DEBUG, emit);
+        assert_eq!(lines, ["first reached elsewhere"]);
+    }
+
+    /// Many threads at one callsite at once, some capturing and some not:
+    /// each capture holds exactly its own thread's events, none of another
+    /// capture's and none of a non-capturing thread's.
+    #[test]
+    fn concurrent_captures_at_one_callsite_each_keep_only_their_own_events() {
+        fn emit(thread: u32, i: u32) {
+            tracing::debug!("{thread}:{i}");
+        }
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(16));
+        let threads: Vec<_> = (0..16)
+            .map(|thread| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let run = || (0..200).for_each(|i| emit(thread, i));
+                    if thread % 2 == 0 {
+                        Some(capture_events(Level::DEBUG, run).1)
+                    } else {
+                        run();
+                        None
+                    }
+                })
+            })
+            .collect();
+        for (thread, t) in (0u32..).zip(threads) {
+            if let Some(lines) = t.join().unwrap() {
+                let expected: Vec<_> = (0..200).map(|i| format!("{thread}:{i}")).collect();
+                assert_eq!(lines, expected, "thread {thread}");
             }
-            assert_eq!(lines, [format!("round {round}")]);
         }
     }
 }
