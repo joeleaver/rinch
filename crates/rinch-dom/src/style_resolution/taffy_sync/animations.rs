@@ -16,6 +16,7 @@ impl RinchDocument {
     /// Start, keep or drop `node_id`'s `@keyframes` animations and write their
     /// current samples over its assigned style. Answers whether a sample can
     /// change how its text is measured.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn sync_animations(
         &mut self,
         node_id: RawNodeId,
@@ -138,6 +139,7 @@ impl RinchDocument {
 
     /// Cancel or restart the transitions and animations of `node_id`'s
     /// subtree when it stops or starts being rendered.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn sync_rendered_crossing(
         &mut self,
         node_id: RawNodeId,

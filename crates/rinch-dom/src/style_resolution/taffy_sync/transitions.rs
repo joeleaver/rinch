@@ -20,6 +20,7 @@ impl RinchDocument {
     /// Start, retarget or cancel `node_id`'s transitions against `new_style`
     /// and assign it the style that results: the cascaded one, with each
     /// transitioning property at its current value.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn assign_cascaded_style(
         &mut self,
         node_id: RawNodeId,

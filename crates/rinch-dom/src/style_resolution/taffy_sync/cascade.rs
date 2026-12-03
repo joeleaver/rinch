@@ -13,6 +13,7 @@ impl RinchDocument {
     /// CSS makes after the cascade. `None` for a node with nothing to sync:
     /// the root and `<html>`, a non-element, an element that never takes part
     /// in layout, or one with no Taffy node or no Stylo style yet.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn cascaded_style(&mut self, node_id: RawNodeId) -> Option<CascadedStyle> {
         // Skip root and html nodes - their Taffy styles are manually set
         if node_id == self.tree.root_id || node_id == self.tree.html_id {
@@ -230,6 +231,7 @@ impl RinchDocument {
     /// What `node_id`'s style was before this cascade assigns `new_style`,
     /// and what the change does to its shaped text. Read before the
     /// assignment, which destroys the evidence.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn prior_style(
         &mut self,
         node_id: RawNodeId,

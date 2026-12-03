@@ -9,6 +9,7 @@ use super::TaffySyncPass;
 impl RinchDocument {
     /// Write `node_id`'s Taffy style from its assigned computed style, when it
     /// changed, and re-sync the measure contexts no Taffy style carries.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn write_taffy_style(
         &mut self,
         node_id: RawNodeId,

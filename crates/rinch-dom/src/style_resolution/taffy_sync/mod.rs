@@ -18,6 +18,13 @@
 //!
 //! What the steps gather across nodes is carried in a [`TaffySyncPass`] and
 //! acted on once the loop is done.
+//!
+//! Every step method, and `sync_node_to_taffy` itself, has one call site and
+//! is `#[inline(always)]`, so the loop compiles to the one body it was before
+//! these files were split out of it. Without the attribute, the split cost
+//! `drawer_toggle.list_500_closed` 2.15% more instructions and
+//! `animated_list_color.list_500` 1.00% (Perf on #3173's first head), which
+//! is what passing `ComputedStyle`s between steps left out of line would cost.
 
 mod animations;
 mod cascade;
@@ -209,6 +216,7 @@ impl RinchDocument {
 
     /// Sync one restyled node to Taffy: the steps listed in this module's
     /// documentation, in order. Each reads what the ones before it wrote.
+    #[inline(always)] // One call site: see the module doc.
     fn sync_node_to_taffy(&mut self, node_id: RawNodeId, pass: &mut TaffySyncPass) {
         let Some(CascadedStyle {
             taffy_id,

@@ -12,6 +12,7 @@ impl RinchDocument {
     /// Record what `node_id`'s assigned style turns on for the whole
     /// document: the features paint and damage skip until one node uses
     /// them, and its table host and cell height.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn note_style_features(
         &mut self,
         node_id: RawNodeId,
@@ -78,6 +79,7 @@ impl RinchDocument {
 
     /// Mark `node_id` styled, and queue the re-placement, cell alignment,
     /// float and table work its restyle owes.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn note_restyled_boxes(&mut self, node_id: RawNodeId, prior: &PriorStyle) {
         let PriorStyle {
             was_inline_level,

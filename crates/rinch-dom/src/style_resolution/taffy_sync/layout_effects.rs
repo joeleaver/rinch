@@ -11,6 +11,7 @@ use super::{PriorStyle, TaffySyncPass};
 impl RinchDocument {
     /// Drop the shaped text and the measurements a restyle of `node_id` made
     /// stale, and ask for the layout that change needs.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn invalidate_restyled_text(
         &mut self,
         node_id: RawNodeId,
@@ -120,6 +121,7 @@ impl RinchDocument {
     /// Sync `node_id`'s [`DisplayMode`] from `new_style`, and queue the IFC
     /// passes and descendant re-syncs a change of display or of containing
     /// block owes.
+    #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn sync_display_mode(
         &mut self,
         node_id: RawNodeId,
