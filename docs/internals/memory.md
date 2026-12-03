@@ -194,15 +194,15 @@ stays under 10 MiB and `malloc_trim` returns under 8 MiB in every scene.
 An IFC root's Parley layout is dropped once paint has not drawn it for three
 frames that would have, and shaped again when something reads it
 (`docs/internals/layout-and-style-invalidation.md`, "Text out of view").
-#3167 did this for roots of plain text; #PRNUM extends it to roots holding
+#3167 did this for roots of plain text; #3172 extends it to roots holding
 inline elements (links, `<b>`, `<em>`, plain spans). Roots with an atomic
 inline, an element's horizontal padding, border or margin, a background,
 `vertical-align` or a relative element are still kept.
 
 Settled heap in MiB, software / GPU, `run.sh OUT text markup editor notes zoo`
-(develop before #PRNUM, then with it, same machine, same run):
+(develop before #3172, then with it, same machine, same run):
 
-| scene | before | with #PRNUM | saved |
+| scene | before | with #3172 | saved |
 |---|---|---|---|
 | `markup` (3000 marked-up paragraphs) | 133.1 / 132.8 | 96.3 / 96.1 | 36.8 / 36.7 |
 | `text` (3000 plain paragraphs, #3167 already evicts them) | 37.3 / 36.7 | 37.3 / 36.7 | 0 |
