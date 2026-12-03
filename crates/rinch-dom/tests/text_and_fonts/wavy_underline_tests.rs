@@ -4,7 +4,7 @@
 //! # Why a wave is not a Parley style
 //!
 //! Parley models a decoration as a brush, an offset and a size — a straight
-//! line, stroked in `paint/text.rs::render_text` from the run metrics. There is
+//! line, stroked in `paint/text/draw.rs::draw_text` from the run metrics. There is
 //! no wavy variant and no way to express one as a `StyleProperty`. So a wavy
 //! underline leaves the style path entirely: `RinchDocument::push_inline_spans`
 //! records it as an `InlineDecorationSpan` (a byte range over the flat IFC text,

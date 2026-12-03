@@ -2,7 +2,7 @@
 //! padding and border on the left of its first fragment and the right of its
 //! last — a left-to-right element's sides. A right-to-left element closes
 //! the right of its first fragment and the left of its last, as paint draws
-//! it (`paint::text::inline_background_rects`) and as Chrome 157 reports it;
+//! it (`paint::text::backgrounds::inline_background_rects`) and as Chrome 157 reports it;
 //! and the containing block a positioned one forms runs between those same
 //! sides (CSS 2.1 §10.1). The scene and Chrome's answers are in
 //! `support/inline_geom_2616.rs`, shared with `rinch`'s

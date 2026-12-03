@@ -33,7 +33,7 @@ Rinch is a lightweight cross-platform GUI library for Rust, built on rinch-dom, 
   - **`parley::Glyph::y` is Y-down** since parley #528 (0.8.0). The struct did not change, only the
     sign of what parley puts in it, so a consumer that subtracts it still compiles and still looks
     right in English: `y` is 0 for ordinary Latin shaping and non-zero only for mark positioning.
-    `crates/rinch-dom/src/paint/text.rs` **adds** it, in the main pass and the shadow pass alike;
+    `crates/rinch-dom/src/paint/text/draw.rs` (the main pass) and `paint/text_shadow.rs` (the shadow pass) **add** it alike;
     `crates/rinch-dom/tests/text_and_fonts/glyph_y_ydown_tests.rs` is the pin, one fixture per site.
   - **Break opportunities between printable ASCII characters are Chrome's, not UAX #14's**
     (#2369, #1910). parley's segmenter (ICU4X) follows UAX #14, which breaks after `/` (SY),

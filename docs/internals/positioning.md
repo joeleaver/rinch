@@ -466,7 +466,7 @@ unbounded (its extent is its lines', which no box records).
 **Highlights:** the root draws its read-only selection and the editor's held
 highlight boxes (#2666) under its text, and the span's entry, drawn after,
 draws them again over its own opaque background, clipped to it
-(`paint::text::layered_background_path`, the boxes replayed from
+(`paint::text::backgrounds::layered_background_path`, the boxes replayed from
 `PAINTED_HIGHLIGHTS`), so a selection shows over a relative span's background
 as over a static one's. **Snapshots:** in a `paint_subtree` (a drag ghost) a
 span whose entry is held by a stacking context outside the snapshot (a plain
