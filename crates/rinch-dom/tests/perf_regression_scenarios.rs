@@ -630,6 +630,9 @@ fn a_text_leaf_ellipsis() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 1),
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 4),
             (PaintNodesVisited, 3),
@@ -788,6 +791,9 @@ fn an_inline_flex_holding_a_text_leaf() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 1),
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 1),
             (InlineBlockComputes, 1),
@@ -2287,6 +2293,9 @@ fn an_nbsp_glued_chain_in_a_flex_items_own_text_pays_no_rebreak() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 1),
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 4),
             (PaintNodesVisited, 3),
@@ -3085,6 +3094,9 @@ fn a_structural_change_in_a_grid_of_contents_wrappers_measures_only_what_moved()
                 (IfcScopedPasses, 1),
                 (IfcScopeContainers, 6),
                 (IfcScopeNodes, scope_nodes),
+                // A flex or grid item's own text gets its Taffy leaf on its first
+                // layout, not at creation (`text_leaf.rs`).
+                (TextLeavesMade, 1),
                 (TaffyRootComputes, 1),
                 (TaffyMeasureCalls, 87),
             ],
@@ -4156,6 +4168,9 @@ fn chips_in_flex_items_first_layout() {
             (IfcSetupPasses, 1),
             (IfcFullPasses, 1),
             (IfcFullInitial, 1),
+            // A flex or grid item's own text gets its Taffy leaf on its first
+            // layout, not at creation (`text_leaf.rs`).
+            (TextLeavesMade, 10),
             (TaffyRootComputes, 2),
             (TaffyMeasureCalls, 200),
             (InlineBlockComputes, 60),

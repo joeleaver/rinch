@@ -54,6 +54,7 @@ pub mod svg_image;
 mod svg_sanitize;
 pub mod table_layout;
 pub mod testing;
+mod text_leaf;
 pub mod text_query;
 pub mod text_residency;
 pub mod transition;
