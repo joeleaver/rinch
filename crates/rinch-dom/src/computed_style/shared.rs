@@ -29,7 +29,8 @@ use serde::Serialize;
 use super::ComputedStyle;
 
 /// A node's computed style, shared with every other node whose style is
-/// equal, and copied on write. See the [module documentation](self).
+/// equal, and copied on write. How sharing works is in the documentation of
+/// `computed_style/shared.rs`.
 #[derive(Clone)]
 pub struct SharedComputedStyle(Rc<ComputedStyle>);
 
