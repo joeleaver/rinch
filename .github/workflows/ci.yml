@@ -98,19 +98,40 @@ jobs:
       # on the old merge would select (and test) against the old base under
       # the new base's checks. `compare A...B` is `identical` or `ahead` when
       # A is on B's history.
+      #
+      # Being on the base's history is not enough: promotion fast-forwards
+      # `main` to `develop` commits, so every `main` commit is also on
+      # `develop`, and a stale merge onto `main` would pass that test after a
+      # retarget from `main` to `develop`. The first parent must also contain
+      # the base commit the event names (`pull_request.base.sha`, the base tip
+      # when the event fired), which a merge onto an older `main` does not.
       - name: Check the merge is onto the base
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           parent=$(git rev-parse HEAD^1)
-          status=$(gh api "repos/$REPO/compare/$parent...$BASE_REF" --jq .status)
-          echo "first parent $parent is $status of $BASE_REF"
-          case "$status" in
+          fail() {
+            echo "::error::The merge commit's first parent $parent $1: GitHub had not remade the PR's merge onto its base. A re-run replays the same commit: push a commit, or close and reopen the PR."
+            exit 1
+          }
+          if [ -z "$BASE_SHA" ]; then
+            echo "::error::The event names no pull_request.base.sha; this job runs only for pull requests."
+            exit 1
+          fi
+          on_base=$(gh api "repos/$REPO/compare/$parent...$BASE_REF" --jq .status)
+          echo "first parent $parent is $on_base of $BASE_REF"
+          case "$on_base" in
             identical|ahead) ;;
-            *) echo "::error::The merge commit's first parent $parent is not on $BASE_REF ($status): GitHub had not remade the PR's merge onto its base. A re-run replays the same commit: push a commit, or close and reopen the PR."
-               exit 1 ;;
+            *) fail "is not on $BASE_REF ($on_base)" ;;
+          esac
+          has_base=$(gh api "repos/$REPO/compare/$BASE_SHA...$parent" --jq .status)
+          echo "first parent $parent is $has_base of the event's base $BASE_SHA"
+          case "$has_base" in
+            identical|ahead) ;;
+            *) fail "does not contain $BASE_REF's tip $BASE_SHA ($has_base)" ;;
           esac
 
       # `cargo metadata` needs the pinned toolchain; the tests need it anyway.

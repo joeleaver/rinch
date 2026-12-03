@@ -574,9 +574,11 @@ reopened (and Perf on its `perf` and `perf-regression-accepted` labels).
 
   A retargeted PR therefore needs no push. If this run is cancelled before `report`, the held
   checks stay in progress and the PR cannot merge: push a commit (or close and reopen it).
-  `test-changed` also checks that the merge it tests is onto the base (the merge commit's first
-  parent is on `github.base_ref`), so a run on a merge GitHub had not yet remade onto the new base
-  fails rather than testing the old one. The check runs come from the workflow's `GITHUB_TOKEN`,
+  `test-changed` also checks that the merge it tests is onto the base: the merge commit's first
+  parent is on `github.base_ref` *and* contains the event's `pull_request.base.sha`. The second
+  half matters because promotion makes every `main` commit a `develop` commit, so a stale merge
+  onto `main` after a retarget to `develop` passes the first half alone. A run on a merge GitHub
+  had not yet remade onto the new base fails rather than testing the old one. The check runs come from the workflow's `GITHUB_TOKEN`,
   whose app is GitHub Actions, the source branch protection names. A title or body edit shows
   skipped checks named `hold`, `ci`, `docs`, `perf`, `landing`, `release` and `report` and runs
   nothing. Do not "simplify" this into `edited` plus a job-level `if:` inside `ci.yml`: a body
