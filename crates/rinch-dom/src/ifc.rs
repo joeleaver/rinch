@@ -214,7 +214,7 @@ impl LineContent {
     /// element's fragment in Chrome 157 (its box closes against the content
     /// before them, and an end edge box after them is moved back over them),
     /// no text a point finds, and no part of a fragment in `getClientRects`
-    /// (`out_of_flow::measure_span_fragments`, #1779). Their visual end is
+    /// (`out_of_flow::span_fragments::measure_span_fragments`, #1779). Their visual end is
     /// the right of a left-to-right line and the left of a right-to-left one
     /// (or of a left-to-right word set in one); with an atomic inline past
     /// them they are not at the end. An NBSP is no collapsible space, and
