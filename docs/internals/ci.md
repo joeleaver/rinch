@@ -46,7 +46,11 @@ job what to test and, when a PR changes no Rust, says so and passes. The `test (
 
 Every workflow cancels its own superseded run: a PR's push replaces its previous run, and a push
 to `develop` replaces the run of the push before it (the newer commit contains the older one).
-A run on `main` is never cancelled.
+A run of a push to `main` that has started is never cancelled. A `main` run of `docs.yml` still *waiting*
+for the one before it is replaced by the next push's, as GitHub does in any concurrency group;
+the newer run builds and deploys the newer docs. (`docs (full)` on `main` is not what promotion
+checks: the promoted commit already passed it on its push to `develop`.) The release tier keys
+its `main` runs by commit, so none replaces another.
 
 ## Promotion
 
@@ -135,15 +139,45 @@ name). `.github/scripts/changed_crates.py` selects them from GitHub's merge comm
 first parent (`HEAD^1`, the base tip):
 
 - a changed file belongs to the workspace member whose directory holds it (the deepest one);
-- a file outside every member is still a change to each package whose `.rs` sources name it by a
-  relative path (`include_str!("../../assets/x.css")`, `"../tests/fixtures/…"`): the script finds
-  string literals that start with `../` and resolves them;
 - then every package that depends on a selected one, by any kind of path dependency, is
   selected, transitively;
+- a changed file is also a change to each package that **declares** it reads it (below): a
+  reader whose declaring file is a library source or build script brings its dependents too; a
+  reader whose declaring files are only integration tests, benches or examples (under `tests/`,
+  `benches/`, `examples/`, and pulled into no library by `#[path]` or `include!`) is selected
+  alone, since what they read changes no other package;
 - a change to `Cargo.lock`, the workspace `Cargo.toml`, `rust-toolchain.toml`, `.cargo/` or the
-  `deps-opt-level` action selects the whole workspace (`--workspace`, as the landing shards);
-- a change to `ci.yml`, the selection script or a composite action adds `rinch-core`, a canary
-  package, so a PR that edits how the job runs proves it still runs tests.
+  `apt-install`, `deps-opt-level` or `rust-toolchain` action selects the whole workspace
+  (`--workspace`, as the landing shards). Those change what every package is built with or
+  tested against: the compiler, the dependencies' code, the system libraries and the fonts the
+  text tests measure with. A canary would show only that the job still runs;
+- a change to `ci.yml`, the selection script or any other composite action adds `rinch-core`, a
+  canary package, so a PR that edits how the job runs proves it still runs tests.
+
+**Reads outside a package are declared.** A source that reads a file outside its own package
+(another crate's fixture or font, a shared test table, a ratchet that scans every crate, a test
+that parses a workflow) declares it in its package's `Cargo.toml`, per file, with
+repository-relative paths (a directory ends in `/`):
+
+```toml
+[package.metadata.ci.reads]
+"tests/data_attr_ratchet.rs" = ["crates/"]
+"tests/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+```
+
+Before it selects anything, the script audits every member's `.rs` files (sources, tests,
+benches, examples, build scripts) and fails the job when a file shows one of these shapes
+without an entry: `include!`/`include_str!`/`include_bytes!` or `#[path]` of a path outside the
+package; a string literal that climbs (`"../x"`, `"/../x"` after `env!("CARGO_MANIFEST_DIR")`,
+`".."`); `.parent()` or `.ancestors()` in a file that starts from `CARGO_MANIFEST_DIR` or
+`current_dir()`; a lookup of the repository root (`CARGO_WORKSPACE_DIR`, `--show-toplevel`,
+`ls-files`). Where the literal resolves to a tracked file, the entry must cover it. An entry
+must name a tracked file of the package and tracked paths outside it, or `target/` or
+`.scratch/` for a test that only touches build output or writes review images there (those
+select nothing). A literal that is not a path at all (a `".."` key, a `lo..hi` separator, a
+library name the loader must refuse) is marked on its line, or the comment line above it, with
+`// ci-reads: not a read: <why>`. Comment lines are not searched. The self-test
+(`test_changed_crates.py`) proves each shape fails undeclared.
 
 Each shard turns the selection into cargo commands: `test -p … --lib --bins` and `test -p …
 --doc` and `build -p … --examples` for `unit`, `test -p … --test '[a-m]*'` (or `'[!a-m]*'`) for
@@ -154,9 +188,12 @@ and passes, and its setup steps are skipped (steps, never the job). The script's
 
 **What it does not catch**, and the landing run does: the `feature-gated` shards, `test-wasm` and
 the GPU tests; a test alive only because an unrelated package turns its feature on (with `-p`,
-cargo unifies features over the selected packages only); and a file read at run time by a path
-the script cannot see (built with `format!`, or from an environment variable). To run a shard's
-selection locally:
+cargo unifies features over the selected packages only); and a read outside the package that
+none of the audited shapes shows, such as a path assembled by `format!` from pieces that do not
+climb, or taken from an environment variable, or a file that climbs from a directory handed to
+it by another file. The audit is a tripwire for the ordinary shapes, not a proof: a test written
+in another shape must still be declared, and review checks that it is. Its last line of defence
+is the landing run, which tests everything. To run a shard's selection (and the audit) locally:
 
 ```bash
 python3 .github/scripts/changed_crates.py --base origin/develop --head HEAD --shard unit
@@ -523,13 +560,30 @@ reopened (and Perf on its `perf` and `perf-regression-accepted` labels).
   for `edited` and, when `github.event.changes.base` is present, calls the new base's tiers as
   reusable workflows: onto `develop`, `ci.yml`, `docs.yml` and `perf.yml`; onto `main`, `ci.yml`,
   `docs.yml`, `landing.yml` and `release.yml`. Those checks are named `ci / test-changed (unit)`,
-  `docs / docs (rustdoc)`, …, which are **not** the names a branch requires, so a retargeted PR
-  still needs its own run: push a commit (or close and reopen it). The calls are there so that
-  it shows real results at once, never "no checks". A title or body edit shows skipped checks
-  named `ci`, `docs`, `perf`, `landing` and `release` and runs nothing. Do not "simplify" this
-  into `edited` plus a job-level `if:` inside `ci.yml`: a body edit would then start a run whose
-  jobs are skipped under the real checks' names, and the newest check of a name is the one the
-  merge box shows, so a red `test-changed` would read as passed (#448).
+  `docs / docs (rustdoc)`, …, which are not the names a branch requires, so the same run carries
+  the results over (`.github/scripts/retarget_checks.py`):
+  - `hold`, at once, cancels the head commit's unfinished pull-request runs (they test the old
+    base) and posts every required check of the new base ("Required checks" above) on the head
+    commit, under its exact name, in progress. Branch protection reads the newest check of a
+    name, so what the PR earned against its old base stops counting: a PR moved from `main` to
+    `develop` cannot merge on the green `test-changed (…)` it got against `main`, and waits for
+    the per-PR tier against `develop`.
+  - `report`, when the calls finish, completes each held check with its workflow's result:
+    success only if the whole called workflow succeeded, so one red job fails every check that
+    workflow stands for (its log is under `ci / …`).
+
+  A retargeted PR therefore needs no push. If this run is cancelled before `report`, the held
+  checks stay in progress and the PR cannot merge: push a commit (or close and reopen it).
+  `test-changed` also checks that the merge it tests is onto the base (the merge commit's first
+  parent is on `github.base_ref`), so a run on a merge GitHub had not yet remade onto the new base
+  fails rather than testing the old one. The check runs come from the workflow's `GITHUB_TOKEN`,
+  whose app is GitHub Actions, the source branch protection names. A title or body edit shows
+  skipped checks named `hold`, `ci`, `docs`, `perf`, `landing`, `release` and `report` and runs
+  nothing. Do not "simplify" this into `edited` plus a job-level `if:` inside `ci.yml`: a body
+  edit would then start a run whose jobs are skipped under the real checks' names, and the newest
+  check of a name is the one the merge box shows, so a red `test-changed` would read as passed
+  (#448). Each required list lives in `retarget_checks.py` too, and its self-test (run by `fmt`)
+  fails when that, this page and the workflows' job names disagree.
 - **Retarget a stacked PR before its base branch is deleted.** Deleting the parent's branch
   closes the child instead of retargeting it, and a PR whose base branch is gone cannot be
   reopened. Change the base first (`gh api -X PATCH repos/OWNER/REPO/pulls/N -f base=develop`),

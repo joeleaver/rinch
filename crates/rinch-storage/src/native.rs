@@ -421,6 +421,7 @@ mod tests {
     fn unicode_and_delimiter_keys_round_trip() {
         let dir = tempdir();
         let store = FsStore::open(dir.path()).unwrap();
+        // ci-reads: not a read: a stored key named "..", not a directory.
         for key in ["a b", "emoji/📚", "colon:sep", "dot.name", "..", "%literal"] {
             block_on(store.put(key, key.as_bytes())).unwrap();
             assert_eq!(
@@ -430,6 +431,7 @@ mod tests {
             );
         }
         // ".." must be a stored key, not the parent directory.
+        // ci-reads: not a read: a stored key named "..", not a directory.
         assert_eq!(block_on(store.get("..")).unwrap(), Some(b"..".to_vec()));
     }
 

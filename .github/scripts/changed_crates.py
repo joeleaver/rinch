@@ -4,10 +4,16 @@
 `ci.yml`'s `test-changed (…)` jobs run on every pull request into `develop`
 and test what the PR changed: the workspace packages whose files it touches,
 every package that depends on one of those (normal, dev and build
-dependencies, transitively), and every package whose sources name a changed
-file by a relative path (an `include_bytes!` of another crate's fixture, a
-test that reads a workflow file). docs/internals/ci.md, "Tests of what
-changed", is the reference.
+dependencies, transitively), and every package that declares it reads a
+changed file (an `include_bytes!` of another crate's fixture, a ratchet that
+scans every crate, a test that reads a workflow file). docs/internals/ci.md,
+"Tests of what changed", is the reference.
+
+Those reads are declared in the reader's `Cargo.toml`, per source file
+(`[package.metadata.ci.reads]`, `Workspace.reads`). Before it selects
+anything the script audits every member's `.rs` files for the shapes a read
+outside the package takes (`scan`) and fails when one is not declared
+(`Workspace.audit`), so a new reader cannot quietly go unselected.
 
 Some paths change what every package builds with, and select the whole
 workspace (`ALL_PATHS`). Others are this machinery itself, and add a small
@@ -31,6 +37,8 @@ the same way). It writes, to `$GITHUB_OUTPUT` when set and to stdout:
 
 and explains the selection in `$GITHUB_STEP_SUMMARY` when set.
 
+Exits 1, naming each file, when the audit finds an undeclared read.
+
 Self-test: `.github/scripts/test_changed_crates.py` (the job runs it first).
 """
 
@@ -43,20 +51,27 @@ import re
 import subprocess
 import sys
 
-# A change here changes what every package is built with: the lockfile, the
-# workspace manifest (dependency versions, profiles, members), the compiler
-# pin, cargo configuration, and the CI action that sets the dependencies'
-# opt-level (it changes the code they run).
+# A change here changes what every package is built with or tested against:
+# the lockfile, the workspace manifest (dependency versions, profiles,
+# members), the compiler pin, cargo configuration, and the CI actions that
+# install the compiler, set the dependencies' opt-level (it changes the code
+# they run) and install the system packages (the libraries every GUI crate
+# links and the fonts text tests measure with). A canary would show only that
+# the job still runs, not that, say, a font package dropped from apt-install
+# leaves rinch-dom's text tests green.
 ALL_PATHS = (
     "Cargo.lock",
     "Cargo.toml",
     "rust-toolchain.toml",
     ".cargo/",
+    ".github/actions/apt-install/",
     ".github/actions/deps-opt-level/",
+    ".github/actions/rust-toolchain/",
 )
 
-# The job, its script and the actions it runs. A PR that changes them gets the
-# canary's tests too, so the run shows the job still builds and runs tests.
+# The job, its script and any other action it runs. A PR that changes them
+# gets the canary's tests too, so the run shows the job still builds and runs
+# tests.
 CANARY_PATHS = (
     ".github/workflows/ci.yml",
     ".github/scripts/changed_crates.py",
@@ -71,10 +86,6 @@ TEST_GLOBS = {"integration-a-m": "[a-m]*", "integration-n-z": "[!a-m]*"}
 
 LIB_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
-# A string literal that leaves its directory (`"../x"`), or one appended to
-# `env!("CARGO_MANIFEST_DIR")` (`"/../../x"`).
-OUTWARD_LITERAL = re.compile(r'"((?:\.\./|/\.\./)[^"\\\n]*)"')
-
 
 def matches_prefix(path, prefixes):
     return any(path == p or (p.endswith("/") and path.startswith(p)) for p in prefixes)
@@ -116,6 +127,8 @@ class Workspace:
                 raise ValueError(f"unexpected package name {name!r}")
             self.packages[name] = pkg
             self.dirs[name] = self.rel(posixpath.dirname(pkg["manifest_path"]))
+        # name -> {package-relative source file: [repo-relative paths it reads]}
+        self.declared = {n: declared_reads(p) for n, p in self.packages.items()}
         by_dir = {d: n for n, d in self.dirs.items()}
         # name -> the members that depend on it (any kind), by path.
         self.dependents = {n: set() for n in self.packages}
@@ -142,52 +155,195 @@ class Workspace:
                     best = name
         return best
 
-    def readers(self, tracked, sources=None):
-        """(name, path, exact) for every outward relative path a member's sources name.
+    def reads(self, sources=None):
+        """(name, path, test_only) for every path a member declares it reads
+        beyond its directory.
 
-        A literal is resolved against its file's directory, then against the
-        package's (`"/../x"` after `env!("CARGO_MANIFEST_DIR")` only against
-        the package's). When that names a tracked file or directory, it is
-        that path, matched exactly. When it names nothing (a path joined at
-        run time onto some other directory, such as a test that reads
-        `../../../.github/workflows/landing.yml` from rinch-web's `tests/`),
-        the literal without its leading `../` parts is matched as a suffix of
-        the changed path, if it has at least two components: that errs
-        towards testing more, never less."""
+        A package declares them in its `Cargo.toml`, per source file:
+
+            [package.metadata.ci.reads]
+            "tests/data_attr_ratchet.rs" = ["crates/"]
+
+        The values are repository-relative files or directories (a trailing
+        `/` is optional). `audit` checks the declarations against the sources;
+        `select` adds a package whose declared path a PR changes.
+
+        `test_only` is true when the declaring file is an integration test,
+        bench or example (under `tests/`, `benches/` or `examples/`) that no
+        other kind of source pulls in by `#[path]` or `include!`: what it reads
+        then changes only this package's own tests, never what its dependents
+        build, so `select` does not add the dependents for it."""
         sources = sources or self._sources
         found = set()
-        for name, d in self.dirs.items():
-            for file_dir, text in sources(name, d):
-                for lit in OUTWARD_LITERAL.findall(text):
-                    bases = [d] if lit.startswith("/") else [file_dir, d]
-                    hit = None
-                    for b in bases:
-                        r = posixpath.normpath(posixpath.join(b, lit.lstrip("/")))
-                        if not r.startswith("../") and r in tracked:
-                            hit = r
-                            break
-                    if hit is not None:
-                        found.add((name, hit, True))
-                        continue
-                    suffix = re.sub(r"^(?:\.\./|/)+", "", lit).rstrip("/")
-                    if "/" in suffix:
-                        found.add((name, suffix, False))
+        for name, table in self.declared.items():
+            if not table:
+                continue
+            d = self.dirs[name]
+            reached = lib_reachable(dict(sources(name, d)), d)
+            for key, paths in table.items():
+                path = posixpath.join(d, key) if d else key
+                test_only = key.split("/", 1)[0] in TEST_DIRS and path not in reached
+                for r in paths:
+                    if r.rstrip("/") + "/" not in BUILD_OUTPUT:
+                        found.add((name, r.rstrip("/"), test_only))
         return found
+
+    def audit(self, tracked, sources=None):
+        """Every source that reads outside its package without declaring it.
+
+        A tripwire, not a parser: each `.rs` file of a member (its build
+        script, sources, tests, benches and examples) is searched for the
+        shapes a read outside the package takes (`scan`), and each file
+        that shows one must have an entry in the package's
+        `[package.metadata.ci.reads]`. Where the path is a literal the script
+        can resolve to a tracked file, the entry must also cover it. The
+        entries themselves must name files that exist, and tracked paths
+        outside the package. Returns a list of problems, empty when clean."""
+        sources = sources or self._sources
+        problems = []
+        for name, d in sorted(self.dirs.items()):
+            table = self.declared[name]
+            manifest = posixpath.join(d, "Cargo.toml")
+            for key, paths in sorted(table.items()):
+                if posixpath.join(d, key) not in tracked:
+                    problems.append(f"{manifest}: [package.metadata.ci.reads] names "
+                                    f"{key!r}, which is not a tracked file of {name}")
+                for r in paths:
+                    r0 = r.rstrip("/")
+                    if r0 not in tracked and r0 + "/" not in BUILD_OUTPUT:
+                        problems.append(f"{manifest}: {key!r} declares {r!r}, which is "
+                                        f"not a tracked path")
+                    elif d and (r0 == d or r0.startswith(d + "/")):
+                        problems.append(f"{manifest}: {key!r} declares {r!r}, which is "
+                                        f"inside {name} already")
+            for path, text in sources(name, d):
+                key = path[len(d) + 1:] if d else path
+                declared = table.get(key)
+                for line, what, resolved in scan(text, path, d):
+                    if declared is None:
+                        problems.append(
+                            f"{path}:{line}: {what}, outside {name}, and {manifest} "
+                            f"does not declare what this file reads "
+                            f"([package.metadata.ci.reads] {key!r} = [...])")
+                        break
+                    if resolved in tracked and not any(
+                            covers(r, resolved) for r in declared):
+                        problems.append(
+                            f"{path}:{line}: reads {resolved}, which {manifest}'s "
+                            f"[package.metadata.ci.reads] {key!r} does not cover")
+        return problems
 
     def _sources(self, name, d):
         base = os.path.join(self.root, d)
         nested = [self.dirs[o] for o in self.dirs if o != name and self.dirs[o].startswith(d + "/")]
         for dirpath, dirnames, filenames in os.walk(base):
             rel = self.rel(dirpath)
-            dirnames[:] = [
+            dirnames[:] = sorted(
                 x for x in dirnames
                 if x != "target" and not x.startswith(".")
                 and posixpath.join(rel, x) not in nested
-            ]
-            for f in filenames:
+            )
+            for f in sorted(filenames):
                 if f.endswith(".rs"):
                     with open(os.path.join(dirpath, f), encoding="utf-8", errors="replace") as fh:
-                        yield rel, fh.read()
+                        yield posixpath.join(rel, f), fh.read()
+
+
+# Untracked directories a source may declare: what it touches there is build
+# output or a scratch copy, never something a PR changes, so declaring them
+# selects nothing; it records that the file was looked at.
+BUILD_OUTPUT = ("target/", ".scratch/")
+# Written on a line (or on the comment line above it) whose literal is not a
+# path at all: a `".."` key, a `lo..hi` separator, a refused library name.
+NOT_A_READ = "ci-reads: not a read"
+
+# A path a macro or attribute resolves against the file's own directory.
+FILE_RELATIVE = re.compile(
+    r'(?:#\[\s*path\s*=\s*|\binclude(?:_str|_bytes)?!\s*\(\s*)"([^"\\\n]*)"')
+# Any other string literal that climbs: `"../x"`, `"/../x"` (appended to
+# `env!("CARGO_MANIFEST_DIR")`), or `".."` itself.
+CLIMBING_LITERAL = re.compile(r'"(\.\.|(?:\.\./|/\.\./)[^"\\\n]*)"')
+# Climbing by method from the package's directory (the run-time working
+# directory of a test, or `CARGO_MANIFEST_DIR`).
+CLIMBING_CALL = re.compile(r"\.parent\(\)|\.ancestors\(\)")
+PACKAGE_DIR = re.compile(r"CARGO_MANIFEST_DIR|current_dir\(\)")
+# Asking for the repository's root outright.
+REPO_ROOT = re.compile(r'CARGO_WORKSPACE_DIR|"--show-toplevel"|"ls-files"')
+
+
+def outside(resolved, d):
+    """Whether a normalized repo-relative path is outside the package dir `d`."""
+    if resolved.startswith("../") or resolved == "..":
+        return True
+    return bool(d) and not (resolved == d or resolved.startswith(d + "/"))
+
+
+def scan(text, path, d):
+    """(line, what, resolved) for each shape of a read outside the package.
+
+    `resolved` is the repository-relative path a literal names, or None when
+    the script cannot tell (a method climb, or a path that leaves the
+    repository). Comment lines are skipped, so a doc that quotes a path is
+    not a read, and so is a line marked `NOT_A_READ`."""
+    file_dir = posixpath.dirname(path)
+    lines = text.splitlines()
+    code = [not raw.strip().startswith("//") for raw in lines]
+    # A file that starts from the package's directory anywhere in its code
+    # may climb from it with any `.parent()`: every one is a suspect.
+    climbs_from_package = any(c and PACKAGE_DIR.search(raw) for c, raw in zip(code, lines))
+    for i, raw in enumerate(lines):
+        n = i + 1
+        if not code[i] or NOT_A_READ in raw or (
+                i > 0 and not code[i - 1] and NOT_A_READ in lines[i - 1]):
+            continue
+        spans = []
+        for m in FILE_RELATIVE.finditer(raw):
+            spans.append(m.span(1))
+            r = posixpath.normpath(posixpath.join(file_dir, m.group(1)))
+            if outside(r, d):
+                yield n, f"`{m.group(0)}` names {r}", None if r.startswith("..") else r
+        for m in CLIMBING_LITERAL.finditer(raw):
+            if any(a <= m.start(1) < b for a, b in spans):
+                continue
+            r = posixpath.normpath(posixpath.join(d, m.group(1).lstrip("/")))
+            if outside(r, d):
+                yield n, f'the path literal "{m.group(1)}"', None if r.startswith("..") else r
+        if climbs_from_package and CLIMBING_CALL.search(raw):
+            yield n, "a climb from the package directory (`.parent()`/`.ancestors()`)", None
+        if REPO_ROOT.search(raw):
+            yield n, "a lookup of the repository root", None
+
+
+TEST_DIRS = ("tests", "benches", "examples")
+
+
+def lib_reachable(files, d):
+    """The files a package's library, binaries or build script compile.
+
+    `files` maps each repo-relative `.rs` path of the package to its text.
+    The roots are every file outside `tests/`, `benches/` and `examples/`;
+    a root pulls in the files it names by `#[path]` or `include!` (with
+    `include_str!` and `include_bytes!`), transitively."""
+    def top(path):
+        rel = path[len(d) + 1:] if d else path
+        return rel.split("/", 1)[0]
+
+    reached = {f for f in files if top(f) not in TEST_DIRS}
+    queue = list(reached)
+    while queue:
+        f = queue.pop()
+        for m in FILE_RELATIVE.finditer(files[f]):
+            r = posixpath.normpath(posixpath.join(posixpath.dirname(f), m.group(1)))
+            if r in files and r not in reached:
+                reached.add(r)
+                queue.append(r)
+    return reached
+
+
+def covers(declared, path):
+    """Whether a declared read covers a repo-relative `path`."""
+    r = declared.rstrip("/")
+    return path == r or path.startswith(r + "/")
 
 
 def tracked_paths():
@@ -201,15 +357,26 @@ def tracked_paths():
     return paths
 
 
-def names(path, reader_path, exact):
-    """Whether a changed `path` is what a reader's literal names."""
-    if exact:
-        return path == reader_path or path.startswith(reader_path + "/")
-    return ("/" + reader_path + "/") in ("/" + path + "/")
+def declared_reads(pkg):
+    """A package's `[package.metadata.ci.reads]`, checked for shape."""
+    table = ((pkg.get("metadata") or {}).get("ci") or {}).get("reads") or {}
+    if not isinstance(table, dict):
+        raise ValueError(f"{pkg['name']}: [package.metadata.ci.reads] must be a table")
+    for key, paths in table.items():
+        if not (isinstance(paths, list) and paths and all(isinstance(r, str) and r for r in paths)):
+            raise ValueError(f"{pkg['name']}: [package.metadata.ci.reads] {key!r} must be "
+                             f"a non-empty list of repository paths")
+        for r in paths:
+            if r.startswith(("/", "./", "../")) or posixpath.normpath(r) != r.rstrip("/"):
+                raise ValueError(f"{pkg['name']}: {key!r} declares {r!r}: write a normalized "
+                                 f"path relative to the repository root")
+    return table
 
 
 def select(paths, ws, readers):
-    """The selected members, and a list of reasons for the summary."""
+    """The selected members, and a list of reasons for the summary.
+
+    `readers` is `Workspace.reads()`: (name, declared path, test_only)."""
     reasons = []
     hit = [p for p in paths if matches_prefix(p, ALL_PATHS)]
     if hit:
@@ -217,14 +384,21 @@ def select(paths, ws, readers):
         return set(ws.packages), reasons
 
     direct = set()
+    alone = set()  # readers whose tests alone read it: no dependents
     for p in paths:
         owner = ws.owner(p)
         if owner:
             direct.add(owner)
-        named = sorted({n for n, r, exact in readers if n != owner and names(p, r, exact)})
-        if named:
-            direct.update(named)
-            reasons.append(f"{p}: named by {', '.join(named)}")
+        hits = {(n, t) for n, r, t in readers if n != owner and covers(r, p)}
+        lib = {n for n, t in hits if not t}
+        tests = {n for n, t in hits if t} - lib
+        direct.update(lib)
+        alone.update(tests)
+        if lib:
+            reasons.append(f"{p}: read by the library or build of {', '.join(sorted(lib))}")
+        if tests:
+            reasons.append(f"{p}: read by the tests of {', '.join(sorted(tests))} "
+                           f"(those packages only)")
 
     selected = set(direct)
     queue = list(direct)
@@ -236,6 +410,7 @@ def select(paths, ws, readers):
     if direct:
         reasons.insert(0, f"changed: {', '.join(sorted(direct))}; with every package that "
                           f"depends on them, {len(selected)} package(s)")
+    selected |= alone
     if any(matches_prefix(p, CANARY_PATHS) for p in paths) and CANARY not in selected:
         selected.add(CANARY)
         reasons.append(f"{CANARY}: the canary, since this PR changes the test-changed job's own files")
@@ -297,7 +472,15 @@ def main(argv=None):
 
     paths = changed_paths(args.base, args.head)
     ws = Workspace(load_metadata(args.metadata))
-    selected, reasons = select(paths, ws, ws.readers(tracked_paths()))
+    tracked = tracked_paths()
+    problems = ws.audit(tracked)
+    if problems:
+        sys.stderr.write(
+            "Sources that read outside their package must declare it, so that a PR changing "
+            "what they read runs them (docs/internals/ci.md, \"Tests of what changed\"):\n"
+            + "".join(f"  {p}\n" for p in problems))
+        sys.exit(1)
+    selected, reasons = select(paths, ws, ws.reads())
     lines = commands(selected, ws, args.shard)
 
     summary = [f"### test-changed ({args.shard})", "",

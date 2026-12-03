@@ -53,10 +53,12 @@ jobs:
   # letter of their target name). `.github/scripts/changed_crates.py` reads the
   # PR's diff (GitHub's merge commit against its first parent, the `develop`
   # it merges onto) and selects the workspace packages it changes, every
-  # package that depends on one of them, and every package whose sources name
-  # a changed file; a change to the lockfile, the workspace manifest or the
-  # toolchain selects the whole workspace (`--workspace`, unified as the
-  # landing shards are). docs/internals/ci.md, "Tests of what changed".
+  # package that depends on one of them, and every package that declares it
+  # reads a changed file (`[package.metadata.ci.reads]`; the script fails when
+  # a source reads outside its package undeclared); a change to the lockfile,
+  # the workspace manifest, the toolchain or the setup actions selects the
+  # whole workspace (`--workspace`, unified as the landing shards are).
+  # docs/internals/ci.md, "Tests of what changed".
   #
   # The job always runs and always reports a real result: with nothing
   # selected, or no selected package having this shard's targets, it says so
@@ -89,6 +91,27 @@ jobs:
 
       - name: Self-test the selection
         run: python3 .github/scripts/test_changed_crates.py
+
+      # The selection diffs the merge commit against its first parent, which
+      # must be a commit of the base branch. Right after a retarget GitHub may
+      # not yet have remade `refs/pull/N/merge` onto the new base, and a run
+      # on the old merge would select (and test) against the old base under
+      # the new base's checks. `compare A...B` is `identical` or `ahead` when
+      # A is on B's history.
+      - name: Check the merge is onto the base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          parent=$(git rev-parse HEAD^1)
+          status=$(gh api "repos/$REPO/compare/$parent...$BASE_REF" --jq .status)
+          echo "first parent $parent is $status of $BASE_REF"
+          case "$status" in
+            identical|ahead) ;;
+            *) echo "::error::The merge commit's first parent $parent is not on $BASE_REF ($status): GitHub had not remade the PR's merge onto its base. A re-run replays the same commit: push a commit, or close and reopen the PR."
+               exit 1 ;;
+          esac
 
       # `cargo metadata` needs the pinned toolchain; the tests need it anyway.
       - name: Install Rust toolchain
@@ -630,3 +653,8 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --all -- --check
+
+      # base-changed.yml's script: its lists of required checks must match
+      # docs/internals/ci.md and the workflows' job names (seconds).
+      - name: Self-test the retarget checks
+        run: python3 .github/scripts/test_retarget_checks.py

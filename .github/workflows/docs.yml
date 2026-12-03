@@ -29,8 +29,15 @@ permissions:
 # mid-way. A `main` run still WAITING behind another one is replaced by a newer
 # `main` push, as any concurrency group does, and that newer run deploys the
 # newer docs.
+#
+# A retarget's call from `base-changed.yml` (`action == 'edited'`; the ref is
+# the PR's `refs/pull/N/merge`, the same as the PR's own runs) has a group of
+# its own, `pages-retarget-…`, as ci.yml's does: in the PR's group the two
+# would cancel each other, and whichever lost left its checks cancelled.
 concurrency:
-  group: pages-${{ github.ref }}
+  group: >-
+    pages-${{ github.event_name == 'pull_request' && github.event.action == 'edited'
+    && 'retarget-' || '' }}${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 # The tiers (docs/internals/ci.md):
