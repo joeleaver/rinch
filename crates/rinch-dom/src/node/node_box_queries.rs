@@ -112,7 +112,7 @@ impl Node {
     ///
     /// **A cached read, not a computation** (#542, perf review). The style
     /// question is [`crate::computed_style::ComputedStyle::has_filter`], run
-    /// once at cascade time (`style_resolution/mod.rs`,
+    /// once at cascade time (`style_resolution/taffy_sync/cascade.rs`,
     /// `style_resolution/pseudo.rs`) into
     /// [`Self::filter_creates_stacking_context`]; this method just reads
     /// that field. `creates_stacking_context` is on the hit-test and paint
