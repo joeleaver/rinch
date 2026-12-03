@@ -712,7 +712,9 @@ What a loader must know:
   through pictures holds a few pages of them, not every page. A picture you
   put in the cache yourself (`insert_decoded`, `insert_shared`) is never
   dropped, since no loader may know its source: it stays for the window's
-  life.
+  life. Those pictures count as in use, so a window holding many of its own
+  (hundreds of MiB) also lets about twice that of other pictures gather
+  between sweeps.
 - **On desktop, a panic is a failed load.** It is caught on the load's thread and
   cached as a failure carrying the panic's message, so `reload_image` can ask
   again. In the browser (and on a native build with `panic = "abort"`) a
