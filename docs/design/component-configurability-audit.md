@@ -1134,7 +1134,7 @@ Two things cut across several components:
 
 ### Fieldset (fieldset.rs)
 
-- **Differs from Chrome** — **fieldset.rs:184-186 (`disabled` doesn't reach rinch components).** `disabled` is static and only sets the attribute. rinch-dom itself does apply HTML's rule: `node_is_disabled` in `rinch-dom/src/node.rs:4477-4500` disables descendant native controls, exempting the first legend. But the rinch components inside don't read it, so their `--disabled` classes and styling don't follow. Unverified: whether handlers registered on component roots via `data-rid` (e.g. Checkbox's label `onchange`) still fire. A reactive prop re-renders the whole fieldset.
+- **Differs from Chrome** — **fieldset.rs:184-186 (`disabled` doesn't reach rinch components).** `disabled` is static and only sets the attribute. rinch-dom itself does apply HTML's rule: `node_is_disabled` in `rinch-dom/src/node/form_state.rs` disables descendant native controls, exempting the first legend. But the rinch components inside don't read it, so their `--disabled` classes and styling don't follow. Unverified: whether handlers registered on component roots via `data-rid` (e.g. Checkbox's label `onchange`) still fire. A reactive prop re-renders the whole fieldset.
   - *Chrome:* `<fieldset disabled>` disables every descendant form control (except those inside its first `<legend>`), live as the attribute toggles. They match `:disabled`, can't be focused or activated, and fire no events.
   - Proposal: `disabled_fn: Option<ReactiveBool>`, plus a context the input components read, so styling and handlers follow, as in Chrome.
   - Likelihood: **Low/Medium**.

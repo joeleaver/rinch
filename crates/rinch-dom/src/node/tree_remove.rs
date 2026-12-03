@@ -1,0 +1,247 @@
+//! [`NodeTree::remove_subtree`]: freeing a detached subtree and everything
+//! the tree held for its nodes.
+
+use super::{NodeTree, RawNodeId};
+
+impl NodeTree {
+    /// Remove a node and all its descendants from the slab, freeing their
+    /// slots and their Taffy nodes.
+    ///
+    /// The one route that frees a subtree (#723): `set_inner_html`, the
+    /// pseudo-element pruning on restyle, and `RinchDocument::discard_node` all
+    /// reach it. Each freed slot's generation moves on (`NodeSlab::remove`), so
+    /// an id kept from before names nothing, and every table this tree keeps by
+    /// node id forgets the freed ids here, so no entry outlives its node to be
+    /// read unchecked (`get_live`, indexing) against the slot's next occupant.
+    /// That includes the hit cache (whose cached paint orders `hit_testing`
+    /// reads unchecked), each node's `active_transitions`/`active_animations`
+    /// entries, and `taffy_map` alongside `taffy.remove`.
+    ///
+    /// The caller detaches the root from its parent's child list (and its
+    /// Taffy contribution) and records its painted pixels
+    /// (`RinchDocument::mark_subtree_paint_dirty`) first: both read the nodes
+    /// this frees. An `id` that names no live node is a no-op.
+    pub fn remove_subtree(&mut self, id: RawNodeId) {
+        if !self.nodes.contains(id) {
+            return;
+        }
+        self.hit_cache.invalidate();
+        self.layout_epoch = self.layout_epoch.wrapping_add(1);
+        // Collect all descendant IDs first
+        let mut to_remove = Vec::new();
+        self.collect_descendants(id, &mut to_remove);
+        // The scroll ranges' kept walks forget the freed boxes, and the
+        // walks of the freed scroll containers (#2054).
+        self.deep_overflow.forget_freed(&to_remove);
+        for node_id in &to_remove {
+            self.active_transitions.remove(node_id);
+            self.active_animations.remove(node_id);
+            // Guarded: `remove` hashes the key even on an empty map (#783).
+            if !self.finished_animations.is_empty() {
+                self.finished_animations.remove(node_id);
+            }
+            // The slab recycles slots: a node created later may be handed this
+            // one, and must not inherit this node's measured sizes.
+            self.ifc_measure_cache.remove(node_id);
+            self.atomic_line_baselines.remove(node_id);
+            self.line_baselines_superseded.remove(node_id);
+            self.stale_line_baselines.remove(node_id);
+            self.text_layout_stamps.remove(node_id);
+            // Nor a freshness flag meant for a now-gone `<select>` (#757).
+            self.select_value_fresh.remove(node_id);
+            // Nor a selection remembered for a now-gone text control (#1678).
+            if !self.text_selections.is_empty() {
+                self.text_selections.remove(node_id);
+            }
+            // Nor what was recorded about a now-gone atomic inline (#1476;
+            // the first two leaked until then, review of #1477).
+            if !self.keyword_inline_cb_width.is_empty() {
+                self.keyword_inline_cb_width.remove(node_id);
+            }
+            if !self.percent_inline_cb_width.is_empty() {
+                self.percent_inline_cb_width.remove(node_id);
+            }
+            if !self.atomic_cb_height.is_empty() {
+                self.atomic_cb_height.remove(node_id);
+            }
+            if !self.auto_inline_percent_content.is_empty() {
+                self.auto_inline_percent_content.remove(node_id);
+            }
+            if !self.atomic_min_content.is_empty() {
+                self.atomic_min_content.remove(node_id);
+            }
+            if !self.atomic_min_dropped.is_empty() {
+                self.atomic_min_dropped.remove(node_id);
+            }
+            // The rest of the tables keyed by node id (#723 PR 2). Each is
+            // guarded the way the ones above are: most are empty between
+            // frames, and a discard of a long list asks once per node.
+            if !self.dirty_nodes.is_empty() {
+                self.dirty_nodes.remove(node_id);
+            }
+            if !self.painted_bars.is_empty() {
+                self.painted_bars.remove(node_id);
+            }
+            if !self.ifc_float_bands.is_empty() {
+                self.ifc_float_bands.remove(node_id);
+            }
+            if !self.ifc_root_registry.is_empty() {
+                self.ifc_root_registry.remove(node_id);
+            }
+            if !self.atomic_inline_registry.is_empty() {
+                self.atomic_inline_registry.remove(node_id);
+            }
+            if !self.ancestor_absolutes.is_empty() {
+                self.ancestor_absolutes.remove(node_id);
+            }
+            if !self.dirty_ifc_text_roots.is_empty() {
+                self.dirty_ifc_text_roots.remove(node_id);
+            }
+            if !self.relative_offset_roots.is_empty() {
+                self.relative_offset_roots.remove(node_id);
+            }
+            if !self.dirty_text_contexts.is_empty() {
+                self.dirty_text_contexts.remove(node_id);
+            }
+            if !self.dirty_atomic_inlines.is_empty() {
+                self.dirty_atomic_inlines.remove(node_id);
+            }
+            // A measure leaf is a Taffy node of the root's own, absent from
+            // `taffy_map` (#466).
+            if !self.ifc_measure_leaves.is_empty()
+                && let Some(leaf) = self.ifc_measure_leaves.remove(node_id)
+            {
+                let _ = self.taffy.remove(leaf);
+            }
+            // The interaction state names one node each.
+            for slot in [
+                &mut self.hovered_node,
+                &mut self.focused_node,
+                &mut self.keyboard_editor,
+                &mut self.active_node,
+            ] {
+                if *slot == Some(*node_id) {
+                    *slot = None;
+                }
+            }
+        }
+        // The lists keyed by node id, once per call rather than once per node.
+        // A short subtree (a list row) is searched linearly.
+        //
+        // Four frame-scoped lists are not pruned here: `paint_dirty_nodes`,
+        // `bar_check_parents`, `ifc_seeds` and `styled_unrendered`. Every
+        // insertion and removal pushes to them, so between two frames they grow
+        // with the churn, and pruning them on each free made discarding a long
+        // list quadratic (1000 rows discarded per round for nine rounds without
+        // a frame: minutes in a debug build). Each is drained by the next frame
+        // and read only through checked lookups (`compute_damage_impl`,
+        // `consume_paint_dirty`, `bar_watch_scrollers`, `compute_ifc_scope`,
+        // the `styled_unrendered` drain in `resolve_layout`), so a freed id in
+        // one is skipped there and gone after the frame.
+        //
+        // Nor are the two style lists, `style_roots` and `style_dirty_nodes`,
+        // for the same reason (#2627): a structural selector pushes a root per
+        // invalidated sibling, so discarding N rows one call at a time under
+        // `li:nth-child(odd)` scanned a list of about 2N roots per call. Both
+        // are drained by the next resolve, and both drains look ids up through
+        // the generation-checked `NodeSlab::get` (`depth_if_connected` in
+        // `resolve_styles_inner`, `apply_stylo_styles_to_taffy`), so a freed id
+        // is dropped there. That holds when its slot has already been reused:
+        // the new node has a later generation, so the stale id still names
+        // nothing (`discard_churn_tests::a_stale_style_root_does_not_style_the_node_in_its_slot`).
+        let set: rustc_hash::FxHashSet<RawNodeId> = if to_remove.len() > 16 {
+            to_remove.iter().copied().collect()
+        } else {
+            Default::default()
+        };
+        let gone = |x: &RawNodeId| {
+            if set.is_empty() {
+                to_remove.contains(x)
+            } else {
+                set.contains(x)
+            }
+        };
+        fn prune<T>(v: &mut Vec<T>, gone: impl Fn(&T) -> bool, steps: &mut u64) {
+            if !v.is_empty() {
+                *steps += v.len() as u64;
+                v.retain(|x| !gone(x));
+            }
+        }
+        let mut steps = 0u64;
+        prune(&mut self.tables_owed, gone, &mut steps);
+        prune(&mut self.cells_to_align, gone, &mut steps);
+        prune(&mut self.floats, gone, &mut steps);
+        prune(&mut self.line_clamp_roots, gone, &mut steps);
+        prune(&mut self.line_clamped, gone, &mut steps);
+        prune(&mut self.float_avoiders, gone, &mut steps);
+        prune(&mut self.float_blank_runs, gone, &mut steps);
+        prune(&mut self.tables, gone, &mut steps);
+        prune(&mut self.placed_absolutes, |(x, _)| gone(x), &mut steps);
+        prune(&mut self.abs_static_fits, |(x, _)| gone(x), &mut steps);
+        prune(&mut self.abs_chain_marked, gone, &mut steps);
+        prune(&mut self.scroll_lock_roots, gone, &mut steps);
+        prune(&mut self.scroll_lock_exempt, gone, &mut steps);
+        prune(&mut self.anonymous_block_boxes, gone, &mut steps);
+        prune(&mut self.split_inlines, gone, &mut steps);
+        prune(&mut self.ended_animations, gone, &mut steps);
+        prune(self.minify_deferred.get_mut(), gone, &mut steps);
+        prune(self.atomic_min_requests.get_mut(), gone, &mut steps);
+        prune(&mut self.animated_recascade, gone, &mut steps);
+        prune(&mut self.outside_markers, gone, &mut steps);
+        prune(&mut self.marker_moves, |(x, _)| gone(x), &mut steps);
+        prune(&mut self.scroll_into_view_requests, gone, &mut steps);
+        prune(
+            &mut self.scroll_to_fraction_requests,
+            |(x, _, _)| gone(x),
+            &mut steps,
+        );
+        prune(
+            &mut self.pending_scroll_clamps,
+            |(x, _)| gone(x),
+            &mut steps,
+        );
+        prune(&mut self.pending_img_errors, gone, &mut steps);
+        prune(&mut self.textarea_extent_dirty, gone, &mut steps);
+        if !self.atomic_leaf_layouts.is_empty() {
+            steps += self.atomic_leaf_layouts.len() as u64;
+            self.atomic_leaf_layouts.retain(|(x, _), _| !gone(x));
+        }
+        self.free_prune_steps += steps;
+        for node_id in to_remove {
+            let node = self.nodes.remove(node_id);
+            if node.style_isolated {
+                self.isolated_nodes -= 1;
+            }
+            // Its Taffy node goes with it, and `taffy_map` forgets it (#723:
+            // `set_inner_html` leaked one Taffy node per freed node until
+            // then). The root's was detached from its parent by the caller.
+            if let Some(taffy_id) = node.taffy_id {
+                self.taffy_map.remove(&taffy_id);
+                let _ = self.taffy.remove(taffy_id);
+            }
+        }
+    }
+
+    /// `id` and everything below it, including the anonymous block boxes a
+    /// container holds for its inline runs (`run_boxes`): they are slab nodes
+    /// of its own that no `children` list names, and outlive it otherwise.
+    fn collect_descendants(&self, id: RawNodeId, out: &mut Vec<RawNodeId>) {
+        let mut stack = vec![id];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
+            out.push(id);
+            stack.extend(node.children.iter().rev().copied());
+            for &b in &node.run_boxes {
+                if self
+                    .nodes
+                    .get(b)
+                    .is_some_and(|anon| anon.parent == Some(id))
+                {
+                    stack.push(b);
+                }
+            }
+        }
+    }
+}
