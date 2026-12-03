@@ -238,9 +238,9 @@ impl ImageCache {
     ///
     /// The app's own picture: the cache keeps it for the document's life,
     /// used or not, since no loader may know the source (the sweep that lets
-    /// go of unused pictures, [`super::retention`], passes it by). A load the
-    /// document later takes in for the source replaces the pixels and keeps
-    /// it so.
+    /// go of unused pictures, in `image_cache/retention.rs`, passes it by). A
+    /// load the document later takes in for the source replaces the pixels
+    /// and keeps it so.
     pub fn insert_decoded(&mut self, src: String, image: DecodedImage) {
         self.insert_shared(src, Arc::new(image));
     }
