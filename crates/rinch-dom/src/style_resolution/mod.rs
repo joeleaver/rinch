@@ -6,8 +6,11 @@ mod pseudo;
 mod resolve;
 mod sheets;
 mod state_tracking;
+mod style_sharing;
 
 pub(crate) use sheets::{LayerPath, StyleElementSheet};
+pub use style_sharing::ComputedStyleSharing;
+pub(crate) use style_sharing::StyleSharingCache;
 
 use servo_arc::Arc as ServoArc;
 
@@ -1087,7 +1090,7 @@ impl RinchDocument {
             ) {
                 let taffy_id = node.taffy_id;
                 if node.computed_style.display != crate::computed_style::DisplayValue::None {
-                    self.tree.nodes[node_id].computed_style.display =
+                    self.tree.nodes[node_id].computed_style.make_mut().display =
                         crate::computed_style::DisplayValue::None;
                     if let Some(t) = taffy_id
                         && let Ok(old) = self.tree.taffy.style(t)
@@ -1135,7 +1138,7 @@ impl RinchDocument {
                 let parent = node
                     .parent
                     .and_then(|p| self.tree.nodes.get(p))
-                    .map(|p| &p.computed_style);
+                    .map(|p| &*p.computed_style);
                 crate::webkit_box::apply(&computed_values, &guard, parent, &mut new_style);
                 // A clamp whose lines are in its block children is resolved
                 // after the lines are built (`resolve_block_line_clamps`).
@@ -1341,7 +1344,8 @@ impl RinchDocument {
                     && self.tree.nodes[node_id].computed_style.color != assigned.color
                     && self.colour_is_moving(node_id)
                     && {
-                        let mut probe = self.tree.nodes[node_id].computed_style.clone();
+                        let mut probe =
+                            ComputedStyle::clone(&self.tree.nodes[node_id].computed_style);
                         probe.color = assigned.color;
                         probe.same_text_layout_inputs(assigned)
                     });
@@ -1455,7 +1459,12 @@ impl RinchDocument {
             let specs = &self.tree.nodes[node_id].transition_specs;
             let node_has_been_styled = self.tree.nodes[node_id].has_been_styled
                 && !self.tree.nodes[node_id].styled_unrendered;
-            if self.tree.transitions_enabled && node_has_been_styled && !specs.is_empty() {
+            // The style the node is assigned, shared with any node whose style
+            // is equal once it is final (`style_sharing`).
+            let assigned_style = if self.tree.transitions_enabled
+                && node_has_been_styled
+                && !specs.is_empty()
+            {
                 let old_style = &self.tree.nodes[node_id].computed_style;
                 let mut diffs = diff_animatable(old_style, &new_style);
 
@@ -1542,8 +1551,7 @@ impl RinchDocument {
 
                     // Apply new_style to computed_style, but for transitioning
                     // properties, keep the current interpolated value
-                    self.tree.nodes[node_id].computed_style =
-                        animated_style.take().unwrap_or_else(|| new_style.clone());
+                    let mut assigned = animated_style.take().unwrap_or_else(|| new_style.clone());
 
                     // Overwrite transitioning properties with their current interpolated values
                     for prop in &transitioning {
@@ -1551,27 +1559,23 @@ impl RinchDocument {
                             && let Some(transition) = trans_map.get(prop)
                             && let Some(value) = transition.value_at(current_time_ms)
                         {
-                            apply_value_to_style(
-                                &mut self.tree.nodes[node_id].computed_style,
-                                *prop,
-                                &value,
-                            );
+                            apply_value_to_style(&mut assigned, *prop, &value);
                         }
                     }
+                    assigned
                 } else {
                     // No animatable diffs, or nothing rendered to animate —
                     // apply directly. This is the branch that makes a change
                     // made while hidden *land*: the hidden element takes the
                     // new value outright, so it is already there when it is
                     // shown, which is what a browser does.
-                    self.tree.nodes[node_id].computed_style =
-                        animated_style.take().unwrap_or_else(|| new_style.clone());
+                    animated_style.take().unwrap_or_else(|| new_style.clone())
                 }
             } else {
                 // No transitions — apply directly (current behavior)
-                self.tree.nodes[node_id].computed_style =
-                    animated_style.take().unwrap_or_else(|| new_style.clone());
-            }
+                animated_style.take().unwrap_or_else(|| new_style.clone())
+            };
+            self.assign_shared_style(node_id, assigned_style);
 
             // Lets the read-back skip `html_align_dx` in documents that
             // never use the attribute (`NodeTree::html_align_seen`).
@@ -1714,7 +1718,7 @@ impl RinchDocument {
                                 {
                                     for (prop, value) in &values {
                                         apply_value_to_style(
-                                            &mut self.tree.nodes[node_id].computed_style,
+                                            self.tree.nodes[node_id].computed_style.make_mut(),
                                             *prop,
                                             value,
                                         );
@@ -2941,8 +2945,11 @@ impl RinchDocument {
             }
 
             let specs = self.tree.nodes[id].animation_specs.clone();
-            let base_style = self.tree.nodes[id].computed_style.clone();
             {
+                // A second holder of the node's style, gone before the first
+                // sample below writes it (so the write copies it only when
+                // another node shares it).
+                let base_style = self.tree.nodes[id].computed_style.clone();
                 let guard = self.tree.guard.read();
                 crate::animation::start_animations(
                     &mut active_animations,
@@ -2970,7 +2977,7 @@ impl RinchDocument {
                     {
                         for (prop, value) in &values {
                             crate::transition::apply_value_to_style(
-                                &mut self.tree.nodes[id].computed_style,
+                                self.tree.nodes[id].computed_style.make_mut(),
                                 *prop,
                                 value,
                             );

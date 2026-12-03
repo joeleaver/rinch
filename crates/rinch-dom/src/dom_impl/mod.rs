@@ -242,6 +242,9 @@ pub struct RinchDocument {
     /// memset on every hover and every insertion (#894's perf job:
     /// 800k instructions over a 200-row keyed reorder).
     pub(crate) style_bloom_filled: Vec<u32>,
+    /// The styles the cascade made, for the next node that computes an equal
+    /// one to share (`style_resolution::style_sharing`).
+    pub(crate) style_sharing: crate::style_resolution::StyleSharingCache,
 }
 
 impl Default for RinchDocument {
@@ -334,6 +337,7 @@ impl RinchDocument {
             snapshot_ids: Vec::new(),
             style_bloom: Box::default(),
             style_bloom_filled: Vec::new(),
+            style_sharing: Default::default(),
         };
 
         // `reload_image` reaches every live document that holds the source,

@@ -393,6 +393,7 @@ impl RinchDocument {
     pub(crate) fn free_subtree(&mut self, root: RawNodeId) {
         self.forget_snapshots_in(root);
         self.tree.remove_subtree(root);
+        self.style_sharing.note_nodes_freed(self.tree.nodes.len());
     }
 
     /// Drop the snapshot of every element in `root`'s subtree that has one:

@@ -345,7 +345,10 @@ mod painted {
         node: NodeId,
         va: VerticalAlignValue,
     ) {
-        d.tree.nodes[node.0].computed_style.vertical_align = va;
+        d.tree.nodes[node.0]
+            .computed_style
+            .make_mut()
+            .vertical_align = va;
         d.tree.nodes[ifc_root.0].text_layout = None;
         d.tree.layout_dirty = true;
         d.resolve_layout(VW, VH);

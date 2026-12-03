@@ -1023,8 +1023,9 @@ Every element, text node and comment is one `Node` in one
 `slab::Slab<Node>` (`node_slab.rs`), which grows by doubling, so every byte
 of `Node` is paid by every node: tens of thousands in a long list or editor
 document. `size_of::<Node>()` was 3,152 bytes (release; 3,160 debug) until
-the cold state moved out of line, and is 2,448 (2,456 debug) since.
-`node::cold::tests::node_stays_small` pins it at 2,480 on 64-bit targets.
+the cold state moved out of line, 2,448 (2,456 debug) after, and 808 (816
+debug) since the computed style is shared (below).
+`node::cold::tests::node_stays_small` pins it at 840 on 64-bit targets.
 
 What moved, into `crates/rinch-dom/src/node/cold.rs`:
 
@@ -1044,5 +1045,63 @@ What moved, into `crates/rinch-dom/src/node/cold.rs`:
 
 A field most nodes never use belongs in one of these (or a box of its own),
 not inline. Of what is left, `computed_style` (`ComputedStyle`, 1,648 bytes,
-two thirds of the node) is the big one; it is a `pub` field, so sharing or
-boxing it changes rinch-dom's public API and is a separate decision.
+two thirds of the node) was the big one; it is now shared between nodes, see
+"Shared computed styles" below.
+
+### Shared computed styles
+
+`Node::computed_style` is a `SharedComputedStyle`
+(`computed_style/shared.rs`): an `Rc<ComputedStyle>`, 8 bytes in the node
+where the inline `ComputedStyle` was 1,648. An `Rc`, not an `Arc`: a
+`ComputedStyle` is neither `Send` nor `Sync` (Taffy's `calc()` lengths are raw
+pointers) and rinch's style walk runs on the document's thread, not Stylo's
+parallel traversal.
+
+- **Reading** is unchanged: `Deref` to `ComputedStyle`.
+- **Writing in place** is `node.computed_style.make_mut().x = …`
+  (`Rc::make_mut`): a style another node shares is copied first, so the write
+  stays on its node. Every write site goes through it: the transition and
+  animation ticks (`apply_value_to_style`), the inset fast path
+  (`apply_inset_fast_path`), the `<style>`/`<script>` `display: none`, the
+  table layout's `table_part`, collapsed borders and baseline padding shift,
+  and the inherited-`visibility` hand-down. The compiler finds a new one:
+  there is no `DerefMut`. A writer whose value may already be there compares
+  first (the table layout's border writes do), so an unchanged value does not
+  unshare the style.
+- **Assigning** is `node.computed_style = style.into()` (a fresh, unshared
+  style) or a clone of another node's `SharedComputedStyle` (shared).
+- **A snapshot** (`let before = node.computed_style.clone()`) is a reference:
+  the node's next write copies, so the snapshot keeps the old value.
+  `ComputedStyle::clone(&node.computed_style)` is an owned copy to edit.
+
+Who shares:
+
+- **Every node starts with one per-thread initial style**, which text and
+  comment nodes keep (a text node's style is read from its parent).
+- **The cascade** (`apply_stylo_styles_to_taffy`) computes the node's final
+  style (with the transition values it starts at applied) and hands it to
+  `RinchDocument::assign_shared_style` (`style_resolution/style_sharing.rs`).
+  That keeps the node's own style when the cascade computed an equal one (a
+  restyle that changed nothing allocates nothing), and otherwise looks in
+  `StyleSharingCache`: up to four recent styles per *fingerprint*, a hash of
+  the values that most often tell styles apart. A candidate is taken only
+  when **equal by value** (`ComputedStyle: PartialEq`, derived, so `-0.0 == 0.0`:
+  a node may get an equal style holding the other zero, which a
+  sign-sensitive consumer such as the transform decomposition's `atan2` can
+  see); the fingerprint only says where to look.
+  Stylo's rule node is no key: a `style` attribute is a declaration block per
+  element, so 3,000 paragraphs each saying `font-size: 14px` match 3,000 rule
+  nodes. The map persists between passes (an editor's new paragraph finds its
+  siblings' style) and is pruned of styles no node holds once it doubles past
+  256 entries, and when the document's live node count falls to half its peak
+  since the last prune (`free_subtree`), so a cleared page lets its styles go.
+- **Anonymous block boxes** of one container share one
+  `ComputedStyle::for_anonymous_box` style, and an `outside` list marker
+  shares its item's.
+
+Measured (a headless copy of the mem-probe text page, 3,003 elements, and of
+its 4,000-block editor document as plain HTML, 5,283 elements): 9 and 10
+distinct styles. Invalidation is unaffected: every old/new comparison
+(`same_text_layout_inputs`, `diff_animatable`, the table and display checks)
+still reads values, and `SharedComputedStyle`'s `PartialEq` takes pointer
+identity only as a fast path to *equal*.

@@ -1064,7 +1064,7 @@ fn span_fragment_rects<'a>(
 ) {
     let layout = &inline_layout.layout;
     {
-        let style = owner.map(|o| &o.computed_style);
+        let style = owner.map(|o| &*o.computed_style);
         let ltr = owner.is_none_or(crate::ifc::element_is_ltr);
         let px = |v: crate::computed_style::LengthPercentageAutoValue| match v {
             crate::computed_style::LengthPercentageAutoValue::Length(px) => px as f64,

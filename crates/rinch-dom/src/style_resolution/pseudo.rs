@@ -254,7 +254,7 @@ impl RinchDocument {
             // node below — the cached filter check, same reasoning as the
             // main cascade in `style_resolution/mod.rs`.
             let filter_creates_stacking_context = pseudo_style.has_filter();
-            self.tree.nodes[span_raw].computed_style = pseudo_style;
+            self.tree.nodes[span_raw].computed_style = pseudo_style.into();
             self.tree.nodes[span_raw].is_pseudo_element = true;
             self.tree.nodes[span_raw].is_generated_after = !is_before;
             // #542: the same layout parent that blockified this generated box

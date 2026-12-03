@@ -167,14 +167,21 @@ mod tests {
     /// in a long document (`docs/internals/layout-and-style-invalidation.md`,
     /// "Memory per node"). In a debug build it was 3,160 bytes before the
     /// cold state moved out of line and 2,456 after (a release build is 8
-    /// bytes smaller); 1,648 of those are `computed_style`. A
-    /// field that grows it past this bound belongs in [`FormCaches`],
-    /// [`RareLayout`] or a box of its own unless most nodes use it.
+    /// bytes smaller), and 816 since `computed_style` became a pointer to a
+    /// style shared between nodes (`SharedComputedStyle`, 8 bytes where the
+    /// inline `ComputedStyle` was 1,648). A field that grows it past this
+    /// bound belongs in [`FormCaches`], [`RareLayout`] or a box of its own
+    /// unless most nodes use it.
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn node_stays_small() {
         let size = std::mem::size_of::<Node>();
-        assert!(size <= 2480, "size_of::<Node>() grew to {size} bytes");
+        assert!(size <= 840, "size_of::<Node>() grew to {size} bytes");
+        assert_eq!(
+            std::mem::size_of_val(&Node::text(1, "", SharedRwLock::new()).computed_style),
+            std::mem::size_of::<usize>(),
+            "computed_style is one pointer"
+        );
     }
 
     #[test]
