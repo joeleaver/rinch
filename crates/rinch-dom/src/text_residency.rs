@@ -25,11 +25,11 @@
 //! copy of that geometry here disagreed with paint case after case (a sticky
 //! header, then #535's one-axis clip, were each evicted after every frame
 //! that drew them and shaped again by the next). Instead every reader stamps
-//! the root it reads ([`Seen`]), and paint, which reads only the roots its
+//! the root it reads (`Seen`), and paint, which reads only the roots its
 //! culls let through, also records where on the target it drew the root
-//! ([`ensure_drawn`]). Each painted frame is logged with what it repaints:
+//! (`ensure_drawn`). Each painted frame is logged with what it repaints:
 //! all of the target, or a partial frame's damage
-//! ([`TextResidency::begin_frame`]). A root is evicted once [`EVICT_AFTER`]
+//! (`TextResidency::begin_frame`). A root is evicted once [`EVICT_AFTER`]
 //! frames that would have drawn it, had it been in view, went by with
 //! nothing reading it — one such frame, for a root paint has not drawn since
 //! it was shaped (the grace is for text paint drew, which may come back in a
@@ -57,18 +57,18 @@
 //! The tree is the same: a root whose text, styles or width changed is a
 //! dirty root, and a dirty root is shaped afresh, not restored. The fonts are
 //! the same: the root is shaped with a frozen copy of the document's
-//! `FontContext` ([`RestoreContext`]), taken at the font generation the root
+//! `FontContext` (`RestoreContext`), taken at the font generation the root
 //! was shaped in. Registering fonts (`RinchDocument::note_fonts_registered`)
 //! invalidates every IFC root, dropping its lines whether resident or
 //! evicted, so no root shaped with the old fonts is frozen with the new
 //! ones, and none evicted with the old ones is restored: the next layout
 //! shapes them all afresh. And it is checked: the restored layout must give
-//! the dropped one's summary and glyph [`fingerprint`]. A root that does not
-//! is counted (`text_restore_mismatches`) and laid out again at the next
-//! pass.
+//! the dropped one's summary and glyph fingerprint
+//! (`shaped_text::fingerprint`). A root that does not is counted
+//! (`text_restore_mismatches`) and laid out again at the next pass.
 //!
 //! **Which roots.** Only roots whose lines no whole-document walk reads the
-//! glyphs of (see [`evictable`]): text and `<br>` only, no inline element,
+//! glyphs of (see `evictable`): text and `<br>` only, no inline element,
 //! no atomic inline, no `text-overflow` cut, no `line-clamp`, no out-of-flow
 //! box placed on the lines. Those walks (scrollable overflow, layer bounds,
 //! ink past the lines, hit-test extents) then read only the summary.
@@ -131,8 +131,17 @@ pub(crate) enum Drawn {
 }
 
 impl Drawn {
+    /// Paint drew the root within `visible`, on the frame's target, in the
+    /// device pixels of its damage; `None` where paint does not say.
+    pub(crate) fn within(visible: Option<Rect>) -> Drawn {
+        match visible {
+            Some(r) if r.width() > 0.0 && r.height() > 0.0 => Drawn::At(r),
+            _ => Drawn::Somewhere,
+        }
+    }
+
     /// Two draws of one root in one frame.
-    fn and(self, other: Drawn) -> Drawn {
+    pub(crate) fn and(self, other: Drawn) -> Drawn {
         match (self, other) {
             (Drawn::Never, d) | (d, Drawn::Never) => d,
             (Drawn::At(a), Drawn::At(b)) => Drawn::At(a.union(b)),
@@ -313,17 +322,22 @@ pub fn ensure_shaped(tree: &NodeTree, root: RawNodeId) -> bool {
     read(tree, root, None)
 }
 
-/// [`ensure_shaped`] for paint, which draws IFC root `root` now: `visible`
-/// is where on the target it can be seen (its box's ink through its
-/// transform, inside the window and the clips open), in the device pixels
-/// of paint's damage, or `None` where paint does not say. Paint calls it
-/// only past its culls, so a root it culls is not read.
-pub(crate) fn ensure_drawn(tree: &NodeTree, root: RawNodeId, visible: Option<Rect>) -> bool {
-    let drawn = match visible {
-        Some(r) if r.width() > 0.0 && r.height() > 0.0 => Drawn::At(r),
-        _ => Drawn::Somewhere,
-    };
-    read(tree, root, Some(drawn))
+/// [`ensure_shaped`] for paint, which draws IFC root `root` now: `drawn` is
+/// where on the frame's target it can be seen ([`Drawn::within`]), or `None`
+/// for a paint that is not on the frame (a drag ghost's scene). Paint calls
+/// it only past its culls, so a root it culls is not read.
+pub(crate) fn ensure_drawn(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn>) -> bool {
+    read(tree, root, drawn)
+}
+
+/// Paint shows IFC root `root` again without reading its glyphs: a kept
+/// raster it was drawn into is drawn again, with the root where `drawn` says
+/// (as [`ensure_drawn`] was told when the raster was painted). Stamps the
+/// read and shapes nothing: the raster holds the pixels.
+pub(crate) fn note_drawn_again(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn>) {
+    if let Some(inline) = tree.nodes.get(root).and_then(|n| n.text_layout.as_deref()) {
+        tree.text_residency.note_read(inline.layout.seen(), drawn);
+    }
 }
 
 fn read(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn>) -> bool {
@@ -401,21 +415,31 @@ fn unbroken_of(layout: &parley::Layout<Brush>) -> f32 {
     crate::node::unbroken_min_content(layout)
 }
 
-/// Whether `root`'s lines may be evicted: not about to be shaped again, and read by no
-/// whole-document walk but through their summary. A root holding an inline
-/// element is not: hit extents, ink past the lines and outlines find its
-/// fragments in the glyphs. Nor is one carrying a read-only text selection,
-/// whose highlight's reach the damage walks measure from the glyphs.
-fn evictable(tree: &NodeTree, root: RawNodeId) -> bool {
-    let Some(inline) = tree.nodes.get(root).and_then(|n| n.text_layout.as_deref()) else {
-        return false;
-    };
+/// Whether resident IFC root `root` (`inline`)'s lines may be evicted: not
+/// about to be shaped again, not carrying a read-only text selection (whose
+/// highlight's reach the damage walks measure from the glyphs), and
+/// [`lines_evictable`]. That last answer is kept with the lines until the
+/// next layout (`ShapedText::evictable_at`), so a root that can never be
+/// evicted costs the pass a flag, a set lookup and a compare.
+fn evictable(tree: &NodeTree, root: RawNodeId, inline: &InlineLayout) -> bool {
+    !tree.nodes[root].carries_text_selection()
+        && !tree.dirty_ifc_text_roots.contains(&root)
+        && inline
+            .layout
+            .evictable_at(tree.layout_epoch, || lines_evictable(tree, inline))
+}
+
+/// Whether `inline`'s lines are read by no whole-document walk but through
+/// their summary. A root holding an inline element is not: hit extents, ink
+/// past the lines and outlines find its fragments in the glyphs. All of it
+/// is set when the root is shaped or by the layout pass that follows (span
+/// fragments, out-of-flow marks, resting relative spans), and every layout
+/// pass moves `NodeTree::layout_epoch`, which the kept answer is keyed on.
+fn lines_evictable(tree: &NodeTree, inline: &InlineLayout) -> bool {
     let Some(layout) = inline.layout.resident() else {
         return false;
     };
-    !tree.nodes[root].carries_text_selection()
-        && !tree.dirty_ifc_text_roots.contains(&root)
-        && layout.inline_boxes().len() == 0
+    layout.inline_boxes().len() == 0
         && inline.ellipsis.is_none()
         && inline.line_clamp.is_none()
         && inline.out_of_flow.is_empty()
@@ -464,15 +488,19 @@ impl RinchDocument {
             if !inline.layout.is_resident() {
                 continue;
             }
+            if !evictable(tree, id, inline) {
+                continue;
+            }
             let seen = inline.layout.seen();
             if seen.get().at.is_none() {
-                // Shaped since the last pass: its frames count from now.
+                // Shaped since the last pass (or evictable since this one):
+                // its frames count from now.
                 residency.note_read(seen, None);
                 if !everything {
                     continue;
                 }
             }
-            if (everything || residency.unread_long_enough(seen.get())) && evictable(tree, id) {
+            if everything || residency.unread_long_enough(seen.get()) {
                 evict.push(id);
             }
         }

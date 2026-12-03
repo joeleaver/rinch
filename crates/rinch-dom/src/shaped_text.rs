@@ -49,6 +49,10 @@ pub struct ShapedText {
     /// them: what [`crate::text_residency`] decides eviction from. Kept
     /// across an eviction and a restore; a root shaped afresh starts anew.
     seen: Cell<Seen>,
+    /// Whether no whole-document walk reads these lines' glyphs, as last
+    /// answered, with the `NodeTree::layout_epoch` it was answered at
+    /// ([`Self::evictable_at`]).
+    evictable: Cell<Option<(u64, bool)>>,
 }
 
 /// What an evicted layout keeps.
@@ -118,6 +122,7 @@ impl From<Layout<Brush>> for ShapedText {
             shaped: OnceCell::from(layout),
             evicted: None,
             seen: Cell::new(Seen::default()),
+            evictable: Cell::new(None),
         }
     }
 }
@@ -164,6 +169,21 @@ impl ShapedText {
     /// (`text_residency`).
     pub(crate) fn seen(&self) -> &Cell<Seen> {
         &self.seen
+    }
+
+    /// `answer()` — whether no whole-document walk reads these lines'
+    /// glyphs (`text_residency`) — answered once per layout epoch `epoch`:
+    /// everything it depends on is set by the shaping and the layout pass
+    /// after it, and the residency pass asks after every painted frame.
+    pub(crate) fn evictable_at(&self, epoch: u64, answer: impl FnOnce() -> bool) -> bool {
+        if let Some((at, kept)) = self.evictable.get()
+            && at == epoch
+        {
+            return kept;
+        }
+        let now = answer();
+        self.evictable.set(Some((epoch, now)));
+        now
     }
 
     /// Drop the glyphs, keeping `evicted`. The caller has checked the
@@ -329,7 +349,9 @@ fn empty_layout() -> &'static Layout<Brush> {
 pub(crate) fn fingerprint(layout: &Layout<Brush>) -> u64 {
     use parley::layout::PositionedLayoutItem;
     use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    // Fx, not SipHash: it is taken for every root evicted, which in a frame that
+    // reshapes a whole page is every root out of view, and the input is ours.
+    let mut h = rustc_hash::FxHasher::default();
     layout.len().hash(&mut h);
     layout.width().to_bits().hash(&mut h);
     layout.height().to_bits().hash(&mut h);
@@ -357,4 +379,26 @@ pub(crate) fn fingerprint(layout: &Layout<Brush>) -> u64 {
         }
     }
     h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The answer is asked once per layout epoch, and again once it moves.
+    #[test]
+    fn evictable_is_answered_once_per_layout_epoch() {
+        let text = ShapedText::from(Layout::<Brush>::new());
+        let asked = Cell::new(0);
+        let ask = |v: bool| {
+            asked.set(asked.get() + 1);
+            v
+        };
+        assert!(text.evictable_at(1, || ask(true)));
+        assert!(text.evictable_at(1, || ask(false)), "kept for epoch 1");
+        assert_eq!(asked.get(), 1);
+        assert!(!text.evictable_at(2, || ask(false)), "asked again");
+        assert!(!text.evictable_at(2, || ask(true)));
+        assert_eq!(asked.get(), 2);
+    }
 }

@@ -1060,6 +1060,35 @@ again by the next). Now:
 - Detached roots and roots under `display: none` are not painted, so they
   age out by the same rule.
 
+**Paint that shows text without walking to it** (`paint::drawn_text`, whose
+module doc lists every reuse path and why the rest need nothing):
+
+- A `filter` box's kept raster (#2719) is drawn again without walking its
+  subtree. While a raster that will be kept is painted, every root read into
+  it is recorded with where it was drawn (`drawn_text::Recording`); the cache
+  keeps that list with the image (`raster_cache::Kept`), and a hit stamps each
+  root again (`drawn_again` → `text_residency::note_drawn_again`), recording
+  it into any raster being painted around it too, so a raster reused inside
+  another keeps its text. Before this, text in a blurred box was evicted three
+  frames in and shaped again by every change inside the box.
+- A filter raster is painted with the window and the clips grown by the
+  filter's reach, and a backdrop repaints its root without the clips above
+  it. `drawn_text::FrameCut` holds the frame's own window and clips taken
+  before they change, and every `Drawn::At` inside is cut to it: where the
+  text is seen, not where the raster was painted.
+- A drag ghost (`paint_subtree`, under `SNAPSHOT_PAINT`) reads its roots but
+  records no rect: its scene is not the frame.
+
+**Cost.** Whether a root can be evicted at all is cached on its `ShapedText`
+per `NodeTree::layout_epoch` (`ShapedText::evictable_at`), so the settle pass
+does not walk the spans of roots that can never go every frame; the selection
+and dirty checks, which change without a layout, are asked each time. The
+eviction itself takes a glyph fingerprint (`shaped_text::fingerprint`, Fx
+hash) and drops the lines: in a frame that reshapes a 1000-paragraph page
+(the `font_size_animation_over_1000_children` baseline: 966 evicted per
+frame) that settle measured 0.6–2.8 ms in release, beside 14–57 ms of layout
+on the same frame; a steady frame's settle is a few microseconds.
+
 Nothing is shaped ahead of paint: a root scrolled back into view is shaped
 again by the paint that first draws it (`text_layouts_restored` on that
 frame; a wheel notch over a long scroller restores the two to five
@@ -1116,7 +1145,9 @@ Tests: `crates/rinch-dom/tests/text_residency_tests.rs`,
 and settle: a root paint keeps drawing — sticky, overflowing a one-axis
 clip, moved into view by a transform — is never evicted or shaped again on
 the spot; one painted frame drops what it did not draw; only a partial frame
-whose damage repaints a root can age it) and `text_residency_memory_tests.rs`.
+whose damage repaints a root can age it), `text_residency_reuse_tests.rs`
+(kept filter rasters, nested rasters, partial frames over them, the frame cut
+under a filter and a backdrop, a drag ghost) and `text_residency_memory_tests.rs`.
 
 ## Memory per node
 

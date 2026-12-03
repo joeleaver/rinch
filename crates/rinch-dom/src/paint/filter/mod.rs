@@ -272,17 +272,20 @@ pub(crate) fn ancestor_reach(tree: &NodeTree, node_id: RawNodeId, scale: f64) ->
 /// by `m` device px — what may be drawn outside them and still be blurred into
 /// them — the clip-cull stack is a fresh one seeded with the grown top, and
 /// the damage is the raster's own rect (which holds the damage grown by `m`).
-/// Restored on drop.
+/// Text drawn into the raster is still seen only where the frame's window
+/// and clips let it be (`drawn_text::FrameCut`). Restored on drop.
 struct CullScope {
     dirty: Option<Vec<Rect>>,
     viewport: Option<super::Viewport>,
     clips: Vec<Option<Rect>>,
+    _cut: super::drawn_text::FrameCut,
 }
 
 impl CullScope {
     /// Grown by `m`, and the damage replaced by `canvas`: everything the
     /// raster covers is painted into it.
-    fn enter(m: f64, canvas: Rect) -> Self {
+    fn enter(m: f64, canvas: Rect, scale: f64) -> Self {
+        let cut = super::drawn_text::FrameCut::enter(super::drawn_text::cut_now(scale));
         let dirty = super::DIRTY_REGION.with(|d| d.replace(Some(vec![canvas])));
         let viewport = super::VIEWPORT.with(|v| {
             let saved = v.get();
@@ -304,6 +307,7 @@ impl CullScope {
             dirty,
             viewport,
             clips,
+            _cut: cut,
         }
     }
 }
@@ -465,7 +469,9 @@ pub(super) fn paint_filtered(
         tag: 0,
     };
 
-    // Kept from an earlier paint, and nothing it was drawn from changed.
+    // Kept from an earlier paint, and nothing it was drawn from changed. The
+    // text in it is shown again where it was drawn (`drawn_text`): the
+    // subtree is not walked.
     let hit = super::raster_cache::lookup(tree, node, Kind::Filter, &key);
     if let Some((image, ix, iy)) = hit {
         tree.perf.bump(crate::perf::Counter::FilterCacheHits);
@@ -506,8 +512,11 @@ pub(super) fn paint_filtered(
     let mut raster = TinySkiaPainter::new(cw, ch);
     // Composited, as a layer is: grey text, as on the GPU (#2286 stage 3).
     raster.set_subpixel_text(false);
+    // The text a kept raster shows, read again by each frame that reuses it.
+    // Not for shadows alone: the box itself is painted again over them.
+    let recording = (keep && !shadows_only).then(super::drawn_text::Recording::start);
     {
-        let _cull = CullScope::enter(m, canvas);
+        let _cull = CullScope::enter(m, canvas, scale);
         let mut shifted = Shifted {
             inner: &mut raster,
             shift: Affine::translate((-(cx0 as f64), -(cy0 as f64))),
@@ -519,6 +528,7 @@ pub(super) fn paint_filtered(
             super::ClipTrackingPainter::new(&mut shifted, super::INK_MARGIN_CSS_PX * scale);
         paint_plain(&mut tracking, font_cx, layout_cx, true);
     }
+    let texts = recording.map(super::drawn_text::Recording::finish);
     let mut pixels = raster.take_pixels();
 
     let image = if shadows_only {
@@ -542,7 +552,13 @@ pub(super) fn paint_filtered(
         painter.draw_raster(&image, cx0, cy0, opacity.min(1.0));
     }
     if keep {
-        super::raster_cache::store(tree, node_id, node, Kind::Filter, key, image, cx0, cy0);
+        let kept = super::raster_cache::Kept {
+            image,
+            x: cx0,
+            y: cy0,
+            texts: texts.unwrap_or_default(),
+        };
+        super::raster_cache::store(tree, node_id, node, Kind::Filter, key, kept);
     }
 }
 
@@ -615,7 +631,7 @@ pub(super) fn paint_filtered_span(
     // Composited, as a layer is: grey text, as on the GPU (#2286 stage 3).
     raster.set_subpixel_text(false);
     {
-        let _cull = CullScope::enter(m, canvas);
+        let _cull = CullScope::enter(m, canvas, scale);
         let mut shifted = Shifted {
             inner: &mut raster,
             shift: Affine::translate((-(cx0 as f64), -(cy0 as f64))),
