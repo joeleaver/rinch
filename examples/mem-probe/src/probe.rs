@@ -69,14 +69,19 @@ fn drive(scene: Scene, renderer: String, period: u32) {
         let i = t - SETTLE_TICKS;
         let sample = Sample::now();
         Sample::reset_peaks();
+        // The sample a tick after a step shows that step; one more tick
+        // after the last ("after") catches work a step finishes late, such
+        // as a resize whose configure and present land a frame later.
         if i == 0 {
             print("settled", &sample);
-        } else {
+        } else if i <= scene.steps() {
             print(&format!("{}", i - 1), &sample);
+        } else {
+            print("after", &sample);
         }
         if i < scene.steps() {
             crate::scenes::step(scene, i);
-        } else {
+        } else if i > scene.steps() {
             let trimmed = crate::sample::trim();
             println!(
                 "{{\"scene\":\"{}\",\"step\":\"trim\",\"rss_freed_by_trim_kb\":{trimmed},{}}}",
