@@ -1383,6 +1383,15 @@ in the `embed` build without it). Stage 2 of the text-antialiasing plan in
   assumes and as Chrome draws text: so on the GPU too a line's glyphs now sit
   on whole rows (Vello's outlines were placed at the exact fractional
   baseline), the same rows as the software painter's.
+- **Font identity.** The blob id names a face only while the file keeps one
+  blob. parley prunes each context's source cache on every layout it starts,
+  and a file no layout asked for in 128 builds left it and came back as a new
+  blob, so the atlas rasterised the face again in a new run (ui-zoo's sections
+  over and over: ~85 runs a round, `docs/internals/memory.md` "The glyph
+  atlas"). Every font context now shares one fontique source cache in shared
+  mode (`fonts::shared_source_cache`), which hands a file back as the blob it
+  already loaded while anything holds it, and each run holds its font's blob,
+  so the face keeps its id for as long as the atlas has masks for it.
 - **Transforms.** `atlas_scale` admits a transform with no rotation or skew and
   the same positive scale on both axes: the glyph is rasterised at `font_size ×
   scale` (so a HiDPI factor or a CSS `scale()` stays crisp) and its origin

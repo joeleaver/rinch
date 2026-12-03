@@ -1641,7 +1641,7 @@ every layered component colour. Pinned by `crates/rinch/tests/component_layers_2
 (layered paints like unlayered; a `button` rule outranks only the layered sheet;
 `Off` has no fill).
 
-**Generic font families are repaired on Android** (`crates/rinch-dom/src/fonts.rs`,
+**Generic font families are repaired on Android** (`crates/rinch-dom/src/fonts/repair.rs`,
 issue #322). fontique maps the `monospace` slot to the literal name `"monospace"`,
 which `/system/fonts` is not indexed under, so the slot is empty and `<code>`,
 `<pre>` and the whole default `font_family_monospace` stack render proportional.
@@ -2014,7 +2014,7 @@ An explicit claim (`AppFont::sans_serif`, `with_generics`) still prepends. The
 pins are in `crates/rinch/src/app/font_tests.rs` (bare no-system-fonts
 contexts, plus the desktop shape against the platform's map),
 `crates/rinch/tests/embed_fonts_2101_2102.rs`, `rinch-dom`'s
-`fonts::tests::data_fill` (the emoji fixture, and a symbol face cut from it)
+`fonts::repair::tests::data_fill` (the emoji fixture, and a symbol face cut from it)
 and, in Chrome, `embed_web_fonts_2102.rs` (in both CI wasm embed steps);
 their text fixtures are Inter with its `name` table and class rewritten
 (`crates/rinch/tests/support/font_variants.rs`).
@@ -2126,7 +2126,7 @@ platform's slot, so CI (DejaVu, no Times or Arial) is unchanged. A claim
 `FontDefaults` is per thread (`set_font_defaults`); `App::font_defaults` sets it
 on the UI thread before the first document, and an embedder calls
 `rinch::font::set_font_defaults` before building its context. The pins are
-`fonts::tests::finish_stack` and `fonts::tests::system_substitutes` (bare
+`fonts::stack::tests::finish_stack` and `fonts::substitute::tests::system_substitutes` (bare
 contexts with stand-ins registered under the real names and, for the
 substitutes, a stand-in for fontconfig's answers, so they are
 host-independent), `tests/fontconfig_metric_aliases_2336.rs` (fontconfig on a
