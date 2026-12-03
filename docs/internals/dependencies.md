@@ -1024,12 +1024,12 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`909eb3bf8ab37247a6ad79df816bd7a2f2f7502b`, branch `fix-2962`: fork PR joeleaver/parley-fork#17
-(item 22, rinch #2962, open against `rinch-patch`), on the current `rinch-patch`). `rinch-patch`
-has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item 10), #10
-(items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14 (items 16
-and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950) and #18 (item 21, rinch
-#2944) merged. All of them are commits on parley's
+(`3f0748fb598fc40ed09a7447f960c22f992e41f9`, branch `rinch-text-memory`: fork PR
+joeleaver/parley-fork#19 (item 23, open against `rinch-patch`), on the current `rinch-patch`).
+`rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
+10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
+(items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
+rinch #2962) and #18 (item 21, rinch #2944) merged. All of them are commits on parley's
 `v0.12.0` tag. Like the Taffy and Vello forks it is a dependency, not a `[patch]` entry. The git
 dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1501,6 +1501,41 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     and `crates/rinch-dom/tests/bidi_caret_and_selection/explicit_direction_paragraphs_2962_tests.rs` (Chrome 158: the
     reopened embedding, isolate and override, three paragraphs, an element closed between two
     breaks, an isolate in a `plaintext` block, and the text's own controls).
+
+23. **A layout keeps about half the bytes a character** (`3f0748fb`, `parley_engine/src/shape/`,
+    `parley/src/layout/`; fork PR joeleaver/parley-fork#19). Every IFC keeps its whole
+    `parley::Layout` so that a width change breaks its lines again without shaping, so what a
+    layout holds per character is held for every character on the page. The mem-probe's text
+    page (`examples/mem-probe`, 3000 paragraphs, ~1.3 million characters) measured it at
+    ~58 bytes a character, Parley holding 72.0 MiB of a 133.6 MiB heap (dhat, at the end);
+    with these changes it holds 36.0 MiB of 97.4 MiB, ~29 bytes a character. Who reads what: paint reads clusters,
+    glyphs, runs and styles; hit testing, carets and selection read clusters and the
+    `Character`s' byte offsets and grapheme starts; re-breaking reads clusters (their cached
+    first-character flags), and characters only for a cluster of several; nothing reads the
+    glyph array for a cluster that holds its glyph inline, which is nearly every cluster of
+    Latin text. So the per-character records all stay, made smaller, and the slack goes:
+    - **The glyph array was capacity.** `ShapedText::reserve` reserved a glyph per *byte* of
+      text (19.8 MiB of `Glyph` on the page, nearly all unused). It now reserves characters and
+      clusters by the character count and no glyphs, and the builder shrinks a layout's shaping
+      results to fit once built (`LayoutData::shrink_shaped_to_fit`).
+    - **`Character` is 8 bytes** (12): its whitespace class and grapheme start are bits of
+      `CharacterFlags`, now a `u16` (`Character::whitespace()`, `is_grapheme_start()`).
+    - **`ShapedCluster` is 16 bytes** (20): it stores where its characters start
+      (`chars_start()`). Clusters tile the characters in logical order, so a cluster's end is
+      the next one's start; `ShapedText::cluster_chars` / `ShapedSlice::cluster_chars` answer
+      the range.
+    - **A style's underline and strikethrough are boxed**: each held a whole brush, so a
+      `Style<peniko::Brush>` was three brushes big; rinch draws its own decorations and hands
+      parley none.
+    `Layout::heap_bytes` counts what a layout holds, capacity included. Pinned by the fork's
+    `per_character_records_are_compact` (the two sizes) and
+    `crates/rinch-dom/tests/text_and_fonts/parley_retained_bytes_tests.rs` (a paragraph's bytes a
+    character, and that it breaks the same after a narrower layout). What is left per
+    character is the two records, 24 bytes; going lower (a browser keeps about 10–16) means
+    taking `text_byte_start` and `style_index` out of `Character` (byte offsets from a
+    checkpoint every few dozen characters plus `len_utf8`, styles as runs) and a cluster's
+    `style_index` with them, which touches every reader in `atom.rs` and the line breaker: a
+    change of its own.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has
