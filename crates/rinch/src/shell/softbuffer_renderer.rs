@@ -100,7 +100,7 @@ impl SoftbufferRenderer {
     }
 
     /// Present the painter's frame `generation`, unless the surface already
-    /// shows it ([`ShownFrame`], #2698). Returns whether it presented.
+    /// shows it ([`ShownFrame`](presenter::ShownFrame), #2698). Returns whether it presented.
     pub(crate) fn present_frame(
         &mut self,
         pixels: &[u8],
@@ -119,7 +119,7 @@ impl SoftbufferRenderer {
             .present_pixels(pixels, width, height, Instant::now());
     }
 
-    /// Resize the surface to new dimensions ([`Presenter::resize`]). A
+    /// Resize the surface to new dimensions (`Presenter::resize`). A
     /// present at another size resizes it too. With no surface (after an
     /// idle trim), or a size far below the largest the surface has had (the
     /// shrink rule), the next present makes one at the size of its frame.
