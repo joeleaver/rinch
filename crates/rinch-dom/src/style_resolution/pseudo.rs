@@ -252,7 +252,7 @@ impl RinchDocument {
             let span_raw = span_id.0;
             // #542 (perf review): read before `pseudo_style` moves into the
             // node below — the cached filter check, same reasoning as the
-            // main cascade in `style_resolution/mod.rs`.
+            // main cascade in `style_resolution/taffy_sync/cascade.rs`.
             let filter_creates_stacking_context = pseudo_style.has_filter();
             self.tree.nodes[span_raw].computed_style = pseudo_style.into();
             self.tree.nodes[span_raw].is_pseudo_element = true;

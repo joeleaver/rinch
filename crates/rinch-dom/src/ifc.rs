@@ -10080,7 +10080,7 @@ impl RinchDocument {
     /// O(depth) per call, and called only for the two *kinds* of change that can
     /// dirty a measure without dirtying the IFC structure — a restyle that
     /// changed something, and `set_text_content` — which between them are five
-    /// call sites (`dom_impl/mod.rs` twice, `style_resolution/mod.rs`,
+    /// call sites (`dom_impl/mod.rs` twice, `style_resolution/taffy_sync/layout_effects.rs`,
     /// `dom_impl/content.rs`, `layout_engine.rs`). A *structural* mutation
     /// seeds a structural pass instead (`crate::ifc_scope`), which sizes what
     /// it placed and calls this itself for every container it set up (the

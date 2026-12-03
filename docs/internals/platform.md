@@ -1630,7 +1630,7 @@ the components in `@layer rinch-components` after a `@layer rinch-theme,
 rinch-components;` statement, `Off` returns the theme plus
 `styles::generate_chrome_styles` (menu bar, borderless window, context menu:
 the shell reserves `MENU_BAR_HEIGHT` from the bar's rules). The bare-focus scan
-(`rules_have_bare_focus`, `style_resolution/mod.rs`) recurses into every rule
+(`rules_have_bare_focus`, `style_resolution/author_sheets.rs`) recurses into every rule
 with children (`CssRule::children`), so the theme's `:focus-visible` ring
 inside `@layer rinch-theme` still makes nodes focus-sensitive; it used to look
 only inside `@media` and `@supports`, and under `Layered` no ring painted. Stylo 0.22's servo

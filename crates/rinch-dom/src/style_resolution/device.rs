@@ -1,0 +1,382 @@
+//! The device the document is styled for: the viewport, the device pixel
+//! ratio, and the fonts its text resolves to. A change to any of them
+//! restyles what reads it.
+
+use crate::RinchDocument;
+use crate::node::RawNodeId;
+use crate::node::{DirtyFlags, NodeKind};
+
+impl RinchDocument {
+    /// Set viewport dimensions for resolving vh/vw CSS units.
+    /// This also updates the Stylo Device so that vh/vw units resolve correctly.
+    pub fn set_viewport(&mut self, width: f32, height: f32) {
+        self.set_stylist_viewport(width, height);
+    }
+
+    /// Set viewport dimensions for the Stylo Device.
+    /// Call this when the window is resized to update media queries and viewport units.
+    ///
+    /// Marks every stylesheet origin dirty, so the next flush rebuilds the
+    /// cascade data whatever changed; it does **not** invalidate any element.
+    /// `resolve_layout`'s own viewport handling goes through
+    /// `Self::restyle_for_viewport_change` instead, which asks Stylo what the
+    /// new size actually changes.
+    pub fn set_stylist_viewport(&mut self, width: f32, height: f32) {
+        use style::stylesheets::Origin;
+
+        self.install_device(width, height);
+
+        // Mark all stylesheet origins as dirty to force style recomputation with new viewport
+        self.stylist
+            .force_stylesheet_origins_dirty(Origin::UserAgent.into());
+        self.stylist
+            .force_stylesheet_origins_dirty(Origin::Author.into());
+    }
+
+    /// Replace the Stylo `Device` with one for a `width` x `height` viewport,
+    /// and answer the stylesheet origins whose **media-query results** differ
+    /// under it (`Stylist::set_device`, which asks
+    /// `media_features_change_changed_style`).
+    ///
+    /// Everything else the Device carries is rebuilt from `device_params`, so
+    /// a resize cannot silently reset the root font-size (#279) or the device
+    /// pixel ratio (#211) back to their defaults.
+    ///
+    /// Before the old Device goes, whether it resolved a viewport unit is
+    /// folded into `viewport_units_used`: Stylo's own flag lives on the Device
+    /// and starts `false` on every new one, while a style computed under an
+    /// older Device can still be cached and still hold a `vw` resolved against
+    /// it.
+    fn install_device(&mut self, width: f32, height: f32) -> style::stylesheets::OriginSet {
+        use style::shared_lock::StylesheetGuards;
+
+        self.viewport_units_used |= self.stylist.device().used_viewport_size();
+        self.tree.viewport = crate::layout::Viewport { width, height };
+        let device = crate::dom_impl::build_device(width, height, &self.device_params);
+        let guard = self.tree.guard.read();
+        let guards = StylesheetGuards::same(&guard);
+        self.stylist.set_device(device, &guards)
+    }
+
+    /// Restyle for a viewport resize: only what the new size can change.
+    ///
+    /// A viewport size reaches a computed style through exactly two doors, and
+    /// Stylo tracks both:
+    ///
+    /// - **A media query** (`@media (min-width: …)`, `orientation`,
+    ///   `aspect-ratio`, …). `Stylist::set_device` compares every sheet's
+    ///   media-query results under the new Device against the ones its cascade
+    ///   data was built with. An origin whose results flipped is rebuilt and
+    ///   the whole document restyled, as before — a rule appearing or
+    ///   disappearing can reach any element.
+    /// - **A viewport unit** (`vw`, `vh`, `vmin`, `vmax`, …). Stylo sets
+    ///   `USES_VIEWPORT_UNITS` on a style that resolved one, which the cascade
+    ///   copies onto [`Node::uses_viewport_units`](crate::node::Node). Those
+    ///   elements are restyled, with their subtrees, since a `font-size: 2vw`
+    ///   reaches every descendant through inheritance.
+    ///
+    /// Nothing else in a computed style depends on the viewport: a percentage
+    /// is resolved by layout, not by the cascade, and so is a `position: fixed`
+    /// box's viewport-sized containing block (`out_of_flow`). Layout is always
+    /// re-run — the viewport is the root's available space.
+    ///
+    /// Before this, every resize (one per `Resized` event during a live window
+    /// drag) rebuilt every origin's cascade data and re-cascaded every element.
+    ///
+    /// Container queries are not covered because rinch does not implement them
+    /// (`query_container_size` answers nothing), so no style can depend on a
+    /// container's size.
+    pub(crate) fn restyle_for_viewport_change(&mut self, width: f32, height: f32) {
+        let affected = self.install_device(width, height);
+        if !affected.is_empty() {
+            // A media flip can reorder the cascade layers with no sheet
+            // change; this restyle covers the flip itself, and the next sheet
+            // change compares against the order it left (review of #2699).
+            self.refresh_author_layer_order();
+            self.stylist.force_stylesheet_origins_dirty(affected);
+            self.tree
+                .note_full_restyle(crate::perf::FullRestyleReason::Viewport);
+            for (node_id, _) in self.tree.nodes.iter() {
+                self.tree.nodes[node_id].stylo_element_data.clear();
+            }
+            self.tree.style_roots.clear(); // Force full tree walk
+            crate::node::invalidate_sibling_marks();
+            self.tree.full_style_walk = true;
+            self.tree.styles_dirty = true;
+        } else if self.viewport_units_used {
+            let users: Vec<RawNodeId> = self
+                .tree
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.uses_viewport_units.get())
+                .map(|(id, _)| id)
+                .collect();
+            for id in users {
+                self.tree
+                    .perf
+                    .bump(crate::perf::Counter::ViewportUnitRestyles);
+                self.invalidate_subtree_styles(id);
+            }
+        }
+        // A `position: fixed` box, and an `absolute` one whose containing block
+        // is the initial one, has the viewport's size baked into its Taffy
+        // style (`out_of_flow::apply_out_of_flow_size_overrides`), so its style
+        // is re-synced — the cascade itself has nothing to redo for it.
+        let out_of_flow: Vec<RawNodeId> = self
+            .tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| {
+                matches!(
+                    n.computed_style.position,
+                    crate::computed_style::PositionValue::Fixed
+                        | crate::computed_style::PositionValue::Absolute
+                )
+            })
+            .map(|(id, _)| id)
+            .collect();
+        if !out_of_flow.is_empty() {
+            self.tree.style_dirty_nodes.extend(out_of_flow);
+            self.tree.styles_dirty = true;
+        }
+        // The viewport IS the root's available space. A size change must
+        // force a Taffy recompute even when no node's Taffy *style* changed
+        // (e.g. an all-`auto`/fixed tree): otherwise auto-sized content stays
+        // laid out at the previous viewport width. Without this, the early
+        // `if !layout_dirty { return }` in `resolve_layout` strands the tree at
+        // its old size — visible as prose that keeps a narrow first-layout
+        // width (often min-content) after the window grows.
+        self.tree.layout_dirty = true;
+    }
+
+    /// Fonts were registered: a stack's first available font may be another
+    /// face now, so the `ex`/`ch`/`cap`/`ic` metrics measured so far are
+    /// dropped (#2422, `crate::font_metrics`), and every element whose style
+    /// Stylo flagged as resolved against font metrics — its own font's, or its
+    /// parent's for a `font-size` in those units — is restyled with its
+    /// subtree (which inherits a `font-size: 2ex` as pixels). A generated box
+    /// is restyled through its element, whose pseudo pass cascades it. Nothing
+    /// to do when no metrics were measured, which is every document that uses
+    /// none of these units.
+    fn restyle_font_metric_users(&mut self) {
+        use style::computed_value_flags::ComputedValueFlags as Flags;
+        if !self.device_params.font_metrics.clear() {
+            return;
+        }
+        let depends =
+            Flags::DEPENDS_ON_SELF_FONT_METRICS | Flags::DEPENDS_ON_INHERITED_FONT_METRICS;
+        let users: Vec<RawNodeId> = self
+            .tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| {
+                n.stylo_element_data.borrow().is_some_and(|data| {
+                    data.styles
+                        .get_primary()
+                        .is_some_and(|style| style.flags.intersects(depends))
+                })
+            })
+            .filter_map(|(id, n)| {
+                if n.is_generated_box() {
+                    n.parent
+                } else {
+                    Some(id)
+                }
+            })
+            .collect();
+        for id in users {
+            self.invalidate_subtree_styles(id);
+        }
+    }
+
+    /// Drop the cached style of `node_id` and of its whole subtree, and record
+    /// `node_id` as a style root, so the next `resolve_styles` re-cascades all
+    /// of it.
+    pub(crate) fn invalidate_subtree_styles(&mut self, node_id: RawNodeId) {
+        if !self.tree.contains(node_id) {
+            return;
+        }
+        self.tree.nodes[node_id].stylo_element_data.clear();
+        self.tree.style_roots.push(node_id);
+        self.tree.styles_dirty = true;
+        self.push_dirty_flags(node_id, DirtyFlags::STYLE | DirtyFlags::PAINT);
+        self.invalidate_descendant_styles(node_id);
+    }
+
+    /// Set the device pixel ratio (DPI scale factor) for the Stylo Device
+    /// (issue #211).
+    ///
+    /// This drives the `resolution` media features (`@media (min-resolution:
+    /// 2dppx)`), `image-set()` candidate selection, and border-width
+    /// device-pixel snapping. It does **not** change layout geometry — 1 CSS
+    /// px remains 1 layout unit. The value survives viewport-driven `Device`
+    /// rebuilds.
+    ///
+    /// Every cached style is invalidated, since any rule gated on a
+    /// resolution media query may now match differently.
+    pub fn set_device_pixel_ratio(&mut self, dpr: f32) {
+        if !dpr.is_finite() || dpr <= 0.0 || dpr == self.device_params.device_pixel_ratio {
+            return;
+        }
+        self.device_params.device_pixel_ratio = dpr;
+        // Scroll offsets snap to this grid (#1543); one already written stays
+        // where it is until the next scroll moves it.
+        self.tree.device_scale = dpr as f64;
+
+        // Rebuild the Device from the updated params (this also forces all
+        // stylesheet origins dirty, which media-feature changes require).
+        let viewport = self.tree.viewport;
+        self.set_stylist_viewport(viewport.width, viewport.height);
+        // A `resolution` media flip can reorder the cascade layers; the full
+        // restyle below covers it, and the saved order follows (#2694).
+        self.refresh_author_layer_order();
+
+        // Invalidate all cached styles and force a full re-resolve +
+        // relayout, mirroring resolve_layout's viewport-change branch.
+        self.tree
+            .note_full_restyle(crate::perf::FullRestyleReason::Dpr);
+        for (node_id, _) in self.tree.nodes.iter() {
+            self.tree.nodes[node_id].stylo_element_data.clear();
+        }
+        self.tree.style_roots.clear();
+        crate::node::invalidate_sibling_marks();
+        self.tree.full_style_walk = true;
+        self.tree.styles_dirty = true;
+        self.tree.layout_dirty = true;
+    }
+
+    /// Tell the document that faces were registered on its `font_cx` after it
+    /// was laid out (#1177, widened by #1297). A text control is sized from
+    /// its primary font's metrics, cached on the node against its font
+    /// properties; this moves the document's font generation, which every
+    /// cached entry is keyed on, and re-sizes every `<input>` / `<textarea>`
+    /// now, so a control sized in a fallback face is sized in the new face at
+    /// the next layout.
+    ///
+    /// **General text pays the same bill (#1297).** `App::fonts`/the `fonts`
+    /// builder exist precisely so a bundled face is registered *before* the
+    /// first layout (see CLAUDE.md "App-bundled fonts"); this is the late
+    /// path, for a face that arrives afterwards — `RinchApp::register_font_data`
+    /// (the wasm/embed front door) and any late `register_app_font` call. A
+    /// font registration changes no *computed style* — `font-family` is the
+    /// same string before and after, only what it resolves to changed — so
+    /// the cascade's own staleness gate (`ComputedStyle::same_text_layout_inputs`,
+    /// read by `apply_stylo_styles_to_taffy`) never fires for it, unlike a
+    /// theme restyle, which gets there by re-cascading everything.
+    ///
+    /// Nothing about the tree's *structure* moved, so this does not ask for
+    /// a whole-document structural pass (`request_full_ifc`) the way a theme
+    /// restyle does — that would re-derive every root's display/position for
+    /// no reason. It instead drops exactly what a font change can touch:
+    /// every registered IFC root's `text_layout` and measure-cache entry
+    /// (`invalidate_ifc_root`, regardless of whether its content signature
+    /// moved — the signature doesn't encode typography), every registered
+    /// atomic inline queued for the ordinary `remeasure_dirty_atomic_inlines`
+    /// pass (`mark_atomic_inline_dirty`, which also clears a `fit-content`/
+    /// `stretch` box's `keyword_inline_cb_width` entry as a side effect of
+    /// the next re-measure having no containing-block width yet —
+    /// #691/#1281's own "no longer stands" branch), and every flex/grid text
+    /// leaf's Taffy node marked dirty directly, since nothing else
+    /// invalidates `NodeContext::Text`'s cached size when only font
+    /// *resolution* changed.
+    pub fn note_fonts_registered(&mut self) {
+        self.tree.font_generation += 1;
+        // Lines evicted from now on are frozen with these fonts. Every IFC
+        // root is invalidated below, which drops its lines resident or
+        // evicted, so none shaped with the old fonts is frozen with the new
+        // ones or restored with the old.
+        self.tree.text_residency.note_fonts_changed();
+        // Text kept in a filter's raster or a backdrop was shaped with the old
+        // fonts (#2719): drop every kept raster.
+        crate::paint::raster_cache::clear_all(&self.tree);
+        self.restyle_font_metric_users();
+        // An image's alt text placeholder is shaped once (#2309), keyed by the
+        // font generation: shape it again with the new fonts.
+        let images: Vec<RawNodeId> = self
+            .tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.tag() == Some("img"))
+            .map(|(id, _)| id)
+            .collect();
+        for node_id in images {
+            self.sync_img_placeholder(node_id);
+        }
+        let controls: Vec<RawNodeId> = self
+            .tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| crate::form_control::is_value_control(n))
+            .map(|(id, _)| id)
+            .collect();
+        for node_id in controls {
+            if crate::form_control::sync_form_control_measure(
+                &mut self.tree,
+                &mut self.font_cx,
+                &mut self.layout_cx,
+                node_id,
+            ) {
+                self.tree.layout_dirty = true;
+                self.mark_atomic_inline_dirty(node_id);
+                // A host that resolves only when a node is dirty (the desktop
+                // shell's short-circuit) must see this one.
+                self.tree.push_dirty(node_id);
+            }
+        }
+
+        // Every IFC root (a paragraph, a heading, a split span's run box, an
+        // anonymous block box around text beside a block sibling) keeps its
+        // `text_layout` and cached measure sizes until something drops them;
+        // force that regardless of whether its content signature moved.
+        let ifc_roots: Vec<RawNodeId> = self.tree.ifc_root_registry.iter().copied().collect();
+        for root_id in ifc_roots {
+            self.invalidate_ifc_root(root_id);
+        }
+
+        // Atomic inlines (`inline-block`/`-flex`/`-grid`) are detached from
+        // their parent's Taffy child list, so the ordinary root compute
+        // never reaches them (#661, #784). `mark_atomic_inline_dirty` queues
+        // each into `dirty_atomic_inlines`, which whichever structural branch
+        // the next layout takes (full, scoped, or neither) drains through
+        // `remeasure_dirty_atomic_inlines` — the same path a `set_text_content`
+        // or restyle already relies on.
+        let atomic_inlines: Vec<RawNodeId> =
+            self.tree.atomic_inline_registry.iter().copied().collect();
+        for id in atomic_inlines {
+            self.mark_atomic_inline_dirty(id);
+        }
+
+        // A text node measured directly through `NodeContext::Text` (a flex
+        // or grid item, including the interior of an `inline-flex`/
+        // `inline-grid`) has no `ifc_root` and so is missed by the loop
+        // above. `sync_text_contexts`/`sync_dirty_text_contexts` only refresh
+        // that context's *fields* (unchanged here — the font-family string
+        // did not move); neither invalidates Taffy's cached size, so the
+        // leaf's own Taffy node needs marking directly.
+        let text_leaves: Vec<taffy::NodeId> = self
+            .tree
+            .nodes
+            .iter()
+            .filter_map(|(_, n)| match n.kind {
+                NodeKind::Text(_) => n.taffy_id,
+                _ => None,
+            })
+            .collect();
+        for taffy_id in text_leaves {
+            let _ = self.tree.taffy.mark_dirty(taffy_id);
+        }
+
+        self.tree.layout_dirty = true;
+
+        // Everything above is owed to the *next* layout, but a font
+        // registration pushes no node (#2749): a host that runs a frame only
+        // when a node is dirty (the desktop shell's short-circuit and
+        // `App::has_dirty_nodes`, both reading `dirty_nodes`) never ran that
+        // layout, and text already on screen kept the old face until
+        // something else repainted it. Naming the root dirty runs the frame;
+        // the layout it runs re-shapes every IFC root and text leaf dropped
+        // above, and those name their own damage.
+        let root = self.tree.root_id;
+        self.tree.dirty_nodes.insert(root);
+    }
+}

@@ -495,7 +495,7 @@ fn an_inline_block_with_mixed_content_stacks_like_a_block_container() {
 ///
 /// rinch used to lose the distinction **before any of the four sites could see
 /// it**: `DisplayValue::InlineFlex` mapped to `DisplayMode::Flex`
-/// (`style_resolution/mod.rs`), which is the same value plain `display: flex`
+/// (`style_resolution/taffy_sync/layout_effects.rs`), which is the same value plain `display: flex`
 /// gets, so `is_inline()` answered `false` and `inline_flow_role()` answered
 /// `InFlowBlock`. The box therefore *ended the inline run* it should have
 /// joined: `before` and `after` landed in two anonymous boxes on two different

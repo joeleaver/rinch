@@ -79,8 +79,8 @@ impl ComputedStyle {
     /// as a real regression (CI Perf: `shell::pointer_move_warm.warm_x50`
     /// +11.95%, `pointer_move_cold.cold` +9.76%, `hover_frame.partial_repaint`
     /// +3.56%, when it compared four filter scalars). Call this once, at the
-    /// point a node's `ComputedStyle` is finalized (`style_resolution/mod.rs`'s
-    /// `apply_stylo_styles_to_taffy`, and the pseudo-element cascade in
+    /// point a node's `ComputedStyle` is finalized (`style_resolution/taffy_sync/cascade.rs`'s
+    /// `cascaded_style`, and the pseudo-element cascade in
     /// `style_resolution/pseudo.rs`), and cache the answer in
     /// `Node::filter_creates_stacking_context`; nothing else should call this
     /// per-frame.
