@@ -145,7 +145,7 @@ impl Node {
     /// reason: an element whose [`DisplayMode`] is `Inline`, flowed, split or
     /// unmarked alike. A replaced element or form control at `display: inline`
     /// needs no carve-out: its `display_mode` is `InlineBlock` (#1089,
-    /// [`is_atomic_at_display_inline`]), so a transform applies to it, as in
+    /// [`is_atomic_at_display_inline`](super::is_atomic_at_display_inline)), so a transform applies to it, as in
     /// Chrome.
     ///
     /// `display: contents` is **not** decided here: the two predicates below
@@ -390,7 +390,7 @@ impl Node {
     /// keeps `out_of_flow_kind`, `contributes_to_scrollable_overflow`,
     /// `stacking::Collector`'s `cb_depth`, `layer_bounds`' `clipper_below_cb`,
     /// the damage clip chain (`paint::clip_chain_bounds`, through
-    /// [`PaintedState::contains_abs`]) and the cascade's containing-block
+    /// [`PaintedState::contains_abs`](super::PaintedState::contains_abs)) and the cascade's containing-block
     /// re-sync in agreement — each spells its own `match` on `position` but all
     /// of them ask this for the containing-block half. A caller that spells the
     /// rule itself goes out of step with paint: the damage clip chain did until

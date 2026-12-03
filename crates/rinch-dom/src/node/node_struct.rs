@@ -126,7 +126,7 @@ pub struct Node {
     /// Dirty flags for incremental updates.
     pub dirty: DirtyFlags,
     /// Scroll offset (x, y), on the device pixel grid once
-    /// [`NodeTree::mark_scrolled`] has seen it (#1543).
+    /// [`NodeTree::mark_scrolled`](super::NodeTree::mark_scrolled) has seen it (#1543).
     pub scroll_offset: (f64, f64),
     /// The part of the last wheel scroll that fell below the device pixel
     /// grid (x, y), under one device pixel. The wheel adds it back before
@@ -172,7 +172,7 @@ pub struct Node {
     ///
     /// Not "the previous layout pass's box". Layout never writes this field;
     /// it changes `layout` and pushes the node to `paint_dirty_nodes`, and
-    /// [`NodeTree::consume_paint_dirty`] — run by the paint that consumes the
+    /// [`NodeTree::consume_paint_dirty`](super::NodeTree::consume_paint_dirty) — run by the paint that consumes the
     /// region — brings it level with `layout`. So any number of layout passes
     /// between two paints is safe. It used to be overwritten by every pass,
     /// which lost the painted rect whenever a frame resolved twice (the
@@ -187,7 +187,7 @@ pub struct Node {
     /// The rest of what this node was last painted *with*, beside
     /// `prev_layout`: its own ink reach and its own transform. `None` until a
     /// paint consumes the node, and again once a removal has recorded its old
-    /// rect. Written only by [`NodeTree::consume_paint_dirty`].
+    /// rect. Written only by [`NodeTree::consume_paint_dirty`](super::NodeTree::consume_paint_dirty).
     ///
     /// Everything here is **parent-relative**, like `prev_layout`, so the
     /// absolute rect a node was painted in is the sum of these up its box-tree
@@ -366,7 +366,7 @@ pub struct Node {
     /// out-of-flow box**, when that is not its DOM parent (#591).
     ///
     /// `Some(host)` exactly when this node is an out-of-flow box
-    /// ([`InlineFlowRole::OutOfFlow`]) and at least one non-atomic
+    /// ([`InlineFlowRole::OutOfFlow`](super::InlineFlowRole::OutOfFlow)) and at least one non-atomic
     /// `display: inline` element stands between it and `host` — the nearest
     /// ancestor that is neither such an inline element nor a `display:
     /// contents` wrapper. Such an inline is detached into its IFC whole, so a
@@ -411,7 +411,7 @@ pub struct Node {
     /// and for every fixed descendant of a box that starts or stops being
     /// such a containing block.
     pub(crate) fixed_contained: bool,
-    /// Whether this node is in [`NodeTree::ancestor_absolutes`]: the set's
+    /// Whether this node is in [`NodeTree::ancestor_absolutes`](super::NodeTree::ancestor_absolutes): the set's
     /// membership test without the lookup, for the two places that ask it of
     /// every absolute box (a style site, the layout read-back).
     pub(crate) abs_ancestor_recorded: bool,
@@ -420,7 +420,7 @@ pub struct Node {
     /// (`OutOfFlowKind::AncestorAbsolute`) — so that a box which stops
     /// resolving against an ancestor with no restyle of its own (a box
     /// between them became `display: contents`) can be put back. Only ever
-    /// set on a node in [`NodeTree::ancestor_absolutes`].
+    /// set on a node in [`NodeTree::ancestor_absolutes`](super::NodeTree::ancestor_absolutes).
     pub(crate) abs_ancestor_baked: bool,
     /// Where this absolute box's **static position** lies on the inline
     /// axis of its containing block, as the last layout found it — start,

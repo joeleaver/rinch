@@ -1,7 +1,7 @@
 //! The sizes cached per inline formatting context root between layouts
 //! ([`IfcRootMeasures`], [`IfcMeasure`]) and the baselines of each line.
 
-/// One IFC root's entry in [`NodeTree::ifc_measure_cache`].
+/// One IFC root's entry in [`NodeTree::ifc_measure_cache`](super::NodeTree::ifc_measure_cache).
 ///
 /// A root's measure is built (`RinchDocument::build_inline_layout`) from its
 /// members — which nodes, in what order, their text, their `display` and
@@ -33,7 +33,7 @@ pub struct IfcRootMeasures {
 
 /// One measure's line baselines, `(content width, content height, first,
 /// last)`, the baselines from the content-box top
-/// ([`NodeTree::atomic_line_baselines`], #663).
+/// ([`NodeTree::atomic_line_baselines`](super::NodeTree::atomic_line_baselines), #663).
 pub(crate) type LineBaselines = (f32, f32, Option<f32>, Option<f32>);
 
 /// What an IFC root's measure answered under one available width: the content

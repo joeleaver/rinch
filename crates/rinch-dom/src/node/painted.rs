@@ -39,7 +39,7 @@ pub struct PaintedState {
     pub order: crate::stacking::PaintOrderKey,
     /// Its unrounded Taffy rect `[x, y, width, height]` when painted
     /// (`unrounded_rect`; `None` for a box with no Taffy node), written by
-    /// [`NodeTree::consume_paint_dirty`]. A scroller's range is measured from
+    /// [`NodeTree::consume_paint_dirty`](super::NodeTree::consume_paint_dirty). A scroller's range is measured from
     /// it (#2116), so a change that leaves the rounded `layout` alone can
     /// still move a bar: `paint::bar_watch_scrollers` compares it.
     pub unrounded: Option<[f32; 4]>,
@@ -113,7 +113,7 @@ impl PaintedState {
 
     /// [`Self::of`], with the ink an IFC root's text casts through its
     /// inline elements' own `text-shadow`s (#1048) — `get` looks them up —
-    /// when `members` ([`NodeTree::inline_text_shadows`]).
+    /// when `members` ([`NodeTree::inline_text_shadows`](super::NodeTree::inline_text_shadows)).
     pub fn of_in<'a>(
         node: &'a Node,
         members: bool,
@@ -155,7 +155,7 @@ impl PaintedState {
     }
 }
 
-/// [`NodeTree::snap_scroll_offset`] with the scale passed in.
+/// [`NodeTree::snap_scroll_offset`](super::NodeTree::snap_scroll_offset) with the scale passed in.
 ///
 /// Rounds the magnitude down to the grid — a positive offset floors, a
 /// negative one (an rtl container's `scrollLeft`, #2546) ceils — with a

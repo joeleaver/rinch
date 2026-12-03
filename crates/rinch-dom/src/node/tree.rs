@@ -85,7 +85,7 @@ pub struct NodeTree {
     /// removed one, or one whose filter went away, stays in the list;
     /// readers skip it.
     pub backdrop_nodes: Vec<RawNodeId>,
-    /// The nodes holding a [`Node::raster_cache`] entry, each once: what
+    /// The nodes holding a [`Node::raster_cache`](super::Node::raster_cache) entry, each once: what
     /// `paint::raster_cache` looks at, so a tree with no cached raster
     /// pays nothing for it.
     pub(crate) raster_cached: std::cell::RefCell<Vec<RawNodeId>>,
@@ -281,7 +281,7 @@ pub struct NodeTree {
     /// are built; rebuilt by every layout read-back, and empty in a document
     /// with no such box.
     pub(crate) abs_static_fits: Vec<(RawNodeId, Option<crate::out_of_flow::OutOfFlowKind>)>,
-    /// The nodes carrying [`Node::on_abs_chain`], so the next read-back can
+    /// The nodes carrying [`Node::on_abs_chain`](super::Node::on_abs_chain), so the next read-back can
     /// clear them without walking the slab.
     pub(crate) abs_chain_marked: Vec<RawNodeId>,
     /// The layout read-back found an absolute box whose kind is not the one
@@ -407,11 +407,11 @@ pub struct NodeTree {
     /// `DomFocus::text_selection_range` answers for an unfocused control as
     /// a browser does (issue #1678). Dropped with the node.
     pub text_selections: HashMap<RawNodeId, (usize, usize, rinch_core::dom::SelectionDirection)>,
-    /// How many live nodes have [`Node::style_isolated`] set (#2357). While
+    /// How many live nodes have [`Node::style_isolated`](super::Node::style_isolated) set (#2357). While
     /// it is `0`, `TElement::matches_user_and_content_rules` answers `true`
     /// without reading the element, so a document with no isolated subtree
     /// (an app with no `HtmlView`) pays only the walk's one parent read per
-    /// visited element, which keeps [`Node::under_isolated`] current. Raised by `isolate_styles`, lowered by
+    /// visited element, which keeps [`Node::under_isolated`](super::Node::under_isolated) current. Raised by `isolate_styles`, lowered by
     /// [`Self::remove_subtree`] when it frees such a node.
     pub isolated_nodes: usize,
     /// Shared lock for Stylo CSS engine.
@@ -422,14 +422,14 @@ pub struct NodeTree {
     /// layout and cached measures (#964, `ifc::RetiredAnonBoxes`).
     pub anonymous_block_boxes: Vec<RawNodeId>,
     /// The `display: inline` elements the last IFC pass **split** around
-    /// block-level content (#513) — [`Node::is_split_inline`].
+    /// block-level content (#513) — [`Node::is_split_inline`](super::Node::is_split_inline).
     ///
     /// Recreated from scratch each `ifc_dirty` pass, exactly like
     /// [`Self::anonymous_block_boxes`] and [`Self::ifc_measure_leaves`], and for
     /// exactly their reason: splitting takes the element's boxes out of its own
     /// Taffy child list and puts them in its block container's, and **nothing
     /// else would put them back** when the element stops being split. That is
-    /// [`Node::contents_spliced`]'s shape one pass along (#520) and
+    /// [`Node::contents_spliced`](super::Node::contents_spliced)'s shape one pass along (#520) and
     /// `reattach_departed_ifc_children`'s one arm over (#597): a departure the
     /// tree records so a later pass can undo it.
     ///

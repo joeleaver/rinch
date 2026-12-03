@@ -27,7 +27,7 @@ pub(crate) fn display_contents_taffy_style() -> taffy::Style {
 /// says. The **one** copy: the cascade's sync and both tick re-syncs call it.
 ///
 /// `<html>` is a fixed flex column the size of the viewport (its Taffy style
-/// is set once, in [`NodeTree::new`], and never rebuilt from its computed
+/// is set once, in [`NodeTree::new`](super::NodeTree::new), and never rebuilt from its computed
 /// style) and `<body>` is the only child rinch gives it. So `<body>` grows to
 /// fill the viewport (`flex-grow` is at least 1) and is as wide as it
 /// (`width: 100%` of its border box, [`body_fills_with_its_border_box`]).

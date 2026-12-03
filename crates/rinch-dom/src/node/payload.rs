@@ -274,7 +274,7 @@ pub struct TextMeasure {
 /// it, and `auto` margins sharing what two insets leave (#1980, #2002).
 /// A fixed box whose containing block is a transformed (or paint-contained)
 /// ancestor is no exception: it is placed parent-relative, as an absolute box
-/// resolved against that ancestor (#1372, [`Node::box_position`]).
+/// resolved against that ancestor (#1372, [`Node::box_position`](super::Node::box_position)).
 /// Every consumer — paint, hit testing,
 /// `compute_absolute_position` — accumulates this field up the parent chain,
 /// so only Taffy (or that fixed override) may write it (#236).

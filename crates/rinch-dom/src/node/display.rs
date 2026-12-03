@@ -77,7 +77,7 @@ impl DisplayMode {
     /// formatting context lays out, rather than a box its container's block
     /// formatting context does.
     ///
-    /// The one authority for that question. [`Node::is_inline`] answers it for
+    /// The one authority for that question. [`Node::is_inline`](super::Node::is_inline) answers it for
     /// a node (adding the text/comment cases), and `apply_to_taffy` compares it
     /// across a restyle to decide whether the IFC pass has to run again — a
     /// crossing the Taffy style cannot be asked about, because
@@ -183,7 +183,7 @@ impl DisplayMode {
 
 /// How a box participates in its parent's inline formatting context.
 ///
-/// Returned by [`Node::inline_flow_role`], the one classifier every IFC
+/// Returned by [`Node::inline_flow_role`](super::Node::inline_flow_role), the one classifier every IFC
 /// decision consumes (#366) — see its doc for the precedence contract.
 ///
 /// Whether a [`InlineFlowRole::Contents`] wrapper is *transparent* to the

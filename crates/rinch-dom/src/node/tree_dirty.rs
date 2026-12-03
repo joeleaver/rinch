@@ -126,7 +126,7 @@ impl NodeTree {
     /// element has had a `text-shadow` or stroke of its own
     /// ([`Self::inline_text_shadows`]) or an outline
     /// ([`Self::inline_outlines`], #2973). The `members` flag of
-    /// `paint::ink_outsets_in` and [`PaintedState::of_in`].
+    /// `paint::ink_outsets_in` and [`PaintedState::of_in`](super::PaintedState::of_in).
     pub fn walks_inline_members(&self) -> bool {
         self.inline_text_shadows || self.inline_outlines
     }
@@ -167,7 +167,7 @@ impl NodeTree {
 
     /// Drop the sizes cached for IFC root `root`, as
     /// [`Self::forget_ifc_measures`] does, **and mark its content signature
-    /// stale** ([`IfcRootMeasures::stale`]): for a root an atomic inline in
+    /// stale** ([`IfcRootMeasures::stale`](super::IfcRootMeasures::stale)): for a root an atomic inline in
     /// which changed size outside a structural pass. The signature hashes that
     /// size, so it no longer describes what the root is measured from next;
     /// the next structural pass that signs the root treats it as changed

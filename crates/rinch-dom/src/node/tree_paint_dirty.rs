@@ -8,7 +8,7 @@ use super::{NodeTree, PaintedState, RawNodeId, unrounded_rect};
 impl NodeTree {
     /// The paint that consumed `paint_dirty_nodes` has run: forget them, and
     /// record that each one's pixels are now at its current box
-    /// (`prev_layout = layout`, see [`Node::prev_layout`]).
+    /// (`prev_layout = layout`, see [`Node::prev_layout`](super::Node::prev_layout)).
     ///
     /// Every paint that drains the dirty lists must call this — the software
     /// dirty-region frame, a full software repaint and a GPU scene build alike
@@ -21,7 +21,7 @@ impl NodeTree {
     /// behind.
     ///
     /// It also snapshots what each one was painted *with* into
-    /// [`Node::painted`] — own ink reach and own transform — which is O(1) per
+    /// [`Node::painted`](super::Node::painted) — own ink reach and own transform — which is O(1) per
     /// node: nothing here walks a subtree.
     pub fn consume_paint_dirty(&mut self) {
         // The kept filter and backdrop rasters these changes made stale,
