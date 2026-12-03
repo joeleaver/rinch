@@ -1,0 +1,163 @@
+//! How far an inline formatting context moves its text and element boxes:
+//! relative-position offsets and `vertical-align` shifts, by byte offset.
+
+use super::{InlineLayout, InlineVerticalAlignSpan, Node, RawNodeId};
+
+impl InlineLayout {
+    /// The `vertical-align` shift an inline element's own box is drawn at —
+    /// its background, border and edge boxes: the shift of the nearest
+    /// element from `owner` up whose `vertical-align` moved it (#1817). Its
+    /// text moves by the same amount ([`Self::vertical_align_shift_at`]),
+    /// unless something inside it is shifted again. `get` looks a node up.
+    pub(crate) fn element_shift<'a>(
+        &self,
+        owner: RawNodeId,
+        get: impl Fn(RawNodeId) -> Option<&'a Node>,
+    ) -> f32 {
+        if self.vertical_align_spans.is_empty() {
+            return 0.0;
+        }
+        let mut cur = Some(owner);
+        // Inline nesting is shallow; the bound only guards a cycle.
+        for _ in 0..64 {
+            let Some(id) = cur else { break };
+            if let Some(s) = self.vertical_align_spans.iter().find(|s| s.owner == id) {
+                return self.span_shift(s, s.start);
+            }
+            cur = get(id).and_then(|n| n.parent);
+        }
+        0.0
+    }
+
+    /// The `position: relative` offset (#1425, #2346) an inline element's own
+    /// box is drawn at — its background, border and edge boxes, and the
+    /// atomic inlines it holds: the sum of the offsets of `owner` and every
+    /// relatively positioned inline element around it in this IFC. `(0, 0)`
+    /// when nothing is relatively positioned. `get` looks a node up.
+    pub(crate) fn element_relative_offset<'a>(
+        &self,
+        owner: RawNodeId,
+        get: impl Fn(RawNodeId) -> Option<&'a Node>,
+    ) -> (f32, f32) {
+        let mut sum = (0.0, 0.0);
+        if self.relative_spans.is_empty() {
+            return sum;
+        }
+        let mut cur = Some(owner);
+        // Inline nesting is shallow; the bound only guards a cycle.
+        for _ in 0..64 {
+            let Some(id) = cur else { break };
+            if let Some(s) = self.relative_spans.iter().find(|s| s.owner == id) {
+                sum.0 += s.dx;
+                sum.1 += s.dy;
+            }
+            cur = get(id).and_then(|n| n.parent);
+        }
+        sum
+    }
+
+    /// The `position: relative` offset (#1425, #2346) of inline box `box_id`
+    /// of these lines: an atomic inline's (that of the relative inline
+    /// elements around it, as `write_inline_positions` moves it), or an edge
+    /// box's (its element's, as its background moves). `(0, 0)` when nothing
+    /// is relatively positioned. `get` looks a node up.
+    pub(crate) fn inline_box_relative_offset<'a>(
+        &self,
+        box_id: u64,
+        get: impl Fn(RawNodeId) -> Option<&'a Node>,
+    ) -> (f32, f32) {
+        if self.relative_spans.is_empty() {
+            return (0.0, 0.0);
+        }
+        let owner = match crate::ifc::edge_box_owner(box_id) {
+            Some((element, _)) => Some(element),
+            None if crate::ifc::is_edge_box(box_id) => None,
+            None => get(box_id).and_then(|n| n.parent),
+        };
+        owner.map_or((0.0, 0.0), |o| self.element_relative_offset(o, get))
+    }
+
+    /// The `position: relative` offset (#1425, #2346) of the glyph at layout
+    /// byte `byte`: the sum of every relative span covering it, so nested
+    /// relative spans compose. `(0, 0)` when none does.
+    pub(crate) fn relative_offset_at(&self, byte: usize) -> (f32, f32) {
+        let mut sum = (0.0, 0.0);
+        for s in &self.relative_spans {
+            if s.start <= byte && byte < s.end {
+                sum.0 += s.dx;
+                sum.1 += s.dy;
+            }
+        }
+        sum
+    }
+
+    /// Where the glyph at layout byte `byte` is drawn relative to where its
+    /// line put it: its relative offset (#1425). A `vertical-align` (#724)
+    /// is not in it: parley places the glyph by it, in its line, which grows
+    /// to hold it (#1357). The one lookup paint and every text query share.
+    pub(crate) fn glyph_offset_at(&self, byte: usize) -> (f32, f32) {
+        self.relative_offset_at(byte)
+    }
+
+    /// Whether any glyph of this IFC is drawn off its line: a
+    /// `vertical-align` span (#724) or a relative inline element (#1425).
+    pub(crate) fn shifts_glyphs(&self) -> bool {
+        !self.vertical_align_spans.is_empty() || !self.relative_spans.is_empty()
+    }
+
+    /// The `vertical-align` shift (#724) at layout byte `byte`, or `0.0` when
+    /// no span covers it (the common case: no descendant declared a non-
+    /// `baseline` `vertical-align`).
+    ///
+    /// A **linear** scan, deliberately not `crate::paint::text::TextMask`'s
+    /// binary search: unlike a background or a wavy underline, two of these
+    /// spans *can* nest byte-for-byte (`<sub><sup>x</sup></sub>`), and
+    /// `ifc::walk_inline_children` pushes a descendant's span before its
+    /// ancestor's (post-order — a `push_inline_spans` call closes a stretch,
+    /// which happens as each element's own walk returns). So the first match
+    /// in **insertion order** is always the innermost one covering `byte`,
+    /// and its `shift_px` already holds its ancestors' shifts (#1357). The
+    /// list stays this short in practice (elements with a non-`baseline`
+    /// `vertical-align` are rare), so the scan costs nothing a sort-then-
+    /// search would have saved.
+    pub(crate) fn vertical_align_shift_at(&self, byte: usize) -> f32 {
+        self.vertical_align_spans
+            .iter()
+            .find(|s| s.start <= byte && byte < s.end)
+            .map(|s| self.span_shift(s, byte))
+            .unwrap_or(0.0)
+    }
+
+    /// `span`'s shift at layout byte `byte`.
+    fn span_shift(&self, span: &InlineVerticalAlignSpan, byte: usize) -> f32 {
+        if span.from_layout {
+            self.layout_baseline_shift(byte)
+        } else {
+            span.shift_px
+        }
+    }
+
+    /// Where parley put the baseline of the glyph run holding layout byte
+    /// `byte`, from its line's baseline (Y-down; `0.0` when no run holds it):
+    /// the shift of a span placed by its font metrics or by the line (#1357).
+    /// A glyph run is one style's stretch of a run (a shaped run can hold
+    /// several styles), so the byte's cluster names the style to look for.
+    pub(crate) fn layout_baseline_shift(&self, byte: usize) -> f32 {
+        let Some(cluster) = parley::layout::Cluster::from_byte_index(&self.layout, byte) else {
+            return 0.0;
+        };
+        let style = cluster.style_index();
+        let run = cluster.run().text_range();
+        let line = cluster.line();
+        let baseline = line.metrics().baseline;
+        for item in line.items() {
+            if let parley::layout::PositionedLayoutItem::GlyphRun(g) = item
+                && g.style_index() == style
+                && g.run().text_range() == run
+            {
+                return g.baseline() - baseline;
+            }
+        }
+        0.0
+    }
+}
