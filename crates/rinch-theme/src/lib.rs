@@ -109,7 +109,10 @@ pub use colors::{
     CONTRAST_LUMINANCE_THRESHOLD, Color, ColorName, ColorPalette, ColorPalettes, DEFAULT_COLORS,
     contrast_text, with_alpha,
 };
-pub use css::{generate_base_styles, generate_css_variables, generate_theme_css};
+pub use css::{
+    RINCH_MARKUP_SELECTOR, generate_base_styles, generate_css_variables, generate_island_css,
+    generate_theme_css,
+};
 pub use radius::{DEFAULT_RADIUS, RadiusScale, RadiusSize};
 pub use shadows::{DEFAULT_SHADOWS, ShadowScale, ShadowSize};
 pub use spacing::{DEFAULT_SPACING, SpacingScale, SpacingSize};

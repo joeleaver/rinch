@@ -5,10 +5,12 @@ use rinch_core::element::ThemeProviderProps;
 
 /// Generate the theme (+ component) CSS for the given props.
 ///
-/// The theme part is the `:root` custom properties, followed by the base
-/// styles unless [`ThemeProviderProps::base_styles`] is
-/// [`BaseStyles::Off`](rinch_core::BaseStyles::Off) (#3191); the component
-/// part is joined as [`ThemeProviderProps::component_styles`] says.
+/// The theme part is the `:root` custom properties followed by the base
+/// styles, or under [`ThemeProviderProps::base_styles`] =
+/// [`BaseStyles::Off`](rinch_core::BaseStyles::Off) (#3191) the island form,
+/// which declares nothing on the page (`rinch_theme::generate_island_css`);
+/// the component part is joined as [`ThemeProviderProps::component_styles`]
+/// says.
 ///
 /// Pure: does **not** touch the thread-local theme slot. The shell paths use
 /// [`update_theme`] (which writes the slot); an embed `RinchContext` owns its
@@ -16,7 +18,7 @@ use rinch_core::element::ThemeProviderProps;
 #[cfg(feature = "theme")]
 pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
     use rinch_core::BaseStyles;
-    use rinch_theme::{ColorName, RadiusSize, Theme, generate_css_variables, generate_theme_css};
+    use rinch_theme::{ColorName, RadiusSize, Theme, generate_island_css, generate_theme_css};
 
     let mut builder = Theme::builder();
 
@@ -48,16 +50,10 @@ pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
         builder = builder.primary_shade(shade as usize);
     }
 
-    let mut theme = builder.build();
+    let theme = builder.build();
     let css = match props.base_styles {
         BaseStyles::Global => generate_theme_css(&theme),
-        // The reduced-motion rule is written with the variables but matches
-        // every element of the page (`*, *::before, *::after`), so it is a
-        // base style too.
-        BaseStyles::Off => {
-            theme.respect_reduced_motion = false;
-            generate_css_variables(&theme)
-        }
+        BaseStyles::Off => generate_island_css(&theme),
     };
 
     #[cfg(feature = "components")]

@@ -209,22 +209,27 @@ listeners once — so any number can coexist without interfering. Dropping a
 **An island on a page you did not style.** The theme `<style>` goes into
 `<head>` after the page's own stylesheets, and by default it carries rinch's
 base styles: element rules for `html`, `body`, `h1`–`h6`, `a`, `code`, form
-controls, `*` and focus, and a `prefers-reduced-motion` rule over every element.
-They replace the page's own rules of the same specificity: its body colour and
-font, its heading margins, its link look. An island hydrated into a page that
+controls, `*` and focus, a `prefers-reduced-motion` rule over every element,
+and a `color-scheme` on `:root`. They replace the page's own rules of the same
+specificity: its body colour and font, its heading margins, its link look, and
+its colour scheme (a light island turns a dark page's form controls and
+scrollbars light). An island hydrated into a page that
 has its own theme turns them off, and the component sheet too if it uses none
 of the components:
 
 ```rust
 let theme = ThemeProviderProps {
-    base_styles: BaseStyles::Off,            // only the `:root` variables
+    base_styles: BaseStyles::Off,            // only the `--rinch-*` variables
     component_styles: ComponentStyles::Off,  // and `.rinch-*` chrome rules
     ..Default::default()
 };
 ```
 
-Then nothing in the theme `<style>` matches an element outside rinch's own
-classes, and the island's content inherits the page's font and colour. The
+Then the theme `<style>` declares nothing on an element outside rinch's own
+classes: its `:root` block holds only custom properties, and the theme's
+`color-scheme` goes on the elements with a `rinch-…` class (so the components'
+scrollbars and fields match their colours) rather than on the page. The
+island's content inherits the page's font and colour. The
 theme `<style>` is shared by every island on the page, so give each island the
 same `ThemeProviderProps`.
 

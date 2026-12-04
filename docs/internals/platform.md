@@ -1644,18 +1644,29 @@ every layered component colour. Pinned by `crates/rinch/tests/component_layers_2
 **The base styles can be left out** (#3191). `ThemeProviderProps::base_styles`
 (`rinch_core::BaseStyles`): `Global` (the default) writes the theme as
 `generate_theme_css`, the variables then `generate_base_styles`; `Off` writes
-`generate_css_variables` alone, with `respect_reduced_motion` cleared, since
-that `@media` rule sits in the variables' output but matches `*`. It is for an
+`rinch_theme::generate_island_css`: the `:root` block of custom properties
+without its one other declaration, `color-scheme`, which goes on
+`RINCH_MARKUP_SELECTOR` (`[class^="rinch-"], [class*=" rinch-"]`) instead,
+and without the `prefers-reduced-motion` rule `generate_css_variables` writes
+after it (it matches `*`). A `color-scheme` on `:root` is the page's: a
+light island turned a dark host's form controls, scrollbars and canvas light.
+Scoped to rinch's markup, the components' native parts (scrollbars, a field's
+caret and selection) still follow the theme's scheme, as their
+`--rinch-*` colours do. It is for an
 island in a page with its own stylesheet (`docs/src/guide/wasm.md`, "An island
 on a page you did not style"): the theme `<style>` is appended to `<head>` after
 the page's sheets, so a base rule replaced the page's rule of the same
-specificity (body colour, heading margins, link decoration). With `Off` the
-sheet's selectors are `:root` and, with the component sheet, `.rinch-*`
-rules. Pinned by `crates/rinch/src/theme_css/tests.rs` (every selector of the
-`Off` sheet is `:root` or rinch-scoped, under `ComponentStyles::Off` and
-`Layered`, both schemes) and `crates/rinch-web/tests/document/island_base_styles_3191.rs`
-(a page's computed body, `h1` and link styles are unchanged by an `Off` island
-and changed by a `Global` one).
+specificity (body colour, heading margins, link decoration, colour scheme).
+With `Off` the sheet declares nothing on the page: its one page-level rule is
+`:root` with custom properties only, and every other rule is rinch-scoped.
+Pinned by `crates/rinch/src/theme_css/tests.rs` (every declaration of a rule
+that is not rinch-scoped is a `--*` property, under `ComponentStyles::Off`
+and `Layered`, both schemes; the scheme rule is rinch-scoped),
+`crates/rinch-theme/src/css.rs`'s `island_css_moves_the_color_scheme_off_root`,
+and `crates/rinch-web/tests/document/island_base_styles_3191.rs` (a dark page's
+computed root `color-scheme` and `font-size`, `input` scheme and sizing, body,
+`h1` and link styles are unchanged by an `Off` island and changed by a
+`Global` one; the island's `rinch-` element gets the theme's scheme).
 
 **Generic font families are repaired on Android** (`crates/rinch-dom/src/fonts/repair.rs`,
 issue #322). fontique maps the `monospace` slot to the literal name `"monospace"`,

@@ -58,23 +58,30 @@ pub enum ComponentStyles {
 /// document: `rinch_theme::generate_base_styles` (the `box-sizing` reset; the
 /// `html`, `body`, `h1`–`h6`, `a`, `code`/`pre`/`kbd`/`samp` and form-control
 /// defaults; the focus outline rules) and the `prefers-reduced-motion` rule
-/// that shortens every animation and transition. A whole-page app wants
-/// them. An island mounted into a page with its own stylesheet does not: they
-/// come after the page's sheet with the same specificity, so they replace its
-/// body colour and font, its heading margins and its link look.
+/// that shortens every animation and transition, and the `color-scheme` the
+/// `:root` block declares beside the custom properties. A whole-page app
+/// wants them. An island mounted into a page with its own stylesheet does
+/// not: they come after the page's sheet with the same specificity, so they
+/// replace its body colour and font, its heading margins, its link look and
+/// its colour scheme (a dark page's form controls and scrollbars turn light).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BaseStyles {
-    /// The theme sheet is the `:root` custom properties followed by the base
-    /// styles (the default, and what rinch always did).
+    /// The theme sheet is the `:root` block (the custom properties and
+    /// `color-scheme`) followed by the base styles (the default, and what
+    /// rinch always did).
     #[default]
     Global,
-    /// The theme sheet is the `:root` custom properties alone. No rule in it
-    /// matches an element, so mounting changes no computed style beyond what
-    /// the app's own markup and classes ask for, and the app's content
-    /// inherits the page's font and colour. The `--rinch-*` variables are
-    /// still defined, for the component sheet and the app's own CSS. An app
-    /// that uses the components with this keeps their look but loses what the
-    /// base styles gave them: `border-box` sizing, the focus ring and the
-    /// reduced-motion rule.
+    /// The theme sheet declares nothing on an element outside rinch's own
+    /// markup: its `:root` block holds only the `--rinch-*` custom
+    /// properties, which change no computed style until a rule reads them,
+    /// and the theme's `color-scheme`, which `Global` declares on `:root` (so
+    /// on the whole page, its form controls and scrollbars included), is
+    /// declared only on elements with a `rinch-…` class. So mounting leaves
+    /// the page's own elements as its stylesheet styles them, and the app's
+    /// content inherits the page's font and colour. The variables are still
+    /// defined, for the component sheet and the app's own CSS. An app that
+    /// uses the components with this keeps their look, their native parts in
+    /// the theme's scheme, but loses what the base styles gave them:
+    /// `border-box` sizing, the focus ring and the reduced-motion rule.
     Off,
 }
