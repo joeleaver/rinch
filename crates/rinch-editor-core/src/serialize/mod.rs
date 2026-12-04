@@ -23,6 +23,8 @@ mod html_sources;
 mod html_tree;
 #[cfg(feature = "markdown")]
 pub mod markdown;
+#[cfg(feature = "markdown")]
+mod markdown_out;
 mod style_scan;
 pub mod text;
 

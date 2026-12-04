@@ -59,6 +59,7 @@ use crate::serialize::html::{
     DroppedAttr, dropped_table_attr, is_safe_css_color, is_safe_url, node_to_html_bare,
     slice_from_html, writes_as_div,
 };
+use crate::serialize::markdown_out::MdOut;
 use pulldown_cmark::{
     Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
 };
@@ -1437,29 +1438,16 @@ fn collect_text(node: &Node, out: &mut String) {
 /// Serialize a `doc` node to a markdown string. Text is escaped so that it reads
 /// back as the same text; the marks Markdown has no syntax for are written as
 /// the inline HTML in the module docs.
+///
+/// Each line is written once, at its full depth: writing costs about the size
+/// of the output, however deep the lists and quotes nest.
 pub fn doc_to_markdown(doc: &Node) -> String {
-    let md = blocks_to_md(doc.content().children());
-    trim_md_end(&md)
+    let mut out = MdOut::new();
+    write_blocks(&mut out, doc.content().children());
+    out.finish()
 }
 
-/// `md` without trailing whitespace, except the space after an empty task
-/// item's marker (`- [ ] `): without it the marker is the text `[ ]`. Text
-/// never ends a line in an unescaped `[ ]` or `[x]` (`[` and `]` are always
-/// escaped), so only a marker does.
-fn trim_md_end(md: &str) -> String {
-    let trimmed = md.trim_end();
-    let marker = ["- [ ]", "- [x]", "* [ ]", "* [x]"]
-        .iter()
-        .any(|m| trimmed.ends_with(m));
-    if marker && trimmed.len() < md.len() {
-        format!("{trimmed} ")
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn blocks_to_md(blocks: &[Node]) -> String {
-    let mut out = String::new();
+fn write_blocks(out: &mut MdOut, blocks: &[Node]) {
     // CommonMark continues a list across blank lines when the next item has
     // the same bullet: a bullet or task list right after another is written
     // with the other bullet, so the two stay apart.
@@ -1470,53 +1458,58 @@ fn blocks_to_md(blocks: &[Node]) -> String {
         } else {
             None
         };
-        let md = block_to_md(b, bullet.unwrap_or('-'));
+        let before = out.solid_writes();
+        write_block(out, b, bullet.unwrap_or('-'));
         // A block that writes nothing (an empty paragraph) leaves the lists
         // around it adjacent.
-        if !md.trim().is_empty() {
+        if out.solid_writes() != before {
             prev_bullet = bullet;
         }
-        out.push_str(&md);
     }
-    out
 }
 
-fn block_to_md(node: &Node, bullet: char) -> String {
+fn write_block(out: &mut MdOut, node: &Node, bullet: char) {
     match node.type_name() {
         "heading" => {
             let level = node.attrs().get_int("level").unwrap_or(1).clamp(1, 6) as usize;
-            format!(
-                "{} {}\n\n",
-                "#".repeat(level),
-                inline_to_md(node, Ctx::Heading)
-            )
+            out.write(&"#".repeat(level));
+            out.write(" ");
+            out.write(&inline_to_md(node, Ctx::Heading));
+            out.write("\n\n");
         }
         "code_block" => {
             let lang = node.attrs().get_str("language").unwrap_or("");
             let text = block_text(node);
             let fence = "`".repeat(longest_run(&text, '`').max(2) + 1);
-            format!("{fence}{lang}\n{text}\n{fence}\n\n")
+            out.write(&format!("{fence}{lang}\n{text}\n{fence}\n\n"));
         }
         "blockquote" => {
-            let inner = blocks_to_md(node.content().children());
-            format!("{}\n\n", prefix_lines(&trim_md_end(&inner), "> "))
+            out.open_quote();
+            write_blocks(out, node.content().children());
+            out.close();
+            out.write("\n\n");
         }
-        "bullet_list" => list_to_md(node, ListKind::Bullet(bullet)),
-        "task_list" => list_to_md(node, ListKind::Task(bullet)),
-        "ordered_list" => list_to_md(
+        "bullet_list" => write_list(out, node, ListKind::Bullet(bullet)),
+        "task_list" => write_list(out, node, ListKind::Task(bullet)),
+        "ordered_list" => write_list(
+            out,
             node,
             ListKind::Ordered(node.attrs().get_int("start").unwrap_or(1)),
         ),
-        "horizontal_rule" => "---\n\n".to_string(),
+        "horizontal_rule" => out.write("---\n\n"),
         // An `embed` (any block atom with no tag): its HTML element as an HTML
         // block. A blank line would end the block, so a newline in an attribute
         // is written as a character reference.
         _ if writes_as_div(node.node_type()) => {
-            format!("{}\n\n", node_to_html_bare(node).replace('\n', "&#10;"))
+            out.write(&node_to_html_bare(node).replace('\n', "&#10;"));
+            out.write("\n\n");
         }
-        "table" => table_to_md(node),
+        "table" => out.write(&table_to_md(node)),
         // paragraph and any other textblock-ish node.
-        _ => format!("{}\n\n", inline_to_md(node, Ctx::Block)),
+        _ => {
+            out.write(&inline_to_md(node, Ctx::Block));
+            out.write("\n\n");
+        }
     }
 }
 
@@ -1530,18 +1523,16 @@ enum ListKind {
     Ordered(i64),
 }
 
-fn list_to_md(list: &Node, kind: ListKind) -> String {
-    let mut out = String::new();
+/// A list: each item's first line after its marker, its other lines indented
+/// to the marker's width ([`MdOut`] drops the newlines before an item's first
+/// line: `- ` before a blank line would end the item).
+fn write_list(out: &mut MdOut, list: &Node, kind: ListKind) {
     for (i, item) in list.content().children().iter().enumerate() {
-        let item_md = blocks_to_md(item.content().children());
-        // An empty first paragraph writes nothing, and `- ` before a blank
-        // line ends the item: its next block would fall out of the list.
-        let item_md = trim_md_end(item_md.trim_start_matches('\n'));
         let marker = match kind {
             ListKind::Ordered(s) => format!("{}. ", s + i as i64),
             ListKind::Bullet(b) | ListKind::Task(b) => format!("{b} "),
         };
-        let indent = " ".repeat(marker.len());
+        let indent = marker.len();
         if let ListKind::Task(_) = kind {
             let check = if item.attrs().get_bool("checked").unwrap_or(false) {
                 "[x]"
@@ -1552,7 +1543,9 @@ fn list_to_md(list: &Node, kind: ListKind) -> String {
             // block it is alone on its line, the block on the next: written on
             // the marker's line, pulldown-cmark reads a quote's or a nested
             // list's continuation lines wrongly. The space after the marker is
-            // what makes `- [ ]` alone on a line a marker.
+            // what makes `- [ ]` alone on a line a marker. (`---` under the
+            // marker's line is a setext heading, `[ ]` as its text, to GitHub:
+            // a rule there is written `***`.)
             let first_is_para = item
                 .content()
                 .children()
@@ -1560,29 +1553,28 @@ fn list_to_md(list: &Node, kind: ListKind) -> String {
                 .find(|b| !writes_nothing(b))
                 .is_some_and(|b| b.type_name() == "paragraph");
             let first = format!("{marker}{check} ");
-            if item_md.is_empty() {
-                out.push_str(&first);
-            } else if first_is_para {
-                out.push_str(&prefix_first_then_rest(&item_md, &first, &indent));
+            if first_is_para {
+                out.open_item(first.clone(), indent);
             } else {
-                // `---` under the marker's line is a setext heading (`[ ]` as
-                // its text) to GitHub: a rule there is written `***`.
-                // (Nothing else the writer starts a block with begins `---`.)
-                let item_md = match item_md.strip_prefix("---") {
-                    Some(rest) => format!("***{rest}"),
-                    None => item_md,
-                };
-                out.push_str(&first);
-                out.push('\n');
-                out.push_str(&prefix_lines_nonblank(&item_md, &indent));
+                out.open_task_block(first.clone(), indent);
+            }
+            write_blocks(out, item.content().children());
+            if !out.close() {
+                out.write_solid(&first);
             }
         } else {
-            out.push_str(&prefix_first_then_rest(&item_md, &marker, &indent));
+            out.open_item(marker.clone(), indent);
+            write_blocks(out, item.content().children());
+            if !out.close() {
+                // An empty item is its marker alone. Without it the item is
+                // lost: the items after it close up, and a list that starts
+                // with one is numbered from the next.
+                out.write_solid(marker.trim_end());
+            }
         }
-        out.push('\n');
+        out.write("\n");
     }
-    out.push('\n');
-    out
+    out.write("\n");
 }
 
 // ── tables ──
@@ -2477,13 +2469,6 @@ fn block_text(node: &Node) -> String {
     out
 }
 
-fn prefix_lines(text: &str, prefix: &str) -> String {
-    text.lines()
-        .map(|line| format!("{prefix}{line}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// A paragraph that writes nothing: no content, or only whitespace.
 fn writes_nothing(block: &Node) -> bool {
     block.type_name() == "paragraph"
@@ -2492,33 +2477,6 @@ fn writes_nothing(block: &Node) -> bool {
             .children()
             .iter()
             .all(|n| n.text().is_some_and(|t| t.trim().is_empty()))
-}
-
-/// `text` with `prefix` before every line that is not empty.
-fn prefix_lines_nonblank(text: &str, prefix: &str) -> String {
-    text.lines()
-        .map(|line| {
-            if line.is_empty() {
-                String::new()
-            } else {
-                format!("{prefix}{line}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn prefix_first_then_rest(text: &str, first: &str, rest: &str) -> String {
-    let mut out = String::new();
-    for (i, line) in text.lines().enumerate() {
-        if i == 0 {
-            out.push_str(&format!("{first}{line}"));
-        } else {
-            out.push('\n');
-            out.push_str(&format!("{rest}{line}"));
-        }
-    }
-    out
 }
 
 #[cfg(test)]
