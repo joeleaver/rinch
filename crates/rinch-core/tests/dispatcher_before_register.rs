@@ -1,3 +1,6 @@
+//! **A program of its own**: it needs a process with no main thread registered
+//! and no dispatcher yet, then sets both, for good.
+//!
 //! Review of #1542 (F4): every host installs its cross-thread dispatcher
 //! *before* it registers its main thread. In the other order a worker sending
 //! in between finds a main thread registered and no dispatcher, and

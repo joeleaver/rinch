@@ -1,6 +1,6 @@
 //! #2207 on a laid-out tree: what the display components' new props and fixes
 //! do once rinch-dom computes them. (Their rendered DOM is pinned in
-//! `rinch-components/tests/display_props_2207.rs`.)
+//! `rinch-components/tests/it/display_props_2207.rs`.)
 //!
 //! Every box is declared (children are fixed-size blocks, text has a declared
 //! font size and line height), so no number moves with the host's fonts. The

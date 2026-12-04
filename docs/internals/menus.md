@@ -59,7 +59,7 @@ touches a `Signal`: clicks dispatch to the main thread, marks arrive through
 after the reactive runtime's own locals (a `TrayIcon` in one, holding its
 watchers) skips disposal: `ScopeInner`'s `Drop` asks `disposal_available()` and
 marks itself disposed, because disposing then panicked inside a TLS destructor
-and aborted the process (`rinch-core/tests/review_1527_scope_tls.rs`).
+and aborted the process (`rinch-core/tests/it/review_1527_scope_tls.rs`).
 
 **Callback lifetime (#183).** A callback belongs to the component that *created*
 it — the scope rendering when `on_click` was called, where the closure captured

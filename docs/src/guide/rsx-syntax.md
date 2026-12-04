@@ -1385,7 +1385,7 @@ fn tab_strip(open_tabs: Signal<Vec<u32>>) -> NodeHandle {
 ```
 
 (This block is compiled and run as
-`crates/rinch-macros/tests/rsx_for_cache_scope_733.rs`.)
+`crates/rinch-macros/tests/it/rsx_for_cache_scope_733.rs`.)
 
 - `scope.build_cached(|__scope| …)` builds through a new scope on the same
   document that belongs to no row and no branch, so nothing the list does

@@ -45,6 +45,10 @@ pub mod reactive;
 pub mod reconcile;
 pub mod show;
 pub mod task;
+/// The check a crate's one integration-test program runs on itself: every
+/// file under `tests/it/` is reached by a `mod` line (`test-util`).
+#[cfg(feature = "test-util")]
+pub mod test_program;
 pub mod timer;
 pub mod video_sink;
 pub mod virtual_list;

@@ -3,7 +3,7 @@ use super::*;
 /// Review of #2780: the generation keeps its 32 bits — the tag does not
 /// shorten its period. A slot freed and reused at the old 2^24 period's
 /// wrap point still tells its stale handle from the new signal.
-/// (`tests/stale_handle_wrap_2780.rs` does it the long way, `--ignored`.)
+/// (`tests/it/stale_handle_wrap_2780.rs` does it the long way, `--ignored`.)
 #[test]
 fn a_signals_generation_keeps_its_32_bits() {
     let mut store = SignalStore::new();

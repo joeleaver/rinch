@@ -1,3 +1,6 @@
+//! **A program of its own**: its test thread must be the process's registered
+//! main thread, which is set once.
+//!
 //! Issue #2637: a drain off the registered main thread (an embedded context updated on a worker)
 //! leaves the main thread's queued work for the main thread, instead of running it where its parked
 //! state is not (a fired timer was lost that way, and a `sleep` loop on it stopped for good).

@@ -8,8 +8,10 @@ description = "Core types and traits for the rinch GUI framework"
 [features]
 default = []
 theme = []
-# Expose `dom::mock::MockDomDocument`, a headless `DomDocument` test double, and
-# `log_capture::capture_events`, a per-thread `tracing` capture, to downstream
+# Expose `dom::mock::MockDomDocument`, a headless `DomDocument` test double,
+# `log_capture::capture_events`, a per-thread `tracing` capture, and
+# `test_program::assert_every_file_is_a_module`, the check each crate's one
+# integration-test program (`tests/it/`) runs on itself, to downstream
 # crates' tests (e.g. the editor view in `rinch`). Test-only — enabled via
 # dev-dependencies, never in a production build. `ctor` sets the capture's
 # subscriber before `main` (`rinch_core::install_log_capture!`).
