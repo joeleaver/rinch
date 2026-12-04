@@ -4,7 +4,7 @@
 //! microphone level, mic test (record & playback), and device selection.
 //!
 //! Opening the page opens no device: the camera and the microphone start
-//! from their buttons (#1916). `tests/av_opens_no_device.rs` pins that.
+//! from their buttons (#1916). `tests/it/av_opens_no_device.rs` pins that.
 
 use rinch::prelude::*;
 use rinch_av::DeviceInfo;

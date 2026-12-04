@@ -1,3 +1,7 @@
+//! **A program of its own**: it loads a libmpv into the process, and a loaded
+//! library stays for the process's life; it needs a process that has loaded
+//! none.
+//!
 //! The public loading functions, in a process that has not loaded anything: a
 //! single test, because what is loaded stays. It needs no libmpv.
 

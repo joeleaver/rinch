@@ -593,7 +593,7 @@ Where the native backend differs from 3.1–3.6, the code holds:
   - Tests can reorder (`testing::prefer_h264`) or drop VP8
     (`testing::h264_only`). Both are read when a peer's connection is
     built, on the worker, shortly after `Peer::new`.
-    `tests/media_codecs.rs` pins the order, an answer to an H.264-only and
+    `tests/it/media_codecs.rs` pins the order, an answer to an H.264-only and
     (with VP8) an H.264-first offer (both directions in H.264), and with
     VP8 a renegotiated change of codec; without VP8, the answer to a
     VP8-first offer (H.264 alone, both directions).
@@ -652,7 +652,7 @@ Where the native backend differs from 3.1–3.6, the code holds:
     dropping video RTP on the wire (320×240 box, 15 s): before, 0.5% loss
     froze the picture 12% of the time, 1% about 30%, 3% about 60%; after,
     0% at 0.5, 1 and 3%, in VP8 and H.264, one NACK per loss, no keyframe
-    requested (`tests/media_wire_loss.rs`, 3%).
+    requested (`tests/it/media_wire_loss.rs`, 3%).
   - **A gap that is not repaired is acted on:** the assembler holds the
     frame while a retransmission may come; a gap still open after 200 ms
     (`KeyGate`, `REPAIR`) gets a PLI at once (again every 500 ms until a
@@ -660,7 +660,7 @@ Where the native backend differs from 3.1–3.6, the code holds:
     keyframe, so no corrupt picture is shown. The same holds at the start,
     after a codec change, and when the assembler reports a frame lost. A
     decode error also sends a PLI (at most one a second). After a 300 ms
-    outage (`tests/media_loss.rs`, which drops packets after the
+    outage (`tests/it/media_loss.rs`, which drops packets after the
     interceptors, so nothing is retransmitted) the request reaches the
     sender within 400 ms and a clean picture is back within 1.5 s.
 - **Bitrate.** Both encoders run at `set_max_bitrate` (or a default from
@@ -695,13 +695,13 @@ Where the native backend differs from 3.1–3.6, the code holds:
     rate stayed at 8–12 fps after the cap was lifted (#1947's third
     review). Now: 24–28 fps at 300 kbps, 30 at 1 Mbps and uncapped,
     settling within a second of a change; H.264, 30 throughout
-    (`tests/media_frame_rate.rs`). The budget does bind on such content at
+    (`tests/it/media_frame_rate.rs`). The budget does bind on such content at
     300 kbps; it skips a frame in five or six.
   - **Pacing.** A frame's packets go out at 2.5 × the bitrate (WebRTC's
     pacing factor), not in one burst: 150-packet frames lost packets on
     the far side's socket even on loopback, and the receiver then asked
     for keyframes it also lost.
-  - `tests/media_bitrate.rs` sets the cap mid-call on full-frame noise, in
+  - `tests/it/media_bitrate.rs` sets the cap mid-call on full-frame noise, in
     VP8 and in H.264 (checked to be what the call negotiated), at 300 and
     100 kbps, and checks the bytes produced over 6 s against the cap plus
     half a second and the largest frame.
@@ -711,10 +711,10 @@ Where the native backend differs from 3.1–3.6, the code holds:
   half-second repeats of a still source. The advance comes before the
   frame (`skip_samples`, then `packetize` with 0): `packetize`'s own
   `samples` is added after the packets, which put each frame's
-  timestamp one gap late (third review; `tests/media_rtp_time.rs`).
+  timestamp one gap late (third review; `tests/it/media_rtp_time.rs`).
 - **Small and odd sizes.** openh264 takes nothing under 16 pixels a side,
   so a smaller picture is scaled up by a whole factor; an odd last row or
-  column is dropped (`tests/media_sizes.rs`, both codecs: a 1×1 picture
+  column is dropped (`tests/it/media_sizes.rs`, both codecs: a 1×1 picture
   arrives, a 641×481 one is not sheared).
 - **Mute is synthesised.** webrtc-rs reports no mute when negotiation stops
   a track's media. After each offer, answer and remote description, the
@@ -938,13 +938,13 @@ Where the ports and the removal differ from 5.1–5.3, the code holds:
 - **Found on the way:** a `LocalTrack` still held when its thread exits
   (in a signal, at an app's exit) aborted the process: its drop reached
   rinch-rtc's thread-local tables after they were destroyed. It now
-  tolerates that (`tests/media_drop_at_exit.rs`).
+  tolerates that (`tests/it/media_drop_at_exit.rs`).
 
 ## 6. Tests
 
 None of these tests touches a real device; every source is synthetic.
 
-- **Native, peer to peer** (`tests/media_loopback.rs`, the `test` shard).
+- **Native, peer to peer** (`tests/it/media_loopback.rs`, the `test` shard).
   Two rinch-rtc peers:
   - `video_source` sends the spike's moving box. The far side's `on_frame`
     must find the box where the sender drew it in at least 80% of frames,
@@ -956,7 +956,7 @@ None of these tests touches a real device; every source is synthetic.
   - `replace_track` to a second pattern changes what arrives with no new
     offer.
   - `set_direction(Inactive)` with a renegotiation stops frames.
-- **Web, in page** (`tests/web_media.rs`, Chrome and Firefox): the same with
+- **Web, in page** (`tests/it/web_media.rs`, Chrome and Firefox): the same with
   `canvas.captureStream` and an `OscillatorNode`.
   - The far side's `MediaView` `<video>` is read back through a canvas for
     the box check.

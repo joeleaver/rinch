@@ -161,7 +161,7 @@ rinch-core = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # The interop target: a str0m ICE-lite peer shaped like Playweft's hosted
-# server, in tests/common. Dev-only: no app links str0m through rinch-rtc.
+# server, in tests/it/common. Dev-only: no app links str0m through rinch-rtc.
 # `openssl`, not `rust-crypto`: str0m-rust-crypto turns on dimpl's `rcgen`,
 # which turns on rcgen's `aws_lc_rs`, and cargo unifies that into the rcgen
 # webrtc-rs uses, so the tests would make their certificates with aws-lc

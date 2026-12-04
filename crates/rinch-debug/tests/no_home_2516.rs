@@ -1,3 +1,6 @@
+//! **A program of its own**: it removes `HOME` and changes the current
+//! directory, both process-wide, while nothing else may read them.
+//!
 //! Issue #2516: with no usable home directory the server does not start and
 //! nothing is written to the current directory.
 

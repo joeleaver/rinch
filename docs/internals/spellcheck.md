@@ -49,7 +49,7 @@ The trait checks single words; segmentation is `words()`'s job.
 
 `spellbook::Dictionary` (0.4.2) is `Send + Sync`: the type that holds a raw pointer,
 `UmbraSlice`, has `unsafe impl Send/Sync`, and the rest is `hashbrown` maps
-and vectors. `tests/hunspell.rs` `checker_is_send_and_sync` asserts it for
+and vectors. `tests/it/hunspell.rs` `checker_is_send_and_sync` asserts it for
 every public type and checks from a spawned thread. The platform backends
 meet the bound by forwarding every native call to the one thread that may
 make it ("Platform backends" below).
@@ -775,7 +775,7 @@ misspelled only when every language reports an error whose
   four threads at once, `Add` reaching the system dictionary as seen by a
   second checker and `Remove` taking it out, the default configuration
   marking through `Session::check_ranges`), plus every other unit test and
-  `tests/hunspell.rs`. (`tests/system.rs` fails there only because its
+  `tests/it/hunspell.rs`. (`tests/it/system.rs` fails there only because its
   fixtures path is the Linux one, `CARGO_MANIFEST_DIR` baked at build time.)
 - The Windows run was repeated after the review fixes (`ComprehensiveCheck`,
   unwaited `Add`/`Remove`).

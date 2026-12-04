@@ -12,7 +12,7 @@
 //!   hand-off between the two peers.
 //!
 //! The logic is kept apart from the section's rsx so that
-//! `tests/webrtc_in_page.rs` can run it without a window. The section makes
+//! `tests/it/webrtc_in_page.rs` can run it without a window. The section makes
 //! the call while it renders, so the peers, the timers feeding the sources
 //! and every callback are the section's: they stop when it unmounts.
 

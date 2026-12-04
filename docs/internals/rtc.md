@@ -137,10 +137,15 @@ There are no cargo features for the backends: the target picks one.
 
 ## Tests
 
-- **Native** (`tests/`): each file is its own process, because
-  `register_main_thread` is process-global. The cases are listed in each
-  file's docs.
-  - `interop_lite`: against `tests/common/lite.rs`, a str0m 0.24.1 ICE-lite
+- **Native** (`tests/it/`, one program, a module per former test file):
+  `register_main_thread` and the cross-thread dispatcher are process-global,
+  and a worker's event names no thread, so each test takes its turn at the
+  main-thread stand-in (`tests/it/common/mod.rs`'s `init`, which also turns
+  off the `testing` hooks an earlier test left on) and holds it for its whole
+  body. Three tests stay programs of their own (`before_app_run.rs`,
+  `media_lifetime.rs`, `review_1993_reneg.rs`), each saying why at its top.
+  The cases are listed in each module's docs.
+  - `interop_lite`: against `tests/it/common/lite.rs`, a str0m 0.24.1 ICE-lite
     peer shaped like Playweft's server (one UDP port, a host candidate, never
     told the client's candidates). It counts what it receives (the positive
     control) and records each channel's settings, which for in-band channels
@@ -286,7 +291,7 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     H.264 first, `testing::h264_only` drops VP8 (`media_echo --h264-only`);
     both are read when the worker builds the peer's connection, and both
     change nothing in a build without VP8, which is H.264-only already.
-    `tests/media_codecs.rs` checks both builds: with VP8, the order and a
+    `tests/it/media_codecs.rs` checks both builds: with VP8, the order and a
     VP8→H.264 renegotiation; without, that a VP8-first offer (a browser's,
     munged in) is answered with H.264 alone and flows both ways.
   - **An offer with no video codec in common is reported.** After a remote
@@ -322,13 +327,13 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     and RTCP still reaches it by track id. Once a negotiation completes,
     `check_labels` marks each newly negotiated video sender settled and
     logs one `tracing` warning for one still unmatched; settled senders
-    are never relabelled. `tests/media_unlabelled_codec.rs` counts SRs in
+    are never relabelled. `tests/it/media_unlabelled_codec.rs` counts SRs in
     a UDP relay for both shapes (answerer's track before an offer without
     VP8, offerer's VP8 label left out of the answer).
   - **No RTX.** rtc's NACK generator records arrivals by SSRC before RTX
     is resolved, so an RTX repair never counted and the same packet was
     NACKed every 100 ms. Without RTX registered the responder resends the
-    original packet. `tests/media_wire_loss.rs` drops packets in a UDP
+    original packet. `tests/it/media_wire_loss.rs` drops packets in a UDP
     relay between the peers, which is the only place loss is visible to
     the interceptors.
   - **Receive by payload type.** `read_remote` maps payload types to codecs
@@ -439,7 +444,7 @@ valid combinations (without that, `media-core` alone fails with E0599 on
   reached: the first test run sent the box while "disabled". Write
   `Clone::clone(&track)`. `testing::sender_track_id` pins it.
 - **Tests:**
-  - `tests/web_media.rs` runs two peers in the page with synthetic sources.
+  - `tests/it/web_media.rs` runs two peers in the page with synthetic sources.
     It covers:
     - a moving box through `video_source`: at least 80% of frames show it,
       checked by its bright bounding box;
@@ -518,7 +523,7 @@ test-only interop peer, and with it `sctp-proto` 0.10.
   `set_interval` on the UI thread, which works the same on desktop and
   web. The call is made during the section's render: peers, timers and
   callbacks are the section's, and `on_cleanup` closes it.
-  `tests/webrtc_in_page.rs` runs that logic with no window (the test
+  `tests/it/webrtc_in_page.rs` runs that logic with no window (the test
   thread as main thread, as rinch-rtc's own tests do).
 - **Devices open only from a click.** video-call's "Start camera", the
   WebRTC section's "Use camera", and the av section's "Start camera" /
@@ -529,19 +534,19 @@ test-only interop peer, and with it `sctp-proto` 0.10.
   `test-util` feature, off by default; ui-zoo's dev-dependency turns it
   on) counts every device open in rinch-av and can deny them before they
   reach hardware;
-  `examples/ui-zoo/tests/av_opens_no_device.rs` renders the av section
+  `examples/ui-zoo/tests/it/av_opens_no_device.rs` renders the av section
   with devices denied and asserts zero opens, then clicks both buttons as
   its positive control.
 - **A track held at thread exit.** A `LocalTrack` kept in a signal (or any
   thread-local registered before rinch-rtc's tables) is dropped during
   thread-local teardown, after `LOCALS` and `CAPTURES` are gone. Its drop
   uses `try_with` for them: with `with` it panicked there, which aborts
-  the process (`tests/media_drop_at_exit.rs`).
+  the process (`tests/it/media_drop_at_exit.rs`).
 - **A peer held at thread exit.** `PeerInner::drop` reaches the registry
   (`registry::remove_peer`), `native_media::SENDING` and, on the web,
   `wasm::PEERS` and `wasm_media::PEERS`, all with `try_with` (#1916, #1952).
-  `tests/review_peer_drop_at_exit.rs` is the order-dependent shape (a peer in
-  an app's thread-local); `tests/peer_drop_in_registry_teardown_1952.rs` the
+  `tests/it/review_peer_drop_at_exit.rs` is the order-dependent shape (a peer in
+  an app's thread-local); `tests/it/peer_drop_in_registry_teardown_1952.rs` the
   forced one, a peer owned by another peer's callback and so dropped by the
   registry as it is destroyed.
 - **CI.** With ui-zoo and video-call in the workspace, every `--workspace`
