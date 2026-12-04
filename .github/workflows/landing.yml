@@ -346,6 +346,11 @@ jobs:
   # found IndexedDB accepting an empty key that the filesystem backend rejects.
   test-wasm:
     runs-on: ubuntu-24.04
+    # A passing run takes 11-17 min. The bound is for a hang: with the 900 s
+    # per-program budget and wasm_test_runner.sh's split by area then module,
+    # one blocked main thread could otherwise hold the job for about an hour
+    # per browser.
+    timeout-minutes: 75
     env:
       # Per test binary, the whole run's budget (seconds). wasm-bindgen-test-runner
       # 0.2.129 (wgpu 30 needs >= 0.2.127, #1955) spends it across every

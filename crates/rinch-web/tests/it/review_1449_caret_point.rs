@@ -9,8 +9,10 @@
 //! 3. the generic `data-block-index` text hit (`walk_text_nodes_for_offset`),
 //!    which the PR changed and its own tests never reach.
 //!
-//! Its grid of synchronous caret queries takes 40 s and more in Firefox:
-//! each test stays under `support/page_frame.js`'s 60 s for one test.
+//! Its grid of synchronous caret queries takes 40 s and more in Firefox.
+//! The tests are synchronous, so `support/page_frame.js`'s 60 s timer cannot
+//! stop one mid-run: what bounds a stuck test is the runner's budget for the
+//! whole program (`WASM_BINDGEN_TEST_TIMEOUT`, 900 s in CI).
 
 use crate::page_frame::page_test;
 use rinch_core::dom::RenderScope;
