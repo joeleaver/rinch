@@ -13,6 +13,9 @@
 //! `cargo test --workspace` turns on through rinch-editor-collab's
 //! dev-dependency; the `serde` and `markdown` modules run on `landing.yml`'s
 //! `feature-gated-2` line (`--features serde,markdown`).
+//! `markdown_write_depth` installs this program's `#[global_allocator]` (with
+//! `markdown`); it counts each thread's allocations apart, so a test sees only
+//! its own.
 
 mod support;
 
@@ -68,6 +71,8 @@ mod markdown_round_trip_fuzz;
 mod markdown_task_lists;
 #[cfg(feature = "markdown")]
 mod markdown_task_lists_review;
+#[cfg(feature = "markdown")]
+mod markdown_write_depth;
 mod paste_hook;
 mod replace_range;
 mod replace_range_fuzz;
