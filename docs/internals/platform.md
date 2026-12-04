@@ -62,7 +62,7 @@ name reaches it twice in a frame) and the drain's `shows_failure` filter (a
 `src` rewritten to a good picture before the drain) are pinned there too.
 Pins: `rinch/src/app/img_error_2202_tests.rs`,
 `rinch-web/tests/document/img_onerror_2202.rs`, and the components' markup in
-`rinch-components/tests/media_props_2202.rs`.
+`rinch-components/tests/it/media_props_2202.rs`.
 
 **Placeholders for an `<img>` with no picture** (#2309, Joe's rules;
 `crates/rinch-dom/src/img_placeholder.rs`, painted by

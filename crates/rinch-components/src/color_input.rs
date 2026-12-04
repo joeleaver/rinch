@@ -391,7 +391,7 @@ impl Component for ColorInput {
         // picker's own apply gate folding its echo, which depends on the
         // picker registering its coordinating effect before its `value_fn`
         // effect — stated at that effect in `color_picker.rs`, pinned by
-        // `tests/color_input_dropdown_sync.rs`. The wrapper's part of the
+        // `tests/it/color_input_dropdown_sync.rs`. The wrapper's part of the
         // contract is that `onchange` below writes the emission verbatim, so
         // the echo comes back in the picker's own notation.
         let picker = ColorPicker {

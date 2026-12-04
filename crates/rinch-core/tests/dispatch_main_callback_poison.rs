@@ -1,3 +1,6 @@
+//! **A program of its own**: it poisons the process-wide dispatcher's lock,
+//! which stays poisoned, and registers the main thread.
+//!
 //! Issue #1035 (review of PR #1059): a poisoned dispatcher lock is read through.
 use std::sync::atomic::{AtomicBool, Ordering};
 

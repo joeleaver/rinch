@@ -1,4 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
+//! **A program of its own**: it needs no timer backend installed (the `it`
+//! program's `task_1767` installs one, process-wide), and it registers the main
+//! thread and a dispatcher.
+//!
 //! The built-in **native** timer scheduler, end to end.
 //!
 //! This lives in `tests/` (its own process) on purpose: the timer backend is

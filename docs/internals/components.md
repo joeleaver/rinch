@@ -8,7 +8,7 @@ Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New
 
 There is **one** icon system: the **`TablerIcon` enum** in `rinch-tabler-icons`, which is also what every component's icon prop takes (`Option<TablerIcon>`). There is no `Icon` enum in the workspace — an older curated `rinch-core` `Icon` enum was removed, so treat any doc comment or snippet still showing `Icon::CheckCircle` as stale.
 
-**The chrome glyphs the components draw themselves** (the close X, the chevrons, the check: `icons.rs`'s `close_icon_dom`, `close_icon_lines_dom`, `chevron_*_dom`, `chevrons_*_dom`, `check_dom`) are replaceable app-wide through the `IconSet` context (#2208). Each of those helpers first asks `replaced`, which reads `try_use_context::<IconSet>()` once, at render, and runs the slot's closure under `rinch_core::untracked_handler`; with no set or an empty slot it draws the built-in SVG as before. Where the built-in carried `width`/`height` (`close_icon_dom`) the replacement root is given them, and Accordion's gets the `rinch-accordion__chevron` class its rotation targets. A component's own icon prop is checked before the helper is called, so it still wins. `IconSet::tabler` drops Tabler's inline `1em` size so component CSS sizes the svg. Pinned by `crates/rinch-components/tests/chrome_glyphs_2208.rs`.
+**The chrome glyphs the components draw themselves** (the close X, the chevrons, the check: `icons.rs`'s `close_icon_dom`, `close_icon_lines_dom`, `chevron_*_dom`, `chevrons_*_dom`, `check_dom`) are replaceable app-wide through the `IconSet` context (#2208). Each of those helpers first asks `replaced`, which reads `try_use_context::<IconSet>()` once, at render, and runs the slot's closure under `rinch_core::untracked_handler`; with no set or an empty slot it draws the built-in SVG as before. Where the built-in carried `width`/`height` (`close_icon_dom`) the replacement root is given them, and Accordion's gets the `rinch-accordion__chevron` class its rotation targets. A component's own icon prop is checked before the helper is called, so it still wins. `IconSet::tabler` drops Tabler's inline `1em` size so component CSS sizes the svg. Pinned by `crates/rinch-components/tests/it/chrome_glyphs_2208.rs`.
 
 `TablerIcon` is **not** in the `rinch` prelude — the facade doesn't depend on `rinch-tabler-icons`. Any crate that names an icon variant (including one just passing `icon:` to a component) must depend on it directly.
 
@@ -243,7 +243,7 @@ observer edits the tree through `NodeHandle`s that borrow it again — so write
 over an element's children with `NodeHandle::set_text`. Pins:
 `late_child::tests::*_written_over_an_elements_children_*`,
 `rinch-dom/tests/it/images_and_svg/child_list_replaced_1440_tests.rs`,
-`rinch-components/tests/stepper_text_over_children_1440.rs`. The two halves are separate
+`rinch-components/tests/it/stepper_text_over_children_1440.rs`. The two halves are separate
 registrations: `Stepper` takes both, `List` and `RadioGroup` only the first,
 since neither of their defaults can be changed by a row going away.
 
@@ -331,7 +331,7 @@ The pieces that follow from it:
   decline; a completed block's move out of the steps container happens either
   in `render`, before those observers are registered, or inside one of their
   callbacks, where late-child dispatch is suppressed. An empty step content is `:empty` and hidden
-  in the region too. Pins: `tests/stepper_content_2195.rs`, and the real
+  in the region too. Pins: `tests/it/stepper_content_2195.rs`, and the real
   stylesheet in `rinch/src/app/stepper_window_2195_tests.rs`.
 - **A `StepperCompleted` is not a position, and neither is anything inside it**
   (issue #741). The step walk skips that block: it is what a stepper shows
@@ -364,7 +364,7 @@ The pieces that follow from it:
   class write). Growing or shrinking one step at a time
   is still quadratic in the three reads, and a `for` row edited in place still
   renumbers the steps behind it twice (an insertion, then a removal).
-  `crates/rinch-components/tests/stepper_cost_748.rs` pins the per-step
+  `crates/rinch-components/tests/it/stepper_cost_748.rs` pins the per-step
   figures as differences between a 10-step and a 40-step stepper (three reads
   per settled step, three writes per renumbered one, writes that do not grow
   with the size) and the append and growth totals quoted here; the other
@@ -461,7 +461,7 @@ the `<input>` bubbles to the input group's toggle `data-rid`. A press on
 whose `htmlFor` click reaches its toggle, so it opens there; rinch does not
 match Mantine on this).
 
-Pins: `rinch-components/tests/field_label_for_2034.rs` (markup, uniqueness,
+Pins: `rinch-components/tests/it/field_label_for_2034.rs` (markup, uniqueness,
 app id), `rinch-web/tests/focus/field_label_focus_2034.rs` (Chrome and Firefox),
 `rinch/src/app/field_label_2034_tests.rs` (desktop, through #866's label
 activation).
@@ -500,8 +500,8 @@ the one-class rule `.rinch-icon--close`, so an app's own rule outranks it; it
 was an inline `width`/`height` before #2199. The fixed English names became
 props with the old string as the empty default: `Loader::aria_label`
 ("Loading"), `CloseButton::aria_label` and `Alert::close_button_label`
-("Close"). Pins: `rinch-components/tests/button_loading_1334.rs`,
-`rinch-components/tests/loader_and_labels_2205.rs`, and the computed-style check
+("Close"). Pins: `rinch-components/tests/it/button_loading_1334.rs`,
+`rinch-components/tests/it/loader_and_labels_2205.rs`, and the computed-style check
 `rinch/src/app/decorative_pseudo_773_tests.rs::a_loading_button_draws_the_shared_loader_in_its_text_colour`.
 
 ## Component colour variables (#2200, #2201, #2204)
@@ -562,7 +562,7 @@ width (it was written once, #2204). The modifier class goes on and off with
 max)`, exactly the value at the default 100) and is `aria-valuemax`. The width
 transition is `var(--rinch-progress-transition, width 200ms ease)`, the one
 Progress always had (Mantine animates width too); `none` makes it jump, as
-`<progress>` does. Pins: `rinch-components/tests/alert_badge_progress_2200.rs`.
+`<progress>` does. Pins: `rinch-components/tests/it/alert_badge_progress_2200.rs`.
 
 ## The sortable slot (#3065)
 

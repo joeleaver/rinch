@@ -12,7 +12,7 @@
 //! render's scope; the button's click sets `busy`, so the handler's own write
 //! ended the render the task used to be adopted by, before its first poll. The
 //! desktop twin, with the plain/re-rendering component, two-deep, `for`-row
-//! and render-local cases, is `rinch-macros/tests/rsx_handler_task_owner_3030.rs`.
+//! and render-local cases, is `rinch-macros/tests/it/rsx_handler_task_owner_3030.rs`.
 
 use std::cell::Cell;
 use std::rc::Rc;

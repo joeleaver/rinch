@@ -1,7 +1,7 @@
 //! A press on a field component's label focuses its field, on desktop
 //! (issue #2034).
 //!
-//! `rinch-components/tests/field_label_for_2034.rs` pins the markup — the
+//! `rinch-components/tests/it/field_label_for_2034.rs` pins the markup — the
 //! label's `for` is the field's id. Turning that `for` into focus is the
 //! runtime's label activation (#866), so the five `for` cases here wait for
 //! it. `Select` does not: its trigger is a `div`, which no `for` can reach on

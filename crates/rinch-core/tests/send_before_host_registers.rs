@@ -1,3 +1,6 @@
+//! **A program of its own**: it needs a process with no main thread registered
+//! yet, then registers one (`MAIN_THREAD_ID` is set once).
+//!
 //! A worker's `Signal::update_send` made before the host has called
 //! `register_main_thread` (a worker spawned in `main()` ahead of
 //! `App::run()`) must reach the signal once the host starts (issue #1541). Found while
