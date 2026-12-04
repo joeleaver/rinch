@@ -352,10 +352,10 @@ jobs:
       # WebDriver poll of the page, and a poll waits for the page's main thread:
       # a binary that keeps the thread busy longer than the budget is killed
       # mid-run. 0.2.126 waited on a blocked poll without limit. The default 20 s
-      # is under what review_1449_caret_point takes in Firefox (40 s on main's
-      # CI, a grid of synchronous caret-from-point calls; killed at 20 s in batch
-      # 35), and review2_1592 and web_media take 19-20 s. Steps that set their own
-      # (rinch-rtc's 180) keep theirs.
+      # is under what a merged program takes (review_1449_caret_point alone,
+      # now a module of rinch-web's `it`, took 40 s in Firefox and was killed
+      # at 20 s in batch 35). Commands that set their own (rinch-rtc's 180,
+      # rinch-web's `it` at 900) keep theirs.
       WASM_BINDGEN_TEST_TIMEOUT: "180"
       # rinch-rtc's echo peers. Fixed, because the tests bake the URLs in at
       # build time and the Firefox step reuses the Chrome step's binaries. Below
@@ -431,8 +431,11 @@ jobs:
           # Its files are modules of one program, `it`, each module in a page
           # of its own, and a few programs of their own beside it
           # (docs/internals/ci.md "rinch-web's test programs"). --no-fail-fast,
-          # so a red program hides no other.
-          cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
+          # so a red program hides no other. The timeout is the runner's budget
+          # for a whole program, and `it` is about 960 tests: on a desktop
+          # (2026-12-03) it took 105 s in Chrome and 261 s in Firefox, past the
+          # job's 180.
+          WASM_BINDGEN_TEST_TIMEOUT=900 cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
           # The GPU render callback on the web (#1768): without a WebGPU adapter
           # (headless, as here) it pins the fallback; with one, the frames.
           # The runner takes one filter, so one command a module.
@@ -652,8 +655,11 @@ jobs:
           # Its files are modules of one program, `it`, each module in a page
           # of its own, and a few programs of their own beside it
           # (docs/internals/ci.md "rinch-web's test programs"). --no-fail-fast,
-          # so a red program hides no other.
-          cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
+          # so a red program hides no other. The timeout is the runner's budget
+          # for a whole program, and `it` is about 960 tests: on a desktop
+          # (2026-12-03) it took 105 s in Chrome and 261 s in Firefox, past the
+          # job's 180.
+          WASM_BINDGEN_TEST_TIMEOUT=900 cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
           # The GPU render callback on the web (#1768): without a WebGPU adapter
           # (headless, as here) it pins the fallback; with one, the frames.
           cargo test -p rinch-web --features web-gpu --target wasm32-unknown-unknown \

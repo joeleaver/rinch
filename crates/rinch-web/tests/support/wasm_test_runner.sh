@@ -11,11 +11,13 @@
 # Use: CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=<this file, absolute>, in CI
 # and locally. WASM_BINDGEN_TEST_RUNNER names the real runner, if it is not on
 # PATH. WASM_BINDGEN_TEST_TIMEOUT, the runner's budget for a whole program in
-# seconds, is 180 when unset: the runner's own default (20) is less than a
-# merged program takes, and less than page_frame.js's 60 for one test.
+# seconds, is 900 when unset: the runner's own default (20) is less than a
+# merged program takes, and less than page_frame.js's 60 for one test, and
+# rinch-web's `it` took 261 s in Firefox on a desktop (2026-12-03). CI's job
+# sets 180 for the other crates and 900 on the `it` lines.
 set -uo pipefail
 runner="${WASM_BINDGEN_TEST_RUNNER:-wasm-bindgen-test-runner}"
-export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-180}"
+export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-900}"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 

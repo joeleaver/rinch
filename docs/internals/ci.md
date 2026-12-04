@@ -545,7 +545,9 @@ from inside: the runner kills the program at `WASM_BINDGEN_TEST_TIMEOUT`, and th
 that program alone (with the tests the run chose in it, a module skipping another whose name ends
 with its own), so the others report and the log names the one that did not. A module with no
 result whose tests are all in submodules (an area of `it`) is split the same way, down to the
-module that blocked. It sets `WASM_BINDGEN_TEST_TIMEOUT` to 180 s when unset, as the job does.
+module that blocked. It sets `WASM_BINDGEN_TEST_TIMEOUT` to 900 s when unset, which is what the
+`it` lines set (the job's 180 is for the other crates): `it` took 105 s in Chrome and 261 s in
+Firefox on a desktop (2026-12-03).
 `--no-fail-fast` does the same between programs.
 
 **No file or test can be forgotten.** `crates/rinch-web-test-macro/tests/rinch_web_programs/` (on

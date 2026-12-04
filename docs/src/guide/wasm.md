@@ -503,12 +503,12 @@ result depends on the Firefox version and the desktop's settings, not on rinch.
 program's modules one by one, each with the tests the run chose in it (a name
 filter, `--skip` and `--exact` included), so the others report.
 
-It also sets `WASM_BINDGEN_TEST_TIMEOUT=180` (seconds) when the variable is
-unset, as CI does; set it yourself if you call `wasm-bindgen-test-runner`
-directly. The test runner (wasm-bindgen 0.2.127 and later) gives each test
-binary that long in all, and each poll of the page waits for its main thread:
-a binary that keeps the thread busy past the runner's default 20 s (a merged
-program; `review_1449_caret_point` takes about 40 s in Firefox) is killed with
+It also sets `WASM_BINDGEN_TEST_TIMEOUT=900` (seconds) when the variable is
+unset, as CI does on the `it` lines; set it yourself if you call
+`wasm-bindgen-test-runner` directly. The test runner (wasm-bindgen 0.2.127 and
+later) gives each test binary that long in all, and each poll of the page waits
+for its main thread: a binary that runs past it (`it` took 261 s in Firefox on
+a desktop, far past the runner's default 20 s) is killed with
 `webdriver POST …/execute/sync timed out`, which reads like a hang and is not
 one. That default is also under the 60 s after which a merged program's test
 that waits for ever fails by name (`tests/support/page_frame.js`).
