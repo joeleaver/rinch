@@ -26,7 +26,7 @@
 //! that does not fold (an insertion beside a deletion) is one small item more.
 //! Events past the depth cap are hidden at once and dropped from the list in a
 //! batch, with the items before them. [`__history_work`] counts the items each
-//! operation touches; the pins in `tests/history_remote_1249.rs` hold it flat.
+//! operation touches; the pins in `tests/it/history_remote_1249.rs` hold it flat.
 //!
 //! Grouping: consecutive **typing** transactions within a time window merge into a
 //! single undo step (so a word is one undo, not one-per-keystroke); any non-typing

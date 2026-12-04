@@ -11,7 +11,7 @@
 //!   the editor an overlay pass).
 //!
 //! The desktop twin is `rinch/src/app/editor_node_view_tests.rs`; the view's
-//! lifetime and identity rules are pinned in `rinch-editor-view/tests/node_views.rs`.
+//! lifetime and identity rules are pinned in `rinch-editor-view/tests/it/node_views.rs`.
 //!
 //! ```text
 //! CHROMEDRIVER=/path/to/chromedriver \

@@ -615,7 +615,7 @@ impl Component for ColorPicker {
         // `ColorInput` does) has done so by the time this effect reads it, so
         // the gate below sees the echo and folds it. Reversed, this effect
         // would read the stale bound value and re-apply it over every local
-        // act — pinned by `tests/color_input_dropdown_sync.rs`.
+        // act — pinned by `tests/it/color_input_dropdown_sync.rs`.
         if let Some(ref value_fn) = self.value_fn {
             let value_fn = value_fn.clone();
             let last_applied = last_external_apply.clone();

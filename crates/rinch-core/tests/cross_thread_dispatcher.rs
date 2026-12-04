@@ -1,3 +1,6 @@
+//! **A program of its own**: it installs the process-wide cross-thread
+//! dispatcher, both ways, and registers the main thread; neither can be undone.
+//!
 //! Registration semantics for the cross-thread dispatcher (issue #172).
 //!
 //! Two hosts can arm cross-thread dispatch in one process — a desktop app that

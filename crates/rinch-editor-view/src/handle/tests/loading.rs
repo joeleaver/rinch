@@ -4,7 +4,7 @@ use super::*;
 
 /// #1214: the guest join's load (`cap: false`) installs a wide `colspan` as
 /// it is; a load proper caps it. (The join itself is pinned in
-/// `tests/colspan_cap_collab_guest.rs` once tables are in the collab scope,
+/// `tests/it/colspan_cap_collab_guest.rs` once tables are in the collab scope,
 /// #1233.)
 #[test]
 fn only_a_capped_load_caps_a_colspan() {

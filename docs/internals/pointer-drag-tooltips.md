@@ -254,7 +254,7 @@ group.
 
 Pins: `rinch/src/app/sortable_2091_tests.rs` (the real event path; a module
 driven by dispatching the handler attributes alone; `review_2093`;
-`nested_same_group`), `rinch-components/tests/sortable_2093.rs` (a mock
+`nested_same_group`), `rinch-components/tests/it/sortable_2093.rs` (a mock
 document with no boxes, no runtime), `rinch-web/tests/pointer/sortable_2091.rs`;
 presentation: `rinch/src/app/sortable_2154_tests.rs`, `rinch-web/tests/pointer/sortable_2154.rs`.
 
@@ -486,7 +486,7 @@ overlay carry it; **a custom overlay's backdrop needs it too**, or a right
 press outside it is swallowed by the backdrop and does nothing. Pins:
 `app/right_press_click_1093_tests.rs`, `app/backdrop_any_button_1093_tests.rs`
 (an Android long press outside a `ContextMenu` included),
-`rinch-components/tests/backdrop_any_button_1093.rs`,
+`rinch-components/tests/it/backdrop_any_button_1093.rs`,
 `rinch-web/tests/focus/right_press_click_1093.rs`.
 
 **A press on a `<label>` activates its control** (#866; guide: `rsx-syntax.md#labels`).

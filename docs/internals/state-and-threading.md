@@ -267,9 +267,9 @@ finished run's observer never comes back as current; released inside a run
 nested in its own (the guard moved there), it is recorded and taken off the
 count when the outer run is current again. An observer that runs inside an
 `untracked` region starts with no suspensions and tracks normally. Pinned by
-the `suspension` and `guard` tests in `tracking.rs`. Pinned by `crates/rinch-core/tests/effect_own_reads_3047.rs` (nested
+the `suspension` and `guard` tests in `tracking.rs`. Pinned by `crates/rinch-core/tests/it/effect_own_reads_3047.rs` (nested
 flush, batch exit flush, memo, effect created in a run) and
-`crates/rinch-macros/tests/rsx_effect_own_reads_3047.rs` (the issue's `match`
+`crates/rinch-macros/tests/it/rsx_effect_own_reads_3047.rs` (the issue's `match`
 and `if let` screens). The path is the same on desktop and rinch-web: nothing
 in it is backend code, and `spawn_local` never polls inline (the first poll is
 scheduled).
@@ -323,7 +323,7 @@ clock is set. In an app `now()` is `Instant::now()`, so the shell's
 the wall clock on purpose: touch and long-press timing (shell, Android), WM
 and OS drag waits, host wake scheduling, and perf timings. Pins:
 `rinch/tests/it/ui_clock_2842.rs`, `blink::tests::the_phase_follows_the_virtual_clock_2842`,
-`rinch-editor-view/tests/history_time_940.rs`, `rinch-components/tests/select_keyboard_434.rs`,
+`rinch-editor-view/tests/it/history_time_940.rs`, `rinch-components/tests/it/select_keyboard_434.rs`,
 `canvas::wheel_tests::the_gesture_clock_follows_the_virtual_clock_2842`.
 
 ### A cleared timer wakes nothing (#2832)
@@ -480,7 +480,7 @@ outside A's `tracing` subscriber. Now:
   bits. The first cut put the tag in the generation instead, which cut the
   counter's period to 2^24 − 1: a stale handle came back to life after
   16 777 215 allocations on one thread (review of #2780,
-  `tests/stale_handle_wrap_2780.rs`, `--ignored`). `SignalStore::slot_of` masks
+  `tests/it/stale_handle_wrap_2780.rs`, `--ignored`). `SignalStore::slot_of` masks
   the slot out of an id and answers `None` for an id carrying another thread's
   tag, so two threads' ids never alias: a write run on the wrong thread finds
   nothing where it used to write that thread's signal of the same slot. The
@@ -534,7 +534,7 @@ What an app pays: a `send` on the main thread does one relaxed atomic load
 more (`HOST_TAGS`); a signal lookup masks the id and compares its tag; a
 queued entry carries a `u32` more; a drain is one `extract_if` pass where it
 was a `drain(..)`, with the same one allocation. No lock or allocation per send
-was added. Pins: `rinch-core/tests/host_threads_2778.rs`,
+was added. Pins: `rinch-core/tests/it/host_threads_2778.rs`,
 `reactive::tests::a_reused_thread_tag_continues_its_generation_counter`,
 `a_signals_id_names_its_thread`, `a_signals_generation_keeps_its_32_bits`,
 `rinch/tests/it/testing_parallel_send_2778.rs` (no main thread registered) and
@@ -583,7 +583,7 @@ with `try_with` for the same reason. `Sleep` arms `set_timeout` (unowned) on
 first poll and clears it on drop. `rinch_http::fetch_async` and
 `rinch_ws::WsStream` are thin adapters over the callback APIs (their callbacks
 registered `unowned`: the future's holder decides the lifetime). Pins:
-`rinch-core/tests/task_1767.rs`, `task_default_wake_1767.rs`,
+`rinch-core/tests/it/task_1767.rs`, `task_default_wake_1767.rs`,
 `rinch-http/tests/fetch_async_1767.rs`, `rinch-ws/tests/stream_1767.rs`,
 `rinch-web/tests/document/spawn_local_1767.rs` (Chrome 155).
 
