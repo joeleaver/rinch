@@ -59,6 +59,8 @@ mod html_reader_review_1448;
 mod html_reader_total_1397;
 mod image_html_fallback;
 #[cfg(feature = "markdown")]
+mod markdown_empty_list_items;
+#[cfg(feature = "markdown")]
 mod markdown_round_trip;
 #[cfg(feature = "markdown")]
 mod markdown_round_trip_fuzz;

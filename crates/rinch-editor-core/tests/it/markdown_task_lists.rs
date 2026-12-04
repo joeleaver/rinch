@@ -606,7 +606,7 @@ fn a_task_item_that_starts_with_a_rule_writes_it_as_stars() {
         &s,
         vec![tasks(&s, vec![task(&s, false, vec![p(&s, "x"), rule()])])],
     );
-    assert_eq!(rt(&s, &d), "- [ ] x\n  \n  ---");
+    assert_eq!(rt(&s, &d), "- [ ] x\n\n  ---");
 }
 
 #[test]

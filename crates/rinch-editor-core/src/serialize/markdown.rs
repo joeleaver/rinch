@@ -1576,6 +1576,11 @@ fn list_to_md(list: &Node, kind: ListKind) -> String {
                 out.push('\n');
                 out.push_str(&prefix_lines_nonblank(&item_md, &indent));
             }
+        } else if item_md.is_empty() {
+            // An empty item is its marker alone. Without it the item is lost:
+            // the items after it close up, and a list that starts with one is
+            // numbered from the next.
+            out.push_str(marker.trim_end());
         } else {
             out.push_str(&prefix_first_then_rest(&item_md, &marker, &indent));
         }
@@ -2508,6 +2513,9 @@ fn prefix_lines_nonblank(text: &str, prefix: &str) -> String {
         .join("\n")
 }
 
+/// `text` with `first` before its first line and `rest` before each later line
+/// that is not empty. A blank line inside a list item needs no indent, and one
+/// would leave trailing spaces on it.
 fn prefix_first_then_rest(text: &str, first: &str, rest: &str) -> String {
     let mut out = String::new();
     for (i, line) in text.lines().enumerate() {
@@ -2515,7 +2523,9 @@ fn prefix_first_then_rest(text: &str, first: &str, rest: &str) -> String {
             out.push_str(&format!("{first}{line}"));
         } else {
             out.push('\n');
-            out.push_str(&format!("{rest}{line}"));
+            if !line.is_empty() {
+                out.push_str(&format!("{rest}{line}"));
+            }
         }
     }
     out
