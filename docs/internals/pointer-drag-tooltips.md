@@ -302,7 +302,7 @@ the last move — the coalescer flushes the move right before it, and so do an
 MCP `mouse_move` + `mouse_up` in one wake and an embed `update(&[move, up])` —
 is hit-tested against the box where that move put the dragged element.
 `a_release_right_after_a_drag_move_sees_the_moved_box` and
-`tests/embed_drag_release.rs` pin it. A fast sweep also skips the drop targets
+`tests/main_thread/embed_drag_release.rs` pin it. A fast sweep also skips the drop targets
 it crossed between two batches, so an intermediate `data-ondragenter` /
 `data-ondragleave` pair never fires, as in a browser. Embed and Android feed moves themselves and are not
 coalesced, but get the once-per-frame drag layout.
@@ -821,7 +821,7 @@ CSS `ease` is 5.4%, the wheel's `ease-in-out` 24%), from the write. A typing
 caret reveal in a smooth scroller animates in Chrome too (1800 px over about
 700 ms), so the editor's goes the same way. rinch-web needs none of it:
 `scroll_to_with` is `Element::scrollTo({behavior})` and the browser animates.
-Pins: `rinch/tests/smooth_scroll_2291.rs` (the curve frame by frame, `auto`
+Pins: `rinch/tests/it/smooth_scroll_2291.rs` (the curve frame by frame, `auto`
 unchanged, the duration cap, the explicit behaviours both ways, a retarget, the
 switch, the root element's value for the page, a nested scroll-into-view) and
 the curve's unit tests in `smooth_wheel.rs` (Chrome's samples within 4%, the widest 3.5%).

@@ -18,7 +18,7 @@
 //! premultiplied and truncated, 1-2-1 across an odd side) bilinearly. When
 //! every side halves exactly the two agree and the level is the `SkMipmap`
 //! level itself. The draw then samples the level bilinearly. Measured
-//! against Chrome's screenshots (#2534, `rinch/tests/image_filter_2534.rs`)
+//! against Chrome's screenshots (#2534, `rinch/tests/it/image_filter_2534.rs`)
 //! that model is exact at 1/2 and 1/8 and within about 1.4 a channel on
 //! average everywhere else measured, odd sides included. A box filter to the
 //! drawn size, and Mitchell or Lanczos-3 resampling, are 6 to 7 a channel

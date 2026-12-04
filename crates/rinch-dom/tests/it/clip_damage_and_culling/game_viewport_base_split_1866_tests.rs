@@ -6,7 +6,7 @@
 //!
 //! No GPU: what the scenes encode and what the slices hold. The pixels are
 //! pinned by `rinch`'s `app::game_viewport_base_layer_1866_tests` (desktop)
-//! and `tests/embed_game_viewport_base_layer_1866.rs` (embed overlay).
+//! and `tests/main_thread/embed_game_viewport_base_layer_1866.rs` (embed overlay).
 use std::collections::HashMap;
 
 use parley::LayoutContext;

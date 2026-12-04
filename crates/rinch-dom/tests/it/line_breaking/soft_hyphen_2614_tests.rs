@@ -358,7 +358,7 @@ fn seams_after_a_hyphenated_line() {
 
 /// The software painter draws the hyphen: dark pixels right of `Extra`
 /// (which ends at 38.91), where nothing was drawn before. The GPU painter's
-/// twin is `crates/rinch/tests/gpu_soft_hyphen_2614.rs`.
+/// twin is `crates/rinch/tests/it/gpu_soft_hyphen_2614.rs`.
 #[test]
 fn the_software_painter_draws_the_hyphen() {
     use peniko::Brush;

@@ -93,7 +93,7 @@ softbuffer = { git = "https://github.com/rust-windowing/softbuffer", rev = "672d
 [dev-dependencies]
 # Test-only: the headless DomDocument double, used by the new editor view's tests.
 rinch-core = { workspace = true, features = ["test-util"] }
-# Test-only: direct tree/text queries against RinchDocument (tests/multi_context.rs).
+# Test-only: direct tree/text queries against RinchDocument (tests/main_thread/multi_context.rs).
 rinch-dom = { workspace = true }
 # Test-only: `app::component_radius_tests` loads the real theme variables, without
 # which every `var(--rinch-radius-*)` in the component CSS is invalid at
@@ -125,7 +125,7 @@ png = "0.17"
 # Test-only: `gpu_encoder_pool_2688_tests` counts wgpu-hal's command encoders
 # (`Device::get_internal_counters`), which only the `counters` feature keeps.
 wgpu = { workspace = true, features = ["counters"] }
-# Test-only: `tests/testing_harness.rs` drives the public harness, so this
+# Test-only: `tests/it/testing_harness.rs` drives the public harness, so this
 # crate's own tests turn its `testing` feature on (and nothing else: default
 # features off, so the `--no-default-features` CI jobs stay what they are).
 rinch = { path = ".", default-features = false, features = ["testing"] }
@@ -244,7 +244,7 @@ wasm-bindgen-futures = "0.4"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Test-only: the live X11 hotkey test types through XTEST (`hotkey::backend::x11`).
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
-# Test-only: the live activation-token test (`tests/activation_token_2501/`)
+# Test-only: the live activation-token test (`tests/it/activation_token_2501/`)
 # presses a key on a nested compositor, through wlroots' virtual keyboard
 # (`zwp_virtual_keyboard_v1`, protocols-misc) or KWin's fake input
 # (`org_kde_kwin_fake_input`, protocols-plasma), and runs a plain toplevel
@@ -254,7 +254,7 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
-# Test-only: the live input-region test (`tests/input_region_2741/`) clicks
+# Test-only: the live input-region test (`tests/it/input_region_2741/`) clicks
 # on headless sway through wlroots' virtual pointer (`zwlr_virtual_pointer_v1`),
 # already in the graph through winit's sctk.
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
@@ -502,7 +502,7 @@ name = "start_without_display_2761"
 harness = false
 required-features = ["windowing"]
 
-# Probe app for the ignored e2e test tests/debug_event_latency.rs (issue #153).
+# Probe app for the ignored e2e test tests/it/debug_event_latency.rs (issue #153).
 [[example]]
 name = "debug_click_latency"
 required-features = ["windowing", "debug"]
@@ -536,7 +536,7 @@ required-features = ["windowing"]
 name = "idle_trim_probe"
 required-features = ["windowing"]
 
-# Probe for the ignored live test tests/focus_race_2731 (issue #2731).
+# Probe for the ignored live test tests/it/focus_race_2731 (issue #2731).
 [[example]]
 name = "focus_race_probe"
 required-features = ["windowing"]
@@ -573,24 +573,24 @@ required-features = ["windowing"]
 "src/font/ink/tests.rs" = ["crates/rinch-dom/assets/fonts/ink-test/"]
 "src/hotkey/tests.rs" = ["Cargo.lock"]
 # The test binary's own target directory, where it finds its probe.
-"tests/activation_token_2501/main.rs" = ["target/"]
-"tests/first_frame_scale_2652.rs" = ["target/"]
-"tests/focus_race_2731/main.rs" = ["target/"]
-"tests/input_region_2741/main.rs" = ["target/"]
-"tests/support/layer_probe.rs" = ["target/"]
+"tests/it/activation_token_2501/mod.rs" = ["target/"]
+"tests/it/first_frame_scale_2652.rs" = ["target/"]
+"tests/it/focus_race_2731/mod.rs" = ["target/"]
+"tests/it/input_region_2741/mod.rs" = ["target/"]
+"tests/it/support/layer_probe.rs" = ["target/"]
 # rinch-dom's shared test tables and fonts, run here on the GPU.
-"tests/gpu_backdrop_2719.rs" = ["crates/rinch-dom/tests/support/backdrop_2719_chrome.rs", "crates/rinch-dom/tests/support/filter_2719_chrome.rs"]
-"tests/gpu_border_dashes_2371.rs" = ["crates/rinch-dom/tests/support/border_dashes_2371.rs"]
-"tests/gpu_border_edges_2344.rs" = ["crates/rinch-dom/tests/support/border_edges_2344.rs"]
-"tests/gpu_box_snap_2368.rs" = ["crates/rinch-dom/tests/support/box_snap_2368.rs"]
-"tests/gpu_conic_gradient_2719.rs" = ["crates/rinch-dom/tests/support/conic_gradient_2719.rs"]
-"tests/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
-"tests/gpu_filter_2719.rs" = ["crates/rinch-dom/tests/support/filter_2719_chrome.rs"]
-"tests/gpu_glyph_atlas_2286.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf", "crates/rinch-dom/assets/fonts/NotoColorEmoji-U1F600.ttf"]
-"tests/gpu_highlight_owner_2666.rs" = ["crates/rinch-dom/tests/support/highlight_owner_2666.rs"]
-"tests/gpu_inline_fragments_2597.rs" = ["crates/rinch-dom/tests/support/inline_fragments_2597.rs"]
-"tests/gpu_paint_decorations_2396.rs" = ["crates/rinch-dom/tests/support/paint_decorations_2396.rs"]
-"tests/gpu_soft_hyphen_2614.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
-"tests/gpu_subpixel_text_2286.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
-"tests/gpu_text_clip_stroke_2719.rs" = ["crates/rinch-dom/tests/support/text_clip_stroke_2719.rs"]
+"tests/it/gpu_backdrop_2719.rs" = ["crates/rinch-dom/tests/support/backdrop_2719_chrome.rs"]
+"tests/it/gpu_border_dashes_2371.rs" = ["crates/rinch-dom/tests/support/border_dashes_2371.rs"]
+"tests/it/gpu_border_edges_2344.rs" = ["crates/rinch-dom/tests/support/border_edges_2344.rs"]
+"tests/it/gpu_box_snap_2368.rs" = ["crates/rinch-dom/tests/support/box_snap_2368.rs"]
+"tests/it/gpu_conic_gradient_2719.rs" = ["crates/rinch-dom/tests/support/conic_gradient_2719.rs"]
+"tests/it/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/it/gpu_glyph_atlas_2286.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf", "crates/rinch-dom/assets/fonts/NotoColorEmoji-U1F600.ttf"]
+"tests/it/gpu_highlight_owner_2666.rs" = ["crates/rinch-dom/tests/support/highlight_owner_2666.rs"]
+"tests/it/gpu_inline_fragments_2597.rs" = ["crates/rinch-dom/tests/support/inline_fragments_2597.rs"]
+"tests/it/gpu_paint_decorations_2396.rs" = ["crates/rinch-dom/tests/support/paint_decorations_2396.rs"]
+"tests/it/gpu_soft_hyphen_2614.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/it/gpu_subpixel_text_2286.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/it/gpu_text_clip_stroke_2719.rs" = ["crates/rinch-dom/tests/support/text_clip_stroke_2719.rs"]
+"tests/it/support/mod.rs" = ["crates/rinch-dom/tests/support/filter_2719_chrome.rs"]
 "tests/system_font_refresh_2486.rs" = ["crates/rinch-dom/assets/fonts/SpaceGrotesk-VariableFont_wght.ttf"]

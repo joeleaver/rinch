@@ -2400,7 +2400,7 @@ mod window_restore_tests {
 /// #2464: what the native events of a turn ask of a layer surface is staged,
 /// in the order asked, for the turn's one commit. The commit itself, in
 /// either order of the calls, is pinned live by
-/// `tests/layer_one_commit_2464.rs`.
+/// `tests/it/layer_one_commit_2464.rs`.
 #[cfg(test)]
 mod layer_commit_2464_tests {
     use super::*;

@@ -1,4 +1,4 @@
-//! Probe app for `tests/debug_event_latency.rs` (issue #153).
+//! Probe app for `tests/it/debug_event_latency.rs` (issue #153).
 //!
 //! Renders a full-window click target that records the interval between
 //! consecutive clicks into a `.click-delta` text node. The companion ignored

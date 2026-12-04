@@ -16,6 +16,11 @@
 //!
 //! Requires the `embed` (or `gpu`) feature:
 //!     cargo test -p rinch --features embed --test embed_cross_thread
+//!
+//! **A program of its own**: it pins that `RinchContext::new` itself arms the
+//! process's cross-thread dispatcher with the main thread (#172). Where
+//! anything armed it first, as `tests/main_thread/`'s UI thread does, a
+//! regression could not show.
 
 #![cfg(any(feature = "gpu-renderer", feature = "embed"))]
 
@@ -39,8 +44,8 @@ type Job = Box<dyn FnOnce() + Send>;
 /// process-wide `OnceLock`: the first test thread to create a context becomes
 /// "the main thread" forever. libtest gives each `#[test]` its own thread, so
 /// all bodies are marshalled onto one long-lived worker (which also serializes
-/// them). Same reasoning — and same helper — as `tests/multi_context.rs` and
-/// `tests/input_routing.rs`.
+/// them). Same reasoning — and same helper — as `tests/main_thread/multi_context.rs` and
+/// `tests/main_thread/input_routing.rs`.
 fn on_ui_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     static SENDER: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
     let sender = SENDER.get_or_init(|| {

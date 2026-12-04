@@ -4,6 +4,9 @@
 //! Its own test binary on purpose: `RinchContext::new` registers the main
 //! thread process-wide, so in a binary where another test has already created
 //! a context the bug cannot show.
+//!
+//! **A program of its own**: the bug shows only in a process where no
+//! `RinchContext` was made before (the first one registers the main thread).
 
 #![cfg(any(feature = "gpu-renderer", feature = "embed"))]
 
@@ -41,7 +44,7 @@ fn pump_until(ctx: &mut RinchContext, done: impl Fn() -> bool) {
 /// had its `run_on_main_thread` hop run inline on the `rinch-timer` thread,
 /// where `resume_main_callback` found nothing parked: the callback was lost.
 /// CI's debug mount takes longer than the 10 ms timer of
-/// `embed_deferred_context_root_1032.rs`, which is how that test failed there
+/// `main_thread/embed_deferred_context_root_1032.rs`, which is how that test failed there
 /// and passed on a faster host. A 0 ms timer comes due
 /// at once, whatever the host's speed.
 #[test]

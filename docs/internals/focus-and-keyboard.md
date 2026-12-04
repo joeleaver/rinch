@@ -1432,5 +1432,5 @@ Not modelled: Chrome's keyboard scroll from a focused `<input>` (Page Up /
 Page Down in a single-line field scroll the page there; here the field keeps
 every key), and the editor's own Page Up / Page Down (#2020), which still
 jumps (its caret placement reads the scrolled offset at once). Pins:
-`rinch/tests/keyboard_scroll_2977.rs`.
+`rinch/tests/it/keyboard_scroll_2977.rs`.
 

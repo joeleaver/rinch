@@ -1277,7 +1277,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     kern across the soft hyphen stays (Inter kerns `x`/`t` 0.32px apart: rinch's `123 Ex-` is
     55.05, Chrome's 54.73). Pinned by the fork's `parley/src/tests/test_soft_hyphen.rs`,
     `crates/rinch-dom/tests/it/line_breaking/soft_hyphen_2614_tests.rs` and the GPU twin
-    `crates/rinch/tests/gpu_soft_hyphen_2614.rs`.
+    `crates/rinch/tests/it/gpu_soft_hyphen_2614.rs`.
 
 12. **CSS `hyphens`** (`9025193e`, `cc4e92f3`; `parley/src/style/mod.rs`,
     `parley_engine/src/analysis.rs`; #2621; fork PR joeleaver/parley-fork#10). `Hyphens`

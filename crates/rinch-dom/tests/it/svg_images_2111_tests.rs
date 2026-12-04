@@ -5,7 +5,7 @@
 //!
 //! Every expected pixel and size is Chrome 156's (headless,
 //! `--force-device-scale-factor=1` and `=2`, the same markup), unless a test
-//! says otherwise. The GPU twin is `crates/rinch/tests/gpu_svg_images_2111.rs`.
+//! says otherwise. The GPU twin is `crates/rinch/tests/it/gpu_svg_images_2111.rs`.
 use base64::Engine;
 use peniko::Brush;
 use rinch_core::dom::{DomContent, DomTree, NodeId};
