@@ -9,8 +9,56 @@ use crate::spacing::SpacingSize;
 use crate::theme::Theme;
 use crate::typography::{FontSize, HeadingLevel};
 
+/// The selector of every element of rinch's own markup: each carries a
+/// `rinch-…` class, first or later in its class list. [`generate_island_css`]
+/// scopes the theme's `color-scheme` to it.
+pub const RINCH_MARKUP_SELECTOR: &str = "[class^=\"rinch-\"], [class*=\" rinch-\"]";
+
 /// Generate CSS variables from a theme.
+///
+/// The `:root` block of `--rinch-*` custom properties, with the theme's
+/// `color-scheme` declared on `:root` too, then the `prefers-reduced-motion`
+/// rule over every element when [`Theme::respect_reduced_motion`] is set. Both
+/// of those style the whole page; [`generate_island_css`] is the variant for
+/// a page rinch does not own.
 pub fn generate_css_variables(theme: &Theme) -> String {
+    let mut css = write_custom_properties(theme, true);
+    if theme.respect_reduced_motion {
+        css.push_str("@media (prefers-reduced-motion: reduce) {\n");
+        css.push_str("  *, *::before, *::after {\n");
+        css.push_str("    animation-duration: 0.01ms !important;\n");
+        css.push_str("    animation-iteration-count: 1 !important;\n");
+        css.push_str("    transition-duration: 0.01ms !important;\n");
+        css.push_str("  }\n");
+        css.push_str("}\n\n");
+    }
+    css
+}
+
+/// Generate the theme CSS for an island in a page someone else styles
+/// (#3191): it declares nothing on an element outside rinch's own markup.
+///
+/// The `:root` block holds the `--rinch-*` custom properties alone, which
+/// change no computed style until a rule reads them through `var()`. The
+/// theme's `color-scheme` (`light` or `dark`), which [`generate_css_variables`]
+/// declares on `:root` and so on the whole page, is declared on
+/// [`RINCH_MARKUP_SELECTOR`] instead: rinch's elements, and what they contain,
+/// draw their native parts (scrollbars, a field's caret and selection, a date
+/// picker) in the theme's scheme, as the components paint in the theme's
+/// colours, and the page keeps its own. There is no `prefers-reduced-motion`
+/// rule (it matches every element) and no base styles.
+pub fn generate_island_css(theme: &Theme) -> String {
+    let mut css = write_custom_properties(theme, false);
+    let scheme = if theme.dark_mode { "dark" } else { "light" };
+    css.push_str(&format!(
+        "{RINCH_MARKUP_SELECTOR} {{\n  color-scheme: {scheme};\n}}\n\n"
+    ));
+    css
+}
+
+/// The `:root` block of custom properties, with `color-scheme: light|dark`
+/// among them when `scheme_on_root` is set.
+fn write_custom_properties(theme: &Theme, scheme_on_root: bool) -> String {
     let mut css = String::with_capacity(8192);
 
     css.push_str(":root {\n");
@@ -136,7 +184,9 @@ pub fn generate_css_variables(theme: &Theme) -> String {
 
     // Color scheme
     if theme.dark_mode {
-        css.push_str("  color-scheme: dark;\n");
+        if scheme_on_root {
+            css.push_str("  color-scheme: dark;\n");
+        }
         css.push_str("  --rinch-color-scheme: dark;\n");
         // Dark mode body colors
         css.push_str("  --rinch-color-body: var(--rinch-color-dark-7);\n");
@@ -184,7 +234,9 @@ pub fn generate_css_variables(theme: &Theme) -> String {
         css.push_str("  --rinch-titlebar-hover: rgba(255, 255, 255, 0.1);\n");
         css.push_str("  --rinch-titlebar-active: rgba(255, 255, 255, 0.15);\n");
     } else {
-        css.push_str("  color-scheme: light;\n");
+        if scheme_on_root {
+            css.push_str("  color-scheme: light;\n");
+        }
         css.push_str("  --rinch-color-scheme: light;\n");
         // Light mode body colors
         css.push_str("  --rinch-color-body: var(--rinch-color-gray-0);\n");
@@ -239,19 +291,7 @@ pub fn generate_css_variables(theme: &Theme) -> String {
         &|i| format!("var(--rinch-primary-color-{i})"),
     );
 
-    // Reduced motion preference
     css.push_str("}\n\n");
-
-    if theme.respect_reduced_motion {
-        css.push_str("@media (prefers-reduced-motion: reduce) {\n");
-        css.push_str("  *, *::before, *::after {\n");
-        css.push_str("    animation-duration: 0.01ms !important;\n");
-        css.push_str("    animation-iteration-count: 1 !important;\n");
-        css.push_str("    transition-duration: 0.01ms !important;\n");
-        css.push_str("  }\n");
-        css.push_str("}\n\n");
-    }
-
     css
 }
 
@@ -455,5 +495,30 @@ mod tests {
 
         assert!(css.contains("box-sizing: border-box"));
         assert!(css.contains("font-family: var(--rinch-font-family)"));
+    }
+
+    /// #3191: the island sheet is the page sheet's `:root` block less its one
+    /// non-custom property, `color-scheme`, which moves to a rule on rinch's
+    /// own markup; the reduced-motion rule is not written.
+    #[test]
+    fn island_css_moves_the_color_scheme_off_root() {
+        for (dark, scheme) in [(false, "light"), (true, "dark")] {
+            let theme = Theme::builder().dark_mode(dark).build();
+            assert!(theme.respect_reduced_motion, "the default writes it");
+            let page = generate_css_variables(&theme);
+            let line = format!("  color-scheme: {scheme};\n");
+            assert_eq!(page.matches(&line).count(), 1, "{page}");
+            let root_end = page.find("}\n\n").expect("the :root block") + 3;
+            let root_without_scheme = page[..root_end].replacen(&line, "", 1);
+
+            let island = generate_island_css(&theme);
+            assert_eq!(
+                island,
+                format!(
+                    "{root_without_scheme}{RINCH_MARKUP_SELECTOR} {{\n  color-scheme: {scheme};\n}}\n\n"
+                )
+            );
+            assert!(!island.contains("prefers-reduced-motion"));
+        }
     }
 }
