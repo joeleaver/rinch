@@ -77,6 +77,9 @@ fn the_far_end_sees_a_peer_close_when_its_process_exits() {
     if std::env::var(CHILD).is_ok() {
         return;
     }
+    // The children's 1.5 s close window is timing: take the turn so no media
+    // test runs beside them, as when this file was a program of its own.
+    let _turn = init();
     for how in ["open", "close", "drop", "shutdown"] {
         far_end_sees_the_close(how);
     }

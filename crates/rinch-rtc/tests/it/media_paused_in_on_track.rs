@@ -5,7 +5,7 @@
 //! and `on_track` reaches the app one main-thread hop later. A track starts
 //! playing, so audio that arrived in between used to be mixed at full
 //! volume until the app's `set_playing(false)` ran: ui-zoo's in-page call
-//! (`examples/ui-zoo/tests/webrtc_in_page.rs`) heard a burst of A's tone
+//! (`examples/ui-zoo/tests/it/webrtc_in_page.rs`) heard a burst of A's tone
 //! at peak 0.187 once in CI. The window is opened on purpose here: B's
 //! `on_track` holds the main thread until the tone has reached the mixer.
 //!
