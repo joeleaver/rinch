@@ -7,6 +7,10 @@
 //! Its own test binary, so no desktop runtime and no `RinchContext` is made
 //! in the process before the run. No display is needed: the run ends before
 //! it connects to one.
+//!
+//! **A program of its own**: it runs `App::try_run`, which builds the process's
+//! one event loop, in a process where no desktop runtime or `RinchContext` was
+//! made before.
 
 #![cfg(feature = "windowing")]
 

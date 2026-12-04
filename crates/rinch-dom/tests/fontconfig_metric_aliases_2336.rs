@@ -1,6 +1,11 @@
 //! fontconfig's substitutes for a missing family, judged as Chrome judges
 //! them (#2336), and the synthetic-bold rule for a system face (#2343).
 //!
+//! **A program of its own**: it sets `FONTCONFIG_FILE`
+//! before fontconfig first loads, which is once per process; in the shared
+//! program another module's document may have loaded it on the host's
+//! configuration first.
+//!
 //! On a Linux host with Liberation and no msttcorefonts, Chrome 156 draws
 //! `Arial` in Liberation Sans, `Times New Roman` (so `serif` and the default
 //! font) in Liberation Serif, and `Helvetica` in Liberation Sans (by its

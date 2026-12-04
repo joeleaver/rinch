@@ -13,6 +13,10 @@
 //!
 //! One `#[wasm_bindgen_test]`: the runtime is page-global, so the "before"
 //! phase is true only for the first fixture of a page.
+//!
+//! **A program of its own**: a wasm program whose page nothing else used: the
+//! browser runtime a context installs is page-global, and the "before" half
+//! needs a page without one.
 #![cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "embed"))]
 
 use std::cell::Cell;

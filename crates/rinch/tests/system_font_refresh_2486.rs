@@ -12,6 +12,10 @@
 //! so before the install no face answers at all. It is its own test binary so
 //! the variable is set before fontconfig first loads. Linux and the BSDs only
 //! (fontique's fontconfig backend); not Android.
+//!
+//! **A program of its own**: `FONTCONFIG_FILE` has to be set before
+//! fontconfig's one initialisation in the process, and the system-font scan it
+//! changes is the process's.
 
 #![cfg(all(
     feature = "windowing",

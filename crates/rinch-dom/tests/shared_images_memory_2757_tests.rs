@@ -2,6 +2,10 @@
 //! 3840x2160 picture drawn at 1280x720, as deskrinch's wallpaper is, counted
 //! by a global allocator the way DHAT's "live at the end" counts it.
 //!
+//! **A program of its own**: its `#[global_allocator]` counts
+//! every thread of the process, so a test of another module running beside it
+//! would be in its numbers, and a program has one global allocator.
+//!
 //! The picture is 31.64 MiB as RGBA8 and its half-size mipmap level 7.91 MiB.
 //! Before #2757 each document held both (79.1 MiB for two); now the process
 //! holds one of each (39.6 MiB) however many documents show it. The figures

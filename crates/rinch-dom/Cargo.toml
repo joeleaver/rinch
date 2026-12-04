@@ -205,8 +205,8 @@ taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev
 # the job when a source reads outside the package without an entry here.
 [package.metadata.ci.reads]
 # Writes its review images there.
-"tests/background_layers_review_1741_tests.rs" = [".scratch/"]
-"tests/style_and_selectors/ua_strong_bolder_tests.rs" = ["crates/rinch/assets/fonts/Inter-Bold.ttf"]
+"tests/it/background_layers_review_1741_tests.rs" = [".scratch/"]
+"tests/it/style_and_selectors/ua_strong_bolder_tests.rs" = ["crates/rinch/assets/fonts/Inter-Bold.ttf"]
 # Scan rinch's sources as well as this package's.
-"tests/text_and_fonts/emoji_presentation_family_tests.rs" = ["crates/rinch/src/"]
-"tests/text_and_fonts/missing_family_fallback_tests.rs" = ["crates/rinch/src/"]
+"tests/it/text_and_fonts/emoji_presentation_family_tests.rs" = ["crates/rinch/src/"]
+"tests/it/text_and_fonts/missing_family_fallback_tests.rs" = ["crates/rinch/src/"]

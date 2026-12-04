@@ -21,7 +21,7 @@
 //! while it is hidden between shows (a test changes the output's scale with
 //! it).
 //!
-//! The live test is `tests/first_frame_scale_2652.rs`.
+//! The live test is `tests/it/first_frame_scale_2652.rs`.
 
 use rinch::prelude::*;
 use rinch_core::element::WindowProps;

@@ -5,6 +5,9 @@
 //!
 //! One test in its own binary: the preference is process-wide, and a second
 //! test running beside this one would see it change.
+//!
+//! **A program of its own**: `set_reduced_motion` is process-wide, and a test
+//! beside it (smooth scrolling reads the preference) would see it change.
 
 #![cfg(all(feature = "testing", feature = "windowing"))]
 

@@ -1,5 +1,5 @@
 //! Probe for issue #2741 (window input regions), driven by
-//! `tests/input_region_2741.rs` on a headless sway in an isolated session.
+//! `tests/it/input_region_2741.rs` on a headless sway in an isolated session.
 //!
 //! - `MODE=under`: an ordinary window (title `under`, 800x600) that prints
 //!   `UNDER CLICK <x> <y>` for every press it gets.

@@ -3,7 +3,7 @@
 //! `Skeleton` pulses — with the component library's own CSS, through the
 //! software frame an app paints.
 //!
-//! `crates/rinch-dom/tests/paint_and_effects/background_position_tests.rs` is the mechanism's
+//! `crates/rinch-dom/tests/it/paint_and_effects/background_position_tests.rs` is the mechanism's
 //! oracle (Chrome 153); this file is the proof that the two shipped
 //! `@keyframes` blocks the issue names now reach pixels. Before #468 each
 //! animation was registered and "running" and every frame was identical.

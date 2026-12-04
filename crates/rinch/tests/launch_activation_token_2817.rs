@@ -2,6 +2,9 @@
 //! the process's environment, so a program the app starts does not inherit
 //! it. Its own binary, with one test: the test changes the environment,
 //! which no other thread may touch meanwhile.
+//!
+//! **A program of its own**: it changes the process's environment
+//! (`XDG_ACTIVATION_TOKEN`), which no other thread may read meanwhile.
 #![cfg(feature = "windowing")]
 
 #[test]

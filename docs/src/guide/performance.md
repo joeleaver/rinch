@@ -393,12 +393,12 @@ and `layer_px`), and on a redraw of a cached scene, which encodes nothing. When 
 frame is painted twice (something over a split surface reads its backdrop, or
 the split memory cap refused a surface) only the pass that is rendered counts.
 
-`crates/rinch-dom/tests/clip_damage_and_culling/window_tiles_tests.rs` pins the fixtures, with exact
+`crates/rinch-dom/tests/it/clip_damage_and_culling/window_tiles_tests.rs` pins the fixtures, with exact
 numbers through a real `VelloPainter`.
 
 ## The committed baselines
 
-`crates/rinch-dom/tests/perf_counter_baselines.rs` runs the paths that matter
+`crates/rinch-dom/tests/it/perf_counter_baselines.rs` runs the paths that matter
 for responsiveness on a 40-row list and asserts today's counter values:
 
 - idle
@@ -441,7 +441,7 @@ a toggle on 500 and 2000 rows, with and without a `display: contents` wrapper
 per row. Run them in release:
 
 ```text
-cargo test --release -p rinch-dom --test perf_counter_baselines -- --ignored --nocapture
+cargo test --release -p rinch-dom --test it -- perf_counter_baselines:: --ignored --nocapture
 ```
 
 ## The regression scenarios
@@ -450,7 +450,7 @@ Three more files hold scenarios under the same exact-count contract. They are
 new files rather than new rows in the two above so that parallel performance
 PRs do not collide in one file.
 
-- `crates/rinch-dom/tests/perf_regression_scenarios.rs` has one scenario per
+- `crates/rinch-dom/tests/it/perf_regression_scenarios.rs` has one scenario per
   **increment site** of every counter that has more than one site. `shape_paint`
   has three (a `<select>` label, an `<input>` value, and text with no cached
   layout — a constructed state since #904, when an `inline-flex` label stopped
@@ -552,9 +552,9 @@ Actual frame:
 `--test-threads=1` so the frames do not interleave:
 
 ```text
-PERF_BASELINE_PRINT=1 cargo test -p rinch-dom --test perf_regression_scenarios -- --nocapture --test-threads=1
+PERF_BASELINE_PRINT=1 cargo test -p rinch-dom --test it -- perf_regression_scenarios:: --nocapture --test-threads=1
 PERF_BASELINE_PRINT=1 cargo test -p rinch --lib perf_regression -- --nocapture --test-threads=1
-PERF_BASELINE_PRINT=1 cargo test -p rinch-dom --test perf_counter_baselines -- --nocapture
+PERF_BASELINE_PRINT=1 cargo test -p rinch-dom --test it -- perf_counter_baselines:: --nocapture
 ```
 
 Run the shell scenarios with CI's feature set as well. The theme-toggle and

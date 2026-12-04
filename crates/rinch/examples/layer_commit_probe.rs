@@ -2,7 +2,7 @@
 //! the event loop reaches the compositor in one commit, whatever order it
 //! asked in.
 //!
-//! Driven by `tests/layer_one_commit_2464.rs` over stdin, one command per
+//! Driven by `tests/it/layer_one_commit_2464.rs` over stdin, one command per
 //! line. Each change command makes its calls one after another inside one
 //! `run_on_main_thread` closure, so they are one turn's requests:
 //!

@@ -4,7 +4,7 @@
 //! through. This pins that it does, through a `style` attribute and through
 //! `NodeHandle::set_style` (`style.setProperty`), by reading the browser's
 //! computed style back. The desktop half is
-//! `crates/rinch-dom/tests/text_clip_stroke_2719_tests.rs`.
+//! `crates/rinch-dom/tests/it/text_clip_stroke_2719_tests.rs`.
 
 use crate::page_frame::page_test;
 use rinch_core::dom::{NodeHandle, RenderScope};

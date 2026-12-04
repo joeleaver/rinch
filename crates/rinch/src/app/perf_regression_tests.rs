@@ -14,7 +14,7 @@
 //! never mounted would pass as a perfect idle.
 //!
 //! The editor's scenarios are in `perf_regression_editor_tests.rs`; the
-//! document-level ones are `crates/rinch-dom/tests/perf_regression_scenarios.rs`.
+//! document-level ones are `crates/rinch-dom/tests/it/perf_regression_scenarios.rs`.
 //! A failure prints the frame it saw, ready to paste; `PERF_BASELINE_PRINT=1`
 //! prints every frame:
 //!

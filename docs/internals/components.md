@@ -242,7 +242,7 @@ an element's children — `apply` holds the document mutably borrowed, and an
 observer edits the tree through `NodeHandle`s that borrow it again — so write
 over an element's children with `NodeHandle::set_text`. Pins:
 `late_child::tests::*_written_over_an_elements_children_*`,
-`rinch-dom/tests/images_and_svg/child_list_replaced_1440_tests.rs`,
+`rinch-dom/tests/it/images_and_svg/child_list_replaced_1440_tests.rs`,
 `rinch-components/tests/it/stepper_text_over_children_1440.rs`. The two halves are separate
 registrations: `Stepper` takes both, `List` and `RadioGroup` only the first,
 since neither of their defaults can be changed by a row going away.
@@ -516,7 +516,7 @@ Every variant's rule reads the component's custom properties
   (`.rinch-alert--blue` …, so `info`/`success`/`warning`/`error` still map onto
   them) and Badge's fourteen `[data-color]` rules. The rendered tree for those
   names is unchanged (no inline style), and their shades are the ones the old
-  per-variant rules named: `rinch/tests/component_colors_2200.rs` paints each
+  per-variant rules named: `rinch/tests/it/component_colors_2200.rs` paints each
   against a swatch of the old value, beside #2879's light-scheme test;
 - **any other colour** sets them inline through `style_string()`, from
   `color_utils::color_tokens`: a raw CSS colour (`is_raw_css_color`) is the

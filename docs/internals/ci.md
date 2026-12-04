@@ -163,7 +163,7 @@ repository-relative paths (a directory ends in `/`):
 ```toml
 [package.metadata.ci.reads]
 "tests/it/data_attr_ratchet.rs" = ["crates/"]
-"tests/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
+"tests/it/gpu_faux_bold_2296.rs" = ["crates/rinch-dom/assets/fonts/Inter-Regular.ttf"]
 ```
 
 Before it selects anything, the script audits every member's `.rs` files (sources, tests,
@@ -455,8 +455,8 @@ red saying so). To run the job's tests locally on lavapipe:
 ```bash
 export WGPU_BACKEND=vulkan VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 cargo test -p rinch --features gpu,video --lib -- --ignored gpu_ --skip gpu_hover_probe --test-threads=1
-cargo test -p rinch --features gpu,video --test gpu_gradient_mask_1798 -- --ignored --test-threads=1
-cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tests -- --ignored gpu_ --test-threads=1
+cargo test -p rinch --features gpu,video --test it -- gpu_gradient_mask_1798:: --ignored --test-threads=1
+cargo test -p rinch-dom --no-default-features --test it -- --ignored background_tiling_embed_tests::gpu:: --test-threads=1
 ```
 
 (The ICD file is `lvp_icd.x86_64.json` on some Mesa packages.) Leave
@@ -543,19 +543,25 @@ form rather than write around it.
 ## rinch-dom's test programs
 
 Every file at the top of `crates/rinch-dom/tests/` is a test program of its own: one more link of
-rinch-dom and its whole dependency graph, one more 68 MB executable, and one more process that
-scans the system fonts before its first test. So most of them are modules of a few programs, one
-per area: `tests/<area>/main.rs` declares each file with `mod` (cargo discovers
-`tests/<dir>/main.rs` without a `[[test]]` section). `forms_and_tables/` was the trial (39 files),
-and the rest followed the same day (2026-12-01): 15 programs of 20 to 44 modules each
-(`animation_and_transition`, `bidi_caret_and_selection`, `block_flex_and_grid`,
+rinch-dom and its whole dependency graph, one more executable of 68 MB or more, and one more process
+that scans the system fonts before its first test. So rinch-dom's integration tests are **one
+program**, `tests/it/` (`tests/it/main.rs`; cargo discovers `tests/<dir>/main.rs` without a
+`[[test]]` section). Its modules are the 15 areas (`tests/it/<area>/mod.rs`:
+`animation_and_transition`, `bidi_caret_and_selection`, `block_flex_and_grid`,
 `clip_damage_and_culling`, `dom_lifecycle`, `forms_and_tables`, `images_and_svg`,
 `inline_formatting`, `line_breaking`, `paint_and_effects`, `positioning`, `review_fixtures`,
-`scroll_and_transforms`, `style_and_selectors`, `text_and_fonts`). A new test file goes into the
-program of its area, with a `mod` line; it is a program of its own only for one of the reasons
-below. Measured on the 24-core dev box in CI's build settings (no debug info, GNU ld, no
-incremental, no compiler cache), building only the integration-test targets with rinch-dom and
-its dependencies already built:
+`scroll_and_transforms`, `style_and_selectors`, `text_and_fonts`, of 20 to 44 modules each) and
+68 files that fit no area, among them `perf_counter_baselines` and `perf_regression_scenarios`
+(perf counters are per document). A new test file is a module of its area, with a `mod` line in
+that area's `mod.rs`, or of `main.rs`; it is a program of its own only for one of the reasons
+below.
+
+How it got here: `forms_and_tables/` was the trial (39 files), and the rest of the area programs
+followed the same day (2026-12-01): 15 programs, with 69 files left as programs of their own. On
+2026-12-03 the areas became modules of `tests/it/`, and so did every standalone file whose reason
+to stand alone could be removed (below), all but 7. Measured on the 24-core dev box in CI's build
+settings (no debug info, GNU ld, no incremental, no compiler cache), building only the
+integration-test targets with rinch-dom and its dependencies already built:
 
 | | programs | build `-j4` | build `-j24` | executables | run (`RINCH_TREE_CHECK=1`) |
 |---|---|---|---|---|---|
@@ -564,44 +570,142 @@ its dependencies already built:
 | all, before | 446 | 166 s | 77 s | 32.1 GB | 764 s |
 | all, after | 84 | 37 s | 19 s | 5.95 GB | 550 s |
 
-The run is sequential by program and dominated by a few slow standalone ones
-(`scoped_ifc_oracle_tests`, `deep_overflow_kept_fuzz_2054_tests`, `damage_clip_escape_tests`),
-so it fell less than the build. The test names are the same 5,320 before and after (as
-`<file>::<test>`), plus one `every_file_is_a_module` per program.
+The one-program step was measured differently: `cargo test -p rinch-dom --test '*' --no-run` in
+the local dev profile (with debug info, so its sizes are not comparable with the rows above),
+summing the executables cargo reports:
 
-The link is most of a small program's compile (`-Ztime-passes`: 0.78 s of `select_tests`'s
-1.0 s); the merged one links in 0.97 s of 3.5 s. The cost is the edit loop: changing one module
-rebuilds its whole program (about 5 s incremental for the trial's 39, against 1.5 s for its own
-program before).
+| | programs | executables |
+|---|---|---|
+| one program, before (develop at `aed613d3a`) | 90 | 10.56 GB |
+| one program, after | 8 | 0.80 GB |
 
-**The integration shards.** The programs' names decided their shard then (`[a-m]*` or
-`[!a-m]*`); since 2026-12-03 the shards split by package ("The `test` shards" above).
-Before the merge, rinch-dom's programs took about 193 s of `integration-a-m`'s run and 199 s of `integration-n-z`'s (run 46807209365), whose runs were 559 s
-and 763 s: `n-z` was the longer by about three minutes already, from other crates' programs
-(`rv6_collab_freeze`, `review_1422`, rinch-editor's `table_*`). Scaling the local times above by
-CI's, the merge takes about 70 s off `a-m` and 40 s off `n-z`. A split at `[a-q]*` would bring
-the two within about two minutes of each other, but it renames two required checks, so it is a
-change to the branch protection and was left for a decision of its own.
+The test names are the same 5,418 before and after (as `<module path>::<test>`, with `it::` in
+front of each now), less the 15 areas' `every_file_is_a_module` and plus the one in `main.rs` and
+`support::child`'s own test; the 70 `#[ignore]`d tests are the same. The link is most of a small
+program's compile (`-Ztime-passes`: 0.78 s of `select_tests`'s 1.0 s); the merged trial linked in
+0.97 s of 3.5 s. The cost is the edit loop: changing one module rebuilds the whole program.
 
-Shared support files are reached from a module with `#[path = "../support/…"]`. A support file
-two modules of one program both use is declared once in `main.rs` and named from each with
-`use crate::<it> as <name>;`: one file loaded as two modules of a program is clippy's
-`duplicate_mod`.
+**Running part of it.** `cargo test -p rinch-dom --test it -- <module path>::` runs one module
+(`background_tiling_embed_tests::`, `line_breaking::soft_hyphen_2614_tests::`); a filter after
+`--` is a substring of `<module path>::<test>`. CI runs `background_tiling_embed_tests` that way
+with `--no-default-features` (`landing.yml`'s `feature-gated-2`, and its `gpu::` tests in
+`release.yml`'s `test-gpu`). Without the software painter `tests/it/` still builds: a module that
+needs it has `#[cfg(feature = "software-renderer")]` on its `mod` line, as every feature a module
+needs is on its `mod` line rather than an inner `#![cfg]`.
+
+**A stack overflow aborts the whole program**, not one test, and the run stops there with no
+`test result` line. Run it locally with CI's dependency opt-level ("Dependencies at opt-level 1"
+above: `--config 'profile.dev.package."*".opt-level=1'`): with dependencies at opt-level 0,
+`positioned_row_cull_1719_tests::content_reaching_back_past_the_budget_is_drawn` (140 nested flex
+boxes) overflows libtest's 2 MiB test thread, as it did as a program of its own.
+
+**The integration shards.** Since 2026-12-03 the shards split by package, not by program name
+("The `test` shards" above), and rinch-dom is in `integration-1`, so `it` and every exception
+run there. Before the area merge, when names decided the shard (`[a-m]*` or `[!a-m]*`),
+rinch-dom's programs took about 193 s of `integration-a-m`'s run and 199 s of
+`integration-n-z`'s (run 46807209365), whose runs were 559 s and 763 s. One program runs all its
+tests on the default test threads rather than program after program, which shortens rinch-dom's
+part of the run.
+
+**Support files.** `tests/it/support/` holds what only this program uses (`perf_expect`,
+`text_residency`, `style_twin`, `locks`, `child`, `program_modules`), declared once in `main.rs`
+and named with `use crate::support::<it>;`. The support files other crates also include stay in
+`tests/support/` (rinch's GPU twins and rinch-web's tests reach them by `#[path]`), and a module
+here reaches one with `#[path = "../support/…"]` from `main.rs`'s level (one more `../` from an
+area). A support file two modules both use is declared once and named from each with
+`use crate::<path> as <name>;`: one file loaded as two modules of a program is clippy's
+`duplicate_mod`. Moving a file one level down changes its relative paths:
+`include_bytes!("../assets/…")` became `"../../assets/…"`.
 
 **What a module may not assume is that it is alone in its process.** Its tests run beside every
 other module's, so state behind a `static` is shared: the one font scan
 (`fonts::system_font_scans`), `fonts::refresh_system_fonts`, the image scheme registry
-(`register_image_scheme`, `register_rgba`, `reload_image`), the reduced-motion preference, a
-`#[global_allocator]`, and any other process-wide setting. A file that counts, changes or resets
-such state, reads or sets environment variables, starts a subprocess, has an `#[ignore]`d test,
-or is named by `--test` somewhere (a CI step, a doc, a harness) stays a program; so do
-`perf_counter_baselines.rs` and `perf_regression_scenarios.rs`. 69 files are such programs. Fonts
-a test registers go into its own document's collection, perf counters are per document, and an
-image loader set on `doc.tree.image_loader` is the document's, so none of those is shared.
-Moving a file one level down changes its relative paths: `include_bytes!("../assets/…")` becomes
-`"../../assets/…"`. `every_file_is_a_module` in each `main.rs`
-(`tests/support/program_modules.rs`) fails for a file in the directory that no `mod` line
-reaches, which cargo would otherwise skip without a word.
+(`register_image_scheme`, `register_rgba`, `reload_image`), colour management's switch
+(`image_color::set_color_management`), the process's reduced-motion preference, a
+`#[global_allocator]`, environment variables, and any other process-wide setting. What the
+standalone files did with such state, and how each now shares the program:
+
+- **Names of its own.** A test registers images and schemes under names no other module uses, so
+  the registry is shared without a collision.
+- **A lock for a switch.** `support::locks` has a `std::sync::RwLock` per process-wide switch, named
+  for the state: a test that changes it takes it alone, a test that depends on it takes it
+  shared. `rinch_image_scheme_*` is for a loader registered for the `rinch-image` scheme itself
+  (`registered_rgba_same_frame_2857_tests`); `colour_management_*` for turning colour management
+  off (`image_icc_2779_tests`), which every test decoding an ICC-tagged picture would see. A new
+  module that touches such state takes the same lock.
+- **Per document, per thread.** Fonts a test registers go into its own document's collection,
+  perf counters are per document, an image loader set on `doc.tree.image_loader` is the
+  document's, and thread-local caches are per test (libtest runs each test on a thread of its
+  own), so none of those is shared.
+- **Child processes.** A test that runs the program again as a child names the child's test by
+  its path below the crate (`support::child::test_name(module_path!(), …)`): the
+  `tree_check_hook_tests` and `complex_scripts_tests` children.
+- **One-way gates are not inputs.** `webkit_box`'s `VAR_REWRITE_SEEN` and `TEXT_PAINT_SEEN` open
+  for the whole process the first time any document's sheet carries a `var()` into those
+  properties; they only skip work that has nothing to do. Merging the programs found one that did
+  not: the `var()` pass gave `<body>` the never-cascaded default `computed_style` of `<html>` as
+  its parent's, so with the gate open every element's `text-indent` was `Zero` instead of
+  `Length(0.0)`, and a colour transition re-shaped every text node in `perf_counter_baselines`
+  whenever another module had opened the gate first. `<html>`'s children now inherit from its
+  converted Stylo style (`var_rewrite_family_2870_tests::an_initial_text_indent_is_stylo_s_once_the_var_pass_is_open`
+  and `…::body_inherits_from_html_what_its_var_leaves_invalid`). A result that depends on such a
+  gate is a bug in the gated code, not in the test.
+- **`#[ignore]`d tests and reading environment variables** never needed a program of their own:
+  the filter `<module>::` picks them out, and reading a variable shares nothing.
+
+**A program of its own** is left for a test that cannot share a process, and each says why in its
+header (`**A program of its own**`): the four memory tests (`animated_cascade_memory_tests`,
+`shared_images_memory_2757_tests`, `text_paint_memory_1066_tests`, `text_residency_memory_tests`)
+install a `#[global_allocator]` that counts every thread; the two fontconfig tests
+(`fontconfig_metric_aliases_2336`, `fontconfig_second_family_name_2294`) set `FONTCONFIG_FILE`
+before fontconfig first loads, once per process; and `font_warmup_2552` asserts the process has
+made no font scan before its first font context.
+
+**No file can be forgotten.** `every_file_is_a_module` in `main.rs`
+(`tests/it/support/program_modules.rs`) walks `tests/it/` and every directory under it, and fails
+for a `.rs` file no `mod` line of its directory's owner (`main.rs`, `mod.rs`, or the `<dir>.rs`
+beside it) reaches, which cargo would otherwise skip without a word, and for a `mod` line naming
+no file. A `mod` line under a `#[path]` names a file elsewhere (`tests/support/`), so it is not
+counted. The walk must see at least 500 files, so a wrong directory cannot pass.
+
+## rinch's test programs
+
+`crates/rinch/tests/` had 106 test programs, each linking rinch, rinch-dom, wgpu, Vello and winit
+again. Since 2026-12-03 almost all of them are modules of two programs, and 17 are programs of
+their own, each saying why in its header (`**A program of its own**`). The test names are the
+same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` per merged program.
+
+- **`tests/it/`** is the default home of a new test file: a `mod` line in `it/main.rs`, under the
+  `cfg` its features need. Its tests run on parallel threads of one process beside `TestApp`s,
+  which are host threads of their own (#2778), so **nothing in `it` may register the process's main
+  thread**: no `RinchContext::new`, no `rinch_core::register_main_thread`. A registered main thread
+  is a different process from the one `testing_parallel_send_2778` pins, and a `TestApp`'s turns
+  would run work queued for it. The `gpu_*` pixel tests, the live-compositor tests
+  (`activation_token_2501`, `focus_race_2731`, `input_region_2741`, `layer_*`) and the wasm modules
+  `embed_web_images_2100` and `embed_web_fonts_2102` are modules of it too, and are run by name:
+  `--test it -- --ignored gpu_filter_2719::` (`release.yml`), `--test it -- activation_token_2501::`.
+- **`tests/main_thread/`** holds what needs the registered main thread: embedded `RinchContext`s,
+  a worker's `run_on_main_thread`, the clipboard's completions. Every test body runs on its one UI
+  thread (`ui_thread::on_ui_thread`), registered as the main thread before the first test, so the
+  bodies run one at a time. Its modules make no desktop runtime and no `TestApp`, and each drops
+  its contexts, surfaces and editors before it returns: the blink clocks, the surface registry and
+  the window requests are that thread's, and `embed_caret_blink_clock_leak` and
+  `embed_scene_no_surface` count them from zero.
+- **A program of its own** is a file that changes process-wide state another test would see (the
+  environment, the tracing subscriber, the reduced-motion preference, fontconfig's one
+  initialisation, a `OnceLock` it needs unset), needs a process where nothing was made before it
+  (`exit_before_run_3015`, `embed_timer_due_during_mount_1032`, `embed_cross_thread`), re-runs
+  its own binary (`start_without_display_2761`, `init_logging_1773`), or whose failure is the
+  process's exit (`video_sink_thread_exit`). Being named by `--test` in CI is not a reason.
+
+Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`
+and named from a module with `use crate::support::<it> as <name>;`, as one file loaded as two
+modules is clippy's `duplicate_mod`), and `main_thread/ui_thread.rs`. `tests/support/` keeps the
+files a merged program and a program of its own both use (`font_variants.rs`, `parallel_send.rs`,
+`program_modules.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
+a module's `include_bytes!("../…")` became `"../../…"`. `every_file_is_a_module` in each
+`main.rs` (`tests/support/program_modules.rs`) fails for a file under the program's directory
+that no `mod` line reaches, which cargo would otherwise skip without a word.
 
 ## `test-wasm`'s echo ports
 

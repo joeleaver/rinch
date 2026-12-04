@@ -15,8 +15,8 @@
 //!
 //! The warning tests only build the scene, so they run everywhere (debug
 //! builds). The software painter's pixels for the same rule are
-//! `rinch-dom/tests/game_viewport_base_layer_1866_tests.rs`, and the embed
-//! host's `tests/embed_game_viewport_base_layer_1866.rs`.
+//! `rinch-dom/tests/it/game_viewport_base_layer_1866_tests.rs`, and the embed
+//! host's `tests/main_thread/embed_game_viewport_base_layer_1866.rs`.
 
 use super::*;
 

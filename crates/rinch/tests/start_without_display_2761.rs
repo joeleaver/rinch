@@ -23,6 +23,9 @@
 //!
 //! Each child prints the `Debug` of what `try_run` returned, so the parent
 //! reads it from stdout: a child that panicked (the bug) prints nothing.
+//!
+//! **A program of its own**: `harness = false`: each case re-runs the binary as
+//! a child that builds the event loop on its main thread, as winit requires.
 
 #[cfg(all(target_os = "linux", feature = "windowing"))]
 mod linux {

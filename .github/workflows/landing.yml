@@ -139,8 +139,8 @@ jobs:
           #
           # `cargo test --workspace` unifies features across members, so a gated test
           # can be alive purely because some unrelated example turns its feature on:
-          #   * rinch/tests/multi_context.rs (cfg(any(gpu-renderer, embed)) — the #134/#136/#138
-          #     pins) and rinch/tests/input_routing.rs (same cfg — the #139 per-document
+          #   * rinch/tests/main_thread/multi_context.rs (cfg(any(gpu-renderer, embed)) — the #134/#136/#138
+          #     pins) and rinch/tests/main_thread/input_routing.rs (same cfg — the #139 per-document
           #     drag routing pins) run only because examples/game-embed and
           #     examples/gpu-device-config enable `rinch/gpu`.
           #   * event_dispatch.rs::paste_image_tests (cfg(all(test, windowing, clipboard)))
@@ -211,7 +211,7 @@ jobs:
               cargo test -p rinch --no-default-features --features components,theme
               # `rinch::worker` (#1772) on the desktop: off by default, and nothing
               # in the workspace turns it on for a host build.
-              cargo test -p rinch --no-default-features --features worker --test worker_1772
+              cargo test -p rinch --no-default-features --features worker --test main_thread -- worker_1772::
               # #1526: rfd's portal dialogs in both of zbus's modes. zbus is one
               # crate per build and any crate can turn on its `tokio` mode, in
               # which a portal call outside a tokio runtime panicked ("there is
@@ -241,7 +241,7 @@ jobs:
               # rinch-dom without the software painter (the `embed` build): its
               # background pattern path (#468, #1158) is cfg'd on that, and
               # `--workspace` unifies `software-renderer` on.
-              cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tests
+              cargo test -p rinch-dom --no-default-features --test it -- background_tiling_embed_tests::
     steps:
       - uses: actions/checkout@v4
 
@@ -515,10 +515,12 @@ jobs:
           # browser's timers and task scheduler, loads images (#2100), and
           # fills an empty generic slot only by a face's class (#2102).
           # rinch-web's run above builds `rinch` without `embed`, so these
-          # files would run nowhere else.
+          # tests would run nowhere else: the runtime program, and `it`'s
+          # `embed_web_images_2100` and `embed_web_fonts_2102` modules (the
+          # browser runner runs only `it`'s `wasm_bindgen_test`s).
           cargo test -p rinch --no-default-features --features embed \
             --target wasm32-unknown-unknown --test embed_web_runtime_1956 \
-            --test embed_web_images_2100 --test embed_web_fonts_2102
+            --test it
 
       # rinch-av's audio capture where the browser holds an AudioContext
       # until a user gesture (Chrome's default; the step above allows
@@ -655,7 +657,7 @@ jobs:
             --features word-dictionary --test editor_word_dictionary
           cargo test -p rinch --no-default-features --features embed \
             --target wasm32-unknown-unknown --test embed_web_runtime_1956 \
-            --test embed_web_images_2100 --test embed_web_fonts_2102
+            --test it
           cargo test -p rinch-av --features audio,camera --target wasm32-unknown-unknown
           # The Chrome step's lite_echo, or a new one on the same port if that
           # one did not outlive its step: the same URL keeps the test binaries

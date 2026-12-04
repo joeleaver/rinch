@@ -3,7 +3,7 @@
 //! surface kept, without an OS window: a live layer surface is one with
 //! layer-shell state (`ShellWindow::layer`), which `take_surface_kind` sets
 //! when the surface is made and `hide_window` clears. The same on a
-//! compositor is pinned live by `tests/layer_namespace_2821.rs`.
+//! compositor is pinned live by `tests/it/layer_namespace_2821.rs`.
 
 use super::*;
 use rinch_core::element::{LayerExclusiveZone, LayerSurface, WindowProps};

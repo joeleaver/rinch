@@ -1,0 +1,52 @@
+//! rinch-dom's tests of fonts, glyph rendering and text decoration and shadows.
+//!
+//! A module of rinch-dom's one integration-test program (`tests/it/main.rs`;
+//! `docs/internals/ci.md`, "rinch-dom's test programs"). Each module here was a
+//! test program of its own until 2026-12-01, and this area a program of its own
+//! until 2026-12-03.
+
+#[cfg(feature = "software-renderer")]
+mod color_bitmap_glyph_804_tests;
+#[cfg(feature = "software-renderer")]
+mod colr_glyph_3151_tests;
+mod emoji_presentation_family_tests;
+#[cfg(feature = "software-renderer")]
+mod faux_bold_2296_tests;
+mod faux_bold_threshold_2343;
+mod font_family_serialization_tests;
+mod font_metric_units_2422_tests;
+mod font_weight_normal_tests;
+#[cfg(feature = "glyph-atlas")]
+mod glyph_atlas_2286_tests;
+#[cfg(feature = "glyph-atlas")]
+mod glyph_atlas_font_reload_tests;
+#[cfg(feature = "software-renderer")]
+mod glyph_premultiply_tests;
+#[cfg(feature = "software-renderer")]
+mod glyph_y_ydown_tests;
+#[cfg(feature = "software-renderer")]
+mod half_pixel_glyph_blit_tests;
+mod inkless_chars_3148_tests;
+mod late_font_registration_text_remeasure_tests;
+mod missing_family_fallback_tests;
+mod parley_retained_bytes_tests;
+#[cfg(feature = "software-renderer")]
+mod spelling_marks_tests;
+#[cfg(feature = "software-renderer")]
+mod stem_darkening_2286_tests;
+#[cfg(feature = "software-renderer")]
+mod text_shadow_blur_tests;
+#[cfg(feature = "software-renderer")]
+mod text_shadow_hidpi_tests;
+#[cfg(feature = "software-renderer")]
+mod text_shadow_inline_tests;
+#[cfg(feature = "software-renderer")]
+mod text_shadow_mask_cache_tests;
+#[cfg(feature = "software-renderer")]
+mod text_shadow_paint_order_tests;
+mod text_tests;
+mod underline_offset_tests;
+mod var_rewrite_family_2870_tests;
+#[cfg(feature = "software-renderer")]
+mod wavy_decoration_propagation_tests;
+mod wavy_underline_tests;

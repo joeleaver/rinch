@@ -80,7 +80,7 @@ fn inset_move(f: InsetFixture) -> InsetFixture {
 // A `<ul>` of `<li><p>` items, whose outside markers the div-row lists
 // above do not have (#1356): appending an item places one marker, and a
 // relayout that only moves boxes outside the list places none (pinned as
-// `list_markers_placed` in `rinch-dom/tests/perf_regression_scenarios.rs`).
+// `list_markers_placed` in `rinch-dom/tests/it/perf_regression_scenarios.rs`).
 #[library_benchmark]
 #[bench::items_500(setup = setup_marker_list_append)]
 fn marker_list_append(f: MarkerListFixture) -> MarkerListFixture {
@@ -99,7 +99,7 @@ fn marker_list_unrelated(f: MarkerListFixture) -> MarkerListFixture {
 // containing block. The two that pay for the correction itself — a relayout
 // of ancestor-resolved boxes, a scroll that carries boxes it is not the
 // containing block of — are pinned as exact counters in
-// `rinch-dom/tests/perf_regression_scenarios.rs` (`abs_boxes_visited`).
+// `rinch-dom/tests/it/perf_regression_scenarios.rs` (`abs_boxes_visited`).
 #[library_benchmark]
 #[bench::direct_500(setup = setup_badges_direct)]
 #[bench::icb_500(setup = setup_badges_icb)]
@@ -123,7 +123,7 @@ fn abs_badge_extents(f: BadgeFixture) -> BadgeFixture {
 }
 
 // #2136: one card's text in a 430-card grid, and a change beside the grid.
-// The exact counters are pinned in `rinch-dom/tests/perf_regression_scenarios.rs`
+// The exact counters are pinned in `rinch-dom/tests/it/perf_regression_scenarios.rs`
 // (`one_changed_card_in_a_grid_*`, `percentage_pills_in_a_grid_*`).
 #[library_benchmark]
 #[bench::cards_430(setup = setup_card_grid)]
@@ -140,7 +140,7 @@ fn card_grid_unrelated_edit(f: CardGridFixture) -> CardGridFixture {
 // One cell's text in a `width: 380px` table of 200 rows, plain and headed
 // by a spanning cell (#2327: the spanning one used to lay the whole table
 // out detached on every edit). The exact counters are pinned in
-// `rinch-dom/tests/perf_regression_scenarios.rs` (`a_cell_edit_in_a_*`).
+// `rinch-dom/tests/it/perf_regression_scenarios.rs` (`a_cell_edit_in_a_*`).
 #[library_benchmark]
 #[bench::rows_200(setup = setup_table_cell_edit)]
 #[bench::spanning_rows_200(setup = setup_table_cell_edit_spanning)]

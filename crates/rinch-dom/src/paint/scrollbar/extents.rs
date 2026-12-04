@@ -40,7 +40,7 @@ use crate::node::RawNodeId;
 /// `scrollWidth`/`clientWidth` work in its *padding*-box frame (issue #480).
 ///
 /// **How each box contributes (issues #776 and #775),** css-overflow-3 §2.2 as
-/// Chrome 156 measures it (`tests/scroll_and_transforms/scroll_range_margin_transform_776_tests.rs`
+/// Chrome 156 measures it (`tests/it/scroll_and_transforms/scroll_range_margin_transform_776_tests.rs`
 /// has the rows):
 ///
 /// * **In flow** (anything but `absolute`): its **margin box** at its *static*
@@ -208,7 +208,7 @@ pub(crate) const ROUNDED_RANGE_SLACK: f64 = 4.0;
 /// scrollable overflow and `clientHeight` the padding box, each rounded to a
 /// whole CSS pixel from layout units (1/64px) — wherever the box is and at any
 /// device scale — and the range is their difference (measured in Chrome 156,
-/// `tests/scroll_and_transforms/subpixel_overflow_2116_tests.rs`). So 0.4px of overflow is none and
+/// `tests/it/scroll_and_transforms/subpixel_overflow_2116_tests.rs`). So 0.4px of overflow is none and
 /// 0.5px is a pixel's range.
 ///
 /// Both are measured from Taffy's **unrounded** layout. The rounded rects
