@@ -1,5 +1,5 @@
 //! #2456 on the GPU painter: the picture of
-//! `rinch-dom/tests/images_and_svg/image_minify_2456_tests.rs` at `width: 40%` (0.4x),
+//! `rinch-dom/tests/it/images_and_svg/image_minify_2456_tests.rs` at `width: 40%` (0.4x),
 //! painted by `VelloPainter` and rendered by Vello: every 1px line keeps at
 //! least the darkness of Chrome 157's faintest there, less 10 (Chrome's run
 //! 112, 80, 48, 112, 112, 48, 80, 112, 80, 80). Vello samples an image

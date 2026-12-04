@@ -7,7 +7,7 @@
 //! here. Needs an adapter, so `#[ignore]`d: run with
 //! `cargo test -p rinch --features gpu --test it -- gpu_absolute_escape_2815:: --ignored`.
 //!
-//! The markup and probes are `rinch-dom/tests/positioning/absolute_escape_2815_tests.rs`'s.
+//! The markup and probes are `rinch-dom/tests/it/positioning/absolute_escape_2815_tests.rs`'s.
 
 use peniko::Brush;
 use rinch_core::dom::{DomContent, DomTree, NodeId};

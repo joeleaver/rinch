@@ -1,7 +1,7 @@
 //! #2719 on the GPU painter, rendered by Vello (lavapipe in CI):
 //! `background-clip: text`, `-webkit-text-fill-color`, `-webkit-text-stroke`
 //! and `paint-order` against Chrome's screenshots of the same page, region by
-//! region, as `crates/rinch-dom/tests/text_clip_stroke_2719_tests.rs` holds
+//! region, as `crates/rinch-dom/tests/it/text_clip_stroke_2719_tests.rs` holds
 //! the software painter (whose header says what the page, the fixtures and
 //! the comparison are).
 //!

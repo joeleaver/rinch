@@ -5,7 +5,7 @@
 //! Elsewhere the later box is on top and answers.
 //!
 //! Each case is the markup the paint fixture
-//! (`rinch-dom/tests/paint_and_effects/paint_phases_2276_tests.rs`) draws, set in Inter at a
+//! (`rinch-dom/tests/it/paint_and_effects/paint_phases_2276_tests.rs`) draws, set in Inter at a
 //! declared `font: 16px/20px` in a `400px` host at the origin, and the
 //! answers are Chrome 158 headless at 1x on the same markup. The host is a
 //! plain block (its run is walked by `hit_test_node`'s in-flow branch) and,

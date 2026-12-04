@@ -1,5 +1,5 @@
 //! #2309 (image placeholders) on the GPU painter: the boxes of
-//! `rinch-dom/tests/img_placeholder_2309_tests.rs`, painted by `VelloPainter`
+//! `rinch-dom/tests/it/img_placeholder_2309_tests.rs`, painted by `VelloPainter`
 //! and rendered by Vello, at 1x and 2x. The ring is Chrome 156's 1px
 //! `silver` inside the content box, the alt text inside its 1px of padding.
 //! Needs an adapter, so `#[ignore]`d: run with

@@ -1,6 +1,10 @@
 //! The heap stays bounded while a `color` animation runs through the cascade
 //! (review of #2564).
 //!
+//! **A program of its own**: its `#[global_allocator]` counts
+//! every thread of the process, so a test of another module running beside it
+//! would be in its numbers, and a program has one global allocator.
+//!
 //! Each frame of a `color` / `font-size` animation cascades its node with the
 //! frame's sample (#777, #787), which mints Stylo rule nodes holding the
 //! sample's declaration block. Stylo frees unused rule nodes only through the

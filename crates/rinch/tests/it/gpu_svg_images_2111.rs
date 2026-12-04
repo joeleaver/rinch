@@ -1,5 +1,5 @@
 //! #2111 (SVG files as images) on the GPU painter: the markup of
-//! `rinch-dom/tests/svg_images_2111_tests.rs`, painted by `VelloPainter` and
+//! `rinch-dom/tests/it/svg_images_2111_tests.rs`, painted by `VelloPainter` and
 //! rendered by Vello, against Chrome 156's pixels at 1x and 2x. The rasters
 //! are resvg's (the same as the software painter's); what this pins is that
 //! Vello draws each one at the size it was made for, crisp. Needs an

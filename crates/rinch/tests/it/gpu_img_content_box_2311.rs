@@ -1,5 +1,5 @@
 //! #2311 on the GPU painter: the `<img>`s of
-//! `rinch-dom/tests/images_and_svg/img_content_box_2311_tests.rs`, painted by `VelloPainter`
+//! `rinch-dom/tests/it/images_and_svg/img_content_box_2311_tests.rs`, painted by `VelloPainter`
 //! and rendered by Vello, against the same Chrome 156 pixels. A decoded
 //! picture is drawn in its content box (inside the padding and border),
 //! fitted there by `object-fit`, and clipped to the content edge's curve.

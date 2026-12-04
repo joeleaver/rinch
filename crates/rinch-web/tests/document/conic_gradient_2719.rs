@@ -3,7 +3,7 @@
 //! through. This pins that it does, through a `style` attribute and through
 //! `NodeHandle::set_style` (`style.setProperty`), a repeating one and a
 //! layer list included, by reading the browser's computed style back. The
-//! desktop half is `crates/rinch-dom/tests/conic_gradient_2719_tests.rs`.
+//! desktop half is `crates/rinch-dom/tests/it/conic_gradient_2719_tests.rs`.
 
 use crate::page_frame::page_test;
 use rinch_core::dom::{NodeHandle, RenderScope};

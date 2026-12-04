@@ -284,8 +284,8 @@ jobs:
             --ignored gpu_absolute_escape_2815:: --test-threads=1
           # The image-brush background path, which is cfg'd on the software
           # painter being off (the `embed` build).
-          run 3 -p rinch-dom --no-default-features --test background_tiling_embed_tests -- \
-            --ignored gpu_ --test-threads=1
+          run 3 -p rinch-dom --no-default-features --test it -- \
+            --ignored background_tiling_embed_tests::gpu:: --test-threads=1
 
       # How much of the disk the job used, so we can learn whether "Free disk
       # space" (99-196 s) is still needed (docs/internals/ci.md).

@@ -3,7 +3,7 @@
 //! the declarations through. These pin that it does, through a `style`
 //! attribute and through `NodeHandle::set_style` (`style.setProperty`),
 //! prefixed and not, by reading the browser's computed style back. The
-//! desktop half is `crates/rinch-dom/tests/image_rendering_mask_2098_2099_tests.rs`.
+//! desktop half is `crates/rinch-dom/tests/it/image_rendering_mask_2098_2099_tests.rs`.
 
 use crate::page_frame::page_test;
 use rinch_core::dom::{NodeHandle, RenderScope};

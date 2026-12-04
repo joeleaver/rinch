@@ -2,7 +2,7 @@
 //! `VelloPainter` (the filtered box's raster drawn as an image, a
 //! drop-shadow's content drawn by Vello itself) and rendered by Vello, against
 //! Chrome 157's software raster of the same page, with the software painter's
-//! tolerances (`crates/rinch-dom/tests/paint_and_effects/filter_blur_2719_tests.rs` says what
+//! tolerances (`crates/rinch-dom/tests/it/paint_and_effects/filter_blur_2719_tests.rs` says what
 //! they are and why).
 //!
 //! Needs an adapter, so `#[ignore]`d: run with

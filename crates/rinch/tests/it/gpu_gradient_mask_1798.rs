@@ -1,5 +1,5 @@
 //! #1798 on the GPU painter: the same markup and Chrome 155 pixels as
-//! `rinch-dom/tests/gradient_mask_1798_tests.rs`, painted by `VelloPainter`
+//! `rinch-dom/tests/it/gradient_mask_1798_tests.rs`, painted by `VelloPainter`
 //! and rendered by Vello. Needs an adapter, so `#[ignore]`d: run with
 //! `cargo test -p rinch --features gpu --test it -- gpu_gradient_mask_1798:: --ignored`.
 

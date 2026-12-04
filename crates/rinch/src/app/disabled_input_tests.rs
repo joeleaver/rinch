@@ -1177,7 +1177,7 @@ fn a_field_that_goes_disabled_false_while_focused_releases_the_keyboard() {
 /// route through `node_is_disabled`.
 ///
 /// Its styling twin is
-/// `rinch-dom/tests/style_and_selectors/computed_style_tests.rs::a_fieldset_disabled_false_styles_its_subtree_except_the_legend`,
+/// `rinch-dom/tests/it/style_and_selectors/computed_style_tests.rs::a_fieldset_disabled_false_styles_its_subtree_except_the_legend`,
 /// which carries the Chrome measurement.
 #[test]
 fn a_fieldset_disabled_false_still_disables_its_subtree() {

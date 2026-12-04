@@ -241,7 +241,7 @@ jobs:
               # rinch-dom without the software painter (the `embed` build): its
               # background pattern path (#468, #1158) is cfg'd on that, and
               # `--workspace` unifies `software-renderer` on.
-              cargo test -p rinch-dom --no-default-features --test background_tiling_embed_tests
+              cargo test -p rinch-dom --no-default-features --test it -- background_tiling_embed_tests::
     steps:
       - uses: actions/checkout@v4
 

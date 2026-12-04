@@ -2,7 +2,7 @@
 //! and its `overflow` clip rect are on whole device pixels, as Chrome 158
 //! draws them, and a translated box's edge blends as Chrome's does. The scene
 //! and Chrome's pixels are shared with the software painter's
-//! `rinch-dom/tests/scroll_and_transforms/fractional_scale_box_snap_2368_tests.rs`, whose doc says
+//! `rinch-dom/tests/it/scroll_and_transforms/fractional_scale_box_snap_2368_tests.rs`, whose doc says
 //! what each box pins.
 //!
 //! The `opacity: 0.5` box is this painter's own case: Vello clips a group

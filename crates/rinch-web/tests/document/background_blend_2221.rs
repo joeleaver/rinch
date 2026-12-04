@@ -3,7 +3,7 @@
 //! through. This pins that it does, through a `style` attribute and through
 //! `NodeHandle::set_style` (`style.setProperty`), a list included, by reading
 //! the browser's computed style back. The desktop half is
-//! `crates/rinch-dom/tests/paint_and_effects/background_blend_2221_tests.rs`.
+//! `crates/rinch-dom/tests/it/paint_and_effects/background_blend_2221_tests.rs`.
 
 use crate::page_frame::page_test;
 use rinch_core::dom::{NodeHandle, RenderScope};

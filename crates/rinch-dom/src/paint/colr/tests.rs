@@ -1,7 +1,7 @@
 //! The COLR painter's guards against a hostile font (#3151 review): its
 //! memory caps, collapsed transforms, and a graph skrifa stops mid-way.
 //! The pixels of well-formed glyphs are tested through the real painter in
-//! `tests/text_and_fonts/colr_glyph_3151_tests.rs`, over the same fixture.
+//! `tests/it/text_and_fonts/colr_glyph_3151_tests.rs`, over the same fixture.
 
 use skrifa::color::{ColorPainter, CompositeMode};
 use skrifa::raw::types::BoundingBox;

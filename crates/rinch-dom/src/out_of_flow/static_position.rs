@@ -368,7 +368,7 @@ pub(crate) fn place_static_after_lines(tree: &mut NodeTree, node_id: RawNodeId) 
 /// A box among block or inline content, or in a grid, starts at its static
 /// position. In a flex container it is placed as the sole flex item, and
 /// Chrome gives a box the room on the side it is aligned to (Chrome 155,
-/// `a11`/`a11b` in `tests/positioning/abs_shrink_to_fit_1404_tests.rs`): start-aligned,
+/// `a11`/`a11b` in `tests/it/positioning/abs_shrink_to_fit_1404_tests.rs`): start-aligned,
 /// from the container's content-start edge to the containing block's end;
 /// end-aligned, from the containing block's start to the content-end edge;
 /// centred, twice the shorter distance from the content box's centre to a

@@ -11,7 +11,7 @@
 //! These fixtures mount the **real** `Loader` under the **real** component
 //! stylesheet, so what is pinned is the shipped component rather than a copy of
 //! its CSS. The mechanism itself is pinned in
-//! `rinch-dom/tests/animation_and_transition/animation_start_gating_tests.rs`, which also records the
+//! `rinch-dom/tests/it/animation_and_transition/animation_start_gating_tests.rs`, which also records the
 //! Chrome 150 measurement the "keeps its clock" rule comes from.
 
 use super::*;
@@ -166,7 +166,7 @@ fn a_loader_spins_in_the_frame_it_is_mounted_in() {
 /// drives the branch itself when the feature is on.
 ///
 /// Kills the mutant "clear `active_animations` in `recompute_all_styles_full`"
-/// (M2 in `rinch-dom/tests/animation_and_transition/animation_start_gating_tests.rs`). With the gate
+/// (M2 in `rinch-dom/tests/it/animation_and_transition/animation_start_gating_tests.rs`). With the gate
 /// split, that mutant no longer *stops* the spinner — the re-cascade
 /// re-registers what was cleared — it restarts it, with a clock 400ms younger,
 /// which is why this fixture asserts the timestamp rather than merely that

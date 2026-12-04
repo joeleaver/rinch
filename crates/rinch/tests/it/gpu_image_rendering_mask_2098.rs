@@ -1,5 +1,5 @@
 //! #2098 (`image-rendering`) and #2099 (`mask-image: url(…)`) on the GPU
-//! painter: the markup of `rinch-dom/tests/image_rendering_mask_2098_2099_tests.rs`,
+//! painter: the markup of `rinch-dom/tests/it/image_rendering_mask_2098_2099_tests.rs`,
 //! painted by `VelloPainter` and rendered by Vello, against Chrome 156's
 //! pixels. On the GPU `auto` is bilinear (as Chrome's is), so this is where
 //! `pixelated` changes most. Needs an adapter, so `#[ignore]`d: run with

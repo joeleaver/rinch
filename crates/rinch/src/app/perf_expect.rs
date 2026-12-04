@@ -4,7 +4,7 @@
 //! Shared by `perf_regression_tests.rs` and `perf_regression_editor_tests.rs`.
 //! `perf_stats_tests.rs` keeps its own helpers (it predates this module, and
 //! other PRs edit it); the rinch-dom twin is
-//! `crates/rinch-dom/tests/support/perf_expect.rs`.
+//! `crates/rinch-dom/tests/it/support/perf_expect.rs`.
 //!
 //! # The contract (#877)
 //!

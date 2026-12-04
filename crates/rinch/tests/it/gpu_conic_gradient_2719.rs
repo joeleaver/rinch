@@ -1,5 +1,5 @@
 //! #2719 (item 3, `conic-gradient()` and `repeating-conic-gradient()`) on
-//! the GPU painter: the scene of `rinch-dom/tests/conic_gradient_2719_tests.rs`
+//! the GPU painter: the scene of `rinch-dom/tests/it/conic_gradient_2719_tests.rs`
 //! (shared through `rinch-dom/tests/support/conic_gradient_2719.rs`), painted
 //! by `VelloPainter` as a peniko sweep and rendered by Vello, against Chrome
 //! 157's pixels. Vello looks a sweep's colour up in a 512-texel ramp, rounded

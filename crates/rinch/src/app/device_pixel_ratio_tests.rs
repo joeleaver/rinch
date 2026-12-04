@@ -2,7 +2,7 @@
 //! `device_pixel_ratio` at mount and on a runtime `ScaleFactorChanged`.
 //!
 //! The rinch-dom half (storage, Device rebuild survival) is pinned by
-//! `crates/rinch-dom/tests/style_and_selectors/rem_tests.rs`; these tests pin the plumbing above
+//! `crates/rinch-dom/tests/it/style_and_selectors/rem_tests.rs`; these tests pin the plumbing above
 //! it — `RinchApp::set_device_pixel_ratio` before `mount_component`, and the
 //! `PlatformEvent::ScaleFactorChanged` arm of `handle_event`.
 //!

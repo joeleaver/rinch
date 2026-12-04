@@ -222,7 +222,7 @@ fn off(got: [u8; 4], want: [u8; 3]) -> i32 {
         .unwrap()
 }
 
-/// The Chrome cases of `rinch-dom/tests/images_and_svg/background_image_tile_sampling_tests.rs`
+/// The Chrome cases of `rinch-dom/tests/it/images_and_svg/background_image_tile_sampling_tests.rs`
 /// at DPR 1.5, one box each (box `i`'s row `y` is device row `45 i + y`).
 /// Pixels 0, 14 and 15 of the first box sit on tile seams; on `main` the GPU
 /// read the nearest raster texel there (and everywhere), and with the
