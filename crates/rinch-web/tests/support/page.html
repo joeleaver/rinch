@@ -23,6 +23,10 @@
           for (const arg of args) {
             log.appendChild(document.createTextNode(String(arg) + "\n"));
           }
+          // Set by the program's page under `--nocapture` (page_frame.js).
+          if (window.__rinch_forward_console) {
+            window.__rinch_forward_console(method, args);
+          }
           const record = window[`on_console_${method}`];
           if (record) {
             record(args);

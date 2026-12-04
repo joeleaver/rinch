@@ -113,7 +113,7 @@ changes. The branch destructures the scrutinee when it is built, so before
   the attribute (`parse_marked_control_flow`). A transparent brace and a braced
   arm body look past a leading attribute. Pinned by
   `rsx_if_let_once_2105.rs` and, for focus in a browser,
-  `crates/rinch-web/tests/focus/if_let_focus_2105.rs`.
+  `crates/rinch-web/tests/it/focus/if_let_focus_2105.rs`.
 - **The condition/discriminant effect is created before the initial branch is
   built** (`show_dom_impl`, `match_dom_impl`). Effects run in creation order
   (#154), so the outer effect now runs ahead of every effect its branch
@@ -300,7 +300,7 @@ layout of such a box is zeroed, so a sum up the chain would give its parent's
 origin), and `None` for a text node or one not connected; rinch-web answers
 `getBoundingClientRect()` for a connected element. Pins:
 `rinch-dom/tests/it/bidi_caret_and_selection/bounding_rect_1779_tests.rs`,
-`rinch-web/tests/document/bounding_rect_and_ref_1779.rs` (Chrome 155, Firefox),
+`rinch-web/tests/it/document/bounding_rect_and_ref_1779.rs` (Chrome 155, Firefox),
 `rinch-dom/tests/it/bidi_caret_and_selection/geometry_queries_2257_tests.rs` (the painted box, Chrome 158).
 
 ### RSX Prop Transformation Rules (IMPORTANT - Read Before Using Components)

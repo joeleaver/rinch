@@ -19,7 +19,7 @@
 //! neighbours).
 //!
 //! Every expected position is Chrome 153's, measured by the twin
-//! `crates/rinch-web/tests/document/set_style_shorthand_overlap.rs` on the same
+//! `crates/rinch-web/tests/it/document/set_style_shorthand_overlap.rs` on the same
 //! markup through the same `set_style` call. `LayoutResult` is relative to the
 //! parent's border box, whose border is 5px left and 7px top, so `x = 5 + left`
 //! and `y = 7 + top`.

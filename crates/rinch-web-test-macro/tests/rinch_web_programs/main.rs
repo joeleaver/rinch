@@ -1,7 +1,8 @@
 //! Every browser test of `crates/rinch-web/tests/` runs in CI.
 //!
-//! Most of rinch-web's browser tests are modules of a few merged programs
-//! (`tests/<area>/main.rs`). A file no `mod` line names is compiled by nothing,
+//! rinch-web's browser tests are modules of one merged program
+//! (`tests/it/main.rs`), but for the few programs of their own beside it that
+//! need the top-level document. A file no `mod` line names is compiled by nothing,
 //! and a test behind a feature no CI step turns on is compiled by nothing CI
 //! runs: its tests do not run, and that looks exactly like passing. This reads
 //! the sources the way cargo and rustc find them, and `landing.yml`'s commands, on
@@ -46,8 +47,8 @@ fn every_file_is_in_a_program() {
         .collect();
     assert!(
         lost.is_empty(),
-        "in no test program, so their tests never run (add a `mod` line to the \
-         area's main.rs): {lost:?}"
+        "in no test program, so their tests never run (add a `mod` line to \
+         tests/it/main.rs or to the area's mod.rs): {lost:?}"
     );
 }
 
@@ -123,6 +124,8 @@ fn every_test_runs_in_ci_in_both_browsers() {
     }
     let mut missing = Vec::new();
     let mut gated = 0;
+    // How many tests each step runs, ignored ones aside.
+    let mut runs = vec![0usize; steps.len()];
     for program in &programs {
         for test in read(program).tests.iter().filter(|t| !t.ignored) {
             if !test
@@ -142,7 +145,23 @@ fn every_test_runs_in_ci_in_both_browsers() {
                     missing.push(format!("{browser:?}: {} {}", program.name, test.path));
                 }
             }
+            for (step, count) in steps.iter().zip(&mut runs) {
+                if step.runs(&program.name, &test.path)
+                    && test.cfg.iter().all(|c| ci_steps::holds(c, &step.features))
+                {
+                    *count += 1;
+                }
+            }
         }
+    }
+    // A command whose `--test` or filter reaches no test runs nothing, and
+    // that reads exactly like a pass.
+    for (step, count) in steps.iter().zip(&runs) {
+        assert!(
+            *count > 0,
+            "landing.yml:{}: runs no test that is not `#[ignore]`d",
+            step.line
+        );
     }
     // Positive controls: the commands were read, and some tests are behind a
     // feature, so the `cfg`s were too.

@@ -18,7 +18,7 @@
 //! the trigger through the label's own click handler.
 //!
 //! The browser half — a real press on the label focuses the field — is
-//! `rinch-web/tests/focus/field_label_focus_2034.rs`; the desktop half is
+//! `rinch-web/tests/it/focus/field_label_focus_2034.rs`; the desktop half is
 //! `rinch`'s `app::field_label_2034_tests`.
 
 use std::cell::RefCell;

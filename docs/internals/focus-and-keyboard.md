@@ -40,7 +40,7 @@ the arbiter's node on desktop, `event.target`'s node on the web — so a
 handler on a container can tell a key sent to itself from one typed in a
 field inside it (`SortableItem` does). `None` on every other path.
 Pins: `app/element_key_1678_tests.rs`,
-`rinch-web/tests/focus/element_key_1678.rs`.
+`rinch-web/tests/it/focus/element_key_1678.rs`.
 
 **App-wide key listeners** (#1784, `rinch_core::events::app_key`):
 `on_app_key(Fn(&KeyEventData) -> bool) -> AppKeyListener`, a list separate from
@@ -139,7 +139,7 @@ no root's (it pushes document `0` around `dispatch_app_key`, while the rest of
 the key runs as the target's root's, #2811), so a web listener hears every
 island's keys and page inputs' outside any root, whichever root registered it;
 a desktop one registered from `main` hears the DevTools window's. Pins: `app/app_key_1784_tests.rs`,
-`rinch-web/tests/focus/app_key_1784.rs`, `rinch-core` `events::app_key::tests`.
+`rinch-web/tests/it/focus/app_key_1784.rs`, `rinch-core` `events::app_key::tests`.
 
 **Element focus events** (#2731): `onfocus` / `onblur` / `onfocusin` /
 `onfocusout` in `rsx!` are `Fn()` handlers written to `data-onfocus`,
@@ -418,7 +418,7 @@ on a press of a focusable `data-rid`; a `trap_focus` overlay opened from a
 clickable is no longer prevented, so it works natively beside the handler.
 Safari and macOS Firefox do not focus a `<button>` on a click; rinch-web does
 (Chrome's and desktop's rule). Measured with trusted CDP input in Chrome 155;
-pins: `rinch-web/tests/focus/press_focus_1146.rs`, `press_focus_1580_review.rs`,
+pins: `rinch-web/tests/it/focus/press_focus_1146.rs`, `press_focus_1580_review.rs`,
 `press_focus_1580_round2.rs`.
 
 A focused **`<select>` is closed**, like a browser's — Enter/Space/Alt+Down
@@ -529,7 +529,7 @@ consumed, focus unmoved — not an endless retry. `register_focus_target`'s
 offers a key to a registered target only while it holds `FocusTarget::Node`, and
 the focused element inside a dialog is normally an `<input>`.
 `crates/rinch/src/app/trap_focus_tests.rs` and
-`crates/rinch-web/tests/focus/trap_focus.rs` are the pins — twins, not shared code,
+`crates/rinch-web/tests/it/focus/trap_focus.rs` are the pins — twins, not shared code,
 since the focusable set is a tree walk on one backend and a CSS selector on the
 other.
 
@@ -614,7 +614,7 @@ where it cannot be focused (`display: none`, `hidden`, `inert`, …) is blurred
 by the browser after the call, outside the borrow. Cost: one `isConnected`
 read per insertion of a node that is in no document (a mount); a move reads 7
 (`isConnected`, `nodeType` and `ownerDocument` twice each, `isSameNode`), and
-7 more from the verb's ask when the focus is inside the moved node. Pins: `rinch-web/tests/focus/move_keeps_focus_1483.rs` (branches
+7 more from the verb's ask when the focus is inside the moved node. Pins: `rinch-web/tests/it/focus/move_keeps_focus_1483.rs` (branches
 on the feature, not the engine), `review_1486_polyfill.rs`, and
 `review_1486_no_move_before.rs`, which deletes the method before the first
 lookup: CI's Chrome and Firefox both have it, so no other file runs the old
@@ -630,14 +630,14 @@ the borrow repeats it and changes nothing. `RootHandle::unmount` releases the
 focus itself (`NodeHandle::release_focus_before_detach`). **A direct
 `DomDocument` caller gets none of this** (`UpdateBatch::apply` is one), and a
 new `WebDocument` method whose browser call can unfocus an element needs one of
-the two hooks. Pins: `rinch-web/tests/focus/focused_node_displaced_1478.rs`.
+the two hooks. Pins: `rinch-web/tests/it/focus/focused_node_displaced_1478.rs`.
 "Still there" means
 **can still take focus**, not merely attached: a `disabled` opener, or one
 inside an outer overlay closed first, releases the keyboard instead. Identity is
 not checked, so a recycled node id (issue #304, live on desktop through
 `NodeTree::remove_subtree`) would still be focused.
 `crates/rinch/src/app/overlay_focus_tests.rs` and
-`crates/rinch-web/tests/focus/overlay_focus.rs` are the pins, twins like the
+`crates/rinch-web/tests/it/focus/overlay_focus.rs` are the pins, twins like the
 containment pair. **A focused rich-text editor is where its container is**
 (#1126): the web editor holds the keyboard through the capture
 `<textarea data-pm-capture>` in `<body>`, so every rinch-web focus question
@@ -652,7 +652,7 @@ releases one inside the part that goes. Desktop's arbiter mirrors an
 keyboard back to it on close, on both backends (`try_focus_input` /
 `give_editor_keyboard`). Tab containment never sees a Tab from an editor (its
 keymap consumes Tab) and reads the raw `activeElement`. Pins:
-`rinch-web/tests/focus/overlay_editor_focus_1126.rs`, `overlay_focus_tests.rs`'s
+`rinch-web/tests/it/focus/overlay_editor_focus_1126.rs`, `overlay_focus_tests.rs`'s
 section 7.
 
 **Tab walks the HTML sequential order** (issue #435): positive `tabindex`
@@ -666,7 +666,7 @@ tree order, as HTML and Chrome do. A start that is not a stop — a focused
 `tabindex="-1"` node (even one nested inside a stop), or a claim whose box just went — resumes at its **tree**
 neighbour (next stop after it for Tab, previous for Shift+Tab; with nothing
 after it, the first stop at `0`), all measured in Chrome 153 and pinned by
-`app/tab_order_tests.rs` and the #435 fixtures in `rinch-web/tests/focus/trap_focus.rs`.
+`app/tab_order_tests.rs` and the #435 fixtures in `rinch-web/tests/it/focus/trap_focus.rs`.
 
 **Scroll into view moves every scroll container, the page last** (#842).
 Tab focus, the editor's caret and reveal probes, `<select>`'s and `Tree`'s
@@ -1359,7 +1359,7 @@ A read-only editor refuses a typed letter and `preventDefault`s it so that
 Space does not scroll the page, but it no longer stops it (E19): the `keydown`
 goes on to the page's listeners, as a `readonly` field's does.
 
-Pins: `rinch-web/tests/focus/key_order_3062.rs`, `element_key_1678.rs`,
+Pins: `rinch-web/tests/it/focus/key_order_3062.rs`, `element_key_1678.rs`,
 `app_key_1784.rs`.
 
 **Breaking changes in #3062**, for the release notes:

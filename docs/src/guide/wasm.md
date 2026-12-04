@@ -456,14 +456,16 @@ The browser backend is tested in **Chrome and Firefox**: CI runs
 both, headless, on every push to `develop` and on every pull request into `main`
 (`test-wasm` in `.github/workflows/landing.yml`). Safari is not run anywhere.
 
-The tests are `wasm-bindgen-test` tests under `crates/rinch-web/tests/`. Most
-files are modules of a few programs grouped by area (`focus`, `pointer`,
-`components`, `document`, `editor_caret`, `editor`), because each program costs
-a wasm-bindgen pass and a browser start. A module's tests are marked
-`#[page_test]`, and run in an iframe with a fresh document and a fresh instance
-of the wasm, which no other module touches (`tests/support/page_frame.rs`). A
-new test file goes in an area's directory with a `mod` line in its `main.rs`; a
-test on the host fails for a file no program names.
+The tests are `wasm-bindgen-test` tests under `crates/rinch-web/tests/`. They
+are modules of one program, `it` (`tests/it/main.rs`), grouped by area
+(`focus`, `pointer`, `components`, `document`, `editor_caret`, `editor`),
+because each program costs a link, a wasm-bindgen pass and a browser start. A
+module's tests are marked `#[page_test]`, and run in an iframe with a fresh
+document and a fresh instance of the wasm, which no other module touches
+(`tests/it/support/page_frame.rs`). A new test file goes in an area's directory
+with a `mod` line in its `mod.rs`; a test on the host fails for a file no
+program names. The few files at the top of `tests/` are programs of their own
+because they need the top-level document (their headers say why).
 
 `wasm-bindgen-test-runner` loads each in a real browser through that browser's
 WebDriver, and which driver it finds decides the browser:
@@ -485,21 +487,21 @@ CHROMEDRIVER=/path/to/chromedriver \
 GECKODRIVER=/path/to/geckodriver \
   cargo test -p rinch-web --target wasm32-unknown-unknown
 
-# One module of a merged program:
+# One module (the runner takes one filter):
 GECKODRIVER=/path/to/geckodriver \
-  cargo test -p rinch-web --target wasm32-unknown-unknown --test focus trap_focus::
+  cargo test -p rinch-web --target wasm32-unknown-unknown --test it -- focus::trap_focus::
 
-# One program, and the tests behind the `collaboration` feature (CI runs every
-# such test: `crates/rinch-web-test-macro/tests/rinch_web_programs` fails for a
-# test no command of landing.yml runs, in either browser):
+# The tests behind the `collaboration` feature (CI runs every such test:
+# `crates/rinch-web-test-macro/tests/rinch_web_programs` fails for a test no
+# command of landing.yml runs, in either browser):
 GECKODRIVER=/path/to/geckodriver \
-  cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test editor_read_only
+  cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test it -- editor_read_only::
 GECKODRIVER=/path/to/geckodriver \
-  cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test editor -- editor_scroll_into_view::
+  cargo test -p rinch-web --target wasm32-unknown-unknown --features collaboration --test it -- editor::editor_scroll_into_view::
 
 # And the half of the editor's word-segmentation test behind `word-dictionary`:
 GECKODRIVER=/path/to/geckodriver \
-  cargo test -p rinch-web --target wasm32-unknown-unknown --features word-dictionary --test editor_word_dictionary
+  cargo test -p rinch-web --target wasm32-unknown-unknown --features word-dictionary --test it -- editor_word_dictionary::
 ```
 
 When both variables are set, `GECKODRIVER` wins. To use a Firefox that is not
@@ -528,12 +530,12 @@ result depends on the Firefox version and the desktop's settings, not on rinch.
 program's modules one by one, each with the tests the run chose in it (a name
 filter, `--skip` and `--exact` included), so the others report.
 
-It also sets `WASM_BINDGEN_TEST_TIMEOUT=180` (seconds) when the variable is
-unset, as CI does; set it yourself if you call `wasm-bindgen-test-runner`
-directly. The test runner (wasm-bindgen 0.2.127 and later) gives each test
-binary that long in all, and each poll of the page waits for its main thread:
-a binary that keeps the thread busy past the runner's default 20 s (a merged
-program; `review_1449_caret_point` takes about 40 s in Firefox) is killed with
+It also sets `WASM_BINDGEN_TEST_TIMEOUT=900` (seconds) when the variable is
+unset, as CI does on the `it` lines; set it yourself if you call
+`wasm-bindgen-test-runner` directly. The test runner (wasm-bindgen 0.2.127 and
+later) gives each test binary that long in all, and each poll of the page waits
+for its main thread: a binary that runs past it (`it` took 261 s in Firefox on
+a desktop, far past the runner's default 20 s) is killed with
 `webdriver POST …/execute/sync timed out`, which reads like a hang and is not
 one. That default is also under the 60 s after which a merged program's test
 that waits for ever fails by name (`tests/support/page_frame.js`).
@@ -543,13 +545,13 @@ Two things to know when a test passes in one engine only:
 - **A synthetic `ClipboardEvent` does not carry its `clipboardData` in
   Firefox.** `new ClipboardEvent("paste", { clipboardData })` hands the
   listeners an empty transfer there. Build clipboard events with
-  `tests/support/clipboard.rs`.
+  `tests/it/support/clipboard.rs`.
 - **The engines answer geometry questions differently**, which is often why the
   code under test exists: after a preserved newline Chrome gives a collapsed
   range no rect and Firefox gives it the line above; a `<br>` on an empty line
   is the glyph box in Chrome and the line box in Firefox. A positive control
   that pins the browser's own answer states each engine's
-  (`tests/support/engine.rs`, `is_gecko()`), never one engine's for both.
+  (`tests/it/support/engine.rs`, `is_gecko()`), never one engine's for both.
 
 Two tests need input only the browser can make — a real Tab (focus moves) and a
 real finger (a pan, and the compatibility mouse events after a tap):

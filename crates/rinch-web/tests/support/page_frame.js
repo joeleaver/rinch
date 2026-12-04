@@ -1,4 +1,4 @@
-// The browser half of `support/page_frame.rs`: one module's page, in an iframe.
+// The browser half of `it/support/page_frame.rs`: one module's page, in an iframe.
 //
 // The test program's page (the one wasm-bindgen-test-runner opened) loads this
 // file once; each frame loads its own copy, with its own copy of the wasm.
@@ -10,7 +10,7 @@ const WASM = "/wasm-bindgen-test_bg.wasm";
 // How long the frame may take to load, and one test to finish. Both well under
 // the runner's budget for the whole program (WASM_BINDGEN_TEST_TIMEOUT, which
 // support/wasm_test_runner.sh, the cargo runner in CI and in the guide, makes
-// 180 s when it is unset), so a test that waits for ever fails by name and the
+// 900 s when it is unset, and CI sets on `it`), so a test that waits for ever fails by name and the
 // rest still run. Under the bare runner's own default of 20 s the runner gives
 // up on the whole program first.
 const LOAD_TIMEOUT_MS = 60000;
@@ -62,6 +62,13 @@ async function load(module) {
   Object.assign(frame, await frame.window.__rinch_load_program(GLUE, await compiled));
   for (const method of ["debug", "log", "info", "warn", "error"]) {
     frame.window[`on_console_${method}`] = frame.glue[`__wbgtest_console_${method}`];
+  }
+  // Under `--nocapture` the runner prints what this page's console writes as it
+  // comes (its page declares `nocapture`). A frame's console is the frame's,
+  // so without this a module's log would show only when its test fails: the
+  // DPR step's positive control reads one (`review2_1592`).
+  if (typeof nocapture !== "undefined" && nocapture === true) {
+    frame.window.__rinch_forward_console = (method, args) => console[method](...args);
   }
   // The focus is the page's, as in a page of its own.
   frame.window.focus();

@@ -498,16 +498,31 @@ was one. In main run 46594479589 (399 of the 403 program runs, every crate of `t
 | Chrome | 200 | 328 s | 68 s | 44 s | 142 s | 63 s |
 | Firefox | 199 | 269 s | 322 s | 146 s | 213 s | 113 s |
 
-So most files are now modules of a program per area (`tests/<area>/main.rs`, which cargo discovers
-without a `[[test]]` section). The rest are programs of their own, and each says why in its header
-(`**A program of its own**`).
+So from 2026-12-01 most files were modules of a program per area, and since 2026-12-03 they are
+all modules of one program, `tests/it/`: the areas are `tests/it/<area>/mod.rs`
+(`components`, `document`, `editor`, `editor_caret`, `focus`, `pointer`), and a few modules sit
+beside them (`drag_auto_scroll`, `editor_read_only`, `editor_word_dictionary`,
+`render_surface_gpu_1768`, `render_surface_gpu_lost_1768`, `review2_1592`,
+`review_1449_caret_point`, `rv6_frozen_keys`). The shared helpers are `tests/it/support/`; the
+non-Rust files the runner serves or runs (`page.html`, `page_frame.js`, `real_keys.mjs`, the
+scripts) stay in `tests/support/`, with `real_input.rs`, which only the programs of their own use.
+A module that needs a feature is gated on its `mod` line, and CI runs it with that feature by its
+module path (`--test it -- rv6_frozen_keys::`, one command a module: wasm-bindgen-test-runner
+takes a single filter).
+
+Six files stay programs of their own, each saying why in its header (`**A program of its
+own**`), and each needs the **top-level document**, which an iframe cannot be: the five run by
+`tests/support/run_real_keys.sh` (`clipboard_copy_then`, `editor_node_view_real_tab`,
+`pointer_lock_real_2092`, `real_touch_1582_1588`, `real_touch_picker_1771`), whose helper sends
+trusted input to the page that asks through its title, and `focus_events_2731` (`autofocus`).
 
 **Each module has its own page.** A file could rely on a page and a wasm instance nothing had used:
 rinch has dozens of thread-locals not keyed by document, listeners installed once per page, and
 answers looked up once. A shared teardown could not be shown to reset all of them. Instead
 `#[page_test]` (`crates/rinch-web-test-macro`) runs the test in an **iframe** made for its module
-(`tests/support/page_frame.{rs,js}`, `page.html`), with a fresh document and a fresh instance of the
-same wasm, under that instance's own `WasmBindgenTestContext`. What to know:
+(`tests/it/support/page_frame.rs`, `tests/support/page_frame.js` and `page.html`), with a fresh
+document and a fresh instance of the same wasm, under that instance's own
+`WasmBindgenTestContext`. What to know:
 
 - The frame is keyed by `module_path!()`, so a submodule (`keyboard_activation::keys`) has its own
   page too.
@@ -518,6 +533,9 @@ same wasm, under that instance's own `WasmBindgenTestContext`. What to know:
   that page's title. Such a file stays a program.
 - The glue also runs in Web Workers (`worker_1772`), so `page_frame.js` may not touch `window`
   while it loads.
+- A module's console is its frame's: its log shows when its test fails. Under `--nocapture`,
+  `page_frame.js` also passes it to the program's page, so the runner prints it as it comes (the
+  DPR step's positive control reads `review2_1592`'s).
 
 **A test that goes wrong hides no other.** A panic is a trap with no unwinding, so the frame is
 thrown away and the module's next test gets a new one. A test that waits for ever fails by name
@@ -525,9 +543,12 @@ after 60 s, and its frame goes too. A test that blocks the thread for good canno
 from inside: the runner kills the program at `WASM_BINDGEN_TEST_TIMEOUT`, and then
 `tests/support/wasm_test_runner.sh`, the cargo runner of the two suite steps, runs each module of
 that program alone (with the tests the run chose in it, a module skipping another whose name ends
-with its own), so the others report and the log names the one that did not. It sets
-`WASM_BINDGEN_TEST_TIMEOUT` to 180 s when unset, as the job does. `--no-fail-fast`
-does the same between programs.
+with its own), so the others report and the log names the one that did not. A module with no
+result whose tests are all in submodules (an area of `it`) is split the same way, down to the
+module that blocked. It sets `WASM_BINDGEN_TEST_TIMEOUT` to 900 s when unset, which is what the
+`it` lines set (the job's 180 is for the other crates): `it` took 105 s in Chrome and 261 s in
+Firefox on a desktop (2026-12-03).
+`--no-fail-fast` does the same between programs.
 
 **No file or test can be forgotten.** `crates/rinch-web-test-macro/tests/rinch_web_programs/` (on
 the host, in the `test` shards) reads the `mod` lines and fails for a file under `tests/` no program
@@ -537,8 +558,9 @@ wasm32-unknown-unknown` lines and fails for a test that is not `#[ignore]`d and 
 Chrome and in Firefox: its program, its name against the line's filter and `--skip`s, and every
 `cfg` it sits under against the line's features (defaults included). A test behind a feature no
 line turns on (`rv6_frozen_keys`, and `editor_scroll_into_view`'s collaboration test, before
-#3124) is the bug it exists for. A line it cannot read fails it too, so teach `ci_steps.rs` a new
-form rather than write around it.
+#3124) is the bug it exists for. So is a line whose `--test` or filter reaches no test that is
+not `#[ignore]`d: it runs nothing and reads as a pass. A line it cannot read fails it too, so
+teach `ci_steps.rs` a new form rather than write around it.
 
 ## rinch-dom's test programs
 

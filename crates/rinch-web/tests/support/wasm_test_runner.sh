@@ -11,11 +11,13 @@
 # Use: CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=<this file, absolute>, in CI
 # and locally. WASM_BINDGEN_TEST_RUNNER names the real runner, if it is not on
 # PATH. WASM_BINDGEN_TEST_TIMEOUT, the runner's budget for a whole program in
-# seconds, is 180 when unset: the runner's own default (20) is less than a
-# merged program takes, and less than page_frame.js's 60 for one test.
+# seconds, is 900 when unset: the runner's own default (20) is less than a
+# merged program takes, and less than page_frame.js's 60 for one test, and
+# rinch-web's `it` took 261 s in Firefox on a desktop (2026-12-03). CI's job
+# sets 180 for the other crates and 900 on the `it` lines.
 set -uo pipefail
 runner="${WASM_BINDGEN_TEST_RUNNER:-wasm-bindgen-test-runner}"
-export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-180}"
+export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-900}"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
@@ -79,43 +81,73 @@ done
 # The tests the first run chose, and every test the program has.
 selected=$(list "${original[@]}")
 all=$(list)
-modules=$(sed 's/::.*//' <<<"$selected" | sort -u)
-if [ "$(wc -w <<<"$modules")" -lt 2 ]; then
-  echo "The program ended with no result, in its only module: nothing to split."
-  exit "$status"
-fi
-echo "The program ended with no result: running its modules one by one."
+
+# The modules directly under $1 (a module path, or empty for the program's
+# root) that hold some of the chosen tests, one a line, full paths.
+children() {
+  local prefix="${1:+$1::}"
+  grep -F -- "$prefix" <<<"$selected" | grep "^$prefix[^:]*::" |
+    sed "s/^\($prefix[^:]*\)::.*/\1/" | sort -u
+}
+# Whether module $1 (empty: the root) has chosen tests of its own, beside
+# its submodules'.
+has_own_tests() {
+  grep -q "^${1:+$1::}[^:]*\$" <<<"$selected"
+}
+
 failed=()
 unfinished=()
-for module in $modules; do
+# Runs module $1's chosen tests alone. If that run too ends with no result,
+# and every one of its tests is in a submodule (an area of the program, such
+# as `focus`), each submodule is run alone in turn, and so on down: the
+# module named last is the one that blocked.
+run_module() {
+  local module="$1" want name
+  local args=("${kept[@]}" "$module::")
   echo "--- module $module"
   # The runner's filter is a substring, so `$module::` also picks a module
   # whose name ends with this one's, or a submodule of that name elsewhere.
   # Each test it picks that is not this module's chosen one is skipped by
   # its full name.
   want=$(grep "^$module::" <<<"$selected")
-  args=("${kept[@]}" "$module::")
   while read -r name; do
     [ -n "$name" ] && args+=(--skip "$name")
   done < <(grep -F -- "$module::" <<<"$all" | grep -vxF -- "$want")
   if [ "$(list "${args[@]}")" != "$want" ]; then
     echo "Cannot choose module $module's tests alone: not run."
     unfinished+=("$module")
-    continue
+    return
   fi
   if run "$wasm" "${args[@]}"; then
-    continue
+    return
   elif has_result; then
     failed+=("$module")
+  elif ! has_own_tests "$module" && [ "$(children "$module" | wc -l)" -ge 2 ]; then
+    echo "Module $module ended with no result: running its modules one by one."
+    split "$module"
   else
     unfinished+=("$module")
+  fi
+}
+# Runs each module directly under $1 alone.
+split() {
+  local module
+  for module in $(children "$1"); do
     # A browser that does not start would be waited for once per module.
     if [ "${#unfinished[@]}" -ge 3 ]; then
       echo "Three modules ended with no result: giving up on the rest."
-      break
+      return
     fi
-  fi
-done
+    run_module "$module"
+  done
+}
+
+if has_own_tests "" || [ "$(children "" | wc -l)" -lt 2 ]; then
+  echo "The program ended with no result, and not all its tests are in modules: nothing to split."
+  exit "$status"
+fi
+echo "The program ended with no result: running its modules one by one."
+split ""
 echo "modules that failed: ${failed[*]:-none}"
 echo "modules that did not finish: ${unfinished[*]:-none}"
 exit "$status"

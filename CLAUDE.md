@@ -72,8 +72,8 @@ GECKODRIVER=/path/to/geckodriver   cargo test -p rinch-web --target wasm32-unkno
 ```
 
 Browser tests that pin what the browser itself answers state each engine's
-answer (`crates/rinch-web/tests/support/engine.rs`), and build clipboard events
-with `tests/support/clipboard.rs` (Firefox drops a synthetic event's
+answer (`crates/rinch-web/tests/it/support/engine.rs`), and build clipboard events
+with `tests/it/support/clipboard.rs` (Firefox drops a synthetic event's
 `clipboardData`). Setup and the known engine differences:
 `docs/src/guide/wasm.md#browsers-and-running-the-browser-tests`.
 

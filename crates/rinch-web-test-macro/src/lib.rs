@@ -1,4 +1,4 @@
-//! `#[page_test]`, used by `crates/rinch-web/tests/support/page_frame.rs`.
+//! `#[page_test]`, used by `crates/rinch-web/tests/it/support/page_frame.rs`.
 
 use proc_macro::TokenStream;
 use quote::quote;

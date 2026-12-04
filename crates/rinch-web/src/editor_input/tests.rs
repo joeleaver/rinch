@@ -53,7 +53,7 @@ fn the_delete_family_maps_to_commands_or_motions() {
         EditIntent::Command("deleteWordForward")
     );
     // A soft line is the visual line (#301) — resolved from layout, which
-    // `tests/editor_caret/editor_soft_line.rs` drives in Chrome — and a hard line is the
+    // `tests/it/editor_caret/editor_soft_line.rs` drives in Chrome — and a hard line is the
     // textblock, the model's line edge.
     assert_eq!(
         edit_intent("deleteSoftLineBackward"),

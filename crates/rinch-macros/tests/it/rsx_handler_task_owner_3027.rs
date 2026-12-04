@@ -16,7 +16,7 @@
 //! test here samples both sides: the re-render must not cancel, the unmount (or
 //! the row's removal) must.
 //!
-//! The browser twin is `rinch-web/tests/document/handler_task_owner_3027.rs`.
+//! The browser twin is `rinch-web/tests/it/document/handler_task_owner_3027.rs`.
 
 use crate::support::task_owner;
 

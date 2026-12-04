@@ -2012,7 +2012,7 @@ difference; computed values and the cascade; layout and hit testing equal to
 the plain text's; damage of a recoloured stroke past its box, the element's
 and an inline member's; the line cull keeping a line whose stroke reaches the
 damage), `crates/rinch/tests/it/gpu_text_clip_stroke_2719.rs` (the same page on
-Vello), `crates/rinch-web/tests/document/text_clip_stroke_2719.rs` (the declarations
+Vello), `crates/rinch-web/tests/it/document/text_clip_stroke_2719.rs` (the declarations
 reach the browser), and the benches `full_paint::hud_numerals_24` and
 `vello_paint::hud_numerals_24`.
 
