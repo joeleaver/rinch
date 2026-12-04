@@ -1,5 +1,5 @@
-//! Theme properties: [`ThemeProviderProps`] and how rinch's component sheet
-//! joins the cascade ([`ComponentStyles`]).
+//! Theme properties: [`ThemeProviderProps`] and how rinch's sheets join the
+//! cascade ([`ComponentStyles`], [`BaseStyles`]).
 
 /// Properties for the ThemeProvider component.
 #[derive(Debug, Clone, Default)]
@@ -20,6 +20,10 @@ pub struct ThemeProviderProps {
     /// before (the default), in cascade layers that any app rule outranks, or
     /// not at all. Takes effect with the `components` feature.
     pub component_styles: ComponentStyles,
+    /// Whether the theme sheet carries its base styles, the element rules
+    /// that style the whole page (#3191): on for a whole-page app (the
+    /// default), off for an island in a page someone else styles.
+    pub base_styles: BaseStyles,
 }
 
 /// How rinch's component stylesheet joins the cascade
@@ -44,5 +48,33 @@ pub enum ComponentStyles {
     /// (variables and base styles) stays, and so does rinch's own window
     /// chrome (the DOM menu bar, the borderless window frame, the text
     /// context menu).
+    Off,
+}
+
+/// Whether the theme sheet carries its base styles
+/// ([`ThemeProviderProps::base_styles`], #3191).
+///
+/// The base styles are the rules that match elements anywhere in the
+/// document: `rinch_theme::generate_base_styles` (the `box-sizing` reset; the
+/// `html`, `body`, `h1`–`h6`, `a`, `code`/`pre`/`kbd`/`samp` and form-control
+/// defaults; the focus outline rules) and the `prefers-reduced-motion` rule
+/// that shortens every animation and transition. A whole-page app wants
+/// them. An island mounted into a page with its own stylesheet does not: they
+/// come after the page's sheet with the same specificity, so they replace its
+/// body colour and font, its heading margins and its link look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BaseStyles {
+    /// The theme sheet is the `:root` custom properties followed by the base
+    /// styles (the default, and what rinch always did).
+    #[default]
+    Global,
+    /// The theme sheet is the `:root` custom properties alone. No rule in it
+    /// matches an element, so mounting changes no computed style beyond what
+    /// the app's own markup and classes ask for, and the app's content
+    /// inherits the page's font and colour. The `--rinch-*` variables are
+    /// still defined, for the component sheet and the app's own CSS. An app
+    /// that uses the components with this keeps their look but loses what the
+    /// base styles gave them: `border-box` sizing, the focus ring and the
+    /// reduced-motion rule.
     Off,
 }

@@ -605,7 +605,7 @@ pub mod prelude {
 // Re-export core types at crate root
 pub use rinch_core::element::{Adjust, Align, Dismissal, Placement, PopupKind, PopupPlaced, Side};
 pub use rinch_core::element::{
-    Children, CloseRequestCallback, ComponentStyles, ContentSizing, Element,
+    BaseStyles, Children, CloseRequestCallback, ComponentStyles, ContentSizing, Element,
     INPUT_REGION_ATTRIBUTE, IdleTrim, InputRegion, LayerAnchor, LayerAxes, LayerExclusiveZone,
     LayerKeyboard, LayerMargins, LayerShellLayer, LayerSurface, OutputId, ThemeProviderProps,
     WindowLevel, WindowProps,

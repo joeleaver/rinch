@@ -1641,6 +1641,22 @@ every layered component colour. Pinned by `crates/rinch/tests/component_layers_2
 (layered paints like unlayered; a `button` rule outranks only the layered sheet;
 `Off` has no fill).
 
+**The base styles can be left out** (#3191). `ThemeProviderProps::base_styles`
+(`rinch_core::BaseStyles`): `Global` (the default) writes the theme as
+`generate_theme_css`, the variables then `generate_base_styles`; `Off` writes
+`generate_css_variables` alone, with `respect_reduced_motion` cleared, since
+that `@media` rule sits in the variables' output but matches `*`. It is for an
+island in a page with its own stylesheet (`docs/src/guide/wasm.md`, "An island
+on a page you did not style"): the theme `<style>` is appended to `<head>` after
+the page's sheets, so a base rule replaced the page's rule of the same
+specificity (body colour, heading margins, link decoration). With `Off` the
+sheet's selectors are `:root` and, with the component sheet, `.rinch-*`
+rules. Pinned by `crates/rinch/src/theme_css/tests.rs` (every selector of the
+`Off` sheet is `:root` or rinch-scoped, under `ComponentStyles::Off` and
+`Layered`, both schemes) and `crates/rinch-web/tests/document/island_base_styles_3191.rs`
+(a page's computed body, `h1` and link styles are unchanged by an `Off` island
+and changed by a `Global` one).
+
 **Generic font families are repaired on Android** (`crates/rinch-dom/src/fonts/repair.rs`,
 issue #322). fontique maps the `monospace` slot to the literal name `"monospace"`,
 which `/system/fonts` is not indexed under, so the slot is empty and `<code>`,

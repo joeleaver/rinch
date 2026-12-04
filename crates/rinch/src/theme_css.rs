@@ -5,12 +5,18 @@ use rinch_core::element::ThemeProviderProps;
 
 /// Generate the theme (+ component) CSS for the given props.
 ///
+/// The theme part is the `:root` custom properties, followed by the base
+/// styles unless [`ThemeProviderProps::base_styles`] is
+/// [`BaseStyles::Off`](rinch_core::BaseStyles::Off) (#3191); the component
+/// part is joined as [`ThemeProviderProps::component_styles`] says.
+///
 /// Pure: does **not** touch the thread-local theme slot. The shell paths use
 /// [`update_theme`] (which writes the slot); an embed `RinchContext` owns its
 /// CSS per document instead (issue #138).
 #[cfg(feature = "theme")]
 pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
-    use rinch_theme::{ColorName, RadiusSize, Theme, generate_theme_css};
+    use rinch_core::BaseStyles;
+    use rinch_theme::{ColorName, RadiusSize, Theme, generate_css_variables, generate_theme_css};
 
     let mut builder = Theme::builder();
 
@@ -42,8 +48,17 @@ pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
         builder = builder.primary_shade(shade as usize);
     }
 
-    let theme = builder.build();
-    let css = generate_theme_css(&theme);
+    let mut theme = builder.build();
+    let css = match props.base_styles {
+        BaseStyles::Global => generate_theme_css(&theme),
+        // The reduced-motion rule is written with the variables but matches
+        // every element of the page (`*, *::before, *::after`), so it is a
+        // base style too.
+        BaseStyles::Off => {
+            theme.respect_reduced_motion = false;
+            generate_css_variables(&theme)
+        }
+    };
 
     #[cfg(feature = "components")]
     let css = rinch_components::compose_theme_and_component_css(&css, props.component_styles);
@@ -77,3 +92,6 @@ pub fn setup_theme_css(props: &ThemeProviderProps) {
 /// No-op when theme feature is disabled.
 #[cfg(not(feature = "theme"))]
 pub fn setup_theme_css(_props: &ThemeProviderProps) {}
+
+#[cfg(all(test, feature = "components"))]
+mod tests;
