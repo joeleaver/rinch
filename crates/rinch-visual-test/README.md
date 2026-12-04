@@ -345,7 +345,7 @@ reasons. A whole-screen similarity score cannot resolve a defect that local,
 whatever the threshold.
 
 What did catch it was a *targeted* oracle — the two tests #342 added in
-`crates/rinch-dom/tests/clip_damage_and_culling/stacking_tests.rs`, one asserting the stacking sequence
+`crates/rinch-dom/tests/it/clip_damage_and_culling/stacking_tests.rs`, one asserting the stacking sequence
 and one a pixel test over the padding strip, the one region where a correct
 render puts no ink at all. Treat this suite as a broad smoke test for layout
 drift, and keep writing local oracles for specific paint invariants.

@@ -1,5 +1,5 @@
 //! #2597 and #2607 on the GPU painter: the scene and checks of
-//! `rinch-dom/tests/bidi_caret_and_selection/inline_fragments_2597_tests.rs` (shared through
+//! `rinch-dom/tests/it/bidi_caret_and_selection/inline_fragments_2597_tests.rs` (shared through
 //! `rinch-dom/tests/support/inline_fragments_2597.rs`), painted by
 //! `VelloPainter` and rendered by Vello (Area).
 //!

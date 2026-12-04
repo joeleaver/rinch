@@ -2,7 +2,7 @@
 //! visible in it is skipped by paint and the stacking collector, and Vello's
 //! picture is the one it paints when the subtree is walked
 //! (`rinch_dom::visibility::set_hidden_subtree_cull`). The software half is
-//! `crates/rinch-dom/tests/clip_damage_and_culling/hidden_subtree_cull_2137_tests.rs`. They need an
+//! `crates/rinch-dom/tests/it/clip_damage_and_culling/hidden_subtree_cull_2137_tests.rs`. They need an
 //! adapter: `cargo test -p rinch --features gpu --lib -- --ignored gpu_hidden
 //! --test-threads=1`.
 use super::gpu_partial_frame_1718_tests::readback;

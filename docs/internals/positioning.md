@@ -95,7 +95,7 @@ costs an ancestor case one compute (the pass after the compute puts the bake
 back) and loses the viewport cases until the next cascade.
 
 **The containing block's rules, for both absolute cases** (Chrome 153's numbers
-are in `crates/rinch-dom/tests/positioning/abs_containing_block_tests.rs`): insets and a
+are in `crates/rinch-dom/tests/it/positioning/abs_containing_block_tests.rs`): insets and a
 percentage `width`/`height`/`min-*`/`max-*` resolve against the padding box, a
 percentage `padding` or `margin` against its **width** on every side; margins
 come out of the space between two insets; `margin: auto` between two insets
@@ -114,7 +114,7 @@ padding box. `calc_layout` judged that basis by the in-flow rule
 until #1789/#1974, and such a dropdown came out at `top: 4px`, over its own
 trigger, while a plain `top: 100%` (Taffy's) was right; an absolute box sizes
 nothing above it, so its basis is definite whatever sizes the block
-(`tests/positioning/abs_calc_inset_auto_cb_1789_tests.rs`, Chrome 155's numbers). A real
+(`tests/it/positioning/abs_calc_inset_auto_cb_1789_tests.rs`, Chrome 155's numbers). A real
 0x0 box is placed; one in a `display: none`
 subtree is not (`out_of_flow::is_laid_out`).
 
@@ -160,7 +160,7 @@ for `absolute` and for `fixed` (which went to the viewport's origin until #633).
 Taffy's answer, after the preceding in-flow sibling in the layout parent, is
 that place except among **inline content**, which Taffy sees as one leaf. There
 the lines answer (Chrome 153, pinned with the bundled Inter in
-`tests/positioning/static_position_tests.rs`): a **block-level** box goes at the content
+`tests/it/positioning/static_position_tests.rs`): a **block-level** box goes at the content
 box's left edge (whatever the `text-align`) below the line holding the content
 before it, or at the first line's top when nothing precedes it; a box that was
 **inline-level before `position` blockified it** — a `<span style="position:
@@ -242,7 +242,7 @@ the top-left of its first fragment to the bottom-right of its last, zero wide
 when that is left of the first (a wrapped span); for a right-to-left span
 (its own `direction`) from the top-right of its first to the bottom-left of
 its last, the sides its padding and border close (#2616, Chrome 157:
-`tests/bidi_caret_and_selection/inline_geom_2616_tests.rs`). The same two sides are where
+`tests/it/bidi_caret_and_selection/inline_geom_2616_tests.rs`). The same two sides are where
 `bounding_rect` grows the fragments by the padding and border; before #2616 a
 right-to-left span took them on the left of its first fragment and the right
 of its last. A fragment's left and right
@@ -254,7 +254,7 @@ stack resolves an `x` to, `out_of_flow::font_box`), moved by the span's **own**
 it added up and rounded, as parley places its text, #1357 — a shifted child at
 its start or end moves nothing); an empty span is a zero-width fragment where it sits
 (Chrome 153, pinned with the bundled Inter in
-`tests/positioning/abs_inline_containing_block_tests.rs` and `review_1434_tests.rs`).
+`tests/it/positioning/abs_inline_containing_block_tests.rs` and `review_1434_tests.rs`).
 **The spans of one context are measured together, once per set of lines**
 (`RinchDocument::measure_inline_containing_blocks` →
 `out_of_flow::measure_span_fragments`): one walk of the lines' clusters and one
@@ -392,7 +392,7 @@ text-only path to that refresh — no reshape and no compute, since a
 (`taffy_style_from_computed`: Taffy lays out no box for it). A `position: sticky` inline is not moved, as before: where nothing
 scrolls it past its insets that is Chrome's answer too, and where a scroll
 would push it rinch's does not stick (sticky offsets are applied to boxes).
-Pinned in `tests/positioning/relative_inline_offset_2346_tests.rs`
+Pinned in `tests/it/positioning/relative_inline_offset_2346_tests.rs`
 (layout, paint, pixels, Chrome 156) and `rinch/src/app/relative_inline_hit_2346_tests.rs`.
 
 **A relative inline element paints as a positioned box** (#2819, CSS 2.1
@@ -422,7 +422,7 @@ the root's content origin is added to it. Hit testing walks the same entry:
 a point on the span's moved text (`text_query::layered_span_at`, its
 selection rects at its offset) answers the IFC root, as a hit on any of its
 text does, before the boxes below the span in the sequence. Pinned in
-`tests/positioning/positioned_inline_paint_2819_tests.rs` (Chrome 158 pixels, both clip
+`tests/it/positioning/positioned_inline_paint_2819_tests.rs` (Chrome 158 pixels, both clip
 routes; selection, highlight and drag-ghost twins) and
 `relative_inline_hit_2346_tests.rs`. **A static inline element
 that is a stacking context** (#2869: a `filter`, an `opacity` below 1, a
@@ -448,10 +448,10 @@ inline branch), grown by the span's own filter reach now and as it was painted
 the shadow past the root (review of #2895: a hover glow on a link in a
 shrink-wrapped label); a change inside the span is grown by the span's reach
 as an ancestor's (`filter::ancestor_reach`). Pinned in
-`tests/clip_damage_and_culling/inline_filter_damage_2869_tests.rs` (partial frame against a fresh full
+`tests/it/clip_damage_and_culling/inline_filter_damage_2869_tests.rs` (partial frame against a fresh full
 paint, static and relative spans). The raster is not cached, and a
 positioned box inside a filtered span reaching past the span's lines is cut
-at the raster's edge. Pinned in `tests/paint_and_effects/inline_filter_gradient_2869_tests.rs`
+at the raster's edge. Pinned in `tests/it/paint_and_effects/inline_filter_gradient_2869_tests.rs`
 (Chrome 158 pixels: a shadow under a span's box and its text, `invert()`, a
 wrapped span, a relative one, Braynard's HUD numeral: a relative gold
 `background-clip: text` gradient under a `drop-shadow`) and
@@ -519,7 +519,7 @@ area. An `auto` grid line is the padding edge on its side, so `grid-column:
 2` runs from line 2 to the padding edge, and an unplaced box has the whole
 padding box. It used to take a length from the whole grid's padding box: a
 box in `grid-column: 2` of `100px 200px` with `margin: 0 17px 0 23px` was 260
-wide where Chrome 153 has 160 (pins: `tests/positioning/abs_grid_area_2377_tests.rs`;
+wide where Chrome 153 has 160 (pins: `tests/it/positioning/abs_grid_area_2377_tests.rs`;
 a box placed by a line or area *name* is placed the same way since #2704).
 **Cost, in root computes**
 (pinned by `what_shrink_to_fit_costs_in_root_computes`): a box whose size does
@@ -541,7 +541,7 @@ width **rounded**, as its layout will be (`round(width)`) — the answer it give
 once laid out there — so a container sized from it does not move by the
 rounding between an incremental and a fresh layout, nor come out a pixel
 narrower than the box it holds. Pins:
-`tests/positioning/abs_shrink_to_fit_1404_tests.rs` (74 Chrome 155 rows) and
+`tests/it/positioning/abs_shrink_to_fit_1404_tests.rs` (74 Chrome 155 rows) and
 `review_1510_1010_fixtures.rs`. Content that wraps is as wide as the room
 (**#1276**, #2330): an IFC measured at a definite width with no width known
 answers `InlineLayout::fit_content_width`, CSS's `min(max-content,
@@ -641,7 +641,7 @@ damage clip walk, and paint's and hit testing's lift of the clips above the
 stacking context that paints it, `paint::absolute_containing_block_above`,
 #2815). It is still a stacking context
 (`creates_stacking_context` reads the computed `position`). Pins:
-`tests/positioning/fixed_in_transform_1372_tests.rs` (layout, scroll, toggles, Chrome 151),
+`tests/it/positioning/fixed_in_transform_1372_tests.rs` (layout, scroll, toggles, Chrome 151),
 `fixed_margins_2376_tests.rs`'s `t*` rows,
 `app/fixed_in_transform_1372_tests.rs` in `rinch` (clips, stacking, scale,
 rotate, a transformed scroller: hit testing against software paint). Components must keep their dismiss backdrops out of
@@ -661,7 +661,7 @@ on both axes, `max-width` the only cap (a tooltip was drawn at its
 `max-width`), and the read-back replaced a one-inset height by a sum of the
 children's heights (`compute_content_height`, removed), which dropped text
 lines, `aspect-ratio` and the replaced measure (#1569). Pins:
-`tests/positioning/fixed_shrink_to_fit_893_tests.rs` (Chrome 156),
+`tests/it/positioning/fixed_shrink_to_fit_893_tests.rs` (Chrome 156),
 `aspect_ratio_1286_tests::a_fixed_box_takes_the_ratio`. **A component whose overlay must cover its parent (e.g.
 `LoadingOverlay`) needs that parent to declare `position: relative`** — without
 it the overlay covers whatever positioned ancestor it does have, or the

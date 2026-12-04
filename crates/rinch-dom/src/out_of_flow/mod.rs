@@ -236,7 +236,7 @@
 //!   box's own parent take a length from the parent's last layout, checked
 //!   by the same pass. What each case costs in computes is pinned by
 //!   `what_shrink_to_fit_costs_in_root_computes`
-//!   (`tests/positioning/abs_shrink_to_fit_1404_tests.rs`).
+//!   (`tests/it/positioning/abs_shrink_to_fit_1404_tests.rs`).
 //!
 //! ## What is not corrected
 //!
