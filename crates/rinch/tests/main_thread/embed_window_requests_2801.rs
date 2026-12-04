@@ -64,11 +64,24 @@ fn click(ctx: &mut RinchContext) {
     ]);
 }
 
+/// The process's native event queue starts empty: an earlier test of this
+/// program that queued a request where nothing drains it would show up in
+/// every count below, so it is named here rather than blamed on this module.
+fn assert_queue_starts_empty() {
+    assert_eq!(
+        queued(),
+        0,
+        "precondition: the native event queue already holds events; an earlier \
+         test queued a window request outside any context's code"
+    );
+}
+
 /// Requests made outside any context's code, with no desktop runtime in the
 /// process, are not queued: nothing would ever drain them.
 #[test]
 fn an_embed_only_process_queues_no_request() {
     let left = on_ui_thread(|| {
+        assert_queue_starts_empty();
         let _ctx = context("unused");
         for i in 0..1000 {
             rinch::window::set_window_title(&format!("title {i}"));
@@ -85,6 +98,7 @@ fn an_embed_only_process_queues_no_request() {
 #[test]
 fn a_contexts_requests_reach_its_host() {
     let (mounted, clicked, again, left) = on_ui_thread(|| {
+        assert_queue_starts_empty();
         let mut ctx = context("Mounted");
         ctx.update(&[]);
         let mounted = ctx.take_window_requests();
@@ -111,6 +125,7 @@ fn a_contexts_requests_reach_its_host() {
 #[test]
 fn two_contexts_do_not_see_each_others_requests() {
     let (a, b) = on_ui_thread(|| {
+        assert_queue_starts_empty();
         let mut a = context("A");
         let mut b = context("B");
         let _ = (a.take_window_requests(), b.take_window_requests());
@@ -126,6 +141,7 @@ fn two_contexts_do_not_see_each_others_requests() {
 #[test]
 fn a_contexts_requests_do_not_accumulate_once_taken() {
     let (sizes, left) = on_ui_thread(|| {
+        assert_queue_starts_empty();
         let mut ctx = context("Loop");
         let _mounted = ctx.take_window_requests();
         let mut sizes = Vec::new();

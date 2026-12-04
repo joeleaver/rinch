@@ -104,7 +104,15 @@ fn peak_encoders(limit: usize, burst: usize, rounds: usize) -> isize {
         "#2688 embed, limit {limit}, bursts of {burst}: GTT {} KiB",
         gtt_kib()
     );
+    restore_default_limit();
     peak
+}
+
+/// The limit is one setting for the process: put the default back, so the
+/// next test of this program renders with what it would have alone (the UI
+/// thread's leftover check reads it).
+fn restore_default_limit() {
+    rinch::set_gpu_frames_in_flight(rinch::gpu_frames_in_flight::DEFAULT_GPU_FRAMES_IN_FLIGHT);
 }
 
 /// One overlay frame has two encoders in flight (Vello's and wgpu's
@@ -196,6 +204,7 @@ fn frame_cost_probe_2688() {
             "#2688 {op} x{n} (limit {limit}): {:?} each",
             start.elapsed() / n as u32
         );
+        restore_default_limit();
     });
 }
 
@@ -222,6 +231,6 @@ fn gpu_the_overlay_waits_at_its_limit_2688() {
             }
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
         }
-        rinch::set_gpu_frames_in_flight(2);
+        restore_default_limit();
     });
 }

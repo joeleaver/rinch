@@ -49,6 +49,13 @@ fn context(with_surface: Option<RenderSurfaceHandle>) -> RinchContext {
 #[test]
 fn scene_runs_the_surface_pass_only_while_a_surface_is_registered() {
     on_ui_thread(|| {
+        assert!(
+            !rinch::render_surface::any_inline_surface_registered(),
+            "precondition: an inline surface is already registered on the shared UI \
+             thread ({:?}); an earlier test left it there, most likely a \
+             `mount_render_surface` without its `unregister_render_surface`",
+            rinch::render_surface::registered_viewport_names()
+        );
         let mut plain = context(None);
         plain.update(&[]);
         for _ in 0..3 {

@@ -72,7 +72,12 @@ fn pump(ctx: &mut RinchContext) {
 #[test]
 fn blink_clocks_do_not_outlive_their_documents() {
     on_ui_thread(|| {
-        assert_eq!(blink_clock_count(), 0, "precondition: no clock yet");
+        assert_eq!(
+            blink_clock_count(),
+            0,
+            "precondition: a caret blink clock is already running on the shared UI \
+             thread; an earlier test left a context with a focused editor alive"
+        );
 
         // Dropped with its editor still focused.
         for _ in 0..3 {

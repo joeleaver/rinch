@@ -4,21 +4,20 @@
 //! Two such moments: a drop on another thread (the sink is `Send + Sync`, the
 //! registry thread-local), and a drop from inside a walk of the registry (a
 //! render callback letting go of a player). Both queue the release for the main
-//! thread. Their own binary, holding one lock between them, because the
-//! main-thread queue is process-global — a parallel test draining it would run
-//! the release on *its* thread, whose registry does not hold the surface.
+//! thread. The main-thread queue is process-global, so a test draining it on
+//! another thread would run the release there, whose registry does not hold
+//! the surface; these run on `tests/main_thread/`'s one UI thread
+//! (`ui_thread::on_ui_thread`), the only thread of the program that drains it,
+//! one test at a time.
 
 use crate::ui_thread::on_ui_thread;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Mutex;
 
 use rinch::render_surface::{
     create_render_surface, create_video_frame_sink, invoke_render_callbacks, mount_render_surface,
-    registered_viewport_names, update_layout_size_by_id,
+    registered_viewport_names, unregister_render_surface, update_layout_size_by_id,
 };
-
-static MAIN_QUEUE: Mutex<()> = Mutex::new(());
 
 fn surfaces_named(name: &str) -> usize {
     registered_viewport_names()
@@ -30,7 +29,6 @@ fn surfaces_named(name: &str) -> usize {
 #[test]
 fn a_sink_dropped_off_thread_releases_its_surface_on_the_next_drain() {
     on_ui_thread(|| {
-        let _queue = MAIN_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         let name = "video-363-offthread";
         let sink = create_video_frame_sink(name);
         assert_eq!(surfaces_named(name), 1);
@@ -59,7 +57,6 @@ fn a_sink_dropped_off_thread_releases_its_surface_on_the_next_drain() {
 #[test]
 fn a_sink_dropped_inside_a_render_callback_releases_its_surface() {
     on_ui_thread(|| {
-        let _queue = MAIN_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         let name = "video-363-in-callback";
         let held = Rc::new(RefCell::new(Some(create_video_frame_sink(name))));
 
@@ -83,6 +80,10 @@ fn a_sink_dropped_inside_a_render_callback_releases_its_surface() {
             "a sink dropped inside a render callback leaked its surface: {:?}",
             registered_viewport_names()
         );
+        // The host was registered by hand, so it is unregistered by hand: the
+        // registry holds a clone, and an inline surface left there turns on
+        // every later context's surface pass on this shared thread.
+        unregister_render_surface(host.id());
     });
 }
 
@@ -91,7 +92,6 @@ fn a_sink_dropped_inside_a_render_callback_releases_its_surface() {
 #[test]
 fn a_queued_release_does_not_take_a_new_surface_of_the_same_name() {
     on_ui_thread(|| {
-        let _queue = MAIN_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
         let name = "video-363-reuse";
         let old = create_video_frame_sink(name);
         std::thread::spawn(move || drop(old)).join().unwrap();
