@@ -2,11 +2,15 @@
 //! paint does not draw are evicted (`rinch_dom::text_residency`), against the same
 //! document with every paragraph shaped.
 //!
+//! **A program of its own**: its `#[global_allocator]` counts
+//! every thread of the process, so a test of another module running beside it
+//! would be in its numbers, and a program has one global allocator.
+//!
 //! One test in its own binary: the counting allocator counts every thread,
 //! so nothing else may run beside it.
 #![cfg(feature = "software-renderer")]
 
-#[path = "support/text_residency.rs"]
+#[path = "it/support/text_residency.rs"]
 mod support;
 
 use rinch_dom::RinchDocument;

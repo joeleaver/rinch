@@ -116,7 +116,7 @@ stays checked. The paint geometry queries
 family) check the caller's id once at the entry and walk the ancestors
 unchecked: a stale id answers the origin with the identity transform (an empty
 box, `None` from `point_in_painted_box`), never the slot's live node — pinned by
-`crates/rinch-dom/tests/paint_and_effects/stale_node_id_paint_tests.rs`. The debug assert in
+`crates/rinch-dom/tests/it/paint_and_effects/stale_node_id_paint_tests.rs`. The debug assert in
 `get_live`/`get_live_mut` is pinned by `node_slab`'s
 `get_live_*_with_a_stale_generation_panics_in_debug` tests. A table indexed by slot (the hit-test cache's extents) takes
 `node_slab::slot_of(id)`. The browser backend's ids are its monotonic counter
@@ -139,7 +139,7 @@ slot gets an id no handle holds: a stale handle's verbs are no-ops and its
 reads answer nothing, as on `rinch-web` and `MockDomDocument`, and
 `is_retired` answers `true`. A 1000-row keyed `for` churned 100 times keeps the
 slab at 3005 entries and the Taffy tree at 3004 nodes (303005 and 303004
-before), pinned by `crates/rinch-dom/tests/dom_lifecycle/discard_reclaims_tests.rs`.
+before), pinned by `crates/rinch-dom/tests/it/dom_lifecycle/discard_reclaims_tests.rs`.
 
 What every free does, because the tree's unchecked readers lean on it:
 
@@ -291,8 +291,8 @@ Cost: one ancestry lookup per `remove()`. Pins: `node_lifetime_tests`
 captured-child fixtures, `a_dropped_cache_of_pairs_no_longer_leaks_its_rows`),
 `cache_scope_733_tests::r4_a_dropped_cache_leaks_no_cached_node`.
 Pins: `reinsertion_tests::text_over_children_1487`,
-`rinch-macros/tests/text_over_handed_children_1487.rs`,
-`rinch-dom/tests/bidi_caret_and_selection/text_over_children_1487_tests.rs`,
+`rinch-macros/tests/it/text_over_handed_children_1487.rs`,
+`rinch-dom/tests/it/bidi_caret_and_selection/text_over_children_1487_tests.rs`,
 `rinch-web/tests/document/text_over_children_1487.rs`. Cost: one
 hash insert per minted node, and the sweep per hide — and every plain
 `NodeHandle::discard()` sweeps its subtree too (`sweep_for_discard(self, None,
@@ -300,9 +300,9 @@ hash insert per minted node, and the sweep per hide — and every plain
 there is a JS call. Measured: +9.8% instructions on a 1000-row hide (`shell::branch_hide` in
 `rinch-bench`). Pins: `reinsertion_tests` (the `*_nested_*`, `*_later_*`,
 `virtual_list_*`, `a_late_child_*`, `depth_three_*` and table-growth fixtures),
-`render_scope::ancestry_tests`, `rinch-core/tests/raw_minted_nodes_732.rs`,
+`render_scope::ancestry_tests`, `rinch-core/tests/it/raw_minted_nodes_732.rs`,
 `rinch-editor-view/tests/it/editor_in_branch_732.rs`,
-`rinch-components/tests/list_in_branch_732.rs`,
+`rinch-components/tests/it/list_in_branch_732.rs`,
 `rinch-web/tests/{reinsertion,branch_reclaim_732,editor_in_branch_732}.rs`,
 `rinch/tests/embed_drop_minting_732.rs`.
 
@@ -329,7 +329,7 @@ move |id: u32, s: &mut RenderScope| {
 
 In `rsx!` that closure is the `for` body, where `__scope` is the row's scope:
 `for id in ids.get() { {cached_tab(__scope, &cache, id)} }`
-(`rinch-macros/tests/rsx_for_cache_scope_733.rs`).
+(`rinch-macros/tests/it/rsx_for_cache_scope_733.rs`).
 
 `RenderScope::build_cached(&self, f) -> Cached` is `cache_scope()` plus
 `build(f)` with both results kept in one value. `cache_scope()` is
@@ -379,7 +379,7 @@ is seen as well as a returned root. Limits:
 Pins: `reinsertion_tests::lazy_memo_733`, `cache_scope_733_tests` and
 `node_lifetime_tests` (mock), `rinch-web/tests/document/for_memo_733.rs`,
 `for_memo_733_shapes.rs` and `node_lifetime.rs` (Chrome),
-`rinch-macros/tests/rsx_for_cache_scope_733.rs` (the guide's recipe, compiled).
+`rinch-macros/tests/it/rsx_for_cache_scope_733.rs` (the guide's recipe, compiled).
 
 Every other release site says the verb outright, because it knows: the editor's
 `ViewDesc` diff (popped children, kind-changed blocks, placeholder, selection
@@ -525,8 +525,8 @@ conversion to a callback runs under the caller's owner.
   `rsx!`, and its handlers are that render's, as is everything else the helper
   made while running inside it.
 
-Pins: `rinch-macros/tests/rsx_handler_task_owner_3027.rs` (the repro, unmount,
-a `for` row), `rinch-macros/tests/rsx_handler_task_owner_3030.rs` (an element
+Pins: `rinch-macros/tests/it/rsx_handler_task_owner_3027.rs` (the repro, unmount,
+a `for` row), `rinch-macros/tests/it/rsx_handler_task_owner_3030.rs` (an element
 handler, a plain and a re-rendering component, each in a re-rendering parent
 and two deep; an `oninput`; a `for` row; a handler whose expression creates a
 signal; no per-render signal on the caller), `handler_owner::tests` (the
@@ -819,7 +819,7 @@ Three things it deliberately does not do.
   property in the same frame as the end (a class moving `width` on the
   finishing tick) starts no transition and jumps; the previous cascaded value
   it would start from is not kept anywhere.
-  `tests/animation_and_transition/finished_animation_no_fill_783_tests.rs` is the pin, and
+  `tests/it/animation_and_transition/finished_animation_no_fill_783_tests.rs` is the pin, and
   `perf_counter_baselines::transform_animation_tick_beside_finished_one_shots`
   pins the frame. A caller of `animation::tick_animations` alone (several
   tests do) gets the marker but owns the restyle. **The component library declares the pause itself** (#912):
@@ -910,7 +910,7 @@ inline write there was redundant at best. (A CSS *animation* does restart on
 re-insertion in a browser — that is spec behaviour, not something the stamp was
 guarding.) **Do not add a `set_style` of any kind to a removal path**: the node
 survives the removal, so anything written there is permanent.
-`crates/rinch-dom/tests/animation_and_transition/branch_helper_transition_tests.rs` is the pin: seven
+`crates/rinch-dom/tests/it/animation_and_transition/branch_helper_transition_tests.rs` is the pin: seven
 fixtures over four of the five sites, three of them on `show_dom`.
 `reclaim_displaced` is the fifth and has none — a
 `debug_assert!(clobbered.is_none())` sits one line above the call, so a debug
@@ -923,7 +923,7 @@ style, and `clear_animations` called it **twice per node** over the subtree.
 Measured on a 500-row list unmounted one row at a time, best of 200 alternated
 rounds in one release binary: 340us without the stamp, 5541us with it —
 **16x**, about 3.5us per node against the ~11ns per node #699's reset costs
-(`crates/rinch-dom/tests/detach_reset_bench.rs`, both harnesses `#[ignore]`d).
+(`crates/rinch-dom/tests/it/detach_reset_bench.rs`, both harnesses `#[ignore]`d).
 
 **Nothing transitions on load, and everything animates on load** (**#762**).
 `Animations::transitions_enabled` is set at the *end* of the first
@@ -985,7 +985,7 @@ sample in it (#2059; css-transitions-1 §3 includes animations in the before-
 and after-change styles). An animated `font-size` or `color` also reaches the
 node's *other* `em` lengths and its descendants' inherited values, through the
 cascade (#787, #777: "Animated `color` and `font-size` go through the cascade",
-at the end of this page). Pins: `crates/rinch-dom/tests/animation_and_transition/keyframe_stop_basis_tests.rs`.
+at the end of this page). Pins: `crates/rinch-dom/tests/it/animation_and_transition/keyframe_stop_basis_tests.rs`.
 Otherwise it keeps the stops and re-reads only their **implicit** values
 (`keyframes::refresh_implicit_values`): a 0%/100% stop holds the element's base
 value for each property the rule animates and that stop does not author (Web
@@ -1017,7 +1017,7 @@ descendants' and mints their entries from their pre-restyle styles, so an
 `em`-sized spinner under a theme that also changed the font-size starts on the
 old basis. Each descendant's own cascade runs after the walk on that pass (and
 on a class write that restyles it), and the refresh there re-extracts the stops.
-`crates/rinch-dom/tests/animation_and_transition/animation_start_gating_tests.rs`,
+`crates/rinch-dom/tests/it/animation_and_transition/animation_start_gating_tests.rs`,
 `full_restyle_animation_refresh_tests.rs` and
 `animation_restyle_refresh_tests.rs` are the pins, with the Chrome
 measurements and mutant-by-fixture tables in their module docs.
@@ -1037,7 +1037,7 @@ base against a length stop interpolates as a `calc()`
 (`AnimatableValue::interpolate`, the mixed arms); an `auto` base or margin, or a
 sizing keyword, does not interpolate and flips at the midpoint, which is
 Chrome 156's answer with `interpolate-size` at its default. Pins:
-`crates/rinch-dom/tests/animation_and_transition/keyframe_implicit_base_767_tests.rs` (Chrome 156 table
+`crates/rinch-dom/tests/it/animation_and_transition/keyframe_implicit_base_767_tests.rs` (Chrome 156 table
 in its module doc). The implicit stop is re-read on every cascade of the node
 (#781, above), so a base width changed mid-animation is followed
 (`a_base_width_changed_mid_animation_is_re_read`).
@@ -1052,9 +1052,9 @@ functions, and decomposes the unmatched remainder the way Chromium does
 its size mid-turn, `rotate(0deg)` → `rotate(360deg)` is a change that spins,
 and `none` → `rotate(0deg)` starts a transition, as in Chrome: the padding is
 how two lists interpolate, and lists of different lengths are different values
-(`lists_equivalent`, #2724; `tests/scroll_and_transforms/transform_none_2724_tests.rs` pins Chrome
+(`lists_equivalent`, #2724; `tests/it/scroll_and_transforms/transform_none_2724_tests.rs` pins Chrome
 157). `@keyframes` stops use the same
-path; `crates/rinch-dom/tests/scroll_and_transforms/transform_interpolation_tests.rs` pins Chrome
+path; `crates/rinch-dom/tests/it/scroll_and_transforms/transform_interpolation_tests.rs` pins Chrome
 153's numbers. Guide: `docs/src/architecture/rendering-pipeline.md`.
 
 **Every easing function eases** (#1564): `steps()`, `step-start`/`step-end`
@@ -1067,7 +1067,7 @@ at 0 with the flag, not always `from`), and an iteration's start and end
 are eased at interval distance 0 and 1 (`ActiveAnimation::interval`), not
 snapped to the keyframe. `TimingFunction` is not `Copy` (a `linear()` holds an
 `Arc`). The `jump-*` positions parse since stylo 0.21 (with 0.11 such a
-declaration was dropped, #1581). Pins: `crates/rinch-dom/tests/animation_and_transition/easing_steps_linear_1564_tests.rs`
+declaration was dropped, #1581). Pins: `crates/rinch-dom/tests/it/animation_and_transition/easing_steps_linear_1564_tests.rs`
 (Chrome 155).
 
 **One clock, which a test can pin** (#2267). Every time a transition or an
@@ -1131,7 +1131,7 @@ hidden` on a box whose **own** transform turns its back to the viewer (Chrome's
 `TransformValue::back_facing`) composes it to the zero matrix, so it and its
 subtree are neither drawn nor hit, a `position: fixed` descendant included:
 the transformed box is its containing block (#997, #1372).
-`crates/rinch-dom/tests/scroll_and_transforms/transform_3d_tests.rs` pins Chrome 153.
+`crates/rinch-dom/tests/it/scroll_and_transforms/transform_3d_tests.rs` pins Chrome 153.
 
 ### Animated `color` and `font-size` go through the cascade (#777, #787)
 
@@ -1141,7 +1141,7 @@ CSS inherits the *animated* value; `font-size` is also the basis of every `em`
 length on the node. Stylo had resolved all of those against the unanimated
 value, so a `transition: color` on a button snapped its label span to the end
 colour, and a `font-size` animation moved neither the node's `width: 6em` nor
-its children's text. Measured in Chrome 157 (`tests/animation_and_transition/animated_cascade_tests.rs`'s
+its children's text. Measured in Chrome 157 (`tests/it/animation_and_transition/animated_cascade_tests.rs`'s
 module doc): a child span inherits the parent's interpolated colour frame by
 frame with no animation of its own, and a 32px → 48px `font-size` animation at
 its midpoint gives `width: 6em` 240px and a child 40px.

@@ -18,7 +18,7 @@
 //! assertions are `HTMLElement.click()` reaching its handler (the spec makes
 //! `click()` a no-op on a disabled form control) and the live IDL properties —
 //! not the attribute string, which the backend-neutral half already pins in
-//! `crates/rinch-macros/tests/rsx_boolean_attrs.rs`.
+//! `crates/rinch-macros/tests/it/rsx_boolean_attrs.rs`.
 //!
 //! The `draggable` case is the counter-test. It is an *enumerated* attribute,
 //! not a boolean one — `draggable="false"` is a meaningful value that must
@@ -98,7 +98,7 @@ impl Fixture {
 ///
 /// It is the oracle for both halves of #551. It is why writing the string
 /// `"false"` is a one-way latch on the web, and it is why
-/// `crates/rinch-dom/tests/forms_and_tables/boolean_attribute_readers.rs` is allowed to pin
+/// `crates/rinch-dom/tests/it/forms_and_tables/boolean_attribute_readers.rs` is allowed to pin
 /// desktop's presence-only `:checked` and `<option selected>` as *correct*
 /// rather than fixing them: a browser answers the same way.
 ///

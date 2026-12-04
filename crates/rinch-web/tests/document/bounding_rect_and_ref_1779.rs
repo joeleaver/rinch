@@ -1,6 +1,6 @@
 //! `NodeHandle::bounding_rect()` and `rsx!`'s `ref:` in the browser (issue
-//! #1779), the twin of `rinch-dom/tests/bidi_caret_and_selection/bounding_rect_1779_tests.rs` and
-//! `rinch-macros/tests/rsx_node_ref_1779.rs`.
+//! #1779), the twin of `rinch-dom/tests/it/bidi_caret_and_selection/bounding_rect_1779_tests.rs` and
+//! `rinch-macros/tests/it/rsx_node_ref_1779.rs`.
 //!
 //! The target is offset inside a `scale(2)` box, so a parent-relative answer
 //! (`get_layout_bounds`) and an untransformed one both differ from the painted

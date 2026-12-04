@@ -2,6 +2,11 @@
 //! every family the generic lists name, in the scan every font context
 //! shares, and never makes that scan itself. Its own process: the scan is
 //! process-wide, so nothing else here may have made one first.
+//!
+//! **A program of its own**: it asserts that
+//! `fonts::system_font_scans()` is 0 before any font context exists and 1
+//! after its first one and the warm-ups. The scan is process-wide, and in the
+//! shared program any other module's first document makes it.
 
 use parley::fontique::GenericFamily;
 use rinch_dom::fonts::{FontDefaults, new_font_context, system_font_scans, warm_generic_families};

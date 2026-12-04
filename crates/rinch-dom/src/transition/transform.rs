@@ -8,8 +8,8 @@
 //!
 //! [`interpolate_lists`] is css-transforms-2 §"Interpolation of Transforms" as
 //! Chrome implements it, measured in Chrome 153 (the fixtures in
-//! `tests/scroll_and_transforms/transform_interpolation_tests.rs`, and for the 3D functions
-//! `tests/scroll_and_transforms/transform_3d_tests.rs`):
+//! `tests/it/scroll_and_transforms/transform_interpolation_tests.rs`, and for the 3D functions
+//! `tests/it/scroll_and_transforms/transform_3d_tests.rs`):
 //!
 //! 1. Pair the lists function by function. Two functions pair when they share a
 //!    primitive: every `translate*` is a translate (`translateZ` included),
@@ -900,7 +900,7 @@ pub fn lists_equivalent(a: &[TransformOp], b: &[TransformOp]) -> bool {
 /// 2×2 matrix instead of one shear, and gives visibly different values for a
 /// sheared pair (`skewX(10deg)` → `skewY(20deg)` differs in the third entry at
 /// 0.2 by 0.0014, `skewX(30deg) rotate(20deg)` → `scale(2, 0.5)
-/// rotate(200deg)` by 0.04). `tests/scroll_and_transforms/transform_interpolation_tests.rs` pins
+/// rotate(200deg)` by 0.04). `tests/it/scroll_and_transforms/transform_interpolation_tests.rs` pins
 /// the Chrome numbers.
 #[derive(Debug, Clone, Copy)]
 struct Decomposed {

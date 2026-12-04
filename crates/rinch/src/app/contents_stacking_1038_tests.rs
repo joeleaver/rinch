@@ -2,7 +2,7 @@
 //! or clipping property — issue #1038.
 //!
 //! The paint half, and the Chrome 153 table every answer here is taken from,
-//! is `crates/rinch-dom/tests/clip_damage_and_culling/display_contents_stacking_tests.rs`. Hit testing
+//! is `crates/rinch-dom/tests/it/clip_damage_and_culling/display_contents_stacking_tests.rs`. Hit testing
 //! walks the same `stacking_paint_order` paint draws and gates on the same
 //! `clips_overflow`, so these are the same markup asked with a point:
 //! `elementFromPoint` in Chrome 153 answers `t` at every probe below.

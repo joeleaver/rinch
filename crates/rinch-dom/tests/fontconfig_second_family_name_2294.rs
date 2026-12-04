@@ -1,6 +1,11 @@
 //! A family named only by a font's *second* fontconfig family name resolves
 //! to the fonts that list it (#2294).
 //!
+//! **A program of its own**: it sets `FONTCONFIG_FILE`
+//! before fontconfig first loads, which is once per process; in the shared
+//! program another module's document may have loaded it on the host's
+//! configuration first.
+//!
 //! fontconfig puts a font in family `X` when `X` is any of its `FC_FAMILY`
 //! names. A font with a typographic family (`name` ID 16) lists it first and
 //! its legacy family (ID 1) second: `/usr/local/share/fonts/a/ariblk.ttf` is

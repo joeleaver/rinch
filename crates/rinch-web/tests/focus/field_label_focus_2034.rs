@@ -3,7 +3,7 @@
 //!
 //! The field components rendered their `<label>` beside the field with no
 //! `for`, so it labelled nothing and a click on it focused nothing. Each now
-//! names its field by id (`rinch-components/tests/field_label_for_2034.rs`
+//! names its field by id (`rinch-components/tests/it/field_label_for_2034.rs`
 //! pins the markup); here the browser's own label activation runs on it. The
 //! click is `HTMLElement.click()`, which runs a label's activation behaviour
 //! as a real click does. The control: a bare `<label>` beside an `<input>`

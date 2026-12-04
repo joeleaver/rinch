@@ -457,12 +457,12 @@ targets (#812), and that menu knows nothing of rinch's marks. Recorded on
 ### Tests
 
 `crates/rinch-spell/src/runtime.rs` (states, inheritance, types, edit
-mapping), `crates/rinch-dom/tests/text_and_fonts/spelling_marks_tests.rs` (the wave under
+mapping), `crates/rinch-dom/tests/it/text_and_fonts/spelling_marks_tests.rs` (the wave under
 the named words, colour/style properties, hidden on a blurred input, stale
 text not drawn), `crates/rinch/src/app/spellcheck_tests.rs` (press / Tab /
 script focus, inheritance, types, the switch, an edit re-checking only its
 word, an unconfigured app doing nothing),
-`crates/rinch-components/tests/spellcheck_prop_2862.rs`,
+`crates/rinch-components/tests/it/spellcheck_prop_2862.rs`,
 `crates/rinch-web/tests/document/spellcheck_2862.rs` (the browser's resolved
 `HTMLElement.spellcheck`), `crates/rinch-editor-view/src/spellcheck.rs`
 tests (marks through unrelated edits, a stale result dropped, the container's

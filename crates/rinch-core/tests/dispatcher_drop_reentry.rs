@@ -1,3 +1,6 @@
+//! **A program of its own**: it registers the process's main thread and
+//! installs a dispatcher that drops closures, both process-wide and for good.
+//!
 //! The cross-thread dispatcher must not be called under its own slot's lock
 //! (issue #1061's sweep).
 //!

@@ -117,7 +117,7 @@ pub(super) fn measure_content(
 /// into the parent's Taffy child list — so their `layout` rects are already in
 /// the container's frame, exactly as a direct child's are, and they are the
 /// container's content as if the wrapper were not there (measured in Chrome:
-/// `tests/scroll_and_transforms/contents_scroll_extent_tests.rs`). The wrapper's own `0x0` rect is
+/// `tests/it/scroll_and_transforms/contents_scroll_extent_tests.rs`). The wrapper's own `0x0` rect is
 /// not a box and is not measured. Since `rsx!` emits one such wrapper per
 /// reactive text, `if`, `match`, `for` and embedded `Vec<NodeHandle>`, reading
 /// that rect instead made every `for`-built scroll region unscrollable.
@@ -478,7 +478,7 @@ pub(super) fn extend_with_child<const UNROUNDED: bool>(
         // An `absolute` box with no area counts nothing, wherever it is:
         // Chrome 156 gives a 200x100 scroller no range for a `0x500` one, a
         // `10x0` one at `top: 300px` or a `0x50` one at `left: 300px`
-        // (`tests/positioning/abs_scroll_range_770_tests.rs`).
+        // (`tests/it/positioning/abs_scroll_range_770_tests.rs`).
         return;
     }
     // Where it is drawn: an `absolute` box, an offset `relative` one and a

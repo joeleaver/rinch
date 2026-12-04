@@ -6,7 +6,7 @@
 //! here and only here. Needs an adapter, so `#[ignore]`d: run with
 //! `cargo test -p rinch --features gpu --test gpu_fixed_escape_549 -- --ignored`.
 //!
-//! The markup and probes are `rinch-dom/tests/positioning/fixed_escape_549_tests.rs`'s.
+//! The markup and probes are `rinch-dom/tests/it/positioning/fixed_escape_549_tests.rs`'s.
 #![cfg(feature = "gpu-renderer")]
 
 use peniko::Brush;

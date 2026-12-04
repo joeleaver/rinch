@@ -44,7 +44,7 @@ pub(crate) fn display_contents_taffy_style() -> taffy::Style {
 /// list, every row's cache probed a second time per edit. Any other `<body>`
 /// (an author `overflow: visible`, `flex-basis`, `height` or
 /// `flex-shrink: 0`) keeps the basis its style gives it.
-/// `tests/block_flex_and_grid/body_flex_basis_tests.rs` pins the box. (A second in-flow child of
+/// `tests/it/block_flex_and_grid/body_flex_basis_tests.rs` pins the box. (A second in-flow child of
 /// `<html>` — reachable only by appending to the raw `NodeTree::html_id` —
 /// would share the column with `<body>` by basis, and there the fold would
 /// change the split.)
