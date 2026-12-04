@@ -1873,7 +1873,7 @@ pub(crate) fn utf16_offset_to_utf8_bytes(text: &str, utf16_offset: u32) -> usize
 /// control's child index. `None` outside any content.
 ///
 /// In Chrome 153 the two calls give the same raw answer everywhere else measured
-/// (`tests/review_1449_caret_point.rs`). Nothing here has run in Firefox (#1461).
+/// (`tests/it/review_1449_caret_point.rs`). Nothing here has run in Firefox (#1461).
 pub(crate) fn caret_point_from_point(
     doc: &web_sys::Document,
     x: f32,

@@ -15,7 +15,7 @@
 //! whatever it holds, so a browser matches `:checked` on
 //! `<input type=checkbox checked="false">` too — measured in Chrome by
 //! `html_reads_a_present_boolean_attribute_as_true_whatever_its_value`
-//! (`crates/rinch-web/tests/document/boolean_attributes.rs`). So the cure is a writer that
+//! (`crates/rinch-web/tests/it/document/boolean_attributes.rs`). So the cure is a writer that
 //! removes the attribute, not a reader that learns a falsey string; these tests
 //! exist so that a later "tolerate `false` here too" cannot be mistaken for the
 //! fix.

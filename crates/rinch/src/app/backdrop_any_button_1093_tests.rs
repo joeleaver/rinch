@@ -194,7 +194,7 @@ fn a_press_of_any_button_outside_an_open_overlay_asks_it_to_close() {
 /// A live `data-oncontextmenu` above a backdrop takes the right press first
 /// (the contextmenu claim is offered before the click path); a stale one (its
 /// handler freed, #141) is no handler and leaves the press to the backdrop.
-/// The web twin is `rinch-web/tests/focus/right_press_click_1093.rs`.
+/// The web twin is `rinch-web/tests/it/focus/right_press_click_1093.rs`.
 #[test]
 fn a_contextmenu_handler_above_a_backdrop_takes_the_right_press() {
     for live in [true, false] {

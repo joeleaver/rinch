@@ -2918,7 +2918,7 @@ mod tests {
     /// nothing to replace its build, so its token has to take the chords back
     /// down — otherwise a removed widget goes on running its callback and goes
     /// on calling `preventDefault` on its host page for the rest of the session
-    /// (measured in Chrome 153; `rinch-web/tests/components/menu_bar_shortcuts.rs` is the
+    /// (measured in Chrome 153; `rinch-web/tests/it/components/menu_bar_shortcuts.rs` is the
     /// browser half of this pair).
     #[test]
     fn dropping_the_token_disarms_the_chords_it_armed() {

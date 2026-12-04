@@ -9,7 +9,7 @@
 //! These run over `MockDomDocument`, which since #719 is the host-runnable
 //! oracle for both real backends: it detaches on `remove_node` and retires on
 //! `discard_node`, the way `rinch-dom` and `rinch-web` now both do. The browser
-//! half is pinned in real Chrome by `crates/rinch-web/tests/document/reinsertion.rs`.
+//! half is pinned in real Chrome by `crates/rinch-web/tests/it/document/reinsertion.rs`.
 //!
 //! The lower-level fixtures (`show_dom`/`match_dom` called directly) are
 //! `rinch_core::reinsertion_tests`. What these add is the **macro** step: they

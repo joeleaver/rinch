@@ -428,14 +428,18 @@ jobs:
         run: |
           cargo test -p rinch-storage --target wasm32-unknown-unknown
           cargo test -p rinch-ws --target wasm32-unknown-unknown
-          # Most of its files are modules of a few merged programs, each module
-          # in a page of its own (docs/internals/ci.md "rinch-web's test
-          # programs"). --no-fail-fast, so a red program hides no other.
+          # Its files are modules of one program, `it`, each module in a page
+          # of its own, and a few programs of their own beside it
+          # (docs/internals/ci.md "rinch-web's test programs"). --no-fail-fast,
+          # so a red program hides no other.
           cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
           # The GPU render callback on the web (#1768): without a WebGPU adapter
           # (headless, as here) it pins the fallback; with one, the frames.
+          # The runner takes one filter, so one command a module.
           cargo test -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
-            --test render_surface_gpu_1768 --test render_surface_gpu_lost_1768
+            --test it -- render_surface_gpu_1768::
+          cargo test -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
+            --test it -- render_surface_gpu_lost_1768::
           # rinch-av's web capture against synthetic sources (an oscillator,
           # a canvas stream; no device). Its crates/rinch-av/webdriver.json
           # lets Chrome run audio without a user gesture.
@@ -491,22 +495,24 @@ jobs:
           # `#[cfg(feature = "collaboration")]`, which the bare run above does not
           # turn on — it would have run nowhere, and a test that never runs reads
           # exactly like a passing one. rv6_frozen_keys is all of it behind that
-          # feature, and editor_scroll_into_view has one such test in the
-          # `editor` program, run alone by its module's name (a filter applies
-          # to every `--test`, hence its own line). Only those targets, so the
-          # rest of the suite is not compiled and re-run a second time.
+          # feature, and editor_scroll_into_view has one such test. Only those
+          # modules, each by its name (the runner takes one filter), so the
+          # rest of the suite is not re-run a second time.
           # crates/rinch-web-test-macro/tests/rinch_web_programs fails for a
-          # test that no line here runs in a browser.
+          # test that no line here runs in a browser, and for a line that runs
+          # no test.
           cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor_read_only --test rv6_frozen_keys
+            --features collaboration --test it -- editor_read_only::
           cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor -- editor_scroll_into_view::
+            --features collaboration --test it -- rv6_frozen_keys::
+          cargo test -p rinch-web --target wasm32-unknown-unknown \
+            --features collaboration --test it -- editor::editor_scroll_into_view::
           # Likewise the opt-in ICU word dictionary (#939): the bare run above
-          # runs this file's no-dictionary half, this its dictionary half (here
+          # runs this module's no-dictionary half, this its dictionary half (here
           # and in the Firefox step, the only places CI compiles rinch-web with
           # `word-dictionary` on).
           cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features word-dictionary --test editor_word_dictionary
+            --features word-dictionary --test it -- editor_word_dictionary::
           # `rinch` alone with `embed` (#1956): a RinchContext installs the
           # browser's timers and task scheduler, loads images (#2100), and
           # fills an empty generic slot only by a face's class (#2102).
@@ -593,11 +599,19 @@ jobs:
           # in place for the steps after this one.
           dpr_json="$RUNNER_TEMP/dpr-webdriver.json"
           echo '{"goog:chromeOptions":{"args":["--headless=new","--window-size=1024,768","--force-device-scale-factor=1.5"]}}' > "$dpr_json"
+          # The two modules of `it`, one command each (the runner takes one
+          # filter). --nocapture shows a module's log as it comes
+          # (tests/support/page_frame.js passes it up from the module's page).
           WASM_BINDGEN_TEST_WEBDRIVER_JSON="$dpr_json" \
             cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --test drag_auto_scroll --test review2_1592 -- --nocapture 2>&1 | tee dpr.log
-          # Positive control: the browser really ran at 1.5 (review2_1592 logs it).
+            --test it -- drag_auto_scroll:: --nocapture 2>&1 | tee dpr.log
+          WASM_BINDGEN_TEST_WEBDRIVER_JSON="$dpr_json" \
+            cargo test -p rinch-web --target wasm32-unknown-unknown \
+            --test it -- review2_1592:: --nocapture 2>&1 | tee -a dpr.log
+          # Positive controls: the browser really ran at 1.5 (review2_1592 logs
+          # it), and both commands ran tests.
           grep -q '^dpr 1.5 ' dpr.log
+          test "$(grep -c '^test result: ok\. [1-9]' dpr.log)" = 2
 
       # Firefox opens an AudioContext only with a working audio output, and
       # the runner has no sound server: without one every AudioContext stays
@@ -635,20 +649,25 @@ jobs:
           "$GECKODRIVER" --version | head -1
           cargo test -p rinch-storage --target wasm32-unknown-unknown
           cargo test -p rinch-ws --target wasm32-unknown-unknown
-          # Most of its files are modules of a few merged programs, each module
-          # in a page of its own (docs/internals/ci.md "rinch-web's test
-          # programs"). --no-fail-fast, so a red program hides no other.
+          # Its files are modules of one program, `it`, each module in a page
+          # of its own, and a few programs of their own beside it
+          # (docs/internals/ci.md "rinch-web's test programs"). --no-fail-fast,
+          # so a red program hides no other.
           cargo test -p rinch-web --target wasm32-unknown-unknown --no-fail-fast
           # The GPU render callback on the web (#1768): without a WebGPU adapter
           # (headless, as here) it pins the fallback; with one, the frames.
           cargo test -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
-            --test render_surface_gpu_1768 --test render_surface_gpu_lost_1768
+            --test it -- render_surface_gpu_1768::
+          cargo test -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
+            --test it -- render_surface_gpu_lost_1768::
           cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor_read_only --test rv6_frozen_keys
+            --features collaboration --test it -- editor_read_only::
           cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features collaboration --test editor -- editor_scroll_into_view::
+            --features collaboration --test it -- rv6_frozen_keys::
           cargo test -p rinch-web --target wasm32-unknown-unknown \
-            --features word-dictionary --test editor_word_dictionary
+            --features collaboration --test it -- editor::editor_scroll_into_view::
+          cargo test -p rinch-web --target wasm32-unknown-unknown \
+            --features word-dictionary --test it -- editor_word_dictionary::
           cargo test -p rinch --no-default-features --features embed \
             --target wasm32-unknown-unknown --test embed_web_runtime_1956 \
             --test embed_web_images_2100 --test embed_web_fonts_2102

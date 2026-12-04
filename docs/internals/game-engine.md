@@ -56,7 +56,7 @@ pointer events is a `Pinch`; desktop negates winit's `delta_y` so the direction 
 browser's `deltaY` (`wheel_zoom_scale` takes the DOM sign). Pointer ids: desktop mouse `1`,
 tablet tool `2`, fingers above `1 << 32`; the web passes `pointerId` through; Android and
 embed report every pointer as the mouse. Pins: `app/surface_pointer_tests.rs`,
-`shell/rinch_runtime/winit_input/pointer_source_tests.rs`, `rinch-web/tests/pointer/render_surface_pointer_events.rs`.
+`shell/rinch_runtime/winit_input/pointer_source_tests.rs`, `rinch-web/tests/it/pointer/render_surface_pointer_events.rs`.
 
 **Pointer lock on a surface** (#2092). `RenderSurfaceHandle::request_pointer_lock`
 is the window's lock held by the surface's element (`element`, set by
@@ -87,7 +87,7 @@ motion goes through `dispatch_locked_surface_event`: the registry like any
 surface event, else the binding's handler, so a handle that was never mounted
 still hears it. The element leaving the document is the existing element-lock
 path (`pointer_lock::prune` on desktop; the browser on the web). Pins:
-`app/surface_bind_element_2219_tests.rs`, `rinch-web/tests/pointer/surface_bind_element_2219.rs`.
+`app/surface_bind_element_2219_tests.rs`, `rinch-web/tests/it/pointer/surface_bind_element_2219.rs`.
 
 **A focused surface only swallows the keys it claims (issue #482).** `set_event_handler`
 still receives every `KeyDown`/`KeyUp` while the surface is focused — that delivery is
@@ -146,7 +146,7 @@ an inline `RenderSurface` got only its size before (`update_layout_size_by_id`),
 box, and on wasm `layout_rect()` reads the canvas's `getBoundingClientRect` when called. Pins:
 `render_surface::pacing_tests_1768`, `app/render_surface_pacing_1768_tests.rs`,
 `tests/embed_render_surface_pacing_1768.rs`,
-`rinch-web/tests/pointer/render_surface_pacing_1768.rs` (Chrome 155; also passes in Firefox via
+`rinch-web/tests/it/pointer/render_surface_pacing_1768.rs` (Chrome 155; also passes in Firefox via
 Playwright).
 
 **A GPU texture layer composites in an opaque window too (#1774).** With composite layers
@@ -411,7 +411,7 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   requests a new one; `DeviceLostReason::Destroyed` (an explicit `destroy()`) goes to
   `Unavailable`, as does a failed re-request (Chrome blocks WebGPU after repeated GPU-process
   crashes). An app-supplied device is not watched: the app hands over its replacement.
-- Pins: `rinch-web/tests/render_surface_gpu_1768.rs` (`--features web-gpu`): with an adapter,
+- Pins: `rinch-web/tests/it/render_surface_gpu_1768.rs` (`--features web-gpu`): with an adapter,
   the first frame's size is the canvas's device-pixel size on generation 1 and the fallback
   does not run; unset pacing is on demand, a request and a resize each draw one frame,
   continuous draws every frame; without one (headless CI), `gpu_frames_available` stays
@@ -438,7 +438,7 @@ desktop, the CPU callback's rAF loop unchanged (D6).
   so the release would reach nothing, or the new canvas as a release with no press. The
   capture is not moved to the new canvas: a `setPointerCapture` outside a real press cannot
   be tested, and a cancel is the documented ending of a press whose release never arrives.
-  Pins: `rinch-web/tests/pointer/render_surface_renewal_2813.rs`, and
+  Pins: `rinch-web/tests/it/pointer/render_surface_renewal_2813.rs`, and
   `bounds_signal_1781.rs` (`the_signal_follows_a_renewed_element`).
 - **CI and WebGPU** (#2813): `test-wasm` has no adapter, so the adapter halves of
   `render_surface_gpu_1768` and `render_surface_gpu_lost_1768` return early there. Headless

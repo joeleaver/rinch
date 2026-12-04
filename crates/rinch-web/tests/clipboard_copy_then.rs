@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::*;
 
-#[path = "support/engine.rs"]
+#[path = "it/support/engine.rs"]
 mod engine;
 #[path = "support/real_input.rs"]
 mod real_input;

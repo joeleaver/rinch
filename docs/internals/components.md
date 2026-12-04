@@ -427,7 +427,7 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   places nothing.
 
 Pins: `rinch/src/app/dropdown_viewport_1764_tests.rs` (desktop, the issue's
-measured cases, nested menus), `rinch-web/tests/components/dropdown_viewport_1764.rs`
+measured cases, nested menus), `rinch-web/tests/it/components/dropdown_viewport_1764.rs`
 (Chrome 155, Firefox 155), `floating::tests`.
 
 ## Field labels and ids
@@ -462,7 +462,7 @@ whose `htmlFor` click reaches its toggle, so it opens there; rinch does not
 match Mantine on this).
 
 Pins: `rinch-components/tests/it/field_label_for_2034.rs` (markup, uniqueness,
-app id), `rinch-web/tests/focus/field_label_focus_2034.rs` (Chrome and Firefox),
+app id), `rinch-web/tests/it/focus/field_label_focus_2034.rs` (Chrome and Firefox),
 `rinch/src/app/field_label_2034_tests.rs` (desktop, through #866's label
 activation).
 

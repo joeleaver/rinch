@@ -1,4 +1,4 @@
-// The browser half of `support/page_frame.rs`: one module's page, in an iframe.
+// The browser half of `it/support/page_frame.rs`: one module's page, in an iframe.
 //
 // The test program's page (the one wasm-bindgen-test-runner opened) loads this
 // file once; each frame loads its own copy, with its own copy of the wasm.
@@ -62,6 +62,13 @@ async function load(module) {
   Object.assign(frame, await frame.window.__rinch_load_program(GLUE, await compiled));
   for (const method of ["debug", "log", "info", "warn", "error"]) {
     frame.window[`on_console_${method}`] = frame.glue[`__wbgtest_console_${method}`];
+  }
+  // Under `--nocapture` the runner prints what this page's console writes as it
+  // comes (its page declares `nocapture`). A frame's console is the frame's,
+  // so without this a module's log would show only when its test fails: the
+  // DPR step's positive control reads one (`review2_1592`).
+  if (typeof nocapture !== "undefined" && nocapture === true) {
+    frame.window.__rinch_forward_console = (method, args) => console[method](...args);
   }
   // The focus is the page's, as in a page of its own.
   frame.window.focus();

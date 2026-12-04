@@ -15,7 +15,7 @@
 //! make the two backends agree by breaking *desktop* fails here rather than in
 //! somebody's app.
 //!
-//! The browser half is `crates/rinch-web/tests/document/reinsertion.rs` (real Chrome,
+//! The browser half is `crates/rinch-web/tests/it/document/reinsertion.rs` (real Chrome,
 //! red before the fix); the helper-level rule is
 //! `rinch_core::reinsertion_tests`.
 //!
