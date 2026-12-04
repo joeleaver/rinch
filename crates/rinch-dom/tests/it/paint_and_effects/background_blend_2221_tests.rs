@@ -2,7 +2,7 @@
 //!
 //! Every expected pixel is Chrome 156's (headless, `--force-device-scale-factor=1`,
 //! the same markup with the image as a `data:` PNG). The GPU twin is
-//! `crates/rinch/tests/gpu_background_blend_2221.rs`, with the same boxes.
+//! `crates/rinch/tests/it/gpu_background_blend_2221.rs`, with the same boxes.
 //!
 //! The backdrop is `Cb = rgb(204, 102, 51)` (`background-color`) and the
 //! source `Cs = rgb(51, 153, 230)` (a one-colour gradient layer). Chrome's

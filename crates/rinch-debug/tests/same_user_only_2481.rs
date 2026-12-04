@@ -1,3 +1,7 @@
+//! **A program of its own**: it points `HOME` at a directory of its own
+//! (process-wide, read by every server's discovery file) while nothing else may
+//! read it.
+//!
 //! Issue #2481: the debug interface is reachable only by the user running the
 //! app. The discovery file holds a per-session token, readable only by that
 //! user (0600, in a 0700 directory), and the server refuses a handshake that

@@ -1,3 +1,7 @@
+//! **A program of its own**: it loads the real libmpv into the process, and a
+//! loaded library stays for the process's life; it needs a process that has
+//! loaded none.
+//!
 //! Loading around live players, with a real libmpv (see `src/native/tests`
 //! for `RINCH_TEST_LIBMPV` and `RINCH_REQUIRE_LIBMPV`). A single test, because
 //! what is loaded stays.

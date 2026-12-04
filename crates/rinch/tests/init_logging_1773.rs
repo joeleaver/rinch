@@ -1,5 +1,9 @@
 //! `rinch::init_logging` natively (issue #1773). Its own test binary: it sets
 //! the process's global subscriber, which no other test may see.
+//!
+//! **A program of its own**: it sets the process's global tracing subscriber
+//! and removes `RUST_LOG`, and re-runs its own binary as a child for each
+//! logger case.
 #![cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 
 use tracing::level_filters::LevelFilter;

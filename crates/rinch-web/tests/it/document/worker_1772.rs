@@ -6,7 +6,7 @@
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test it -- document::worker_1772::
 //! ```
 //!
-//! The desktop twin is `crates/rinch/tests/worker_1772.rs`.
+//! The desktop twin is `crates/rinch/tests/main_thread/worker_1772.rs`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

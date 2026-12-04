@@ -394,7 +394,7 @@ impl<T: ?Sized + 'static> crate::ForgetDoc for DocScopedSlotMap<T> {
 /// once, outside any `handle_event`, but `RinchApp::mount_component` already
 /// pushes the dispatching-document marker around that build, so the
 /// registration resolves to that document's own entry instead of falling into
-/// the ownerless one. `rinch/tests/multi_context.rs`'s
+/// the ownerless one. `rinch/tests/main_thread/multi_context.rs`'s
 /// `issue_500_two_contexts_registering_at_mount_do_not_collide` pins it.
 ///
 /// Same growth characteristics as [`install_scoped_slot`] — one entry and one

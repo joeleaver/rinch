@@ -8,6 +8,9 @@
 //! Its own test binary, so no desktop runtime is made in the process before
 //! the runs. No display is needed: each run ends before it connects to one.
 //!     cargo test -p rinch --features desktop,embed --test exit_before_run_embed_3015
+//!
+//! **A program of its own**: it runs `App::try_run`, which builds the process's
+//! one event loop, in a process where no desktop runtime was made before.
 
 #![cfg(all(feature = "embed", feature = "windowing"))]
 

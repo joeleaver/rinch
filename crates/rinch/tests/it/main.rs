@@ -1,0 +1,142 @@
+//! `rinch`'s integration tests: one program, one module per former test file
+//! (`docs/internals/ci.md`, "rinch's test programs"). Each file was a
+//! program of its own, linking the whole dependency tree again.
+//!
+//! Tests in one program run on parallel threads of one process, so a module
+//! may not assume it is alone in it. In particular nothing here may register
+//! the process's main thread (`RinchContext::new` does, and so does
+//! `rinch_core::register_main_thread`): the `TestApp`s of this program are
+//! host threads of their own (#2778), and `testing_parallel_send_2778` pins the
+//! process with no registered main thread. Tests that need one are modules of
+//! `tests/main_thread/`, and the tests that need a process of their own are
+//! the top-level files, each saying why in its header (`**A program of its
+//! own**`).
+//!
+//! The GPU and live-compositor tests are `#[ignore]`d, and run by name:
+//! `cargo test -p rinch --features gpu,video --test it -- --ignored gpu_filter_2719::`.
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
+
+#[cfg(all(feature = "windowing", target_os = "linux"))]
+mod activation_token_2501;
+#[cfg(feature = "clipboard")]
+mod clipboard_copy_then;
+#[cfg(feature = "windowing")]
+mod component_colors_2200;
+#[cfg(feature = "windowing")]
+mod component_layers_2208;
+#[cfg(feature = "windowing")]
+mod debug_event_latency;
+#[cfg(feature = "windowing")]
+mod editor_html_roundtrip;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "embed"))]
+mod embed_web_fonts_2102;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "embed"))]
+mod embed_web_images_2100;
+#[cfg(feature = "windowing")]
+mod filled_contrast_2208;
+#[cfg(all(feature = "windowing", target_os = "linux"))]
+mod first_frame_scale_2652;
+#[cfg(all(feature = "windowing", target_os = "linux"))]
+mod focus_race_2731;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_absolute_escape_2815;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_backdrop_2719;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_background_blend_2221;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_background_tiles_1661;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_border_dashes_2371;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_border_edges_2344;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_box_snap_2368;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_conic_gradient_2719;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_decoded_rgba_2740;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_faux_bold_2296;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_filter_2719;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_fixed_escape_549;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_glyph_atlas_2286;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_gradient_mask_1798;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_highlight_owner_2666;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_image_minify_2456;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_image_rendering_mask_2098;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_img_content_box_2311;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_img_placeholder_2309;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_inline_fragments_2597;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_paint_decorations_2396;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_registered_rgba_same_frame_2857;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_rounded_corners_2321;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_soft_hyphen_2614;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_subpixel_text_2286;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_svg_images_2111;
+#[cfg(feature = "gpu-renderer")]
+mod gpu_text_clip_stroke_2719;
+#[cfg(all(feature = "windowing", target_os = "linux"))]
+mod hide_show_geometry;
+#[cfg(any(feature = "windowing", feature = "gpu-renderer"))]
+mod image_filter_2534;
+#[cfg(all(feature = "windowing", target_os = "linux"))]
+mod input_region_2741;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod keyboard_scroll_2977;
+#[cfg(all(feature = "windowing", target_os = "linux"))]
+mod layer_namespace_2821;
+#[cfg(all(feature = "windowing", target_os = "linux"))]
+mod layer_one_commit_2464;
+#[cfg(feature = "windowing")]
+mod light_variants_dark_scheme_2879;
+mod menu_dom_bar_frame_1032;
+#[cfg(feature = "windowing")]
+mod option_hover_selected_2727;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod smooth_scroll_2291;
+mod support;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod test_app_children_2793;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod test_app_outputs_2836;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod testing_harness;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod testing_parallel_send_2778;
+#[cfg(feature = "windowing")]
+mod tree_row_states_2871;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod ui_clock_2842;
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[path = "../support/program_modules.rs"]
+mod program_modules;
+
+/// Every file under `tests/it/` is reached by a `mod` line: cargo builds
+/// only those, so a file without one would silently never run. On the host
+/// only: the browser run has no file system.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn every_file_is_a_module() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it");
+    program_modules::assert_every_file_is_a_module(&root, 60);
+}

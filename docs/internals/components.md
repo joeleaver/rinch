@@ -516,7 +516,7 @@ Every variant's rule reads the component's custom properties
   (`.rinch-alert--blue` …, so `info`/`success`/`warning`/`error` still map onto
   them) and Badge's fourteen `[data-color]` rules. The rendered tree for those
   names is unchanged (no inline style), and their shades are the ones the old
-  per-variant rules named: `rinch/tests/component_colors_2200.rs` paints each
+  per-variant rules named: `rinch/tests/it/component_colors_2200.rs` paints each
   against a swatch of the old value, beside #2879's light-scheme test;
 - **any other colour** sets them inline through `style_string()`, from
   `color_utils::color_tokens`: a raw CSS colour (`is_raw_css_color`) is the

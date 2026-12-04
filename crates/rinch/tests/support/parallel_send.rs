@@ -1,4 +1,4 @@
-//! The scenario of issue #2778, shared by `testing_parallel_send_2778.rs` and
+//! The scenario of issue #2778, shared by `it/testing_parallel_send_2778.rs` and
 //! `testing_parallel_send_registered_2778.rs`: two `TestApp`s alive at once
 //! on two threads, each writing its own component's signal with
 //! `Signal::update_send` from its own thread and from a worker thread of its

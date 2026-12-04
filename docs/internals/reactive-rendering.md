@@ -304,7 +304,7 @@ there is a JS call. Measured: +9.8% instructions on a 1000-row hide (`shell::bra
 `rinch-editor-view/tests/it/editor_in_branch_732.rs`,
 `rinch-components/tests/it/list_in_branch_732.rs`,
 `rinch-web/tests/{reinsertion,branch_reclaim_732,editor_in_branch_732}.rs`,
-`rinch/tests/embed_drop_minting_732.rs`.
+`rinch/tests/main_thread/embed_drop_minting_732.rs`.
 
 **A cache filled from inside the closure builds with `build_cached` (#733,
 #1454).** A `view` closure that builds *lazily through the row's own scope* and
@@ -1095,7 +1095,7 @@ exactly the time between their instants. In an app that is the wall clock, now
 monotonic (a system clock set back no longer jumps a transition); under
 `TestApp` it is the virtual clock, so `advance_time` moves transitions,
 animations and the wheel glide (`smooth_wheel` reads the same clock) and
-nothing else does. Pin: `rinch/tests/ui_clock_2842.rs`.
+nothing else does. Pin: `rinch/tests/it/ui_clock_2842.rs`.
 
 **The 3D transform functions are drawn flat** (#405; they used to compute to the
 identity, `translate3d` aside). A list holding any of them is composed as 4×4

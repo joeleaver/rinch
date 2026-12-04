@@ -145,7 +145,7 @@ an inline `RenderSurface` got only its size before (`update_layout_size_by_id`),
 `RinchContext::prepare_render_surfaces` now call `update_layout_rect_by_id` with the painted
 box, and on wasm `layout_rect()` reads the canvas's `getBoundingClientRect` when called. Pins:
 `render_surface::pacing_tests_1768`, `app/render_surface_pacing_1768_tests.rs`,
-`tests/embed_render_surface_pacing_1768.rs`,
+`tests/main_thread/embed_render_surface_pacing_1768.rs`,
 `rinch-web/tests/it/pointer/render_surface_pacing_1768.rs` (Chrome 155; also passes in Firefox via
 Playwright).
 
@@ -629,7 +629,7 @@ build with `"gpu"` or `"gpu-renderer"`.
 | `GameViewport` | Component marking a transparent hole for game rendering. **Hittable by default** (#207): `wants_mouse` routes input by hit-testing the hole and walking up to `data-viewport`, so an unhittable hole makes the UI claim the mouse *everywhere*. `pointer-events: auto; background: transparent;` come from the UA stylesheet rule for `[data-viewport]` — not an inline style — so restyling the hole can't strip them, and a HUD root's inherited `pointer-events: none` can't reach it. Your own HUD controls under such a root still need `pointer-events: auto`. It also stamps **no** `data-viewport-ready`, and absence means ready, so its hole is unconditional (#186) — see the **Viewport holes** note under Rendering Backends. |
 | `LayoutRect` | `{x, y, width, height}` in logical pixels |
 
-**Host textures** (#2082, `crates/rinch/src/host_texture.rs`). `RinchContext::register_texture(_with)` stores the host's `wgpu::Texture` (a clone of the handle), its `HostTextureOptions` and its route (`Direct`: `Rgba8Unorm` + `COPY_SRC`; `Convert(view format)`: the other three 8-bit formats, or `Rgba8Unorm` without `COPY_SRC`, which need `TEXTURE_BINDING`) in `HostTextures`, by name, with a version bumped on every registration and `texture_changed`. Each Vello renderer keeps a `HostTextureImages` (the overlay renderer's own, or one the host keeps beside its Vello for `scene_with_textures`), which keeps **each context's registrations apart** (`per_context`, keyed by the context's `HostTextures::token`, an `Arc<()>` held as a `Weak`; a dropped context's images are unregistered at the next sync), so one renderer drawing several contexts in turn (#1976) registers nothing again. The context records which `HostTextureImages` its scene was painted with (`painted_with`, a per-value id) and repaints for another one, since the cached scene names that renderer's images. Before the paint, `RinchContext::install_host_textures` syncs it — a name whose texture has the same size, alpha and route keeps its `ImageData` (a swapped texture is pointed at with `vello::Renderer::override_image`, the same blob id, so the cached scene stays valid; a converted one is converted again into the same target), anything else is re-registered, a gone name unregistered, and any of those `mark_scene_dirty`s the context (one repaint); an `EveryRender` texture, or one whose version moved, is marked dirty for Vello's atlas (`mark_override_image_dirty`) or converted (a texel-for-texel `textureLoad` pass into an `Rgba8Unorm` texture that allows an `Rgba8UnormSrgb` view, written through that view for an sRGB source so the bytes survive the decode). The map goes to rinch-dom's `HOST_TEXTURE_IMAGES` (`paint::set_host_texture_images`) for the paint and is cleared after; `paint_host_texture` draws a `data-host-texture` element's image in its content box by its `object-fit` (initial `fill`), clipped by the inner radius, never split (#1865's `split_surface` is not offered it). `scene()` installs nothing, so it draws none. Cost with no host texture: two `is_empty` checks a render. Pins: `crates/rinch/tests/embed_host_texture_2082.rs` (5 `#[ignore]`d GPU tests: draw-into / swap / resize / `OnChange` / unregister with `paint_frames` counts; the converted formats and both alphas on four-quadrant textures sampled at eight points; refusals and the `scene_with_textures` route; `HostTexture`'s children over the texture; one overlay renderer taking turns on two contexts with a constant `host_texture_registrations`, and two Vello renderers taking turns on one context).
+**Host textures** (#2082, `crates/rinch/src/host_texture.rs`). `RinchContext::register_texture(_with)` stores the host's `wgpu::Texture` (a clone of the handle), its `HostTextureOptions` and its route (`Direct`: `Rgba8Unorm` + `COPY_SRC`; `Convert(view format)`: the other three 8-bit formats, or `Rgba8Unorm` without `COPY_SRC`, which need `TEXTURE_BINDING`) in `HostTextures`, by name, with a version bumped on every registration and `texture_changed`. Each Vello renderer keeps a `HostTextureImages` (the overlay renderer's own, or one the host keeps beside its Vello for `scene_with_textures`), which keeps **each context's registrations apart** (`per_context`, keyed by the context's `HostTextures::token`, an `Arc<()>` held as a `Weak`; a dropped context's images are unregistered at the next sync), so one renderer drawing several contexts in turn (#1976) registers nothing again. The context records which `HostTextureImages` its scene was painted with (`painted_with`, a per-value id) and repaints for another one, since the cached scene names that renderer's images. Before the paint, `RinchContext::install_host_textures` syncs it — a name whose texture has the same size, alpha and route keeps its `ImageData` (a swapped texture is pointed at with `vello::Renderer::override_image`, the same blob id, so the cached scene stays valid; a converted one is converted again into the same target), anything else is re-registered, a gone name unregistered, and any of those `mark_scene_dirty`s the context (one repaint); an `EveryRender` texture, or one whose version moved, is marked dirty for Vello's atlas (`mark_override_image_dirty`) or converted (a texel-for-texel `textureLoad` pass into an `Rgba8Unorm` texture that allows an `Rgba8UnormSrgb` view, written through that view for an sRGB source so the bytes survive the decode). The map goes to rinch-dom's `HOST_TEXTURE_IMAGES` (`paint::set_host_texture_images`) for the paint and is cleared after; `paint_host_texture` draws a `data-host-texture` element's image in its content box by its `object-fit` (initial `fill`), clipped by the inner radius, never split (#1865's `split_surface` is not offered it). `scene()` installs nothing, so it draws none. Cost with no host texture: two `is_empty` checks a render. Pins: `crates/rinch/tests/main_thread/embed_host_texture_2082.rs` (5 `#[ignore]`d GPU tests: draw-into / swap / resize / `OnChange` / unregister with `paint_frames` counts; the converted formats and both alphas on four-quadrant textures sampled at eight points; refusals and the `scene_with_textures` route; `HostTexture`'s children over the texture; one overlay renderer taking turns on two contexts with a constant `host_texture_registrations`, and two Vello renderers taking turns on one context).
 
 **Typical game loop:**
 ```rust
@@ -656,7 +656,7 @@ turns on one context, and one renderer on several contexts. A failed `SplitFrame
 the split and resets `fed`, so the next frame asks again. Pins:
 `gpu_a_new_overlay_renderer_on_an_existing_context_draws_the_hud_1976` and
 `gpu_overlay_renderers_taking_turns_draw_their_contexts_current_frame_1976` in
-`crates/rinch/tests/embed_game_viewport_base_layer_1866.rs` (the second kills "repaint only a
+`crates/rinch/tests/main_thread/embed_game_viewport_base_layer_1866.rs` (the second kills "repaint only a
 never-fed renderer" and "a per-context counter").
 
 **`update()` runs the desktop loop's per-frame housekeeping** (#172, #141, #331):
@@ -686,7 +686,7 @@ crate-private `ImeState::change_to`, the decision the desktop shell's
 variants are `#[non_exhaustive]` (a purpose hint or surrounding text can be
 added later). Composition comes back in through
 `update` as `PlatformEvent::Ime`. A `wants_keyboard()` node that takes no text
-wants no IME. Pins: `rinch/tests/embed_ime_state_1147.rs`.
+wants no IME. Pins: `rinch/tests/main_thread/embed_ime_state_1147.rs`.
 
 **A context's window requests are its host's** (#2801). `send_native_event_for`
 (`shell/rinch_runtime/wake.rs`) hands an event to `testing::capture_native_event`,
@@ -716,8 +716,8 @@ are kept for the runtime to come (see `app-and-windows.md`, "An exit before
 the run"). The crate's own unit tests drive the queue with no runtime, so its
 static starts at `Drainer::Runtime` there (`cfg!(test)`). `WindowRequest` lives in
 `window_request.rs` (`windowing`); `rinch::testing` and `rinch::embed` both
-re-export it. Pins: `rinch/tests/embed_window_requests_2801.rs` (its own
-process, so no runtime is ever made there).
+re-export it. Pins: `rinch/tests/main_thread/embed_window_requests_2801.rs` (a module of
+`tests/main_thread/`, whose modules make no runtime, so none is ever made there).
 
 **`wants_mouse`/`wants_keyboard` decide HUD input routing, and `wants_keyboard`
 does not mean "any node is focused"** (#548). A `<button>`/`<a href>` is

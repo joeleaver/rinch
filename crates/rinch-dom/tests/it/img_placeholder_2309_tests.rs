@@ -2,7 +2,7 @@
 //! placeholder: a sized one a box with a faint border and its alt text, an
 //! unsized one with alt text the text inline, a tracking pixel or a bare
 //! unsized one nothing (`rinch_dom::img_placeholder`). Software painter;
-//! the GPU twin is `crates/rinch/tests/gpu_img_placeholder_2309.rs`.
+//! the GPU twin is `crates/rinch/tests/it/gpu_img_placeholder_2309.rs`.
 //!
 //! Chrome 156 (headless, `--force-device-scale-factor=1`, standards mode)
 //! measured: the box is Chrome's for a sized image without alt, a 1px

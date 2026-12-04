@@ -31,5 +31,5 @@ precomputed-hash = "0.1"
 [dev-dependencies]
 rinch-core = { workspace = true, features = ["test-util"] }
 # The view's user sheet on the desktop DOM: marked elements restyled and laid
-# out (tests/user_sheet_view.rs).
+# out (tests/it/user_sheet_view.rs).
 rinch-dom.workspace = true

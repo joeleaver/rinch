@@ -528,13 +528,12 @@ round-tripped. A 200,000-byte send was refused by the client: str0m's
 answer has no `a=max-message-size`, so RFC 8841's 64 KiB default applies to
 everything sent to Playweft's server unless the server advertises more.
 
-**Native test (the `test` shard).** `crates/rinch-rtc/tests/interop_lite.rs`
+**Native test (the `test` shard).** `crates/rinch-rtc/tests/it/interop_lite.rs`
 uses a test-support module `tests/support/lite_peer.rs`, which runs a str0m
 ICE-lite echo peer on a thread over `UdpSocket::bind("127.0.0.1:0")`.
 str0m is a **dev-dependency** only. Signalling is an in-process channel. The
 test thread registers itself as the main thread and pumps the dispatcher
-queue, as `crates/rinch-ws/tests/common/mod.rs` does, with one test file per
-process. The cases:
+queue, as `crates/rinch-ws/tests/it/common/mod.rs` does, one test at a time. The cases:
 
 1. Negotiated `control` (0, reliable) and `tick` (1, unreliable, 0 retransmits):
    both open, and the bytes echo. The **positive control** is the server's

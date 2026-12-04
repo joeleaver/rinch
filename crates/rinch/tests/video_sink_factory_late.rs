@@ -6,6 +6,9 @@
 //! alone, a player played while no factory is installed would never get one.
 //! Its own binary, because the factory is a process-wide `OnceLock` that every
 //! other video fixture installs.
+//!
+//! **A program of its own**: the frame-sink factory is a process-wide
+//! `OnceLock`, and the test needs it unset when it starts.
 #![cfg(all(feature = "windowing", feature = "video"))]
 
 use std::cell::RefCell;

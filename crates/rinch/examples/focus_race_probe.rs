@@ -1,7 +1,7 @@
 //! Probe for issue #2731: does a key typed the moment a window has the
 //! keyboard reach the field the app focused?
 //!
-//! Driven by `tests/focus_race_2731/`. `PROBE_MODE`:
+//! Driven by `tests/it/focus_race_2731/`. `PROBE_MODE`:
 //!
 //! - `start` (the default): a window shown at start whose `<input>` is
 //!   focused while the component is built — the issue's labwc report.
