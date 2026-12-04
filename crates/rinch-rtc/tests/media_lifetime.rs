@@ -1,3 +1,8 @@
+//! **A program of its own**: it installs a counting `#[global_allocator]`,
+//! which would be the allocator of every test in a shared program, and it
+//! reads the process's threads and malloc heap, which other tests' calls
+//! would move. (It re-runs itself as a child to measure.)
+//!
 //! 30 calls, each closed mid-call with tracks, views and callbacks dropped
 //! (#1947's review, adopted). Each must leave no thread behind, and memory
 //! must stay bounded.
@@ -20,6 +25,7 @@
 //! read after the call's threads have exited.
 #![cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 
+#[path = "it/common/mod.rs"]
 mod common;
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -146,7 +152,7 @@ fn thirty_calls_leave_nothing_behind() {
         assert!(text.contains("1 passed"), "the child ran the test:\n{text}");
         return;
     }
-    init();
+    let _main = init();
     let mixed = rinch_rtc::testing::capture_audio_output();
     let (w, h) = (320u32, 240u32);
     // The heap (Rust's, and malloc's) after calls 10, 20 and 30.

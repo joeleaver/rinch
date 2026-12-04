@@ -449,7 +449,7 @@ mod tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    /// See `tests/dsp_web.rs`: with no message it renders `0.5 + 0.25 × channel` on each channel.
+    /// See `tests/it/dsp_web.rs`: with no message it renders `0.5 + 0.25 × channel` on each channel.
     const ECHO: &[u8] = include_bytes!("../../tests/fixtures/dsp_echo.wasm");
 
     async fn sleep_ms(ms: i32) {

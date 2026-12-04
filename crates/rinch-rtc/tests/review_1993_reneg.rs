@@ -1,3 +1,8 @@
+//! **A program of its own**: it installs a process-wide `tracing`
+//! subscriber (`set_global_default`, once per process) and counts every
+//! worker warning in the process, so another test's peers would add to the
+//! count.
+//!
 //! A video sender whose codec label is not the one negotiated (#1954).
 //!
 //! webrtc-rs 0.21 binds a sender to its interceptors (the NACK responder,
@@ -17,6 +22,7 @@
 //! shapes simply pass. Synthetic sources only.
 #![cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 
+#[path = "it/common/mod.rs"]
 mod common;
 
 static WARNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -209,7 +215,7 @@ fn drop_vp8(sdp: &str) -> String {
 /// The two shapes in turn (the peers share process-wide state).
 #[test]
 fn a_sender_whose_label_negotiation_left_out_still_sends_reports() {
-    init();
+    let _main = init();
     tracing::subscriber::set_global_default(Count).unwrap();
     for answerer_sends in [true, false] {
         call(answerer_sends);

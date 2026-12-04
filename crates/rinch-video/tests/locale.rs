@@ -1,3 +1,6 @@
+//! **A program of its own**: it sets the process's `LC_NUMERIC` (`setlocale` is
+//! process-wide) while no other thread may run.
+//!
 //! A process whose `LC_NUMERIC` is not "C" (`setlocale` is process-wide, so
 //! this is a test binary of one test, which has no other threads to race).
 //! With a real libmpv, as in `loading_with_players`.

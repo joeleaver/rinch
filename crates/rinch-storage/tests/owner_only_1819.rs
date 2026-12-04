@@ -1,3 +1,6 @@
+//! **A program of its own**: it sets the process umask to 0 and
+//! `XDG_DATA_HOME`, both process-wide.
+//!
 //! Issue #1819: on Unix an `FsStore` keeps the user's data owner-only — every
 //! file it writes is 0600 and every directory it creates 0700 — whatever the
 //! process umask, so a session token kept in a store cannot be read by another

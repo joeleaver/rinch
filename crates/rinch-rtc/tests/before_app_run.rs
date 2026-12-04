@@ -1,3 +1,7 @@
+//! **A program of its own**: it needs a process in which no cross-thread
+//! dispatcher was ever installed, and the other tests' harness installs one
+//! for good (`set_cross_thread_dispatcher` cannot be undone).
+//!
 //! A peer made before the host has installed its cross-thread dispatcher
 //! (before `App::run`, or in `main` ahead of it) must not panic the worker:
 //! its events wait in the main-callback queue until the host drains it.

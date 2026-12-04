@@ -584,7 +584,7 @@ first poll and clears it on drop. `rinch_http::fetch_async` and
 `rinch_ws::WsStream` are thin adapters over the callback APIs (their callbacks
 registered `unowned`: the future's holder decides the lifetime). Pins:
 `rinch-core/tests/it/task_1767.rs`, `task_default_wake_1767.rs`,
-`rinch-http/tests/fetch_async_1767.rs`, `rinch-ws/tests/stream_1767.rs`,
+`rinch-http/tests/it/fetch_async_1767.rs`, `rinch-ws/tests/it/stream_1767.rs`,
 `rinch-web/tests/document/spawn_local_1767.rs` (Chrome 155).
 
 `rinch_ws::WsRequest` (#1773) is what `connect(url)` builds: the subprotocols
@@ -600,7 +600,7 @@ own refused; the worker connects with `connect_with_config(.., 0)` because
 tungstenite's `connect` follows up to 3 redirects and copies every header to
 the `Location` target (`wss` to `ws` included), which a browser never does. tungstenite fails a handshake whose server chose none of
 the offered protocols, where a browser opens; pinned in
-`rinch-ws/tests/subprotocols_1773.rs`. Web pins: `web_subprotocols_1773.rs`,
+`rinch-ws/tests/it/subprotocols_1773.rs`. Web pins: `web_subprotocols_1773.rs`,
 whose live half runs only when built with `RINCH_WS_TEST_URL` (CI sets none).
 
 `WsHandle::drop` unregisters the connection's callbacks from the thread-local
@@ -611,7 +611,7 @@ dropped during thread-local teardown with the table already gone; `with`
 panicked there, and a panic in a TLS destructor aborts the process on exit.
 Dropping the callbacks inside the borrow made the second shape panic outside
 exit too: the captured handle's own drop re-borrowed the table. Pins:
-`rinch-ws/tests/drop_at_exit_1952.rs` (the app-local shape, the forced
+`rinch-ws/tests/it/drop_at_exit_1952.rs` (the app-local shape, the forced
 table-teardown shape, and the ordinary nested drop).
 
 ## Background workers (`rinch::worker`, #1772)

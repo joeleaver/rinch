@@ -230,7 +230,7 @@ jobs:
               cargo test -p rinch-editor-view --features collaboration
               # rinch-rtc's `media` feature (#1916) with `media-vp8`: its unit
               # tests (src/tests.rs `media_events`, the codecs' round trips) and
-              # the native media tests (tests/media_*.rs: two peers in the
+              # the native media tests (tests/it/media_*.rs: two peers in the
               # process, synthetic sources, no audio device), with VP8. The only
               # line in these shards that builds VP8 (libvpx). Without
               # `media-vp8` they run in the integration-1 shard, where
@@ -464,9 +464,13 @@ jobs:
           # and these 15 tests take about 25 s in Firefox: in batch 30 the
           # runner killed a suite that was still passing (each test alone:
           # 0.03-15 s; every wait inside a test is bounded and fails with
-          # its name).
-          WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown \
-            --features media --test web_media
+          # its name). Its module is in the crate's one `it` program, as
+          # web_media_native's below is: the media URLs are set here too (that
+          # module alone reads them, and the filter leaves it out), so both
+          # runs, and the Firefox step's, share one build of it.
+          RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
+            RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
+            --target wasm32-unknown-unknown --features media --test it -- web_media::
           # Browser <-> native media (#1916, design record section 6): the
           # browser sends a box to media_echo, a native rinch-rtc peer that
           # decodes it and sends it back re-encoded. Two echoes, two builds:
@@ -486,7 +490,7 @@ jobs:
           test "$(cat media_echo_h264.url)" = http://127.0.0.1:$MEDIA_ECHO_H264_PORT
           RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
             RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
-            --target wasm32-unknown-unknown --features media --test web_media_native
+            --target wasm32-unknown-unknown --features media --test it -- web_media_native::
           # The editor's read-only collaboration fixture is
           # `#[cfg(feature = "collaboration")]`, which the bare run above does not
           # turn on — it would have run nowhere, and a test that never runs reads
@@ -533,8 +537,8 @@ jobs:
           cp webdriver.json webdriver.json.keep
           echo '{"goog:chromeOptions":{"args":["--headless=new"]}}' > webdriver.json
           RINCH_AV_NO_AUTOPLAY=1 cargo test -p rinch-av --features audio,camera \
-            --target wasm32-unknown-unknown --test web_capture_lifetimes \
-            -- audio_status 2>&1 | tee noautoplay.log
+            --target wasm32-unknown-unknown --test it \
+            -- web_capture_lifetimes::audio_status 2>&1 | tee noautoplay.log
           mv webdriver.json.keep webdriver.json
           # Positive control: the one test ran.
           grep -q 'test result: ok. 1 passed' noautoplay.log
@@ -572,8 +576,8 @@ jobs:
           cp webdriver.json webdriver.json.keep
           echo '{"goog:chromeOptions":{"args":["--headless=new"]}}' > webdriver.json
           RINCH_RTC_NO_AUTOPLAY=1 cargo test -p rinch-rtc --features media \
-            --target wasm32-unknown-unknown --test web_media \
-            -- audio_source_status 2>&1 | tee noautoplay.log
+            --target wasm32-unknown-unknown --test it \
+            -- web_media::audio_source_status 2>&1 | tee noautoplay.log
           mv webdriver.json.keep webdriver.json
           # Positive control: the one test ran.
           grep -q 'test result: ok. 1 passed' noautoplay.log
@@ -666,8 +670,9 @@ jobs:
           fi
           RINCH_RTC_TEST_URL=http://127.0.0.1:$LITE_ECHO_PORT RINCH_RTC_REQUIRE_LIVE=1 \
             WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown
-          WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc --target wasm32-unknown-unknown \
-            --features media --test web_media
+          RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
+            RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
+            --target wasm32-unknown-unknown --features media --test it -- web_media::
           # Browser <-> native media in Firefox. The runner's Firefox has no
           # OpenH264 plugin and encodes no H.264 at all, so its video is VP8
           # (M2, 2026-10-27), which is why the echo on MEDIA_ECHO_PORT is built
@@ -684,7 +689,7 @@ jobs:
           done
           RINCH_RTC_MEDIA_URL=http://127.0.0.1:$MEDIA_ECHO_PORT RINCH_RTC_MEDIA_H264_URL=http://127.0.0.1:$MEDIA_ECHO_H264_PORT \
             RINCH_RTC_REQUIRE_LIVE=1 WASM_BINDGEN_TEST_TIMEOUT=180 cargo test -p rinch-rtc \
-            --target wasm32-unknown-unknown --features media --test web_media_native
+            --target wasm32-unknown-unknown --features media --test it -- web_media_native::
 
       # How much of the disk the job used, so we can learn whether "Free disk
       # space" (99-196 s) is still needed (docs/internals/ci.md).

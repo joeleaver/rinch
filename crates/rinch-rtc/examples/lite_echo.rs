@@ -26,7 +26,7 @@ fn main() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "../tests/common/lite.rs"]
+#[path = "../tests/it/common/lite.rs"]
 mod lite;
 
 #[cfg(not(target_arch = "wasm32"))]

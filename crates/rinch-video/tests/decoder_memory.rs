@@ -1,3 +1,6 @@
+//! **A program of its own**: it measures the process's peak resident memory
+//! (`VmHWM`), which every other test in the process would add to.
+//!
 //! A small file with a huge picture must not make an untrusted player's
 //! decoders allocate it. A process of its own, because it measures the
 //! process; and so a single test. Needs a real libmpv (see `src/native/tests`).

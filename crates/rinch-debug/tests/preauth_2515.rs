@@ -1,3 +1,6 @@
+//! **A program of its own**: it points `HOME` at a directory of its own and
+//! installs a counting `#[global_allocator]`.
+//!
 //! Issue #2515: a peer that has not shown the token can neither hold the
 //! interface nor make the app allocate. A silent peer, a handshake frame
 //! declaring 64 MiB, and a wrong token each leave a good client's handshake

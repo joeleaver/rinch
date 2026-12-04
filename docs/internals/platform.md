@@ -2377,7 +2377,7 @@ would break CSS semantics and make desktop diverge from rinch-web.
   module memory are cached and re-made when `memory.buffer` changes identity (growth detaches the
   old buffer) or the render pointer moves.
 - **Tests**: `dsp_web::tests` renders through an `OfflineAudioContext` (`open_dsp_output_in`, test
-  only) and reads samples per channel. `tests/dsp_web.rs` covers order, rate, quanta, every failure
+  only) and reads samples per channel. `tests/it/dsp_web.rs` covers order, rate, quanta, every failure
   route (with a hand-assembled module for the ABI-version check) and the queue bounds. These run
   in CI's existing `cargo test -p rinch-av --features audio,camera --target wasm32-unknown-unknown`,
   under the autoplay-allowing `webdriver.json`.

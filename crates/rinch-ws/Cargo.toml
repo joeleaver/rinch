@@ -53,6 +53,6 @@ tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 #     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
 #     cargo test -p rinch-ws --target wasm32-unknown-unknown
 # Set RINCH_WS_TEST_URL at build time to a server like the one in
-# tests/web_subprotocols_1773.rs's doc to run the live half too.
+# tests/it/web_subprotocols_1773.rs's doc to run the live half too.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
