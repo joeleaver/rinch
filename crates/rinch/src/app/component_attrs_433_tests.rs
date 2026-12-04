@@ -6,7 +6,7 @@
 //! `div` for it. These drive the real macro output through the real press path:
 //! `Group { data-nofocus: {move || on}, button { … } }` (a closure so one
 //! fixture serves both halves; the literal form is pinned on the mock in
-//! `rinch-macros/tests/rsx_component_attrs.rs`), editor focused, press the
+//! `rinch-macros/tests/it/rsx_component_attrs.rs`), editor focused, press the
 //! button.
 
 // `rsx!` writes absolute `rinch::` paths, and this *is* the rinch crate.

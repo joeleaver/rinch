@@ -1,7 +1,7 @@
 //! The `Select` component's open list answers the keyboard, through the real
 //! desktop key path (issue #434).
 //!
-//! `rinch-components/tests/select_keyboard_434.rs` pins the behaviour on the
+//! `rinch-components/tests/it/select_keyboard_434.rs` pins the behaviour on the
 //! mock by calling `dispatch_keyboard_event` directly. This file is the part
 //! the mock cannot see: that a `PlatformEvent::KeyDown` reaches that function
 //! at all while the trigger holds `FocusTarget::Node`, and that a consumed key

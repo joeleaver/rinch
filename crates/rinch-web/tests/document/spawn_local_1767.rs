@@ -9,7 +9,7 @@
 //!
 //! One `#[page_test]`: its first phase spawns before any mount, which
 //! only the first fixture of a page can do. The desktop twin is
-//! `rinch-core/tests/task_1767.rs`.
+//! `rinch-core/tests/it/task_1767.rs`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

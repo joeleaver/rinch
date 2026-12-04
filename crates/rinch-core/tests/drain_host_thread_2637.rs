@@ -1,3 +1,6 @@
+//! **A program of its own**: it registers the process's main thread on a thread
+//! of its own, for good.
+//!
 //! Issue #2637 beside #2778: a drain off the registered main thread is refused, but a host thread
 //! (`mark_host_thread`, one per `rinch::testing::TestApp`) is not "off the main thread". With a
 //! main thread registered elsewhere in the process, a worker's write to a host thread's signal is

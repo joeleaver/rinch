@@ -1,3 +1,6 @@
+//! **A program of its own**: it needs no task scheduler installed (the `it`
+//! program's `task_1767` installs one, process-wide).
+//!
 //! `spawn_local` with no task scheduler installed (issue #1767): polls go
 //! through the main-thread callback queue every host drains, a worker thread
 //! may wake a task, and a scheduler installed later picks up tasks already

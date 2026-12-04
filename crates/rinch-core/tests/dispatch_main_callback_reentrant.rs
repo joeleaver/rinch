@@ -1,3 +1,6 @@
+//! **A program of its own**: it registers the process's main thread and
+//! installs a dispatcher that drops closures, both for good.
+//!
 //! Issue #1035 (review of PR #1059): a dispatcher that drops `f`, whose captures dispatch again in
 //! their Drop, must not deadlock; a main-thread call queues under the current
 //! document (#963) instead of running inline.
