@@ -122,7 +122,7 @@ impl NodeTree {
     /// whatever moved it, so a writer that is not the user's gesture calls
     /// this once it has moved the offset, and only then: a write that leaves
     /// the offset where it was fires nothing, as in a browser. It goes through
-    /// the queue layout's clamps use ([`Self::queue_scroll_clamp`]), so the
+    /// the queue layout's clamps use (`queue_scroll_clamp`), so the
     /// event reaches the app after the write, with no document borrow held,
     /// and a handler that scrolls again is heard on a later drain rather than
     /// re-entered.
