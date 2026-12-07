@@ -1722,6 +1722,9 @@ Custom Default: `level_offset` defaults to `"md"`, `expand_on_click` defaults to
 | `cursor_delay_ms` | `u32` | **`120`** | How long the cursor rests before `oncursor`; `0` reports every move at once |
 | `label_of` | `Option<LabelOf>` | `None` | The text type-ahead matches for a row (its label when not given) |
 | `onselectionchange` | `Option<ValueCallback<Vec<String>>>` | `None` | The selection, top to bottom, each time a click or a key changes it, in a `multiple` tree only (see [Selecting several rows](components.md#selecting-several-rows)). Not called when nothing changed; a value whose row left the data is not reported |
+| `virtualize` | `bool` | `false` | Draw only the rows near the view (needs `tree`); the tree becomes its own scroll container and needs a bounded height. See [Large trees](components.md#large-trees-virtualize) |
+| `row_height` | `f32` | **`41.7`** | Every row's height in pixels under `virtualize` (a stock row's height); set it when `render_node` or a theme changes the rows' height |
+| `overscan` | `usize` | **`8`** | How many rows `virtualize` draws beyond the view on either side |
 
 `drag_values`, `judge_drop`, `accepts_children`, `handle_key` and `label_of`
 are `Rc` closures and are not `on*` props, so `rsx!` does not wrap them:
