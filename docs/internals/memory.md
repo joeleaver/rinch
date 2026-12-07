@@ -180,6 +180,44 @@ heap here is far below the 2026-12-02 table's because #3165 (Taffy's node),
 #3166 (shared `ComputedStyle`) and #3167 (off-screen text eviction) landed in
 between.
 
+### Taffy shares equal styles (2026-12-07)
+
+After #3165 each element still held its own boxed `taffy::Style` (592 bytes,
+608 with the box's header), and a list, a tree or a page of paragraphs
+repeats a handful of styles over thousands of elements. The taffy fork now
+keeps the styles a tree's nodes hold in one table, each once behind an `Rc`,
+and a node given a style equal to one held shares it (fork PR #29;
+`dependencies.md`, "Taffy Fork", item 35). Nothing in rinch changed but the
+rev, and no layout moves.
+
+Heap, release, counting allocator (develop `d4d1051d7` against the same with
+the new rev). `style_rows_probe` (the rows below) and `mem-probe --nodes 1000`:
+
+| | before | after |
+|---|---|---|
+| 1,000 tree rows | 17,190 KiB | 14,303 KiB (−2,887) |
+| 5,000 tree rows | 76,860 KiB | 62,411 KiB (−14,449) |
+| list probe, bytes a node laid out | 3,703 | 3,243 |
+
+The scenes, MiB (AMD discrete GPU):
+
+| run | settled heap | end heap | settled RSS | end RSS |
+|---|---|---|---|---|
+| text, software | 26.2 → 24.6 | 26.6 → 24.9 | 108.8 → 106.0 | 113.2 → 110.3 |
+| text, GPU | 25.7 → 24.0 | 26.9 → 25.2 | 179.2 → 179.6 | 183.5 → 182.9 |
+| editor, software | 37.8 → 34.8 | 38.3 → 35.3 | 81.4 → 77.4 | 90.8 → 86.8 |
+| editor, GPU | 36.0 → 33.0 | 36.8 → 33.8 | 152.5 → 152.9 | 159.0 → 156.8 |
+| notes, software | 11.0 → 10.7 | 11.1 → 10.8 | 56.5 → 55.5 | 65.0 → 63.9 |
+| notes, GPU | 9.2 → 9.0 | 9.4 → 9.2 | 128.5 → 131.5 | 131.6 → 134.4 |
+
+About 580 bytes an element: almost the whole box, as a row holds a handful
+of distinct styles. RSS moves within its run-to-run noise (a second run of
+the fork's final head gave the same heap to 0.1 MiB, and RSS up to 17 MiB
+apart from the first).
+What Taffy still holds per node is its slotmap slot (`NodeData`, 344 bytes:
+two 92-byte `Layout`s and the 144-byte `Cache`) with the slotmap's doubling,
+the children and parent slotmaps, and the node contexts.
+
 ### Building and tearing down views (churn)
 
 Apps that live for days (a mail client, a notes app) build and drop views all
@@ -410,7 +448,8 @@ layout pass (develop `3cc647ba4`, then with this change):
 About 8 KB a row, from about 27 KB. The rest is mostly the node slab,
 Taffy's nodes and text. The same profile's `taffy::tree::stored_style`
 (13.3 + 8.7 MiB) is Taffy's per-node boxed `Style`, which identical rows
-also hold one each of; sharing those is a change in the Taffy fork (fix 5b).
+also hold one each of; fix 5b shares them ("Taffy shares equal styles":
+these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 
 ## Fixes, ranked by memory saved against risk
 
@@ -422,8 +461,8 @@ also hold one each of; sharing those is a change in the Taffy fork (fix 5b).
 | 3b | second round of cold fields: `computed_style_str` removed, transition/animation specs and the out-of-flow hoisting host and static anchor boxed (see "Memory per node") | 88 bytes in `Node` (776 → 688), 128 bytes a node on the list probe | low (internal fields; three public fields became accessors, and the public `computed_style_str` was removed) | PR |
 | 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
 | 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
-| 5b | Taffy holds less per node (`Style` 592 bytes, the cache, layouts; 12 MiB text page, 24 MiB editor) | a large share of the editor | medium: in the taffy fork; layout must not change | in progress |
-| 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | PR (see above) |
+| 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 344-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | PR (styles shared); the slot itself is next |
+| 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | merged (#3174) |
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
