@@ -20,6 +20,11 @@ impl DomScroll for RinchDocument {
     /// animates ([`crate::NodeTree::request_smooth_scroll`]) and leaves the
     /// offset where it is for now, as `scrollTop` reads in a browser right
     /// after a smooth write. An instant write replaces a pending request.
+    ///
+    /// An instant write that moves the box queues its `onscroll`
+    /// ([`crate::NodeTree::queue_scroll_event`]), which the runtime fires
+    /// after the frame's layout with the clamps' events; a smooth one is heard
+    /// from the animator as it moves.
     fn scroll_to_with(
         &mut self,
         node: NodeId,
@@ -38,6 +43,7 @@ impl DomScroll for RinchDocument {
             ScrollBehavior::Auto => self.tree.scroll_behavior_smooth(node.0),
         };
         let mut wrote = false;
+        let before = self.tree.nodes[node.0].scroll_offset;
         let now = self.animation_now_ms();
         for (vertical, value) in [(false, left), (true, top)] {
             let Some(value) = value else { continue };
@@ -63,6 +69,14 @@ impl DomScroll for RinchDocument {
             // Paint-dirty, and the hit cache's scroll invalidation: the
             // extents inside the scroller survive (#911).
             self.tree.mark_scrolled(node.0);
+            // `onscroll`, as a browser fires `scroll` after a `scrollTop`
+            // write that moved the box, and only then: compared after
+            // `mark_scrolled`'s device snap, so a write that lands where the
+            // box already was (a handler writing back the offset it was told)
+            // fires nothing and cannot loop.
+            if self.tree.nodes[node.0].scroll_offset != before {
+                self.tree.queue_scroll_event(node.0);
+            }
         }
     }
 

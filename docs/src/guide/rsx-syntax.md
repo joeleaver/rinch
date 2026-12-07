@@ -482,7 +482,15 @@ to whichever button was pressed last. The web gets this from the browser, whose
 `onscroll` fires once per container that moved, whichever axis moved it, and
 its [`ScrollEvent`] payload carries **both** offsets — so a horizontal-only
 scroller reports its position rather than an unchanging `scroll_top`
-(issue #177). `ScrollEvent` is `#[non_exhaustive]`: read its fields by name,
+(issue #177). It fires whatever moved the box, as a browser's `scroll`
+does: the wheel, a scrollbar drag, a key, and a programmatic scroll too — a
+`set_scroll_top`/`set_scroll_left`/`scroll_to`, a `scroll_into_view()` (Tab
+focus scrolls the focused element into view this way), a caret kept in view,
+or layout clamping an offset that is past the end. On desktop a programmatic
+scroll's event comes after the frame's layout, not inside the call, and a
+write that leaves the box where it was fires nothing, so a handler that
+writes back the offset it was told does not loop.
+`ScrollEvent` is `#[non_exhaustive]`: read its fields by name,
 and construct one (in a test, say) with `ScrollEvent::new(top, left)` rather
 than a struct literal.
 

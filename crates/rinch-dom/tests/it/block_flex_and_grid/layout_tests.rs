@@ -1926,9 +1926,11 @@ fn test_scroll_clamp_is_queued_for_notification() {
 
     doc.resolve_layout(800.0, 600.0);
 
-    // Scroll to max (500 content - 100 visible = 400). A valid offset is
-    // never clamped, so nothing is queued.
+    // Scroll to max (500 content - 100 visible = 400). The write queues its
+    // own event (a programmatic scroll fires `scroll`); a valid offset is
+    // never clamped, so layout queues nothing more.
     doc.set_scroll_top(container, 400.0);
+    assert_eq!(doc.drain_scroll_clamps(), vec![(container, 400.0)]);
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(doc.scroll_top(container), 400.0);
     assert!(
