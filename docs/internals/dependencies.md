@@ -1013,7 +1013,7 @@ candidates.
    before the grid (it was row 2). Pins: the fork's `named.rs` unit tests and
    `tests/named_lines_before_grid.rs`, and `crates/rinch-dom/tests/it/block_flex_and_grid/grid_named_lines_2704_tests.rs` (`c07`, `c09`, `c25`, `k01`–`k11`).
 
-34. **A node costs 344 bytes in the tree, not 1,432** (fork PR #27; commits `65b434e9` and
+34. **A node costs 296 bytes in the tree, not 1,432** (fork PR #27; commits `65b434e9` and
    `0ff38d82`). Taffy's node slotmap was 12.0 MiB of the text page's 134 MiB heap and 24.0 MiB
    of the 4000-block editor's 111.5 (`examples/mem-probe`, dhat): every node's slot held a
    592-byte `Style` and a 648-byte `Cache` inline, and the slotmap grows by doubling (the editor's
@@ -1040,9 +1040,12 @@ candidates.
      `memory.md`, "Text inside an IFC has no Taffy node".) Elements pay a box (608 bytes with its header) beside the slot, outside the
      slotmap's doubling.
 
-   `size_of::<NodeData>()` with rinch's features is 344 (pinned by the fork's
+   `size_of::<NodeData>()` is 344 with the fork's default features (pinned by its
    `a_node_is_small_until_it_holds_a_style_or_measurements`, and `Cache`'s 144 by
-   `the_cache_holds_its_measure_entries_out_of_line`). Measured with the probe (release,
+   `the_cache_holds_its_measure_entries_out_of_line`); rinch builds without
+   `content_size`, so in rinch's build a `Layout` is 76 bytes, the `Cache` 128 and
+   `NodeData` 296, a 304-byte slot (dhat on `mem-probe --nodes 5000`: 69,632 slots in
+   21,168,128 bytes; `memory.md`, "What Taffy holds per node"). Measured with the probe (release,
    software renderer, end of the scene): text heap 133.6 → 126.2 MiB, Taffy's share 12.0 →
    4.7 (slotmaps 3.0, boxed styles 1.7); editor heap 110.3 → 95.3 MiB, Taffy's share 24.0 → 9.0
    (slotmaps 6.0, boxed styles 3.0). Left: the two `Layout`s (92 bytes each) in every slot, the
@@ -1068,7 +1071,7 @@ candidates.
    a counting allocator: 0 allocations in 4,000 restyles). `TaffyTree::clone` re-interns into
    a table of its own, and a cloned `StoredStyle` is a copy outside any table (a style shared
    between two trees would be counted by neither).
-   `NodeData` stays 344 bytes. No layout moves: `style(node)` is a style equal to the one set.
+   `NodeData` keeps its size (296 bytes in rinch's build). No layout moves: `style(node)` is a style equal to the one set.
    Measured in `memory.md`, "Taffy shares equal styles".
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's

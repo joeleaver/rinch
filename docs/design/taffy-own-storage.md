@@ -1,6 +1,7 @@
 # Taffy over rinch's own storage (scope, 2026-12-07)
 
-Status: **scoped, not started.** This page says what it would take for
+Status: **scoped and measured (stage 0, 2026-12-07); stages 1–4 not
+recommended for memory alone** (see "Stage 0: what it measured"). This page says what it would take for
 rinch-dom to stop using `taffy::TaffyTree` and instead implement Taffy's
 low-level traits over its own nodes, what that saves, and in what order to do
 it. It follows fix 5b in `docs/internals/memory.md` ("Taffy shares equal
@@ -12,10 +13,11 @@ Layout needs, per node, a style to read and a box to write. After 5b, rinch
 still keeps a second tree for Taffy:
 
 - `NodeTree::taffy` (`crates/rinch-dom/src/node/tree.rs:75`), a slotmap of
-  `NodeData` slots, 344 bytes each: the `Style` pointer, the `Cache` (144
-  bytes inline; its measure entries grow on the heap, `cache.rs:221-230` in
-  the fork) and **two** 92-byte `Layout`s (unrounded and rounded). The slotmap grows by
-  doubling, so on the 45,000-node probe it had 65,536 slots (23.9 MiB in dhat).
+  `NodeData` slots, 304 bytes each in rinch's build (`content_size` off): the
+  `Style` pointer, the `Cache` (128 bytes inline; its measure entries grow on
+  the heap, `cache.rs:221-230` in the fork) and **two** 76-byte `Layout`s
+  (unrounded and rounded). The slotmap grows by doubling: on the 5,000-row
+  probe it had 69,632 slots for 35,004 Taffy nodes.
 - Taffy's own child lists, parent links and `NodeContext` map, beside rinch's
   own children and parent. The contexts are read and written through
   `get_node_context(_mut)` / `set_node_context` (`floats.rs:173`,
@@ -44,19 +46,48 @@ reader above has to be repointed first: the mid-layout ones at rounded
 values rinch writes after each compute (including atomic inline roots), the
 later ones at `Node::layout`.
 
-### What it would save (estimate, to be measured in stage 0)
+### Stage 0: what it measured
 
-| Held today, per node | After the port |
-|---|---|
-| rounded `Layout`, 92 B (plus its share of the slotmap's spare capacity) | gone, once its ~40 readers are repointed (rounded into rinch's own storage) |
-| `Style` pointer, 8 B; shared `Style` | gone: styles are views over `ComputedStyle` |
-| slotmap slot overhead and doubling | the cache and unrounded layout live in rinch's arrays |
-| Taffy children/parents/context maps, `taffy_map`, `taffy_id` | gone; one set of layout-child lists |
+dhat at the peak of `mem-probe --nodes 5000` (45,000 DOM nodes, 35,004 Taffy
+nodes; the table by structure is in `docs/internals/memory.md`, "What Taffy
+holds per node"): Taffy and rinch's maps for it hold **33.69 MB, 962 bytes a
+Taffy node, 749 a DOM node** (23% of the probe's 3,264). But much of that
+stays after a port, and the slotmaps happened to be half empty (35,004 nodes
+just past a doubling at 34,816), which flatters any change that removes them.
+Compared like with like, per Taffy node:
 
-Rough total: **300–450 bytes a node** of the ~3,240 the 1,000-row probe
-holds now (10–14%), plus the CPU of keeping two trees in step (hash lookups,
-`set_style` diffs). The exact figure for the maps is not measured yet; stage 0
-measures it before anything is committed to.
+| | today | after the port |
+|---|---|---|
+| node slot (304) + children slot (32) + parents slot (24) | 360 | cache 128 + unrounded layout 76 + layout parent 8 = 212 |
+| `NodeContext` map | 151 | ~80 (dense) to 151 (as now) |
+| measure entries | 48 | 48 |
+| `taffy_map` | 32 | 0 |
+| child lists' heap | 16 | 0–16 (lists only for boxes whose layout children differ) |
+| **used bytes** | **607** | **340–427** |
+| spare capacity (on the arrays above) | 0–360 | 0–212 |
+
+So the port saves 180–267 bytes a Taffy node with no spare capacity on either
+side and 328–415 with today's worst case on both (×0.78 Taffy nodes a DOM
+node): **140–320 bytes a DOM node, about 200 (6%) typically.** That is under the 300 this page set as the
+bar for stages 1–4, which rewrite the IFC and out-of-flow structure code.
+
+Most of that saving can be had without the port:
+
+- **Slim `NodeContext`** (rinch only): the sparse map holds 151 bytes a Taffy
+  node: about 80 bytes a bucket (5.28 MB over 65,536 buckets), the same for
+  every variant, sized by `Text`'s `TextMeasure`, which copies the content and
+  font parameters from the node. Boxing `Text`, or reading those from the
+  rinch node, would take roughly half (`size_of` to be pinned first).
+- **Drop the stored rounded `Layout`** (fork plus rinch): 76 bytes a slot and
+  its share of spare capacity, once the ~40 readers above are repointed. A
+  contained change: no tree-shape or style work.
+- **`taffy_map`**: rinch could keep its `RawNodeId` in the node context
+  instead of a hash map (32 bytes a Taffy node).
+
+Together those reach most of the port's saving at a fraction of its risk;
+each is its own card. The port's other benefits (no second tree to keep in
+step, proper `calc()`) stand on their own and could justify it later; this
+page is the plan if they do.
 
 Side benefit: `TaffyTree`'s `resolve_calc_value` is hard-coded to 0, so rinch
 builds Taffy without its `calc` feature (#1260) and `calc_layout.rs` resolves
@@ -118,9 +149,8 @@ From mapping rinch-dom (file:line under `crates/rinch-dom/src/`):
 Each stage is its own PR into `develop`, with layout unchanged: the layout
 tests, `RINCH_TREE_CHECK` and the perf counter baselines stay exact.
 
-**Stage 0: measure.** Measure what the maps beside the slot hold (dhat on
-`mem-probe --nodes 5000`, by allocation site), and the `Cache`'s real heap
-share. Then decide on stages 1–4 with the numbers. (Dropping only the rounded
+**Stage 0: measure.** Done (2026-12-07, "Stage 0: what it measured"
+above): the probe prints `taffy_nodes`, and the dhat table is in `memory.md`. (Dropping only the rounded
 `Layout` in the fork is not a cheap first step: its ~40 readers, many
 mid-layout, would need repointing first. It falls out of stage 3, where every
 reader moves anyway.)
@@ -164,5 +194,5 @@ test references to the side table; measure before → after, and update
   whole transition.
 - Performance: the trait implementation must not add lookups to the hot path;
   the perf baselines and the `Perf` job judge it.
-- If stage 0's measurements put the remaining saving well under 300 bytes a
-  node, stages 1–4 are not worth their risk for memory alone.
+- Stage 0 put the saving at about 200 bytes a DOM node, under the 300 bar:
+  stages 1–4 are not worth their risk for memory alone.
