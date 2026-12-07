@@ -41,6 +41,8 @@ pub(super) struct TreeConfig {
     /// list in place instead of redrawing every row above it.
     pub(super) rows: RefCell<HashMap<String, Vec<Row>>>,
     pub(super) rows_version: Signal<u64>,
+    /// The window of a windowed tree ([`Tree::virtualize`]).
+    pub(super) virt: Option<VirtualState>,
 }
 
 /// A row as a list of rows compares it: by what the row itself shows, not by
@@ -52,18 +54,22 @@ pub(super) struct Row(pub(super) TreeNodeData);
 
 impl PartialEq for Row {
     fn eq(&self, other: &Self) -> bool {
-        let (a, b) = (&self.0, &other.0);
-        a.value == b.value
-            && a.label == b.label
-            && a.disabled == b.disabled
-            && a.icon == b.icon
-            && a.has_children() == b.has_children()
-            && match (&a.payload, &b.payload) {
-                (Some(x), Some(y)) => Rc::ptr_eq(x, y),
-                (None, None) => true,
-                _ => false,
-            }
+        same_row(&self.0, &other.0)
     }
+}
+
+/// Whether two nodes draw the same row ([`Row`]'s equality).
+pub(super) fn same_row(a: &TreeNodeData, b: &TreeNodeData) -> bool {
+    a.value == b.value
+        && a.label == b.label
+        && a.disabled == b.disabled
+        && a.icon == b.icon
+        && a.has_children() == b.has_children()
+        && match (&a.payload, &b.payload) {
+            (Some(x), Some(y)) => Rc::ptr_eq(x, y),
+            (None, None) => true,
+            _ => false,
+        }
 }
 
 /// Record every row's children under its value, for the rows' own lists.
@@ -239,6 +245,35 @@ pub struct Tree {
     /// the rest; and Ctrl+Shift-click toggles the row (Ctrl wins) rather than
     /// adding the run.
     pub onselectionchange: Option<ValueCallback<Vec<String>>>,
+    /// Draw only the rows near the view (needs `tree`). The tree becomes its
+    /// own scroll container (`overflow-y: auto`), so give it a height: a
+    /// fixed one, or `flex: 1; min-height: 0` in a flex column. Its rows are
+    /// then flat boxes, each [`Tree::row_height`] tall, absolutely positioned
+    /// in one box as tall as every row shown, and only the rows in view, the
+    /// [`Tree::overscan`] rows on either side, the keyboard's cursor row and
+    /// the row a drag started from are in the DOM. A tree of a thousand open
+    /// rows keeps a few dozen.
+    ///
+    /// Everything else works as it does without: keys that move the cursor
+    /// to a row not drawn scroll it into view, a drag scrolls the tree near
+    /// its edges and drops on the rows it brings in, and the selection, the
+    /// expanded rows and `render_node` are unchanged. A row carries
+    /// `aria-level`, `aria-posinset` and `aria-setsize`, since its siblings
+    /// are not all in the DOM; there is no `role="group"` element. Off by
+    /// default: the tree then nests its rows (`li > ul > li`), every row in
+    /// the DOM, and sizes to them.
+    pub virtualize: bool,
+    /// The height of every row of a windowed tree, in pixels
+    /// ([`Tree::virtualize`]): each row's box is set to it. The default is
+    /// the stock row's height (a line of small text with `xs` padding); a
+    /// tree whose rows are styled or rendered taller or shorter gives theirs.
+    /// A height below 1px, or not a number, is taken as the default: rows of
+    /// no height would all sit at the top and every row would be "in view".
+    pub row_height: f32,
+    /// How many rows a windowed tree draws beyond each edge of its view
+    /// ([`Tree::virtualize`]), so a scroll shows rows already laid out: 8 by
+    /// default.
+    pub overscan: usize,
 }
 
 impl std::fmt::Debug for Tree {
@@ -248,6 +283,7 @@ impl std::fmt::Debug for Tree {
             .field("level_offset", &self.level_offset)
             .field("expand_on_click", &self.expand_on_click)
             .field("select_on_click", &self.select_on_click)
+            .field("virtualize", &self.virtualize)
             .finish()
     }
 }
@@ -283,12 +319,64 @@ impl Default for Tree {
             cursor_delay_ms: 120,
             label_of: None,
             onselectionchange: None,
+            virtualize: false,
+            row_height: DEFAULT_ROW_HEIGHT,
+            overscan: DEFAULT_OVERSCAN,
         }
     }
 }
 
 impl Component for Tree {
     fn render(&self, __scope: &mut RenderScope, _children: &[NodeHandle]) -> NodeHandle {
+        self.render_with(__scope, self.config())
+    }
+}
+
+impl Tree {
+    /// The state every row of this tree shares, built from its props.
+    pub(super) fn config(&self) -> Rc<TreeConfig> {
+        Rc::new(TreeConfig {
+            expand_on_click: self.expand_on_click,
+            select_on_click: self.select_on_click,
+            render_node: self.render_node.clone(),
+            onselect: self.onselect.clone(),
+            onexpand: self.onexpand.clone(),
+            oncollapse: self.oncollapse.clone(),
+            draggable: self.draggable && self.tree.is_some(),
+            drag_values: self.drag_values.clone(),
+            judge_drop: self.judge_drop.clone(),
+            accepts_children: self.accepts_children.clone(),
+            ondropchange: self.ondropchange.clone(),
+            ondrop: self.ondrop.clone(),
+            ondragstart: self.ondragstart.clone(),
+            ondragend: self.ondragend.clone(),
+            indent: self.indent,
+            hover_expand_ms: self.hover_expand_ms,
+            after_open_row: self.after_open_row,
+            guides: self.guides,
+            drag: Rc::new(DragState::default()),
+            keyboard: self.keyboard && self.tree.is_some(),
+            onselectionchange: self.onselectionchange.clone(),
+            handle_key: self.handle_key.clone(),
+            oncursor: self.oncursor.clone(),
+            cursor_delay_ms: self.cursor_delay_ms,
+            label_of: self.label_of.clone(),
+            keys: KeyState::default(),
+            rows: RefCell::new(HashMap::new()),
+            rows_version: Signal::new(0),
+            virt: (self.virtualize && self.tree.is_some())
+                .then(|| VirtualState::new(self.row_height, self.overscan)),
+        })
+    }
+
+    /// Draw the tree with `config` (from [`Self::config`]): what
+    /// [`Component::render`] does, with the shared state in the caller's
+    /// hands, which the crate's tests read.
+    pub(super) fn render_with(
+        &self,
+        __scope: &mut RenderScope,
+        config: Rc<TreeConfig>,
+    ) -> NodeHandle {
         let container = rinch_macros::rsx! { ul { class: "rinch-tree" } };
         container.set_attribute("role", "tree");
         if self.tree.is_some_and(|tree| tree.controller.multiple) {
@@ -318,38 +406,6 @@ impl Component for Tree {
         };
         container.set_attribute("style", &format!("--tree-level-offset: {}", offset_value));
 
-        // Build shared config
-        let config = Rc::new(TreeConfig {
-            expand_on_click: self.expand_on_click,
-            select_on_click: self.select_on_click,
-            render_node: self.render_node.clone(),
-            onselect: self.onselect.clone(),
-            onexpand: self.onexpand.clone(),
-            oncollapse: self.oncollapse.clone(),
-            draggable: self.draggable && self.tree.is_some(),
-            drag_values: self.drag_values.clone(),
-            judge_drop: self.judge_drop.clone(),
-            accepts_children: self.accepts_children.clone(),
-            ondropchange: self.ondropchange.clone(),
-            ondrop: self.ondrop.clone(),
-            ondragstart: self.ondragstart.clone(),
-            ondragend: self.ondragend.clone(),
-            indent: self.indent,
-            hover_expand_ms: self.hover_expand_ms,
-            after_open_row: self.after_open_row,
-            guides: self.guides,
-            drag: Rc::new(DragState::default()),
-            keyboard: self.keyboard && self.tree.is_some(),
-            onselectionchange: self.onselectionchange.clone(),
-            handle_key: self.handle_key.clone(),
-            oncursor: self.oncursor.clone(),
-            cursor_delay_ms: self.cursor_delay_ms,
-            label_of: self.label_of.clone(),
-            keys: KeyState::default(),
-            rows: RefCell::new(HashMap::new()),
-            rows_version: Signal::new(0),
-        });
-
         if let Some(ref tree_state) = self.tree {
             let tree_state = *tree_state;
             let cfg = config.clone();
@@ -367,9 +423,13 @@ impl Component for Tree {
                 };
             // A drag resolves its drop against the data the rows were drawn
             // from, so the tree keeps the last of it.
-            let drag = config.drag.clone();
             let draggable = config.draggable || config.keyboard || tree_state.controller.multiple;
-            let keys_cfg = config.keyboard.then(|| Rc::downgrade(&config));
+            let data_cfg = Rc::downgrade(&config);
+
+            if config.virt.is_some() {
+                render_windowed(__scope, &container, collection, tree_state, &config);
+                return container;
+            }
 
             let rows_cfg = Rc::downgrade(&config);
             for_each_dom_typed(
@@ -378,10 +438,8 @@ impl Component for Tree {
                 move || {
                     let data = collection();
                     if draggable {
-                        let old = std::mem::replace(&mut *drag.data.borrow_mut(), data.clone());
-                        drag.shape.borrow_mut().take();
-                        if let Some(cfg) = keys_cfg.as_ref().and_then(|cfg| cfg.upgrade()) {
-                            untracked(|| data_changed(&cfg, tree_state, &old));
+                        if let Some(cfg) = data_cfg.upgrade() {
+                            note_data(&cfg, tree_state, &data);
                         }
                     }
                     // Every row's list first, then the rows: a row drawn below

@@ -617,3 +617,70 @@ right-to-left row. Pins: `crates/rinch/src/app/sortable_slot_tests.rs`, each pla
 checked as "the slot's painted box is where the dropped card then is" (column,
 wrap, grid, RTL, clipping card, both ends, empty list, off by default), and
 the spacing on the grabbed item's line (wrap, grid, alone on its line).
+
+## The windowed Tree (`virtualize`)
+
+`Tree { virtualize: true }` (with a `tree` state) puts only the rows near the
+view in the document. Pimble's explorer, 1,041 open rows, was 40,654 elements
+and 806 MB. 1,000 open rows in a 400px tree, laid out, go from 4,034
+elements to 79 (`crates/rinch/src/app/tree_virtual_tests.rs`); on the mock
+document, which has no layout and so draws the unmeasured 30-row window,
+from 4,031 to 156 (`crates/rinch-components/tests/it/tree_virtual.rs`).
+
+- **Files.** `tree/window.rs` is the pure arithmetic: `Flat` (the visible rows
+  pre-order, each with its path, depth, `aria-posinset`/`aria-setsize`; the
+  order `Shape::visible` walks, pinned by a test), `span` (rows within
+  `overscan` of the view), `reveal_scroll` (the "nearest" scroll) and
+  `drawn_rows` (the span plus pinned rows). `tree/virtual_render.rs` is the
+  DOM side (`VirtualState`, `render_windowed`, `reveal_row`, `note_data`).
+  `tree/row.rs` is the row's content box, shared with the nested renderer
+  (`render.rs`), so both draw identical rows.
+- **Why its own scroll container.** The window must hear every scroll. A
+  scroll handler on an ancestor would replace the app's (`data-onscroll` is
+  one id per element), and `bounds_signal` refreshes on layout, not on
+  scroll. So the `ul.rinch-tree` is `overflow-y: auto`
+  (`.rinch-tree--virtual`) and owns its `data-onscroll`.
+- **Why flat, absolutely placed rows.** Any subset of rows can then be drawn
+  at the place the full list would give it (`top = index × row_height`
+  inside `li.rinch-tree__window`, which is `rows × row_height` tall), with no
+  spacer arithmetic and no parent `ul` to keep. A row's indent and guides
+  come from its depth alone: every ancestor of a drawn row is expanded, so
+  each ancestor's guide runs through it (one `.rinch-tree__guide` per level
+  inside the row box).
+- **Keyed by value, equal by `same_row` + depth.** A row that only moves up
+  or down keeps its box; an effect per row moves its `top` and rewrites
+  `aria-posinset`/`aria-setsize` when the `Flat` memo changes. A row whose
+  depth changed (dropped into another parent) is drawn again.
+- **Pinned rows.** The keyboard's Tab stop (the cursor row, or row 0) stays
+  drawn wherever it is, so the roving tabindex and DOM focus survive a
+  scroll; the drag source (`VirtualState::source`, set at `dragstart`,
+  cleared in `end_drag`) stays drawn so its `dragend` fires.
+- **Every scroll moves the window.** Any scroll that moves the tree fires its
+  `onscroll`, a programmatic one too: an app's `set_scroll_top`, and the
+  scroll into view Tab focus makes (desktop queues those events and fires
+  them after the frame's layout; `focus-and-keyboard.md`, "Scroll into
+  view"). Before that, Shift+Tab back to a tree wheeled away from its
+  cursor row scrolled the row into view without telling the tree, and the
+  view was blank but for the pinned row (review of #3209; pinned by
+  `tabbing_back_to_a_tree_scrolled_away_from_its_cursor_draws_the_rows_around_it`).
+- **Keyboard reveals** go through `reveal_row`: it computes the nearest
+  scroll, calls `set_scroll_top` *and* sets the scroll signal itself, so the
+  row is drawn before the reveal returns (the scroll's own event comes after
+  the frame's layout), then flushes effects so the row exists before it is
+  focused. From inside an effect the flush is a no-op, so `follow_focus`
+  retries once in a `set_timeout(0)` (pinned by
+  `a_cursor_the_app_moves_off_the_window_takes_the_keyboard_once_drawn`).
+- **Where the rows start** (`VirtualState::origin`): the window's box in the
+  tree's padding-box frame (`NodeHandle::layout_box_in`), which is where
+  scroll offsets start; `.rinch-tree--virtual` is `position: relative` to be
+  the window's offset parent. The window's parent-relative layout y would
+  count the tree's border too.
+- **Drop depth.** `drag.rs::level_px` measures one level's width from two
+  drawn rows at different levels (the first root if drawn, else the
+  lowest-index row at another level), since row 0 may not be drawn.
+- **Limits.** Fixed row height only (`row_height`, default `DEFAULT_ROW_HEIGHT`
+  = 41.7, pinned against a laid-out stock row by
+  `the_stock_row_height_is_the_height_a_stock_row_lays_out_at`). A
+  `row_height` below 1px or not finite is taken as the default
+  (`window::usable_row_height`): rows of no height would all sit at the top
+  and every row would count as in view.

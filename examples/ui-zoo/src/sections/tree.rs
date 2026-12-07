@@ -7,6 +7,8 @@ use rinch::prelude::*;
 use rinch_tabler_icons::TablerIcon;
 use std::rc::Rc;
 
+use super::tree_virtual::{virtual_tree_demo, virtual_tree_state};
+
 /// State for the Tree section, stored in a store.
 #[derive(Clone)]
 pub struct TreeSectionState {
@@ -23,6 +25,7 @@ pub struct TreeSectionState {
     pub level_tree_sm: UseTreeReturn,
     pub level_tree_md: UseTreeReturn,
     pub level_tree_lg: UseTreeReturn,
+    pub virtual_tree: UseTreeReturn,
 }
 
 /// Initialize the Tree section state. Call this from the main app function.
@@ -72,6 +75,7 @@ pub fn init_tree_state() {
             initial_expanded: get_tree_expanded_state(&level_offset_data(), &["*"]),
             ..Default::default()
         }),
+        virtual_tree: virtual_tree_state(),
     });
 }
 
@@ -91,6 +95,7 @@ pub fn tree_section() -> NodeHandle {
         level_tree_sm,
         level_tree_md,
         level_tree_lg,
+        virtual_tree,
     ) = (
         state.selected_value,
         state.basic_tree,
@@ -103,6 +108,7 @@ pub fn tree_section() -> NodeHandle {
         state.level_tree_sm,
         state.level_tree_md,
         state.level_tree_lg,
+        state.virtual_tree,
     );
 
     rsx! {
@@ -245,6 +251,20 @@ pub fn tree_section() -> NodeHandle {
                         {level_offset_demo(__scope, level_tree_lg, "lg")}
                     }
                 }
+            }
+
+            Space { h: "xl" }
+
+            // ============================================
+            // A THOUSAND ROWS, WINDOWED
+            // ============================================
+            Title { order: 3, "A Thousand Rows" }
+            Space { h: "sm" }
+            Text { color: "dimmed", size: "sm", "With virtualize, only the rows near the view are in the document; the tree scrolls itself." }
+            Space { h: "md" }
+
+            Paper { p: "md", radius: "md", with_border: true,
+                {virtual_tree_demo(__scope, virtual_tree)}
             }
         }
     }

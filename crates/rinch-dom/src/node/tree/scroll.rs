@@ -72,6 +72,9 @@ pub struct ScrollState {
     /// borrow), so `clamp_scroll_offsets` queues (node, clamped offset) pairs
     /// here — coalesced per node, last value wins, since layout may resolve
     /// more than once per frame — for the facade to drain after layout.
+    /// Every programmatic scroll that moves a box queues here too
+    /// ([`NodeTree::queue_scroll_event`](crate::NodeTree::queue_scroll_event)):
+    /// a `scrollTop` write, a scroll into view, a caret reveal.
     pub pending_scroll_clamps: Vec<(RawNodeId, f64)>,
 }
 
