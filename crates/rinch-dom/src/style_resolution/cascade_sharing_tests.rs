@@ -161,15 +161,22 @@ fn nth_child_rows_share_only_with_their_own_parity() {
 
 #[test]
 fn a_different_tag_with_the_same_rules_does_not_share() {
-    // `a` is a link and `select` is adjusted apart by Stylo: the key holds
-    // the tag, so even an element matching exactly the same rules as a
-    // sibling of another tag cascades on its own.
+    // `span` and `time` match exactly the same rules here (one UA rule
+    // lists both, and nothing else names either), so they reach one rule
+    // node. Stylo adjusts some tags apart (`a` as a link for visited styles,
+    // `select` in Gecko), which rinch never computes today; the key holds the
+    // tag anyway, defensively, and this pins that it does.
     let (mut doc, r) = rows(CSS, 1, same_indent);
-    let a = doc.create_element("a");
-    let b = doc.create_element("b");
+    let a = doc.create_element("span");
+    let b = doc.create_element("time");
     doc.append_child(r[0].inner, a);
     doc.append_child(r[0].inner, b);
     doc.resolve_layout(800.0, 600.0);
+    // The precondition that makes this about the tag alone.
+    assert!(
+        stylo(&doc, a).rules() == stylo(&doc, b).rules(),
+        "span and time should reach one rule node"
+    );
     assert!(!shared(&doc, a, b));
 }
 
