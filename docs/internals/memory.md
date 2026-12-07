@@ -182,8 +182,8 @@ between.
 
 ### Taffy shares equal styles (2026-12-07)
 
-After #3165 each element still held its own boxed `taffy::Style` (592 bytes,
-608 with the box's header), and a list, a tree or a page of paragraphs
+After #3165 each element whose style was not Taffy's default still held its
+own boxed `taffy::Style` (592 bytes, 608 with the box's header), and a list, a tree or a page of paragraphs
 repeats a handful of styles over thousands of elements. The taffy fork now
 keeps the styles a tree's nodes hold in one table, each once behind an `Rc`,
 and a node given a style equal to one held shares it (fork PR #29;

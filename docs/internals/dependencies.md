@@ -1063,8 +1063,8 @@ candidates.
    matched by `==`. A node given a style equal to one held takes another reference; a style
    leaves the table when its last node lets go (`remove`, `set_style`, `clear`), removed by
    pointer so a style unequal to itself (a NaN) is released too. A style only one node holds is
-   rewritten in place and goes back into its bucket (one style inline; the map a `HashMap`,
-   which rehashes in place), so a restyle still does not allocate (`tests/style_sharing_allocations.rs`,
+   rewritten in place and goes back into its bucket (one style inline; with `std` the map is a
+   `HashMap`, which rehashes in place; with `alloc` only a `BTreeMap`), so a restyle still does not allocate (`tests/style_sharing_allocations.rs`,
    a counting allocator: 0 allocations in 4,000 restyles). `TaffyTree::clone` re-interns into
    a table of its own, and a cloned `StoredStyle` is a copy outside any table (a style shared
    between two trees would be counted by neither).
@@ -1075,7 +1075,8 @@ The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
 and 9, (6,286 tests) with 10, (6,021 generated tests, 6,293 in all) with 12, (6,298 in all)
 with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 generated, plus
-`tests/fit_content_flex.rs`) with 18, (6,345 in all) with 19, (6,348 in all) with 20, with 21 and with 22, and with 23 (eight generated expectations updated, item 23; 6,349 in all), with 24 (6,021 generated), with 26 (6,021 generated), with 28 (6,021 generated, 6,357 in all), with 29 (6,021 generated, 31 in `tests/fit_content_flex.rs`), with 30 (6,363 in all), with 31 (6,021 generated, 6,369 in all), and with 32 (6,373 in all on `6e4523b9`), and with 33 (6,021 generated, 6,380 in all on `c1b43f9a`), and with 34 (6,021 generated, with rinch's features and with the defaults; `tree::cache` and `tree::stored_style` unit tests pin 34).
+`tests/fit_content_flex.rs`) with 18, (6,345 in all) with 19, (6,348 in all) with 20, with 21 and with 22, and with 23 (eight generated expectations updated, item 23; 6,349 in all), with 24 (6,021 generated), with 26 (6,021 generated), with 28 (6,021 generated, 6,357 in all), with 29 (6,021 generated, 31 in `tests/fit_content_flex.rs`), with 30 (6,363 in all), with 31 (6,021 generated, 6,369 in all), and with 32 (6,373 in all on `6e4523b9`), and with 33 (6,021 generated, 6,380 in all on `c1b43f9a`), and with 34 (6,021 generated, with rinch's features and with the defaults; `tree::cache` and `tree::stored_style` unit tests pin 34), and with 35 (6,396 in all on
+`5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35).
 
 
 ## Parley Fork
