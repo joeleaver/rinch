@@ -144,10 +144,9 @@ fn resume_refuses_bytes_that_lack_its_last_edit_and_gives_the_identity_back() {
     let parked = session.park();
 
     // The hub has not merged " two": writing on from it would reuse its clocks.
-    let refused = parked
-        .resume(&stale)
-        .err()
-        .expect("stale bytes are refused");
+    let Err(refused) = parked.resume(&stale) else {
+        panic!("stale bytes are refused");
+    };
     assert!(
         matches!(refused.error, CollabError::NotResumable(ref m) if m.contains("lack its last edits")),
         "{}",
@@ -176,10 +175,9 @@ fn resume_refuses_bytes_another_replica_wrote_as_it() {
     let mut rogue = session_from_bytes_with_client_id(&hub.bytes(), 2).unwrap();
     hub.apply(&type_in_first(&mut rogue, &s, " rogue"));
 
-    let refused = parked
-        .resume(&hub.bytes())
-        .err()
-        .expect("bytes ahead are refused");
+    let Err(refused) = parked.resume(&hub.bytes()) else {
+        panic!("bytes ahead are refused");
+    };
     assert!(
         matches!(refused.error, CollabError::NotResumable(ref m) if m.contains("never made")),
         "{}",
@@ -192,10 +190,9 @@ fn resume_refuses_bytes_that_do_not_load() {
     let s = Rc::new(Schema::starter_kit());
     let start = seed(&s);
     let parked = session_from_bytes_with_client_id(&start, 2).unwrap().park();
-    let refused = parked
-        .resume(b"not a document")
-        .err()
-        .expect("junk is refused");
+    let Err(refused) = parked.resume(b"not a document") else {
+        panic!("junk is refused");
+    };
     assert!(!matches!(refused.error, CollabError::NotResumable(_)));
     // Nothing was spent: the identity still resumes from good bytes.
     refused.parked.resume(&start).unwrap();

@@ -13,8 +13,8 @@
 //!
 //! [`CollabSession::park`] keeps the identity and drops the document:
 //! [`Parked::resume`] joins later bytes as the same client, so the next edit continues
-//! the runs of the last. It is safe where pinning an id is not (see [`crate::testing`]
-//! for what two live replicas with one id do) because:
+//! the runs of the last. It is safe where pinning an id is not (see the `testing` module, behind
+//! `test-util`, for what two live replicas with one id do) because:
 //!
 //! - **One live replica per identity.** `park` consumes the session and `resume`
 //!   consumes the [`Parked`], which is neither `Clone` nor `Copy`: there is never a
