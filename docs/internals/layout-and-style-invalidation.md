@@ -1279,9 +1279,8 @@ Who shares:
   a node may get an equal style holding the other zero, which a
   sign-sensitive consumer such as the transform decomposition's `atan2` can
   see); the fingerprint only says where to look.
-  Stylo's rule node is no key: a `style` attribute is a declaration block per
-  element, so 3,000 paragraphs each saying `font-size: 14px` match 3,000 rule
-  nodes. The map persists between passes (an editor's new paragraph finds its
+  It keys on values, not on Stylo's rule node, because two different rule
+  nodes can still compute equal rinch styles. The map persists between passes (an editor's new paragraph finds its
   siblings' style) and is pruned of styles no node holds once it doubles past
   256 entries, and when the document's live node count falls to half its peak
   since the last prune (`free_subtree`), so a cleared page lets its styles go.
@@ -1295,3 +1294,53 @@ distinct styles. Invalidation is unaffected: every old/new comparison
 (`same_text_layout_inputs`, `diff_animatable`, the table and display checks)
 still reads values, and `SharedComputedStyle`'s `PartialEq` takes pointer
 identity only as a fast path to *equal*.
+
+### Shared Stylo styles
+
+The `ComputedStyle` above is made from the element's Stylo `ComputedValues`,
+which every element also keeps (`stylo_element_data`, the primary style). The
+cascade copies each style struct a declaration writes, so 1,000 identical
+rows used to hold 1,000 `ComputedValues` per row element and four or five
+copied structs each. Stylo's own style sharing cache runs in Stylo's
+traversal, which rinch does not use, so nothing shared them. Now two pieces
+do:
+
+- **One declaration block per inline style text**
+  (`node/tree/declaration_blocks.rs`, `NodeTree::declaration_blocks`). A
+  `style` attribute or `set_style` write, and a presentational-hint block,
+  asks `DeclarationBlocks::get_or_parse` for its text: equal text gives the
+  same `Arc<Locked<PropertyDeclarationBlock>>`, so the rule tree, which tells
+  sources apart by address, builds one rule node for all of them. Blocks are
+  never written after parsing (a new value parses or finds another), so
+  sharing one is safe; the map drops blocks only it holds once it doubles past
+  256.
+- **One `ComputedValues` per set of cascade inputs**
+  (`style_resolution/cascade_sharing.rs`, `NodeTree::cascade_sharing`).
+  `cascade_element` builds a `CascadeKey` after matching: the rule node, the
+  parent's and the layout parent's style (by identity; the key holds them so
+  an address cannot be reused), the cascade-input flags, the tag and whether
+  the element is the root. An element whose key is in the map takes that
+  style and runs no cascade. Classes, ids, attributes, `:hover`, `:focus`,
+  `:nth-child` and every other selector input reach the key through the rule
+  node; the tag covers what Stylo's adjuster reads of the element itself (`<a>`
+  is a link, `<select>` and `<svg>` are adjusted apart). Children of elements
+  that share a style share theirs, so a whole row subtree shares.
+
+  A style is stored only when `cascade_sharing::shareable`: it read no
+  attribute (`attr()`, and `TElement::get_attr`), no tree position
+  (`sibling-index()` / `sibling-count()`), no viewport or container unit or
+  query, and no font metrics (`ex`, `ch`, `cap`, `ic`, which change as fonts
+  load). Document-wide inputs clear the map: a stylesheet flush that rebuilds
+  the cascade data, a new root style (`rex`/`rch`/`ric`), and every
+  `NodeTree::note_full_restyle` (media query flip, device pixel ratio, root
+  font size, theme). A Device rebuilt for a new viewport size alone keeps it,
+  since no stored style read the viewport. Entries whose style no element
+  holds are pruned as the map doubles past 256 and when the document frees
+  half its nodes. A list marker (a pseudo-element node) stays out; an element
+  with animation samples shares its rules-only `base_style`, never the
+  animated primary.
+
+`RinchDocument::stylo_style_sharing` counts distinct `ComputedValues` and
+style structs and their shallow bytes; `cargo run --release -p rinch-dom
+--example style_rows_probe -- 1000` prints them, with the heap, for 1,000 rows
+of a tree view (`memory.md`, "Repeated rows").

@@ -7,7 +7,7 @@ use crate::ifc_scope::IfcSeed;
 use crate::node::RawNodeId;
 use crate::node::{DirtyFlags, Node, NodeContext, NodeKind};
 
-use super::{RinchDocument, parse_inline_style};
+use super::RinchDocument;
 
 impl DomContent for RinchDocument {
     fn set_text_content(&mut self, node: NodeId, text: &str) {
@@ -302,7 +302,11 @@ impl DomContent for RinchDocument {
                 // (not Some(empty_pdb)) and falls back to class-based styles.
                 self.tree.nodes[node.0].style_attribute_cache = None;
             } else {
-                self.cache_inline_style(node.0, parse_inline_style(value));
+                let block = self
+                    .tree
+                    .declaration_blocks
+                    .get_or_parse(value, &self.tree.guard);
+                self.cache_inline_style(node.0, block);
             }
         }
         self.sync_presentational_hints(node.0, name);
@@ -508,8 +512,14 @@ impl DomContent for RinchDocument {
         if self.tree.nodes[node.0].attributes().get("style") == Some(&style_str) {
             return;
         }
-        let pdb = parse_inline_style(&style_str);
-        let insets = self.inset_fast_path_values(node.0, properties, &pdb);
+        let block = self
+            .tree
+            .declaration_blocks
+            .get_or_parse(&style_str, &self.tree.guard);
+        let insets = {
+            let guard = self.tree.guard.read();
+            self.inset_fast_path_values(node.0, properties, block.read_with(&guard))
+        };
         // Before the write, as `set_attribute` does: a `[style*=…]` selector
         // sees the change. Off the fast path the element is restyled too; on
         // it, the inset is written directly and a snapshot is taken only if
@@ -521,7 +531,7 @@ impl DomContent for RinchDocument {
         }
 
         self.tree.nodes[node.0].write_attribute("style", &style_str);
-        self.cache_inline_style(node.0, pdb);
+        self.cache_inline_style(node.0, block);
 
         match insets {
             Some(insets) => self.apply_inset_fast_path(node.0, &insets),

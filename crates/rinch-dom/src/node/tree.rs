@@ -6,6 +6,7 @@ mod atomic;
 mod blocks;
 mod counts;
 mod damage;
+mod declaration_blocks;
 mod ifc;
 mod images;
 mod interaction;
@@ -19,6 +20,7 @@ pub use atomic::AtomicInlineCaches;
 pub use blocks::BlockStructure;
 pub use counts::ElementCounts;
 pub use damage::PaintDamage;
+pub(crate) use declaration_blocks::DeclarationBlocks;
 pub use ifc::IfcState;
 pub use images::PendingImages;
 pub use interaction::Interaction;
@@ -59,6 +61,12 @@ pub struct NodeTree {
     /// `legacy_hints::cell_hints_css` maps onto cells, and the `direction` a
     /// `dir=auto` element resolves to (#2272).
     pub cell_hints: std::sync::Mutex<HashMap<String, ServoArc<Locked<PropertyDeclarationBlock>>>>,
+    /// One parsed block per distinct inline `style` and presentational-hint
+    /// text, so equal inline styles make one rule node (`DeclarationBlocks`).
+    pub(crate) declaration_blocks: DeclarationBlocks,
+    /// Stylo styles shared between elements whose cascades had the same
+    /// inputs (`style_resolution::cascade_sharing`).
+    pub(crate) cascade_sharing: crate::style_resolution::CascadeSharingCache,
     /// Whether the cascade has met an element in the `dir=auto` state (#2272).
     /// Sticky. Until it has, a text or child-list change looks for no
     /// `dir=auto` ancestor to restyle (`RinchDocument::note_dir_auto_content`).

@@ -127,6 +127,8 @@ impl NodeTree {
             html_id,
             body_id,
             cell_hints: Default::default(),
+            declaration_blocks: Default::default(),
+            cascade_sharing: Default::default(),
             dir_auto_seen: Default::default(),
             taffy,
             taffy_map,
