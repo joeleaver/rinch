@@ -17,6 +17,7 @@ mod overview;
 mod render_surface;
 mod sortable;
 mod tree;
+mod tree_virtual;
 mod typography;
 mod video;
 mod virtual_list;
