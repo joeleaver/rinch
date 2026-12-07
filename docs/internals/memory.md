@@ -46,6 +46,10 @@ document), `notes` (a notes app going from note to note: a new `Editor` on a
 new 200-block document each step, in place of the last). `MEM_PROBE_ROUNDS=N`
 runs `zoo` N times over, to tell growth from a cache filling.
 
+**Per node:** `target/release/mem-probe --nodes ROWS` needs no window: it
+builds a list document headless and prints `size_of::<Node>()` and the heap
+a node takes (see "Memory per node" below).
+
 **Churn:** `examples/mem-probe/dhat-diff.py FEW.json MANY.json` compares two
 dhat runs that differ only in `MEM_PROBE_ROUNDS` and lists the sites whose
 live bytes at the end grew with the rounds: what views already torn down
