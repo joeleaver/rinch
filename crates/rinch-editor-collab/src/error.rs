@@ -70,6 +70,14 @@ pub enum CollabError {
         "collab outbound is frozen: the shared document holds a table too large to read ({0}); delete it to resume"
     )]
     OversizedTable(String),
+
+    /// [`Parked::resume`](crate::Parked::resume) was handed bytes in which the parked
+    /// client did not write exactly what it had when it was parked: fewer clock ticks
+    /// (the bytes lack its last edits, and writing on would reuse their ids) or more
+    /// (another replica wrote as it). The message says which. A new variant of an
+    /// exhaustive enum: a downstream `match` needs an arm for it.
+    #[error("a parked collab session cannot resume from these bytes: {0}")]
+    NotResumable(String),
 }
 
 impl CollabError {

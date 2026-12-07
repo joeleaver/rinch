@@ -63,6 +63,7 @@
 mod atom_cache;
 mod atoms;
 pub mod error;
+pub mod parked;
 pub mod plugin;
 pub mod projection;
 pub mod rebase;
@@ -104,9 +105,11 @@ const _: fn() = || {
     fn assert_send<T: Send>() {}
     assert_send::<CollabDoc>();
     assert_send::<CollabSession>();
+    assert_send::<Parked>();
 };
 
 pub use error::{CollabError, Result};
+pub use parked::{NotResumed, Parked};
 pub use plugin::{COLLAB_KEY, CollabPlugin, CollabState};
 pub use projection::CollabDoc;
 pub use rebase::rebase_steps;
