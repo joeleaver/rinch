@@ -676,47 +676,6 @@ Ctrl-click unselects still becomes the anchor, where the pattern runs
 Shift+Space from the most recently *selected* row; and Ctrl+Shift+Home /
 Ctrl+Shift+End (optional in the pattern) are not supported.
 
-#### Large trees: `virtualize`
-
-A tree of a thousand open rows is tens of thousands of elements, and each
-costs memory and layout whether it is seen or not. With `virtualize: true`
-(and a `tree` state) the Tree draws only the rows near its view: those it
-shows, `overscan` rows (8) either side, the keyboard's cursor row (so it
-keeps the keyboard when scrolled away) and the row a drag started from.
-In a 400px tree, 1,000 open rows go from 4,034 elements to 79.
-
-```rust
-Tree {
-    tree: Some(tree),
-    data_source: Some(Rc::new(move || data.get())),
-    virtualize: true,
-    keyboard: true,
-    // The tree scrolls itself: give it a height (or flex: 1; min-height: 0).
-    style: "height: 100%",
-}
-```
-
-- **The tree is its own scroll container** (`overflow-y: auto`): it must
-  have a bounded height. Scrolling an ancestor of it does not move its
-  window.
-- **Every row is `row_height` tall** (41.7px, a stock row). A `render_node`
-  or a theme that makes rows another height sets `row_height` to match;
-  rows of different heights are not supported.
-- The rows are flat: each is an absolutely placed `div.rinch-tree__node`
-  (`role="none"`) inside one `li.rinch-tree__window` as tall as all of them,
-  and carries `aria-level`, `aria-posinset` and `aria-setsize`, since its
-  siblings are not all in the document.
-- Everything else works as in a nested tree: a key that moves the cursor to
-  a row not drawn scrolls it into view and draws it; a drag auto-scrolls
-  the tree and drops on the rows that scroll in; selection, expanding and
-  `render_node` are unchanged.
-- Any scroll of the tree moves its window, an app's `set_scroll_top` on it
-  included. A `row_height` below 1px is taken as the default.
-
-It is off by default because it changes the tree's layout: it needs a
-bounded height and fixed row heights, which a short tree or one with rows
-of varying content does not want.
-
 See the Tree section of [Component Props](component-props.md#tree) for every
 prop and type.
 

@@ -53,11 +53,8 @@ mod drop;
 mod keyboard;
 mod keys;
 mod render;
-mod row;
 mod selection;
 mod state;
-mod virtual_render;
-mod window;
 
 #[cfg(test)]
 mod drop_tests;
@@ -67,10 +64,6 @@ mod key_tests;
 mod multi_tests;
 #[cfg(test)]
 mod review_1601_drop_for_tests;
-#[cfg(test)]
-mod virtual_tests;
-#[cfg(test)]
-mod window_tests;
 
 pub use component::Tree;
 pub use drop::{
@@ -88,10 +81,7 @@ use drop::*;
 use keyboard::*;
 use keys::*;
 use render::*;
-use row::*;
 use selection::*;
-use virtual_render::*;
-use window::*;
 
 // =============================================================================
 // TreeNodeData

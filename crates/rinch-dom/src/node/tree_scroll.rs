@@ -116,27 +116,6 @@ impl NodeTree {
         }
     }
 
-    /// Queue `id`'s `onscroll` for a programmatic scroll that has just moved
-    /// it: a `scrollTop`/`scrollLeft`/`scrollTo` write, a scroll into view,
-    /// a smooth request landed at once. A browser fires `scroll` at a box
-    /// whatever moved it, so a writer that is not the user's gesture calls
-    /// this once it has moved the offset, and only then: a write that leaves
-    /// the offset where it was fires nothing, as in a browser. It goes through
-    /// the queue layout's clamps use (`queue_scroll_clamp`), so the
-    /// event reaches the app after the write, with no document borrow held,
-    /// and a handler that scrolls again is heard on a later drain rather than
-    /// re-entered.
-    ///
-    /// The gesture paths (the wheel, a scrollbar drag, drag auto-scroll, the
-    /// smooth animator) fire their own `onscroll` as they move and do not
-    /// come through here.
-    pub fn queue_scroll_event(&mut self, id: RawNodeId) {
-        let Some(top) = self.nodes.get(id).map(|n| n.scroll_offset.1) else {
-            return;
-        };
-        self.queue_scroll_clamp(id, top);
-    }
-
     /// Queue `id`'s `onscroll` for an offset the engine wrote itself — a
     /// clamp, a caret reveal — in [`ScrollState::pending_scroll_clamps`](crate::ScrollState::pending_scroll_clamps), coalesced
     /// per node (last value wins): layout can resolve more than once per
@@ -259,26 +238,16 @@ impl NodeTree {
     }
 
     /// Land every pending smooth scroll request at once, as an instant write
-    /// would have: for a host that animates nothing. Each that moves its box
-    /// queues its `onscroll` ([`Self::queue_scroll_event`]), as that write
-    /// would have.
+    /// would have: for a host that animates nothing.
     pub fn flush_smooth_scroll_requests(&mut self) {
         for r in self.take_smooth_scroll_requests() {
             if let Some(n) = self.nodes.get_mut(r.node) {
-                let before = n.scroll_offset;
                 if r.vertical {
                     n.scroll_offset.1 = r.target;
                 } else {
                     n.scroll_offset.0 = r.target;
                 }
                 self.mark_scrolled(r.node);
-                if self
-                    .nodes
-                    .get(r.node)
-                    .is_some_and(|n| n.scroll_offset != before)
-                {
-                    self.queue_scroll_event(r.node);
-                }
             }
         }
     }

@@ -31,12 +31,6 @@
 //! — Chrome animates a scroll-into-view, the caret reveal of typing included,
 //! in a smooth scroller.
 //!
-//! Every scroller moved at once queues its `onscroll`
-//! (`NodeTree::queue_scroll_event`), which the frame fires after its layout
-//! (`dispatch_scroll_clamp_events`): a browser fires `scroll` at each box a
-//! `scrollIntoView` moves, and a list that draws only the rows in view keeps
-//! its window on that event.
-//!
 //! A placed request (`NodeHandle::scroll_to_fraction`) places the target in
 //! the nearest scroller that scrolls vertically and is then `nearest` in every
 //! other scroller and on the other axis — what the web backend does by setting
@@ -90,17 +84,7 @@ pub(super) fn reveal(d: &mut RinchDocument, target: u64, placement: Option<(f32,
             Some(true) if d.tree.scroll_behavior_smooth(scroller) => {
                 smooth.push((scroller, before));
             }
-            Some(changed) => {
-                // The scroller hears its `scroll` event, as in a browser:
-                // a list that draws only what is in view (a windowed `Tree`)
-                // must learn it moved. Queued, so it fires after the frame's
-                // layout with no borrow held; a smooth one is heard from the
-                // animator instead.
-                if changed {
-                    d.tree.queue_scroll_event(scroller);
-                }
-                moved |= changed;
-            }
+            Some(changed) => moved |= changed,
             // A non-invertible transform on the chain: the subtree paints to
             // zero area, so no scroll position makes it visible.
             None => break,
