@@ -1213,9 +1213,13 @@ Every element, text node and comment is one `Node` in one
 `slab::Slab<Node>` (`node_slab.rs`), which grows by doubling, so every byte
 of `Node` is paid by every node: tens of thousands in a long list or editor
 document. `size_of::<Node>()` was 3,152 bytes (release; 3,160 debug) until
-the cold state moved out of line, 2,448 (2,456 debug) after, and 808 (816
-debug) since the computed style is shared (below).
-`node::cold::tests::node_stays_small` pins it at 840 on 64-bit targets.
+the cold state moved out of line, 2,448 (2,456 debug) after, 808 (816
+debug) once the computed style was shared (below), 776 (784 debug) once
+attributes were interned (`Attributes`, `docs/internals/memory.md` "Memory
+per node"), and 688 (696 debug) after the second round of cold fields below.
+`node::cold::tests::node_stays_small` pins it exactly on 64-bit targets
+(the debug or the release size, as built), so any change to it fails the
+test: a growth needs a reason, and a shrink updates the pin.
 
 What moved, into `crates/rinch-dom/src/node/cold.rs`:
 
@@ -1231,7 +1235,26 @@ What moved, into `crates/rinch-dom/src/node/cold.rs`:
   `clamp_height`. Read through `Node::rare_layout()` (all defaults when the
   node has none); written only through `Node::set_rare_layout`, which
   allocates nothing for a default value and drops the box once every field
-  is back to its default.
+  is back to its default. Since the second round it also holds
+  `hoisted_out_of_flow_to` (#591, read through
+  `Node::hoisted_out_of_flow_to()`) and `abs_static_anchor` (#1404): both
+  are set on out-of-flow boxes only.
+- **`MotionSpecs`**, behind `Node::motion: Option<Box<_>>`: the parsed
+  `transition` and `animation` lists (two `Vec`s, 48 bytes inline before).
+  Read through `Node::transition_specs()` / `animation_specs()` (empty
+  slices when the node declares neither); written through
+  `set_transition_specs` / `set_animation_specs`, which allocate only for a
+  non-empty list and drop the box once both are empty.
+
+`computed_style_str`, a `String` on every node that only tests ever wrote,
+was removed rather than moved (`paint/contenteditable.rs`'s
+`get_style_property` reads the `style` attribute it shadowed).
+
+`painted` (`PaintedState`, 112 bytes) stays inline on purpose: the paint
+that consumes the dirty list records a state for *every* node it is pushed,
+culled or not (`NodeTree::consume_paint_dirty`), so after the first frame
+almost every node holds one, and a box would add a pointer and an
+allocation to each.
 
 A field most nodes never use belongs in one of these (or a box of its own),
 not inline. Of what is left, `computed_style` (`ComputedStyle`, 1,648 bytes,

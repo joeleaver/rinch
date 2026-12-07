@@ -224,7 +224,7 @@ fn assert_nothing_was_refused(
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
         for (id, node) in d.tree.nodes.iter() {
-            if node.transition_specs.is_empty() {
+            if node.transition_specs().is_empty() {
                 continue;
             }
             declaring += 1;
@@ -236,7 +236,7 @@ fn assert_nothing_was_refused(
             };
             let live = d.tree.animations.active_transitions.get(&id);
             for change in diff_animatable(old, &node.computed_style) {
-                if find_matching_spec(&node.transition_specs, change.property).is_none() {
+                if find_matching_spec(node.transition_specs(), change.property).is_none() {
                     continue;
                 }
                 if live.is_some_and(|m| m.contains_key(&change.property)) {

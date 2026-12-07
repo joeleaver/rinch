@@ -29,7 +29,7 @@ impl RinchDocument {
     /// placed. So the boxes the late writes moved are placed first
     /// ([`replace_all`]).
     ///
-    /// The anchor is kept on the node (`Node::abs_static_anchor`), where every
+    /// The anchor is kept on the node (`RareLayout::abs_static_anchor`), where every
     /// bake of the box reads it, so a layout in which it did not move
     /// rewrites nothing: one extra compute when such a box is first laid out
     /// away from its containing block's start edge, and one when it moves.
@@ -61,7 +61,7 @@ impl RinchDocument {
                 StaticAnchor::EDGE
             };
             let node = &self.tree.nodes[id];
-            let moved = !node.abs_static_anchor.same(anchor);
+            let moved = !node.rare_layout().abs_static_anchor.same(anchor);
             // A box resolved against a block Taffy does not know is kept in
             // step with that block's size by the bake sites and
             // `resolve_ancestor_absolutes`, which read the offset: only a
@@ -78,7 +78,7 @@ impl RinchDocument {
             if node.estimated_height.is_some() || node.taffy_style_owned_by_contents_splice() {
                 continue;
             }
-            self.tree.nodes[id].abs_static_anchor = anchor;
+            self.tree.nodes[id].set_rare_layout(|r| &mut r.abs_static_anchor, anchor);
             let node = &self.tree.nodes[id];
             let Ok(current) = self.tree.taffy.style(taffy_id) else {
                 continue;

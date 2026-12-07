@@ -281,7 +281,7 @@ impl RinchDocument {
         }
         let node = &self.tree.nodes[node_id];
         if node
-            .transition_specs
+            .transition_specs()
             .iter()
             .any(|spec| spec.property.covers_inset())
         {

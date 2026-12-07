@@ -246,7 +246,7 @@ fn a_media_query_that_drops_the_keyframes_rule_cancels_the_animation() {
     doc.resolve_layout(1000.0, VP.1);
 
     assert_eq!(
-        doc.tree.get(t.0).unwrap().animation_specs.len(),
+        doc.tree.get(t.0).unwrap().animation_specs().len(),
         1,
         "precondition: the declaration still names `gone`"
     );

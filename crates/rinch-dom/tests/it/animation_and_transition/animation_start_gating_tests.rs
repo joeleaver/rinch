@@ -211,7 +211,7 @@ fn an_animation_declared_before_the_first_layout_runs_in_the_first_frame() {
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
 
     assert_eq!(
-        doc.tree.get(div.0).unwrap().animation_specs.len(),
+        doc.tree.get(div.0).unwrap().animation_specs().len(),
         1,
         "precondition: the cascade found the `animation` declaration — without \
          this, zero running animations would say nothing"
@@ -353,7 +353,7 @@ fn a_theme_change_that_removes_the_declaration_stops_the_animation() {
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
 
     assert_eq!(
-        doc.tree.get(div.0).unwrap().animation_specs.len(),
+        doc.tree.get(div.0).unwrap().animation_specs().len(),
         0,
         "precondition: the re-cascade really did drop the declaration"
     );
@@ -392,7 +392,7 @@ fn a_transition_declared_before_the_first_layout_does_not_run() {
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
 
     assert!(
-        !doc.tree.get(div.0).unwrap().transition_specs.is_empty(),
+        !doc.tree.get(div.0).unwrap().transition_specs().is_empty(),
         "precondition: the box declares a transition"
     );
     assert!(
@@ -510,7 +510,7 @@ fn a_theme_change_starts_no_transitions() {
     doc.append_child(body, div);
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     assert!(
-        !doc.tree.get(div.0).unwrap().transition_specs.is_empty(),
+        !doc.tree.get(div.0).unwrap().transition_specs().is_empty(),
         "precondition: the box declares a transition"
     );
 
@@ -619,7 +619,7 @@ fn panel_document(panel_display: &str) -> (RinchDocument, NodeId, NodeId) {
 fn a_panel_shown_before_the_first_layout_starts_its_spinner() {
     let (mut doc, panel, spinner) = panel_document("none");
     assert_eq!(
-        doc.tree.get(spinner.0).unwrap().animation_specs.len(),
+        doc.tree.get(spinner.0).unwrap().animation_specs().len(),
         1,
         "precondition: the cascade found the spinner's `animation` declaration"
     );

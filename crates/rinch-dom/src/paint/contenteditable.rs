@@ -195,15 +195,7 @@ pub(super) fn paint_text_leaf_selection_highlight(
 /// affected, since this function has none.
 #[allow(dead_code)]
 pub(super) fn get_style_property(node: &Node, property: &str) -> Option<String> {
-    // `computed_style_str` (used during style resolution) if there is one;
-    // otherwise the inline style attribute. An empty `computed_style_str` is
-    // "not resolved yet", not "no such property", which is why the first arm
-    // does not fall through to the second.
-    let source = if !node.computed_style_str.is_empty() {
-        &node.computed_style_str
-    } else {
-        node.attributes().get("style")?
-    };
+    let source = node.attributes().get("style")?;
     let property = rinch_core::dom::normalize_property_name(property);
     rinch_core::dom::split_declarations(source)
         .into_iter()
@@ -728,26 +720,6 @@ mod tests {
         assert_eq!(
             get_style_property(&node, "user-select").as_deref(),
             Some("text")
-        );
-    }
-
-    /// `computed_style_str` wins over the attribute when there is one, and an
-    /// empty one means "not resolved yet" rather than "no such property" — so
-    /// the attribute is read in that case and not before.
-    #[test]
-    fn get_style_property_prefers_the_resolved_string() {
-        let guard = style::shared_lock::SharedRwLock::new();
-        let mut node = Node::element(0, "div", guard);
-        node.write_attribute("style", "color: red");
-        assert_eq!(get_style_property(&node, "color").as_deref(), Some("red"));
-
-        node.computed_style_str = "color: blue".to_string();
-        assert_eq!(get_style_property(&node, "color").as_deref(), Some("blue"));
-        assert_eq!(
-            get_style_property(&node, "padding"),
-            None,
-            "a resolved string that lacks the property answers None rather \
-             than falling back to the attribute"
         );
     }
 }

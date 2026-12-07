@@ -227,7 +227,7 @@ impl DeepOverflow {
             if state.entries.contains_key(&id) {
                 state.drop_entry(tree, id);
             }
-            if id != root && node.hoisted_out_of_flow_to.is_some() {
+            if id != root && node.hoisted_out_of_flow_to().is_some() {
                 hoisted.push(id);
             }
             stack.extend_from_slice(&node.children);

@@ -15,7 +15,7 @@ use crate::node::NodeTree;
 use crate::node::RawNodeId;
 
 /// Where an absolute box shrunk to fit from its static position sits on the
-/// inline axis, in its containing block's padding box (`Node::abs_static_anchor`,
+/// inline axis, in its containing block's padding box (`RareLayout::abs_static_anchor`,
 /// [`static_anchor`]) — what decides the room it has. Kept apart from the
 /// block's width, so a bake against a resized block stays right.
 #[derive(Debug, Clone, Copy, PartialEq)]

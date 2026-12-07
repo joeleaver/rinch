@@ -206,7 +206,7 @@ pub(super) fn apply_out_of_flow_size_overrides(
             // this available width".
             (l, r) => {
                 let room = if l.is_none() && r.is_none() {
-                    node.abs_static_anchor.room(cw)
+                    node.rare_layout().abs_static_anchor.room(cw)
                 } else {
                     cw
                 };
@@ -325,7 +325,7 @@ fn is_grid(tree: &NodeTree, id: RawNodeId) -> bool {
 /// Shrink an auto-width absolute box **whose layout parent is its containing
 /// block** to fit in what that block leaves it (CSS 2.1 §10.3.7, #1404): its
 /// width less the insets and margins, and with both insets `auto` the room
-/// its static position leaves it (`Node::abs_static_anchor`).
+/// its static position leaves it (`RareLayout::abs_static_anchor`).
 ///
 /// Where it can, by handing Taffy the `fit-content` keyword: on an absolute
 /// child of a block or flex container Taffy measures that at the containing
@@ -361,7 +361,7 @@ pub(super) fn fit_in_layout_parent(tree: &NodeTree, node: &Node, taffy_style: &m
         || takes_room(cs.margin_left)
         || takes_room(cs.margin_right);
     let anchor = if static_axes(cs).0 {
-        node.abs_static_anchor
+        node.rare_layout().abs_static_anchor
     } else {
         StaticAnchor::EDGE
     };

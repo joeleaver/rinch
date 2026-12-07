@@ -162,7 +162,7 @@ fn window_origin(app: &RinchApp, node: u64) -> (f32, f32) {
 fn animation_specs(app: &RinchApp, node: u64) -> usize {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    d.tree.get(node).unwrap().animation_specs.len()
+    d.tree.get(node).unwrap().animation_specs().len()
 }
 
 fn display_of(app: &RinchApp, node: u64) -> rinch_dom::computed_style::DisplayValue {

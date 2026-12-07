@@ -279,11 +279,11 @@ impl RinchDocument {
                 continue;
             }
             stack.extend(node.children.iter().copied());
-            if node.animation_specs.is_empty() {
+            if node.animation_specs().is_empty() {
                 continue;
             }
 
-            let specs = self.tree.nodes[id].animation_specs.clone();
+            let specs = self.tree.nodes[id].animation_specs().to_vec();
             {
                 // A second holder of the node's style, gone before the first
                 // sample below writes it (so the write copies it only when

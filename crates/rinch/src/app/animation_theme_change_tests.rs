@@ -143,7 +143,7 @@ fn a_loader_spins_in_the_frame_it_is_mounted_in() {
         let doc = app.doc.as_ref().unwrap();
         let d = doc.borrow();
         assert_eq!(
-            d.tree.get(oval).unwrap().animation_specs.len(),
+            d.tree.get(oval).unwrap().animation_specs().len(),
             1,
             "precondition: the shipped stylesheet really does put an `animation` \
              on the loader's oval"
