@@ -90,7 +90,7 @@ fn fixture_styled(virtualize: bool, style: &'static str) -> Fixture {
 }
 
 fn has_class(n: &rinch_dom::Node, class: &str) -> bool {
-    n.attributes
+    n.attributes()
         .get("class")
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
@@ -109,7 +109,7 @@ fn row(app: &RinchApp, value: &str) -> Option<u64> {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("data-value").map(String::as_str) == Some(value))?;
+        .find(|(_, n)| n.attributes().get("data-value") == Some(value))?;
     d.tree.nodes[wrapper]
         .children
         .iter()
@@ -130,7 +130,10 @@ fn drawn(app: &RinchApp) -> Vec<String> {
             let (_, y, _, _) = hit_testing::painted_element_box(&d.tree, id);
             (
                 y,
-                n.attributes.get("data-value").cloned().unwrap_or_default(),
+                n.attributes()
+                    .get("data-value")
+                    .unwrap_or_default()
+                    .to_string(),
             )
         })
         .collect();
