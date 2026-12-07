@@ -112,7 +112,7 @@ fn class_of(app: &RinchApp, node: u64) -> String {
     let d = doc.borrow();
     d.tree
         .get(node)
-        .and_then(|n| n.attributes.get("class").cloned())
+        .and_then(|n| n.attributes().get("class").map(str::to_owned))
         .unwrap_or_else(|| format!("<node {node}, no class>"))
 }
 
@@ -147,7 +147,7 @@ fn nodes_with_class(app: &RinchApp, class: &str) -> Vec<u64> {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -165,7 +165,7 @@ fn fire(app: &RinchApp, node: u64, attr: &str) {
         let d = doc.borrow();
         d.tree
             .get(node)
-            .and_then(|n| n.attributes.get(attr).cloned())
+            .and_then(|n| n.attributes().get(attr).map(str::to_owned))
             .unwrap_or_else(|| panic!("node {node} carries no `{attr}`"))
             .parse::<usize>()
             .expect("a handler id")
@@ -245,9 +245,9 @@ fn assert_nothing_was_refused(
                 refused.push(format!(
                     "  {:?} on `{}` (node {id}) changed with no transition running",
                     change.property,
-                    node.attributes
+                    node.attributes()
                         .get("class")
-                        .cloned()
+                        .map(str::to_owned)
                         .unwrap_or_else(|| "<no class>".into()),
                 ));
             }

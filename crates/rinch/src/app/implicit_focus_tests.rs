@@ -342,8 +342,8 @@ fn typing_at_a_focused_select_changes_nothing() {
     let value = d
         .tree
         .get(ids.select)
-        .and_then(|n| n.attributes.get("value"))
-        .cloned();
+        .and_then(|n| n.attributes().get("value"))
+        .map(str::to_owned);
     assert!(
         value.is_none_or(|v| v.is_empty()),
         "a keystroke must not write into a <select>'s value"

@@ -256,7 +256,11 @@ fn panel_lines(app: &RinchApp) -> Vec<String> {
         if n.layout.height <= 0.0 {
             continue;
         }
-        let class = n.attributes.get("class").cloned().unwrap_or_default();
+        let class = n
+            .attributes()
+            .get("class")
+            .map(str::to_owned)
+            .unwrap_or_default();
         if class.contains("rinch-tcm-sep") {
             out.push("--".to_string());
             continue;
@@ -266,7 +270,7 @@ fn panel_lines(app: &RinchApp) -> Vec<String> {
             .first()
             .map(|&l| rinch_dom::testing::get_text_content(&d.tree, l))
             .unwrap_or_default();
-        out.push(if n.attributes.contains_key("data-disabled") {
+        out.push(if n.attributes().contains_key("data-disabled") {
             format!("[{label}]")
         } else {
             label

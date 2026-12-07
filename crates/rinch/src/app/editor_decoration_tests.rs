@@ -133,7 +133,7 @@ fn a_decorated_run_keeps_every_caret_point_and_hit() {
             .tree
             .nodes
             .iter()
-            .filter(|(_, n)| n.attributes.contains_key("data-pm-deco"))
+            .filter(|(_, n)| n.attributes().contains_key("data-pm-deco"))
             .count();
         assert_eq!(n, 1, "positive control: one decoration segment is mounted");
     }
@@ -306,7 +306,7 @@ fn a_right_press_that_withdraws_the_squiggle_still_works() {
             d.tree
                 .nodes
                 .iter()
-                .filter(|(_, n)| n.attributes.contains_key("data-pm-deco"))
+                .filter(|(_, n)| n.attributes().contains_key("data-pm-deco"))
                 .filter(|(_, n)| {
                     let mut cur = n.parent;
                     while let Some(id) = cur {

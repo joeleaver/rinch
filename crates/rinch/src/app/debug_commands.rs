@@ -1755,7 +1755,7 @@ mod text_geometry_units_tests {
             let doc = app.doc.clone().unwrap();
             let mut d = doc.borrow_mut();
             let n = d.tree.nodes.get_mut(input).unwrap();
-            n.attributes.remove("data-focused");
+            n.erase_attribute("data-focused");
             d.tree.mark_paint_dirty(input);
         }
         app.resolve_and_repaint(800.0, 600.0);
@@ -1770,11 +1770,9 @@ mod text_geometry_units_tests {
             let doc = app.doc.clone().unwrap();
             let mut d = doc.borrow_mut();
             let n = d.tree.nodes.get_mut(input).unwrap();
-            n.attributes.insert("data-focused".into(), "true".into());
-            n.attributes
-                .insert("data-cursor-pos".into(), byte.to_string());
-            n.attributes
-                .insert("data-selection-start".into(), byte.to_string());
+            n.write_attribute("data-focused", "true");
+            n.write_attribute("data-cursor-pos", &byte.to_string());
+            n.write_attribute("data-selection-start", &byte.to_string());
             d.tree.mark_paint_dirty(input);
         }
         app.resolve_and_repaint(800.0, 600.0);

@@ -58,7 +58,7 @@ fn live_text(f: &Fixture) -> Vec<String> {
 fn handler(f: &Fixture, id: u64, attr: &str) -> EventHandlerId {
     let doc = f.app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    EventHandlerId(d.tree.nodes[id].attributes[attr].parse().unwrap())
+    EventHandlerId(d.tree.nodes[id].attributes()[attr].parse().unwrap())
 }
 
 // ── 1. The drag ends with the runtime's drag, whatever the source became.
@@ -263,11 +263,8 @@ fn identical_announcements_change_the_region_and_items_describe_themselves() {
     {
         let doc = f.app.doc.as_ref().unwrap();
         let d = doc.borrow();
-        let attrs = &d.tree.nodes[a].attributes;
-        assert_eq!(
-            attrs.get("aria-roledescription").map(String::as_str),
-            Some("sortable item")
-        );
+        let attrs = &d.tree.nodes[a].attributes();
+        assert_eq!(attrs.get("aria-roledescription"), Some("sortable item"));
         assert!(
             attrs
                 .get("aria-description")
@@ -281,14 +278,11 @@ fn identical_announcements_change_the_region_and_items_describe_themselves() {
             .unwrap()
             .1;
         assert_eq!(
-            live.attributes.get("role"),
+            live.attributes().get("role"),
             None,
             "no status role beside assertive"
         );
-        assert_eq!(
-            live.attributes.get("aria-atomic").map(String::as_str),
-            Some("true")
-        );
+        assert_eq!(live.attributes().get("aria-atomic"), Some("true"));
     }
     focus_card(&mut f, "h");
     key(&mut f, KeyCode::Space, Some(" "));
@@ -320,9 +314,8 @@ fn data_drag_ghost_false_hides_the_built_in_ghost() {
     assert!(events::is_drag_ghost_visible());
     assert_eq!(
         f.app.doc.as_ref().unwrap().borrow().tree.nodes[list_holding(&f, "a")]
-            .attributes
-            .get("data-drag-ghost")
-            .map(String::as_str),
+            .attributes()
+            .get("data-drag-ghost"),
         Some("false")
     );
 }

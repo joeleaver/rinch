@@ -249,11 +249,7 @@ fn test_nested_flex_column_layout() {
         let tag = node
             .tag()
             .unwrap_or(if node.is_text() { "#text" } else { "?" });
-        let cls = node
-            .attributes
-            .get("class")
-            .map(|s| s.as_str())
-            .unwrap_or("");
+        let cls = node.attributes().get("class").unwrap_or("");
         let l = &node.layout;
         eprintln!(
             "  id={id} {tag}.{cls} {:.0}x{:.0} @{:.0},{:.0}",
@@ -325,11 +321,7 @@ fn test_style_tag_then_component_nodes() {
         let tag = node
             .tag()
             .unwrap_or(if node.is_text() { "#text" } else { "?" });
-        let cls = node
-            .attributes
-            .get("class")
-            .map(|s| s.as_str())
-            .unwrap_or("");
+        let cls = node.attributes().get("class").unwrap_or("");
         let l = &node.layout;
         eprintln!(
             "  id={id} {tag}.{cls} {:.0}x{:.0} @{:.0},{:.0}",
@@ -403,11 +395,7 @@ fn test_fragment_span_wrapper() {
         let tag = node
             .tag()
             .unwrap_or(if node.is_text() { "#text" } else { "?" });
-        let cls = node
-            .attributes
-            .get("class")
-            .map(|s| s.as_str())
-            .unwrap_or("");
+        let cls = node.attributes().get("class").unwrap_or("");
         let l = &node.layout;
         eprintln!(
             "  id={id} {tag}.{cls} {:.0}x{:.0} @{:.0},{:.0}",

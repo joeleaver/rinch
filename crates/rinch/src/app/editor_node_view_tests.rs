@@ -140,7 +140,7 @@ fn host(page: &Page, ty: &str) -> u64 {
             d.tree
                 .nodes
                 .get(id)
-                .is_some_and(|n| n.attributes.get("data-pm-type").map(String::as_str) == Some(ty))
+                .is_some_and(|n| n.attributes().get("data-pm-type") == Some(ty))
         })
         .expect("a host")
 }
@@ -187,7 +187,7 @@ fn caret_top(page: &Page) -> Option<f32> {
         d.tree
             .nodes
             .get(id)
-            .is_some_and(|n| n.attributes.contains_key("data-pm-caret"))
+            .is_some_and(|n| n.attributes().contains_key("data-pm-caret"))
     })?;
     let visible = d.tree.nodes.get(id)?.computed_style.visibility
         == rinch_dom::computed_style::VisibilityValue::Visible;
@@ -354,7 +354,7 @@ mod review_1575 {
         let d = doc.borrow();
         d.tree
             .get(id)
-            .and_then(|n| n.attributes.get("value").cloned())
+            .and_then(|n| n.attributes().get("value").map(str::to_owned))
             .unwrap_or_default()
     }
 
@@ -461,9 +461,10 @@ mod review_1575 {
                 .iter()
                 .map(|(id, _)| id)
                 .find(|&id| {
-                    d.tree.nodes.get(id).is_some_and(|n| {
-                        n.attributes.get("data-pm-selection").map(String::as_str) == Some("true")
-                    })
+                    d.tree
+                        .nodes
+                        .get(id)
+                        .is_some_and(|n| n.attributes().get("data-pm-selection") == Some("true"))
                 })
                 .map(|id| painted_element_box(&d.tree, id).1)
         };

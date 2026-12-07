@@ -830,7 +830,7 @@ mod editor {
             .tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.contains_key("data-pm-caret"))
+            .find(|(_, n)| n.attributes().contains_key("data-pm-caret"))
             .map(|(id, _)| id)
             .expect("the editor has a caret overlay");
         let r = rinch_dom::paint::painted_border_box(&d.tree, id, 1.0);
@@ -1091,7 +1091,7 @@ mod editor {
                 .expect("found")
         };
         let rule = find(&|n| n.tag() == Some("hr"));
-        let outline = find(&|n| n.attributes.contains_key("data-pm-selected"));
+        let outline = find(&|n| n.attributes().contains_key("data-pm-selected"));
         assert!(
             rule.y0 > 40.0 && rule.height() > 0.0,
             "precondition: the rule is laid out below the first paragraph: {rule:?}"

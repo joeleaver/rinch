@@ -85,7 +85,7 @@ fn by_id(app: &RinchApp, id: &str) -> u64 {
     d.tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(id))
+        .find(|(_, n)| n.attributes().get("id") == Some(id))
         .map(|(n, _)| n)
         .unwrap_or_else(|| panic!("#{id}"))
 }

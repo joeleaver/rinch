@@ -35,7 +35,7 @@ fn mount() -> (RinchApp, u64, u64) {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c == class))
+            .find(|(_, n)| n.attributes().get("class").is_some_and(|c| c == class))
             .map(|(id, _)| id)
             .expect("the node is in the document")
     };
@@ -147,7 +147,7 @@ fn sub_pixel_horizontal_wheel_deltas_add_up() {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c == "scroller"))
+            .find(|(_, n)| n.attributes().get("class").is_some_and(|c| c == "scroller"))
             .map(|(id, _)| id)
             .expect("the scroller")
     };
@@ -231,7 +231,7 @@ fn review_reveal_round_up_stays_in_range() {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c == class))
+            .find(|(_, n)| n.attributes().get("class").is_some_and(|c| c == class))
             .map(|(id, _)| id)
             .unwrap()
     };
@@ -366,7 +366,7 @@ fn a_track_press_that_snaps_to_where_it_is_fires_nothing() {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some("scroller"))
+        .find(|(_, n)| n.attributes().get("id") == Some("scroller"))
         .map(|(id, _)| id)
         .expect("the scroller");
     doc.borrow_mut()

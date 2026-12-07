@@ -173,7 +173,7 @@ fn scroller_offset(app: &RinchApp) -> (f64, f64) {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c == "scroller"))
+        .find(|(_, n)| n.attributes().get("class").is_some_and(|c| c == "scroller"))
         .map(|(id, _)| id)
         .unwrap();
     d.tree.nodes[id].scroll_offset

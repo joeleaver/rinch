@@ -148,10 +148,10 @@ fn the_word_under_a_right_press_is_selected_and_synced_to_the_dom() {
     let d = doc.borrow();
     let node = d.tree.get(input).unwrap();
     assert_ne!(
-        node.attributes.get("data-selection-start"),
-        node.attributes.get("data-cursor-pos"),
+        node.attributes().get("data-selection-start"),
+        node.attributes().get("data-cursor-pos"),
         "the DOM carries a non-collapsed selection: {:?}",
-        node.attributes
+        node.attributes()
     );
 }
 

@@ -202,7 +202,7 @@ pub fn turned_off(node: &Node) -> bool {
 /// Whether `node` (an `<img>`) has no picture and is not waiting for one: no
 /// `src`, or one whose load failed.
 pub fn has_no_picture(tree: &NodeTree, node: &Node) -> bool {
-    match node.attributes.get("src") {
+    match node.attributes().get("src") {
         None => true,
         Some(src) if src.trim_ascii().is_empty() => true,
         Some(src) => tree.image_cache.shows_failure(src),
@@ -212,7 +212,7 @@ pub fn has_no_picture(tree: &NodeTree, node: &Node) -> bool {
 /// `node`'s `alt` text as it is drawn: white space collapsed and trimmed,
 /// `None` when that leaves nothing.
 pub fn alt_text(node: &Node) -> Option<String> {
-    let alt = node.attributes.get("alt")?;
+    let alt = node.attributes().get("alt")?;
     let text = alt.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
     (!text.is_empty()).then_some(text)
 }
@@ -297,7 +297,7 @@ pub fn ignores_size(tree: &NodeTree, node: &Node) -> bool {
 /// drawn in: [`MIN_BOX_NO_SRC`] with no `src`, [`MIN_BOX_FAILED`] after a
 /// failed load.
 pub fn min_box(node: &Node) -> f32 {
-    match node.attributes.get("src") {
+    match node.attributes().get("src") {
         Some(src) if !src.trim_ascii().is_empty() => MIN_BOX_FAILED,
         _ => MIN_BOX_NO_SRC,
     }

@@ -36,9 +36,9 @@ pub(super) fn paint_svg(
 ) {
     // Parse viewBox (default "0 0 24 24" for most icon SVGs)
     let viewbox = node
-        .attributes
+        .attributes()
         .get("viewBox")
-        .and_then(|v| parse_viewbox(v))
+        .and_then(parse_viewbox)
         .unwrap_or((0.0, 0.0, 24.0, 24.0));
 
     let (_, _, vb_w, vb_h) = viewbox;
@@ -50,10 +50,7 @@ pub(super) fn paint_svg(
     // Honors `preserveAspectRatio="none"` (stretch x and y independently);
     // any other value (including the SVG default `xMidYMid meet`) collapses
     // to uniform scaling centered in the container.
-    let preserve_aspect = node
-        .attributes
-        .get("preserveAspectRatio")
-        .map(|v| v.as_str());
+    let preserve_aspect = node.attributes().get("preserveAspectRatio");
     let (vb_sx, vb_sy, vb_tx, vb_ty) =
         viewbox_to_box_transform(viewbox, (x, y, w, h), preserve_aspect);
     let transform = css_transform * Affine::new([vb_sx, 0.0, 0.0, vb_sy, vb_tx, vb_ty]);
@@ -88,7 +85,7 @@ pub(super) fn paint_svg(
     let root_opacity = if node.computed_style.opacity < 1.0 || declares_in_style(node, "opacity") {
         1.0
     } else {
-        node.attributes
+        node.attributes()
             .get("opacity")
             .and_then(|v| parse_alpha(v.trim()))
             .unwrap_or(1.0)
@@ -126,7 +123,7 @@ pub(super) fn paint_svg(
         // group or a shape renders it and its content not at all.
         if child.computed_style.display == crate::computed_style::DisplayValue::None
             || child
-                .attributes
+                .attributes()
                 .get("display")
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("none"))
         {
@@ -300,7 +297,7 @@ impl SvgInherited {
     /// `current_color` is `el`'s own `color`; `percent_base` is one percent
     /// of the viewport's normalized diagonal.
     fn derive(&self, el: &Node, current_color: AlphaColor<Srgb>, percent_base: f64) -> Self {
-        let transform = match el.attributes.get("transform") {
+        let transform = match el.attributes().get("transform") {
             // The `<svg>` itself reads no `transform` (the caller's is the
             // viewBox one), and an attribute that does not parse is ignored.
             Some(t) if el.tag() != Some("svg") => match parse_svg_transform(t) {
@@ -383,7 +380,7 @@ impl SvgInherited {
 /// rinch's Stylo build has none of these properties (they are Gecko-only
 /// there), so a stylesheet rule is not read.
 fn declared<T>(node: &Node, name: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
-    if let Some(style) = node.attributes.get("style")
+    if let Some(style) = node.attributes().get("style")
         && style.contains(name)
         && let Some(value) = rinch_core::dom::split_declarations(style)
             .into_iter()
@@ -400,7 +397,7 @@ fn declared<T>(node: &Node, name: &str, parse: impl Fn(&str) -> Option<T>) -> Op
             return Some(v);
         }
     }
-    let attr = node.attributes.get(name)?;
+    let attr = node.attributes().get(name)?;
     if has_var(attr) {
         substitute_vars(node, attr, 0).and_then(|v| parse(v.trim()))
     } else {
@@ -410,7 +407,7 @@ fn declared<T>(node: &Node, name: &str, parse: impl Fn(&str) -> Option<T>) -> Op
 
 /// Whether `node`'s inline `style` declares `name`.
 fn declares_in_style(node: &Node, name: &str) -> bool {
-    node.attributes.get("style").is_some_and(|style| {
+    node.attributes().get("style").is_some_and(|style| {
         style.contains(name)
             && rinch_core::dom::split_declarations(style)
                 .iter()
@@ -559,7 +556,7 @@ pub(crate) fn parse_paint_order(v: &str) -> Option<bool> {
 /// A numeric geometry attribute (`x`, `cx`, `r`, …); `None` when absent or
 /// not a number.
 fn num_attr(node: &Node, name: &str) -> Option<f64> {
-    node.attributes
+    node.attributes()
         .get(name)
         .and_then(|v| v.trim().parse::<f64>().ok())
         .filter(|v| v.is_finite())
@@ -572,7 +569,7 @@ fn num_attr(node: &Node, name: &str) -> Option<f64> {
 /// attribute *keyword* `auto` as `0`, against SVG 2; its `style="rx: auto"`
 /// is `auto`).
 fn radius_attr(node: &Node, name: &str) -> Option<f64> {
-    let v = node.attributes.get(name)?.trim();
+    let v = node.attributes().get(name)?.trim();
     if v.eq_ignore_ascii_case("auto") {
         return None;
     }
@@ -599,7 +596,7 @@ fn shape_geometry(el: &Node, tag: &str) -> Option<(PaintShape, bool)> {
     let n = |name| num_attr(el, name).unwrap_or(0.0);
     match tag {
         "path" => {
-            let path = BezPath::from_svg(el.attributes.get("d")?).ok()?;
+            let path = BezPath::from_svg(el.attributes().get("d")?).ok()?;
             Some((PaintShape::BezPath(path), true))
         }
         "rect" => {
@@ -639,7 +636,7 @@ fn shape_geometry(el: &Node, tag: &str) -> Option<(PaintShape, bool)> {
             Some((line.into(), false))
         }
         "polyline" | "polygon" => {
-            let path = parse_polyline_points(el.attributes.get("points")?, tag == "polygon")?;
+            let path = parse_polyline_points(el.attributes().get("points")?, tag == "polygon")?;
             Some((PaintShape::BezPath(path), true))
         }
         _ => None,
@@ -873,7 +870,7 @@ pub(super) fn resolve_current_color(tree: &NodeTree, node: &Node) -> AlphaColor<
 /// a browser drops it while parsing, so the attribute applies.
 fn declared_paint<'a>(node: &'a Node, name: &str) -> Option<std::borrow::Cow<'a, str>> {
     use std::borrow::Cow;
-    if let Some(style) = node.attributes.get("style")
+    if let Some(style) = node.attributes().get("style")
         && style.contains(name)
         && let Some(value) = rinch_core::dom::split_declarations(style)
             .into_iter()
@@ -892,11 +889,11 @@ fn declared_paint<'a>(node: &'a Node, name: &str) -> Option<std::borrow::Cow<'a,
             return Some(Cow::Owned(value.to_string()));
         }
     }
-    let attr = node.attributes.get(name)?;
+    let attr = node.attributes().get(name)?;
     if has_var(attr) {
         substitute_vars(node, attr, 0).map(Cow::Owned)
     } else {
-        Some(Cow::Borrowed(attr.as_str()))
+        Some(Cow::Borrowed(attr))
     }
 }
 

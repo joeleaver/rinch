@@ -228,7 +228,7 @@ fn asked_attr(ctx: &RinchContext) -> Option<String> {
     doc.tree
         .nodes
         .iter()
-        .find_map(|(_, n)| n.attributes.get("data-asked").cloned())
+        .find_map(|(_, n)| n.attributes().get("data-asked").map(str::to_owned))
 }
 
 #[wasm_bindgen_test]

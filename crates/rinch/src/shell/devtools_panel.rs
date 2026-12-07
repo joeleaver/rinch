@@ -118,9 +118,9 @@ fn build_tree_node_recursive(
         NodeKind::Document => return,
         NodeKind::Comment(_) => return,
         NodeKind::Element(el) => {
-            let id_attr = node.attributes.get("id").cloned();
+            let id_attr = node.attributes().get("id").map(str::to_owned);
             let classes: Vec<String> = node
-                .attributes
+                .attributes()
                 .get("class")
                 .map(|c| c.split_whitespace().map(String::from).collect())
                 .unwrap_or_default();

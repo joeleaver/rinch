@@ -86,7 +86,7 @@ fn fixture() -> Fixture {
 }
 
 fn has_class(n: &rinch_dom::Node, class: &str) -> bool {
-    n.attributes
+    n.attributes()
         .get("class")
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
@@ -103,9 +103,7 @@ fn find(app: &RinchApp, pred: impl Fn(&rinch_dom::Node) -> bool) -> u64 {
 }
 
 fn row(app: &RinchApp, value: &str) -> u64 {
-    let li = find(app, |n| {
-        n.attributes.get("data-value").map(String::as_str) == Some(value)
-    });
+    let li = find(app, |n| n.attributes().get("data-value") == Some(value));
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes[li]
@@ -243,8 +241,7 @@ fn r5_a_keyboard_tree_is_one_tab_stop() {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            has_class(n, "rinch-tree__node-content")
-                && n.attributes.get("tabindex").map(String::as_str) == Some("0")
+            has_class(n, "rinch-tree__node-content") && n.attributes().get("tabindex") == Some("0")
         })
         .count();
     assert_eq!(stops, 1, "{stops} rows are Tab stops");

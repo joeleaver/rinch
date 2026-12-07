@@ -71,7 +71,7 @@ fn find_all(app: &RinchApp, class: &str) -> Vec<u64> {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -86,7 +86,7 @@ fn attr(app: &RinchApp, node: u64, name: &str) -> Option<String> {
     let d = doc.borrow();
     d.tree
         .get(node)
-        .and_then(|n| n.attributes.get(name).cloned())
+        .and_then(|n| n.attributes().get(name).map(str::to_owned))
 }
 
 impl Fixture {

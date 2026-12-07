@@ -77,7 +77,7 @@ fn nodes_with_class(app: &RinchApp, class: &str) -> Vec<u64> {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -101,7 +101,11 @@ fn probe(app: &RinchApp, marker: &str) -> u64 {
         .tree
         .nodes
         .iter()
-        .filter(|(_, n)| n.attributes.get("data-probe").is_some_and(|v| v == marker))
+        .filter(|(_, n)| {
+            n.attributes()
+                .get("data-probe")
+                .is_some_and(|v| v == marker)
+        })
         .map(|(id, _)| id)
         .collect();
     assert_eq!(found.len(), 1, "expected one `[data-probe={marker}]`");

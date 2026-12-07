@@ -79,7 +79,7 @@ fn scroller_id(app: &RinchApp) -> u64 {
     d.tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("id").is_some_and(|v| v == "scroller"))
+        .find(|(_, n)| n.attributes().get("id").is_some_and(|v| v == "scroller"))
         .map(|(id, _)| id)
         .expect("the scroll container is in the tree")
 }

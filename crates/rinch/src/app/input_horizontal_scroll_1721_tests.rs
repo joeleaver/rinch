@@ -84,7 +84,7 @@ fn caret_pos(app: &RinchApp, id: u64) -> usize {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get("data-cursor-pos"))
+        .and_then(|n| n.attributes().get("data-cursor-pos"))
         .and_then(|s| s.parse().ok())
         .expect("a focused field carries its caret")
 }

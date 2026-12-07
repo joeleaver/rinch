@@ -203,7 +203,7 @@ fn font_size(v: &str) -> Option<&'static str> {
 /// The declarations `node`'s own attributes map to.
 pub(crate) fn hints_css(node: &Node) -> Option<String> {
     let tag = node.tag()?;
-    let attr = |name: &str| node.attributes.get(name).map(String::as_str);
+    let attr = |name: &str| node.attributes().get(name);
     let mut css = String::new();
     let part = matches!(tag, "thead" | "tbody" | "tfoot" | "tr" | "td" | "th");
 
@@ -348,19 +348,15 @@ pub(crate) fn hints_css(node: &Node) -> Option<String> {
 /// the table has `border`.
 pub(crate) fn cell_hints_css(table: &Node) -> Option<String> {
     let mut css = String::new();
-    if let Some(v) = table
-        .attributes
-        .get("cellpadding")
-        .and_then(|v| cell_padding(v))
-    {
+    if let Some(v) = table.attributes().get("cellpadding").and_then(cell_padding) {
         write!(css, "padding:{v}px;").unwrap();
     }
     if table
-        .attributes
+        .attributes()
         .get("border")
         .is_some_and(|v| table_border(v) > 0.0)
     {
-        let c = table.attributes.get("bordercolor").and_then(|v| color(v));
+        let c = table.attributes().get("bordercolor").and_then(color);
         let c = c.unwrap_or_default();
         write!(css, "border:1px inset {c};").unwrap();
     }
@@ -370,7 +366,7 @@ pub(crate) fn cell_hints_css(table: &Node) -> Option<String> {
 /// Whether an element is in the `dir` attribute's **auto** state (#2272): a
 /// `dir` of `auto`, ASCII case-insensitively, or a `<bdi>` with no `dir`.
 pub(crate) fn is_dir_auto(node: &Node) -> bool {
-    match node.attributes.get("dir") {
+    match node.attributes().get("dir") {
         Some(v) => v.eq_ignore_ascii_case("auto"),
         None => node.tag() == Some("bdi"),
     }
@@ -384,7 +380,7 @@ pub(crate) fn is_dir_auto(node: &Node) -> bool {
 /// dir=foo>א</span>a</div>` is `rtl`).
 pub(crate) fn hides_text_from_dir_auto(node: &Node) -> bool {
     matches!(node.tag(), Some("bdi" | "script" | "style" | "textarea"))
-        || node.attributes.get("dir").is_some_and(|v| {
+        || node.attributes().get("dir").is_some_and(|v| {
             ["ltr", "rtl", "auto"]
                 .iter()
                 .any(|s| v.eq_ignore_ascii_case(s))
@@ -423,7 +419,7 @@ pub(crate) fn auto_direction(nodes: &crate::node_slab::NodeSlab, id: RawNodeId) 
     // Password or button states (an unknown `type` is the Text state).
     let field = match node.tag() {
         Some("textarea") => true,
-        Some("input") => !node.attributes.get("type").is_some_and(|t| {
+        Some("input") => !node.attributes().get("type").is_some_and(|t| {
             [
                 "checkbox",
                 "radio",

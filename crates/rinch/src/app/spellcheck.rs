@@ -108,9 +108,7 @@ impl RinchApp {
         };
         let prose = match node.tag() {
             Some("textarea") => true,
-            Some("input") => {
-                spell::input_type_is_checked(node.attributes.get("type").map(String::as_str))
-            }
+            Some("input") => spell::input_type_is_checked(node.attributes().get("type")),
             _ => false,
         };
         prose
@@ -120,8 +118,8 @@ impl RinchApp {
                 |&n| tree.get(n).and_then(|n| n.parent),
                 |&n| {
                     tree.get(n)
-                        .and_then(|n| n.attributes.get("spellcheck"))
-                        .and_then(|v| spell::attribute_state(v))
+                        .and_then(|n| n.attributes().get("spellcheck"))
+                        .and_then(spell::attribute_state)
                 },
             )
     }

@@ -55,7 +55,7 @@ struct Box4 {
 }
 
 fn attr<'a>(n: &'a rinch_dom::Node, name: &str) -> Option<&'a str> {
-    n.attributes.get(name).map(String::as_str)
+    n.attributes().get(name)
 }
 
 fn box_of(n: &rinch_dom::Node) -> Box4 {

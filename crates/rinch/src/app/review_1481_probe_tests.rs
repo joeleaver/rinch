@@ -105,9 +105,9 @@ fn preedit_shown(app: &RinchApp) -> bool {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes.iter().any(|(_, n)| {
-        n.attributes.contains_key("data-pm-preedit")
+        n.attributes().contains_key("data-pm-preedit")
             && !n
-                .attributes
+                .attributes()
                 .get("style")
                 .is_some_and(|s| s.contains("display: none"))
     })
@@ -117,8 +117,8 @@ fn caret_shown(app: &RinchApp) -> bool {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes.iter().any(|(_, n)| {
-        n.attributes.contains_key("data-pm-caret")
-            && n.attributes
+        n.attributes().contains_key("data-pm-caret")
+            && n.attributes()
                 .get("style")
                 .is_some_and(|s| s.contains("visibility: visible"))
     })

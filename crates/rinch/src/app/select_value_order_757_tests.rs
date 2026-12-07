@@ -185,11 +185,11 @@ fn a_programmatic_write_while_the_popup_is_open_moves_the_highlight() {
     let d = doc.borrow();
     let n = d.tree.get(highlighted_id).unwrap();
     assert!(
-        n.attributes.contains_key("data-highlighted"),
+        n.attributes().contains_key("data-highlighted"),
         "the DOM row carries the moved highlight marker"
     );
     assert!(
-        n.attributes.contains_key("data-selected"),
+        n.attributes().contains_key("data-selected"),
         "and the moved selected marker"
     );
 }

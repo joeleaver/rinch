@@ -219,7 +219,7 @@ fn review_1687_textarea_arrow_down_lands_on_a_cluster_edge() {
             .tree
             .get(id.get())
             .unwrap()
-            .attributes
+            .attributes()
             .get("data-cursor-pos")
             .unwrap()
             .parse()
@@ -344,7 +344,7 @@ fn review_1687_flex_text_leaf_read_only_selection() {
             .tree
             .nodes
             .iter()
-            .any(|(_, n)| n.attributes.contains_key("data-text-sel-start"));
+            .any(|(_, n)| n.attributes().contains_key("data-text-sel-start"));
         eprintln!("display {display}: selection attribute written: {any}");
     }
 }

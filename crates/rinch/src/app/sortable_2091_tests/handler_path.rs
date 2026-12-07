@@ -11,7 +11,7 @@ fn handler(f: &Fixture, id: u64, attr: &str) -> EventHandlerId {
     let d = doc.borrow();
     let mut at = Some(id);
     while let Some(n) = at {
-        if let Some(v) = d.tree.nodes[n].attributes.get(attr) {
+        if let Some(v) = d.tree.nodes[n].attributes().get(attr) {
             return EventHandlerId(v.parse().unwrap());
         }
         at = d.tree.nodes[n].parent;

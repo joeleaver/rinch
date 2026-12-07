@@ -40,7 +40,7 @@ impl RinchApp {
             let d = doc.borrow();
             if d.tree
                 .get(start)
-                .and_then(|n| n.attributes.get("data-preedit"))
+                .and_then(|n| n.attributes().get("data-preedit"))
                 .is_some_and(|p| !p.is_empty())
             {
                 return false;
@@ -50,7 +50,7 @@ impl RinchApp {
             while let Some(id) = cur {
                 let Some(node) = d.tree.get(id) else { break };
                 if let Some(h) = node
-                    .attributes
+                    .attributes()
                     .get(attr)
                     .and_then(|v| v.parse::<usize>().ok())
                 {
@@ -98,7 +98,7 @@ impl RinchApp {
                 doc.borrow()
                     .tree
                     .get(id)
-                    .and_then(|n| n.attributes.get("data-preedit"))
+                    .and_then(|n| n.attributes().get("data-preedit"))
                     .is_some_and(|p| !p.is_empty())
             }),
             #[cfg(feature = "windowing")]

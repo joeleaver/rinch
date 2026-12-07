@@ -509,9 +509,9 @@ fn id_of(app: &RinchApp, n: u64) -> Option<String> {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(n)
-        .and_then(|n| n.attributes.get("id"))
-        .filter(|id| IDS.contains(&id.as_str()))
-        .cloned()
+        .and_then(|n| n.attributes().get("id"))
+        .filter(|id| IDS.contains(id))
+        .map(str::to_owned)
 }
 
 /// The scene's elements that are `:hover`, in document order.
@@ -522,7 +522,7 @@ fn hovered(app: &RinchApp) -> Vec<String> {
             d.tree
                 .nodes
                 .iter()
-                .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(id))
+                .find(|(_, n)| n.attributes().get("id") == Some(id))
                 .is_some_and(|(_, n)| n.is_hovered)
         })
         .map(|id| id.to_string())
@@ -537,7 +537,7 @@ fn active(app: &RinchApp) -> Vec<String> {
             d.tree
                 .nodes
                 .iter()
-                .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(id))
+                .find(|(_, n)| n.attributes().get("id") == Some(id))
                 .is_some_and(|(_, n)| n.is_active)
         })
         .map(|id| id.to_string())

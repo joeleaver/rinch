@@ -118,7 +118,7 @@ fn find(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .find(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -179,7 +179,10 @@ fn a_menu_at_the_bottom_right_corner_flips_up_and_shifts_left() {
     // It fits above, so it is flipped, not capped: no scroll container.
     let id = find(&app, "rinch-dropdown-menu__dropdown");
     let doc = app.doc.as_ref().unwrap();
-    let style = doc.borrow().tree.nodes[id].attributes.get("style").cloned();
+    let style = doc.borrow().tree.nodes[id]
+        .attributes()
+        .get("style")
+        .map(str::to_owned);
     assert!(
         !style.as_deref().unwrap_or("").contains("max-height"),
         "flipped, not capped: {style:?}"
@@ -202,7 +205,10 @@ fn a_popover_at_the_bottom_right_corner_flips_up_and_shifts_left() {
     let _ = opacity;
     let id = find(&app, "rinch-popover__dropdown");
     let doc = app.doc.as_ref().unwrap();
-    let style = doc.borrow().tree.nodes[id].attributes.get("style").cloned();
+    let style = doc.borrow().tree.nodes[id]
+        .attributes()
+        .get("style")
+        .map(str::to_owned);
     assert!(
         !style.as_deref().unwrap_or("").contains("opacity"),
         "revealed in the frame it was placed: {style:?}"
@@ -335,7 +341,7 @@ fn a_nested_menu_opens_below_its_own_trigger_when_the_outer_flipped() {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes.get("class").is_some_and(|c| {
+            n.attributes().get("class").is_some_and(|c| {
                 c.split_whitespace()
                     .any(|one| one == "rinch-dropdown-menu__dropdown")
             })
@@ -347,7 +353,7 @@ fn a_nested_menu_opens_below_its_own_trigger_when_the_outer_flipped() {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("id").is_some_and(|v| v == "inner"))
+        .find(|(_, n)| n.attributes().get("id").is_some_and(|v| v == "inner"))
         .map(|(id, _)| id)
         .unwrap();
     let inner_root_box = d.bounding_rect(NodeId(inner_root)).unwrap();
@@ -373,9 +379,9 @@ fn inline_style(app: &RinchApp, kind: Kind) -> String {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes[id]
-        .attributes
+        .attributes()
         .get("style")
-        .cloned()
+        .map(str::to_owned)
         .unwrap_or_default()
 }
 

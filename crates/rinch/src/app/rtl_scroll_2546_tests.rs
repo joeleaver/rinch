@@ -63,7 +63,7 @@ fn mount_at(
             .tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some("scroller"))
+            .find(|(_, n)| n.attributes().get("id") == Some("scroller"))
             .map(|(id, _)| id)
             .unwrap();
         d.set_inner_html(rinch_core::dom::NodeId(id), inner);
@@ -219,7 +219,7 @@ fn scroll_into_view_reveals_in_an_rtl_scroller_as_chrome() {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(t))
+            .find(|(_, n)| n.attributes().get("id") == Some(t))
             .map(|(id, _)| id)
             .unwrap()
     };
@@ -276,7 +276,7 @@ fn an_rtl_reveal_at_a_fractional_scale_reaches_the_whole_target() {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some("t1"))
+            .find(|(_, n)| n.attributes().get("id") == Some("t1"))
             .map(|(id, _)| id)
             .unwrap()
     };

@@ -67,7 +67,7 @@ fn has_class(app: &RinchApp, class: &str) -> bool {
     let d = doc.borrow();
     // Connected only: the placeholder is built (detached) at render time.
     d.tree.nodes.iter().any(|(id, n)| {
-        n.attributes
+        n.attributes()
             .get("class")
             .is_some_and(|c| c.split_whitespace().any(|one| one == class))
             && rinch_core::dom::DomTree::is_connected(&*d, rinch_core::dom::NodeId(id))
@@ -84,7 +84,7 @@ fn img_srcs(app: &RinchApp) -> Vec<String> {
             n.tag() == Some("img")
                 && rinch_core::dom::DomTree::is_connected(&*d, rinch_core::dom::NodeId(*id))
         })
-        .filter_map(|(_, n)| n.attributes.get("src").cloned())
+        .filter_map(|(_, n)| n.attributes().get("src").map(str::to_owned))
         .collect()
 }
 
@@ -164,7 +164,7 @@ fn an_avatar_whose_image_fails_shows_its_initials() {
             .nodes
             .iter()
             .find(|(id, n)| {
-                n.attributes
+                n.attributes()
                     .get("class")
                     .is_some_and(|c| c.contains("rinch-avatar__placeholder"))
                     && rinch_core::dom::DomTree::is_connected(&*d, rinch_core::dom::NodeId(*id))

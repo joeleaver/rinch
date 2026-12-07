@@ -114,7 +114,7 @@ fn value_attr(app: &RinchApp, id: u64) -> Option<String> {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get("value").cloned())
+        .and_then(|n| n.attributes().get("value").map(str::to_owned))
 }
 
 /// Every text-entry `<input>` type — the default, an unknown one, any case —
@@ -282,7 +282,7 @@ fn a_focused_bare_field_that_stops_being_one_releases_the_keyboard() {
         let mut d = app.doc.as_ref().unwrap().borrow_mut();
         let node = d.tree.get_mut(id).unwrap();
         // The slot now holds something that is no text field.
-        node.attributes.insert("type".into(), "checkbox".into());
+        node.write_attribute("type", "checkbox");
     }
     type_str(&mut app, "x");
     assert_eq!(app.focus_target, FocusTarget::None);

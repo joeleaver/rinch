@@ -250,10 +250,10 @@ fn set_attr(app: &mut RinchApp, id: u64, name: &str, value: Option<&str>) {
     let node = d.tree.get_mut(id).expect("node is live");
     match value {
         Some(v) => {
-            node.attributes.insert(name.to_string(), v.to_string());
+            node.write_attribute(name, v);
         }
         None => {
-            node.attributes.remove(name);
+            node.erase_attribute(name);
         }
     }
 }
@@ -267,7 +267,7 @@ fn dom_value(app: &RinchApp, id: u64) -> String {
         .borrow()
         .tree
         .get(id)
-        .and_then(|n| n.attributes.get("value").cloned())
+        .and_then(|n| n.attributes().get("value").map(str::to_owned))
         .unwrap_or_default()
 }
 
@@ -994,7 +994,7 @@ fn a_disabled_field_composes_nothing() {
         .borrow()
         .tree
         .get(ids.plain)
-        .and_then(|n| n.attributes.get("data-preedit").cloned());
+        .and_then(|n| n.attributes().get("data-preedit").map(str::to_owned));
     assert!(
         preedit.is_none(),
         "no preedit paints into a disabled field: {preedit:?}"

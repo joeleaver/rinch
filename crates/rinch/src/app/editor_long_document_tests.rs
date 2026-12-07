@@ -264,7 +264,7 @@ fn laid_out_blocks(pane: &Pane) -> usize {
         .iter()
         .filter(|&&id| {
             let n = &doc.tree.nodes[id];
-            n.attributes.contains_key("data-pm-type") && n.estimated_height.is_none()
+            n.attributes().contains_key("data-pm-type") && n.estimated_height.is_none()
         })
         .count()
 }
@@ -388,7 +388,7 @@ fn assert_margin_laid_out(pane: &Pane, margin: usize) {
         .children
         .iter()
         .map(|&id| &doc.tree.nodes[id])
-        .filter(|n| n.attributes.contains_key("data-pm-type"))
+        .filter(|n| n.attributes().contains_key("data-pm-type"))
         .collect();
     let first = blocks
         .iter()
@@ -493,7 +493,7 @@ fn block(pane: &Pane, i: usize) -> (u64, Option<f32>, f32) {
         .children
         .iter()
         .copied()
-        .filter(|&id| doc.tree.nodes[id].attributes.contains_key("data-pm-type"))
+        .filter(|&id| doc.tree.nodes[id].attributes().contains_key("data-pm-type"))
         .nth(i)
         .expect("the block exists");
     let n = &doc.tree.nodes[id];
@@ -597,7 +597,7 @@ fn an_editor_in_a_fixed_panel_ignores_the_page_scrolling_behind_it() {
         .children
         .iter()
         .copied()
-        .find(|&id| doc.tree.nodes[id].attributes.contains_key("data-pm-type"))
+        .find(|&id| doc.tree.nodes[id].attributes().contains_key("data-pm-type"))
         .expect("a first block");
     assert_eq!(
         doc.tree.nodes[first].estimated_height, None,

@@ -113,7 +113,7 @@ fn view_user_select(app: &RinchApp) -> String {
     let mut stack = vec![d.tree.root_id];
     while let Some(id) = stack.pop() {
         let Some(n) = d.tree.get(id) else { continue };
-        if n.attributes
+        if n.attributes()
             .get("class")
             .is_some_and(|c| c.split_whitespace().any(|c| c == "rinch-html-view"))
         {

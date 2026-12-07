@@ -240,9 +240,8 @@ impl ImageCache {
 /// `url()` its computed style paints (`background-image` layers and
 /// `mask-image`, `ComputedStyle::paint_image_urls`).
 pub(crate) fn sources_used_by(node: &Node) -> impl Iterator<Item = &str> {
-    node.attributes
+    node.attributes()
         .get("src")
-        .map(|s| s.as_str())
         .into_iter()
         .chain(node.computed_style.paint_image_urls())
 }

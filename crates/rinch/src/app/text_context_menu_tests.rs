@@ -102,7 +102,9 @@ fn abs_center(app: &RinchApp, id: u64) -> (f32, f32) {
 
 fn attr(app: &RinchApp, id: u64, name: &str) -> Option<String> {
     let d = app.doc.as_ref().unwrap().borrow();
-    d.tree.get(id).and_then(|n| n.attributes.get(name).cloned())
+    d.tree
+        .get(id)
+        .and_then(|n| n.attributes().get(name).map(str::to_owned))
 }
 
 /// The field's `(value, selection start, cursor)` as the DOM carries them —
@@ -1081,7 +1083,7 @@ fn row_under(app: &RinchApp, x: f32, y: f32) -> Option<(TextEditAction, bool)> {
     while let Some(nid) = cur {
         let node = d.tree.get(nid)?;
         if let Some(i) = node
-            .attributes
+            .attributes()
             .get("data-tcm-item")
             .and_then(|s| s.parse::<usize>().ok())
         {
@@ -1838,8 +1840,7 @@ mod anchor_against_paint {
             .tree
             .get_mut(id)
             .unwrap()
-            .attributes
-            .insert("data-cursor-visible".into(), visible.to_string());
+            .write_attribute("data-cursor-visible", &visible.to_string());
     }
 
     /// The box paint draws the collapsed caret at `offset` in.

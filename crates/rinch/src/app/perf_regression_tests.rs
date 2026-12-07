@@ -582,7 +582,7 @@ fn a_closed_drawer_full_of_content_costs_a_full_repaint_nothing() {
             .nodes
             .iter()
             .filter(|(_, n)| {
-                n.attributes
+                n.attributes()
                     .get("class")
                     .is_some_and(|c| c.split_whitespace().any(|c| c == "rinch-drawer__root"))
             })
@@ -3024,7 +3024,7 @@ fn a_scrolled_open_tree_paints_the_rows_on_screen() {
         .tree
         .nodes
         .iter()
-        .filter(|(_, n)| n.attributes.get("role").map(String::as_str) == Some("treeitem"))
+        .filter(|(_, n)| n.attributes().get("role") == Some("treeitem"))
         .count();
     assert_eq!(rows, 363, "positive control: every row is mounted");
     interaction(&mut app, wheel_notch);

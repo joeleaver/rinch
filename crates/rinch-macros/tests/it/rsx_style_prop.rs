@@ -644,7 +644,7 @@ fn the_issues_own_repro_still_computes_the_level_it_asked_for() {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == "rinch-modal__root"))
         })

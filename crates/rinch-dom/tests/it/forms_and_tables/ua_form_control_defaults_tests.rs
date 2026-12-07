@@ -167,7 +167,7 @@ fn a_raw_text_input_carries_chromes_box_and_font() {
         let s = style(&doc, id);
         let what = format!(
             "input {:?}",
-            doc.tree.get(id.0).unwrap().attributes.get("type")
+            doc.tree.get(id.0).unwrap().attributes().get("type")
         );
         assert_eq!(padding(s), (1.0, 2.0, 1.0, 2.0), "{what}: padding");
         assert_eq!(border(s), (2.0, 2.0, 2.0, 2.0), "{what}: border width");
@@ -280,14 +280,14 @@ fn non_text_input_types_get_their_own_box() {
     doc.resolve_layout(VW, VH);
     for id in bare {
         let s = style(&doc, id);
-        let what = format!("{:?}", doc.tree.get(id.0).unwrap().attributes.get("type"));
+        let what = format!("{:?}", doc.tree.get(id.0).unwrap().attributes().get("type"));
         assert_eq!(padding(s), (0.0, 0.0, 0.0, 0.0), "{what}: padding");
         assert_eq!(border(s), (0.0, 0.0, 0.0, 0.0), "{what}: border");
         assert!(close(s.font_size, SMALL_CONTROL), "{what}: font-size");
     }
     for id in dates {
         let s = style(&doc, id);
-        let what = format!("{:?}", doc.tree.get(id.0).unwrap().attributes.get("type"));
+        let what = format!("{:?}", doc.tree.get(id.0).unwrap().attributes().get("type"));
         // Chrome 153: `padding: 0px 0px 0px 1px` -- the inline start only.
         assert_eq!(padding(s), (0.0, 0.0, 0.0, 1.0), "{what}: padding");
         assert_eq!(border(s), (2.0, 2.0, 2.0, 2.0), "{what}: border");

@@ -246,7 +246,7 @@ impl RinchDocument {
             (Some("input"), "value")
                 if matches!(
                     self.tree.nodes[node]
-                        .attributes
+                        .attributes()
                         .get("type")
                         .map(|t| t.trim().to_ascii_lowercase())
                         .as_deref(),
@@ -950,7 +950,7 @@ impl RinchDocument {
 /// token list and `id` as an atom (what `ElementSnapshot::has_class` /
 /// `id_attr` read), everything else as a string.
 fn snapshot_attrs(node: &crate::node::Node) -> Vec<(AttrIdentifier, AttrValue)> {
-    node.attributes
+    node.attributes()
         .iter()
         .map(|(name, value)| {
             let ln = local_name(name);
@@ -960,10 +960,10 @@ fn snapshot_attrs(node: &crate::node::Node) -> Vec<(AttrIdentifier, AttrValue)> 
                 namespace: no_namespace(),
                 prefix: None,
             };
-            let v = match name.as_str() {
-                "class" => AttrValue::from_serialized_tokenlist(value.clone()),
-                "id" => AttrValue::from_atomic(value.clone()),
-                _ => AttrValue::String(value.clone()),
+            let v = match name {
+                "class" => AttrValue::from_serialized_tokenlist(value.to_owned()),
+                "id" => AttrValue::from_atomic(value.to_owned()),
+                _ => AttrValue::String(value.to_owned()),
             };
             (ident, v)
         })

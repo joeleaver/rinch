@@ -503,7 +503,7 @@ impl RinchApp {
                     while let Some(nid) = cur {
                         let Some(node) = d.tree.get(nid) else { break };
                         if let Some(idx) = node
-                            .attributes
+                            .attributes()
                             .get("data-nsel-opt")
                             .and_then(|s| s.parse::<usize>().ok())
                         {
@@ -591,8 +591,8 @@ impl RinchApp {
             let value_changed = d
                 .tree
                 .get(select_id)
-                .and_then(|n| n.attributes.get("value"))
-                .map_or(initial_value != value, |v| v != &value);
+                .and_then(|n| n.attributes().get("value"))
+                .map_or(initial_value != value, |v| v != value);
             // The resolver reads `value` back, so the closed control repaints with
             // the new label; mark the control dirty so paint re-runs.
             d.set_attribute(NodeId(select_id), "value", &value);

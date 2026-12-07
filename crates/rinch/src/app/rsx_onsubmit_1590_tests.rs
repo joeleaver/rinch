@@ -95,7 +95,7 @@ fn mount(shape: Shape) -> Fixture {
 impl Fixture {
     fn attr(&self, id: u64, name: &str) -> Option<String> {
         let d = self.app.doc.as_ref().unwrap().borrow();
-        d.tree.nodes[id].attributes.get(name).cloned()
+        d.tree.nodes[id].attributes().get(name).map(str::to_owned)
     }
 
     fn key(&mut self, key: KeyCode, text: Option<&str>) {
@@ -282,7 +282,7 @@ fn mount_field(field: Field) -> (RinchApp, u64, Log) {
             .nodes
             .iter()
             .find(|(_, n)| {
-                n.attributes
+                n.attributes()
                     .get("class")
                     .is_some_and(|c| c.split_whitespace().any(|one| one == class))
             })
@@ -334,7 +334,10 @@ fn click_type_enter(field: Field) -> Vec<String> {
     let (mut app, input, log) = mount_field(field);
     let ty = {
         let d = app.doc.as_ref().unwrap().borrow();
-        d.tree.nodes[input].attributes.get("type").cloned()
+        d.tree.nodes[input]
+            .attributes()
+            .get("type")
+            .map(str::to_owned)
     };
     let want_type = match field {
         Field::Password => "password",

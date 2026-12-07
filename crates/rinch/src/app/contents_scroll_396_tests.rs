@@ -45,7 +45,7 @@ fn scroller(app: &RinchApp) -> (u64, bool) {
         d.tree
             .nodes
             .iter()
-            .filter(|(_, n)| n.attributes.get("class").is_some_and(|c| c == class))
+            .filter(|(_, n)| n.attributes().get("class").is_some_and(|c| c == class))
             .map(|(id, _)| id)
             .collect()
     };

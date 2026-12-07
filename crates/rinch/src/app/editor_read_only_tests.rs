@@ -278,8 +278,13 @@ fn preedit_style(app: &RinchApp) -> Option<String> {
     doc.tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.contains_key("data-pm-preedit"))
-        .map(|(_, n)| n.attributes.get("style").cloned().unwrap_or_default())
+        .find(|(_, n)| n.attributes().contains_key("data-pm-preedit"))
+        .map(|(_, n)| {
+            n.attributes()
+                .get("style")
+                .map(str::to_owned)
+                .unwrap_or_default()
+        })
 }
 
 fn preedit_visible(app: &RinchApp) -> bool {

@@ -170,7 +170,7 @@ fn stamping_transition_none_before_removing_500_rows() {
             if stamping {
                 let deep = doc.tree.get(rows[0].0).unwrap().children[0];
                 stamped = doc.tree.nodes[deep]
-                    .attributes
+                    .attributes()
                     .get("style")
                     .is_some_and(|s| s.contains("transition: none"));
             }

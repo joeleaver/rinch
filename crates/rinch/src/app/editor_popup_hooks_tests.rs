@@ -134,7 +134,7 @@ fn painted_caret(app: &RinchApp) -> (f32, f32, f32, f32) {
             d.tree
                 .nodes
                 .get(id)
-                .is_some_and(|n| n.attributes.contains_key("data-pm-caret"))
+                .is_some_and(|n| n.attributes().contains_key("data-pm-caret"))
         })
         .expect("a caret overlay");
     painted_element_box(&d.tree, id)

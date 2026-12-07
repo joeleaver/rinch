@@ -51,7 +51,7 @@ fn node_with_class(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -75,7 +75,7 @@ fn handler_on(app: &RinchApp, class: &str) -> EventHandlerId {
         .tree
         .get(id)
         .expect("the node is in the tree")
-        .attributes
+        .attributes()
         .get("data-rid")
         .expect("the node carries a handler")
         .parse()

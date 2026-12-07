@@ -72,14 +72,14 @@ impl DomFocus for RinchDocument {
         {
             return order(posted);
         }
-        if node.attributes.get("data-focused").map(String::as_str) == Some("true")
+        if node.attributes().get("data-focused") == Some("true")
             && let Some(head) = node
-                .attributes
+                .attributes()
                 .get("data-cursor-pos")
                 .and_then(|v| v.parse::<usize>().ok())
         {
             let anchor = node
-                .attributes
+                .attributes()
                 .get("data-selection-start")
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(head);
@@ -122,7 +122,7 @@ impl DomFocus for RinchDocument {
         if !form_control::has_text_selection(node) {
             return None;
         }
-        let focused = node.attributes.get("data-focused").map(String::as_str) == Some("true");
+        let focused = node.attributes().get("data-focused") == Some("true");
         let affinity = if focused && offset.is_none() {
             form_control::caret_affinity(node)
         } else {

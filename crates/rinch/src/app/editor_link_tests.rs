@@ -410,9 +410,9 @@ fn the_padding_above_and_below_a_link_is_not_on_it() {
             let pm_type = d
                 .tree
                 .get(hit)
-                .and_then(|n| n.attributes.get("data-pm-type"));
+                .and_then(|n| n.attributes().get("data-pm-type"));
             assert!(
-                pm_type.map(String::as_str) == Some("paragraph"),
+                pm_type == Some("paragraph"),
                 "the probe at y={probe} is in the paragraph's padding"
             );
         }

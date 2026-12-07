@@ -482,7 +482,7 @@ fn block_children_of(doc: &RinchDocument, ce_node_id: u64, filter_blocks: bool) 
             doc.tree
                 .nodes
                 .get(id)
-                .is_some_and(|n| n.attributes.contains_key("data-pm-type"))
+                .is_some_and(|n| n.attributes().contains_key("data-pm-type"))
         })
         .collect()
 }

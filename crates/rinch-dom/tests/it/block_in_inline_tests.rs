@@ -767,8 +767,8 @@ fn both_fragments_still_reach_the_split_inline_through_the_element_tree() {
         );
     }
     assert_eq!(
-        doc.tree.get(link.0).unwrap().attributes.get("data-rid"),
-        Some(&"7".to_string()),
+        doc.tree.get(link.0).unwrap().attributes().get("data-rid"),
+        Some("7"),
         "and the attribute is still on the element the walk finds"
     );
 }

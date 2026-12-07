@@ -75,7 +75,7 @@ fn value_attr(app: &RinchApp, id: u64) -> Option<String> {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get("value").cloned())
+        .and_then(|n| n.attributes().get("value").map(str::to_owned))
 }
 
 #[test]

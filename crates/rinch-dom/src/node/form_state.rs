@@ -53,7 +53,7 @@ pub fn node_is_disabled(node: &Node) -> bool {
 ///
 /// [`NodeHandle::write_attribute`]: rinch_core::dom::NodeHandle::write_attribute
 fn html_disabled_attribute_is_set(node: &Node) -> bool {
-    node.attributes.contains_key("disabled")
+    node.attributes().contains_key("disabled")
 }
 
 /// rinch's own `data-disabled`, which **keeps** the `"false"` escape.
@@ -75,9 +75,9 @@ fn html_disabled_attribute_is_set(node: &Node) -> bool {
 /// sampling `""` / `"false"` / `"true"` a reader could revert to
 /// [`rinch_core::dom::attr_is_truthy`] with the whole suite green.
 fn data_disabled_attribute_is_on(node: &Node) -> bool {
-    node.attributes
+    node.attributes()
         .get("data-disabled")
-        .is_some_and(|v| rinch_core::dom::data_attr_is_on(v))
+        .is_some_and(rinch_core::dom::data_attr_is_on)
 }
 
 /// [`node_is_disabled`] for the node itself, **or** an enclosing
@@ -166,7 +166,7 @@ pub fn tag_is_readonly_capable(tag: Option<&str>) -> bool {
 
 /// `:required` (#681): a `required` attribute on a tag that supports one.
 pub fn node_is_required(node: &Node) -> bool {
-    tag_supports_required(node.tag()) && node.attributes.contains_key("required")
+    tag_supports_required(node.tag()) && node.attributes().contains_key("required")
 }
 
 /// `:optional` (#681): the inverse of [`node_is_required`] — a tag that
@@ -174,19 +174,19 @@ pub fn node_is_required(node: &Node) -> bool {
 /// attribute doesn't apply to at all, matching `:required`'s own gate (a
 /// `<div>` is neither required nor optional).
 pub fn node_is_optional(node: &Node) -> bool {
-    tag_supports_required(node.tag()) && !node.attributes.contains_key("required")
+    tag_supports_required(node.tag()) && !node.attributes().contains_key("required")
 }
 
 /// `:read-only` (#681): a `readonly` attribute on a tag that supports one.
 /// See [`tag_is_readonly_capable`] for the scope this deliberately leaves out.
 pub fn node_is_read_only(node: &Node) -> bool {
-    tag_is_readonly_capable(node.tag()) && node.attributes.contains_key("readonly")
+    tag_is_readonly_capable(node.tag()) && node.attributes().contains_key("readonly")
 }
 
 /// `:read-write` (#681): the inverse of [`node_is_read_only`], gated the
 /// same way.
 pub fn node_is_read_write(node: &Node) -> bool {
-    tag_is_readonly_capable(node.tag()) && !node.attributes.contains_key("readonly")
+    tag_is_readonly_capable(node.tag()) && !node.attributes().contains_key("readonly")
 }
 
 /// `:placeholder-shown` (#681): a `placeholder` attribute present and the
@@ -199,13 +199,13 @@ pub fn node_is_read_write(node: &Node) -> bool {
 /// ([`crate::form_control::input_value`], #1554), so a `value` of only line
 /// breaks shows the placeholder, as in Chrome 155.
 pub fn node_is_placeholder_shown(node: &Node) -> bool {
-    if !tag_is_readonly_capable(node.tag()) || !node.attributes.contains_key("placeholder") {
+    if !tag_is_readonly_capable(node.tag()) || !node.attributes().contains_key("placeholder") {
         return false;
     }
     let value = if node.tag() == Some("input") {
         crate::form_control::input_value(node)
     } else {
-        node.attributes.get("value").map(|v| v.as_str().into())
+        node.attributes().get("value").map(Into::into)
     };
     value.is_none_or(|v| v.is_empty())
 }

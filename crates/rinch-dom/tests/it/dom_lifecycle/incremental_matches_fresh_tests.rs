@@ -109,7 +109,7 @@ fn copy_node(src: &RinchDocument, id: u64, dst: &mut RinchDocument) -> Option<No
         NodeKind::Comment(c) => dst.create_comment(c),
         NodeKind::Element(e) => {
             let el = dst.create_element(&e.tag);
-            let mut attrs: Vec<(&String, &String)> = node.attributes.iter().collect();
+            let mut attrs: Vec<(&str, &str)> = node.attributes().iter().collect();
             attrs.sort();
             for (k, v) in attrs {
                 dst.set_attribute(el, k, v);

@@ -91,9 +91,9 @@ fn shown(app: &RinchApp) -> Vec<String> {
     let doc = app.doc.as_ref().unwrap().borrow();
     let mut out = Vec::new();
     for (_, n) in doc.tree.nodes.iter() {
-        if n.parent.is_some() && n.attributes.get("role").map(String::as_str) == Some("none") {
-            if let Some(v) = n.attributes.get("data-value") {
-                out.push(v.clone());
+        if n.parent.is_some() && n.attributes().get("role") == Some("none") {
+            if let Some(v) = n.attributes().get("data-value") {
+                out.push(v.to_owned());
             }
         }
     }

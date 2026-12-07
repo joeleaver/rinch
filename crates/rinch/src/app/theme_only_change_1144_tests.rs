@@ -22,7 +22,11 @@ fn color_of(app: &RinchApp) -> Option<(u8, u8, u8)> {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c == "theme-pin"))
+        .find(|(_, n)| {
+            n.attributes()
+                .get("class")
+                .is_some_and(|c| c == "theme-pin")
+        })
         .unwrap();
     n.computed_style
         .color

@@ -217,7 +217,7 @@ fn an_ordinary_window_is_not_content_sized() {
     assert!(
         d.tree
             .get(body)
-            .and_then(|n| n.attributes.get("style"))
+            .and_then(|n| n.attributes().get("style"))
             .is_none(),
         "rinch writes nothing on an ordinary window's body"
     );

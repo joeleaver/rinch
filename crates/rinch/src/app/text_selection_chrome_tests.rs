@@ -31,9 +31,9 @@ fn ranges(app: &RinchApp, id: &str) -> Option<String> {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(n)?
-        .attributes
+        .attributes()
         .get("data-text-sel-ranges")
-        .cloned()
+        .map(str::to_owned)
 }
 
 #[test]

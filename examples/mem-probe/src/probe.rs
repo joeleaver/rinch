@@ -23,6 +23,14 @@ pub fn main() {
                 scene = Scene::named(&value).unwrap_or_else(|| usage(&format!("no scene {value}")))
             }
             "--period" => period = value.parse().unwrap_or_else(|_| usage("--period takes ms")),
+            "--nodes" => {
+                let rows = value
+                    .parse()
+                    .unwrap_or_else(|_| usage("--nodes takes a row count"));
+                crate::nodes::run(rows);
+                heap::finish();
+                return;
+            }
             other => usage(&format!("unknown argument {other}")),
         }
     }
@@ -97,7 +105,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]\n       mem-probe --nodes ROWS"
     );
     std::process::exit(2);
 }

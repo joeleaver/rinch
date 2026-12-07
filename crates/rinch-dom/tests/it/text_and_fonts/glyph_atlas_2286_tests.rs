@@ -74,7 +74,7 @@ fn by_id(doc: &RinchDocument, id: &str) -> NodeId {
         doc.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").is_some_and(|v| v == id))
+            .find(|(_, n)| n.attributes().get("id").is_some_and(|v| v == id))
             .map(|(i, _)| i)
             .expect("the element"),
     )

@@ -175,7 +175,7 @@ fn input_value(page: &Page) -> String {
     let d = doc.borrow();
     d.tree
         .get(page.input)
-        .and_then(|n| n.attributes.get("value").cloned())
+        .and_then(|n| n.attributes().get("value").map(str::to_owned))
         .unwrap_or_default()
 }
 
@@ -183,8 +183,8 @@ fn caret_shown(app: &RinchApp) -> bool {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes.iter().any(|(_, n)| {
-        n.attributes.contains_key("data-pm-caret")
-            && n.attributes
+        n.attributes().contains_key("data-pm-caret")
+            && n.attributes()
                 .get("style")
                 .is_some_and(|s| s.contains("visibility: visible"))
     })

@@ -231,13 +231,7 @@ impl DomContent for RinchDocument {
         // image's intrinsic size and requests a load the cache has not started
         // (no loader was installed at the first write). It does not retry a
         // failed load — a `Failed` entry stays cached.
-        if name != "src"
-            && self.tree.nodes[node.0]
-                .attributes
-                .get(name)
-                .map(String::as_str)
-                == Some(value)
-        {
+        if name != "src" && self.tree.nodes[node.0].attributes().get(name) == Some(value) {
             return;
         }
         // Past the no-op return, like `set_text_content`'s.
@@ -249,12 +243,12 @@ impl DomContent for RinchDocument {
         // **set** rather than the last one carrying the attribute (#692).
         let selects_this_option = name == "selected"
             && self.tree.nodes[node.0].tag() == Some("option")
-            && !self.tree.nodes[node.0].attributes.contains_key(name);
+            && !self.tree.nodes[node.0].attributes().contains_key(name);
 
-        if name == "data-onmousemove" && !self.tree.nodes[node.0].attributes.contains_key(name) {
+        if name == "data-onmousemove" && !self.tree.nodes[node.0].attributes().contains_key(name) {
             self.tree.counts.mousemove_handlers += 1;
         }
-        if name == "title" && !self.tree.nodes[node.0].attributes.contains_key(name) {
+        if name == "title" && !self.tree.nodes[node.0].attributes().contains_key(name) {
             self.tree.counts.title_sources += 1;
         }
         // A `value` write that changes an unfocused text control's value puts
@@ -263,11 +257,7 @@ impl DomContent for RinchDocument {
         // own selection is the runtime's, synced with each edit.
         let value_before = (name == "value"
             && crate::form_control::has_text_selection(&self.tree.nodes[node.0])
-            && self.tree.nodes[node.0]
-                .attributes
-                .get("data-focused")
-                .map(String::as_str)
-                != Some("true"))
+            && self.tree.nodes[node.0].attributes().get("data-focused") != Some("true"))
         .then(|| {
             crate::form_control::control_value(&self.tree.nodes, node.0)
                 .unwrap_or_default()
@@ -388,7 +378,7 @@ impl DomContent for RinchDocument {
             && self.tree.nodes[node.0].tag() == Some("textarea")
         {
             self.tree.nodes[node.0].value_dirty = true;
-            if !self.tree.nodes[node.0].attributes.contains_key(name) {
+            if !self.tree.nodes[node.0].attributes().contains_key(name) {
                 // What the field shows went from its children to `""`; no
                 // attribute changed, so no selector can see it.
                 self.tree.hit_cache.invalidate();
@@ -396,7 +386,7 @@ impl DomContent for RinchDocument {
                 return;
             }
         }
-        if !self.tree.nodes[node.0].attributes.contains_key(name) {
+        if !self.tree.nodes[node.0].attributes().contains_key(name) {
             return;
         }
         // Past the no-op return, like `set_attribute`'s.
@@ -453,7 +443,7 @@ impl DomContent for RinchDocument {
 
     fn attribute_list(&self, node: NodeId) -> Vec<(String, String)> {
         self.tree.nodes.get(node.0).map_or_else(Vec::new, |n| {
-            n.attributes
+            n.attributes()
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect()
@@ -465,7 +455,7 @@ impl DomContent for RinchDocument {
         // Folded like the write (#688), so `getAttribute("ID")` answers for an
         // element written with `id=` and vice versa, as in a browser.
         let folded = crate::attr_name::fold_attribute_name(n.tag(), name);
-        n.attributes.get(folded.as_ref()).cloned()
+        n.attributes().get(folded.as_ref()).map(str::to_owned)
     }
 
     /// The `value` attribute, as the trait's default answers — except that a
@@ -515,7 +505,7 @@ impl DomContent for RinchDocument {
         let style_str = self.merged_inline_style(node.0, properties);
         // Nothing to do when the merge leaves the inline style as it was (see
         // the identical-write skip in `set_attribute`).
-        if self.tree.nodes[node.0].attributes.get("style") == Some(&style_str) {
+        if self.tree.nodes[node.0].attributes().get("style") == Some(&style_str) {
             return;
         }
         let pdb = parse_inline_style(&style_str);
@@ -530,9 +520,7 @@ impl DomContent for RinchDocument {
             self.note_inset_style_write(node.0);
         }
 
-        self.tree.nodes[node.0]
-            .attributes
-            .insert("style".to_string(), style_str);
+        self.tree.nodes[node.0].write_attribute("style", &style_str);
         self.cache_inline_style(node.0, pdb);
 
         match insets {

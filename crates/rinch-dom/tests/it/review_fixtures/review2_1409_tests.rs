@@ -36,7 +36,7 @@ fn rects(doc: &RinchDocument) -> BTreeMap<String, [f32; 4]> {
     let mut out = BTreeMap::new();
     for id in query_selector(&doc.tree, "[data-m]") {
         let n = doc.tree.get(id).unwrap();
-        let name = n.attributes.get("data-m").unwrap().to_string();
+        let name = n.attributes().get("data-m").unwrap().to_string();
         let (x, y) = rinch_dom::paint::compute_absolute_position(&doc.tree, id, 1.0);
         out.insert(name, [x as f32, y as f32, n.layout.width, n.layout.height]);
     }

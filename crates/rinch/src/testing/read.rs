@@ -27,7 +27,7 @@ pub(super) fn attribute(
     name: &str,
 ) -> Option<String> {
     let d = doc.borrow();
-    d.tree.get(id.0)?.attributes.get(name).cloned()
+    d.tree.get(id.0)?.attributes().get(name).map(str::to_owned)
 }
 
 /// The box `id` is painted in, in logical pixels from its window's

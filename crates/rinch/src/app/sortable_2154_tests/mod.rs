@@ -182,7 +182,7 @@ fn connected(d: &RinchDocument, mut id: u64) -> bool {
 }
 
 fn has_class(n: &rinch_dom::Node, class: &str) -> bool {
-    n.attributes
+    n.attributes()
         .get("class")
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
@@ -195,8 +195,7 @@ fn item(f: &Fixture, key: &str) -> u64 {
         .nodes
         .iter()
         .filter(|(id, n)| {
-            n.attributes.get("data-sortable-key").map(String::as_str) == Some(key)
-                && connected(&d, *id)
+            n.attributes().get("data-sortable-key") == Some(key) && connected(&d, *id)
         })
         .map(|(id, _)| id)
         .collect();
@@ -211,16 +210,15 @@ fn list(f: &Fixture, id: &str) -> u64 {
         .nodes
         .iter()
         .find(|(nid, n)| {
-            n.attributes.contains_key("data-sortable-list")
-                && n.attributes.get("data-sortable-group").map(String::as_str) == Some("cards")
+            n.attributes().contains_key("data-sortable-list")
+                && n.attributes().get("data-sortable-group") == Some("cards")
                 && connected(&d, *nid)
                 && n.children.iter().any(|c| {
                     d.tree.nodes[*c]
-                        .attributes
+                        .attributes()
                         .get("data-sortable-key")
                         .is_some_and(|k| {
-                            (id == "c1" && "abcdz".contains(k.as_str()))
-                                || (id == "c2" && "ef".contains(k.as_str()))
+                            (id == "c1" && "abcdz".contains(k)) || (id == "c2" && "ef".contains(k))
                         })
                 })
         })
@@ -243,9 +241,9 @@ fn classes(f: &Fixture, id: u64) -> String {
     let doc = f.app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes[id]
-        .attributes
+        .attributes()
         .get("class")
-        .cloned()
+        .map(str::to_owned)
         .unwrap_or_default()
 }
 
@@ -265,7 +263,7 @@ fn shift(f: &Fixture, key: &str) -> Option<(f32, f32)> {
     let id = item(f, key);
     let doc = f.app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    let style = d.tree.nodes[id].attributes.get("style")?.clone();
+    let style = d.tree.nodes[id].attributes().get("style")?.to_owned();
     let decls = rinch_core::dom::split_declarations(&style);
     let read = |name: &str| {
         decls
@@ -348,7 +346,11 @@ fn ghost_xy(f: &Fixture) -> (f32, f32) {
     assert_eq!(g.len(), 1, "one ghost");
     let doc = f.app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    let style = d.tree.nodes[g[0]].attributes.get("style").unwrap().clone();
+    let style = d.tree.nodes[g[0]]
+        .attributes()
+        .get("style")
+        .unwrap()
+        .to_owned();
     let decls = rinch_core::dom::split_declarations(&style);
     let read = |name: &str| {
         decls

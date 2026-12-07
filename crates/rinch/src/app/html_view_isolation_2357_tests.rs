@@ -72,7 +72,7 @@ fn node<'a>(app: &'a RinchApp, id: &str) -> std::cell::Ref<'a, rinch_dom::Node> 
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(id))
+            .find(|(_, n)| n.attributes().get("id") == Some(id))
             .map(|(_, n)| n)
             .unwrap_or_else(|| panic!("no node #{id}"))
     })
@@ -151,7 +151,7 @@ fn view(app: &RinchApp) -> std::cell::Ref<'_, rinch_dom::Node> {
             .nodes
             .iter()
             .find(|(_, n)| {
-                n.attributes
+                n.attributes()
                     .get("class")
                     .is_some_and(|c| c.split_whitespace().any(|c| c == "rinch-html-view"))
             })
@@ -297,7 +297,7 @@ fn a_node_moved_out_of_the_view_or_into_it_is_matched_anew() {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("class").map(String::as_str) == Some("rinch-html-body"))
+            .find(|(_, n)| n.attributes().get("class") == Some("rinch-html-body"))
             .map(|(id, _)| id)
             .unwrap()
     };

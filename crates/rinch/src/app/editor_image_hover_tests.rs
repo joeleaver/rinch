@@ -64,7 +64,7 @@ fn images(app: &RinchApp) -> Vec<(u64, String)> {
     ids.sort();
     ids.into_iter()
         .map(|id| {
-            let src = d.tree.nodes[id].attributes.get("src").cloned();
+            let src = d.tree.nodes[id].attributes().get("src").map(str::to_owned);
             (id, src.unwrap_or_default())
         })
         .collect()

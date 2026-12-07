@@ -241,7 +241,7 @@ pub fn resolve_select_model(tree: &NodeTree, select_id: RawNodeId) -> SelectMode
 
     // The select's own `value` attribute wins over selectedness only while it
     // is the freshest of the two (#757) — see `resolve_selected_index`.
-    let select_value = select.attributes.get("value").map(|s| s.as_str());
+    let select_value = select.attributes().get("value");
     let value_is_fresh = tree.interaction.select_value_fresh.contains(&select_id);
 
     let selected_index = resolve_selected_index(&options, select_value, value_is_fresh);
@@ -271,26 +271,30 @@ fn collect_options(tree: &NodeTree, parent_id: RawNodeId, out: &mut Vec<SelectOp
                 // Chrome 155 keeps its spaces (`"  x   y "` is 22px wider than
                 // `"x y"`), not even trimming them.
                 let label = child
-                    .attributes
+                    .attributes()
                     .get("label")
                     .filter(|s| !s.is_empty())
-                    .map(|s| label_attribute_as_drawn(s))
+                    .map(label_attribute_as_drawn)
                     .unwrap_or_else(|| label_text.clone());
                 // HTML: an option's value defaults to its text (`option.text`)
                 // when the `value` attribute is absent.
-                let value = child.attributes.get("value").cloned().unwrap_or(label_text);
+                let value = child
+                    .attributes()
+                    .get("value")
+                    .map(str::to_owned)
+                    .unwrap_or(label_text);
                 out.push(SelectOption {
                     node_id: child_id,
                     value,
                     label,
-                    selected_attr: child.attributes.contains_key("selected"),
+                    selected_attr: child.attributes().contains_key("selected"),
                     // The live state alone. It is seeded from the attribute at
                     // the write (`RinchDocument::set_attribute`), so there is no
                     // fallback to the attribute here and none is reachable:
                     // that write is the only path into the `selected` key,
                     // `set_inner_html` included.
                     selectedness: child.selectedness == Some(true),
-                    disabled: child.attributes.contains_key("disabled"),
+                    disabled: child.attributes().contains_key("disabled"),
                 });
             }
             Some("optgroup") => collect_options(tree, child_id, out),

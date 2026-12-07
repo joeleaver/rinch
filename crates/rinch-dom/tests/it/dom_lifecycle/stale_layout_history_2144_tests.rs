@@ -51,7 +51,10 @@ fn boxes(doc: &RinchDocument) -> Vec<(String, (f32, f32, f32, f32))> {
             let name = format!(
                 "{}#{}",
                 el.tag,
-                node.attributes.get("id").cloned().unwrap_or_default()
+                node.attributes()
+                    .get("id")
+                    .map(str::to_owned)
+                    .unwrap_or_default()
             );
             out.push((name, (l.x, l.y, l.width, l.height)));
         }

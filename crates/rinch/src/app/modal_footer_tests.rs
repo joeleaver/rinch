@@ -110,7 +110,7 @@ fn by_class(app: &RinchApp, class: &str) -> u64 {
     find(
         app,
         |n| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         },
@@ -119,14 +119,18 @@ fn by_class(app: &RinchApp, class: &str) -> u64 {
 }
 
 fn by_id(app: &RinchApp, id: &str) -> u64 {
-    find(app, |n| n.attributes.get("id").is_some_and(|v| v == id), id)
+    find(
+        app,
+        |n| n.attributes().get("id").is_some_and(|v| v == id),
+        id,
+    )
 }
 
 fn has_class(app: &RinchApp, class: &str) -> bool {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes.iter().any(|(_, n)| {
-        n.attributes
+        n.attributes()
             .get("class")
             .is_some_and(|c| c.split_whitespace().any(|one| one == class))
     })

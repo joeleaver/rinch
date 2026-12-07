@@ -84,9 +84,14 @@ fn caret_top(app: &RinchApp) -> Option<String> {
             d.tree
                 .nodes
                 .get(id)
-                .is_some_and(|n| n.attributes.contains_key("data-pm-caret"))
+                .is_some_and(|n| n.attributes().contains_key("data-pm-caret"))
         })
-        .and_then(|id| d.tree.nodes[id].attributes.get("style").cloned())
+        .and_then(|id| {
+            d.tree.nodes[id]
+                .attributes()
+                .get("style")
+                .map(str::to_owned)
+        })
 }
 
 fn user_scrolls_to(app: &mut RinchApp, id: u64, y: f64) {
@@ -300,7 +305,7 @@ fn nested_scrollers_the_outer_one_follows_too() {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.contains_key("data-pm-caret"))
+        .find(|(_, n)| n.attributes().contains_key("data-pm-caret"))
         .map(|(id, _)| id)
         .expect("a caret overlay");
     let painted = rinch_dom::paint::painted_border_box(&d.tree, caret, 1.0);
@@ -460,9 +465,9 @@ fn r846_a_focusing_checkbox_click_does_not_yank_to_the_old_caret() {
             .iter()
             .map(|(id, _)| id)
             .find(|&id| {
-                d.tree.get(id).is_some_and(|n| {
-                    n.attributes.get("data-pm-type").map(String::as_str) == Some("task_item")
-                })
+                d.tree
+                    .get(id)
+                    .is_some_and(|n| n.attributes().get("data-pm-type") == Some("task_item"))
             })
             .expect("a task item");
         let (x, y, _, h) = painted_element_box(&d.tree, item);

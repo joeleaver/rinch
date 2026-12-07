@@ -12347,7 +12347,7 @@ impl RinchDocument {
             let mut nid = Some(root_id);
             let mut found = false;
             while let Some(id) = nid {
-                if nodes[id].attributes.contains_key("contenteditable") {
+                if nodes[id].attributes().contains_key("contenteditable") {
                     found = true;
                     break;
                 }

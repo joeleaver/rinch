@@ -767,7 +767,7 @@ fn span_attr(tree: &NodeTree, id: RawNodeId, name: &str) -> Option<usize> {
     if !matches!(n.tag(), Some("td" | "th")) {
         return None;
     }
-    n.attributes.get(name)?.trim().parse().ok()
+    n.attributes().get(name)?.trim().parse().ok()
 }
 
 /// A cell's or column's contribution to its column: `width`, grown to the
@@ -1123,7 +1123,7 @@ impl RinchDocument {
             let elements: Vec<RawNodeId> = if kids.is_empty() { vec![c] } else { kids };
             for e in elements {
                 let n = self.tree.nodes[e]
-                    .attributes
+                    .attributes()
                     .get("span")
                     .and_then(|v| v.trim().parse().ok())
                     .unwrap_or(1usize)

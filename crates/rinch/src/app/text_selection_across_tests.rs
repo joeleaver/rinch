@@ -28,7 +28,7 @@ pub(super) fn node(app: &RinchApp, id: &str) -> u64 {
     d.tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(id))
+        .find(|(_, n)| n.attributes().get("id") == Some(id))
         .map(|(n, _)| n)
         .unwrap_or_else(|| panic!("no #{id}"))
 }
@@ -59,8 +59,8 @@ pub(super) fn release(app: &mut RinchApp, (x, y): (f32, f32)) {
 pub(super) fn highlighted(app: &RinchApp, id: &str) -> Option<(usize, usize)> {
     let n = node(app, id);
     let d = app.doc.as_ref().unwrap().borrow();
-    let a = &d.tree.get(n)?.attributes;
-    (a.get("data-text-sel").map(String::as_str) == Some("true")).then(|| {
+    let a = &d.tree.get(n)?.attributes();
+    (a.get("data-text-sel") == Some("true")).then(|| {
         let get = |k: &str| a.get(k).and_then(|v| v.parse().ok()).unwrap_or(0);
         (get("data-text-sel-start"), get("data-text-sel-end"))
     })

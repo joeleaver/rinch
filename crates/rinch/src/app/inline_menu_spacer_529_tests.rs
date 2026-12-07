@@ -159,7 +159,7 @@ fn node_of(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -197,9 +197,9 @@ fn inline_style(app: &RinchApp, class: &str) -> String {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes[id]
-        .attributes
+        .attributes()
         .get("style")
-        .cloned()
+        .map(str::to_owned)
         .unwrap_or_default()
 }
 
