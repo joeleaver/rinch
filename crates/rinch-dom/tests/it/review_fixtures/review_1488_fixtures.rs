@@ -44,7 +44,7 @@ fn dump(doc: &RinchDocument) -> String {
             let n = doc.tree.get(id).unwrap();
             format!(
                 "{}={:.1}x{:.1}",
-                n.attributes.get("data-m").unwrap(),
+                n.attributes().get("data-m").unwrap(),
                 n.layout.width,
                 n.layout.height
             )

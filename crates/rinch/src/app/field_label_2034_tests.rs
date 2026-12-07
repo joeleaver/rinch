@@ -83,7 +83,7 @@ fn by_class(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .find(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -155,7 +155,7 @@ fn a_press_on_the_select_label_focuses_the_trigger() {
         let d = doc.borrow();
         d.tree
             .get(trigger)
-            .and_then(|n| n.attributes.get("aria-expanded").cloned())
+            .and_then(|n| n.attributes().get("aria-expanded").map(str::to_owned))
     };
     assert_eq!(expanded.as_deref(), Some("false"));
 }

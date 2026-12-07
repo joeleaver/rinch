@@ -43,8 +43,8 @@ fn leaf_box(app: &RinchApp, id: &str) -> (f32, f32, f32, f32) {
 fn leaf_highlight(app: &RinchApp, id: &str) -> Option<(usize, usize)> {
     let t = leaf(app, id);
     let d = app.doc.as_ref().unwrap().borrow();
-    let a = &d.tree.get(t)?.attributes;
-    (a.get("data-text-sel").map(String::as_str) == Some("true")).then(|| {
+    let a = &d.tree.get(t)?.attributes();
+    (a.get("data-text-sel") == Some("true")).then(|| {
         let get = |k: &str| a.get(k).and_then(|v| v.parse().ok()).unwrap_or(0);
         (get("data-text-sel-start"), get("data-text-sel-end"))
     })
@@ -171,7 +171,7 @@ fn generated_content_is_neither_copied_nor_highlighted() {
     let text = &p.text_layout.as_ref().unwrap().text_content;
     assert_eq!(text, "see link\u{2197} after", "the arrow is laid out");
     assert_eq!(
-        p.attributes.get("data-text-sel-ranges").map(String::as_str),
+        p.attributes().get("data-text-sel-ranges"),
         Some("0-8,11-17"),
         "the arrow (bytes 8..11) is cut out of the highlight"
     );

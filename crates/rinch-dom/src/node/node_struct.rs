@@ -1,7 +1,6 @@
 //! [`Node`], one node of the DOM tree, with every field it carries.
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
 use atomic_refcell::AtomicRefCell;
@@ -17,8 +16,8 @@ use crate::computed_style::SharedComputedStyle;
 use crate::transition::TransitionSpec;
 
 use super::{
-    DirtyFlags, DisplayMode, InlineLayout, LayoutResult, NodeKind, PaintedState, RawNodeId,
-    SpellingMarks, StyloData,
+    Attributes, DirtyFlags, DisplayMode, InlineLayout, LayoutResult, NodeKind, PaintedState,
+    RawNodeId, SpellingMarks, StyloData,
 };
 
 /// A text control's displayed text: `(caret x, caret y, full width, height,
@@ -37,19 +36,17 @@ pub struct Node {
     pub parent: Option<RawNodeId>,
     /// Child node IDs in order.
     pub children: Vec<RawNodeId>,
-    /// Attributes (name → value).
+    /// Attributes (name → value), interned and compact ([`Attributes`]).
     ///
-    /// Read freely. Two keys must go through the document API rather than this
-    /// map: **`id`**, whose write must use [`Node::write_attribute`] /
-    /// [`Node::erase_attribute`] so that [`Node::id_atom`] stays in step, and
-    /// **`selected`**, whose write must use `RinchDocument::set_attribute` /
-    /// `::remove_attribute` so that [`Node::selectedness`] does (#692) — a
-    /// `selected` inserted here would leave the option's live selectedness
-    /// untouched and the `<select>` would not see it. Other keys may be written
-    /// directly and several sites under `crates/rinch/src/app/` do (`value`,
-    /// `data-preedit`, the `data-text-sel*` trio, …); none of them writes
-    /// either of those two.
-    pub attributes: HashMap<String, String>,
+    /// Read through [`Node::attributes`]. Written only through
+    /// [`Node::write_attribute`] / [`Node::erase_attribute`], which keep
+    /// [`Node::id_atom`] and the text-selection mark in step: the field is
+    /// private to the `node` module and [`Attributes`] has no public
+    /// mutator, so nothing else can write one. **`selected`** is written
+    /// through `RinchDocument::set_attribute` / `::remove_attribute` rather
+    /// than `write_attribute` directly, so that [`Node::selectedness`] stays
+    /// in step too (#692).
+    pub(super) attributes: Attributes,
     /// The `id` attribute, interned (#675).
     ///
     /// Stylo's `SelectorMap` files a rule whose rightmost compound carries an
@@ -76,12 +73,9 @@ pub struct Node {
     /// `each_relevant_element_hash`, and stylo's id-based invalidation.
     ///
     /// **Invariant:** `id_atom == attributes.get("id").map(Atom::from)`.
-    /// [`Node::write_attribute`] and [`Node::erase_attribute`] are the only two
-    /// places that write the `id` key, and they maintain it. That is a fact
-    /// about today's call sites, not something the type system holds —
-    /// `attributes` is `pub` — so [`Node::id_atom`] debug-asserts the invariant
-    /// instead: a direct write of `id` fails loudly in every debug test rather
-    /// than silently un-fixing #675. The assert is compiled out in release.
+    /// [`Node::write_attribute`] and [`Node::erase_attribute`] are the only
+    /// writers of [`Node::attributes`] (the field is private to the `node`
+    /// module), and they maintain it, so the type system holds it.
     pub(super) id_atom: Option<Atom>,
     /// Whether the node carries `data-text-sel="true"`, the read-only text
     /// selection the shell writes on an IFC root. Kept by

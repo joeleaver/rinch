@@ -186,7 +186,7 @@ impl RinchApp {
                         break;
                     }
                     let Some(node) = d.tree.get(nid) else { break };
-                    if node.attributes.contains_key("data-rid") || Self::node_is_nofocus(node) {
+                    if node.attributes().contains_key("data-rid") || Self::node_is_nofocus(node) {
                         preserves = true;
                         break;
                     }
@@ -195,7 +195,8 @@ impl RinchApp {
                 let mut walk = (!preserves).then_some(hit_id);
                 while let Some(nid) = walk {
                     if let Some(node) = d.tree.get(nid) {
-                        if node.attributes.contains_key("data-rid") || Self::node_is_nofocus(node) {
+                        if node.attributes().contains_key("data-rid") || Self::node_is_nofocus(node)
+                        {
                             preserves = true;
                             break;
                         }
@@ -318,7 +319,7 @@ impl RinchApp {
             let mut check = Some(hit_id);
             while let Some(nid) = check {
                 if let Some(node) = d.tree.get(nid) {
-                    if node.attributes.contains_key("data-oninput")
+                    if node.attributes().contains_key("data-oninput")
                         || Self::node_is_text_entry(node)
                     {
                         // A disabled field takes no claim from a press either
@@ -422,22 +423,22 @@ impl RinchApp {
                 };
                 if click_link.is_none()
                     && node.tag() == Some("a")
-                    && let Some(href) = node.attributes.get("href")
+                    && let Some(href) = node.attributes().get("href")
                 {
                     click_link = Some(href.to_string());
                 }
-                if let Some(rid_str) = node.attributes.get("data-rid")
+                if let Some(rid_str) = node.attributes().get("data-rid")
                     && let Ok(handler_id) = rid_str.parse::<usize>()
                     && events::has_click_handler(events::EventHandlerId(handler_id))
                 {
                     let backdrop = node
-                        .attributes
+                        .attributes()
                         .get(events::BACKDROP_ATTRIBUTE)
-                        .is_some_and(|v| rinch_core::dom::data_attr_is_on(v));
+                        .is_some_and(rinch_core::dom::data_attr_is_on);
                     claim = Some(ClickClaim::Rid(node_id, handler_id, backdrop));
                     break;
                 }
-                if node.attributes.contains_key("data-drag-window") {
+                if node.attributes().contains_key("data-drag-window") {
                     claim = Some(ClickClaim::DragWindow);
                     break;
                 }
@@ -570,7 +571,7 @@ impl RinchApp {
                 let still_valid = d
                     .tree
                     .get(node_id)
-                    .and_then(|n| n.attributes.get("data-rid"))
+                    .and_then(|n| n.attributes().get("data-rid"))
                     .and_then(|s| s.parse::<usize>().ok())
                     .is_some_and(|h| {
                         h == handler_id
@@ -735,7 +736,7 @@ impl RinchApp {
     /// for itself. A `tabindex` does not make an element interactive content —
     /// Chrome 156 forwards a press on a `<span tabindex>` inside a label.
     fn is_interactive_content(node: &rinch_dom::Node) -> bool {
-        let has = |attr: &str| node.attributes.contains_key(attr);
+        let has = |attr: &str| node.attributes().contains_key(attr);
         match node.tag() {
             Some("button" | "details" | "embed" | "iframe" | "select" | "textarea") => true,
             Some("a") => has("href"),
@@ -747,7 +748,7 @@ impl RinchApp {
     }
 
     fn input_is_hidden(node: &rinch_dom::Node) -> bool {
-        node.attributes
+        node.attributes()
             .get("type")
             .is_some_and(|t| t.trim().eq_ignore_ascii_case("hidden"))
     }
@@ -768,13 +769,13 @@ impl RinchApp {
     /// label's first labelable descendant in tree order.
     pub(super) fn labeled_control(tree: &rinch_dom::NodeTree, label: u64) -> Option<u64> {
         let node = tree.get(label)?;
-        if let Some(for_id) = node.attributes.get("for") {
+        if let Some(for_id) = node.attributes().get("for") {
             let mut root = label;
             while let Some(parent) = tree.get(root).and_then(|n| n.parent) {
                 root = parent;
             }
             let target = Self::first_in_tree_order(tree, root, &|n| {
-                n.attributes.get("id").is_some_and(|id| id == for_id)
+                n.attributes().get("id").is_some_and(|id| id == for_id)
             })?;
             return tree
                 .get(target)
@@ -850,7 +851,7 @@ impl RinchApp {
             while let Some(nid) = cur {
                 let Some(node) = d.tree.get(nid) else { break };
                 if let Some(handler_id) = node
-                    .attributes
+                    .attributes()
                     .get("data-rid")
                     .and_then(|s| s.parse::<usize>().ok())
                     .filter(|&h| events::has_click_handler(events::EventHandlerId(h)))
@@ -895,7 +896,7 @@ impl RinchApp {
 
         while let Some(node_id) = current {
             if let Some(node) = tree.get(node_id) {
-                if let Some(idx_str) = node.attributes.get("data-block-index")
+                if let Some(idx_str) = node.attributes().get("data-block-index")
                     && let Ok(idx) = idx_str.parse::<usize>()
                 {
                     block_index = idx;
@@ -1147,7 +1148,7 @@ impl RinchApp {
         }
 
         // Password masking: the layout is built over bullet text
-        let is_password = node.attributes.get("type").map(|s| s.as_str()) == Some("password");
+        let is_password = node.attributes().get("type") == Some("password");
         let password_display;
         let display_text = if is_password {
             let total_chars = value.chars().count();
@@ -1209,7 +1210,7 @@ impl RinchApp {
         let mut current = Some(hit_id);
         while let Some(nid) = current {
             if let Some(node) = tree.get(nid) {
-                if let Some(id_str) = node.attributes.get("data-render-surface") {
+                if let Some(id_str) = node.attributes().get("data-render-surface") {
                     if let Ok(surface_id) = id_str.parse::<usize>() {
                         let (local_x, local_y) =
                             Self::surface_local_coords(tree, nid, screen_x, screen_y);

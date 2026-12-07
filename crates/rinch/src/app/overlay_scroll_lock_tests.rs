@@ -988,7 +988,7 @@ fn nodes_with_class(app: &RinchApp, class: &str) -> Vec<u64> {
             continue;
         };
         if node
-            .attributes
+            .attributes()
             .get("class")
             .is_some_and(|c| c.split_whitespace().any(|c| c == class))
         {

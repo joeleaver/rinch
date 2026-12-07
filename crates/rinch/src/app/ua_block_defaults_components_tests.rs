@@ -65,7 +65,7 @@ fn margins(app: &RinchApp, class: &str) -> (f32, f32, f32, f32) {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -103,7 +103,7 @@ fn border_widths(app: &RinchApp, class: &str) -> (f32, f32, f32, f32) {
         .nodes
         .iter()
         .find(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })

@@ -27,7 +27,7 @@ impl RinchApp {
                     event.target = Some(rinch_core::dom::NodeId(id));
                 }
                 if let Some(h) = node
-                    .attributes
+                    .attributes()
                     .get("data-onwheel")
                     .and_then(|v| v.parse::<usize>().ok())
                 {
@@ -737,7 +737,7 @@ impl RinchApp {
                             .tree
                             .nodes
                             .get(node_id)
-                            .and_then(|n| n.attributes.get("data-onscroll"))
+                            .and_then(|n| n.attributes().get("data-onscroll"))
                             .and_then(|s| s.parse::<usize>().ok());
                         if let Some(node) = d.tree.nodes.get_mut(node_id) {
                             match axis {
@@ -1151,7 +1151,7 @@ impl RinchApp {
                                 .tree
                                 .nodes
                                 .get(node_id)
-                                .and_then(|n| n.attributes.get("data-onscroll"))
+                                .and_then(|n| n.attributes().get("data-onscroll"))
                                 .and_then(|s| s.parse::<usize>().ok());
                             if let Some(node) = d.tree.nodes.get_mut(node_id) {
                                 match axis {
@@ -2411,7 +2411,7 @@ impl RinchApp {
             .tree
             .nodes
             .get(id)
-            .and_then(|n| n.attributes.get("data-onscroll"))
+            .and_then(|n| n.attributes().get("data-onscroll"))
             .and_then(|s| s.parse::<usize>().ok());
         let old_y = doc_mut.scroll_top(nid);
         let remainder = doc_mut
@@ -2459,7 +2459,7 @@ impl RinchApp {
             .tree
             .nodes
             .get(id)
-            .and_then(|n| n.attributes.get("data-onscroll"))
+            .and_then(|n| n.attributes().get("data-onscroll"))
             .and_then(|s| s.parse::<usize>().ok());
         let device_scale = doc_mut.tree.device_scale;
         let mut moved = false;
@@ -2973,7 +2973,7 @@ impl RinchApp {
             let handler = |id: u64, attr: &str| {
                 d.tree
                     .get(id)
-                    .and_then(|n| n.attributes.get(attr))
+                    .and_then(|n| n.attributes().get(attr))
                     .and_then(|v| v.parse::<usize>().ok())
                     .filter(|&h| events::has_click_handler(events::EventHandlerId(h)))
             };
@@ -3301,7 +3301,7 @@ impl RinchApp {
             if let Some(node) = d.tree.get(nid) {
                 // A stale attribute must not stop the walk — see the note
                 // on the `data-onenter` walk (issue #141).
-                if let Some(val) = node.attributes.get("data-oncontextmenu") {
+                if let Some(val) = node.attributes().get("data-oncontextmenu") {
                     if let Some(id) = val
                         .parse::<usize>()
                         .ok()
@@ -3389,8 +3389,16 @@ impl RinchApp {
                 let (x, y, width, height) = painted_element_box(tree, nid);
                 Some(events::AncestorBounds {
                     tag: n.tag().unwrap_or("").to_string(),
-                    id: n.attributes.get("id").cloned().unwrap_or_default(),
-                    class: n.attributes.get("class").cloned().unwrap_or_default(),
+                    id: n
+                        .attributes()
+                        .get("id")
+                        .map(str::to_owned)
+                        .unwrap_or_default(),
+                    class: n
+                        .attributes()
+                        .get("class")
+                        .map(str::to_owned)
+                        .unwrap_or_default(),
                     x,
                     y,
                     width,
@@ -3408,7 +3416,7 @@ impl RinchApp {
         let mut current = Some(hit_id);
         while let Some(nid) = current {
             if let Some(node) = tree.get(nid) {
-                if node.attributes.get("draggable").map(|v| v.as_str()) == Some("true") {
+                if node.attributes().get("draggable") == Some("true") {
                     return Some(nid);
                 }
                 current = node.parent;
@@ -3425,7 +3433,7 @@ impl RinchApp {
         let mut current = Some(hit_id);
         while let Some(nid) = current {
             if let Some(node) = tree.get(nid) {
-                if node.attributes.contains_key("data-ondrop") {
+                if node.attributes().contains_key("data-ondrop") {
                     return Some(nid);
                 }
                 current = node.parent;
@@ -3454,7 +3462,7 @@ impl RinchApp {
                 if let Some(node) = d.tree.get(nid) {
                     // A stale attribute must not stop the walk — see the note
                     // on the `data-onenter` walk (issue #141).
-                    if let Some(val) = node.attributes.get(attr) {
+                    if let Some(val) = node.attributes().get(attr) {
                         if let Some(id) = val
                             .parse::<usize>()
                             .ok()
@@ -3506,7 +3514,7 @@ impl RinchApp {
                     // A stale attribute must not stop the walk — see the note
                     // on the `data-onenter` walk (issue #141).
                     if let Some(id) = node
-                        .attributes
+                        .attributes()
                         .get(attr)
                         .and_then(|v| v.parse::<usize>().ok())
                         .filter(|&id| events::has_click_handler(events::EventHandlerId(id)))
@@ -3690,7 +3698,7 @@ impl RinchApp {
                 if let Some(node) = d.tree.get(nid) {
                     // A stale attribute must not stop the walk — see the note
                     // on the `data-onenter` walk (issue #141).
-                    if let Some(val) = node.attributes.get(attr) {
+                    if let Some(val) = node.attributes().get(attr) {
                         if let Some(id) = val
                             .parse::<usize>()
                             .ok()
@@ -3737,8 +3745,8 @@ impl RinchApp {
         let mut current = Some(hit_id);
         while let Some(nid) = current {
             if let Some(node) = tree.get(nid) {
-                if node.attributes.contains_key("data-onfiledrop")
-                    || node.attributes.contains_key("data-ondropfiles")
+                if node.attributes().contains_key("data-onfiledrop")
+                    || node.attributes().contains_key("data-ondropfiles")
                 {
                     return Some(nid);
                 }
@@ -3777,7 +3785,7 @@ impl RinchApp {
         // carrying a live one.
         let live =
             |node: &rinch_dom::node::Node, attr: &str, has: fn(events::EventHandlerId) -> bool| {
-                node.attributes
+                node.attributes()
                     .get(attr)
                     .and_then(|v| v.parse::<usize>().ok())
                     .filter(|&id| has(events::EventHandlerId(id)))
@@ -4014,7 +4022,7 @@ impl RinchApp {
             let d = doc.borrow();
             std::iter::successors(Some(node_id), |&id| d.tree.get(id).and_then(|n| n.parent))
                 .filter_map(|id| d.tree.get(id))
-                .find_map(|n| n.attributes.get("data-drag-ghost"))
+                .find_map(|n| n.attributes().get("data-drag-ghost"))
                 .is_some_and(|v| v.eq_ignore_ascii_case("false"))
         });
         if no_ghost {
@@ -4891,16 +4899,19 @@ impl RinchApp {
         let Some(node) = d.tree.nodes.get_mut(node_id) else {
             return false;
         };
-        let want = self.focused_input_preedit.as_ref().map(|(text, _)| text);
-        if node.attributes.get("data-preedit") == want {
+        let want = self
+            .focused_input_preedit
+            .as_ref()
+            .map(|(text, _)| text.as_str());
+        if node.attributes().get("data-preedit") == want {
             return false;
         }
         match want {
             Some(text) => {
-                node.attributes.insert("data-preedit".into(), text.clone());
+                node.write_attribute("data-preedit", text);
             }
             None => {
-                node.attributes.remove("data-preedit");
+                node.erase_attribute("data-preedit");
             }
         }
         // The composition is painted inline from `data-preedit`: name the
@@ -5570,7 +5581,7 @@ impl RinchApp {
             if textblock.is_none() && Self::is_editor_textblock(&d.tree, id) {
                 textblock = Some(id);
             }
-            if node.attributes.get("data-pm-editor").map(String::as_str) == Some("true") {
+            if node.attributes().get("data-pm-editor") == Some("true") {
                 container = Some(id);
                 break;
             }
@@ -5661,12 +5672,10 @@ impl RinchApp {
             let Some(node) = d.tree.get(id) else {
                 return false;
             };
-            if task_item.is_none()
-                && node.attributes.get("data-pm-type").map(String::as_str) == Some("task_item")
-            {
+            if task_item.is_none() && node.attributes().get("data-pm-type") == Some("task_item") {
                 task_item = Some(id);
             }
-            if node.attributes.get("data-pm-editor").map(String::as_str) == Some("true") {
+            if node.attributes().get("data-pm-editor") == Some("true") {
                 break;
             }
             cur = node.parent;
@@ -5683,7 +5692,7 @@ impl RinchApp {
         let content = item_node.children.iter().copied().find(|&c| {
             d.tree
                 .get(c)
-                .is_some_and(|n| n.attributes.contains_key("data-pm-type"))
+                .is_some_and(|n| n.attributes().contains_key("data-pm-type"))
         });
         let Some(content) = content else {
             return false;
@@ -5706,14 +5715,11 @@ impl RinchApp {
         let Some(node) = tree.get(id) else {
             return false;
         };
-        let Some(pm_type) = node.attributes.get("data-pm-type") else {
+        let Some(pm_type) = node.attributes().get("data-pm-type") else {
             return false; // text node or mark wrapper (`data-pm-mark`)
         };
         // The editor root and void leaves are never text-cursor targets.
-        if matches!(
-            pm_type.as_str(),
-            "doc" | "image" | "horizontal_rule" | "hard_break"
-        ) {
+        if matches!(pm_type, "doc" | "image" | "horizontal_rule" | "hard_break") {
             return false;
         }
         // Containers hold schema-node element children; a textblock's children are
@@ -5722,9 +5728,9 @@ impl RinchApp {
         // must not make its paragraph read as a container (#1099).
         !node.children.iter().any(|&c| {
             tree.get(c).is_some_and(|n| {
-                n.attributes
+                n.attributes()
                     .get("data-pm-type")
-                    .is_some_and(|t| !matches!(t.as_str(), "hard_break" | "image"))
+                    .is_some_and(|t| !matches!(t, "hard_break" | "image"))
             })
         })
     }
@@ -6081,7 +6087,7 @@ impl RinchApp {
         let mut cur = Some(hit);
         while let Some(id) = cur {
             let node = d.tree.get(id)?;
-            if node.attributes.get("data-pm-editor").map(String::as_str) == Some("true") {
+            if node.attributes().get("data-pm-editor") == Some("true") {
                 return Some(id);
             }
             cur = node.parent;
@@ -6108,10 +6114,10 @@ impl RinchApp {
         let mut cur = Some(hit);
         while let Some(id) = cur {
             let node = d.tree.get(id)?;
-            if leaf.is_none() && node.attributes.contains_key("data-pm-type") {
+            if leaf.is_none() && node.attributes().contains_key("data-pm-type") {
                 leaf = Some(id);
             }
-            if node.attributes.get("data-pm-editor").map(String::as_str) == Some("true") {
+            if node.attributes().get("data-pm-editor") == Some("true") {
                 return leaf; // inside an editor — return the leaf if we passed one
             }
             cur = node.parent;
@@ -6134,10 +6140,10 @@ impl RinchApp {
         let mut cur = tree.get(node)?.parent;
         while let Some(id) = cur {
             let n = tree.get(id)?;
-            if n.attributes.get("data-pm-editor").map(String::as_str) == Some("true") {
+            if n.attributes().get("data-pm-editor") == Some("true") {
                 return host.map(|h| (id, h));
             }
-            if host.is_none() && n.attributes.contains_key(crate::editor::NODE_VIEW_ATTR) {
+            if host.is_none() && n.attributes().contains_key(crate::editor::NODE_VIEW_ATTR) {
                 host = Some(id);
             }
             cur = n.parent;
@@ -6174,7 +6180,7 @@ impl RinchApp {
                 if textblock.is_none() && Self::is_editor_textblock(&d.tree, id) {
                     textblock = Some(id);
                 }
-                if node.attributes.get("data-pm-editor").map(String::as_str) == Some("true") {
+                if node.attributes().get("data-pm-editor") == Some("true") {
                     container = Some(id);
                     break;
                 }
@@ -6308,12 +6314,10 @@ impl RinchApp {
             let container = loop {
                 let id = cur?;
                 let node = d.tree.get(id)?;
-                if image.is_none()
-                    && node.attributes.get("data-pm-type").map(String::as_str) == Some("image")
-                {
+                if image.is_none() && node.attributes().get("data-pm-type") == Some("image") {
                     image = Some(id);
                 }
-                if node.attributes.get("data-pm-editor").map(String::as_str) == Some("true") {
+                if node.attributes().get("data-pm-editor") == Some("true") {
                     break id;
                 }
                 cur = node.parent;

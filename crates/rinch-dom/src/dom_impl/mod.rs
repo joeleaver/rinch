@@ -1907,7 +1907,7 @@ impl RinchDocument {
         );
         let stale = has_natural
             && node
-                .attributes
+                .attributes()
                 .get("src")
                 .is_none_or(|s| self.tree.image_cache.get(s).is_none());
         // Whether its Taffy style should drop its size (an alt placeholder
@@ -2195,7 +2195,7 @@ impl RinchDocument {
             .filter(|&id| {
                 self.tree.nodes.get(id).is_some_and(|n| {
                     n.tag() == Some("img")
-                        && n.attributes
+                        && n.attributes()
                             .get("src")
                             .is_some_and(|s| s.is_empty() || self.tree.image_cache.shows_failure(s))
                 })
@@ -2258,8 +2258,7 @@ impl RinchDocument {
                 .nodes
                 .iter()
                 .filter(|(_, node)| {
-                    node.tag() == Some("img")
-                        && node.attributes.get("src").map(|s| s.as_str()) == Some(src.as_str())
+                    node.tag() == Some("img") && node.attributes().get("src") == Some(src.as_str())
                 })
                 .map(|(id, _)| id)
                 .collect();
@@ -2306,9 +2305,7 @@ impl RinchDocument {
                 .nodes
                 .iter()
                 .filter_map(|(id, node)| {
-                    if node.tag() == Some("img")
-                        && node.attributes.get("src").map(|s| s.as_str()) == Some(src)
-                    {
+                    if node.tag() == Some("img") && node.attributes().get("src") == Some(src) {
                         Some(id)
                     } else {
                         None

@@ -34,9 +34,9 @@ fn caret_hidden(ctx: &RinchContext) -> Option<bool> {
         .into_iter()
         .next()?;
     let style = doc.tree.nodes[id.0]
-        .attributes
+        .attributes()
         .get("style")
-        .cloned()
+        .map(str::to_owned)
         .unwrap_or_default();
     Some(style.contains("visibility: hidden"))
 }

@@ -471,9 +471,9 @@ fn closing_removes_the_attribute_rather_than_writing_false() {
         d.tree
             .get(ids.root)
             .unwrap()
-            .attributes
+            .attributes()
             .get("data-trap-focus")
-            .cloned()
+            .map(str::to_owned)
     };
 
     assert_eq!(

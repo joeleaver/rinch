@@ -105,7 +105,7 @@ fn value(app: &RinchApp, id: u64) -> String {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get("value").cloned())
+        .and_then(|n| n.attributes().get("value").map(str::to_owned))
         .unwrap_or_default()
 }
 

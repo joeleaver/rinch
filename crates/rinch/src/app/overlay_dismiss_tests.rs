@@ -119,7 +119,7 @@ fn find_by_class(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .find(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })

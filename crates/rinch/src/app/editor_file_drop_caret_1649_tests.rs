@@ -79,7 +79,7 @@ impl Page {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.contains_key(attr))
+            .find(|(_, n)| n.attributes().contains_key(attr))
             .map(|(id, _)| id)
     }
 
@@ -588,7 +588,7 @@ fn visible_drop_carets(app: &RinchApp) -> usize {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes.contains_key("data-pm-drop-caret")
+            n.attributes().contains_key("data-pm-drop-caret")
                 && n.computed_style.visibility
                     == rinch_dom::computed_style::VisibilityValue::Visible
         })

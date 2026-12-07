@@ -2863,7 +2863,7 @@ fn paint_img(
         // same clip. The insets are the resolved ones, so a percentage
         // padding counts.
         let decoded = node
-            .attributes
+            .attributes()
             .get("src")
             .and_then(|src| tree.image_cache.get(src));
         let owes_placeholder = decoded.is_none()
@@ -2940,7 +2940,7 @@ fn paint_surface_frame(
     node_transform: Affine,
 ) {
     let Some(surface_id) = node
-        .attributes
+        .attributes()
         .get("data-render-surface")
         .and_then(|id| id.parse::<usize>().ok())
     else {
@@ -3039,7 +3039,7 @@ fn paint_host_texture(
     radii: BorderRadii,
     node_transform: Affine,
 ) {
-    let Some(name) = node.attributes.get("data-host-texture") else {
+    let Some(name) = node.attributes().get("data-host-texture") else {
         return;
     };
     let Some(image) =
@@ -4056,7 +4056,7 @@ fn offer_base_split(
     node_transform: Affine,
 ) -> bool {
     let named = node
-        .attributes
+        .attributes()
         .get("data-viewport")
         .and_then(|name| BASE_VIEWPORTS.with(|v| v.borrow().as_ref()?.get(name).copied()));
     let Some(base) = named.or_else(|| {
@@ -4125,7 +4125,7 @@ fn paint_viewport_frame(
         // rejected outright.
         let Some((pixels, bytes)) = guard
             .as_ref()
-            .and_then(|map| map.get(node.attributes.get("data-viewport")?))
+            .and_then(|map| map.get(node.attributes().get("data-viewport")?))
             .and_then(|pixels| Some((pixels, viewport_frame_bytes(pixels)?)))
         else {
             return;
@@ -4189,11 +4189,11 @@ pub fn take_viewport_warnings() -> Vec<String> {
 #[cfg(debug_assertions)]
 fn describe_element(node: &Node) -> String {
     let mut s = node.tag().unwrap_or("node").to_string();
-    if let Some(id) = node.attributes.get("id") {
+    if let Some(id) = node.attributes().get("id") {
         s.push('#');
         s.push_str(id);
     }
-    if let Some(class) = node.attributes.get("class") {
+    if let Some(class) = node.attributes().get("class") {
         for c in class.split_whitespace() {
             s.push('.');
             s.push_str(c);
@@ -4261,11 +4261,7 @@ fn warn_where_the_viewport_cannot_be_the_base(
     node_transform: Affine,
     composited: bool,
 ) {
-    let name = node
-        .attributes
-        .get("data-viewport")
-        .map(String::as_str)
-        .unwrap_or_default();
+    let name = node.attributes().get("data-viewport").unwrap_or_default();
     let seen = |kind: &'static str| {
         VIEWPORT_WARNINGS.with(|w| w.borrow().warned.contains(&(name.to_string(), kind)))
     };
@@ -4369,7 +4365,7 @@ fn viewport_punches(node: &Node, viewport_name: &str) -> bool {
 /// is, its own `background` included. The shell asks the same question before
 /// it hands the GPU compositor a layer.
 pub fn viewport_ready(node: &Node) -> bool {
-    node.attributes
+    node.attributes()
         .get("data-viewport-ready")
         .is_none_or(|v| v == "true")
 }
@@ -6532,7 +6528,7 @@ fn paint_node_unmasked(
         // the compositor.
         NodeKind::Element(_)
             if viewport_ready(node)
-                && node.attributes.get("data-viewport").is_some_and(|name| {
+                && node.attributes().get("data-viewport").is_some_and(|name| {
                     has_viewport_pixels(name) && !viewport_punches(node, name)
                 }) =>
         {
@@ -6582,7 +6578,7 @@ fn paint_node_unmasked(
                     AlphaColor::<Srgb>::BLACK,
                     &backdrop,
                 );
-                let viewport_name = node.attributes.get("data-viewport").map(String::as_str);
+                let viewport_name = node.attributes().get("data-viewport");
                 // On the GPU window a video frame is offered to the split-layer
                 // path first (#1865): taken, it is composited, not drawn here;
                 // its black backdrop above stays in the scene beneath it.
@@ -6846,7 +6842,7 @@ fn paint_node_unmasked(
             // `Drawer`) is its own visual, and clears nothing (#854's paint
             // half; the old hole was cut regardless).
             let clears_for_viewport = node
-                .attributes
+                .attributes()
                 .get("data-viewport")
                 .is_some_and(|name| viewport_punches(node, name));
 
@@ -6965,11 +6961,7 @@ fn paint_node_unmasked(
                         scale,
                         rect,
                         node_transform,
-                        !has_viewport_pixels(
-                            node.attributes
-                                .get("data-viewport")
-                                .map_or("", String::as_str),
-                        ),
+                        !has_viewport_pixels(node.attributes().get("data-viewport").unwrap_or("")),
                     );
                     // The software window's frame (#361), drawn over the
                     // erase in the border box, as the GPU window's layer is
@@ -6999,7 +6991,7 @@ fn paint_node_unmasked(
                 // A `RenderSurface`'s frame is its content, as an `<img>`'s
                 // picture is (#1768): in the content box, over the background
                 // and inside the border, rounded by the inner radius.
-                if node.attributes.contains_key("data-render-surface") {
+                if node.attributes().contains_key("data-render-surface") {
                     // The box's ink, where the window draws it: what the paint
                     // cull tests, so a split's runtime damages the surface's
                     // region before any frame paints it (#1899 review).
@@ -7019,7 +7011,7 @@ fn paint_node_unmasked(
                 // A host-owned GPU texture (#2082) is the element's content
                 // the same way, sized by the element's own box.
                 if HOST_TEXTURES_ON.with(Cell::get)
-                    && node.attributes.contains_key("data-host-texture")
+                    && node.attributes().contains_key("data-host-texture")
                 {
                     paint_host_texture(
                         painter,

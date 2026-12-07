@@ -94,6 +94,6 @@ fn links_carry_their_address_as_a_tooltip() {
         .nodes
         .iter()
         .find(|(_, n)| n.tag() == Some("a"))
-        .and_then(|(_, n)| n.attributes.get("title").cloned());
+        .and_then(|(_, n)| n.attributes().get("title").map(str::to_owned));
     assert_eq!(title.as_deref(), Some("https://shop.example/sale"));
 }

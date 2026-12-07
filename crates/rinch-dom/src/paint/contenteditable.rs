@@ -66,7 +66,7 @@ pub(crate) fn read_only_selection(node: &Node) -> Vec<(usize, usize)> {
         (None, None) => return Vec::new(),
     };
     let num = |s: &str| s.trim().parse::<usize>().ok().map(|v| v.min(len));
-    if let Some(ranges) = node.attributes.get("data-text-sel-ranges") {
+    if let Some(ranges) = node.attributes().get("data-text-sel-ranges") {
         return ranges
             .split(',')
             .filter_map(|r| {
@@ -76,7 +76,7 @@ pub(crate) fn read_only_selection(node: &Node) -> Vec<(usize, usize)> {
             .filter(|(a, b)| a < b)
             .collect();
     }
-    let at = |k: &str| node.attributes.get(k).and_then(|s| num(s)).unwrap_or(0);
+    let at = |k: &str| node.attributes().get(k).and_then(num).unwrap_or(0);
     let (a, b) = (at("data-text-sel-start"), at("data-text-sel-end"));
     if a == b {
         Vec::new()
@@ -202,7 +202,7 @@ pub(super) fn get_style_property(node: &Node, property: &str) -> Option<String> 
     let source = if !node.computed_style_str.is_empty() {
         &node.computed_style_str
     } else {
-        node.attributes.get("style")?
+        node.attributes().get("style")?
     };
     let property = rinch_core::dom::normalize_property_name(property);
     rinch_core::dom::split_declarations(source)
@@ -236,35 +236,31 @@ pub(super) fn paint_input_value(
 ) {
     // `value` is `form_control::control_value`: the `value` attribute, else a
     // textarea's text children (#1159), which nothing else draws.
-    let placeholder = node
-        .attributes
-        .get("placeholder")
-        .map(|s| s.as_str())
-        .unwrap_or("");
+    let placeholder = node.attributes().get("placeholder").unwrap_or("");
 
     // Check if this input is focused
     let is_focused = node
-        .attributes
+        .attributes()
         .get("data-focused")
         .map(|s| s == "true")
         .unwrap_or(false);
     let cursor_pos = node
-        .attributes
+        .attributes()
         .get("data-cursor-pos")
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(0);
     let selection_start = node
-        .attributes
+        .attributes()
         .get("data-selection-start")
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(cursor_pos);
     let cursor_visible = node
-        .attributes
+        .attributes()
         .get("data-cursor-visible")
         .map(|s| s == "true")
         .unwrap_or(true);
 
-    let is_password = node.attributes.get("type").map(|s| s.as_str()) == Some("password");
+    let is_password = node.attributes().get("type") == Some("password");
 
     // IME composition (preedit): the in-progress composition string lives only in
     // `data-preedit` (written by the runtime during composition) — never in the
@@ -272,11 +268,7 @@ pub(super) fn paint_input_value(
     // inline, underline that run, and put the caret at its end. Composition takes
     // precedence over the placeholder (composing into an empty field shows the
     // composition, not the placeholder).
-    let preedit = node
-        .attributes
-        .get("data-preedit")
-        .map(|s| s.as_str())
-        .unwrap_or("");
+    let preedit = node.attributes().get("data-preedit").unwrap_or("");
     let composing = is_focused && !preedit.is_empty() && !is_password;
     let composed_text;
     let (text, is_placeholder, cursor_pos, selection_start, preedit_range) = if composing {
@@ -633,24 +625,21 @@ impl crate::RinchDocument {
             match (ranges.first(), ranges.last()) {
                 (Some(&(start, _)), Some(&(_, end))) => {
                     n.write_attribute("data-text-sel", "true");
-                    n.attributes
-                        .insert("data-text-sel-start".to_string(), start.to_string());
-                    n.attributes
-                        .insert("data-text-sel-end".to_string(), end.to_string());
+                    n.write_attribute("data-text-sel-start", &start.to_string());
+                    n.write_attribute("data-text-sel-end", &end.to_string());
                     if ranges.len() > 1 {
                         let list: Vec<String> =
                             ranges.iter().map(|(a, b)| format!("{a}-{b}")).collect();
-                        n.attributes
-                            .insert("data-text-sel-ranges".to_string(), list.join(","));
+                        n.write_attribute("data-text-sel-ranges", &list.join(","));
                     } else {
-                        n.attributes.remove("data-text-sel-ranges");
+                        n.erase_attribute("data-text-sel-ranges");
                     }
                 }
                 _ => {
                     n.erase_attribute("data-text-sel");
-                    n.attributes.remove("data-text-sel-start");
-                    n.attributes.remove("data-text-sel-end");
-                    n.attributes.remove("data-text-sel-ranges");
+                    n.erase_attribute("data-text-sel-start");
+                    n.erase_attribute("data-text-sel-end");
+                    n.erase_attribute("data-text-sel-ranges");
                 }
             }
         }
@@ -688,9 +677,9 @@ mod tests {
     fn get_style_property_does_not_split_inside_a_url() {
         let guard = style::shared_lock::SharedRwLock::new();
         let mut node = Node::element(0, "div", guard);
-        node.attributes.insert(
-            "style".to_string(),
-            "background: url(data:image/png;base64,AAA=) no-repeat; padding: 4px".to_string(),
+        node.write_attribute(
+            "style",
+            "background: url(data:image/png;base64,AAA=) no-repeat; padding: 4px",
         );
 
         assert_eq!(
@@ -712,10 +701,7 @@ mod tests {
     fn get_style_property_matches_a_name_the_way_css_compares_it() {
         let guard = style::shared_lock::SharedRwLock::new();
         let mut node = Node::element(0, "div", guard);
-        node.attributes.insert(
-            "style".to_string(),
-            "USER-SELECT: none; --Foo: 1px; --foo: 2px".to_string(),
-        );
+        node.write_attribute("style", "USER-SELECT: none; --Foo: 1px; --foo: 2px");
 
         assert_eq!(
             get_style_property(&node, "user-select").as_deref(),
@@ -738,10 +724,7 @@ mod tests {
     fn get_style_property_answers_the_last_of_a_duplicate() {
         let guard = style::shared_lock::SharedRwLock::new();
         let mut node = Node::element(0, "div", guard);
-        node.attributes.insert(
-            "style".to_string(),
-            "user-select: none; gap: 4px; user-select: text".to_string(),
-        );
+        node.write_attribute("style", "user-select: none; gap: 4px; user-select: text");
         assert_eq!(
             get_style_property(&node, "user-select").as_deref(),
             Some("text")
@@ -755,8 +738,7 @@ mod tests {
     fn get_style_property_prefers_the_resolved_string() {
         let guard = style::shared_lock::SharedRwLock::new();
         let mut node = Node::element(0, "div", guard);
-        node.attributes
-            .insert("style".to_string(), "color: red".to_string());
+        node.write_attribute("style", "color: red");
         assert_eq!(get_style_property(&node, "color").as_deref(), Some("red"));
 
         node.computed_style_str = "color: blue".to_string();

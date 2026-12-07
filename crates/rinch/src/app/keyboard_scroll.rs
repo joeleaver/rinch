@@ -129,7 +129,7 @@ impl RinchApp {
         let Some(node) = d.tree.get(id) else {
             return false;
         };
-        node.attributes.contains_key("data-rid")
+        node.attributes().contains_key("data-rid")
             || matches!(
                 node.tag().unwrap_or(""),
                 "button" | "input" | "select" | "textarea" | "summary" | "option"

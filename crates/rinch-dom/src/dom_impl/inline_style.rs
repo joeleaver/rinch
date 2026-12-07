@@ -143,9 +143,9 @@ impl RinchDocument {
         properties: &[(&str, &str)],
     ) -> String {
         let mut decls: Vec<(String, String)> = self.tree.nodes[node_id]
-            .attributes
+            .attributes()
             .get("style")
-            .map(|s| split_declarations_keeping_duplicates(s))
+            .map(split_declarations_keeping_duplicates)
             .unwrap_or_default();
         collapse_duplicates_as_cssom(&mut decls);
         for &(property, value) in properties {

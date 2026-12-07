@@ -122,7 +122,7 @@ fn fixture() -> Fixture {
 }
 
 fn has_class(n: &rinch_dom::Node, class: &str) -> bool {
-    n.attributes
+    n.attributes()
         .get("class")
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
@@ -140,9 +140,7 @@ fn find(app: &RinchApp, pred: impl Fn(&rinch_dom::Node) -> bool) -> u64 {
 
 /// The content box (the row) of `value`.
 fn row(app: &RinchApp, value: &str) -> u64 {
-    let li = find(app, |n| {
-        n.attributes.get("data-value").map(String::as_str) == Some(value)
-    });
+    let li = find(app, |n| n.attributes().get("data-value") == Some(value));
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes[li]
@@ -198,9 +196,9 @@ fn cursor_row_classes(f: &Fixture, value: &str) -> String {
     let doc = f.app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes[id]
-        .attributes
+        .attributes()
         .get("class")
-        .cloned()
+        .map(str::to_owned)
         .unwrap_or_default()
 }
 

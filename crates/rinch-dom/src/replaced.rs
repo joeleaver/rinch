@@ -148,7 +148,7 @@ pub(crate) fn normal_aligns_as_start(tree: &NodeTree, node: &Node) -> bool {
     if node.tag() != Some("img") {
         return true;
     }
-    match node.attributes.get("src").map(|s| s.trim_ascii()) {
+    match node.attributes().get("src").map(|s| s.trim_ascii()) {
         Some(src) if !src.is_empty() => !tree.image_cache.shows_failure(src),
         _ => crate::img_placeholder::alt_text(node).is_none(),
     }
@@ -179,7 +179,7 @@ pub fn maps_dimension_attributes(tag: &str) -> bool {
 }
 
 fn dimension_attribute(node: &Node, name: &str) -> Option<rinch_core::dom::HtmlDimension> {
-    rinch_core::dom::parse_html_dimension(node.attributes.get(name)?)
+    rinch_core::dom::parse_html_dimension(node.attributes().get(name)?)
 }
 
 /// The declarations the `width` and `height` attributes of `node` map to, as
@@ -195,7 +195,7 @@ pub(crate) fn dimension_hints_css(node: &Node) -> Option<String> {
         for name in ["width", "height"] {
             // A negative length is invalid as a property, which Stylo
             // drops; it is still a natural size of 0 ([`svg_natural_length`]).
-            if let Some((v, unit)) = node.attributes.get(name).and_then(|v| svg_length(v)) {
+            if let Some((v, unit)) = node.attributes().get(name).and_then(svg_length) {
                 let unit = if unit.is_empty() { "px" } else { unit.as_str() };
                 write!(css, "{name}: {v}{unit};").unwrap();
             }
@@ -314,7 +314,7 @@ pub(crate) fn svg_length(value: &str) -> Option<(f64, String)> {
 /// percentage, a viewport or font-relative unit other than `em`, or no
 /// attribute.
 fn svg_natural_length(node: &Node, name: &str) -> Option<f32> {
-    let (v, unit) = svg_length(node.attributes.get(name)?)?;
+    let (v, unit) = svg_length(node.attributes().get(name)?)?;
     let px = match unit.as_str() {
         "" | "px" => v,
         "in" => v * 96.0,
@@ -341,7 +341,7 @@ fn svg_natural_length(node: &Node, name: &str) -> Option<f32> {
 /// ([`SVG_FILL_WIDTH`]). Measured in Chrome 155: `width=14` alone is 14x150,
 /// `viewBox="0 0 16 8"` alone 400x200 in a 400px block, nothing 300x150.
 fn svg_context(node: &Node) -> NodeContext {
-    let view_box = node.attributes.get("viewBox").and_then(|v| {
+    let view_box = node.attributes().get("viewBox").and_then(|v| {
         let n: Vec<f64> = v
             .split(|c: char| c.is_ascii_whitespace() || c == ',')
             .filter(|s| !s.is_empty())
@@ -483,9 +483,9 @@ pub fn replaced_context(node: &Node) -> Option<NodeContext> {
     // the rules for non-negative integers; a missing or invalid one takes
     // its default (300, 150), independently of the other.
     let dim = |name: &str, default: f32| {
-        node.attributes
+        node.attributes()
             .get(name)
-            .and_then(|v| rinch_core::dom::parse_html_non_negative_integer(v))
+            .and_then(rinch_core::dom::parse_html_non_negative_integer)
             .map_or(default, |v| v as f32)
     };
     let (width, height) = (dim("width", dw), dim("height", dh));

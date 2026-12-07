@@ -368,7 +368,7 @@ impl<'a> Element for RinchNode<'a> {
         local_name: &LocalName,
         operation: &AttrSelectorOperation<&AtomString>,
     ) -> bool {
-        let Some(attr_value) = self.node().attributes.get::<str>(local_name.as_ref()) else {
+        let Some(attr_value) = self.node().attributes().get_by_local_name(&local_name.0) else {
             return false;
         };
         // The selectors crate's own evaluator: the same one Stylo's
@@ -445,7 +445,7 @@ impl<'a> Element for RinchNode<'a> {
             NonTSPseudoClass::Checked => {
                 // Check for checked attribute on input/checkbox
                 self.node()
-                    .attributes
+                    .attributes()
                     .get("checked")
                     .map(|_| true)
                     .unwrap_or(false)
@@ -455,7 +455,8 @@ impl<'a> Element for RinchNode<'a> {
                 self.node()
                     .tag()
                     .map(|tag| {
-                        (tag == "a" || tag == "area") && self.node().attributes.contains_key("href")
+                        (tag == "a" || tag == "area")
+                            && self.node().attributes().contains_key("href")
                     })
                     .unwrap_or(false)
             }
@@ -543,14 +544,9 @@ impl<'a> Element for RinchNode<'a> {
     }
 
     fn has_id(&self, id: &AtomIdent, case_sensitivity: selectors::attr::CaseSensitivity) -> bool {
-        self.node()
-            .attributes
-            .get("id")
-            .map(|id_attr| {
-                let id_atom = Atom::from(id_attr.as_str());
-                style::CaseSensitivityExt::eq_atom(case_sensitivity, &id_atom, &id.0)
-            })
-            .unwrap_or(false)
+        self.node().id_atom().is_some_and(|id_atom| {
+            style::CaseSensitivityExt::eq_atom(case_sensitivity, id_atom, &id.0)
+        })
     }
 
     fn has_class(
@@ -558,7 +554,7 @@ impl<'a> Element for RinchNode<'a> {
         name: &AtomIdent,
         case_sensitivity: selectors::attr::CaseSensitivity,
     ) -> bool {
-        let Some(class_attr) = self.node().attributes.get("class") else {
+        let Some(class_attr) = self.node().attributes().get("class") else {
             return false;
         };
 
@@ -701,7 +697,7 @@ impl<'a> TElement for RinchNode<'a> {
     where
         F: FnMut(&AtomIdent),
     {
-        if let Some(class_attr) = self.node().attributes.get("class") {
+        if let Some(class_attr) = self.node().attributes().get("class") {
             for class in class_attr.split_ascii_whitespace() {
                 let atom = Atom::from(class);
                 callback(AtomIdent::cast(&atom));
@@ -713,11 +709,11 @@ impl<'a> TElement for RinchNode<'a> {
     where
         F: FnMut(&LocalName),
     {
-        for attr_name in self.node().attributes.keys() {
-            // Create a LocalName using the web_atoms LocalName type which uses LocalNameStaticSet
-            let local_atom: web_atoms::LocalName = web_atoms::LocalName::from(attr_name.as_str());
-            let local_name: LocalName = GenericAtomIdent(local_atom);
-            callback(&local_name);
+        // The names are stored interned (`Attributes`), as the atom type
+        // Stylo's `LocalName` wraps: handed out as they are, nothing interned
+        // per call.
+        for name in self.node().attributes().local_names() {
+            callback(GenericAtomIdent::cast(name));
         }
     }
 
@@ -787,7 +783,9 @@ impl<'a> TElement for RinchNode<'a> {
     fn get_attr(&self, attr: &LocalName, _namespace: &Namespace) -> Option<String> {
         let node = self.node();
         node.content_reads_attrs.set(true);
-        node.attributes.get::<str>(attr.as_ref()).cloned()
+        node.attributes()
+            .get_by_local_name(&attr.0)
+            .map(|v| v.to_string())
     }
 
     fn skip_item_display_fixup(&self) -> bool {
@@ -1160,7 +1158,7 @@ pub(crate) fn element_state(node: &Node) -> ElementState {
     if node.is_active {
         state |= ElementState::ACTIVE;
     }
-    if node.attributes.contains_key("checked") {
+    if node.attributes().contains_key("checked") {
         state |= ElementState::CHECKED;
     }
     // #681: fed from the same facts `match_non_ts_pseudo_class` reads, so
@@ -1174,14 +1172,14 @@ pub(crate) fn element_state(node: &Node) -> ElementState {
     // descendant's own attributes moving, which no per-element state bit can
     // express; none of these four has that problem).
     if crate::node::tag_supports_required(node.tag()) {
-        if node.attributes.contains_key("required") {
+        if node.attributes().contains_key("required") {
             state |= ElementState::REQUIRED;
         } else {
             state |= ElementState::OPTIONAL_;
         }
     }
     if crate::node::tag_is_readonly_capable(node.tag()) {
-        if node.attributes.contains_key("readonly") {
+        if node.attributes().contains_key("readonly") {
             state |= ElementState::READONLY;
         } else {
             state |= ElementState::READWRITE;
@@ -1205,11 +1203,11 @@ pub(crate) fn resolve_lang(tree: &NodeTree, id: RawNodeId) -> Option<String> {
     let mut cur = Some(id);
     while let Some(nid) = cur {
         let node = tree.get(nid)?;
-        if let Some(lang) = node.attributes.get("lang") {
+        if let Some(lang) = node.attributes().get("lang") {
             return if lang.is_empty() {
                 None
             } else {
-                Some(lang.clone())
+                Some(lang.to_owned())
             };
         }
         cur = node.parent;

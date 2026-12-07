@@ -124,13 +124,13 @@ pub(crate) fn form_control_content_height(node: &Node) -> Option<f32> {
         // and `"inf"` / `"1e30"` as infinite / NaN, which made every box laid
         // out after the textarea NaN.
         "textarea" => node
-            .attributes
+            .attributes()
             .get("rows")
-            .and_then(|r| rinch_core::dom::parse_html_non_negative_integer(r))
+            .and_then(rinch_core::dom::parse_html_non_negative_integer)
             .filter(|&r| r > 0)
             .map_or(2.0, |r| r as f32),
         "input" => {
-            let sized_otherwise = node.attributes.get("type").is_some_and(|t| {
+            let sized_otherwise = node.attributes().get("type").is_some_and(|t| {
                 matches!(
                     t.trim().to_ascii_lowercase().as_str(),
                     "checkbox" | "radio" | "range" | "color" | "image" | "hidden"
@@ -283,8 +283,8 @@ pub fn control_value(
     if node.tag() == Some("input") {
         return input_value(node);
     }
-    if let Some(v) = node.attributes.get("value") {
-        return Some(std::borrow::Cow::Borrowed(v.as_str()));
+    if let Some(v) = node.attributes().get("value") {
+        return Some(std::borrow::Cow::Borrowed(v));
     }
     if node.tag() != Some("textarea") {
         return None;
@@ -318,8 +318,11 @@ pub fn control_value(
 /// #824).
 pub fn input_value(node: &Node) -> Option<std::borrow::Cow<'_, str>> {
     use std::borrow::Cow;
-    let raw = node.attributes.get("value")?.as_str();
-    let ty = node.attributes.get("type").map(|t| t.to_ascii_lowercase());
+    let raw = node.attributes().get("value")?;
+    let ty = node
+        .attributes()
+        .get("type")
+        .map(|t| t.to_ascii_lowercase());
     let trims = match ty.as_deref() {
         Some("url" | "email") => true,
         None | Some("text" | "search" | "tel" | "password") => false,
@@ -339,7 +342,7 @@ pub fn input_value(node: &Node) -> Option<std::borrow::Cow<'_, str>> {
     if !trims {
         return Some(stripped);
     }
-    if ty.as_deref() == Some("email") && node.attributes.contains_key("multiple") {
+    if ty.as_deref() == Some("email") && node.attributes().contains_key("multiple") {
         let joined = stripped
             .split(',')
             .map(|a| a.trim_matches(is_ascii_ws))
@@ -369,7 +372,7 @@ pub const CARET_AFFINITY_ATTR: &str = "data-cursor-affinity";
 /// [`CARET_AFFINITY_ATTR`]: paint draws the caret with it and the runtime
 /// measures the next vertical move or Home/End from it.
 pub fn caret_affinity(node: &Node) -> rinch_core::dom::CaretAffinity {
-    match node.attributes.get(CARET_AFFINITY_ATTR).map(String::as_str) {
+    match node.attributes().get(CARET_AFFINITY_ATTR) {
         Some("upstream") => rinch_core::dom::CaretAffinity::Upstream,
         _ => rinch_core::dom::CaretAffinity::Downstream,
     }
@@ -379,7 +382,7 @@ pub fn caret_affinity(node: &Node) -> rinch_core::dom::CaretAffinity {
 /// no `value` attribute and never had one removed, so its dirty value flag is
 /// clear (#1186, #1222).
 pub fn is_pristine_textarea(node: &Node) -> bool {
-    node.tag() == Some("textarea") && !node.value_dirty && !node.attributes.contains_key("value")
+    node.tag() == Some("textarea") && !node.value_dirty && !node.attributes().contains_key("value")
 }
 
 /// A `<textarea>`'s child text content: its direct `Text` children,
@@ -484,7 +487,7 @@ fn form_control_content_width_any(
         return form_control_content_width(node, &node.computed_style, metrics, factor);
     }
     let ty = node
-        .attributes
+        .attributes()
         .get("type")
         .map(|t| t.trim().to_ascii_lowercase());
     match ty.as_deref() {
@@ -632,8 +635,8 @@ fn button_label_content_width(
     perf: &crate::perf::PerfCounters,
 ) -> f32 {
     use std::borrow::Cow;
-    let label: Cow<'_, str> = match node.attributes.get("value") {
-        Some(v) => Cow::Borrowed(v.as_str()),
+    let label: Cow<'_, str> = match node.attributes().get("value") {
+        Some(v) => Cow::Borrowed(v),
         None => match ty {
             "submit" => Cow::Borrowed("Submit"),
             "reset" => Cow::Borrowed("Reset"),
@@ -731,9 +734,9 @@ fn label_text_width(
 /// value when that gives more than zero, else 20 — which is what Chrome 153
 /// gives `0`, `-3` and `abc`, while `" 7"` and `"7px"` are 7 and `"3.9"` is 3.
 fn size_attribute(node: &Node, name: &str) -> u32 {
-    node.attributes
+    node.attributes()
         .get(name)
-        .and_then(|v| rinch_core::dom::parse_html_non_negative_integer(v))
+        .and_then(rinch_core::dom::parse_html_non_negative_integer)
         .filter(|&n| n > 0)
         .unwrap_or(20)
 }
@@ -753,7 +756,7 @@ fn size_attribute(node: &Node, name: &str) -> u32 {
 /// that function already answered `None` for them.
 fn input_width_factor(node: &Node) -> Option<u32> {
     let ty = node
-        .attributes
+        .attributes()
         .get("type")
         .map(|t| t.trim().to_ascii_lowercase());
     match ty.as_deref() {
@@ -976,7 +979,10 @@ pub fn has_text_selection(node: &Node) -> bool {
     match node.tag() {
         Some("textarea") => true,
         Some("input") => {
-            let ty = node.attributes.get("type").map(|t| t.to_ascii_lowercase());
+            let ty = node
+                .attributes()
+                .get("type")
+                .map(|t| t.to_ascii_lowercase());
             !matches!(
                 ty.as_deref(),
                 Some(
@@ -1379,7 +1385,7 @@ pub fn refresh_textarea_extent(
 /// Paint's own rule ([`crate::paint`]'s `paint_input_value`), for
 /// [`input_scroll_x`] and a textarea's caret reveal.
 fn displayed_text(node: &Node, value: &str) -> (String, Option<usize>) {
-    let attr = |k: &str| node.attributes.get(k).map(String::as_str);
+    let attr = |k: &str| node.attributes().get(k);
     let focused = attr("data-focused") == Some("true");
     let is_password = attr("type") == Some("password");
     let mut cursor = attr("data-cursor-pos")
@@ -1432,7 +1438,7 @@ fn displayed_metrics(
     let style = &node.computed_style;
     let wrap = wrap_width(node, 1.0);
     let composing = node
-        .attributes
+        .attributes()
         .get("data-preedit")
         .is_some_and(|p| !p.is_empty());
     let affinity = if is_single_line(node) || composing {
@@ -1463,7 +1469,7 @@ fn displayed_metrics(
     }
     // A caret move in the focused field reuses the layout it was shaped into
     // (`FormCaches::input_text_layout`); anything else shapes.
-    let focused = node.attributes.get("data-focused").map(String::as_str) == Some("true");
+    let focused = node.attributes().get("data-focused") == Some("true");
     let mut kept = caches.input_text_layout.borrow_mut();
     if !matches!(&*kept, Some((k, _)) if *k == text_key) {
         tree.perf.bump(crate::perf::Counter::ShapeInputScroll);
@@ -1507,9 +1513,7 @@ pub fn input_displayed_caret_rect(
     node_id: RawNodeId,
 ) -> Option<(f32, f32, f32)> {
     let node = tree.get(node_id)?;
-    if !is_value_control(node)
-        || node.attributes.get("data-focused").map(String::as_str) != Some("true")
-    {
+    if !is_value_control(node) || node.attributes().get("data-focused") != Some("true") {
         return None;
     }
     let scroll = field_scroll(tree, font_cx, layout_cx, node_id);
@@ -1570,7 +1574,7 @@ pub fn input_scroll_x(
     if !is_single_line(node) {
         return 0.0;
     }
-    if node.attributes.get("data-focused").map(String::as_str) != Some("true") {
+    if node.attributes().get("data-focused") != Some("true") {
         node.input_scroll_x.set(f32::NAN);
         return 0.0;
     }
@@ -1646,9 +1650,7 @@ pub fn reveal_caret(
         input_scroll_x(tree, font_cx, layout_cx, node_id);
         return false;
     }
-    if node.tag() != Some("textarea")
-        || node.attributes.get("data-focused").map(String::as_str) != Some("true")
-    {
+    if node.tag() != Some("textarea") || node.attributes().get("data-focused") != Some("true") {
         return false;
     }
     let value = control_value(&tree.nodes, node_id).unwrap_or_default();
@@ -1718,9 +1720,9 @@ pub fn painted_caret_rect(
     }
     let value = control_value(&tree.nodes, node_id).unwrap_or_default();
     let value = value.as_ref();
-    let placeholder = node.attributes.get("placeholder").map(String::as_str);
+    let placeholder = node.attributes().get("placeholder");
     // As paint asks it: case-sensitively.
-    let is_password = node.attributes.get("type").map(String::as_str) == Some("password");
+    let is_password = node.attributes().get("type") == Some("password");
     let mut offset = offset.min(value.len());
     while !value.is_char_boundary(offset) {
         offset -= 1;

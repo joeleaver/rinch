@@ -855,7 +855,7 @@ impl RinchContext {
         let mut current = Some(hit_node_id);
         while let Some(id) = current {
             if let Some(node) = d.tree.get(id) {
-                if node.attributes.contains_key("data-viewport") {
+                if node.attributes().contains_key("data-viewport") {
                     return false;
                 }
                 current = node.parent;

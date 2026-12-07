@@ -93,7 +93,9 @@ fn preedit(app: &mut RinchApp, text: &str) {
 
 fn attr(app: &RinchApp, id: u64, name: &str) -> Option<String> {
     let d = app.doc.as_ref().unwrap().borrow();
-    d.tree.get(id).and_then(|n| n.attributes.get(name).cloned())
+    d.tree
+        .get(id)
+        .and_then(|n| n.attributes().get(name).map(str::to_owned))
 }
 
 /// The composition goes to `data-preedit` and nowhere else: the value is

@@ -65,9 +65,9 @@ pub use computed_style::{ComputedStyle, SharedComputedStyle};
 pub use dom_impl::RinchDocument;
 pub use ifc::{HangStats, TreeCheckVerdict};
 pub use node::{
-    Animations, AtomicInlineCaches, BlockStructure, DirtyFlags, DisplayMode, ElementCounts,
-    ElementData, IfcState, IfcTextRange, InlineFlowRole, InlineLayout, Interaction, Invalidation,
-    LayoutResult, Node, NodeContext, NodeKind, NodeTree, OutOfFlowState, PaintDamage,
+    Animations, AtomicInlineCaches, Attributes, BlockStructure, DirtyFlags, DisplayMode,
+    ElementCounts, ElementData, IfcState, IfcTextRange, InlineFlowRole, InlineLayout, Interaction,
+    Invalidation, LayoutResult, Node, NodeContext, NodeKind, NodeTree, OutOfFlowState, PaintDamage,
     PaintFeatures, PendingImages, ScrollState, SpellingMarks, TextData, TextMeasure,
     first_legend_child, node_is_disabled, node_is_disabled_in_tree, tag_is_disableable,
 };

@@ -58,7 +58,7 @@ fn mount(extra_style: &str, wheel: (f64, f64), onscroll: Option<String>) -> (Rin
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some("scroller"))
+            .find(|(_, n)| n.attributes().get("id") == Some("scroller"))
             .map(|(id, _)| id)
             .unwrap()
     };

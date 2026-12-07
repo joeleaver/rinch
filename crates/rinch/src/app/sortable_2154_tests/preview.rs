@@ -70,7 +70,7 @@ fn a_copy_follows_the_pointer_keeping_the_grab_point() {
             if let Some(t) = n.text_content() {
                 text.push_str(t);
             }
-            for name in n.attributes.keys() {
+            for name in n.attributes().keys() {
                 assert!(
                     !name.starts_with("data-on")
                         && name != "data-sortable-key"
@@ -161,7 +161,7 @@ fn snapshot_leaves_the_runtime_ghost_on() {
         let d = doc.borrow();
         assert!(
             !d.tree.nodes[list(&f, "c1")]
-                .attributes
+                .attributes()
                 .contains_key("data-drag-ghost")
         );
     }

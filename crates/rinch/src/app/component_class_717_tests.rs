@@ -43,7 +43,7 @@ fn class_of(app: &RinchApp, marker: &str) -> String {
         .tree
         .nodes
         .iter()
-        .filter_map(|(_, n)| n.attributes.get("class").cloned())
+        .filter_map(|(_, n)| n.attributes().get("class").map(str::to_owned))
         .collect();
     let mut found: Vec<String> = all
         .iter()

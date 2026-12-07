@@ -127,7 +127,7 @@ enum Mark {
 }
 
 fn mark_of(node: &rinch_dom::Node) -> Option<Mark> {
-    let value = node.attributes.get(INPUT_REGION_ATTRIBUTE)?;
+    let value = node.attributes().get(INPUT_REGION_ATTRIBUTE)?;
     Some(if value.trim().eq_ignore_ascii_case("none") {
         Mark::Out
     } else {
@@ -401,8 +401,8 @@ fn paints_own_box(node: &rinch_dom::Node) -> bool {
     {
         return true;
     }
-    if node.attributes.contains_key("data-render-surface")
-        || node.attributes.contains_key("data-viewport")
+    if node.attributes().contains_key("data-render-surface")
+        || node.attributes().contains_key("data-viewport")
     {
         return true;
     }

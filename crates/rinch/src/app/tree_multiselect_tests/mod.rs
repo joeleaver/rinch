@@ -124,7 +124,7 @@ fn flat(values: &[&str]) -> Vec<TreeNodeData> {
 }
 
 fn has_class(n: &rinch_dom::Node, class: &str) -> bool {
-    n.attributes
+    n.attributes()
         .get("class")
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
@@ -137,9 +137,7 @@ fn row(app: &RinchApp, value: &str) -> u64 {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| {
-            n.attributes.get("data-value").map(String::as_str) == Some(value) && n.parent.is_some()
-        })
+        .find(|(_, n)| n.attributes().get("data-value") == Some(value) && n.parent.is_some())
         .map(|(id, _)| id)
         .expect("the row");
     d.tree.nodes[li]

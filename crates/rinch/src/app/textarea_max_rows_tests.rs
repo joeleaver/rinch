@@ -43,7 +43,7 @@ fn input_height(app: &RinchApp) -> f32 {
         .nodes
         .iter()
         .find(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|w| w == "rinch-textarea__input"))
         })

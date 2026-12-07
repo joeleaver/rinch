@@ -164,8 +164,7 @@ fn item(f: &Fixture, key: &str) -> u64 {
         .nodes
         .iter()
         .filter(|(id, n)| {
-            n.attributes.get("data-sortable-key").map(String::as_str) == Some(key)
-                && connected(&d, *id)
+            n.attributes().get("data-sortable-key") == Some(key) && connected(&d, *id)
         })
         .map(|(id, _)| id)
         .collect();
@@ -181,7 +180,7 @@ fn lists(f: &Fixture) -> Vec<u64> {
         .tree
         .nodes
         .iter()
-        .filter(|(id, n)| n.attributes.contains_key("data-sortable-list") && connected(&d, *id))
+        .filter(|(id, n)| n.attributes().contains_key("data-sortable-list") && connected(&d, *id))
         .map(|(id, _)| id)
         .collect();
     found.sort_by_key(|id| box_in(&d, *id).0 as i64);
@@ -235,11 +234,11 @@ fn slot_traces(f: &Fixture) -> Vec<String> {
         if !connected(&d, id) {
             continue;
         }
-        let class = n.attributes.get("class").map_or("", String::as_str);
+        let class = n.attributes().get("class").unwrap_or("");
         if class.split_whitespace().any(|c| SLOT_CLASSES.contains(&c)) {
             traces.push(format!("{id}: class {class}"));
         }
-        let style = n.attributes.get("style").map_or("", String::as_str);
+        let style = n.attributes().get("style").unwrap_or("");
         if style.contains("--rinch-sortable-slot-") && !style.contains("slot-background") {
             traces.push(format!("{id}: style {style}"));
         }
@@ -257,7 +256,11 @@ fn slot(f: &Fixture) -> (u64, (f32, f32, f32, f32)) {
     let mut drawn = Vec::new();
     for list in lists(f) {
         let n = &d.tree.nodes[list];
-        let class = n.attributes.get("class").cloned().unwrap_or_default();
+        let class = n
+            .attributes()
+            .get("class")
+            .map(str::to_owned)
+            .unwrap_or_default();
         let has = |c: &str| class.split_whitespace().any(|one| one == c);
         let child = if has(SLOT_CLASSES[0]) {
             n.children.first()

@@ -237,8 +237,7 @@ fn only_false_opts_out_not_zero() {
         d.tree
             .get_mut(ids.opted_out_btn)
             .expect("node is live")
-            .attributes
-            .insert("data-nofocus".to_string(), "0".to_string());
+            .write_attribute("data-nofocus", "0");
     }
     focus_editor(&mut app, ids);
 

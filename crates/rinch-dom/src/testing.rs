@@ -90,8 +90,8 @@ fn serialize_node(
     if let Some(text) = text {
         obj["text"] = Value::String(text.to_string());
     }
-    if !node.attributes.is_empty() {
-        obj["attributes"] = json!(node.attributes);
+    if !node.attributes().is_empty() {
+        obj["attributes"] = json!(node.attributes());
     }
     if verbose {
         obj["computed_styles"] = json!(&node.computed_style);
@@ -177,14 +177,16 @@ fn query_walk(tree: &NodeTree, id: RawNodeId, matcher: &Matcher, results: &mut V
             .map(|t| t.to_lowercase() == *tag)
             .unwrap_or(false),
         Matcher::Class(cls) => node
-            .attributes
+            .attributes()
             .get("class")
             .map(|c| c.split_whitespace().any(|w| w == cls))
             .unwrap_or(false),
-        Matcher::AttrExists(attr) => node.attributes.contains_key(attr),
-        Matcher::AttrEquals(attr, val) => {
-            node.attributes.get(attr).map(|v| v == val).unwrap_or(false)
-        }
+        Matcher::AttrExists(attr) => node.attributes().contains_key(attr),
+        Matcher::AttrEquals(attr, val) => node
+            .attributes()
+            .get(attr)
+            .map(|v| v == val)
+            .unwrap_or(false),
     };
 
     if matches {
@@ -244,8 +246,8 @@ pub fn get_node_summary(tree: &NodeTree, id: RawNodeId) -> Option<Value> {
     if let Some(text) = text {
         obj["text"] = Value::String(text.to_string());
     }
-    if !node.attributes.is_empty() {
-        obj["attributes"] = json!(node.attributes);
+    if !node.attributes().is_empty() {
+        obj["attributes"] = json!(node.attributes());
     }
 
     Some(obj)
@@ -268,7 +270,7 @@ pub fn get_node_detail(tree: &NodeTree, id: RawNodeId) -> Option<Value> {
         "type": node_type,
         "layout": layout,
         "absolute": absolute,
-        "attributes": node.attributes,
+        "attributes": node.attributes(),
         "children": node.children,
         "parent": node.parent,
         "text_content": get_text_content(tree, id),

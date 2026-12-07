@@ -104,7 +104,7 @@ fn value(app: &RinchApp, id: u64) -> String {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get("value").cloned())
+        .and_then(|n| n.attributes().get("value").map(str::to_owned))
         .unwrap_or_default()
 }
 
@@ -113,7 +113,7 @@ fn caret(app: &RinchApp, id: u64) -> usize {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get("data-cursor-pos"))
+        .and_then(|n| n.attributes().get("data-cursor-pos"))
         .and_then(|s| s.parse().ok())
         .expect("a focused input carries data-cursor-pos")
 }
@@ -367,7 +367,7 @@ fn a_freed_submit_handler_takes_the_break_instead() {
         let d = app.doc.as_ref().unwrap().borrow();
         d.tree
             .get(id)
-            .and_then(|n| n.attributes.get("data-onsubmit"))
+            .and_then(|n| n.attributes().get("data-onsubmit"))
             .and_then(|s| s.parse::<usize>().ok())
             .expect("the mount wired data-onsubmit")
     };

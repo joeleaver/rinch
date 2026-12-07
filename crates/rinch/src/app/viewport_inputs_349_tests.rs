@@ -366,7 +366,7 @@ mod scene {
         d.tree.damage.paint_dirty_nodes.iter().any(|&id| {
             d.tree
                 .get(id)
-                .is_some_and(|n| n.attributes.contains_key("data-viewport"))
+                .is_some_and(|n| n.attributes().contains_key("data-viewport"))
         })
     }
 

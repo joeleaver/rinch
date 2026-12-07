@@ -137,7 +137,7 @@ fn find_by_class(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .find(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -150,7 +150,7 @@ fn has_class(app: &RinchApp, node_id: u64, class: &str) -> bool {
     let d = doc.borrow();
     d.tree
         .get(node_id)
-        .and_then(|n| n.attributes.get("class"))
+        .and_then(|n| n.attributes().get("class"))
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
 
@@ -703,7 +703,7 @@ impl WithModal {
         while let Some(id) = at {
             let node = d.tree.get(id).expect("a hit node is in the tree");
             if node
-                .attributes
+                .attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
             {

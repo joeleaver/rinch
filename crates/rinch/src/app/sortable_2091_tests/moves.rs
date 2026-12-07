@@ -104,12 +104,11 @@ fn a_card_drops_into_an_empty_column_of_another_lane() {
             .nodes
             .iter()
             .find(|(id, n)| {
-                n.attributes.get("data-sortable-group").map(String::as_str) == Some("cards")
+                n.attributes().get("data-sortable-group") == Some("cards")
                     && connected(&d, *id)
                     && d.tree.nodes[n.parent.unwrap()]
-                        .attributes
+                        .attributes()
                         .get("data-sortable-key")
-                        .map(String::as_str)
                         == Some("c6")
             })
             .map(|(id, _)| id)

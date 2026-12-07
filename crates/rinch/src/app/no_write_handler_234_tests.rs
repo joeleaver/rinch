@@ -20,7 +20,7 @@ fn color_of(app: &RinchApp, class: &str) -> Option<(u8, u8, u8)> {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c == class))
+        .find(|(_, n)| n.attributes().get("class").is_some_and(|c| c == class))
         .unwrap();
     n.computed_style
         .color

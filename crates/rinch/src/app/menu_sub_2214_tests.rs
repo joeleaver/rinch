@@ -186,7 +186,7 @@ fn find(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .find(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -209,7 +209,7 @@ fn flyout(app: &RinchApp, sub_class: &str) -> u64 {
         .iter()
         .find(|&&c| {
             d.tree.nodes[c]
-                .attributes
+                .attributes()
                 .get("class")
                 .is_some_and(|k| k.contains("rinch-dropdown-menu__sub-dropdown"))
         })
@@ -220,7 +220,7 @@ fn is_open(app: &RinchApp, sub_class: &str) -> bool {
     let s = find(app, sub_class);
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree.nodes[s]
-        .attributes
+        .attributes()
         .get("class")
         .is_some_and(|c| c.contains("rinch-dropdown-menu__sub--opened"))
 }
@@ -854,7 +854,7 @@ fn rows_and_panels_carry_menu_roles() {
     let _t = timer_lock();
     let app = two_subs(AT_60_40, defaults);
     let d = app.doc.as_ref().unwrap().borrow();
-    let role = |id: u64| d.tree.nodes[id].attributes.get("role").cloned();
+    let role = |id: u64| d.tree.nodes[id].attributes().get("role").map(str::to_owned);
     assert_eq!(
         role(find(&app, "rinch-dropdown-menu__dropdown")).as_deref(),
         Some("menu")

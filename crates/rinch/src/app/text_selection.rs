@@ -1030,7 +1030,7 @@ impl RinchApp {
             doc.borrow()
                 .tree
                 .get(held.node_id)
-                .and_then(|n| n.attributes.get("data-rid"))
+                .and_then(|n| n.attributes().get("data-rid"))
                 .and_then(|s| s.parse::<usize>().ok())
                 .is_some_and(|h| {
                     h == held.handler_id && events::has_click_handler(events::EventHandlerId(h))

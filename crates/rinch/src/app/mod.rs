@@ -2374,7 +2374,7 @@ impl RinchApp {
             .tree
             .nodes
             .iter()
-            .any(|(_, n)| n.attributes.contains_key("autofocus"));
+            .any(|(_, n)| n.attributes().contains_key("autofocus"));
 
         // The initial layout can clamp a scroll offset a component set during
         // construction (via set_scroll_top) — drain + notify (#144).
@@ -2711,7 +2711,7 @@ impl RinchApp {
                     .tree
                     .nodes
                     .get(node.0)
-                    .and_then(|n| n.attributes.get("data-onscroll"))
+                    .and_then(|n| n.attributes().get("data-onscroll"))
                     .and_then(|s| s.parse::<usize>().ok())
                 {
                     // The clamp is vertical-only (`clamp_scroll_offsets` writes
@@ -2754,7 +2754,7 @@ impl RinchApp {
                     d.tree
                         .nodes
                         .get(node.0)
-                        .and_then(|n| n.attributes.get("data-onerror"))
+                        .and_then(|n| n.attributes().get("data-onerror"))
                         .and_then(|s| s.parse::<usize>().ok())
                 })
                 .collect()
@@ -4827,7 +4827,7 @@ impl RinchApp {
         let d = doc.borrow();
         d.tree.get(node_id).is_some_and(|n| {
             n.tag() == Some("input")
-                && n.attributes
+                && n.attributes()
                     .get("type")
                     .is_some_and(|t| t.eq_ignore_ascii_case("password"))
         })
@@ -4889,7 +4889,7 @@ impl RinchApp {
             let doc = self.doc.as_ref()?;
             let d = doc.borrow();
             d.tree.nodes.iter().find_map(|(id, node)| {
-                node.attributes
+                node.attributes()
                     .get("data-oninput")
                     .and_then(|s| s.parse::<usize>().ok())
                     .filter(|&h| Some(h) == self.focused_input_handler_id)
@@ -5041,7 +5041,7 @@ impl RinchApp {
             let node = d.tree.get(node_id);
             (
                 node.and_then(|n| n.tag()) == Some("textarea"),
-                node.and_then(|n| n.attributes.get("type"))
+                node.and_then(|n| n.attributes().get("type"))
                     .is_some_and(|t| t.eq_ignore_ascii_case("number")),
             )
         };
@@ -5533,34 +5533,26 @@ impl RinchApp {
         // first edit that changes the text writes it.
         let keeps_value = d.tree.nodes.get(node_id).is_some_and(|node| {
             (rinch_dom::form_control::is_pristine_textarea(node)
-                || node.attributes.contains_key("value"))
+                || node.attributes().contains_key("value"))
                 && rinch_dom::form_control::control_value(&d.tree.nodes, node_id).as_deref()
                     == Some(text.as_str())
         });
         if let Some(node) = d.tree.nodes.get_mut(node_id) {
             if !keeps_value {
-                node.attributes.insert("value".to_string(), text);
+                node.write_attribute("value", &text);
             }
-            node.attributes
-                .insert("data-focused".to_string(), "true".to_string());
-            node.attributes.insert(
-                "data-cursor-pos".to_string(),
-                state.selection.head.0.to_string(),
-            );
-            node.attributes.insert(
-                "data-selection-start".to_string(),
-                state.selection.anchor.0.to_string(),
+            node.write_attribute("data-focused", "true");
+            node.write_attribute("data-cursor-pos", &state.selection.head.0.to_string());
+            node.write_attribute(
+                "data-selection-start",
+                &state.selection.anchor.0.to_string(),
             );
             // The caret's side of a soft wrap (#941): written for the move
             // that set it, removed by every other sync.
             if affinity == rinch_core::dom::CaretAffinity::Upstream {
-                node.attributes.insert(
-                    rinch_dom::form_control::CARET_AFFINITY_ATTR.to_string(),
-                    "upstream".to_string(),
-                );
+                node.write_attribute(rinch_dom::form_control::CARET_AFFINITY_ATTR, "upstream");
             } else {
-                node.attributes
-                    .remove(rinch_dom::form_control::CARET_AFFINITY_ATTR);
+                node.erase_attribute(rinch_dom::form_control::CARET_AFFINITY_ATTR);
             }
             node.dirty.insert(rinch_dom::DirtyFlags::PAINT);
             d.tree.damage.paint_dirty_nodes.push(node_id);
@@ -5598,10 +5590,9 @@ impl RinchApp {
         };
         let mut d = doc.borrow_mut();
         if let Some(node) = d.tree.nodes.get_mut(node_id)
-            && !node.attributes.contains_key("value")
+            && !node.attributes().contains_key("value")
         {
-            node.attributes
-                .insert("value".to_string(), state.document.to_text());
+            node.write_attribute("value", &state.document.to_text());
             d.note_field_value_changed(node_id);
         }
     }
@@ -5624,12 +5615,11 @@ impl RinchApp {
             d.tree.interaction.text_selections.insert(node_id, kept);
         }
         if let Some(node) = d.tree.nodes.get_mut(node_id) {
-            node.attributes.remove("data-focused");
-            node.attributes.remove("data-cursor-pos");
-            node.attributes.remove("data-selection-start");
-            node.attributes
-                .remove(rinch_dom::form_control::CARET_AFFINITY_ATTR);
-            node.attributes.remove("data-preedit");
+            node.erase_attribute("data-focused");
+            node.erase_attribute("data-cursor-pos");
+            node.erase_attribute("data-selection-start");
+            node.erase_attribute(rinch_dom::form_control::CARET_AFFINITY_ATTR);
+            node.erase_attribute("data-preedit");
             // A blur scrolls a single-line field back to its start (Chrome
             // 155), and the next focus starts from there (#1721).
             node.input_scroll_x.set(f32::NAN);
@@ -5824,7 +5814,7 @@ impl RinchApp {
     /// while a `<select>` never reaches this predicate at all — it takes
     /// `FocusTarget::Node`, never `focused_input_node_id`.
     pub(crate) fn node_is_readonly(node: &rinch_dom::Node) -> bool {
-        node.attributes.contains_key("readonly")
+        node.attributes().contains_key("readonly")
     }
 
     /// [`Self::node_is_disabled`] for the node itself, **or** an enclosing
@@ -5854,9 +5844,9 @@ impl RinchApp {
     /// it: `" 3"`, `"2.5"` and `"3abc"` are 3, 2 and 3, and a value past `i32`
     /// is not a `tabindex` at all. `i32::from_str` rejected the first three.
     pub(crate) fn node_tabindex(node: &rinch_dom::Node) -> Option<i32> {
-        node.attributes
+        node.attributes()
             .get("tabindex")
-            .and_then(|v| rinch_core::dom::parse_html_integer(v))
+            .and_then(rinch_core::dom::parse_html_integer)
     }
 
     /// The `tabindex` a node **behaves as** — explicit, or implied by its tag
@@ -5894,7 +5884,7 @@ impl RinchApp {
             // A link is focusable because it navigates; one with no href does
             // not, and a browser does not focus it either.
             Some("a") => node
-                .attributes
+                .attributes()
                 .get("href")
                 .is_some_and(|h| !h.trim().is_empty()),
             _ => false,
@@ -5925,7 +5915,7 @@ impl RinchApp {
     /// to the label's `data-rid`, which is the pattern working as designed.
     pub(crate) fn node_takes_text_focus(node: &rinch_dom::Node) -> bool {
         node.tag() != Some("select")
-            && (node.attributes.contains_key("data-oninput") || Self::node_is_text_entry(node))
+            && (node.attributes().contains_key("data-oninput") || Self::node_is_text_entry(node))
     }
 
     /// Whether `node` is a text control by its element alone: a `<textarea>`,
@@ -5937,9 +5927,9 @@ impl RinchApp {
         match node.tag() {
             Some("textarea") => true,
             Some("input") => node
-                .attributes
+                .attributes()
                 .get("type")
-                .is_none_or(|ty| crate::menu::input_type_takes_text(ty)),
+                .is_none_or(crate::menu::input_type_takes_text),
             _ => false,
         }
     }
@@ -5950,7 +5940,7 @@ impl RinchApp {
     /// issue #2585), and `None` when the node is no text field or its
     /// `data-oninput` is malformed — which takes no input claim, as before.
     pub(crate) fn text_field_handler(node: &rinch_dom::Node) -> Option<Option<usize>> {
-        match node.attributes.get("data-oninput") {
+        match node.attributes().get("data-oninput") {
             Some(s) => s.parse::<usize>().ok().map(Some),
             None => Self::node_is_text_entry(node).then_some(None),
         }
@@ -6005,7 +5995,7 @@ impl RinchApp {
             // any `data-oninput` node) on the click path, and a `<select>` is
             // claimed by its popup. Taking `FocusTarget::Node` first would
             // announce a gain-then-loss on it (issue #314).
-            if node.attributes.contains_key("data-oninput")
+            if node.attributes().contains_key("data-oninput")
                 || matches!(node.tag(), Some("input" | "textarea" | "select"))
             {
                 return PressFocus::Release;
@@ -6046,9 +6036,9 @@ impl RinchApp {
     /// (issue #612). The rule is [`rinch_core::dom::data_attr_is_on`], shared
     /// with `data-disabled`'s reader.
     pub(crate) fn node_is_nofocus(node: &rinch_dom::Node) -> bool {
-        node.attributes
+        node.attributes()
             .get("data-nofocus")
-            .is_some_and(|v| rinch_core::dom::data_attr_is_on(v))
+            .is_some_and(rinch_core::dom::data_attr_is_on)
     }
 
     /// Whether a node declares itself a **focus trap** (`data-trap-focus`,
@@ -6068,9 +6058,9 @@ impl RinchApp {
     /// but only by the escape; the removal is the guarantee, and the escape is
     /// the backstop.
     pub(crate) fn node_traps_focus(node: &rinch_dom::Node) -> bool {
-        node.attributes
+        node.attributes()
             .get("data-trap-focus")
-            .is_some_and(|v| rinch_core::dom::data_attr_is_on(v))
+            .is_some_and(rinch_core::dom::data_attr_is_on)
     }
 
     /// Whether a node has a box the user could reach — a non-zero layout (or,
@@ -6268,7 +6258,7 @@ impl RinchApp {
                 // Focusable: an effective `tabindex >= 0` — explicit, or
                 // implied by the tag (issue #252) — or a custom control that
                 // takes text input without one.
-                let has_oninput = node.attributes.contains_key("data-oninput");
+                let has_oninput = node.attributes().contains_key("data-oninput");
                 let tabindex = Self::effective_tabindex(node).filter(|&v| v >= 0);
 
                 if has_oninput || tabindex.is_some() {
@@ -6640,7 +6630,7 @@ impl RinchApp {
             return true;
         }
         Self::effective_tabindex(node).is_some()
-            || (Self::node_takes_text_focus(node) && node.attributes.contains_key("data-oninput"))
+            || (Self::node_takes_text_focus(node) && node.attributes().contains_key("data-oninput"))
     }
 
     /// Release the keyboard from `node_id`, if it still holds it — an
@@ -6697,7 +6687,7 @@ impl RinchApp {
             let autofocus = candidates.iter().copied().find(|&id| {
                 d.tree
                     .get(id)
-                    .is_some_and(|n| n.attributes.contains_key("autofocus"))
+                    .is_some_and(|n| n.attributes().contains_key("autofocus"))
             });
             match (autofocus, policy) {
                 (Some(id), _) => Some(id),
@@ -6819,11 +6809,11 @@ impl RinchApp {
             let Some(node) = d.tree.get(nid) else { break };
             if link.is_none()
                 && node.tag() == Some("a")
-                && let Some(href) = node.attributes.get("href")
+                && let Some(href) = node.attributes().get("href")
             {
-                link = Some(href.clone());
+                link = Some(href.to_owned());
             }
-            if let Some(rid_str) = node.attributes.get("data-rid")
+            if let Some(rid_str) = node.attributes().get("data-rid")
                 && let Ok(handler_id) = rid_str.parse::<usize>()
                 && events::has_click_handler(events::EventHandlerId(handler_id))
             {
@@ -7331,7 +7321,7 @@ impl RinchApp {
         let doc = self.doc.as_ref()?;
         let d = doc.borrow();
         for (node_id, node) in &d.tree.nodes {
-            if node.attributes.get("data-viewport").map(|v| v.as_str()) == Some(name) {
+            if node.attributes().get("data-viewport") == Some(name) {
                 // Compute absolute position by walking up the parent chain.
                 // Also detect orphaned subtrees: if the walk reaches a node with
                 // parent=None that isn't the root, this node was removed from the
@@ -7423,7 +7413,7 @@ impl RinchApp {
         tree.nodes
             .iter()
             .find(|(node_id, node)| {
-                node.attributes.get("data-viewport").map(String::as_str) == Some(name) && {
+                node.attributes().get("data-viewport") == Some(name) && {
                     let mut id = *node_id;
                     while let Some(parent) = tree.get(id).and_then(|n| n.parent) {
                         id = parent;
@@ -7750,7 +7740,7 @@ impl RinchApp {
             tree.nodes
                 .iter()
                 .filter_map(|(node_id, node)| {
-                    if !matches(node.attributes.get(attr)?.as_str(), node) {
+                    if !matches(node.attributes().get(attr)?, node) {
                         return None;
                     }
                     let mut connected = false;
@@ -7791,7 +7781,7 @@ impl RinchApp {
             if node.parent.is_none() {
                 continue;
             }
-            if node.attributes.get("data-viewport").map(|v| v.as_str()) != Some(name) {
+            if node.attributes().get("data-viewport") != Some(name) {
                 continue;
             }
 
@@ -7881,7 +7871,7 @@ impl RinchApp {
             if node.parent.is_none() {
                 continue;
             }
-            if let Some(id_str) = node.attributes.get("data-render-surface") {
+            if let Some(id_str) = node.attributes().get("data-render-surface") {
                 // Only a surface in the document has a box: one inside a
                 // detached subtree keeps a parent but is shown nowhere (#1768).
                 if !connected(&d.tree, node_id) {
@@ -7975,12 +7965,7 @@ impl RinchApp {
             if node.parent.is_none() {
                 continue;
             }
-            if node
-                .attributes
-                .get("data-render-surface")
-                .map(|v| v.as_str())
-                == Some(&id_str)
-            {
+            if node.attributes().get("data-render-surface") == Some(&id_str) {
                 return Some(painted_element_box(&d.tree, node_id));
             }
         }
@@ -7997,7 +7982,7 @@ impl RinchApp {
             let mut d = doc.borrow_mut();
             // Find the node ID first (immutable scan)
             let target_id = d.tree.nodes.iter().find_map(|(id, node)| {
-                node.attributes
+                node.attributes()
                     .get("data-oninput")
                     .and_then(|s| s.parse::<usize>().ok())
                     .filter(|&h| h == handler_id)
@@ -8006,8 +7991,7 @@ impl RinchApp {
             // Then mutate with the known ID
             if let Some(node_id) = target_id {
                 if let Some(node) = d.tree.nodes.get_mut(node_id) {
-                    node.attributes
-                        .insert("value".to_string(), value.to_string());
+                    node.write_attribute("value", value);
                     node.dirty.insert(rinch_dom::DirtyFlags::PAINT);
                 }
                 d.tree.damage.paint_dirty_nodes.push(node_id);
@@ -10145,7 +10129,11 @@ mod popup_backdrop_hit_tests {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c.contains(class)))
+            .find(|(_, n)| {
+                n.attributes()
+                    .get("class")
+                    .is_some_and(|c| c.contains(class))
+            })
             .map(|(id, _)| id)
             .unwrap_or_else(|| panic!("no node carries the class {class}"))
     }
@@ -10488,7 +10476,7 @@ mod popup_backdrop_hit_tests {
         let d = doc.borrow();
         d.tree
             .get(trigger)
-            .and_then(|n| n.attributes.get("aria-expanded"))
+            .and_then(|n| n.attributes().get("aria-expanded"))
             .map(|v| v == "true")
             .expect("the trigger carries aria-expanded")
     }
@@ -10969,7 +10957,7 @@ mod wheel_scroll_dispatch_tests {
             let d = app.doc.as_ref().unwrap().borrow();
             let kids = &d.tree.get(list).unwrap().children;
             assert_eq!(
-                d.tree.get(kids[1]).unwrap().attributes["class"],
+                &d.tree.get(kids[1]).unwrap().attributes()["class"],
                 "rinch-vlist__window"
             );
             kids[1]
@@ -10979,7 +10967,7 @@ mod wheel_scroll_dispatch_tests {
             let d = app.doc.as_ref().unwrap().borrow();
             let kids = &d.tree.get(win).unwrap().children;
             assert!(!kids.is_empty(), "the window renders rows");
-            d.tree.get(kids[0]).unwrap().attributes["data-row"]
+            d.tree.get(kids[0]).unwrap().attributes()["data-row"]
                 .parse()
                 .unwrap()
         };
@@ -11635,7 +11623,7 @@ mod android_frame_clock_tests {
             .find(|&id| {
                 d.tree
                     .get(id)
-                    .and_then(|n| n.attributes.get("class"))
+                    .and_then(|n| n.attributes().get("class"))
                     .is_some_and(|c| c.split_whitespace().any(|c| c == class))
             })
             .unwrap_or_else(|| panic!("no node with class {class:?}"))
@@ -13764,7 +13752,7 @@ mod scroll_into_view_tests {
                 d.tree
                     .nodes
                     .get(id)
-                    .is_some_and(|n| n.attributes.contains_key("data-pm-caret"))
+                    .is_some_and(|n| n.attributes().contains_key("data-pm-caret"))
             })
             .expect("a caret overlay exists");
         let painted = rinch_dom::paint::painted_border_box(&d.tree, caret, 1.0);

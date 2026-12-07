@@ -134,7 +134,7 @@ fn attr(app: &RinchApp, id: u64, name: &str) -> String {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get(name).cloned())
+        .and_then(|n| n.attributes().get(name).map(str::to_owned))
         .unwrap_or_default()
 }
 

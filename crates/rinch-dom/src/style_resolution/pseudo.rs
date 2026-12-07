@@ -478,9 +478,9 @@ impl RinchDocument {
         // Check start attribute on parent <ol>
         let start = if parent.tag() == Some("ol") {
             parent
-                .attributes
+                .attributes()
                 .get("start")
-                .and_then(|s| rinch_core::dom::parse_html_integer(s))
+                .and_then(rinch_core::dom::parse_html_integer)
                 .unwrap_or(1)
         } else {
             1
@@ -495,7 +495,7 @@ impl RinchDocument {
             if let Some(sibling) = self.tree.nodes.get_live(sibling_id) {
                 if sibling.tag() == Some("li") {
                     // Check for value attribute override
-                    if let Some(val) = sibling.attributes.get("value") {
+                    if let Some(val) = sibling.attributes().get("value") {
                         if let Some(v) = rinch_core::dom::parse_html_integer(val) {
                             count = v.saturating_add(1);
                             continue;
@@ -507,7 +507,7 @@ impl RinchDocument {
         }
 
         // Check if this <li> has a value attribute
-        if let Some(val) = node.attributes.get("value") {
+        if let Some(val) = node.attributes().get("value") {
             if let Some(v) = rinch_core::dom::parse_html_integer(val) {
                 count = v;
             }

@@ -49,7 +49,7 @@ fn a_press_on_the_thumb_over_a_relative_row_grabs_the_thumb() {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some("scroller"))
+            .find(|(_, n)| n.attributes().get("id") == Some("scroller"))
             .map(|(id, _)| id)
             .unwrap()
     };

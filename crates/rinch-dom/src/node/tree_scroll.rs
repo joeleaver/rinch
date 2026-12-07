@@ -56,9 +56,9 @@ impl NodeTree {
                 break;
             };
             if node
-                .attributes
+                .attributes()
                 .get(rinch_core::events::SCROLL_LOCK_EXEMPT_ATTRIBUTE)
-                .is_some_and(|v| rinch_core::dom::data_attr_is_on(v))
+                .is_some_and(rinch_core::dom::data_attr_is_on)
                 && !self.holds_scroll_lock_root(id)
             {
                 return false;

@@ -276,7 +276,7 @@ fn send(f: &mut Fixture, event: PlatformEvent) {
 }
 
 fn has_class(n: &rinch_dom::Node, class: &str) -> bool {
-    n.attributes
+    n.attributes()
         .get("class")
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
@@ -290,8 +290,7 @@ fn item(f: &Fixture, key: &str) -> u64 {
         .nodes
         .iter()
         .filter(|(id, n)| {
-            n.attributes.get("data-sortable-key").map(String::as_str) == Some(key)
-                && connected(&d, *id)
+            n.attributes().get("data-sortable-key") == Some(key) && connected(&d, *id)
         })
         .map(|(id, _)| id)
         .collect();
@@ -319,7 +318,7 @@ fn list_holding(f: &Fixture, key: &str) -> u64 {
     let mut at = d.tree.nodes[item_in(&d, key)].parent;
     while let Some(id) = at {
         if d.tree.nodes[id]
-            .attributes
+            .attributes()
             .contains_key("data-sortable-list")
         {
             return id;
@@ -333,10 +332,7 @@ fn item_in(d: &RinchDocument, key: &str) -> u64 {
     d.tree
         .nodes
         .iter()
-        .find(|(id, n)| {
-            n.attributes.get("data-sortable-key").map(String::as_str) == Some(key)
-                && connected(d, *id)
-        })
+        .find(|(id, n)| n.attributes().get("data-sortable-key") == Some(key) && connected(d, *id))
         .map(|(id, _)| id)
         .unwrap()
 }
@@ -357,9 +353,9 @@ fn classes(f: &Fixture, id: u64) -> String {
     let doc = f.app.doc.as_ref().unwrap();
     let d = doc.borrow();
     d.tree.nodes[id]
-        .attributes
+        .attributes()
         .get("class")
-        .cloned()
+        .map(str::to_owned)
         .unwrap_or_default()
 }
 

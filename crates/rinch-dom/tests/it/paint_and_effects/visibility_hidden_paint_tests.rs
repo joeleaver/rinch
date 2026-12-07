@@ -92,7 +92,7 @@ fn by_id(doc: &RinchDocument, id: &str) -> NodeId {
         .tree
         .nodes
         .iter()
-        .filter(|(_, n)| n.attributes.get("id").is_some_and(|v| v == id))
+        .filter(|(_, n)| n.attributes().get("id").is_some_and(|v| v == id))
         .map(|(k, _)| k)
         .collect();
     assert_eq!(found.len(), 1, "one `#{id}`");

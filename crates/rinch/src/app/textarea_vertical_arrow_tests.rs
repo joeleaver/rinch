@@ -124,7 +124,7 @@ fn attr(app: &RinchApp, id: u64, name: &str) -> String {
     let d = app.doc.as_ref().unwrap().borrow();
     d.tree
         .get(id)
-        .and_then(|n| n.attributes.get(name).cloned())
+        .and_then(|n| n.attributes().get(name).map(str::to_owned))
         .unwrap_or_default()
 }
 
@@ -403,8 +403,7 @@ fn painted_caret_rows(app: &mut RinchApp, id: u64) -> std::ops::RangeInclusive<u
                 .nodes
                 .get_mut(id)
                 .unwrap()
-                .attributes
-                .insert("data-cursor-visible".into(), visible.into());
+                .write_attribute("data-cursor-visible", visible);
             d.tree.mark_paint_dirty(id);
         }
         app.resolve_and_repaint(800.0, 600.0);

@@ -4,7 +4,6 @@
 //! (`id_atom`, `highlight_owner`, `carries_text_selection`).
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
 use atomic_refcell::AtomicRefCell;
@@ -16,19 +15,24 @@ use crate::computed_style::SharedComputedStyle;
 
 use super::display::default_display_for_tag;
 use super::{
-    DirtyFlags, DisplayMode, ElementData, LayoutResult, Node, NodeKind, RawNodeId, StyloData,
-    TextData,
+    Attributes, DirtyFlags, DisplayMode, ElementData, LayoutResult, Node, NodeKind, RawNodeId,
+    StyloData, TextData,
 };
 
 impl Node {
-    /// Write one attribute, keeping the interned `id` in step (#675).
+    /// This element's attributes. Read-only: every write goes through
+    /// [`Node::write_attribute`] / [`Node::erase_attribute`].
+    #[inline]
+    pub fn attributes(&self) -> &Attributes {
+        &self.attributes
+    }
+
+    /// Write one attribute, keeping the interned `id` (#675) and the
+    /// text-selection mark in step.
     ///
-    /// The write path that keeps the interned `id` correct, and therefore the
-    /// only one an `id` write may take. It is **not** the only writer of
-    /// [`Node::attributes`] — that field is `pub` and other code writes
-    /// non-`id` keys directly — so nothing but [`Node::id_atom`]'s debug assert
-    /// enforces this. `id` is the one attribute Stylo needs as a stored `Atom`
-    /// rather than a `String` (see the field's own docs), because
+    /// With [`Node::erase_attribute`], the only writer of
+    /// [`Node::attributes`]. `id` is the one attribute Stylo needs as a
+    /// stored `Atom` of its own (see the `id_atom` field's docs), because
     /// `TElement::id()` hands back a reference.
     pub fn write_attribute(&mut self, name: &str, value: &str) {
         if name == "id" {
@@ -36,34 +40,29 @@ impl Node {
         } else if name == "data-text-sel" {
             self.text_sel = value == "true";
         }
-        self.attributes.insert(name.to_string(), value.to_string());
+        self.attributes.set(name, value);
     }
 
-    /// Remove one attribute, keeping the interned `id` in step (#675).
+    /// Remove one attribute, keeping the interned `id` in step (#675);
+    /// whether the element carried it.
     ///
     /// Clearing the atom is the half that makes `#a { … }` stop applying when
     /// the `id` is removed at runtime; leaving it set would keep the element in
     /// the id bucket forever.
-    pub fn erase_attribute(&mut self, name: &str) {
+    pub fn erase_attribute(&mut self, name: &str) -> bool {
         if name == "id" {
             self.id_atom = None;
         } else if name == "data-text-sel" {
             self.text_sel = false;
         }
-        self.attributes.remove(name);
+        self.attributes.remove(name)
     }
 
     /// The interned `id` attribute, or `None` when the node carries none.
     ///
     /// This is what `TElement::id()` hands to Stylo's bucket lookup (#675).
+    #[inline]
     pub fn id_atom(&self) -> Option<&Atom> {
-        debug_assert_eq!(
-            self.id_atom.as_deref(),
-            self.attributes.get("id").map(|s| s.as_str()),
-            "Node::id_atom drifted from the `id` attribute — something wrote \
-             `attributes` directly instead of through `write_attribute` / \
-             `erase_attribute`, which silently un-fixes #675",
-        );
         self.id_atom.as_ref()
     }
 
@@ -78,13 +77,6 @@ impl Node {
     /// selection), without hashing the attribute name.
     #[inline]
     pub fn carries_text_selection(&self) -> bool {
-        debug_assert_eq!(
-            self.text_sel,
-            self.attributes.get("data-text-sel").map(String::as_str) == Some("true"),
-            "Node::text_sel drifted from `data-text-sel` — something wrote \
-             `attributes` directly instead of through `write_attribute` / \
-             `erase_attribute`",
-        );
         self.text_sel
     }
 
@@ -95,7 +87,7 @@ impl Node {
             kind: NodeKind::Document,
             parent: None,
             children: Vec::new(),
-            attributes: HashMap::new(),
+            attributes: Attributes::default(),
             id_atom: None,
             text_sel: false,
             highlight_owner: None,
@@ -192,7 +184,7 @@ impl Node {
             }),
             parent: None,
             children: Vec::new(),
-            attributes: HashMap::new(),
+            attributes: Attributes::default(),
             id_atom: None,
             text_sel: false,
             highlight_owner: None,
@@ -288,7 +280,7 @@ impl Node {
             }),
             parent: None,
             children: Vec::new(),
-            attributes: HashMap::new(),
+            attributes: Attributes::default(),
             id_atom: None,
             text_sel: false,
             highlight_owner: None,
@@ -382,7 +374,7 @@ impl Node {
             kind: NodeKind::Comment(text.to_string()),
             parent: None,
             children: Vec::new(),
-            attributes: HashMap::new(),
+            attributes: Attributes::default(),
             id_atom: None,
             text_sel: false,
             highlight_owner: None,

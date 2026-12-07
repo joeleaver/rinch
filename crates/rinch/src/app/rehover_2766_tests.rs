@@ -106,7 +106,7 @@ fn mount() -> Scene {
             .tree
             .nodes
             .iter()
-            .filter_map(|(n, node)| node.attributes.get("id").map(|id| (n, id.clone())))
+            .filter_map(|(n, node)| node.attributes().get("id").map(|id| (n, id.to_owned())))
             .collect();
         for (n, id) in ids {
             for (attr, what) in [("data-onenter", "enter"), ("data-onleave", "leave")] {
@@ -157,7 +157,7 @@ impl Scene {
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(id))
+            .find(|(_, n)| n.attributes().get("id") == Some(id))
             .map(|(n, _)| n)
             .unwrap_or_else(|| panic!("no #{id}"))
     }
@@ -172,7 +172,7 @@ impl Scene {
                 rinch_core::dom::DomTree::is_connected(&*d, rinch_core::dom::NodeId(n))
                     && d.tree.nodes[n].is_hovered
             })
-            .filter_map(|n| d.tree.nodes[n].attributes.get("id").cloned())
+            .filter_map(|n| d.tree.nodes[n].attributes().get("id").map(str::to_owned))
             .collect()
     }
 

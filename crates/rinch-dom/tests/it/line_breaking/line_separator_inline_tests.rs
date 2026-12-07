@@ -42,7 +42,7 @@ fn measure(container_style: &str, html: &str) -> (f32, f32) {
     d.resolve_layout(800.0, 600.0);
     fn find(d: &RinchDocument, id: u64) -> Option<u64> {
         let n = d.tree.get(id)?;
-        if n.attributes.get("id").map(String::as_str) == Some("m") {
+        if n.attributes().get("id") == Some("m") {
             return Some(id);
         }
         n.children.iter().find_map(|&c| find(d, c))

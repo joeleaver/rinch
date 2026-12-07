@@ -109,7 +109,10 @@ fn body_kept(scope: &mut RenderScope) -> NodeHandle {
 fn body_style(app: &RinchApp) -> String {
     let d = app.doc.as_ref().unwrap().borrow();
     let body = d.tree.get(d.tree.body_id).unwrap();
-    body.attributes.get("style").cloned().unwrap_or_default()
+    body.attributes()
+        .get("style")
+        .map(str::to_owned)
+        .unwrap_or_default()
 }
 
 fn box_style_now(app: &RinchApp) -> String {
@@ -118,9 +121,9 @@ fn box_style_now(app: &RinchApp) -> String {
     d.tree
         .get(id)
         .unwrap()
-        .attributes
+        .attributes()
         .get("style")
-        .cloned()
+        .map(str::to_owned)
         .unwrap()
 }
 

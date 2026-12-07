@@ -57,7 +57,7 @@ fn popup_rows_styled(
     let mut panel_w = -1.0;
     let mut rows = vec![];
     for (_, n) in d.tree.nodes.iter() {
-        match n.attributes.get("class").map(|c| c.as_str()) {
+        match n.attributes().get("class") {
             Some("rinch-nsel-panel") => panel_w = n.layout.width,
             Some("rinch-nsel-option") => {
                 let cs = &n.computed_style;
@@ -176,7 +176,7 @@ fn probe(
         panel_w: -1.0,
     };
     for (id, n) in d.tree.nodes.iter() {
-        match n.attributes.get("class").map(|c| c.as_str()) {
+        match n.attributes().get("class") {
             Some("rinch-nsel-panel") => {
                 let (x, _, w, _) = painted_element_box(&d.tree, id);
                 o.panel_x = x;
@@ -366,7 +366,7 @@ fn a_label_attributes_spaces_reach_the_popup_row_1130() {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("class").map(|c| c.as_str()) == Some("rinch-nsel-option"))
+        .find(|(_, n)| n.attributes().get("class") == Some("rinch-nsel-option"))
         .map(|(_, n)| n)
         .expect("a row");
     let text = d.tree.get(row.children[0]).unwrap();

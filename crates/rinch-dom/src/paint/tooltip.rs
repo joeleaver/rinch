@@ -93,7 +93,7 @@ pub fn own_title(tree: &NodeTree, id: RawNodeId) -> Option<String> {
         }
         return Some(text);
     }
-    n.attributes.get("title").cloned()
+    n.attributes().get("title").map(str::to_owned)
 }
 
 /// Where a tooltip of `size` goes for a pointer at `pointer`, in a

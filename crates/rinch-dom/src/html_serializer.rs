@@ -62,21 +62,21 @@ fn serialize_node(tree: &NodeTree, node_id: RawNodeId, html: &mut String, depth:
             html.push_str(tag);
 
             // Emit attributes in a stable order: class, style, then others sorted
-            let mut attr_keys: Vec<&String> = node.attributes.keys().collect();
+            let mut attr_keys: Vec<&str> = node.attributes().keys().collect();
             attr_keys.sort();
 
             // Put class first, style second, rest alphabetically
-            let mut ordered: Vec<&String> = Vec::with_capacity(attr_keys.len());
-            if let Some(pos) = attr_keys.iter().position(|k| k.as_str() == "class") {
+            let mut ordered: Vec<&str> = Vec::with_capacity(attr_keys.len());
+            if let Some(pos) = attr_keys.iter().position(|&k| k == "class") {
                 ordered.push(attr_keys.remove(pos));
             }
-            if let Some(pos) = attr_keys.iter().position(|k| k.as_str() == "style") {
+            if let Some(pos) = attr_keys.iter().position(|&k| k == "style") {
                 ordered.push(attr_keys.remove(pos));
             }
             ordered.extend(attr_keys);
 
             for key in ordered {
-                let value = &node.attributes[key];
+                let value = &node.attributes()[key];
                 // Skip internal rinch attributes that don't affect rendering
                 if key.starts_with("data-rid")
                     || key.starts_with("data-on")

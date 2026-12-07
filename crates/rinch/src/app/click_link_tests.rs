@@ -62,7 +62,7 @@ fn click(app: &mut RinchApp, wanted: &str) {
             .tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(wanted))
+            .find(|(_, n)| n.attributes().get("id") == Some(wanted))
             .map(|(id, _)| id)
             .unwrap_or_else(|| panic!("no #{wanted}"));
         let (x, y, w, h) = painted_element_box(&d.tree, nid);
@@ -109,7 +109,7 @@ fn node(app: &RinchApp, wanted: &str) -> u64 {
     d.tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some(wanted))
+        .find(|(_, n)| n.attributes().get("id") == Some(wanted))
         .map(|(id, _)| id)
         .unwrap_or_else(|| panic!("no #{wanted}"))
 }
@@ -177,7 +177,7 @@ fn a_plain_inline_link_in_a_paragraph_is_found() {
             .tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some("para"))
+            .find(|(_, n)| n.attributes().get("id") == Some("para"))
             .map(|(id, _)| id)
             .unwrap();
         let (x, y, _, h) = painted_element_box(&d.tree, nid);

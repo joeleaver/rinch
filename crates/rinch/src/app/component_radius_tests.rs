@@ -80,7 +80,7 @@ fn corners(app: &RinchApp, class: &str) -> [f32; 4] {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })

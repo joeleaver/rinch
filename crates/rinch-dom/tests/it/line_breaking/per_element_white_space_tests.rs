@@ -41,7 +41,7 @@ fn doc() -> RinchDocument {
 
 fn find(d: &RinchDocument, id: u64, want: &str) -> Option<u64> {
     let n = d.tree.get(id)?;
-    if n.attributes.get("id").map(String::as_str) == Some(want) {
+    if n.attributes().get("id") == Some(want) {
         return Some(id);
     }
     n.children.iter().find_map(|&c| find(d, c, want))

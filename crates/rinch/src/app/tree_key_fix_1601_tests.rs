@@ -150,7 +150,7 @@ fn build(opts: Opts, initial: Vec<TreeNodeData>) -> F {
 }
 
 fn has_class(n: &rinch_dom::Node, class: &str) -> bool {
-    n.attributes
+    n.attributes()
         .get("class")
         .is_some_and(|c| c.split_whitespace().any(|one| one == class))
 }
@@ -169,7 +169,7 @@ fn find(app: &RinchApp, pred: impl Fn(&rinch_dom::Node) -> bool) -> u64 {
 /// The li of `value` (connected to the document).
 fn li(app: &RinchApp, value: &str) -> u64 {
     find(app, |n| {
-        n.attributes.get("data-value").map(String::as_str) == Some(value) && n.parent.is_some()
+        n.attributes().get("data-value") == Some(value) && n.parent.is_some()
     })
 }
 
@@ -189,7 +189,7 @@ fn row(app: &RinchApp, value: &str) -> u64 {
 fn attr(app: &RinchApp, id: u64, name: &str) -> Option<String> {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    d.tree.nodes[id].attributes.get(name).cloned()
+    d.tree.nodes[id].attributes().get(name).map(str::to_owned)
 }
 
 fn centre(app: &RinchApp, id: u64) -> (f32, f32) {
@@ -542,7 +542,7 @@ fn the_focused_row_is_the_treeitem() {
         Some("none")
     );
     let owns = attr(&f.app, a, "aria-owns").expect("a owns its group");
-    let group = find(&f.app, |n| n.attributes.get("id") == Some(&owns));
+    let group = find(&f.app, |n| n.attributes().get("id") == Some(&owns));
     assert_eq!(attr(&f.app, group, "role").as_deref(), Some("group"));
 }
 

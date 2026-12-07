@@ -68,9 +68,9 @@ fn keys(doc: &RinchDocument, n: NodeId) -> Vec<String> {
         .tree
         .get(n.0)
         .unwrap()
-        .attributes
+        .attributes()
         .keys()
-        .cloned()
+        .map(str::to_owned)
         .collect();
     k.sort();
     k

@@ -805,7 +805,7 @@ mod tests {
                 continue;
             };
             if node
-                .attributes
+                .attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|c| c == class))
             {
@@ -819,8 +819,8 @@ mod tests {
     fn rid_of(doc: &RinchDocument, node_id: u64) -> String {
         doc.tree
             .get(node_id)
-            .and_then(|n| n.attributes.get("data-rid"))
-            .cloned()
+            .and_then(|n| n.attributes().get("data-rid"))
+            .map(str::to_owned)
             .unwrap_or_else(|| panic!("node {node_id} carries no data-rid"))
     }
 
@@ -831,8 +831,8 @@ mod tests {
         let mut id = crate::app::hit_testing::hit_test(&doc.tree, x, y)?;
         loop {
             let node = doc.tree.get(id)?;
-            if let Some(rid) = node.attributes.get("data-rid") {
-                return Some(rid.clone());
+            if let Some(rid) = node.attributes().get("data-rid") {
+                return Some(rid.to_owned());
             }
             id = node.parent?;
         }
@@ -850,7 +850,7 @@ mod tests {
             .borrow()
             .tree
             .get(node_id)
-            .and_then(|n| n.attributes.get("data-onenter"))
+            .and_then(|n| n.attributes().get("data-onenter"))
             .unwrap_or_else(|| panic!("node {node_id} carries no data-onenter"))
             .parse()
             .unwrap();
@@ -1085,7 +1085,7 @@ mod tests {
             d.tree
                 .get(overlay_id)
                 .unwrap()
-                .attributes
+                .attributes()
                 .contains_key(rinch_core::events::BACKDROP_ATTRIBUTE)
         );
     }

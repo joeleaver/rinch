@@ -38,7 +38,7 @@ fn find(app: &RinchApp, class: &str) -> NodeHandle {
         .tree
         .nodes
         .iter()
-        .find(|(_, n)| n.attributes.get("class").is_some_and(|c| c == class))
+        .find(|(_, n)| n.attributes().get("class").is_some_and(|c| c == class))
         .map(|(id, _)| id)
         .unwrap_or_else(|| panic!(".{class} is in the document"));
     let weak: std::rc::Weak<RefCell<dyn rinch_core::dom::DomDocument>> =

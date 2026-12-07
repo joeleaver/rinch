@@ -12,6 +12,7 @@
 //! | `inline_layout` | `InlineLayout` and its line and painted-text queries |
 //! | `inline_shift` | `InlineLayout`'s relative and `vertical-align` shifts |
 //! | `inline_measure` | `InlineLayout`'s content widths, `measured_width_of`, `unbroken_min_content` |
+//! | `attributes` | `Attributes`, an element's interned attribute pairs |
 //! | `node_struct` | the `Node` struct |
 //! | `node_ctor` | `Node`'s constructors, attribute writes and the id / selection-mark accessors |
 //! | `node_queries` | what kind of box a `Node` is, its tag, its inline-flow role |
@@ -30,6 +31,7 @@
 
 use std::cell::Cell;
 
+mod attributes;
 mod cold;
 mod display;
 mod form_state;
@@ -52,6 +54,7 @@ mod tree_paint_dirty;
 mod tree_remove;
 mod tree_scroll;
 
+pub use attributes::Attributes;
 pub use display::{DisplayMode, InlineFlowRole, is_atomic_at_display_inline};
 pub use form_state::{
     first_legend_child, node_is_disabled, node_is_disabled_in_tree, node_is_optional,

@@ -81,7 +81,9 @@ fn shift() -> Modifiers {
 
 fn attr(app: &RinchApp, id: u64, name: &str) -> Option<String> {
     let d = app.doc.as_ref().unwrap().borrow();
-    d.tree.get(id).and_then(|n| n.attributes.get(name).cloned())
+    d.tree
+        .get(id)
+        .and_then(|n| n.attributes().get(name).map(str::to_owned))
 }
 
 /// `(value, selection start, cursor)` as the DOM carries them.
@@ -402,7 +404,7 @@ fn deferred_work_runs_once_in_order_with_the_app() {
                 let old = d
                     .tree
                     .get(ids.textarea)
-                    .and_then(|n| n.attributes.get("data-order").cloned())
+                    .and_then(|n| n.attributes().get("data-order").map(str::to_owned))
                     .unwrap_or_default();
                 d.set_attribute(NodeId(ids.textarea), "data-order", &format!("{old}{tag}"));
             });

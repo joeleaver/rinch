@@ -78,8 +78,8 @@ fn squiggles(app: &RinchApp) -> Vec<Squiggle> {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes.contains_key("data-pm-deco")
-                && n.attributes
+            n.attributes().contains_key("data-pm-deco")
+                && n.attributes()
                     .get("class")
                     .is_some_and(|c| c.split_whitespace().any(|c| c == "pm-spell-error"))
         })

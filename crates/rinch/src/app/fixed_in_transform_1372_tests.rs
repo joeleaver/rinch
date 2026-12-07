@@ -120,7 +120,7 @@ fn mark(doc: &RinchDocument, id: Option<u64>) -> String {
     };
     doc.tree
         .get(id)
-        .and_then(|n| n.attributes.get("data-m").map(|v| v.to_string()))
+        .and_then(|n| n.attributes().get("data-m").map(|v| v.to_string()))
         .unwrap_or_else(|| "-".into())
 }
 

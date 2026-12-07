@@ -56,7 +56,7 @@ fn nodes_with_class(app: &RinchApp, class: &str) -> Vec<u64> {
     fn walk(d: &RinchDocument, id: u64, class: &str, out: &mut Vec<u64>) {
         let Some(node) = d.tree.get(id) else { return };
         if node
-            .attributes
+            .attributes()
             .get("class")
             .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         {

@@ -315,7 +315,9 @@ impl RinchApp {
         bubbling: &str,
     ) -> (Vec<usize>, Vec<usize>) {
         let parse = |n: &rinch_dom::node::Node, attr: &str| {
-            n.attributes.get(attr).and_then(|v| v.parse::<usize>().ok())
+            n.attributes()
+                .get(attr)
+                .and_then(|v| v.parse::<usize>().ok())
         };
         let own = tree
             .get(node)
@@ -364,7 +366,7 @@ impl RinchApp {
         let mut cur = Some(start);
         while let Some(nid) = cur {
             let node = tree.get(nid)?;
-            if let Some(s) = node.attributes.get(attr) {
+            if let Some(s) = node.attributes().get(attr) {
                 return s.parse::<usize>().ok();
             }
             cur = node.parent;
@@ -860,7 +862,7 @@ impl RinchApp {
                 d.tree.get(id).map_or((None, None), |node| {
                     (
                         node.tag().map(str::to_string),
-                        node.attributes.get("type").cloned(),
+                        node.attributes().get("type").map(str::to_owned),
                     )
                 })
             })

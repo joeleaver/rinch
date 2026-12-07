@@ -46,6 +46,10 @@ document), `notes` (a notes app going from note to note: a new `Editor` on a
 new 200-block document each step, in place of the last). `MEM_PROBE_ROUNDS=N`
 runs `zoo` N times over, to tell growth from a cache filling.
 
+**Per node:** `target/release/mem-probe --nodes ROWS` needs no window: it
+builds a list document headless and prints `size_of::<Node>()` and the heap
+a node takes (see "Memory per node" below).
+
 **Churn:** `examples/mem-probe/dhat-diff.py FEW.json MANY.json` compares two
 dhat runs that differ only in `MEM_PROBE_ROUNDS` and lists the sites whose
 live bytes at the end grew with the rounds: what views already torn down
@@ -316,6 +320,54 @@ Settled heap in MiB, software / GPU, `run.sh OUT text markup editor notes zoo`
 - **RSS** does not fall with the heap at once: glibc keeps the freed blocks
   (`malloc_trim` gave back 24 MiB on `markup`).
 
+## Memory per node (2026-12-07, develop `3cc647ba4`, release)
+
+`mem-probe --nodes ROWS` builds, headless, a list of `ROWS` rows shaped like
+an app's tree or list (`li > div > span(text) + svg(path) + input`, with
+classes, inline styles, a per-row `data-rid` and a Tabler-style icon whose ten
+attributes and path data repeat on every row: nine nodes a row), resolves
+style and layout once and prints one JSON line (`examples/mem-probe/src/nodes.rs`).
+"built" is the heap the rows took before any style or layout, "laid out" after
+the first; both per node, from the counting allocator, deterministic for one
+build.
+
+| 5000 rows (45,000 nodes) | `size_of::<Node>()` | built, bytes a node | laid out, bytes a node |
+|---|---|---|---|
+| before | 808 | 4,063 | 5,050 |
+| attributes interned (#9) | 776 | 3,768 | 4,755 |
+
+dhat at the peak of that run, after #9: the node slab 48.5 MiB (a
+`Vec` of 65,536 slots for 45,000 nodes: it doubles, so up to half is capacity
+no node uses), Taffy's slotmap 23.9 MiB and its `Style`s 19.8 MiB, Stylo's
+style structs (`Border` 13.6, `Position` 8.9, `Box` 7.3, `ComputedValues` 8.3
+MiB), shaped text. The attributes are no longer on the list.
+
+**Attributes** (#9, `crates/rinch-dom/src/node/attributes.rs`). They were a
+`HashMap<String, String>`: 48 bytes in the node, a table allocated for the
+first insert with room for three, and two heap strings per attribute; 295
+bytes a node on this document (13.3 MiB of 45,000 nodes; Pimble measured
+18.3 MiB from `write_attribute`). They are now `Attributes`, a
+`Box<[(LocalName, Atom)]>` sized exactly, in insertion order:
+
+- names are `web_atoms::LocalName`s, static atoms for every HTML and SVG
+  attribute name, which is the atom Stylo's `attr_matches` and
+  `each_attr_name` work in: the first compares words (`get_by_local_name`),
+  the second hands out the stored names instead of interning each per call;
+- values are `style::Atom`s: up to seven bytes inside the atom (`"16"`,
+  `"none"`, a handler id), longer ones once in string_cache's process-wide
+  set, reference-counted, so a thousand rows share one class list and a
+  thousand icons one copy of their path data;
+- a lookup by `&str` compares the names in turn, cheaper than hashing for
+  the one to ten attributes an element carries.
+
+The field is private to the `node` module; `Node::attributes()` reads it and
+`Node::write_attribute` / `Node::erase_attribute` are its only writers, so
+the interned `id` and the text-selection mark they keep in step cannot drift
+any more (the debug asserts that guarded them are gone). Pinned by the
+`node::attributes` unit tests and
+`tests/it/style_and_selectors/attribute_storage_tests.rs` (selectors after a
+replace, a remove and a re-add; SVG name case; shared values).
+
 ## Repeated rows: shared Stylo styles (2026-12-07)
 
 A heap profile of a notes app's 1,041-row tree (about 40k elements, 448 MiB
@@ -363,4 +415,6 @@ also hold one each of; sharing those is a change in the Taffy fork (fix 5b).
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
+| 9 | attributes as interned (name, value) atom pairs in an exact boxed slice (see "Memory per node") | 295 bytes a node on the list probe (13.3 MiB of 45,000 nodes) | low: one representation, writes only through the node | PR |
+
 | 9 | identical elements share one Stylo `ComputedValues` (equal inline styles parse to one block; equal cascade inputs share the result; see "Repeated rows") | 1,000 tree rows: 27.1 → 19.2 MiB heap, 5,004 → 21 `ComputedValues` | medium: every cascade input must be in the key or clear the map; tests cover classes, inline styles, `:hover`, `:nth-child`, tags, viewport and font-metric units, stylesheet and root font size changes | PR |

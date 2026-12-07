@@ -201,7 +201,10 @@ fn drop_a_into_c2(f: &mut Fixture) {
 fn tabindex(f: &Fixture, k: &str) -> Option<String> {
     let doc = f.app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    d.tree.nodes[item(f, k)].attributes.get("tabindex").cloned()
+    d.tree.nodes[item(f, k)]
+        .attributes()
+        .get("tabindex")
+        .map(str::to_owned)
 }
 
 /// #3062 review: a card dropped by keyboard into a list without `keyboard` is

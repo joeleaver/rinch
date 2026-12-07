@@ -122,9 +122,9 @@ fn stacking_context_rows_hit_identically() {
     // the scroller's 10px margin; the rows are 90px wide, so none covers it).
     let hit = hit_test(&doc.tree, 125.0, 52.0).expect("a hit");
     let style = doc.tree.nodes[hit]
-        .attributes
+        .attributes()
         .get("style")
-        .cloned()
+        .map(str::to_owned)
         .unwrap_or_default();
     assert!(style.contains("absolute"), "hit {hit}: {style}");
 }

@@ -50,7 +50,7 @@ fn mount_with(vertical: bool, wheel: f64, onscroll: Option<String>) -> (RinchApp
         d.tree
             .nodes
             .iter()
-            .find(|(_, n)| n.attributes.get("id").map(String::as_str) == Some("scroller"))
+            .find(|(_, n)| n.attributes().get("id") == Some("scroller"))
             .map(|(id, _)| id)
             .unwrap()
     };

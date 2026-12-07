@@ -71,7 +71,7 @@ fn node_with_class(app: &RinchApp, class: &str) -> u64 {
         .nodes
         .iter()
         .filter(|(_, n)| {
-            n.attributes
+            n.attributes()
                 .get("class")
                 .is_some_and(|c| c.split_whitespace().any(|one| one == class))
         })
@@ -367,7 +367,7 @@ fn a_closed_drawer_traps_no_focus() {
         d.tree
             .get(root)
             .unwrap()
-            .attributes
+            .attributes()
             .contains_key("data-trap-focus")
     };
 
@@ -560,7 +560,7 @@ fn closing_the_drawer_slides_out_and_then_puts_it_back_out_of_the_way() {
             .tree
             .get(root)
             .unwrap()
-            .attributes
+            .attributes()
             .contains_key("data-trap-focus"),
         "but the focus trap is released at the close, not at the end of the slide"
     );
@@ -619,7 +619,7 @@ fn closing_the_drawer_slides_out_and_then_puts_it_back_out_of_the_way() {
             .tree
             .get(root)
             .unwrap()
-            .attributes
+            .attributes()
             .contains_key("data-trap-focus"),
         "and it traps no focus again"
     );
