@@ -58,17 +58,22 @@ Compared like with like, per Taffy node:
 
 | | today | after the port |
 |---|---|---|
-| node slot (304) + children slot (32) + parents slot (24) | 360 | cache 128 + unrounded layout 76 + layout parent 8 = 212 |
+| node slot (304) + children slot (32) + parents slot (24) | 360 | cache 128 + unrounded layout 76 + layout parent 8 + style handle 8 = 220 |
 | `NodeContext` map | 151 | ~80 (dense) to 151 (as now) |
 | measure entries | 48 | 48 |
 | `taffy_map` | 32 | 0 |
 | child lists' heap | 16 | 0–16 (lists only for boxes whose layout children differ) |
-| **used bytes** | **607** | **340–427** |
-| spare capacity (on the arrays above) | 0–360 | 0–212 |
+| **used bytes** | **607** | **348–435** |
+| spare capacity (on the arrays above) | 0–360 | 0–220 |
 
-So the port saves 180–267 bytes a Taffy node with no spare capacity on either
-side and 328–415 with today's worst case on both (×0.78 Taffy nodes a DOM
-node): **140–320 bytes a DOM node, about 200 (6%) typically.** That is under the 300 this page set as the
+So the port saves 172–259 bytes a Taffy node with no spare capacity on either
+side and 312–399 with today's worst case on both. With the side table indexed
+by layout box (×0.78 Taffy nodes a DOM node; a table over every `RawNodeId`
+would pay its columns for inline text too) and `Node::taffy_id`'s 8 bytes a
+DOM node gone: **140–320 bytes a DOM node, about 200 (6%) typically.** The
+`NodeContext` and `taffy_map` hash tables were also just past a growth step
+(65,536 buckets for 35,004 entries) and are counted above as used, which
+flatters the port slightly more. That is under the 300 this page set as the
 bar for stages 1–4, which rewrite the IFC and out-of-flow structure code.
 
 Most of that saving can be had without the port:
