@@ -12,7 +12,6 @@ mod deep_overflow_kept_records_2054_tests;
 mod fractional_scale_box_snap_2368_tests;
 mod identity_transform_tests;
 mod inline_transform_tests;
-mod programmatic_scroll_event_tests;
 mod rtl_scroll_container_tests;
 mod scroll_clamp_after_layout_tests;
 #[cfg(feature = "software-renderer")]

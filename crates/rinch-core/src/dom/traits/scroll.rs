@@ -133,10 +133,7 @@ pub trait DomScroll {
     /// its viewport grows. Firing handlers mid-layout would re-enter user code
     /// while the document is borrowed, so the engine queues the clamps and the
     /// runtime drains them after `resolve_layout()` to dispatch the same
-    /// scroll events input-driven scrolling produces. A programmatic scroll
-    /// that moves a box ([`Self::set_scroll_top`], [`Self::scroll_to_with`],
-    /// a scroll into view) is queued here as well, so its `onscroll` fires as
-    /// a browser's `scroll` does; a write that moves nothing queues nothing.
+    /// scroll events input-driven scrolling produces.
     fn drain_scroll_clamps(&mut self) -> Vec<(NodeId, f64)> {
         Vec::new()
     }

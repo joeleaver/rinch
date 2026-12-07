@@ -87,29 +87,10 @@ fn follow_focus(config: &Rc<TreeConfig>, cursor: Option<&str>) {
     if focused == cursor {
         return;
     }
-    match reveal_row(config, cursor).filter(|row| row.is_rendered()) {
-        Some(row) => {
-            row.focus();
-            row.scroll_into_view();
-        }
-        // A windowed tree draws the row once this effect has run (it is
-        // pinned as the cursor row): it takes the keyboard then.
-        None if config.virt.is_some() => {
-            let cfg = Rc::downgrade(config);
-            let value = cursor.to_string();
-            let _ = set_timeout(0, move || {
-                let Some(cfg) = cfg.upgrade() else { return };
-                let still = cfg.keys.focused.get()
-                    && cfg.keys.drawn.borrow().as_deref() == Some(value.as_str())
-                    && focused_row(&cfg).as_deref() != Some(value.as_str());
-                let row = cfg.drag.rows.borrow().get(&value).cloned();
-                if let Some(row) = row.filter(|row| still && row.is_rendered()) {
-                    row.focus();
-                    row.scroll_into_view();
-                }
-            });
-        }
-        None => {}
+    let row = config.drag.rows.borrow().get(cursor).cloned();
+    if let Some(row) = row.filter(|row| row.is_rendered()) {
+        row.focus();
+        row.scroll_into_view();
     }
 }
 
@@ -269,8 +250,8 @@ fn move_cursor(config: &Rc<TreeConfig>, tree_state: UseTreeReturn, shape: &Shape
 /// The cursor has moved to `value`: its row takes the keyboard and is
 /// shown, and [`Tree::oncursor`] hears of it once it rests.
 fn show_cursor(config: &Rc<TreeConfig>, value: &str) {
-    // A windowed tree scrolls to the row first, which draws it.
-    if let Some(row) = reveal_row(config, value) {
+    let row = config.drag.rows.borrow().get(value).cloned();
+    if let Some(row) = row {
         row.focus();
         row.scroll_into_view();
     }
@@ -569,10 +550,8 @@ pub(super) fn wire_keyboard(
             });
             if let Some(value) = target {
                 tree_state.cursor.set(Some(value.clone()));
-                // A windowed tree keeps its cursor row drawn (and the first
-                // row, before there is a cursor): scrolling it into view
-                // draws the rows around it.
-                if let Some(row) = reveal_row(&cfg, &value) {
+                let row = cfg.drag.rows.borrow().get(&value).cloned();
+                if let Some(row) = row {
                     set_focused(&cfg, true);
                     row.focus();
                     row.scroll_into_view();
