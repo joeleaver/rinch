@@ -691,7 +691,21 @@ above a `position: fixed` box (`box_position()`): nothing outside it moves it.
 A placed request (`scroll_to_fraction`) is placed in the first ancestor that
 scrolls vertically and is `nearest` everywhere else, as the web backend's
 `request_scroll_to_fraction` does. A scroller is marked scrolled (paint-dirty,
-hit cache) only when its offset changed. Until #842 desktop moved the nearest
+hit cache) only when its offset changed, and then hears its `onscroll`
+(review of #3209): `reveal` queues it with `NodeTree::queue_scroll_event`
+for each scroller it moved at once (a smooth one is heard from the
+animator), and the frame fires the queue after its layout with layout's own
+clamps (`dispatch_scroll_clamp_events`, which reads both offsets off the box
+as it fires). A browser fires `scroll` at every box `scrollIntoView` moves;
+a windowed `Tree` scrolled to its cursor row by Tab focus drew a blank view
+while it did not. `set_scroll_top`/`set_scroll_left`/`scroll_to` (instant),
+a caret reveal in a text control and a smooth request landed by
+`flush_smooth_scroll_requests` queue the same way; a write that moves
+nothing (compared after the device snap) queues nothing, so a handler that
+writes back the offset it was told cannot loop, and one that scrolls again
+is heard on a later drain, not re-entered. Pins:
+`app/scroll_into_view_event_tests.rs`, rinch-dom's
+`programmatic_scroll_event_tests.rs`. Until #842 desktop moved the nearest
 `overflow-y` scroller only, vertically only, from its border-box top against
 its content-box height (#1367): a caret in a scroller below the fold of a
 scrolling page was scrolled into its scroller and left off screen. Not

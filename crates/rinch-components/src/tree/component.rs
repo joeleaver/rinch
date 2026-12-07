@@ -267,6 +267,8 @@ pub struct Tree {
     /// ([`Tree::virtualize`]): each row's box is set to it. The default is
     /// the stock row's height (a line of small text with `xs` padding); a
     /// tree whose rows are styled or rendered taller or shorter gives theirs.
+    /// A height below 1px, or not a number, is taken as the default: rows of
+    /// no height would all sit at the top and every row would be "in view".
     pub row_height: f32,
     /// How many rows a windowed tree draws beyond each edge of its view
     /// ([`Tree::virtualize`]), so a scroll shows rows already laid out: 8 by
@@ -326,37 +328,14 @@ impl Default for Tree {
 
 impl Component for Tree {
     fn render(&self, __scope: &mut RenderScope, _children: &[NodeHandle]) -> NodeHandle {
-        let container = rinch_macros::rsx! { ul { class: "rinch-tree" } };
-        container.set_attribute("role", "tree");
-        if self.tree.is_some_and(|tree| tree.controller.multiple) {
-            container.set_attribute("aria-multiselectable", "true");
-        }
-        if self.draggable && self.tree.is_some() {
-            container.add_class("rinch-tree--draggable");
-        }
+        self.render_with(__scope, self.config())
+    }
+}
 
-        // Apply level offset CSS variable
-        let offset = if self.level_offset.is_empty() {
-            "md"
-        } else {
-            &self.level_offset
-        };
-        let offset_value = match offset {
-            "xs" => "var(--rinch-spacing-xs)",
-            "sm" => "var(--rinch-spacing-sm)",
-            "md" => "var(--rinch-spacing-md)",
-            "lg" => "var(--rinch-spacing-lg)",
-            "xl" => "var(--rinch-spacing-xl)",
-            custom => custom,
-        };
-        let offset_value = match self.indent {
-            Some(px) => format!("{px}px"),
-            None => offset_value.to_string(),
-        };
-        container.set_attribute("style", &format!("--tree-level-offset: {}", offset_value));
-
-        // Build shared config
-        let config = Rc::new(TreeConfig {
+impl Tree {
+    /// The state every row of this tree shares, built from its props.
+    pub(super) fn config(&self) -> Rc<TreeConfig> {
+        Rc::new(TreeConfig {
             expand_on_click: self.expand_on_click,
             select_on_click: self.select_on_click,
             render_node: self.render_node.clone(),
@@ -387,7 +366,45 @@ impl Component for Tree {
             rows_version: Signal::new(0),
             virt: (self.virtualize && self.tree.is_some())
                 .then(|| VirtualState::new(self.row_height, self.overscan)),
-        });
+        })
+    }
+
+    /// Draw the tree with `config` (from [`Self::config`]): what
+    /// [`Component::render`] does, with the shared state in the caller's
+    /// hands, which the crate's tests read.
+    pub(super) fn render_with(
+        &self,
+        __scope: &mut RenderScope,
+        config: Rc<TreeConfig>,
+    ) -> NodeHandle {
+        let container = rinch_macros::rsx! { ul { class: "rinch-tree" } };
+        container.set_attribute("role", "tree");
+        if self.tree.is_some_and(|tree| tree.controller.multiple) {
+            container.set_attribute("aria-multiselectable", "true");
+        }
+        if self.draggable && self.tree.is_some() {
+            container.add_class("rinch-tree--draggable");
+        }
+
+        // Apply level offset CSS variable
+        let offset = if self.level_offset.is_empty() {
+            "md"
+        } else {
+            &self.level_offset
+        };
+        let offset_value = match offset {
+            "xs" => "var(--rinch-spacing-xs)",
+            "sm" => "var(--rinch-spacing-sm)",
+            "md" => "var(--rinch-spacing-md)",
+            "lg" => "var(--rinch-spacing-lg)",
+            "xl" => "var(--rinch-spacing-xl)",
+            custom => custom,
+        };
+        let offset_value = match self.indent {
+            Some(px) => format!("{px}px"),
+            None => offset_value.to_string(),
+        };
+        container.set_attribute("style", &format!("--tree-level-offset: {}", offset_value));
 
         if let Some(ref tree_state) = self.tree {
             let tree_state = *tree_state;

@@ -204,9 +204,13 @@ pub fn styles() -> String {
 /* A windowed tree (`Tree::virtualize`) scrolls itself: its rows are boxes of
    one height, absolutely positioned in a box as tall as every row shown, and
    only those near the view are drawn. Each row's box is given its height and
-   its place inline; its guides sit in it, one per ancestor. */
+   its place inline; its guides sit in it, one per ancestor. The tree is
+   positioned so that it is the window's offset parent: the window's place is
+   measured in the tree's padding box, where its scroll starts
+   (`virtual_render.rs` `origin`). */
 .rinch-tree--virtual {
     overflow-y: auto;
+    position: relative;
 }
 .rinch-tree__window {
     list-style: none;

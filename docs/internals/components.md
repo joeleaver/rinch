@@ -655,17 +655,32 @@ from 4,031 to 156 (`crates/rinch-components/tests/it/tree_virtual.rs`).
   drawn wherever it is, so the roving tabindex and DOM focus survive a
   scroll; the drag source (`VirtualState::source`, set at `dragstart`,
   cleared in `end_drag`) stays drawn so its `dragend` fires.
+- **Every scroll moves the window.** Any scroll that moves the tree fires its
+  `onscroll`, a programmatic one too: an app's `set_scroll_top`, and the
+  scroll into view Tab focus makes (desktop queues those events and fires
+  them after the frame's layout; `focus-and-keyboard.md`, "Scroll into
+  view"). Before that, Shift+Tab back to a tree wheeled away from its
+  cursor row scrolled the row into view without telling the tree, and the
+  view was blank but for the pinned row (review of #3209; pinned by
+  `tabbing_back_to_a_tree_scrolled_away_from_its_cursor_draws_the_rows_around_it`).
 - **Keyboard reveals** go through `reveal_row`: it computes the nearest
-  scroll, calls `set_scroll_top` *and* sets the scroll signal itself (a
-  programmatic scroll fires no `onscroll` on desktop), then flushes effects
-  so the row exists before it is focused. From inside an effect the flush
-  is a no-op, so `follow_focus` retries once in a `set_timeout(0)`.
+  scroll, calls `set_scroll_top` *and* sets the scroll signal itself, so the
+  row is drawn before the reveal returns (the scroll's own event comes after
+  the frame's layout), then flushes effects so the row exists before it is
+  focused. From inside an effect the flush is a no-op, so `follow_focus`
+  retries once in a `set_timeout(0)` (pinned by
+  `a_cursor_the_app_moves_off_the_window_takes_the_keyboard_once_drawn`).
+- **Where the rows start** (`VirtualState::origin`): the window's box in the
+  tree's padding-box frame (`NodeHandle::layout_box_in`), which is where
+  scroll offsets start; `.rinch-tree--virtual` is `position: relative` to be
+  the window's offset parent. The window's parent-relative layout y would
+  count the tree's border too.
 - **Drop depth.** `drag.rs::level_px` measures one level's width from two
   drawn rows at different levels (the first root if drawn, else the
   lowest-index row at another level), since row 0 may not be drawn.
 - **Limits.** Fixed row height only (`row_height`, default `DEFAULT_ROW_HEIGHT`
   = 41.7, pinned against a laid-out stock row by
-  `the_stock_row_height_is_the_height_a_stock_row_lays_out_at`). A scroll of
-  the tree that fires no scroll event and was not made by the tree (an app's
-  `set_scroll_top` or a `scroll_into_view` from elsewhere) leaves the window
-  stale until the next scroll event: a rinch-dom gap, not handled here.
+  `the_stock_row_height_is_the_height_a_stock_row_lays_out_at`). A
+  `row_height` below 1px or not finite is taken as the default
+  (`window::usable_row_height`): rows of no height would all sit at the top
+  and every row would count as in view.

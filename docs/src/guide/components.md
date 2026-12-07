@@ -710,9 +710,8 @@ Tree {
   a row not drawn scrolls it into view and draws it; a drag auto-scrolls
   the tree and drops on the rows that scroll in; selection, expanding and
   `render_node` are unchanged.
-- A scroll the tree did not make and that fires no scroll event (an app's
-  `set_scroll_top` on the tree) leaves the window where it was until the
-  next scroll event.
+- Any scroll of the tree moves its window, an app's `set_scroll_top` on it
+  included. A `row_height` below 1px is taken as the default.
 
 It is off by default because it changes the tree's layout: it needs a
 bounded height and fixed row heights, which a short tree or one with rows

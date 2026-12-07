@@ -23,7 +23,11 @@ pub(super) struct VirtualState {
     pub(super) row_height: f32,
     pub(super) overscan: usize,
     /// How far the tree is scrolled: its last scroll event, or the scroll
-    /// the tree made itself ([`reveal_row`]).
+    /// the tree made itself ([`reveal_row`]). Every scroll that moves the
+    /// tree fires its scroll event, a programmatic one too (a scroll into
+    /// view, an app's `set_scroll_top`); the tree's own reveal sets this as
+    /// well, so the row it scrolls to is drawn before the reveal returns,
+    /// where the event comes after the frame's layout.
     pub(super) scroll: Signal<f32>,
     /// The data as last read, which the rows are flattened from.
     data: Signal<Rc<Vec<TreeNodeData>>>,
@@ -41,7 +45,7 @@ pub(super) struct VirtualState {
 impl VirtualState {
     pub(super) fn new(row_height: f32, overscan: usize) -> Self {
         Self {
-            row_height,
+            row_height: usable_row_height(row_height),
             overscan,
             scroll: Signal::new(0.0),
             data: Signal::new(Rc::new(Vec::new())),
@@ -54,13 +58,21 @@ impl VirtualState {
     }
 
     /// Where the first row sits in the tree's scrolled content: below the
-    /// tree's own padding, if the app gave it some.
+    /// tree's own padding, if the app gave it some. Measured from the tree's
+    /// padding box, where its scroll offsets start, not its border box: the
+    /// window's box in the tree's padding-box frame (`layout_box_in`, which
+    /// the tree's `position: relative` makes it the window's offset parent
+    /// for), so a border on the tree moves nothing. 0 on a host with no
+    /// geometry.
     fn origin(&self) -> f32 {
-        self.window
-            .borrow()
-            .as_ref()
-            .and_then(|window| window.get_layout_bounds())
-            .map_or(0.0, |(_, y, _, _)| y)
+        let container = self.container.borrow().clone();
+        let window = self.window.borrow().clone();
+        match (container, window) {
+            (Some(container), Some(window)) => window
+                .layout_box_in(&container)
+                .map_or(0.0, |bounds| bounds.y),
+            _ => 0.0,
+        }
     }
 
     /// The height of the tree's view: what it shows of its content when laid

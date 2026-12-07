@@ -2696,6 +2696,19 @@ impl RinchApp {
     /// holds the document borrow, so the engine queues the (node, offset)
     /// pairs; this drains them once the borrow is released and fires the same
     /// `data-onscroll` handlers input-driven scrolling does.
+    ///
+    /// Every programmatic scroll that moved a box is queued the same way
+    /// (`NodeTree::queue_scroll_event`): a `set_scroll_top`/`scroll_to`
+    /// write, a scroll into view, a caret reveal. A browser fires `scroll`
+    /// whatever moved the box, and a list that draws only the rows in view
+    /// keeps its window on that event.
+    ///
+    /// Each event carries where the box is **now**, on both axes, as
+    /// [`Self::scroll_event_for`] reads it for a gesture: a browser's
+    /// handler reads `scrollTop` when it runs, and a write made after the one
+    /// that queued the event (a later wheel step in the same frame) is what
+    /// the handler must see. A handler that scrolls again queues its own
+    /// event, which the next drain fires; this one does not loop.
     fn dispatch_scroll_clamp_events(&mut self) {
         let Some(doc) = self.doc.clone() else { return };
         let clamps = doc.borrow_mut().drain_scroll_clamps();
@@ -2708,7 +2721,7 @@ impl RinchApp {
         let mut to_fire: Vec<(usize, rinch_core::events::ScrollEvent)> = Vec::new();
         {
             let d = doc.borrow();
-            for (node, scroll_top) in clamps {
+            for (node, _) in clamps {
                 if let Some(handler_id) = d
                     .tree
                     .nodes
@@ -2716,15 +2729,7 @@ impl RinchApp {
                     .and_then(|n| n.attributes.get("data-onscroll"))
                     .and_then(|s| s.parse::<usize>().ok())
                 {
-                    // The clamp is vertical-only (`clamp_scroll_offsets` writes
-                    // `.scroll_offset.1`), but the payload carries both axes, so
-                    // the horizontal offset comes off the node unchanged rather
-                    // than being reported as zero.
-                    let scroll_left = d.tree.nodes.get(node.0).map_or(0.0, |n| n.scroll_offset.0);
-                    to_fire.push((
-                        handler_id,
-                        rinch_core::events::ScrollEvent::new(scroll_top, scroll_left),
-                    ));
+                    to_fire.push((handler_id, Self::scroll_event_for(&d.tree, node.0)));
                 }
             }
         }
@@ -9227,27 +9232,28 @@ mod layout_notification_tests {
         app.mount_component(800.0, 600.0);
         let (container, content) = nodes.borrow().clone().expect("nodes captured at mount");
 
-        // Scroll to max (500 content - 100 visible = 400) — a valid offset,
-        // so no clamp event fires.
+        // Scroll to max (500 content - 100 visible = 400): the write's own
+        // event fires once, and a valid offset adds no clamp event.
         if let Some(doc) = &app.doc {
             doc.borrow_mut().set_scroll_top(container.node_id(), 400.0);
         }
         app.resolve_and_repaint(800.0, 600.0);
-        assert!(
-            fired.borrow().is_empty(),
-            "no clamp event while the offset is valid"
+        assert_eq!(
+            *fired.borrow(),
+            vec![400.0],
+            "the write's event, and no clamp event while the offset is valid"
         );
 
         // Shrink the content: layout clamps 400 → 150 and must notify once.
         content.set_attribute("style", "height: 250px");
         app.resolve_and_repaint(800.0, 600.0);
-        assert_eq!(*fired.borrow(), vec![150.0]);
+        assert_eq!(*fired.borrow(), vec![400.0, 150.0]);
 
         // Settled — a further frame must not re-fire.
         app.resolve_and_repaint(800.0, 600.0);
         assert_eq!(
             fired.borrow().len(),
-            1,
+            2,
             "clamp event must fire exactly once"
         );
     }
@@ -13936,6 +13942,8 @@ mod grapheme_hit_1684_tests;
 mod pointer_lock_2092_tests;
 #[cfg(test)]
 mod review_1687_tests;
+#[cfg(test)]
+mod scroll_into_view_event_tests;
 #[cfg(test)]
 mod scroll_into_view_nested_842_tests;
 #[cfg(test)]

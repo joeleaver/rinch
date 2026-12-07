@@ -68,6 +68,8 @@ mod multi_tests;
 #[cfg(test)]
 mod review_1601_drop_for_tests;
 #[cfg(test)]
+mod virtual_tests;
+#[cfg(test)]
 mod window_tests;
 
 pub use component::Tree;

@@ -16,6 +16,22 @@ pub(super) const DEFAULT_OVERSCAN: usize = 8;
 /// [`Tree::row_height`].
 pub(super) const DEFAULT_ROW_HEIGHT: f32 = 41.7;
 
+/// The smallest row height a windowed tree takes, in pixels.
+pub(super) const MIN_ROW_HEIGHT: f32 = 1.0;
+
+/// The row height a windowed tree uses for the app's `row_height`: that
+/// height, unless it is below [`MIN_ROW_HEIGHT`] or not a finite number, when
+/// it is [`DEFAULT_ROW_HEIGHT`]. Rows of no height (or a NaN one) would all
+/// be placed at the top of the tree, and the window math would call every
+/// row in view and draw them all.
+pub(super) fn usable_row_height(row_height: f32) -> f32 {
+    if row_height.is_finite() && row_height >= MIN_ROW_HEIGHT {
+        row_height
+    } else {
+        DEFAULT_ROW_HEIGHT
+    }
+}
+
 /// How many rows tall the view is taken to be before the tree has been laid
 /// out (its height is not known yet): the first window drawn.
 pub(super) const UNMEASURED_VIEW_ROWS: usize = 30;

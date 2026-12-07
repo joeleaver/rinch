@@ -253,6 +253,46 @@ fn collapsing_a_row_moves_the_rows_below_it_without_drawing_them_again() {
 }
 
 #[test]
+fn a_kept_row_rewrites_its_place_among_its_siblings_when_they_change() {
+    // The data from a signal: the first folder's first two files go.
+    let source = rinch_core::reactive::Signal::new(data());
+    let m = mount(true, |t| Tree {
+        data_source: Some(Rc::new(move || source.get())),
+        ..t
+    });
+    let file = m.row("f0-4");
+    assert_eq!(
+        m.item("f0-4").get_attribute("aria-posinset").as_deref(),
+        Some("5")
+    );
+    assert_eq!(
+        m.item("f0-4").get_attribute("aria-setsize").as_deref(),
+        Some("99")
+    );
+    source.update(|d| {
+        d[0].children.drain(0..2);
+    });
+    rinch_core::reactive::flush_pending_effects();
+    // The same box, two rows up, third of 97 now.
+    let now = m.row("f0-4");
+    assert_eq!(now.node_id(), file.node_id(), "the row is kept");
+    assert_eq!(style_px(&now, "top"), Some(3.0 * ROW));
+    assert_eq!(
+        m.item("f0-4").get_attribute("aria-posinset").as_deref(),
+        Some("3")
+    );
+    assert_eq!(
+        m.item("f0-4").get_attribute("aria-setsize").as_deref(),
+        Some("97")
+    );
+    // f0-2, kept as well, is the first of them now.
+    assert_eq!(
+        m.item("f0-2").get_attribute("aria-posinset").as_deref(),
+        Some("1")
+    );
+}
+
+#[test]
 fn guides_are_drawn_once_per_ancestor() {
     let m = mount(true, |t| Tree { guides: true, ..t });
     let guides = |value: &str| {
