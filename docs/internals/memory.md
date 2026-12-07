@@ -316,6 +316,39 @@ Settled heap in MiB, software / GPU, `run.sh OUT text markup editor notes zoo`
 - **RSS** does not fall with the heap at once: glibc keeps the freed blocks
   (`malloc_trim` gave back 24 MiB on `markup`).
 
+## Repeated rows: shared Stylo styles (2026-12-07)
+
+A heap profile of a notes app's 1,041-row tree (about 40k elements, 448 MiB
+live) had 54 MiB in Stylo's `Cascade::apply_one_longhand` and 11 MiB in
+`apply_declarations`, reached from `resolve_styles_recursive`: every element
+of every row got its own `ComputedValues` and its own copies of the structs
+its rules write (font, box, padding, …), although the rows are identical.
+Two causes: rinch's own style walk never runs Stylo's style sharing cache,
+and each inline `style` was a declaration block of its own, so equal inline
+styles still made one rule node per element. Now equal inline style text
+parses to one block, and elements with equal cascade inputs (rule node,
+parent style, tag) share one `ComputedValues`
+(`layout-and-style-invalidation.md`, "Shared Stylo styles").
+
+`cargo run --release -p rinch-dom --example style_rows_probe -- 1000`: 1,000
+rows of `li.row > div.row-inner[style] > (span, span, span.label[style] >
+text)`, the inner `div`'s `padding-left` from four indent levels; heap from a
+counting allocator, before the rows are built to after their first style and
+layout pass (develop `3cc647ba4`, then with this change):
+
+| | before | after |
+|---|---|---|
+| elements with a Stylo style | 5,004 | 5,004 |
+| distinct `ComputedValues` | 5,004 | 21 |
+| distinct style structs | 21,044 | 122 |
+| their shallow bytes | 6,844 KiB | 33 KiB |
+| heap the 1,000 rows cost | 27,148 KiB | 19,164 KiB |
+
+About 8 KB a row, from about 27 KB. The rest is mostly the node slab,
+Taffy's nodes and text. The same profile's `taffy::tree::stored_style`
+(13.3 + 8.7 MiB) is Taffy's per-node boxed `Style`, which identical rows
+also hold one each of; sharing those is a change in the Taffy fork (fix 5b).
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -330,3 +363,4 @@ Settled heap in MiB, software / GPU, `run.sh OUT text markup editor notes zoo`
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
+| 9 | identical elements share one Stylo `ComputedValues` (equal inline styles parse to one block; equal cascade inputs share the result; see "Repeated rows") | 1,000 tree rows: 27.1 → 19.2 MiB heap, 5,004 → 21 `ComputedValues` | medium: every cascade input must be in the key or clear the map; tests cover classes, inline styles, `:hover`, `:nth-child`, tags, viewport and font-metric units, stylesheet and root font size changes | PR |

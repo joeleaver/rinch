@@ -11,6 +11,7 @@ use style::media_queries::MediaType;
 use style::properties::style_structs::Font as StyloFont;
 use style::properties::{ComputedValues, PropertyDeclarationBlock};
 use style::queries::values::PrefersColorScheme;
+use style::shared_lock::Locked;
 use style::stylist::Stylist;
 // CSSPixel and DevicePixel are used via euclid::Size2D type parameters
 
@@ -1080,15 +1081,23 @@ impl RinchDocument {
         if replaced && let Some(dims) = crate::replaced::dimension_hints_css(node) {
             css.push_str(&dims);
         }
-        self.tree.nodes[node_id].presentational_hints = (!css.is_empty())
-            .then(|| ServoArc::new(self.tree.guard.wrap(parse_inline_style(&css))));
+        let hints = (!css.is_empty()).then(|| {
+            self.tree
+                .declaration_blocks
+                .get_or_parse(&css, &self.tree.guard)
+        });
+        self.tree.nodes[node_id].presentational_hints = hints;
     }
 
     /// Cache a parsed inline `style` block on the node for Stylo's next
-    /// cascade of it. Pair with [`parse_inline_style`].
-    pub(crate) fn cache_inline_style(&mut self, node_id: RawNodeId, pdb: PropertyDeclarationBlock) {
-        self.tree.nodes[node_id].style_attribute_cache =
-            Some(ServoArc::new(self.tree.guard.wrap(pdb)));
+    /// cascade of it: the document's one block for that text
+    /// (`NodeTree::declaration_blocks`), so equal inline styles share it.
+    pub(crate) fn cache_inline_style(
+        &mut self,
+        node_id: RawNodeId,
+        block: ServoArc<Locked<PropertyDeclarationBlock>>,
+    ) {
+        self.tree.nodes[node_id].style_attribute_cache = Some(block);
         // The rule node the last match built names the old block (#2571).
         self.tree.nodes[node_id].inline_style_unmatched.set(true);
     }
