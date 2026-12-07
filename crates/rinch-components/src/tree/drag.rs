@@ -38,6 +38,11 @@ pub(super) fn wire_drag(
         rinch_core::suppress_drag_ghost();
         mark_dragging(&cfg, &carried, true);
         cfg.drag.level_px.set(None);
+        // A windowed tree keeps the source row drawn while the drag
+        // scrolls it away: it is the row the drag's moves and end go to.
+        if let Some(virt) = &cfg.virt {
+            virt.source.set(Some(v.clone()));
+        }
         *cfg.drag.dragged.borrow_mut() = carried.clone();
         if let Some(cb) = &cfg.ondragstart {
             cb.invoke(carried);
@@ -98,6 +103,9 @@ fn end_drag(config: &Rc<TreeConfig>) {
     let carried = std::mem::take(&mut *config.drag.dragged.borrow_mut());
     if carried.is_empty() {
         return;
+    }
+    if let Some(virt) = &config.virt {
+        virt.source.set(None);
     }
     mark_dragging(config, &carried, false);
     offer(config, None);
@@ -260,9 +268,12 @@ pub(super) fn judge(
 /// Pixels per level, for picking a depth by the pointer's column: the
 /// tree's [`Tree::indent`], else measured from the rendered rows once per
 /// drag. A row's first child (its chevron or spacer) starts its level's
-/// indent into the row, so the difference between `over`'s and a top-level
-/// row's, over `over`'s level, is one level's width. `None` over a top-level
-/// row before anything was measured (a depth is then never asked for).
+/// indent into the row, so the difference between `over`'s and another
+/// row's, over the difference of their levels, is one level's width. The
+/// other row is the first top-level one when it is drawn, else any drawn row
+/// at another level (a windowed tree draws only the rows near its view).
+/// `None` over a top-level row before anything was measured (a depth is then
+/// never asked for), and when no drawn row is at another level.
 fn level_px(config: &Rc<TreeConfig>, shape: &Shape, over: usize) -> Option<f32> {
     if config.indent.is_some() {
         return config.indent;
@@ -271,10 +282,28 @@ fn level_px(config: &Rc<TreeConfig>, shape: &Shape, over: usize) -> Option<f32> 
         return Some(px);
     }
     let level = shape.rows[over].level;
-    let root = *shape.roots.first()?;
     if level == 0 {
         return None;
     }
+    let drawn = |row: usize| {
+        config
+            .drag
+            .rows
+            .borrow()
+            .contains_key(&shape.rows[row].value)
+    };
+    let other = shape
+        .roots
+        .first()
+        .copied()
+        .filter(|&root| drawn(root))
+        .or_else(|| {
+            let rows = config.drag.rows.borrow();
+            rows.keys()
+                .filter_map(|v| shape.index(v))
+                .filter(|&row| shape.rows[row].level != level)
+                .min()
+        })?;
     let inset = |row: usize| -> Option<f32> {
         let handle = config
             .drag
@@ -285,7 +314,8 @@ fn level_px(config: &Rc<TreeConfig>, shape: &Shape, over: usize) -> Option<f32> 
         let first = handle.children().into_iter().next()?;
         first.get_layout_bounds().map(|(x, _, _, _)| x)
     };
-    let px = (inset(over)? - inset(root)?) / level as f32;
+    let levels = level as f32 - shape.rows[other].level as f32;
+    let px = (inset(over)? - inset(other)?) / levels;
     config.drag.level_px.set(Some(px));
     Some(px)
 }
