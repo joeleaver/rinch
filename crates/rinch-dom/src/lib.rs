@@ -71,4 +71,4 @@ pub use node::{
     PaintFeatures, PendingImages, ScrollState, SpellingMarks, TextData, TextMeasure,
     first_legend_child, node_is_disabled, node_is_disabled_in_tree, tag_is_disableable,
 };
-pub use style_resolution::ComputedStyleSharing;
+pub use style_resolution::{ComputedStyleSharing, StyloStyleSharing};

@@ -2,6 +2,9 @@
 //! ratio, and the fonts its text resolves to. A change to any of them
 //! restyles what reads it.
 
+use servo_arc::Arc as ServoArc;
+use style::properties::ComputedValues;
+
 use crate::RinchDocument;
 use crate::node::RawNodeId;
 use crate::node::{DirtyFlags, NodeKind};
@@ -51,6 +54,11 @@ impl RinchDocument {
         use style::shared_lock::StylesheetGuards;
 
         self.viewport_units_used |= self.stylist.device().used_viewport_size();
+        // The shared styles (`cascade_sharing`) stay: of what a new Device
+        // changes, a viewport unit marks the style that read it, and such a
+        // style is never shared; a flipped media query, a new device pixel
+        // ratio or root font size each make a full restyle, which clears
+        // them (`NodeTree::note_full_restyle`).
         self.tree.viewport = crate::layout::Viewport { width, height };
         let device = crate::dom_impl::build_device(width, height, &self.device_params);
         let guard = self.tree.guard.read();
@@ -383,5 +391,65 @@ impl RinchDocument {
         // above, and those name their own damage.
         let root = self.tree.root_id;
         self.tree.invalidation.dirty_nodes.insert(root);
+    }
+}
+
+impl RinchDocument {
+    /// Feed the root (`<html>`) element's computed font-size back to the
+    /// Stylo `Device` as the `rem` basis, mirroring what stylo's own
+    /// `finish_restyle` does for documents it traverses (issue #279).
+    ///
+    /// When the basis actually changes, every cached descendant style may
+    /// hold a `rem` length resolved against the old value, so all descendant
+    /// caches are cleared; the caller is mid-walk at the root, so this same
+    /// walk recascades them. (Stylo gates the recascade on
+    /// `Device::used_root_font_size()`; we skip that optimization because the
+    /// flag resets to `false` with every Device rebuild — a missed recascade
+    /// would leave stale `rem` layout, while a spurious one only costs time
+    /// on an event as rare as a root font-size change.)
+    pub(super) fn sync_root_font_size(&mut self, root_style: &ServoArc<ComputedValues>) {
+        // A new root style is what `rex`/`rch`/`ric` resolve against, which
+        // no flag on a style records: styles cascaded before it are not
+        // handed out again (`cascade_sharing`).
+        if self
+            .device_params
+            .root_style
+            .as_ref()
+            .is_none_or(|old| !ServoArc::ptr_eq(old, root_style))
+        {
+            self.tree.cascade_sharing.clear();
+        }
+        let device = self.stylist.device();
+        // Keep the root style pointer fresh too — root font metrics
+        // (rex/rch/ric) resolve through it.
+        device.set_root_style(root_style);
+        // …and remembered, so a Device rebuilt by a resize carries it too.
+        self.device_params.root_style = Some(root_style.clone());
+
+        let size = root_style
+            .effective_zoom
+            .unzoom(root_style.get_font().clone_font_size().computed_size().px());
+        if size == self.device_params.root_font_size {
+            return;
+        }
+        self.device_params.root_font_size = size;
+        device.set_root_font_size(size);
+        self.tree
+            .note_full_restyle(crate::perf::FullRestyleReason::RootFontSize);
+
+        // Descendants cached before this change resolved `rem` against the
+        // old basis — clear them so the walk we're inside recascades them.
+        let html_id = self.tree.html_id;
+        for (node_id, _) in self.tree.nodes.iter() {
+            // A generated box keeps its pseudo style (see
+            // `recompute_all_styles_full`, #1023).
+            if node_id == html_id || self.tree.nodes[node_id].is_generated_box() {
+                continue;
+            }
+            self.tree.nodes[node_id].stylo_element_data.clear();
+        }
+        // A recascaded `rem` length is a Taffy style change; make sure the
+        // relayout isn't skipped when nothing else marked layout dirty.
+        self.tree.invalidation.layout_dirty = true;
     }
 }

@@ -322,6 +322,11 @@ impl RinchDocument {
         let invalidated = {
             let guard = self.tree.guard.read();
             let guards = StylesheetGuards::same(&guard);
+            // A rebuilt cascade can change what equal rule nodes compute
+            // (registered custom properties, layer order): `cascade_sharing`.
+            if self.stylist.stylesheets_have_changed() {
+                self.tree.cascade_sharing.clear();
+            }
             let invalidations = self.stylist.flush(&guards);
             // 0.22 returns the set after a forced-dirty flush (viewport, DPR,
             // theme) too; only a sheet change here is ours to apply.

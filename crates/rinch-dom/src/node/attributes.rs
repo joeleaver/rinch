@@ -243,7 +243,8 @@ mod tests {
             "an attribute is two atoms"
         );
         let a = attrs(&[("a", "1"), ("b", "2"), ("c", "3")]);
-        assert_eq!(a.0.len(), 3);
+        // Exactness is the type's: a boxed slice carries no spare capacity.
+        assert_eq!(a.len(), 3, "one pair per attribute");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::RinchDocument;
 use crate::computed_style::ComputedStyle;
 use crate::node::RawNodeId;
 
-use super::resolve::style_is_flex_or_grid_container;
+use super::child_cascade::style_is_flex_or_grid_container;
 
 impl RinchDocument {
     /// Resolve a pseudo-element (::before or ::after) for a given parent node.

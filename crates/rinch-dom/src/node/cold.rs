@@ -265,17 +265,20 @@ mod tests {
     /// 48), and 696 once the dead `computed_style_str` went, the
     /// `transition`/`animation` specs moved to [`MotionSpecs`] and the
     /// hoisting host and static anchor of out-of-flow boxes to [`RareLayout`].
-    /// The bound is that size exactly, so any growth is a decision: a field
-    /// that grows it belongs in [`FormCaches`], [`RareLayout`],
-    /// [`MotionSpecs`] or a box of its own unless most nodes use it, and a
-    /// change that shrinks it lowers the bound.
+    /// The pin is that size exactly (688 in a release build, which drops
+    /// debug-only fields), so any change is a decision: a field that grows
+    /// it belongs in [`FormCaches`], [`RareLayout`], [`MotionSpecs`] or a
+    /// box of its own unless most nodes use it, and a change that shrinks
+    /// it updates the number here.
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn node_stays_small() {
         let size = std::mem::size_of::<Node>();
-        assert!(
-            size <= 696,
-            "size_of::<Node>() grew to {size} bytes: every node in the slab pays each byte"
+        let pinned = if cfg!(debug_assertions) { 696 } else { 688 };
+        assert_eq!(
+            size, pinned,
+            "size_of::<Node>() is {size} bytes, pinned at {pinned}: every node in the slab \
+             pays each byte; a growth needs a reason, a shrink updates the pin"
         );
         assert_eq!(
             std::mem::size_of_val(&Node::text(1, "", SharedRwLock::new()).computed_style),

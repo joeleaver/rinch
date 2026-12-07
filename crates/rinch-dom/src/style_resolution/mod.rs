@@ -14,11 +14,16 @@
 //! - `being_rendered`: whether an element is being rendered, for transitions
 //!   and animations;
 //! - `animated_cascade`, `style_sharing`: cascading with animation samples, and
-//!   sharing equal computed styles.
+//!   sharing equal computed styles;
+//! - `cascade_element`, `cascade_sharing`: cascading one element, and sharing
+//!   one Stylo style between elements whose cascades had the same inputs.
 
 mod animated_cascade;
 mod author_sheets;
 mod being_rendered;
+mod cascade_element;
+mod cascade_sharing;
+mod child_cascade;
 mod device;
 mod invalidation;
 mod pseudo;
@@ -26,13 +31,17 @@ mod recompute;
 mod resolve;
 mod sheets;
 mod state_tracking;
+mod style_parents;
 mod style_sharing;
+mod stylo_sharing_stats;
 mod taffy_style;
 mod taffy_sync;
 
+pub(crate) use cascade_sharing::CascadeSharingCache;
 pub(crate) use sheets::{LayerPath, StyleElementSheet};
 pub use style_sharing::ComputedStyleSharing;
 pub(crate) use style_sharing::StyleSharingCache;
+pub use stylo_sharing_stats::StyloStyleSharing;
 
 use rinch_core::dom::NodeId;
 

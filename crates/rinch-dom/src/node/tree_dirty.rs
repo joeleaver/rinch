@@ -48,6 +48,8 @@ impl NodeTree {
     pub fn note_full_restyle(&mut self, reason: crate::perf::FullRestyleReason) {
         self.perf.full_restyle(reason);
         self.damage.whole_document_damaged = true;
+        // Whatever caused it is something every cascade reads.
+        self.cascade_sharing.clear();
     }
 
     /// Mark `id` paint-dirty: its pixels changed without any DOM write the

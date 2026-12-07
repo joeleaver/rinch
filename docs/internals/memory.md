@@ -379,6 +379,39 @@ shrink: 5.8 MiB of 45,000 nodes. The list and the field-by-field reasoning,
 including why `painted` stays inline: `layout-and-style-invalidation.md`,
 "Memory per node".
 
+## Repeated rows: shared Stylo styles (2026-12-07)
+
+A heap profile of a notes app's 1,041-row tree (about 40k elements, 448 MiB
+live) had 54 MiB in Stylo's `Cascade::apply_one_longhand` and 11 MiB in
+`apply_declarations`, reached from `resolve_styles_recursive`: every element
+of every row got its own `ComputedValues` and its own copies of the structs
+its rules write (font, box, padding, …), although the rows are identical.
+Two causes: rinch's own style walk never runs Stylo's style sharing cache,
+and each inline `style` was a declaration block of its own, so equal inline
+styles still made one rule node per element. Now equal inline style text
+parses to one block, and elements with equal cascade inputs (rule node,
+parent style, tag) share one `ComputedValues`
+(`layout-and-style-invalidation.md`, "Shared Stylo styles").
+
+`cargo run --release -p rinch-dom --example style_rows_probe -- 1000`: 1,000
+rows of `li.row > div.row-inner[style] > (span, span, span.label[style] >
+text)`, the inner `div`'s `padding-left` from four indent levels; heap from a
+counting allocator, before the rows are built to after their first style and
+layout pass (develop `3cc647ba4`, then with this change):
+
+| | before | after |
+|---|---|---|
+| elements with a Stylo style | 5,004 | 5,004 |
+| distinct `ComputedValues` | 5,004 | 21 |
+| distinct style structs | 21,044 | 122 |
+| their shallow bytes | 6,844 KiB | 33 KiB |
+| heap the 1,000 rows cost | 27,148 KiB | 19,164 KiB |
+
+About 8 KB a row, from about 27 KB. The rest is mostly the node slab,
+Taffy's nodes and text. The same profile's `taffy::tree::stored_style`
+(13.3 + 8.7 MiB) is Taffy's per-node boxed `Style`, which identical rows
+also hold one each of; sharing those is a change in the Taffy fork (fix 5b).
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -386,7 +419,7 @@ including why `painted` stays inline: `layout-and-style-invalidation.md`,
 | 1 | the image cache lets go of pictures no node uses | unbounded → one page's pictures (gallery: ~360 MiB after 25 pages) | medium: must keep pictures of detached-but-alive and hidden nodes, and in-flight reloads | PR (see below) |
 | 2 | a softbuffer surface shrunk far below its high-water size is made again; the painter frees its old pixmap before allocating the new | ~45 MiB shmem after a 4K maximise/restore; 14 MiB transient heap on a big resize | low | PR |
 | 3 | `Node`'s cold fields out of line | ~16% of the slab and more (3152 bytes a node today; the slab is 44% of the editor's heap) | low (internal fields only) | PR |
-| 3b | second round of cold fields: `computed_style_str` removed, transition/animation specs and the out-of-flow hoisting host and static anchor boxed (see "Memory per node") | 88 bytes in `Node` (776 → 688), 128 bytes a node on the list probe | low (internal fields; four public fields became accessors) | PR |
+| 3b | second round of cold fields: `computed_style_str` removed, transition/animation specs and the out-of-flow hoisting host and static anchor boxed (see "Memory per node") | 88 bytes in `Node` (776 → 688), 128 bytes a node on the list probe | low (internal fields; three public fields became accessors, and the public `computed_style_str` was removed) | PR |
 | 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
 | 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
 | 5b | Taffy holds less per node (`Style` 592 bytes, the cache, layouts; 12 MiB text page, 24 MiB editor) | a large share of the editor | medium: in the taffy fork; layout must not change | in progress |
@@ -395,3 +428,5 @@ including why `painted` stays inline: `layout-and-style-invalidation.md`,
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
 | 9 | attributes as interned (name, value) atom pairs in an exact boxed slice (see "Memory per node") | 295 bytes a node on the list probe (13.3 MiB of 45,000 nodes) | low: one representation, writes only through the node | PR |
+
+| 10 | identical elements share one Stylo `ComputedValues` (equal inline styles parse to one block; equal cascade inputs share the result; see "Repeated rows") | 1,000 tree rows: 27.1 → 19.2 MiB heap, 5,004 → 21 `ComputedValues` | medium: every cascade input must be in the key or clear the map; tests cover classes, inline styles, `:hover`, `:nth-child`, tags, viewport and font-metric units, stylesheet and root font size changes | PR |
