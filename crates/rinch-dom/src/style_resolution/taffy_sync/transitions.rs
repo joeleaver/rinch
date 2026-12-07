@@ -33,7 +33,7 @@ impl RinchDocument {
         let current_time_ms = pass.current_time_ms;
         // Extract transition specs from Stylo
         let transition_specs = TransitionSpec::extract_from_stylo(computed_values);
-        self.tree.nodes[node_id].transition_specs = transition_specs;
+        self.tree.nodes[node_id].set_transition_specs(transition_specs);
 
         // An inheriting node that declares its own `visibility` transition
         // takes its parent's **animated** visibility as its after-change
@@ -55,7 +55,7 @@ impl RinchDocument {
         // been handed the held value yet on this pass.
         if !self.tree.animations.active_transitions.is_empty()
             && crate::transition::find_matching_spec(
-                &self.tree.nodes[node_id].transition_specs,
+                self.tree.nodes[node_id].transition_specs(),
                 TransitionProperty::Visibility,
             )
             .is_some()
@@ -86,7 +86,7 @@ impl RinchDocument {
             cancel_unmatched_transitions(
                 &mut self.tree.animations.active_transitions,
                 node_id,
-                &self.tree.nodes[node_id].transition_specs,
+                self.tree.nodes[node_id].transition_specs(),
             );
             if had_visibility {
                 pass.visibility_roots.push(node_id);
@@ -120,7 +120,7 @@ impl RinchDocument {
         }
 
         // --- Transition logic ---
-        let specs = &self.tree.nodes[node_id].transition_specs;
+        let specs = self.tree.nodes[node_id].transition_specs();
         let node_has_been_styled =
             self.tree.nodes[node_id].has_been_styled && !self.tree.nodes[node_id].styled_unrendered;
         // The style the node is assigned, shared with any node whose style
@@ -197,7 +197,7 @@ impl RinchDocument {
                 )
             {
                 // Clone specs for borrow-checker (specs borrows from tree.nodes)
-                let specs_clone: Vec<TransitionSpec> = specs.clone();
+                let specs_clone: Vec<TransitionSpec> = specs.to_vec();
 
                 let transitions_map = self
                     .tree

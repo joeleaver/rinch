@@ -335,6 +335,7 @@ build.
 |---|---|---|---|
 | before | 808 | 4,063 | 5,050 |
 | attributes interned (#9) | 776 | 3,768 | 4,755 |
+| cold fields, second round (#3b) | 688 | 3,640 | 4,627 |
 
 dhat at the peak of that run, after #9: the node slab 48.5 MiB (a
 `Vec` of 65,536 slots for 45,000 nodes: it doubles, so up to half is capacity
@@ -368,6 +369,16 @@ any more (the debug asserts that guarded them are gone). Pinned by the
 `tests/it/style_and_selectors/attribute_storage_tests.rs` (selectors after a
 replace, a remove and a re-add; SVG name case; shared values).
 
+**Cold fields, second round** (#3b). Three groups left the node, 88 bytes
+of it: the dead `computed_style_str` (24, removed), the `transition` and
+`animation` spec lists (48 → one 8-byte `Option<Box<MotionSpecs>>`), and
+an out-of-flow box's hoisting host and static anchor (24, into the
+existing `RareLayout` box). 128 bytes a node on the probe, more than the
+88 the node lost, because the slab's 65,536 slots for 45,000 nodes all
+shrink: 5.8 MiB of 45,000 nodes. The list and the field-by-field reasoning,
+including why `painted` stays inline: `layout-and-style-invalidation.md`,
+"Memory per node".
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -375,6 +386,7 @@ replace, a remove and a re-add; SVG name case; shared values).
 | 1 | the image cache lets go of pictures no node uses | unbounded → one page's pictures (gallery: ~360 MiB after 25 pages) | medium: must keep pictures of detached-but-alive and hidden nodes, and in-flight reloads | PR (see below) |
 | 2 | a softbuffer surface shrunk far below its high-water size is made again; the painter frees its old pixmap before allocating the new | ~45 MiB shmem after a 4K maximise/restore; 14 MiB transient heap on a big resize | low | PR |
 | 3 | `Node`'s cold fields out of line | ~16% of the slab and more (3152 bytes a node today; the slab is 44% of the editor's heap) | low (internal fields only) | PR |
+| 3b | second round of cold fields: `computed_style_str` removed, transition/animation specs and the out-of-flow hoisting host and static anchor boxed (see "Memory per node") | 88 bytes in `Node` (776 → 688), 128 bytes a node on the list probe | low (internal fields; four public fields became accessors) | PR |
 | 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
 | 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
 | 5b | Taffy holds less per node (`Style` 592 bytes, the cache, layouts; 12 MiB text page, 24 MiB editor) | a large share of the editor | medium: in the taffy fork; layout must not change | in progress |

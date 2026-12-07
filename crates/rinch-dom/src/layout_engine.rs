@@ -2638,7 +2638,7 @@ impl RinchDocument {
                 nodes.get_live(c).is_some_and(|child| {
                     child.is_split_inline()
                         || child.hosts_hoisted_out_of_flow
-                        || child.hoisted_out_of_flow_to.is_some()
+                        || child.hoisted_out_of_flow_to().is_some()
                 })
             })
         {
@@ -2933,7 +2933,7 @@ impl RinchDocument {
                 let Some(n) = nodes.get_live(id) else {
                     continue;
                 };
-                if n.hoisted_out_of_flow_to.is_some()
+                if n.hoisted_out_of_flow_to().is_some()
                     && let Some(t) = n.taffy_id
                 {
                     out.push(t);

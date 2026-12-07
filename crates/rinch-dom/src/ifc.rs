@@ -6829,7 +6829,7 @@ impl RinchDocument {
             // box is not this node's child in the box tree. Its host's walk
             // picks it up below, right after the inline element.
             if child
-                .hoisted_out_of_flow_to
+                .hoisted_out_of_flow_to()
                 .is_some_and(|host| host != owner)
             {
                 continue;
@@ -6887,7 +6887,7 @@ impl RinchDocument {
             let Some(child) = nodes.get_live(child_id) else {
                 continue;
             };
-            if child.hoisted_out_of_flow_to == Some(owner) {
+            if child.hoisted_out_of_flow_to() == Some(owner) {
                 out.push(child_id);
             } else if child.hosts_hoisted_out_of_flow
                 && (child.inline_flow_role() == InlineFlowRole::Contents
@@ -7367,10 +7367,10 @@ impl RinchDocument {
         let mut previous: Vec<(RawNodeId, Option<RawNodeId>)> = Vec::new();
         for (id, node) in self.tree.nodes.iter_mut() {
             node.contributes_in_flow_block = false;
-            if node.hoisted_out_of_flow_to.is_some() {
-                previous.push((id, node.hoisted_out_of_flow_to));
+            if node.hoisted_out_of_flow_to().is_some() {
+                previous.push((id, node.hoisted_out_of_flow_to()));
             }
-            node.hoisted_out_of_flow_to = None;
+            node.set_rare_layout(|r| &mut r.hoisted_out_of_flow_to, None);
             node.hosts_hoisted_out_of_flow = false;
         }
 
@@ -7429,7 +7429,7 @@ impl RinchDocument {
                 };
                 ctx.insert(id, child_ctx);
                 let children: Vec<RawNodeId> = node.children.clone();
-                self.tree.nodes[id].hoisted_out_of_flow_to = hoisted_to;
+                self.tree.nodes[id].set_rare_layout(|r| &mut r.hoisted_out_of_flow_to, hoisted_to);
                 for &child_id in children.iter() {
                     stack.push((child_id, false));
                 }
@@ -7460,7 +7460,7 @@ impl RinchDocument {
             // the lists that must be rebuilt from units.
             let hosts = node.children.iter().any(|&c| {
                 self.tree.nodes.get_live(c).is_some_and(|child| {
-                    child.hoisted_out_of_flow_to.is_some()
+                    child.hoisted_out_of_flow_to().is_some()
                         || (child.hosts_hoisted_out_of_flow
                             && (child.inline_flow_role() == InlineFlowRole::Contents
                                 || (child.is_element()
@@ -7483,14 +7483,14 @@ impl RinchDocument {
                 .tree
                 .nodes
                 .get(id)
-                .and_then(|n| n.hoisted_out_of_flow_to);
+                .and_then(|n| n.hoisted_out_of_flow_to());
             if new != old {
                 changes.push((id, old, new));
             }
         }
         for (id, node) in &self.tree.nodes {
-            if node.hoisted_out_of_flow_to.is_some() && !seen.contains(&id) {
-                changes.push((id, None, node.hoisted_out_of_flow_to));
+            if node.hoisted_out_of_flow_to().is_some() && !seen.contains(&id) {
+                changes.push((id, None, node.hoisted_out_of_flow_to()));
             }
         }
         changes
@@ -7526,7 +7526,7 @@ impl RinchDocument {
         let hosts_of = |nodes: &crate::node_slab::NodeSlab, id: RawNodeId| -> bool {
             nodes[id].children.iter().any(|&c| {
                 nodes.get_live(c).is_some_and(|child| {
-                    child.hoisted_out_of_flow_to.is_some()
+                    child.hoisted_out_of_flow_to().is_some()
                         || (child.hosts_hoisted_out_of_flow
                             && (child.inline_flow_role() == InlineFlowRole::Contents
                                 || (child.is_element()
@@ -7566,21 +7566,22 @@ impl RinchDocument {
                 } else {
                     None
                 };
-                let old = node.hoisted_out_of_flow_to;
+                let old = node.hoisted_out_of_flow_to();
                 if old != hoisted_to {
                     changes.push((id, old, hoisted_to));
                 }
                 if transparent {
                     let child_crossed = crossed || role != InlineFlowRole::Contents;
                     let children = node.children.clone();
-                    self.tree.nodes[id].hoisted_out_of_flow_to = hoisted_to;
+                    self.tree.nodes[id]
+                        .set_rare_layout(|r| &mut r.hoisted_out_of_flow_to, hoisted_to);
                     stack.push((id, true, host, crossed));
                     for c in children {
                         stack.push((c, false, host, child_crossed));
                     }
                 } else {
                     let n = &mut self.tree.nodes[id];
-                    n.hoisted_out_of_flow_to = hoisted_to;
+                    n.set_rare_layout(|r| &mut r.hoisted_out_of_flow_to, hoisted_to);
                     n.contributes_in_flow_block = role == InlineFlowRole::InFlowBlock;
                     if n.children.is_empty() {
                         n.hosts_hoisted_out_of_flow = false;

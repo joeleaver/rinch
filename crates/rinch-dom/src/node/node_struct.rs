@@ -11,9 +11,7 @@ use style::Atom;
 use style::properties::PropertyDeclarationBlock;
 use style::shared_lock::{Locked, SharedRwLock};
 
-use crate::animation::types::AnimationSpec;
 use crate::computed_style::SharedComputedStyle;
-use crate::transition::TransitionSpec;
 
 use super::{
     Attributes, DirtyFlags, DisplayMode, InlineLayout, LayoutResult, NodeKind, PaintedState,
@@ -222,9 +220,6 @@ pub struct Node {
     /// Cached Parley layout for standalone text nodes (not part of IFC).
     /// Built after Taffy layout using the computed width.
     pub cached_text_parley: Option<Box<parley::layout::Layout<Brush>>>,
-    /// Cached computed style string (merged class + inline styles).
-    /// Populated during style recomputation; used by inline text layout.
-    pub computed_style_str: String,
     /// Whether this node is currently under the cursor (for CSS :hover).
     pub is_hovered: bool,
     /// Whether this node is the focused node (for CSS :focus). Set on exactly
@@ -356,33 +351,8 @@ pub struct Node {
     /// the split lands, that difference is observable — see
     /// `split_inline_predicate_tests`.
     pub contributes_in_flow_block: bool,
-    /// The block container whose **box-tree and Taffy child lists hold this
-    /// out-of-flow box**, when that is not its DOM parent (#591).
-    ///
-    /// `Some(host)` exactly when this node is an out-of-flow box
-    /// ([`InlineFlowRole::OutOfFlow`](super::InlineFlowRole::OutOfFlow)) and at least one non-atomic
-    /// `display: inline` element stands between it and `host` — the nearest
-    /// ancestor that is neither such an inline element nor a `display:
-    /// contents` wrapper. Such an inline is detached into its IFC whole, so a
-    /// box left in its Taffy child list is laid out by nobody; CSS 2.1 §9.4.2
-    /// says the box does not split the inline either, so no anonymous box
-    /// takes it. It is therefore made a **unit of the host** — `collect_run_units`
-    /// emits it right after the inline element it sits in, `box_tree_children`
-    /// of the inline omits it, and [`crate::RinchDocument::box_tree_parent`]
-    /// answers the host — which is what gives it the host's Taffy list (its
-    /// containing block in CSS, or the ICB through #204), the host's paint
-    /// sequence, and the host's `layer_bounds`.
-    ///
-    /// Recomputed from scratch every `ifc_dirty` pass by
-    /// `RinchDocument::recompute_contributes_in_flow_block`, which reports every
-    /// box whose value changed; `RinchDocument::rehome_hoisted_out_of_flow` then
-    /// rebuilds the Taffy lists of the old and new host — a span restyled to
-    /// `inline-block` un-hoists its box, a span restyled back re-hoists it. An atomic inline (`inline-block`, `inline-flex`,
-    /// `inline-grid`) resets the walk: a box inside one belongs to it, as the
-    /// `DropdownMenu` root's panels do.
-    pub hoisted_out_of_flow_to: Option<RawNodeId>,
     /// Whether a descendant reached through non-atomic inline elements and
-    /// `display: contents` wrappers carries [`Self::hoisted_out_of_flow_to`]
+    /// `display: contents` wrappers carries [`Node::hoisted_out_of_flow_to`]
     /// (#591). `true` on the host and on every transparent node between it and
     /// the box; `false` above the host. It is the O(1) gate that sends
     /// `box_tree_children` down its unit-collecting path for exactly the
@@ -416,14 +386,6 @@ pub struct Node {
     /// between them became `display: contents`) can be put back. Only ever
     /// set on a node in [`OutOfFlowState::ancestor_absolutes`](crate::OutOfFlowState::ancestor_absolutes).
     pub(crate) abs_ancestor_baked: bool,
-    /// Where this absolute box's **static position** lies on the inline
-    /// axis of its containing block, as the last layout found it — start,
-    /// centre or end, by how it is aligned (`out_of_flow::StaticAnchor`,
-    /// `RinchDocument::resolve_static_shrink_to_fit`, #1404). An auto-width
-    /// box with both inline insets `auto` is shrunk to fit in the room that
-    /// leaves it, and every bake of its size reads it. `StaticAnchor::EDGE`
-    /// (the block's start edge: the whole width) on every other box.
-    pub(crate) abs_static_anchor: crate::out_of_flow::StaticAnchor,
     /// Whether this node is a CSS pseudo-element (::before or ::after).
     /// Pseudo-element nodes are synthetic children created during style resolution
     /// and are cleaned up before re-resolution to avoid duplicates.
@@ -449,10 +411,11 @@ pub struct Node {
     /// [`SharedComputedStyle::make_mut`], or assign a new one with
     /// `node.computed_style = style.into()`.
     pub computed_style: SharedComputedStyle,
-    /// Parsed CSS transition specs for this node.
-    pub transition_specs: Vec<TransitionSpec>,
-    /// Parsed CSS animation specs for this node.
-    pub animation_specs: Vec<AnimationSpec>,
+    /// Parsed CSS `transition` and `animation` specs, on the few nodes
+    /// that declare either; read through [`Node::transition_specs`] and
+    /// [`Node::animation_specs`], written through
+    /// [`Node::set_transition_specs`] / [`Node::set_animation_specs`].
+    pub(super) motion: Option<Box<super::cold::MotionSpecs>>,
     /// Whether this node has been styled at least once.
     /// Prevents transitions from firing on initial style application.
     pub has_been_styled: bool,

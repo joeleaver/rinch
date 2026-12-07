@@ -196,7 +196,7 @@ fn running(app: &RinchApp, node: u64) -> usize {
 fn declares_a_transition(app: &RinchApp, node: u64) -> bool {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    !d.tree.get(node).unwrap().transition_specs.is_empty()
+    !d.tree.get(node).unwrap().transition_specs().is_empty()
 }
 
 /// Fire the handler behind a node's `attr`, the way the click/hover paths do.

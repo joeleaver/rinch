@@ -129,7 +129,7 @@ fn transform_of(app: &RinchApp, node: u64) -> ([f64; 6], [f64; 2], [f64; 2]) {
 fn transition_specs(app: &RinchApp, node: u64) -> usize {
     let doc = app.doc.as_ref().unwrap();
     let d = doc.borrow();
-    d.tree.get(node).unwrap().transition_specs.len()
+    d.tree.get(node).unwrap().transition_specs().len()
 }
 
 /// A closed `Drawer` under the real component stylesheet, with the signal that

@@ -230,7 +230,7 @@
 //!   `fit-content(<px>)` with the room ([`apply_out_of_flow_size_overrides`](size::apply_out_of_flow_size_overrides));
 //! - the static position is known only once the lines are built, so its
 //!   anchor is measured then ([`RinchDocument::resolve_static_shrink_to_fit`](crate::RinchDocument::resolve_static_shrink_to_fit)),
-//!   kept on the node (`Node::abs_static_anchor`) for every bake to read, and
+//!   kept on the node (`RareLayout::abs_static_anchor`) for every bake to read, and
 //!   the layout goes round once when it moved. A grid container (whose
 //!   keyword measure ignores insets) and an anchor away from the edge of a
 //!   box's own parent take a length from the parent's last layout, checked

@@ -38,7 +38,7 @@ impl RinchDocument {
 
         // Extract animation specs from Stylo
         let animation_specs = crate::animation::AnimationSpec::extract_from_stylo(computed_values);
-        self.tree.nodes[node_id].animation_specs = animation_specs;
+        self.tree.nodes[node_id].set_animation_specs(animation_specs);
 
         // **Not gated on `transitions_enabled`** (issue #762). That flag
         // arms transitions, and a transition needs a *before-change style*
@@ -70,9 +70,9 @@ impl RinchDocument {
                     .animations
                     .finished_animations
                     .contains_key(&node_id);
-            if !self.tree.nodes[node_id].animation_specs.is_empty() || has_active {
+            if !self.tree.nodes[node_id].animation_specs().is_empty() || has_active {
                 if Self::animation_is_rendered(&self.tree, node_id, new_style.display) {
-                    let anim_specs = self.tree.nodes[node_id].animation_specs.clone();
+                    let anim_specs = self.tree.nodes[node_id].animation_specs().to_vec();
                     // The cascaded style, not `computed_style`: that one
                     // holds a running transition's sample, and an
                     // animation's implicit stop is the underlying value,

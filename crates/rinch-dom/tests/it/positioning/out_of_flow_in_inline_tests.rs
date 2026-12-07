@@ -1010,7 +1010,7 @@ fn the_inline_becoming_an_atomic_inline_takes_its_box_back_and_gives_it_up_again
             "{display}: the box is the atomic inline's own child now"
         );
         assert_eq!(
-            doc.tree.get(abs.0).unwrap().hoisted_out_of_flow_to,
+            doc.tree.get(abs.0).unwrap().hoisted_out_of_flow_to(),
             None,
             "{display}: no longer hoisted"
         );
@@ -1143,7 +1143,7 @@ fn an_absolute_inside_an_atomic_inline_inside_a_span_belongs_to_the_atomic_inlin
         doc.resolve_layout(VW, VH);
 
         assert_eq!(
-            doc.tree.get(abs.0).unwrap().hoisted_out_of_flow_to,
+            doc.tree.get(abs.0).unwrap().hoisted_out_of_flow_to(),
             None,
             "{display}: not hoisted — the atomic inline resets the walk"
         );

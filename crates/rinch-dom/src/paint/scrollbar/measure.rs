@@ -159,7 +159,7 @@ pub(super) fn extend_with_children<const UNROUNDED: bool>(
             };
             if child.is_split_inline()
                 || child.hosts_hoisted_out_of_flow
-                || child.hoisted_out_of_flow_to.is_some()
+                || child.hoisted_out_of_flow_to().is_some()
             {
                 extend_with_box_tree_children::<UNROUNDED>(
                     tree,

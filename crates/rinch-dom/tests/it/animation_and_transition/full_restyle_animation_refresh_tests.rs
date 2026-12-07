@@ -199,7 +199,7 @@ fn a_theme_that_drops_the_keyframes_rule_stops_the_animation() {
     change_theme(&mut doc, ":root { --probe: 2; }");
 
     assert_eq!(
-        doc.tree.get(t.0).unwrap().animation_specs.len(),
+        doc.tree.get(t.0).unwrap().animation_specs().len(),
         1,
         "precondition: the declaration still names `gone` — only the rule went"
     );

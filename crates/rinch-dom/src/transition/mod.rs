@@ -416,10 +416,10 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
             let node = &tree.nodes[id];
             if tree.animations.transitions_enabled
                 && node.computed_style.display != crate::computed_style::DisplayValue::None
-                && find_matching_spec(&node.transition_specs, TransitionProperty::Visibility)
+                && find_matching_spec(node.transition_specs(), TransitionProperty::Visibility)
                     .is_some()
             {
-                let specs = node.transition_specs.clone();
+                let specs = node.transition_specs().to_vec();
                 let change = PropertyChange {
                     property: TransitionProperty::Visibility,
                     old_value: AnimatableValue::Visibility(old),

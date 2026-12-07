@@ -150,7 +150,7 @@ impl Node {
         // A hoisted out-of-flow box is held by its host's lists, not its DOM
         // parent's (#591): its `layout` is relative to the host, so every
         // coordinate sum steps there. `Node::hoisted_out_of_flow_to`.
-        if let Some(host) = self.hoisted_out_of_flow_to {
+        if let Some(host) = self.hoisted_out_of_flow_to() {
             return Some(host);
         }
         if let Some(b) = self.run_box {
