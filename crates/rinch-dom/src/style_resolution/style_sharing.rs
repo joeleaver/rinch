@@ -5,12 +5,10 @@
 //! of its own, about 1.6 KB. The paragraphs of a long page, the items of a
 //! list and the cells of a table compute equal ones, so the pass hands such a
 //! node the allocation an earlier node already holds instead of a new one
-//! ([`RinchDocument::assign_shared_style`]). Rinch runs its own style walk, not
-//! Stylo's traversal, so Stylo's style sharing cache never runs and there is no
-//! shared `ComputedValues` to go by. Nor is Stylo's rule node a usable key: a
-//! `style` attribute is a declaration block of its own on every element, so
-//! 3,000 paragraphs each saying `style="font-size: 14px"` match 3,000 rule
-//! nodes and still compute one style. The candidates are found here instead:
+//! ([`RinchDocument::assign_shared_style`]). Elements with equal cascade
+//! inputs already share one Stylo `ComputedValues` (`cascade_sharing`), but
+//! different inputs can still compute equal rinch styles, so the candidates
+//! are found by value here:
 //!
 //! 1. **The node's own style.** A restyle that computes what the node already
 //!    has (most of them: a hover on a parent, a class toggled back) keeps it,
