@@ -1652,7 +1652,7 @@ mod svg_paint {
     }
 }
 
-/// Regression for the paint half of issue #61 (see `ifc.rs`,
+/// Regression for the paint half of issue #61 (see `ifc/`,
 /// `mark_inline_descendants`).
 ///
 /// rsx emits a comment marker for every `if`/`for`/`match`/component, and a

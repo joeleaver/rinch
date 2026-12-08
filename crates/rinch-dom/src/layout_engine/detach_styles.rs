@@ -214,7 +214,7 @@ impl RinchDocument {
     /// and all four call this: `append_child`, `insert_before`, `insert_child`,
     /// and `replace_node` for its incoming `new`. `grep -n '\.parent = Some('`
     /// is the check if a fifth ever appears; the other matches in that file and
-    /// in `pseudo.rs` / `ifc.rs` are nodes created moments earlier, which cannot
+    /// in `pseudo.rs` / `ifc/` are nodes created moments earlier, which cannot
     /// be moves. An unhooked route here is silent, which is how `replace_node`
     /// was nearly missed — its own comment asserted "`new` has not [left the
     /// document] — it was spliced in, which is a move, and a move resets

@@ -107,7 +107,7 @@ box:
   not its natural, size" (`AtomicContributions`), which a percentage box has
   never meant.
   **The box's own values an in-flow child resolves against its parent are
-  pinned as lengths** (`ifc.rs::pin_containing_block_sizes`, #1277, #1420,
+  pinned as lengths** (`ifc/percentages.rs::pin_containing_block_sizes`, #1277, #1420,
   #1480): a detached root's percentage basis is the available space it is
   computed under, which is max-content on the block axis always and on the
   inline axis for an `auto` box that fits. So whenever the box is measured

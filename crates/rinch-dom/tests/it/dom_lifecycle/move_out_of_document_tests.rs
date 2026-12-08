@@ -72,7 +72,7 @@
 //! in, which is a move, and a move resets nothing"), which is true of every
 //! destination but a detached one. `grep -n '\.parent = Some('` over
 //! `dom_impl/tree.rs` and `dom_impl/content.rs` is the count to re-check; the other matches
-//! there and in `pseudo.rs` / `ifc.rs` are nodes created moments earlier, which
+//! there and in `pseudo.rs` / `ifc/` are nodes created moments earlier, which
 //! cannot be moves.
 //!
 //! # Mutants, and what kills each

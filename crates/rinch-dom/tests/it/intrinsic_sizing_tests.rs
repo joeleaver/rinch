@@ -4,7 +4,7 @@
 //! `flex-basis`: `DimensionValue::to_taffy` hands Taffy 0.14 its own keyword,
 //! and rinch resolves the keyword itself on the two kinds of box Taffy cannot
 //! see it on — an atomic inline, which rinch computes as a Taffy *root*
-//! (`ifc.rs`, `resolve_root_width_keyword`), and an out-of-flow box whose
+//! (`ifc/inline_block_measure.rs`, `resolve_root_width_keyword`), and an out-of-flow box whose
 //! containing block is the viewport (`out_of_flow/size.rs`, `stretch` only).
 //! `intrinsic_sizing_twin_tests.rs` is the Chrome 153 twin for all of that.
 //!
@@ -633,7 +633,7 @@ fn rinch_auto_agrees_with_chrome_auto_everywhere_in_the_table() {
 /// The one place the substitution really did change layout, and the reason
 /// nothing else in this file could see it.
 ///
-/// `ifc.rs` gives a **content-sized** box's text-layout pass 1px of slack
+/// `ifc/` gives a **content-sized** box's text-layout pass 1px of slack
 /// (#120): such a box's width is its text's max-content width measured with no
 /// wrap and then floored to an integer pixel, so the pass that re-lays the text
 /// must be allowed up to 1px more than the content box or it re-wraps at a space

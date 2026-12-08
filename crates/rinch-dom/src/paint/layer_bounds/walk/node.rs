@@ -538,7 +538,7 @@ impl Walk<'_> {
         // and on a 181-node subtree where 80 of the nodes were a div holding a
         // two-line label, doing it unconditionally was four fifths of the whole
         // walk (16.6us against 3.9us) to find no inline boxes at all. So ask
-        // the cheap question first. `ifc.rs` pushes an inline box in exactly
+        // the cheap question first. `ifc/` pushes an inline box in exactly
         // one place, for a child that is an **atomic inline**
         // (`DisplayMode::is_atomic_inline` — `inline-block`, `inline-flex` or
         // `inline-grid`; #595, #607), and it

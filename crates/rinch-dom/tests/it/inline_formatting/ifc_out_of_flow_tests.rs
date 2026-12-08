@@ -5,7 +5,7 @@
 //! box generation, and per §9.4.2 it does not break an inline formatting
 //! context — its inline siblings carry on across it, on the same line.
 //!
-//! `ifc.rs` had **no** out-of-flow awareness at all: grepping it for
+//! `ifc/` had **no** out-of-flow awareness at all: grepping it for
 //! `PositionValue` or `out_of_flow` returned nothing. Out-of-flow children were
 //! excluded from IFC decisions only *incidentally*, because Stylo blockifies
 //! them and so `is_inline()` answers `false` — which is the right answer at the

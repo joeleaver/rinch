@@ -28,9 +28,9 @@ impl RinchDocument {
     ///
     /// 1. [`Self::sync_display_contents`] — departed wrappers
     /// 2. [`Self::sync_display_contents`] — affected parents
-    /// 3. `cleanup_anonymous_block_boxes` (`ifc.rs`) — parents that held an
+    /// 3. `cleanup_anonymous_block_boxes` (`ifc/anon_boxes.rs`) — parents that held an
     ///    anonymous box last pass
-    /// 4. `create_anonymous_block_boxes` (`ifc.rs`) — mixed-content block
+    /// 4. `create_anonymous_block_boxes` (`ifc/anon_box_create.rs`) — mixed-content block
     ///    containers, and the anonymous boxes it mints
     ///
     /// 3 and 4 used to rebuild from **raw `nodes[parent].children`**, which
@@ -46,7 +46,7 @@ impl RinchDocument {
     /// `display: grid` maps to `DisplayMode::Block` (`style_resolution`), so
     /// grid containers were affected too.
     ///
-    /// The IFC **measure-leaf canonicalization** (`ifc.rs`, #466 PR2) is a
+    /// The IFC **measure-leaf canonicalization** (`ifc/`, #466 PR2) is a
     /// deliberate exception and not a fifth *caller*: it is selecting the
     /// *out-of-flow* children of one IFC root, which is a different question,
     /// and it reads the DOM rather than the attachment on purpose (#477). It

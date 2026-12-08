@@ -458,7 +458,7 @@ pub struct ComputedStyle {
     /// `None` is `auto`: the font's own underline metric, which is what every
     /// node gets, because `text-underline-offset` is gecko-only in this Stylo
     /// build and the declaration is discarded before `from_stylo` runs. The
-    /// field and its two consumers in `ifc.rs` are kept, tested and inert,
+    /// field and its two consumers in `ifc/` are kept, tested and inert,
     /// waiting for a parse route.
     ///
     /// `Some(px)` is measured from the **alphabetic baseline** — the zero
@@ -472,7 +472,7 @@ pub struct ComputedStyle {
     ///
     /// **parley's `underline_offset` is the same quantity with the opposite
     /// sign** — baseline-*up*, since `paint/text/draw.rs` draws the line at
-    /// `gy - offset`. So the two `ifc.rs` consumers negate on the way out, and
+    /// `gy - offset`. So the two `ifc/` consumers negate on the way out, and
     /// that sign is the entire conversion: both spellings replace the font
     /// metric, so nothing per-font is involved. The fixtures in
     /// `crates/rinch-dom/tests/it/text_and_fonts/underline_offset_tests.rs` pin the direction and

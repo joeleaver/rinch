@@ -467,7 +467,7 @@ impl Node {
     /// §9.4.2 it does not break an inline formatting context — its inline
     /// siblings carry on across it, on the same line.
     ///
-    /// `ifc.rs` used to have no such predicate at all, and excluded these boxes
+    /// `ifc/` used to have no such predicate at all, and excluded these boxes
     /// only *incidentally*: Stylo blockifies an out-of-flow box, so
     /// [`Self::is_inline`] answers `false`. That is the right answer where the
     /// question is "is this inline content" and the **wrong** one where it is

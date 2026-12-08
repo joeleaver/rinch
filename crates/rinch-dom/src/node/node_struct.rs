@@ -340,7 +340,7 @@ pub struct Node {
     ///   **broken around** block-level content (CSS 2.1 §9.2.1.1), which is
     ///   #513's subject; and
     /// * whether a `display: contents` wrapper is *transparent* to the
-    ///   surrounding inline formatting context, which `ifc.rs`'
+    ///   surrounding inline formatting context, which `ifc/`'
     ///   `contents_is_inline_transparent` answers by a per-call subtree walk —
     ///   so a chain of nested wrappers is rescanned once per ancestor.
     ///

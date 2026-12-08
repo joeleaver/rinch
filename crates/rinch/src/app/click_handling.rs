@@ -977,7 +977,7 @@ impl RinchApp {
         // — the same descent paint makes, so the IFC content-box offset a field
         // a text flow positions needs is already inside it. A `<textarea>`
         // between two blocks is one: the anonymous block box the IFC wraps it in
-        // clones the *containing block's* computed style (ifc.rs:672), padding
+        // clones the *containing block's* computed style (`ifc/anon_box_create.rs`), padding
         // included, and paint reads that padding when it hands
         // `paint_inline_layout` a content-box origin.
         let (box_x, box_y) = pointer_in_node(tree, node_id, click_x, click_y);
