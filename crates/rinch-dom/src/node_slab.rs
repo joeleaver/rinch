@@ -80,50 +80,15 @@ pub fn pack(slot: usize, generation: u32) -> RawNodeId {
     ((generation as u64) << 32) | slot as u64
 }
 
-/// Below this many slots the slab never gives capacity back: a small
-/// document's churn would only reallocate.
-const MIN_SHRINK_SLOTS: usize = 64;
-
 /// The nodes of a [`crate::node::NodeTree`], keyed by generation-checked id.
 ///
 /// The API mirrors the parts of `slab::Slab` the tree used, with ids in place
 /// of slab keys. Iteration yields each node's own id.
-///
-/// # Memory (issue #3231)
-///
-/// A document must give back the memory of nodes it frees, or one big view
-/// built once (a long list, a large document opened and closed) keeps its
-/// peak for the life of the window. Three rules do that:
-///
-/// - **A slot holds a pointer.** Each node is boxed, so a vacant slot costs
-///   eight bytes (`Option<Box<Node>>`) rather than a whole `Node` (688 bytes),
-///   and growing the slot `Vec` moves pointers, not nodes.
-/// - **The lowest free slot is reused first** (`free`, ordered), so a
-///   document's live nodes gather at the low slots and the high ones empty.
-/// - **Vacant slots at the end are dropped** as they appear, and the `Vec`
-///   gives its capacity back once under a quarter of it is used. Ids are slot
-///   indices, so only the tail can go: a hole under a live node stays, at
-///   eight bytes.
-///
-/// A dropped slot's generation outlives it: `generations` keeps every slot's
-/// next generation up to the highest slot ever freed (four bytes a slot), so a
-/// slot grown again goes on from where it stopped and a handle kept from
-/// before names nothing until that slot's own generation wraps, exactly as if
-/// the slot had never been dropped. A single floor for all dropped slots
-/// cannot do that: the generations wrap at [`GENERATION_BITS`], so no number
-/// is "past" every one of them, and a floor held at the largest stuck at
-/// [`MAX_GENERATION`], where a recycled last slot got back the id it had just
-/// freed (#3231).
 #[derive(Default)]
 pub struct NodeSlab {
-    slots: Vec<Option<Box<Node>>>,
-    /// The vacant slots below `slots.len()`, lowest first.
-    free: FreeSlots,
-    /// How many slots hold a node.
-    len: usize,
-    /// The generation the next node stored in each slot gets, by slot, up
-    /// to the highest slot ever freed; it is never cut (see above). A slot
-    /// past it has never held a node and starts at 0.
+    slab: slab::Slab<Node>,
+    /// The generation the next node stored in each slot gets, by slot. A slot
+    /// past the end has never been freed: generation 0.
     generations: Vec<u32>,
 }
 
@@ -156,28 +121,16 @@ impl NodeSlab {
     /// another generation.
     #[inline]
     pub fn get(&self, id: RawNodeId) -> Option<&Node> {
-        match self.slot(slot_of(id)) {
+        match self.slab.get(slot_of(id)) {
             Some(n) if n.id == id => Some(n),
             _ => None,
         }
     }
 
-    /// The node in `slot`, if it holds one.
-    #[inline(always)]
-    fn slot(&self, slot: usize) -> Option<&Node> {
-        self.slots.get(slot)?.as_deref()
-    }
-
-    /// The node in `slot`, mutably, if it holds one.
-    #[inline(always)]
-    fn slot_mut(&mut self, slot: usize) -> Option<&mut Node> {
-        self.slots.get_mut(slot)?.as_deref_mut()
-    }
-
     /// The node `id` names, mutably; `None` as [`Self::get`].
     #[inline]
     pub fn get_mut(&mut self, id: RawNodeId) -> Option<&mut Node> {
-        match self.slot_mut(slot_of(id)) {
+        match self.slab.get_mut(slot_of(id)) {
             Some(n) if n.id == id => Some(n),
             _ => None,
         }
@@ -197,7 +150,7 @@ impl NodeSlab {
     #[inline]
     #[track_caller]
     pub fn get_live(&self, id: RawNodeId) -> Option<&Node> {
-        let n = self.slot(slot_of(id))?;
+        let n = self.slab.get(slot_of(id))?;
         #[cfg(debug_assertions)]
         if n.id != id {
             stale(id, Some(n.id));
@@ -209,7 +162,7 @@ impl NodeSlab {
     #[inline]
     #[track_caller]
     pub fn get_live_mut(&mut self, id: RawNodeId) -> Option<&mut Node> {
-        let n = self.slot_mut(slot_of(id))?;
+        let n = self.slab.get_mut(slot_of(id))?;
         #[cfg(debug_assertions)]
         if n.id != id {
             stale(id, Some(n.id));
@@ -227,15 +180,8 @@ impl NodeSlab {
     /// must carry it as its [`Node::id`].
     #[inline]
     pub fn vacant_key(&self) -> RawNodeId {
-        let slot = self.vacant_slot();
+        let slot = self.slab.vacant_key();
         pack(slot, self.generation_of_slot(slot))
-    }
-
-    /// The slot the next [`Self::insert`] fills: the lowest vacant one, or a
-    /// new one at the end.
-    #[inline]
-    fn vacant_slot(&self) -> usize {
-        self.free.first().unwrap_or(self.slots.len())
     }
 
     /// The generation the next node stored in `slot` gets.
@@ -248,19 +194,13 @@ impl NodeSlab {
     /// Returns that id.
     pub fn insert(&mut self, node: Node) -> RawNodeId {
         let id = node.id;
-        let slot = self.vacant_slot();
+        let entry = self.slab.vacant_entry();
         assert_eq!(
-            pack(slot, self.generation_of_slot(slot)),
+            pack(entry.key(), generation_of(id)),
             id,
             "a node must be inserted under the id vacant_key() gave it"
         );
-        if slot == self.slots.len() {
-            self.slots.push(Some(Box::new(node)));
-        } else {
-            self.free.remove(slot);
-            self.slots[slot] = Some(Box::new(node));
-        }
-        self.len += 1;
+        entry.insert(node);
         id
     }
 
@@ -274,119 +214,61 @@ impl NodeSlab {
     #[track_caller]
     pub fn remove(&mut self, id: RawNodeId) -> Node {
         let slot = slot_of(id);
-        match self.slot(slot) {
-            Some(n) if n.id == id => {}
+        match self.slab.get(slot) {
+            Some(n) if n.id == id => {
+                if self.generations.len() <= slot {
+                    self.generations.resize(slot + 1, 0);
+                }
+                self.generations[slot] = next_generation(generation_of(id));
+                self.slab.remove(slot)
+            }
             other => stale(id, other.map(|n| n.id)),
         }
-        if self.generations.len() <= slot {
-            self.generations.resize(slot + 1, 0);
-        }
-        self.generations[slot] = next_generation(generation_of(id));
-        let node = self.slots[slot].take().expect("checked above");
-        self.len -= 1;
-        if slot + 1 == self.slots.len() {
-            self.trim_tail();
-        } else {
-            self.free.insert(slot);
-        }
-        *node
-    }
-
-    /// Drop the vacant slots at the end (the last slot has just been freed),
-    /// keeping their generations, and give back the `Vec`s' capacity once less
-    /// than a quarter of it is used (#3231). Each slot is dropped once for
-    /// each time it was pushed, and a shrink halves the capacity at least, so
-    /// the cost is amortised constant per removal.
-    fn trim_tail(&mut self) {
-        while let Some(None) = self.slots.last() {
-            self.slots.pop();
-        }
-        let end = self.slots.len();
-        // The dropped slots were in `free`, all but the one just freed.
-        self.free.truncate(end);
-        shrink(&mut self.slots);
     }
 
     /// How many nodes are stored.
     #[inline]
     pub fn len(&self) -> usize {
-        self.len
+        self.slab.len()
     }
 
     /// Whether no node is stored.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.slab.is_empty()
     }
 
-    /// One past the highest slot in use: the length a table indexed by
-    /// [`slot_of`] needs to cover every node. It falls when the nodes at the
-    /// end are freed (#3231), so a slot-indexed table can be cut to it.
+    /// One past the highest slot ever used: the length a table indexed by
+    /// [`slot_of`] needs to cover every node.
     #[inline]
     pub fn slot_bound(&self) -> usize {
-        self.slots.len()
-    }
-
-    /// The bytes the slab itself holds on the heap: its slots, free list and
-    /// generations, plus each stored node's box. A node's own heap (its
-    /// children, styles, text) is not counted.
-    pub fn heap_bytes(&self) -> usize {
-        self.slots.capacity() * std::mem::size_of::<Option<Box<Node>>>()
-            + self.generations.capacity() * std::mem::size_of::<u32>()
-            + self.free.heap_bytes()
-            + self.len * std::mem::size_of::<Node>()
+        self.slab.capacity().max(self.slab.len())
     }
 
     /// Every node with its id, in slot order.
     #[inline]
     pub fn iter(&self) -> impl Iterator<Item = (RawNodeId, &Node)> + '_ {
-        self.slots
-            .iter()
-            .filter_map(|s| s.as_deref())
-            .map(|n| (n.id, n))
+        self.slab.iter().map(|(_, n)| (n.id, n))
     }
 
     /// Every node with its id, mutably, in slot order.
     #[inline]
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (RawNodeId, &mut Node)> + '_ {
-        self.slots
-            .iter_mut()
-            .filter_map(|s| s.as_deref_mut())
-            .map(|n| (n.id, n))
+        self.slab.iter_mut().map(|(_, n)| (n.id, n))
     }
 }
 
 impl<'a> IntoIterator for &'a NodeSlab {
     type Item = (RawNodeId, &'a Node);
-    type IntoIter = Iter<'a>;
+    type IntoIter = std::iter::Map<slab::Iter<'a, Node>, fn((usize, &'a Node)) -> Self::Item>;
 
     fn into_iter(self) -> Self::IntoIter {
-        Iter(self.slots.iter())
-    }
-}
-
-/// Every node of a [`NodeSlab`] with its id, in slot order.
-pub struct Iter<'a>(std::slice::Iter<'a, Option<Box<Node>>>);
-
-impl<'a> Iterator for Iter<'a> {
-    type Item = (RawNodeId, &'a Node);
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        self.0
-            .by_ref()
-            .find_map(|s| s.as_deref())
-            .map(|n| (n.id, n))
-    }
-}
-
-/// Give back a `Vec`'s capacity once less than a quarter of it is used,
-/// keeping room to double (hysteresis, so churn at one size does not
-/// reallocate each time). Tables indexed by [`slot_of`] call it as their
-/// length falls with [`NodeSlab::slot_bound`] (#3231).
-pub(crate) fn shrink<T>(v: &mut Vec<T>) {
-    if v.capacity() > MIN_SHRINK_SLOTS && v.len() < v.capacity() / 4 {
-        v.shrink_to((v.len() * 2).max(MIN_SHRINK_SLOTS));
+        fn with_id(entry: (usize, &Node)) -> (RawNodeId, &Node) {
+            (entry.1.id, entry.1)
+        }
+        self.slab
+            .iter()
+            .map(with_id as fn((usize, &'a Node)) -> Self::Item)
     }
 }
 
@@ -409,15 +291,12 @@ impl Index<RawNodeId> for NodeSlab {
     #[track_caller]
     fn index(&self, id: RawNodeId) -> &Node {
         #[cfg(debug_assertions)]
-        match self.slot(slot_of(id)) {
+        match self.slab.get(slot_of(id)) {
             Some(n) if n.id == id => n,
             other => stale(id, other.map(|n| n.id)),
         }
         #[cfg(not(debug_assertions))]
-        match self.slot(slot_of(id)) {
-            Some(n) => n,
-            None => stale(id, None),
-        }
+        &self.slab[slot_of(id)]
     }
 }
 
@@ -426,7 +305,7 @@ impl IndexMut<RawNodeId> for NodeSlab {
     #[track_caller]
     fn index_mut(&mut self, id: RawNodeId) -> &mut Node {
         #[cfg(debug_assertions)]
-        match self.slot_mut(slot_of(id)) {
+        match self.slab.get_mut(slot_of(id)) {
             Some(n) => {
                 if n.id != id {
                     stale(id, Some(n.id));
@@ -436,15 +315,150 @@ impl IndexMut<RawNodeId> for NodeSlab {
             None => stale(id, None),
         }
         #[cfg(not(debug_assertions))]
-        match self.slot_mut(slot_of(id)) {
-            Some(n) => n,
-            None => stale(id, None),
-        }
+        &mut self.slab[slot_of(id)]
     }
 }
 
-mod free_slots;
-use free_slots::FreeSlots;
-
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packing_round_trips() {
+        let id = pack(7, 3);
+        assert_eq!(slot_of(id), 7);
+        assert_eq!(generation_of(id), 3);
+        assert_eq!(pack(7, 0), 7, "generation 0 is just the slot");
+        let public = rinch_core::dom::NodeId::new(7, 3);
+        assert_eq!(public.0, id, "the same packing as the public NodeId");
+    }
+
+    /// The tree's own `<body>`, and the same slot one generation on: what a
+    /// handle kept from before the slot was freed and reused would hold.
+    fn body_and_stale() -> (crate::node::NodeTree, RawNodeId, RawNodeId) {
+        let tree = crate::node::NodeTree::new();
+        let body = tree.body_id;
+        assert_eq!(generation_of(body), 0, "every id is issued at generation 0");
+        (tree, body, pack(slot_of(body), 1))
+    }
+
+    #[test]
+    fn a_stale_generation_names_nothing() {
+        let (mut tree, body, stale) = body_and_stale();
+        assert!(tree.nodes.get(body).is_some());
+        assert!(tree.nodes.contains(body));
+        assert!(
+            tree.nodes.get(stale).is_none(),
+            "the slot is live, the id is not"
+        );
+        assert!(!tree.nodes.contains(stale));
+        assert!(tree.nodes.get_mut(stale).is_none());
+        // A vacant slot answers the same.
+        let vacant = pack(tree.nodes.slot_bound() + 10, 0);
+        assert!(tree.nodes.get(vacant).is_none());
+        // Iteration hands back each node's own id.
+        assert!(tree.nodes.iter().any(|(id, n)| id == body && n.id == body));
+    }
+
+    #[test]
+    #[should_panic(expected = "stale node id: slot 2 generation 1 is now held by generation 0")]
+    fn indexing_with_a_stale_generation_panics_with_the_slot_and_both_generations() {
+        let (tree, body, stale) = body_and_stale();
+        assert_eq!(slot_of(body), 2, "root, html, body");
+        let _ = &tree.nodes[stale];
+    }
+
+    #[test]
+    #[should_panic(expected = "stale node id")]
+    fn indexing_mutably_with_a_stale_generation_panics() {
+        let (mut tree, _, stale) = body_and_stale();
+        tree.nodes[stale].scroll_offset = (1.0, 1.0);
+    }
+
+    /// The debug assert in `get_live` is what makes a site that hands it an
+    /// id from outside the tree fail the tests (#723 PR 2's safety net), so it
+    /// is pinned. A release build does not compare (see the next test).
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "stale node id: slot 2 generation 1 is now held by generation 0")]
+    fn get_live_with_a_stale_generation_panics_in_debug() {
+        let (tree, body, stale) = body_and_stale();
+        assert!(tree.nodes.get_live(body).is_some(), "positive control");
+        let _ = tree.nodes.get_live(stale);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "stale node id")]
+    fn get_live_mut_with_a_stale_generation_panics_in_debug() {
+        let (mut tree, body, stale) = body_and_stale();
+        assert!(tree.nodes.get_live_mut(body).is_some(), "positive control");
+        let _ = tree.nodes.get_live_mut(stale);
+    }
+
+    /// The release half of the contract: no compare, the slot's node.
+    #[test]
+    #[cfg(not(debug_assertions))]
+    fn get_live_does_not_compare_the_generation_in_release() {
+        let (mut tree, body, stale) = body_and_stale();
+        assert_eq!(tree.nodes.get_live(stale).map(|n| n.id), Some(body));
+        assert_eq!(tree.nodes.get_live_mut(stale).map(|n| n.id), Some(body));
+    }
+
+    /// A comment node in a fresh slot of `tree`.
+    fn insert_comment(tree: &mut crate::node::NodeTree) -> RawNodeId {
+        let id = tree.nodes.vacant_key();
+        let node = crate::node::Node::comment(id, "x", tree.guard.clone());
+        tree.nodes.insert(node)
+    }
+
+    #[test]
+    fn freeing_a_slot_moves_its_generation_on() {
+        let mut tree = crate::node::NodeTree::new();
+        let first = insert_comment(&mut tree);
+        assert_eq!(generation_of(first), 0, "a slot never freed: generation 0");
+        tree.nodes.remove(first);
+        assert!(!tree.nodes.contains(first));
+        let second = insert_comment(&mut tree);
+        assert_eq!(
+            slot_of(second),
+            slot_of(first),
+            "the free list reuses the slot"
+        );
+        assert_eq!(generation_of(second), 1, "#723: under the next generation");
+        assert!(tree.nodes.contains(second));
+        assert!(!tree.nodes.contains(first), "the old id names nothing");
+        assert!(tree.nodes.get(first).is_none());
+    }
+
+    /// The wire decision (#723): the generation wraps at 21 bits, so every id
+    /// is below 2^53 and an `f64` holds it exactly.
+    #[test]
+    fn the_generation_wraps_at_21_bits_so_every_id_fits_an_f64() {
+        assert_eq!(next_generation(0), 1);
+        assert_eq!(next_generation(MAX_GENERATION - 1), MAX_GENERATION);
+        assert_eq!(next_generation(MAX_GENERATION), 0, "wraps");
+        let largest = pack(u32::MAX as usize, MAX_GENERATION);
+        assert!(largest < 1u64 << 53, "the largest id is below 2^53");
+        assert_eq!(largest as f64 as u64, largest, "and survives an f64");
+        let mut tree = crate::node::NodeTree::new();
+        let id = insert_comment(&mut tree);
+        let slot = slot_of(id);
+        tree.nodes.remove(id);
+        tree.nodes.generations[slot] = MAX_GENERATION;
+        let last = insert_comment(&mut tree);
+        assert_eq!(generation_of(last), MAX_GENERATION);
+        tree.nodes.remove(last);
+        let wrapped = insert_comment(&mut tree);
+        assert_eq!((slot_of(wrapped), generation_of(wrapped)), (slot, 0));
+    }
+
+    #[test]
+    #[should_panic(expected = "a node must be inserted under the id vacant_key() gave it")]
+    fn a_node_carrying_another_id_is_refused() {
+        let mut tree = crate::node::NodeTree::new();
+        let wrong = pack(tree.nodes.slot_bound() + 5, 0);
+        let node = crate::node::Node::comment(wrong, "x", tree.guard.clone());
+        tree.nodes.insert(node);
+    }
+}

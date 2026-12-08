@@ -18,9 +18,6 @@
 //! `--nodes ROWS` measures memory per DOM node instead, headless: it builds
 //! a list document of `ROWS` rows and prints one JSON line (`nodes.rs`).
 //!
-//! `--high-water ROWS` measures what a document keeps of nodes it freed,
-//! headless (`high_water.rs`, issue #3231).
-//!
 //! `--text-residency text|markup|zoo [--scrolls N]` measures the shaped
 //! text a document holds, by why it is unseen, headless (`residency.rs`).
 //!
@@ -35,8 +32,6 @@
 mod alloc;
 #[cfg(target_os = "linux")]
 mod heap;
-#[cfg(target_os = "linux")]
-mod high_water;
 #[cfg(target_os = "linux")]
 mod nodes;
 #[cfg(target_os = "linux")]
