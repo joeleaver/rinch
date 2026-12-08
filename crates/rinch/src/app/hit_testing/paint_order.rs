@@ -152,6 +152,11 @@ impl PhasedRun<'_> {
 /// the run after the block among them, which its offset can move the block
 /// over (review of #2497). Hit testing tries such boxes before their
 /// siblings. One parent check for nearly every box.
+///
+/// `#[inline]`: it runs for every box the hit test visits, and whether rustc
+/// inlines it on its own flipped with the node slab's change to boxed slots
+/// (#3231: +4% on `shell::pointer_move_warm` out of line).
+#[inline]
 pub(super) fn in_relative_split_inline(
     tree: &rinch_dom::NodeTree,
     child: &rinch_dom::Node,

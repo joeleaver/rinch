@@ -59,6 +59,16 @@ eviction and with every root shaped again, then each category's Parley and
 other `InlineLayout` bytes (`residency.rs`; see "Shaped text out of view"
 below).
 
+**A freed tree:** `target/release/mem-probe --high-water ROWS` needs no
+window: it builds ROWS rows of `li > span > text` in a scrolling list, lays
+out and paints them, swaps the list for an empty one and does it again, then
+a third time with a node created while the rows live (a status line) that
+keeps their slots from being dropped. It prints the peak heap, what the heap
+keeps after each free (`retained_kb`, `retained_again_kb`,
+`retained_pinned_kb`) and the slab's slot bound after each (see "A freed tree
+gives its node storage back" below). Under `dhat-heap` it stops right after
+the first free, so dhat's end is the retained state.
+
 **Churn:** `examples/mem-probe/dhat-diff.py FEW.json MANY.json` compares two
 dhat runs that differ only in `MEM_PROBE_ROUNDS` and lists the sites whose
 live bytes at the end grew with the rounds: what views already torn down
@@ -601,6 +611,57 @@ Taffy's nodes and text. The same profile's `taffy::tree::stored_style`
 also hold one each of; fix 5b shares them ("Taffy shares equal styles":
 these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 
+## A freed tree gives its node storage back (#3231, 2026-12-08)
+
+Until #3231 a document kept the memory of the most nodes it ever held. The
+`NodeSlab` was a `slab::Slab<Node>`: a vacant entry is as large as a `Node`
+(688 bytes) and the slab never shrank, nor did the slot-indexed side tables
+(the hit cache's, the scrollbar memo's). Building 50,400 nodes and freeing
+them left ~55 MiB that the next build reused but nothing else could.
+
+`NodeSlab` (`crates/rinch-dom/src/node_slab.rs`) now keeps three rules:
+
+- **A slot holds a pointer.** Storage is `Vec<Option<Box<Node>>>`: a live
+  node is one allocation, a vacant slot 8 bytes.
+- **The lowest free slot is reused first** (`node_slab/free_slots.rs`, a
+  two-level bitset). New nodes fill holes from the bottom, so the live ones
+  gather low and the top empties.
+- **Vacant slots at the end are dropped.** Freeing the last slot pops every
+  trailing vacant slot and gives capacity back once under a quarter is used
+  (`shrink`, to twice the length). The generations of dropped slots go into a
+  `generation_floor`, which a regrown slot starts above, so a stale handle
+  into a dropped slot still never resolves.
+
+The side tables follow the slab: `HitCache::fit_to(slot_bound)` runs at the
+end of `remove_subtree` (not on the cache's own clear: shrinking there cost
+4% on `pointer_move_warm`), and the scrollbar memo's `deep_slots` drops its
+trailing vacant entries. `NodeTree::node_storage_bytes()` sums the three
+(a diagnostic; it leaves out Taffy and `LayoutBoxes`), and
+`tests/it/dom_lifecycle/high_water_tests.rs` holds it to its bound.
+
+Measured with `mem-probe --high-water` (release, KiB; "pinned" keeps a node
+above the rows, so no tail can be dropped):
+
+| 5,600 rows (50,400 nodes) | peak | kept after free | after a 2nd round | pinned |
+|---|---|---|---|---|
+| before (develop `26fa13291`) | 157,575 | 90,641 | 96,785 | 104,980 |
+| boxed slots only | 147,920 | 36,885 | 43,029 | 51,422 |
+| tail trimming only | 157,575 | 35,586 | 41,730 | 94,938 |
+| both (landed) | 147,920 | 35,547 | 41,691 | 50,858 |
+
+The slot bound goes 50,404 → 4 after the free (65,536 throughout before).
+A pinned vacant slot costs 20 bytes (the pointer, its generation, its bit,
+the vectors' growth slack). Callgrind over the 106 benchmarks: median 0,
+worst +0.64% (`card_grid_count_edit`), best −2.03% (`branch_hide`, which frees
+and refills); `in_relative_split_inline` needed an `#[inline]`, as boxed
+slots tipped the inliner and cost `pointer_move_warm` 4% without it. The
+benches bump-allocate, so they understate the `Box`'s malloc.
+
+**What the 35 MiB left is:** dhat at the end names Taffy's slotmap (19.1 MiB
+of `slotmap::basic::Slot`) and `LayoutBoxes` (1.6 MiB of `LayoutBoxId`);
+nothing of the node slab. Those two keep their high-water size the same way
+and are left to the Taffy port (stages 3 and 4), which replaces both.
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -619,5 +680,5 @@ these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
 | 9 | attributes as interned (name, value) atom pairs in an exact boxed slice (see "Memory per node") | 295 bytes a node on the list probe (13.3 MiB of 45,000 nodes) | low: one representation, writes only through the node | PR |
-
 | 10 | identical elements share one Stylo `ComputedValues` (equal inline styles parse to one block; equal cascade inputs share the result; see "Repeated rows") | 1,000 tree rows: 27.1 → 19.2 MiB heap, 5,004 → 21 `ComputedValues` | medium: every cascade input must be in the key or clear the map; tests cover classes, inline styles, `:hover`, `:nth-child`, tags, viewport and font-metric units, stylesheet and root font size changes | PR |
+| 11 | a freed tree gives its node storage back: boxed slots, lowest-free reuse, trailing vacant slots dropped, side tables fitted to the slab (see "A freed tree gives its node storage back") | 50,400 nodes freed: 90.6 → 35.5 MiB kept (all of the slab's 55 MiB); peak 157.6 → 147.9 MiB | low: generation floor keeps stale handles stale; Taffy and `LayoutBoxes` not covered | PR |
