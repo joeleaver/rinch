@@ -149,8 +149,10 @@ Focus arrives three ways, and all three go through the same arbiter:
   inside a clickable is focused by the browser with the caret where the press
   landed, and any other focusable (a `<button>`, a `tabindex` row) is focused
   before the handler runs, so the field that had the focus commits its
-  `onchange` first. A press with nothing focusable above it leaves the focus
-  where it was on the web, where desktop releases it. When the browser refuses
+  `onchange` first. As with a native click in Chrome, that focus does not
+  match `:focus-visible`, so a pressed button draws no keyboard focus ring. A
+  press with nothing focusable above it leaves the focus where it was on the
+  web, where desktop releases it. When the browser refuses
   the nearest candidate (a `disabled` button inside a `tabindex` row), the
   next focusable ancestor takes it, as Chrome does. A **touch or pen** press
   moves the focus on release, and only if it was a tap: a finger that starts a

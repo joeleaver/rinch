@@ -20,8 +20,14 @@ use rinch_core::events;
 use crate::editor_input::{add_capture, add_capture_on};
 
 mod keys;
+mod press_focus;
 use crate::web_document::{COMPOSING_PROP, WebDocument, flush_deferred_value};
 pub(crate) use keys::{ensure_window_key_capture, offer_popup_and_app_keys};
+pub(crate) use press_focus::PRESS_FOCUSABLE_SELECTOR;
+use press_focus::{
+    PressFocus, active_in, apply_pending_press_focus, clear_pending_press_focus, defer_press_focus,
+    focus_press_target, is_left_to_browser, pending_press_focus_origin, press_focus_for,
+};
 
 thread_local! {
     /// The elements carrying a `data-onenter`/`data-onleave` handler that
@@ -958,90 +964,6 @@ thread_local! {
     /// pointerup/pointercancel. Independent of `WEB_DRAG` (the element-DnD suite).
     static DRAG_POINTER_CAPTURE: std::cell::RefCell<Option<(web_sys::Element, i32)>> =
         const { std::cell::RefCell::new(None) };
-
-    /// A touch/pen press's focus move, waiting for the press to turn out a tap.
-    /// See [`PendingPressFocus`].
-    static PENDING_PRESS_FOCUS: std::cell::RefCell<Option<PendingPressFocus>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// The focus move of a touch or pen press on a `data-rid` element (issue
-/// #1146), held until the press is known to be a tap. A finger that lands on a
-/// button and pans the page has not pressed it, and Chrome moves no focus for
-/// it; focusing on contact blurred the field being typed in, which dismisses a
-/// phone's soft keyboard on every scroll that starts over a button. Applied on
-/// the owning pointer's `pointerup`; dropped by a `pointercancel` (Chrome sends
-/// one when it starts the pan), by a move past the scroll slop, and by the next
-/// primary press. A mouse press focuses at once, as before.
-///
-/// The same record shape as [`PendingClick`]; only the focus waits here — the
-/// click itself still fires on contact outside a scroller (#1582).
-struct PendingPressFocus {
-    /// Where the focus walk starts ([`focus_press_target`]).
-    target: web_sys::Element,
-    pointer_id: i32,
-    start_x: f32,
-    start_y: f32,
-    /// The focused element when the press landed, before its handler ran: a
-    /// focus move made since — by the handler (an overlay's `focus_into`) or
-    /// anything else before the release — is not overruled.
-    active: Option<web_sys::Element>,
-}
-
-/// Discard a pending touch focus. Idempotent.
-fn clear_pending_press_focus() {
-    PENDING_PRESS_FOCUS.with(|c| *c.borrow_mut() = None);
-}
-
-/// The element holding the focus in `el`'s document.
-fn active_in(el: &web_sys::Element) -> Option<web_sys::Element> {
-    el.owner_document().and_then(|d| d.active_element())
-}
-
-/// Hold `target`'s focus move until `event`'s pointer is released. `active` is
-/// the focused element when the press landed.
-fn defer_press_focus(
-    target: web_sys::Element,
-    active: Option<web_sys::Element>,
-    event: &web_sys::MouseEvent,
-) {
-    let pointer_id = event
-        .dyn_ref::<web_sys::PointerEvent>()
-        .map_or(0, |p| p.pointer_id());
-    PENDING_PRESS_FOCUS.with(|c| {
-        *c.borrow_mut() = Some(PendingPressFocus {
-            target,
-            pointer_id,
-            start_x: event.client_x() as f32,
-            start_y: event.client_y() as f32,
-            active,
-        })
-    });
-}
-
-/// The owning pointer's release: the press was a tap, so make its focus move —
-/// unless something else moved the focus since it was recorded.
-fn apply_pending_press_focus(event: &web_sys::PointerEvent) {
-    let pending = PENDING_PRESS_FOCUS.with(|c| {
-        let mut b = c.borrow_mut();
-        match b.as_ref() {
-            Some(p) if p.pointer_id == event.pointer_id() => b.take(),
-            _ => None,
-        }
-    });
-    let Some(p) = pending else { return };
-    if !p.target.is_connected() {
-        return;
-    }
-    let now = active_in(&p.target);
-    let unchanged = match (&now, &p.active) {
-        (Some(a), Some(b)) => a.is_same_node(Some(b)),
-        (None, None) => true,
-        _ => false,
-    };
-    if unchanged {
-        focus_press_target(&p.target);
-    }
 }
 
 /// Release any pointer capture taken for an active `Drag` (slider/panel/resize).
@@ -2326,85 +2248,6 @@ fn dispatch_click_at(
     }
 }
 
-/// The elements a press may move focus to: a browser focuses the nearest
-/// ancestor-or-self that can take focus, and every such element is one of
-/// these. It is a superset — a `disabled` button, a `contenteditable="false"`
-/// island and a `display: contents` link match and take no focus — so a match
-/// is where the walk *tries*, not where it stops: [`focus_press_target`] asks
-/// the browser and goes on to the next match when `focus()` is refused, as
-/// Chrome focuses the `tabindex` row around a disabled button. `editor_input`
-/// asks whether a press has any match at all.
-pub(crate) const PRESS_FOCUSABLE_SELECTOR: &str = "button, a[href], input, select, textarea, \
-     [tabindex], [contenteditable], summary, iframe, audio[controls], video[controls]";
-
-/// How a `pointerdown` that dispatches a `data-rid` click moves focus (issue
-/// #1146). Before it, every such press was `preventDefault`ed and so moved no
-/// focus at all: a `Button` took none, the field that had it kept it with its
-/// `change` uncommitted, and a text field inside a clickable (`ColorInput`'s,
-/// inside its input group) could not be focused by a click.
-#[derive(Clone)]
-enum PressFocus {
-    /// Moves no focus: nothing focusable on the press's chain, or a default
-    /// already prevented (`data-nofocus` on the chain, an app's own listener),
-    /// or not a `pointerdown` press. With nothing focusable on the chain a
-    /// browser (and desktop) would release the focus; this keeps it, as it
-    /// always has — an editor relies on it (`editor_input`).
-    Untouched,
-    /// A form control or editable content is the nearest focusable: the
-    /// default is not prevented, so the browser focuses it, places the caret
-    /// at the press and starts a selection drag.
-    Browser,
-    /// Any other focusable (a `<button>`, an `<a href>`, a `tabindex` row):
-    /// rinch focuses it — or the next match above it that the browser accepts
-    /// ([`focus_press_target`]) — since the prevented default cannot.
-    Focus(web_sys::Element),
-}
-
-/// Where a press at `el` puts the focus. Not asked of a press whose default
-/// is already prevented — a `data-nofocus` one is, by the same listener, before
-/// the click is dispatched.
-fn press_focus_for(el: &web_sys::Element) -> PressFocus {
-    let Some(target) = el.closest(PRESS_FOCUSABLE_SELECTOR).ok().flatten() else {
-        return PressFocus::Untouched;
-    };
-    if is_left_to_browser(&target) {
-        return PressFocus::Browser;
-    }
-    PressFocus::Focus(target)
-}
-
-/// A form control, or an element in editable content: the browser focuses it
-/// itself (caret at the press, selection drag), so its press is not prevented.
-fn is_left_to_browser(target: &web_sys::Element) -> bool {
-    target.matches("input, textarea, select").unwrap_or(false) || in_content_editable(target)
-}
-
-/// Focus the first element from `start` up that takes focus: `start`, then
-/// each [`PRESS_FOCUSABLE_SELECTOR`] match above it, asking the browser at each
-/// step whether it took it — the browser is the authority on focusability, as
-/// in `handle_trapped_tab`. Stops at a form control or editable content above
-/// a refusal (the browser's own business) and when no match is left, moving no
-/// focus. Never scrolls: a press is on something already on screen.
-fn focus_press_target(start: &web_sys::Element) {
-    let opts = web_sys::FocusOptions::new();
-    opts.set_prevent_scroll(true);
-    let mut next = Some(start.clone());
-    while let Some(target) = next {
-        if !target.is_same_node(Some(start)) && is_left_to_browser(&target) {
-            return;
-        }
-        if let Some(html) = target.dyn_ref::<web_sys::HtmlElement>() {
-            let _ = html.focus_with_options(&opts);
-            if target.matches(":focus").unwrap_or(false) {
-                return;
-            }
-        }
-        next = target
-            .parent_element()
-            .and_then(|p| p.closest(PRESS_FOCUSABLE_SELECTOR).ok().flatten());
-    }
-}
-
 /// Keyboard / pointer-less activation of the nearest **live** `data-rid`
 /// above `el` (issue #240): the keyboard-synthesised or AT `click`, and
 /// Enter/Space on a focused `tabindex` element. Left button, no text hit, and
@@ -3543,11 +3386,7 @@ pub fn setup_event_delegation(doc: &WebDocument) {
             // The same slop ends a pending touch focus: the press is a pan. Not
             // while a pointer-capture `Drag` holds the contact (a slider
             // dragged by a finger does not pan the page).
-            let focus_pending = PENDING_PRESS_FOCUS.with(|c| {
-                c.borrow()
-                    .as_ref()
-                    .map(|p| (p.pointer_id, p.start_x, p.start_y))
-            });
+            let focus_pending = pending_press_focus_origin();
             if let Some((pid, sx, sy)) = focus_pending
                 && pid == event.pointer_id()
                 && !drag_active

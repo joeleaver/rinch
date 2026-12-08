@@ -393,14 +393,17 @@ whose handler ran, and that cancels the browser's own focus change, so before
 #1146 no such press moved focus: a `Button` took none, the field that had it
 was not blurred (its `change` uncommitted), and a text field inside a
 clickable (`ColorInput`'s, in its input group) could not be focused by a click
-at all. Now (`PressFocus`, `event_delegation.rs`): when the nearest focusable
+at all. Now (`PressFocus`, `event_delegation/press_focus.rs`): when the nearest focusable
 ancestor-or-self (`PRESS_FOCUSABLE_SELECTOR`) is a form control or editable
 content the default is not prevented, so the browser focuses it and places
 the caret; any other focusable is focused by rinch (`preventScroll`) **before**
 the handler runs, so the old field blurs first and a focus move the handler
-makes wins; a press already prevented (`data-nofocus`) or with nothing
-focusable on its chain moves no focus (desktop releases for the latter). The
-selector is a superset (a `disabled` button, a `contenteditable="false"`
+makes wins (with `focusVisible: false`: the focus the browser's own
+`mousedown` default would have moved draws no `:focus-visible` ring, and a
+script `focus()` can match `:focus-visible` in Chromium, so every pressed
+button showed the keyboard outline; a browser without the option ignores it);
+a press already prevented (`data-nofocus`) or with nothing focusable on its
+chain moves no focus (desktop releases for the latter). The selector is a superset (a `disabled` button, a `contenteditable="false"`
 island match it and refuse `focus()`), so `focus_press_target` asks the
 browser and walks on to the next match, as Chrome focuses the `tabindex` row
 around a disabled button. A **touch/pen** press holds its focus move until the
@@ -419,7 +422,7 @@ clickable is no longer prevented, so it works natively beside the handler.
 Safari and macOS Firefox do not focus a `<button>` on a click; rinch-web does
 (Chrome's and desktop's rule). Measured with trusted CDP input in Chrome 155;
 pins: `rinch-web/tests/it/focus/press_focus_1146.rs`, `press_focus_1580_review.rs`,
-`press_focus_1580_round2.rs`.
+`press_focus_1580_round2.rs`, `press_focus_visible.rs` (no ring).
 
 A focused **`<select>` is closed**, like a browser's — Enter/Space/Alt+Down
 opens its popup, which then owns the keyboard (issue #314). A pointer opens and
