@@ -129,8 +129,8 @@ From mapping rinch-dom (file:line under `crates/rinch-dom/src/`):
    (`out_of_flow/resolve.rs`, 2), floats (2), `display: contents`
    (`layout_engine.rs:2522`), the atomic-inline width pin and unpin
    (`ifc/split_inlines.rs:114` and the atomic-inline modules
-   `ifc/inline_block_measure.rs` to `ifc/min_content.rs`, 9). The stored style
-   is also the diff
+   `ifc/inline_block_measure.rs` to `ifc/build_inline_layout.rs:36`, 9). The
+   stored style is also the diff
    baseline (`style_resolution/taffy_sync/taffy_write.rs`).
 3. **Borrowing.** The measure closure reads `tree.nodes` and mutates font and
    text caches; Taffy's trait object needs `&mut` for layouts and caches. Those
@@ -235,7 +235,7 @@ test references to the side table; measure before → after, and update
 ## Risks
 
 - Stages 1–2 touch the IFC and out-of-flow structure code, the most
-  intricate code in rinch-dom (the `ifc/` module is about 14,900 lines
+  intricate code in rinch-dom (the `ifc/` module is about 15,200 lines
   over 45 files). The dual-tree checks are what make it safe; they must
   run in CI (`RINCH_TREE_CHECK=1`) for the whole transition.
 - Performance: the trait implementation must not add lookups to the hot path;

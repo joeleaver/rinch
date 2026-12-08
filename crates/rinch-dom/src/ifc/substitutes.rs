@@ -1,6 +1,9 @@
 //! White-space collapsing modes and the substitutes preserved white space is laid out as (tabs,
 //! `<wbr>`, the offset map).
 
+#[cfg(doc)]
+use super::IfcText;
+
 /// Start a new stretch of a DOM↔flat `offset_map` at `(flat, dom)` when the
 /// two have fallen out of step there ([`crate::node::IfcTextRange::offset_map`]).
 pub(super) fn offset_map_note(map: &mut Vec<(usize, usize)>, flat: usize, dom: usize) {

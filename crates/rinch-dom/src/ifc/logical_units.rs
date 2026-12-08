@@ -3,7 +3,7 @@
 use super::*;
 
 /// [`LineUnit::edge`] of an inline element's inline-start box.
-const EDGE_START: u8 = 1;
+pub(super) const EDGE_START: u8 = 1;
 /// [`LineUnit::edge`] of an inline element's inline-end box.
 pub(super) const EDGE_END: u8 = 2;
 

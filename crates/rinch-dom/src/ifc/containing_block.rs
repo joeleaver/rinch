@@ -1,6 +1,9 @@
 //! Containing-block helpers for IFC leaves: definite leaf heights, the containing block's height,
 //! and relative inset offsets.
 
+#[cfg(doc)]
+use crate::node::Node;
+
 /// Whether a leaf's height is **definite** for a percentage of it (CSS 2.1
 /// §10.5, CSS Sizing 3 §2.1), as Taffy lays the leaf out with `inputs`
 /// (#2427): whether its parent handed it a height and called that height

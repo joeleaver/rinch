@@ -244,7 +244,7 @@ pub(super) fn edge_break_allowed(
 /// ordinary break, as #1238 has it. Edge boxes at the break are looked
 /// past, as [`edge_break_allowed`] looks past them. Not every case is
 /// Chrome's (#1898).
-fn pre_seam(units: &[LineUnit], e: usize) -> Option<PreSeam> {
+pub(super) fn pre_seam(units: &[LineUnit], e: usize) -> Option<PreSeam> {
     let mut i0 = e.min(units.len());
     while i0 > 0 && units[i0 - 1].edge != 0 {
         i0 -= 1;
@@ -295,7 +295,7 @@ fn pre_seam(units: &[LineUnit], e: usize) -> Option<PreSeam> {
 
 /// [`pre_seam`]'s answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum PreSeam {
+pub(super) enum PreSeam {
     /// Taken as any break is.
     Ordinary,
     /// Taken only when what is before it fits.
