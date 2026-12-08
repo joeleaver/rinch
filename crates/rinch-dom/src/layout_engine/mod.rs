@@ -1,7 +1,15 @@
 //! Layout engine: Taffy layout resolution, text measurement, display:contents, and IFC invalidation.
 //!
 //! The root pass (`resolve_layout`) is here; the rest is split by
-//! responsibility into the submodules below.
+//! responsibility into the submodules below:
+//!
+//! - `taffy_compute`: the root Taffy compute and its measure closures.
+//! - `read_back`: reading Taffy's layout back into each node's `layout`.
+//! - `scroll_extents`: textarea extents and the scroll-offset clamp.
+//! - `display_contents`: `display: contents` splicing and the box-tree walk.
+//! - `taffy_children`: Taffy child lists and owners, checked add / remove / detach.
+//! - `invalidation`: text and IFC invalidation.
+//! - `detach_styles`: style state reset when a subtree leaves the document.
 
 mod detach_styles;
 mod display_contents;
