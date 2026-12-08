@@ -206,7 +206,7 @@ impl RinchDocument {
     /// dirty a measure without dirtying the IFC structure — a restyle that
     /// changed something, and `set_text_content` — which between them are five
     /// call sites (`dom_impl/mod.rs` twice, `style_resolution/taffy_sync/layout_effects.rs`,
-    /// `dom_impl/content.rs`, `layout_engine.rs`). A *structural* mutation
+    /// `dom_impl/content.rs`, `layout_engine/invalidation.rs`). A *structural* mutation
     /// seeds a structural pass instead (`crate::ifc_scope`), which sizes what
     /// it placed and calls this itself for every container it set up (the
     /// atomic inlines around a changed container are outside its scope, and

@@ -169,7 +169,7 @@ impl DisplayMode {
     /// It answers from this enum alone, so it inherits the coarsening in the
     /// type's doc: block-level `display: grid` arrives as
     /// [`DisplayMode::Block`] and gets `true` here, which is wrong about grid
-    /// and has been since before #595 (one doc comment in `layout_engine.rs`
+    /// and has been since before #595 (one doc comment in `layout_engine/taffy_children.rs`
     /// says so too — grep it for `display: grid` rather than trusting a line
     /// number, which is how this pointer went stale once already);
     /// `display: contents` and

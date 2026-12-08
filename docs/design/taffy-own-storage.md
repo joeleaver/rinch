@@ -30,7 +30,7 @@ still keeps a second tree for Taffy:
 - `NodeTree::taffy_map` (`HashMap<taffy::NodeId, RawNodeId>`, `tree.rs:77`),
   `Node::taffy_id` (`node_struct.rs:129`), and `IfcState::ifc_measure_leaves`.
 - The rounded `Layout` is copied into `Node::layout` after layout
-  (`read_layout_results`, `layout_engine.rs:1862`), so it is held twice. But
+  (`read_layout_results`, `layout_engine/read_back.rs`), so it is held twice. But
   about 40 non-test sites still read it from Taffy (`taffy.layout(id)`, which
   returns the rounded copy since rinch leaves rounding on), several of them
   **in the middle of a layout**, before `Node::layout` is filled:
@@ -114,11 +114,11 @@ From mapping rinch-dom (file:line under `crates/rinch-dom/src/`):
 
 1. **The layout tree is not the DOM tree**, and today its shape exists only as
    Taffy edges. Divergences: `display: contents` splicing
-   (`layout_engine.rs:2400-2490`); anonymous block boxes in `run_boxes`
+   (`layout_engine/display_contents.rs`, `sync_display_contents`); anonymous block boxes in `run_boxes`
    (`ifc/anon_box_create.rs:260-325`); inline content of an IFC detached, with the IFC root
    a leaf or a measure leaf at index 0 that has no rinch node
    (`ifc/setup.rs:425-475`, `node/payload.rs:153-178`); hoisted out-of-flow boxes
-   (`layout_engine.rs:3375-3420`); tables as grids with rows as `contents`;
+   (`layout_engine/taffy_children.rs`, `collect_taffy_contribution`); tables as grids with rows as `contents`;
    outside list markers; blank runs as `Display::None`; atomic inline roots laid
    out as separate roots (`ifc/atomic_root.rs:35`). `taffy.parent()` is used as the
    source of truth for some of these (#591).
@@ -127,7 +127,7 @@ From mapping rinch-dom (file:line under `crates/rinch-dom/src/`):
    cascade: calc resolution (`calc_layout.rs:234-485`), table columns
    (`table_layout/{rebuild,borders,blank_runs}.rs`, 6), out-of-flow resolution
    (`out_of_flow/resolve.rs`, 2), floats (2), `display: contents`
-   (`layout_engine.rs:2522`), the atomic-inline width pin and unpin
+   (`layout_engine/display_contents.rs`, `sync_display_contents`), the atomic-inline width pin and unpin
    (`ifc/split_inlines.rs:114` and the atomic-inline modules
    `ifc/inline_block_measure.rs` to `ifc/build_inline_layout.rs:36`, 9). The
    stored style is also the diff

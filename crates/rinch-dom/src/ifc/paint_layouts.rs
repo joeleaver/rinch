@@ -54,7 +54,7 @@ impl RinchDocument {
             // container. A *stale* mark cannot open a hole either, and the link
             // that carries that is `layout_dirty`, not only `ifc_dirty`. The reset
             // runs every `ifc_dirty` pass — but this function has a **second call
-            // site where it has not run**: `layout_engine.rs`'s text-only early
+            // site where it has not run**: `layout_engine/mod.rs`'s text-only early
             // return (`!layout_dirty && !dirty_ifc_text_roots.is_empty()`), which
             // runs neither `setup_inline_formatting_contexts` nor
             // `recompute_contributes_in_flow_block`. What closes that path is that

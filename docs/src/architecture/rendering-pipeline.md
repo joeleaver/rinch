@@ -810,7 +810,7 @@ the node outlives the removal, so anything stamped there is permanent.
 `has_been_styled` is per node. There is a second, whole-document suppressor
 beside it: `Animations::transitions_enabled`, false at construction and set at the
 very end of the first `resolve_layout` ("Enable transitions after first layout
-completes", `layout_engine.rs`). `has_been_styled` alone would not do the job,
+completes", `layout_engine/mod.rs`). `has_been_styled` alone would not do the job,
 because a tree is cascaded more than once before its first layout — appending a
 `<style>` element to the document restyles every element its rules reach there
 and then (`flush_stylist`, #884), so a component that appends its own stylesheet after
