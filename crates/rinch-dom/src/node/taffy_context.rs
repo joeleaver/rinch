@@ -53,7 +53,7 @@ pub enum NodeContext {
     /// algorithm sums in-flow children, of which a root whose inline content
     /// was detached has none. Block virtualization depends on the same
     /// invariant — `estimated_height`'s early return lives *inside* the
-    /// measure closure (`layout_engine.rs`), so a non-leaf virtualized root
+    /// measure closure (`layout_engine/taffy_compute.rs`), so a non-leaf virtualized root
     /// would silently report 0 instead of its estimate.
     ///
     /// `setup_inline_formatting_contexts` enforces this: it sweeps the stale

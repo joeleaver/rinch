@@ -258,7 +258,7 @@ crates test against the seam without a renderer. Prefer it over reaching for
 ### rinch-dom (CSS + layout + paint)
 
 `ifc.rs` (inline formatting / Parley), `paint/` (the `Painter` trait plus the Vello and
-tiny-skia backends), `layout_engine.rs` + `layout.rs` (Taffy), `computed_style/` (Stylo
+tiny-skia backends), `layout_engine/` + `layout.rs` (Taffy), `computed_style/` (Stylo
 → computed values), `style_resolution/`, `stylesheet/`, `dom_impl/` (`RinchDocument`),
 `stylo_impl.rs` (the Stylo DOM trait impls).
 
