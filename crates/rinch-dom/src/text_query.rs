@@ -1033,7 +1033,9 @@ pub fn layered_span_boxes(
 /// `white-space`. Offsets into the leaf's layout are offsets into this text,
 /// as an IFC root's are into its `text_content`. `None` for a node that is no
 /// laid-out leaf, and for a leaf of white space only, which is laid out as
-/// nothing (#1760).
+/// nothing (#1760). The text and `white-space` are read live, so between a
+/// restyle of `white-space` and the next layout they can be newer than the
+/// layout; ask after layout, as every caller does.
 pub fn text_leaf_text(tree: &crate::node::NodeTree, node_id: u64) -> Option<String> {
     let measure = leaf_measure(tree, node_id)?;
     Some(

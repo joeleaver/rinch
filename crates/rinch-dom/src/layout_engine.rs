@@ -2785,12 +2785,10 @@ impl RinchDocument {
     ///    (#513) and so is reached by no ancestor walk;
     /// 2. the box of any atomic inline above it, which no Taffy compute reaches
     ///    — [`Self::mark_atomic_inline_dirty`];
-    /// 3. the `NodeContext::Text` a text child is measured through when it is a
-    ///    flex or grid item, which is a *copy* of this node's typography and
-    ///    which the incremental sync would not refresh, because the set it reads
-    ///    records DOM mutations and a restyle is not one. Taffy caches a leaf
-    ///    measure per available space, so the leaf is marked as well as the
-    ///    context — refreshing one without the other changes nothing.
+    /// 3. the Taffy leaf (`NodeContext::Text`) a text child is measured through
+    ///    when it is a flex or grid item. Its measure reads this node's
+    ///    typography live (`TextMeasure::of`), but Taffy caches a leaf measure
+    ///    per available space and serves it back, so the leaf is marked dirty.
     ///
     /// Called from the cascade (`apply_stylo_styles_to_taffy`, gated on
     /// `ComputedStyle::same_text_layout_inputs`) and from the transition and

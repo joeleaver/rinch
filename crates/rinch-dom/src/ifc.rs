@@ -8362,16 +8362,13 @@ impl RinchDocument {
                 // carries the context so the measure function fires for it.
                 // With an in-flow child still attached this leaves a non-leaf
                 // carrier exactly as before — bug-for-bug; the debug validator
-                // below owns flagging that shape.
-                if let Some(ctx) = self.tree.taffy.get_node_context_mut(root_taffy) {
-                    *ctx = NodeContext::InlineRoot(root_id);
-                } else {
-                    // Element nodes don't have context by default — we need to set one.
-                    // Taffy only calls measure for nodes with context, so we must ensure it has one.
-                    let _ = self
-                        .tree
-                        .taffy
-                        .set_node_context(root_taffy, Some(NodeContext::InlineRoot(root_id)));
+                // below owns flagging that shape. A node becoming a root goes
+                // from its `Element` context to `InlineRoot` through
+                // `set_node_context`, which marks it dirty: its measure is a
+                // different function now. An existing root is left alone.
+                let want = NodeContext::InlineRoot(root_id);
+                if self.tree.taffy.get_node_context(root_taffy) != Some(&want) {
+                    let _ = self.tree.taffy.set_node_context(root_taffy, Some(want));
                 }
             }
         }
@@ -8390,8 +8387,8 @@ impl RinchDocument {
         // an IFC with no members — one empty line, and its cached sizes and
         // baseline from when it had some (#896). A block emptied by
         // `set_inner_html("")`, or whose only text went, kept that line where
-        // a fresh layout of the same tree has a plain empty leaf (no context,
-        // `0x0`, no baseline): the first item of an `inline-flex` lined the
+        // a fresh layout of the same tree has a plain empty leaf (an `Element`
+        // context, which measures nothing: `0x0`, no baseline): the first item of an `inline-flex` lined the
         // chip up by the line it no longer had. Its context goes too, through
         // `set_node_context`, which dirties it: its size changes.
         //
