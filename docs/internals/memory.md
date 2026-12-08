@@ -652,15 +652,16 @@ What Postrinch adds to what Pimble taught:
   (#3231). Building only the rows near the view keeps the peak from
   happening; #3231 is about every app that builds a big view once.
 - **Pictures are kept at their file's size, not their drawn size.** Of the
-  106 MiB left at the end, 48 MiB is the open mail's photos (inline `cid:`
+  95 MiB sampled at the end, 48 MiB is the open mail's photos (inline `cid:`
   parts given to rinch as `data:` URLs) and 12 MiB web pictures. A
   1600×1200 photo drawn 776 px wide holds 7.3 MiB instead of about 1.7
   (#3234). #3159 already lets go of the pictures no node shows.
 - **An app's list is the biggest lever.** Postrinch's list grew by 100 rows
-  a "Show more" and kept every row: the 2,100 rows that "Show more" added
-  cost 286 MiB at the peak (366 − 80 on rinch `01d6512a`). Windowing it (fixed-height rows, built from an
-  index near the scroll position) took the peak from 366 to 52 MiB and
-  the end from 252 to 106 MiB.
+  a "Show more" and kept every row: the 2,100 rows that "Show more"
+  added cost 286 MiB at the peak (366 − 80 on rinch `01d6512a`).
+  Windowing it (fixed-height rows, built from an index near the scroll
+  position) took the peak from 366 to 52 MiB and the end from 252 to
+  106 MiB.
 - **Scroll events include layout's clamp.** rinch sends `onscroll` for a
   programmatic scroll and for the clamp when content gets shorter, after
   the frame's layout and before the effects that layout set off. An app
