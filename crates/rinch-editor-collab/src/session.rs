@@ -227,7 +227,7 @@ impl CollabSession {
     }
 
     /// [`CollabSession::from_bytes`] as `client_id` when one is given (a resumed
-    /// [`crate::Parked`] session, or the [`crate::testing`] seam), a random id otherwise.
+    /// [`crate::Parked`] session, or the `testing` seam behind `test-util`), a random id otherwise.
     pub(crate) fn join(bytes: &[u8], client_id: Option<ClientID>) -> Result<CollabSession> {
         Ok(CollabSession {
             cdoc: CollabDoc::load_with_client_id(bytes, client_id)?,
@@ -245,6 +245,12 @@ impl CollabSession {
     pub(crate) fn identity(&self) -> (ClientID, u32) {
         let id = self.cdoc.doc.client_id();
         (id, self.cdoc.state_vector().get(&id))
+    }
+
+    /// Whether the CRDT holds updates waiting on edits it has not seen, which its
+    /// state vector leaves out (see [`Self::identity`]'s use in [`crate::Parked::resume`]).
+    pub(crate) fn has_pending_updates(&self) -> bool {
+        self.cdoc.has_pending_updates()
     }
 
     /// Report the freeze as the outbound stall from the start, when the joined

@@ -71,10 +71,12 @@ pub enum CollabError {
     )]
     OversizedTable(String),
 
-    /// [`Parked::resume`](crate::Parked::resume) was handed bytes in which the parked
-    /// client did not write exactly what it had when it was parked: fewer clock ticks
-    /// (the bytes lack its last edits, and writing on would reuse their ids) or more
-    /// (another replica wrote as it). The message says which. A new variant of an
+    /// [`Parked::resume`](crate::Parked::resume) was handed bytes it cannot continue: the
+    /// parked client's clock in them is behind the one it was parked at (they lack its
+    /// last insertions, and writing on would reuse their ids; a delete does not advance
+    /// the clock, so bytes lacking only a delete are not refused) or ahead of it (another
+    /// replica wrote as it), or they hold updates waiting on edits they lack, which the
+    /// clock cannot speak for. The message says which. A new variant of an
     /// exhaustive enum: a downstream `match` needs an arm for it.
     #[error("a parked collab session cannot resume from these bytes: {0}")]
     NotResumable(String),

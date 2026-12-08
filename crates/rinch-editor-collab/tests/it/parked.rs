@@ -8,7 +8,7 @@ use rinch_editor_collab::testing::{session_from_bytes_with_client_id, session_wi
 use rinch_editor_collab::{CollabError, CollabSession, Parked};
 use rinch_editor_core::{EditorState, Fragment, Node, Pos, Schema, Selection, default_plugins};
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
+use yrs::{ClientID, Doc, ReadTxn, StateVector, Transact, Update};
 
 fn para(s: &Schema, text: &str) -> Node {
     s.branch("paragraph", Fragment::from_node(s.text(text).unwrap()))
@@ -248,4 +248,36 @@ fn a_parked_editor_and_a_live_peer_converge() {
     assert_eq!(peer_state.doc, peer.projected_doc(&s).unwrap());
     assert_eq!(texts(&s, &peer.snapshot()), converged);
     assert_eq!(clients(&hub.bytes()), 3);
+}
+
+/// An update another replica wrote as the parked client, held in the bytes but waiting
+/// on an earlier one they lack: yrs leaves it out of the state vector, so the clock
+/// looks right, and resuming would write over the ids the missing update carries.
+#[test]
+fn resume_refuses_bytes_holding_updates_still_waiting_on_edits_they_lack() {
+    let s = Rc::new(Schema::starter_kit());
+    let start = seed(&s);
+    let hub = Hub::new(&start);
+    let mut session = session_from_bytes_with_client_id(&start, 2).unwrap();
+    hub.apply(&type_in_first(&mut session, &s, " one"));
+    let parked = session.park();
+    let clock = || hub.0.transact().state_vector().get(&ClientID::new(2));
+    let at_park = clock();
+
+    // A replica pinned to the same id writes twice; the hub receives only the second.
+    let mut rogue = session_from_bytes_with_client_id(&hub.bytes(), 2).unwrap();
+    let _missing = type_in_first(&mut rogue, &s, " two");
+    hub.apply(&type_in_first(&mut rogue, &s, " three"));
+    assert!(hub.0.transact().has_missing_updates());
+    // The clock is still the parked one: only the pending check sees the update.
+    assert_eq!(clock(), at_park);
+
+    let Err(refused) = parked.resume(&hub.bytes()) else {
+        panic!("bytes with pending updates are refused");
+    };
+    assert!(
+        matches!(refused.error, CollabError::NotResumable(ref m) if m.contains("waiting on edits")),
+        "{}",
+        refused.error
+    );
 }

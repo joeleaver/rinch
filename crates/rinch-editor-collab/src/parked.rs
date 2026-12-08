@@ -20,19 +20,27 @@
 //!   consumes the [`Parked`], which is neither `Clone` nor `Copy`: there is never a
 //!   session and a parked identity, or two sessions, from one park.
 //! - **Only the bytes that hold exactly what it wrote.** `resume` refuses bytes in which
-//!   the parked client wrote less than it had when parked (they lack its last edits,
-//!   and writing on would reuse their clocks) or more (another replica wrote as it),
-//!   and gives the [`Parked`] back with the refusal ([`NotResumed`]). Bytes that are
-//!   behind become resumable once they catch up; a caller that cannot wait starts a
-//!   fresh session instead.
+//!   the parked client's clock is behind the one it was parked at (they lack its last
+//!   insertions, and writing on would reuse their ids) or ahead of it (another replica
+//!   wrote as it), and bytes holding updates still waiting on edits they lack (yrs
+//!   leaves those out of the state vector, so the clock cannot speak for them). It gives
+//!   the [`Parked`] back with the refusal ([`NotResumed`]). Bytes that are behind become
+//!   resumable once they catch up; a caller that cannot wait starts a fresh session
+//!   instead.
+//!
+//! The clock counts insertions only: a delete does not advance it. Bytes that lack the
+//! parked client's last edit when that edit only deleted therefore still resume, and the
+//! resumed session does not hold that delete (it is not lost to replicas that received
+//! it). That never reuses an id, so it cannot make replicas diverge; the delete reaches
+//! these bytes the way any delta does.
 
 use yrs::ClientID;
 
 use crate::error::{CollabError, Result};
 use crate::session::CollabSession;
 
-/// A session's identity, parked by [`CollabSession::park`]: its yrs client id and how
-/// many clock ticks it had written. Deliberately neither `Clone` nor `Copy`; see the
+/// A session's identity, parked by [`CollabSession::park`]: its yrs client id and the
+/// next clock it will write. Deliberately neither `Clone` nor `Copy`; see the
 /// module docs.
 ///
 /// ```compile_fail
@@ -89,8 +97,9 @@ impl CollabSession {
 impl Parked {
     /// Join `bytes` (a peer's saved CRDT, as for [`CollabSession::from_bytes`]) as the
     /// parked client, so what it records next continues what it wrote before. Refused,
-    /// with the identity given back, unless the parked client wrote exactly as much in
-    /// `bytes` as it had when parked.
+    /// with the identity given back, unless the parked client's clock in `bytes` is the
+    /// one it was parked at and `bytes` hold no updates waiting on edits they lack (see
+    /// the [module docs](crate::parked) for what the clock does not cover: deletes).
     pub fn resume(self, bytes: &[u8]) -> std::result::Result<CollabSession, NotResumed> {
         self.check(bytes).map_err(|error| NotResumed {
             parked: self,
@@ -101,6 +110,14 @@ impl Parked {
     /// The session `bytes` resume as, or why they do not.
     fn check(&self, bytes: &[u8]) -> Result<CollabSession> {
         let session = CollabSession::join(bytes, Some(self.client_id))?;
+        if session.has_pending_updates() {
+            // The state vector leaves pending updates out, so one written as this client
+            // at or past its clock would go unseen by the check below.
+            return Err(CollabError::NotResumable(format!(
+                "the bytes hold updates waiting on edits they lack, which may include client {}'s",
+                self.client_id.get(),
+            )));
+        }
         let (_, found) = session.identity();
         if found != self.clock {
             let how = if found < self.clock {
