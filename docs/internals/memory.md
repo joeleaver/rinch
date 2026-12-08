@@ -355,6 +355,26 @@ Before is develop `26fa1329`; layout and every perf counter are unchanged. The
 first version of stage 3 kept the state in a dense table beside 72-byte slots
 and measured +211, +327 and +261 here.
 
+### No `TaffyTree` (2026-12-08, stage 4 of the port, part 1)
+
+Stage 4 removes `TaffyTree` from rinch-dom. The layout tree holds each box's
+style (an 8-byte `StoredStyle`: equal styles shared through a `StyleTable`,
+the default style held as none, as the fork's fix 5b did), and a box's Taffy
+id is its own id, so Taffy's slotmap (its styles, its unused cache and layouts,
+its parent and child lists, the slotmap's doubling) and the 8-byte way back
+from a Taffy id are gone. A box stays 280 bytes: the stored style takes the
+place of the Taffy id. The layout state is held once.
+
+| `mem-probe` rows, release | DOM nodes | built, bytes a DOM node | laid out, bytes a DOM node: before → after |
+|---|---|---|---|
+| 1,000 | 9,000 | 1,895 → 1,598 | 2,797 → 2,500 (−297) |
+| 5,000 | 45,000 | 2,064 → 1,594 | 2,967 → 2,498 (−469) |
+| 50,000 | 450,000 | 1,918 → 1,541 | 2,816 → 2,439 (−377) |
+
+Before is develop `a135d6d01`; layout and every perf counter are unchanged.
+The 5,000-row probe gains the most because Taffy's slotmap had just doubled
+there. `Node::taffy_id` (16 bytes a node) is part 2.
+
 ### Building and tearing down views (churn)
 
 Apps that live for days (a mail client, a notes app) build and drop views all
@@ -777,7 +797,7 @@ What Postrinch adds to what Pimble taught:
 | 3b | second round of cold fields: `computed_style_str` removed, transition/animation specs and the out-of-flow hoisting host and static anchor boxed (see "Memory per node") | 88 bytes in `Node` (776 → 688), 128 bytes a node on the list probe | low (internal fields; three public fields became accessors, and the public `computed_style_str` was removed) | PR |
 | 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
 | 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
-| 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 304-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts: 962 bytes a Taffy node in all (see "What Taffy holds per node"); dropping `TaffyTree` is scoped in `docs/design/taffy-own-storage.md` | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | PR (styles shared); the slot itself is next |
+| 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 304-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts: 962 bytes a Taffy node in all (see "What Taffy holds per node"); `TaffyTree` is dropped by stage 4 of `docs/design/taffy-own-storage.md` (see "No `TaffyTree`": 297–469 bytes a DOM node laid out) | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | merged (styles shared, now in rinch's layout tree); `TaffyTree` dropped (stage 4, PR #3237) |
 | 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | merged (#3174) |
 | 5d | Taffy computes the rounded `Layout` when read, from the unrounded one and an 8-byte rounding origin (see "The rounded layout is computed when read") | 72 bytes a Taffy slot (304 → 232): 112 bytes a node on the list probe (3,264 → 3,152) | low: in the taffy fork; the read is the stored layout's arithmetic, held to a frozen copy of it | PR |
 | 5e | Taffy's node contexts are 16 bytes and name their DOM node; `taffy_map` removed (see "What Taffy holds per node") | 4.2 MB on the 5,000-row probe: 93 bytes a DOM node laid out (3,264 → 3,171; 3,152 → 3,059 after 5d) | low: layout unchanged; text styles read live instead of copied | PR |

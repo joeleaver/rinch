@@ -325,6 +325,19 @@ the remaining readers still name boxes by `Node::taffy_id`.
 test references to the side table; measure before → after, and update
 `memory.md` (row 5b) and `dependencies.md` ("Taffy Fork").
 
+*Status, part 1 (PR #3237):* rinch-dom keeps no `TaffyTree` and builds
+Taffy without `taffy_tree`. Each box holds its style (`stored_style.rs`, the
+fork's fix 5b moved into rinch), a box's `taffy::NodeId` is its
+`LayoutBoxId` bits (`view_node`), and the pins write the box's own stored
+style. `TaffyError` gave way to `LayoutError`. The differential guarantee is
+kept by a test-only oracle (`layout_tree/oracle.rs`, `Mirrored`): every edit
+of the random test, overrides and pins included, goes to the layout tree and
+to a `TaffyTree` alike, and both lay the trees out (the dev-dependency keeps
+`taffy_tree` for it alone). `LayoutBoxes` trims its vacant tail like
+`NodeSlab` (#3233). Memory: `memory.md`, "No `TaffyTree`" (297 to 469 bytes a
+DOM node laid out). *Part 2:* `Node::taffy_id` (now always the node's own id)
+and `ifc_measure_leaves`' Taffy ids.
+
 ## Risks
 
 - Stages 1–2 touch the IFC and out-of-flow structure code, the most
