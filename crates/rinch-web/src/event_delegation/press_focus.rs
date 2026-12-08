@@ -28,8 +28,9 @@ thread_local! {
 /// one when it starts the pan), by a move past the scroll slop, and by the next
 /// primary press. A mouse press focuses at once, as before.
 ///
-/// The same record shape as [`PendingClick`]; only the focus waits here — the
-/// click itself still fires on contact outside a scroller (#1582).
+/// The same record shape as [`PendingClick`](super::PendingClick); only the
+/// focus waits here — the click itself still fires on contact outside a
+/// scroller (#1582).
 struct PendingPressFocus {
     /// Where the focus walk starts ([`focus_press_target`]).
     target: web_sys::Element,
