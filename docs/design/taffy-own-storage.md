@@ -35,7 +35,7 @@ still keeps a second tree for Taffy:
   returns the rounded copy since rinch leaves rounding on), several of them
   **in the middle of a layout**, before `Node::layout` is filled:
   `calc_layout.rs:417` between its two passes, `out_of_flow/place.rs:275`,
-  `out_of_flow/mod.rs:428`, `static_position.rs` (3), `table_layout.rs` (3),
+  `out_of_flow/mod.rs:428`, `static_position.rs` (3), `table_layout/captions.rs` (3),
   `list_marker.rs` (4), `webkit_box.rs:1501` and ~17 in `ifc.rs`; and after
   layout `paint/scrollbar/{extents,measure}.rs`, `node/painted.rs`,
   `dom_impl/layout/offset.rs`.
@@ -125,7 +125,7 @@ From mapping rinch-dom (file:line under `crates/rinch-dom/src/`):
 2. **The Taffy `Style` is scratch state.** Of ~29 non-test `set_style` sites,
    ~8 are the cascade and creation writers and ~21 rewrite the style after the
    cascade: calc resolution (`calc_layout.rs:234-485`), table columns
-   (`table_layout.rs:1249-1800`, 6), out-of-flow resolution
+   (`table_layout/{rebuild,borders,blank_runs}.rs`, 6), out-of-flow resolution
    (`out_of_flow/resolve.rs`, 2), floats (2), `display: contents`
    (`layout_engine.rs:2522`), the atomic-inline width pin and unpin
    (`ifc.rs:7758` and `10806-12202`, 9). The stored style is also the diff
