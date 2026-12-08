@@ -24,6 +24,7 @@ mod press_focus_1146;
 mod press_focus_1580_review;
 mod press_focus_1580_review2;
 mod press_focus_1580_round2;
+mod press_focus_visible;
 mod review_1481_modal;
 mod review_1481_probes;
 mod right_press_click_1093;

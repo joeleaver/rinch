@@ -167,9 +167,20 @@ pub(super) fn is_left_to_browser(target: &web_sys::Element) -> bool {
 /// in `handle_trapped_tab`. Stops at a form control or editable content above
 /// a refusal (the browser's own business) and when no match is left, moving no
 /// focus. Never scrolls: a press is on something already on screen.
+///
+/// Draws no focus ring either: the focus is the one the browser's own
+/// `mousedown` default would have moved (the press's default is prevented),
+/// and a pointer focus does not match `:focus-visible`. A script `focus()` can
+/// match it in Chromium, so a button pressed with a real mouse showed the
+/// keyboard outline where a native button shows none; with
+/// `focusVisible: false` it does not. A browser that does not know the
+/// option ignores it and falls back to its own heuristic. Keyboard-driven
+/// moves (Tab, `focus_into`, the restore after an overlay) do not come
+/// through here and keep the ring.
 pub(super) fn focus_press_target(start: &web_sys::Element) {
     let opts = web_sys::FocusOptions::new();
     opts.set_prevent_scroll(true);
+    opts.set_focus_visible(false);
     let mut next = Some(start.clone());
     while let Some(target) = next {
         if !target.is_same_node(Some(start)) && is_left_to_browser(&target) {
