@@ -96,7 +96,8 @@ fn zoo_rounds() -> usize {
         .max(1)
 }
 
-fn zoo_sections() -> Vec<ui_zoo::Section> {
+/// ui-zoo's sections but the media and network ones.
+pub fn zoo_sections() -> Vec<ui_zoo::Section> {
     ui_zoo::Section::ALL
         .iter()
         .copied()

@@ -3479,6 +3479,7 @@ dependencies = [
  "dhat",
  "image",
  "libc",
+ "parley",
  "rinch",
  "rinch-core",
  "rinch-dom",

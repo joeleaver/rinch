@@ -13,6 +13,9 @@ pub fn main() {
     heap::start();
     let mut scene = Scene::Text;
     let mut period = 250u32;
+    let mut nodes = None;
+    let mut residency = None;
+    let mut scrolls = 0usize;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -24,15 +27,30 @@ pub fn main() {
             }
             "--period" => period = value.parse().unwrap_or_else(|_| usage("--period takes ms")),
             "--nodes" => {
-                let rows = value
+                nodes = Some(
+                    value
+                        .parse()
+                        .unwrap_or_else(|_| usage("--nodes takes a row count")),
+                )
+            }
+            "--text-residency" => residency = Some(value),
+            "--scrolls" => {
+                scrolls = value
                     .parse()
-                    .unwrap_or_else(|_| usage("--nodes takes a row count"));
-                crate::nodes::run(rows);
-                heap::finish();
-                return;
+                    .unwrap_or_else(|_| usage("--scrolls takes a count"))
             }
             other => usage(&format!("unknown argument {other}")),
         }
+    }
+    if let Some(rows) = nodes {
+        crate::nodes::run(rows);
+        heap::finish();
+        return;
+    }
+    if let Some(residency) = residency {
+        crate::residency::run(&residency, scrolls).unwrap_or_else(|e| usage(&e));
+        heap::finish();
+        return;
     }
     let renderer = std::env::var("RINCH_RENDERER").unwrap_or_else(|_| "default".into());
     let theme = ThemeProviderProps {
@@ -105,7 +123,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]\n       mem-probe --nodes ROWS"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]"
     );
     std::process::exit(2);
 }

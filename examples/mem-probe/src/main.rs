@@ -18,6 +18,9 @@
 //! `--nodes ROWS` measures memory per DOM node instead, headless: it builds
 //! a list document of `ROWS` rows and prints one JSON line (`nodes.rs`).
 //!
+//! `--text-residency text|markup|zoo [--scrolls N]` measures the shaped
+//! text a document holds, by why it is unseen, headless (`residency.rs`).
+//!
 //! With `--features dhat-heap` the heap is dhat's, which also writes
 //! `dhat-heap.json`: every allocation site with its bytes at the heap's peak
 //! and at the end (`examples/mem-probe/dhat-top.py` lists them).
@@ -33,6 +36,8 @@ mod heap;
 mod nodes;
 #[cfg(target_os = "linux")]
 mod probe;
+#[cfg(target_os = "linux")]
+mod residency;
 #[cfg(target_os = "linux")]
 mod sample;
 #[cfg(target_os = "linux")]
