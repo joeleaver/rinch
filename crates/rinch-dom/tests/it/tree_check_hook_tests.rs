@@ -193,6 +193,30 @@ fn a_dom_tree_violation_is_fatal() {
     );
 }
 
+/// A disagreement between rinch's layout tree and Taffy's, or between the
+/// layout tree and the ids that name its boxes, is fatal
+/// (`NodeTree::layout_tree_violations`, `docs/design/taffy-own-storage.md`
+/// stage 1). Every Taffy edit goes through `LayoutTree`, so the corruption is
+/// made on an id beside it: a node whose `taffy_id` names another node's box.
+#[test]
+fn a_layout_tree_violation_is_fatal() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let col = el(&mut doc, body, "div", "width: 400px");
+    let child = el(&mut doc, col, "div", "height: 10px");
+    doc.resolve_layout(VW, VH);
+    assert!(doc.tree_check_verdict().fatal.is_empty(), "precondition");
+
+    doc.tree.nodes[child.0].taffy_id = Some(taffy_id(&doc, col));
+
+    let verdict = doc.tree_check_verdict();
+    assert!(
+        verdict.fatal.iter().any(|l| l.starts_with("L taffy_id")),
+        "a taffy_id naming another node's box must be fatal:\n  {}",
+        verdict.fatal.join("\n  ")
+    );
+}
+
 /// A `D detached` under a `display: contents` wrapper is fatal.
 ///
 /// While the verdict had a waived arm this was its narrowness pin — the shape a

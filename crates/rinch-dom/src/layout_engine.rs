@@ -654,6 +654,9 @@ impl RinchDocument {
                     for line in self.dom_tree_violations() {
                         eprintln!("TREECHECK {line}");
                     }
+                    for line in self.tree.layout_tree_violations() {
+                        eprintln!("TREECHECK {line}");
+                    }
                 }
                 TreeCheckMode::Fail => {
                     let verdict = self.tree_check_verdict();
@@ -775,12 +778,7 @@ impl RinchDocument {
             // `with_first_baseline` hands it to Taffy (#1013).
             // Whether its containing block's height is definite, as this
             // final layout takes it (#2427).
-            crate::ifc::note_containing_block_height(
-                nodes,
-                measured_id,
-                context.as_deref(),
-                &inputs,
-            );
+            crate::ifc::note_containing_block_height(nodes, measured_id, context, &inputs);
             let mut first_baseline: Option<f32> = None;
             // Offered a room, not given a width (#2425): no width known to
             // the caller and none of the box's own, so its width is its
@@ -3518,7 +3516,7 @@ where
     F: FnMut(
         taffy::LayoutInput,
         taffy::NodeId,
-        Option<&mut NodeContext>,
+        Option<&NodeContext>,
         &taffy::Style,
         Option<&mut taffy::BlockContext<'_>>,
     ) -> taffy::LayoutOutput,

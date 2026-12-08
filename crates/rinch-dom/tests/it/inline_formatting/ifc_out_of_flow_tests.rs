@@ -783,7 +783,17 @@ fn the_predicate_reports_a_doctored_measure_child() {
     assert_eq!(doc.ifc_leaf_invariant_violations(), Vec::<u64>::new());
 
     let &leaf = doc.tree.ifc.ifc_measure_leaves.get(&container.0).unwrap();
-    let extra = doc.tree.taffy.new_leaf(Default::default()).unwrap();
+    // A box no DOM node stands for: a measure leaf's id, of a node with
+    // no leaf of its own.
+    let extra = doc
+        .tree
+        .taffy
+        .new_box(
+            rinch_dom::LayoutBoxId::measure_leaf(body.0),
+            Default::default(),
+            None,
+        )
+        .unwrap();
     doc.tree.taffy.add_child(leaf, extra).unwrap();
     assert_eq!(
         doc.ifc_leaf_invariant_violations(),

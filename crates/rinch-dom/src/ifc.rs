@@ -1526,7 +1526,7 @@ fn taffy_baseline(
         }
         .map(|b| top + b);
     }
-    let count = taffy::TraversePartialTree::child_count(taffy, taffy_id);
+    let count = taffy.child_count(taffy_id);
     let in_flow = |child: taffy::NodeId| {
         let style = taffy.style(child).ok();
         style.is_some_and(|s| {
@@ -7196,7 +7196,11 @@ impl RinchDocument {
                 let anon_taffy = self
                     .tree
                     .taffy
-                    .new_leaf_with_context(anon_style, NodeContext::Element(anon_id))
+                    .new_box(
+                        crate::node::LayoutBoxId::node(anon_id),
+                        anon_style,
+                        Some(NodeContext::Element(anon_id)),
+                    )
                     .unwrap();
                 anon_node.taffy_id = Some(anon_taffy);
 
@@ -8307,12 +8311,13 @@ impl RinchDocument {
                 let leaf_index = floats.len();
                 let ordered: Vec<taffy::NodeId> = floats.into_iter().chain(absolute).collect();
                 let _ = self.tree.taffy.set_children(root_taffy, &ordered);
-                let Ok(leaf) = self.tree.taffy.new_leaf_with_context(
+                let Ok(leaf) = self.tree.taffy.new_box(
+                    crate::node::LayoutBoxId::measure_leaf(root_id),
                     taffy::Style {
                         display: taffy::Display::Block,
                         ..Default::default()
                     },
-                    NodeContext::InlineRoot(root_id),
+                    Some(NodeContext::InlineRoot(root_id)),
                 ) else {
                     continue;
                 };
@@ -8827,6 +8832,9 @@ impl RinchDocument {
         // Nothing in the DOM-tree validator has a known open defect behind it —
         // it has reported 0 workspace-wide since #578 — so every line is fatal.
         fatal.extend(self.dom_tree_violations());
+        // Nor in the agreement of rinch's layout tree with Taffy's
+        // (`docs/design/taffy-own-storage.md` stage 1).
+        fatal.extend(self.tree.layout_tree_violations());
         TreeCheckVerdict { fatal }
     }
 
@@ -10360,12 +10368,7 @@ impl RinchDocument {
                 // `align-items: baseline` aligns its own items by it.
                 // Whether its containing block's height is definite, as this
                 // final layout takes it (#2427).
-                crate::ifc::note_containing_block_height(
-                    nodes,
-                    measured_id,
-                    context.as_deref(),
-                    &inputs,
-                );
+                crate::ifc::note_containing_block_height(nodes, measured_id, context, &inputs);
                 let mut first_baseline: Option<f32> = None;
                 // A compressible replaced box asked an intrinsic size, as in
                 // the root compute (`replaced::min_content_style`, #2424).

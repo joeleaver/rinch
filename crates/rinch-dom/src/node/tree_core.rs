@@ -60,7 +60,7 @@ impl NodeTree {
     /// Create a new node tree with root and body nodes.
     pub fn new() -> Self {
         let mut nodes = crate::node_slab::NodeSlab::new();
-        let mut taffy = taffy::TaffyTree::new();
+        let mut taffy = super::LayoutTree::new();
 
         // Create shared lock for Stylo CSS engine
         let guard = SharedRwLock::new();
@@ -69,7 +69,8 @@ impl NodeTree {
         let root_id = nodes.vacant_key();
         let mut root = Node::document(root_id, guard.clone());
         let root_taffy = taffy
-            .new_leaf_with_context(
+            .new_box(
+                super::LayoutBoxId::node(root_id),
                 taffy::Style {
                     display: taffy::Display::Flex,
                     flex_direction: taffy::FlexDirection::Column,
@@ -79,7 +80,7 @@ impl NodeTree {
                     },
                     ..Default::default()
                 },
-                NodeContext::Element(root_id),
+                Some(NodeContext::Element(root_id)),
             )
             .unwrap();
         root.taffy_id = Some(root_taffy);
@@ -90,7 +91,8 @@ impl NodeTree {
         let mut html = Node::element(html_id, "html", guard.clone());
         html.parent = Some(root_id);
         let html_taffy = taffy
-            .new_leaf_with_context(
+            .new_box(
+                super::LayoutBoxId::node(html_id),
                 taffy::Style {
                     display: taffy::Display::Flex,
                     flex_direction: taffy::FlexDirection::Column,
@@ -100,7 +102,7 @@ impl NodeTree {
                     },
                     ..Default::default()
                 },
-                NodeContext::Element(html_id),
+                Some(NodeContext::Element(html_id)),
             )
             .unwrap();
         html.taffy_id = Some(html_taffy);
@@ -113,7 +115,8 @@ impl NodeTree {
         let mut body = Node::element(body_id, "body", guard.clone());
         body.parent = Some(html_id);
         let body_taffy = taffy
-            .new_leaf_with_context(
+            .new_box(
+                super::LayoutBoxId::node(body_id),
                 taffy::Style {
                     display: taffy::Display::Flex,
                     flex_direction: taffy::FlexDirection::Column,
@@ -124,7 +127,7 @@ impl NodeTree {
                     flex_grow: 1.0,
                     ..Default::default()
                 },
-                NodeContext::Element(body_id),
+                Some(NodeContext::Element(body_id)),
             )
             .unwrap();
         body.taffy_id = Some(body_taffy);

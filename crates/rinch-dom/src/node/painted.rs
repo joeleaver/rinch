@@ -1,7 +1,7 @@
 //! What a node was last painted with ([`PaintedState`], [`PaintedTransform`],
 //! [`SubtreeReach`]) and snapping to the device pixel grid.
 
-use super::{Node, NodeContext, RawNodeId};
+use super::{Node, RawNodeId};
 
 /// What a node was last painted with, besides its box ([`Node::painted`]).
 #[derive(Clone, Debug, Default)]
@@ -88,10 +88,7 @@ pub enum SubtreeReach {
 
 /// `node`'s unrounded Taffy rect `[x, y, width, height]`, in its Taffy
 /// parent's frame — what a scroller's range is measured from (#2116).
-pub(crate) fn unrounded_rect(
-    taffy: &taffy::TaffyTree<NodeContext>,
-    node: &Node,
-) -> Option<[f32; 4]> {
+pub(crate) fn unrounded_rect(taffy: &crate::node::LayoutTree, node: &Node) -> Option<[f32; 4]> {
     let u = taffy.unrounded_layout(node.taffy_id?);
     Some([u.location.x, u.location.y, u.size.width, u.size.height])
 }

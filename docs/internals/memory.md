@@ -290,6 +290,25 @@ measure entries 1.60, `taffy_map` 1.06). Taffy is now 637 bytes of a DOM
 node's 3,152 (20%). The slotmap is allocated as nodes are made, before
 layout, which is why "built" falls by the same amount.
 
+### The layout tree beside Taffy (2026-12-07, stage 1 of the port)
+
+Stage 1 of `docs/design/taffy-own-storage.md` keeps rinch's own layout tree
+beside Taffy's (`crates/rinch-dom/src/node/layout_tree/`): one 64-byte entry
+for every node slot (pinned by `a_slot_entry_is_64_bytes`: the box's Taffy
+node, its layout parent, its layout children as a `Vec`, and its
+`NodeContext`, which moved out of Taffy), `None` for a slot with no box, plus
+each box's child list on the heap. Taffy's context per node shrinks from the
+16-byte `NodeContext` to the 8-byte box id. It is storage added on purpose:
+stage 4 removes Taffy's slotmaps, which this pays back.
+
+| `mem-probe` rows, release | DOM nodes | laid out, bytes a DOM node: before → after |
+|---|---|---|
+| 1,000 | 9,000 | 3,116 → 3,236 (+120) |
+| 5,000 | 45,000 | 3,059 → 3,153 (+94) |
+| 50,000 | 450,000 | 2,707 → 2,784 (+77) |
+
+Before is develop `97cc270e`; layout is unchanged.
+
 ### Building and tearing down views (churn)
 
 Apps that live for days (a mail client, a notes app) build and drop views all

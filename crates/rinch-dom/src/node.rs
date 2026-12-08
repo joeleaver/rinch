@@ -41,6 +41,7 @@ mod inline_layout;
 mod inline_measure;
 mod inline_shift;
 mod inline_spans;
+mod layout_tree;
 mod node_box_queries;
 mod node_ctor;
 mod node_queries;
@@ -69,6 +70,7 @@ pub use inline_spans::{
     EllipsisCut, EllipsisMark, IfcTextRange, InlineBackgroundSpan, InlineDecorationSpan,
     InlineRelativeSpan, InlineVerticalAlignSpan, SpellingMarks,
 };
+pub use layout_tree::{LayoutBoxId, LayoutBoxKind, LayoutTree};
 pub use node_struct::Node;
 pub use painted::{PaintedState, PaintedTransform, SubtreeReach, snap_to_device};
 pub use payload::{DirtyFlags, ElementData, LayoutResult, NodeKind, StyloData, TextData};

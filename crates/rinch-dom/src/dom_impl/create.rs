@@ -57,19 +57,31 @@ impl RinchDocument {
             // `width`/`height` write re-syncs it through the cascade.
             self.tree
                 .taffy
-                .new_leaf_with_context(default_style, context)
+                .new_box(
+                    crate::node::LayoutBoxId::node(id),
+                    default_style,
+                    Some(context),
+                )
                 .unwrap()
         } else if tag == "img" {
             // Image elements use NodeContext::Image for intrinsic sizing
             let context = NodeContext::Image(Box::new(ImageMeasure::new(id)));
             self.tree
                 .taffy
-                .new_leaf_with_context(default_style, context)
+                .new_box(
+                    crate::node::LayoutBoxId::node(id),
+                    default_style,
+                    Some(context),
+                )
                 .unwrap()
         } else {
             self.tree
                 .taffy
-                .new_leaf_with_context(default_style, NodeContext::Element(id))
+                .new_box(
+                    crate::node::LayoutBoxId::node(id),
+                    default_style,
+                    Some(NodeContext::Element(id)),
+                )
                 .unwrap()
         };
         node.taffy_id = Some(taffy_id);

@@ -182,7 +182,7 @@ fn first_line(
         // however it is aligned: `vertical-align: top` in a 60px cell puts it
         // at 60. Rows generate no box here, so the first cell stands for its
         // row.
-        let count = taffy::TraversePartialTree::child_count(taffy, taffy_id);
+        let count = taffy.child_count(taffy_id);
         for i in 0..count {
             let child = taffy.child_at_index(taffy_id, i).ok()?;
             let is_cell = tree
@@ -200,7 +200,7 @@ fn first_line(
         }
         return None;
     }
-    let count = taffy::TraversePartialTree::child_count(taffy, taffy_id);
+    let count = taffy.child_count(taffy_id);
     for i in 0..count {
         let Ok(child) = taffy.child_at_index(taffy_id, i) else {
             continue;

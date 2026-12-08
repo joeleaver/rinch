@@ -1,7 +1,11 @@
 # Taffy over rinch's own storage (scope, 2026-12-07)
 
-Status: **scoped and measured (stage 0, 2026-12-07); stages 1–4 not
-recommended for memory alone** (see "Stage 0: what it measured"). This page says what it would take for
+Status: **the port is under way, by Joe's decision (2026-12-07), one stage
+per PR through `develop`; stage 1 done.** Stage 0 found the memory saving
+alone under this page's bar (see "Stage 0: what it measured"), but the port
+was chosen for more than that: apps with tens or hundreds of thousands of
+nodes, where Taffy's doubling slack and the remaining per-node bytes
+matter; no second tree to keep in step; and proper `calc()`. This page says what it would take for
 rinch-dom to stop using `taffy::TaffyTree` and instead implement Taffy's
 low-level traits over its own nodes, what that saves, and in what order to do
 it. It follows fix 5b in `docs/internals/memory.md` ("Taffy shares equal
@@ -171,6 +175,38 @@ move into the side table too. A tree-check
 validator asserts the two trees agree after every layout. No behaviour
 change; this moves the source of truth for the shape into rinch.
 
+*Done* (`crates/rinch-dom/src/node/layout_tree/`). `NodeTree::taffy` is a
+`LayoutTree`: Taffy's tree plus `LayoutBoxes`, one entry a box (its Taffy
+node, layout parent, layout children and `NodeContext`), node boxes by node
+slot and measure leaves by their IFC root. A box is named by a
+`LayoutBoxId`: a node's id, or for a measure leaf its root's id with bit 63
+set (a root has at most one leaf). Anonymous block boxes were already rinch
+nodes, so their boxes are node boxes. `LayoutTree` gives Taffy out only as
+`&TaffyTree` (no `DerefMut`), so every edge edit goes through one of its
+methods (`new_box`, `add_child`, `insert_child_at_index`, `set_children`,
+`remove_child`, `remove`), which makes it on both trees, Taffy's quirks
+included (`add_child` leaves the child listed by its old parent). That covers
+every divergence listed under "What makes it big" without a per-site
+mirror: the `display: contents` splice, anonymous boxes, IFC detach and
+measure leaves, hoisted out-of-flow boxes, tables, list markers, blank runs
+and atomic inline roots all edit edges through those methods. The shape
+reads (`parent`, `children`, `child_count`, `child_at_index`) are answered
+from rinch's side; the same names on Taffy are shadowed, so the #591-style
+readers of `taffy.parent()` now read rinch's tree. Each Taffy node's context
+is its `LayoutBoxId` (8 bytes where the `NodeContext` was 16), the way back
+from a Taffy id to its box; the measure functions get the box's
+`NodeContext` from the side table. `NodeTree::layout_tree_violations`
+(lines `L count`, `L context`, `L children`, `L parent`, `L names`,
+`L freed`, `L taffy_id`, `L leaf`) is part of `tree_check_verdict`, so
+`RINCH_TREE_CHECK=1` fails on any disagreement after every layout. Cost:
+see `memory.md`, "The layout tree beside Taffy" (stage 4 pays it back).
+
+Left for stage 2 and later: `Node::taffy_id` and
+`IfcState::ifc_measure_leaves` still name Taffy nodes beside the side table
+(the check ties them to it); each `NodeContext` still names its node, which
+the box id now also says; child lists are kept for every box, not only for
+boxes whose layout children differ from their DOM children.
+
 **Stage 2: styles without scratch.** Move each post-cascade rewrite of the
 Taffy style into an explicit per-box override (resolved calcs, table column
 widths, out-of-flow insets, the atomic width pin), so the Taffy style is a
@@ -203,4 +239,5 @@ test references to the side table; measure before → after, and update
 - Performance: the trait implementation must not add lookups to the hot path;
   the perf baselines and the `Perf` job judge it.
 - Stage 0 put the saving at about 200 bytes a DOM node, under the 300 bar:
-  stages 1–4 are not worth their risk for memory alone.
+  the port is not worth its risk for memory alone, and was chosen for the
+  reasons in the status line.

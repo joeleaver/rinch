@@ -275,11 +275,11 @@ impl RinchDocument {
         // The measure reads the text and its parent's style off the DOM
         // (`TextMeasure::of`), so the context only names the node.
         let context = NodeContext::Text(id);
-        let Ok(leaf) = self
-            .tree
-            .taffy
-            .new_leaf_with_context(taffy::Style::default(), context)
-        else {
+        let Ok(leaf) = self.tree.taffy.new_box(
+            crate::node::LayoutBoxId::node(id),
+            taffy::Style::default(),
+            Some(context),
+        ) else {
             return;
         };
         self.tree.nodes[id].taffy_id = Some(leaf);
