@@ -2004,7 +2004,7 @@ impl RinchDocument {
         // never-computed leaf answered, adjusted below like any other box (a
         // root's direct text spans the root's lines).
         let taffy_layout = match self.tree.nodes[node_id].taffy_id {
-            Some(taffy_id) => self.tree.taffy.layout(taffy_id).ok().copied(),
+            Some(taffy_id) => self.tree.taffy.layout(taffy_id).ok(),
             None if self.tree.nodes[node_id].is_text() => Some(taffy::Layout::new()),
             None => None,
         };

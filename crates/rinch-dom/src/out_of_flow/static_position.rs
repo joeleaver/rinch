@@ -403,7 +403,7 @@ pub(super) fn static_anchor(
     // The parent's border-box start, in the containing block's padding box.
     let origin = ox - cb.border_left;
     let parent = tree.get_live(parent_id)?;
-    let parent_layout = *tree.taffy.layout(parent.taffy_id?).ok()?;
+    let parent_layout = tree.taffy.layout(parent.taffy_id?).ok()?;
     let anchor = match parent.computed_style.display {
         DisplayValue::Flex | DisplayValue::InlineFlex => {
             let l = &parent_layout;
