@@ -350,7 +350,7 @@ impl LayoutTree {
 
     /// Lay out the subtree under `root` (`TaffyTree::
     /// compute_layout_with_block_measure`, run over rinch's own boxes by
-    /// [`view::LayoutView`]): each childless box is measured with
+    /// `view::LayoutView`): each childless box is measured with
     /// `measure`, handed its `TaffyTree` node and its context, and
     /// `places_floats` says which leaves place the floats right before
     /// them. Each box's parent rounding origin is recorded after, so its
