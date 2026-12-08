@@ -260,7 +260,7 @@ fn the_view_lays_random_trees_out_as_taffy_tree_did() {
             0 => Some(NodeContext::InlineRoot(i as u64)),
             _ => Some(NodeContext::Element(i as u64)),
         };
-        let ids: Vec<taffy::NodeId> = (0..N)
+        let mut ids: Vec<taffy::NodeId> = (0..N)
             .map(|i| {
                 let style = random_style(&mut next);
                 let ctx = context(&mut next, i);
@@ -286,7 +286,7 @@ fn the_view_lays_random_trees_out_as_taffy_tree_did() {
             let at = format!("seed {seed} round {round}");
             for _ in 0..1 + next(3) {
                 let i = 1 + next(N - 1);
-                match next(5) {
+                match next(8) {
                     0 => tree
                         .set_base_style(ids[i], random_style(&mut next))
                         .unwrap(),
@@ -297,6 +297,39 @@ fn the_view_lays_random_trees_out_as_taffy_tree_did() {
                     3 => {
                         // Move `i` under another box that comes before it.
                         tree.remove_child(ids[parent[i]], ids[i]).unwrap();
+                        let p = next(i);
+                        parent[i] = p;
+                        tree.add_child(ids[p], ids[i]).unwrap();
+                    }
+                    4 => {
+                        // Move `i` to a place among another box's children.
+                        tree.remove_child(ids[parent[i]], ids[i]).unwrap();
+                        let p = next(i);
+                        parent[i] = p;
+                        let at = next(tree.child_count(ids[p]) + 1);
+                        tree.insert_child_at_index(ids[p], at, ids[i]).unwrap();
+                    }
+                    5 => {
+                        // Give a box its children back reversed, with `i`
+                        // taken from its old parent and added first.
+                        let p = next(i);
+                        let mut kids = tree.children(ids[p]).unwrap();
+                        kids.retain(|&k| k != ids[i]);
+                        kids.reverse();
+                        kids.insert(0, ids[i]);
+                        tree.set_children(ids[p], &kids).unwrap();
+                        parent[i] = p;
+                    }
+                    6 if !parent.contains(&i) => {
+                        // Remove a childless box and make a new one for the
+                        // same node, so the slot and its layout state are
+                        // used again.
+                        tree.remove(ids[i]).unwrap();
+                        let style = random_style(&mut next);
+                        let ctx = context(&mut next, i);
+                        ids[i] = tree
+                            .new_box(LayoutBoxId::node(i as u64), style, ctx)
+                            .unwrap();
                         let p = next(i);
                         parent[i] = p;
                         tree.add_child(ids[p], ids[i]).unwrap();
@@ -434,9 +467,11 @@ fn a_leaf_beside_a_float_gets_the_block_context_uncached() {
         .new_box(LayoutBoxId::node(2), block, Some(NodeContext::Element(2)))
         .unwrap();
     tree.set_children(root, &[float, leaf]).unwrap();
-    let mut log = Vec::new();
-    for _ in 0..2 {
+    for layout in 0..2 {
+        // Only the root is dirtied: a leaf read from its cache would not be
+        // measured in the second layout.
         tree.mark_dirty(root).unwrap();
+        let mut log = Vec::new();
         tree.compute_layout_with_block_measure(
             root,
             ROOM,
@@ -444,10 +479,13 @@ fn a_leaf_beside_a_float_gets_the_block_context_uncached() {
             places_floats,
         )
         .unwrap();
+        let leaf_calls: Vec<&Call> = log.iter().filter(|(n, _, _)| *n == leaf).collect();
+        assert!(
+            !leaf_calls.is_empty(),
+            "layout {layout}: the leaf was not measured"
+        );
+        assert!(leaf_calls.iter().all(|(_, _, ctx)| *ctx), "{leaf_calls:?}");
     }
-    let leaf_calls: Vec<&Call> = log.iter().filter(|(n, _, _)| *n == leaf).collect();
-    assert!(!leaf_calls.is_empty());
-    assert!(leaf_calls.iter().all(|(_, _, ctx)| *ctx), "{leaf_calls:?}");
 }
 
 /// The rounded layout read back is the one `round_layout` makes from the
