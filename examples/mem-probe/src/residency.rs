@@ -18,9 +18,10 @@
 //!   frozen layout context's scratch buffers are not counted); the roots,
 //!   the roots evicted now, from the perf counters of that re-shaping alone
 //!   the roots it restored and how many came back with lines other than the
-//!   ones evicted (`TextRestoreMismatches`, which should be 0), and the
-//!   roots still evicted after it (`still_evicted`, which must be 0 for the
-//!   other numbers to mean what they say);
+//!   ones evicted (`TextRestoreMismatches`, which should be 0), and whether
+//!   the restores were settled (`settled`: layout was clean, so the
+//!   residency pass ran; when `false`, the restored roots still hold their
+//!   line summaries and `heap_all_shaped_kb` counts them);
 //! - one line per category that has roots, with every root shaped: the
 //!   roots, the bytes their Parley layouts hold (`parley_kb`) and the bytes
 //!   of the rest of their `InlineLayout` (`rest_kb`: the text, the child
@@ -170,8 +171,9 @@ fn report(label: &str, app: &mut TestApp) {
     // A restored root keeps what eviction kept of it (its line summary)
     // until the residency pass settles it; no frame was painted since the
     // last pass, so this pass only settles.
+    // The pass returns early, settling nothing, while layout is dirty.
+    let settled = !doc.tree.invalidation.layout_dirty;
     doc.settle_text_residency();
-    let still_evicted = rinch_dom::text_residency::evicted_count(&doc.tree);
     let heap_all_shaped_kb = live_kb();
     // Eviction also keeps a frozen copy of the document's `FontContext` to
     // shape again in, for as long as the fonts do not change, so a document
@@ -190,7 +192,7 @@ fn report(label: &str, app: &mut TestApp) {
         "{{\"probe\":\"text-residency\",\"scene\":\"{label}\",\"line\":\"heap\",\
          \"heap_kb\":{heap_kb:.1},\"heap_all_shaped_kb\":{heap_all_shaped_kb:.1},\
          \"font_cx_copy_kb\":{font_cx_copy_kb:.1},\"roots\":{},\"evicted_now\":{evicted_now},\
-         \"restored\":{restored},\"mismatches\":{mismatches},\"still_evicted\":{still_evicted}}}",
+         \"restored\":{restored},\"mismatches\":{mismatches},\"settled\":{settled}}}",
         roots.len(),
     );
     let tree = &mut doc.tree;

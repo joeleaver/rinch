@@ -462,9 +462,10 @@ Settled heap in MiB, software / GPU, `run.sh OUT text markup editor notes zoo`
 
 `mem-probe --text-residency` (headless, 1280x800) sorts every IFC root by why
 its text is unseen and counts what it holds. Live heap in KiB as the scene
-settled (eviction run) and with every root shaped again and settled (as
-without eviction, less the frozen `FontContext` copy eviction keeps, 5.0 KiB
-on `text`, 5.7 on `markup`), then each category's bytes with every root
+settled (eviction run) and with every root shaped again and settled. The
+second still includes the frozen `FontContext` copy eviction keeps (a clone
+measures 5.0 KiB on `text`, 5.7 on `markup`), which a document that never
+evicted would not hold. Then each category's bytes with every root
 shaped:
 
 ```text
@@ -503,7 +504,7 @@ target/release/mem-probe --text-residency zoo
   settled: measuring before settling counted 635 KiB more Parley bytes for
   `text`'s 2984 evicted roots (36829.5 KiB), about 218 bytes a root.
 - **Restores are exact:** shaping every evicted root again gave 0
-  `TextRestoreMismatches` in every scene, and none stayed evicted.
+  `TextRestoreMismatches` in every scene, and every run settled.
 - **ui-zoo** gains little: its largest saving is the `Tree` section, 100 of
   113 roots evicted, 328.5 KiB.
 
