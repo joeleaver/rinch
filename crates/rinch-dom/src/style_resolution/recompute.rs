@@ -179,7 +179,7 @@ impl RinchDocument {
     /// *ahead* of a leaf sitting in slot 0. The leaf stands in for inline
     /// content scattered through DOM order, so no single slot for it is right;
     /// the IFC canonicalization rebuilds the whole list leaf-first on the next
-    /// `ifc_dirty` pass regardless (`ifc.rs`), and every mutation entry point
+    /// `ifc_dirty` pass regardless (`ifc/`), and every mutation entry point
     /// sets that flag. Ordering against the leaf is therefore transient in a
     /// way that attachment is not.
     ///

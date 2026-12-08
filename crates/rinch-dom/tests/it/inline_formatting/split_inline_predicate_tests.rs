@@ -24,7 +24,7 @@
 //!
 //! # The one thing this PR must NOT do, and the construction that proves it
 //!
-//! `contributes_in_flow_block` answers the same question as `ifc.rs`'
+//! `contributes_in_flow_block` answers the same question as `ifc/`'
 //! `contents_is_inline_transparent` — *does this boxless thing wrap an in-flow
 //! block-level box* — with one difference: it recurses through a
 //! `display: inline` element and that scan does not. So they disagree about a

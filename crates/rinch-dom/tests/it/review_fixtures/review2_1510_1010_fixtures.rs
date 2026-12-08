@@ -1,6 +1,6 @@
 //! Review 2 of #1510: an auto-width absolute box must not come out narrower
 //! than the auto atomic inline it holds. Chrome 155: both the same width
-//! (`a28`: 280.92 / 280.92). The capped-contribution change in `ifc.rs`
+//! (`a28`: 280.92 / 280.92). The capped-contribution change in `ifc/`
 //! (09dce7f8) makes a fresh layout answer `a=280` around `t=281`; the
 //! 1px table tolerance hides it.
 use rinch_core::dom::{DomContent, DomTree};

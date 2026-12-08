@@ -25,7 +25,7 @@ impl DomLayout for RinchDocument {
     }
 
     /// The inline formatting context lays a `<br>` out as `"\n"`
-    /// (`ifc.rs`), one byte of the flat offsets every text query here takes.
+    /// (`ifc/`), one byte of the flat offsets every text query here takes.
     fn line_break_flat_bytes(&self) -> usize {
         1
     }
@@ -207,7 +207,7 @@ impl DomLayout for RinchDocument {
     }
 
     /// From the IFC root's Parley layout: the box's positioned item is keyed by
-    /// its node id (`ifc.rs` pushes `InlineBox { id: child_id }`).
+    /// its node id (`ifc/` pushes `InlineBox { id: child_id }`).
     fn query_inline_box_caret(
         &self,
         node_id: u64,

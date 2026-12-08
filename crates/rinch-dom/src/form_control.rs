@@ -704,7 +704,7 @@ fn cached_label_width(
 /// tenths of a pixel off the unquantized one (measured: "Submit" at 16px
 /// Inter is 52.648438 unquantized, 53 quantized — which happens to be where
 /// the unquantized width rounds to anyway, but is not the same number).
-/// Reads `letter-spacing`/`word-spacing` the way `ifc.rs`'s
+/// Reads `letter-spacing`/`word-spacing` the way `ifc/`'s
 /// `push_spacing` does — unconditionally, since 0 is parley's own default —
 /// so a representative multi-word string (`file`'s) or an author's
 /// letter-spacing on a button label is not silently dropped.

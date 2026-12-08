@@ -7,7 +7,7 @@
 //! false in three independent ways:
 //!
 //! 1. the IFC pass detaches inline (and `display: none`) children of an IFC
-//!    root, leaving their `taffy_id` set (`ifc.rs`, `mark_inline_descendants`);
+//!    root, leaving their `taffy_id` set (`ifc/inline_marking.rs`, `mark_inline_descendants`);
 //! 2. `sync_display_contents` splices a `display: contents` wrapper's
 //!    grandchildren into the parent's list in place of the wrapper — so the
 //!    wrapper is **one** DOM sibling contributing **zero or N** Taffy slots;

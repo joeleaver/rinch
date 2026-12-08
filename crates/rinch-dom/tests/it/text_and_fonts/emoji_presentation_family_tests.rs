@@ -302,13 +302,14 @@ fn the_ellipsis_rebuild_takes_the_same_rule() {
 /// Every ranged parley layout rinch builds pushes its families through
 /// `fonts::TextFamily`, so a new site cannot shape an emoji in a generic's
 /// text face again. Scans the non-test sources of `rinch-dom` and `rinch` for
-/// a `FontFamily` style property pushed anywhere else; two lines in `ifc.rs`
-/// are allowed:
+/// a `FontFamily` style property pushed anywhere else; two lines in `ifc/` are
+/// allowed:
 ///
-/// - the IFC's `emoji_span`, which is a full [`crate::fonts::TextFamily`]
-///   (minus the non-emoji default, already on the builder) over one
-///   emoji-presentation cluster;
-/// - `inline_style_props`'s per-span push (#677), which resolves through
+/// - the IFC's `emoji_span` (`ifc/ifc_text_replay.rs`), which is a full
+///   [`crate::fonts::TextFamily`] (minus the non-emoji default, already on
+///   the builder) over one emoji-presentation cluster;
+/// - `inline_style_props`'s per-span push (#677, `ifc/inline_style.rs`),
+///   which resolves through
 ///   [`crate::fonts::parley_font_family`] — the *same* non-emoji-aware
 ///   resolution `build_inline_layout` uses for the IFC root's own family
 ///   (there, as a `TextStyle::font_family` struct field, which is why it
@@ -350,7 +351,7 @@ fn no_source_pushes_a_font_family_by_hand() {
         let lines: Vec<&str> = text.lines().collect();
         for (i, line) in lines.iter().enumerate() {
             if line.contains("StyleProperty::FontFamily(") || line.contains("P::FontFamily(") {
-                if name == "ifc.rs" && line.contains("emoji_span") {
+                if name == "ifc_text_replay.rs" && line.contains("emoji_span") {
                     allowed += 1;
                     continue;
                 }
@@ -358,7 +359,7 @@ fn no_source_pushes_a_font_family_by_hand() {
                 // line's call to `parley_font_family` over the element's own
                 // `font_family`, not from `fonts::TextFamily`.
                 let next = lines.get(i + 1).copied().unwrap_or("");
-                if name == "ifc.rs"
+                if name == "inline_style.rs"
                     && next.contains("parley_font_family")
                     && next.contains("computed.font_family")
                 {

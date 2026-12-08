@@ -10,7 +10,7 @@
 /// actually ask (`is_inline_level`, `is_block_container`), and it answers them
 /// for several `DisplayValue`s at once. `none`, `contents` and block-level
 /// `grid` all arrive here as [`DisplayMode::Block`], so a site that needs to
-/// tell those apart reads `computed_style.display` instead — `ifc.rs` has
+/// tell those apart reads `computed_style.display` instead — `ifc/` has
 /// several such guards for `Contents`, spelled that way for exactly this
 /// reason.
 ///
@@ -114,7 +114,7 @@ impl DisplayMode {
     /// those five passes read. The other half is that `DisplayMode::InlineGrid`
     /// is not `Block`, so [`Self::is_block_container`] answers `false` and the
     /// anonymous-box generation — that predicate's only readers, all in
-    /// `ifc.rs`; grep it — stops treating the box as a container. The two
+    /// `ifc/`; grep it — stops treating the box as a container. The two
     /// predicates are **independently** load-bearing: a mutant that admits
     /// `InlineGrid` into `is_block_container` while leaving this function alone
     /// still breaks
@@ -188,7 +188,7 @@ impl DisplayMode {
 ///
 /// Whether a [`InlineFlowRole::Contents`] wrapper is *transparent* to the
 /// surrounding IFC is deliberately a separate, recursive question
-/// (`contents_is_inline_transparent` in `ifc.rs`): answering it eagerly here
+/// (`contents_is_inline_transparent` in `ifc/inline_marking.rs`): answering it eagerly here
 /// would scan the wrapper's subtree at every classification, and the
 /// recursive consumers (the contents scan and collector) would re-scan every
 /// level of a nested-wrapper chain once per ancestor.
