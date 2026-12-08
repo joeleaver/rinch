@@ -464,12 +464,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1`, the head of fork PR joeleaver/taffy-fork#30 (item 36) on branch `rinch-patch`, with fork PRs #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): fifty-eight commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1`, the head of fork PR joeleaver/taffy-fork#30 (item 36) on branch `rinch-patch`, with fork PRs #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): fifty-nine commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the fifty-eight commits onto the new tag. All are upstream
+and a Taffy bump rebases the fifty-nine commits onto the new tag. All are upstream
 candidates.
 
 1. **`TaffyTree::compute_layout_with_block_measure`.** Taffy's block algorithm
@@ -1084,9 +1084,13 @@ candidates.
    (`TaffyResult<Layout>`, was `&Layout`; rinch's three readers dropped a `*` or `.copied()`).
    The arithmetic is the old `round_layout`'s, now the public `rounded_layout` and
    `rounding_origin` that `round_layout` itself calls. A detached node keeps serving its last
-   layout, as neither input changes. The one difference: a tree computed with rounding off and
-   read after `enable_rounding()` with no compute between used to read unrounded and now reads
-   rounded (no origins were recorded, so from a zero origin); rinch never toggles rounding.
+   layout, as neither input changes. Two reads differ, neither reached by rinch: a tree
+   computed with rounding off and read after `enable_rounding()` with no compute between used
+   to read the rounded layout stored by the last rounded compute (or an empty one) and now
+   rounds the new unrounded layout from the origins of that last rounded compute (zero if none
+   ran); and `compute_sizes_with_block_measure`, which does not record origins, used to leave
+   the last rounded layout readable where it now reads the sizes pass's (a `display: none`
+   node's, zeroed). Rinch never toggles rounding and never calls that method.
    `NodeData` is 224 bytes in rinch's build (was 296), 264 with the fork's defaults (was 352);
    the size pin now runs (its old gate, `not(detailed_layout_info)`, was never met in the test
    build, as the test helpers turn the defaults on). Measured in `memory.md`, "The rounded

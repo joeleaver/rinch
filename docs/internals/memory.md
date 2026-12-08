@@ -254,7 +254,8 @@ that origin, two floats, and `TaffyTree::layout` computes the rounded layout
 from the two when it is read, by value (fork PR joeleaver/taffy-fork#30;
 `docs/internals/dependencies.md`, "Taffy Fork" item 36). Every read is the
 layout the stored one was, a detached node's included, so rinch's readers
-(mid-layout ones included) see what they saw. `NodeData` is 224 bytes in
+see what they saw (all of them read between computes: a measure closure cannot
+borrow the tree that is computing). `NodeData` is 224 bytes in
 rinch's build, a 232-byte slot.
 
 | `mem-probe --nodes 5000` | before | after |

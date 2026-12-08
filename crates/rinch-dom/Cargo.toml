@@ -9,7 +9,7 @@ license.workspace = true
 rinch-words.workspace = true
 rinch-core = { workspace = true }
 slab = "0.4"
-# Taffy 0.14 from joeleaver/taffy-fork, branch `rinch-patch`: v0.14.0 plus fifty-eight commits (seven for floats, one
+# Taffy 0.14 from joeleaver/taffy-fork, branch `rinch-patch`: v0.14.0 plus fifty-nine commits (seven for floats, one
 # laying a float out in its container's run mode, review of #2313, the last
 # keeping the tail of a float that reaches below the others, #2362; the measure
 # cache's sixteen entries, an auto-height grid's rows sized to their content,
@@ -31,9 +31,9 @@ slab = "0.4"
 # container's width, #2392, and five for a table's captions in a handed height
 # and rows grown for baseline-aligned cells, #2596 #2598, and one aligning a
 # replaced grid item to `start` and measuring a replaced flex item with its
-# row's width, #2700 #1280, and six shrinking a node (the measure cache grown
+# row's width, #2700 #1280, and seven shrinking a node (the measure cache grown
 # as it is filled, the style boxed and absent when default, three sharing equal
-# styles, one computing the rounded layout when it is read), after two for
+# styles, two computing the rounded layout when it is read), after two for
 # aspect-ratio, `77ed3108` and `85244a41` (#1561 #1562 #1570 #1571 #2536); list in
 # `docs/internals/dependencies.md` "Taffy Fork"). `TaffyTree::compute_layout_with_block_measure` hands a
 # leaf's measure the `BlockContext` it is laid out in, so an IFC root wraps its
@@ -75,7 +75,7 @@ slab = "0.4"
 # through the tree's `StyleTable` (fix 5b in `docs/internals/memory.md`).
 # A dependency, not a [patch], so an app on rinch gets it with
 # nothing to copy. Pinned by rev so a push to the fork's branch never changes
-# rinch; moving it is a rinch PR, and a Taffy bump rebases the fifty-seven commits.
+# rinch; moving it is a rinch PR, and a Taffy bump rebases the fifty-nine commits.
 #
 # Taffy's default features minus the four rinch never reads (#1260), which
 # cost instructions in every compute whether read or not:
