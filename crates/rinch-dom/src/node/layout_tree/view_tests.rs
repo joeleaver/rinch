@@ -10,6 +10,7 @@ use taffy::{
     LayoutOutput, LayoutPartialTree, LengthPercentage, LengthPercentageAuto, Position, Size, Style,
 };
 
+use super::oracle::Mirrored;
 use super::view::LayoutView;
 use super::{LayoutBoxId, LayoutTree};
 use crate::node::NodeContext;
@@ -181,50 +182,48 @@ const ROOM: Size<AvailableSpace> = Size {
 
 /// Lay `root` out both ways and assert that they agree on every box.
 #[track_caller]
-fn assert_same_layout(
-    tree: &mut LayoutTree,
-    root: taffy::NodeId,
-    live: &[taffy::NodeId],
-    at: &str,
-) {
+fn assert_same_layout(tree: &mut Mirrored, root: taffy::NodeId, live: &[taffy::NodeId], at: &str) {
     let mut ours = Vec::new();
-    tree.compute_layout_with_block_measure(
-        root,
-        ROOM,
-        |i, n, c, s, b| measure(&mut ours, &LayoutBoxId::of_view_node, i, n, c, s, b),
-        places_floats,
-    )
-    .unwrap();
-    let boxes: std::collections::HashMap<taffy::NodeId, LayoutBoxId> =
-        live.iter().map(|&n| (n, tree.box_of(n).unwrap())).collect();
-    let taffy_to_box = |n: taffy::NodeId| boxes[&n];
+    tree.tree
+        .compute_layout_with_block_measure(
+            root,
+            ROOM,
+            |i, n, c, s, b| measure(&mut ours, &LayoutBoxId::of_view_node, i, n, c, s, b),
+            places_floats,
+        )
+        .unwrap();
+    let back = tree.ours_by_theirs();
+    let taffy_to_box = |n: taffy::NodeId| LayoutBoxId::of_view_node(back[&n]);
     let mut theirs = Vec::new();
-    tree.compute_layout_with_taffy_tree(
+    tree.compute_with_taffy_tree(
         root,
         ROOM,
         |i, n, c, s, b| measure(&mut theirs, &taffy_to_box, i, n, c, s, b),
         places_floats,
-    )
-    .unwrap();
+    );
     assert_eq!(ours, theirs, "{at}: the measure calls differ");
     PENDING_SEEN.with(|seen| {
         seen.set(seen.get() + ours.iter().filter(|c| c.1.contains("pending [b")).count())
     });
     for &n in live {
-        let raw = tree.raw();
+        assert_eq!(
+            tree.style(n).unwrap(),
+            tree.their_style(n),
+            "{at}: style of {n:?}"
+        );
         assert_eq!(
             tree.layout(n).unwrap(),
-            raw.layout(n).unwrap(),
+            tree.their_layout(n),
             "{at}: rounded layout of {n:?}"
         );
         assert_eq!(
-            tree.unrounded_layout(n),
-            raw.unrounded_layout(n),
+            *tree.unrounded_layout(n),
+            tree.their_unrounded_layout(n),
             "{at}: unrounded layout of {n:?}"
         );
         assert_eq!(
             tree.dirty(n).unwrap(),
-            raw.dirty(n).unwrap(),
+            tree.their_dirty(n),
             "{at}: dirty {n:?} after layout"
         );
     }
@@ -237,11 +236,11 @@ thread_local! {
 }
 
 #[track_caller]
-fn assert_same_dirt(tree: &LayoutTree, live: &[taffy::NodeId], at: &str) {
+fn assert_same_dirt(tree: &Mirrored, live: &[taffy::NodeId], at: &str) {
     for &n in live {
         assert_eq!(
             tree.dirty(n).unwrap(),
-            tree.raw().dirty(n).unwrap(),
+            tree.their_dirty(n),
             "{at}: dirty {n:?}"
         );
     }
@@ -255,7 +254,7 @@ fn the_view_lays_random_trees_out_as_taffy_tree_did() {
     const N: usize = 14;
     for seed in 1..=160u64 {
         let mut next = rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut tree = LayoutTree::new();
+        let mut tree = Mirrored::new();
         let context = |next: Next<'_>, i: usize| match next(3) {
             0 => Some(NodeContext::InlineRoot(i as u64)),
             _ => Some(NodeContext::Element(i as u64)),
@@ -374,7 +373,6 @@ type PlacesFloats = fn(taffy::NodeId, Option<&NodeContext>) -> bool;
 
 fn view_over(tree: &mut LayoutTree) -> LayoutView<'_, NoMeasure, PlacesFloats> {
     LayoutView {
-        taffy: &tree.taffy,
         boxes: &mut tree.boxes,
         measure: no_measure,
         places_floats,
@@ -492,7 +490,7 @@ fn a_leaf_beside_a_float_gets_the_block_context_uncached() {
 /// boxes' absolute positions, not each box's own position rounded.
 #[test]
 fn rounding_works_from_absolute_positions() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let pad = LengthPercentage::length(0.6);
     let boxed = Style {
         padding: taffy::Rect {

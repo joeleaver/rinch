@@ -53,14 +53,14 @@ pub fn run(rows: usize) {
     let (built, _) = heap::live_and_peak();
     doc.resolve_layout(1280.0, 800.0);
     let (laid_out, _) = heap::live_and_peak();
-    // Taffy's own node count, the whole tree's (`nodes` counts only the rows):
+    // The layout tree's box count, the whole tree's (`nodes` counts only the rows):
     // a box per element, minus inline content an
     // inline formatting context measures as one leaf, plus the leaves and
     // anonymous boxes it adds (`docs/design/taffy-own-storage.md`).
-    let taffy_nodes = doc.tree.taffy.total_node_count();
+    let layout_boxes = doc.tree.taffy.box_count();
     let per = |bytes: usize| bytes.saturating_sub(before) as f64 / nodes as f64;
     println!(
-        "{{\"probe\":\"nodes\",\"rows\":{rows},\"size_of_node\":{},\"nodes\":{nodes},\"taffy_nodes\":{taffy_nodes},\
+        "{{\"probe\":\"nodes\",\"rows\":{rows},\"size_of_node\":{},\"nodes\":{nodes},\"layout_boxes\":{layout_boxes},\
          \"built_bytes_per_node\":{:.0},\"laid_out_bytes_per_node\":{:.0}}}",
         std::mem::size_of::<rinch_dom::Node>(),
         per(built),

@@ -17,13 +17,22 @@ fn note_or_complain(fields: &mut FieldOverrides, from: &taffy::Style, to: &taffy
 }
 
 impl LayoutTree {
-    /// Store `style` for `node` and mark its box dirty, on both trees
-    /// (`TaffyTree::set_style` marks the node dirty, whatever the style).
+    /// `node`'s stored style: its base with its overrides.
+    #[inline]
+    pub fn style(&self, node: taffy::NodeId) -> super::LayoutResult<&taffy::Style> {
+        let id = super::LayoutBoxId::of_view_node(node);
+        self.boxes
+            .try_style(id)
+            .ok_or(super::LayoutError::NotABox(node))
+    }
+
+    /// Store `style` for `node` and mark its box dirty (as
+    /// `TaffyTree::set_style` did, whatever the style).
     #[inline]
     #[track_caller]
-    fn write_style(&mut self, node: taffy::NodeId, style: taffy::Style) -> taffy::TaffyResult<()> {
+    fn write_style(&mut self, node: taffy::NodeId, style: taffy::Style) -> super::LayoutResult<()> {
         let id = self.expect_box(node);
-        self.taffy.set_style(node, style)?;
+        self.boxes.set_style(id, style);
         self.boxes.mark_dirty(id);
         Ok(())
     }
@@ -42,7 +51,7 @@ impl LayoutTree {
         &mut self,
         node: taffy::NodeId,
         base: taffy::Style,
-    ) -> taffy::TaffyResult<()> {
+    ) -> super::LayoutResult<()> {
         let id = self.expect_box(node);
         self.overrides.remove(&id);
         self.write_style(node, base)
@@ -58,7 +67,7 @@ impl LayoutTree {
         base: &taffy::Style,
         style: taffy::Style,
         source: OverrideSource,
-    ) -> taffy::TaffyResult<()> {
+    ) -> super::LayoutResult<()> {
         let id = self.expect_box(node);
         let mut fields = FieldOverrides::default();
         note_or_complain(&mut fields, base, &style);
@@ -89,9 +98,9 @@ impl LayoutTree {
         node: taffy::NodeId,
         base: &taffy::Style,
         source: Option<OverrideSource>,
-    ) -> taffy::TaffyResult<()> {
+    ) -> super::LayoutResult<()> {
         let id = self.expect_box(node);
-        let stored = self.taffy.style(node)?;
+        let stored = self.boxes.style(id);
         let mut fields = FieldOverrides::default();
         note_or_complain(&mut fields, base, stored);
         if fields.is_empty() {
@@ -119,7 +128,7 @@ impl LayoutTree {
         node: taffy::NodeId,
         base: &taffy::Style,
         style: taffy::Style,
-    ) -> taffy::TaffyResult<()> {
+    ) -> super::LayoutResult<()> {
         self.write_style(node, style)?;
         self.rebase_overrides(node, base, None)
     }
@@ -134,9 +143,9 @@ impl LayoutTree {
         node: taffy::NodeId,
         source: OverrideSource,
         style: taffy::Style,
-    ) -> taffy::TaffyResult<bool> {
+    ) -> super::LayoutResult<bool> {
         let id = self.expect_box(node);
-        let stored = self.taffy.style(node)?;
+        let stored = self.boxes.style(id);
         if *stored == style {
             return Ok(false);
         }
@@ -158,7 +167,7 @@ impl LayoutTree {
         &mut self,
         node: taffy::NodeId,
         style: taffy::Style,
-    ) -> taffy::TaffyResult<()> {
+    ) -> super::LayoutResult<()> {
         self.write_style(node, style)
     }
 
@@ -169,7 +178,7 @@ impl LayoutTree {
         &mut self,
         node: taffy::NodeId,
         style: taffy::Style,
-    ) -> taffy::TaffyResult<()> {
+    ) -> super::LayoutResult<()> {
         self.write_style(node, style)
     }
 }

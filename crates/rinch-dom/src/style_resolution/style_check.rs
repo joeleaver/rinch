@@ -102,7 +102,7 @@ impl RinchDocument {
 
     fn check_box_style(&self, b: &LayoutBox, out: &mut Vec<String>) {
         let taffy = &self.tree.taffy;
-        let Ok(stored) = taffy.style(b.taffy) else {
+        let Ok(stored) = taffy.style(b.id.view_node()) else {
             return;
         };
         let mut atomic = false;
@@ -122,7 +122,7 @@ impl RinchDocument {
                 (what, self.base_taffy_style(id))
             }
         };
-        let overrides = taffy.style_overrides(b.taffy);
+        let overrides = taffy.style_overrides(b.id.view_node());
         let expected = match overrides {
             Some(o) => o.applied_to(&base),
             None => base,

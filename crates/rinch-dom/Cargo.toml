@@ -90,10 +90,13 @@ slab = "0.4"
 #   Taffy.
 # `float_layout` is on: Taffy places floats and clears (`floats.rs`).
 # Measured on `rinch-bench`'s 500-row list: about -4% instructions per
-# structural edit (append, remove, set_text_content). The dev-dependency below
-# must carry the same list, or `cargo test` unifies the defaults back in and
-# the suite runs a different Taffy than the build.
-taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
+# structural edit (append, remove, set_text_content). `taffy_tree` is off:
+# rinch lays out over its own layout tree (`node/layout_tree/`) and uses no
+# `TaffyTree` (stage 4 of `docs/design/taffy-own-storage.md`). The
+# dev-dependency below must carry the same list plus `taffy_tree`, or `cargo
+# test` unifies the defaults back in and the suite runs a different Taffy than
+# the build; `taffy_tree` gates only the `TaffyTree` type, not the algorithms.
+taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout"] }
 bitflags = "2"
 # Monotonic/wall clock usable on wasm32-unknown-unknown (layout perf timers + CSS
 # transition/animation clocks). Re-exports std::time on native — zero cost off web.
@@ -199,7 +202,10 @@ libc = "0.2"
 pollster = "0.4"
 # Integration tests name taffy types (the IFC leaf invariant tests, #466,
 # inspect `NodeTree::taffy` directly). The same fork and rev, with the same
-# features, as the dependency above (see there).
+# features as the dependency above (see there), plus `taffy_tree`: the tests
+# check the layout tree's edits and layouts against a `TaffyTree` built beside
+# it (`node/layout_tree/oracle.rs`), and two intrinsic-sizing tests lay out a
+# `TaffyTree` of their own.
 taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
 
 # What this package's sources read beyond its own directory, so that a pull

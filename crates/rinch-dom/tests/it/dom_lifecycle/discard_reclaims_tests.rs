@@ -21,7 +21,7 @@ const CSS: &str = "
 
 /// What the fixture measures: slab entries and Taffy nodes.
 fn sizes(doc: &RinchDocument) -> (usize, usize) {
-    (doc.tree.nodes.len(), doc.tree.taffy.total_node_count())
+    (doc.tree.nodes.len(), doc.tree.taffy.box_count())
 }
 
 /// Lay out and consume a paint, so every frame-scoped table the churn fed is

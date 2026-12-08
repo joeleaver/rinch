@@ -243,7 +243,7 @@ the node contexts; measured below in "What Taffy holds per node".
 
 dhat at the peak of `mem-probe --nodes 5000` (release, `--features
 dhat-heap`): 45,000 DOM nodes, **35,004 Taffy nodes** (the probe's
-`taffy_nodes`; inline text has none), grouped by the type allocated:
+`taffy_nodes`, `layout_boxes` since stage 4 of the port; inline text has none), grouped by the type allocated:
 
 | Structure | MB | Bytes a Taffy node |
 |---|---|---|
@@ -337,7 +337,8 @@ origin (`BoxLayoutState`, 216 bytes, pinned by `a_layout_state_is_216_bytes`;
 `layout_tree/results.rs`) in its own entry. The entry is boxed: a slot is an
 8-byte pointer (`a_slot_entry_is_8_bytes`), so a slot with no box pays only
 that, and a box is 280 bytes (`a_box_is_280_bytes`: 64 of links and context,
-56 after stage 4, plus the state). The way back from a Taffy id to its box is
+which stage 4 keeps at 64 by trading the Taffy id for the stored style, plus
+the state). The way back from a Taffy id to its box is
 a dense `Vec` indexed by the Taffy slot (8 bytes a Taffy slot), and Taffy's
 nodes carry no context any more. Taffy's own slotmap still holds a cache and
 layouts for every node it stores, unused now, so layout state is held twice
