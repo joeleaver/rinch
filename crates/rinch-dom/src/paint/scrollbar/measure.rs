@@ -560,10 +560,7 @@ pub(super) fn child_rect(
 /// Where `taffy_id`'s box starts in its Taffy root's frame, unrounded: the
 /// sum `round_layout` rounds a child's location from, accumulated root-first
 /// in `f32` as it accumulates it, so the two agree to the bit.
-pub(crate) fn taffy_origin(
-    taffy: &taffy::TaffyTree<crate::node::NodeContext>,
-    taffy_id: taffy::NodeId,
-) -> (f32, f32) {
+pub(crate) fn taffy_origin(taffy: &crate::node::LayoutTree, taffy_id: taffy::NodeId) -> (f32, f32) {
     let mut chain = vec![taffy_id];
     while let Some(parent) = taffy.parent(*chain.last().expect("non-empty")) {
         chain.push(parent);

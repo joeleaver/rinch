@@ -407,7 +407,7 @@ impl RinchDocument {
         // no Taffy parent — the same fallback the rest of the engine uses for
         // the root's containing block. `content_box: false` keeps the padding
         // (the padding-box basis an absolute child resolves against).
-        let basis_box = |taffy: &taffy::TaffyTree<crate::node::NodeContext>,
+        let basis_box = |taffy: &crate::node::LayoutTree,
                          id: Option<taffy::NodeId>,
                          content_box: bool|
          -> (f32, f32) {

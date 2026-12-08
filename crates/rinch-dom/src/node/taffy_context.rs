@@ -1,18 +1,22 @@
-//! The context a Taffy node is measured with ([`NodeContext`]), and the
-//! DOM node it stands for.
+//! The context a layout box is measured with ([`NodeContext`]), and the
+//! DOM node a Taffy node stands for.
 //!
-//! **Every Taffy node that stands for a DOM node has a context naming that
-//! node**: an element's is [`NodeContext::Element`] unless something gives it
-//! a measure, a text leaf's [`NodeContext::Text`], and so on. So the context
-//! is the reverse of `Node::taffy_id`, read with [`dom_node_of`]; there is no
-//! map from Taffy ids to DOM ids beside it (`NodeTree::taffy_map` was one,
-//! 32 bytes a Taffy node, `docs/internals/memory.md`).
+//! **Every box that stands for a DOM node has a context naming that node**:
+//! an element's is [`NodeContext::Element`] unless something gives it a
+//! measure, a text leaf's [`NodeContext::Text`], and so on.
 //!
-//! Taffy keeps contexts in a hashed sparse map, one bucket a node with a
-//! context, so the enum is kept to 16 bytes: the variants only images, form
-//! controls and other replaced elements use are boxed, and a text leaf's
-//! text and style are not copied into it but read off the DOM when it is
-//! measured ([`TextMeasure::of`]). The size is pinned by a test below.
+//! The contexts live in rinch's layout tree ([`super::LayoutTree`]), one per
+//! box. Taffy's own context for each of its nodes is the
+//! [`super::LayoutBoxId`] it lays out, which is how a Taffy id leads back to
+//! its DOM node ([`dom_node_of`]); there is no map from Taffy ids to DOM ids
+//! beside it (`NodeTree::taffy_map` was one, 32 bytes a Taffy node,
+//! `docs/internals/memory.md`).
+//!
+//! The enum is kept to 16 bytes, paid in every box's entry: the variants
+//! only images, form controls and other replaced elements use are boxed,
+//! and a text leaf's text and style are not copied into it but read off the
+//! DOM when it is measured ([`TextMeasure::of`]). The size is pinned by a
+//! test below.
 
 use peniko::color::{AlphaColor, Srgb};
 
@@ -87,16 +91,17 @@ impl NodeContext {
     }
 }
 
-/// The DOM node Taffy node `taffy_id` stands for: the node its context names,
-/// if that node's own Taffy node is `taffy_id`. `None` for a Taffy node with
-/// no DOM identity (an IFC measure leaf, `IfcState::ifc_measure_leaves`), one
-/// without a context, and one whose node was freed.
+/// The DOM node Taffy node `taffy_id` stands for: the node whose own box it
+/// lays out ([`super::LayoutBoxId::dom_node`]), if that node's `taffy_id` is
+/// still `taffy_id`. `None` for an IFC measure leaf
+/// (`IfcState::ifc_measure_leaves`), a removed Taffy node, and one whose
+/// node was freed.
 pub fn dom_node_of(
-    taffy: &taffy::TaffyTree<NodeContext>,
+    taffy: &super::LayoutTree,
     nodes: &NodeSlab,
     taffy_id: taffy::NodeId,
 ) -> Option<RawNodeId> {
-    let id = taffy.get_node_context(taffy_id)?.named_node();
+    let id = taffy.box_of(taffy_id)?.dom_node()?;
     (nodes.get(id)?.taffy_id == Some(taffy_id)).then_some(id)
 }
 
@@ -316,8 +321,8 @@ impl<'a> TextMeasure<'a> {
 mod tests {
     use super::*;
 
-    /// Taffy holds one context a node in a hashed map, so this size is paid
-    /// in every bucket. It was 144 bytes while a text leaf's context held a
+    /// Every layout box's entry holds one context, so this size is paid
+    /// per box. It was 144 bytes while a text leaf's context held a
     /// copy of its text and style; a variant that grows it past 16 bytes
     /// belongs behind a box like the image's.
     #[test]

@@ -39,7 +39,7 @@ use style::shared_lock::{Locked, SharedRwLock};
 
 use crate::image_cache::ImageCache;
 
-use super::{NodeContext, RawNodeId};
+use super::RawNodeId;
 
 /// The node tree, stored in a slab for stable IDs.
 ///
@@ -71,8 +71,9 @@ pub struct NodeTree {
     /// Sticky. Until it has, a text or child-list change looks for no
     /// `dir=auto` ancestor to restyle (`RinchDocument::note_dir_auto_content`).
     pub dir_auto_seen: std::sync::atomic::AtomicBool,
-    /// Taffy layout tree.
-    pub taffy: taffy::TaffyTree<NodeContext>,
+    /// The layout tree: Taffy's, and rinch's own beside it, edited
+    /// together (`LayoutTree`, `docs/design/taffy-own-storage.md` stage 1).
+    pub taffy: super::LayoutTree,
     /// Viewport dimensions for resolving vh/vw CSS units.
     pub viewport: crate::layout::Viewport,
     /// Shared lock for Stylo CSS engine.

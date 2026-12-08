@@ -67,9 +67,10 @@ pub use ifc::{HangStats, TreeCheckVerdict};
 pub use node::{
     Animations, AtomicInlineCaches, Attributes, BlockStructure, DirtyFlags, DisplayMode,
     ElementCounts, ElementData, FormControlMeasure, IfcState, IfcTextRange, ImageMeasure,
-    InlineFlowRole, InlineLayout, Interaction, Invalidation, LayoutResult, Node, NodeContext,
-    NodeKind, NodeTree, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ReplacedMeasure,
-    ScrollState, SpellingMarks, TextData, TextMeasure, first_legend_child, node_is_disabled,
-    node_is_disabled_in_tree, tag_is_disableable,
+    InlineFlowRole, InlineLayout, Interaction, Invalidation, LayoutBoxId, LayoutBoxKind,
+    LayoutResult, LayoutTree, Node, NodeContext, NodeKind, NodeTree, OutOfFlowState, PaintDamage,
+    PaintFeatures, PendingImages, ReplacedMeasure, ScrollState, SpellingMarks, TextData,
+    TextMeasure, first_legend_child, node_is_disabled, node_is_disabled_in_tree,
+    tag_is_disableable,
 };
 pub use style_resolution::{ComputedStyleSharing, StyloStyleSharing};
