@@ -629,7 +629,7 @@ them left ~55 MiB that the next build reused but nothing else could.
 - **Vacant slots at the end are dropped.** Freeing the last slot pops every
   trailing vacant slot and gives capacity back once under a quarter is used
   (`shrink`, to twice the length). Each dropped slot's generation is kept
-  (four bytes a slot, up to the highest slot ever used), so a regrown slot
+  (four bytes a slot, up to the highest slot ever freed), so a regrown slot
   goes on from its own generation and a stale handle into it stays stale
   until that slot's generation wraps, as for any slot. A single floor for
   all dropped slots does not work: generations wrap at 21 bits, so no number
@@ -655,7 +655,7 @@ above the rows, so no tail can be dropped):
 | both (landed) | 147,920 | 35,547 | 41,691 | 50,858 |
 
 The slot bound goes 50,404 → 4 after the free (65,536 throughout before).
-The kept generations add 4 bytes for each slot ever used (197 KiB for these
+The kept generations add 4 bytes for each slot up to the highest ever freed (197 KiB for these
 50,404; the table above was measured before they were kept, so add that).
 A pinned vacant slot costs 20 bytes (the pointer, its generation, its bit,
 the vectors' growth slack). Callgrind over the 106 benchmarks: median 0,
@@ -688,4 +688,4 @@ and are left to the Taffy port (stages 3 and 4), which replaces both.
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
 | 9 | attributes as interned (name, value) atom pairs in an exact boxed slice (see "Memory per node") | 295 bytes a node on the list probe (13.3 MiB of 45,000 nodes) | low: one representation, writes only through the node | PR |
 | 10 | identical elements share one Stylo `ComputedValues` (equal inline styles parse to one block; equal cascade inputs share the result; see "Repeated rows") | 1,000 tree rows: 27.1 → 19.2 MiB heap, 5,004 → 21 `ComputedValues` | medium: every cascade input must be in the key or clear the map; tests cover classes, inline styles, `:hover`, `:nth-child`, tags, viewport and font-metric units, stylesheet and root font size changes | PR |
-| 11 | a freed tree gives its node storage back: boxed slots, lowest-free reuse, trailing vacant slots dropped, side tables fitted to the slab (see "A freed tree gives its node storage back") | 50,400 nodes freed: 90.6 → 35.5 MiB kept (all of the slab's 55 MiB); peak 157.6 → 147.9 MiB | low: kept generations (4 bytes a slot ever used) keep stale handles stale; Taffy and `LayoutBoxes` not covered | PR |
+| 11 | a freed tree gives its node storage back: boxed slots, lowest-free reuse, trailing vacant slots dropped, side tables fitted to the slab (see "A freed tree gives its node storage back") | 50,400 nodes freed: 90.6 → 35.5 MiB kept (all of the slab's 55 MiB); peak 157.6 → 147.9 MiB | low: kept generations (4 bytes a slot up to the highest ever freed) keep stale handles stale; Taffy and `LayoutBoxes` not covered | PR |

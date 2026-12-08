@@ -106,7 +106,7 @@ const MIN_SHRINK_SLOTS: usize = 64;
 ///   eight bytes.
 ///
 /// A dropped slot's generation outlives it: `generations` keeps every slot's
-/// next generation up to the highest slot ever used (four bytes a slot), so a
+/// next generation up to the highest slot ever freed (four bytes a slot), so a
 /// slot grown again goes on from where it stopped and a handle kept from
 /// before names nothing until that slot's own generation wraps, exactly as if
 /// the slot had never been dropped. A single floor for all dropped slots
