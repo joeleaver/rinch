@@ -736,7 +736,7 @@ candidates.
 19. **A table's captions and imposed heights** (#2350 and #2358, commits `68e87bfc` and
    `4d5e0b8c`). `size_table_rows` empties the gutters on either side of a caption row: a caption
    is outside the table box, with no `border-spacing` between it and the rows or another caption
-   (rinch takes the table's padding out of the caption's margins, `table_layout.rs` *Captions*).
+   (rinch takes the table's padding out of the caption's margins, `table_layout/mod.rs` *Captions*).
    And a sized table grows to its rows when its parent hands it its height as well: the grid grows
    past `known_dimensions.height`, `GridItemStyle` and `FlexboxItemStyle` gain
    `resolves_own_height` (as `BlockItemStyle` has), and grid item placement and the
