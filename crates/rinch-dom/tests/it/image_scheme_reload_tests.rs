@@ -379,3 +379,44 @@ fn a_dropped_document_leaves_no_reload_queued() {
     reload_image("scheme-test-dropped.png");
     assert!(!has_pending(key));
 }
+
+/// A failed `<img>` is an ordinary box to a grid, which stretches it (#2700);
+/// its source reloaded and decoded, it is a picture again and keeps its own
+/// size. The decode has to take back what the failure wrote into the Taffy
+/// style, not only give the box its natural size: before it did, the reloaded
+/// picture stayed stretched to its grid row.
+#[test]
+fn a_reloaded_picture_in_a_grid_stops_stretching_like_its_failure() {
+    let _alone = alone();
+    let blobs = Arc::new(Blobs::default());
+    register_image_scheme("scheme-test-grid", BlobLoader(blobs.clone()));
+    let src = "scheme-test-grid:picture";
+
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let grid = doc.create_element("div");
+    doc.append_child(body, grid);
+    doc.set_attribute(
+        grid,
+        "style",
+        "display: grid; grid-template-rows: 50px; width: 200px",
+    );
+    let img = doc.create_element("img");
+    doc.append_child(grid, img);
+    doc.set_attribute(img, "src", src);
+    assert!(settle(&mut doc, |d| d.tree.image_cache.is_failed(src)));
+    assert_eq!(
+        box_of(&doc, img).1,
+        50.0,
+        "the failure stretches to its row"
+    );
+
+    blobs.put(src, RED_3X2_PNG);
+    reload_image(src);
+    assert!(settle(&mut doc, |d| d.tree.image_cache.get(src).is_some()));
+    assert_eq!(
+        box_of(&doc, img),
+        (3.0, 2.0),
+        "the picture keeps its own size, at the start of its row"
+    );
+}

@@ -1046,6 +1046,58 @@ whole-window restyle (#2636).
   inherits, as in Chrome; `HtmlView { paper: true }` restores black on white
   through a zero-specificity class rule.
 
+## A box's Taffy style: base and overrides (stage 2 of the Taffy port)
+
+Every box's stored Taffy style is its **base** with its **overrides**
+applied, and nothing else (`docs/design/taffy-own-storage.md`, stage 2;
+`crates/rinch-dom/src/node/layout_tree/overrides.rs` and `styles.rs`).
+`LayoutTree` has no plain `set_style`: each write says which it is.
+
+- **The base** is a function of the box's kind and its node's state
+  (`RinchDocument::base_taffy_style`, `style_resolution/taffy_base.rs`): the
+  root and `<html>` get `fixed_root_taffy_style`; a text leaf
+  `text_leaf_taffy_style`; an anonymous block box
+  `anonymous_box_taffy_style(container)`; a never-rendered tag (`<style>`,
+  `<script>`, …) `hidden_taffy_style`; a `display: contents` wrapper the
+  splice's style; a measure leaf `measure_leaf_taffy_style`; any other element
+  `taffy_style_from_computed` (which applies the node's table records, so a
+  table's tracks, placements and cell padding are base), `<body>`'s fixed
+  overrides, and a collapsed block's estimated height. A base write
+  (`set_base_style`) clears the overrides.
+- **An override** is a field a pass rewrote after the cascade
+  (`override_style`), recorded per field, last write wins, with the pass in
+  the box's source set: `OutOfFlow` (the out-of-flow sizing, at the style
+  sites and after a compute), `Calc` (`calc_layout`), `Inset` (the inset fast
+  path), `TableBorder` (collapsed borders), `Display` (a text leaf or blank run
+  hidden, a float's `display`), `Contain`. Only the fields in
+  `FieldOverrides` can be overridden; a debug build panics on any other.
+- **The cascade's write** composes base plus the out-of-flow bake
+  (`compose_taffy_style`), compares it with the stored style (`calc()`s
+  resolved) and writes it only when it differs
+  (`sync_composed_taffy_style`, also run by the transition and animation
+  ticks). When it does not differ it writes nothing, but re-records the
+  overrides against the new base (`rebase_overrides`).
+- **A table's rebuild** writes what its records give over the stored style
+  (`restyle_over_base`), so a field another pass overrode stands unless the
+  table wrote it.
+- **A pin is not an override.** An atomic inline measured at a width
+  (`measure_inline_blocks_with` and its callers in the IFC) is written with
+  `set_pinned_style` and put back with `restore_pinned_style` before the
+  measure returns; pins nest, and each puts back what its caller held.
+
+**The check.** `RinchDocument::taffy_style_violations`
+(`style_resolution/style_check.rs`) is part of `tree_check_verdict`, so
+`RINCH_TREE_CHECK=1` fails a test whose stored style is not its base with its
+overrides after any layout. A line reads `S style <what>: … (from <sources>):
+<fields> differ`; for an atomic inline it adds that a pin may have been left
+in place. Boxes whose node is not in the document (detached subtrees, which
+no cascade visits) are skipped. A stale input to the base shows up here: the
+check found that a failed `<img>` reloaded into a picture kept its failure's
+`normal_aligns_as_start` and dropped size, and stayed stretched in a grid
+(`image_scheme_reload_tests::a_reloaded_picture_in_a_grid_stops_stretching_like_its_failure`).
+A new input to a box's Taffy style must be read by its base, and whatever
+changes that input must rewrite the style.
+
 ## Text out of view (eviction)
 
 `crate::text_residency` and `crate::shaped_text`. An IFC root's

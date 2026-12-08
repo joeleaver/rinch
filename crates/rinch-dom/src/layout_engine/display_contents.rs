@@ -220,7 +220,7 @@ impl RinchDocument {
                 let _ = self
                     .tree
                     .taffy
-                    .set_style(node_taffy, crate::node::display_contents_taffy_style());
+                    .set_base_style(node_taffy, crate::node::display_contents_taffy_style());
             }
         }
     }

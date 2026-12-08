@@ -71,15 +71,7 @@ impl NodeTree {
         let root_taffy = taffy
             .new_box(
                 super::LayoutBoxId::node(root_id),
-                taffy::Style {
-                    display: taffy::Display::Flex,
-                    flex_direction: taffy::FlexDirection::Column,
-                    size: taffy::Size {
-                        width: taffy::Dimension::percent(1.0),
-                        height: taffy::Dimension::percent(1.0),
-                    },
-                    ..Default::default()
-                },
+                super::fixed_root_taffy_style(),
                 Some(NodeContext::Element(root_id)),
             )
             .unwrap();
@@ -93,15 +85,7 @@ impl NodeTree {
         let html_taffy = taffy
             .new_box(
                 super::LayoutBoxId::node(html_id),
-                taffy::Style {
-                    display: taffy::Display::Flex,
-                    flex_direction: taffy::FlexDirection::Column,
-                    size: taffy::Size {
-                        width: taffy::Dimension::percent(1.0),
-                        height: taffy::Dimension::percent(1.0),
-                    },
-                    ..Default::default()
-                },
+                super::fixed_root_taffy_style(),
                 Some(NodeContext::Element(html_id)),
             )
             .unwrap();

@@ -4,6 +4,7 @@
 use super::RinchDocument;
 use crate::node::DirtyFlags;
 use crate::node::RawNodeId;
+use crate::style_resolution::taffy_base::TaffyStyleSync;
 
 impl RinchDocument {
     /// Those of `nodes` that are `display: inline` elements with no
@@ -242,67 +243,18 @@ impl RinchDocument {
                 continue;
             }
             if let Some(taffy_id) = node.taffy_id {
-                let mut taffy_style = self.taffy_style_from_computed(node_id);
-
-                // HTML element must fill the viewport and clip horizontal overflow
-                if node_id == self.tree.html_id {
-                    if taffy_style.size.width == taffy::Dimension::auto() {
-                        taffy_style.size.width = taffy::Dimension::percent(1.0);
-                    }
-                    if taffy_style.size.height == taffy::Dimension::auto() {
-                        taffy_style.size.height = taffy::Dimension::percent(1.0);
-                    }
-                    if taffy_style.overflow.x == taffy::Overflow::Visible {
-                        taffy_style.overflow.x = taffy::Overflow::Clip;
-                    }
-                }
-
-                // Body node needs the same overrides as apply_stylo_styles_to_taffy
-                if node_id == self.tree.body_id {
-                    crate::node::body_taffy_overrides(&mut taffy_style);
-                }
-
-                // Same as apply_stylo_styles_to_taffy: an out-of-flow box
-                // whose containing block is not its Taffy parent is sized from
-                // that containing block. Rebuilding the style from the computed
-                // values drops the override, so a transition/animation frame on
-                // a `position: fixed` (or absolute, #204/#386) node used to
-                // collapse it back onto its parent's box.
-                crate::out_of_flow::bake_at_style_site(&mut self.tree, node_id, &mut taffy_style);
-                let node = &self.tree.nodes[node_id];
-
-                // Collapsed block (virtualized contenteditable): keep the
-                // estimated height apply_stylo_styles_to_taffy would have set.
-                if let Some(est_h) = node.estimated_height {
-                    taffy_style.size.height = taffy::Dimension::length(est_h);
-                }
-
-                // A `display: contents` wrapper's Taffy style belongs to
-                // `sync_display_contents`, as in `apply_stylo_styles_to_taffy`;
-                // rebuilding it from the computed values would give the wrapper
-                // a `Display::Flex` box of its own.
-                if node.taffy_style_owned_by_contents_splice() {
-                    taffy_style = crate::node::display_contents_taffy_style();
-                }
-
-                // Only call set_style if the Taffy style actually changed.
-                // set_style() internally calls mark_dirty() which propagates up
-                // the entire ancestor chain — unconditional calls here were causing
-                // 70%+ of Taffy nodes to lose their cache on every frame with
-                // active transitions, even when only paint-only properties changed.
-                // A `Calc` is compared resolved, as it is stored (#767; see
-                // `taffy_style_for_compare`).
-                let compared = self.taffy_style_for_compare(node_id, taffy_id, &taffy_style);
-                let taffy_style_changed = match self.tree.taffy.style(taffy_id) {
-                    Ok(old_taffy_style) => {
-                        old_taffy_style != compared.as_ref().unwrap_or(&taffy_style)
-                    }
-                    // No style to compare against: treat it as changed, which is
-                    // what the `else` arm this replaced did.
-                    Err(_) => true,
-                };
-                if taffy_style_changed {
-                    let _ = self.tree.taffy.set_style(taffy_id, taffy_style);
+                // The box's style again from its computed values, composed as
+                // the cascade composes it (`sync_composed_taffy_style`: the
+                // base for its kind, the out-of-flow bake, the estimated height
+                // of a collapsed block, a `display: contents` wrapper's own
+                // style), and written only when it changed. A `Calc` is compared
+                // resolved, as it is stored (#767). Writing every frame used to
+                // cost 70%+ of Taffy nodes their caches with transitions
+                // running, even when only paint-only properties moved.
+                if matches!(
+                    self.sync_composed_taffy_style(node_id, taffy_id),
+                    TaffyStyleSync::Changed { .. } | TaffyStyleSync::Fresh
+                ) {
                     self.tree.invalidation.layout_dirty = true;
                     // The twin of the cascade's call in
                     // `apply_stylo_styles_to_taffy`, and it has to be here for

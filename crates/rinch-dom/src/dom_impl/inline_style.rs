@@ -397,7 +397,10 @@ impl RinchDocument {
             // insets, or the pass after the compute has to, at the price of
             // a second compute.
             crate::out_of_flow::rebake_after_inset_write(&self.tree, node_id, &mut ts);
-            let _ = self.tree.taffy.set_style(taffy_id, ts);
+            let _ =
+                self.tree
+                    .taffy
+                    .override_style(taffy_id, crate::node::OverrideSource::Inset, ts);
         }
 
         // Let Taffy place the node on the next resolve_layout. Unconditional:

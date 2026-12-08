@@ -458,10 +458,7 @@ impl RinchDocument {
                 let _ = self.tree.taffy.set_children(root_taffy, &ordered);
                 let Ok(leaf) = self.tree.taffy.new_box(
                     crate::node::LayoutBoxId::measure_leaf(root_id),
-                    taffy::Style {
-                        display: taffy::Display::Block,
-                        ..Default::default()
-                    },
+                    crate::node::measure_leaf_taffy_style(),
                     Some(NodeContext::InlineRoot(root_id)),
                 ) else {
                     continue;

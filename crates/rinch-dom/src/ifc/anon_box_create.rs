@@ -285,33 +285,27 @@ impl RinchDocument {
                     && run
                         .iter()
                         .all(|&m| is_white_space_text(&self.tree.nodes[m]));
-                let mut anon_style = taffy::Style {
-                    display: if blank_grid_run {
-                        taffy::Display::None
-                    } else {
-                        taffy::Display::Block
-                    },
-                    ..Default::default()
-                };
-                // A run in a legacy `-webkit-box` is one of its flex items,
-                // with a `-webkit-box-flex` of 0 (#2581).
-                let container = &self.tree.nodes[parent_id].computed_style;
-                if container.webkit_box && container.line_clamp.is_none() {
-                    crate::computed_style::taffy_conversion::legacy_item_taffy_style(
-                        &mut anon_style,
-                        0.0,
-                        container.webkit_box_vertical,
-                    );
-                }
+                // Built at its base (a block, or a legacy `-webkit-box`'s
+                // item with a `-webkit-box-flex` of 0, #2581); a blank grid
+                // run is hidden over it, an override.
                 let anon_taffy = self
                     .tree
                     .taffy
                     .new_box(
                         crate::node::LayoutBoxId::node(anon_id),
-                        anon_style,
+                        crate::node::anonymous_box_taffy_style(&self.tree, parent_id),
                         Some(NodeContext::Element(anon_id)),
                     )
                     .unwrap();
+                if blank_grid_run {
+                    let mut hidden = self.tree.taffy.style(anon_taffy).unwrap().clone();
+                    hidden.display = taffy::Display::None;
+                    let _ = self.tree.taffy.override_style(
+                        anon_taffy,
+                        crate::node::OverrideSource::Display,
+                        hidden,
+                    );
+                }
                 anon_node.taffy_id = Some(anon_taffy);
 
                 match kept {

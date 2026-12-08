@@ -76,7 +76,7 @@ use crate::RinchDocument;
 use crate::computed_style::{
     ComputedStyle, DimensionValue, LengthPercentageAutoValue, LengthPercentageValue, PositionValue,
 };
-use crate::node::RawNodeId;
+use crate::node::{OverrideSource, RawNodeId};
 
 impl ComputedStyle {
     /// Whether any Taffy-consumed field of this style carries a mixed calc
@@ -308,7 +308,10 @@ impl RinchDocument {
             let mut ts = before.clone();
             self.patch_layout_calcs(id, taffy_id, &mut ts);
             if before != ts {
-                let _ = self.tree.taffy.set_style(taffy_id, ts);
+                let _ = self
+                    .tree
+                    .taffy
+                    .override_style(taffy_id, OverrideSource::Calc, ts);
                 changed = true;
                 // Inside an atomic inline (the node itself excluded: its own
                 // style is read by the compute of the IFC around it)? Only

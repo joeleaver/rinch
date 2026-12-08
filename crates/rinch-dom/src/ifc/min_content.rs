@@ -236,9 +236,9 @@ impl RinchDocument {
         let mut pinned = declared.clone();
         pinned.size.width =
             taffy::Dimension::length(self.sizing_box_width(taffy_id, &declared, w, None));
-        let _ = self.tree.taffy.set_style(taffy_id, pinned);
+        let _ = self.tree.taffy.set_pinned_style(taffy_id, pinned);
         self.measure_inline_blocks_with(&[(taffy_id, Some(w))], true);
-        let _ = self.tree.taffy.set_style(taffy_id, declared);
+        let _ = self.tree.taffy.restore_pinned_style(taffy_id, declared);
     }
 
     /// The inner (content-box) width of the box an atomic inline in

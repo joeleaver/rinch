@@ -70,7 +70,8 @@ pub use inline_spans::{
     EllipsisCut, EllipsisMark, IfcTextRange, InlineBackgroundSpan, InlineDecorationSpan,
     InlineRelativeSpan, InlineVerticalAlignSpan, SpellingMarks,
 };
-pub use layout_tree::{LayoutBoxId, LayoutBoxKind, LayoutTree};
+pub(crate) use layout_tree::LayoutBox;
+pub use layout_tree::{LayoutBoxId, LayoutBoxKind, LayoutTree, OverrideSource};
 pub use node_struct::Node;
 pub use painted::{PaintedState, PaintedTransform, SubtreeReach, snap_to_device};
 pub use payload::{DirtyFlags, ElementData, LayoutResult, NodeKind, StyloData, TextData};
@@ -88,7 +89,11 @@ pub(crate) use inline_measure::{measured_width_of, unbroken_min_content};
 pub(crate) use inline_spans::OutOfFlowMark;
 pub(crate) use node_struct::InputLineMetrics;
 pub(crate) use painted::unrounded_rect;
-pub(crate) use taffy_style::{body_taffy_overrides, display_contents_taffy_style};
+pub(crate) use taffy_style::{
+    anonymous_box_taffy_style, body_taffy_overrides, display_contents_taffy_style,
+    fixed_root_taffy_style, hidden_taffy_style, is_never_rendered_tag, measure_leaf_taffy_style,
+    text_leaf_taffy_style,
+};
 
 /// A node id inside `rinch-dom`: the packed bits of `rinch_core::dom::NodeId`
 /// (slot index in the low 32 bits, generation in the high 32; issue #723).

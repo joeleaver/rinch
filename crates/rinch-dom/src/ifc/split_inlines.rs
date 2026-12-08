@@ -113,7 +113,10 @@ impl RinchDocument {
                 {
                     let mut st = old.clone();
                     st.display = want;
-                    let _ = self.tree.taffy.set_style(t, st);
+                    let _ =
+                        self.tree
+                            .taffy
+                            .override_style(t, crate::node::OverrideSource::Display, st);
                 }
             }
         }

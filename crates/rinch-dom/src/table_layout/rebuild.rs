@@ -302,9 +302,9 @@ impl RinchDocument {
                 && let Some(n) = self.tree.nodes.get_mut(id)
                 && n.table_cell.take().is_some()
             {
-                let style = self.taffy_style_from_computed(id);
                 if let Some(t) = self.tree.nodes[id].taffy_id {
-                    let _ = self.tree.taffy.set_style(t, style);
+                    let composed = self.compose_taffy_style(id);
+                    self.store_composed_taffy_style(t, composed);
                     self.tree.invalidation.layout_dirty = true;
                 }
             }
@@ -350,7 +350,18 @@ impl RinchDocument {
         let mut style = old.clone();
         self.apply_table_style(id, &mut style);
         if style != old {
-            let _ = self.tree.taffy.set_style(t, style);
+            // What the table writes is base (`taffy_style_from_computed`
+            // applies the same records); written over the stored style, as
+            // it always was. A box with no overrides held its base, so what
+            // the table wrote over it is its new base; one with overrides
+            // has them re-recorded against the new base, which costs the
+            // base's own build.
+            if self.tree.taffy.style_overrides(t).is_none() {
+                let _ = self.tree.taffy.set_base_style(t, style);
+            } else {
+                let base = self.base_taffy_style(id);
+                let _ = self.tree.taffy.restyle_over_base(t, &base, style);
+            }
             self.tree.invalidation.layout_dirty = true;
             self.mark_atomic_inline_dirty(id);
             self.tree.perf.bump(crate::perf::Counter::TaffyStyleChanges);
