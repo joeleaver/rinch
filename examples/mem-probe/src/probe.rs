@@ -14,7 +14,6 @@ pub fn main() {
     let mut scene = Scene::Text;
     let mut period = 250u32;
     let mut nodes = None;
-    let mut high_water = None;
     let mut residency = None;
     let mut scrolls = 0usize;
     let mut args = std::env::args().skip(1);
@@ -34,13 +33,6 @@ pub fn main() {
                         .unwrap_or_else(|_| usage("--nodes takes a row count")),
                 )
             }
-            "--high-water" => {
-                high_water = Some(
-                    value
-                        .parse()
-                        .unwrap_or_else(|_| usage("--high-water takes a row count")),
-                )
-            }
             "--text-residency" => residency = Some(value),
             "--scrolls" => {
                 scrolls = value
@@ -50,24 +42,14 @@ pub fn main() {
             other => usage(&format!("unknown argument {other}")),
         }
     }
-    if [nodes.is_some(), high_water.is_some(), residency.is_some()]
-        .iter()
-        .filter(|&&on| on)
-        .count()
-        > 1
-    {
-        usage("--nodes, --high-water and --text-residency are separate runs");
+    if nodes.is_some() && residency.is_some() {
+        usage("--nodes and --text-residency are separate runs");
     }
     if scrolls > 0 && residency.is_none() {
         usage("--scrolls is for --text-residency");
     }
     if let Some(rows) = nodes {
         crate::nodes::run(rows);
-        heap::finish();
-        return;
-    }
-    if let Some(rows) = high_water {
-        crate::high_water::run(rows);
         heap::finish();
         return;
     }
@@ -147,7 +129,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]"
     );
     std::process::exit(2);
 }

@@ -48,7 +48,48 @@ pub fn run(rows: usize) {
     let nodes_before = doc.tree.nodes.len();
     let (before, _) = heap::live_and_peak();
 
-    build_rows(&mut doc, list, rows);
+    for i in 0..rows {
+        let el = |doc: &mut RinchDocument, tag: &str, attrs: &[(&str, &str)]| {
+            let n = doc.create_element(tag);
+            for (k, v) in attrs {
+                doc.set_attribute(n, k, v);
+            }
+            n
+        };
+        let rid = i.to_string();
+        let pad = format!("padding-left: {}px", 8 + (i % 6) * 16);
+        let li = el(
+            &mut doc,
+            "li",
+            &[("class", "tree-row"), ("style", &pad), ("data-rid", &rid)],
+        );
+        let row = el(
+            &mut doc,
+            "div",
+            &[
+                ("class", "tree-row-inner rinch-group"),
+                ("style", "display: flex; align-items: center; gap: 4px"),
+            ],
+        );
+        let label = el(&mut doc, "span", &[("class", "tree-label")]);
+        let text = doc.create_text(&format!("Row {i}"));
+        doc.append_child(label, text);
+        let mut svg_attrs = ICON_ATTRS.to_vec();
+        svg_attrs.push(("class", "tabler-icon tabler-icon-list-check"));
+        let svg = el(&mut doc, "svg", &svg_attrs);
+        let path = el(&mut doc, "path", &[("d", ICON_PATH)]);
+        doc.append_child(svg, path);
+        let input = el(
+            &mut doc,
+            "input",
+            &[("type", "checkbox"), ("class", "tree-check")],
+        );
+        doc.append_child(row, label);
+        doc.append_child(row, svg);
+        doc.append_child(row, input);
+        doc.append_child(li, row);
+        doc.append_child(list, li);
+    }
     let nodes = doc.tree.nodes.len() - nodes_before;
     let (built, _) = heap::live_and_peak();
     doc.resolve_layout(1280.0, 800.0);
@@ -67,51 +108,4 @@ pub fn run(rows: usize) {
         per(laid_out),
     );
     drop(doc);
-}
-
-/// Append `rows` list rows to `list` (the module doc's shape; nine nodes a
-/// row). `--high-water` builds the same rows.
-pub fn build_rows(doc: &mut RinchDocument, list: rinch_core::dom::NodeId, rows: usize) {
-    for i in 0..rows {
-        let el = |doc: &mut RinchDocument, tag: &str, attrs: &[(&str, &str)]| {
-            let n = doc.create_element(tag);
-            for (k, v) in attrs {
-                doc.set_attribute(n, k, v);
-            }
-            n
-        };
-        let rid = i.to_string();
-        let pad = format!("padding-left: {}px", 8 + (i % 6) * 16);
-        let li = el(
-            doc,
-            "li",
-            &[("class", "tree-row"), ("style", &pad), ("data-rid", &rid)],
-        );
-        let row = el(
-            doc,
-            "div",
-            &[
-                ("class", "tree-row-inner rinch-group"),
-                ("style", "display: flex; align-items: center; gap: 4px"),
-            ],
-        );
-        let label = el(doc, "span", &[("class", "tree-label")]);
-        let text = doc.create_text(&format!("Row {i}"));
-        doc.append_child(label, text);
-        let mut svg_attrs = ICON_ATTRS.to_vec();
-        svg_attrs.push(("class", "tabler-icon tabler-icon-list-check"));
-        let svg = el(doc, "svg", &svg_attrs);
-        let path = el(doc, "path", &[("d", ICON_PATH)]);
-        doc.append_child(svg, path);
-        let input = el(
-            doc,
-            "input",
-            &[("type", "checkbox"), ("class", "tree-check")],
-        );
-        doc.append_child(row, label);
-        doc.append_child(row, svg);
-        doc.append_child(row, input);
-        doc.append_child(li, row);
-        doc.append_child(list, li);
-    }
 }

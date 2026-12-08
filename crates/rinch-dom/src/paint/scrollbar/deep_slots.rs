@@ -102,21 +102,7 @@ impl<T> Slots<T> {
             // The last record took the removed one's place.
             self.slots[slot_of(moved)] = i as u32;
         }
-        self.give_back();
         Some(rec)
-    }
-
-    /// Drop the vacant slots at the end of the index and give back capacity
-    /// once under a quarter of it is used (#3231), so a walk that once
-    /// recorded a long list does not keep an index and records sized for it
-    /// after the list is freed. Amortised constant: each trailing slot goes
-    /// once for each time it was pushed.
-    fn give_back(&mut self) {
-        while self.slots.last() == Some(&VACANT) {
-            self.slots.pop();
-        }
-        crate::node_slab::shrink(&mut self.slots);
-        crate::node_slab::shrink(&mut self.recs);
     }
 
     /// Each id with its value, in no particular order.
@@ -124,21 +110,10 @@ impl<T> Slots<T> {
         self.recs.iter().map(|(id, v)| (id, v))
     }
 
-    /// Drop every value. The index and records give back their capacity
-    /// when what they held was under a quarter of it (#3231); a store
-    /// refilled to the same size each time keeps its allocation.
+    /// Drop every value; the slot index keeps its length, all vacant.
     pub(super) fn clear(&mut self) {
-        crate::node_slab::shrink(&mut self.slots);
-        crate::node_slab::shrink(&mut self.recs);
-        self.slots.clear();
+        self.slots.fill(VACANT);
         self.recs.clear();
-    }
-
-    /// The bytes the index and records hold on the heap (not what a
-    /// record's own fields point to).
-    pub(super) fn heap_bytes(&self) -> usize {
-        self.slots.capacity() * std::mem::size_of::<u32>()
-            + self.recs.capacity() * std::mem::size_of::<(RawNodeId, T)>()
     }
 
     pub(super) fn len(&self) -> usize {

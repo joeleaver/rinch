@@ -229,21 +229,6 @@ impl NodeTree {
                 let _ = self.taffy.remove(taffy_id);
             }
         }
-        // The slab drops vacant slots from its end (#3231): the tables the
-        // hit tester indexes by slot follow it down.
-        self.hit_cache.fit_to(self.nodes.slot_bound());
-    }
-
-    /// The bytes the node storage holds on the heap: the slab (its slots,
-    /// free list, generations and every node's box, not what a node points
-    /// to) and the tables indexed by slab slot, the hit tester's and the
-    /// scrollbar's kept walks'. A diagnostic: what a document keeps after
-    /// freeing a big tree (issue #3231, `examples/mem-probe --high-water`).
-    /// Taffy's storage and the layout tree's boxes are not in it.
-    pub fn node_storage_bytes(&self) -> usize {
-        self.nodes.heap_bytes()
-            + self.hit_cache.slot_table_bytes()
-            + self.out_of_flow.deep_overflow.heap_bytes()
     }
 
     /// `id` and everything below it, including the anonymous block boxes a
