@@ -110,7 +110,6 @@
 //! and stays transient. Recovery in practice is a fresh session from a healthy peer's
 //! snapshot.
 
-#[cfg(feature = "test-util")]
 use yrs::ClientID;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
@@ -224,8 +223,14 @@ impl CollabSession {
 
     /// Join an existing collaboration from a peer's saved CRDT bytes.
     pub fn from_bytes(bytes: &[u8]) -> Result<CollabSession> {
+        CollabSession::join(bytes, None)
+    }
+
+    /// [`CollabSession::from_bytes`] as `client_id` when one is given (a resumed
+    /// [`crate::Parked`] session, or the `testing` seam behind `test-util`), a random id otherwise.
+    pub(crate) fn join(bytes: &[u8], client_id: Option<ClientID>) -> Result<CollabSession> {
         Ok(CollabSession {
-            cdoc: CollabDoc::load(bytes)?,
+            cdoc: CollabDoc::load_with_client_id(bytes, client_id)?,
             poisoned: None,
             stalled: None,
             model_ahead: false,
@@ -233,6 +238,19 @@ impl CollabSession {
             generation: 0,
         }
         .with_freeze())
+    }
+
+    /// This replica's yrs client id, and how many clock ticks it has written: what
+    /// [`CollabSession::park`] keeps.
+    pub(crate) fn identity(&self) -> (ClientID, u32) {
+        let id = self.cdoc.doc.client_id();
+        (id, self.cdoc.state_vector().get(&id))
+    }
+
+    /// Whether the CRDT holds updates waiting on edits it has not seen, which its
+    /// state vector leaves out (see [`Self::identity`]'s use in [`crate::Parked::resume`]).
+    pub(crate) fn has_pending_updates(&self) -> bool {
+        self.cdoc.has_pending_updates()
     }
 
     /// Report the freeze as the outbound stall from the start, when the joined
@@ -270,15 +288,7 @@ impl CollabSession {
     /// [`crate::testing`] seam's implementation. Never a production path.
     #[cfg(feature = "test-util")]
     pub(crate) fn from_bytes_with_client_id(bytes: &[u8], client_id: u64) -> Result<CollabSession> {
-        Ok(CollabSession {
-            cdoc: CollabDoc::load_with_client_id(bytes, Some(ClientID::new(client_id)))?,
-            poisoned: None,
-            stalled: None,
-            model_ahead: false,
-            uid: atom_cache::next_uid(),
-            generation: 0,
-        }
-        .with_freeze())
+        CollabSession::join(bytes, Some(ClientID::new(client_id)))
     }
 
     /// Whether this session is **poisoned** — an integrate left the shared CRDT
