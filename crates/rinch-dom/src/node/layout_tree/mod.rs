@@ -21,6 +21,15 @@
 //! box, and the measure functions get the box's [`NodeContext`] from the
 //! side table.
 //!
+//! **Layout runs over rinch's side.** Since stage 3, Taffy's algorithms lay
+//! the tree out through [`view::LayoutView`], over the boxes' child lists,
+//! with each box's cache and unrounded layout in the side table
+//! ([`results::BoxLayoutState`]); `TaffyTree` still holds the styles (and,
+//! unused, its own layout slots) until stage 4 removes it. The layout reads
+//! (`layout`, `unrounded_layout`, `dirty`) are shadowed like the shape
+//! reads, so every reader reads rinch's state, and every edit that dirties
+//! a Taffy node dirties its box the same way.
+//!
 //! `RinchDocument::layout_tree_violations` checks after every layout under
 //! `RINCH_TREE_CHECK` that the two trees agree edge for edge, that every
 //! Taffy node is a box, and that `Node::taffy_id` and
@@ -30,7 +39,9 @@ mod box_id;
 mod boxes;
 mod check;
 mod overrides;
+mod results;
 mod styles;
+mod view;
 
 pub use box_id::{LayoutBoxId, LayoutBoxKind};
 pub(crate) use boxes::LayoutBox;
@@ -235,6 +246,7 @@ impl LayoutTree {
         let id = self.expect_box(node);
         self.taffy.mark_dirty(node)?;
         self.boxes.set_context(id, context);
+        self.boxes.mark_dirty(id);
         Ok(())
     }
 
@@ -323,17 +335,59 @@ impl LayoutTree {
         Ok(removed)
     }
 
-    // ---- Taffy's other writes, passed through ---------------------------
+    // ---- Dirtying and laying out -----------------------------------------
 
-    /// `TaffyTree::mark_dirty`.
+    /// Mark the box `node` lays out, and its ancestors, as needing layout
+    /// (`TaffyTree::mark_dirty`, made on both trees).
     #[inline]
+    #[track_caller]
     pub fn mark_dirty(&mut self, node: taffy::NodeId) -> taffy::TaffyResult<()> {
-        self.taffy.mark_dirty(node)
+        let id = self.expect_box(node);
+        self.taffy.mark_dirty(node)?;
+        self.boxes.mark_dirty(id);
+        Ok(())
     }
 
-    /// `TaffyTree::compute_layout_with_block_measure`, with each measured
-    /// box's context read from rinch's side table.
+    /// Lay out the subtree under `root` (`TaffyTree::
+    /// compute_layout_with_block_measure`, run over rinch's own boxes by
+    /// [`view::LayoutView`]): each childless box is measured with
+    /// `measure`, handed its `TaffyTree` node and its context, and
+    /// `places_floats` says which leaves place the floats right before
+    /// them. Each box's parent rounding origin is recorded after, so its
+    /// rounded layout reads as `round_layout` would have left it.
     pub fn compute_layout_with_block_measure<M, P>(
+        &mut self,
+        root: taffy::NodeId,
+        available_space: taffy::Size<taffy::AvailableSpace>,
+        measure: M,
+        places_floats: P,
+    ) -> taffy::TaffyResult<()>
+    where
+        M: FnMut(
+            taffy::LayoutInput,
+            taffy::NodeId,
+            Option<&NodeContext>,
+            &taffy::Style,
+            Option<&mut taffy::BlockContext<'_>>,
+        ) -> taffy::LayoutOutput,
+        P: Fn(taffy::NodeId, Option<&NodeContext>) -> bool,
+    {
+        let root_box = self.expect_box(root);
+        let mut view = view::LayoutView {
+            taffy: &self.taffy,
+            boxes: &mut self.boxes,
+            measure,
+            places_floats,
+        };
+        taffy::compute_root_layout(&mut view, root_box.view_node(), available_space);
+        view::record_rounding_origins(&mut self.boxes, root_box, taffy::Point::ZERO);
+        Ok(())
+    }
+
+    /// The same compute run by `TaffyTree` over its own storage, as rinch
+    /// laid out before stage 3: for the tests that check the two agree.
+    #[cfg(test)]
+    pub(crate) fn compute_layout_with_taffy_tree<M, P>(
         &mut self,
         root: taffy::NodeId,
         available_space: taffy::Size<taffy::AvailableSpace>,
@@ -369,3 +423,5 @@ impl LayoutTree {
 mod style_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;

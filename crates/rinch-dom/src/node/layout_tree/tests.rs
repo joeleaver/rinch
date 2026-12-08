@@ -340,8 +340,18 @@ fn a_measure_leaf_the_ifc_state_does_not_list_is_named() {
 
 /// Every node slot pays one entry, a box or not (`docs/internals/memory.md`,
 /// "The layout tree beside Taffy"): a field that grows it is paid by every
-/// DOM node.
+/// DOM node. Stage 3's index into the dense layout states took it from 64
+/// to 72; stage 4's removal of the `taffy` field takes it back to 64.
 #[test]
-fn a_slot_entry_is_64_bytes() {
-    assert_eq!(std::mem::size_of::<Option<super::LayoutBox>>(), 64);
+fn a_slot_entry_is_72_bytes() {
+    assert_eq!(std::mem::size_of::<Option<super::LayoutBox>>(), 72);
+}
+
+/// Every box (not every slot) pays one layout state: Taffy's `Cache`, the
+/// unrounded `Layout` and the parent's rounding origin, the per-box bytes
+/// `docs/design/taffy-own-storage.md` counts as staying after the port
+/// (212, padded to 216 by the cache's alignment).
+#[test]
+fn a_layout_state_is_216_bytes() {
+    assert_eq!(std::mem::size_of::<super::results::BoxLayoutState>(), 216);
 }

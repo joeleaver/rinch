@@ -188,6 +188,21 @@ pub(crate) fn is_measure_leaf(
         if nodes.get(*root).is_some_and(|n| n.taffy_id != Some(leaf)))
 }
 
+/// The id a pending float of node `float` carries
+/// (`taffy::PendingFloat::node_id`): Taffy's algorithms run over rinch's
+/// layout tree, which names a box to them by its [`LayoutBoxId`]
+/// (`LayoutBoxId::view_node`), not by `Node::taffy_id`. `None` for a node with
+/// no box.
+///
+/// [`LayoutBoxId`]: crate::node::LayoutBoxId
+fn pending_float_id(
+    nodes: &crate::node_slab::NodeSlab,
+    float: crate::node::RawNodeId,
+) -> Option<taffy::NodeId> {
+    nodes.get(float)?.taffy_id?;
+    Some(crate::node::LayoutBoxId::node(float).view_node())
+}
+
 /// [`crate::ifc::PlaceFloats`] over the block context a paragraph is laid
 /// out in: its pending floats (`BlockContext::pending_floats`, the floats
 /// right before its measure leaf, which rinch's Taffy fork leaves for the
@@ -201,11 +216,11 @@ pub(crate) struct BlockFloats<'c, 'b> {
 impl BlockFloats<'_, '_> {
     /// The pending float for node `float`, if it is one and still waits.
     fn waiting(&self, float: crate::node::RawNodeId) -> Option<usize> {
-        let taffy_id = self.nodes.get(float)?.taffy_id?;
+        let id = pending_float_id(self.nodes, float)?;
         self.ctx
             .pending_floats()
             .iter()
-            .position(|p| p.node_id == taffy_id && p.placed().is_none())
+            .position(|p| p.node_id == id && p.placed().is_none())
     }
 }
 
@@ -250,8 +265,8 @@ pub(crate) fn intrinsic_width_beside_floats(
 ) -> f32 {
     let pending = ctx.pending_floats();
     let float_of = |id: u64| {
-        let taffy_id = nodes.get(crate::ifc::float_box_node(id)?)?.taffy_id?;
-        pending.iter().find(|p| p.node_id == taffy_id)
+        let id = pending_float_id(nodes, crate::ifc::float_box_node(id)?)?;
+        pending.iter().find(|p| p.node_id == id)
     };
     let mut widest = max_measured;
     for line in max_layout.lines() {
