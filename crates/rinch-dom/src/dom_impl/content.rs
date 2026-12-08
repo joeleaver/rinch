@@ -5,7 +5,7 @@ use rinch_core::dom::{DomContent, NodeId};
 
 use crate::ifc_scope::IfcSeed;
 use crate::node::RawNodeId;
-use crate::node::{DirtyFlags, Node, NodeContext, NodeKind};
+use crate::node::{DirtyFlags, Node, NodeKind};
 
 use super::RinchDocument;
 
@@ -115,13 +115,9 @@ impl DomContent for RinchDocument {
         match &mut self.tree.nodes[n].kind {
             NodeKind::Text(t) => {
                 t.content = text.to_string();
-                // Update the Taffy NodeContext too
+                // A text leaf's measure reads the text off the node
+                // (`TextMeasure::of`), so its leaf only needs re-measuring.
                 if let Some(taffy_id) = self.tree.nodes[n].taffy_id {
-                    if let Some(ctx) = self.tree.taffy.get_node_context_mut(taffy_id)
-                        && let NodeContext::Text(tm) = ctx
-                    {
-                        tm.content = text.to_string();
-                    }
                     let _ = self.tree.taffy.mark_dirty(taffy_id);
                 }
             }

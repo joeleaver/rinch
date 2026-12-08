@@ -1037,7 +1037,7 @@ pub fn layered_span_boxes(
 pub fn text_leaf_text(tree: &crate::node::NodeTree, node_id: u64) -> Option<String> {
     let measure = leaf_measure(tree, node_id)?;
     Some(
-        crate::ifc::LeafText::of(&measure.content, measure.white_space)
+        crate::ifc::LeafText::of(measure.content, measure.white_space)
             .text
             .into_owned(),
     )
@@ -1050,16 +1050,20 @@ pub fn is_text_leaf(tree: &crate::node::NodeTree, node_id: u64) -> bool {
 }
 
 /// The measure of laid-out text leaf `node_id` that is not all white space.
-fn leaf_measure(tree: &crate::node::NodeTree, node_id: u64) -> Option<&crate::node::TextMeasure> {
+fn leaf_measure(
+    tree: &crate::node::NodeTree,
+    node_id: u64,
+) -> Option<crate::node::TextMeasure<'_>> {
     let node = tree.get(node_id)?;
     if node.text_layout.is_some() {
         return None;
     }
     node.cached_text_parley.as_ref()?;
-    let Some(crate::node::NodeContext::Text(measure)) = tree.taffy.get_node_context(node.taffy_id?)
+    let Some(&crate::node::NodeContext::Text(text)) = tree.taffy.get_node_context(node.taffy_id?)
     else {
         return None;
     };
+    let measure = crate::node::TextMeasure::of(&tree.nodes, text)?;
     let blank = measure
         .content
         .bytes()

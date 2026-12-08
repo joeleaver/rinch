@@ -79,7 +79,7 @@ pub(super) fn paint_img_placeholder(
     let alt = node
         .taffy_id
         .and_then(|t| match tree.taffy.get_node_context(t) {
-            Some(crate::node::NodeContext::Image { alt, .. }) => alt.as_ref(),
+            Some(crate::node::NodeContext::Image(image)) => image.alt.as_ref(),
             _ => None,
         });
 

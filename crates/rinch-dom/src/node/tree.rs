@@ -73,8 +73,6 @@ pub struct NodeTree {
     pub dir_auto_seen: std::sync::atomic::AtomicBool,
     /// Taffy layout tree.
     pub taffy: taffy::TaffyTree<NodeContext>,
-    /// Reverse map from Taffy node ID to slab node ID.
-    pub taffy_map: HashMap<taffy::NodeId, RawNodeId>,
     /// Viewport dimensions for resolving vh/vw CSS units.
     pub viewport: crate::layout::Viewport,
     /// Shared lock for Stylo CSS engine.

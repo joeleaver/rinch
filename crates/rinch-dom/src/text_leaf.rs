@@ -32,39 +32,9 @@
 
 use crate::RinchDocument;
 use crate::computed_style::values::DisplayValue;
-use crate::node::{
-    DisplayMode, InlineFlowRole, Node, NodeContext, NodeKind, RawNodeId, TextMeasure,
-};
+use crate::node::{DisplayMode, InlineFlowRole, Node, NodeContext, NodeKind, RawNodeId};
 use crate::node_slab::NodeSlab;
-use peniko::color::{AlphaColor, Srgb};
 use std::collections::HashMap;
-
-/// A text node's measure context before its parent's styles are copied in
-/// (`TextContextFields::apply_to`, run by the text-context sync after every
-/// structural pass and for every node in `dirty_text_contexts`).
-pub(crate) fn unstyled_text_measure(node_id: RawNodeId, text: &str) -> TextMeasure {
-    TextMeasure {
-        content: text.to_string(),
-        font_size: 16.0,
-        font_weight: 400.0,
-        font_family: String::new(),
-        line_height_css: String::new(),
-        node_id,
-        color: AlphaColor::<Srgb>::from_rgba8(0, 0, 0, 255),
-        no_wrap: false,
-        letter_spacing: 0.0,
-        word_spacing: 0.0,
-        white_space: crate::computed_style::WhiteSpaceValue::Normal,
-        overflow_wrap: crate::computed_style::OverflowWrapValue::default(),
-        word_break: crate::computed_style::WordBreakValue::default(),
-        line_break: crate::computed_style::LineBreakValue::default(),
-        hyphens_none: false,
-        base_direction: parley::BaseDirection::Ltr,
-        text_indent: crate::computed_style::TextIndentValue::default(),
-        text_overflow: crate::computed_style::TextOverflowValue::default(),
-        parent_overflow_hidden: false,
-    }
-}
 
 /// Whether the text node `id` may be laid out by Taffy, and so needs a leaf
 /// before the structural pass runs.
@@ -243,8 +213,8 @@ impl RinchDocument {
     /// attaches each new leaf to its DOM parent's Taffy node at the index an
     /// append or insert would have used ([`Self::compute_taffy_child_index`]),
     /// so the rest of the pass sees what it saw when every text node had a
-    /// leaf from birth. The node is queued in `dirty_text_contexts` for its
-    /// parent's text styles.
+    /// leaf from birth. Its measure reads its parent's text styles when it
+    /// runs (`TextMeasure::of`).
     pub(crate) fn materialize_text_leaves(&mut self, scope: Option<&crate::ifc_scope::IfcScope>) {
         let mut wanted: Vec<RawNodeId> = match scope {
             // A scope holds no disconnected node.
@@ -285,10 +255,9 @@ impl RinchDocument {
         let Some(parent_id) = self.tree.nodes[id].parent else {
             return;
         };
-        let text = match &self.tree.nodes[id].kind {
-            NodeKind::Text(t) => t.content.clone(),
-            _ => return,
-        };
+        if !matches!(self.tree.nodes[id].kind, NodeKind::Text(_)) {
+            return;
+        }
         // The parent lists every child it has; a text node missing from its
         // parent's list is a corrupt tree, and attaching its leaf at a
         // guessed index would put it out of DOM order.
@@ -303,7 +272,9 @@ impl RinchDocument {
         let Some(dom_index) = dom_index else {
             return;
         };
-        let context = NodeContext::Text(unstyled_text_measure(id, &text));
+        // The measure reads the text and its parent's style off the DOM
+        // (`TextMeasure::of`), so the context only names the node.
+        let context = NodeContext::Text(id);
         let Ok(leaf) = self
             .tree
             .taffy
@@ -312,8 +283,6 @@ impl RinchDocument {
             return;
         };
         self.tree.nodes[id].taffy_id = Some(leaf);
-        self.tree.taffy_map.insert(leaf, id);
-        self.tree.ifc.dirty_text_contexts.insert(id);
         self.tree.perf.bump(crate::perf::Counter::TextLeavesMade);
         if let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id {
             let index = self.compute_taffy_child_index(parent_id, dom_index);
@@ -341,9 +310,7 @@ impl RinchDocument {
         if let Some(parent) = self.tree.taffy.parent(leaf) {
             let _ = self.tree.taffy.mark_dirty(parent);
         }
-        self.tree.taffy_map.remove(&leaf);
         let _ = self.tree.taffy.remove(leaf);
-        self.tree.ifc.dirty_text_contexts.remove(&id);
         self.tree.perf.bump(crate::perf::Counter::TextLeavesFreed);
     }
 }

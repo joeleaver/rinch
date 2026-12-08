@@ -90,7 +90,7 @@
 //! mapped in `legacy_hints.rs`.
 
 use crate::computed_style::{AspectRatioValue, UsedRatio};
-use crate::node::{Node, NodeContext, NodeTree};
+use crate::node::{Node, NodeContext, NodeTree, ReplacedMeasure};
 use taffy::{MaybeResolve, ResolveOrZero};
 
 /// The CSS default object size (css-images-3 §4.3), and a canvas's default
@@ -363,12 +363,24 @@ fn svg_context(node: &Node) -> NodeContext {
         _ => view_box,
     };
     let (width, height) = default_sized(nw, nh, ratio);
-    NodeContext::Replaced {
+    replaced(node, width, height, ratio, node.computed_style.aspect_ratio)
+}
+
+/// `node`'s [`NodeContext::Replaced`].
+fn replaced(
+    node: &Node,
+    width: f32,
+    height: f32,
+    ratio: Option<f32>,
+    aspect: crate::computed_style::AspectRatioValue,
+) -> NodeContext {
+    NodeContext::Replaced(Box::new(ReplacedMeasure {
+        node: node.id,
         width,
         height,
         ratio,
-        aspect: node.computed_style.aspect_ratio,
-    }
+        aspect,
+    }))
 }
 
 /// The natural width `svg_context` gives an `<svg>` with a ratio and no
@@ -472,12 +484,7 @@ pub fn replaced_context(node: &Node) -> Option<NodeContext> {
     if tag != "canvas" {
         // No natural ratio: a video's `width`/`height` attributes reach its
         // computed `aspect-ratio` as a presentational hint (#684, #1286).
-        return Some(NodeContext::Replaced {
-            width: dw,
-            height: dh,
-            ratio: None,
-            aspect,
-        });
+        return Some(replaced(node, dw, dh, None, aspect));
     }
     // HTML: a canvas's `width`/`height` content attributes are parsed with
     // the rules for non-negative integers; a missing or invalid one takes
@@ -489,12 +496,8 @@ pub fn replaced_context(node: &Node) -> Option<NodeContext> {
             .map_or(default, |v| v as f32)
     };
     let (width, height) = (dim("width", dw), dim("height", dh));
-    Some(NodeContext::Replaced {
-        width,
-        height,
-        ratio: (width > 0.0 && height > 0.0).then(|| width / height),
-        aspect,
-    })
+    let ratio = (width > 0.0 && height > 0.0).then(|| width / height);
+    Some(replaced(node, width, height, ratio, aspect))
 }
 
 /// Make the Taffy measure context of `node_id` say what [`replaced_context`]
@@ -513,38 +516,20 @@ pub(crate) fn sync_replaced_measure(tree: &mut NodeTree, node_id: crate::node::R
     };
     if node.tag() == Some("img") {
         let want = node.computed_style.aspect_ratio;
-        let Some(NodeContext::Image { aspect, .. }) = tree.taffy.get_node_context_mut(taffy_id)
-        else {
+        let Some(NodeContext::Image(image)) = tree.taffy.get_node_context_mut(taffy_id) else {
             return false;
         };
-        if *aspect == want {
+        if image.aspect == want {
             return false;
         }
-        *aspect = want;
+        image.aspect = want;
         let _ = tree.taffy.mark_dirty(taffy_id);
         return true;
     }
     let Some(want) = replaced_context(node) else {
         return false;
     };
-    let same = match (&want, tree.taffy.get_node_context(taffy_id)) {
-        (
-            NodeContext::Replaced {
-                width: aw,
-                height: ah,
-                ratio: ar,
-                aspect: aa,
-            },
-            Some(NodeContext::Replaced {
-                width: bw,
-                height: bh,
-                ratio: br,
-                aspect: ba,
-            }),
-        ) => aw == bw && ah == bh && ar == br && aa == ba,
-        _ => false,
-    };
-    if same {
+    if tree.taffy.get_node_context(taffy_id) == Some(&want) {
         return false;
     }
     let _ = tree.taffy.set_node_context(taffy_id, Some(want));
@@ -570,15 +555,13 @@ pub(crate) fn sync_replaced_measure(tree: &mut NodeTree, node_id: crate::node::R
 /// inline-block of its alt text (#2309).
 pub(crate) fn has_natural_width(context: Option<&NodeContext>) -> bool {
     match context {
-        Some(NodeContext::Replaced { width, .. }) => width.is_finite(),
-        Some(NodeContext::Image {
-            natural,
-            aspect,
-            alt,
-            ..
-        }) => {
-            !(natural.is_none() && alt.as_ref().is_some_and(|alt| alt.inline))
-                && image_natural_size(*natural, *aspect).0.0.is_finite()
+        Some(NodeContext::Replaced(m)) => m.width.is_finite(),
+        Some(NodeContext::Image(image)) => {
+            !(image.natural.is_none() && image.alt.as_ref().is_some_and(|alt| alt.inline))
+                && image_natural_size(image.natural, image.aspect)
+                    .0
+                    .0
+                    .is_finite()
         }
         _ => false,
     }

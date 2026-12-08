@@ -6,7 +6,8 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | `payload` | `StyloData`, `DirtyFlags`, `NodeKind`, `ElementData`, `TextData`, `NodeContext`, `TextMeasure`, `LayoutResult` |
+//! | `payload` | `StyloData`, `DirtyFlags`, `NodeKind`, `ElementData`, `TextData`, `LayoutResult` |
+//! | `taffy_context` | `NodeContext` (and its boxed payloads), `TextMeasure`, `dom_node_of` |
 //! | `display` | `DisplayMode`, `InlineFlowRole`, the per-tag display defaults |
 //! | `inline_spans` | `IfcTextRange` and the background, spelling, decoration, `vertical-align`, relative, ellipsis and out-of-flow spans |
 //! | `inline_layout` | `InlineLayout` and its line and painted-text queries |
@@ -46,6 +47,7 @@ mod node_queries;
 mod node_struct;
 mod painted;
 mod payload;
+mod taffy_context;
 mod taffy_style;
 mod tree;
 mod tree_core;
@@ -69,8 +71,9 @@ pub use inline_spans::{
 };
 pub use node_struct::Node;
 pub use painted::{PaintedState, PaintedTransform, SubtreeReach, snap_to_device};
-pub use payload::{
-    DirtyFlags, ElementData, LayoutResult, NodeContext, NodeKind, StyloData, TextData, TextMeasure,
+pub use payload::{DirtyFlags, ElementData, LayoutResult, NodeKind, StyloData, TextData};
+pub use taffy_context::{
+    FormControlMeasure, ImageMeasure, NodeContext, ReplacedMeasure, TextMeasure, dom_node_of,
 };
 pub use tree::{
     Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,

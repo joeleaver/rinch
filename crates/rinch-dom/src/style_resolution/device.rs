@@ -362,10 +362,10 @@ impl RinchDocument {
         // A text node measured directly through `NodeContext::Text` (a flex
         // or grid item, including the interior of an `inline-flex`/
         // `inline-grid`) has no `ifc_root` and so is missed by the loop
-        // above. `sync_text_contexts`/`sync_dirty_text_contexts` only refresh
-        // that context's *fields* (unchanged here — the font-family string
-        // did not move); neither invalidates Taffy's cached size, so the
-        // leaf's own Taffy node needs marking directly.
+        // above. Its measure reads its parent's style when it runs
+        // (`TextMeasure::of`; the font-family string did not move here), and
+        // nothing else invalidates Taffy's cached size, so the leaf's own
+        // Taffy node needs marking directly.
         let text_leaves: Vec<taffy::NodeId> = self
             .tree
             .nodes

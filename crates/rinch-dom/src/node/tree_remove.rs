@@ -15,7 +15,8 @@ impl NodeTree {
     /// read unchecked (`get_live`, indexing) against the slot's next occupant.
     /// That includes the hit cache (whose cached paint orders `hit_testing`
     /// reads unchecked), each node's `active_transitions`/`active_animations`
-    /// entries, and `taffy_map` alongside `taffy.remove`.
+    /// entries, and the node's Taffy node (`taffy.remove`, which drops its
+    /// context, the only record of which DOM node it stood for).
     ///
     /// The caller detaches the root from its parent's child list (and its
     /// Taffy contribution) and records its painted pixels
@@ -100,14 +101,11 @@ impl NodeTree {
             if !self.invalidation.relative_offset_roots.is_empty() {
                 self.invalidation.relative_offset_roots.remove(node_id);
             }
-            if !self.ifc.dirty_text_contexts.is_empty() {
-                self.ifc.dirty_text_contexts.remove(node_id);
-            }
             if !self.ifc.dirty_atomic_inlines.is_empty() {
                 self.ifc.dirty_atomic_inlines.remove(node_id);
             }
-            // A measure leaf is a Taffy node of the root's own, absent from
-            // `taffy_map` (#466).
+            // A measure leaf is a Taffy node of the root's own, standing for
+            // no DOM node (#466).
             if !self.ifc.ifc_measure_leaves.is_empty()
                 && let Some(leaf) = self.ifc.ifc_measure_leaves.remove(node_id)
             {
@@ -224,11 +222,10 @@ impl NodeTree {
             if node.style_isolated {
                 self.counts.isolated_nodes -= 1;
             }
-            // Its Taffy node goes with it, and `taffy_map` forgets it (#723:
+            // Its Taffy node goes with it, context and all (#723:
             // `set_inner_html` leaked one Taffy node per freed node until
             // then). The root's was detached from its parent by the caller.
             if let Some(taffy_id) = node.taffy_id {
-                self.taffy_map.remove(&taffy_id);
                 let _ = self.taffy.remove(taffy_id);
             }
         }

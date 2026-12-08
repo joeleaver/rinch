@@ -148,12 +148,12 @@ fn first_line(
         }
         Some(NodeContext::Text(text)) => {
             let strut = strut?;
-            if !is_content(&text.content) {
+            if !is_content(crate::node::TextMeasure::of(&tree.nodes, *text)?.content) {
                 return None;
             }
             let style = tree
                 .nodes
-                .get(text.node_id)
+                .get(*text)
                 .and_then(|n| n.parent)
                 .and_then(|p| tree.nodes.get(p))
                 .map(|p| &p.computed_style)?;
@@ -166,11 +166,11 @@ fn first_line(
                 descent,
             });
         }
-        Some(NodeContext::Element) | None => {}
+        Some(NodeContext::Element(_)) | None => {}
         // A replaced element or a form control has no line box to give.
         Some(_) => return None,
     }
-    if let Some(&dom) = tree.taffy_map.get(&taffy_id)
+    if let Some(dom) = tree.dom_node_of(taffy_id)
         && tree
             .nodes
             .get(dom)
@@ -186,9 +186,8 @@ fn first_line(
         for i in 0..count {
             let child = taffy.child_at_index(taffy_id, i).ok()?;
             let is_cell = tree
-                .taffy_map
-                .get(&child)
-                .and_then(|&c| tree.nodes.get(c))
+                .dom_node_of(child)
+                .and_then(|c| tree.nodes.get(c))
                 .is_some_and(|n| n.table_cell.is_some());
             if is_cell {
                 let cl = taffy.layout(child).ok()?;

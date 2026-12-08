@@ -359,8 +359,8 @@ fn a_spacing_restyle_relays_out_at_the_same_viewport() {
 // ── the `TextMeasure` context and its two consumers ────────────────────────
 
 /// A text node that is a **flex item** is not in an inline formatting context:
-/// Taffy measures it as a leaf out of its `TextMeasure` context, which carries
-/// its own copy of the inherited typography. That context is the third producer
+/// Taffy measures it as a leaf, through a `TextMeasure` that reads the
+/// inherited typography from the parent's computed style. That context is the third producer
 /// on the "one list", and it has two consumers — the incremental measure
 /// function in `layout_engine.rs` reached here, and the one in `ifc.rs` reached
 /// by [`an_inline_flex_boxs_text_is_measured_with_the_spacing`].

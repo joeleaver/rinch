@@ -1891,13 +1891,12 @@ impl RinchDocument {
         let Some(taffy_id) = node.taffy_id else {
             return false;
         };
-        let Some(crate::node::NodeContext::Image {
-            alt: have, natural, ..
-        }) = self.tree.taffy.get_node_context(taffy_id)
+        let Some(crate::node::NodeContext::Image(image)) =
+            self.tree.taffy.get_node_context(taffy_id)
         else {
             return false;
         };
-        let (have, has_natural) = (have.clone(), natural.is_some());
+        let (have, has_natural) = (image.alt.clone(), image.natural.is_some());
         let want = crate::img_placeholder::wanted_alt(
             &self.tree,
             node,
@@ -1930,14 +1929,14 @@ impl RinchDocument {
         if want == have && !stale && ignore == ignored {
             return false;
         }
-        let Some(crate::node::NodeContext::Image { natural, alt, .. }) =
+        let Some(crate::node::NodeContext::Image(image)) =
             self.tree.taffy.get_node_context_mut(taffy_id)
         else {
             return false;
         };
-        *alt = want;
+        image.alt = want;
         if stale {
-            *natural = None;
+            image.natural = None;
         }
         let _ = self.tree.taffy.mark_dirty(taffy_id);
         self.tree.invalidation.layout_dirty = true;
@@ -2015,12 +2014,14 @@ impl RinchDocument {
             if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id {
                 let _ = self.tree.taffy.set_node_context(
                     taffy_id,
-                    Some(crate::node::NodeContext::Image {
-                        src: src.to_string(),
-                        natural: Some(natural),
-                        aspect,
-                        alt: None,
-                    }),
+                    Some(crate::node::NodeContext::Image(Box::new(
+                        crate::node::ImageMeasure {
+                            src: src.to_string(),
+                            natural: Some(natural),
+                            aspect,
+                            ..crate::node::ImageMeasure::new(node_id)
+                        },
+                    ))),
                 );
                 let _ = self.tree.taffy.mark_dirty(taffy_id);
             }
@@ -2071,12 +2072,14 @@ impl RinchDocument {
         if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id {
             let _ = self.tree.taffy.set_node_context(
                 taffy_id,
-                Some(crate::node::NodeContext::Image {
-                    src: src.to_string(),
-                    natural: None,
-                    aspect,
-                    alt: None,
-                }),
+                Some(crate::node::NodeContext::Image(Box::new(
+                    crate::node::ImageMeasure {
+                        src: src.to_string(),
+                        natural: None,
+                        aspect,
+                        ..crate::node::ImageMeasure::new(node_id)
+                    },
+                ))),
             );
         }
 
@@ -2318,12 +2321,14 @@ impl RinchDocument {
                 if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id {
                     let _ = self.tree.taffy.set_node_context(
                         taffy_id,
-                        Some(crate::node::NodeContext::Image {
-                            src: src.clone(),
-                            natural: Some(natural),
-                            aspect,
-                            alt: None,
-                        }),
+                        Some(crate::node::NodeContext::Image(Box::new(
+                            crate::node::ImageMeasure {
+                                src: src.clone(),
+                                natural: Some(natural),
+                                aspect,
+                                ..crate::node::ImageMeasure::new(node_id)
+                            },
+                        ))),
                     );
                     let _ = self.tree.taffy.mark_dirty(taffy_id);
                 }

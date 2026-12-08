@@ -55,7 +55,7 @@
 
 use crate::computed_style::{ComputedStyle, OverflowValue};
 use crate::node::RawNodeId;
-use crate::node::{Node, NodeContext, NodeTree};
+use crate::node::{FormControlMeasure, Node, NodeContext, NodeTree};
 
 /// The scrollbar gutter Chrome 153 reserves in a `<textarea>`'s intrinsic
 /// width (its classic scrollbar, measured on Linux: a `cols=20` textarea is
@@ -184,10 +184,7 @@ pub(crate) fn sync_form_control_measure(
     let want =
         form_control_content_size(node, font_cx, layout_cx, tree.font_generation, &tree.perf);
     let have = match tree.taffy.get_node_context(taffy_id) {
-        Some(NodeContext::FormControl {
-            content_width,
-            content_height,
-        }) => Some((*content_width, *content_height)),
+        Some(NodeContext::FormControl(m)) => Some((m.content_width, m.content_height)),
         // A context this module did not write is never overwritten: an IFC
         // root's `InlineRoot`, or a text leaf's. A control whose children form
         // an inline formatting context is not one of those — the IFC pass
@@ -204,16 +201,16 @@ pub(crate) fn sync_form_control_measure(
         Some((content_width, content_height)) => {
             let _ = tree.taffy.set_node_context(
                 taffy_id,
-                Some(NodeContext::FormControl {
-                    content_width,
-                    content_height,
-                }),
+                Some(form_control_context(node_id, content_width, content_height)),
             );
         }
         // A control that stopped being one (its `type` became `checkbox`):
-        // take back only the context this module wrote.
+        // take back only the context this module wrote, leaving the plain
+        // element's.
         None if have.is_some() => {
-            let _ = tree.taffy.set_node_context(taffy_id, None);
+            let _ = tree
+                .taffy
+                .set_node_context(taffy_id, Some(NodeContext::Element(node_id)));
         }
         None => return false,
     }
@@ -422,11 +419,19 @@ pub(crate) fn hollow_control_context(
     perf: &crate::perf::PerfCounters,
 ) -> Option<NodeContext> {
     form_control_content_size(node, font_cx, layout_cx, font_generation, perf).map(
-        |(content_width, content_height)| NodeContext::FormControl {
-            content_width,
-            content_height,
+        |(content_width, content_height)| {
+            form_control_context(node.id, content_width, content_height)
         },
     )
+}
+
+/// The [`NodeContext::FormControl`] of control `node` with this content box.
+fn form_control_context(node: RawNodeId, content_width: f32, content_height: f32) -> NodeContext {
+    NodeContext::FormControl(Box::new(FormControlMeasure {
+        node,
+        content_width,
+        content_height,
+    }))
 }
 
 /// The content-box size `(width, height)` the control at `node` is owed, or

@@ -7,7 +7,6 @@ use peniko::Brush;
 use crate::RinchDocument;
 use crate::computed_style::VerticalAlignValue;
 use crate::float_wrap::FloatBands;
-use crate::layout;
 use crate::node::RawNodeId;
 use crate::node::{
     DisplayMode, InlineFlowRole, InlineLayout, LayoutResult, Node, NodeContext, NodeKind,
@@ -1403,17 +1402,15 @@ pub(crate) fn atomic_inline_baseline(tree: &crate::node::NodeTree, id: RawNodeId
         DisplayValue::InlineFlex | DisplayValue::InlineGrid
     );
     let clips = |o: OverflowValue| !matches!(o, OverflowValue::Visible | OverflowValue::Clip);
-    if let Some(NodeContext::FormControl { .. }) = tree.taffy.get_node_context(taffy_id) {
+    if let Some(NodeContext::FormControl(_)) = tree.taffy.get_node_context(taffy_id) {
         let height = tree.taffy.unrounded_layout(taffy_id).size.height;
         return crate::form_control::input_baseline(node, height);
     }
     // An inline alt placeholder (#2309) is an inline-block of its text, on
     // its last line's baseline, as Chrome's alt container is.
-    if let Some(NodeContext::Image {
-        natural: None,
-        alt: Some(alt),
-        ..
-    }) = tree.taffy.get_node_context(taffy_id)
+    if let Some(NodeContext::Image(image)) = tree.taffy.get_node_context(taffy_id)
+        && image.natural.is_none()
+        && let Some(alt) = &image.alt
         && alt.inline
     {
         let layout = tree.taffy.unrounded_layout(taffy_id);
@@ -1463,7 +1460,7 @@ fn taffy_baseline(
     let top = layout.padding.top + layout.border.top;
     let leaf = match taffy.get_node_context(taffy_id) {
         Some(NodeContext::InlineRoot(root)) => Some(*root),
-        Some(NodeContext::Text(text)) => Some(text.node_id),
+        Some(NodeContext::Text(text)) => Some(*text),
         _ => None,
     };
     if let Some(leaf) = leaf {
@@ -1547,9 +1544,8 @@ fn taffy_baseline(
             .style(taffy_id)
             .is_ok_and(|s| s.display == taffy::Display::Block);
     let is_table = |child: taffy::NodeId| {
-        tree.taffy_map
-            .get(&child)
-            .and_then(|&id| tree.nodes.get(id))
+        tree.dom_node_of(child)
+            .and_then(|id| tree.nodes.get(id))
             .is_some_and(|n| n.computed_style.table_part == crate::computed_style::TablePart::Table)
     };
     let at = |i: usize| -> Option<f32> {
@@ -1588,9 +1584,8 @@ fn taffy_baseline(
             })
         };
         let ordered = |child: taffy::NodeId| {
-            tree.taffy_map
-                .get(&child)
-                .and_then(|&id| tree.nodes.get(id))
+            tree.dom_node_of(child)
+                .and_then(|id| tree.nodes.get(id))
                 .is_some_and(|n| n.computed_style.order != 0)
         };
         let reversed = matches!(
@@ -1619,7 +1614,7 @@ fn taffy_baseline(
 /// line around `<ul style="display: inline-block"><li></li></ul>` stood 25px
 /// tall where Chrome's is 20.
 fn marker_line_baseline(tree: &crate::node::NodeTree, taffy_id: taffy::NodeId) -> Option<f32> {
-    let &dom = tree.taffy_map.get(&taffy_id)?;
+    let dom = tree.dom_node_of(taffy_id)?;
     let node = tree.nodes.get(dom)?;
     node.rare_layout().marker_line_floor?;
     let marker = node.children.iter().copied().find(|&c| {
@@ -1802,8 +1797,8 @@ pub(crate) fn shape_text_leaf(
     wrap_width: Option<f32>,
     percent_basis: f32,
 ) -> LeafShape {
-    let leaf = LeafText::of(&text.content, text.white_space);
-    let font_family = crate::fonts::parley_text_family(font_cx, &text.font_family, &leaf.text);
+    let leaf = LeafText::of(text.content, text.white_space);
+    let font_family = crate::fonts::parley_text_family(font_cx, text.font_family, &leaf.text);
     let mut builder = layout_cx.ranged_builder(font_cx, &leaf.text, 1.0, true);
     // The parent's direction (#2940): parley's default, `Auto`, gives each
     // paragraph its own.
@@ -1816,7 +1811,7 @@ pub(crate) fn shape_text_leaf(
             text.font_weight,
         )));
     }
-    if let Some(lh) = layout::css_line_height_to_parley(&text.line_height_css) {
+    if let Some(lh) = text.line_height.to_parley() {
         builder.push_default(P::LineHeight(lh));
     }
     font_family.push_to(&mut builder);
@@ -6604,7 +6599,6 @@ impl RinchDocument {
 
             // Remove anonymous Taffy node (children are detached, not deleted)
             if let Some(anon_taffy) = self.tree.nodes[anon_id].taffy_id.take() {
-                self.tree.taffy_map.remove(&anon_taffy);
                 let _ = self.tree.taffy.remove(anon_taffy);
             }
 
@@ -6688,8 +6682,9 @@ impl RinchDocument {
 
     /// Remove the previous pass's IFC measure leaves (#466).
     ///
-    /// A measure leaf is a Taffy-only node — no DOM identity, absent from
-    /// `taffy_map` — created by [`Self::setup_inline_formatting_contexts`] for
+    /// A measure leaf is a Taffy-only node — no DOM identity: its context
+    /// names its root, whose own Taffy node it is not
+    /// ([`crate::node::dom_node_of`]) — created by [`Self::setup_inline_formatting_contexts`] for
     /// an IFC root whose out-of-flow children stay attached. Like anonymous
     /// block boxes they are recreated from scratch each `ifc_dirty` pass, so
     /// this runs first and unconditionally. `taffy.remove` detaches the leaf
@@ -7198,9 +7193,12 @@ impl RinchDocument {
                         container.webkit_box_vertical,
                     );
                 }
-                let anon_taffy = self.tree.taffy.new_leaf(anon_style).unwrap();
+                let anon_taffy = self
+                    .tree
+                    .taffy
+                    .new_leaf_with_context(anon_style, NodeContext::Element(anon_id))
+                    .unwrap();
                 anon_node.taffy_id = Some(anon_taffy);
-                self.tree.taffy_map.insert(anon_taffy, anon_id);
 
                 match kept {
                     Some(_) => {
@@ -8302,9 +8300,8 @@ impl RinchDocument {
                 let (floats, absolute): (Vec<_>, Vec<_>) =
                     out_of_flow_children.iter().partition(|&&t| {
                         self.tree
-                            .taffy_map
-                            .get(&t)
-                            .and_then(|&id| self.tree.nodes.get_live(id))
+                            .dom_node_of(t)
+                            .and_then(|id| self.tree.nodes.get_live(id))
                             .is_some_and(|n| n.computed_style.float.is_floated())
                     });
                 let leaf_index = floats.len();
@@ -8333,7 +8330,7 @@ impl RinchDocument {
                 if let Some(ctx) = self.tree.taffy.get_node_context_mut(root_taffy)
                     && matches!(ctx, NodeContext::InlineRoot(_))
                 {
-                    *ctx = NodeContext::Element;
+                    *ctx = NodeContext::Element(root_id);
                 }
             } else if crate::replaced::ignores_inner_display(&self.tree.nodes[root_id]) {
                 // A hollow control (#1159): its children are its value, not
@@ -8355,37 +8352,10 @@ impl RinchDocument {
                             &self.tree.perf,
                         )
                     });
-                let have = self.tree.taffy.get_node_context(root_taffy);
-                let same = match (&want, have) {
-                    (
-                        Some(NodeContext::FormControl {
-                            content_width: aw,
-                            content_height: ah,
-                        }),
-                        Some(NodeContext::FormControl {
-                            content_width: bw,
-                            content_height: bh,
-                        }),
-                    ) => aw == bw && ah == bh,
-                    (
-                        Some(NodeContext::Replaced {
-                            width: aw,
-                            height: ah,
-                            ratio: ar,
-                            aspect: aa,
-                        }),
-                        Some(NodeContext::Replaced {
-                            width: bw,
-                            height: bh,
-                            ratio: br,
-                            aspect: ba,
-                        }),
-                    ) => aw == bw && ah == bh && ar == br && aa == ba,
-                    (None, None) => true,
-                    _ => false,
-                };
-                if !same {
-                    let _ = self.tree.taffy.set_node_context(root_taffy, want);
+                // Neither: the plain element's context.
+                let want = want.unwrap_or(NodeContext::Element(root_id));
+                if self.tree.taffy.get_node_context(root_taffy) != Some(&want) {
+                    let _ = self.tree.taffy.set_node_context(root_taffy, Some(want));
                 }
             } else {
                 // Today's path: the root's own (now childless) Taffy node
@@ -8455,14 +8425,17 @@ impl RinchDocument {
                 continue;
             }
             if self.tree.taffy.children(taffy_id).map_or(0, |c| c.len()) == 0 {
-                let _ = self.tree.taffy.set_node_context(taffy_id, None);
+                let _ = self
+                    .tree
+                    .taffy
+                    .set_node_context(taffy_id, Some(NodeContext::Element(id)));
                 continue;
             }
             if let Some(ctx) = self.tree.taffy.get_node_context_mut(taffy_id) {
                 // In-place write, not `set_node_context`, which would
                 // `mark_dirty` the node and invalidate Taffy's layout cache —
                 // the sweep must be observationally neutral here.
-                *ctx = NodeContext::Element;
+                *ctx = NodeContext::Element(id);
             }
         }
 
@@ -9144,7 +9117,7 @@ impl RinchDocument {
         let mut claimed: Vec<_> = claims.into_iter().collect();
         claimed.sort_by_key(|(c, _)| usize::from(*c));
         for (child, holders) in claimed {
-            let dom = |t: &taffy::NodeId| self.tree.taffy_map.get(t).copied();
+            let dom = |t: &taffy::NodeId| self.tree.dom_node_of(*t);
             if holders.len() > 1 {
                 out.push(format!(
                     "A double-claim: taffy {} (dom={:?}) is in the child list of {:?}",
@@ -10403,7 +10376,7 @@ impl RinchDocument {
                 // being sized to fit them (`AtomicContributions::fits_compressible`).
                 let sizing_to_fit = crate::replaced::sizing_to_fit(&inputs, style);
                 let compressed = match context {
-                    Some(NodeContext::Replaced { .. } | NodeContext::Image { .. }) => {
+                    Some(NodeContext::Replaced(_) | NodeContext::Image(_)) => {
                         crate::replaced::min_content_style(&inputs, style)
                     }
                     _ => None,
@@ -10591,7 +10564,11 @@ impl RinchDocument {
                                 ));
                                 taffy::Size { width, height }
                             }
-                            Some(NodeContext::Text(text)) => {
+                            Some(NodeContext::Text(text_id)) => {
+                                let Some(text) = crate::node::TextMeasure::of(nodes, *text_id)
+                                else {
+                                    return taffy::Size::ZERO;
+                                };
                                 if text.content.is_empty() {
                                     return taffy::Size::ZERO;
                                 }
@@ -10605,7 +10582,7 @@ impl RinchDocument {
                                 let leaf = shape_text_leaf(
                                     font_cx,
                                     layout_cx,
-                                    text,
+                                    &text,
                                     wrap_width,
                                     known_dims.width.unwrap_or(0.0),
                                 );
@@ -10632,38 +10609,25 @@ impl RinchDocument {
                                 leaf_layouts.insert((text.node_id, wrap_bits), layout);
                                 size
                             }
-                            Some(NodeContext::Image {
-                                natural,
-                                aspect,
-                                alt,
-                                ..
-                            }) => crate::replaced::measure_image(
-                                *natural,
-                                *aspect,
-                                alt.as_ref(),
+                            Some(NodeContext::Image(image)) => crate::replaced::measure_image(
+                                image.natural,
+                                image.aspect,
+                                image.alt.as_ref(),
                                 known_dims,
                                 style,
                                 inputs.parent_size,
                                 inputs.sizing_mode == taffy::SizingMode::InherentSize,
                                 inputs.available_space,
                             ),
-                            Some(NodeContext::FormControl {
-                                content_width,
-                                content_height,
-                            }) => crate::form_control::measure(
-                                *content_width,
-                                *content_height,
+                            Some(NodeContext::FormControl(m)) => crate::form_control::measure(
+                                m.content_width,
+                                m.content_height,
                                 known_dims,
                             ),
-                            Some(NodeContext::Replaced {
-                                width,
-                                height,
-                                ratio,
-                                aspect,
-                            }) => crate::replaced::contribution(
+                            Some(NodeContext::Replaced(m)) => crate::replaced::contribution(
                                 crate::replaced::measure(
-                                    (*width, *height),
-                                    aspect.used_ratio(*ratio),
+                                    (m.width, m.height),
+                                    m.aspect.used_ratio(m.ratio),
                                     known_dims,
                                     style,
                                     inputs.parent_size,
@@ -10785,7 +10749,7 @@ impl RinchDocument {
             if available_width.is_none()
                 && !(self.tree.atomic.keyword_inline_cb_width.is_empty()
                     && self.tree.atomic.percent_inline_cb_width.is_empty())
-                && let Some(&nid) = self.tree.taffy_map.get(&taffy_id)
+                && let Some(nid) = self.tree.dom_node_of(taffy_id)
             {
                 self.tree.atomic.keyword_inline_cb_width.remove(&nid);
                 // Nor a percentage box's (#2136).
@@ -10807,7 +10771,7 @@ impl RinchDocument {
                 continue;
             };
             if available_width.is_none()
-                && let Some(&nid) = self.tree.taffy_map.get(&taffy_id)
+                && let Some(nid) = self.tree.dom_node_of(taffy_id)
             {
                 if original.size.width.is_auto() && self.subtree_uses_percentage(taffy_id) {
                     self.tree.atomic.auto_inline_percent_content.insert(nid);
@@ -10825,7 +10789,7 @@ impl RinchDocument {
             // block's width, or in a pinned pass the box's own), the basis
             // is the containing block's, from the IFC the box is laid out in.
             if available_width.is_some()
-                && let Some(&nid) = self.tree.taffy_map.get(&taffy_id)
+                && let Some(nid) = self.tree.dom_node_of(taffy_id)
                 && self.tree.contains(nid)
                 && Self::pins_containing_block_sizes(&self.tree.nodes[nid].computed_style)
                 && let Some(root_id) = self.tree.nodes[nid].ifc_root
@@ -10941,7 +10905,7 @@ impl RinchDocument {
             // first keeps the order obvious.
             if let Ok(taffy_layout) = self.tree.taffy.layout(taffy_id) {
                 let layout_size = taffy_layout.size;
-                let node_id = self.tree.taffy_map.get(&taffy_id).copied();
+                let node_id = self.tree.dom_node_of(taffy_id);
                 let baseline = node_id.and_then(|nid| atomic_inline_baseline(&self.tree, nid));
                 if let Some(nid) = node_id
                     && let Some(node) = self.tree.nodes.get_mut(nid)
@@ -11060,16 +11024,10 @@ impl RinchDocument {
         // meet a box inside it whose min-content size is not known yet; those
         // are measured and the compute run again.
         let this_max = std::cell::Cell::new(f32::INFINITY);
-        // Checked (#723): `taffy_map` keeps an element's entry after the node
-        // is freed (`remove_subtree` leaves it and the Taffy node), so the id
-        // it hands back may name a slot's next occupant. The indexing below
-        // relies on this filter.
-        let node_id = self
-            .tree
-            .taffy_map
-            .get(&taffy_id)
-            .copied()
-            .filter(|&n| self.tree.contains(n));
+        // Checked (#723): `dom_node_of` answers only a live node whose own
+        // Taffy node this is, never a freed slot's next occupant. The
+        // indexing below relies on it.
+        let node_id = self.tree.dom_node_of(taffy_id);
         let fit_content = |this: &mut Self, stretch: f32| -> f32 {
             // From before the max-content compute: a flex item inside the
             // box is asked for its min-content size by that compute too, and
@@ -11145,9 +11103,8 @@ impl RinchDocument {
                 let max = this_max.get();
                 let percent_content = self
                     .tree
-                    .taffy_map
-                    .get(&taffy_id)
-                    .is_some_and(|n| self.tree.atomic.auto_inline_percent_content.contains(n));
+                    .dom_node_of(taffy_id)
+                    .is_some_and(|n| self.tree.atomic.auto_inline_percent_content.contains(&n));
                 // Its own percentage `min-`/`max-width` needs the basis too.
                 let own_percent = [declared.min_size.width, declared.max_size.width]
                     .iter()
@@ -11276,12 +11233,7 @@ impl RinchDocument {
         basis: OwnPercentageBasis,
     ) -> Option<OwnPercentageWidths> {
         use crate::computed_style::DimensionValue as D;
-        let nid = self
-            .tree
-            .taffy_map
-            .get(&taffy_id)
-            .copied()
-            .filter(|&n| self.tree.contains(n))?;
+        let nid = self.tree.dom_node_of(taffy_id)?;
         let style = &self.tree.nodes[nid].computed_style;
         if !Self::has_percentage_inline_size(style) {
             return None;

@@ -3,7 +3,7 @@
 
 use rinch_core::dom::NodeId;
 
-use crate::node::{DisplayMode, Node, NodeContext};
+use crate::node::{DisplayMode, ImageMeasure, Node, NodeContext};
 
 use super::RinchDocument;
 
@@ -61,21 +61,18 @@ impl RinchDocument {
                 .unwrap()
         } else if tag == "img" {
             // Image elements use NodeContext::Image for intrinsic sizing
-            let context = NodeContext::Image {
-                src: String::new(),
-                natural: None,
-                aspect: Default::default(),
-                alt: None,
-            };
+            let context = NodeContext::Image(Box::new(ImageMeasure::new(id)));
             self.tree
                 .taffy
                 .new_leaf_with_context(default_style, context)
                 .unwrap()
         } else {
-            self.tree.taffy.new_leaf(default_style).unwrap()
+            self.tree
+                .taffy
+                .new_leaf_with_context(default_style, NodeContext::Element(id))
+                .unwrap()
         };
         node.taffy_id = Some(taffy_id);
-        self.tree.taffy_map.insert(taffy_id, id);
         self.tree.nodes.insert(node);
 
         // Hidden elements should not participate in layout

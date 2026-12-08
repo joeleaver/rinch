@@ -2,8 +2,8 @@
 //!
 //! Taffy never lays out a text node that an IFC holds: the IFC root shapes it
 //! with Parley and Taffy measures the root. Each such node used to keep a
-//! detached Taffy leaf anyway (a slot in Taffy's slotmap, its `NodeContext`
-//! and a copy of the text in its `TextMeasure`), about half of every
+//! detached Taffy leaf anyway (a slot in Taffy's slotmap and its
+//! `NodeContext`, which then also held a copy of the text), about half of every
 //! text-heavy document's Taffy nodes. Only a text node Taffy itself places —
 //! a flex or grid item's own text — has one now (`text_leaf.rs`).
 //!

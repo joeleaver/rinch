@@ -473,10 +473,10 @@ const DISPLAYS: [&str; 4] = ["inline-block", "inline-flex", "inline-grid", "bloc
 /// which is what says the mutant is attributable to the atomic-inline path and
 /// not to #678's arm).
 ///
-/// The `inline-flex` and `inline-grid` arms additionally kill the mutant that
-/// drops the `dirty_text_contexts` marking: those two measure their interior
-/// text through a cached `NodeContext::Text`, so a re-measure against a stale
-/// context re-runs and re-answers `172 x 20`.
+/// The `inline-flex` and `inline-grid` arms measure their interior text as a
+/// Taffy leaf (`NodeContext::Text`), so they additionally pin that the leaf is
+/// marked dirty: Taffy serves a cached leaf measure back otherwise, and a
+/// re-measure re-answers `172 x 20`.
 #[test]
 fn an_atomic_inline_is_remeasured_when_its_font_size_changes() {
     for display in DISPLAYS {
@@ -541,15 +541,16 @@ fn an_atomic_inline_is_remeasured_when_its_text_changes() {
 }
 
 /// Text that is a **flex item** — not inside an inline formatting context —
-/// is measured through the cached `NodeContext::Text`, and a recascade is not a
+/// is measured as a Taffy leaf (`NodeContext::Text`), and a recascade is not a
 /// DOM mutation, so nothing refreshed it.
 ///
 /// This is the third face, and #678's repair is what exposed it: before that,
-/// no compute ran at all on a typography-only restyle, so the stale context
-/// never got the chance to answer. Kills the mutant that drops the
-/// `dirty_text_contexts` insert, and separately the one that drops the
-/// `taffy.mark_dirty` beside it (Taffy caches a leaf measure per available
-/// space and serves the stale one back).
+/// no compute ran at all on a typography-only restyle, so the stale measure
+/// never got the chance to answer. The leaf used to carry a copy of the text
+/// style that a sync pass refreshed; it now names only its node and the measure
+/// reads the computed style live, so what this pins is the `taffy.mark_dirty`
+/// on a restyle (Taffy caches a leaf measure per available space and serves the
+/// stale one back).
 #[test]
 fn text_that_is_a_flex_item_is_remeasured_in_its_new_font() {
     const CSS: &str = "
@@ -594,12 +595,12 @@ fn text_that_is_a_flex_item_is_remeasured_in_its_new_font() {
 
 /// A `transition: font-size` on a **flex row** re-measures the text inside it.
 ///
-/// One of the two witnesses for the `dirty_text_contexts` half of
-/// `invalidate_text_measure_for_node`, and a **tick** is the shape that needs
-/// it. A class swap reaches a text node's measure context by a second route —
-/// `invalidate_descendant_styles` puts every descendant into `dirty_nodes`,
-/// which the incremental sync also reads — so the fixtures above survive
-/// deleting the insert. A transition writes `computed_style` without going
+/// One of the two witnesses for the text-leaf half of
+/// `invalidate_text_measure_for_node` (marking each child text leaf dirty), and
+/// a **tick** is the shape that needs it. A class swap reaches a text node's
+/// measure by a second route — `invalidate_descendant_styles` puts every
+/// descendant into `dirty_nodes` — so the fixtures above survive deleting the
+/// marking. A transition writes `computed_style` without going
 /// through any of that: it marks only the transitioning element, and an element
 /// is not a text node. The animation twin below kills the same mutant for the
 /// same reason; those two are the pair, and nothing else in the crate is.
