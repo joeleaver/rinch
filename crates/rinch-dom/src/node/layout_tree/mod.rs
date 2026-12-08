@@ -16,10 +16,18 @@
 //! code can change one and forget the other. The shape reads (`parent`,
 //! `children`, `child_count`, `child_at_index`) and the context reads are
 //! answered from rinch's side table; the same names on Taffy are shadowed.
-//! Each Taffy node's context is its [`LayoutBoxId`] (eight bytes, where the
-//! [`NodeContext`] it carried was sixteen), so a Taffy id leads back to its
-//! box, and the measure functions get the box's [`NodeContext`] from the
-//! side table.
+//! A Taffy id leads back to its box through a dense index on rinch's side
+//! (`LayoutBoxes::box_of_taffy`), and Taffy's nodes carry no context: the
+//! measure functions get the box's [`NodeContext`] from the side table.
+//!
+//! **Layout runs over rinch's side.** Since stage 3, Taffy's algorithms lay
+//! the tree out through [`view::LayoutView`], over the boxes' child lists,
+//! with each box's cache and unrounded layout in its entry
+//! ([`results::BoxLayoutState`]); `TaffyTree` still holds the styles (and,
+//! unused, its own layout slots) until stage 4 removes it. The layout reads
+//! (`layout`, `unrounded_layout`, `dirty`) are shadowed like the shape
+//! reads, so every reader reads rinch's state, and every edit that dirties
+//! a Taffy node dirties its box the same way.
 //!
 //! `RinchDocument::layout_tree_violations` checks after every layout under
 //! `RINCH_TREE_CHECK` that the two trees agree edge for edge, that every
@@ -30,7 +38,9 @@ mod box_id;
 mod boxes;
 mod check;
 mod overrides;
+mod results;
 mod styles;
+mod view;
 
 pub use box_id::{LayoutBoxId, LayoutBoxKind};
 pub(crate) use boxes::LayoutBox;
@@ -42,8 +52,9 @@ use super::NodeContext;
 /// Taffy's tree, and rinch's layout tree beside it (see the module docs).
 #[derive(Debug)]
 pub struct LayoutTree {
-    /// The Taffy tree. Each node's context is the box it lays out.
-    taffy: taffy::TaffyTree<LayoutBoxId>,
+    /// The Taffy tree. Its nodes carry no context: the box a node lays out
+    /// is found through [`LayoutBoxes::box_of_taffy`].
+    taffy: taffy::TaffyTree,
     /// The layout tree's boxes.
     boxes: LayoutBoxes,
     /// What each box's stored Taffy style holds beyond its base (see
@@ -55,7 +66,7 @@ pub struct LayoutTree {
 /// Taffy, to read. There is deliberately no `DerefMut`: an edit goes
 /// through [`LayoutTree`]'s own methods.
 impl std::ops::Deref for LayoutTree {
-    type Target = taffy::TaffyTree<LayoutBoxId>;
+    type Target = taffy::TaffyTree;
 
     #[inline]
     fn deref(&self) -> &Self::Target {
@@ -87,7 +98,7 @@ impl LayoutTree {
     }
 
     /// Taffy's tree itself, for the check that compares it with rinch's.
-    pub fn raw(&self) -> &taffy::TaffyTree<LayoutBoxId> {
+    pub fn raw(&self) -> &taffy::TaffyTree {
         &self.taffy
     }
 
@@ -112,10 +123,7 @@ impl LayoutTree {
     /// The box Taffy node `node` lays out; `None` for a removed node.
     #[inline]
     pub fn box_of(&self, node: taffy::NodeId) -> Option<LayoutBoxId> {
-        let id = *self.taffy.get_node_context(node)?;
-        // `TaffyTree::remove` leaves the removed node's context in Taffy's
-        // map, so the box must still be laid out by `node`.
-        (self.boxes.get(id)?.taffy == node).then_some(id)
+        self.boxes.box_of_taffy(node)
     }
 
     #[inline]
@@ -235,6 +243,7 @@ impl LayoutTree {
         let id = self.expect_box(node);
         self.taffy.mark_dirty(node)?;
         self.boxes.set_context(id, context);
+        self.boxes.mark_dirty(id);
         Ok(())
     }
 
@@ -254,7 +263,7 @@ impl LayoutTree {
             !self.overrides.contains_key(&id),
             "{id:?} is built again with the overrides of a box never removed"
         );
-        let node = self.taffy.new_leaf_with_context(style, id)?;
+        let node = self.taffy.new_leaf(style)?;
         self.boxes.insert(id, node, context);
         Ok(node)
     }
@@ -323,17 +332,59 @@ impl LayoutTree {
         Ok(removed)
     }
 
-    // ---- Taffy's other writes, passed through ---------------------------
+    // ---- Dirtying and laying out -----------------------------------------
 
-    /// `TaffyTree::mark_dirty`.
+    /// Mark the box `node` lays out, and its ancestors, as needing layout
+    /// (`TaffyTree::mark_dirty`, made on both trees).
     #[inline]
+    #[track_caller]
     pub fn mark_dirty(&mut self, node: taffy::NodeId) -> taffy::TaffyResult<()> {
-        self.taffy.mark_dirty(node)
+        let id = self.expect_box(node);
+        self.taffy.mark_dirty(node)?;
+        self.boxes.mark_dirty(id);
+        Ok(())
     }
 
-    /// `TaffyTree::compute_layout_with_block_measure`, with each measured
-    /// box's context read from rinch's side table.
+    /// Lay out the subtree under `root` (`TaffyTree::
+    /// compute_layout_with_block_measure`, run over rinch's own boxes by
+    /// `view::LayoutView`): each childless box is measured with
+    /// `measure`, handed its `TaffyTree` node and its context, and
+    /// `places_floats` says which leaves place the floats right before
+    /// them. Each box's parent rounding origin is recorded after, so its
+    /// rounded layout reads as `round_layout` would have left it.
     pub fn compute_layout_with_block_measure<M, P>(
+        &mut self,
+        root: taffy::NodeId,
+        available_space: taffy::Size<taffy::AvailableSpace>,
+        measure: M,
+        places_floats: P,
+    ) -> taffy::TaffyResult<()>
+    where
+        M: FnMut(
+            taffy::LayoutInput,
+            taffy::NodeId,
+            Option<&NodeContext>,
+            &taffy::Style,
+            Option<&mut taffy::BlockContext<'_>>,
+        ) -> taffy::LayoutOutput,
+        P: Fn(taffy::NodeId, Option<&NodeContext>) -> bool,
+    {
+        let root_box = self.expect_box(root);
+        let mut view = view::LayoutView {
+            taffy: &self.taffy,
+            boxes: &mut self.boxes,
+            measure,
+            places_floats,
+        };
+        taffy::compute_root_layout(&mut view, root_box.view_node(), available_space);
+        self.boxes.record_rounding_origins(root_box);
+        Ok(())
+    }
+
+    /// The same compute run by `TaffyTree` over its own storage, as rinch
+    /// laid out before stage 3: for the tests that check the two agree.
+    #[cfg(test)]
+    pub(crate) fn compute_layout_with_taffy_tree<M, P>(
         &mut self,
         root: taffy::NodeId,
         available_space: taffy::Size<taffy::AvailableSpace>,
@@ -351,16 +402,14 @@ impl LayoutTree {
         P: Fn(taffy::NodeId, Option<&NodeContext>) -> bool,
     {
         let boxes = &self.boxes;
+        let context = |node| boxes.box_of_taffy(node).and_then(|id| boxes.context(id));
         self.taffy.compute_layout_with_block_measure(
             root,
             available_space,
-            |inputs, node, id: Option<&mut LayoutBoxId>, style, block_ctx| {
-                let context = id.and_then(|id| boxes.context(*id));
-                measure(inputs, node, context, style, block_ctx)
+            |inputs, node, _: Option<&mut ()>, style, block_ctx| {
+                measure(inputs, node, context(node), style, block_ctx)
             },
-            |node, id: Option<&LayoutBoxId>| {
-                places_floats(node, id.and_then(|id| boxes.context(*id)))
-            },
+            |node, _: Option<&()>| places_floats(node, context(node)),
         )
     }
 }
@@ -369,3 +418,5 @@ impl LayoutTree {
 mod style_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;

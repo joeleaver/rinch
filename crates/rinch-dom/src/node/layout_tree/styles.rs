@@ -17,6 +17,17 @@ fn note_or_complain(fields: &mut FieldOverrides, from: &taffy::Style, to: &taffy
 }
 
 impl LayoutTree {
+    /// Store `style` for `node` and mark its box dirty, on both trees
+    /// (`TaffyTree::set_style` marks the node dirty, whatever the style).
+    #[inline]
+    #[track_caller]
+    fn write_style(&mut self, node: taffy::NodeId, style: taffy::Style) -> taffy::TaffyResult<()> {
+        let id = self.expect_box(node);
+        self.taffy.set_style(node, style)?;
+        self.boxes.mark_dirty(id);
+        Ok(())
+    }
+
     /// The overrides box `node` holds, if it holds any.
     pub fn style_overrides(&self, node: taffy::NodeId) -> Option<&StyleOverrides> {
         let id = self.box_of(node)?;
@@ -34,7 +45,7 @@ impl LayoutTree {
     ) -> taffy::TaffyResult<()> {
         let id = self.expect_box(node);
         self.overrides.remove(&id);
-        self.taffy.set_style(node, base)
+        self.write_style(node, base)
     }
 
     /// Write `style`, which is `base` with some fields rewritten by `source`
@@ -62,7 +73,7 @@ impl LayoutTree {
                 }),
             );
         }
-        self.taffy.set_style(node, style)
+        self.write_style(node, style)
     }
 
     /// Keep `node`'s stored style, re-recording its overrides against a new
@@ -109,7 +120,7 @@ impl LayoutTree {
         base: &taffy::Style,
         style: taffy::Style,
     ) -> taffy::TaffyResult<()> {
-        self.taffy.set_style(node, style)?;
+        self.write_style(node, style)?;
         self.rebase_overrides(node, base, None)
     }
 
@@ -132,7 +143,7 @@ impl LayoutTree {
         let entry = self.overrides.entry(id).or_default();
         note_or_complain(&mut entry.fields, stored, &style);
         entry.sources |= source as u8;
-        self.taffy.set_style(node, style)?;
+        self.write_style(node, style)?;
         Ok(true)
     }
 
@@ -148,7 +159,7 @@ impl LayoutTree {
         node: taffy::NodeId,
         style: taffy::Style,
     ) -> taffy::TaffyResult<()> {
-        self.taffy.set_style(node, style)
+        self.write_style(node, style)
     }
 
     /// Put back the style an atomic inline held before
@@ -159,6 +170,6 @@ impl LayoutTree {
         node: taffy::NodeId,
         style: taffy::Style,
     ) -> taffy::TaffyResult<()> {
-        self.taffy.set_style(node, style)
+        self.write_style(node, style)
     }
 }

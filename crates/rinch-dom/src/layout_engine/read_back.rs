@@ -54,10 +54,10 @@ impl RinchDocument {
         {
             return 0.0;
         }
-        let (Some(t), Some(pt)) = (node.taffy_id, parent.taffy_id) else {
-            return 0.0;
-        };
-        let (Ok(own), Ok(outer)) = (self.tree.taffy.layout(t), self.tree.taffy.layout(pt)) else {
+        let (Some(own), Some(outer)) = (
+            self.tree.taffy.node_layout(node),
+            self.tree.taffy.node_layout(parent),
+        ) else {
             return 0.0;
         };
         let avail = outer.size.width
@@ -144,10 +144,12 @@ impl RinchDocument {
     /// Its run's members are reached by the ordinary walk, through their real
     /// parent, so this deliberately does **not** recurse.
     pub(super) fn read_layout_results_for_box(&mut self, anon_id: RawNodeId) {
-        let Some(taffy_id) = self.tree.nodes.get_live(anon_id).and_then(|n| n.taffy_id) else {
-            return;
-        };
-        let Ok(taffy_layout) = self.tree.taffy.layout(taffy_id) else {
+        let Some(taffy_layout) = self
+            .tree
+            .nodes
+            .get_live(anon_id)
+            .and_then(|n| self.tree.taffy.node_layout(n))
+        else {
             return;
         };
         let new_layout = LayoutResult {
@@ -358,7 +360,7 @@ impl RinchDocument {
         // never-computed leaf answered, adjusted below like any other box (a
         // root's direct text spans the root's lines).
         let taffy_layout = match self.tree.nodes[node_id].taffy_id {
-            Some(taffy_id) => self.tree.taffy.layout(taffy_id).ok(),
+            Some(_) => self.tree.taffy.node_layout(&self.tree.nodes[node_id]),
             None if self.tree.nodes[node_id].is_text() => Some(taffy::Layout::new()),
             None => None,
         };

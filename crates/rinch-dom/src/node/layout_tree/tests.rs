@@ -280,10 +280,7 @@ fn a_taffy_node_naming_another_box_is_named() {
     let mut tree = NodeTree::new();
     let body_taffy = tree.nodes[tree.body_id].taffy_id.unwrap();
     let html = LayoutBoxId::node(tree.html_id);
-    tree.taffy
-        .taffy
-        .set_node_context(body_taffy, Some(html))
-        .unwrap();
+    tree.taffy.boxes.lead_back_to(body_taffy, html);
     assert_eq!(lines_starting(&tree, "L context"), 1);
 }
 
@@ -339,9 +336,27 @@ fn a_measure_leaf_the_ifc_state_does_not_list_is_named() {
 }
 
 /// Every node slot pays one entry, a box or not (`docs/internals/memory.md`,
-/// "The layout tree beside Taffy"): a field that grows it is paid by every
-/// DOM node.
+/// "The layout tree beside Taffy"): since stage 3 the slot holds its box
+/// boxed, so a slot with no box (a text node inside an IFC, a freed slot)
+/// pays a pointer.
 #[test]
-fn a_slot_entry_is_64_bytes() {
-    assert_eq!(std::mem::size_of::<Option<super::LayoutBox>>(), 64);
+fn a_slot_entry_is_8_bytes() {
+    assert_eq!(std::mem::size_of::<Option<Box<super::LayoutBox>>>(), 8);
+}
+
+/// What a box pays, in its own allocation: its links and context (64
+/// bytes; 56 once stage 4 removes the `taffy` field) and its layout state
+/// (216, below). A field that grows it is paid by every box.
+#[test]
+fn a_box_is_280_bytes() {
+    assert_eq!(std::mem::size_of::<super::LayoutBox>(), 280);
+}
+
+/// Every box (not every slot) pays one layout state: Taffy's `Cache`, the
+/// unrounded `Layout` and the parent's rounding origin, the per-box bytes
+/// `docs/design/taffy-own-storage.md` counts as staying after the port
+/// (212, padded to 216 by the cache's alignment).
+#[test]
+fn a_layout_state_is_216_bytes() {
+    assert_eq!(std::mem::size_of::<super::results::BoxLayoutState>(), 216);
 }

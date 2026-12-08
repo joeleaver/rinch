@@ -89,7 +89,7 @@ pub enum SubtreeReach {
 /// `node`'s unrounded Taffy rect `[x, y, width, height]`, in its Taffy
 /// parent's frame — what a scroller's range is measured from (#2116).
 pub(crate) fn unrounded_rect(taffy: &crate::node::LayoutTree, node: &Node) -> Option<[f32; 4]> {
-    let u = taffy.unrounded_layout(node.taffy_id?);
+    let u = taffy.node_unrounded_layout(node)?;
     Some([u.location.x, u.location.y, u.size.width, u.size.height])
 }
 

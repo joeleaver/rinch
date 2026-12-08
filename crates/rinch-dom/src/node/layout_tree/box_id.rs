@@ -78,6 +78,20 @@ impl LayoutBoxId {
         self.0 & !MEASURE_LEAF_BIT
     }
 
+    /// The [`taffy::NodeId`] that names this box to Taffy's algorithms when
+    /// rinch's own view lays the tree out ([`super::view`]): its bits. Not
+    /// the id of the box's node in `TaffyTree`.
+    #[inline]
+    pub(crate) fn view_node(self) -> taffy::NodeId {
+        taffy::NodeId::from(self.0)
+    }
+
+    /// The box a [`Self::view_node`] names.
+    #[inline]
+    pub(crate) fn of_view_node(node: taffy::NodeId) -> Self {
+        Self(u64::from(node))
+    }
+
     /// `None` for [`Self::NONE`].
     #[inline]
     pub(crate) fn some(self) -> Option<Self> {
