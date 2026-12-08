@@ -285,7 +285,7 @@ fn the_view_lays_random_trees_out_as_taffy_tree_did() {
             let at = format!("seed {seed} round {round}");
             for _ in 0..1 + next(3) {
                 let i = 1 + next(N - 1);
-                match next(8) {
+                match next(10) {
                     0 => tree
                         .set_base_style(ids[i], random_style(&mut next))
                         .unwrap(),
@@ -332,6 +332,29 @@ fn the_view_lays_random_trees_out_as_taffy_tree_did() {
                         let p = next(i);
                         parent[i] = p;
                         tree.add_child(ids[p], ids[i]).unwrap();
+                    }
+                    7 => {
+                        // An override after the cascade, as the out-of-flow
+                        // sizing and `calc()` passes write: some of the
+                        // fields they may rewrite, taken from a random style.
+                        let from = random_style(&mut next);
+                        let mut style = tree.style(ids[i]).unwrap().clone();
+                        style.size = from.size;
+                        style.inset = from.inset;
+                        style.margin = from.margin;
+                        style.padding = from.padding;
+                        style.display = from.display;
+                        tree.override_style(ids[i], super::OverrideSource::Calc, style)
+                            .unwrap();
+                    }
+                    8 => {
+                        // A measure's pin and its restore: the style ends
+                        // where it began, the box and its ancestors dirty.
+                        let held = tree.style(ids[i]).unwrap().clone();
+                        tree.set_pinned_style(ids[i], random_style(&mut next))
+                            .unwrap();
+                        assert_same_dirt(&tree, &ids, &at);
+                        tree.restore_pinned_style(ids[i], held).unwrap();
                     }
                     _ => {
                         // An edit that changes nothing for layout.

@@ -16,7 +16,12 @@
 //!   over many boxes (every row of a list has the same row, label and icon
 //!   styles), so the tree keeps a [`StyleTable`] of the styles its boxes
 //!   hold, each once behind an `Rc`, and a box given a style equal to one
-//!   already there takes another reference to it.
+//!   already there takes another reference to it. Equal is `Style`'s `==`,
+//!   so a plain `f32` field (`flex_grow`, `aspect_ratio`, …) holding `-0.0`
+//!   matches one holding `0.0`, and the box may read the other's sign of
+//!   zero. The fork's `TaffyTree` shared styles by the same `==` since 5b,
+//!   so this keeps the behavior layout had. (Lengths are compared by their
+//!   bits, so a `-0.0` length keeps its own entry.)
 //!
 //! The table holds a reference to every style a box holds and nothing else:
 //! a style leaves the table when its last box lets go of it (the box is

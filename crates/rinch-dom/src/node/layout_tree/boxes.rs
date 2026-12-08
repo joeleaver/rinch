@@ -155,8 +155,6 @@ impl LayoutBoxes {
         self.walk = walk;
     }
 
-    /// Make Taffy node `node` lead back to box `id`, whatever lays it out:
-    /// for the test that the check names a wrong way back.
     /// `TaffyTree::mark_dirty`: clear box `id`'s cache and, if it held
     /// anything, its layout parent's, and so on up. A box whose cache was
     /// already empty stops the walk, as its ancestors were cleared with it.

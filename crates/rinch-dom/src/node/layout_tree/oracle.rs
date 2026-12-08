@@ -181,6 +181,46 @@ impl Mirrored {
         self.tree.set_base_style(node, style)
     }
 
+    /// [`LayoutTree::override_style`] on both: `TaffyTree` is written only
+    /// when ours wrote, as an override equal to the stored style writes
+    /// nothing and marks nothing dirty.
+    pub(crate) fn override_style(
+        &mut self,
+        node: NodeId,
+        source: super::OverrideSource,
+        style: taffy::Style,
+    ) -> LayoutResult<bool> {
+        let wrote = self.tree.override_style(node, source, style.clone())?;
+        if wrote {
+            self.taffy.set_style(self.theirs(node), style).unwrap();
+        }
+        Ok(wrote)
+    }
+
+    /// [`LayoutTree::set_pinned_style`] on both.
+    pub(crate) fn set_pinned_style(
+        &mut self,
+        node: NodeId,
+        style: taffy::Style,
+    ) -> LayoutResult<()> {
+        self.taffy
+            .set_style(self.theirs(node), style.clone())
+            .unwrap();
+        self.tree.set_pinned_style(node, style)
+    }
+
+    /// [`LayoutTree::restore_pinned_style`] on both.
+    pub(crate) fn restore_pinned_style(
+        &mut self,
+        node: NodeId,
+        style: taffy::Style,
+    ) -> LayoutResult<()> {
+        self.taffy
+            .set_style(self.theirs(node), style.clone())
+            .unwrap();
+        self.tree.restore_pinned_style(node, style)
+    }
+
     /// [`LayoutTree::set_node_context`] on both.
     pub(crate) fn set_node_context(
         &mut self,
