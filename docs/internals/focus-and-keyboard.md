@@ -402,9 +402,8 @@ makes wins (with `focusVisible: false`: the focus the browser's own
 `mousedown` default would have moved draws no `:focus-visible` ring, and a
 script `focus()` can match `:focus-visible` in Chromium, so every pressed
 button showed the keyboard outline; a browser without the option ignores it);
-a press already prevented (`data-nofocus`) or with nothing
-focusable on its chain moves no focus (desktop releases for the latter). The
-selector is a superset (a `disabled` button, a `contenteditable="false"`
+a press already prevented (`data-nofocus`) or with nothing focusable on its
+chain moves no focus (desktop releases for the latter). The selector is a superset (a `disabled` button, a `contenteditable="false"`
 island match it and refuse `focus()`), so `focus_press_target` asks the
 browser and walks on to the next match, as Chrome focuses the `tabindex` row
 around a disabled button. A **touch/pen** press holds its focus move until the

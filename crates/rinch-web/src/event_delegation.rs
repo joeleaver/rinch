@@ -2411,7 +2411,7 @@ pub(crate) fn in_text_control(el: &web_sys::Element) -> bool {
 /// *effective* state, so a `contenteditable="false"` island opts out, which a
 /// `[contenteditable]` attribute selector would not — on the nearest HTML
 /// element, since an SVG element has none of its own.
-pub(super) fn in_content_editable(el: &web_sys::Element) -> bool {
+fn in_content_editable(el: &web_sys::Element) -> bool {
     let mut current = Some(el.clone());
     while let Some(e) = current {
         if let Some(html) = e.dyn_ref::<web_sys::HtmlElement>() {
