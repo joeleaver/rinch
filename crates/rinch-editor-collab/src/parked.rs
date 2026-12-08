@@ -33,6 +33,12 @@
 //! resumed session does not hold that delete (it is not lost to replicas that received
 //! it). That never reuses an id, so it cannot make replicas diverge; the delete reaches
 //! these bytes the way any delta does.
+//!
+//! "Updates still waiting" includes deletes: a delete aimed at an item the bytes do not
+//! hold yet, whoever wrote either, is pending too (yrs' `has_missing_updates` counts
+//! pending delete sets), so such bytes are refused although no id is at stake. That is
+//! stricter than it needs to be, and temporary: once the missing item arrives the bytes
+//! resume.
 
 use yrs::ClientID;
 
