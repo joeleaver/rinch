@@ -591,7 +591,7 @@ fn the_selection_highlight_starts_inside_the_padding() {
 /// Decoration §2 propagates it to every in-flow descendant, anonymous boxes
 /// included — and `build_inline_layout` seeds the IFC root's own text style
 /// (`root_text_style.has_underline`) straight from `root_computed.text_decoration`
-/// (`ifc.rs`). For an anonymous root that field *is* `root_computed`, so a
+/// (`ifc/`). For an anonymous root that field *is* `root_computed`, so a
 /// dropped copy makes every anonymous root's underline vanish, however the
 /// parent declares it.
 ///

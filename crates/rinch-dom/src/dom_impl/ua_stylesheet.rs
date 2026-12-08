@@ -505,7 +505,7 @@ impl RinchDocument {
             }
 
             /* Preserving whitespace is the entire point of `<pre>`, and rinch
-               honours `white-space: pre` in the IFC already (`ifc.rs` maps it
+               honours `white-space: pre` in the IFC already (`ifc/` maps it
                to parley's `WhiteSpaceCollapse::Preserve` and drops the wrap
                width) — the UA sheet simply never asked for it, so a bare
                `<pre>` collapsed its runs of spaces and its newlines onto one

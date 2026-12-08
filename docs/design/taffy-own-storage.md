@@ -36,7 +36,7 @@ still keeps a second tree for Taffy:
   **in the middle of a layout**, before `Node::layout` is filled:
   `calc_layout.rs:417` between its two passes, `out_of_flow/place.rs:275`,
   `out_of_flow/mod.rs:428`, `static_position.rs` (3), `table_layout/captions.rs` (3),
-  `list_marker.rs` (4), `webkit_box.rs:1501` and ~17 in `ifc.rs`; and after
+  `list_marker.rs` (4), `webkit_box.rs:1501` and ~17 in `ifc/`; and after
   layout `paint/scrollbar/{extents,measure}.rs`, `node/painted.rs`,
   `dom_impl/layout/offset.rs`.
 
@@ -115,12 +115,12 @@ From mapping rinch-dom (file:line under `crates/rinch-dom/src/`):
 1. **The layout tree is not the DOM tree**, and today its shape exists only as
    Taffy edges. Divergences: `display: contents` splicing
    (`layout_engine.rs:2400-2490`); anonymous block boxes in `run_boxes`
-   (`ifc.rs:7150-7215`); inline content of an IFC detached, with the IFC root
+   (`ifc/anon_box_create.rs:260-325`); inline content of an IFC detached, with the IFC root
    a leaf or a measure leaf at index 0 that has no rinch node
-   (`ifc.rs:8280-8330`, `node/payload.rs:153-178`); hoisted out-of-flow boxes
+   (`ifc/setup.rs:425-475`, `node/payload.rs:153-178`); hoisted out-of-flow boxes
    (`layout_engine.rs:3375-3420`); tables as grids with rows as `contents`;
    outside list markers; blank runs as `Display::None`; atomic inline roots laid
-   out as separate roots (`ifc.rs:10330`). `taffy.parent()` is used as the
+   out as separate roots (`ifc/atomic_root.rs:35`). `taffy.parent()` is used as the
    source of truth for some of these (#591).
 2. **The Taffy `Style` is scratch state.** Of ~29 non-test `set_style` sites,
    ~8 are the cascade and creation writers and ~21 rewrite the style after the
@@ -128,7 +128,9 @@ From mapping rinch-dom (file:line under `crates/rinch-dom/src/`):
    (`table_layout/{rebuild,borders,blank_runs}.rs`, 6), out-of-flow resolution
    (`out_of_flow/resolve.rs`, 2), floats (2), `display: contents`
    (`layout_engine.rs:2522`), the atomic-inline width pin and unpin
-   (`ifc.rs:7758` and `10806-12202`, 9). The stored style is also the diff
+   (`ifc/split_inlines.rs:114` and the atomic-inline modules
+   `ifc/inline_block_measure.rs` to `ifc/build_inline_layout.rs:36`, 9). The
+   stored style is also the diff
    baseline (`style_resolution/taffy_sync/taffy_write.rs`).
 3. **Borrowing.** The measure closure reads `tree.nodes` and mutates font and
    text caches; Taffy's trait object needs `&mut` for layouts and caches. Those
@@ -233,9 +235,9 @@ test references to the side table; measure before → after, and update
 ## Risks
 
 - Stages 1–2 touch the IFC and out-of-flow structure code, the most
-  intricate code in rinch-dom (`ifc.rs` is 14,969 lines). The dual-tree checks
-  are what make it safe; they must run in CI (`RINCH_TREE_CHECK=1`) for the
-  whole transition.
+  intricate code in rinch-dom (the `ifc/` module is about 15,200 lines
+  over 45 files). The dual-tree checks are what make it safe; they must
+  run in CI (`RINCH_TREE_CHECK=1`) for the whole transition.
 - Performance: the trait implementation must not add lookups to the hot path;
   the perf baselines and the `Perf` job judge it.
 - Stage 0 put the saving at about 200 bytes a DOM node, under the 300 bar:

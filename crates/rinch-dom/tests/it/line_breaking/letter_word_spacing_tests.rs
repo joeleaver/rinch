@@ -362,7 +362,7 @@ fn a_spacing_restyle_relays_out_at_the_same_viewport() {
 /// Taffy measures it as a leaf, through a `TextMeasure` that reads the
 /// inherited typography from the parent's computed style. That context is the third producer
 /// on the "one list", and it has two consumers — the incremental measure
-/// function in `layout_engine.rs` reached here, and the one in `ifc.rs` reached
+/// function in `layout_engine.rs` reached here, and the one in `ifc/` reached
 /// by [`an_inline_flex_boxs_text_is_measured_with_the_spacing`].
 #[test]
 fn a_flex_items_text_is_measured_with_the_spacing() {
@@ -404,7 +404,7 @@ fn a_flex_items_text_is_measured_with_the_spacing() {
 
 /// The other `TextMeasure` consumer: an atomic inline is measured as a Taffy
 /// **compute root** through `measure_inline_blocks`, which registers its own
-/// measure function in `ifc.rs`. An `inline-flex` box whose only child is text
+/// measure function in `ifc/`. An `inline-flex` box whose only child is text
 /// reaches it, where the plain flex container above reaches the incremental one.
 #[test]
 fn an_inline_flex_boxs_text_is_measured_with_the_spacing() {

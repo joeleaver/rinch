@@ -767,7 +767,7 @@ out N rows that each held a scroller cost O(N² · depth) (329 ms for 2000
 rows). The element walk also reaches an out-of-flow box hoisted past the
 subtree's root to a host above it, which the box tree under the root does
 not hold: its walk and records go too. A freed node drops its own (`forget_freed`, from
-`NodeTree::remove_subtree` and the anonymous-box frees in `ifc.rs`); and a
+`NodeTree::remove_subtree` and the anonymous-box frees in `ifc/`); and a
 walk dropped to be taken again drops the records it made. The parent of
 the subtree's top box is noted, at the next check, as one that lost a child,
 and so is a scroll container in the subtree whose walk is kept — only a box

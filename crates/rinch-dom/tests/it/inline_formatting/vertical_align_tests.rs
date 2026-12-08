@@ -29,7 +29,7 @@
 //! parent's font, non-linearly in the font size (measured: the ratio at 24px
 //! Inter is about 8% off the ratio at 16px — device-pixel rounding inside
 //! Chrome's own layout, not a simpler closed form reachable here). So
-//! `SUB_RATIO`/`SUPER_RATIO` in `ifc.rs` are a *linear* ratio calibrated once,
+//! `SUB_RATIO`/`SUPER_RATIO` in `ifc/` are a *linear* ratio calibrated once,
 //! against exactly the case below — Chrome 153, the bundled Inter
 //! (registered under an override name so the host's fonts cannot answer),
 //! `font-size: 16px` — and are exact only there. Measured with a local HTML

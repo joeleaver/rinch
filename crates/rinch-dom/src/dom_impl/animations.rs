@@ -77,7 +77,7 @@ impl RinchDocument {
         // `apply_stylo_styles_to_taffy` and `restart_animations_in_subtree`) —
         // which is the whole of the guarantee, so a hole in *that*
         // invalidation is a freeze nothing later repairs, as #784 was until the
-        // `ifc.rs` repair beside it,
+        // `ifc/` repair beside it,
         // and re-measuring on every tick would set `layout_dirty` every tick —
         // which the desktop wake and the Android loop both read as a frame owed.
         // A filling animation that has *not* settled is still asked: the tick
