@@ -374,7 +374,7 @@ fn mark_and_walk_agree_on_all_three_cases_of_the_rule() {
         doc.tree
             .taffy
             .parent(doc.tree.get(abs.0).unwrap().taffy_id.unwrap())
-            .and_then(|t| doc.tree.taffy_map.get(&t).copied()),
+            .and_then(|t| doc.tree.dom_node_of(t)),
         Some(container.0),
         "the absolute is a unit of the container now, so the container's Taffy \
          node holds it and something lays it out"

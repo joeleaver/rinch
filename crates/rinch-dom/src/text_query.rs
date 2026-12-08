@@ -1033,11 +1033,13 @@ pub fn layered_span_boxes(
 /// `white-space`. Offsets into the leaf's layout are offsets into this text,
 /// as an IFC root's are into its `text_content`. `None` for a node that is no
 /// laid-out leaf, and for a leaf of white space only, which is laid out as
-/// nothing (#1760).
+/// nothing (#1760). The text and `white-space` are read live, so between a
+/// restyle of `white-space` and the next layout they can be newer than the
+/// layout; ask after layout, as every caller does.
 pub fn text_leaf_text(tree: &crate::node::NodeTree, node_id: u64) -> Option<String> {
     let measure = leaf_measure(tree, node_id)?;
     Some(
-        crate::ifc::LeafText::of(&measure.content, measure.white_space)
+        crate::ifc::LeafText::of(measure.content, measure.white_space)
             .text
             .into_owned(),
     )
@@ -1050,16 +1052,20 @@ pub fn is_text_leaf(tree: &crate::node::NodeTree, node_id: u64) -> bool {
 }
 
 /// The measure of laid-out text leaf `node_id` that is not all white space.
-fn leaf_measure(tree: &crate::node::NodeTree, node_id: u64) -> Option<&crate::node::TextMeasure> {
+fn leaf_measure(
+    tree: &crate::node::NodeTree,
+    node_id: u64,
+) -> Option<crate::node::TextMeasure<'_>> {
     let node = tree.get(node_id)?;
     if node.text_layout.is_some() {
         return None;
     }
     node.cached_text_parley.as_ref()?;
-    let Some(crate::node::NodeContext::Text(measure)) = tree.taffy.get_node_context(node.taffy_id?)
+    let Some(&crate::node::NodeContext::Text(text)) = tree.taffy.get_node_context(node.taffy_id?)
     else {
         return None;
     };
+    let measure = crate::node::TextMeasure::of(&tree.nodes, text)?;
     let blank = measure
         .content
         .bytes()

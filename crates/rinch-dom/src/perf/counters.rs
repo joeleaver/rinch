@@ -241,7 +241,7 @@ define_counters! {
     LayoutSkippedTextOnly = "layout_skipped_text_only",
     /// IFC structural setup passes, whole-document or scoped
     /// (`sync_display_contents` + `setup_inline_formatting_contexts` +
-    /// `sync_text_contexts` + atomic-inline sizing). Same semantics as the
+    /// atomic-inline sizing). Same semantics as the
     /// never-reset `NodeTree::ifc_setup_passes` counter (#875), per frame.
     IfcSetupPasses = "ifc_setup_passes",
     /// ...of which covered the **whole document**. Each is also counted under

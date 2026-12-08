@@ -145,7 +145,7 @@ What every free does, because the tree's unchecked readers lean on it:
 
 - **It drops the hit cache.** `hit_testing`'s stacking-root probe reads the
   cached paint order's ids with `get_live`.
-- **It removes the Taffy node and its `taffy_map` entry** (`set_inner_html`
+- **It removes the Taffy node** (with its context; `set_inner_html`
   leaked one Taffy node per freed node until then), the IFC measure leaf of a
   freed root, and the container's anonymous block boxes (`run_boxes`), which
   no `children` list names.

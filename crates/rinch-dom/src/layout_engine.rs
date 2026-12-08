@@ -3,133 +3,10 @@
 use std::collections::HashMap;
 
 use peniko::Brush;
-use peniko::color::{AlphaColor, Srgb};
 
 use crate::RinchDocument;
 use crate::node::RawNodeId;
 use crate::node::{LayoutResult, NodeContext, NodeKind};
-
-/// The parent-inherited text properties a text node's `TextMeasure` carries.
-///
-/// A named struct rather than the wide tuple this used to be, because **two
-/// functions fill it and they must agree field for field**:
-/// [`RinchDocument::sync_text_contexts`] refreshes every text node and
-/// [`RinchDocument::sync_dirty_text_contexts`] refreshes the ones a DOM
-/// mutation or a restyle touched. As eleven positional elements spelled out
-/// twice, a property added to one and not the other was a silent disagreement
-/// between a full relayout and an incremental one — and #698 had to add two.
-///
-/// The list is the `TextMeasure` half of the "one list" documented at
-/// [`crate::computed_style::ComputedStyle::same_text_layout_inputs`]: a
-/// property read here must be listed there too, or a restyle that changes it
-/// keeps the layout it invalidated.
-struct TextContextFields {
-    font_size: f32,
-    font_weight: f32,
-    font_family: String,
-    line_height_css: String,
-    color: AlphaColor<Srgb>,
-    no_wrap: bool,
-    white_space: crate::computed_style::WhiteSpaceValue,
-    letter_spacing: f32,
-    word_spacing: f32,
-    overflow_wrap: crate::computed_style::OverflowWrapValue,
-    word_break: crate::computed_style::WordBreakValue,
-    line_break: crate::computed_style::LineBreakValue,
-    hyphens_none: bool,
-    base_direction: parley::BaseDirection,
-    text_indent: crate::computed_style::TextIndentValue,
-    text_overflow: crate::computed_style::TextOverflowValue,
-    parent_overflow_hidden: bool,
-}
-
-impl TextContextFields {
-    /// Read them off the text node's parent element, or fall back to the
-    /// document defaults when it has none.
-    fn from_parent(parent: Option<&crate::node::Node>) -> Self {
-        use crate::computed_style::{OverflowValue, WhiteSpaceValue};
-        let Some(parent) = parent else {
-            return Self {
-                font_size: 16.0,
-                font_weight: 400.0,
-                font_family: "sans-serif".to_string(),
-                line_height_css: String::new(),
-                color: AlphaColor::<Srgb>::from_rgba8(0, 0, 0, 255),
-                no_wrap: false,
-                white_space: WhiteSpaceValue::Normal,
-                letter_spacing: 0.0,
-                word_spacing: 0.0,
-                overflow_wrap: crate::computed_style::OverflowWrapValue::default(),
-                word_break: crate::computed_style::WordBreakValue::default(),
-                line_break: crate::computed_style::LineBreakValue::default(),
-                hyphens_none: false,
-                base_direction: parley::BaseDirection::Ltr,
-                text_indent: crate::computed_style::TextIndentValue::default(),
-                text_overflow: crate::computed_style::TextOverflowValue::default(),
-                parent_overflow_hidden: false,
-            };
-        };
-        let cs = &parent.computed_style;
-        Self {
-            font_size: cs.font_size,
-            font_weight: cs.font_weight,
-            font_family: if cs.font_family.is_empty() {
-                "sans-serif".to_string()
-            } else {
-                cs.font_family.clone()
-            },
-            line_height_css: match &cs.line_height {
-                crate::computed_style::LineHeightValue::Normal => String::new(),
-                crate::computed_style::LineHeightValue::Absolute(v) => format!("{}px", v),
-                crate::computed_style::LineHeightValue::Relative(v) => v.to_string(),
-            },
-            color: cs
-                .color
-                .unwrap_or_else(|| AlphaColor::<Srgb>::from_rgba8(0, 0, 0, 255)),
-            // Whether white-space prevents wrapping.
-            no_wrap: matches!(
-                cs.white_space,
-                WhiteSpaceValue::NoWrap | WhiteSpaceValue::Pre
-            ),
-            white_space: cs.white_space,
-            letter_spacing: cs.letter_spacing,
-            word_spacing: cs.word_spacing,
-            overflow_wrap: cs.overflow_wrap,
-            word_break: cs.word_break,
-            line_break: cs.line_break,
-            hyphens_none: cs.hyphens_none,
-            base_direction: cs.base_direction(),
-            text_indent: cs.text_indent,
-            text_overflow: cs.text_overflow,
-            parent_overflow_hidden: matches!(
-                cs.overflow_x,
-                OverflowValue::Hidden | OverflowValue::Clip
-            ),
-        }
-    }
-
-    /// Write them into the Taffy node context a text node measures out of.
-    fn apply_to(self, tm: &mut crate::node::TextMeasure, node_id: RawNodeId) {
-        tm.font_size = self.font_size;
-        tm.font_weight = self.font_weight;
-        tm.font_family = self.font_family;
-        tm.line_height_css = self.line_height_css;
-        tm.node_id = node_id;
-        tm.color = self.color;
-        tm.no_wrap = self.no_wrap;
-        tm.white_space = self.white_space;
-        tm.letter_spacing = self.letter_spacing;
-        tm.word_spacing = self.word_spacing;
-        tm.overflow_wrap = self.overflow_wrap;
-        tm.word_break = self.word_break;
-        tm.line_break = self.line_break;
-        tm.hyphens_none = self.hyphens_none;
-        tm.base_direction = self.base_direction;
-        tm.text_indent = self.text_indent;
-        tm.text_overflow = self.text_overflow;
-        tm.parent_overflow_hidden = self.parent_overflow_hidden;
-    }
-}
 
 /// How `RINCH_TREE_CHECK` makes the post-layout sweep behave (#584).
 ///
@@ -331,7 +208,6 @@ impl RinchDocument {
                 self.tree.invalidation.layout_epoch =
                     self.tree.invalidation.layout_epoch.wrapping_add(1);
                 self.tree.perf.bump(Counter::LayoutSkippedTextOnly);
-                self.sync_dirty_text_contexts();
                 let t = web_time::Instant::now();
                 let mut temp_layout_cx = std::mem::take(&mut self.layout_cx);
                 self.build_ifc_layouts(&mut temp_layout_cx);
@@ -413,30 +289,13 @@ impl RinchDocument {
             // Detect and set up inline formatting contexts
             self.setup_inline_formatting_contexts(None);
 
-            // Sync font-size and the rest of the inherited text properties from
-            // parent elements into text node contexts.
-            //
-            // **Before `compute_inline_block_layouts`, and that ordering is
-            // #625.** A `NodeContext::Text` is created with `font_size: 16.0`,
-            // `font_weight: 400.0` and empty `font_family`/`line_height_css` —
-            // placeholders this pass replaces. An atomic inline whose interior
-            // is a *flex* or *grid* container measures its text through that
-            // context, so running the measure first measured every one of them
-            // with the placeholders: `font-size: 32px` produced the same 211x22
-            // box as 16px, and the declared `line-height: 20px` came out 22,
-            // Parley's default for an undeclared 16px line, while paint used the
-            // real style and overflowed the box by 240px.
-            //
-            // It ran after for as long as the pass has existed, and only
-            // `inline-block` hid it: **that** interior is an inline formatting
-            // context (#592), and `build_inline_layout` reads the computed
-            // styles directly rather than the Taffy context, so the inline-block
-            // arm of #625 is fixed twice over. `inline-flex` and `inline-grid`
-            // have no second route and this line is the whole of their fix —
-            // measured, by putting the two calls back in their old order with
-            // everything else in #592 kept: `inline-block` stays correct and the
-            // other two regress to 211x22.
-            self.sync_text_contexts();
+            // A text leaf an atomic inline's flex or grid interior measures
+            // reads its parent's style when it is measured
+            // (`TextMeasure::of`), so it is right whatever ran before. It was
+            // a copy refreshed by a sync pass here, which had to run before
+            // the line below: measured first, the copy's create-time
+            // placeholders sized every `inline-flex` and `inline-grid` at
+            // 16px (#625).
 
             // Pre-compute layout for inline-block children that were detached from Taffy.
             // They need their own subtree measured so walk_inline_children can read dimensions.
@@ -469,13 +328,8 @@ impl RinchDocument {
                 self.materialize_text_leaves(Some(&scope));
                 self.sync_display_contents(Some(&scope));
                 self.setup_inline_formatting_contexts(Some(&scope));
-                // Before the atomic inlines are sized, for #625's reason (see
-                // the whole-document branch above).
-                self.sync_scoped_text_contexts(&scope);
                 self.measure_scoped_atomic_inlines(&scope);
                 self.refresh_ifc_signatures(Some(&scope));
-            } else {
-                self.sync_dirty_text_contexts();
             }
             // What the scope queued (the atomic inlines around its
             // containers), what `refresh_ifc_signatures` queued, and what any
@@ -483,9 +337,6 @@ impl RinchDocument {
             self.remeasure_dirty_atomic_inlines();
             self.tree.perf.add_elapsed(Counter::TimeIfcSetupNs, t_ifc);
         } else {
-            // IFC structure unchanged — only sync text contexts for dirty nodes
-            self.sync_dirty_text_contexts();
-
             // An atomic inline is detached from its parent's Taffy child list,
             // so the compute below cannot reach it and the branch above — the
             // only thing that ever sized one — has been skipped. Re-measure the
@@ -952,7 +803,7 @@ impl RinchDocument {
             // (`AtomicContributions::percent_cyclic`).
             let percent_cyclic = sizing_to_fit;
             let compressed = match context {
-                Some(NodeContext::Replaced { .. } | NodeContext::Image { .. }) => {
+                Some(NodeContext::Replaced(_) | NodeContext::Image(_)) => {
                     crate::replaced::min_content_style(&inputs, style)
                 }
                 _ => None,
@@ -971,7 +822,12 @@ impl RinchDocument {
                     };
 
                     match context {
-                        Some(NodeContext::Text(text)) => {
+                        Some(NodeContext::Text(text_id)) => {
+                            // The text and its parent's style, read off the
+                            // DOM (`TextMeasure::of`).
+                            let Some(text) = crate::node::TextMeasure::of(nodes, *text_id) else {
+                                return taffy::Size::ZERO;
+                            };
                             if text.content.is_empty() {
                                 return taffy::Size {
                                     width: 0.0,
@@ -998,7 +854,7 @@ impl RinchDocument {
                             let leaf = crate::ifc::shape_text_leaf(
                                 font_cx,
                                 layout_cx,
-                                text,
+                                &text,
                                 wrap_width,
                                 known_dims.width.unwrap_or(0.0),
                             );
@@ -1019,15 +875,10 @@ impl RinchDocument {
                                 height: known_dims.height.unwrap_or(leaf.height),
                             }
                         }
-                        Some(NodeContext::Image {
-                            natural,
-                            aspect,
-                            alt,
-                            ..
-                        }) => crate::replaced::measure_image(
-                            *natural,
-                            *aspect,
-                            alt.as_ref(),
+                        Some(NodeContext::Image(image)) => crate::replaced::measure_image(
+                            image.natural,
+                            image.aspect,
+                            image.alt.as_ref(),
                             known_dims,
                             style,
                             inputs.parent_size,
@@ -1360,23 +1211,15 @@ impl RinchDocument {
                                 height: known_dims.height.unwrap_or(h),
                             }
                         }
-                        Some(NodeContext::FormControl {
-                            content_width,
-                            content_height,
-                        }) => crate::form_control::measure(
-                            *content_width,
-                            *content_height,
+                        Some(NodeContext::FormControl(m)) => crate::form_control::measure(
+                            m.content_width,
+                            m.content_height,
                             known_dims,
                         ),
-                        Some(NodeContext::Replaced {
-                            width,
-                            height,
-                            ratio,
-                            aspect,
-                        }) => crate::replaced::contribution(
+                        Some(NodeContext::Replaced(m)) => crate::replaced::contribution(
                             crate::replaced::measure(
-                                (*width, *height),
-                                aspect.used_ratio(*ratio),
+                                (m.width, m.height),
+                                m.aspect.used_ratio(m.ratio),
                                 known_dims,
                                 style,
                                 inputs.parent_size,
@@ -1423,108 +1266,6 @@ impl RinchDocument {
         perf.add_elapsed(Counter::TimeTaffyComputeNs, t);
 
         text_layout_cache.into_inner()
-    }
-
-    /// Incremental version of `sync_text_contexts` — only processes text nodes
-    /// that are in `dirty_nodes` or `dirty_text_contexts`. Used when IFC
-    /// structure is unchanged (ifc_dirty=false) to avoid walking all text nodes.
-    ///
-    /// The second set is the one a **restyle** fills (#678): `dirty_nodes`
-    /// records DOM mutations, and a recascade is not one, so a text node whose
-    /// parent's `font-size` changed was measured out of a context built from the
-    /// old one. See `IfcState::dirty_text_contexts`.
-    pub(crate) fn sync_dirty_text_contexts(&mut self) {
-        let mut updates: Vec<(taffy::NodeId, RawNodeId, TextContextFields)> = Vec::new();
-
-        for id in self
-            .tree
-            .invalidation
-            .dirty_nodes
-            .iter()
-            .copied()
-            .chain(self.tree.ifc.dirty_text_contexts.iter().copied())
-        {
-            let Some(node) = self.tree.nodes.get(id) else {
-                continue;
-            };
-            if !matches!(&node.kind, NodeKind::Text(_)) {
-                continue;
-            }
-            let Some(taffy_id) = node.taffy_id else {
-                continue;
-            };
-            let parent = node.parent.and_then(|p| self.tree.nodes.get_live(p));
-            updates.push((taffy_id, id, TextContextFields::from_parent(parent)));
-        }
-        self.tree.ifc.dirty_text_contexts.clear();
-
-        for (taffy_id, node_id, fields) in updates {
-            if let Some(ctx) = self.tree.taffy.get_node_context_mut(taffy_id)
-                && let NodeContext::Text(tm) = ctx
-            {
-                fields.apply_to(tm, node_id);
-            }
-        }
-    }
-
-    /// Refresh every text node's `TextMeasure` from its parent's computed
-    /// style — the full pass, run when the IFC structure changed.
-    ///
-    /// [`TextContextFields`] is the property list, shared with
-    /// [`Self::sync_dirty_text_contexts`] so the full and incremental passes
-    /// cannot disagree about what a text node is measured with.
-    /// [`Self::sync_text_contexts`] over a scoped pass's regions (the text
-    /// nodes whose parent — and so whose inherited text style — can have
-    /// changed with the structure), plus whatever a restyle queued in
-    /// `dirty_text_contexts`.
-    pub(crate) fn sync_scoped_text_contexts(&mut self, scope: &crate::ifc_scope::IfcScope) {
-        let mut updates: Vec<(taffy::NodeId, RawNodeId, TextContextFields)> = Vec::new();
-        for &(id, _, _) in &scope.region {
-            let Some(node) = self.tree.nodes.get_live(id) else {
-                continue;
-            };
-            if !matches!(&node.kind, NodeKind::Text(_)) {
-                continue;
-            }
-            let Some(taffy_id) = node.taffy_id else {
-                continue;
-            };
-            let parent = node.parent.and_then(|p| self.tree.nodes.get_live(p));
-            updates.push((taffy_id, id, TextContextFields::from_parent(parent)));
-        }
-        for (taffy_id, node_id, fields) in updates {
-            if let Some(ctx) = self.tree.taffy.get_node_context_mut(taffy_id)
-                && let NodeContext::Text(tm) = ctx
-            {
-                fields.apply_to(tm, node_id);
-            }
-        }
-        self.sync_dirty_text_contexts();
-    }
-
-    pub(crate) fn sync_text_contexts(&mut self) {
-        // Every text node is refreshed below, so nothing stays owed.
-        self.tree.ifc.dirty_text_contexts.clear();
-        let mut updates: Vec<(taffy::NodeId, RawNodeId, TextContextFields)> = Vec::new();
-
-        for (id, node) in &self.tree.nodes {
-            if let NodeKind::Text(_) = &node.kind {
-                let Some(taffy_id) = node.taffy_id else {
-                    continue;
-                };
-                // Read from the parent's parsed computed_style, not from CSS strings.
-                let parent = node.parent.and_then(|p| self.tree.nodes.get_live(p));
-                updates.push((taffy_id, id, TextContextFields::from_parent(parent)));
-            }
-        }
-
-        for (taffy_id, node_id, fields) in updates {
-            if let Some(ctx) = self.tree.taffy.get_node_context_mut(taffy_id)
-                && let NodeContext::Text(tm) = ctx
-            {
-                fields.apply_to(tm, node_id);
-            }
-        }
     }
 
     /// The `<textarea>`s whose value changed since the last resolve
@@ -3044,12 +2785,10 @@ impl RinchDocument {
     ///    (#513) and so is reached by no ancestor walk;
     /// 2. the box of any atomic inline above it, which no Taffy compute reaches
     ///    — [`Self::mark_atomic_inline_dirty`];
-    /// 3. the `NodeContext::Text` a text child is measured through when it is a
-    ///    flex or grid item, which is a *copy* of this node's typography and
-    ///    which the incremental sync would not refresh, because the set it reads
-    ///    records DOM mutations and a restyle is not one. Taffy caches a leaf
-    ///    measure per available space, so the leaf is marked as well as the
-    ///    context — refreshing one without the other changes nothing.
+    /// 3. the Taffy leaf (`NodeContext::Text`) a text child is measured through
+    ///    when it is a flex or grid item. Its measure reads this node's
+    ///    typography live (`TextMeasure::of`), but Taffy caches a leaf measure
+    ///    per available space and serves it back, so the leaf is marked dirty.
     ///
     /// Called from the cascade (`apply_stylo_styles_to_taffy`, gated on
     /// `ComputedStyle::same_text_layout_inputs`) and from the transition and
@@ -3096,7 +2835,6 @@ impl RinchDocument {
             {
                 self.invalidate_ifc_root(root);
             }
-            self.tree.ifc.dirty_text_contexts.insert(child);
             if let Some(t) = taffy_id {
                 let _ = self.tree.taffy.mark_dirty(t);
             }

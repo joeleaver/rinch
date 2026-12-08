@@ -109,10 +109,20 @@ fn a_churned_keyed_for_keeps_the_slab_and_the_taffy_tree_flat() {
         after.1, before.1,
         "#723: and their Taffy nodes leave the Taffy tree"
     );
+    let d = doc.borrow();
+    let named = d
+        .tree
+        .nodes
+        .iter()
+        .filter(|(id, n)| {
+            n.taffy_id
+                .is_some_and(|t| d.tree.dom_node_of(t) == Some(*id))
+        })
+        .count();
     assert_eq!(
-        doc.borrow().tree.taffy_map.len(),
-        after.1,
-        "#723: taffy_map names only live Taffy nodes, one per slab node with one"
+        named, after.1,
+        "#723: every live Taffy node maps back to the one live slab node that \
+         owns it, so no Taffy node outlives its DOM node"
     );
 }
 

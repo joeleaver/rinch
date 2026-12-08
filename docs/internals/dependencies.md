@@ -1052,10 +1052,10 @@ candidates.
    slotmap's doubling, and the node contexts (`NodeContext` is 144 bytes in Taffy's
    `SparseSecondaryMap`: dhat puts 1.3 MiB on the text page and 2.5 in the editor at its main
    insertion site, `ifc.rs`'s `setup_inline_formatting_contexts`; a text node's `TextMeasure`
-   (`build_text`) also keeps a copy of its text).
+   (`build_text`) also kept a copy of its text). Since then the context is 16 bytes and names
+   its DOM node (`memory.md`, fix table, "Taffy's node contexts").
    Rinch's own way out of most of the rest would be no Taffy node at all for an IFC member,
-   which nothing lays out; its Taffy node is today its identity in `taffy_map` and the holder of
-   its context, so that is a larger change than this one.
+   which nothing lays out; that has since landed (#3165, `text_leaf.rs`).
 
 35. **Nodes of equal style share one allocation** (fork PR #29, commits `b1cd8c1d`, `8bd376ea` and `5a8b656a`). After item
    34 every element still held its own boxed `Style` (608 bytes with its header), and a list or

@@ -810,7 +810,7 @@ fn the_predicate_reports_a_doctored_measure_child() {
     doc2.resolve_layout(VW, VH);
     let &leaf2 = doc2.tree.ifc.ifc_measure_leaves.get(&container2.0).unwrap();
     if let Some(ctx) = doc2.tree.taffy.get_node_context_mut(leaf2) {
-        *ctx = NodeContext::Element;
+        *ctx = NodeContext::Element(container2.0);
     }
     assert_eq!(
         doc2.ifc_leaf_invariant_violations(),

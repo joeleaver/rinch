@@ -1393,14 +1393,14 @@ fn run_random(seeds: std::ops::Range<u64>, steps: usize) -> Result<RandomStats, 
                                 let kids = d.tree.taffy.children(t).unwrap();
                                 eprintln!(
                                     "{name}: node {id} taffy {t:?} tparent {:?} ifc_root {:?} detached {} contrib {} split {} ctx {:?} kids {:?} style {:?} layout {:?} leaf {:?} cache {:?}",
-                                    d.tree.taffy.parent(t).map(|p| d.tree.taffy_map.get(&p)),
+                                    d.tree.taffy.parent(t).map(|p| d.tree.dom_node_of(p)),
                                     n.ifc_root,
                                     n.ifc_detached,
                                     n.contributes_in_flow_block,
                                     n.is_split_inline(),
                                     d.tree.taffy.get_node_context(t),
                                     kids.iter()
-                                        .map(|k| (k, d.tree.taffy_map.get(k)))
+                                        .map(|k| (k, d.tree.dom_node_of(*k)))
                                         .collect::<Vec<_>>(),
                                     d.tree.taffy.style(t).map(|s| s.display),
                                     n.layout,

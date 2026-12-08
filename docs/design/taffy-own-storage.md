@@ -83,11 +83,14 @@ Most of that saving can be had without the port:
   every variant, sized by `Text`'s `TextMeasure`, which copies the content and
   font parameters from the node. Boxing `Text`, or reading those from the
   rinch node, would take roughly half (`size_of` to be pinned first).
+  *Done*: 16 bytes, read from the rinch node; 151 → 62 bytes a Taffy node
+  (`memory.md`, "What Taffy holds per node").
 - **Drop the stored rounded `Layout`** (fork plus rinch): 76 bytes a slot and
   its share of spare capacity, once the ~40 readers above are repointed. A
   contained change: no tree-shape or style work.
 - **`taffy_map`**: rinch could keep its `RawNodeId` in the node context
-  instead of a hash map (32 bytes a Taffy node).
+  instead of a hash map (32 bytes a Taffy node). *Done*:
+  `NodeTree::dom_node_of`.
 
 Together those reach most of the port's saving at a fraction of its risk;
 each is its own card. The port's other benefits (no second tree to keep in

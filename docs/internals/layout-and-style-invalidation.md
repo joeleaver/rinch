@@ -589,8 +589,8 @@ input a shaped layout is built from:
   replaced the entry the final size had been recorded at by the first.
 - **A node that stops being an IFC root loses its `InlineRoot` context**
   (`setup_inline_formatting_contexts`' stale-context sweep, #466 and #896).
-  One with Taffy children gets `NodeContext::Element` in place (dead data:
-  Taffy measures only a leaf). A **childless** one — a block emptied by
+  One with Taffy children gets `NodeContext::Element(id)` in place (Taffy
+  measures only a leaf; the context names the node for `dom_node_of`). A **childless** one — a block emptied by
   `set_inner_html("")`, or whose only text was removed — was left with the
   context, so Taffy measured it as an IFC with no members: one empty line, and
   the sizes and baselines cached from when it had content. A fresh layout of
@@ -913,7 +913,7 @@ it. Text inside or after a block-holding wrapper in a block container is
 still given a leaf that the anonymous block boxes then claim, so it is made
 and freed once per structural pass over it: the one shape that pays. Where `mark_inline_descendants` used to
 **detach** a text node it claims, it now **releases** its leaf
-(`release_text_leaf`: `taffy.remove`, `taffy_map`, `cached_text_parley`). So the
+(`release_text_leaf`: `taffy.remove`, `cached_text_parley`). So the
 predicate only decides how often a leaf is made and freed again (counters
 `text_leaves_made` / `text_leaves_freed`); a wrong "no box" would lose the
 text, and the tree check's **F** (`text without a box`) catches it, while

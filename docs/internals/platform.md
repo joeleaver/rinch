@@ -106,7 +106,7 @@ rows 0..8 — `tests/it/images_and_svg/img_placeholder_mail_2313_tests.rs`; an e
 returns its last line's baseline. So `width=600 alt=Banner style="width:
 100%; height: auto"` in a 150px column is 150 by one line, and a long alt
 text in an 80px column 80 wide, wrapped, on a line of its own after text
-(all Chrome 156's sizes). Its text is `NodeContext::Image::alt`
+(all Chrome 156's sizes). Its text is `ImageMeasure::alt`
 (`AltText`): shaped once on one line in `build_parley_layout`, with its min-
 and max-content widths and line metrics, keyed by the text, every
 typography input and `NodeTree::font_generation`; measure and paint only
@@ -190,8 +190,8 @@ is mapped into the drawn box by the root's `viewBox` and `preserveAspectRatio`
 (`view_box_transform` applied after undoing usvg's own mapping into its `tree.size()`); a
 file without a `viewBox` is stretched. Chrome 156 does both (an `<img>` 40x40 of a 16x8
 `viewBox` icon is a centred 40x20 picture; without the `viewBox`, 40x40). **Sizing**: an
-`<img>`'s context is `NodeContext::Image { natural: Option<NaturalSize>, .. }` (`None`
-while loading or failed); `replaced::image_natural_size` runs `replaced::default_sized`,
+`<img>`'s context is `NodeContext::Image(Box<ImageMeasure>)`, whose `natural: Option<NaturalSize>` is `None`
+while loading or failed; `replaced::image_natural_size` runs `replaced::default_sized`,
 the table an `<svg>` element uses (`width=30` alone 30x150, a `viewBox` alone fills the
 containing block's width, nothing 300x150), with the natural ratio both attributes', else
 the `viewBox`'s. Natural lengths are absolute ones only (`em` is 16px; `%` and `ex` are
@@ -566,7 +566,7 @@ non-replaced box hands it to Taffy's `Style::aspect_ratio` (block, flex,
 grid, an atomic inline's root compute, absolute boxes); an `<img>`,
 `<canvas>`, `<video>` and `<iframe>` do not (`replaced::measures_aspect_ratio`,
 cleared in `taffy_style_from_computed`) — their measure context carries the
-computed value (`NodeContext::Image::aspect`, `NodeContext::Replaced::aspect`,
+computed value (`ImageMeasure::aspect`, `ReplacedMeasure::aspect`,
 kept by `replaced::sync_replaced_measure` on each cascade, which owes a layout
 when it moves) and `replaced::measure` takes `AspectRatioValue::used_ratio`:
 a `<ratio>` without `auto` replaces the natural ratio, `auto <ratio>` is used

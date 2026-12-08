@@ -1,8 +1,6 @@
 //! Building a [`NodeTree`] and looking its nodes up, plus the bookkeeping for
 //! deferred image minification and the background-tile and raster caches.
 
-use std::collections::HashMap;
-
 use style::shared_lock::SharedRwLock;
 
 use crate::image_cache::ImageCache;
@@ -11,9 +9,17 @@ use super::tree::{
     Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,
     Invalidation, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ScrollState,
 };
-use super::{Node, NodeTree, RawNodeId};
+use super::{Node, NodeContext, NodeTree, RawNodeId};
 
 impl NodeTree {
+    /// The DOM node Taffy node `taffy_id` stands for, read from its context
+    /// ([`super::dom_node_of`]): `None` for an IFC measure leaf, which stands
+    /// for none, and for a Taffy node whose DOM node was freed.
+    #[inline]
+    pub fn dom_node_of(&self, taffy_id: taffy::NodeId) -> Option<RawNodeId> {
+        super::dom_node_of(&self.taffy, &self.nodes, taffy_id)
+    }
+
     /// Whether the last paint left a picture unfiltered for want of that
     /// frame's minify budget (#2456): the next frame owes it a repaint, which
     /// a host whose loop runs only when something is dirty must ask about
@@ -55,7 +61,6 @@ impl NodeTree {
     pub fn new() -> Self {
         let mut nodes = crate::node_slab::NodeSlab::new();
         let mut taffy = taffy::TaffyTree::new();
-        let mut taffy_map = HashMap::new();
 
         // Create shared lock for Stylo CSS engine
         let guard = SharedRwLock::new();
@@ -64,18 +69,20 @@ impl NodeTree {
         let root_id = nodes.vacant_key();
         let mut root = Node::document(root_id, guard.clone());
         let root_taffy = taffy
-            .new_leaf(taffy::Style {
-                display: taffy::Display::Flex,
-                flex_direction: taffy::FlexDirection::Column,
-                size: taffy::Size {
-                    width: taffy::Dimension::percent(1.0),
-                    height: taffy::Dimension::percent(1.0),
+            .new_leaf_with_context(
+                taffy::Style {
+                    display: taffy::Display::Flex,
+                    flex_direction: taffy::FlexDirection::Column,
+                    size: taffy::Size {
+                        width: taffy::Dimension::percent(1.0),
+                        height: taffy::Dimension::percent(1.0),
+                    },
+                    ..Default::default()
                 },
-                ..Default::default()
-            })
+                NodeContext::Element(root_id),
+            )
             .unwrap();
         root.taffy_id = Some(root_taffy);
-        taffy_map.insert(root_taffy, root_id);
         nodes.insert(root);
 
         // Create html element
@@ -83,18 +90,20 @@ impl NodeTree {
         let mut html = Node::element(html_id, "html", guard.clone());
         html.parent = Some(root_id);
         let html_taffy = taffy
-            .new_leaf(taffy::Style {
-                display: taffy::Display::Flex,
-                flex_direction: taffy::FlexDirection::Column,
-                size: taffy::Size {
-                    width: taffy::Dimension::percent(1.0),
-                    height: taffy::Dimension::percent(1.0),
+            .new_leaf_with_context(
+                taffy::Style {
+                    display: taffy::Display::Flex,
+                    flex_direction: taffy::FlexDirection::Column,
+                    size: taffy::Size {
+                        width: taffy::Dimension::percent(1.0),
+                        height: taffy::Dimension::percent(1.0),
+                    },
+                    ..Default::default()
                 },
-                ..Default::default()
-            })
+                NodeContext::Element(html_id),
+            )
             .unwrap();
         html.taffy_id = Some(html_taffy);
-        taffy_map.insert(html_taffy, html_id);
         taffy.add_child(root_taffy, html_taffy).unwrap();
         nodes.insert(html);
         nodes[root_id].children.push(html_id);
@@ -104,19 +113,21 @@ impl NodeTree {
         let mut body = Node::element(body_id, "body", guard.clone());
         body.parent = Some(html_id);
         let body_taffy = taffy
-            .new_leaf(taffy::Style {
-                display: taffy::Display::Flex,
-                flex_direction: taffy::FlexDirection::Column,
-                size: taffy::Size {
-                    width: taffy::Dimension::percent(1.0),
-                    height: taffy::Dimension::auto(),
+            .new_leaf_with_context(
+                taffy::Style {
+                    display: taffy::Display::Flex,
+                    flex_direction: taffy::FlexDirection::Column,
+                    size: taffy::Size {
+                        width: taffy::Dimension::percent(1.0),
+                        height: taffy::Dimension::auto(),
+                    },
+                    flex_grow: 1.0,
+                    ..Default::default()
                 },
-                flex_grow: 1.0,
-                ..Default::default()
-            })
+                NodeContext::Element(body_id),
+            )
             .unwrap();
         body.taffy_id = Some(body_taffy);
-        taffy_map.insert(body_taffy, body_id);
         taffy.add_child(html_taffy, body_taffy).unwrap();
         nodes.insert(body);
         nodes[html_id].children.push(body_id);
@@ -131,7 +142,6 @@ impl NodeTree {
             cascade_sharing: Default::default(),
             dir_auto_seen: Default::default(),
             taffy,
-            taffy_map,
             viewport: crate::layout::Viewport::default(),
             guard,
             image_cache: ImageCache::new(),

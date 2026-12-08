@@ -4,7 +4,6 @@ use crate::node::IfcRootMeasures;
 use crate::node::RawNodeId;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 /// Inline formatting context bookkeeping: which IFC roots exist, which are
 /// dirty, their measure leaves and caches, and the text-layout stamps.
@@ -50,8 +49,9 @@ pub struct IfcState {
     /// Taffy-only measure leaves for IFC roots whose out-of-flow children stay
     /// attached (#466): IFC root DOM id → the childless Taffy node carrying its
     /// [`NodeContext::InlineRoot`](crate::NodeContext::InlineRoot). These nodes have **no DOM identity** — they
-    /// are absent from `taffy_map` and from the slab — so every consumer that
-    /// maps a Taffy id back to a DOM node must `get`-and-skip, never index.
+    /// are absent from the slab, and `NodeTree::dom_node_of` answers `None`
+    /// for them — so every consumer that maps a Taffy id back to a DOM node
+    /// must skip a `None`, never index.
     /// Recreated each `ifc_dirty` pass exactly like `anonymous_block_boxes`.
     pub ifc_measure_leaves: HashMap<RawNodeId, taffy::NodeId>,
     /// IFC roots whose text content changed since last layout.
@@ -68,22 +68,6 @@ pub struct IfcState {
     /// id is harmless: it is read only while the node has a layout, and every
     /// build writes it.
     pub text_layout_stamps: rustc_hash::FxHashMap<RawNodeId, u64>,
-    /// Text nodes whose Taffy measure context (`NodeContext::Text`) no longer
-    /// matches the typography their parent now computes (issue #678).
-    ///
-    /// `sync_dirty_text_contexts` refreshes the contexts of text nodes in
-    /// `dirty_nodes`, which records DOM *mutations* — a recascade is not one, so
-    /// a text node whose parent's `font-size` changed kept a context built from
-    /// the old one. That is invisible wherever the measure goes through
-    /// `NodeContext::InlineRoot`, because `build_inline_layout` reads the
-    /// computed styles directly; it is the whole answer wherever it does not,
-    /// which is every text node that is a **flex or grid item** — including the
-    /// interior of an `inline-flex` or `inline-grid`, the two atomic inlines
-    /// #661 leaves frozen after its own repair.
-    ///
-    /// Read (and emptied) by `sync_dirty_text_contexts`; emptied unread by the
-    /// full `sync_text_contexts`, which refreshes every text node anyway.
-    pub dirty_text_contexts: HashSet<RawNodeId>,
     /// Atomic inlines (`inline-block`, `inline-flex`, `inline-grid`) whose own
     /// box may have changed size since the last layout pass (issue #661).
     ///
@@ -165,7 +149,6 @@ impl IfcState {
             dirty_ifc_text_roots: Default::default(),
             text_layout_epoch: 0,
             text_layout_stamps: Default::default(),
-            dirty_text_contexts: HashSet::new(),
             dirty_atomic_inlines: BTreeSet::new(),
             ifc_measure_cache: Default::default(),
         }

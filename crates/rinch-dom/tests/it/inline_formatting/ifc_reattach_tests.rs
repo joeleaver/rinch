@@ -751,7 +751,7 @@ fn the_mirror_case_is_no_longer_stranded() {
 fn doc_taffy_parent_dom(doc: &RinchDocument, id: NodeId) -> Option<u64> {
     let t = doc.tree.get(id.0).and_then(|n| n.taffy_id)?;
     let p = doc.tree.taffy.parent(t)?;
-    doc.tree.taffy_map.get(&p).copied()
+    doc.tree.dom_node_of(p)
 }
 
 // ---------------------------------------------------------------------------

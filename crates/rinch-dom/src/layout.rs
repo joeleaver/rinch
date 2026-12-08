@@ -4,8 +4,6 @@
 //! - [`parse_color`] / [`parse_color_with_current`] — a bare `<color>` through
 //!   Stylo's own parser, for SVG paint (`paint::svg`) and the
 //!   `--rinch-scrollbar-color` custom property.
-//! - [`css_line_height_to_parley`] — a raw `line-height` string to Parley's
-//!   own type, for the two inline-layout call sites.
 //! - [`Viewport`] and [`DefaultDisplay`] — inputs to `out_of_flow` and
 //!   `ComputedStyle::to_taffy_style`.
 //!
@@ -131,22 +129,4 @@ pub fn parse_color_with_current(value: &str, current: peniko::Color) -> Option<p
         &computed,
         &crate::computed_style::absolute_from_peniko(current),
     )
-}
-
-/// Convert a raw CSS line-height string to a Parley LineHeight.
-pub fn css_line_height_to_parley(css: &str) -> Option<parley::style::LineHeight> {
-    let css = css.trim();
-    if css.is_empty() || css == "normal" {
-        return None;
-    }
-    if let Some(px) = css.strip_suffix("px")
-        && let Ok(v) = px.trim().parse::<f32>()
-    {
-        return Some(parley::style::LineHeight::Absolute(v));
-    }
-    // Unitless = font-size relative multiplier
-    if let Ok(v) = css.parse::<f32>() {
-        return Some(parley::style::LineHeight::FontSizeRelative(v));
-    }
-    None
 }

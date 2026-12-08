@@ -77,7 +77,10 @@
 //! #592 fixes the `inline-block` arm on its own (an IFC interior reads the
 //! computed styles directly), and a fix that repaired one atomic inline and left
 //! its two siblings wrong would break the `inline-flex`/`inline-grid` twin
-//! fixtures in `atomic_inline_tests`, which Chrome says must agree.
+//! fixtures in `atomic_inline_tests`, which Chrome says must agree. Since then
+//! the copy itself is gone: a text leaf's context names only its node, and its
+//! measure reads the parent's computed style live (`TextMeasure::of`), so no
+//! pass order can serve a placeholder any more.
 //!
 //! **#624** is *not* closed: a line box holding only an atomic inline still gets
 //! no strut, so `a_nested_atomic_inline_is_measured_before_the_box_that_places_it`
@@ -530,7 +533,9 @@ fn an_inline_element_inside_an_inline_block_is_its_ifc_content() {
 /// now and `build_inline_layout` reads computed styles directly — while
 /// `inline-flex` and `inline-grid` go back to `211x22` at both font sizes.
 /// `atomic_inline_tests` holds their side of it; the sibling twins there are why
-/// this could not be left for a later PR.
+/// this could not be left for a later PR. (`sync_text_contexts` has since been
+/// removed with the copy it refreshed: the measure reads the computed style
+/// live through `TextMeasure::of`, and this test pins that it still does.)
 #[test]
 fn an_inline_block_measures_its_box_with_its_own_text_style() {
     fn width_of(extra: &str) -> (f32, f32) {

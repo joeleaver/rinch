@@ -79,7 +79,7 @@ impl RinchDocument {
             // A run of nothing but the white space around a float, between
             // two block boxes, takes no line: a browser's collapses to nothing.
             for &k in &kids {
-                if let Some(&a) = self.tree.taffy_map.get(&k)
+                if let Some(a) = self.tree.dom_node_of(k)
                     && !blank.contains(&a)
                     && self.is_blank_run(a)
                 {
@@ -88,7 +88,7 @@ impl RinchDocument {
             }
             let after = kids.iter().skip_while(|&&k| k != t).skip(1);
             for &k in after {
-                if let Some(&a) = self.tree.taffy_map.get(&k)
+                if let Some(a) = self.tree.dom_node_of(k)
                     && !avoiders.contains(&a)
                     && self.is_replaced_in_flow(k)
                 {
@@ -156,7 +156,7 @@ impl RinchDocument {
     /// control in flow: a leaf measured as a box, not as lines.
     fn is_replaced_in_flow(&self, t: taffy::NodeId) -> bool {
         use crate::node::NodeContext;
-        let Some(&id) = self.tree.taffy_map.get(&t) else {
+        let Some(id) = self.tree.dom_node_of(t) else {
             return false;
         };
         let Some(n) = self.tree.nodes.get_live(id) else {
@@ -171,11 +171,7 @@ impl RinchDocument {
         }
         matches!(
             self.tree.taffy.get_node_context(t),
-            Some(
-                NodeContext::Image { .. }
-                    | NodeContext::Replaced { .. }
-                    | NodeContext::FormControl { .. }
-            )
+            Some(NodeContext::Image(_) | NodeContext::Replaced(_) | NodeContext::FormControl(_))
         )
     }
 

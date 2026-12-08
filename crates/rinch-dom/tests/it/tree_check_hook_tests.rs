@@ -155,7 +155,7 @@ fn the_shape_the_waiver_retired_on_is_clean() {
         .parent(t)
         .expect("the absolute has a Taffy parent");
     assert_eq!(
-        doc.tree.taffy_map.get(&parent).copied(),
+        doc.tree.dom_node_of(parent),
         Some(NodeId(3).0),
         "…and it is the IFC root — the container — not the detached <a>"
     );

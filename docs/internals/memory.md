@@ -229,14 +229,33 @@ dhat-heap`): 45,000 DOM nodes, **35,004 Taffy nodes** (the probe's
 | Structure | MB | Bytes a Taffy node |
 |---|---|---|
 | node slotmap: 69,632 slots of 304 bytes (`NodeData`: two `Layout`s, the `Cache`, the style pointer) | 21.17 | 605 |
-| `NodeContext` map (a hashed sparse secondary map) | 5.28 | 151 |
+| `NodeContext` map (a hashed sparse secondary map) | 5.28 → **2.16** | 151 → **62** |
 | children slotmap (69,632 × 32) | 2.23 | 64 |
 | the caches' measure entries (out of line) | 1.68 | 48 |
 | parents slotmap (69,632 × 24) | 1.67 | 48 |
-| rinch's `taffy_map` (`NodeId` → `RawNodeId`) | 1.11 | 32 |
+| rinch's `taffy_map` (`NodeId` → `RawNodeId`) | 1.11 → **0** (removed) | 32 → **0** |
 | child lists' heap | 0.55 | 16 |
 | shared styles (fifteen distinct) | 0.01 | 0 |
-| **total** | **33.69** | **962** (749 a DOM node, 23% of the 3,264) |
+| **total** | **33.69 → 29.46** | **962 → 842** (749 → 655 a DOM node) |
+
+**Slim contexts, no `taffy_map`** (the bold figures above, same probe and
+build after the change). `NodeContext` was 144 bytes in every bucket, sized by
+`Text`'s `TextMeasure`, which copied the text and its inherited typography
+from the node. It is now **16 bytes** (pinned by `node_context_is_16_bytes`):
+every variant names its DOM node (`Text(id)`, `Element(id)`,
+`InlineRoot(id)`), and the rare `Image`, `FormControl` and `Replaced`
+measures are boxed. A text leaf's measure reads the text and the parent's
+computed style live (`TextMeasure::of`), so the sync passes that copied them
+are gone, and with them the stale-copy bugs (#625, #678). Every DOM-backed
+Taffy node now carries a context, so the map holds about one entry per Taffy
+node (65,536 buckets of 32 bytes), and the reverse lookup `taffy_map` did is
+`NodeTree::dom_node_of`: the context's node, checked against that node's own
+`taffy_id`, which also answers `None` for an IFC measure leaf. The probe:
+**laid out 3,264 → 3,171 bytes a DOM node, built 2,277 → 2,272**
+(`mem-probe --nodes 5000`, release). On top of the rounded layout computed
+when read (below), the same change takes 3,152 → **3,059** laid out and
+2,165 → 2,161 built; with both, Taffy and its maps are about 24.4 MB, 698
+bytes a Taffy node.
 
 The three slotmaps had 69,632 slots for 35,004 nodes: the count is just past
 a doubling (34,816), so half the slots were empty, the worst case; the
@@ -517,6 +536,7 @@ these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 | 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 304-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts: 962 bytes a Taffy node in all (see "What Taffy holds per node"); dropping `TaffyTree` is scoped in `docs/design/taffy-own-storage.md` | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | PR (styles shared); the slot itself is next |
 | 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | merged (#3174) |
 | 5d | Taffy computes the rounded `Layout` when read, from the unrounded one and an 8-byte rounding origin (see "The rounded layout is computed when read") | 72 bytes a Taffy slot (304 → 232): 112 bytes a node on the list probe (3,264 → 3,152) | low: in the taffy fork; the read is the stored layout's arithmetic, held to a frozen copy of it | PR |
+| 5e | Taffy's node contexts are 16 bytes and name their DOM node; `taffy_map` removed (see "What Taffy holds per node") | 4.2 MB on the 5,000-row probe: 93 bytes a DOM node laid out (3,264 → 3,171; 3,152 → 3,059 after 5d) | low: layout unchanged; text styles read live instead of copied | PR |
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
