@@ -78,7 +78,9 @@ fn rows_floor() -> usize {
 
 /// Build the rows, free them (the list swapped for an empty one, as a view
 /// going away does), and the document holds within 16 KiB of what it held
-/// before they were built.
+/// before they were built, but for the slots' generations: the slab keeps
+/// each slot's generation (four bytes, up to eight with the `Vec`'s growth
+/// room) after the slot goes, so a handle kept from before stays stale.
 #[test]
 fn a_freed_big_tree_gives_its_node_storage_back() {
     let (mut doc, mut painter, list, before) = fresh();
@@ -86,6 +88,7 @@ fn a_freed_big_tree_gives_its_node_storage_back() {
     add_rows(&mut doc, list);
     frame(&mut doc, &mut painter);
     let peak = doc.tree.node_storage_bytes();
+    let peak_slots = doc.tree.nodes.slot_bound();
     assert!(
         peak >= before + rows_floor(),
         "positive control: the measure sees the rows ({before} -> {peak} bytes)"
@@ -96,11 +99,12 @@ fn a_freed_big_tree_gives_its_node_storage_back() {
     frame(&mut doc, &mut painter);
     let after = doc.tree.node_storage_bytes();
     eprintln!("node storage: {before} -> {peak} -> {after} bytes");
+    let generations = 8 * peak_slots;
     assert!(
-        after <= before + 16 * 1024,
+        after <= before + generations + 16 * 1024,
         "#3231: the freed rows' storage comes back ({before} before, {peak} at the \
-         peak, {after} after; a vacant slot used to cost a whole node and the slab \
-         never shrank)"
+         peak, {after} after, {peak_slots} slots at the peak; a vacant slot used to \
+         cost a whole node and the slab never shrank)"
     );
     assert!(
         doc.tree.nodes.slot_bound() < 64,

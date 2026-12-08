@@ -173,7 +173,12 @@ fn freeing_the_tail_drops_its_slots_and_gives_capacity_back() {
         "capacity {} given back",
         tree.nodes.slots.capacity()
     );
-    assert!(tree.nodes.generations.len() <= start);
+    assert!(
+        tree.nodes.generations[start..start + 4000]
+            .iter()
+            .all(|&g| g == 1),
+        "the dropped slots keep their generations, so their old ids stay stale"
+    );
     assert!(
         tree.nodes.heap_bytes() * 20 < peak,
         "{} bytes after, {peak} at the peak",
@@ -218,7 +223,11 @@ fn a_dropped_slot_used_again_does_not_answer_a_stale_handle() {
     let fresh = insert_comments(&mut tree, 3);
     for (old, new) in [ids[0], again, ids[2]].into_iter().zip(&fresh) {
         assert_eq!(slot_of(old), slot_of(*new), "the same slots again");
-        assert_ne!(old, *new, "under a newer generation");
+        assert_eq!(
+            generation_of(*new),
+            next_generation(generation_of(old)),
+            "each slot goes on from its own generation, as if never dropped"
+        );
         assert!(
             tree.nodes.get(old).is_none(),
             "the old handle names nothing"
@@ -226,9 +235,45 @@ fn a_dropped_slot_used_again_does_not_answer_a_stale_handle() {
         assert!(tree.nodes.get(*new).is_some());
     }
     assert!(
-        fresh.iter().all(|&id| generation_of(id) >= 2),
-        "at least past the highest generation dropped (`again`'s next is 2)"
+        tree.nodes.get(ids[1]).is_none(),
+        "nor does the middle slot's first handle"
     );
+}
+
+/// The last slot, freed and filled again and again, dropped each time, walks
+/// its generations through the wrap like any other slot: no id comes back
+/// before 2^21 frees of that slot. (A single floor for dropped slots, held at
+/// the largest generation dropped, stuck at `MAX_GENERATION` and gave the
+/// slot the id it had just freed, every time.)
+#[test]
+fn a_dropped_last_slot_wraps_like_any_other() {
+    let mut tree = crate::node::NodeTree::new();
+    let first = insert_comment(&mut tree);
+    let slot = slot_of(first);
+    tree.nodes.remove(first);
+    assert_eq!(tree.nodes.slot_bound(), slot, "the slot was dropped");
+    tree.nodes.generations[slot] = MAX_GENERATION - 1;
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let id = insert_comment(&mut tree);
+        assert_eq!(slot_of(id), slot);
+        assert!(
+            !seen.contains(&id),
+            "{id:#x} came back after {} frees",
+            seen.len()
+        );
+        for old in &seen {
+            assert!(
+                tree.nodes.get(*old).is_none(),
+                "a stale handle names nothing"
+            );
+        }
+        tree.nodes.remove(id);
+        assert_eq!(tree.nodes.slot_bound(), slot, "dropped again");
+        seen.push(id);
+    }
+    let generations: Vec<u32> = seen.iter().map(|&id| generation_of(id)).collect();
+    assert_eq!(generations, [MAX_GENERATION - 1, MAX_GENERATION, 0, 1]);
 }
 
 /// A vacant slot under a live node costs a pointer, not a node.

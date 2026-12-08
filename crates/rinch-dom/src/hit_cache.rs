@@ -222,9 +222,7 @@ impl HitCache {
     pub(crate) fn fit_to(&self, slot_bound: usize) {
         fn fit<T>(t: &mut Vec<T>, bound: usize) {
             t.truncate(bound);
-            if t.capacity() / 4 > bound {
-                t.shrink_to(bound * 2);
-            }
+            crate::node_slab::shrink(t);
         }
         self.state
             .borrow_mut()

@@ -105,9 +105,15 @@ const MIN_SHRINK_SLOTS: usize = 64;
 ///   indices, so only the tail can go: a hole under a live node stays, at
 ///   eight bytes.
 ///
-/// A dropped slot's generation must outlive it, or a handle kept from before
-/// would name the slot's next node: `generation_floor` is at least every
-/// dropped slot's next generation, and is what a slot past the end starts at.
+/// A dropped slot's generation outlives it: `generations` keeps every slot's
+/// next generation up to the highest slot ever used (four bytes a slot), so a
+/// slot grown again goes on from where it stopped and a handle kept from
+/// before names nothing until that slot's own generation wraps, exactly as if
+/// the slot had never been dropped. A single floor for all dropped slots
+/// cannot do that: the generations wrap at [`GENERATION_BITS`], so no number
+/// is "past" every one of them, and a floor held at the largest stuck at
+/// [`MAX_GENERATION`], where a recycled last slot got back the id it had just
+/// freed (#3231).
 #[derive(Default)]
 pub struct NodeSlab {
     slots: Vec<Option<Box<Node>>>,
@@ -115,12 +121,10 @@ pub struct NodeSlab {
     free: FreeSlots,
     /// How many slots hold a node.
     len: usize,
-    /// The generation the next node stored in each slot gets, by slot. A slot
-    /// past the end gets `generation_floor`.
+    /// The generation the next node stored in each slot gets, by slot, up
+    /// to the highest slot ever freed; it is never cut (see above). A slot
+    /// past it has never held a node and starts at 0.
     generations: Vec<u32>,
-    /// The generation a slot past `generations` starts at: 0 until a slot is
-    /// dropped from the end, then at least that slot's next generation.
-    generation_floor: u32,
 }
 
 #[cold]
@@ -237,10 +241,7 @@ impl NodeSlab {
     /// The generation the next node stored in `slot` gets.
     #[inline]
     fn generation_of_slot(&self, slot: usize) -> u32 {
-        self.generations
-            .get(slot)
-            .copied()
-            .unwrap_or(self.generation_floor)
+        self.generations.get(slot).copied().unwrap_or(0)
     }
 
     /// Store `node` under its own id, which must be [`Self::vacant_key`].
@@ -278,7 +279,7 @@ impl NodeSlab {
             other => stale(id, other.map(|n| n.id)),
         }
         if self.generations.len() <= slot {
-            self.generations.resize(slot + 1, self.generation_floor);
+            self.generations.resize(slot + 1, 0);
         }
         self.generations[slot] = next_generation(generation_of(id));
         let node = self.slots[slot].take().expect("checked above");
@@ -292,7 +293,7 @@ impl NodeSlab {
     }
 
     /// Drop the vacant slots at the end (the last slot has just been freed),
-    /// with their generations, and give back the `Vec`s' capacity once less
+    /// keeping their generations, and give back the `Vec`s' capacity once less
     /// than a quarter of it is used (#3231). Each slot is dropped once for
     /// each time it was pushed, and a shrink halves the capacity at least, so
     /// the cost is amortised constant per removal.
@@ -303,15 +304,7 @@ impl NodeSlab {
         let end = self.slots.len();
         // The dropped slots were in `free`, all but the one just freed.
         self.free.truncate(end);
-        if self.generations.len() > end {
-            // Numerically largest: a generation that wrapped could sit under
-            // it, the same 2^21 trade `GENERATION_BITS` already makes.
-            let dropped = self.generations[end..].iter().copied().max();
-            self.generation_floor = self.generation_floor.max(dropped.unwrap_or(0));
-            self.generations.truncate(end);
-        }
         shrink(&mut self.slots);
-        shrink(&mut self.generations);
     }
 
     /// How many nodes are stored.
