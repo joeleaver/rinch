@@ -42,6 +42,12 @@ pub fn main() {
             other => usage(&format!("unknown argument {other}")),
         }
     }
+    if nodes.is_some() && residency.is_some() {
+        usage("--nodes and --text-residency are separate runs");
+    }
+    if scrolls > 0 && residency.is_none() {
+        usage("--scrolls is for --text-residency");
+    }
     if let Some(rows) = nodes {
         crate::nodes::run(rows);
         heap::finish();

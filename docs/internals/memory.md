@@ -462,8 +462,10 @@ Settled heap in MiB, software / GPU, `run.sh OUT text markup editor notes zoo`
 
 `mem-probe --text-residency` (headless, 1280x800) sorts every IFC root by why
 its text is unseen and counts what it holds. Live heap in KiB as the scene
-settled (eviction run) and with every root shaped again (no eviction), then
-the bytes of each category with every root shaped:
+settled (eviction run) and with every root shaped again and settled (as
+without eviction, less the frozen `FontContext` copy eviction keeps, 5.0 KiB
+on `text`, 5.7 on `markup`), then each category's bytes with every root
+shaped:
 
 ```text
 cargo build --release -p mem-probe
@@ -474,32 +476,36 @@ target/release/mem-probe --text-residency zoo
 
 | scene | roots | evicted | heap | all shaped | saved |
 |---|---|---|---|---|---|
-| `text` | 3000 | 2984 | 22225.7 | 58618.7 | 36393.0 |
-| `text`, 24 screens scrolled | 3000 | 2967 | 22667.8 | 58617.0 | 35949.2 |
-| `markup` | 3000 | 2984 | 51523.2 | 89740.4 | 38217.2 |
-| `markup`, 24 screens scrolled | 3000 | 2967 | 52066.9 | 89804.1 | 37737.2 |
-| `zoo`, 18 sections summed | 577 | 286 | | | 2397.8 |
+| `text` | 3000 | 2984 | 22225.7 | 57951.8 | 35726.1 |
+| `text`, scrolled 24 x 700 px | 3000 | 2967 | 22667.8 | 57954.3 | 35286.5 |
+| `markup` | 3000 | 2984 | 51523.2 | 89070.7 | 37547.5 |
+| `markup`, scrolled 24 x 700 px | 3000 | 2967 | 52066.9 | 89138.8 | 37071.9 |
+| `zoo`, 18 sections summed | 577 | 286 | | | 2359.9 |
 
 | scene | category | roots | Parley KiB | rest of `InlineLayout` KiB |
 |---|---|---|---|---|
 | `text` | visible | 15 | 132.2 | 26.2 |
-| `text` | scrolled_away | 2985 | 36829.5 | 5625.9 |
+| `text` | scrolled_away | 2985 | 36194.5 | 5625.9 |
 | `markup` | visible | 15 | 140.0 | 35.2 |
-| `markup` | scrolled_away | 2985 | 38635.9 | 7658.3 |
-| `zoo` (summed) | visible | 230 | 510.5 | 372.4 |
-| `zoo` (summed) | scrolled_away | 347 | 820.9 | 555.5 |
+| `markup` | scrolled_away | 2985 | 37998.2 | 7658.3 |
+| `zoo` (summed) | visible | 230 | 510.3 | 372.4 |
+| `zoo` (summed) | scrolled_away | 347 | 786.2 | 555.5 |
 
 - **Every unseen root in these scenes is `scrolled_away`**; none is
-  `overflow_clipped`, `outside_window`, `display_none` or `detached`. So the
-  scroller's eviction covers what there is to evict here.
+  `overflow_clipped`, `outside_window`, `display_none` or `detached`. (The
+  probe tests border boxes against clipping ancestors and does not know
+  hoisted boxes; these scenes have none.) The scroller's eviction covers what
+  there is to evict here.
 - **What eviction cannot drop:** the rest of an `InlineLayout` (the text, the
   child positions, the spans) stays, 5.5 MiB on `text` and 7.5 MiB on
   `markup` for the roots out of view, a sixth to a fifth of their Parley
-  bytes.
+  bytes. An evicted root also keeps a line summary until it is restored and
+  settled: measuring before settling counted 635 KiB more Parley bytes for
+  `text`'s 2984 evicted roots (36829.5 KiB), about 218 bytes a root.
 - **Restores are exact:** shaping every evicted root again gave 0
-  `TextRestoreMismatches` in every scene.
+  `TextRestoreMismatches` in every scene, and none stayed evicted.
 - **ui-zoo** gains little: its largest saving is the `Tree` section, 100 of
-  113 roots evicted, 341 KiB.
+  113 roots evicted, 328.5 KiB.
 
 ## Memory per node (2026-12-07, develop `3cc647ba4`, release)
 

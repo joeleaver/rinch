@@ -6,16 +6,21 @@
 //! the large part, and `rinch_dom::text_residency` drops it once paint has
 //! stopped drawing the root (`docs/internals/memory.md`, "Shaped text out of
 //! view"). This mode mounts a scene in `rinch::testing::TestApp`, settles it
-//! (`--scrolls N` scrolls it a screen N times first, settling after each),
+//! (`--scrolls N` first scrolls it N times by 700 px, settling after each),
 //! and prints JSON lines:
 //!
 //! - one `heap` line: the live heap as the scene stands, eviction having
-//!   run (`heap_kb`), and once every root is shaped again
-//!   (`heap_all_shaped_kb`, what the document would hold without eviction);
-//!   the roots, the roots evicted now, and from the perf counters of that
-//!   re-shaping alone, the roots it restored and how many of them came back
-//!   with lines other than the ones evicted (`TextRestoreMismatches`, which
-//!   should be 0);
+//!   run (`heap_kb`), and once every root is shaped again and the restores
+//!   settled (`heap_all_shaped_kb`); the size of a copy of the document's
+//!   `FontContext` (`font_cx_copy_kb`, 0 when nothing was evicted), which
+//!   eviction keeps frozen to shape again in, so that `heap_all_shaped_kb`
+//!   less it is what the document would hold had it never evicted (the
+//!   frozen layout context's scratch buffers are not counted); the roots,
+//!   the roots evicted now, from the perf counters of that re-shaping alone
+//!   the roots it restored and how many came back with lines other than the
+//!   ones evicted (`TextRestoreMismatches`, which should be 0), and the
+//!   roots still evicted after it (`still_evicted`, which must be 0 for the
+//!   other numbers to mean what they say);
 //! - one line per category that has roots, with every root shaped: the
 //!   roots, the bytes their Parley layouts hold (`parley_kb`) and the bytes
 //!   of the rest of their `InlineLayout` (`rest_kb`: the text, the child
@@ -25,12 +30,15 @@
 //! the document), `display_none` (it or an ancestor is `display: none`),
 //! `scrolled_away` (outside an ancestor that scrolls), `overflow_clipped`
 //! (outside an ancestor that clips but does not scroll), `outside_window`
-//! (outside the 1280x800 window), else `visible`. The bytes are measured by
+//! (outside the 1280x800 window), else `visible`. The test is a root's
+//! border box against each clipping ancestor's border box, so it does not
+//! know hoisted (fixed, or absolute past the scroller) boxes, which paint
+//! does not clip to that ancestor. The bytes are measured by
 //! dropping the layouts, so the lines come last and the scene ends there.
 //!
 //! Scenes: `text` and `markup` (the windowed probe's pages: 3000 plain or
 //! marked-up paragraphs in a scroller) and `zoo` (each of ui-zoo's sections
-//! but the media ones, mounted afresh, one report each).
+//! but the media and network ones, mounted afresh, one report each).
 
 use crate::heap;
 use crate::scenes::{self, Scene};
@@ -157,15 +165,35 @@ fn report(label: &str, app: &mut TestApp) {
     for &id in &roots {
         rinch_dom::text_residency::ensure_shaped(tree, id);
     }
+    let restored = tree.perf.get(Counter::TextLayoutsRestored);
+    let mismatches = tree.perf.get(Counter::TextRestoreMismatches);
+    // A restored root keeps what eviction kept of it (its line summary)
+    // until the residency pass settles it; no frame was painted since the
+    // last pass, so this pass only settles.
+    doc.settle_text_residency();
+    let still_evicted = rinch_dom::text_residency::evicted_count(&doc.tree);
+    let heap_all_shaped_kb = live_kb();
+    // Eviction also keeps a frozen copy of the document's `FontContext` to
+    // shape again in, for as long as the fonts do not change, so a document
+    // that never evicted holds less than `heap_all_shaped_kb` by its size.
+    // That copy is private: measure an equal one.
+    let font_cx_copy_kb = if evicted_now > 0 {
+        let before = live_kb();
+        let copy = doc.font_cx.clone();
+        let size = live_kb() - before;
+        drop(copy);
+        size
+    } else {
+        0.0
+    };
     println!(
         "{{\"probe\":\"text-residency\",\"scene\":\"{label}\",\"line\":\"heap\",\
-         \"heap_kb\":{heap_kb:.1},\"heap_all_shaped_kb\":{:.1},\"roots\":{},\
-         \"evicted_now\":{evicted_now},\"restored\":{},\"mismatches\":{}}}",
-        live_kb(),
+         \"heap_kb\":{heap_kb:.1},\"heap_all_shaped_kb\":{heap_all_shaped_kb:.1},\
+         \"font_cx_copy_kb\":{font_cx_copy_kb:.1},\"roots\":{},\"evicted_now\":{evicted_now},\
+         \"restored\":{restored},\"mismatches\":{mismatches},\"still_evicted\":{still_evicted}}}",
         roots.len(),
-        tree.perf.get(Counter::TextLayoutsRestored),
-        tree.perf.get(Counter::TextRestoreMismatches),
     );
+    let tree = &mut doc.tree;
     let mut by_category = vec![Vec::new(); Category::ALL.len()];
     for id in roots {
         by_category[classify(tree, id) as usize].push(id);
@@ -211,6 +239,7 @@ pub fn run(scene: &str, scrolls: usize) -> Result<(), String> {
     match scene {
         "text" => page(Scene::Text, scrolls),
         "markup" => page(Scene::Markup, scrolls),
+        "zoo" if scrolls > 0 => return Err("--scrolls does not apply to zoo".into()),
         "zoo" => zoo(),
         other => return Err(format!("no text-residency scene {other} (text|markup|zoo)")),
     }
