@@ -252,7 +252,10 @@ node (65,536 buckets of 32 bytes), and the reverse lookup `taffy_map` did is
 `NodeTree::dom_node_of`: the context's node, checked against that node's own
 `taffy_id`, which also answers `None` for an IFC measure leaf. The probe:
 **laid out 3,264 → 3,171 bytes a DOM node, built 2,277 → 2,272**
-(`mem-probe --nodes 5000`, release).
+(`mem-probe --nodes 5000`, release). On top of the rounded layout computed
+when read (below), the same change takes 3,152 → **3,059** laid out and
+2,165 → 2,161 built; with both, Taffy and its maps are about 24.4 MB, 698
+bytes a Taffy node.
 
 The three slotmaps had 69,632 slots for 35,004 nodes: the count is just past
 a doubling (34,816), so half the slots were empty, the worst case; the
@@ -533,7 +536,7 @@ these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 | 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 304-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts: 962 bytes a Taffy node in all (see "What Taffy holds per node"); dropping `TaffyTree` is scoped in `docs/design/taffy-own-storage.md` | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | PR (styles shared); the slot itself is next |
 | 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | merged (#3174) |
 | 5d | Taffy computes the rounded `Layout` when read, from the unrounded one and an 8-byte rounding origin (see "The rounded layout is computed when read") | 72 bytes a Taffy slot (304 → 232): 112 bytes a node on the list probe (3,264 → 3,152) | low: in the taffy fork; the read is the stored layout's arithmetic, held to a frozen copy of it | PR |
-| 5e | Taffy's node contexts are 16 bytes and name their DOM node; `taffy_map` removed (see "What Taffy holds per node") | 4.2 MB on the 5,000-row probe: 93 bytes a DOM node laid out (3,264 → 3,171) | low: layout unchanged; text styles read live instead of copied | PR |
+| 5e | Taffy's node contexts are 16 bytes and name their DOM node; `taffy_map` removed (see "What Taffy holds per node") | 4.2 MB on the 5,000-row probe: 93 bytes a DOM node laid out (3,264 → 3,171; 3,152 → 3,059 after 5d) | low: layout unchanged; text styles read live instead of copied | PR |
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
