@@ -16,14 +16,13 @@
 //! code can change one and forget the other. The shape reads (`parent`,
 //! `children`, `child_count`, `child_at_index`) and the context reads are
 //! answered from rinch's side table; the same names on Taffy are shadowed.
-//! Each Taffy node's context is its [`LayoutBoxId`] (eight bytes, where the
-//! [`NodeContext`] it carried was sixteen), so a Taffy id leads back to its
-//! box, and the measure functions get the box's [`NodeContext`] from the
-//! side table.
+//! A Taffy id leads back to its box through a dense index on rinch's side
+//! (`LayoutBoxes::box_of_taffy`), and Taffy's nodes carry no context: the
+//! measure functions get the box's [`NodeContext`] from the side table.
 //!
 //! **Layout runs over rinch's side.** Since stage 3, Taffy's algorithms lay
 //! the tree out through [`view::LayoutView`], over the boxes' child lists,
-//! with each box's cache and unrounded layout in the side table
+//! with each box's cache and unrounded layout in its entry
 //! ([`results::BoxLayoutState`]); `TaffyTree` still holds the styles (and,
 //! unused, its own layout slots) until stage 4 removes it. The layout reads
 //! (`layout`, `unrounded_layout`, `dirty`) are shadowed like the shape
@@ -53,8 +52,9 @@ use super::NodeContext;
 /// Taffy's tree, and rinch's layout tree beside it (see the module docs).
 #[derive(Debug)]
 pub struct LayoutTree {
-    /// The Taffy tree. Each node's context is the box it lays out.
-    taffy: taffy::TaffyTree<LayoutBoxId>,
+    /// The Taffy tree. Its nodes carry no context: the box a node lays out
+    /// is found through [`LayoutBoxes::box_of_taffy`].
+    taffy: taffy::TaffyTree,
     /// The layout tree's boxes.
     boxes: LayoutBoxes,
     /// What each box's stored Taffy style holds beyond its base (see
@@ -66,7 +66,7 @@ pub struct LayoutTree {
 /// Taffy, to read. There is deliberately no `DerefMut`: an edit goes
 /// through [`LayoutTree`]'s own methods.
 impl std::ops::Deref for LayoutTree {
-    type Target = taffy::TaffyTree<LayoutBoxId>;
+    type Target = taffy::TaffyTree;
 
     #[inline]
     fn deref(&self) -> &Self::Target {
@@ -98,7 +98,7 @@ impl LayoutTree {
     }
 
     /// Taffy's tree itself, for the check that compares it with rinch's.
-    pub fn raw(&self) -> &taffy::TaffyTree<LayoutBoxId> {
+    pub fn raw(&self) -> &taffy::TaffyTree {
         &self.taffy
     }
 
@@ -123,10 +123,7 @@ impl LayoutTree {
     /// The box Taffy node `node` lays out; `None` for a removed node.
     #[inline]
     pub fn box_of(&self, node: taffy::NodeId) -> Option<LayoutBoxId> {
-        let id = *self.taffy.get_node_context(node)?;
-        // `TaffyTree::remove` leaves the removed node's context in Taffy's
-        // map, so the box must still be laid out by `node`.
-        (self.boxes.get(id)?.taffy == node).then_some(id)
+        self.boxes.box_of_taffy(node)
     }
 
     #[inline]
@@ -266,7 +263,7 @@ impl LayoutTree {
             !self.overrides.contains_key(&id),
             "{id:?} is built again with the overrides of a box never removed"
         );
-        let node = self.taffy.new_leaf_with_context(style, id)?;
+        let node = self.taffy.new_leaf(style)?;
         self.boxes.insert(id, node, context);
         Ok(node)
     }
@@ -380,7 +377,7 @@ impl LayoutTree {
             places_floats,
         };
         taffy::compute_root_layout(&mut view, root_box.view_node(), available_space);
-        view::record_rounding_origins(&mut self.boxes, root_box, taffy::Point::ZERO);
+        self.boxes.record_rounding_origins(root_box);
         Ok(())
     }
 
@@ -405,16 +402,14 @@ impl LayoutTree {
         P: Fn(taffy::NodeId, Option<&NodeContext>) -> bool,
     {
         let boxes = &self.boxes;
+        let context = |node| boxes.box_of_taffy(node).and_then(|id| boxes.context(id));
         self.taffy.compute_layout_with_block_measure(
             root,
             available_space,
-            |inputs, node, id: Option<&mut LayoutBoxId>, style, block_ctx| {
-                let context = id.and_then(|id| boxes.context(*id));
-                measure(inputs, node, context, style, block_ctx)
+            |inputs, node, _: Option<&mut ()>, style, block_ctx| {
+                measure(inputs, node, context(node), style, block_ctx)
             },
-            |node, id: Option<&LayoutBoxId>| {
-                places_floats(node, id.and_then(|id| boxes.context(*id)))
-            },
+            |node, _: Option<&()>| places_floats(node, context(node)),
         )
     }
 }

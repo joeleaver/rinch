@@ -196,7 +196,8 @@ reads (`parent`, `children`, `child_count`, `child_at_index`) are answered
 from rinch's side; the same names on Taffy are shadowed, so the #591-style
 readers of `taffy.parent()` now read rinch's tree. Each Taffy node's context
 is its `LayoutBoxId` (8 bytes where the `NodeContext` was 16), the way back
-from a Taffy id to its box; the measure functions get the box's
+from a Taffy id to its box (since stage 3, an index on rinch's side, and
+Taffy's nodes carry no context); the measure functions get the box's
 `NodeContext` from the side table. `NodeTree::layout_tree_violations`
 (lines `L count`, `L context`, `L children`, `L parent`, `L names`,
 `L freed`, `L taffy_id`, `L leaf`) is part of `tree_check_verdict`, so
@@ -262,9 +263,17 @@ traits over `LayoutBoxes`: a box is named to Taffy's algorithms by its
 `LayoutBoxId`'s bits, so finding it is an index into the slot table, and the
 measure is still handed the box's `TaffyTree` node, which is what rinch's
 measures compare against `Node::taffy_id`. Each box's `Cache`, unrounded
-`Layout` and parent rounding origin live in a dense table of layout states
-(`BoxLayoutState`, 216 bytes a box; a slot entry holds its index and grew from
-64 to 72 bytes, which stage 4's removal of the `taffy` field pays back). The
+`Layout` and parent rounding origin (`BoxLayoutState`, 216 bytes) live in the
+box's own entry, so each read the algorithms make of a box is one lookup; the
+slot holds the entry boxed (280 bytes a box, 8 a slot), so a slot with no box
+still pays only a pointer. A first version kept the states in a dense table
+beside the slots, an index a slot, and found a box from a Taffy id through
+Taffy's node context, a `SparseSecondaryMap` (SipHash) under `std`: the Perf
+job measured +4 to +7.5% instructions on ten benchmarks, a second lookup on
+every cache and layout access and a hash on every read by Taffy id. The way
+back from a Taffy id is now an index on rinch's side
+(`LayoutBoxes::box_of_taffy`, 8 bytes a Taffy slot), and Taffy's nodes carry
+no context. The
 rounded layout is not stored: as in the fork's `TaffyTree` since 5d, it is
 computed when read from the unrounded layout and the parent's rounding origin,
 recorded down the subtree after each compute. Styles are lent from

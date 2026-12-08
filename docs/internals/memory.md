@@ -303,7 +303,8 @@ layout, which is why "built" falls by the same amount.
 
 Stage 1 of `docs/design/taffy-own-storage.md` keeps rinch's own layout tree
 beside Taffy's (`crates/rinch-dom/src/node/layout_tree/`): one 64-byte entry
-for every node slot (72 bytes since stage 3, below; the box's Taffy
+for every node slot (since stage 3 the slot holds an 8-byte pointer to a
+280-byte boxed entry, below; the box's Taffy
 node, its layout parent, its layout children as a `Vec`, and its
 `NodeContext`, which moved out of Taffy), `None` for a slot with no box, plus
 each box's child list on the heap. Taffy's context per node shrinks from the
@@ -322,22 +323,26 @@ Before is develop `97cc270e`; layout is unchanged.
 
 Stage 3 lays out over rinch's own tree (`layout_tree/view.rs`), so each box
 now keeps its Taffy `Cache`, its unrounded `Layout` and its parent's rounding
-origin in a dense table beside the slots (`BoxLayoutState`, 216 bytes, pinned
-by `a_layout_state_is_216_bytes`; `layout_tree/results.rs`). A slot entry
-grows from 64 to 72 bytes (`a_slot_entry_is_72_bytes`: the box's index into
-that table). Taffy's own slotmap still holds a cache and layouts for every
-node it stores, unused now, so layout state is held twice until stage 4 drops
-`TaffyTree` (304 bytes a Taffy node, plus the slotmap's doubling); the table
-also grows by doubling, which is why the 5,000-row case, just past a power of
-two, moves most.
+origin (`BoxLayoutState`, 216 bytes, pinned by `a_layout_state_is_216_bytes`;
+`layout_tree/results.rs`) in its own entry. The entry is boxed: a slot is an
+8-byte pointer (`a_slot_entry_is_8_bytes`), so a slot with no box pays only
+that, and a box is 280 bytes (`a_box_is_280_bytes`: 64 of links and context,
+56 after stage 4, plus the state). The way back from a Taffy id to its box is
+a dense `Vec` indexed by the Taffy slot (8 bytes a Taffy slot), and Taffy's
+nodes carry no context any more. Taffy's own slotmap still holds a cache and
+layouts for every node it stores, unused now, so layout state is held twice
+until stage 4 drops `TaffyTree` (304 bytes a Taffy node, plus the slotmap's
+doubling).
 
 | `mem-probe` rows, release | DOM nodes | laid out, bytes a DOM node: before → after |
 |---|---|---|
-| 1,000 | 9,000 | 3,243 → 3,454 (+211) |
-| 5,000 | 45,000 | 3,154 → 3,481 (+327) |
-| 50,000 | 450,000 | 2,784 → 3,045 (+261) |
+| 1,000 | 9,000 | 3,243 → 3,347 (+104) |
+| 5,000 | 45,000 | 3,154 → 3,269 (+115) |
+| 50,000 | 450,000 | 2,784 → 2,920 (+136) |
 
-Before is develop `26fa1329`; layout and every perf counter are unchanged.
+Before is develop `26fa1329`; layout and every perf counter are unchanged. The
+first version of stage 3 kept the state in a dense table beside 72-byte slots
+and measured +211, +327 and +261 here.
 
 ### Building and tearing down views (churn)
 

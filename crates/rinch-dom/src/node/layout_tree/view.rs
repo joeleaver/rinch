@@ -47,7 +47,7 @@ fn box_of(node: NodeId) -> LayoutBoxId {
 /// `places_floats` closures of `compute_layout_with_block_measure`.
 pub(super) struct LayoutView<'t, M, P> {
     /// Where the boxes' styles are stored, until stage 4.
-    pub(super) taffy: &'t TaffyTree<LayoutBoxId>,
+    pub(super) taffy: &'t TaffyTree,
     /// The boxes: shape, contexts and layout state.
     pub(super) boxes: &'t mut LayoutBoxes,
     /// Measures a childless box.
@@ -59,7 +59,7 @@ pub(super) struct LayoutView<'t, M, P> {
 /// Box `node`'s stored style.
 #[inline(always)]
 #[track_caller]
-fn style_of<'a>(taffy: &'a TaffyTree<LayoutBoxId>, boxes: &LayoutBoxes, node: NodeId) -> &'a Style {
+fn style_of<'a>(taffy: &'a TaffyTree, boxes: &LayoutBoxes, node: NodeId) -> &'a Style {
     match taffy.style(boxes.expect(box_of(node)).taffy) {
         Ok(style) => style,
         // `TaffyTree::style` panics on a node it does not hold; it never errs.
@@ -375,27 +375,4 @@ where
     fn get_grid_child_style(&self, child: NodeId) -> Self::GridItemStyle<'_> {
         style_of(self.taffy, self.boxes, child)
     }
-}
-
-/// After a compute from `root`: record each box's parent rounding origin
-/// down the subtree, from [`taffy::Point::ZERO`] at `root` — what
-/// [`taffy::round_layout`] walks, keeping the origins rather than rounded
-/// layouts (the fork's `record_rounding_origins`). Recursive, as both are:
-/// no allocation for a walk every compute ends with.
-pub(super) fn record_rounding_origins(
-    boxes: &mut LayoutBoxes,
-    id: LayoutBoxId,
-    parent_origin: taffy::Point<f32>,
-) {
-    let b = boxes.expect_mut(id);
-    // Lent out for the walk, which writes only the descendants' states.
-    let children = std::mem::take(&mut b.children);
-    let at = b.state;
-    let state = boxes.state_at_mut(at);
-    state.parent_rounding_origin = parent_origin;
-    let origin = taffy::rounding_origin(parent_origin, &state.unrounded);
-    for &child in &children {
-        record_rounding_origins(boxes, child, origin);
-    }
-    boxes.expect_mut(id).children = children;
 }

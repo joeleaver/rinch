@@ -13,7 +13,7 @@
 //! same upward walk ([`LayoutBoxes::mark_dirty`]), since rinch's caches are
 //! the ones layout reads (`docs/design/taffy-own-storage.md`, stage 3).
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use super::box_id::{LayoutBoxId, LayoutBoxKind};
 use super::results::BoxLayoutState;
@@ -35,28 +35,45 @@ pub(crate) struct LayoutBox {
     pub(crate) children: Vec<LayoutBoxId>,
     /// What it is measured with, if it is measured.
     pub(crate) context: Option<NodeContext>,
-    /// Where its layout state (cache and unrounded layout, which persist
-    /// between layouts) is in [`LayoutBoxes::states`]: a dense table of
-    /// boxes, so a node slot with no box (a text node inside an IFC, a freed
-    /// slot) does not pay for one.
-    pub(crate) state: u32,
+    /// What layout leaves on it (cache and unrounded layout, which persist
+    /// between layouts). Held in the entry, so every read layout makes of a
+    /// box is one lookup; a node slot with no box (a text node inside an
+    /// IFC, a freed slot) still pays nothing for it, as the slot holds the
+    /// entry boxed ([`LayoutBoxes::by_slot`]).
+    pub(crate) layout: BoxLayoutState,
 }
 
 /// The boxes of a layout tree: node boxes by node slot, measure leaves by
 /// their IFC root.
 #[derive(Debug, Default)]
 pub(crate) struct LayoutBoxes {
-    /// Node `id`'s box at `slot_of(id)`. A slot whose node has no box (a
-    /// text node inside an IFC, a freed slot) holds `None`.
-    by_slot: Vec<Option<LayoutBox>>,
+    /// Node `id`'s box at `slot_of(id)`, boxed: a slot whose node has no box
+    /// (a text node inside an IFC, a freed slot) holds `None`, eight bytes.
+    by_slot: Vec<Option<Box<LayoutBox>>>,
     /// The measure leaves, by IFC root. A few per document.
-    leaves: HashMap<RawNodeId, LayoutBox>,
+    leaves: FxHashMap<RawNodeId, LayoutBox>,
+    /// The box each Taffy node lays out, at the node's slot index
+    /// ([`taffy_slot`]); [`LayoutBoxId::NONE`] where none does. The way
+    /// back from a Taffy id to its box, which every read by Taffy id takes:
+    /// an index, where Taffy's own node context is a hashed map
+    /// (`SparseSecondaryMap` under `std`). Stage 4 removes it with the
+    /// Taffy ids.
+    by_taffy: Vec<LayoutBoxId>,
     /// How many boxes there are.
     len: usize,
-    /// Each box's layout state, at its [`LayoutBox::state`].
-    states: Vec<BoxLayoutState>,
-    /// The entries of `states` no box holds, to reuse.
-    free_states: Vec<u32>,
+    /// The walk of [`Self::record_rounding_origins`], kept between computes
+    /// so that it does not allocate.
+    walk: Vec<(LayoutBoxId, taffy::Point<f32>)>,
+}
+
+/// Where Taffy node `node` is in [`LayoutBoxes::by_taffy`]: its slot index,
+/// the low 32 bits of its id (slotmap's `KeyData::as_ffi`, which
+/// `TaffyTree` turns into a `NodeId`, puts the version in the high bits).
+/// The entry is checked against the box's own Taffy node, so a stale
+/// version is never taken for the live one.
+#[inline(always)]
+fn taffy_slot(node: taffy::NodeId) -> usize {
+    (u64::from(node) & 0xFFFF_FFFF) as usize
 }
 
 #[cold]
@@ -73,25 +90,32 @@ impl LayoutBoxes {
     }
 
     /// Box `id`'s entry.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn get(&self, id: LayoutBoxId) -> Option<&LayoutBox> {
         match id.kind() {
             LayoutBoxKind::Node(node) => self
                 .by_slot
                 .get(slot_of(node))?
-                .as_ref()
+                .as_deref()
                 .filter(|b| b.id == id),
             LayoutBoxKind::MeasureLeaf(root) => self.leaves.get(&root),
         }
     }
 
-    #[inline]
+    /// The box Taffy node `node` lays out; `None` for a removed node.
+    #[inline(always)]
+    pub(crate) fn box_of_taffy(&self, node: taffy::NodeId) -> Option<LayoutBoxId> {
+        let id = *self.by_taffy.get(taffy_slot(node))?;
+        (self.get(id)?.taffy == node).then_some(id)
+    }
+
+    #[inline(always)]
     fn get_mut(&mut self, id: LayoutBoxId) -> Option<&mut LayoutBox> {
         match id.kind() {
             LayoutBoxKind::Node(node) => self
                 .by_slot
                 .get_mut(slot_of(node))?
-                .as_mut()
+                .as_deref_mut()
                 .filter(|b| b.id == id),
             LayoutBoxKind::MeasureLeaf(root) => self.leaves.get_mut(&root),
         }
@@ -99,7 +123,7 @@ impl LayoutBoxes {
 
     /// Box `id`'s entry, which layout reads: a panic for a box not in the
     /// tree, where Taffy panicked indexing a removed node.
-    #[inline]
+    #[inline(always)]
     #[track_caller]
     pub(crate) fn expect(&self, id: LayoutBoxId) -> &LayoutBox {
         match self.get(id) {
@@ -111,43 +135,48 @@ impl LayoutBoxes {
     /// Box `id`'s layout state; `None` for a box not in the tree.
     #[inline]
     pub(crate) fn try_state(&self, id: LayoutBoxId) -> Option<&BoxLayoutState> {
-        Some(&self.states[self.get(id)?.state as usize])
+        Some(&self.get(id)?.layout)
     }
 
     /// Box `id`'s layout state.
-    #[inline]
+    #[inline(always)]
     #[track_caller]
     pub(crate) fn state(&self, id: LayoutBoxId) -> &BoxLayoutState {
-        &self.states[self.expect(id).state as usize]
+        &self.expect(id).layout
     }
 
     /// Box `id`'s layout state, to write.
-    #[inline]
+    #[inline(always)]
     #[track_caller]
     pub(crate) fn state_mut(&mut self, id: LayoutBoxId) -> &mut BoxLayoutState {
-        let at = self.expect(id).state as usize;
-        &mut self.states[at]
+        &mut self.expect_mut(id).layout
     }
 
-    /// The layout state at `at` (a [`LayoutBox::state`]), to write.
-    #[inline]
-    pub(crate) fn state_at_mut(&mut self, at: u32) -> &mut BoxLayoutState {
-        &mut self.states[at as usize]
-    }
-
-    /// A fresh layout state for a new box: where it is.
-    fn new_state(&mut self) -> u32 {
-        match self.free_states.pop() {
-            Some(at) => {
-                self.states[at as usize] = BoxLayoutState::new();
-                at
-            }
-            None => {
-                let at = u32::try_from(self.states.len()).expect("fewer than 2^32 layout boxes");
-                self.states.push(BoxLayoutState::new());
-                at
-            }
+    /// After a compute from `root`: record each box's parent rounding
+    /// origin down the subtree, from [`taffy::Point::ZERO`] at `root`. This
+    /// is what [`taffy::round_layout`] walks, keeping the origins rather
+    /// than rounded layouts (the fork's `record_rounding_origins`), so a
+    /// box's rounded layout reads as `round_layout` would have left it.
+    #[track_caller]
+    pub(crate) fn record_rounding_origins(&mut self, root: LayoutBoxId) {
+        // Each box's origin depends on its parent's alone, so any order that
+        // reaches a parent first will do: a stack, one lookup a box.
+        let mut walk = std::mem::take(&mut self.walk);
+        walk.push((root, taffy::Point::ZERO));
+        while let Some((id, parent_origin)) = walk.pop() {
+            let b = self.expect_mut(id);
+            b.layout.parent_rounding_origin = parent_origin;
+            let origin = taffy::rounding_origin(parent_origin, &b.layout.unrounded);
+            walk.extend(b.children.iter().map(|&c| (c, origin)));
         }
+        self.walk = walk;
+    }
+
+    /// Make Taffy node `node` lead back to box `id`, whatever lays it out:
+    /// for the test that the check names a wrong way back.
+    #[cfg(test)]
+    pub(crate) fn lead_back_to(&mut self, node: taffy::NodeId, id: LayoutBoxId) {
+        self.by_taffy[taffy_slot(node)] = id;
     }
 
     /// `TaffyTree::mark_dirty`: clear box `id`'s cache and, if it held
@@ -157,12 +186,9 @@ impl LayoutBoxes {
     pub(crate) fn mark_dirty(&mut self, id: LayoutBoxId) {
         let mut at = id;
         loop {
-            let b = self.expect(at);
-            let (state, parent) = (b.state as usize, b.parent);
-            if matches!(
-                self.states[state].cache.clear(),
-                taffy::ClearState::AlreadyEmpty
-            ) {
+            let b = self.expect_mut(at);
+            let parent = b.parent;
+            if matches!(b.layout.cache.clear(), taffy::ClearState::AlreadyEmpty) {
                 return;
             }
             match parent.some() {
@@ -186,14 +212,14 @@ impl LayoutBoxes {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &LayoutBox> + '_ {
         self.by_slot
             .iter()
-            .filter_map(Option::as_ref)
+            .filter_map(Option::as_deref)
             .chain(self.leaves.values())
     }
 
     /// Every slot's entry, including one an earlier generation of the slot
     /// left behind: for the check.
     pub(crate) fn slot_entries(&self) -> impl Iterator<Item = &LayoutBox> + '_ {
-        self.by_slot.iter().filter_map(Option::as_ref)
+        self.by_slot.iter().filter_map(Option::as_deref)
     }
 
     /// Add box `id`, laid out by Taffy node `taffy`, with no parent and no
@@ -204,14 +230,18 @@ impl LayoutBoxes {
         taffy: taffy::NodeId,
         context: Option<NodeContext>,
     ) {
-        let state = self.new_state();
+        let at = taffy_slot(taffy);
+        if at >= self.by_taffy.len() {
+            self.by_taffy.resize(at + 1, LayoutBoxId::NONE);
+        }
+        self.by_taffy[at] = id;
         let entry = LayoutBox {
             id,
             taffy,
             parent: LayoutBoxId::NONE,
             children: Vec::new(),
             context,
-            state,
+            layout: BoxLayoutState::new(),
         };
         let replaced = match id.kind() {
             LayoutBoxKind::Node(node) => {
@@ -219,7 +249,7 @@ impl LayoutBoxes {
                 if slot >= self.by_slot.len() {
                     self.by_slot.resize_with(slot + 1, || None);
                 }
-                self.by_slot[slot].replace(entry)
+                self.by_slot[slot].replace(Box::new(entry)).map(|old| *old)
             }
             LayoutBoxKind::MeasureLeaf(root) => self.leaves.insert(root, entry),
         };
@@ -228,14 +258,11 @@ impl LayoutBoxes {
             // A box made twice, or a slot's earlier box never removed: the
             // old Taffy node is left with no entry, which the check names
             // (it counts Taffy nodes against boxes).
-            Some(old) => {
-                self.free_states.push(old.state);
-                debug_assert!(
-                    false,
-                    "{id:?} added over {:?} (Taffy node {:?}), which was never removed",
-                    old.id, old.taffy
-                );
-            }
+            Some(old) => debug_assert!(
+                false,
+                "{id:?} added over {:?} (Taffy node {:?}), which was never removed",
+                old.id, old.taffy
+            ),
         }
     }
 
@@ -302,11 +329,15 @@ impl LayoutBoxes {
     /// `TaffyTree::remove`: box `id` leaves its parent's list, its children
     /// have no parent, its parent is dirty, and it is gone.
     pub(crate) fn remove(&mut self, id: LayoutBoxId) {
-        let (parent, children, state) = {
+        let (parent, children, taffy) = {
             let b = self.expect_mut(id);
-            (b.parent, std::mem::take(&mut b.children), b.state)
+            (b.parent, std::mem::take(&mut b.children), b.taffy)
         };
-        self.free_states.push(state);
+        if let Some(entry) = self.by_taffy.get_mut(taffy_slot(taffy))
+            && *entry == id
+        {
+            *entry = LayoutBoxId::NONE;
+        }
         if let Some(parent) = parent.some()
             && let Some(p) = self.get_mut(parent)
         {

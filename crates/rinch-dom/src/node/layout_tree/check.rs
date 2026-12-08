@@ -19,12 +19,12 @@ impl LayoutTree {
             ));
         }
         for b in self.boxes() {
-            if raw.get_node_context(b.taffy) != Some(&b.id) {
+            if self.box_of(b.taffy) != Some(b.id) {
                 out.push(format!(
-                    "L context: {:?}'s Taffy node {:?} names {:?}",
+                    "L context: {:?}'s Taffy node {:?} leads back to {:?}",
                     b.id,
                     b.taffy,
-                    raw.get_node_context(b.taffy)
+                    self.box_of(b.taffy)
                 ));
                 continue;
             }
