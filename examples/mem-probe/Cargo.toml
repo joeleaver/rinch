@@ -7,11 +7,14 @@ publish = false
 description = "Measures rinch's memory while it draws: heap, RSS and the allocator's retained memory per scene step"
 
 [dependencies]
-rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme"] }
+# `testing`: `--text-residency` mounts its scenes headless in `TestApp`.
+rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme", "testing"] }
 # The glyph atlas's size, sampled each step (`sample.rs`).
 rinch-dom = { workspace = true }
 # `--nodes` builds a document through the `DomContent` / `DomTree` traits.
 rinch-core = { workspace = true }
+# `--text-residency` swaps an IFC root's Parley layout out to count its bytes.
+parley = { workspace = true }
 ui-zoo = { path = "../ui-zoo", features = ["desktop"] }
 libc = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
