@@ -31,9 +31,11 @@ mod recompute;
 mod resolve;
 mod sheets;
 mod state_tracking;
+mod style_check;
 mod style_parents;
 mod style_sharing;
 mod stylo_sharing_stats;
+pub(crate) mod taffy_base;
 mod taffy_style;
 mod taffy_sync;
 

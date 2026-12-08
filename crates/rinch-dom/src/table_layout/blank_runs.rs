@@ -3,7 +3,7 @@
 use crate::RinchDocument;
 use crate::computed_style::values::DisplayValue;
 use crate::computed_style::values::TablePart;
-use crate::node::RawNodeId;
+use crate::node::{OverrideSource, RawNodeId};
 
 impl RinchDocument {
     /// Drop the tables that died or stopped being tables, and hide the blank
@@ -42,7 +42,10 @@ impl RinchDocument {
             {
                 let mut st = old;
                 st.display = taffy::Display::Block;
-                let _ = self.tree.taffy.set_style(t, st);
+                let _ = self
+                    .tree
+                    .taffy
+                    .override_style(t, OverrideSource::Display, st);
                 self.tree.invalidation.layout_dirty = true;
             }
         }
@@ -75,7 +78,10 @@ impl RinchDocument {
             {
                 let mut st = old;
                 st.display = taffy::Display::None;
-                let _ = self.tree.taffy.set_style(t, st);
+                let _ = self
+                    .tree
+                    .taffy
+                    .override_style(t, OverrideSource::Display, st);
             }
         }
     }

@@ -38,16 +38,23 @@ impl RinchDocument {
         // Use CSS-standard defaults based on element type:
         // Block elements (div, p, h1, etc.): flex-column (emulates block stacking)
         // Inline elements (span, a, etc.): flex-row
+        // An element that is never rendered (`<style>`, `<script>`, the head's
+        // elements) is `display: none` from the start, and its cascade keeps
+        // it so.
         let is_block = matches!(node.display_mode, DisplayMode::Block);
-        let default_style = taffy::Style {
-            display: taffy::Display::Flex,
-            flex_direction: if is_block {
-                taffy::FlexDirection::Column
-            } else {
-                taffy::FlexDirection::Row
-            },
-            flex_wrap: taffy::FlexWrap::NoWrap,
-            ..Default::default()
+        let default_style = if crate::node::is_never_rendered_tag(tag) {
+            crate::node::hidden_taffy_style()
+        } else {
+            taffy::Style {
+                display: taffy::Display::Flex,
+                flex_direction: if is_block {
+                    taffy::FlexDirection::Column
+                } else {
+                    taffy::FlexDirection::Row
+                },
+                flex_wrap: taffy::FlexWrap::NoWrap,
+                ..Default::default()
+            }
         };
         let replaced = crate::replaced::replaced_context(&node);
         let taffy_id = if let Some(context) = replaced {
@@ -86,17 +93,6 @@ impl RinchDocument {
         };
         node.taffy_id = Some(taffy_id);
         self.tree.nodes.insert(node);
-
-        // Hidden elements should not participate in layout
-        if matches!(tag, "style" | "script" | "head" | "meta" | "link" | "title") {
-            let _ = self.tree.taffy.set_style(
-                taffy_id,
-                taffy::Style {
-                    display: taffy::Display::None,
-                    ..Default::default()
-                },
-            );
-        }
 
         NodeId(id)
     }

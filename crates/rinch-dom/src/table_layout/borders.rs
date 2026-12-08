@@ -9,7 +9,7 @@ use super::TableCell;
 use crate::RinchDocument;
 use crate::computed_style::values::BorderStyleValue;
 use crate::computed_style::values::LengthPercentageValue;
-use crate::node::RawNodeId;
+use crate::node::{OverrideSource, RawNodeId};
 use taffy::style_helpers::length;
 
 pub(super) fn sides_of(cs: &crate::computed_style::ComputedStyle) -> BorderSides {
@@ -233,7 +233,10 @@ impl RinchDocument {
                         bottom: px(bottom),
                         left: px(left),
                     };
-                    let _ = self.tree.taffy.set_style(t, st);
+                    let _ = self
+                        .tree
+                        .taffy
+                        .override_style(t, OverrideSource::TableBorder, st);
                     self.tree.invalidation.layout_dirty = true;
                 }
                 self.tree.damage.paint_dirty_nodes.push(*id);
@@ -245,7 +248,10 @@ impl RinchDocument {
         {
             let mut st = old;
             st.border = taffy::Rect::length(0.0);
-            let _ = self.tree.taffy.set_style(t, st);
+            let _ = self
+                .tree
+                .taffy
+                .override_style(t, OverrideSource::TableBorder, st);
             self.tree.invalidation.layout_dirty = true;
         }
     }

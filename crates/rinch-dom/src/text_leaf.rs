@@ -277,7 +277,7 @@ impl RinchDocument {
         let context = NodeContext::Text(id);
         let Ok(leaf) = self.tree.taffy.new_box(
             crate::node::LayoutBoxId::node(id),
-            taffy::Style::default(),
+            crate::node::text_leaf_taffy_style(),
             Some(context),
         ) else {
             return;

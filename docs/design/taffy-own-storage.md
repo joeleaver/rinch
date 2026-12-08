@@ -1,7 +1,7 @@
 # Taffy over rinch's own storage (scope, 2026-12-07)
 
 Status: **the port is under way, by Joe's decision (2026-12-07), one stage
-per PR through `develop`; stage 1 done.** Stage 0 found the memory saving
+per PR through `develop`; stages 1 and 2 done.** Stage 0 found the memory saving
 alone under this page's bar (see "Stage 0: what it measured"), but the port
 was chosen for more than that: apps with tens or hundreds of thousands of
 nodes, where Taffy's doubling slack and the remaining per-node bytes
@@ -214,6 +214,34 @@ Taffy style into an explicit per-box override (resolved calcs, table column
 widths, out-of-flow insets, the atomic width pin), so the Taffy style is a
 pure function of `ComputedStyle` plus overrides. Still stored in `TaffyTree`;
 a tree check asserts stored == recomputed.
+
+*Done* (`crates/rinch-dom/src/node/layout_tree/overrides.rs`, `styles.rs`;
+`style_resolution/taffy_base.rs`, `style_check.rs`; the mechanism is
+described in `docs/internals/layout-and-style-invalidation.md`, "A box's
+Taffy style: base and overrides"). `LayoutTree` has no plain `set_style`
+any more. Each write is a **base** write (`set_base_style`, or the cascade's
+`sync_composed_taffy_style`, which composes the base with the out-of-flow
+bake), an **override** of some fields (`override_style`, recorded per field,
+last write wins, with its source: out-of-flow, calc, inset, table border,
+display, contain), or a **pin** an atomic inline's measure puts back before
+it returns (`set_pinned_style` / `restore_pinned_style`). The base is a
+function of the box's kind and its node (`base_taffy_style`). A table's
+column widths turned out to be base, not an override: `taffy_style_from_computed`
+already applies the table's records, and a rebuild writes them over the
+stored style (`restyle_over_base`). `RinchDocument::taffy_style_violations`
+(`S style` lines) is part of `tree_check_verdict`, so `RINCH_TREE_CHECK=1`
+fails on any stored style that is not its base with its overrides after a
+layout. Boxes of detached subtrees are skipped, since no cascade visits
+them. The check found one stale style, now fixed: a failed `<img>` whose
+reload decoded kept its failure's style and stayed stretched in a grid.
+Layout and the perf baselines are unchanged.
+
+Left for stage 3: the style is still stored in full in `TaffyTree`, with
+the overrides in a map beside it (`LayoutTree::overrides`). A trait
+implementation can serve the base as a borrowed view and the overrides on
+top, rather than storing both. Pins still write the stored style for the
+length of a measure. The trait implementation can hand the pinned width
+to the compute instead. The stage 1 leftovers above still stand.
 
 **Stage 3: the trait implementation.** Implement `TraversePartialTree`,
 `LayoutPartialTree`, `CacheTree`, `RoundTree` and the block/flex/grid

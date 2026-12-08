@@ -670,6 +670,9 @@ impl RinchDocument {
                     for line in self.tree.layout_tree_violations() {
                         eprintln!("TREECHECK {line}");
                     }
+                    for line in self.taffy_style_violations() {
+                        eprintln!("TREECHECK {line}");
+                    }
                 }
                 TreeCheckMode::Fail => {
                     let verdict = self.tree_check_verdict();

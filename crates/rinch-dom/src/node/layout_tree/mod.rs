@@ -29,10 +29,13 @@
 mod box_id;
 mod boxes;
 mod check;
+mod overrides;
+mod styles;
 
 pub use box_id::{LayoutBoxId, LayoutBoxKind};
 pub(crate) use boxes::LayoutBox;
 use boxes::LayoutBoxes;
+pub use overrides::{OverrideSource, StyleOverrides};
 
 use super::NodeContext;
 
@@ -43,6 +46,10 @@ pub struct LayoutTree {
     taffy: taffy::TaffyTree<LayoutBoxId>,
     /// The layout tree's boxes.
     boxes: LayoutBoxes,
+    /// What each box's stored Taffy style holds beyond its base (see
+    /// [`overrides`]), for the few boxes that hold anything: most hold
+    /// nothing, so a map costs them no bytes.
+    overrides: rustc_hash::FxHashMap<LayoutBoxId, Box<StyleOverrides>>,
 }
 
 /// Taffy, to read. There is deliberately no `DerefMut`: an edit goes
@@ -75,6 +82,7 @@ impl LayoutTree {
         Self {
             taffy: taffy::TaffyTree::new(),
             boxes: LayoutBoxes::default(),
+            overrides: rustc_hash::FxHashMap::default(),
         }
     }
 
@@ -240,6 +248,12 @@ impl LayoutTree {
         style: taffy::Style,
         context: Option<NodeContext>,
     ) -> taffy::TaffyResult<taffy::NodeId> {
+        // `remove` drops a box's overrides with it; a new box under the same
+        // id starts with none.
+        debug_assert!(
+            !self.overrides.contains_key(&id),
+            "{id:?} is built again with the overrides of a box never removed"
+        );
         let node = self.taffy.new_leaf_with_context(style, id)?;
         self.boxes.insert(id, node, context);
         Ok(node)
@@ -305,20 +319,11 @@ impl LayoutTree {
         let id = self.expect_box(node);
         let removed = self.taffy.remove(node)?;
         self.boxes.remove(id);
+        self.overrides.remove(&id);
         Ok(removed)
     }
 
     // ---- Taffy's other writes, passed through ---------------------------
-
-    /// `TaffyTree::set_style`.
-    #[inline]
-    pub fn set_style(
-        &mut self,
-        node: taffy::NodeId,
-        style: taffy::Style,
-    ) -> taffy::TaffyResult<()> {
-        self.taffy.set_style(node, style)
-    }
 
     /// `TaffyTree::mark_dirty`.
     #[inline]
@@ -360,5 +365,7 @@ impl LayoutTree {
     }
 }
 
+#[cfg(test)]
+mod style_tests;
 #[cfg(test)]
 mod tests;

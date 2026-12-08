@@ -1,8 +1,78 @@
 //! The Taffy styles rinch writes itself rather than converting a computed
-//! style: a `display: contents` element's (and which nodes it belongs to), and
-//! `<body>`'s overrides.
+//! style: a `display: contents` element's (and which nodes it belongs to),
+//! `<body>`'s overrides, and the base style of each box no cascaded element
+//! stands for (the document root and `<html>`, a never-rendered element, an
+//! anonymous block box, a text leaf, a measure leaf). Each is the **one**
+//! spelling of that base: the box's builder writes it, and the style check
+//! (`RinchDocument::taffy_style_violations`) compares the stored style with it.
 
-use super::Node;
+use super::{Node, NodeTree, RawNodeId};
+
+/// The Taffy style of the document root and of `<html>`: a flex column the
+/// size of the viewport, set once in [`NodeTree::new`] and never rebuilt from
+/// a computed style (the cascade skips both nodes).
+pub(crate) fn fixed_root_taffy_style() -> taffy::Style {
+    taffy::Style {
+        display: taffy::Display::Flex,
+        flex_direction: taffy::FlexDirection::Column,
+        size: taffy::Size {
+            width: taffy::Dimension::percent(1.0),
+            height: taffy::Dimension::percent(1.0),
+        },
+        ..Default::default()
+    }
+}
+
+/// Whether `tag` names an element that is never rendered (`<style>`,
+/// `<script>`, the head's elements): its box is [`hidden_taffy_style`] from
+/// the moment it is made, whatever its computed style.
+pub(crate) fn is_never_rendered_tag(tag: &str) -> bool {
+    matches!(tag, "style" | "script" | "head" | "meta" | "link" | "title")
+}
+
+/// The Taffy style of an element that is never rendered
+/// ([`is_never_rendered_tag`]): `Display::None` over every other field's
+/// default. The same value as [`display_contents_taffy_style`].
+pub(crate) fn hidden_taffy_style() -> taffy::Style {
+    display_contents_taffy_style()
+}
+
+/// The base Taffy style of a text leaf (a text node Taffy lays out itself, in
+/// a box that is not an IFC root): every field's default. Whether it is shown
+/// in an item container is decided after the cascade, an override.
+pub(crate) fn text_leaf_taffy_style() -> taffy::Style {
+    taffy::Style::default()
+}
+
+/// The Taffy style of an IFC root's measure leaf: a block over every other
+/// field's default.
+pub(crate) fn measure_leaf_taffy_style() -> taffy::Style {
+    taffy::Style {
+        display: taffy::Display::Block,
+        ..Default::default()
+    }
+}
+
+/// The base Taffy style of an anonymous block box in `container` (the box's
+/// `Node::parent`): a block, and in a legacy `-webkit-box` one
+/// of its flex items with a `-webkit-box-flex` of 0 (#2581). Whether its run
+/// is hidden (a blank run in a grid, #2443, or in a table) is decided after
+/// it is built, an override.
+pub(crate) fn anonymous_box_taffy_style(tree: &NodeTree, container: RawNodeId) -> taffy::Style {
+    let mut style = taffy::Style {
+        display: taffy::Display::Block,
+        ..Default::default()
+    };
+    let container = &tree.nodes[container].computed_style;
+    if container.webkit_box && container.line_clamp.is_none() {
+        crate::computed_style::taffy_conversion::legacy_item_taffy_style(
+            &mut style,
+            0.0,
+            container.webkit_box_vertical,
+        );
+    }
+    style
+}
 
 /// The Taffy style of a `display: contents` wrapper: `Display::None` over
 /// every other field's default.

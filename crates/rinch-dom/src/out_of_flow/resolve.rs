@@ -13,7 +13,7 @@ use super::static_position::{StaticAnchor, static_anchor};
 use super::{ContainingBox, OutOfFlowKind, has_inline_containing_block, out_of_flow_kind};
 use crate::RinchDocument;
 use crate::computed_style::PositionValue;
-use crate::node::RawNodeId;
+use crate::node::{OverrideSource, RawNodeId};
 
 impl RinchDocument {
     /// Bring every absolute box that is **shrunk to fit from its static
@@ -95,7 +95,10 @@ impl RinchDocument {
                 None => fit_in_layout_parent(&self.tree, node, &mut next),
             }
             if next.size != current.size {
-                let _ = self.tree.taffy.set_style(taffy_id, next);
+                let _ = self
+                    .tree
+                    .taffy
+                    .override_style(taffy_id, OverrideSource::OutOfFlow, next);
                 // The root compute does not reach a box inside an atomic
                 // inline (#661).
                 self.mark_atomic_inline_dirty(id);
@@ -245,7 +248,10 @@ impl RinchDocument {
                 self.tree.out_of_flow.ancestor_absolutes.remove(&id);
             }
             if let Some(full) = rewritten {
-                let _ = self.tree.taffy.set_style(taffy_id, full);
+                let _ = self
+                    .tree
+                    .taffy
+                    .override_style(taffy_id, OverrideSource::OutOfFlow, full);
                 // The root compute does not reach a box inside an atomic
                 // inline (#661).
                 self.mark_atomic_inline_dirty(id);

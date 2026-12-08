@@ -363,6 +363,9 @@ impl RinchDocument {
         // Nor in the agreement of rinch's layout tree with Taffy's
         // (`docs/design/taffy-own-storage.md` stage 1).
         fatal.extend(self.tree.layout_tree_violations());
+        // Nor in each box's stored Taffy style being its base with its
+        // overrides (stage 2).
+        fatal.extend(self.taffy_style_violations());
         TreeCheckVerdict { fatal }
     }
 }

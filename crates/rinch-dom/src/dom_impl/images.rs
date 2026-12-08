@@ -469,6 +469,11 @@ impl RinchDocument {
                     let _ = self.tree.taffy.mark_dirty(taffy_id);
                 }
                 self.push_dirty_flags(node_id, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
+                // A source that had failed and now decodes (a reload) leaves
+                // the placeholder state its failure gave the Taffy style: a
+                // dropped size, and `normal_aligns_as_start` off. Bring them
+                // back to what the picture asks for, as a failure does above.
+                self.sync_img_placeholder(node_id);
 
                 // `<img>` is `inline-block` in the UA sheet, so a default-styled
                 // one is *detached from the root Taffy tree* and pre-measured by

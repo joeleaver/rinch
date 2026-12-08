@@ -124,7 +124,7 @@ impl RinchDocument {
                 let before = original.clone();
                 if self.pin_containing_block_sizes(nid, &mut original, cb_width, cb_height) {
                     declared = Some(before);
-                    let _ = self.tree.taffy.set_style(taffy_id, original.clone());
+                    let _ = self.tree.taffy.set_pinned_style(taffy_id, original.clone());
                 }
             }
             // A Taffy root ignores a sizing keyword on its own `size` (#691),
@@ -135,7 +135,7 @@ impl RinchDocument {
             if let Some(w) = keyword_width {
                 declared.get_or_insert_with(|| original.clone());
                 original.size.width = w;
-                let _ = self.tree.taffy.set_style(taffy_id, original.clone());
+                let _ = self.tree.taffy.set_pinned_style(taffy_id, original.clone());
             }
             // The box's own percentage `width`/`min-width`/`max-width`
             // resolve against its containing block's width, not against the
@@ -157,7 +157,7 @@ impl RinchDocument {
                 if let Some(w) = own.max {
                     original.max_size.width = w;
                 }
-                let _ = self.tree.taffy.set_style(taffy_id, original.clone());
+                let _ = self.tree.taffy.set_pinned_style(taffy_id, original.clone());
             }
             let block_root = original.display == taffy::Display::Block;
             let clampable = !original.max_size.width.is_auto();
@@ -214,7 +214,7 @@ impl RinchDocument {
                     used,
                     available_width,
                 ));
-                let _ = self.tree.taffy.set_style(taffy_id, style);
+                let _ = self.tree.taffy.set_pinned_style(taffy_id, style);
                 pinned = true;
                 Self::compute_atomic_inline_root(
                     &mut self.tree,
@@ -246,7 +246,7 @@ impl RinchDocument {
                 let _ = self
                     .tree
                     .taffy
-                    .set_style(taffy_id, declared.unwrap_or(original));
+                    .restore_pinned_style(taffy_id, declared.unwrap_or(original));
             }
         }
     }
@@ -311,7 +311,7 @@ impl RinchDocument {
         let measure = |this: &mut Self, space: taffy::AvailableSpace| -> f32 {
             let mut probe = declared.clone();
             probe.size.width = taffy::Dimension::auto();
-            let _ = this.tree.taffy.set_style(taffy_id, probe);
+            let _ = this.tree.taffy.set_pinned_style(taffy_id, probe);
             Self::compute_atomic_inline_root(
                 &mut this.tree,
                 &mut this.font_cx,

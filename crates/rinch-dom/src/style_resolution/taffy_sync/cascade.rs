@@ -37,21 +37,19 @@ impl RinchDocument {
         // the IFC's write and Taffy's zero on every structural pass, pushing
         // it paint-dirty), and the paint-damage fallback climbed from it to
         // the page root (#886 review, P3).
-        if matches!(
-            node.tag(),
-            Some("style" | "script" | "head" | "meta" | "link" | "title")
-        ) {
+        if node.tag().is_some_and(crate::node::is_never_rendered_tag) {
             let taffy_id = node.taffy_id;
             if node.computed_style.display != crate::computed_style::DisplayValue::None {
                 self.tree.nodes[node_id].computed_style.make_mut().display =
                     crate::computed_style::DisplayValue::None;
                 if let Some(t) = taffy_id
                     && let Ok(old) = self.tree.taffy.style(t)
-                    && old.display != taffy::Display::None
+                    && *old != crate::node::hidden_taffy_style()
                 {
-                    let mut st = old.clone();
-                    st.display = taffy::Display::None;
-                    let _ = self.tree.taffy.set_style(t, st);
+                    let _ = self
+                        .tree
+                        .taffy
+                        .set_base_style(t, crate::node::hidden_taffy_style());
                     self.tree.invalidation.layout_dirty = true;
                 }
             }
