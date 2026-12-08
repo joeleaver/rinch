@@ -312,7 +312,7 @@ impl RinchDocument {
         {
             return false;
         }
-        let Ok(li_layout) = tree.taffy.layout(li_taffy).copied() else {
+        let Ok(li_layout) = tree.taffy.layout(li_taffy) else {
             return false;
         };
         let (width, height) = (marker.layout.width, marker.layout.height);

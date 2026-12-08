@@ -216,7 +216,8 @@ the fork's final head gave the same heap to 0.1 MiB, and RSS up to 17 MiB
 apart from the first).
 What Taffy still holds per node is its slotmap slot (`NodeData`, 296 bytes
 in rinch's build, a 304-byte slot: two 76-byte `Layout`s and the 128-byte
-`Cache`) with the slotmap's doubling, the children and parent slotmaps, and
+`Cache`; 224 and 232 since the rounded `Layout` is computed when read, below)
+with the slotmap's doubling, the children and parent slotmaps, and
 the node contexts; measured below in "What Taffy holds per node".
 
 ### What Taffy holds per node (2026-12-07, develop `a56c03bb`)
@@ -242,6 +243,32 @@ a doubling (34,816), so half the slots were empty, the worst case; the
 average is a quarter. The sizes are rinch's build (`content_size` off), not
 the fork's defaults. What dropping `TaffyTree` would save is worked out from
 this table in `docs/design/taffy-own-storage.md`.
+
+### The rounded layout is computed when read (2026-12-07, develop `b00d7ba83`)
+
+A slot held two `Layout`s: the unrounded one, and the rounded one Taffy's
+`round_layout` wrote after every compute. The rounded one is a pure function
+of the unrounded one and the parent's *rounding origin* (its unrounded
+position summed from the root the compute started at), so the fork now keeps
+that origin, two floats, and `TaffyTree::layout` computes the rounded layout
+from the two when it is read, by value (fork PR joeleaver/taffy-fork#30;
+`docs/internals/dependencies.md`, "Taffy Fork" item 36). Every read is the
+layout the stored one was, a detached node's included, so rinch's readers
+(mid-layout ones included) see what they saw. `NodeData` is 224 bytes in
+rinch's build, a 232-byte slot.
+
+| `mem-probe --nodes 5000` | before | after |
+|---|---|---|
+| node slotmap (69,632 slots), dhat | 21.17 MB (304 bytes a slot) | 16.15 MB (232) |
+| all three slotmaps, dhat (`slotmap::basic::Slot`) | 23.9 MiB | 19.1 MiB |
+| Taffy and rinch's maps in all | 33.69 MB, 962 bytes a Taffy node | 28.68 MB, 819 |
+| built, bytes a DOM node | 2,277 | 2,165 |
+| laid out, bytes a DOM node | 3,264 | 3,152 (−112) |
+
+The other rows of the table above did not move (dhat: contexts 5.03 MiB,
+measure entries 1.60, `taffy_map` 1.06). Taffy is now 637 bytes of a DOM
+node's 3,152 (20%). The slotmap is allocated as nodes are made, before
+layout, which is why "built" falls by the same amount.
 
 ### Building and tearing down views (churn)
 
@@ -488,6 +515,7 @@ these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 | 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
 | 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 304-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts: 962 bytes a Taffy node in all (see "What Taffy holds per node"); dropping `TaffyTree` is scoped in `docs/design/taffy-own-storage.md` | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | PR (styles shared); the slot itself is next |
 | 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | merged (#3174) |
+| 5d | Taffy computes the rounded `Layout` when read, from the unrounded one and an 8-byte rounding origin (see "The rounded layout is computed when read") | 72 bytes a Taffy slot (304 → 232): 112 bytes a node on the list probe (3,264 → 3,152) | low: in the taffy fork; the read is the stored layout's arithmetic, held to a frozen copy of it | PR |
 | 6 | bound the premultiplied copies (an LRU over drawn pictures) | translucent pictures' bytes beyond a budget | medium | after 1; small once 1 lands |
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
