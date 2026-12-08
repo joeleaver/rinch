@@ -391,7 +391,7 @@ impl CollabSession {
 }
 
 /// The CRDT blocks of `after`'s leaf block atoms, given `before`'s (`ids`), after
-/// [`CollabDoc::project_change`] wrote `before → after` the fast way: the top-level
+/// [`CollabDoc::project_change`](crate::projection::CollabDoc::project_change) wrote `before → after` the fast way: the top-level
 /// blocks the two share at either end (`Rc` identity, as the projection takes them)
 /// were not written and keep their blocks, and the changed middle is written
 /// afresh. `None` — read the CRDT next time — when the middle of `after` holds a
