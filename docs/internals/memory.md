@@ -601,6 +601,76 @@ Taffy's nodes and text. The same profile's `taffy::tree::stored_style`
 also hold one each of; fix 5b shares them ("Taffy shares equal styles":
 these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 
+## Postrinch (2026-12-08, mail client, release, jemalloc profile)
+
+A copy of Postrinch built with jemalloc's heap profiler, on a seeded store
+of 20,049 threads (48,309 messages, a 1.6 GB store, pictures served from
+localhost) and none of anyone's real mail. A driver in an isolated KWin
+session settles for two minutes, then opens 200 threads, presses "Show
+more" until the list shows 2,300 threads, switches between 30 views and
+between the Mail, Calendar and Social modes ten times, opens 200 threads
+more, and idles. The numbers are jemalloc's `allocated`; RSS meant nothing
+on that host, which was swapping heavily. Each build had the same seed,
+driver and marks.
+
+| mark | before | thumbnails | rinch `01d6512a` | windowed list |
+|---|---|---|---|---|
+| settled | 54.6 | 43.9 | 43.5 | 43.6 |
+| 200 threads opened | 150.3 | 82.3 | 79.9 | 41.0 |
+| 2,300 threads listed | 620.0 | 369.4 | 365.8 | 51.9 |
+| 30 view switches | 282.1 | 246.8 | 251.9 | 105.0 |
+| idle, at the end | 282.5 | 246.4 | 252.0 | 106.1 |
+
+MiB. *before*: rinch `f20c83a`, before the fixes for Pimble. *thumbnails*:
+rinch `b5eb89f3`, with those fixes, and Postrinch's attachment cards given a
+thumbnail at their drawn size instead of the whole file (postrinch#182).
+*rinch `01d6512a`*: rinch main with stage 1 of the Taffy port
+(postrinch#183). *windowed list*: Postrinch builds only the thread-list
+rows near the view (postrinch#184).
+
+By owner, at the end (sampled profile, MiB):
+
+| owner | before | windowed list | what it is |
+|---|---|---|---|
+| `rinch_dom` itself (node slab, layout boxes, deep slots) | 142.0 | 12.9 | the node storage, kept at the size of the 2,300-row list long after the list got short (below) |
+| decoded pictures (`image`) | 69.0 | 61.4 | attachment thumbnails at full size before #182; now the open mail's photos at full size (below) |
+| Taffy | 35.0 | 0.9 | its slotmap, kept at its high-water size like the node slab |
+| `rinch_core` | 7.1 | 1.1 | |
+| Stylo | 4.0 | 4.2 | |
+| rhypedb (the store) | 3.5 | 3.5 | |
+| Parley | 1.6 | 1.6 | |
+| sampled total | 271.0 | 94.7 | |
+
+What Postrinch adds to what Pimble taught:
+
+- **Node storage keeps its high-water size.** After the 620 MiB peak, the
+  list got short again and Postrinch's rows were freed, but the heap stayed
+  at 250–280 MiB: on rinch `01d6512a`, 84 MiB was `NodeSlab::insert`, 18
+  MiB Taffy's `new_leaf_with_context`, 7 MiB `LayoutBoxes` and 8.7 MiB
+  `deep_slots`. A vacant `slab` slot costs a whole `Node`, and none of
+  these ever shrink, so one long list costs memory for the window's life
+  (#3231). Building only the rows near the view keeps the peak from
+  happening; #3231 is about every app that builds a big view once.
+- **Pictures are kept at their file's size, not their drawn size.** Of the
+  106 MiB left at the end, 48 MiB is the open mail's photos (inline `cid:`
+  parts given to rinch as `data:` URLs) and 12 MiB web pictures. A
+  1600×1200 photo drawn 776 px wide holds 7.3 MiB instead of about 1.7
+  (#3234). #3159 already lets go of the pictures no node shows.
+- **An app's list is the biggest lever.** Postrinch's list grew by 100 rows
+  a "Show more" and kept every row: the 2,100 rows that "Show more" added
+  cost 286 MiB at the peak (366 − 80 on rinch `01d6512a`). Windowing it (fixed-height rows, built from an
+  index near the scroll position) took the peak from 366 to 52 MiB and
+  the end from 252 to 106 MiB.
+- **Scroll events include layout's clamp.** rinch sends `onscroll` for a
+  programmatic scroll and for the clamp when content gets shorter, after
+  the frame's layout and before the effects that layout set off. An app
+  that keeps its reader's place while it drops rows (Postrinch's Social
+  stream, postrinch#181) must not take the clamp for the person's scroll.
+- **The startup peak is the app's own.** Startup reaches 480 MB RSS
+  before settling: about 320 MB is the mapped store, and the heap peaks at
+  about 112 MiB in the store's scans for the views and message counts,
+  none of it rinch's.
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -619,5 +689,6 @@ these rows cost 17,190 → 14,303 KiB on develop `d4d1051d7`).
 | 7 | the GPU path lets go of an unmounted RenderSurface's last frame | ~1 MiB per surface ever mounted (a frame's bytes) | low | PR |
 | 8 | the glyph atlas: one source cache for every font context, and runs hold their font files, so a reloaded face keeps its id (see "The glyph atlas"); budget unchanged | zoo churn: atlas 6.1 → 1.3 MiB (software), 9.9 → 2.1 MiB (GPU) after six rounds; heap 6 / 10 MiB | low | PR |
 | 9 | attributes as interned (name, value) atom pairs in an exact boxed slice (see "Memory per node") | 295 bytes a node on the list probe (13.3 MiB of 45,000 nodes) | low: one representation, writes only through the node | PR |
-
 | 10 | identical elements share one Stylo `ComputedValues` (equal inline styles parse to one block; equal cascade inputs share the result; see "Repeated rows") | 1,000 tree rows: 27.1 → 19.2 MiB heap, 5,004 → 21 `ComputedValues` | medium: every cascade input must be in the key or clear the map; tests cover classes, inline styles, `:hover`, `:nth-child`, tags, viewport and font-metric units, stylesheet and root font size changes | PR |
+| 11 | the node slab, Taffy's slotmap, `LayoutBoxes` and `deep_slots` give back capacity when most of their slots are vacant (see "Postrinch") | Postrinch after one 2,300-row list: ~118 MiB held for the window's life | medium: node ids must stay stable, or be remapped everywhere they are kept | issue #3231 |
+| 12 | decode a picture at the largest size it is drawn, not its file's size (see "Postrinch") | Postrinch: 48 MiB of photos in one open mail; 7.3 → ~1.7 MiB for a 1600×1200 photo drawn 776 px wide | medium: decode again when drawn larger; HiDPI scale; the cache key must include the size | issue #3234 |
