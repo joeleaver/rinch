@@ -69,6 +69,8 @@ mod media_sizes;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_unlabelled_codec;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_voice_processing;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_vp8_only_offer;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_wire_loss;
@@ -87,6 +89,8 @@ mod web_live_lite;
 mod web_media;
 #[cfg(all(target_arch = "wasm32", feature = "media-core"))]
 mod web_media_native;
+#[cfg(all(target_arch = "wasm32", feature = "media-core"))]
+mod web_voice_processing;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

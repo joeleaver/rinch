@@ -224,6 +224,24 @@ impl LocalTrack {
         self
     }
 
+    /// A microphone's echo cancellation, noise suppression and gain control
+    /// (see [`AudioProcessing`]), changed mid-call. `NotSupported` for any
+    /// other track: an [`audio_source`](Self::audio_source) is sent as the
+    /// app gives it. On the web the browser may refuse a change
+    /// (`applyConstraints`), which is the error.
+    pub fn set_audio_processing(
+        &self,
+        processing: AudioProcessing,
+    ) -> impl Future<Output = Result<(), MediaError>> + 'static {
+        backend::set_audio_processing(self.key(), processing)
+    }
+
+    /// A microphone's processing as last asked for; `None` for any other
+    /// track.
+    pub fn audio_processing(&self) -> Option<AudioProcessing> {
+        backend::audio_processing(self.key())
+    }
+
     /// Audio: the voice-activity detector for [`on_level`](Self::on_level)
     /// (default [`VadOptions::default`]).
     pub fn set_vad(&self, vad: VadOptions) -> &Self {

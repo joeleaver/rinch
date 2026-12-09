@@ -104,6 +104,8 @@ pub(super) fn mix(frames: usize, out: &mut Vec<f32>) {
     for s in out.iter_mut() {
         *s = s.clamp(-1.0, 1.0);
     }
+    // What is played is the echo cancellers' far end.
+    super::apm::played(out);
 }
 
 pub(crate) fn mixer_remove(peer: u64, key: u64) {

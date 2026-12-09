@@ -1095,6 +1095,10 @@ follow-up.
 cancels its own echo, and Playweft's first use is game voice and video,
 where headsets are usual. Choose (b) if speaker-to-speaker desktop calls
 matter at launch.
+*Since #3204 (2026-12):* desktop microphones have echo cancellation,
+noise suppression and gain control through `sonora`, a pure-Rust port of
+the same module, so neither (a)'s headphones nor (b)'s C++ build is needed.
+See `docs/internals/rtc.md`, "Voice processing".
 
 **M6. How rinch-rtc reaches the video sink on desktop.**
 (a) Move the frame-sink factory from `rinch-video` into `rinch-core`, as a

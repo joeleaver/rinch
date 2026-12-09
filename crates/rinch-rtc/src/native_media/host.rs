@@ -1,6 +1,7 @@
-//! The seam between remote-audio playback and the system's devices.
+//! The seam between the call's audio and the system's devices.
 //!
-//! Playback and the device watcher reach devices only through [`Host`]:
+//! Playback, the microphone and the device watcher reach devices only
+//! through [`Host`]:
 //! rinch-av (cpal, nokhwa) in an app, or a fake in rinch-rtc's tests
 //! ([`testing::FakeDevices`](super::testing::FakeDevices)), so a test can
 //! plug and unplug outputs without any real device being listed or opened.
@@ -37,11 +38,14 @@ impl std::fmt::Display for OpenError {
 
 /// Fills a buffer of interleaved device samples (audio thread).
 pub(crate) type Fill = Box<dyn FnMut(&mut [f32]) + Send>;
+/// Takes a block of interleaved input samples (audio thread).
+pub(crate) type Data = Box<dyn FnMut(&[f32]) + Send>;
 /// Called once if the device goes away under the stream (any thread).
 pub(crate) type Lost = Box<dyn FnMut() + Send>;
 
-/// An open output: what it runs, and what keeps it open (dropped to close;
-/// a cpal stream, which is `!Send`, so it lives on the main thread).
+/// An open output or input: its real format, and what keeps it open
+/// (dropped to close; a cpal stream, which is `!Send`, so it lives on the
+/// main thread).
 pub(crate) struct Opened {
     pub(crate) rate: u32,
     pub(crate) channels: u16,
@@ -59,6 +63,18 @@ pub(crate) trait Host: Send + Sync {
         fill: Fill,
         lost: Lost,
     ) -> Result<Opened, OpenError>;
+    /// Open input `device` (`None`: the default) at 48 kHz mono, or the
+    /// nearest it runs; `data` gets its samples in the format `Opened`
+    /// reports.
+    fn open_input(&self, device: Option<&str>, data: Data, lost: Lost)
+    -> Result<Opened, OpenError>;
+}
+
+fn av_open_error(e: rinch_av::AvError) -> OpenError {
+    match e {
+        rinch_av::AvError::DeviceNotFound(m) => OpenError::NotFound(m),
+        e => OpenError::Other(e.to_string()),
+    }
 }
 
 /// rinch-av: the real devices.
@@ -92,10 +108,32 @@ impl Host for RinchAv {
             Some(d) => open_audio_output_on(&rinch_av::DeviceId(d.to_owned()), config, fill),
             None => open_audio_output(config, fill),
         }
-        .map_err(|e| match e {
-            rinch_av::AvError::DeviceNotFound(m) => OpenError::NotFound(m),
-            e => OpenError::Other(e.to_string()),
-        })?;
+        .map_err(av_open_error)?;
+        stream.on_device_lost(lost);
+        Ok(Opened {
+            rate: stream.config().sample_rate,
+            channels: stream.config().channels,
+            _keep: Box::new(stream),
+        })
+    }
+
+    fn open_input(
+        &self,
+        device: Option<&str>,
+        data: Data,
+        lost: Lost,
+    ) -> Result<Opened, OpenError> {
+        use rinch_av::audio::{AudioInputConfig, open_audio_input, open_audio_input_on};
+        let config = AudioInputConfig {
+            sample_rate: 48_000,
+            channels: 1,
+            buffer_size: 0,
+        };
+        let stream = match device {
+            Some(d) => open_audio_input_on(&rinch_av::DeviceId(d.to_owned()), config, data),
+            None => open_audio_input(config, data),
+        }
+        .map_err(av_open_error)?;
         stream.on_device_lost(lost);
         Ok(Opened {
             rate: stream.config().sample_rate,

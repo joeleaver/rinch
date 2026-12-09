@@ -38,6 +38,7 @@ use crate::media::{
 };
 use crate::native_codec::{I420, VideoCodec, VideoEncoder};
 
+mod apm;
 mod fake;
 mod host;
 mod level_tap;
@@ -272,6 +273,9 @@ pub(crate) struct LocalSource {
     largest: std::sync::atomic::AtomicU64,
     /// Audio: the level meter, fed by the pump (what the track sends).
     level: Arc<LevelTap>,
+    /// A microphone's voice processing switches (#3204); unset for every
+    /// other track, which is sent as it is.
+    processing: std::sync::OnceLock<Arc<apm::Switch>>,
 }
 
 impl LocalSource {
@@ -299,6 +303,7 @@ impl LocalSource {
             largest: std::sync::atomic::AtomicU64::new(0),
             applied_bitrate: AtomicU32::new(0),
             level: Arc::default(),
+            processing: std::sync::OnceLock::new(),
         })
     }
 
@@ -416,7 +421,8 @@ impl LocalSource {
 /// not `Send` everywhere).
 enum Capture {
     Camera(#[allow(dead_code)] rinch_av::camera::CameraCapture),
-    Microphone(#[allow(dead_code)] rinch_av::audio::AudioInputStream),
+    /// The open input (a drop guard, from `host::Host::open_input`).
+    Microphone(#[allow(dead_code)] Box<dyn std::any::Any>),
 }
 
 thread_local! {
@@ -498,50 +504,66 @@ pub(crate) fn open_microphone(
         // once it is open: fill a provisional one, then swap.
         let queue: Arc<Mutex<Option<Arc<AudioQueue>>>> = Arc::default();
         let q2 = queue.clone();
-        let config = rinch_av::audio::AudioInputConfig {
-            sample_rate: 48_000,
-            channels: 1,
-            buffer_size: 0,
-        };
-        let on_data = move |samples: &[f32]| {
+        let on_data = Box::new(move |samples: &[f32]| {
             if let Ok(q) = q2.lock()
                 && let Some(q) = q.as_ref()
             {
                 push_queue(q, samples);
             }
-        };
-        let stream = match &o.device {
-            Some(d) => rinch_av::audio::open_audio_input_on(
-                &rinch_av::DeviceId(d.clone()),
-                config,
-                on_data,
-            ),
-            None => rinch_av::audio::open_audio_input(config, on_data),
-        }
-        .map_err(av_error)?;
+        });
         // Unplugged mid-call: the track ends, as a browser's does.
-        stream.on_device_lost(move || {
+        let lost = Box::new(move || {
             rinch_core::dispatch_main_callback(Box::new(move || {
                 stop_local(key);
                 media::local_ended(key);
             }))
         });
-        let real = stream.config().clone();
+        let stream = host::host()
+            .open_input(o.device.as_deref(), on_data, lost)
+            .map_err(|e| match e {
+                host::OpenError::NotFound(m) => MediaError::DeviceNotFound(m),
+                host::OpenError::Other(m) => MediaError::Backend(m),
+            })?;
         let w = AudioSourceWriter::new(AudioSourceOptions {
-            sample_rate: real.sample_rate,
-            channels: real.channels,
+            sample_rate: stream.rate,
+            channels: stream.channels,
         });
         if let Ok(mut q) = queue.lock() {
             *q = Some(w.queue.clone());
         }
-        start_local(
-            key,
-            LocalSource::new(MediaKind::Audio, key, None, 50, Some(w.queue.clone())),
-        )?;
-        CAPTURES.with(|c| c.borrow_mut().insert(key, Capture::Microphone(stream)));
+        let source = LocalSource::new(MediaKind::Audio, key, None, 50, Some(w.queue.clone()));
+        let _ = source.processing.set(apm::Switch::new(o.processing));
+        start_local(key, source)?;
+        CAPTURES.with(|c| {
+            c.borrow_mut()
+                .insert(key, Capture::Microphone(stream._keep))
+        });
         Ok(())
     })();
     std::future::ready(opened)
+}
+
+/// A microphone's processing switches (#3204); `NotSupported` for any
+/// other track.
+pub(crate) fn set_audio_processing(
+    key: u64,
+    p: media::AudioProcessing,
+) -> impl std::future::Future<Output = Result<(), MediaError>> + 'static {
+    std::future::ready(
+        match local_source(key).as_ref().and_then(|s| s.processing.get()) {
+            Some(switch) => {
+                switch.set(p);
+                Ok(())
+            }
+            None => Err(MediaError::NotSupported(
+                "audio processing is for microphone tracks".into(),
+            )),
+        },
+    )
+}
+
+pub(crate) fn audio_processing(key: u64) -> Option<media::AudioProcessing> {
+    local_source(key)?.processing.get().map(|s| s.get())
 }
 
 fn push_queue(q: &AudioQueue, samples: &[f32]) {
@@ -917,7 +939,8 @@ impl Resampler {
 }
 
 /// Audio: every 20 ms, 20 ms of the source (silence when short or
-/// disabled), resampled to 48 kHz, Opus-encoded, to every sender.
+/// disabled), resampled to 48 kHz, through a microphone's voice processing
+/// (`apm`), metered, Opus-encoded, to every sender.
 fn audio_pump(src: Arc<LocalSource>) {
     let Some(queue) = src.audio.clone() else {
         return;
@@ -944,6 +967,10 @@ fn audio_pump(src: Arc<LocalSource>) {
     let _ = encoder.set_inband_fec(true);
     let _ = encoder.set_packet_loss_perc(10);
     let mut resampler = Resampler::new(queue.sample_rate, 48_000, out_ch);
+    let mut processor = src
+        .processing
+        .get()
+        .map(|s| apm::Processor::new(s.clone(), out_ch));
     // Frames per 20 ms tick, with the remainder carried: a rate that is not
     // a multiple of 50 (11025, 22050) would otherwise take too few
     // frames each tick and fall behind.
@@ -990,7 +1017,6 @@ fn audio_pump(src: Arc<LocalSource>) {
         if !src.enabled.load(Ordering::Acquire) {
             chunk.iter_mut().for_each(|s| *s = 0.0);
         }
-        src.level.feed(&chunk, queue.channels, queue.sample_rate);
         // To the encoder's channel count: first two channels (or the one).
         let frames = chunk.len() / in_ch;
         let mut mapped = Vec::with_capacity(frames * out_ch);
@@ -1002,7 +1028,13 @@ fn audio_pump(src: Arc<LocalSource>) {
         resampler.process(&mapped, &mut pending);
         let frame = 960 * out_ch;
         while pending.len() >= frame {
-            let pcm: Vec<f32> = pending.drain(..frame).collect();
+            let mut pcm: Vec<f32> = pending.drain(..frame).collect();
+            // Processed and metered with or without a sender: the echo
+            // canceller keeps adapting, and the level is what would be sent.
+            if let Some(p) = &mut processor {
+                p.process(&mut pcm);
+            }
+            src.level.feed(&pcm, out_ch as u16, 48_000);
             if !src.has_subscribers() {
                 continue;
             }
@@ -1568,6 +1600,13 @@ pub mod testing {
     /// Whether a local audio track's level meter runs.
     pub fn level_metering(track: &crate::media::LocalTrack) -> bool {
         super::local_source(track.key()).is_some_and(|s| s.level.is_on())
+    }
+
+    /// A microphone's echo return loss enhancement (dB), as its echo
+    /// canceller measures it (near 0 until it has adapted); `None` with
+    /// echo cancellation off, or before the first 20 ms is processed.
+    pub fn echo_return_loss_enhancement(track: &crate::media::LocalTrack) -> Option<f64> {
+        super::local_source(track.key())?.processing.get()?.erle()
     }
 
     /// How often the device watcher lists devices (default 2000 ms).
