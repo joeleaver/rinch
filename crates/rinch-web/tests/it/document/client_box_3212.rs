@@ -9,6 +9,8 @@
 //! thickness), unlike desktop's overlays; the thickness is measured from a
 //! reference `overflow: scroll` box, not assumed. The overflow is measured
 //! from the padding box's edge: 7 + 500 + 13 down, 17 + 600 + 11 across.
+//! The scroller is `position: relative`, the containing block of an
+//! absolute child.
 
 use crate::page_frame::page_test;
 use rinch::prelude::*;
@@ -21,7 +23,7 @@ const HOST_MARKER: &str = "data-client-box-3212-host";
 const CSS: &str = ":where([data-client-box-3212-host]) div { margin: 0; padding: 0; border: 0 } \
     .cb-s { box-sizing: border-box; width: 300px; height: 200px; \
             padding: 7px 11px 13px 17px; border-style: solid; border-color: black; \
-            border-width: 2px 3px 5px 4px } \
+            border-width: 2px 3px 5px 4px; position: relative } \
     .cb-auto { overflow: auto } \
     .cb-visible { overflow: visible } \
     .cb-hidden { overflow: hidden } \
@@ -31,6 +33,12 @@ const CSS: &str = ":where([data-client-box-3212-host]) div { margin: 0; padding:
     .cb-inline { display: inline } \
     .cb-big { width: 600px; height: 500px } \
     .cb-small { width: 10px; height: 10px } \
+    .cb-mid { width: 265px; height: 10px } \
+    .cb-ib { display: inline-block } \
+    .cb-abs { position: absolute; top: 0; left: 0 } \
+    .cb-abs-right { position: absolute; top: 0; right: 0 } \
+    .cb-moved { transform: translateX(50px) } \
+    .cb-rel { position: relative; left: 30px; top: 20px } \
     .cb-ref { width: 100px; height: 100px; overflow: scroll }";
 
 fn document() -> web_sys::Document {
@@ -47,6 +55,15 @@ struct Fixture {
 impl Fixture {
     /// The scroller, of class `cb-s` and `overflow`, holding one `child`.
     fn mount(overflow: &'static str, child: &'static str) -> Self {
+        Self::mount_nested(overflow, child, None)
+    }
+
+    /// [`Self::mount`] whose child holds one `grandchild`.
+    fn mount_nested(
+        overflow: &'static str,
+        child: &'static str,
+        grandchild: Option<&'static str>,
+    ) -> Self {
         let style = document().create_element("style").unwrap();
         style.set_text_content(Some(CSS));
         document().head().unwrap().append_child(&style).unwrap();
@@ -60,6 +77,11 @@ impl Fixture {
             s.set_attribute("class", &format!("cb-s {overflow}"));
             let c = scope.create_element("div");
             c.set_attribute("class", child);
+            if let Some(grandchild) = grandchild {
+                let g = scope.create_element("div");
+                g.set_attribute("class", grandchild);
+                c.append_child(&g);
+            }
             s.append_child(&c);
             *slot.borrow_mut() = Some(s.clone());
             s
@@ -173,6 +195,79 @@ fn a_right_to_left_box_that_does_not_scroll_gains_its_right_padding() {
     assert_eq!(s.scroll_width(), 611.0);
     assert_eq!(s.scroll_height(), 507.0);
     f.teardown();
+}
+
+/// `(scroll_width, scroll_height)` of the scroller of class `overflow`
+/// holding `child` (holding `grandchild`), checked against what the element
+/// itself answers.
+fn scroll_size(
+    overflow: &'static str,
+    child: &'static str,
+    grandchild: Option<&'static str>,
+) -> (f64, f64) {
+    let f = Fixture::mount_nested(overflow, child, grandchild);
+    let s = &f.scroller;
+    let got = (s.scroll_width(), s.scroll_height());
+    let el = f.element();
+    assert_eq!(
+        got,
+        (el.scroll_width() as f64, el.scroll_height() as f64),
+        "{overflow} / {child}: the handle and the element"
+    );
+    f.teardown();
+    got
+}
+
+/// A box measured where it is drawn counts its border box from the padding
+/// box's edge, never extended by padding: an absolute child at `left: 0;
+/// top: 0` answers 600x500 at every `overflow`.
+#[page_test]
+fn an_absolute_child_counts_its_border_box_alone() {
+    let got = ["cb-visible", "cb-hidden", "cb-auto"].map(|o| scroll_size(o, "cb-big cb-abs", None));
+    assert_eq!(got, [(600.0, 500.0); 3], "visible, hidden, auto");
+}
+
+/// In rtl an absolute child against the right edge: 600x500.
+#[page_test]
+fn a_right_to_left_absolute_child_counts_its_border_box_alone() {
+    assert_eq!(
+        scroll_size("cb-visible cb-rtl", "cb-big cb-abs-right", None),
+        (600.0, 500.0)
+    );
+}
+
+/// A transformed child counts where it is drawn (17 + 50 + 600 across), and
+/// its untransformed box in flow, extended by the end padding in a scroll
+/// container (7 + 500 + 13 down).
+#[page_test]
+fn a_transformed_child_counts_where_it_is_drawn() {
+    let got = ["cb-visible", "cb-auto"].map(|o| scroll_size(o, "cb-big cb-moved", None));
+    assert_eq!(got, [(667.0, 507.0), (667.0, 520.0)], "visible, auto");
+}
+
+/// A `relative` child counts at its offset: 17 + 30 + 600 by 7 + 20 + 500.
+#[page_test]
+fn a_relative_child_counts_at_its_offset() {
+    let got = ["cb-visible", "cb-auto"].map(|o| scroll_size(o, "cb-big cb-rel", None));
+    assert_eq!(got, [(647.0, 527.0); 2], "visible, auto");
+}
+
+/// A grandchild overflowing its 265x10 parent counts its border box, with
+/// no end padding, whether the box scrolls or not.
+#[page_test]
+fn a_grandchilds_overflow_gains_no_end_padding() {
+    let got =
+        ["cb-visible", "cb-hidden", "cb-auto"].map(|o| scroll_size(o, "cb-mid", Some("cb-big")));
+    assert_eq!(got, [(617.0, 507.0); 3], "visible, hidden, auto");
+}
+
+/// An `inline-block` box that does not scroll measures as a block does.
+#[page_test]
+fn an_inline_block_box_gains_only_the_start_padding() {
+    assert_eq!(
+        scroll_size("cb-visible cb-ib", "cb-big", None),
+        (617.0, 507.0)
+    );
 }
 
 /// A node with no CSS box answers 0 from every getter: its padding and

@@ -139,22 +139,26 @@ impl DomScroll for RinchDocument {
     /// the top of its **padding box**, never less than
     /// [`Self::client_height`] — the browser's definition (#3212).
     ///
-    /// The extent is [`crate::paint::scrollbar::scroll_extents`] — the one
-    /// the scrollbar is painted and hit-tested from, so the wheel (which
-    /// clamps to it) and the bar cannot disagree about what is content
-    /// (issue #396) — which is measured in the content-box frame against
-    /// [`crate::paint::scrollbar::visible_extents`]. Both gain the box's
-    /// padding here, so `scroll_height - client_height` is that range
-    /// unchanged, and a box holding less than its size answers its client
-    /// height, as Chrome does.
+    /// css-overflow-3 §2.2 makes the scrollable overflow the union of two
+    /// things, and Chrome 156 measures both: a scroll container's in-flow
+    /// content **extended by its end padding**, and every box's border box
+    /// where it is drawn (an absolute, offset or transformed box, a
+    /// descendant overflowing its parent), which no padding extends. A box
+    /// that is no scroll container has only the second kind plus its
+    /// in-flow content as it is: the 300x200 fixture padded 7 / 11 / 13 / 17
+    /// holding a 600x500 block answers 617x507 at `overflow: visible`,
+    /// 628x520 at `hidden` or `auto`, and 600x500 for an absolute child at
+    /// `left: 0; top: 0` either way.
     ///
-    /// A box that does not scroll has no bar to agree with: it answers its
-    /// descendants' overflow too, as Chrome does (#2223), and its overflow
-    /// gains only the start padding: css-overflow-3 adds the end padding to
-    /// the scrollable overflow of a scroll container alone (Chrome 156: a
-    /// 300x200 `overflow: visible` box padded 7 / 11 / 13 / 17 holding a
-    /// 600x500 block answers 617x507, `overflow: hidden` 628x520). A box with
-    /// no CSS box answers 0 (see [`Self::client_height`]).
+    /// [`crate::paint::scrollbar::scroll_extents`] measures it in the
+    /// content-box frame, for the padding added here: both paddings for a
+    /// scroll container (`hidden`, `scroll` or `auto` on either axis), the
+    /// top one alone otherwise. For a box that scrolls it is the extent the
+    /// scrollbar is painted and hit-tested from, so the wheel (which clamps
+    /// to it) and the bar cannot disagree about what is content (issue
+    /// #396), and `scroll_height - client_height` is that range unchanged. A
+    /// box holding less than its size answers its client height, as Chrome
+    /// does. A box with no CSS box answers 0 (see [`Self::client_height`]).
     fn scroll_height(&self, node: NodeId) -> f64 {
         let Some(pad) = self.padding_of_box(node) else {
             return 0.0;
@@ -169,9 +173,10 @@ impl DomScroll for RinchDocument {
         }
     }
 
-    /// `element.scrollWidth`; see [`Self::scroll_height`]. A box that does
-    /// not scroll gains its inline-start padding: the right one in
-    /// `direction: rtl` (Chrome 156 answers 611 for the box above in rtl).
+    /// `element.scrollWidth`; see [`Self::scroll_height`]. A box that is no
+    /// scroll container adds its inline-start padding: the right one in
+    /// `direction: rtl` (Chrome 156 answers 611 for the visible box above in
+    /// rtl).
     fn scroll_width(&self, node: NodeId) -> f64 {
         let Some(pad) = self.padding_of_box(node) else {
             return 0.0;
@@ -292,7 +297,8 @@ struct BoxPadding {
     bottom: f64,
     left: f64,
     /// `overflow` is `hidden`, `scroll` or `auto` on either axis: the end
-    /// padding is part of the scrollable overflow.
+    /// padding extends its in-flow content, and `scroll_extents` measures
+    /// for both paddings.
     scroll_container: bool,
     rtl: bool,
 }
@@ -304,7 +310,7 @@ impl RinchDocument {
     /// `scroll*` answer in. `None` when the node has no CSS box (see
     /// [`DomScroll::client_height`]), for which the DOM answers 0.
     fn padding_of_box(&self, node: NodeId) -> Option<BoxPadding> {
-        use crate::computed_style::{DisplayValue, OverflowValue};
+        use crate::computed_style::DisplayValue;
         use crate::node::DisplayMode;
         use rinch_core::dom::DomTree;
         if !self.is_connected(node) {
@@ -326,18 +332,12 @@ impl RinchDocument {
             current = a.parent;
         }
         let cs = &n.computed_style;
-        let scrolls = |v: OverflowValue| {
-            matches!(
-                v,
-                OverflowValue::Hidden | OverflowValue::Scroll | OverflowValue::Auto
-            )
-        };
         Some(BoxPadding {
             top: f64::from(cs.padding_top.to_px()),
             right: f64::from(cs.padding_right.to_px()),
             bottom: f64::from(cs.padding_bottom.to_px()),
             left: f64::from(cs.padding_left.to_px()),
-            scroll_container: scrolls(cs.overflow_x) || scrolls(cs.overflow_y),
+            scroll_container: crate::out_of_flow::is_scroll_container(n),
             rtl: cs.direction_rtl,
         })
     }

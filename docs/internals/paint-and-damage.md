@@ -651,7 +651,13 @@ The range the wheel and `scroll_into_view` clamp to is
 that does not scroll joins its descendants' overflow to it, below), less
 `visible_extents`; `DomScroll::scroll_height` / `scroll_width` answer it in the
 browser's padding-box frame (`max(extent, visible) + padding`, #3212), so
-`scroll_* - client_*` is that same range. So is layout's own clamp of a scrolled container
+`scroll_* - client_*` is that same range. That holds for a scroll container
+only: css-overflow-3 §2.2 extends a scroll container's *in-flow* content by
+its end padding and nothing else, so a box that is no scroll container
+measures its drawn boxes (absolute, offset, transformed, deep) as they are
+(`PaddingAdded::StartOnly`) and gains only its inline-start and top padding;
+an `overflow: hidden` box takes the end padding off its deep boxes as the
+bars' measure does (Chrome 156 rows in `client_box_3212_tests.rs`). So is layout's own clamp of a scrolled container
 (`clamp_scroll_offsets`, which runs after `copy_cached_text_layouts`, since the
 range reads this pass's `text_layout`s); each used to be a copy of the walk over `children`
 alone, and the clamp copy took back on every layout pass the range the others
@@ -841,7 +847,7 @@ its walk and measure counts; one child resized among 51).
 
 **A box that does not scroll (#2223).** It has no range for a bar or the
 wheel to agree with, so `DomScroll::scroll_width` / `scroll_height` on it
-answer `scrollbar::scroll_extents` (plus its padding, #3212): `content_extents` joined with every
+answer `scrollbar::scroll_extents` (plus its start padding, #3212): its own measure with drawn boxes counted as they are, joined with every
 descendant that overflows its own parent, as Chrome 158 counts them — each
 box's border box (no margins), at its offsets down the chain, transformed
 where it is drawn (and not entered), its own lines (a `nowrap` line wider
