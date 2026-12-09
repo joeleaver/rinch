@@ -207,6 +207,26 @@ fn a_grandchilds_overflow_gains_no_end_padding() {
     assert_eq!(got, [(617.0, 507.0); 3], "visible, hidden, auto");
 }
 
+/// In rtl, `overflow: hidden`: the grandchild reaches leftward from the
+/// padding box's right edge, 11 + 600, with no end (left) padding; an in-flow
+/// child keeps both paddings. Chrome 156: 611x507 and 628x520.
+#[test]
+fn a_right_to_left_hidden_box_measures_a_grandchild_without_end_padding() {
+    let rtl = "overflow: hidden; direction: rtl";
+    assert_eq!(
+        scroll_size(rtl, "width: 265px; height: 10px", Some(BIG)),
+        (611.0, 507.0)
+    );
+    assert_eq!(scroll_size(rtl, BIG, None), (628.0, 520.0));
+}
+
+/// `overflow: clip` clips without being a scroll container: start padding
+/// only (Chrome 156: 617x507).
+#[test]
+fn a_clip_box_gains_only_the_start_padding() {
+    assert_eq!(scroll_size("overflow: clip", BIG, None), (617.0, 507.0));
+}
+
 /// An `inline-block` box that does not scroll measures as a block does
 /// (Chrome 156: 617x507).
 #[test]

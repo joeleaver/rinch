@@ -27,6 +27,7 @@ const CSS: &str = ":where([data-client-box-3212-host]) div { margin: 0; padding:
     .cb-auto { overflow: auto } \
     .cb-visible { overflow: visible } \
     .cb-hidden { overflow: hidden } \
+    .cb-clip { overflow: clip } \
     .cb-rtl { direction: rtl } \
     .cb-none { display: none } \
     .cb-contents { display: contents } \
@@ -259,6 +260,27 @@ fn a_grandchilds_overflow_gains_no_end_padding() {
     let got =
         ["cb-visible", "cb-hidden", "cb-auto"].map(|o| scroll_size(o, "cb-mid", Some("cb-big")));
     assert_eq!(got, [(617.0, 507.0); 3], "visible, hidden, auto");
+}
+
+/// In rtl, `overflow: hidden`: a grandchild reaches 11 + 600 from the right,
+/// with no end padding; an in-flow child keeps both paddings.
+#[page_test]
+fn a_right_to_left_hidden_box_measures_a_grandchild_without_end_padding() {
+    assert_eq!(
+        scroll_size("cb-hidden cb-rtl", "cb-mid", Some("cb-big")),
+        (611.0, 507.0)
+    );
+    assert_eq!(
+        scroll_size("cb-hidden cb-rtl", "cb-big", None),
+        (628.0, 520.0)
+    );
+}
+
+/// `overflow: clip` clips without being a scroll container: start padding
+/// only.
+#[page_test]
+fn a_clip_box_gains_only_the_start_padding() {
+    assert_eq!(scroll_size("cb-clip", "cb-big", None), (617.0, 507.0));
 }
 
 /// An `inline-block` box that does not scroll measures as a block does.
