@@ -34,7 +34,7 @@ pub fn decode_image_bytes_for(bytes: &[u8], says_svg: bool) -> Result<DecodedIma
     match decode_raster(bytes) {
         Ok(rgba) => {
             let (w, h) = (rgba.width(), rgba.height());
-            Ok(DecodedImage::new(rgba.into_raw(), w, h))
+            Ok(DecodedImage::from_file(rgba.into_raw(), w, h))
         }
         Err(_) if says_svg => crate::svg_image::decode_svg(bytes).map(DecodedImage::from_vector),
         Err(e) => Err(format!("Failed to decode image: {}", e)),
