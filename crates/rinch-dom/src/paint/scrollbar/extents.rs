@@ -93,9 +93,11 @@ pub fn content_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     content_extents_with(tree, node_id, true)
 }
 
-/// `element.scrollWidth` / `scrollHeight` on rinch-dom
-/// (`DomScroll::scroll_width` / `scroll_height`), in [`content_extents`]'
-/// frame (from the content box's inline-start and top edges).
+/// The scrollable overflow behind `element.scrollWidth` / `scrollHeight` on
+/// rinch-dom, in [`content_extents`]' frame (from the content box's
+/// inline-start and top edges). `DomScroll::scroll_width` / `scroll_height`
+/// answer it in the browser's padding-box frame: at least the visible
+/// extent, plus the padding (#3212).
 ///
 /// A scroll container answers [`content_extents`], the range its bar and the
 /// wheel use, so the three cannot disagree. A box that does not scroll has

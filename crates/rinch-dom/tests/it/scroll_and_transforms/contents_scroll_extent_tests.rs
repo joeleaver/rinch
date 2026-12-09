@@ -71,7 +71,9 @@ fn max_scroll(bars: &Scrollbars) -> (Option<f64>, Option<f64>) {
 }
 
 /// Every reader of a scroll range, in one tuple: the shared extent, the bars
-/// paint and hit testing use, and the `DomDocument` pair the wheel clamps to.
+/// paint and hit testing use, and the `DomDocument` pair the wheel clamps to
+/// (less the client size): Chrome's `scrollWidth` x `scrollHeight`, from the
+/// padding box's edge and never below the client size (#3212).
 type Ranges = ((f64, f64), (Option<f64>, Option<f64>), (f64, f64));
 
 fn ranges(doc: &RinchDocument, id: u64) -> Ranges {
@@ -161,7 +163,7 @@ fn a_fixed_box_inside_a_wrapper_is_still_no_part_of_the_range() {
     );
     assert_eq!(
         ranges(&doc, id),
-        ((100.0, 50.0), (None, None), (100.0, 50.0)),
+        ((100.0, 50.0), (None, None), (200.0, 100.0)),
         "Chrome: 200x100, no bars"
     );
 }
@@ -187,7 +189,7 @@ fn an_absolute_box_inside_a_wrapper_counts_only_where_the_container_holds_it() {
     let (doc, id) = scroller(SCROLLER, &[absolute()]);
     assert_eq!(
         ranges(&doc, id),
-        ((0.0, 0.0), (None, None), (0.0, 0.0)),
+        ((0.0, 0.0), (None, None), (200.0, 100.0)),
         "static container: Chrome 200x100"
     );
 
@@ -214,7 +216,7 @@ fn a_wrapped_child_of_a_padded_container_is_measured_like_a_direct_one() {
     );
     assert_eq!(
         ranges(&doc, id),
-        ((160.0, 260.0), (None, Some(200.0)), (160.0, 260.0)),
+        ((160.0, 260.0), (None, Some(200.0)), (200.0, 300.0)),
         "Chrome: 200x300"
     );
 }
@@ -238,7 +240,7 @@ fn the_wheels_range_skips_a_fixed_child_as_the_bars_do() {
     );
     assert_eq!(
         ranges(&doc, id),
-        ((100.0, 50.0), (None, None), (100.0, 50.0)),
+        ((100.0, 50.0), (None, None), (200.0, 100.0)),
         "Chrome: scrollHeight == clientHeight"
     );
 }
@@ -295,7 +297,7 @@ fn text_scroller(container_style: &str, wrapper: Option<&str>) -> (RinchDocument
 }
 
 /// `(max_scroll_x, max_scroll_y, scroll_height)`: the bars and the wheel's
-/// range. The width is not asserted beyond "no horizontal bar" — it is the
+/// range, `scroll_height` being Chrome's `scrollHeight` (#3212). The width is not asserted beyond "no horizontal bar" — it is the
 /// longest line's advance, which is the host font's.
 fn text_ranges(doc: &RinchDocument, id: u64) -> (Option<f64>, Option<f64>, f64) {
     let (x, y) = max_scroll(&scrollbars(&doc.tree, id, 1.0));
@@ -350,7 +352,7 @@ fn a_padded_text_scroller_measures_its_lines_from_the_content_box() {
         let (doc, id) = text_scroller(&padded, wrapper);
         assert_eq!(
             text_ranges(&doc, id),
-            (None, Some(280.0), 300.0),
+            (None, Some(280.0), 320.0),
             "Chrome: 320 - 40, no horizontal bar ({wrapper:?})"
         );
     }
@@ -456,7 +458,7 @@ fn the_walk_stops_at_a_nested_scroller() {
     );
     assert_eq!(
         ranges(&doc, id),
-        ((150.0, 80.0), (None, None), (150.0, 80.0)),
+        ((150.0, 80.0), (None, None), (200.0, 100.0)),
         "Chrome: 200x100, the inner scroller keeps its content"
     );
 }
@@ -600,7 +602,7 @@ fn a_padded_mixed_scroller_measures_its_anonymous_boxes_in_the_content_frame() {
     );
     assert_eq!(
         text_ranges(&doc, id),
-        (None, Some(170.0), 250.0),
+        (None, Some(170.0), 270.0),
         "Chrome: 270 - 100"
     );
 }
@@ -651,8 +653,8 @@ fn nowrap_text_after_a_block_scrolls_horizontally_by_its_line() {
         &[Mixed::Block, Mixed::Text(WORD5)],
     );
     assert_eq!(
-        padded.scroll_width(NodeId(pid)),
-        doc.scroll_width(NodeId(id)),
+        content_extents(&padded.tree, pid).0,
+        content_extents(&doc.tree, id).0,
         "the line's advance, padded or not"
     );
 }
@@ -671,7 +673,7 @@ fn nowrap_text_after_a_block_scrolls_horizontally_by_its_line() {
 /// Unfixed, the relative container reported 50px (the block's bottom).
 #[test]
 fn a_hoisted_absolute_beside_a_block_counts_only_where_the_container_holds_it() {
-    for (position, expected) in [("relative", (Some(210.0), 310.0)), ("static", (None, 70.0))] {
+    for (position, expected) in [("relative", (Some(210.0), 310.0)), ("static", (None, 100.0))] {
         let mut doc = RinchDocument::new();
         // The Chrome numbers were measured under this rule (file docs).
         doc.load_css("* { box-sizing: border-box; }");
@@ -879,7 +881,7 @@ fn a_block_inside_a_split_inline_with_no_text_is_the_containers_content() {
     doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
     assert_eq!(
         ranges(&doc, container.0),
-        ((120.0, 300.0), (None, Some(200.0)), (120.0, 300.0)),
+        ((120.0, 300.0), (None, Some(200.0)), (200.0, 300.0)),
         "Chrome: 200x300"
     );
 }

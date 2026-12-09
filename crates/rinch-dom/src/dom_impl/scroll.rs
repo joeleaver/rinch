@@ -135,39 +135,65 @@ impl DomScroll for RinchDocument {
         );
     }
 
-    /// The container's content height, from
-    /// [`crate::paint::scrollbar::content_extents`] — the extent the scrollbar
-    /// is painted and hit-tested from, so the wheel (which clamps to this) and
-    /// the bar cannot disagree about what is content (issue #396). This used to
-    /// be a second copy of that walk, without the containing-block rule (#765)
-    /// and without the descent through `display: contents` wrappers.
+    /// `element.scrollHeight`: the box's scrollable overflow measured from
+    /// the top of its **padding box**, never less than
+    /// [`Self::client_height`] — the browser's definition (#3212).
+    ///
+    /// The extent is [`crate::paint::scrollbar::scroll_extents`] — the one
+    /// the scrollbar is painted and hit-tested from, so the wheel (which
+    /// clamps to it) and the bar cannot disagree about what is content
+    /// (issue #396) — which is measured in the content-box frame against
+    /// [`crate::paint::scrollbar::visible_extents`]. Both gain the box's
+    /// padding here, so `scroll_height - client_height` is that range
+    /// unchanged, and a box holding less than its size answers its client
+    /// height, as Chrome does.
     ///
     /// A box that does not scroll has no bar to agree with: it answers its
-    /// descendants' overflow too, as Chrome does
-    /// ([`crate::paint::scrollbar::scroll_extents`], #2223).
+    /// descendants' overflow too, as Chrome does (#2223).
     fn scroll_height(&self, node: NodeId) -> f64 {
-        crate::paint::scrollbar::scroll_extents(&self.tree, node.0).1
+        let (_, content) = crate::paint::scrollbar::scroll_extents(&self.tree, node.0);
+        let (_, visible) = crate::paint::scrollbar::visible_extents(&self.tree, node.0);
+        content.max(visible) + self.padding_sum(node).1
     }
 
-    /// The container's content width; see [`Self::scroll_height`].
+    /// `element.scrollWidth`; see [`Self::scroll_height`].
     fn scroll_width(&self, node: NodeId) -> f64 {
-        crate::paint::scrollbar::scroll_extents(&self.tree, node.0).0
+        let (content, _) = crate::paint::scrollbar::scroll_extents(&self.tree, node.0);
+        let (visible, _) = crate::paint::scrollbar::visible_extents(&self.tree, node.0);
+        content.max(visible) + self.padding_sum(node).0
     }
 
-    /// The container's own content-box height, from
-    /// [`crate::paint::scrollbar::visible_extents`] — the same "visible"
-    /// extent `scrollbars()` compares [`Self::scroll_height`] against to
-    /// decide whether to paint a bar (issue #769). This used to be a second,
-    /// independent copy of that padding/border subtraction, while
-    /// `rinch/src/app/hit_testing/scroll.rs`'s scroll-container walks skipped the
-    /// subtraction entirely and compared against the border box.
+    /// `element.clientHeight`: the box's **padding box** height, less a
+    /// scrollbar that takes room — and rinch-dom's bars are overlays, which
+    /// take none (#3212). It is the content-box height
+    /// [`crate::paint::scrollbar::visible_extents`] answers (the extent
+    /// `scrollbars()` compares the content against, #769) plus the padding.
+    /// Until #3212 it answered the content box, where a browser answers the
+    /// padding box.
     fn client_height(&self, node: NodeId) -> f64 {
-        crate::paint::scrollbar::visible_extents(&self.tree, node.0).1
+        crate::paint::scrollbar::visible_extents(&self.tree, node.0).1 + self.padding_sum(node).1
     }
 
-    /// The container's content-box width; see [`Self::client_height`].
+    /// `element.clientWidth`; see [`Self::client_height`].
     fn client_width(&self, node: NodeId) -> f64 {
-        crate::paint::scrollbar::visible_extents(&self.tree, node.0).0
+        crate::paint::scrollbar::visible_extents(&self.tree, node.0).0 + self.padding_sum(node).0
+    }
+
+    /// `element.clientTop`: the top border's width. (A browser adds nothing
+    /// else: no scrollbar is drawn along the top.)
+    fn client_top(&self, node: NodeId) -> f64 {
+        self.tree.nodes.get(node.0).map_or(0.0, |n| {
+            f64::from(n.computed_style.border_top_width.to_px())
+        })
+    }
+
+    /// `element.clientLeft`: the left border's width. A browser adds a
+    /// classic vertical scrollbar drawn on the left (a `direction: rtl` box
+    /// in some engines); rinch-dom's bars are overlays and take no room.
+    fn client_left(&self, node: NodeId) -> f64 {
+        self.tree.nodes.get(node.0).map_or(0.0, |n| {
+            f64::from(n.computed_style.border_left_width.to_px())
+        })
     }
 
     /// [`crate::paint::scrollbar::can_scroll_toward`]: the rule the desktop
@@ -207,5 +233,21 @@ impl DomScroll for RinchDocument {
             .into_iter()
             .map(|(id, offset)| (NodeId(id), offset))
             .collect()
+    }
+}
+
+impl RinchDocument {
+    /// `(left + right, top + bottom)` padding of `node`, in logical pixels:
+    /// what takes the content-box frame of
+    /// [`crate::paint::scrollbar::visible_extents`] and `scroll_extents` to
+    /// the padding-box frame the DOM's `client*` / `scroll*` answer in.
+    fn padding_sum(&self, node: NodeId) -> (f64, f64) {
+        self.tree.nodes.get(node.0).map_or((0.0, 0.0), |n| {
+            let cs = &n.computed_style;
+            (
+                f64::from(cs.padding_left.to_px() + cs.padding_right.to_px()),
+                f64::from(cs.padding_top.to_px() + cs.padding_bottom.to_px()),
+            )
+        })
     }
 }

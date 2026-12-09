@@ -3,7 +3,7 @@
 //! change costs it (`testing::deep_overflow_walks`, `deep_overflow_measured`).
 //! Random sequences of edits are in `deep_overflow_kept_fuzz_2054_tests.rs`.
 
-use rinch_core::dom::{DomContent, DomScroll, DomTree};
+use rinch_core::dom::{DomContent, DomTree};
 use rinch_dom::RinchDocument;
 
 // ── The kept walk against a fresh document (#2054 review) ─────────────────
@@ -26,7 +26,15 @@ fn kept_doc(html: &str) -> RinchDocument {
 
 fn range_of(d: &RinchDocument) -> (f64, f64) {
     let s = d.query_selector("#s").expect("#s");
-    (d.scroll_width(s), d.scroll_height(s))
+    extent(d, s)
+}
+
+/// The box's scrollable overflow in its content-box frame
+/// (`paint::scrollbar::scroll_extents`), the walk the kept records feed:
+/// `scrollWidth` / `scrollHeight` less the padding, before they are raised
+/// to the client size (#3212).
+fn extent(d: &RinchDocument, n: rinch_core::dom::NodeId) -> (f64, f64) {
+    rinch_dom::paint::scrollbar::scroll_extents(&d.tree, n.0)
 }
 
 fn by_id(d: &RinchDocument, id: &str) -> rinch_core::dom::NodeId {

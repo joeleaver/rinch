@@ -4654,9 +4654,8 @@ impl RinchApp {
             let view = (0.0, vp_h);
             let (port, band) = scroller.map_or((f64::from(vp_h), view), |s| {
                 let cs = &d.tree.nodes[s].computed_style;
-                let port = d.client_height(NodeId(s))
-                    + f64::from(cs.padding_top.to_px())
-                    + f64::from(cs.padding_bottom.to_px());
+                // `clientHeight`: the padding box (#3212).
+                let port = d.client_height(NodeId(s));
                 if s == d.tree.body_id {
                     return (port, view);
                 }

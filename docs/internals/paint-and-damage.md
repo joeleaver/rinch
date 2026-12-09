@@ -646,10 +646,12 @@ it as of any child, walking its DOM ancestors up to the host: under a
 content, so the box counts when the scroller **is** the block holding the
 span's line (#1049), at the span's fragment (#631); with another block between
 the scroller and the line it is measured through `overflow_absolutes` (#770, below).
-`DomScroll::scroll_height` /
-`scroll_width` — what the wheel and `scroll_into_view` clamp to — **are**
+The range the wheel and `scroll_into_view` clamp to is
 `content_extents` for a scroll container (`scrollbar::scroll_extents`; a box
-that does not scroll joins its descendants' overflow to it, below), and so is layout's own clamp of a scrolled container
+that does not scroll joins its descendants' overflow to it, below), less
+`visible_extents`; `DomScroll::scroll_height` / `scroll_width` answer it in the
+browser's padding-box frame (`max(extent, visible) + padding`, #3212), so
+`scroll_* - client_*` is that same range. So is layout's own clamp of a scrolled container
 (`clamp_scroll_offsets`, which runs after `copy_cached_text_layouts`, since the
 range reads this pass's `text_layout`s); each used to be a copy of the walk over `children`
 alone, and the clamp copy took back on every layout pass the range the others
@@ -839,7 +841,7 @@ its walk and measure counts; one child resized among 51).
 
 **A box that does not scroll (#2223).** It has no range for a bar or the
 wheel to agree with, so `DomScroll::scroll_width` / `scroll_height` on it
-answer `scrollbar::scroll_extents`: `content_extents` joined with every
+answer `scrollbar::scroll_extents` (plus its padding, #3212): `content_extents` joined with every
 descendant that overflows its own parent, as Chrome 158 counts them — each
 box's border box (no margins), at its offsets down the chain, transformed
 where it is drawn (and not entered), its own lines (a `nowrap` line wider
@@ -890,7 +892,8 @@ which is why it was rarely seen — not because components avoided it: the
 `Drawer` body, `FloatingPanel` body, `Select` dropdown, the menu-bar dropdowns
 and `Code` are all padded or bordered scroll regions, and had the bug.
 `paint::scrollbar::visible_extents` is now the one content-box computation:
-`scrollbars`, `DomScroll::client_height`/`client_width`, layout's
+`scrollbars`, `DomScroll::client_height`/`client_width` (which add the
+padding to it: they answer the padding box, as a browser's do, #3212), layout's
 `clamp_scroll_offsets` and the four wheel-routing walks all call it, the walks
 through `paint::scrollbar::overflows` — the same move #400 made for
 `content_extents`. `overflows` is the scrollable-and-overflowing half of
@@ -997,8 +1000,8 @@ or which is measured with the rounded walk's other contributions) and an
 inline one placed by its line are still read at their rounded rects, against
 the unrounded client box, so their sub-pixel overflow can still decide a
 pixel the wrong way. And only the *difference* is Chrome's:
-`scrollHeight`/`clientHeight` (`content_extents`/`visible_extents`) are the
-content-box measures, each of which can be a pixel off Chrome's rounded value
+`content_extents`/`visible_extents` (from which `scrollHeight`/`clientHeight`
+are made, adding the padding) can each be a pixel off Chrome's rounded value
 while the range between them is right.
 
 **A sub-pixel change that moves the range damages the bar.** The range is

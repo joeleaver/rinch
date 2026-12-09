@@ -1349,46 +1349,65 @@ impl NodeHandle {
         }
     }
 
-    /// Get the total scrollable content height.
-    /// Equivalent to `element.scrollHeight` in the web DOM; on rinch-dom
-    /// measured from the content box, as [`Self::scroll_width`] says.
+    /// `element.scrollHeight`: the height of this element's scrollable
+    /// overflow, from the top of its padding box, never less than
+    /// [`Self::client_height`]. `scroll_height() - client_height()` is the
+    /// vertical scroll range on every backend.
+    ///
+    /// Every descendant that overflows the box counts, as in the browser
+    /// (#2223; in a scroll container's range since #2054). Until #3212 the
+    /// desktop backend measured it from the content box, and a box holding
+    /// less than its size answered what it held.
     pub fn scroll_height(&self) -> f64 {
         self.accessed_doc()
             .map(|doc| doc.borrow().scroll_height(self.node_id))
             .unwrap_or(0.0)
     }
 
-    /// Get the total scrollable content width.
-    /// Equivalent to `element.scrollWidth` in the web DOM.
-    ///
-    /// The browser answers its own `scrollWidth`. rinch-dom measures from the
-    /// content box, as [`Self::client_width`] does, so `scroll_width() -
-    /// client_width()` is the scroll range on both: its answer is the
-    /// browser's less the box's padding, and a box holding less than its
-    /// size answers what it holds where the browser answers at least
-    /// `clientWidth`. Every descendant that overflows the box counts, as in
-    /// the browser (#2223; in a scroll container's range since #2054).
+    /// `element.scrollWidth`: the width counterpart of
+    /// [`Self::scroll_height`].
     pub fn scroll_width(&self) -> f64 {
         self.accessed_doc()
             .map(|doc| doc.borrow().scroll_width(self.node_id))
             .unwrap_or(0.0)
     }
 
-    /// Get the visible content area height (layout height minus padding and border).
-    /// Equivalent to `element.clientHeight` in the web DOM.
+    /// `element.clientHeight`: the height of this element's **padding box**
+    /// (its border box less the top and bottom borders) less a horizontal
+    /// scrollbar that takes room. It is the height a scroll container shows
+    /// of its content. Desktop scrollbars are overlays and take no room; a
+    /// browser's classic scrollbar does.
+    ///
+    /// Until #3212 the desktop backend answered the content box (the padding
+    /// left out too), where the browser answers the padding box.
     pub fn client_height(&self) -> f64 {
         self.accessed_doc()
             .map(|doc| doc.borrow().client_height(self.node_id))
             .unwrap_or(0.0)
     }
 
-    /// Get the visible content area width (layout width minus padding and border).
-    /// Equivalent to `element.clientWidth` in the web DOM. In a browser it
-    /// is the browser's `clientWidth`, which includes the padding (less a
-    /// classic scrollbar); see [`Self::scroll_width`].
+    /// `element.clientWidth`: the width of this element's padding box less a
+    /// vertical scrollbar that takes room; see [`Self::client_height`].
     pub fn client_width(&self) -> f64 {
         self.accessed_doc()
             .map(|doc| doc.borrow().client_width(self.node_id))
+            .unwrap_or(0.0)
+    }
+
+    /// `element.clientTop`: the top border's width, which is how far the
+    /// padding box (where [`Self::client_height`] is measured and scroll
+    /// offsets start) is below the border box's top edge.
+    pub fn client_top(&self) -> f64 {
+        self.accessed_doc()
+            .map(|doc| doc.borrow().client_top(self.node_id))
+            .unwrap_or(0.0)
+    }
+
+    /// `element.clientLeft`: the left border's width (plus a scrollbar a
+    /// browser draws on the left); see [`Self::client_top`].
+    pub fn client_left(&self) -> f64 {
+        self.accessed_doc()
+            .map(|doc| doc.borrow().client_left(self.node_id))
             .unwrap_or(0.0)
     }
 

@@ -1,0 +1,141 @@
+//! #3212: `NodeHandle`'s `client_*` and `scroll_*` in the browser, the twin of
+//! `rinch-dom/tests/it/scroll_and_transforms/client_box_3212_tests.rs`. The
+//! fixture is the same: a 300x200 border box with padding 7 / 11 / 13 / 17
+//! and borders 2 / 3 / 5 / 4 (top / right / bottom / left), so a getter that
+//! leaves a side out, counts one twice or takes the wrong one fails.
+//!
+//! The browser's answer is the padding box less a scrollbar that takes room.
+//! The engines' bars do take room here (a classic bar, whatever its
+//! thickness), unlike desktop's overlays; the thickness is measured from a
+//! reference `overflow: scroll` box, not assumed. The overflow is measured
+//! from the padding box's edge: 7 + 500 + 13 down, 17 + 600 + 11 across.
+
+use crate::page_frame::page_test;
+use rinch::prelude::*;
+use rinch_core::element::ThemeProviderProps;
+use rinch_web::RootHandle;
+use wasm_bindgen::JsCast;
+
+const HOST_MARKER: &str = "data-client-box-3212-host";
+
+const CSS: &str = ":where([data-client-box-3212-host]) div { margin: 0; padding: 0; border: 0 } \
+    .cb-s { box-sizing: border-box; width: 300px; height: 200px; \
+            padding: 7px 11px 13px 17px; border-style: solid; border-color: black; \
+            border-width: 2px 3px 5px 4px } \
+    .cb-auto { overflow: auto } \
+    .cb-visible { overflow: visible } \
+    .cb-big { width: 600px; height: 500px } \
+    .cb-small { width: 10px; height: 10px } \
+    .cb-ref { width: 100px; height: 100px; overflow: scroll }";
+
+fn document() -> web_sys::Document {
+    web_sys::window().unwrap().document().unwrap()
+}
+
+struct Fixture {
+    root: RootHandle,
+    host: web_sys::Element,
+    style: web_sys::Element,
+    scroller: NodeHandle,
+}
+
+impl Fixture {
+    /// The scroller, of class `cb-s` and `overflow`, holding one `child`.
+    fn mount(overflow: &'static str, child: &'static str) -> Self {
+        let style = document().create_element("style").unwrap();
+        style.set_text_content(Some(CSS));
+        document().head().unwrap().append_child(&style).unwrap();
+        let host = document().create_element("div").unwrap();
+        host.set_attribute(HOST_MARKER, "").unwrap();
+        document().body().unwrap().append_child(&host).unwrap();
+        let out = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot = out.clone();
+        let root = rinch_web::mount_into(&host, ThemeProviderProps::default(), move |scope| {
+            let s = scope.create_element("div");
+            s.set_attribute("class", &format!("cb-s {overflow}"));
+            let c = scope.create_element("div");
+            c.set_attribute("class", child);
+            s.append_child(&c);
+            *slot.borrow_mut() = Some(s.clone());
+            s
+        });
+        let scroller = out.borrow_mut().take().unwrap();
+        Self {
+            root,
+            host,
+            style,
+            scroller,
+        }
+    }
+
+    /// The scroller's own element, to compare with what the browser answers.
+    fn element(&self) -> web_sys::Element {
+        self.host.query_selector(".cb-s").unwrap().unwrap()
+    }
+
+    fn teardown(self) {
+        self.root.unmount();
+        self.host.remove();
+        self.style.remove();
+    }
+}
+
+/// The thickness of a classic scrollbar: the width an `overflow: scroll`
+/// box's bar takes from its client box (0 where the engine overlays its bars).
+fn scrollbar_thickness() -> f64 {
+    let r: web_sys::HtmlElement = document().create_element("div").unwrap().dyn_into().unwrap();
+    r.set_class_name("cb-ref");
+    document().body().unwrap().append_child(&r).unwrap();
+    let thickness = (r.offset_width() - r.client_width()) as f64;
+    r.remove();
+    thickness
+}
+
+/// Both bars up: the padding box (293x193) less the bars, the top and left
+/// border widths, and the overflow from the padding edge.
+#[page_test]
+fn an_overflowing_scroller_answers_the_padding_box() {
+    let f = Fixture::mount("cb-auto", "cb-big");
+    let sb = scrollbar_thickness();
+    let s = &f.scroller;
+    assert_eq!(s.client_width(), 293.0 - sb);
+    assert_eq!(s.client_height(), 193.0 - sb);
+    assert_eq!(s.client_top(), 2.0);
+    assert_eq!(s.client_left(), 4.0);
+    assert_eq!(s.scroll_width(), 628.0);
+    assert_eq!(s.scroll_height(), 520.0);
+    // The handle answers what the element itself answers.
+    let el = f.element();
+    assert_eq!(s.client_width(), el.client_width() as f64);
+    assert_eq!(s.client_height(), el.client_height() as f64);
+    assert_eq!(s.client_top(), el.client_top() as f64);
+    assert_eq!(s.client_left(), el.client_left() as f64);
+    assert_eq!(s.scroll_width(), el.scroll_width() as f64);
+    assert_eq!(s.scroll_height(), el.scroll_height() as f64);
+    f.teardown();
+}
+
+/// A scroller holding less than its box: no bars, and the overflow is the
+/// client box, never less.
+#[page_test]
+fn a_scroller_holding_less_answers_its_client_size() {
+    let f = Fixture::mount("cb-auto", "cb-small");
+    let s = &f.scroller;
+    assert_eq!(s.client_width(), 293.0);
+    assert_eq!(s.client_height(), 193.0);
+    assert_eq!(s.scroll_width(), 293.0);
+    assert_eq!(s.scroll_height(), 193.0);
+    f.teardown();
+}
+
+/// A box that does not scroll answers its padding box too.
+#[page_test]
+fn a_box_that_does_not_scroll_answers_the_padding_box() {
+    let f = Fixture::mount("cb-visible", "cb-small");
+    let s = &f.scroller;
+    assert_eq!(s.client_width(), 293.0);
+    assert_eq!(s.client_height(), 193.0);
+    assert_eq!(s.client_top(), 2.0);
+    assert_eq!(s.client_left(), 4.0);
+    f.teardown();
+}
