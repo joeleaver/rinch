@@ -31,6 +31,11 @@ pub(super) struct Entry {
     /// No node used the source at the last sweep, which kept the entry for
     /// one more: the next sweep drops it if still no node uses it.
     pub(super) idle: bool,
+    /// The smallest file level a regrow of this picture was for
+    /// (`u32::MAX`: none): it is never reduced past it again, so a picture
+    /// drawn at two sizes by turns is not decoded again at each turn
+    /// (`draw_size`, #3234).
+    pub(super) floor: u32,
 }
 
 /// Cache of loaded images, keyed by source string (file path or URL).
@@ -64,6 +69,16 @@ pub struct ImageCache {
     /// When this cache lets go of the pictures nothing uses any more, and
     /// what it has let go of (`retention`).
     pub(super) retention: super::retention::Retention,
+    /// The draws paint noted for a size the level held does not fit
+    /// (`draw_size`, #3234).
+    pub(super) noted: super::draw_size::NotedDraws,
+    /// The decoded sources whose load in flight decodes their file again at
+    /// a larger size than the level held (`draw_size`): each is in
+    /// `reloading` too, which keeps the picture on screen meanwhile.
+    pub(super) regrowing: HashSet<String>,
+    /// Regrow answers [`Self::drain_pending`] took in, for the document to
+    /// repaint their users ([`Self::take_regrown`]).
+    pub(super) regrown: Vec<String>,
 }
 
 impl Default for ImageCache {
@@ -84,6 +99,9 @@ impl ImageCache {
             retrying_failed: HashSet::new(),
             answers_taken: 0,
             retention: super::retention::Retention::default(),
+            noted: Default::default(),
+            regrowing: HashSet::new(),
+            regrown: Vec::new(),
         }
     }
 
@@ -100,8 +118,9 @@ impl ImageCache {
 
     /// Record `src` in `state`. Every entry is made here, so that a source
     /// new to the cache is noted in [`LIVE_DOCUMENTS`] for [`reload_image`].
-    /// An entry replaced stays pinned if it was, and is no longer idle.
-    fn put(&mut self, src: String, state: ImageState) {
+    /// An entry replaced stays pinned if it was, keeps its floor, and is no
+    /// longer idle.
+    pub(super) fn put(&mut self, src: String, state: ImageState) {
         self.put_entry(src, state, false);
     }
 
@@ -129,6 +148,7 @@ impl ImageCache {
                     state,
                     pinned: pin,
                     idle: false,
+                    floor: u32::MAX,
                 });
             }
         }
@@ -203,8 +223,12 @@ impl ImageCache {
                 true
             }
             Some(ImageState::Decoded(_)) => match self.reloading.get_mut(src) {
+                // A reload or a regrow (`draw_size`) is out: its answer
+                // predates the reload, so it is dropped and the source asked
+                // for once more, as a reload's (and a box may change).
                 Some(again) => {
                     *again = true;
+                    self.regrowing.remove(src);
                     false
                 }
                 None => {
@@ -280,6 +304,9 @@ impl ImageCache {
     /// dead and drops their slots (and loaders) with it.
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
+        self.noted.0.get_mut().clear();
+        self.regrowing.clear();
+        self.regrown.clear();
         self.retention.note_cleared();
     }
 
@@ -346,7 +373,14 @@ impl ImageCache {
             }
             self.retrying_failed.remove(&item.src);
             self.answers_taken += 1;
+            let regrow = self.take_regrow_answer(&item.src);
             match item.result {
+                // The same picture at a larger size (`draw_size`): no box
+                // changes, its users only repaint.
+                Ok(img) if regrow => {
+                    self.regrown.push(item.src.clone());
+                    self.put(item.src, ImageState::Decoded(img));
+                }
                 Ok(img) => {
                     newly_decoded.push(item.src.clone());
                     self.put(item.src, ImageState::Decoded(img));

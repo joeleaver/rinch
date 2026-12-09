@@ -196,6 +196,20 @@ pub fn begin_frame() {
     });
 }
 
+/// The copy of `image` at `w` x `h` this thread holds, if a draw has made it
+/// ([`minified`]): what a cache entry takes in `image`'s place when every
+/// draw of it is at that level or smaller (#3234). Counts as a use, so it is
+/// not let go before it is drawn again.
+pub(crate) fn cached_copy(image: &DecodedImage, w: u32, h: u32) -> Option<Arc<DecodedImage>> {
+    CACHE.with_borrow_mut(|c| {
+        let frame = c.frame;
+        c.entries.get_mut(&(image.id(), w, h)).map(|e| {
+            e.last_frame = frame;
+            e.image.clone()
+        })
+    })
+}
+
 /// How many minified copies this thread has made.
 #[doc(hidden)]
 pub fn made() -> u64 {
@@ -314,7 +328,10 @@ pub fn minified(image: &DecodedImage, transform: Affine) -> Option<Arc<DecodedIm
     } else {
         mip_downscale(&image.data, image.width, image.height, w, h)
     };
-    let copy = Arc::new(DecodedImage::new(pixels, w, h));
+    // A level of the same file (#3234): a cache entry may hold it in place of
+    // `image`, the pixels shared.
+    let steps = mip_level(image.width, image.height, transform);
+    let copy = Arc::new(DecodedImage::reduced_from(image, pixels, w, h, steps));
     MADE.with(|m| m.set(m.get() + 1));
     let bytes = w as usize * h as usize * 8;
     CACHE.with_borrow_mut(|c| {

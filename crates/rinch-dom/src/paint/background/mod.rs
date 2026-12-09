@@ -345,7 +345,12 @@ fn paint_layer(
                     let area = positioning_area(cs, geometry.origin, scale, rect);
                     vector_size(vector.natural(), scale, area.width(), area.height())
                 }
-                None => (decoded.width as f64 * scale, decoded.height as f64 * scale),
+                // The file's size: the pixels held may be a reduced
+                // level of it (#3234).
+                None => {
+                    let (fw, fh) = decoded.file_size();
+                    (f64::from(fw) * scale, f64::from(fh) * scale)
+                }
             }),
             // Not loaded yet: nothing to draw.
             None => return,
@@ -551,7 +556,7 @@ fn draw_tile(
             false
         }
         BackgroundValue::Image { url } => tree.image_cache.get(url).is_some_and(|decoded| {
-            super::image::paint_image(
+            let drew = super::image::paint_image(
                 painter,
                 decoded,
                 tile,
@@ -559,7 +564,12 @@ fn draw_tile(
                 ObjectFitValue::Fill,
                 transform,
                 sampling,
-            )
+            );
+            if let Some(file_to_device) = drew {
+                tree.image_cache
+                    .note_draw(url, decoded, file_to_device, sampling);
+            }
+            drew.is_some()
         }),
         BackgroundValue::None | BackgroundValue::Color(_) => false,
     }
