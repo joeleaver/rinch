@@ -762,22 +762,35 @@ last pages' pictures. So nodes letting go of a source also count: a node freed f
 slab (`free_subtree`), an element's `src` rewritten or removed (`set_attribute` /
 `remove_attribute`, `NodeTree::note_src_replaced`), and a cascade that gives a node a
 style no longer naming a `url()` its old one painted (`note_style_images_replaced`,
-`taffy_sync`). Each calls `ImageCache::note_released`, which adds the bytes the cache
-holds for the source to `released_bytes` (an estimate: another node may still use it;
-a pinned entry counts nothing) and stamps the entry's `released_at` from a per-cache
-clock. `Retention::due` is also true once `released_bytes >= RELEASE_FLOOR_BYTES`
-(4 MiB) **and** `idle_bytes + released_bytes > UNUSED_BUDGET_BYTES` (16 MiB), where
-`idle_bytes` is what the last sweep kept unused. The sweep marks and drops as above,
-then, if the idle entries it keeps hold more than the budget, drops them in
-`(released_at, src)` order (the least recently let go of first, the same order on every
-run) until the rest fit. So the decoded bytes no node uses stay within the budget plus
-the floor, whatever the cache's growth, and each such sweep is paid for by at least the
-floor in released bytes: small pictures scrolled in and out (a list of avatars) sweep
-once per 4 MiB of them, not each frame. A view small enough to fit the budget keeps the
-one-sweep grace period. `ImageCache::idle_bytes()` reads what is kept unused. Pins:
+`taffy_sync`). Each calls `ImageCache::note_released`, which stamps the entry's
+`released_at` from a per-cache clock and, the first time the source is let go of since
+the last sweep, adds the bytes the cache holds for it to `released_bytes` (a pinned
+entry counts nothing). `Retention::due` is also true once `released_bytes` reaches the
+release floor (`RELEASE_FLOOR_BYTES`, 4 MiB, at first) **and** `idle_bytes +
+released_bytes > UNUSED_BUDGET_BYTES` (16 MiB), where `idle_bytes` is what the last
+sweep kept unused. The sweep marks and drops as above, then, if the idle entries it
+keeps hold more than the budget, drops them in `(released_at, src)` order (the least
+recently let go of first, the same order on every run) until the rest fit. So the
+decoded bytes no node uses stay within the budget plus the floor, whatever the cache's
+growth, and each such sweep is paid for by at least the floor in released bytes: small
+pictures scrolled in and out (a list of avatars) sweep once per 4 MiB of them, not each
+frame. A view small enough to fit the budget keeps the one-sweep grace period; a picture
+over the budget on its own is dropped at the first sweep after it is let go of.
+
+A let-go is an estimate, since the node letting go may not be the source's last user:
+rows of a list sharing a picture, scrolled out and in, let go of it every frame while it
+stays shown. Counting a source once per interval keeps one shared picture from adding
+up, and the sweep judges what the let-gos bought (`Retention::judge_released`): when
+under half of the bytes let go of turn out unused, the floor doubles, up to
+`RELEASE_FLOOR_MAX_BYTES` (64 MiB); a sweep where they mostly were unused puts it back
+to 4 MiB. Shared pictures let go of and shown again, frame after frame, cost a few
+sweeps and then none. Releases through a path that does not note them (a pseudo-element's
+or anonymous box's style) are still found unused by the next sweep, by either trigger.
+`ImageCache::idle_bytes()` reads what is kept unused. Pins:
 `rinch-dom/tests/it/images_and_svg/image_cache_unused_budget_tests.rs` (note to note,
 the order of letting go, a `src` rewritten and removed, a background `url()` changed,
-no sweep for small pictures).
+no sweep for small pictures, a picture still shown kept whenever it was let go of, rows
+sharing pictures that stop sweeping).
 Mark and sweep was chosen over per-source reference
 counts, which every `src` write, style swap, discard and re-insert would have to keep
 exact; the sweep reads what paint reads. Counted by `image_cache_sweeps` and

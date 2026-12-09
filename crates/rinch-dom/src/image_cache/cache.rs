@@ -39,7 +39,7 @@ pub(super) struct Entry {
     /// When the last node using the source let go of it, as a stamp of the
     /// cache's release clock (`0`: never noted): of the pictures no node
     /// uses, the ones let go of longest ago are dropped first when they are
-    /// over [`UNUSED_BUDGET_BYTES`](super::UNUSED_BUDGET_BYTES)
+    /// over [`UNUSED_BUDGET_BYTES`]
     /// (`retention`).
     pub(super) released_at: u64,
     /// The last regrow of the picture held failed (its loader answered an

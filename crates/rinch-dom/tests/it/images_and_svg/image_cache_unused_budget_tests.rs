@@ -238,3 +238,103 @@ fn small_pictures_let_go_of_do_not_sweep_each_frame() {
     assert_eq!(doc.tree.image_cache.sweeps(), sweeps, "no sweep");
     assert!(names.iter().all(|s| doc.tree.image_cache.contains(s)));
 }
+
+/// Removing an `<img>`'s `src` lets go of its picture: a 20 MiB one, over the
+/// budget on its own, is dropped at the next layout.
+#[test]
+fn removing_a_src_lets_go_of_its_picture() {
+    let mut doc = new_doc();
+    let body = doc.body();
+    let names = srcs("unused-remove", "2048x2560", 0, 1);
+    let shown = img(&mut doc, body, &names[0]);
+    settle(&mut doc, &names);
+    let held = weak(&doc, &names[0]);
+    let sweeps = doc.tree.image_cache.sweeps();
+
+    doc.remove_attribute(shown, "src");
+    doc.resolve_layout(800.0, 600.0);
+
+    assert_eq!(
+        doc.tree.image_cache.sweeps(),
+        sweeps + 1,
+        "letting go swept"
+    );
+    assert!(!doc.tree.image_cache.contains(&names[0]));
+    assert!(held.upgrade().is_none(), "the picture is freed");
+}
+
+/// A picture let go of by one node but still shown by another is kept, even
+/// when it was let go of first and the sweep drops others to the budget.
+#[test]
+fn a_picture_still_shown_is_kept_whenever_it_was_let_go_of() {
+    let mut doc = new_doc();
+    let body = doc.body();
+    let shared = srcs("unused-shared-kept", "1024x1024", 0, 1).remove(0);
+    let names = srcs("unused-shared-kept", "1024x1024", 1, 5);
+    let a = img(&mut doc, body, &shared);
+    img(&mut doc, body, &shared);
+    let imgs: Vec<NodeId> = names.iter().map(|s| img(&mut doc, body, s)).collect();
+    let mut all = names.clone();
+    all.push(shared.clone());
+    settle(&mut doc, &all);
+    let was = weak(&doc, &shared);
+
+    doc.discard_node(a);
+    for node in imgs {
+        doc.discard_node(node);
+    }
+    doc.resolve_layout(800.0, 600.0);
+
+    let now = doc.tree.image_cache.get_shared(&shared).expect("kept");
+    assert!(Arc::ptr_eq(now, &was.upgrade().expect("alive")));
+    assert!(
+        !doc.tree.image_cache.contains(&names[0]),
+        "the oldest unused let-go is dropped"
+    );
+    assert_eq!(doc.tree.image_cache.idle_bytes(), UNUSED_BUDGET_BYTES);
+}
+
+/// Rows of a list sharing five 4 MiB pictures (20 MiB, over the budget),
+/// one row of each scrolled out and another scrolled in every frame: each
+/// frame lets go of all five, and every one is still shown. That costs a few
+/// sweeps while the release floor rises, then none, and nothing is dropped.
+#[test]
+fn rows_sharing_pictures_scrolled_out_and_in_stop_sweeping() {
+    let mut doc = new_doc();
+    let body = doc.body();
+    let names = srcs("unused-rows", "1024x1024", 0, 5);
+    let mut rows: Vec<Vec<NodeId>> = names
+        .iter()
+        .map(|s| (0..3).map(|_| img(&mut doc, body, s)).collect())
+        .collect();
+    settle(&mut doc, &names);
+    let held: Vec<Weak<DecodedImage>> = names.iter().map(|s| weak(&doc, s)).collect();
+    let start = doc.tree.image_cache.sweeps();
+
+    let mut scroll = |doc: &mut RinchDocument, frames: usize| {
+        for _ in 0..frames {
+            for (src, users) in names.iter().zip(rows.iter_mut()) {
+                doc.discard_node(users.remove(0));
+                users.push(img(doc, body, src));
+            }
+            doc.resolve_layout(800.0, 600.0);
+        }
+    };
+    scroll(&mut doc, 20);
+    let settled = doc.tree.image_cache.sweeps();
+    assert!(
+        settled - start <= 4,
+        "{} sweeps while the floor rose",
+        settled - start
+    );
+    scroll(&mut doc, 40);
+    assert_eq!(
+        doc.tree.image_cache.sweeps(),
+        settled,
+        "then no more sweeps"
+    );
+    for (src, was) in names.iter().zip(&held) {
+        let now = doc.tree.image_cache.get_shared(src).expect("kept");
+        assert!(Arc::ptr_eq(now, &was.upgrade().expect("alive")), "{src}");
+    }
+}

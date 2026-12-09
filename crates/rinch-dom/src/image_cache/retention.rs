@@ -56,17 +56,28 @@
 //! freed (discarded), its `src` is
 //! rewritten or removed, or its style stops naming a `url()`. Each of those
 //! adds the bytes the cache holds for the source to `released_bytes`
-//! ([`ImageCache::note_released`]; an estimate, as another node may still use
-//! it). A sweep runs when at least [`RELEASE_FLOOR_BYTES`] were let go of
-//! since the last one *and* those plus the idle bytes the last sweep kept are
-//! over [`UNUSED_BUDGET_BYTES`]. The sweep then marks and drops as above,
-//! and if the idle entries it keeps hold more than the budget, it drops them
-//! least recently let go of first ([`Entry::released_at`]) until they fit.
-//! So the bytes no node uses stay within the budget plus the floor whatever
-//! the growth, and each such sweep is paid for by at least the floor in
-//! released bytes: a list scrolling small avatars in and out sweeps once per
-//! [`RELEASE_FLOOR_BYTES`] of them, not every frame. Pictures small enough
-//! that a view's fit in the budget still get the grace period.
+//! ([`ImageCache::note_released`]), once per source between two sweeps. A
+//! sweep runs when at least the release floor (at first
+//! [`RELEASE_FLOOR_BYTES`]) was let go of since the last one *and* that plus
+//! the idle bytes the last sweep kept is over [`UNUSED_BUDGET_BYTES`]. The
+//! sweep then marks and drops as above, and if the idle entries it keeps hold
+//! more than the budget, it drops them least recently let go of first
+//! ([`Entry::released_at`]) until they fit. So the bytes no node uses stay
+//! within the budget plus the floor whatever the growth, and each such sweep
+//! is paid for by at least the floor in released bytes: a list scrolling
+//! small avatars in and out sweeps once per [`RELEASE_FLOOR_BYTES`] of them,
+//! not every frame. Pictures small enough that a view's fit in the budget
+//! still get the grace period.
+//!
+//! **A let-go is an estimate**: the node that let go of a source may not be
+//! its last user (rows of a list sharing one picture, scrolled out and in).
+//! Counting a source once per interval bounds what one shared picture adds,
+//! and each sweep checks what the let-go bought: if under half the bytes let
+//! go of turned out unused, the floor doubles (up to
+//! [`RELEASE_FLOOR_MAX_BYTES`]), and a sweep where they mostly were puts it
+//! back. Sources that are let go of and still used, frame after frame, cost
+//! a few sweeps and then none; the bound on unused bytes widens to the budget
+//! plus the raised floor meanwhile.
 //!
 //! **"Uses"** is every node in the slab, attached or not: a node taken out
 //! with `remove` (not `discard`) is alive and may be put back, so its picture
@@ -111,6 +122,10 @@ pub const UNUSED_BUDGET_BYTES: usize = 16 << 20;
 /// over the node slab.
 pub const RELEASE_FLOOR_BYTES: usize = 4 << 20;
 
+/// The most the release floor is raised to (64 MiB) while the sources let go
+/// of keep turning out to be used still (see the module docs).
+pub const RELEASE_FLOOR_MAX_BYTES: usize = 64 << 20;
+
 /// What an [`ImageCache`] holds, what its last sweep kept, and what its
 /// sweeps did.
 #[derive(Default)]
@@ -131,11 +146,18 @@ pub(super) struct Retention {
     /// no node used then.
     idle_bytes: usize,
     /// The decoded bytes of the sources nodes let go of since the last sweep
-    /// ([`ImageCache::note_released`]), each counted at the let-go.
+    /// ([`ImageCache::note_released`]), each source counted once.
     released_bytes: usize,
     /// Stamps each let-go ([`Entry::released_at`]), so the sweep can drop the
     /// oldest first.
     release_clock: u64,
+    /// `release_clock` when the last sweep ran: an entry stamped after it was
+    /// let go of since, and is not counted again.
+    swept_at: u64,
+    /// What must be let go of before letting go brings on a sweep, beyond
+    /// [`RELEASE_FLOOR_BYTES`] while let-gos keep turning out used (`0`: the
+    /// constant).
+    release_floor: usize,
     /// Sweeps run.
     sweeps: u64,
     /// Entries dropped by them.
@@ -162,6 +184,31 @@ impl Retention {
         self.needed_bytes = 0;
         self.idle_bytes = 0;
         self.released_bytes = 0;
+        self.swept_at = self.release_clock;
+        self.release_floor = 0;
+    }
+
+    /// What must be let go of since the last sweep before letting go brings
+    /// on one.
+    fn release_floor(&self) -> usize {
+        self.release_floor.max(RELEASE_FLOOR_BYTES)
+    }
+
+    /// A sweep found that `unused` of the `released_bytes` let go of since
+    /// the last one are used by no node: if under half, the let-gos were
+    /// mostly of pictures still shown, and the floor doubles; otherwise it
+    /// goes back to [`RELEASE_FLOOR_BYTES`]. Only a sweep the let-gos could
+    /// have brought on judges them.
+    fn judge_released(&mut self, unused: usize) {
+        let floor = self.release_floor();
+        if self.released_bytes < floor {
+            return;
+        }
+        self.release_floor = if unused * 2 < self.released_bytes {
+            (floor * 2).min(RELEASE_FLOOR_MAX_BYTES)
+        } else {
+            0
+        };
     }
 
     /// Whether a cache of `entries` entries has grown enough since the last
@@ -172,7 +219,7 @@ impl Retention {
         entries.saturating_sub(self.kept_entries) > SWEEP_FLOOR_ENTRIES.max(2 * self.needed_entries)
             || self.held_bytes.saturating_sub(self.kept_bytes)
                 > SWEEP_FLOOR_BYTES.max(2 * self.needed_bytes)
-            || (self.released_bytes >= RELEASE_FLOOR_BYTES
+            || (self.released_bytes >= self.release_floor()
                 && self.idle_bytes + self.released_bytes > UNUSED_BUDGET_BYTES)
     }
 }
@@ -219,8 +266,9 @@ impl ImageCache {
     /// rewritten or removed, or its style stopped naming the `url()`. Counts
     /// the bytes the cache holds for the source towards the next sweep (see
     /// the module docs) and stamps the entry, so the pictures let go of
-    /// longest ago are dropped first. A pinned entry is never dropped, so it
-    /// counts nothing.
+    /// longest ago are dropped first. A source let go of again before the
+    /// next sweep is stamped again but counted once. A pinned entry is never
+    /// dropped, so it counts nothing.
     pub(crate) fn note_released(&mut self, src: &str) {
         let Some(entry) = self.entries.get_mut(src) else {
             return;
@@ -228,9 +276,13 @@ impl ImageCache {
         if entry.pinned {
             return;
         }
-        self.retention.release_clock += 1;
-        entry.released_at = self.retention.release_clock;
-        self.retention.released_bytes += bytes_of(&entry.state);
+        let retention = &mut self.retention;
+        let counted = entry.released_at > retention.swept_at;
+        retention.release_clock += 1;
+        entry.released_at = retention.release_clock;
+        if !counted {
+            retention.released_bytes += bytes_of(&entry.state);
+        }
     }
 
     /// The decoded bytes of the pictures the last sweep kept although no
@@ -273,6 +325,9 @@ impl ImageCache {
         } = self;
         let mut released = Vec::new();
         let (mut needed_entries, mut needed_bytes) = (0, 0);
+        // The bytes let go of since the last sweep that no node uses now.
+        let mut released_unused = 0;
+        let swept_at = retention.swept_at;
         entries.retain(|src, entry| {
             let needed = entry.pinned
                 || in_use(src)
@@ -286,6 +341,9 @@ impl ImageCache {
                 needed_entries += 1;
                 needed_bytes += bytes_of(&entry.state);
                 return true;
+            }
+            if entry.released_at > swept_at {
+                released_unused += bytes_of(&entry.state);
             }
             if !entry.idle {
                 entry.idle = true;
@@ -321,7 +379,9 @@ impl ImageCache {
             }
         }
         retention.idle_bytes = idle_bytes;
+        retention.judge_released(released_unused);
         retention.released_bytes = 0;
+        retention.swept_at = retention.release_clock;
         retention.kept_entries = entries.len();
         retention.kept_bytes = retention.held_bytes;
         retention.needed_entries = needed_entries;

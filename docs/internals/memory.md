@@ -858,6 +858,9 @@ put the unused ones over `UNUSED_BUDGET_BYTES` (16 MiB), and that sweep drops
 the least recently let go of first until the rest fit (`platform.md`,
 "Letting go, within a budget"). The bound on bytes no node uses is now the
 budget plus `RELEASE_FLOOR_BYTES` (4 MiB), not twice what the document uses.
+While pictures that are let go of are still shown elsewhere (rows of a list
+sharing one), the floor backs off to at most 64 MiB, so those let-gos stop
+bringing on sweeps that free nothing.
 
 ## Fixes, ranked by memory saved against risk
 
@@ -881,4 +884,4 @@ budget plus `RELEASE_FLOOR_BYTES` (4 MiB), not twice what the document uses.
 | 11 | a freed tree gives its node storage back: boxed slots, lowest-free reuse, trailing vacant slots dropped, side tables fitted to the slab (see "A freed tree gives its node storage back") | 50,400 nodes freed: 90.6 → 35.5 MiB kept (all of the slab's 55 MiB); peak 157.6 → 147.9 MiB | low: kept generations (4 bytes a slot up to the highest ever freed) keep stale handles stale; Taffy and `LayoutBoxes` not covered | PR |
 | 11b | Taffy's slotmap and `LayoutBoxes` give back capacity when most of their slots are vacant, as 11 does for the node slab (see "Postrinch": 18 + 7 MiB there) | what is left after 11: 20.7 MiB of 50,400 nodes freed on `mem-probe --high-water` | medium: layout must not change | Taffy port stages 3 and 4 |
 | 12 | decode a picture at the largest size it is drawn, not its file's size (see "Postrinch") | Postrinch: 48 MiB of photos in one open mail; 7.3 → ~1.7 MiB for a 1600×1200 photo drawn 776 px wide | medium: decode again when drawn larger; HiDPI scale; the cache key must include the size | done (#3234): the cache takes the minified level paint drew from; photos scene 172 → 30 MiB at the end |
-| 12b | the image cache holds the pictures no node uses to a budget, dropping the least recently let go of first (see "Pictures no node uses, within a budget") | what a view showed, after it is gone: up to ~2x the pictures in use plus the 32 MiB floor → at most 16 + 4 MiB | low: the sweep's own rules (pinned, in flight, used by any slab node) are unchanged; only its trigger and an LRU cut over idle entries are new | PR |
+| 12b | the image cache holds the pictures no node uses to a budget, dropping the least recently let go of first (see "Pictures no node uses, within a budget") | what a view showed, after it is gone: up to ~2x the pictures in use plus the 32 MiB floor → at most 16 + 4 MiB (16 + the raised floor, at most 64, while shared pictures are let go of and still shown) | low: the sweep's own rules (pinned, in flight, used by any slab node) are unchanged; only its trigger and an LRU cut over idle entries are new | #3261 |
