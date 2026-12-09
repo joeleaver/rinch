@@ -491,7 +491,9 @@ impl RinchDocument {
                 let want =
                     crate::replaced::replaced_context(&self.tree.nodes[root_id]).or_else(|| {
                         crate::form_control::hollow_control_context(
-                            &self.tree.nodes[root_id],
+                            &self.tree.nodes,
+                            root_id,
+                            self.tree.taffy.get_node_context(root_taffy),
                             &mut self.font_cx,
                             &mut self.layout_cx,
                             self.tree.font_generation,

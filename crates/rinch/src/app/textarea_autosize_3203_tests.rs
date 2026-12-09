@@ -1,0 +1,145 @@
+//! `Textarea { autosize: true }` grows with its wrapped lines (#3203).
+//!
+//! Before, `autosize` only recomputed `rows` from the value's `\n` count, so a
+//! paragraph typed without newlines wrapped onto many lines in a control that
+//! stayed `min_rows` tall and clipped the rest. The component now sets
+//! `field-sizing: content`, which rinch-dom sizes by the text as laid out.
+//! These mount the real component under the real theme and component
+//! stylesheets (as `textarea_max_rows_tests.rs` does) and check that every
+//! line is inside the box (`scrollHeight == clientHeight`) until `max_rows`,
+//! and that it follows value and width changes.
+//!
+//! Fonts come from the host here, so nothing pins a horizontal number: each
+//! check compares the control with itself (its scroll extent, its own
+//! one-line height).
+
+use super::*;
+
+use rinch_components::textarea::Textarea;
+use rinch_core::dom::{DomScroll, NodeId};
+use rinch_core::{Component, Signal};
+
+/// The issue's draft: no newline, long enough to wrap many times at 400px.
+fn draft() -> String {
+    "A draft long enough to wrap over several lines of the text box, though it \
+     has no newline in it at all, as a person writes a paragraph."
+        .repeat(2)
+}
+
+/// Mount `build`'s tree at `width` under the real theme and component
+/// stylesheets.
+fn mount(width: f32, build: impl FnOnce(&mut RenderScope) -> NodeHandle + 'static) -> RinchApp {
+    let mut app = RinchApp::new(build);
+    app.mount_component(width, 600.0);
+    {
+        let doc = app.doc.as_ref().expect("a mounted document");
+        let mut d = doc.borrow_mut();
+        d.load_css(&rinch_theme::generate_theme_css(
+            &rinch_theme::Theme::default(),
+        ));
+        d.load_css(&rinch_components::generate_component_css());
+        d.recompute_all_styles_full();
+    }
+    app.resolve_and_repaint(width, 600.0);
+    app
+}
+
+/// The `.rinch-textarea__input`'s id.
+fn field(app: &RinchApp) -> NodeId {
+    let doc = app.doc.as_ref().expect("a mounted document");
+    let d = doc.borrow();
+    d.tree
+        .nodes
+        .iter()
+        .find(|(_, n)| {
+            n.attributes()
+                .get("class")
+                .is_some_and(|c| c.split_whitespace().any(|w| w == "rinch-textarea__input"))
+        })
+        .map(|(id, _)| NodeId(id))
+        .expect("the control renders")
+}
+
+/// `(height, clientHeight, scrollHeight)` of the control.
+fn metrics(app: &RinchApp) -> (f32, f64, f64) {
+    let id = field(app);
+    let doc = app.doc.as_ref().expect("a mounted document");
+    let d = doc.borrow();
+    let h = d.tree.get(id.0).expect("laid out").layout.height;
+    (h, d.client_height(id), d.scroll_height(id))
+}
+
+fn autosized(value: impl Fn() -> String + 'static) -> Textarea {
+    let value: std::rc::Rc<dyn Fn() -> String> = std::rc::Rc::new(value);
+    Textarea {
+        autosize: true,
+        min_rows: Some(1),
+        max_rows: Some(10),
+        value_fn: Some(value),
+        ..Default::default()
+    }
+}
+
+/// The issue's minimal case (#3203): a wrapped draft in a 400px window. It
+/// was one row tall (client 16, scroll 210); every line now fits.
+#[test]
+fn a_wrapped_draft_grows_the_control_to_its_lines() {
+    let app = mount(400.0, |scope| autosized(draft).render(scope, &[]));
+    let (_, client, scroll) = metrics(&app);
+    assert!(
+        scroll <= client + 1.0,
+        "every wrapped line is inside the box: client {client}, scroll {scroll}"
+    );
+    let one = mount(400.0, |scope| autosized(|| "x".into()).render(scope, &[]));
+    let (one_h, one_client, _) = metrics(&one);
+    assert!(
+        client > 3.0 * one_client,
+        "the draft wraps to more than three lines: {client} vs one line {one_client}"
+    );
+    // `min_rows: 1` is one line: the size step's 80px floor does not apply.
+    assert!(one_h < 50.0, "one line plus padding and border: {one_h}");
+}
+
+/// Typing grows it, deleting shrinks it, and past `max_rows` the text
+/// scrolls inside.
+#[test]
+fn it_follows_the_value_and_scrolls_past_max_rows() {
+    let value = Signal::new(String::from("x"));
+    let mut app = mount(400.0, move |scope| {
+        autosized(move || value.get()).render(scope, &[])
+    });
+    let (one_h, one_client, _) = metrics(&app);
+
+    value.set(draft());
+    app.resolve_and_repaint(400.0, 600.0);
+    let (grown, client, scroll) = metrics(&app);
+    assert!(grown > one_h, "the draft grew it: {grown} vs {one_h}");
+    assert!(scroll <= client + 1.0, "client {client}, scroll {scroll}");
+
+    value.set(draft().repeat(4));
+    app.resolve_and_repaint(400.0, 600.0);
+    let (_, client, scroll) = metrics(&app);
+    // `max_rows`' cap is 10 lines of `1.2em` (16.8px at the `sm` font
+    // size), the component's own terms; a laid-out line is 17.
+    assert_eq!(client, 168.0, "capped at max_rows (one line: {one_client})");
+    assert!(scroll > client + one_client, "the rest scrolls: {scroll}");
+
+    value.set(String::from("x"));
+    app.resolve_and_repaint(400.0, 600.0);
+    assert_eq!(metrics(&app).0, one_h, "and shrinks back to one line");
+}
+
+/// A narrower window wraps more lines, and the control grows to hold them.
+#[test]
+fn a_narrower_window_wraps_more_and_grows() {
+    let mut app = mount(700.0, |scope| autosized(draft).render(scope, &[]));
+    let (wide, _, _) = metrics(&app);
+    app.resize_layout(331, 600);
+    app.resolve_and_repaint(331.0, 600.0);
+    let (narrow, client, scroll) = metrics(&app);
+    assert!(
+        narrow > wide,
+        "331px wraps more than 700px: {narrow} vs {wide}"
+    );
+    assert!(scroll <= client + 1.0, "client {client}, scroll {scroll}");
+}

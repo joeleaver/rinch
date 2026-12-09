@@ -28,6 +28,7 @@ impl Default for ComputedStyle {
             webkit_box_pack: WebkitBoxPack::Start,
             webkit_box_align: WebkitBoxAlign::Stretch,
             webkit_box_reverse: false,
+            field_sizing_content: false,
             anonymous_inline_table: None,
             position: PositionValue::default(),
             float: taffy::Float::None,

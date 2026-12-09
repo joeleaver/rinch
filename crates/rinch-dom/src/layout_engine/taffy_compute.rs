@@ -45,6 +45,7 @@ impl RinchDocument {
         let font_cx = &mut self.font_cx;
         let layout_cx = &mut self.layout_cx;
         let nodes = &self.tree.nodes;
+        let measure_perf = &self.tree.perf;
         let (min_content, resolved_at, percent_resolved_at, min_requests) = (
             &self.tree.atomic.atomic_min_content,
             &self.tree.atomic.keyword_inline_cb_width,
@@ -542,9 +543,13 @@ impl RinchDocument {
                             }
                         }
                         Some(NodeContext::FormControl(m)) => crate::form_control::measure(
-                            m.content_width,
-                            m.content_height,
+                            m,
                             known_dims,
+                            avail_space,
+                            nodes,
+                            font_cx,
+                            layout_cx,
+                            measure_perf,
                         ),
                         Some(NodeContext::Replaced(m)) => crate::replaced::contribution(
                             crate::replaced::measure(

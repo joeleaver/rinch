@@ -499,6 +499,19 @@ went stale on class toggles, insertions and removals. Now:
   explicitly**: a node that starts or stops being a containing block re-syncs its
   absolute descendants (ICB sizing), alongside the resize/floor/select re-syncs
   above.
+- **A `field-sizing: content` textarea is re-measured when its text changes,
+  without a restyle** (#3203). Its measure context (`FormControlMeasure::
+  content_sizing`) is keyed on a hash of its text (value, or placeholder while
+  empty), the font generation and every text-builder input, and re-derived by
+  `sync_form_control_measure` wherever the style is written. A value write, a
+  text-child write or a `placeholder` write restyles nothing, so
+  `resolve_layout` first runs `resync_content_sized_textareas` over the
+  textareas queued in `Invalidation::textarea_extent_dirty` (the queue the
+  scroll extent's refresh already keeps): a changed key replaces the context,
+  which dirties the Taffy node and sets `layout_dirty`. Its heights per width
+  are cached on the node (`FormCaches::content_sized_heights`), so the
+  repeated measures of one layout shape once per width
+  (`shape_content_sized_field`: 2 for a value write at a fixed width).
 - **Per-element cost**: a bloom filter of the ancestors (pushed and popped by
   the walk) rejects descendant combinators early.
 - **`query_selector` uses the cascade's matcher, without its flags** (#1796,

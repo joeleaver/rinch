@@ -31,28 +31,30 @@ pub struct Textarea {
     pub required: bool,
     /// Whether the textarea should grow with its content, up to `max_rows`.
     ///
-    /// Chrome's own `<textarea>` never does this — its height is always
-    /// exactly `rows` lines, content or no content (autosize is a component
-    /// convention, not an HTML one; see [`Self::max_rows`]). With this on, the
-    /// control's `rows` attribute is recomputed on every value change from the
-    /// number of `\n`-separated lines in the (controlled) value, clamped to
-    /// `min_rows` (default 2) and `max_rows` (default unbounded) — a `rows`
-    /// change re-measures the control exactly as a user-written one would
-    /// (#297). This counts *explicit* lines, not wrapped ones: a long
-    /// unbroken line that wraps visually does not grow the control, which is
-    /// the one way this is not a faithful stand-in for a browser's own
-    /// autosize library (those measure `scrollHeight` in pixels; rinch has no
-    /// such signal for an attribute-valued control to read). Reactive only
-    /// through [`Self::value_fn`] — an uncontrolled `value` sets the initial
-    /// `rows` once, at mount, same as it always has.
+    /// Chrome's own `<textarea>` keeps its `rows` height whatever it holds
+    /// unless CSS says `field-sizing: content`; this turns that on (#3203).
+    /// The control is then as tall as its text's lines as laid out —
+    /// **wrapped lines included** — at least `min_rows` lines (default 2, a
+    /// `min-height` that replaces the size step's 60–120px floor) and at most
+    /// `max_rows` (its `max-height`; past it the text scrolls inside). It
+    /// follows every value change, typed or set, and every width change, in
+    /// rinch and in a browser that has `field-sizing` (Chrome and Edge 123+).
+    ///
+    /// For a browser without it (Firefox, Safari), the `rows` attribute is
+    /// also kept at the value's `\n`-separated line count, clamped to
+    /// `min_rows` and `max_rows`, so the control still grows by explicit lines
+    /// there; wrapped lines do not grow it in those browsers. `rows` tracks a
+    /// controlled value ([`Self::value_fn`]) on every change and an
+    /// uncontrolled `value` once, at mount. Under `field-sizing: content`
+    /// `rows` is ignored.
     pub autosize: bool,
     /// Minimum number of visible text rows.
     ///
     /// Renders as the `rows` attribute, which sizes the control to that many
     /// lines (plus padding and border). Defaults to 2 rows when unset, matching
     /// HTML. A larger CSS `min-height` still wins. With [`Self::autosize`] on,
-    /// this is the floor `rows` never shrinks below rather than the fixed
-    /// value.
+    /// this is the floor the control never shrinks below (a `min-height` of
+    /// that many lines, no more than `max_rows`) rather than the fixed value.
     pub min_rows: Option<u32>,
     /// Maximum number of visible text rows.
     ///
@@ -66,7 +68,8 @@ pub struct Textarea {
     /// as an author's `min-height` beats `max-height` on any element — so a
     /// `max_rows` under about 3 lines is unreachable at every size step,
     /// which is a CSS fact about the two declarations, not a bug in this
-    /// prop.
+    /// prop. With [`Self::autosize`] on, that floor is replaced by
+    /// `min_rows` lines (no more than `max_rows`), so every `max_rows` binds.
     pub max_rows: Option<u32>,
     /// Current value.
     pub value: String,
@@ -209,6 +212,20 @@ impl Component for Textarea {
 
         let min_rows = self.min_rows.unwrap_or(2).max(1);
         if self.autosize {
+            // The control is sized by its text, wrapped lines and all
+            // (#3203), between `min_rows` and `max_rows` lines. The floor is a
+            // `min-height` in the terms `max_rows`' cap uses, and replaces the
+            // size step's stylesheet floor (60–120px, more than one line), so
+            // `min_rows: 1` is one line. It never exceeds the cap: a
+            // `min-height` would beat the `max-height`.
+            let floor = self
+                .max_rows
+                .map_or(min_rows, |max| min_rows.min(max.max(1)));
+            textarea.set_style("field-sizing", "content");
+            textarea.set_style(
+                "min-height",
+                &format!("calc(1.2em * {floor} + 2 * var(--rinch-spacing-sm) + 2px)"),
+            );
             let max_rows = self.max_rows;
             let rows_for = move |value: &str| -> u32 {
                 let lines = (value.lines().count().max(1) as u32).max(min_rows);

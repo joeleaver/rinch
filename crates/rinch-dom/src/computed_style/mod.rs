@@ -166,6 +166,13 @@ pub struct ComputedStyle {
     /// inherited.
     #[serde(skip)]
     pub webkit_box_reverse: bool,
+    /// `field-sizing: content` (#3203): a `<textarea>` is sized by its
+    /// value's laid-out lines rather than its `rows` and `cols`
+    /// (`crate::textarea_sizing`). Stylo's servo build drops the property;
+    /// it reaches the cascade as `--rinch-field-sizing`
+    /// (`crate::field_sizing`) and is read from the element's own winning
+    /// declaration. Not inherited.
+    pub field_sizing_content: bool,
     /// A table cell whose parent box is an inline (CSS 2.1 §17.2.1): CSS
     /// wraps it in an anonymous `inline-table` on the line, which rinch,
     /// with no anonymous table box, lays out as the cell itself at `display:
