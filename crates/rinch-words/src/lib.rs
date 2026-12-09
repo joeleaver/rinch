@@ -461,6 +461,25 @@ pub fn text_word_at(text: &str, byte: usize) -> Option<(usize, usize)> {
     Some((bytes[start], bytes[end]))
 }
 
+/// What a double-click at byte `byte` of a plain string selects — a text
+/// field's value — as a byte range: the [`word_range`] of the line holding
+/// `byte` (a run of whitespace, a word, one punctuation char), the same
+/// segment a double-click selects in the rich editor. A `'\n'` ends the line
+/// as a paragraph's end does there, so a press past a line's end selects that
+/// line's last word, not the break. Collapsed `(byte, byte)` on an empty line.
+/// `byte` is clamped to the text and snapped back to a char boundary.
+pub fn text_word_range(text: &str, byte: usize) -> (usize, usize) {
+    let mut byte = byte.min(text.len());
+    while !text.is_char_boundary(byte) {
+        byte -= 1;
+    }
+    let start = text[..byte].rfind('\n').map_or(0, |nl| nl + 1);
+    let end = text[byte..].find('\n').map_or(text.len(), |nl| byte + nl);
+    let (units, bytes) = text_units(&text[start..end]);
+    let (s, e) = word_range(&units, unit_at(&bytes, byte - start));
+    (start + bytes[s], start + bytes[e])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,5 +511,32 @@ mod tests {
         assert_eq!(text_word_boundary("ab\ncd", 2, true), 3);
         assert_eq!(text_word_boundary("ab\ncd", 3, false), 2);
         assert_eq!(text_word_boundary("ab\ncd", 5, false), 3);
+    }
+
+    /// A double-click's segment in a field's value: the word, the run of
+    /// whitespace or the one punctuation char at the press, never across a
+    /// line break; past a line's end, that line's last word.
+    #[test]
+    fn text_word_range_is_the_double_click_segment_of_its_line() {
+        let t = "hello world  again";
+        assert_eq!(text_word_range(t, 0), (0, 5));
+        assert_eq!(text_word_range(t, 3), (0, 5));
+        // At a word's trailing edge: that word, not the space after it.
+        assert_eq!(text_word_range(t, 5), (0, 5));
+        assert_eq!(text_word_range(t, 8), (6, 11));
+        // Inside a run of spaces: the run.
+        assert_eq!(text_word_range(t, 12), (11, 13));
+        assert_eq!(text_word_range(t, t.len()), (13, 18));
+        assert_eq!(text_word_range("foo...bar", 4), (4, 5));
+        assert_eq!(text_word_range("don't 3.14", 2), (0, 5));
+        assert_eq!(text_word_range("don't 3.14", 7), (6, 10));
+        let lines = "ab cd\nef\n\ngh";
+        assert_eq!(text_word_range(lines, 5), (3, 5));
+        assert_eq!(text_word_range(lines, 6), (6, 8));
+        assert_eq!(text_word_range(lines, 9), (9, 9));
+        assert_eq!(text_word_range("", 3), (0, 0));
+        // Clamped and snapped to a char boundary.
+        assert_eq!(text_word_range("née x", 2), (0, 4));
+        assert_eq!(text_word_range("née x", 99), (5, 6));
     }
 }
