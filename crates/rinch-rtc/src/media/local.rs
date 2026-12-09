@@ -1,0 +1,263 @@
+//! Local tracks: what this app sends.
+
+use super::*;
+
+struct LocalEntry {
+    kind: MediaKind,
+    id: String,
+    enabled: bool,
+    ended: bool,
+    on_ended: Option<Slot<()>>,
+    /// An app-fed source's writer: told when the track ends.
+    writer_ended: Option<Arc<AtomicBool>>,
+}
+
+thread_local! {
+    static LOCALS: RefCell<HashMap<u64, LocalEntry>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) struct LocalInner {
+    key: u64,
+}
+
+impl Drop for LocalInner {
+    fn drop(&mut self) {
+        backend::stop_local(self.key);
+        // `try_with`: see `stop_local` (a track dropped during thread exit).
+        let gone = LOCALS
+            .try_with(|l| l.borrow_mut().remove(&self.key))
+            .ok()
+            .flatten();
+        if let Some(w) = gone.as_ref().and_then(|e| e.writer_ended.as_ref()) {
+            w.store(true, Ordering::Release);
+        }
+        drop(gone);
+    }
+}
+
+fn set_writer_ended(key: u64, flag: &Arc<AtomicBool>) {
+    LOCALS.with(|l| {
+        if let Some(e) = l.borrow_mut().get_mut(&key) {
+            e.writer_ended = Some(flag.clone());
+        }
+    });
+}
+
+/// What a [`LocalTrack`] is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalStatus {
+    /// Sending (or ready to, once added to a peer).
+    Live,
+    /// Web: the browser holds the source until the user interacts with the
+    /// page (the autoplay policy). An `audio_source` made outside a click
+    /// sends silence until then; the page's next click, tap or key press
+    /// resumes it. Make sources from a click handler to never see this.
+    WaitingForGesture,
+    /// Stopped, or its device went away.
+    Ended,
+}
+
+/// Something this app sends: a camera, a microphone, or an app-fed source.
+/// Cheap to clone; `!Send`. The device is released by [`stop`](Self::stop)
+/// or when the last clone drops.
+#[derive(Clone)]
+pub struct LocalTrack {
+    pub(super) inner: Rc<LocalInner>,
+}
+
+impl std::fmt::Debug for LocalTrack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalTrack")
+            .field("kind", &self.kind())
+            .field("id", &self.id())
+            .finish()
+    }
+}
+
+fn new_local(kind: MediaKind) -> LocalTrack {
+    let key = next_id();
+    LOCALS.with(|l| {
+        l.borrow_mut().insert(
+            key,
+            LocalEntry {
+                kind,
+                id: format!(
+                    "rinch-{}-{key}",
+                    if kind == MediaKind::Audio {
+                        "audio"
+                    } else {
+                        "video"
+                    }
+                ),
+                enabled: true,
+                ended: false,
+                on_ended: None,
+                writer_ended: None,
+            },
+        )
+    });
+    LocalTrack {
+        inner: Rc::new(LocalInner { key }),
+    }
+}
+
+impl LocalTrack {
+    pub(crate) fn key(&self) -> u64 {
+        self.inner.key
+    }
+
+    /// The camera. On the web it asks the user's permission
+    /// (`getUserMedia`); on desktop it is rinch-av's camera.
+    pub fn camera(options: CameraOptions) -> impl Future<Output = Result<LocalTrack, MediaError>> {
+        let track = new_local(MediaKind::Video);
+        let opened = backend::open_camera(track.key(), options);
+        async move {
+            opened.await?;
+            Ok(track)
+        }
+    }
+
+    /// The microphone. On the web it asks the user's permission; on desktop
+    /// it is rinch-av's microphone.
+    pub fn microphone(
+        options: MicrophoneOptions,
+    ) -> impl Future<Output = Result<LocalTrack, MediaError>> {
+        let track = new_local(MediaKind::Audio);
+        let opened = backend::open_microphone(track.key(), options);
+        async move {
+            opened.await?;
+            Ok(track)
+        }
+    }
+
+    /// A video track the app feeds: a game view, a test pattern, a
+    /// processed camera. Push RGBA8 frames through the writer, from any
+    /// thread.
+    pub fn video_source(
+        options: VideoSourceOptions,
+    ) -> Result<(LocalTrack, VideoSourceWriter), MediaError> {
+        let track = new_local(MediaKind::Video);
+        let writer = VideoSourceWriter::new();
+        set_writer_ended(track.key(), &writer.slot.ended);
+        backend::open_video_source(track.key(), options, writer.clone())?;
+        Ok((track, writer))
+    }
+
+    /// An audio track the app feeds: interleaved `f32` at the given rate
+    /// and channel count.
+    pub fn audio_source(
+        options: AudioSourceOptions,
+    ) -> Result<(LocalTrack, AudioSourceWriter), MediaError> {
+        let track = new_local(MediaKind::Audio);
+        let writer = AudioSourceWriter::new(options);
+        set_writer_ended(track.key(), &writer.queue.ended);
+        backend::open_audio_source(track.key(), options, writer.clone())?;
+        Ok((track, writer))
+    }
+
+    pub fn kind(&self) -> MediaKind {
+        LOCALS
+            .with(|l| l.borrow().get(&self.key()).map(|e| e.kind))
+            .unwrap_or(MediaKind::Video)
+    }
+
+    /// A stable id for this track (the sender's track id on the wire).
+    pub fn id(&self) -> String {
+        LOCALS
+            .with(|l| l.borrow().get(&self.key()).map(|e| e.id.clone()))
+            .unwrap_or_default()
+    }
+
+    /// `false`: video sends black frames and audio silence, and the far
+    /// side sees `on_mute`. The device stays open. The browser's
+    /// `track.enabled`.
+    pub fn set_enabled(&self, enabled: bool) {
+        let changed = LOCALS.with(|l| {
+            l.borrow_mut()
+                .get_mut(&self.key())
+                .is_some_and(|e| !e.ended && std::mem::replace(&mut e.enabled, enabled) != enabled)
+        });
+        if changed {
+            backend::set_local_enabled(self.key(), enabled);
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        LOCALS
+            .with(|l| l.borrow().get(&self.key()).map(|e| e.enabled))
+            .unwrap_or(false)
+    }
+
+    /// Live, held by the browser until a gesture, or ended.
+    pub fn status(&self) -> LocalStatus {
+        if self.ended() {
+            LocalStatus::Ended
+        } else if backend::waiting_for_gesture(self.key()) {
+            LocalStatus::WaitingForGesture
+        } else {
+            LocalStatus::Live
+        }
+    }
+
+    /// Whether the track has ended (stopped, or its device went away).
+    pub fn ended(&self) -> bool {
+        LOCALS
+            .with(|l| l.borrow().get(&self.key()).map(|e| e.ended))
+            .unwrap_or(true)
+    }
+
+    /// End the track: the device is released, and every sender carrying it
+    /// sends nothing more. `on_ended` fires.
+    pub fn stop(&self) {
+        backend::stop_local(self.key());
+        local_ended(self.key());
+    }
+
+    /// The track ended: [`stop`](Self::stop), or the device went away.
+    pub fn on_ended(&self, cb: impl FnMut() + 'static) -> &Self {
+        let mut cb = cb;
+        let slot = Slot::new(Box::new(move |()| cb()));
+        let _old = LOCALS.with(|l| {
+            l.borrow_mut()
+                .get_mut(&self.key())
+                .map(|e| e.on_ended.replace(slot))
+        });
+        self
+    }
+}
+
+/// Local track `key`'s id (the sender's track id on the wire).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn local_id(key: u64) -> String {
+    LOCALS
+        .with(|l| l.borrow().get(&key).map(|e| e.id.clone()))
+        .unwrap_or_else(|| format!("rinch-{key}"))
+}
+
+/// Whether local track `key` still has a handle (a device that opened
+/// after its track was dropped is closed again).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn local_alive(key: u64) -> bool {
+    LOCALS.with(|l| l.borrow().contains_key(&key))
+}
+
+/// Mark a local track ended and fire its `on_ended`, once.
+pub(crate) fn local_ended(key: u64) {
+    let slot = LOCALS.with(|l| {
+        l.borrow_mut().get_mut(&key).and_then(|e| {
+            if e.ended {
+                None
+            } else {
+                e.ended = true;
+                if let Some(w) = &e.writer_ended {
+                    w.store(true, Ordering::Release);
+                }
+                e.on_ended.take()
+            }
+        })
+    });
+    if let Some(slot) = slot {
+        let back = registry::run_slot(slot, ());
+        drop(back);
+    }
+}
