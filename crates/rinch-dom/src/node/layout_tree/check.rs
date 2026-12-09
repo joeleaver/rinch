@@ -1,53 +1,29 @@
-//! The check that rinch's layout tree and Taffy's agree
-//! ([`NodeTree::layout_tree_violations`]).
+//! The check that rinch's layout tree is whole, and that the ids naming its
+//! boxes name them ([`NodeTree::layout_tree_violations`]).
 
 use super::{LayoutBoxId, LayoutBoxKind, LayoutTree};
 use crate::node::NodeTree;
 
 impl LayoutTree {
-    /// The `L count`, `L context`, `L children`, `L parent` and `L names`
-    /// lines of [`NodeTree::layout_tree_violations`]: where this tree's boxes
-    /// and its Taffy tree disagree, without looking at the nodes.
+    /// The `L count`, `L parent` and `L names` lines of
+    /// [`NodeTree::layout_tree_violations`]: where the boxes' own links
+    /// disagree, without looking at the nodes.
     pub(crate) fn disagreements(&self) -> Vec<String> {
         let mut out = Vec::new();
-        let raw = self.raw();
-        if raw.total_node_count() != self.box_count() {
+        let counted = self.boxes().count();
+        if counted != self.box_count() {
             out.push(format!(
-                "L count: Taffy holds {} nodes, the layout tree {} boxes",
-                raw.total_node_count(),
+                "L count: the layout tree counts {} boxes and holds {counted}",
                 self.box_count()
             ));
         }
         for b in self.boxes() {
-            if self.box_of(b.taffy) != Some(b.id) {
+            if let Some(parent) = b.parent.some()
+                && !self.layout_children(parent).contains(&b.id)
+            {
                 out.push(format!(
-                    "L context: {:?}'s Taffy node {:?} leads back to {:?}",
-                    b.id,
-                    b.taffy,
-                    self.box_of(b.taffy)
-                ));
-                continue;
-            }
-            let taffy_children: Vec<Option<LayoutBoxId>> = raw
-                .children(b.taffy)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|c| self.box_of(c))
-                .collect();
-            let ours: Vec<Option<LayoutBoxId>> = b.children.iter().map(|&c| Some(c)).collect();
-            if taffy_children != ours {
-                out.push(format!(
-                    "L children: {:?} lists {:?}, its Taffy node {:?}",
-                    b.id, b.children, taffy_children
-                ));
-            }
-            let taffy_parent = raw.parent(b.taffy).map(|p| self.box_of(p));
-            if taffy_parent != b.parent.some().map(Some) {
-                out.push(format!(
-                    "L parent: {:?}'s parent is {:?}, its Taffy node's {:?}",
-                    b.id,
-                    b.parent.some(),
-                    taffy_parent
+                    "L parent: {:?}'s parent {parent:?} does not list it",
+                    b.id
                 ));
             }
             if let Some(context) = &b.context
@@ -64,24 +40,22 @@ impl LayoutTree {
 }
 
 impl NodeTree {
-    /// Every way rinch's layout tree ([`super::LayoutTree`]) and Taffy's
-    /// disagree, one line each; empty when they agree.
+    /// Every way rinch's layout tree ([`super::LayoutTree`]) is not whole, or
+    /// the ids around it name other boxes, one line each; empty when all is
+    /// well.
     ///
-    /// The two are edited together by construction (every Taffy edit goes
-    /// through `LayoutTree`), so a line here is a bug in that bookkeeping,
-    /// or in the ids around it:
-    ///
-    /// - **`L count`**: Taffy holds a node that is no box, or the reverse.
-    /// - **`L context`**: a Taffy node's context is not the box it lays out.
-    /// - **`L children` / `L parent`**: a box's layout children or parent are
-    ///   not its Taffy node's.
+    /// - **`L count`**: the box count is not the number of boxes held.
+    /// - **`L parent`**: a box's layout parent does not list it (a parent
+    ///   that is no box lists nothing). `TaffyTree::add_child`'s quirk, kept
+    ///   by the layout tree, lets an old parent list a box whose parent is
+    ///   now another, so the converse is not checked.
     /// - **`L names`**: a box's [`crate::node::NodeContext`] names a node
     ///   other than the box's own (a measure leaf's names its IFC root).
     /// - **`L freed` / `L taffy_id`**: a node box whose node is freed, or
-    ///   whose node's `taffy_id` is another Taffy node; and a node whose
-    ///   `taffy_id` lays out no box of its own.
+    ///   whose node's `taffy_id` is not the box's id; and a node whose
+    ///   `taffy_id` names no box of its own.
     /// - **`L leaf`**: a measure leaf box `IfcState::ifc_measure_leaves`
-    ///   does not list with its Taffy node, or the reverse.
+    ///   does not list by its id, or the reverse.
     ///
     /// `resolve_layout` fails on any line under `RINCH_TREE_CHECK=1`, through
     /// `RinchDocument::tree_check_verdict`.
@@ -90,31 +64,26 @@ impl NodeTree {
         let mut out = tree.disagreements();
         for b in tree.boxes() {
             if let LayoutBoxKind::MeasureLeaf(root) = b.id.kind()
-                && self.ifc.ifc_measure_leaves.get(&root) != Some(&b.taffy)
+                && self.ifc.ifc_measure_leaves.get(&root) != Some(&b.id.view_node())
             {
                 out.push(format!(
-                    "L leaf: {:?} (Taffy node {:?}) is not root {root}'s measure leaf, {:?}",
+                    "L leaf: {:?} is not root {root}'s measure leaf, {:?}",
                     b.id,
-                    b.taffy,
                     self.ifc.ifc_measure_leaves.get(&root)
                 ));
             }
         }
 
-        // A slot's box must be its node's: an entry of an earlier
-        // generation is a box `remove_subtree` forgot.
         for b in tree.slot_boxes() {
             let LayoutBoxKind::Node(id) = b.id.kind() else {
                 continue;
             };
             match self.nodes.get(id) {
-                None => out.push(format!(
-                    "L freed: {:?} (Taffy node {:?}) outlived its node",
-                    b.id, b.taffy
-                )),
-                Some(node) if node.taffy_id != Some(b.taffy) => out.push(format!(
-                    "L taffy_id: {:?} is laid out by {:?}, its node's taffy_id is {:?}",
-                    b.id, b.taffy, node.taffy_id
+                None => out.push(format!("L freed: {:?} outlived its node", b.id)),
+                Some(node) if node.taffy_id != Some(b.id.view_node()) => out.push(format!(
+                    "L taffy_id: {:?}'s node's taffy_id is {:?}",
+                    b.id,
+                    node.taffy_id.map(LayoutBoxId::of_view_node)
                 )),
                 Some(_) => {}
             }
@@ -124,16 +93,21 @@ impl NodeTree {
                 && tree.box_of(t) != Some(LayoutBoxId::node(id))
             {
                 out.push(format!(
-                    "L taffy_id: node {id}'s taffy_id {t:?} lays out {:?}",
-                    tree.box_of(t)
+                    "L taffy_id: node {id}'s taffy_id names {:?}, {}",
+                    LayoutBoxId::of_view_node(t),
+                    if tree.box_of(t).is_some() {
+                        "another node's box"
+                    } else {
+                        "no box"
+                    }
                 ));
             }
         }
         for (&root, &leaf) in &self.ifc.ifc_measure_leaves {
             if tree.box_of(leaf) != Some(LayoutBoxId::measure_leaf(root)) {
                 out.push(format!(
-                    "L leaf: root {root}'s measure leaf {leaf:?} lays out {:?}",
-                    tree.box_of(leaf)
+                    "L leaf: root {root}'s measure leaf is {:?}, not a measure leaf of it",
+                    LayoutBoxId::of_view_node(leaf)
                 ));
             }
         }

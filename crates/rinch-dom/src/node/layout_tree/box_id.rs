@@ -79,8 +79,8 @@ impl LayoutBoxId {
     }
 
     /// The [`taffy::NodeId`] that names this box to Taffy's algorithms when
-    /// rinch's own view lays the tree out ([`super::view`]): its bits. Not
-    /// the id of the box's node in `TaffyTree`.
+    /// rinch's own view lays the tree out ([`super::view`]): its bits. There
+    /// is no other Taffy id for a box: rinch keeps no `TaffyTree`.
     #[inline]
     pub(crate) fn view_node(self) -> taffy::NodeId {
         taffy::NodeId::from(self.0)

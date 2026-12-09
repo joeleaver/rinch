@@ -2,9 +2,9 @@
 //! the rounded and unrounded layouts and the dirty flag, answered from
 //! rinch's side table (stage 3 of `docs/design/taffy-own-storage.md`).
 //!
-//! The same names on Taffy (`TaffyTree::layout`, `unrounded_layout`,
-//! `dirty`) are shadowed, so every reader of a layout reads the boxes'
-//! state: Taffy's own copies are no longer written, as rinch's view
+//! The reads keep the names `TaffyTree` gave them (`layout`,
+//! `unrounded_layout`, `dirty`), which every reader of a layout already
+//! used; since stage 4 there is no `TaffyTree` behind them, as rinch's view
 //! ([`super::view`]) is what lays the tree out.
 
 use super::{LayoutBoxId, LayoutTree};
@@ -78,17 +78,16 @@ impl LayoutTree {
         self.box_unrounded_layout(LayoutBoxId::node(node.id))
     }
 
-    /// The rounded layout of the box `node` lays out (shadows
-    /// `TaffyTree::layout`, and panics as it does on a node not in the
-    /// tree).
+    /// The rounded layout of the box `node` lays out (as
+    /// `TaffyTree::layout` answered; panics on a node that is not a box).
     #[inline]
     #[track_caller]
-    pub fn layout(&self, node: taffy::NodeId) -> taffy::TaffyResult<taffy::Layout> {
+    pub fn layout(&self, node: taffy::NodeId) -> super::LayoutResult<taffy::Layout> {
         Ok(self.boxes.state(self.expect_box(node)).rounded())
     }
 
-    /// The unrounded layout of the box `node` lays out (shadows
-    /// `TaffyTree::unrounded_layout`).
+    /// The unrounded layout of the box `node` lays out (as
+    /// `TaffyTree::unrounded_layout` answered).
     #[inline]
     #[track_caller]
     pub fn unrounded_layout(&self, node: taffy::NodeId) -> &taffy::Layout {
@@ -96,10 +95,10 @@ impl LayoutTree {
     }
 
     /// Whether the box `node` lays out must be laid out again: its cache is
-    /// empty (shadows `TaffyTree::dirty`).
+    /// empty (as `TaffyTree::dirty` answered).
     #[inline]
     #[track_caller]
-    pub fn dirty(&self, node: taffy::NodeId) -> taffy::TaffyResult<bool> {
+    pub fn dirty(&self, node: taffy::NodeId) -> super::LayoutResult<bool> {
         Ok(self.boxes.state(self.expect_box(node)).cache.is_empty())
     }
 }

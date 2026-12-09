@@ -4,19 +4,17 @@
 //! flex, grid, leaf, hidden, root) run over this view, not over
 //! `TaffyTree`: the shape comes from [`LayoutBoxes`]' child lists, each
 //! box's cache and unrounded layout live in its [`BoxLayoutState`], and the
-//! measure gets the box's [`NodeContext`]. The styles are still the ones
-//! `TaffyTree` stores (stage 4 moves them), lent out as `&Style`, the same
-//! style view `TaffyTree`'s own `TaffyView` hands the algorithms, so every
+//! measure gets the box's [`NodeContext`]. The styles are the boxes' own
+//! (since stage 4, [`super::stored_style`]), lent out as `&Style`, the same
+//! style view `TaffyTree`'s own `TaffyView` handed the algorithms, so every
 //! defaulted method of the fork's style traits answers exactly as it did.
 //!
 //! A box is named to the algorithms by its [`LayoutBoxId`]'s bits
-//! ([`LayoutBoxId::view_node`]), so finding a box is an index into the
-//! slot table, not a lookup through Taffy's ids. The measure and
-//! `places_floats` closures are still handed the box's `TaffyTree` node,
-//! which is what rinch's measures compare against `Node::taffy_id`. The one
-//! algorithm id that reaches rinch's code is a pending float's
-//! (`taffy::PendingFloat::node_id`, read through the block context a measure
-//! is handed): it is the float box's view id (`float_wrap::pending_float_id`).
+//! ([`LayoutBoxId::view_node`]), the same id the rest of rinch-dom names it
+//! by (`Node::taffy_id`), so finding a box is an index into the slot table.
+//! The measure and `places_floats` closures are handed that id. A pending
+//! float's id (`taffy::PendingFloat::node_id`, read through the block
+//! context a measure is handed) is one too (`float_wrap::pending_float_id`).
 //!
 //! The glue is the fork's `TaffyView` (`taffy_tree.rs`) step for step: the
 //! dispatch on display, the hidden layout, the cache bypass beside active
@@ -29,7 +27,7 @@
 use taffy::{
     BlockContext, CacheTree, Display, Layout, LayoutBlockContainer, LayoutFlexboxContainer,
     LayoutGridContainer, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, RunMode, Style,
-    TaffyTree, TraversePartialTree, TraverseTree,
+    TraversePartialTree, TraverseTree,
 };
 
 use super::LayoutBoxId;
@@ -46,8 +44,6 @@ fn box_of(node: NodeId) -> LayoutBoxId {
 /// Taffy's layout traits over rinch's layout tree, with the measure and
 /// `places_floats` closures of `compute_layout_with_block_measure`.
 pub(super) struct LayoutView<'t, M, P> {
-    /// Where the boxes' styles are stored, until stage 4.
-    pub(super) taffy: &'t TaffyTree,
     /// The boxes: shape, contexts and layout state.
     pub(super) boxes: &'t mut LayoutBoxes,
     /// Measures a childless box.
@@ -59,12 +55,8 @@ pub(super) struct LayoutView<'t, M, P> {
 /// Box `node`'s stored style.
 #[inline(always)]
 #[track_caller]
-fn style_of<'a>(taffy: &'a TaffyTree, boxes: &LayoutBoxes, node: NodeId) -> &'a Style {
-    match taffy.style(boxes.expect(box_of(node)).taffy) {
-        Ok(style) => style,
-        // `TaffyTree::style` panics on a node it does not hold; it never errs.
-        Err(e) => panic!("{e}"),
-    }
+fn style_of(boxes: &LayoutBoxes, node: NodeId) -> &Style {
+    boxes.style(box_of(node))
 }
 
 impl<M, P> LayoutView<'_, M, P>
@@ -120,7 +112,7 @@ where
         inputs: LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
-        let display = style_of(self.taffy, self.boxes, node).display;
+        let display = style_of(self.boxes, node).display;
         let has_children = self.child_count(node) > 0;
         match (display, has_children) {
             (Display::None, _) => taffy::compute_hidden_layout(self, node),
@@ -132,11 +124,8 @@ where
             (Display::Grid, true) => taffy::compute_grid_layout(self, node, inputs),
             (_, false) => {
                 let b = self.boxes.expect(box_of(node));
-                let style = match self.taffy.style(b.taffy) {
-                    Ok(style) => style,
-                    Err(e) => panic!("{e}"),
-                };
-                (self.measure)(inputs, b.taffy, b.context.as_ref(), style, block_ctx)
+                let style = b.style.get(self.boxes.default_style());
+                (self.measure)(inputs, node, b.context.as_ref(), style, block_ctx)
             }
         }
     }
@@ -198,7 +187,7 @@ where
 
     #[inline(always)]
     fn get_core_container_style(&self, node: NodeId) -> Self::CoreContainerStyle<'_> {
-        style_of(self.taffy, self.boxes, node)
+        style_of(self.boxes, node)
     }
 
     /// `0.0`, as `TaffyView`'s: rinch builds Taffy without its `calc`
@@ -286,12 +275,12 @@ where
 
     #[inline(always)]
     fn get_block_container_style(&self, node: NodeId) -> Self::BlockContainerStyle<'_> {
-        style_of(self.taffy, self.boxes, node)
+        style_of(self.boxes, node)
     }
 
     #[inline(always)]
     fn get_block_child_style(&self, child: NodeId) -> Self::BlockItemStyle<'_> {
-        style_of(self.taffy, self.boxes, child)
+        style_of(self.boxes, child)
     }
 
     /// What `places_floats` says of the leaf (the default says no leaf
@@ -299,7 +288,7 @@ where
     /// not at their lines).
     fn leaf_places_preceding_floats(&self, leaf: NodeId) -> bool {
         let b = self.boxes.expect(box_of(leaf));
-        (self.places_floats)(b.taffy, b.context.as_ref())
+        (self.places_floats)(leaf, b.context.as_ref())
     }
 
     /// With the block context handed on to a leaf's measure (the default
@@ -337,12 +326,12 @@ where
 
     #[inline(always)]
     fn get_flexbox_container_style(&self, node: NodeId) -> Self::FlexboxContainerStyle<'_> {
-        style_of(self.taffy, self.boxes, node)
+        style_of(self.boxes, node)
     }
 
     #[inline(always)]
     fn get_flexbox_child_style(&self, child: NodeId) -> Self::FlexboxItemStyle<'_> {
-        style_of(self.taffy, self.boxes, child)
+        style_of(self.boxes, child)
     }
 }
 
@@ -368,11 +357,11 @@ where
 
     #[inline(always)]
     fn get_grid_container_style(&self, node: NodeId) -> Self::GridContainerStyle<'_> {
-        style_of(self.taffy, self.boxes, node)
+        style_of(self.boxes, node)
     }
 
     #[inline(always)]
     fn get_grid_child_style(&self, child: NodeId) -> Self::GridItemStyle<'_> {
-        style_of(self.taffy, self.boxes, child)
+        style_of(self.boxes, child)
     }
 }

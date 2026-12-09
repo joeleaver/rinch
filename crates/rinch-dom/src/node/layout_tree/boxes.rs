@@ -1,22 +1,23 @@
 //! [`LayoutBoxes`], the side table of rinch's layout tree: one entry a box,
-//! holding its layout parent, its layout children, its node context and
-//! what layout leaves on it ([`BoxLayoutState`]: the cache and the
-//! unrounded layout).
+//! holding its layout parent, its layout children, its node context, its
+//! Taffy style ([`StoredStyle`]) and what layout leaves on it
+//! ([`BoxLayoutState`]: the cache and the unrounded layout).
 //!
-//! Its edits are Taffy's own (`TaffyTree::add_child`, `set_children`, …
-//! in the fork's `taffy_tree.rs`) spelled over [`LayoutBoxId`]s, step for
+//! Its edits are those `TaffyTree` made (`add_child`, `set_children`, …
+//! in the fork's `taffy_tree.rs`), spelled over [`LayoutBoxId`]s, step for
 //! step, quirks included: `add_child` leaves the child in its old parent's
 //! list, and `remove` leaves the removed box listed by a parent whose child
-//! it no longer says it is. [`super::LayoutTree`] makes each edit on both
-//! trees, so they agree by construction; `layout_tree_violations` checks it.
-//! Each edit also marks the boxes dirty that Taffy's marks, through the
-//! same upward walk ([`LayoutBoxes::mark_dirty`]), since rinch's caches are
-//! the ones layout reads (`docs/design/taffy-own-storage.md`, stage 3).
+//! it no longer says it is. Each edit marks dirty the boxes `TaffyTree`'s
+//! marked, through the same upward walk ([`LayoutBoxes::mark_dirty`]). Until
+//! stage 4 of `docs/design/taffy-own-storage.md` both trees were edited
+//! together; a test-only mirror (`super::oracle`) still checks the edits
+//! against `TaffyTree`'s.
 
 use rustc_hash::FxHashMap;
 
 use super::box_id::{LayoutBoxId, LayoutBoxKind};
 use super::results::BoxLayoutState;
+use super::stored_style::{StoredStyle, StyleTable};
 use crate::node::{NodeContext, RawNodeId};
 use crate::node_slab::slot_of;
 
@@ -26,15 +27,15 @@ pub(crate) struct LayoutBox {
     /// The box this entry is (an entry by slot can be an earlier
     /// generation's only through a missed removal, which the check names).
     pub(crate) id: LayoutBoxId,
-    /// The Taffy node laying it out (until rinch implements Taffy's traits
-    /// itself, `docs/design/taffy-own-storage.md` stage 3).
-    pub(crate) taffy: taffy::NodeId,
     /// Its layout parent, [`LayoutBoxId::NONE`] for none.
     pub(crate) parent: LayoutBoxId,
     /// Its layout children, in order.
     pub(crate) children: Vec<LayoutBoxId>,
     /// What it is measured with, if it is measured.
     pub(crate) context: Option<NodeContext>,
+    /// Its Taffy style: its base with its overrides (`super::styles`),
+    /// shared with every box of an equal style.
+    pub(crate) style: StoredStyle,
     /// What layout leaves on it (cache and unrounded layout, which persist
     /// between layouts). Held in the entry, so every read layout makes of a
     /// box is one lookup; a node slot with no box (a text node inside an
@@ -52,28 +53,17 @@ pub(crate) struct LayoutBoxes {
     by_slot: Vec<Option<Box<LayoutBox>>>,
     /// The measure leaves, by IFC root. A few per document.
     leaves: FxHashMap<RawNodeId, LayoutBox>,
-    /// The box each Taffy node lays out, at the node's slot index
-    /// ([`taffy_slot`]); [`LayoutBoxId::NONE`] where none does. The way
-    /// back from a Taffy id to its box, which every read by Taffy id takes:
-    /// an index, where Taffy's own node context is a hashed map
-    /// (`SparseSecondaryMap` under `std`). Stage 4 removes it with the
-    /// Taffy ids.
-    by_taffy: Vec<LayoutBoxId>,
+    /// The styles the boxes hold, each once.
+    styles: StyleTable,
+    /// The style of a box that holds none ([`taffy::Style::DEFAULT`]), lent
+    /// by [`Self::style`]: a `static` cannot hold one, as a `Style` is not
+    /// `Sync`.
+    default_style: taffy::Style,
     /// How many boxes there are.
     len: usize,
     /// The walk of [`Self::record_rounding_origins`], kept between computes
     /// so that it does not allocate.
     walk: Vec<(LayoutBoxId, taffy::Point<f32>)>,
-}
-
-/// Where Taffy node `node` is in [`LayoutBoxes::by_taffy`]: its slot index,
-/// the low 32 bits of its id (slotmap's `KeyData::as_ffi`, which
-/// `TaffyTree` turns into a `NodeId`, puts the version in the high bits).
-/// The entry is checked against the box's own Taffy node, so a stale
-/// version is never taken for the live one.
-#[inline(always)]
-fn taffy_slot(node: taffy::NodeId) -> usize {
-    (u64::from(node) & 0xFFFF_FFFF) as usize
 }
 
 #[cold]
@@ -100,13 +90,6 @@ impl LayoutBoxes {
                 .filter(|b| b.id == id),
             LayoutBoxKind::MeasureLeaf(root) => self.leaves.get(&root),
         }
-    }
-
-    /// The box Taffy node `node` lays out; `None` for a removed node.
-    #[inline(always)]
-    pub(crate) fn box_of_taffy(&self, node: taffy::NodeId) -> Option<LayoutBoxId> {
-        let id = *self.by_taffy.get(taffy_slot(node))?;
-        (self.get(id)?.taffy == node).then_some(id)
     }
 
     #[inline(always)]
@@ -172,13 +155,6 @@ impl LayoutBoxes {
         self.walk = walk;
     }
 
-    /// Make Taffy node `node` lead back to box `id`, whatever lays it out:
-    /// for the test that the check names a wrong way back.
-    #[cfg(test)]
-    pub(crate) fn lead_back_to(&mut self, node: taffy::NodeId, id: LayoutBoxId) {
-        self.by_taffy[taffy_slot(node)] = id;
-    }
-
     /// `TaffyTree::mark_dirty`: clear box `id`'s cache and, if it held
     /// anything, its layout parent's, and so on up. A box whose cache was
     /// already empty stops the walk, as its ancestors were cleared with it.
@@ -222,22 +198,16 @@ impl LayoutBoxes {
         self.by_slot.iter().filter_map(Option::as_deref)
     }
 
-    /// Add box `id`, laid out by Taffy node `taffy`, with no parent and no
-    /// children.
+    /// Add box `id`, with `style`, no parent and no children.
     pub(crate) fn insert(
         &mut self,
         id: LayoutBoxId,
-        taffy: taffy::NodeId,
+        style: taffy::Style,
         context: Option<NodeContext>,
     ) {
-        let at = taffy_slot(taffy);
-        if at >= self.by_taffy.len() {
-            self.by_taffy.resize(at + 1, LayoutBoxId::NONE);
-        }
-        self.by_taffy[at] = id;
         let entry = LayoutBox {
             id,
-            taffy,
+            style: StoredStyle::new(style, &mut self.styles),
             parent: LayoutBoxId::NONE,
             children: Vec::new(),
             context,
@@ -255,14 +225,11 @@ impl LayoutBoxes {
         };
         match replaced {
             None => self.len += 1,
-            // A box made twice, or a slot's earlier box never removed: the
-            // old Taffy node is left with no entry, which the check names
-            // (it counts Taffy nodes against boxes).
-            Some(old) => debug_assert!(
-                false,
-                "{id:?} added over {:?} (Taffy node {:?}), which was never removed",
-                old.id, old.taffy
-            ),
+            // A box made twice, or a slot's earlier box never removed.
+            Some(old) => {
+                debug_assert!(false, "{id:?} added over {:?}, never removed", old.id);
+                old.style.release(&mut self.styles);
+            }
         }
     }
 
@@ -329,15 +296,10 @@ impl LayoutBoxes {
     /// `TaffyTree::remove`: box `id` leaves its parent's list, its children
     /// have no parent, its parent is dirty, and it is gone.
     pub(crate) fn remove(&mut self, id: LayoutBoxId) {
-        let (parent, children, taffy) = {
+        let (parent, children) = {
             let b = self.expect_mut(id);
-            (b.parent, std::mem::take(&mut b.children), b.taffy)
+            (b.parent, std::mem::take(&mut b.children))
         };
-        if let Some(entry) = self.by_taffy.get_mut(taffy_slot(taffy))
-            && *entry == id
-        {
-            *entry = LayoutBoxId::NONE;
-        }
         if let Some(parent) = parent.some()
             && let Some(p) = self.get_mut(parent)
         {
@@ -347,13 +309,74 @@ impl LayoutBoxes {
         for child in children {
             self.expect_mut(child).parent = LayoutBoxId::NONE;
         }
-        match id.kind() {
-            LayoutBoxKind::Node(node) => self.by_slot[slot_of(node)] = None,
-            LayoutBoxKind::MeasureLeaf(root) => {
-                self.leaves.remove(&root);
+        let removed = match id.kind() {
+            LayoutBoxKind::Node(node) => {
+                let slot = slot_of(node);
+                let removed = self.by_slot[slot].take().map(|b| *b);
+                if slot + 1 == self.by_slot.len() {
+                    self.trim_tail();
+                }
+                removed
             }
+            LayoutBoxKind::MeasureLeaf(root) => self.leaves.remove(&root),
+        };
+        if let Some(removed) = removed {
+            removed.style.release(&mut self.styles);
         }
         self.len -= 1;
+    }
+
+    /// Drop the empty slots at the end (the last one has just been
+    /// emptied), and give back the capacity once less than a quarter of it
+    /// is used, as the node slab does with its own (#3231): a document that
+    /// shrinks from 50,000 rows to 50 keeps no table sized for 50,000.
+    fn trim_tail(&mut self) {
+        while let Some(None) = self.by_slot.last() {
+            self.by_slot.pop();
+        }
+        crate::node_slab::shrink(&mut self.by_slot);
+    }
+
+    /// The style lent to a box that holds none.
+    #[inline(always)]
+    pub(crate) fn default_style(&self) -> &taffy::Style {
+        &self.default_style
+    }
+
+    /// Box `id`'s style.
+    #[inline(always)]
+    #[track_caller]
+    pub(crate) fn style(&self, id: LayoutBoxId) -> &taffy::Style {
+        self.expect(id).style.get(&self.default_style)
+    }
+
+    /// Box `id`'s style, if it is a box.
+    #[inline]
+    pub(crate) fn try_style(&self, id: LayoutBoxId) -> Option<&taffy::Style> {
+        Some(self.get(id)?.style.get(&self.default_style))
+    }
+
+    /// Store `style` for box `id` (shared with an equal one already held).
+    #[track_caller]
+    pub(crate) fn set_style(&mut self, id: LayoutBoxId, style: taffy::Style) {
+        let b = match id.kind() {
+            LayoutBoxKind::Node(node) => self
+                .by_slot
+                .get_mut(slot_of(node))
+                .and_then(Option::as_deref_mut)
+                .filter(|b| b.id == id),
+            LayoutBoxKind::MeasureLeaf(root) => self.leaves.get_mut(&root),
+        };
+        match b {
+            Some(b) => b.style.set(style, &mut self.styles),
+            None => missing(id),
+        }
+    }
+
+    /// How many distinct styles the boxes hold.
+    #[cfg(test)]
+    pub(crate) fn style_count(&self) -> usize {
+        self.styles.len()
     }
 
     /// Box `id`'s context, if it has one.

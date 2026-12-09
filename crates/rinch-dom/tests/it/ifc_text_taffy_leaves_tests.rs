@@ -48,7 +48,7 @@ fn the_text_page_has_no_taffy_node_per_text_node() {
     let mut doc = RinchDocument::new();
     text_page(&mut doc);
     doc.resolve_layout(VP.0, VP.1);
-    assert_eq!(doc.tree.taffy.total_node_count(), 3003);
+    assert_eq!(doc.tree.taffy.box_count(), 3003);
     let text_nodes = doc.tree.nodes.iter().filter(|(_, n)| n.is_text()).count();
     assert_eq!(text_nodes, 3000);
     assert!(
@@ -92,7 +92,7 @@ fn rich_text_has_no_taffy_node_per_text_node() {
         .count();
     assert_eq!(with_leaf, 0, "no text node keeps a leaf");
     // One Taffy node per element, plus the document root's.
-    assert_eq!(doc.tree.taffy.total_node_count(), elements + 1);
+    assert_eq!(doc.tree.taffy.box_count(), elements + 1);
 }
 
 /// Every node's box under `<body>`, in DOM order, with what the node is.

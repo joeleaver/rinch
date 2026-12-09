@@ -129,7 +129,7 @@ fn the_node_a_replace_displaces_can_be_inserted_again() {
 fn discard_takes_the_node_out_of_the_tree_here_too() {
     let (mut doc, panel, inner) = mounted_panel();
     let slab = doc.tree.nodes.len();
-    let taffy = doc.tree.taffy.total_node_count();
+    let taffy = doc.tree.taffy.box_count();
 
     doc.discard_node(panel);
 
@@ -143,7 +143,7 @@ fn discard_takes_the_node_out_of_the_tree_here_too() {
         "#723: the panel and its span leave the slab"
     );
     assert_eq!(
-        doc.tree.taffy.total_node_count(),
+        doc.tree.taffy.box_count(),
         taffy - 2,
         "#723: and their Taffy nodes leave the Taffy tree"
     );

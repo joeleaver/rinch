@@ -1,10 +1,12 @@
-//! The layout tree's edits keep it equal to Taffy's, quirks included, and
-//! the check names each way the two (and the ids around them) can disagree.
+//! The layout tree's edits are `TaffyTree`'s, quirks included (checked
+//! against one built beside it, [`super::oracle`]), and the check names each
+//! way the tree and the ids around it can go wrong.
 
+use super::oracle::Mirrored;
 use super::{LayoutBoxId, LayoutTree};
 use crate::node::{NodeContext, NodeTree, RawNodeId};
 
-fn new_box(tree: &mut LayoutTree, id: RawNodeId) -> taffy::NodeId {
+fn new_box(tree: &mut Mirrored, id: RawNodeId) -> taffy::NodeId {
     tree.new_box(
         LayoutBoxId::node(id),
         taffy::Style::default(),
@@ -13,25 +15,24 @@ fn new_box(tree: &mut LayoutTree, id: RawNodeId) -> taffy::NodeId {
     .unwrap()
 }
 
-/// Every box's parent and children, read through the shadowing reads, are
-/// Taffy's own, and the check finds nothing.
+/// Every box's parent and children are `TaffyTree`'s, and the check finds
+/// nothing.
 #[track_caller]
-fn assert_agrees(tree: &LayoutTree, nodes: &[taffy::NodeId]) {
+fn assert_agrees(tree: &Mirrored, nodes: &[taffy::NodeId]) {
     assert_eq!(tree.disagreements(), Vec::<String>::new());
-    let raw = tree.raw();
     for &n in nodes {
         if tree.box_of(n).is_none() {
             continue;
         }
-        assert_eq!(tree.parent(n), raw.parent(n), "parent of {n:?}");
-        assert_eq!(tree.children(n).unwrap(), raw.children(n).unwrap());
-        assert_eq!(tree.child_count(n), raw.children(n).unwrap().len());
+        assert_eq!(tree.parent(n), tree.their_parent(n), "parent of {n:?}");
+        assert_eq!(tree.children(n).unwrap(), tree.their_children(n));
+        assert_eq!(tree.child_count(n), tree.their_children(n).len());
     }
 }
 
 #[test]
 fn add_child_leaves_the_child_listed_by_its_old_parent_as_taffy_does() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let [a, b, c] = [1, 2, 3].map(|i| new_box(&mut tree, i));
     tree.add_child(a, c).unwrap();
     tree.add_child(b, c).unwrap();
@@ -43,7 +44,7 @@ fn add_child_leaves_the_child_listed_by_its_old_parent_as_taffy_does() {
 
 #[test]
 fn set_children_takes_each_child_from_its_old_parent() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let [a, b, c, d] = [1, 2, 3, 4].map(|i| new_box(&mut tree, i));
     tree.set_children(a, &[c, d]).unwrap();
     tree.set_children(b, &[d]).unwrap();
@@ -55,7 +56,7 @@ fn set_children_takes_each_child_from_its_old_parent() {
 
 #[test]
 fn remove_detaches_the_children_and_leaves_its_parent() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let [a, b, c] = [1, 2, 3].map(|i| new_box(&mut tree, i));
     tree.add_child(a, b).unwrap();
     tree.add_child(b, c).unwrap();
@@ -69,7 +70,7 @@ fn remove_detaches_the_children_and_leaves_its_parent() {
 
 #[test]
 fn an_index_taffy_refuses_changes_neither_tree() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let [a, b] = [1, 2].map(|i| new_box(&mut tree, i));
     assert!(tree.insert_child_at_index(a, 1, b).is_err());
     assert_eq!(tree.parent(b), None);
@@ -79,7 +80,7 @@ fn an_index_taffy_refuses_changes_neither_tree() {
 
 #[test]
 fn a_measure_leaf_is_a_box_beside_its_roots() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let root = new_box(&mut tree, 5);
     let leaf = tree
         .new_box(
@@ -104,18 +105,19 @@ fn a_measure_leaf_is_a_box_beside_its_roots() {
 
 #[test]
 fn set_node_context_dirties_the_node_as_taffy_did() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let a = new_box(&mut tree, 1);
-    tree.compute_layout_with_block_measure(
-        a,
-        taffy::Size {
-            width: taffy::AvailableSpace::MaxContent,
-            height: taffy::AvailableSpace::MaxContent,
-        },
-        |_, _, _, _, _| taffy::LayoutOutput::HIDDEN,
-        |_, _| false,
-    )
-    .unwrap();
+    tree.tree
+        .compute_layout_with_block_measure(
+            a,
+            taffy::Size {
+                width: taffy::AvailableSpace::MaxContent,
+                height: taffy::AvailableSpace::MaxContent,
+            },
+            |_, _, _, _, _| taffy::LayoutOutput::HIDDEN,
+            |_, _| false,
+        )
+        .unwrap();
     assert!(!tree.dirty(a).unwrap());
     tree.set_node_context(a, Some(NodeContext::InlineRoot(1)))
         .unwrap();
@@ -125,23 +127,24 @@ fn set_node_context_dirties_the_node_as_taffy_did() {
 
 #[test]
 fn the_measure_gets_each_box_s_context() {
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let [a, b] = [1, 2].map(|i| new_box(&mut tree, i));
     tree.add_child(a, b).unwrap();
     let mut seen = Vec::new();
-    tree.compute_layout_with_block_measure(
-        a,
-        taffy::Size {
-            width: taffy::AvailableSpace::MaxContent,
-            height: taffy::AvailableSpace::MaxContent,
-        },
-        |_, node, context, _, _| {
-            seen.push((node, context.cloned()));
-            taffy::LayoutOutput::HIDDEN
-        },
-        |_, _| false,
-    )
-    .unwrap();
+    tree.tree
+        .compute_layout_with_block_measure(
+            a,
+            taffy::Size {
+                width: taffy::AvailableSpace::MaxContent,
+                height: taffy::AvailableSpace::MaxContent,
+            },
+            |_, node, context, _, _| {
+                seen.push((node, context.cloned()));
+                taffy::LayoutOutput::HIDDEN
+            },
+            |_, _| false,
+        )
+        .unwrap();
     assert!(
         seen.contains(&(b, Some(NodeContext::Element(2)))),
         "{seen:?}"
@@ -160,7 +163,7 @@ fn random_edits_keep_the_trees_equal() {
         state ^= state << 17;
         (state % bound as u64) as usize
     };
-    let mut tree = LayoutTree::new();
+    let mut tree = Mirrored::new();
     let mut ids: Vec<Option<taffy::NodeId>> =
         (0..N).map(|i| Some(new_box(&mut tree, i as u64))).collect();
     // A parent always comes before its child in `ids`, so no edit makes a
@@ -171,10 +174,9 @@ fn random_edits_keep_the_trees_equal() {
     };
     // Whether `c` may join a new list: Taffy's `set_children` takes it from
     // the parent it names, which must list it.
-    let movable = |tree: &LayoutTree, c: taffy::NodeId| {
-        tree.raw()
-            .parent(c)
-            .is_none_or(|p| tree.raw().children(p).unwrap().contains(&c))
+    let movable = |tree: &Mirrored, c: taffy::NodeId| {
+        tree.their_parent(c)
+            .is_none_or(|p| tree.their_children(p).contains(&c))
     };
     for step in 0..4000 {
         let (p, c) = pair(&mut next);
@@ -190,7 +192,7 @@ fn random_edits_keep_the_trees_equal() {
         match next(6) {
             0 => tree.add_child(pt, ct).unwrap(),
             1 => {
-                let index = next(tree.raw().children(pt).unwrap().len() + 2);
+                let index = next(tree.their_children(pt).len() + 2);
                 let _ = tree.insert_child_at_index(pt, index, ct);
             }
             2 => {
@@ -203,9 +205,7 @@ fn random_edits_keep_the_trees_equal() {
                 // Taffy's own precondition: every old child it unparents and
                 // every new child it moves must be where it says it is.
                 let old_ok = tree
-                    .raw()
-                    .children(pt)
-                    .unwrap()
+                    .their_children(pt)
                     .iter()
                     .all(|&k| tree.box_of(k).is_some());
                 if old_ok && kids.iter().all(|&k| movable(&tree, k)) {
@@ -213,7 +213,7 @@ fn random_edits_keep_the_trees_equal() {
                 }
             }
             3 => {
-                if tree.raw().children(pt).unwrap().contains(&ct) {
+                if tree.their_children(pt).contains(&ct) {
                     tree.remove_child(pt, ct).unwrap();
                 }
             }
@@ -221,8 +221,7 @@ fn random_edits_keep_the_trees_equal() {
                 // Remove `ct` only if no list but its parent's names it:
                 // Taffy would keep a removed node listed (a dangling id).
                 let listed_elsewhere = ids.iter().flatten().any(|&o| {
-                    Some(o) != tree.raw().parent(ct)
-                        && tree.raw().children(o).unwrap().contains(&ct)
+                    Some(o) != tree.their_parent(ct) && tree.their_children(o).contains(&ct)
                 });
                 if !listed_elsewhere {
                     tree.remove(ct).unwrap();
@@ -237,6 +236,38 @@ fn random_edits_keep_the_trees_equal() {
         assert_eq!(tree.disagreements(), Vec::<String>::new(), "step {step}");
         assert_agrees(&tree, &live);
     }
+}
+
+/// Boxes of equal style hold one style between them, a box of the default
+/// style holds none, and a removed box lets go of its own.
+#[test]
+fn equal_styles_are_held_once() {
+    let mut tree = LayoutTree::new();
+    let row = taffy::Style {
+        display: taffy::Display::Block,
+        ..taffy::Style::default()
+    };
+    let rows: Vec<taffy::NodeId> = (1..=50)
+        .map(|i| {
+            tree.new_box(LayoutBoxId::node(i), row.clone(), None)
+                .unwrap()
+        })
+        .collect();
+    let text = tree
+        .new_box(LayoutBoxId::node(99), taffy::Style::default(), None)
+        .unwrap();
+    assert_eq!(tree.boxes.style_count(), 1);
+    assert_eq!(*tree.style(text).unwrap(), taffy::Style::DEFAULT);
+    let mut one = row.clone();
+    one.display = taffy::Display::Grid;
+    tree.set_base_style(rows[0], one).unwrap();
+    assert_eq!(tree.boxes.style_count(), 2);
+    tree.remove(rows[0]).unwrap();
+    assert_eq!(tree.boxes.style_count(), 1);
+    for &r in &rows[1..] {
+        tree.remove(r).unwrap();
+    }
+    assert_eq!(tree.boxes.style_count(), 0);
 }
 
 // ---- The check names each disagreement ----------------------------------
@@ -257,31 +288,14 @@ fn a_fresh_tree_has_no_violations() {
 }
 
 #[test]
-fn a_taffy_node_that_is_no_box_is_named() {
-    let mut tree = NodeTree::new();
-    tree.taffy.taffy.new_leaf(taffy::Style::default()).unwrap();
-    assert_eq!(lines_starting(&tree, "L count"), 1);
-}
-
-#[test]
-fn a_child_list_taffy_does_not_have_is_named() {
+fn a_parent_that_does_not_list_its_child_is_named() {
     let mut tree = NodeTree::new();
     let (html, body) = (
         LayoutBoxId::node(tree.html_id),
         LayoutBoxId::node(tree.body_id),
     );
-    tree.taffy.boxes.add_child(body, html);
-    assert_eq!(lines_starting(&tree, "L children"), 1);
+    tree.taffy.boxes.expect_mut(html).parent = body;
     assert_eq!(lines_starting(&tree, "L parent"), 1);
-}
-
-#[test]
-fn a_taffy_node_naming_another_box_is_named() {
-    let mut tree = NodeTree::new();
-    let body_taffy = tree.nodes[tree.body_id].taffy_id.unwrap();
-    let html = LayoutBoxId::node(tree.html_id);
-    tree.taffy.boxes.lead_back_to(body_taffy, html);
-    assert_eq!(lines_starting(&tree, "L context"), 1);
 }
 
 #[test]
@@ -344,9 +358,10 @@ fn a_slot_entry_is_8_bytes() {
     assert_eq!(std::mem::size_of::<Option<Box<super::LayoutBox>>>(), 8);
 }
 
-/// What a box pays, in its own allocation: its links and context (64
-/// bytes; 56 once stage 4 removes the `taffy` field) and its layout state
-/// (216, below). A field that grows it is paid by every box.
+/// What a box pays, in its own allocation: its links, context and style
+/// handle (64 bytes: stage 4 traded the `TaffyTree` node's id for the style)
+/// and its layout state (216, below). A field that grows it is paid by every
+/// box.
 #[test]
 fn a_box_is_280_bytes() {
     assert_eq!(std::mem::size_of::<super::LayoutBox>(), 280);
