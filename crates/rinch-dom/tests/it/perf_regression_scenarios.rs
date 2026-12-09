@@ -3105,14 +3105,15 @@ fn a_structural_change_in_a_grid_of_contents_wrappers_measures_only_what_moved()
         let s = doc.tree.perf.end_frame();
         // The two cards change cells of the same size, so their Taffy caches
         // still answer most of what is asked (with nine entries a node it was
-        // 36 shapes).
+        // 36 shapes). Their cells' unrounded widths differ by a fraction of a
+        // pixel, and each card's lines fit both, so neither paint layout is
+        // built (`ifc::WidthKeep`, #3243; both were until then).
         expect(
             &format!("two wrappers swapped among {cards}"),
             &s,
             &[
                 (ShapeMeasureIfc, 1),
                 (ShapeMeasureText, 8),
-                (ShapeIfcBuild, 2),
                 (IfcMeasureCacheHits, 5),
                 (IfcMeasureInvalidations, 1),
                 (LayoutResolves, 1),
@@ -4290,6 +4291,15 @@ fn a_text_edit_in_a_chip_in_a_flex_item() {
 /// where main (whose chips are never capped, so the layout is not Chrome's)
 /// measures and shapes nothing: `inline_block_computes` 0,
 /// `taffy_root_computes` 1, no shape.
+///
+/// `shape_ifc_build` is 20, the chip and the tag of each row: each is
+/// capped, so its text wraps, and wrapped lines are broken and their line
+/// boxes sized at the root's unrounded width, the width its measure broke
+/// them at (#3202), which moves by a fraction of a pixel. The label's one
+/// line fits both widths and is kept (`ifc::WidthKeep`, #3243). It was 10
+/// while paint broke at the rounded width (the roots whose rounded box
+/// moved), and 30 once it broke at the unrounded width and built again on
+/// any move of it.
 #[test]
 fn a_one_pixel_resize_with_every_chip_capped() {
     let (mut doc, row, _) = chip_rows();
@@ -4313,7 +4323,7 @@ fn a_one_pixel_resize_with_every_chip_capped() {
             (TaffyStyleChanges, 1),
             (ShapeMeasureIfc, 50),
             (IfcRebreakAtWidth, 10),
-            (ShapeIfcBuild, 10),
+            (ShapeIfcBuild, 20),
             (ShapeAtomicInline, 30),
             (IfcMeasureCacheHits, 50),
             (IfcMeasureInvalidations, 10),
@@ -5467,7 +5477,11 @@ fn a_wrapped_flex_label_is_broken_again_only_when_its_width_changes() {
 /// layout, from the measure cache: the one-line label's kept lines are its
 /// at-width answer there (#2540), so the label is served, not shaped, when
 /// a sibling's text changes. (Without that answer stored the cached entry,
-/// wider than its room, would be refused and the label shaped again.)
+/// wider than its room, would be refused and the label shaped again.) When
+/// the label's own text changes, only its paint layout is built: the
+/// sibling's track moves by a fraction of a pixel, and its one line fits
+/// both widths (`ifc::WidthKeep`, #3243; it was built too until then), and
+/// the same for the label when the sibling's text changes.
 #[test]
 fn a_one_line_grid_label_is_served_its_kept_lines_from_the_cache() {
     let mut doc =
@@ -5491,7 +5505,7 @@ fn a_one_line_grid_label_is_served_its_kept_lines_from_the_cache() {
         &s,
         &[
             (ShapeMeasureIfc, 4),
-            (ShapeIfcBuild, 2),
+            (ShapeIfcBuild, 1),
             (IfcMeasureCacheHits, 5),
             (IfcMeasureInvalidations, 3),
             (LayoutResolves, 1),
@@ -5505,14 +5519,16 @@ fn a_one_line_grid_label_is_served_its_kept_lines_from_the_cache() {
     let s = doc.tree.perf.end_frame();
     assert_eq!(label_geometry(&doc, label), ((0.0, 0.0, 159.0, 20.0), 1));
     // Every shape is the sibling's: its two words wrap at its min-content
-    // room, so its own re-break is made.
+    // room, so its own re-break is made. The label's box grows a pixel and
+    // its one line fits both widths, so its paint layout is kept
+    // (`ifc::WidthKeep`, #3243; it was built again until then).
     expect(
         "a sibling's text changes",
         &s,
         &[
             (ShapeMeasureIfc, 4),
             (IfcRebreakAtWidth, 1),
-            (ShapeIfcBuild, 2),
+            (ShapeIfcBuild, 1),
             (IfcMeasureCacheHits, 5),
             (IfcMeasureInvalidations, 3),
             (LayoutResolves, 1),
