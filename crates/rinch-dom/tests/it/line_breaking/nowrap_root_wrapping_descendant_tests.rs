@@ -448,9 +448,9 @@ fn a_nowrap_roots_inline_boxes_are_aligned_within_the_box() {
     assert_eq!(boxes[0], 0.0);
 }
 
-/// An auto-width root is aligned within its own content width, not the
-/// pixel of slack its paint layout is broken with
-/// (`ifc_paint_max_width`): `a` at 41.02 in a 50px block, as in Chrome.
+/// An auto-width root is aligned within its own content width: `a` at 41.02
+/// in a 50px block, as in Chrome. (Its paint layout was broken with a pixel
+/// of slack until #3202, and this pinned that it was not aligned within it.)
 #[test]
 fn an_auto_width_nowrap_root_is_aligned_within_its_content_width() {
     let (lines, _) = aligned(
@@ -519,9 +519,9 @@ fn a_nowrap_right_to_left_paragraph_is_aligned_within_the_box() {
     }
 }
 
-/// A shrink-to-fit root is as wide as its widest line, but rinch floors that
-/// width to a whole pixel (`ifc_paint_max_width` adds the pixel back for
-/// breaking). Its lines are aligned within the widest line itself, as in
+/// A shrink-to-fit root is as wide as its widest line, but rinch rounds that
+/// width to a whole pixel (its lines are broken at the unrounded width,
+/// `ifc_paint_max_width`). Its lines are aligned within the widest line itself, as in
 /// Chrome 155 (and on main), not within the floored box: the widest line is
 /// flush at 0 and `a` sits at the widest line's width less its own. Review
 /// of #1868: aligned within the floored box, `a\nbbb` put `a` at 20.02 and
@@ -560,6 +560,17 @@ fn a_shrink_to_fit_root_is_aligned_within_its_widest_line() {
             w300,
             49.80,
         ),
+        // An atomic inline resolved through its max-content probe is sized
+        // the paragraph's width plus 0.01 (`inline_block_measure`), which
+        // float noise takes past a 0.01 tolerance at this width (`bb` was
+        // aligned 0.41 in). Not a Chrome number: `a` is `bb`'s width less its
+        // own, in this font.
+        (
+            "display:inline-block;width:fit-content;white-space:pre;text-align:right",
+            "a\nbb",
+            w300,
+            10.61,
+        ),
     ] {
         let (lines, _) = aligned(style, text, wrapper);
         assert_eq!(lines.len(), 2, "{style} {text:?}: {lines:?}");
@@ -568,29 +579,46 @@ fn a_shrink_to_fit_root_is_aligned_within_its_widest_line() {
     }
 }
 
-/// The paint layout is rebuilt when what alignment reads changes. An
-/// auto-width root in a 50px block and a `width: 51px` one are both broken
-/// at 51px (the auto one with its pixel of slack), but aligned within 50 and
-/// 51: Chrome 155 puts `a` at 41.02 and 42.02. Review of #1868: the rebuild
-/// was keyed on the break width only, so switching kept the old line.
+/// The paint layout is rebuilt when what alignment reads changes, though the
+/// width it is broken at does not. A `width: 50.5px` root is broken at 50.5
+/// wherever it sits, but rounded to 51px at x 0 and to 50px at x 0.6 (an
+/// edge is rounded, not the width), and a line is aligned within the rounded
+/// box. Review of #1868: the rebuild was keyed on the break width only, so
+/// moving the box kept the old line.
 #[test]
-fn switching_between_auto_and_the_slack_width_realigns_the_line() {
-    let mut d = doc();
-    let body = d.body();
-    let outer = d.create_element("div");
-    d.set_attribute(outer, "style", "width:50px");
-    d.append_child(body, outer);
-    let c = d.create_element("div");
-    let base = "font:16px/25px ProbeFace;white-space:nowrap;text-align:right";
-    d.set_attribute(c, "style", base);
-    d.append_child(outer, c);
-    d.set_inner_html(c, "a");
+fn moving_a_box_realigns_its_line_though_its_break_width_stays() {
+    let lay = |margin: &str| {
+        let mut d = doc();
+        let body = d.body();
+        let outer = d.create_element("div");
+        d.set_attribute(outer, "style", "width:300px");
+        d.append_child(body, outer);
+        let c = d.create_element("div");
+        let style = format!(
+            "width:50.5px;margin-left:{margin};font:16px/25px ProbeFace;white-space:nowrap;text-align:right"
+        );
+        d.set_attribute(c, "style", &style);
+        d.append_child(outer, c);
+        d.set_inner_html(c, "a");
+        d.resolve_layout(800.0, 600.0);
+        (d, c)
+    };
+    let (mut d, c) = lay("0px");
+    let at_0 = aligned_in(&d, c).0[0].1;
+    let fresh_06 = aligned_in(&lay("0.6px").0, lay("0.6px").1).0[0].1;
+    assert!(
+        (at_0 - fresh_06 - 1.0).abs() < 0.02,
+        "the rounded box moved by a pixel: {at_0} {fresh_06}"
+    );
+    let style = |m: &str| {
+        format!(
+            "width:50.5px;margin-left:{m};font:16px/25px ProbeFace;white-space:nowrap;text-align:right"
+        )
+    };
+    d.set_attribute(c, "style", &style("0.6px"));
     d.resolve_layout(800.0, 600.0);
-    near(aligned_in(&d, c).0[0].1, 41.02, "auto");
-    d.set_attribute(c, "style", &format!("{base};width:51px"));
+    near(aligned_in(&d, c).0[0].1, fresh_06, "moved to 0.6");
+    d.set_attribute(c, "style", &style("0px"));
     d.resolve_layout(800.0, 600.0);
-    near(aligned_in(&d, c).0[0].1, 42.02, "51px");
-    d.set_attribute(c, "style", base);
-    d.resolve_layout(800.0, 600.0);
-    near(aligned_in(&d, c).0[0].1, 41.02, "auto again");
+    near(aligned_in(&d, c).0[0].1, at_0, "moved back");
 }

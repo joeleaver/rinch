@@ -34,6 +34,8 @@ mod list_item_marker_725_tests;
 mod list_item_trailing_space_tests;
 #[cfg(feature = "software-renderer")]
 mod list_marker_outside_1356_tests;
+#[cfg(feature = "software-renderer")]
+mod list_marker_review_2271_tests;
 mod list_ordinal_attribute_tests;
 #[cfg(feature = "software-renderer")]
 mod shrink_to_fit_overflow_height_2425_tests;
