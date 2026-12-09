@@ -261,6 +261,9 @@ impl DomContent for RinchDocument {
         });
         // Before the write: the invalidation snapshot holds the old value.
         self.note_attribute_change(node.0, name);
+        if name == "src" {
+            self.tree.note_src_replaced(node.0, Some(value));
+        }
         self.tree.nodes[node.0].write_attribute(name, value);
         if let Some(before) = value_before {
             let after =
@@ -406,6 +409,9 @@ impl DomContent for RinchDocument {
         }
         // Before the erase, as in `set_attribute`.
         self.note_attribute_change(node.0, name);
+        if name == "src" {
+            self.tree.note_src_replaced(node.0, None);
+        }
         self.tree.nodes[node.0].erase_attribute(name);
         // Losing the attribute deselects the option (#692). Nothing takes its
         // place: with no option selected, `resolve_select_model` falls to its

@@ -217,6 +217,11 @@ impl NodeTree {
         self.invalidation.free_prune_steps += steps;
         for node_id in to_remove {
             let node = self.nodes.remove(node_id);
+            // The pictures it used may be used by no node now
+            // (`image_cache::retention`).
+            for src in crate::image_cache::sources_used_by(&node) {
+                self.image_cache.note_released(src);
+            }
             if node.style_isolated {
                 self.counts.isolated_nodes -= 1;
             }

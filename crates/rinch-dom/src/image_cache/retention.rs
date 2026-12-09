@@ -47,6 +47,27 @@
 //! either the leak again or a picture dropped while it is drawn. The sweep
 //! reads what paint reads, so it cannot disagree with it.
 //!
+//! **Pictures let go of, within a budget** (Pimble's memory round, 2026-12).
+//! Growth alone left what a view had shown decoded until the cache grew by
+//! the floor again: a notes app moving from note to note under 32 MiB of new
+//! pictures a note, or an app that shows a page of photos and then sits idle,
+//! kept the last pages' pictures for as long as nothing else loaded. So a
+//! sweep is also due when nodes let go of pictures: a node using a source is
+//! freed (discarded), its `src` is
+//! rewritten or removed, or its style stops naming a `url()`. Each of those
+//! adds the bytes the cache holds for the source to `released_bytes`
+//! ([`ImageCache::note_released`]; an estimate, as another node may still use
+//! it). A sweep runs when at least [`RELEASE_FLOOR_BYTES`] were let go of
+//! since the last one *and* those plus the idle bytes the last sweep kept are
+//! over [`UNUSED_BUDGET_BYTES`]. The sweep then marks and drops as above,
+//! and if the idle entries it keeps hold more than the budget, it drops them
+//! least recently let go of first ([`Entry::released_at`]) until they fit.
+//! So the bytes no node uses stay within the budget plus the floor whatever
+//! the growth, and each such sweep is paid for by at least the floor in
+//! released bytes: a list scrolling small avatars in and out sweeps once per
+//! [`RELEASE_FLOOR_BYTES`] of them, not every frame. Pictures small enough
+//! that a view's fit in the budget still get the grace period.
+//!
 //! **"Uses"** is every node in the slab, attached or not: a node taken out
 //! with `remove` (not `discard`) is alive and may be put back, so its picture
 //! stays. A `display: none` element is in the slab too, and keeps its
@@ -80,6 +101,16 @@ pub const SWEEP_FLOOR_ENTRIES: usize = 64;
 /// account of its bytes.
 pub const SWEEP_FLOOR_BYTES: usize = 32 << 20;
 
+/// The decoded bytes of pictures no node uses that a sweep keeps (16 MiB):
+/// past it, the idle entries let go of longest ago are dropped
+/// until the rest fit.
+pub const UNUSED_BUDGET_BYTES: usize = 16 << 20;
+
+/// The decoded bytes nodes must let go of since the last sweep before
+/// letting go brings on a sweep (4 MiB): what pays for each such sweep's walk
+/// over the node slab.
+pub const RELEASE_FLOOR_BYTES: usize = 4 << 20;
+
 /// What an [`ImageCache`] holds, what its last sweep kept, and what its
 /// sweeps did.
 #[derive(Default)]
@@ -96,6 +127,15 @@ pub(super) struct Retention {
     needed_entries: usize,
     /// The decoded bytes those held.
     needed_bytes: usize,
+    /// The decoded bytes of the idle entries the last sweep kept: pictures
+    /// no node used then.
+    idle_bytes: usize,
+    /// The decoded bytes of the sources nodes let go of since the last sweep
+    /// ([`ImageCache::note_released`]), each counted at the let-go.
+    released_bytes: usize,
+    /// Stamps each let-go ([`Entry::released_at`]), so the sweep can drop the
+    /// oldest first.
+    release_clock: u64,
     /// Sweeps run.
     sweeps: u64,
     /// Entries dropped by them.
@@ -120,14 +160,20 @@ impl Retention {
         self.kept_bytes = 0;
         self.needed_entries = 0;
         self.needed_bytes = 0;
+        self.idle_bytes = 0;
+        self.released_bytes = 0;
     }
 
     /// Whether a cache of `entries` entries has grown enough since the last
-    /// sweep for another to pay for its walk (see the module docs' bound).
+    /// sweep for another to pay for its walk (see the module docs' bound),
+    /// or nodes have let go of enough pictures that those no node uses may
+    /// be over [`UNUSED_BUDGET_BYTES`].
     fn due(&self, entries: usize) -> bool {
         entries.saturating_sub(self.kept_entries) > SWEEP_FLOOR_ENTRIES.max(2 * self.needed_entries)
             || self.held_bytes.saturating_sub(self.kept_bytes)
                 > SWEEP_FLOOR_BYTES.max(2 * self.needed_bytes)
+            || (self.released_bytes >= RELEASE_FLOOR_BYTES
+                && self.idle_bytes + self.released_bytes > UNUSED_BUDGET_BYTES)
     }
 }
 
@@ -163,9 +209,34 @@ impl ImageCache {
         self.retention.evicted
     }
 
-    /// Whether the cache has grown enough since the last sweep for another.
+    /// Whether the cache has grown enough since the last sweep for another,
+    /// or enough of its pictures were let go of.
     pub(crate) fn sweep_due(&self) -> bool {
         self.retention.due(self.entries.len())
+    }
+
+    /// A node let go of `src`: it was discarded, its `src` attribute was
+    /// rewritten or removed, or its style stopped naming the `url()`. Counts
+    /// the bytes the cache holds for the source towards the next sweep (see
+    /// the module docs) and stamps the entry, so the pictures let go of
+    /// longest ago are dropped first. A pinned entry is never dropped, so it
+    /// counts nothing.
+    pub(crate) fn note_released(&mut self, src: &str) {
+        let Some(entry) = self.entries.get_mut(src) else {
+            return;
+        };
+        if entry.pinned {
+            return;
+        }
+        self.retention.release_clock += 1;
+        entry.released_at = self.retention.release_clock;
+        self.retention.released_bytes += bytes_of(&entry.state);
+    }
+
+    /// The decoded bytes of the pictures the last sweep kept although no
+    /// node used them (at most [`UNUSED_BUDGET_BYTES`]).
+    pub fn idle_bytes(&self) -> usize {
+        self.retention.idle_bytes
     }
 
     /// Drop every entry whose source `in_use` says no node uses now or at
@@ -184,6 +255,11 @@ impl ImageCache {
     /// (it would then be put back as a fresh entry, and a failure would skip
     /// the placeholder and `onerror` it owes), so they wait for a later
     /// sweep.
+    ///
+    /// The idle entries kept are then held to [`UNUSED_BUDGET_BYTES`]: past
+    /// it, those let go of longest ago ([`Entry::released_at`], then by
+    /// source, so the order is the same on every run) are dropped until the
+    /// rest fit.
     pub(crate) fn sweep(&mut self, in_use: impl Fn(&str) -> bool) -> usize {
         let ImageCache {
             entries,
@@ -219,6 +295,33 @@ impl ImageCache {
             released.push(src.clone());
             false
         });
+        let mut idle: Vec<(u64, &String, usize)> = entries
+            .iter()
+            .filter(|(_, e)| e.idle)
+            .map(|(src, e)| (e.released_at, src, bytes_of(&e.state)))
+            .collect();
+        let mut idle_bytes: usize = idle.iter().map(|&(_, _, bytes)| bytes).sum();
+        if idle_bytes > UNUSED_BUDGET_BYTES {
+            idle.sort_unstable();
+            let mut over = Vec::new();
+            for (_, src, bytes) in idle {
+                if idle_bytes <= UNUSED_BUDGET_BYTES {
+                    break;
+                }
+                if bytes > 0 {
+                    idle_bytes -= bytes;
+                    over.push(src.clone());
+                }
+            }
+            for src in over {
+                if let Some(entry) = entries.remove(&src) {
+                    retention.note_dropped(&entry.state);
+                }
+                released.push(src);
+            }
+        }
+        retention.idle_bytes = idle_bytes;
+        retention.released_bytes = 0;
         retention.kept_entries = entries.len();
         retention.kept_bytes = retention.held_bytes;
         retention.needed_entries = needed_entries;
@@ -247,6 +350,40 @@ pub(crate) fn sources_used_by(node: &Node) -> impl Iterator<Item = &str> {
 }
 
 impl NodeTree {
+    /// Node `id`'s `src` attribute is about to become `new` (`None`: removed):
+    /// if that lets go of the source it names now, note it
+    /// ([`ImageCache::note_released`]).
+    pub(crate) fn note_src_replaced(&mut self, id: crate::node::RawNodeId, new: Option<&str>) {
+        let NodeTree {
+            nodes, image_cache, ..
+        } = self;
+        if let Some(old) = nodes.get(id).and_then(|n| n.attributes().get("src"))
+            && Some(old) != new
+        {
+            image_cache.note_released(old);
+        }
+    }
+
+    /// Node `id`'s computed style is about to become `new`: note every
+    /// `url()` its current style paints that `new` does not.
+    pub(crate) fn note_style_images_replaced(
+        &mut self,
+        id: crate::node::RawNodeId,
+        new: &crate::computed_style::ComputedStyle,
+    ) {
+        let NodeTree {
+            nodes, image_cache, ..
+        } = self;
+        let Some(node) = nodes.get(id) else {
+            return;
+        };
+        for url in node.computed_style.paint_image_urls() {
+            if !new.paint_image_urls().any(|u| u == url) {
+                image_cache.note_released(url);
+            }
+        }
+    }
+
     /// Let go of the pictures no node in the slab uses, when the cache has
     /// grown enough since the last sweep to pay for the walk (see the
     /// [module docs](self)). Called at each layout, after the cascade's image
