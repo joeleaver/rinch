@@ -6,6 +6,7 @@
 //! declared, once, by the module that uses them.
 
 pub mod child;
+pub mod gated_loader;
 pub mod locks;
 pub mod perf_expect;
 pub mod program_modules;
