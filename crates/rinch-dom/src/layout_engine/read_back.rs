@@ -359,9 +359,10 @@ impl RinchDocument {
         // never laid it out, and it reads as the zero layout a detached,
         // never-computed leaf answered, adjusted below like any other box (a
         // root's direct text spans the root's lines).
-        let taffy_layout = match self.tree.taffy.taffy_of_node(node_id) {
-            Some(_) => self.tree.taffy.node_layout(&self.tree.nodes[node_id]),
-            None if self.tree.nodes[node_id].is_text() => Some(taffy::Layout::new()),
+        let node = &self.tree.nodes[node_id];
+        let taffy_layout = match self.tree.taffy.node_layout(node) {
+            Some(layout) => Some(layout),
+            None if node.is_text() => Some(taffy::Layout::new()),
             None => None,
         };
         if let Some(taffy_layout) = taffy_layout {

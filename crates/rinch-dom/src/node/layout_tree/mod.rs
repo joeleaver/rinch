@@ -129,7 +129,9 @@ impl LayoutTree {
     /// the node keeps no id of it.
     #[inline]
     pub fn taffy_of_node(&self, node: RawNodeId) -> Option<taffy::NodeId> {
-        self.taffy_of(LayoutBoxId::node(node))
+        self.boxes
+            .get_node(node)
+            .map(|_| LayoutBoxId::node(node).view_node())
     }
 
     /// The Taffy id naming IFC root `root`'s measure leaf, if it has one

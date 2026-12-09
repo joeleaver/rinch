@@ -288,11 +288,27 @@ impl RinchDocument {
     /// corrected it — one layout late.
     pub(crate) fn resolve_layout_calcs(&mut self) -> (bool, bool) {
         let mut targets: Vec<(RawNodeId, taffy::NodeId)> = Vec::new();
+        // Every node is visited each layout, so each test is ordered by what
+        // rules most nodes out cheapest. Most text nodes have no box (one
+        // inside an inline formatting context never does), so for them the
+        // box lookup goes first; every element has one, so for an element
+        // the style test (about twenty field reads) goes first and the box
+        // is looked up only for the few that pass it.
+        let wants = |node: &crate::node::Node| {
+            node.computed_style.has_layout_calc() || Self::caption_margins_need_layout(node)
+        };
         for (id, node) in &self.tree.nodes {
-            if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id)
-                && (node.computed_style.has_layout_calc()
-                    || Self::caption_margins_need_layout(node))
-            {
+            let taffy_id = if node.is_text() {
+                self.tree
+                    .taffy
+                    .taffy_of_node(node.id)
+                    .filter(|_| wants(node))
+            } else if wants(node) {
+                self.tree.taffy.taffy_of_node(node.id)
+            } else {
+                None
+            };
+            if let Some(taffy_id) = taffy_id {
                 targets.push((id, taffy_id));
             }
         }

@@ -92,6 +92,18 @@ impl LayoutBoxes {
         }
     }
 
+    /// Node `node`'s own box: [`Self::get`] for [`LayoutBoxId::node`], with
+    /// no test of the id's kind. The readers that ask this for every node
+    /// (whether it has a box, its layout) run it thousands of times a frame,
+    /// where a field read on the node used to answer.
+    #[inline(always)]
+    pub(crate) fn get_node(&self, node: RawNodeId) -> Option<&LayoutBox> {
+        self.by_slot
+            .get(slot_of(node))?
+            .as_deref()
+            .filter(|b| b.id == LayoutBoxId::node(node))
+    }
+
     #[inline(always)]
     fn get_mut(&mut self, id: LayoutBoxId) -> Option<&mut LayoutBox> {
         match id.kind() {
