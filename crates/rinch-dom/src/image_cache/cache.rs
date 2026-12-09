@@ -36,6 +36,11 @@ pub(super) struct Entry {
     /// drawn at two sizes by turns is not decoded again at each turn
     /// (`draw_size`, #3234).
     pub(super) floor: u32,
+    /// The last regrow of the picture held failed (its loader answered an
+    /// error, or there is none): it is not decoded again for a larger draw
+    /// until the entry's picture is replaced (a reload's answer), so a
+    /// failing loader is not asked again at every paint (`draw_size`).
+    pub(super) regrow_failed: bool,
 }
 
 /// Cache of loaded images, keyed by source string (file path or URL).
@@ -142,6 +147,7 @@ impl ImageCache {
                 held.state = state;
                 held.pinned |= pin;
                 held.idle = false;
+                held.regrow_failed = false;
             }
             std::collections::hash_map::Entry::Vacant(slot) => {
                 slot.insert(Entry {
@@ -149,6 +155,7 @@ impl ImageCache {
                     pinned: pin,
                     idle: false,
                     floor: u32::MAX,
+                    regrow_failed: false,
                 });
             }
         }
@@ -387,6 +394,9 @@ impl ImageCache {
                 }
                 Err(e) => {
                     tracing::warn!("Image load failed for {}: {}", item.src, e);
+                    if regrow {
+                        self.note_regrow_failed(&item.src);
+                    }
                     // A reload of a picture that is on screen keeps it there,
                     // unless the picture was taken away: a `register_rgba`
                     // name unregistered draws nothing, not a stale picture.
