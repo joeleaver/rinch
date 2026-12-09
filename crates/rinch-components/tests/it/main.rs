@@ -32,6 +32,7 @@ mod number_input_uncontrolled_steppers;
 mod number_input_value_fn;
 mod prop_wiring_474;
 mod prop_wiring_707;
+mod select_empty_value_3132;
 mod select_keyboard_434;
 mod sortable_2093;
 mod sortable_keyboard_3062;
