@@ -55,6 +55,8 @@ mod media_loopback;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_loss;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_output_device;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_paused_in_on_track;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_reenable;
@@ -71,6 +73,8 @@ mod media_wire_loss;
 
 #[cfg(target_arch = "wasm32")]
 mod web_channels;
+#[cfg(all(target_arch = "wasm32", feature = "media-core"))]
+mod web_devices;
 #[cfg(target_arch = "wasm32")]
 mod web_in_page;
 #[cfg(target_arch = "wasm32")]

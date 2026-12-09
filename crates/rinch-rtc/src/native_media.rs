@@ -38,8 +38,14 @@ use crate::media::{
 };
 use crate::native_codec::{I420, VideoCodec, VideoEncoder};
 
+mod fake;
+mod host;
 mod mixer;
+mod output;
+mod watch;
 use mixer::*;
+pub(crate) use output::{audio_output, set_audio_output};
+pub(crate) use watch::watch_devices;
 
 /// One encoded frame for the senders.
 #[derive(Clone)]
@@ -503,6 +509,13 @@ pub(crate) fn open_microphone(
             None => rinch_av::audio::open_audio_input(config, on_data),
         }
         .map_err(av_error)?;
+        // Unplugged mid-call: the track ends, as a browser's does.
+        stream.on_device_lost(move || {
+            rinch_core::dispatch_main_callback(Box::new(move || {
+                stop_local(key);
+                media::local_ended(key);
+            }))
+        });
         let real = stream.config().clone();
         let w = AudioSourceWriter::new(AudioSourceOptions {
             sample_rate: real.sample_rate,
@@ -1468,17 +1481,14 @@ pub(crate) fn create_view(scope: &mut RenderScope, view_id: &str, t: &MediaTrack
 }
 
 pub(crate) async fn devices(kind: MediaKind) -> Vec<DeviceInfo> {
-    let list = match kind {
-        MediaKind::Video => rinch_av::camera::camera_devices(),
-        MediaKind::Audio => rinch_av::audio::audio_input_devices(),
-    };
-    list.unwrap_or_default()
-        .into_iter()
-        .map(|d| DeviceInfo {
-            id: d.id.0,
-            name: d.name,
-        })
-        .collect()
+    host::host().devices(match kind {
+        MediaKind::Video => host::DeviceClass::Video,
+        MediaKind::Audio => host::DeviceClass::AudioInput,
+    })
+}
+
+pub(crate) async fn audio_output_devices() -> Vec<DeviceInfo> {
+    host::host().devices(host::DeviceClass::AudioOutput)
 }
 
 // ======================================================== worker commands
@@ -1514,6 +1524,49 @@ pub(crate) enum MediaCmd {
 pub mod testing {
     //! Hooks for rinch-rtc's own tests (not API).
     use std::sync::{Arc, Mutex};
+
+    pub use super::fake::FakeDevices;
+
+    /// Replace the device lists and outputs with fakes, empty to begin
+    /// with, until the next call or [`reset_devices`]. No real device is
+    /// listed or opened meanwhile.
+    pub fn fake_devices() -> FakeDevices {
+        FakeDevices::install()
+    }
+
+    /// How often the device watcher lists devices (default 2000 ms).
+    pub fn device_poll_ms(ms: u64) {
+        super::watch::POLL_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether the device watcher's thread is running.
+    pub fn device_watcher_running() -> bool {
+        super::watch::running()
+    }
+
+    /// The device watcher is running and has its first look at the current
+    /// devices: a change from now on is reported.
+    pub fn device_watcher_ready() -> bool {
+        super::watch::ready()
+    }
+
+    /// The output remote audio is playing on: `None` if none is open,
+    /// `Some(None)` for the default, `Some(Some(id))` for a chosen device.
+    pub fn playing_on() -> Option<Option<String>> {
+        super::output::playing_on()
+    }
+
+    /// Put the device hooks back for the next test: fake devices with one
+    /// output (so a test that plays remote audio and captures none still
+    /// opens no real speaker), the default poll, no watcher, and remote
+    /// audio not yet opened anywhere.
+    pub fn reset_devices() {
+        super::watch::watch_devices(false);
+        device_poll_ms(2000);
+        fake_devices().add_audio_output("default");
+        super::output::retire_streams();
+        super::with_mixer(|m| m.output = super::Output::None);
+    }
 
     /// Collect the mixed remote audio (48 kHz stereo) instead of opening an
     /// output device. Call before any remote audio arrives.

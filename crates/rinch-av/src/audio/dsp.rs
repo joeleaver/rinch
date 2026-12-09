@@ -261,6 +261,8 @@ mod native {
             config.sample_rate,
             config.channels,
             config.buffer_size,
+            // A DSP output does not report its device going away.
+            Arc::default(),
             {
                 let status = status.clone();
                 move |n| {

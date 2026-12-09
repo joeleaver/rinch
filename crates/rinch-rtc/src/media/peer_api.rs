@@ -1,4 +1,4 @@
-//! The media methods on `Peer`, and the device lists.
+//! The media methods on `Peer`.
 
 use super::*;
 
@@ -67,14 +67,4 @@ impl Peer {
         );
         self
     }
-}
-
-/// Cameras, for a picker (`enumerateDevices` on the web; rinch-av on desktop).
-pub fn video_inputs() -> impl Future<Output = Vec<DeviceInfo>> {
-    backend::devices(MediaKind::Video)
-}
-
-/// Microphones, for a picker.
-pub fn audio_inputs() -> impl Future<Output = Vec<DeviceInfo>> {
-    backend::devices(MediaKind::Audio)
 }

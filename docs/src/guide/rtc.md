@@ -350,6 +350,52 @@ rinch-rtc = { workspace = true, features = ["media"] }
   nothing corrupt is shown meanwhile.
   Pictures under 16 pixels a side are scaled up.
 
+### Devices: pickers, the speaker and hot-plug
+
+`media::audio_inputs()`, `media::video_inputs()` and `media::audio_outputs()`
+list microphones, cameras and speakers for a picker (`DeviceInfo { id, name }`).
+Listing opens nothing.
+
+Remote audio plays on one output for the whole app. Choose it with
+`media::set_audio_output(Some(id))`, or go back to the system default with
+`None`:
+
+```rust
+use rinch_rtc::media;
+
+let outputs = media::audio_outputs().await;
+media::set_audio_output(Some(&outputs[1].id)).await?;
+media::on_audio_output_lost(|id| {
+    // `id` was unplugged: remote audio already plays on the default.
+});
+media::on_devices_changed(|| {
+    // Something was plugged in or out: list the devices again.
+});
+```
+
+- The choice applies to every remote track, and to tracks that arrive later.
+  Changing it during a call drops no track: on desktop the new output opens
+  before the old one closes, and the tracks' buffers carry on into it. On the
+  web each remote `<audio>` gets `setSinkId`.
+- The change happens when the returned future is awaited. An id that is not
+  an output now fails with `MediaError::DeviceNotFound`, and the choice stays
+  as it was. A browser without `setSinkId` (Firefox before
+  116, older Safari) fails with `MediaError::NotSupported`.
+- If the chosen output goes away, whether it was playing or only chosen,
+  playback falls back to the default, `media::audio_output()` becomes `None`,
+  and then `on_audio_output_lost` gets the lost id. Choosing another output
+  from the handler moves playback there.
+- `on_devices_changed` covers microphones, cameras and outputs. The web uses
+  the browser's `devicechange`. Desktop has no notification that works on every
+  system, so rinch lists the devices every 2 seconds, on a thread of its own,
+  while a listener is registered or an output is chosen.
+- A microphone unplugged during a call ends its `LocalTrack`: `on_ended`
+  fires, as it does in a browser.
+- Both callbacks live until the component that registered them unmounts.
+- On the web Firefox lists no `audiooutput` devices until the page has had
+  microphone permission, and some versions never list them.
+- `examples/video-call`'s speaker picker (`src/speaker.rs`) uses all of it.
+
 ### H.264 and its patents: `media` or `media-cisco-openh264`
 
 H.264 is patented. How a desktop build gets its encoder decides who

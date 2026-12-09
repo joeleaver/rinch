@@ -57,6 +57,7 @@ pub struct AudioOutputStream {
     #[cfg(target_arch = "wasm32")]
     _wasm_state: Option<WasmAudioOutputState>,
     config: AudioOutputConfig,
+    lost: std::sync::Arc<crate::audio::DeviceLost>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -80,6 +81,22 @@ impl AudioOutputStream {
     /// `fill` must write interleaved samples in this layout.
     pub fn config(&self) -> &AudioOutputConfig {
         &self.config
+    }
+
+    /// Whether the device went away under the stream (unplugged, or
+    /// removed by the audio server). A lost stream plays nothing more: drop
+    /// it and open another. Desktop only; always `false` on the web, where
+    /// the browser moves playback to another device by itself.
+    pub fn device_lost(&self) -> bool {
+        self.lost.is_lost()
+    }
+
+    /// Run `cb` once when the device goes away ([`device_lost`](Self::device_lost)),
+    /// or now if it has gone already. It runs on the audio backend's
+    /// thread: hand the work on to your own thread from there. One callback
+    /// per stream; a second replaces the first.
+    pub fn on_device_lost(&self, cb: impl FnMut() + Send + 'static) {
+        self.lost.on_lost(Box::new(cb));
     }
 }
 
@@ -164,11 +181,13 @@ pub fn open_audio_output(
     #[cfg(all(not(target_arch = "wasm32"), feature = "audio"))]
     {
         let device = crate::native::cpal_audio::default_output_device()?;
+        let lost = std::sync::Arc::<crate::audio::DeviceLost>::default();
         let (stream, n) = crate::native::cpal_audio::open_output_stream(
             &device,
             config.sample_rate,
             config.channels,
             config.buffer_size,
+            lost.clone(),
             move |_| fill,
         )?;
         // What the device really runs (the nearest it supports).
@@ -179,6 +198,7 @@ pub fn open_audio_output(
                 channels: n.channels,
                 ..config
             },
+            lost,
         })
     }
 
@@ -206,11 +226,13 @@ pub fn open_audio_output_on(
     #[cfg(all(not(target_arch = "wasm32"), feature = "audio"))]
     {
         let dev = crate::native::cpal_audio::get_output_device(device)?;
+        let lost = std::sync::Arc::<crate::audio::DeviceLost>::default();
         let (stream, n) = crate::native::cpal_audio::open_output_stream(
             &dev,
             config.sample_rate,
             config.channels,
             config.buffer_size,
+            lost.clone(),
             move |_| fill,
         )?;
         // What the device really runs (the nearest it supports).
@@ -221,6 +243,7 @@ pub fn open_audio_output_on(
                 channels: n.channels,
                 ..config
             },
+            lost,
         })
     }
 
@@ -319,5 +342,6 @@ fn open_audio_output_wasm(
     Ok(AudioOutputStream {
         _wasm_state: Some(state),
         config,
+        lost: Default::default(),
     })
 }
