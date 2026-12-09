@@ -64,7 +64,8 @@
 //! more than the budget, it drops them least recently let go of first
 //! ([`Entry::released_at`]) until they fit. So the bytes no node uses stay
 //! within the budget plus the floor whatever the growth, and each such sweep
-//! is paid for by at least the floor in released bytes: a list scrolling
+//! follows at least the floor in bytes let go of (counted, not all freed: see
+//! below): a list scrolling
 //! small avatars in and out sweeps once per [`RELEASE_FLOOR_BYTES`] of them,
 //! not every frame. Pictures small enough that a view's fit in the budget
 //! still get the grace period.
@@ -76,8 +77,10 @@
 //! go of turned out unused, the floor doubles (up to
 //! [`RELEASE_FLOOR_MAX_BYTES`]), and a sweep where they mostly were puts it
 //! back. Sources that are let go of and still used, frame after frame, cost
-//! a few sweeps and then none; the bound on unused bytes widens to the budget
-//! plus the raised floor meanwhile.
+//! at most four sweeps that free nothing (4 → 64 MiB) and then none. The
+//! floor stays raised until a sweep, after at least the raised floor was let
+//! go of, finds those let-gos mostly unused; until then the bound on unused
+//! bytes is the budget plus the raised floor, at most 80 MiB.
 //!
 //! **"Uses"** is every node in the slab, attached or not: a node taken out
 //! with `remove` (not `discard`) is alive and may be put back, so its picture
