@@ -12,7 +12,7 @@
 //! shapes with (`form_control::field_text_layout`).
 
 use super::textarea_field_sizing_3203_tests::{PARAGRAPH, el, height, holder, new_doc, textarea};
-use rinch_core::dom::{DomScroll, NodeId};
+use rinch_core::dom::{DomContent, DomScroll, NodeId};
 use rinch_dom::RinchDocument;
 
 /// The line height `TEXT` declares, and the padding and border `BOX` adds
@@ -87,17 +87,25 @@ fn block_textareas_paint_the_lines_they_were_measured_with() {
 /// The same for an inline-block textarea (the default display), whose box
 /// is laid out through its line's atomic-inline measure: the unrounded
 /// width it is painted at is the one it was finally laid out at.
+///
+/// Taffy lays an atomic inline out at its own origin and the inline
+/// formatting context places it, so its rounded width is its border-box
+/// width rounded to the nearest pixel whatever margin, padding or inline
+/// content precedes it: a fractional offset cannot move the rounding, and
+/// a quarter-pixel sweep never put a break inside it (this paragraph breaks
+/// between 321.4375px and 321.453125px of column, which rounds down to 321).
+/// So the widths are swept in 1/32 px: before the fix, 321.46875px was
+/// measured at 4 lines and painted 5.
 #[test]
 fn inline_block_textareas_paint_the_lines_they_were_measured_with() {
     let mut doc = new_doc();
     let h = holder(&mut doc);
     let mut tas = Vec::new();
-    for margin in MARGINS {
-        for width in widths() {
-            let line = el(&mut doc, h, "div", &format!("padding-left: {margin}px"));
-            let style = format!("width: {width}px");
-            tas.push((margin, width, textarea(&mut doc, line, PARAGRAPH, &style)));
-        }
+    for i in 0..=40 * 32 {
+        let width = 300.0 + i as f32 / 32.0;
+        let line = el(&mut doc, h, "div", "");
+        let style = format!("width: {width}px");
+        tas.push((0.0, width, textarea(&mut doc, line, PARAGRAPH, &style)));
     }
     doc.resolve_layout(800.0, 600.0);
     let bad = disagreements(&mut doc, &tas);
@@ -133,4 +141,72 @@ fn the_rounded_column_breaks_no_line_the_measure_did_not() {
         assert_eq!(height(&doc, ta), lines as f32 * LINE + PAD_Y, "{case}");
         assert_eq!(doc.scroll_height(ta), doc.client_height(ta), "{case}");
     }
+}
+
+/// A fixed-height block textarea filling a `width`px column: its rounded box
+/// is the same at every width this test gives it, its lines are not. It
+/// hides its overflow, so no scrollbar narrows the column.
+fn fixed_textarea_in(doc: &mut RinchDocument, width: f32) -> (NodeId, NodeId) {
+    let h = holder(doc);
+    let column = el(doc, h, "div", &format!("width: {width}px"));
+    let style = "display: block; box-sizing: border-box; width: 100%; field-sizing: fixed; \
+                 height: 74px; overflow: hidden";
+    (column, textarea(doc, column, PARAGRAPH, style))
+}
+
+/// The painted lines and scroll height of a fresh document's textarea in a
+/// `width`px column.
+fn fresh(width: f32) -> (usize, f64) {
+    let mut doc = new_doc();
+    let (_, ta) = fixed_textarea_in(&mut doc, width);
+    doc.resolve_layout(800.0, 600.0);
+    (
+        measured_and_painted_lines(&mut doc, ta).1,
+        doc.scroll_height(ta),
+    )
+}
+
+/// A later layout that moves only a textarea's unrounded width: its column
+/// goes from 337.25px to 337.46875px, so its content box from 321.25px
+/// (5 lines) to 321.46875px (4 lines; the break is at about 321.45px) while
+/// its rounded box stays 337px wide and 74px tall. Nothing in layout's
+/// rounded results moved, so only `clamp_scroll_offsets` noticing the new
+/// width repaints it, and the text it paints and scrolls through must be a
+/// fresh document's at the new width, not the old one's. Before the fix it
+/// painted 5 lines at both widths; with the width recorded only once it
+/// keeps the old width's 5; with the repaint dropped the textarea is not in
+/// the frame's dirty nodes.
+#[test]
+fn a_layout_that_moves_only_the_unrounded_width_repaints_the_new_lines() {
+    let (before, after) = (337.25, 337.46875);
+    let (old_lines, old_scroll) = fresh(before);
+    let (new_lines, new_scroll) = fresh(after);
+    assert_eq!(
+        (old_lines, new_lines),
+        (5, 4),
+        "the widths straddle a break"
+    );
+
+    let mut doc = new_doc();
+    let (column, ta) = fixed_textarea_in(&mut doc, before);
+    doc.resolve_layout(800.0, 600.0);
+    assert_eq!(measured_and_painted_lines(&mut doc, ta).1, old_lines);
+    assert_eq!(doc.scroll_height(ta), old_scroll);
+    let rounded = doc.tree.get(ta.0).unwrap().layout;
+    doc.tree.consume_paint_dirty();
+
+    doc.set_attribute(column, "style", &format!("width: {after}px"));
+    doc.resolve_layout(800.0, 600.0);
+    let moved = doc.tree.get(ta.0).unwrap().layout;
+    assert_eq!(
+        (moved.x, moved.y, moved.width, moved.height),
+        (rounded.x, rounded.y, rounded.width, rounded.height),
+        "the rounded box did not move"
+    );
+    assert!(
+        doc.tree.damage.paint_dirty_nodes.contains(&ta.0),
+        "the textarea is repainted"
+    );
+    assert_eq!(measured_and_painted_lines(&mut doc, ta).1, new_lines);
+    assert_eq!(doc.scroll_height(ta), new_scroll);
 }
