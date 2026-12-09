@@ -135,15 +135,18 @@ fn scrollport_in_window(d: &RinchDocument, scroller: u64) -> Rect {
 
 /// `scroller`'s padding box in its own border-box space: `(left, top, width,
 /// height)`.
-/// That is the DOM's `clientLeft`, `clientTop`, `clientWidth` and
-/// `clientHeight` (#3212).
 fn scrollport(d: &RinchDocument, scroller: u64) -> (f64, f64, f64, f64) {
+    let cs = &d.tree.nodes[scroller].computed_style;
     let id = NodeId(scroller);
     (
-        d.client_left(id),
-        d.client_top(id),
-        d.client_width(id),
-        d.client_height(id),
+        f64::from(cs.border_left_width.to_px()),
+        f64::from(cs.border_top_width.to_px()),
+        d.client_width(id)
+            + f64::from(cs.padding_left.to_px())
+            + f64::from(cs.padding_right.to_px()),
+        d.client_height(id)
+            + f64::from(cs.padding_top.to_px())
+            + f64::from(cs.padding_bottom.to_px()),
     )
 }
 

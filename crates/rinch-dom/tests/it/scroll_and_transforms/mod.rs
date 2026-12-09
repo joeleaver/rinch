@@ -5,7 +5,6 @@
 //! test program of its own until 2026-12-01, and this area a program of its own
 //! until 2026-12-03.
 
-mod client_box_3212_tests;
 mod contents_scroll_extent_tests;
 mod deep_overflow_kept_2054_tests;
 mod deep_overflow_kept_records_2054_tests;

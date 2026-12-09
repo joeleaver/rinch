@@ -16,11 +16,6 @@ const FRAME: Duration = Duration::from_millis(10);
 /// A focusable 200x300 scroller `#s` holding 3000 px, inside a 5000 px page,
 /// with a text field `#field` above it.
 fn mount() -> TestApp {
-    mount_styled("width: 200px; height: 300px; overflow-y: auto")
-}
-
-/// [`mount`], with `#s` styled `style`.
-fn mount_styled(style: &'static str) -> TestApp {
     let mut t = TestApp::mount(move |scope: &mut RenderScope| {
         let root = scope.create_element("div");
         let field = scope.create_element("input");
@@ -29,7 +24,7 @@ fn mount_styled(style: &'static str) -> TestApp {
         let s = scope.create_element("div");
         s.set_attribute("id", "s");
         s.set_attribute("tabindex", "0");
-        s.set_attribute("style", style);
+        s.set_attribute("style", "width: 200px; height: 300px; overflow-y: auto");
         let inner = scope.create_element("div");
         inner.set_attribute("style", "height: 3000px");
         s.append_child(&inner);
@@ -130,23 +125,6 @@ fn a_page_is_seven_eighths_of_the_scrollport() {
             top(&t)
         );
     }
-}
-
-/// The scrollport is the padding box, `client_height` (#3212): a 300 px
-/// border box less borders of 4 and 6 is 290, and a page is 0.875 of it,
-/// 253.75 px. Its padding (20 and 12) is inside the scrollport and counts.
-#[test]
-fn a_page_of_a_padded_and_bordered_scroller_is_of_its_padding_box() {
-    let mut t = mount_styled(
-        "box-sizing: border-box; width: 200px; height: 300px; overflow-y: auto; \
-         padding: 20px 0 12px; border-style: solid; border-width: 4px 0 6px",
-    );
-    assert_eq!(t.handle("#s").client_height(), 290.0);
-    t.focus("#s");
-    t.press_key("PageDown");
-    frames(&mut t, 40);
-    let want = START + 290.0 * 0.875;
-    assert!((top(&t) - want).abs() < 1.0, "{} not {want}", top(&t));
 }
 
 /// End goes to the end and Home to the start, in 150 ms however far.

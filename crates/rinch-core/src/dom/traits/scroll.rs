@@ -54,51 +54,27 @@ pub trait DomScroll {
         }
     }
 
-    /// `element.scrollHeight`: the height of the element's scrollable
-    /// overflow, measured from the top of its padding box, and never less
-    /// than [`Self::client_height`]. `scroll_height - client_height` is the
-    /// vertical scroll range on every backend. The end padding is part of a
-    /// scroll container's overflow (`overflow` `hidden`, `scroll` or `auto`)
-    /// only; a box that does not scroll counts its start padding alone, as
-    /// css-overflow-3 and the browsers do.
-    ///
-    /// All six `client_*` / `scroll_*` getters answer 0 for a node with no
-    /// CSS box (`display: none` or under it, `display: contents`, a
-    /// non-atomic inline box, a detached node), as CSSOM View says.
+    /// Get the total scrollable content height of an element.
+    /// Equivalent to `element.scrollHeight` in the web DOM.
     fn scroll_height(&self, _node: NodeId) -> f64 {
         0.0
     }
 
-    /// `element.scrollWidth`: the width counterpart of
-    /// [`Self::scroll_height`].
+    /// Get the total scrollable content width of an element.
+    /// Equivalent to `element.scrollWidth` in the web DOM.
     fn scroll_width(&self, _node: NodeId) -> f64 {
         0.0
     }
 
-    /// `element.clientHeight`: the height of the element's **padding box**
-    /// (its border box less its top and bottom borders) less a horizontal
-    /// scrollbar that takes room. Desktop scrollbars are overlays and take
-    /// none; a browser's classic scrollbar does (#3212).
+    /// Get the visible content area height (layout height minus padding and border).
+    /// Equivalent to `element.clientHeight` in the web DOM.
     fn client_height(&self, _node: NodeId) -> f64 {
         0.0
     }
 
-    /// `element.clientWidth`: the width of the element's padding box less a
-    /// vertical scrollbar that takes room; see [`Self::client_height`].
+    /// Get the visible content area width (layout width minus padding and border).
+    /// Equivalent to `element.clientWidth` in the web DOM.
     fn client_width(&self, _node: NodeId) -> f64 {
-        0.0
-    }
-
-    /// `element.clientTop`: how far the padding box's top edge is below the
-    /// border box's, which is the top border's width.
-    fn client_top(&self, _node: NodeId) -> f64 {
-        0.0
-    }
-
-    /// `element.clientLeft`: how far the padding box's left edge is from the
-    /// border box's, which is the left border's width, plus a scrollbar a
-    /// browser draws on the left (some engines do in `direction: rtl`).
-    fn client_left(&self, _node: NodeId) -> f64 {
         0.0
     }
 

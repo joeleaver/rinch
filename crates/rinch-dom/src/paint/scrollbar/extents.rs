@@ -3,7 +3,7 @@
 //! the exact in-flow measure ([`ExactFlow`]).
 
 use super::deep_walk::{deep_overflow, descend_into};
-use super::measure::{PaddingAdded, measure_content};
+use super::measure::measure_content;
 use super::visible_extents;
 use crate::NodeTree;
 use crate::node::RawNodeId;
@@ -93,74 +93,34 @@ pub fn content_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
     content_extents_with(tree, node_id, true)
 }
 
-/// The scrollable overflow behind `element.scrollWidth` / `scrollHeight` on
-/// rinch-dom, in [`content_extents`]' frame (from the content box's
-/// inline-start and top edges), measured for the padding
-/// `DomScroll::scroll_width` / `scroll_height` add to answer it in the
-/// browser's padding-box frame (#3212): both paddings for a scroll
-/// container, the inline-start and top ones alone for any other box. The
-/// getters then raise it to the client size.
+/// `element.scrollWidth` / `scrollHeight` on rinch-dom
+/// (`DomScroll::scroll_width` / `scroll_height`), in [`content_extents`]'
+/// frame (from the content box's inline-start and top edges).
 ///
-/// css-overflow-3 §2.2, as Chrome 156 measures it
-/// (`tests/it/scroll_and_transforms/client_box_3212_tests.rs`): the
-/// scrollable overflow is the union of a scroll container's in-flow content
-/// **extended by its end padding**, and every box's border box where it is
-/// drawn — an absolute box, an offset or transformed one, a descendant
-/// overflowing its parent — which nothing extends. So:
-///
-/// * A box that scrolls (`auto` or `scroll`) answers [`content_extents`], the
-///   range its bar and the wheel use, so the three cannot disagree; that
-///   measure takes the end padding off every drawn box, descendants' too
-///   (#2054).
-/// * An `overflow: hidden` box is a scroll container too, which nothing
-///   scrolls with a bar: the same measure, its descendants' overflow walked
-///   here and taken the same way (`deep_reach`).
-/// * Any other box has no end padding to take off: the measure counts its
-///   drawn boxes as they are (`PaddingAdded::StartOnly`), and its
-///   descendants' overflow too (#2223). A box holding a 600px absolute child
-///   at `left: 0` answers 600, not 600 less the end padding.
-///
-/// css-overflow-3 §2.2: a box's scrollable overflow holds its descendants'
-/// unless a box between clips — a `260px` box holding a `260px` child
-/// holding a `460px` grandchild has a `scrollWidth` of 460 in Chrome 157,
-/// where [`content_extents`], which stops at the first box, answers 260.
+/// A scroll container answers [`content_extents`], the range its bar and the
+/// wheel use, so the three cannot disagree. A box that does not scroll has
+/// no range to agree with, and answers its scrollable overflow as Chrome
+/// measures it there: [`content_extents`] joined with every descendant box
+/// that overflows its own parent (#2223). css-overflow-3 §2.2: a box's
+/// scrollable overflow holds its descendants' unless a box between clips —
+/// a `260px` box holding a `260px` child holding a `460px` grandchild has a
+/// `scrollWidth` of 460 in Chrome 157, where [`content_extents`], which stops
+/// at the first box, answers 260. A scroll container's range counts them
+/// too since #2054, kept between layouts (`DeepOverflow`).
 ///
 /// **Cost:** the whole subtree, walked on every call (nothing is cached), for
 /// a box that does not scroll; a scroll container pays [`content_extents`].
 pub fn scroll_extents(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
+    let (w, h) = content_extents(tree, node_id);
     let Some(node) = tree.get(node_id) else {
-        return content_extents(tree, node_id);
-    };
-    if node.scrolls_x() || node.scrolls_y() {
-        return content_extents(tree, node_id);
-    }
-    let padding = if crate::out_of_flow::is_scroll_container(node) {
-        PaddingAdded::Both
-    } else {
-        PaddingAdded::StartOnly
-    };
-    let measured = measure_content(tree, node_id, true, None, padding);
-    let (w, h) = measured.content(measured.flow);
-    let Some(reach) = deep_reach(tree, node_id, padding) else {
         return (w, h);
     };
+    if node.scrolls_x() || node.scrolls_y() {
+        return (w, h);
+    }
     let cs = &node.computed_style;
     let content_left = (cs.padding_left.to_px() + cs.border_left_width.to_px()) as f64;
     let content_top = (cs.padding_top.to_px() + cs.border_top_width.to_px()) as f64;
-    let deep_w = if cs.direction_rtl {
-        content_left + visible_extents(tree, node_id).0 - reach.left
-    } else {
-        reach.right - content_left
-    };
-    (w.max(deep_w), h.max(reach.bottom - content_top))
-}
-
-/// How far the boxes below `node_id`'s children reach, in its border-box
-/// frame — each one's border box where it is drawn, as [`descend_into`]
-/// measures it — less the end padding where `padding` adds it, as
-/// `ContainerFrame::grow_drawn` takes it off a drawn
-/// child. `None` when nothing below the children overflows.
-fn deep_reach(tree: &NodeTree, node_id: RawNodeId, padding: PaddingAdded) -> Option<Reach> {
     let mut reach = Reach::NONE;
     for &child_id in crate::RinchDocument::box_tree_children(&tree.nodes, node_id).iter() {
         // A direct child is [`content_extents`]' own: only what is below it.
@@ -173,17 +133,14 @@ fn deep_reach(tree: &NodeTree, node_id: RawNodeId, padding: PaddingAdded) -> Opt
         }
     }
     if reach == Reach::NONE {
-        return None;
+        return (w, h);
     }
-    if padding == PaddingAdded::Both {
-        let cs = &tree.get(node_id)?.computed_style;
-        reach = Reach {
-            left: reach.left + cs.padding_left.to_px() as f64,
-            right: reach.right - cs.padding_right.to_px() as f64,
-            bottom: reach.bottom - cs.padding_bottom.to_px() as f64,
-        };
-    }
-    Some(reach)
+    let deep_w = if node.computed_style.direction_rtl {
+        content_left + visible_extents(tree, node_id).0 - reach.left
+    } else {
+        reach.right - content_left
+    };
+    (w.max(deep_w), h.max(reach.bottom - content_top))
 }
 
 /// [`content_extents`] without the absolute boxes listed for `node_id` from
@@ -200,7 +157,7 @@ pub(super) fn content_extents_with(
     node_id: RawNodeId,
     listed: bool,
 ) -> (f64, f64) {
-    let mut rounded = measure_content(tree, node_id, listed, None, PaddingAdded::Both);
+    let mut rounded = measure_content(tree, node_id, listed, None);
     // The descendants' overflow below the children (#2054), of a scroll
     // container: like the listed absolutes, it only adds to the range, so
     // layout's clamp asks the in-flow range first and this only past it.
@@ -234,7 +191,7 @@ pub(super) fn content_extents_with(
 /// without the unrounded measure's walk. For a caller that only needs to know
 /// an offset is well inside the range — layout's clamp, on every layout.
 pub(crate) fn content_extents_in_flow_rounded(tree: &NodeTree, node_id: RawNodeId) -> (f64, f64) {
-    let rounded = measure_content(tree, node_id, false, None, PaddingAdded::Both);
+    let rounded = measure_content(tree, node_id, false, None);
     rounded.content(rounded.flow)
 }
 
@@ -298,7 +255,7 @@ pub(super) fn scroller_extents(
     let client_w = (u.size.width as f64 - border_h).max(pad_h);
     let client_h = (u.size.height as f64 - border_v).max(pad_v);
     let flow = tree.out_of_flow.exact_flow.get(tree, node_id, || {
-        measure_content(tree, node_id, false, Some(taffy_id), PaddingAdded::Both).flow
+        measure_content(tree, node_id, false, Some(taffy_id)).flow
     });
     let (content_w, content_h) = rounded.content(flow);
     // To layout units first, as Chrome holds them, so float noise in a sum

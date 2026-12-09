@@ -10,33 +10,14 @@ use crate::node::DisplayMode;
 use crate::node::RawNodeId;
 use peniko::kurbo;
 
-/// Which padding the caller adds to a [`measure_content`] measure to take it
-/// from the content-box frame to the padding-box frame of the scrollable
-/// overflow, and so how a box measured where it is drawn enters it
-/// (css-overflow-3 §2.2: the end padding extends the in-flow content of a
-/// scroll container, and nothing else).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PaddingAdded {
-    /// Both paddings — a scroll container's measure, the one its bars, the
-    /// wheel and layout's clamp read: a drawn box is measured less the end
-    /// padding, which the caller adds back.
-    Both,
-    /// The inline-start and top padding alone — `scrollWidth` /
-    /// `scrollHeight` of a box that is no scroll container (#3212): a drawn
-    /// box is measured as it is.
-    StartOnly,
-}
-
 /// [`content_extents_with`](super::extents::content_extents_with)'s walk. With `unrounded` (the container's Taffy
 /// node), every box Taffy laid out directly in the container is read at its
 /// unrounded rect ([`child_rect`]); every other box at its rounded one.
-/// `padding` says which padding the caller adds to the measure.
 pub(super) fn measure_content(
     tree: &NodeTree,
     node_id: RawNodeId,
     listed: bool,
     unrounded: Option<taffy::NodeId>,
-    padding: PaddingAdded,
 ) -> Measured {
     let Some(node) = tree.get(node_id) else {
         return Measured {
@@ -80,18 +61,12 @@ pub(super) fn measure_content(
     if let Some(text_h) = crate::form_control::textarea_scroll_extent(node) {
         reach.bottom = reach.bottom.max(content_top + text_h as f64);
     }
-    // What a drawn box gives back: the end padding the caller adds, if it
-    // adds it.
-    let given_back = |p: f32| match padding {
-        PaddingAdded::Both => p as f64,
-        PaddingAdded::StartOnly => 0.0,
-    };
     let frame = ContainerFrame {
         end_padding: (
-            given_back(cs.padding_right.to_px()),
-            given_back(cs.padding_bottom.to_px()),
+            cs.padding_right.to_px() as f64,
+            cs.padding_bottom.to_px() as f64,
         ),
-        padding_left: given_back(cs.padding_left.to_px()),
+        padding_left: cs.padding_left.to_px() as f64,
         rtl,
         content_box: visible_extents(tree, node_id),
         inline_measured,
@@ -347,12 +322,10 @@ pub(super) fn border_box_in(
 pub(super) struct ContainerFrame {
     /// Its `(padding-right, padding-bottom)`: what Chrome extends the in-flow
     /// area by and nothing else, so a box measured where it is drawn gives it
-    /// back. 0 in a measure the end padding is not added to
-    /// ([`PaddingAdded::StartOnly`]).
+    /// back.
     end_padding: (f64, f64),
     /// Its `padding-left`: an rtl container's inline-end padding, which
-    /// plays `end_padding.0`'s part for its leftward reach (#2546). 0 where
-    /// `end_padding` is.
+    /// plays `end_padding.0`'s part for its leftward reach (#2546).
     padding_left: f64,
     /// Whether its inline axis runs right to left ([`Measured::rtl`]).
     rtl: bool,
