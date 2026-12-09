@@ -1,12 +1,18 @@
-//! Review of PR #2271: shapes measured in Chrome 156 by the reviewer. A
-//! submodule of `list_marker_outside_1356_tests.rs`, in its own file for
-//! size; it uses that module's fixtures through `super::*`.
+//! Review of PR #2271: shapes measured in Chrome 156 by the reviewer (same
+//! font and size; the item `#t` red, its content `.k` black, a 400px host).
+//! The content ink is looked for inside `#t`'s box only. Split out of
+//! `list_marker_outside_1356_tests.rs`, whose font and ink type it shares.
 
-use super::*;
+use super::list_marker_outside_1356_tests::{FACE, Ink};
+use peniko::Brush;
 use peniko::Fill;
 use peniko::kurbo::{Affine, Rect};
 use rinch_core::dom::NodeId;
+use rinch_core::dom::{DomContent, DomScroll, DomTree};
+use rinch_dom::RinchDocument;
 use rinch_dom::paint::painter::{PaintShape, Painter};
+use rinch_dom::paint::skia_painter::TinySkiaPainter;
+use rinch_dom::testing::{get_node_summary, query_selector};
 
 const VP: (f32, f32) = (800.0, 600.0);
 

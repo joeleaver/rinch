@@ -23,14 +23,14 @@
 //!   side bearing puts its ink about 0.12em right of Chrome's.
 
 use peniko::Brush;
-use rinch_core::dom::{DomContent, DomScroll, DomTree};
+use rinch_core::dom::{DomContent, DomTree};
 use rinch_dom::RinchDocument;
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
 use rinch_dom::testing::{get_node_summary, query_selector};
 
-const FACE: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+pub(super) const FACE: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
 
-type Ink = Option<[i32; 4]>;
+pub(super) type Ink = Option<[i32; 4]>;
 
 /// `(name, markup, Chrome's <li> box [x, y, w, h], Chrome's marker ink,
 /// Chrome's content ink)`, inks as `[x0, y0, x1, y1]`.
@@ -565,12 +565,6 @@ fn an_empty_item_that_loses_its_outside_marker_loses_its_line() {
     doc.resolve_layout(802.0, 600.0);
     assert_eq!(li_box(&doc), [40, 0, 360, 20]);
 }
-
-/// Review of PR #2271: shapes measured in Chrome 156 by the reviewer (same
-/// font and size; the item `#t` red, its content `.k` black, a 400px host).
-/// The content ink is looked for inside `#t`'s box only.
-#[path = "list_marker_review_2271_tests.rs"]
-mod review_2271;
 
 /// Round 2 of the review of #2271: a universal rule's background, outline,
 /// shadows and filter do not reach the marker (Chrome 156: its ink is the
