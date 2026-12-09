@@ -1,9 +1,14 @@
 //! `position: relative` inline elements, painted in their own entry of the
 //! stacking sequence rather than with their IFC root's content (#2819).
 
+// What `layered_span_extent` measures with: only the offscreen raster
+// (`filter-raster`) asks for it.
+#[cfg(feature = "filter-raster")]
 use peniko::kurbo::Rect;
 
+#[cfg(feature = "filter-raster")]
 use super::backgrounds::FragmentLines;
+#[cfg(feature = "filter-raster")]
 use super::ink_reach::{inline_ink_past_lines, line_reach, lines_of_span};
 use crate::node::{Node, NodeTree, RawNodeId};
 
@@ -45,6 +50,7 @@ pub fn paints_in_own_entry(node: &Node) -> bool {
 ///
 /// What a filter on the span is drawn through: its offscreen raster covers
 /// this, grown by the filter's reach.
+#[cfg(feature = "filter-raster")]
 pub(crate) fn layered_span_extent<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
     inline_layout: &crate::node::InlineLayout,

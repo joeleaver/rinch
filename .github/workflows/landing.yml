@@ -238,10 +238,13 @@ jobs:
               # turns `media` on: H.264 alone, and a browser-shaped VP8-first
               # offer answered in H.264.
               cargo test -p rinch-rtc --features media,media-vp8
-              # rinch-dom without the software painter (the `embed` build): its
-              # background pattern path (#468, #1158) is cfg'd on that, and
-              # `--workspace` unifies `software-renderer` on.
-              cargo test -p rinch-dom --no-default-features --test it -- background_tiling_embed_tests::
+              # rinch-dom without the software painter or the glyph atlas: its
+              # background pattern path (#468, #1158) is cfg'd on that
+              # (`background_tiling_embed_tests`), and so is the answer of
+              # `inkless_chars_3148_tests` without the software painter (#3189);
+              # `--workspace` unifies `software-renderer` on. All of `it` runs,
+              # about 15 s past the build it needs either way.
+              cargo test -p rinch-dom --no-default-features --test it
     steps:
       - uses: actions/checkout@v4
 

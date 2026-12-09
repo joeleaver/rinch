@@ -53,14 +53,20 @@ use peniko::kurbo::{Affine, Rect};
 use crate::computed_style::FilterOp;
 use crate::node::{NodeTree, RawNodeId};
 
+#[cfg(feature = "filter-raster")]
 use super::painter::{Painter, RasterImage};
+#[cfg(feature = "filter-raster")]
 use super::raster_cache::Kind;
 
 mod kernels;
 mod shifted;
 
+use kernels::blur_reach;
+#[cfg(feature = "filter-raster")]
+use kernels::shadow_layer;
+#[cfg(feature = "filter-raster")]
 pub(super) use kernels::{Edge, apply};
-use kernels::{blur_reach, shadow_layer};
+#[cfg(feature = "filter-raster")]
 pub(super) use shifted::Shifted;
 
 thread_local! {

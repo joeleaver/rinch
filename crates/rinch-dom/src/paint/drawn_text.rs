@@ -94,6 +94,7 @@ pub(super) fn ensure_drawn_somewhere(tree: &NodeTree, node_id: RawNodeId) {
 /// A kept raster is drawn again: every root read into it is shown again,
 /// where it was drawn then (the cache's key holds the geometry it was drawn
 /// under). Recorded into the rasters being painted around this one, too.
+#[cfg(feature = "filter-raster")]
 pub(super) fn drawn_again(tree: &NodeTree, texts: &[DrawnText]) {
     for &(root, drawn) in texts {
         record(root, drawn);
@@ -153,11 +154,13 @@ impl Drop for FrameCut {
 
 /// The IFC roots read while it is alive, for a raster that will be kept:
 /// [`Recording::finish`] answers them, each once, with its draws combined.
+#[cfg(feature = "filter-raster")]
 pub(super) struct Recording {
     depth: usize,
     finished: bool,
 }
 
+#[cfg(feature = "filter-raster")]
 impl Recording {
     pub(super) fn start() -> Self {
         let depth = RECORDING.with(|r| {
@@ -195,6 +198,7 @@ impl Recording {
     }
 }
 
+#[cfg(feature = "filter-raster")]
 impl Drop for Recording {
     fn drop(&mut self) {
         if !self.finished {

@@ -94,6 +94,15 @@ mod game_viewport_input;
 mod input_routing;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 mod multi_context;
+// The shared UI thread, for every module above that is built: each is
+// gated on one of these features (or a narrower set), and with none of them
+// (`--features components,theme`) the program holds no test that needs it.
+#[cfg(any(
+    feature = "gpu-renderer",
+    feature = "embed",
+    feature = "windowing",
+    feature = "worker"
+))]
 mod ui_thread;
 #[cfg(feature = "windowing")]
 mod video_sink_offthread_drop;

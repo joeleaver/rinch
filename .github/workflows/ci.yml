@@ -287,7 +287,7 @@ jobs:
           cargo clippy -p rinch --no-default-features --features desktop,embed --all-targets -- -D warnings
           cargo clippy -p rinch --no-default-features --features embed --all-targets -- -D warnings
           cargo clippy -p rinch --features gpu,embed --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features components,theme -- -D warnings
+          cargo clippy -p rinch --no-default-features --features components,theme --all-targets -- -D warnings
           # `windowing` is `desktop` without the native menus (#2435): no muda,
           # so the `not(feature = "native-menus")` paths (the DOM bar's chords
           # armed at mount, the uninhabited `NativeMenuBar`) are linted only here.
@@ -372,6 +372,32 @@ jobs:
           cargo clippy -p rinch --all-targets --features \
             windowing,native-menus,desktop,gpu-renderer,gpu,embed,file-dialogs,clipboard,system-tray,memory-profile,theme,components,debug,video,image-network,a11y,serde,collaboration,notifications,global-hotkeys,worker,testing \
             -- -D warnings
+
+      # Every feature set the landing tier's `test (feature-gated*)` shards
+      # test, type-checked here with its tests (`--all-targets`), so that code
+      # which compiles only under the default features fails the PR, not the
+      # landing (#3189). It turned `develop` red twice on 2026-12-09 (#3243,
+      # #3245): a new `mod x;` line was inserted directly under the
+      # `#[cfg(feature = "software-renderer")]` of the module above it in
+      # rinch-dom's `tests/it/main.rs`, which then built ungated, and only
+      # `test (feature-gated-2)`'s `--no-default-features` line compiled it.
+      # The script fails unless each of those shards' `cargo test` lines has
+      # a `cargo clippy` line here (or in a step above) with the same package
+      # and features: a new feature-gated line in landing.yml needs its lint.
+      # About 15 s a line; the `test` shards take a quarter of an hour each.
+      - name: Lint the landing tier's feature-gated sets
+        run: |
+          python3 .github/scripts/feature_gated_lints.py
+          cargo clippy -p rinch --no-default-features --features desktop,embed,theme,clipboard,debug --all-targets -- -D warnings
+          cargo clippy -p rinch --no-default-features --features worker --all-targets -- -D warnings
+          cargo clippy -p rinch --no-default-features --features file-dialogs,system-tray --all-targets -- -D warnings
+          cargo clippy -p rinch --no-default-features --features file-dialogs --all-targets -- -D warnings
+          cargo clippy -p rinch-editor-core --features serde,markdown --all-targets -- -D warnings
+          cargo clippy -p rinch-editor-view --features collaboration --all-targets -- -D warnings
+          # rinch-dom without the software painter: rinch-html's and
+          # rinch-macros' build of it, and the shard's `--no-default-features`
+          # line, which compiles all of `tests/it`.
+          cargo clippy -p rinch-dom --no-default-features --all-targets -- -D warnings
 
   # Lint the wasm target too. `clippy --workspace` above only ever sees the native
   # cfg, so anything behind `cfg(target_arch = "wasm32")` — the whole rinch-web
