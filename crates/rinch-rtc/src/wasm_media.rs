@@ -43,9 +43,11 @@ use crate::media::{
 use crate::registry::{self, Event};
 
 mod devices;
+mod level;
 pub(crate) use devices::{
     audio_output, audio_output_devices, devices, set_audio_output, watch_devices,
 };
+pub(crate) use level::meter_level;
 
 type JsCallback = Closure<dyn FnMut(JsValue)>;
 

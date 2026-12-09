@@ -535,6 +535,7 @@ pub(crate) fn open_microphone(
 }
 
 fn push_queue(q: &AudioQueue, samples: &[f32]) {
+    q.level.feed(samples, q.channels, q.sample_rate);
     let cap = q.sample_rate as usize * q.channels as usize;
     if let Ok(mut d) = q.samples.lock() {
         d.extend(samples.iter().copied());
@@ -1234,6 +1235,8 @@ pub(crate) struct RemoteSink {
     pub(crate) ended: AtomicBool,
     /// The views have been told a frame exists.
     shown: AtomicBool,
+    /// Audio: the level meter, after decode (48 kHz stereo).
+    level: media::LevelTap,
     /// Video: (arrival, RTP timestamp) of the last packets that ended a
     /// frame (test hook: timestamps against time).
     pub(crate) frame_times: Mutex<VecDeque<(Instant, u32)>>,
@@ -1249,6 +1252,7 @@ impl RemoteSink {
             announced: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             shown: AtomicBool::new(false),
+            level: media::LevelTap::default(),
             frame_times: Mutex::new(VecDeque::new()),
         })
     }
@@ -1308,6 +1312,23 @@ pub(crate) fn drop_remotes(peer: u64) {
     // The sinks (and the app's on_frame callback in them) drop here, off
     // the main thread: a callback is Send.
     drop(gone);
+}
+
+/// Start (or stop) measuring a track's level for `media::level`.
+pub(crate) fn meter_level(target: media::Target, on: bool) {
+    let set = on.then_some(target);
+    match target {
+        media::Target::Local(key) => {
+            if let Some(q) = local_source(key).and_then(|s| s.audio.clone()) {
+                q.level.set(set);
+            }
+        }
+        media::Target::Remote { peer, key } => {
+            if let Some(s) = remote(peer, key) {
+                s.level.set(set);
+            }
+        }
+    }
 }
 
 pub(crate) fn set_remote_volume(p: u64, k: u64, v: f32) {
@@ -1532,6 +1553,13 @@ pub mod testing {
     /// listed or opened meanwhile.
     pub fn fake_devices() -> FakeDevices {
         FakeDevices::install()
+    }
+
+    /// Whether a local audio track's level meter runs.
+    pub fn level_metering(track: &crate::media::LocalTrack) -> bool {
+        super::local_source(track.key())
+            .and_then(|s| s.audio.clone())
+            .is_some_and(|q| q.level.is_on())
     }
 
     /// How often the device watcher lists devices (default 2000 ms).
@@ -3412,6 +3440,7 @@ pub(crate) mod worker {
                                         pcm.clear();
                                         j.push(p.header.sequence_number, p.payload, &mut pcm);
                                         if !pcm.is_empty() {
+                                            sink.level.feed(&pcm, 2, 48_000);
                                             mixer_push(peer, key, &sink, &pcm);
                                         }
                                     }

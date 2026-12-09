@@ -38,7 +38,7 @@ async fn tick() {
     let _ = wasm_bindgen_futures::JsFuture::from(p).await;
 }
 
-async fn sleep(ms: i32) {
+pub(crate) async fn sleep(ms: i32) {
     let p = js_sys::Promise::new(&mut |resolve, _| {
         let _ = web_sys::window()
             .unwrap()
@@ -49,7 +49,7 @@ async fn sleep(ms: i32) {
 
 /// Wait until `cond` holds, or fail naming `what` after 10 s of wall
 /// clock (not a tick count: a throttled timer would stretch that).
-async fn until(what: &str, mut cond: impl FnMut() -> bool) {
+pub(crate) async fn until(what: &str, mut cond: impl FnMut() -> bool) {
     let deadline = js_sys::Date::now() + 10_000.0;
     while js_sys::Date::now() < deadline {
         if cond() {
@@ -72,15 +72,15 @@ fn trickle(peer: &Peer) -> Inbox {
     inbox
 }
 
-struct Pair {
-    a: Peer,
-    b: Peer,
+pub(crate) struct Pair {
+    pub(crate) a: Peer,
+    pub(crate) b: Peer,
     a_out: Inbox,
     b_out: Inbox,
 }
 
 impl Pair {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let a = Peer::new(RtcConfig::default()).unwrap();
         let b = Peer::new(RtcConfig::default()).unwrap();
         let (a_out, b_out) = (trickle(&a), trickle(&b));
@@ -105,7 +105,7 @@ impl Pair {
         self.pump();
     }
 
-    async fn connect(&self) {
+    pub(crate) async fn connect(&self) {
         self.negotiate().await;
         until("both connected", || {
             self.pump();
@@ -197,7 +197,7 @@ fn record_frames(t: &RemoteTrack) -> Frames {
     frames
 }
 
-fn remote_slot(peer: &Peer) -> Rc<RefCell<Vec<RemoteTrack>>> {
+pub(crate) fn remote_slot(peer: &Peer) -> Rc<RefCell<Vec<RemoteTrack>>> {
     let got: Rc<RefCell<Vec<RemoteTrack>>> = Rc::default();
     let g = got.clone();
     peer.on_track(move |t| g.borrow_mut().push(t));

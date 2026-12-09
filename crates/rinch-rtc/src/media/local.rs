@@ -22,6 +22,7 @@ pub(crate) struct LocalInner {
 
 impl Drop for LocalInner {
     fn drop(&mut self) {
+        level::forget(level::Target::Local(self.key));
         backend::stop_local(self.key);
         // `try_with`: see `stop_local` (a track dropped during thread exit).
         let gone = LOCALS
@@ -213,6 +214,23 @@ impl LocalTrack {
         local_ended(self.key());
     }
 
+    /// Audio: `cb` gets the track's level about 20 times a second
+    /// ([`LEVEL_INTERVAL_MS`]), measured from the samples the track sends,
+    /// with voice activity ([`set_vad`](Self::set_vad)). Kept until the
+    /// component that registered it unmounts or the track ends; measuring
+    /// runs only while a callback is kept.
+    pub fn on_level(&self, cb: impl FnMut(AudioLevel) + 'static) -> &Self {
+        level::listen(level::Target::Local(self.key()), Box::new(cb));
+        self
+    }
+
+    /// Audio: the voice-activity detector for [`on_level`](Self::on_level)
+    /// (default [`VadOptions::default`]).
+    pub fn set_vad(&self, vad: VadOptions) -> &Self {
+        level::set_vad(level::Target::Local(self.key()), vad);
+        self
+    }
+
     /// The track ended: [`stop`](Self::stop), or the device went away.
     pub fn on_ended(&self, cb: impl FnMut() + 'static) -> &Self {
         let mut cb = cb;
@@ -243,6 +261,7 @@ pub(crate) fn local_alive(key: u64) -> bool {
 
 /// Mark a local track ended and fire its `on_ended`, once.
 pub(crate) fn local_ended(key: u64) {
+    level::forget(level::Target::Local(key));
     let slot = LOCALS.with(|l| {
         l.borrow_mut().get_mut(&key).and_then(|e| {
             if e.ended {

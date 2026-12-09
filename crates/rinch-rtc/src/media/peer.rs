@@ -112,6 +112,7 @@ pub(crate) fn dispatch(id: u64, event: MediaEvent) {
 }
 
 fn remote_ended(id: u64, key: u64) {
+    level::forget(level::Target::Remote { peer: id, key });
     let fire = with_peer(id, |e| {
         e.media
             .remotes

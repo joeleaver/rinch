@@ -231,7 +231,8 @@ valid combinations (without that, `media-core` alone fails with E0599 on
   the types and the source writers, `local.rs` / `remote.rs` / `sender.rs`
   the tracks, senders and transceivers, `peer_api.rs` the `Peer` methods,
   `devices.rs` the device lists, the audio output choice and the device
-  events (#3206), `peer.rs` the per-peer state and event dispatch. It keeps:
+  events (#3206), `level.rs` audio levels and voice activity (#3205),
+  `peer.rs` the per-peer state and event dispatch. It keeps:
   - local tracks in their own thread-local `LOCALS` (`local.rs`; they belong
     to no peer);
   - remote tracks and the `on_track` / `on_negotiation_needed` slots in the
@@ -242,10 +243,27 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     thread-locals of `devices.rs` (the output is the process's, not a
     peer's). They are run through `registry::run_slot`, so a slot whose
     owner has unmounted is dropped.
+  - audio level listeners and each track's detector state in `level.rs`'s
+    `LEVELS`, keyed by `Target` (local key, or peer and remote key). The
+    backend sends one dBov per 50 ms window to `level::deliver`, which runs
+    the voice-activity decision (threshold, hang counted in windows, so no
+    clock is needed on the web) the same way on both backends. The first
+    listener turns the backend's meter on (`backend::meter_level`); a
+    window that finds no listener left (its owner unmounted) turns it off,
+    and a track that ends (`local_ended`, a dropped `LocalTrack`,
+    `remote_ended`) is forgotten.
 
   A backend reports `Event::Media(MediaEvent)` through
   `registry::dispatch`. `media/view.rs` is `MediaView`.
 - **Web (`wasm_media.rs`).**
+  - Levels (`wasm_media/level.rs`): one metering `AudioContext` (never
+    connected to the speakers), and per metered track a
+    `MediaStreamAudioSourceNode` into an `AnalyserNode` (`fftSize` 2048)
+    read by a 50 ms interval. A remote track is metered from its
+    `MediaStreamTrack`; Chrome feeds a remote WebRTC track into Web Audio
+    only while a media element plays it, which the hidden `<audio>` does.
+    A suspended context reads silence: it is resumed at once and on the
+    page's next gesture.
   - `attach` / `detach` are called from `wasm.rs`'s `new_peer` / `close`.
     They own `ontrack`, `onnegotiationneeded` and every remote track's
     closures. Detached closures are dropped after the current call, which
@@ -312,6 +330,12 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `set_audio_output` and that look is still reported.
   - A microphone's `on_device_lost` stops the capture and ends its
     `LocalTrack` (`media::local_ended`).
+  - Levels (#3205): a `media::LevelTap` (off until `meter_level` sets a target: one
+    atomic load per buffer) sits on each `AudioQueue`, fed in
+    `AudioSourceWriter::push` and the microphone's `push_queue`, and on each
+    `RemoteSink`, fed with the decoded 48 kHz stereo PCM just before
+    `mixer_push` (so before volume and pause). It sums squares over 50 ms
+    windows (the mean over channels) and dispatches each window's dBov.
   Things that are not obvious:
   - **One webrtc-rs track per sender, for life.** webrtc-rs 0.21's
     `RtpSender::replace_track` swaps the track in its core but never binds
