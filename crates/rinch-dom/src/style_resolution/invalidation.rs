@@ -532,9 +532,16 @@ impl RinchDocument {
     /// Tell the document that a text field's value changed by a write that
     /// went around `set_attribute` (the desktop shell writes a focused field's
     /// `value` itself as the user types). A field in the `dir=auto` state
-    /// takes its direction from its value (#2272), so it is restyled; any
+    /// takes its direction from its value (#2272), so it is restyled. A
+    /// `<textarea>` owes its scroll extent and, under `field-sizing:
+    /// content`, its measure (#3203): it is queued for both, as
+    /// `set_attribute`'s `push_dirty` queues it. Without that, typing into
+    /// a content-sized textarea in a real window never grew it: the
+    /// keystroke's write went around the queue, and a controlled field's
+    /// `value_fn` echo wrote the same value, which is a no-op (#3256). Any
     /// other node costs nothing.
     pub fn note_field_value_changed(&mut self, node: RawNodeId) {
+        self.tree.note_textarea_extent_dirty(node);
         if self.tree.nodes.get(node).is_some_and(|n| {
             matches!(n.tag(), Some("input" | "textarea")) && crate::legacy_hints::is_dir_auto(n)
         }) {

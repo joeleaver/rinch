@@ -150,9 +150,12 @@ window.resize(400, 250);
   mounts it at the main window's too (unless its content sizes it), and
   `set_scale` after it gives the reads the shell gives for an output whose
   scale differs.
-- **Each turn** gives every open child its `AboutToWait` and, when its layout
-  is pending, the style, layout and bounds the shell resolves before a frame,
-  short of painting: `bounds()` and `bounds_signal()` readers are current.
+- **Each turn** gives every open child, when its layout is pending, the style,
+  layout and bounds the shell resolves before a frame, short of painting, then
+  its `AboutToWait` and the layout that left pending: `bounds()` and
+  `bounds_signal()` readers are current. That order holds per window only: a
+  child takes its turn after the main window's `AboutToWait`, where winit gives
+  every window its frame before any `about_to_wait`.
 - **Its requests are its own.** What its code asks of its window, through its
   `WindowHandle` or with `rinch::windows` in its document, is in its
   `take_requests()`, in the order made, and no longer in the app's
@@ -431,10 +434,13 @@ and `click(x, y)`.
 A key a menu shortcut owns goes to the menu first and the app sees nothing, as
 with a real keyboard.
 
-After each input the harness runs one turn of the event loop: the queue of
-main-thread callbacks, `AboutToWait` (transitions, animations, layout), and a
-frame painted with the software renderer when one was asked
-for. When the call returns, effects have run and layout is current.
+After each input the harness runs one turn of the event loop, in the order
+winit runs it on the desktop: the queue of main-thread callbacks, a frame
+painted with the software renderer when one was asked for, then `AboutToWait`
+(transitions, animations, layout) and a frame for what that asked. The frame
+comes before `AboutToWait` as it does in a real window, so work that only
+`AboutToWait` would do for the input's changes is missing here as it is there
+(#3256). When the call returns, effects have run and layout is current.
 `app.settle()` runs further turns until the app stops asking for frames — for a
 change made outside input, or a short transition.
 

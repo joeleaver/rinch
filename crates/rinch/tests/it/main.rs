@@ -122,6 +122,8 @@ mod test_app_outputs_2836;
 mod testing_harness;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod testing_parallel_send_2778;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod textarea_field_sizing_typing_3256;
 #[cfg(feature = "windowing")]
 mod tree_row_states_2871;
 #[cfg(all(feature = "testing", feature = "windowing"))]
