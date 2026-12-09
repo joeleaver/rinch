@@ -27,6 +27,7 @@ impl RinchDocument {
                 .fit_to_draws(&src, drawn, loader.as_ref())
             {
                 Fit::Keep => {}
+                Fit::Pending => self.repaint_picture_users(&src),
                 Fit::Reduced => {
                     self.tree.perf.bump(crate::perf::Counter::ImageReductions);
                     self.repaint_picture_users(&src);

@@ -313,3 +313,97 @@ fn a_loaded_picture_grows_through_its_loader_and_documents_share_its_level() {
     assert_eq!(store.asked.load(Ordering::SeqCst), 2);
     assert_eq!(held(&b, src).width, 100, "the other keeps its level");
 }
+
+#[test]
+fn a_regrow_answered_larger_than_its_floor_is_reduced_to_the_floor() {
+    // A `data:` regrow decodes the whole file, larger than the level it was
+    // for. Drawn small again before the large draw paints, the picture is
+    // held at its floor (the size it grew for), made from the file's pixels:
+    // not kept whole, and not noted again at every paint (#3245 review).
+    let src = data_url(400, 400);
+    let (mut doc, img) = doc_with_img(&src, "width: 100px; height: 100px");
+    paint_and_fit(&mut doc, Counter::ImageReductions);
+    doc.set_attribute(img, "style", "width: 200px; height: 200px");
+    assert_eq!(paint_and_fit(&mut doc, Counter::ImageRegrows), 1);
+    assert_eq!(held(&doc, &src).level(), 0, "the whole file came back");
+
+    doc.set_attribute(img, "style", "width: 100px; height: 100px");
+    assert_eq!(paint_and_fit(&mut doc, Counter::ImageReductions), 1);
+    let image = held(&doc, &src);
+    assert_eq!((image.width, image.level()), (200, 1), "held at its floor");
+
+    // Settled: a draw notes nothing, and nothing changes again.
+    for _ in 0..3 {
+        paint(&mut doc);
+        assert!(!doc.tree.image_cache.has_noted_draws());
+        assert_eq!(paint_and_fit(&mut doc, Counter::ImageReductions), 0);
+    }
+    // It draws as a picture never reduced does.
+    let (mut fresh, _) = doc_with_img(&src, "width: 100px; height: 100px");
+    assert!(paint(&mut doc) == paint(&mut fresh));
+}
+
+#[test]
+fn a_regrow_in_flight_is_not_noted_again() {
+    let _shared = rinch_image_scheme_shared();
+    let store = blobs("decode-size-3234-inflight", png(400, 400));
+    let src = "decode-size-3234-inflight://photo";
+    let (mut doc, img) = doc_with_img(src, "width: 100px; height: 100px");
+    assert!(settle(&mut doc, |d| d.tree.image_cache.get(src).is_some()));
+    paint_and_fit(&mut doc, Counter::ImageReductions);
+    assert_eq!(held(&doc, src).width, 100);
+
+    doc.set_attribute(img, "style", "width: 400px; height: 400px");
+    assert_eq!(paint_and_fit(&mut doc, Counter::ImageRegrows), 1);
+    // Its answer is taken in at a layout: until then the load is in flight,
+    // and a draw of the level held notes nothing.
+    paint(&mut doc);
+    assert!(!doc.tree.image_cache.has_noted_draws());
+    assert!(settle(&mut doc, |d| d
+        .tree
+        .image_cache
+        .get(src)
+        .is_some_and(|i| i.width == 400)));
+    assert_eq!(store.asked.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_failed_regrow_is_not_asked_for_again_at_every_paint() {
+    let _shared = rinch_image_scheme_shared();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    let bytes = png(400, 400);
+    // A blob store that answers once: offline after the first load.
+    register_image_scheme("decode-size-3234-once", move |_src: &str| {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            ImageLoadResult::Loaded(bytes.clone())
+        } else {
+            ImageLoadResult::Failed("offline".to_string())
+        }
+    });
+    let src = "decode-size-3234-once://photo";
+    let (mut doc, img) = doc_with_img(src, "width: 100px; height: 100px");
+    assert!(settle(&mut doc, |d| d.tree.image_cache.get(src).is_some()));
+    paint_and_fit(&mut doc, Counter::ImageReductions);
+
+    doc.set_attribute(img, "style", "width: 400px; height: 400px");
+    assert_eq!(paint_and_fit(&mut doc, Counter::ImageRegrows), 1);
+    assert!(settle(&mut doc, |_| asked.load(Ordering::SeqCst) == 2));
+    // Let the failed answer be taken in.
+    std::thread::sleep(Duration::from_millis(50));
+    doc.resolve_layout(VW, VH);
+    assert_eq!(held(&doc, src).width, 100, "the level held stays on screen");
+
+    for _ in 0..3 {
+        paint(&mut doc);
+        assert!(!doc.tree.image_cache.has_noted_draws());
+        assert_eq!(paint_and_fit(&mut doc, Counter::ImageRegrows), 0);
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    doc.resolve_layout(VW, VH);
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        2,
+        "the loader is not asked again"
+    );
+}

@@ -36,7 +36,17 @@
 //! reduced at each repaint of the small one and decoded again at each of the
 //! large one. Each entry keeps the largest size a regrow was for (its
 //! `floor`, the smallest level) and is never reduced past it again, so a
-//! picture is decoded again at most once per level it grows through.
+//! picture is decoded again at most once per level it grows through. A
+//! regrow can bring more than its floor (a `data:` URL's whole file, or the
+//! store's primary): drawn small again before its large draw paints, the
+//! picture is reduced to the floor, that level made from the pixels held
+//! under the draws' minify budget, since no draw made it.
+//!
+//! **Loads in flight and failures.** While a reload or a regrow of a picture
+//! is out, its draws note nothing: the answer is fitted when it is drawn. A
+//! regrow that failed (the loader's error, or no loader) keeps the level
+//! held and is not tried again until the picture is replaced, so a failing
+//! loader is not asked at every paint.
 //!
 //! **Shared pictures (#2757).** Documents on one thread drawing one shared
 //! picture at one size take the same copy (`image_minify` keys its copies by
@@ -60,6 +70,10 @@ use std::cell::RefCell;
 pub(crate) enum Fit {
     /// Nothing: the level held fits, or the entry changed since.
     Keep,
+    /// The level the entry is to hold is not made yet (this frame's minify
+    /// budget refused it): its users repaint, so the next frame notes the
+    /// picture again and makes more of it.
+    Pending,
     /// The entry now holds a smaller level; the nodes drawing it repaint, so
     /// nothing drawn holds the larger pixels any more.
     Reduced,
@@ -99,14 +113,21 @@ impl ImageCache {
             }
             _ => 0,
         };
-        if level == image.level() {
+        let held = image.level();
+        if level == held || self.reloading.contains_key(src) {
+            // The level held fits, or a load of the picture (a reload or a
+            // regrow) is in flight, whose answer is noted when it is drawn.
             return;
         }
         let Some(entry) = self.entries.get(src) else {
             return;
         };
-        if entry.pinned || (level > image.level() && entry.floor <= image.level()) {
-            // An app's own picture, or one already as small as its floor lets it be.
+        if entry.pinned
+            || (level > held && entry.floor <= held)
+            || (level < held && entry.regrow_failed)
+        {
+            // An app's own picture, one already as small as its floor lets
+            // it be, or one that could not be decoded again larger.
             return;
         }
         let mut noted = self.noted.0.borrow_mut();
@@ -152,6 +173,9 @@ impl ImageCache {
         }
         let held = image.level();
         if drawn < held {
+            if entry.regrow_failed {
+                return Fit::Keep;
+            }
             entry.floor = entry.floor.min(drawn);
             return if self.begin_regrow(src) {
                 Fit::Regrow
@@ -166,8 +190,22 @@ impl ImageCache {
         }
         let (fw, fh) = image.file_size();
         let (w, h) = crate::image_minify::level_size(fw, fh, target);
-        let Some(level) = crate::image_minify::cached_copy(image, w, h) else {
-            return Fit::Keep;
+        let level = if target == drawn {
+            // Paint drew from this copy; a draw the budget refused asked for
+            // its node again, whose draw notes the picture again.
+            let Some(level) = crate::image_minify::cached_copy(image, w, h) else {
+                return Fit::Keep;
+            };
+            level
+        } else {
+            // The floor keeps the picture larger than any draw now needs, at
+            // a level no draw made: a regrow's answer larger than it asked
+            // for (a `data:` URL's whole file, or the store's primary) whose
+            // large draw is gone. Make that level, under the draws' budget.
+            match crate::image_minify::level_copy(image, w, h, target - held) {
+                Some(level) => level,
+                None => return Fit::Pending,
+            }
         };
         debug_assert_eq!(level.level(), target);
         if !src.starts_with("data:")
@@ -219,7 +257,20 @@ impl ImageCache {
         self.reloading.remove(src);
         match answer {
             Ok(image) => self.put(src.to_string(), ImageState::Decoded(image)),
-            Err(e) => tracing::warn!("Decoding {src} again at a larger size failed: {e}"),
+            Err(e) => {
+                tracing::warn!("Decoding {src} again at a larger size failed: {e}");
+                self.note_regrow_failed(src);
+            }
+        }
+    }
+
+    /// Record that `src`'s regrow failed and its level held stays: it is not
+    /// decoded again for a larger draw until its picture is replaced.
+    pub(super) fn note_regrow_failed(&mut self, src: &str) {
+        if let Some(entry) = self.entries.get_mut(src)
+            && matches!(entry.state, ImageState::Decoded(_))
+        {
+            entry.regrow_failed = true;
         }
     }
 }

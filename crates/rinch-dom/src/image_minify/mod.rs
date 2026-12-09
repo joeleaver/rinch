@@ -296,6 +296,23 @@ pub fn smooth(transform: Affine) -> bool {
 /// `None` draws `image` itself.
 pub fn minified(image: &DecodedImage, transform: Affine) -> Option<Arc<DecodedImage>> {
     let (w, h) = target_size(image, transform)?;
+    let steps = mip_level(image.width, image.height, transform);
+    level_copy(image, w, h, steps)
+}
+
+/// The copy of `image` at `w` x `h`, `steps` mipmap levels below it, made
+/// now if this thread holds none: what a document's cache takes in
+/// `image`'s place when a regrow's floor keeps it at a level no draw made
+/// (#3234). The same copy a draw at that size takes, made under the same
+/// per-frame budget: `None` when the budget refused it (counted in
+/// [`refusals`]), or while a copy larger than a whole frame's budget is
+/// still being made.
+pub(crate) fn level_copy(
+    image: &DecodedImage,
+    w: u32,
+    h: u32,
+    steps: u32,
+) -> Option<Arc<DecodedImage>> {
     let key = (image.id(), w, h);
     let src_px = u64::from(image.width) * u64::from(image.height);
     let budget = WORK_BUDGET.with(Cell::get);
@@ -330,7 +347,6 @@ pub fn minified(image: &DecodedImage, transform: Affine) -> Option<Arc<DecodedIm
     };
     // A level of the same file (#3234): a cache entry may hold it in place of
     // `image`, the pixels shared.
-    let steps = mip_level(image.width, image.height, transform);
     let copy = Arc::new(DecodedImage::reduced_from(image, pixels, w, h, steps));
     MADE.with(|m| m.set(m.get() + 1));
     let bytes = w as usize * h as usize * 8;
