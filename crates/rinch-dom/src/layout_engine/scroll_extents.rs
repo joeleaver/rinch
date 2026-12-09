@@ -95,13 +95,13 @@ impl RinchDocument {
                 continue;
             }
             // The one extent walk (#995): the range the wheel, the bars and
-            // `scroll_height` answer. A walk of its own here — it was the
+            // `scroll_height - client_height` answer. A walk of its own here — it was the
             // direct `children` only — took back on every layout pass the
             // range that one grants: an anonymous box's lines, a `display:
             // contents` wrapper's children, an IFC root's inline content.
             //
-            // The content box `scrollbars`, `client_height` and the wheel's
-            // finders measure against (#769) — one computation, not a copy.
+            // The content box `scrollbars` and the wheel's finders measure
+            // against (`client_height` is it plus the padding, #3212) (#769) — one computation, not a copy.
             let visible_h = crate::paint::scrollbar::visible_extents(&self.tree, node_id).1;
             // First without the absolute boxes listed for this container
             // from below its children (#770): they only add to the range, so

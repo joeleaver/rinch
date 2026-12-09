@@ -12,8 +12,8 @@ use rinch_dom::RinchDocument;
 // Chrome 158, `::-webkit-scrollbar { width: 0; height: 0 }`: each scroller
 // is 260x30 (`overflow: auto`) unless it says otherwise. The range
 // (`scrollWidth - clientWidth`, `scrollHeight - clientHeight`) is compared:
-// rinch measures `scroll_width` and `client_width` from the content box, the
-// browser from the padding box, and their difference is the range on both.
+// both are measured from the padding box, as a browser measures them
+// (#3212), and their difference is the range.
 
 const SCROLLERS: &[(&str, &str, &str, f64, f64)] = &[
     // A grandchild wider than the scroller: 460 - 260.
@@ -138,7 +138,7 @@ fn a_scroll_containers_range_counts_its_descendants_overflow() {
         let bar = rinch_dom::paint::scrollbar::content_extents(&d.tree, n.0);
         if (range.0 - rx).abs() > 0.01
             || (range.1 - ry).abs() > 0.01
-            || bar != (d.scroll_width(n), d.scroll_height(n))
+            || bar != rinch_dom::paint::scrollbar::scroll_extents(&d.tree, n.0)
         {
             bad.push(format!(
                 "#{id}: range {range:?}, bar extents {bar:?}, Chrome {:?}",

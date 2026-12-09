@@ -100,6 +100,22 @@ impl DomScroll for WebDocument {
             .unwrap_or(0.0)
     }
 
+    fn client_top(&self, node: NodeId) -> f64 {
+        self.nodes
+            .get(&node.0)
+            .and_then(|n| n.clone().dyn_into::<web_sys::Element>().ok())
+            .map(|el| el.client_top() as f64)
+            .unwrap_or(0.0)
+    }
+
+    fn client_left(&self, node: NodeId) -> f64 {
+        self.nodes
+            .get(&node.0)
+            .and_then(|n| n.clone().dyn_into::<web_sys::Element>().ok())
+            .map(|el| el.client_left() as f64)
+            .unwrap_or(0.0)
+    }
+
     /// A computed `overflow-x`/`overflow-y` of `auto`/`scroll` with content
     /// overflowing the box, not locked out by a `lock_scroll` overlay
     /// (`scroll_locked_out`), and room left toward the delta, the offset
