@@ -117,7 +117,7 @@ impl DomContent for RinchDocument {
                 t.content = text.to_string();
                 // A text leaf's measure reads the text off the node
                 // (`TextMeasure::of`), so its leaf only needs re-measuring.
-                if let Some(taffy_id) = self.tree.nodes[n].taffy_id {
+                if let Some(taffy_id) = self.tree.taffy.taffy_of_node(n) {
                     let _ = self.tree.taffy.mark_dirty(taffy_id);
                 }
             }
@@ -162,7 +162,7 @@ impl DomContent for RinchDocument {
                     // Remove each child's contribution from taffy — for a
                     // spliced `display: contents` child that is its
                     // children's slots, not its own id (#517)
-                    if let Some(parent_taffy) = self.tree.nodes[n].taffy_id {
+                    if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(n) {
                         self.taffy_detach_contribution(parent_taffy, child);
                     }
                 }

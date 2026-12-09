@@ -180,27 +180,25 @@ impl LeafBox {
 /// an IFC root that is its own leaf has no float children, so the floats
 /// before it are its siblings, placed where they stand.
 pub(crate) fn is_measure_leaf(
-    nodes: &crate::node_slab::NodeSlab,
     leaf: taffy::NodeId,
     context: Option<&crate::node::NodeContext>,
 ) -> bool {
-    matches!(context, Some(crate::node::NodeContext::InlineRoot(root))
-        if nodes.get(*root).is_some_and(|n| n.taffy_id != Some(leaf)))
+    matches!(context, Some(crate::node::NodeContext::InlineRoot(_)))
+        && matches!(
+            crate::node::LayoutBoxId::of_view_node(leaf).kind(),
+            crate::node::LayoutBoxKind::MeasureLeaf(_)
+        )
 }
 
 /// The id a pending float of node `float` carries
 /// (`taffy::PendingFloat::node_id`): Taffy's algorithms run over rinch's
 /// layout tree, which names a box to them by its [`LayoutBoxId`]
-/// (`LayoutBoxId::view_node`), not by `Node::taffy_id`. `None` for a node with
-/// no box.
+/// (`LayoutBoxId::view_node`), and a node's box by the node's id. A node
+/// with no box is no pending float, so no float carries the id.
 ///
 /// [`LayoutBoxId`]: crate::node::LayoutBoxId
-fn pending_float_id(
-    nodes: &crate::node_slab::NodeSlab,
-    float: crate::node::RawNodeId,
-) -> Option<taffy::NodeId> {
-    nodes.get(float)?.taffy_id?;
-    Some(crate::node::LayoutBoxId::node(float).view_node())
+fn pending_float_id(float: crate::node::RawNodeId) -> taffy::NodeId {
+    crate::node::LayoutBoxId::node(float).view_node()
 }
 
 /// [`crate::ifc::PlaceFloats`] over the block context a paragraph is laid
@@ -209,14 +207,13 @@ fn pending_float_id(
 /// leaf to place) are placed where the line breaker reaches them.
 pub(crate) struct BlockFloats<'c, 'b> {
     pub(crate) ctx: &'c mut taffy::BlockContext<'b>,
-    pub(crate) nodes: &'c crate::node_slab::NodeSlab,
     pub(crate) leaf: LeafBox,
 }
 
 impl BlockFloats<'_, '_> {
     /// The pending float for node `float`, if it is one and still waits.
     fn waiting(&self, float: crate::node::RawNodeId) -> Option<usize> {
-        let id = pending_float_id(self.nodes, float)?;
+        let id = pending_float_id(float);
         self.ctx
             .pending_floats()
             .iter()
@@ -258,14 +255,13 @@ impl crate::ifc::PlaceFloats for BlockFloats<'_, '_> {
 /// where Chrome makes it 200).
 pub(crate) fn intrinsic_width_beside_floats(
     ctx: &taffy::BlockContext<'_>,
-    nodes: &crate::node_slab::NodeSlab,
     max_layout: &parley::Layout<peniko::Brush>,
     max_measured: f32,
     at_room: Option<(f32, f32)>,
 ) -> f32 {
     let pending = ctx.pending_floats();
     let float_of = |id: u64| {
-        let id = pending_float_id(nodes, crate::ifc::float_box_node(id)?)?;
+        let id = pending_float_id(crate::ifc::float_box_node(id)?);
         pending.iter().find(|p| p.node_id == id)
     };
     let mut widest = max_measured;

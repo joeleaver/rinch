@@ -70,7 +70,7 @@ const VW: f32 = 800.0;
 const VH: f32 = 600.0;
 
 fn taffy_id_of(doc: &RinchDocument, node: NodeId) -> taffy::NodeId {
-    doc.tree.get(node.0).unwrap().taffy_id.unwrap()
+    doc.tree.taffy.taffy_of_node(node.0).unwrap()
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn a_text_node_already_folded_into_an_ifc_does_not_regain_a_stale_leaf_box() {
     // The root cause is gone: the folded text holds no Taffy leaf, so there
     // is nothing for a compute to measure and nothing to go stale.
     assert_eq!(
-        doc.tree.get(text.0).unwrap().taffy_id,
+        doc.tree.taffy.taffy_of_node(text.0),
         None,
         "text inside an IFC must have no Taffy node (`text_leaf.rs`)"
     );

@@ -81,8 +81,8 @@ fn height_of(doc: &RinchDocument, id: NodeId) -> f32 {
 /// it should call that rather than reach for this.
 fn attached_to_taffy(doc: &RinchDocument, id: NodeId) -> bool {
     doc.tree
-        .get(id.0)
-        .and_then(|n| n.taffy_id)
+        .taffy
+        .taffy_of_node(id.0)
         .and_then(|t| doc.tree.taffy.parent(t))
         .is_some()
 }

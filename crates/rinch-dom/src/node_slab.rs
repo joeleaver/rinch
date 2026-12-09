@@ -96,7 +96,7 @@ const MIN_SHRINK_SLOTS: usize = 64;
 /// peak for the life of the window. Three rules do that:
 ///
 /// - **A slot holds a pointer.** Each node is boxed, so a vacant slot costs
-///   eight bytes (`Option<Box<Node>>`) rather than a whole `Node` (688 bytes),
+///   eight bytes (`Option<Box<Node>>`) rather than a whole `Node` (672 bytes),
 ///   and growing the slot `Vec` moves pointers, not nodes.
 /// - **The lowest free slot is reused first** (`free`, ordered), so a
 ///   document's live nodes gather at the low slots and the high ones empty.

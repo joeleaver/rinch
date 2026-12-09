@@ -192,6 +192,18 @@ impl LayoutBoxes {
             .chain(self.leaves.values())
     }
 
+    /// Whether any measure leaf exists: most documents have none, so the
+    /// per-node removal path asks this before hashing a root.
+    #[inline]
+    pub(crate) fn has_leaves(&self) -> bool {
+        !self.leaves.is_empty()
+    }
+
+    /// The IFC roots whose measure leaf is in the tree.
+    pub(crate) fn leaf_roots(&self) -> impl Iterator<Item = RawNodeId> + '_ {
+        self.leaves.keys().copied()
+    }
+
     /// Every slot's entry, including one an earlier generation of the slot
     /// left behind: for the check.
     pub(crate) fn slot_entries(&self) -> impl Iterator<Item = &LayoutBox> + '_ {

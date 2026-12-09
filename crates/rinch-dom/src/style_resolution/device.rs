@@ -371,7 +371,7 @@ impl RinchDocument {
             .nodes
             .iter()
             .filter_map(|(_, n)| match n.kind {
-                NodeKind::Text(_) => n.taffy_id,
+                NodeKind::Text(_) => self.tree.taffy.taffy_of_node(n.id),
                 _ => None,
             })
             .collect();

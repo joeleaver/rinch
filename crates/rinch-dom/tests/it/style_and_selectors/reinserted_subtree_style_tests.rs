@@ -573,20 +573,22 @@ fn an_ifc_root_with_a_measure_leaf_is_remeasured_in_its_new_font() {
     doc.resolve_layout(800.0, 600.0);
 
     assert!(
-        doc.tree.ifc.ifc_measure_leaves.contains_key(&ifc.0),
+        doc.tree.taffy.measure_leaf_of(ifc.0).is_some(),
         "positive control: this shape must actually own a measure leaf, or the \
          fixture pins nothing"
     );
-    let leaf_before = doc.tree.ifc.ifc_measure_leaves.get(&ifc.0).copied();
+    let setup_passes_before = doc.tree.ifc_setup_passes;
     let under_sans = doc.tree.get(ifc.0).unwrap().layout.height;
 
-    // A restyle with no DOM mutation: `ifc_dirty` stays false, so the leaf is
-    // the same Taffy node afterwards and nothing but the mark can dirty it.
+    // A restyle with no DOM mutation: `ifc_dirty` stays false, so no
+    // structural pass rebuilds the leaf and nothing but the mark can dirty
+    // it. (A rebuilt leaf would carry the same id: a measure leaf is named
+    // by its root, so the control counts the passes instead.)
     doc.set_attribute(root, "class", "mono");
     doc.resolve_layout(800.0, 600.0);
+    assert!(doc.tree.taffy.measure_leaf_of(ifc.0).is_some());
     assert_eq!(
-        doc.tree.ifc.ifc_measure_leaves.get(&ifc.0).copied(),
-        leaf_before,
+        doc.tree.ifc_setup_passes, setup_passes_before,
         "positive control: the leaf must survive the pass, or a fresh dirty leaf \
          would pass this fixture for the wrong reason"
     );

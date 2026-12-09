@@ -57,7 +57,7 @@ const VH: f32 = 200.0;
 const BEFORE_CONTENTS: &str = ".w::before { content: \"x\"; display: contents }";
 
 fn taffy_child_count(doc: &RinchDocument, node: NodeId) -> usize {
-    let taffy_id = doc.tree.get(node.0).unwrap().taffy_id.unwrap();
+    let taffy_id = doc.tree.taffy.taffy_of_node(node.0).unwrap();
     doc.tree.taffy.children(taffy_id).unwrap().len()
 }
 

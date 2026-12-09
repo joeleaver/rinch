@@ -896,8 +896,8 @@ both with a fresh layout; its module doc lists what it found.
 
 **Text inside an IFC has no Taffy node** (`crates/rinch-dom/src/text_leaf.rs`,
 module doc). Taffy never lays out text an inline formatting context holds (the
-root is measured as a whole), so such a text node's `taffy_id` is `None`, like
-a comment's. A text node is born without one (`create_text`,
+root is measured as a whole), so such a text node has no layout box
+(`LayoutTree::taffy_of_node` is `None`), like a comment. A text node is born without one (`create_text`,
 `set_text_content`'s replacement); the structural pass, before
 `sync_display_contents`, gives a `NodeContext::Text` leaf to each connected
 text node in its scope that `text_leaf::may_be_taffy_box` says Taffy may lay

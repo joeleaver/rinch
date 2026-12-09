@@ -183,7 +183,7 @@ impl RinchDocument {
             if !node.dirty.contains(DirtyFlags::LAYOUT) {
                 continue;
             }
-            if let Some(taffy_id) = node.taffy_id {
+            if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) {
                 // Composed and compared as in `tick_transitions`.
                 if matches!(
                     self.sync_composed_taffy_style(node_id, taffy_id),

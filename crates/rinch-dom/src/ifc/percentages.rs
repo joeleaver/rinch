@@ -312,7 +312,10 @@ impl RinchDocument {
             .and_then(|p| self.tree.nodes.get(p))
             .unwrap_or(root);
         let cs = &cb.computed_style;
-        let layout = self.tree.taffy.unrounded_layout(cb.taffy_id?);
+        let layout = self
+            .tree
+            .taffy
+            .unrounded_layout(self.tree.taffy.taffy_of_node(cb.id)?);
         let inset_y =
             layout.padding.top + layout.padding.bottom + layout.border.top + layout.border.bottom;
         if cb.table_cell.is_some() {

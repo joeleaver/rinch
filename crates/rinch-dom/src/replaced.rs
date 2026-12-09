@@ -511,7 +511,7 @@ pub(crate) fn sync_replaced_measure(tree: &mut NodeTree, node_id: crate::node::R
     let Some(node) = tree.nodes.get(node_id) else {
         return false;
     };
-    let Some(taffy_id) = node.taffy_id else {
+    let Some(taffy_id) = tree.taffy.taffy_of_node(node.id) else {
         return false;
     };
     if node.tag() == Some("img") {

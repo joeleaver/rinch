@@ -24,7 +24,7 @@ impl RinchDocument {
         if node.tag() != Some("img") {
             return false;
         }
-        let Some(taffy_id) = node.taffy_id else {
+        let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) else {
             return false;
         };
         let Some(crate::node::NodeContext::Image(image)) =
@@ -147,7 +147,7 @@ impl RinchDocument {
             // Already decoded — update intrinsic dimensions on the Taffy node
             let natural = img.natural();
             let aspect = self.tree.nodes[node_id].computed_style.aspect_ratio;
-            if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id {
+            if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node_id) {
                 let _ = self.tree.taffy.set_node_context(
                     taffy_id,
                     Some(crate::node::NodeContext::Image(Box::new(
@@ -205,7 +205,7 @@ impl RinchDocument {
     ) {
         // Update NodeContext with src (0x0 dims while loading)
         let aspect = self.tree.nodes[node_id].computed_style.aspect_ratio;
-        if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id {
+        if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node_id) {
             let _ = self.tree.taffy.set_node_context(
                 taffy_id,
                 Some(crate::node::NodeContext::Image(Box::new(
@@ -454,7 +454,7 @@ impl RinchDocument {
 
             for node_id in node_ids {
                 let aspect = self.tree.nodes[node_id].computed_style.aspect_ratio;
-                if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id {
+                if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node_id) {
                     let _ = self.tree.taffy.set_node_context(
                         taffy_id,
                         Some(crate::node::NodeContext::Image(Box::new(

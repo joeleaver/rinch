@@ -11,7 +11,7 @@
 //!
 //! A box is named to the algorithms by its [`LayoutBoxId`]'s bits
 //! ([`LayoutBoxId::view_node`]), the same id the rest of rinch-dom names it
-//! by (`Node::taffy_id`), so finding a box is an index into the slot table.
+//! by (`LayoutTree::taffy_of_node`), so finding a box is an index into the slot table.
 //! The measure and `places_floats` closures are handed that id. A pending
 //! float's id (`taffy::PendingFloat::node_id`, read through the block
 //! context a measure is handed) is one too (`float_wrap::pending_float_id`).

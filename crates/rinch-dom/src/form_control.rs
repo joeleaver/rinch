@@ -178,7 +178,7 @@ pub(crate) fn sync_form_control_measure(
     let Some(node) = tree.nodes.get(node_id) else {
         return false;
     };
-    let Some(taffy_id) = node.taffy_id else {
+    let Some(taffy_id) = tree.taffy.taffy_of_node(node.id) else {
         return false;
     };
     let want =

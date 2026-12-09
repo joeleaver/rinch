@@ -174,7 +174,10 @@ fn static_location_in_grid(
     }
     let node = tree.get_live(node_id)?;
     let (horizontal, vertical) = static_axes(&node.computed_style);
-    let (pt, nt) = (parent.taffy_id?, node.taffy_id?);
+    let (pt, nt) = (
+        tree.taffy.taffy_of_node(parent.id)?,
+        tree.taffy.taffy_of_node(node.id)?,
+    );
     let (pl, own) = (tree.taffy.layout(pt).ok()?, tree.taffy.layout(nt).ok()?);
     let (ps, ns) = (tree.taffy.style(pt).ok()?, tree.taffy.style(nt).ok()?);
     // Where in the content box, start to end, as a fraction of the room.
@@ -337,7 +340,11 @@ pub(crate) fn place_static_after_lines(tree: &mut NodeTree, node_id: RawNodeId) 
     {
         return;
     }
-    let Some(taffy) = node.taffy_id.and_then(|id| tree.taffy.layout(id).ok()) else {
+    let Some(taffy) = tree
+        .taffy
+        .taffy_of_node(node.id)
+        .and_then(|id| tree.taffy.layout(id).ok())
+    else {
         return;
     };
     let (sx, sy) = static_location(tree, node_id, None, (taffy.location.x, taffy.location.y));
@@ -403,7 +410,10 @@ pub(super) fn static_anchor(
     // The parent's border-box start, in the containing block's padding box.
     let origin = ox - cb.border_left;
     let parent = tree.get_live(parent_id)?;
-    let parent_layout = tree.taffy.layout(parent.taffy_id?).ok()?;
+    let parent_layout = tree
+        .taffy
+        .layout(tree.taffy.taffy_of_node(parent.id)?)
+        .ok()?;
     let anchor = match parent.computed_style.display {
         DisplayValue::Flex | DisplayValue::InlineFlex => {
             let l = &parent_layout;
@@ -426,12 +436,13 @@ pub(super) fn static_anchor(
             let start = origin + l.border.left + l.padding.left;
             let end = origin + l.size.width - l.border.right - l.padding.right;
             let own = tree
-                .get_live(node_id)?
-                .taffy_id
+                .taffy
+                .taffy_of_node(node_id)
                 .and_then(|t| tree.taffy.style(t).ok())
                 .and_then(|s| s.justify_self);
-            let items = parent
-                .taffy_id
+            let items = tree
+                .taffy
+                .taffy_of_node(parent.id)
                 .and_then(|t| tree.taffy.style(t).ok())
                 .and_then(|s| s.justify_items);
             match grid_alignment(own.or(items)) {
@@ -479,7 +490,11 @@ enum Align {
 /// `self-start` / `self-end` follow the box's own direction.
 fn block_inline_alignment(tree: &NodeTree, parent: &Node, node: &Node) -> Align {
     use taffy::AlignItemsKeyword as I;
-    let style = |n: &Node| n.taffy_id.and_then(|t| tree.taffy.style(t).ok());
+    let style = |n: &Node| {
+        tree.taffy
+            .taffy_of_node(n.id)
+            .and_then(|t| tree.taffy.style(t).ok())
+    };
     let (Some(own), Some(container)) = (style(node), style(parent)) else {
         return Align::Start;
     };
@@ -508,7 +523,11 @@ fn block_inline_alignment(tree: &NodeTree, parent: &Node, node: &Node) -> Align 
 /// (`compute/flexbox.rs`), writing-mode left to right.
 fn flex_inline_alignment(tree: &NodeTree, parent: &Node, node: &Node) -> Align {
     use taffy::{AlignContentKeyword as C, AlignItemsKeyword as I, FlexDirection, FlexWrap};
-    let Some(ps) = parent.taffy_id.and_then(|t| tree.taffy.style(t).ok()) else {
+    let Some(ps) = tree
+        .taffy
+        .taffy_of_node(parent.id)
+        .and_then(|t| tree.taffy.style(t).ok())
+    else {
         return Align::Start;
     };
     match ps.flex_direction {
@@ -526,8 +545,9 @@ fn flex_inline_alignment(tree: &NodeTree, parent: &Node, node: &Node) -> Align {
         }
         FlexDirection::Column | FlexDirection::ColumnReverse => {
             let reversed = ps.flex_wrap == FlexWrap::WrapReverse;
-            let own = node
-                .taffy_id
+            let own = tree
+                .taffy
+                .taffy_of_node(node.id)
                 .and_then(|t| tree.taffy.style(t).ok())
                 .and_then(|s| s.align_self);
             match own.or(ps.align_items).map(|a| a.keyword) {

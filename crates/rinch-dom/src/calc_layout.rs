@@ -175,7 +175,7 @@ impl RinchDocument {
         let mut current = self.tree.get(node_id)?.parent?;
         loop {
             let node = self.tree.get_live(current)?;
-            if node.taffy_id.is_some() {
+            if self.tree.taffy.taffy_of_node(node.id).is_some() {
                 return Some(current);
             }
             current = node.parent?;
@@ -228,7 +228,7 @@ impl RinchDocument {
                 // What Taffy does with the auto depends on the parent's
                 // layout mode — read the parent's *Taffy* style, which
                 // carries rinch's element-default display/direction.
-                let Some(p_taffy) = self.tree.get_live(p).and_then(|n| n.taffy_id) else {
+                let Some(p_taffy) = self.tree.taffy.taffy_of_node(p) else {
                     return false;
                 };
                 let Ok(p_style) = self.tree.taffy.style(p_taffy) else {
@@ -248,8 +248,10 @@ impl RinchDocument {
                         } else {
                             // Auto cross size: definite when stretched to a
                             // definite container axis.
-                            let own_align = node
-                                .taffy_id
+                            let own_align = self
+                                .tree
+                                .taffy
+                                .taffy_of_node(node.id)
                                 .and_then(|t| self.tree.taffy.style(t).ok())
                                 .and_then(|s| s.align_self);
                             let stretched = match own_align.or(p_align_items) {
@@ -287,7 +289,7 @@ impl RinchDocument {
     pub(crate) fn resolve_layout_calcs(&mut self) -> (bool, bool) {
         let mut targets: Vec<(RawNodeId, taffy::NodeId)> = Vec::new();
         for (id, node) in &self.tree.nodes {
-            if let Some(taffy_id) = node.taffy_id
+            if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id)
                 && (node.computed_style.has_layout_calc()
                     || Self::caption_margins_need_layout(node))
             {

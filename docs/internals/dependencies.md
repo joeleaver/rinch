@@ -479,7 +479,11 @@ and holds the styles, the shape and the layout state. The items below that
 change `src/tree/taffy_tree.rs` (1, 8 and the glue they add) reach rinch only
 through the test oracle (`layout_tree/oracle.rs`), which lays the same trees out
 with `TaffyTree` in tests; rinch's `LayoutTree::compute_layout_with_block_measure`
-re-creates item 1 over its own view.
+re-creates item 1 over its own view. The port is complete: rinch keeps no Taffy
+id beside its tree either (a box is named by its DOM node's id, a measure leaf
+by its IFC root's), so what rinch takes from the fork is the layout algorithms,
+the style types and the `Cache`. The per-node storage items below (34, 35, 36)
+describe `TaffyTree`, which only the test oracle builds now.
 
 1. **`TaffyTree::compute_layout_with_block_measure`.** Taffy's block algorithm
    hands each in-flow child in the same block formatting context a
@@ -1065,6 +1069,8 @@ re-creates item 1 over its own view.
    its DOM node (`memory.md`, fix table, "Taffy's node contexts").
    Rinch's own way out of most of the rest would be no Taffy node at all for an IFC member,
    which nothing lays out; that has since landed (#3165, `text_leaf.rs`).
+   None of what is left reaches rinch since stage 4 of `docs/design/taffy-own-storage.md`, which
+   holds each box's state in rinch's own layout tree instead of a `TaffyTree`.
 
 35. **Nodes of equal style share one allocation** (fork PR #29, commits `b1cd8c1d`, `8bd376ea` and `5a8b656a`). After item
    34 every element still held its own boxed `Style` (608 bytes with its header), and a list or

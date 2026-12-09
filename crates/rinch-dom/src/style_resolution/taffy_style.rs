@@ -111,7 +111,7 @@ impl RinchDocument {
         let Some(node) = self.tree.nodes.get_live(node_id) else {
             return;
         };
-        let Some(t) = node.taffy_id else {
+        let Some(t) = self.tree.taffy.taffy_of_node(node.id) else {
             return;
         };
         if !node.is_element()

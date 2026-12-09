@@ -20,7 +20,7 @@
 //! state directly — nothing re-derives the check.
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
-use rinch_dom::{LayoutBoxId, NodeContext, RinchDocument};
+use rinch_dom::{NodeContext, RinchDocument};
 
 const VW: f32 = 800.0;
 const VH: f32 = 600.0;
@@ -43,7 +43,7 @@ fn height_of(doc: &RinchDocument, node: NodeId) -> f32 {
 }
 
 fn taffy_id_of(doc: &RinchDocument, node: NodeId) -> taffy::NodeId {
-    doc.tree.get(node.0).unwrap().taffy_id.unwrap()
+    doc.tree.taffy.taffy_of_node(node.0).unwrap()
 }
 
 /// Whether `node`'s Taffy node carries `NodeContext::InlineRoot`.
@@ -293,19 +293,16 @@ fn the_predicate_reports_a_context_carrying_non_leaf() {
     doc.resolve_layout(VW, VH);
     assert_eq!(doc.ifc_leaf_invariant_violations(), Vec::<u64>::new());
 
-    // Doctor the accident: attach a bare Taffy child to the carrier. A box
-    // no DOM node stands for is a measure leaf's id; the container has none.
+    // Doctor the accident: attach a stray box to the carrier, the box of an
+    // element that is in no DOM tree (a measure leaf's id would not do: a box
+    // named `measure_leaf(container)` *is* the container's measure leaf).
     let container_taffy = taffy_id_of(&doc, container);
-    let leaf = doc
-        .tree
+    let stray = doc.create_element("div");
+    let stray_taffy = taffy_id_of(&doc, stray);
+    doc.tree
         .taffy
-        .new_box(
-            LayoutBoxId::measure_leaf(container.0),
-            Default::default(),
-            None,
-        )
+        .add_child(container_taffy, stray_taffy)
         .unwrap();
-    doc.tree.taffy.add_child(container_taffy, leaf).unwrap();
 
     assert_eq!(
         doc.ifc_leaf_invariant_violations(),
@@ -339,19 +336,15 @@ fn the_validator_fires_inside_setup_on_a_marked_root_that_kept_a_child() {
 
     // Doctor the accident, then force the IFC pass to re-run. The container is
     // re-discovered as a root (it still has its inline DOM child), the sweep
-    // exempts it, the DOM-less doctored child survives inline detachment — and
+    // exempts it, the stray child (in no DOM tree) survives inline detachment — and
     // the validator must catch the non-leaf carrier.
     let container_taffy = taffy_id_of(&doc, container);
-    let leaf = doc
-        .tree
+    let stray = doc.create_element("div");
+    let stray_taffy = taffy_id_of(&doc, stray);
+    doc.tree
         .taffy
-        .new_box(
-            LayoutBoxId::measure_leaf(container.0),
-            Default::default(),
-            None,
-        )
+        .add_child(container_taffy, stray_taffy)
         .unwrap();
-    doc.tree.taffy.add_child(container_taffy, leaf).unwrap();
     doc.tree.ifc.ifc_dirty = true;
     doc.tree.invalidation.layout_dirty = true;
     doc.resolve_layout(VW, VH);

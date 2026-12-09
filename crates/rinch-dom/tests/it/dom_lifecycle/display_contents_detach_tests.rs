@@ -58,7 +58,7 @@ fn flex_column(doc: &mut RinchDocument, height: f32) -> NodeId {
 }
 
 fn taffy_child_count(doc: &RinchDocument, node: NodeId) -> usize {
-    let taffy_id = doc.tree.get(node.0).unwrap().taffy_id.unwrap();
+    let taffy_id = doc.tree.taffy.taffy_of_node(node.0).unwrap();
     doc.tree.taffy.children(taffy_id).unwrap().len()
 }
 

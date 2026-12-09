@@ -66,7 +66,6 @@ impl LayoutTree {
     /// the readers that run for every node.
     #[inline]
     pub fn node_layout(&self, node: &crate::node::Node) -> Option<taffy::Layout> {
-        node.taffy_id?;
         self.box_layout(LayoutBoxId::node(node.id))
     }
 
@@ -74,7 +73,6 @@ impl LayoutTree {
     /// box.
     #[inline]
     pub fn node_unrounded_layout(&self, node: &crate::node::Node) -> Option<&taffy::Layout> {
-        node.taffy_id?;
         self.box_unrounded_layout(LayoutBoxId::node(node.id))
     }
 

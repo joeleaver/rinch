@@ -1,7 +1,11 @@
 # Taffy over rinch's own storage (scope, 2026-12-07)
 
-Status: **the port is under way, by Joe's decision (2026-12-07), one stage
-per PR through `develop`; stages 1, 2 and 3 done.** Stage 0 found the memory saving
+Status: **the port is complete (2026-12-08): stages 1 to 4 landed, one
+stage per PR through `develop`, by Joe's decision (2026-12-07).** rinch-dom
+keeps no `TaffyTree` and no Taffy id beside its own layout tree; what it
+saved is in "Stage 4" below and in `docs/internals/memory.md`. The one
+follow-up the port opens, `calc()` through `resolve_calc_value` in place of
+`calc_layout.rs`'s second pass, is its own PR (see "Why"). Stage 0 found the memory saving
 alone under this page's bar (see "Stage 0: what it measured"), but the port
 was chosen for more than that: apps with tens or hundreds of thousands of
 nodes, where Taffy's doubling slack and the remaining per-node bytes
@@ -204,7 +208,8 @@ Taffy's nodes carry no context); the measure functions get the box's
 `RINCH_TREE_CHECK=1` fails on any disagreement after every layout. Cost:
 see `memory.md`, "The layout tree beside Taffy" (stage 4 pays it back).
 
-Left for stage 2 and later: `Node::taffy_id` and
+Left for stage 2 and later (both gone in stage 4 part 2, with `L taffy_id`
+and `L leaf`): `Node::taffy_id` and
 `IfcState::ifc_measure_leaves` still name Taffy nodes beside the side table
 (the check ties them to it); each `NodeContext` still names its node, which
 the box id now also says; child lists are kept for every box, not only for
@@ -318,7 +323,8 @@ Left for stage 4: `TaffyTree` still stores the styles, the shape and, unused,
 its own layout slots and caches, so until it goes each box pays for layout
 state twice (`mem-probe --nodes`: +211 to +327 bytes a DOM node, see
 `memory.md`, "Layout state in the layout tree"); pins still write the stored style for the length of a measure;
-the remaining readers still name boxes by `Node::taffy_id`.
+the remaining readers still name boxes by `Node::taffy_id` (stage 4 part 2
+removed it).
 
 **Stage 4: remove `TaffyTree`.** Delete `NodeTree::taffy`, `taffy_map`,
 `taffy_id` and `ifc_measure_leaves`'s Taffy ids; port the
@@ -335,8 +341,20 @@ of the random test, overrides and pins included, goes to the layout tree and
 to a `TaffyTree` alike, and both lay the trees out (the dev-dependency keeps
 `taffy_tree` for it alone). `LayoutBoxes` trims its vacant tail like
 `NodeSlab` (#3233). Memory: `memory.md`, "No `TaffyTree`" (297 to 469 bytes a
-DOM node laid out). *Part 2:* `Node::taffy_id` (now always the node's own id)
-and `ifc_measure_leaves`' Taffy ids.
+DOM node laid out).
+
+*Status, part 2 (PR PR_NUMBER):* no Taffy id is kept beside the layout tree.
+`Node::taffy_id` (16 bytes a node, always the node's own id since part 1) is
+gone: a node's box is named by the node's id, and whether it has one is
+whether the tree holds it (`LayoutTree::taffy_of_node`, an index into the
+slot table). `IfcState::ifc_measure_leaves` is gone too: a measure leaf is
+named by its root (`LayoutBoxId::measure_leaf`), and the layout tree's own
+leaf table answers which roots have one (`LayoutTree::measure_leaf_of`,
+`measure_leaf_roots`). With nothing beside the tree to disagree with it,
+the check's `L taffy_id` and `L leaf` lines went; `L freed` now also names
+a measure leaf whose IFC root is freed. `size_of::<Node>()` is 672 bytes in
+a release build (688 before), 680 in a debug one (696). Memory:
+`memory.md`, "No Taffy ids beside the layout tree".
 
 ## Risks
 

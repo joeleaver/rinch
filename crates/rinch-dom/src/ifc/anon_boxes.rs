@@ -144,7 +144,7 @@ impl RinchDocument {
             }
 
             // Remove anonymous Taffy node (children are detached, not deleted)
-            if let Some(anon_taffy) = self.tree.nodes[anon_id].taffy_id.take() {
+            if let Some(anon_taffy) = self.tree.taffy.taffy_of_node(anon_id) {
                 let _ = self.tree.taffy.remove(anon_taffy);
             }
 
@@ -218,10 +218,10 @@ impl RinchDocument {
     /// [`Self::taffy_child_list_owners`] (whose list, and why bottom-up).
     pub(super) fn rebuild_effective_taffy_children(&mut self, node_id: RawNodeId) {
         for owner in Self::taffy_child_list_owners(&self.tree.nodes, node_id) {
-            let Some(owner_taffy) = self.tree.nodes.get(owner).and_then(|n| n.taffy_id) else {
+            let Some(owner_taffy) = self.tree.taffy.taffy_of_node(owner) else {
                 continue;
             };
-            let children = Self::collect_effective_taffy_children(&self.tree.nodes, owner);
+            let children = Self::collect_effective_taffy_children(&self.tree, owner);
             let _ = self.tree.taffy.set_children(owner_taffy, &children);
         }
     }
@@ -243,32 +243,22 @@ impl RinchDocument {
         &mut self,
         scope: Option<&crate::ifc_scope::IfcScope>,
     ) {
-        let leaves: Vec<(RawNodeId, taffy::NodeId)> = match scope {
-            None => std::mem::take(&mut self.tree.ifc.ifc_measure_leaves)
-                .into_iter()
-                .collect(),
-            Some(scope) => {
-                let nodes = &self.tree.nodes;
-                let go: Vec<RawNodeId> = self
-                    .tree
-                    .ifc
-                    .ifc_measure_leaves
-                    .keys()
-                    .copied()
-                    .filter(|r| scope.rootable.contains(r) || !nodes.contains(*r))
-                    .collect();
-                go.into_iter()
-                    .filter_map(|r| self.tree.ifc.ifc_measure_leaves.remove(&r).map(|l| (r, l)))
-                    .collect()
+        let nodes = &self.tree.nodes;
+        let roots: Vec<RawNodeId> = self
+            .tree
+            .taffy
+            .measure_leaf_roots()
+            .filter(|r| scope.is_none_or(|s| s.rootable.contains(r)) || !nodes.contains(*r))
+            .collect();
+        for root_id in roots {
+            if let Some(leaf) = self.tree.taffy.measure_leaf_of(root_id) {
+                let _ = self.tree.taffy.remove(leaf);
             }
-        };
-        for (root_id, leaf) in leaves {
-            let _ = self.tree.taffy.remove(leaf);
             // `remove` does not dirty the old parent. The mutation that made
             // this pass run usually did, but mark it explicitly so a container
             // that stops being an IFC root altogether cannot serve a cached
             // layout that still includes the removed leaf's height.
-            if let Some(root_taffy) = self.tree.nodes.get(root_id).and_then(|n| n.taffy_id) {
+            if let Some(root_taffy) = self.tree.taffy.taffy_of_node(root_id) {
                 let _ = self.tree.taffy.mark_dirty(root_taffy);
             }
         }
@@ -286,7 +276,7 @@ impl RinchDocument {
     /// root — propagation is upward — but the sites keep their own root mark:
     /// most roots have no leaf.)
     pub(crate) fn mark_ifc_measure_dirty(&mut self, root_id: RawNodeId) {
-        if let Some(&leaf) = self.tree.ifc.ifc_measure_leaves.get(&root_id) {
+        if let Some(leaf) = self.tree.taffy.measure_leaf_of(root_id) {
             let _ = self.tree.taffy.mark_dirty(leaf);
         }
     }

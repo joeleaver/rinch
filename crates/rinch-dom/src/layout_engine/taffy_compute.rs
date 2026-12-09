@@ -324,9 +324,10 @@ impl RinchDocument {
                                 known_width: known_dims.width,
                                 fitted: std::cell::Cell::new(false),
                             };
-                            let mut placer = block_ctx.zip(leaf_box).filter(|_| places_floats).map(
-                                |(ctx, leaf)| crate::float_wrap::BlockFloats { ctx, nodes, leaf },
-                            );
+                            let mut placer = block_ctx
+                                .zip(leaf_box)
+                                .filter(|_| places_floats)
+                                .map(|(ctx, leaf)| crate::float_wrap::BlockFloats { ctx, leaf });
                             let (inline_layout, resolved) = Self::build_inline_layout(
                                 nodes,
                                 root_id,
@@ -410,7 +411,6 @@ impl RinchDocument {
                                     Some((max, room)) => {
                                         crate::float_wrap::intrinsic_width_beside_floats(
                                             ctx,
-                                            nodes,
                                             &max.layout,
                                             max.measured_width(),
                                             Some((*room, w)),
@@ -418,7 +418,6 @@ impl RinchDocument {
                                     }
                                     None => crate::float_wrap::intrinsic_width_beside_floats(
                                         ctx,
-                                        nodes,
                                         &inline_layout.layout,
                                         w,
                                         None,
@@ -572,7 +571,7 @@ impl RinchDocument {
         // children) places the floats before it: they are the floats
         // in its root's content, placed at their lines (`float_wrap`).
         let places_floats = |leaf: taffy::NodeId, context: Option<&NodeContext>| {
-            crate::float_wrap::is_measure_leaf(nodes, leaf, context)
+            crate::float_wrap::is_measure_leaf(leaf, context)
         };
         self.tree
             .taffy

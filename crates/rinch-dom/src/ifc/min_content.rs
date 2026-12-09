@@ -13,7 +13,7 @@ impl RinchDocument {
             return;
         };
         root.text_layout = None;
-        let root_taffy = root.taffy_id;
+        let root_taffy = self.tree.taffy.taffy_of_node(root.id);
         self.tree.ifc.dirty_ifc_text_roots.insert(root_id);
         if let Some(root_taffy) = root_taffy {
             let _ = self.tree.taffy.mark_dirty(root_taffy);
@@ -71,7 +71,9 @@ impl RinchDocument {
             let Some(node) = self.tree.nodes.get(id) else {
                 continue;
             };
-            let (Some(root_id), Some(taffy_id)) = (node.ifc_root, node.taffy_id) else {
+            let (Some(root_id), Some(taffy_id)) =
+                (node.ifc_root, self.tree.taffy.taffy_of_node(node.id))
+            else {
                 continue;
             };
             if !node.display_mode.is_atomic_inline() || !keeps_min_content(&node.computed_style) {
@@ -182,7 +184,7 @@ impl RinchDocument {
         !self.tree.atomic.atomic_min_content.contains_key(&id)
             && self.tree.nodes.get(id).is_some_and(|n| {
                 n.ifc_root.is_some()
-                    && n.taffy_id.is_some()
+                    && self.tree.taffy.taffy_of_node(n.id).is_some()
                     && n.display_mode.is_atomic_inline()
                     && keeps_min_content(&n.computed_style)
             })
@@ -246,7 +248,7 @@ impl RinchDocument {
     /// root is that box's containing block by construction: an IFC root is a
     /// block container, which no inline-level box and no flex container is.
     pub(super) fn containing_block_inner_width(&self, root_id: RawNodeId) -> Option<f32> {
-        let cb_taffy = self.tree.nodes.get(root_id)?.taffy_id?;
+        let cb_taffy = self.tree.taffy.taffy_of_node(root_id)?;
         // Unrounded: a box whose max-content width is its containing
         // block's (an `inline-block` around one other) would be capped at a
         // whole-pixel rounding of it, and wrap.

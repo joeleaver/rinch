@@ -48,7 +48,7 @@ impl DomTree for RinchDocument {
             let old_index = self.remove_from_children(old_parent, c);
             self.note_child_list_changed(old_parent, old_index);
             // Remove from old taffy parent
-            if let Some(old_taffy_parent) = self.tree.nodes[old_parent].taffy_id {
+            if let Some(old_taffy_parent) = self.tree.taffy.taffy_of_node(old_parent) {
                 self.taffy_detach_contribution(old_taffy_parent, c);
             }
             // A move *out of* the document is a detach (#702).
@@ -64,9 +64,10 @@ impl DomTree for RinchDocument {
         let pos = self.clamp_between_generated(p, c, len);
         self.tree.nodes[p].children.insert(pos, c);
         // Sync taffy
-        if let (Some(parent_taffy), Some(child_taffy)) =
-            (self.tree.nodes[p].taffy_id, self.tree.nodes[c].taffy_id)
-        {
+        if let (Some(parent_taffy), Some(child_taffy)) = (
+            self.tree.taffy.taffy_of_node(p),
+            self.tree.taffy.taffy_of_node(c),
+        ) {
             if pos == len {
                 self.taffy_add_child_checked(parent_taffy, child_taffy);
             } else {
@@ -137,7 +138,7 @@ impl DomTree for RinchDocument {
         // Sync taffy: remove the child's contribution — for a spliced
         // `display: contents` child that is its children's slots, not its
         // own already-detached id (#517).
-        if let Some(parent_taffy) = self.tree.nodes[p].taffy_id {
+        if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(p) {
             self.taffy_detach_contribution(parent_taffy, c);
         }
         // Invalidate parent's IFC
@@ -174,7 +175,7 @@ impl DomTree for RinchDocument {
             self.tree.seed_ifc(old_parent, IfcSeed::Children);
             let old_index = self.remove_from_children(old_parent, c);
             self.note_child_list_changed(old_parent, old_index);
-            if let Some(old_taffy_parent) = self.tree.nodes[old_parent].taffy_id {
+            if let Some(old_taffy_parent) = self.tree.taffy.taffy_of_node(old_parent) {
                 self.taffy_detach_contribution(old_taffy_parent, c);
             }
             // A move *out of* the document is a detach (#702).
@@ -202,9 +203,10 @@ impl DomTree for RinchDocument {
             None
         };
         // Sync taffy
-        if let (Some(parent_taffy), Some(child_taffy)) =
-            (self.tree.nodes[p].taffy_id, self.tree.nodes[c].taffy_id)
-        {
+        if let (Some(parent_taffy), Some(child_taffy)) = (
+            self.tree.taffy.taffy_of_node(p),
+            self.tree.taffy.taffy_of_node(c),
+        ) {
             if let Some(pos) = insert_pos {
                 // Where this DOM position lands in the parent's *attached*
                 // Taffy children (#477) — not a count of DOM siblings.
@@ -285,7 +287,7 @@ impl DomTree for RinchDocument {
                 self.tree.seed_ifc(old_parent, IfcSeed::Children);
                 let old_index = self.remove_from_children(old_parent, new.0);
                 self.note_child_list_changed(old_parent, old_index);
-                if let Some(old_taffy_parent) = self.tree.nodes[old_parent].taffy_id {
+                if let Some(old_taffy_parent) = self.tree.taffy.taffy_of_node(old_parent) {
                     self.taffy_detach_contribution(old_taffy_parent, new.0);
                 }
                 // A move *out of* the document is a detach (#702).
@@ -305,9 +307,9 @@ impl DomTree for RinchDocument {
                 // `display: contents` node that is its children's slots,
                 // not its own already-detached id — #517), insert new at
                 // the same position
-                if let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id {
+                if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(parent_id) {
                     self.taffy_detach_contribution(parent_taffy, old.0);
-                    if let Some(new_taffy) = self.tree.nodes[new.0].taffy_id {
+                    if let Some(new_taffy) = self.tree.taffy.taffy_of_node(new.0) {
                         let taffy_idx = self.compute_taffy_child_index(parent_id, pos);
                         self.attach_taffy_child_at(
                             parent_taffy,
@@ -401,7 +403,7 @@ impl DomTree for RinchDocument {
             // consults `Node::contents_spliced` as well as computed display
             // (#520), which is the only record of a wrapper still spliced
             // after its computed display has already changed back.
-            if let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id {
+            if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(parent_id) {
                 self.taffy_detach_contribution(parent_taffy, node.0);
             }
             self.invalidate_parent_ifc(parent_id);
@@ -525,7 +527,7 @@ impl DomTree for RinchDocument {
             self.tree.seed_ifc(old_parent, IfcSeed::Children);
             let old_index = self.remove_from_children(old_parent, c);
             self.note_child_list_changed(old_parent, old_index);
-            if let Some(old_taffy_parent) = self.tree.nodes[old_parent].taffy_id {
+            if let Some(old_taffy_parent) = self.tree.taffy.taffy_of_node(old_parent) {
                 self.taffy_detach_contribution(old_taffy_parent, c);
             }
             // A move *out of* the document is a detach (#702).
@@ -541,9 +543,10 @@ impl DomTree for RinchDocument {
         let actual_index = self.clamp_between_generated(p, c, index.min(len));
         self.tree.nodes[p].children.insert(actual_index, c);
         // Sync taffy
-        if let (Some(parent_taffy), Some(child_taffy)) =
-            (self.tree.nodes[p].taffy_id, self.tree.nodes[c].taffy_id)
-        {
+        if let (Some(parent_taffy), Some(child_taffy)) = (
+            self.tree.taffy.taffy_of_node(p),
+            self.tree.taffy.taffy_of_node(c),
+        ) {
             // Including the append leg (`actual_index == len`), which has no
             // separate `add_child` path — an out-of-range index used to lose
             // the child here with nothing to catch it (#477).
@@ -622,7 +625,7 @@ impl DomTree for RinchDocument {
             // `display: contents` child that is its children's slots, not
             // its own id (#517). Must run before `remove_subtree`, which
             // drops the slab nodes the contribution walk reads.
-            if let Some(parent_taffy) = self.tree.nodes[node.0].taffy_id {
+            if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(node.0) {
                 self.taffy_detach_contribution(parent_taffy, child);
             }
             self.tree.nodes[child].parent = None;

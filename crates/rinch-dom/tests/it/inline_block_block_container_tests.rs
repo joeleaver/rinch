@@ -1052,9 +1052,8 @@ fn a_container_that_stops_being_one_takes_its_text_back() {
         assert_consistent(&rd, &format!("<{tag}> restyled to flex"));
         assert!(
             rd.tree
-                .get(rt.0)
-                .unwrap()
-                .taffy_id
+                .taffy
+                .taffy_of_node(rt.0)
                 .is_some_and(|t| rd.tree.taffy.parent(t).is_some()),
             "<{tag}>: the text has no Taffy parent after its container stopped \
              being a block container",

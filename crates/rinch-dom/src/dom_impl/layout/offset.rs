@@ -87,7 +87,7 @@ fn rounded_origin(tree: &NodeTree, id: u64) -> Option<(f32, f32)> {
 /// origin is all there is, so the answer is whole pixels as before.
 fn unrounded_origin(tree: &NodeTree, id: u64) -> Option<(f32, f32)> {
     let rounded = rounded_origin(tree, id)?;
-    let Some(taffy_id) = tree.nodes.get(id)?.taffy_id else {
+    let Some(taffy_id) = tree.taffy.taffy_of_node(id) else {
         return Some(rounded);
     };
     let (ux, uy) = crate::paint::scrollbar::taffy_origin(&tree.taffy, taffy_id);
@@ -101,7 +101,7 @@ fn unrounded_origin(tree: &NodeTree, id: u64) -> Option<(f32, f32)> {
 fn unrounded_size(tree: &NodeTree, id: u64) -> Option<(f32, f32)> {
     let n = tree.nodes.get(id)?;
     let laid = (n.layout.width, n.layout.height);
-    let Some(taffy_id) = n.taffy_id else {
+    let Some(taffy_id) = tree.taffy.taffy_of_node(n.id) else {
         return Some(laid);
     };
     let u = tree.taffy.unrounded_layout(taffy_id).size;

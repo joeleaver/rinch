@@ -318,7 +318,7 @@ impl RinchDocument {
         self.reattach_departed_ifc_children(&ifc_roots, scope);
 
         for &root_id in &ifc_roots {
-            let root_taffy = match self.tree.nodes[root_id].taffy_id {
+            let root_taffy = match self.tree.taffy.taffy_of_node(root_id) {
                 Some(t) => t,
                 None => continue,
             };
@@ -405,7 +405,7 @@ impl RinchDocument {
                             // Collect them so the canonicalization below
                             // keeps them laid out by Taffy.
                             Self::collect_contents_out_of_flow(
-                                &self.tree.nodes,
+                                &self.tree,
                                 child_id,
                                 &mut out_of_flow_children,
                             );
@@ -417,12 +417,12 @@ impl RinchDocument {
                         }
                     }
                     InlineFlowRole::OutOfFlow => {
-                        if let Some(child_taffy) = child.taffy_id {
+                        if let Some(child_taffy) = self.tree.taffy.taffy_of_node(child.id) {
                             out_of_flow_children.push(child_taffy);
                         }
                     }
                     InlineFlowRole::InFlowBlock => {
-                        if child.taffy_id.is_some() {
+                        if self.tree.taffy.taffy_of_node(child.id).is_some() {
                             in_flow_stays_attached = true;
                         }
                     }
@@ -467,7 +467,6 @@ impl RinchDocument {
                     .tree
                     .taffy
                     .insert_child_at_index(root_taffy, leaf_index, leaf);
-                self.tree.ifc.ifc_measure_leaves.insert(root_id, leaf);
 
                 // The context is a **move**, not a copy: the root itself has
                 // children now, so a stale `InlineRoot` left on it from an
@@ -559,7 +558,7 @@ impl RinchDocument {
             if roots_this_pass.contains(&id) {
                 continue;
             }
-            let Some(taffy_id) = node.taffy_id else {
+            let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) else {
                 continue;
             };
             if !matches!(

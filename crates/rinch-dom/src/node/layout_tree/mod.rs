@@ -13,7 +13,7 @@
 //! [`taffy::NodeId`]; here that id is the box's [`LayoutBoxId`]'s bits
 //! (`LayoutBoxId::view_node`), so the way from an id to its box is an index
 //! into the slot table, with nothing to look up. The rest of rinch-dom
-//! names boxes the same way (`Node::taffy_id`, the measure's node argument),
+//! names boxes the same way (`taffy_of_node`, the measure's node argument),
 //! through the methods here, which keep the names Taffy's `TaffyTree` gave
 //! them (`parent`, `children`, `style`, `layout`, `mark_dirty`, …).
 //!
@@ -25,9 +25,15 @@
 //! lead to, against a `TaffyTree` built beside the tree in the test only
 //! (`oracle`).
 //!
+//! **No ids beside it.** A node keeps no id of its box, and an IFC root none
+//! of its measure leaf: both are named by the node's id
+//! ([`LayoutBoxId::node`], [`LayoutBoxId::measure_leaf`]), and whether one
+//! exists is whether the tree holds it ([`LayoutTree::taffy_of_node`],
+//! [`LayoutTree::measure_leaf_of`]).
+//!
 //! `NodeTree::layout_tree_violations` checks after every layout under
-//! `RINCH_TREE_CHECK` that the boxes' links agree, and that
-//! `Node::taffy_id` and `IfcState::ifc_measure_leaves` name boxes.
+//! `RINCH_TREE_CHECK` that the boxes' links agree, and that no box outlives
+//! the node it is named by.
 
 mod box_id;
 mod boxes;
@@ -45,7 +51,7 @@ use boxes::LayoutBoxes;
 pub use error::{LayoutError, LayoutResult};
 pub use overrides::{OverrideSource, StyleOverrides};
 
-use super::NodeContext;
+use super::{NodeContext, RawNodeId};
 
 /// Rinch's layout tree (see the module docs).
 #[derive(Debug, Default)]
@@ -114,6 +120,31 @@ impl LayoutTree {
     #[inline]
     pub fn taffy_of(&self, id: LayoutBoxId) -> Option<taffy::NodeId> {
         self.boxes.get(id).map(|_| id.view_node())
+    }
+
+    /// The Taffy id naming node `node`'s own box; `None` when the node has
+    /// none (a text node inside an IFC, a freed node, an earlier
+    /// generation's id). A node's box is named by the node's id
+    /// ([`LayoutBoxId::node`]), so this is an index into the slot table:
+    /// the node keeps no id of it.
+    #[inline]
+    pub fn taffy_of_node(&self, node: RawNodeId) -> Option<taffy::NodeId> {
+        self.taffy_of(LayoutBoxId::node(node))
+    }
+
+    /// The Taffy id naming IFC root `root`'s measure leaf, if it has one
+    /// (`LayoutBoxId::measure_leaf`, #466).
+    #[inline]
+    pub fn measure_leaf_of(&self, root: RawNodeId) -> Option<taffy::NodeId> {
+        if !self.boxes.has_leaves() {
+            return None;
+        }
+        self.taffy_of(LayoutBoxId::measure_leaf(root))
+    }
+
+    /// The IFC roots that have a measure leaf, in no particular order.
+    pub fn measure_leaf_roots(&self) -> impl Iterator<Item = RawNodeId> + '_ {
+        self.boxes.leaf_roots()
     }
 
     // ---- The shape -------------------------------------------------------

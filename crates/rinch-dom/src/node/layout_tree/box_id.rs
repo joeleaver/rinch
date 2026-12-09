@@ -17,7 +17,7 @@ const NONE_BITS: u64 = u64::MAX;
 /// node's id. The one kind of box no node stands for is an **IFC measure
 /// leaf**: the childless box an inline formatting context root measures its
 /// lines through while its out-of-flow children stay attached to it
-/// (`IfcState::ifc_measure_leaves`, #466). A root has at most one, so a leaf
+/// (`LayoutTree::measure_leaf_of`, #466). A root has at most one, so a leaf
 /// is named by its root's id with bit 63 set.
 ///
 /// Eight bytes, so it is also what each Taffy node carries as its context:

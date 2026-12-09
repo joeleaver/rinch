@@ -64,8 +64,8 @@ pub enum NodeContext {
     /// invariant after every setup pass.
     /// Stores the IFC root's id. On the root's own Taffy node that is the
     /// node it stands for; a dedicated measure leaf names its root too but
-    /// stands for no DOM node, which [`dom_node_of`] tells apart by asking
-    /// whether the root's `taffy_id` is that leaf.
+    /// stands for no DOM node, which [`dom_node_of`] tells apart by the id
+    /// it is named by ([`super::LayoutBoxId::measure_leaf`]).
     InlineRoot(RawNodeId),
     /// A text-entry form control — `<textarea>`, or an `<input>` of a
     /// text-like type — whose value is an attribute rather than a child, so
@@ -92,17 +92,16 @@ impl NodeContext {
 }
 
 /// The DOM node Taffy node `taffy_id` stands for: the node whose own box it
-/// lays out ([`super::LayoutBoxId::dom_node`]), if that node's `taffy_id` is
-/// still `taffy_id`. `None` for an IFC measure leaf
-/// (`IfcState::ifc_measure_leaves`), a removed Taffy node, and one whose
-/// node was freed.
+/// lays out ([`super::LayoutBoxId::dom_node`]). `None` for an IFC measure
+/// leaf (`LayoutBoxId::measure_leaf`), a removed box, and one whose node was
+/// freed.
 pub fn dom_node_of(
     taffy: &super::LayoutTree,
     nodes: &NodeSlab,
     taffy_id: taffy::NodeId,
 ) -> Option<RawNodeId> {
     let id = taffy.box_of(taffy_id)?.dom_node()?;
-    (nodes.get(id)?.taffy_id == Some(taffy_id)).then_some(id)
+    nodes.contains(id).then_some(id)
 }
 
 /// [`NodeContext::Image`]'s payload.

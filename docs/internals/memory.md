@@ -269,7 +269,7 @@ are gone, and with them the stale-copy bugs (#625, #678). Every DOM-backed
 Taffy node now carries a context, so the map holds about one entry per Taffy
 node (65,536 buckets of 32 bytes), and the reverse lookup `taffy_map` did is
 `NodeTree::dom_node_of`: the context's node, checked against that node's own
-`taffy_id`, which also answers `None` for an IFC measure leaf. The probe:
+box (since stage 4, by the box's id), which also answers `None` for an IFC measure leaf. The probe:
 **laid out 3,264 → 3,171 bytes a DOM node, built 2,277 → 2,272**
 (`mem-probe --nodes 5000`, release). On top of the rounded layout computed
 when read (below), the same change takes 3,152 → **3,059** laid out and
@@ -373,7 +373,34 @@ place of the Taffy id. The layout state is held once.
 
 Before is develop `a135d6d01`; layout and every perf counter are unchanged.
 The 5,000-row probe gains the most because Taffy's slotmap had just doubled
-there. `Node::taffy_id` (16 bytes a node) is part 2.
+there. `Node::taffy_id` (16 bytes a node) was part 2, below.
+
+### No Taffy ids beside the layout tree (2026-12-08, stage 4 of the port, part 2)
+
+Part 2 deletes the last Taffy ids rinch kept beside its own tree. A node's box
+is named by the node's id, so `Node::taffy_id` (an `Option<taffy::NodeId>`,
+16 bytes, always the node's own id since part 1) is gone: whether a node has
+a box is whether the layout tree holds it (`LayoutTree::taffy_of_node`).
+`IfcState::ifc_measure_leaves`, a map from each IFC root to its measure leaf,
+is gone too: the leaf is named by its root, and the layout tree's leaf table
+says which roots have one. `size_of::<Node>()` is 672 bytes in a release build
+(688 before), 680 in a debug one (696), pinned by `node_stays_small`.
+
+| `mem-probe` rows, release | DOM nodes | built, bytes a DOM node | laid out, bytes a DOM node: before → after |
+|---|---|---|---|
+| 1,000 | 9,000 | 1,598 → 1,582 | 2,500 → 2,484 (−16) |
+| 5,000 | 45,000 | 1,594 → 1,578 | 2,498 → 2,482 (−16) |
+| 50,000 | 450,000 | 1,541 → 1,525 | 2,439 → 2,423 (−16) |
+
+Before is develop `f6e3d31f6`; layout and every perf counter are unchanged.
+The whole saving is the field: 16 bytes in every node.
+
+**The port in all** (`docs/design/taffy-own-storage.md`, stages 1 to 4),
+laid out, bytes a DOM node, from develop before stage 1 (`97cc270e`) to after
+part 2: 3,116 → 2,484 at 1,000 rows (−632), 3,059 → 2,482 at 5,000 (−577),
+2,707 → 2,423 at 50,000 (−284). Stages 1 and 3 added storage on purpose
+(+77 to +136 a stage), which stage 4 paid back with Taffy's slotmap and its
+doubling.
 
 ### Building and tearing down views (churn)
 
@@ -797,7 +824,7 @@ What Postrinch adds to what Pimble taught:
 | 3b | second round of cold fields: `computed_style_str` removed, transition/animation specs and the out-of-flow hoisting host and static anchor boxed (see "Memory per node") | 88 bytes in `Node` (776 → 688), 128 bytes a node on the list probe | low (internal fields; three public fields became accessors, and the public `computed_style_str` was removed) | PR |
 | 4 | share `ComputedStyle` between nodes with the same style (copy on write) | up to 1648 bytes a node (~10 MiB on the text page) | high: changes `Node::computed_style`'s public type; transitions write it in place | needs the owner's decision |
 | 5 | Parley keeps less per character (shaped clusters, glyphs, the `Character` input, style tables: ~70 MiB, ~50 bytes a character, on the text page) | a large share of a text page | medium: in the parley fork; line breaking, hit testing and paint must not change | in progress |
-| 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 304-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts: 962 bytes a Taffy node in all (see "What Taffy holds per node"); `TaffyTree` is dropped by stage 4 of `docs/design/taffy-own-storage.md` (see "No `TaffyTree`": 297–469 bytes a DOM node laid out) | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | merged (styles shared, now in rinch's layout tree); `TaffyTree` dropped (stage 4, PR #3237) |
+| 5b | Taffy holds less per node: nodes of equal style share one `Style` (592 bytes) (see "Taffy shares equal styles"). Left: the 304-byte slot (two `Layout`s, the `Cache`), the slotmap's doubling, the contexts: 962 bytes a Taffy node in all (see "What Taffy holds per node"); `TaffyTree` is dropped by stage 4 of `docs/design/taffy-own-storage.md` (see "No `TaffyTree`": 297–469 bytes a DOM node laid out) | ~580 bytes an element: 1,000 tree rows 17,190 → 14,303 KiB; editor heap 37.8 → 34.8 MiB, text page 26.2 → 24.6 | medium: in the taffy fork; layout must not change | merged (styles shared, now in rinch's layout tree); `TaffyTree` dropped (stage 4, PR #3237), no Taffy ids kept beside it (stage 4 part 2) |
 | 5c | no Taffy node for text inside an inline formatting context | 3.5 MiB text page, 6.2 MiB editor (half of each document's Taffy nodes) | medium: layout must not change; tree checks F and G hold it | merged (#3174) |
 | 5d | Taffy computes the rounded `Layout` when read, from the unrounded one and an 8-byte rounding origin (see "The rounded layout is computed when read") | 72 bytes a Taffy slot (304 → 232): 112 bytes a node on the list probe (3,264 → 3,152) | low: in the taffy fork; the read is the stored layout's arithmetic, held to a frozen copy of it | PR |
 | 5e | Taffy's node contexts are 16 bytes and name their DOM node; `taffy_map` removed (see "What Taffy holds per node") | 4.2 MB on the 5,000-row probe: 93 bytes a DOM node laid out (3,264 → 3,171; 3,152 → 3,059 after 5d) | low: layout unchanged; text styles read live instead of copied | PR |

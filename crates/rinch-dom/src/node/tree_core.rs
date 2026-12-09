@@ -67,7 +67,7 @@ impl NodeTree {
 
         // Create root (document) node
         let root_id = nodes.vacant_key();
-        let mut root = Node::document(root_id, guard.clone());
+        let root = Node::document(root_id, guard.clone());
         let root_taffy = taffy
             .new_box(
                 super::LayoutBoxId::node(root_id),
@@ -75,7 +75,6 @@ impl NodeTree {
                 Some(NodeContext::Element(root_id)),
             )
             .unwrap();
-        root.taffy_id = Some(root_taffy);
         nodes.insert(root);
 
         // Create html element
@@ -89,7 +88,6 @@ impl NodeTree {
                 Some(NodeContext::Element(html_id)),
             )
             .unwrap();
-        html.taffy_id = Some(html_taffy);
         taffy.add_child(root_taffy, html_taffy).unwrap();
         nodes.insert(html);
         nodes[root_id].children.push(html_id);
@@ -114,7 +112,6 @@ impl NodeTree {
                 Some(NodeContext::Element(body_id)),
             )
             .unwrap();
-        body.taffy_id = Some(body_taffy);
         taffy.add_child(html_taffy, body_taffy).unwrap();
         nodes.insert(body);
         nodes[html_id].children.push(body_id);

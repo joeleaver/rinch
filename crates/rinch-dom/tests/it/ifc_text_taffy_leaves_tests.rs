@@ -37,7 +37,7 @@ fn text_page(doc: &mut RinchDocument) {
 }
 
 fn has_leaf(doc: &RinchDocument, id: NodeId) -> bool {
-    doc.tree.nodes[id.0].taffy_id.is_some()
+    doc.tree.taffy.taffy_of_node(id.0).is_some()
 }
 
 /// The text page holds one Taffy node per element (the document's `<html>`,
@@ -56,7 +56,7 @@ fn the_text_page_has_no_taffy_node_per_text_node() {
             .nodes
             .iter()
             .filter(|(_, n)| n.is_text())
-            .all(|(_, n)| n.taffy_id.is_none() && n.ifc_root.is_some()),
+            .all(|(id, n)| doc.tree.taffy.taffy_of_node(id).is_none() && n.ifc_root.is_some()),
         "every paragraph's text is its IFC's and has no leaf"
     );
 }
@@ -88,7 +88,7 @@ fn rich_text_has_no_taffy_node_per_text_node() {
         .tree
         .nodes
         .iter()
-        .filter(|(_, n)| n.is_text() && n.taffy_id.is_some())
+        .filter(|(id, n)| n.is_text() && doc.tree.taffy.taffy_of_node(*id).is_some())
         .count();
     assert_eq!(with_leaf, 0, "no text node keeps a leaf");
     // One Taffy node per element, plus the document root's.
@@ -227,7 +227,7 @@ fn contents_and_set_text_content_in_a_flex_container() {
     doc.set_text_content(other, "replaced");
     settle(&mut doc);
     let text = doc.tree.nodes[other.0].children[0];
-    assert!(doc.tree.nodes[text].taffy_id.is_some());
+    assert!(doc.tree.taffy.taffy_of_node(text).is_some());
     assert!(doc.tree.nodes[text].layout.width > 0.0);
 }
 

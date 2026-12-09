@@ -272,7 +272,11 @@ fn replace(tree: &mut NodeTree, node_id: RawNodeId, kind: OutOfFlowKind) -> bool
     if !is_laid_out(tree, node_id, size) {
         return false;
     }
-    let Some(taffy) = node.taffy_id.and_then(|id| tree.taffy.layout(id).ok()) else {
+    let Some(taffy) = tree
+        .taffy
+        .taffy_of_node(node.id)
+        .and_then(|id| tree.taffy.layout(id).ok())
+    else {
         return false;
     };
     let location = (taffy.location.x, taffy.location.y);

@@ -388,7 +388,7 @@ impl RinchDocument {
             right: computed.right.to_taffy(),
             bottom: computed.bottom.to_taffy(),
         };
-        if let Some(taffy_id) = self.tree.nodes[node_id].taffy_id
+        if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node_id)
             && let Ok(mut ts) = self.tree.taffy.style(taffy_id).cloned()
         {
             ts.inset = inset;

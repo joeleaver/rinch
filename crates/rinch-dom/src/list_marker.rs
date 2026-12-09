@@ -302,8 +302,10 @@ impl RinchDocument {
         let Some(li_id) = marker.parent else {
             return false;
         };
-        let (Some(marker_taffy), Some(li_taffy)) = (marker.taffy_id, tree.nodes[li_id].taffy_id)
-        else {
+        let (Some(marker_taffy), Some(li_taffy)) = (
+            self.tree.taffy.taffy_of_node(marker.id),
+            tree.taffy.taffy_of_node(li_id),
+        ) else {
             return false;
         };
         if marker.computed_style.display == DisplayValue::None

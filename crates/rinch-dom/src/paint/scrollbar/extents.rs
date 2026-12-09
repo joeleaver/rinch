@@ -240,7 +240,7 @@ pub(super) fn scroller_extents(
     node: &crate::node::Node,
     rounded: &Measured,
 ) -> Option<(f64, f64)> {
-    let taffy_id = node.taffy_id?;
+    let taffy_id = tree.taffy.taffy_of_node(node.id)?;
     let u = tree.taffy.node_unrounded_layout(node)?;
     if (u.size.width - node.layout.width).abs() >= 1.0
         || (u.size.height - node.layout.height).abs() >= 1.0

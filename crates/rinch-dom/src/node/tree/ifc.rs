@@ -3,7 +3,6 @@
 use crate::node::IfcRootMeasures;
 use crate::node::RawNodeId;
 use std::collections::BTreeSet;
-use std::collections::HashMap;
 
 /// Inline formatting context bookkeeping: which IFC roots exist, which are
 /// dirty, their measure leaves and caches, and the text-layout stamps.
@@ -46,14 +45,6 @@ pub struct IfcState {
     /// every compute and the whole-document inline-block pass iterate this
     /// rather than the slab.
     pub atomic_inline_registry: BTreeSet<RawNodeId>,
-    /// Taffy-only measure leaves for IFC roots whose out-of-flow children stay
-    /// attached (#466): IFC root DOM id → the childless Taffy node carrying its
-    /// [`NodeContext::InlineRoot`](crate::NodeContext::InlineRoot). These nodes have **no DOM identity** — they
-    /// are absent from the slab, and `NodeTree::dom_node_of` answers `None`
-    /// for them — so every consumer that maps a Taffy id back to a DOM node
-    /// must skip a `None`, never index.
-    /// Recreated each `ifc_dirty` pass exactly like `anonymous_block_boxes`.
-    pub ifc_measure_leaves: HashMap<RawNodeId, taffy::NodeId>,
     /// IFC roots whose text content changed since last layout.
     /// Used to skip expensive Parley rebuilds for unchanged IFC roots.
     pub dirty_ifc_text_roots: rustc_hash::FxHashSet<RawNodeId>,
@@ -145,7 +136,6 @@ impl IfcState {
             ifc_seeds: Vec::new(),
             ifc_root_registry: BTreeSet::new(),
             atomic_inline_registry: BTreeSet::new(),
-            ifc_measure_leaves: HashMap::new(),
             dirty_ifc_text_roots: Default::default(),
             text_layout_epoch: 0,
             text_layout_stamps: Default::default(),

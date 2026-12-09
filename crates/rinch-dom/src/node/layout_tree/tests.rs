@@ -301,23 +301,12 @@ fn a_parent_that_does_not_list_its_child_is_named() {
 #[test]
 fn a_context_naming_another_node_is_named() {
     let mut tree = NodeTree::new();
-    let body_taffy = tree.nodes[tree.body_id].taffy_id.unwrap();
+    let body_taffy = tree.taffy.taffy_of_node(tree.body_id).unwrap();
     let html_id = tree.html_id;
     tree.taffy
         .set_node_context(body_taffy, Some(NodeContext::Element(html_id)))
         .unwrap();
     assert_eq!(lines_starting(&tree, "L names"), 1);
-}
-
-#[test]
-fn a_taffy_id_that_is_not_the_node_s_box_is_named() {
-    let mut tree = NodeTree::new();
-    let html_taffy = tree.nodes[tree.html_id].taffy_id;
-    let body_id = tree.body_id;
-    tree.nodes[body_id].taffy_id = html_taffy;
-    // Both ways round: the body's box is not its node's, and the body's
-    // `taffy_id` lays out the html element's box.
-    assert_eq!(lines_starting(&tree, "L taffy_id"), 2);
 }
 
 #[test]
@@ -329,24 +318,38 @@ fn a_box_that_outlives_its_node_is_named() {
 }
 
 #[test]
-fn a_measure_leaf_the_ifc_state_does_not_list_is_named() {
+fn a_measure_leaf_that_outlives_its_root_is_named() {
     let mut tree = NodeTree::new();
     let body_id = tree.body_id;
-    let leaf = tree
-        .taffy
+    tree.taffy
         .new_box(
             LayoutBoxId::measure_leaf(body_id),
             taffy::Style::default(),
             Some(NodeContext::InlineRoot(body_id)),
         )
         .unwrap();
-    assert_eq!(lines_starting(&tree, "L leaf"), 1);
-    tree.ifc.ifc_measure_leaves.insert(body_id, leaf);
     assert_eq!(tree.layout_tree_violations(), Vec::<String>::new());
-    // And the reverse: an entry whose Taffy node is no measure leaf.
-    let html_taffy = tree.nodes[tree.html_id].taffy_id.unwrap();
-    tree.ifc.ifc_measure_leaves.insert(body_id, html_taffy);
-    assert_eq!(lines_starting(&tree, "L leaf"), 2);
+    assert_eq!(
+        tree.taffy.measure_leaf_roots().collect::<Vec<_>>(),
+        [body_id]
+    );
+    tree.nodes.remove(body_id);
+    // The body's own box and its measure leaf, each named once.
+    assert_eq!(lines_starting(&tree, "L freed"), 2);
+}
+
+#[test]
+fn a_node_s_box_is_found_by_the_node_s_id() {
+    let mut tree = NodeTree::new();
+    let body_id = tree.body_id;
+    let body_taffy = tree.taffy.taffy_of_node(body_id).unwrap();
+    assert_eq!(
+        tree.taffy.box_of(body_taffy),
+        Some(LayoutBoxId::node(body_id))
+    );
+    assert_eq!(tree.taffy.measure_leaf_of(body_id), None);
+    tree.taffy.remove(body_taffy).unwrap();
+    assert_eq!(tree.taffy.taffy_of_node(body_id), None);
 }
 
 /// Every node slot pays one entry, a box or not (`docs/internals/memory.md`,
