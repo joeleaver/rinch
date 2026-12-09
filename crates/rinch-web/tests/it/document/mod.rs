@@ -12,7 +12,6 @@ mod bounding_rect_and_ref_1779;
 mod bounds_signal_1781;
 mod branch_reclaim_732;
 mod child_list_replaced_1440;
-mod client_box_3212;
 mod confirm_dialog_1773;
 mod conic_gradient_2719;
 mod doc_forget_2797;

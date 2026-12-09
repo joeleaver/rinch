@@ -65,7 +65,6 @@ mod clip_groups_1645_tests;
 mod complex_scripts_tests;
 #[cfg(feature = "software-renderer")]
 mod conic_gradient_2719_tests;
-mod content_sized_wrap_width_tests;
 mod contents_splice_review_2142_tests;
 #[cfg(feature = "software-renderer")]
 mod damage_clip_escape_tests;
@@ -105,10 +104,6 @@ mod list_item_layout_and_nesting_725_tests;
 mod move_reorder_bench;
 #[cfg(feature = "software-renderer")]
 mod paint_decorations_2396_tests;
-#[cfg(feature = "software-renderer")]
-mod paint_layout_width_keep_3243_styles_tests;
-#[cfg(feature = "software-renderer")]
-mod paint_layout_width_keep_3243_tests;
 #[cfg(feature = "software-renderer")]
 mod perf_counter_baselines;
 #[cfg(feature = "software-renderer")]

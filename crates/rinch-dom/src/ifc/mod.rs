@@ -55,7 +55,6 @@ mod text_predicates;
 mod tree_check;
 mod vertical_align;
 mod walk_inline;
-mod width_keep;
 mod wrap_queries;
 
 pub(crate) use self::anon_boxes::*;
@@ -79,7 +78,6 @@ pub(crate) use self::seams::*;
 pub(crate) use self::substitutes::*;
 pub(crate) use self::tab_stops::*;
 pub(crate) use self::text_predicates::*;
-pub(crate) use self::width_keep::*;
 
 /// What the post-layout tree-check sweep may fail on, and what it may not.
 ///

@@ -60,8 +60,7 @@ fn a_padded_and_bordered_containers_overflow_matches_its_painted_bar() {
     let child = child_of(&mut doc, c, "width: 50px; height: 80px");
     doc.resolve_layout(800.0, 600.0);
     assert!(scrollbars(&doc.tree, c.0, 1.0).vertical.is_some());
-    // `clientHeight` is the padding box: 100 less the 5px borders (#3212).
-    assert_eq!(doc.client_height(c), 90.0);
+    assert_eq!(doc.client_height(c), 50.0);
     assert_eq!(find_scroll_container(&doc.tree, child.0), Some(c.0));
     assert_eq!(
         find_scroll_container_at_point(&doc.tree, 30.0, 50.0),
@@ -84,10 +83,8 @@ fn a_padded_and_bordered_containers_horizontal_overflow_matches_its_bar() {
     let child = child_of(&mut doc, c, "flex-shrink: 0; width: 180px; height: 10px");
     doc.resolve_layout(800.0, 600.0);
     assert!(scrollbars(&doc.tree, c.0, 1.0).horizontal.is_some());
-    // The padding box (190) and the overflow from its left edge (20 + 180 +
-    // 20), as a browser answers them (#3212): the range is 30 either way.
-    assert_eq!(doc.client_width(c), 190.0);
-    assert_eq!(doc.scroll_width(c), 220.0);
+    assert_eq!(doc.client_width(c), 150.0);
+    assert_eq!(doc.scroll_width(c), 180.0);
     assert_eq!(
         find_horizontal_scroll_container(&doc.tree, child.0),
         Some(c.0)

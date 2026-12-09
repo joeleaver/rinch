@@ -1637,10 +1637,7 @@ fn full_repaint_first_frame() {
     );
 }
 
-/// The surface was resized. No paint layout is built (`shape_ifc_build` 0,
-/// 10 until #3243): each of the page's paragraphs keeps lines that fit the
-/// new width too, so they break and are placed the same there
-/// (`rinch_dom`'s `ifc::WidthKeep`).
+/// The surface was resized.
 #[test]
 fn full_repaint_resize() {
     let mut app = static_page();
@@ -1654,6 +1651,7 @@ fn full_repaint_resize() {
             (StyleResolves, 1),
             (TaffyStyleSyncs, 2),
             (ShapeMeasureIfc, 10),
+            (ShapeIfcBuild, 10),
             (ShapePaint, 1),
             (LayoutResolves, 1),
             (TaffyRootComputes, 1),
