@@ -797,8 +797,7 @@ What Postrinch adds to what Pimble taught:
   95 MiB sampled at the end, 48 MiB is the open mail's photos (inline `cid:`
   parts given to rinch as `data:` URLs) and 12 MiB web pictures. A
   1600×1200 photo drawn 776 px wide holds 7.3 MiB instead of about 1.7
-  (#3234, since fixed: see "Pictures at their drawn size" below). #3159
-  already lets go of the pictures no node shows.
+  (#3234). #3159 already lets go of the pictures no node shows.
 - **An app's list is the biggest lever.** Postrinch's list grew by 100 rows
   a "Show more" and kept every row: the 2,100 rows that "Show more"
   added cost 286 MiB at the peak (366 − 80 on rinch `01d6512a`).
@@ -814,35 +813,6 @@ What Postrinch adds to what Pimble taught:
   before settling: about 320 MB is the mapped store, and the heap peaks at
   about 112 MiB in the store's scans for the views and message counts,
   none of it rinch's.
-
-## Pictures at their drawn size (#3234, 2026-12-09, develop `72595a148`, release)
-
-A document's image cache held each picture at its file's size however small
-it was drawn: the mipmap level paint drew from (#2456) sat beside the full
-pixels. Now the cache takes that level in their place at the next layout and
-decodes the file again if the picture is drawn larger (`platform.md`,
-"Pictures are kept at the size they are drawn at"). `mem-probe --scene photos`
-is a mail-like page: 20 avatars (512×512 PNG files at 40 px) and six photos in
-a 776 px column, 1600×1200 and 4032×3024, from files and from `data:` URLs,
-scrolled through in 24 steps. MiB, AMD discrete GPU, `run.sh` in its isolated
-KWin:
-
-| run | settled heap | settled RSS | peak heap | peak RSS | end heap | end RSS |
-|---|---|---|---|---|---|---|
-| photos, Vello, before | 160.1 | 295.0 | 179.6 | 311.3 | 171.6 | 311.3 |
-| photos, Vello, after | 89.2 | 221.3 | 98.4 | 226.7 | 29.3 | 169.1 |
-| photos, software, before | 162.5 | 214.2 | 182.0 | 239.7 | 173.0 | 237.3 |
-| photos, software, after | 91.6 | 127.5 | 100.8 | 146.1 | 30.7 | 84.7 |
-| gallery, Vello, before | 22.5 | 146.3 | 138.0 | 300.8 | 107.2 | 275.6 |
-| gallery, Vello, after | 8.4 | 146.1 | 63.9 | 213.1 | 37.1 | 213.1 |
-| gallery, software, before | 25.1 | 67.4 | 140.6 | 197.5 | 109.9 | 195.5 |
-| gallery, software, after | 11.1 | 54.0 | 66.1 | 117.4 | 39.7 | 106.7 |
-
-"Settled" is read before every picture has been drawn and fitted, so it falls
-less than the end. The peak still holds each picture at its file's size for
-the frames between its decode and the layout after its first draw: a picture
-is decoded whole and reduced after, not decoded at the drawn size (a decoder
-that scales while it decodes would take that too).
 
 ## Fixes, ranked by memory saved against risk
 
@@ -865,4 +835,4 @@ that scales while it decodes would take that too).
 | 10 | identical elements share one Stylo `ComputedValues` (equal inline styles parse to one block; equal cascade inputs share the result; see "Repeated rows") | 1,000 tree rows: 27.1 → 19.2 MiB heap, 5,004 → 21 `ComputedValues` | medium: every cascade input must be in the key or clear the map; tests cover classes, inline styles, `:hover`, `:nth-child`, tags, viewport and font-metric units, stylesheet and root font size changes | PR |
 | 11 | a freed tree gives its node storage back: boxed slots, lowest-free reuse, trailing vacant slots dropped, side tables fitted to the slab (see "A freed tree gives its node storage back") | 50,400 nodes freed: 90.6 → 35.5 MiB kept (all of the slab's 55 MiB); peak 157.6 → 147.9 MiB | low: kept generations (4 bytes a slot up to the highest ever freed) keep stale handles stale; Taffy and `LayoutBoxes` not covered | PR |
 | 11b | Taffy's slotmap and `LayoutBoxes` give back capacity when most of their slots are vacant, as 11 does for the node slab (see "Postrinch": 18 + 7 MiB there) | what is left after 11: 20.7 MiB of 50,400 nodes freed on `mem-probe --high-water` | medium: layout must not change | Taffy port stages 3 and 4 |
-| 12 | decode a picture at the largest size it is drawn, not its file's size (see "Postrinch") | Postrinch: 48 MiB of photos in one open mail; 7.3 → ~1.7 MiB for a 1600×1200 photo drawn 776 px wide | medium: decode again when drawn larger; HiDPI scale; the cache key must include the size | done (#3234): the cache takes the minified level paint drew from; photos scene 172 → 30 MiB at the end |
+| 12 | decode a picture at the largest size it is drawn, not its file's size (see "Postrinch") | Postrinch: 48 MiB of photos in one open mail; 7.3 → ~1.7 MiB for a 1600×1200 photo drawn 776 px wide | medium: decode again when drawn larger; HiDPI scale; the cache key must include the size | issue #3234 |

@@ -17,9 +17,7 @@ rinch-core = { workspace = true }
 parley = { workspace = true }
 ui-zoo = { path = "../ui-zoo", features = ["desktop"] }
 libc = "0.2"
-# The photos scene writes `data:` URLs.
-base64 = "0.22"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 dhat = { version = "0.3", optional = true }
 
 [features]

@@ -3476,7 +3476,6 @@ dependencies = [
 name = "mem-probe"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "dhat",
  "image",
  "libc",

@@ -355,9 +355,6 @@ impl RinchDocument {
     /// let the software renderer's dirty-region path repaint some other node's
     /// rect and skip the freshly decoded background entirely.
     pub fn drain_pending_images(&mut self) -> bool {
-        // Pictures the last paint drew at another size than the level held
-        // (#3234): a smaller level taken, or a load to decode one again.
-        self.fit_pictures_to_draws();
         // Sources `reload_image` named since the last drain are started first.
         for src in crate::image_cache::take_pending_reloads(self.doc_key) {
             self.reload_image_here(&src);
@@ -370,10 +367,6 @@ impl RinchDocument {
             for src in retries {
                 crate::image_cache::request_image_load(self.doc_key, src, loader.clone());
             }
-        }
-        // A picture decoded again at a larger size (#3234) changes no box.
-        for src in self.tree.image_cache.take_regrown() {
-            self.repaint_picture_users(&src);
         }
         let mut layout_changed = false;
         // A failed load turns each `<img>` naming it into a placeholder
