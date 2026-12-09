@@ -24,6 +24,7 @@ mod content;
 mod create;
 mod dirty;
 mod focus;
+mod image_sizes;
 mod images;
 mod inline_style;
 mod layout;

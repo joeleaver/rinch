@@ -27,10 +27,15 @@ pub enum Scene {
     /// A notes app going from note to note: each step shows a new `Editor`
     /// with a different 200-block document in place of the last one.
     Notes,
+    /// An open mail's pictures, as an HTML mail shows them (#3234): photos
+    /// drawn 776px wide (1600x1200 and 4032x3024 JPEG files, the same again
+    /// as `data:` URLs, as a mail's inline parts arrive) and 512x512 avatars
+    /// drawn at 40px. Scrolled.
+    Photos,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 8] = [
+    pub const ALL: [Scene; 9] = [
         Scene::Text,
         Scene::Markup,
         Scene::Images,
@@ -39,6 +44,7 @@ impl Scene {
         Scene::Resize,
         Scene::Gallery,
         Scene::Notes,
+        Scene::Photos,
     ];
 
     pub fn name(self) -> &'static str {
@@ -51,6 +57,7 @@ impl Scene {
             Scene::Resize => "resize",
             Scene::Gallery => "gallery",
             Scene::Notes => "notes",
+            Scene::Photos => "photos",
         }
     }
 
@@ -68,7 +75,8 @@ impl Scene {
             | Scene::Images
             | Scene::Editor
             | Scene::Gallery
-            | Scene::Notes => 24,
+            | Scene::Notes
+            | Scene::Photos => 24,
         }
     }
 }
@@ -120,6 +128,7 @@ pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
         Scene::Text | Scene::Resize => scroller(scope, text_page),
         Scene::Markup => scroller(scope, markup_page),
         Scene::Images => scroller(scope, image_page),
+        Scene::Photos => scroller(scope, photo_page),
         Scene::Editor => scroller(scope, |__scope, root| {
             let editor = create_editor();
             let html = editor_document();
@@ -151,11 +160,12 @@ pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
 /// Takes step `i` (from 0) of the scene.
 pub fn step(scene: Scene, i: usize) {
     match scene {
-        Scene::Text | Scene::Markup | Scene::Images | Scene::Editor => SCROLLER.with(|s| {
-            if let Some(s) = s.borrow().as_ref() {
-                s.set_scroll_top(s.scroll_top() + 700.0);
-            }
-        }),
+        Scene::Text | Scene::Markup | Scene::Images | Scene::Editor | Scene::Photos => SCROLLER
+            .with(|s| {
+                if let Some(s) = s.borrow().as_ref() {
+                    s.set_scroll_top(s.scroll_top() + 700.0);
+                }
+            }),
         Scene::Zoo => {
             if let Some(section) = SECTION.with(Cell::get) {
                 let sections = zoo_sections();
@@ -367,6 +377,69 @@ fn png_file(n: usize) -> String {
             ])
         });
         img.save(&path).expect("write a PNG");
+    }
+    path.display().to_string()
+}
+
+/// The photos scene's page: a mail's text with its photos and, above it,
+/// the avatars of a thread's people.
+fn photo_page(scope: &mut RenderScope, root: &NodeHandle) {
+    let avatars = scope.create_element("div");
+    avatars.set_attribute("style", "display: flex; flex-wrap: wrap; gap: 4px;");
+    for n in 0..20 {
+        let img = scope.create_element("img");
+        img.set_attribute("src", &photo_file(n, 512, 512, "png"));
+        img.set_attribute("style", "width: 40px; height: 40px; border-radius: 20px;");
+        avatars.append_child(&img);
+    }
+    root.append_child(&avatars);
+    // (width, height, as a `data:` URL)
+    let photos = [
+        (1600, 1200, false),
+        (4032, 3024, false),
+        (1600, 1200, true),
+        (4032, 3024, true),
+        (1600, 1200, false),
+        (1600, 1200, true),
+    ];
+    for (k, (w, h, data_url)) in photos.into_iter().enumerate() {
+        let p = scope.create_element("p");
+        p.append_child(&scope.create_text(&words(k, 80)));
+        root.append_child(&p);
+        let path = photo_file(100 + k, w, h, "jpg");
+        let src = if data_url {
+            use base64::Engine;
+            let bytes = std::fs::read(&path).expect("read a JPEG");
+            format!(
+                "data:image/jpeg;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            )
+        } else {
+            path
+        };
+        let img = scope.create_element("img");
+        img.set_attribute("src", &src);
+        img.set_attribute("style", "display: block; width: 776px; height: auto;");
+        root.append_child(&img);
+    }
+}
+
+/// The path of a `w` x `h` photo-like picture `n` (smooth gradients and some
+/// grain, so it encodes as a photo does), written on first use.
+fn photo_file(n: usize, w: u32, h: u32, ext: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("mem-probe-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("photo-{n}.{ext}"));
+    if !path.exists() {
+        let img = ::image::RgbImage::from_fn(w, h, |x, y| {
+            let grain = (x.wrapping_mul(7919) ^ y.wrapping_mul(104729)) % 13;
+            ::image::Rgb([
+                ((x * 255 / w + n as u32 * 37 + grain) % 256) as u8,
+                ((y * 255 / h + grain) % 256) as u8,
+                (((x + y) * 255 / (w + h) + n as u32 * 11) % 256) as u8,
+            ])
+        });
+        img.save(&path).expect("write a photo");
     }
     path.display().to_string()
 }

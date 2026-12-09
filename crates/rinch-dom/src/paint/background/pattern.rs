@@ -163,6 +163,15 @@ pub(super) fn image_tile_texels<'t>(
         dw / f64::from(decoded.width),
         dh / f64::from(decoded.height),
     );
+    // The size the tile draws the file at, which the cache keeps the
+    // picture at (#3234).
+    let (fw, fh) = decoded.file_size();
+    tree.image_cache.note_draw(
+        url,
+        decoded,
+        Affine::scale_non_uniform(dw / f64::from(fw), dh / f64::from(fh)),
+        sampling,
+    );
     let small = match sampling {
         ImageSampling::Auto => crate::image_minify::minified(decoded, to_device),
         _ => None,

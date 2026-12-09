@@ -126,6 +126,7 @@ pub(super) fn paint_img(
             }
             if let Some(decoded) = decoded {
                 let refused = crate::image_minify::refusals();
+                let sampling = painter::ImageSampling::of(node.computed_style.image_rendering);
                 let drew = image::paint_image(
                     painter,
                     decoded,
@@ -133,10 +134,18 @@ pub(super) fn paint_img(
                     scale,
                     fit,
                     node_transform,
-                    painter::ImageSampling::of(node.computed_style.image_rendering),
+                    sampling,
                 );
-                if drew && can_show(node_transform, content) {
-                    tree.perf.bump(crate::perf::Counter::ImageDraws);
+                if let Some(file_to_device) = drew {
+                    // The size it is drawn at, which the cache keeps the
+                    // picture at (#3234).
+                    if let Some(src) = node.attributes().get("src") {
+                        tree.image_cache
+                            .note_draw(src, decoded, file_to_device, sampling);
+                    }
+                    if can_show(node_transform, content) {
+                        tree.perf.bump(crate::perf::Counter::ImageDraws);
+                    }
                 }
                 defer_if_refused(tree, node_id, refused);
             } else {

@@ -50,8 +50,20 @@ pub(super) static QUEUED_LOADS: Mutex<Vec<QueuedLoad>> = Mutex::new(Vec::new());
 /// loader was asked and no `background-image` loaded in an embedded context
 /// in the browser.
 pub fn request_image_load(doc_key: u64, src: String, loader: Arc<dyn ImageLoader>) {
+    request_image_load_at(doc_key, src, loader, u32::MAX);
+}
+
+/// [`request_image_load`] for a draw that needs file level `max_level` or
+/// larger (#3234): a smaller reduced level another document holds does not
+/// answer it, and the file is decoded again.
+pub(crate) fn request_image_load_at(
+    doc_key: u64,
+    src: String,
+    loader: Arc<dyn ImageLoader>,
+    max_level: u32,
+) {
     let loader = effective_loader(&src, &loader);
-    let flight = match request_shared(doc_key, &src, &loader) {
+    let flight = match request_shared(doc_key, &src, &loader, max_level) {
         Request::Ready(image) => {
             if queue_answer(doc_key, src, Ok(image)) {
                 wake_main_thread();
