@@ -288,7 +288,7 @@ block (the inline `<svg>` gap, `SVG_FILL_WIDTH`). Pins: `rinch-dom/tests/it/svg_
 its GPU twin `rinch/tests/it/gpu_svg_images_2111.rs`, and
 `background_tiling_embed_tests::an_svg_background_and_img_are_drawn_without_the_software_painter`.
 
-**Background layers** (#468, `crates/rinch-dom/src/paint/background.rs`):
+**Background layers** (#468, `crates/rinch-dom/src/paint/background/`: layers in `mod.rs`, tile geometry in `geometry.rs`, the repeating pattern in `pattern.rs`, the tile cache in `tile_cache.rs`):
 **every** layer of `background-image` (#1142) is sized, positioned and tiled by
 its entry of `background-size`/`-position`/`-repeat`/`-origin`, a shorter list
 repeating to the image count (css-backgrounds-3 §2.2), over a painting area that
