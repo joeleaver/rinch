@@ -96,10 +96,12 @@ impl Switch {
 
     pub(crate) fn set(&self, p: AudioProcessing) {
         *self.want.lock().unwrap_or_else(|e| e.into_inner()) = p;
+        // Generation first: a pump store that lands after the clear below
+        // sees it moved and clears again.
+        self.generation.fetch_add(1, Ordering::AcqRel);
         if !p.echo_cancellation {
             self.erle.store(f64::NAN.to_bits(), Ordering::Release);
         }
-        self.generation.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Echo return loss enhancement: how far (dB) the canceller has brought
