@@ -58,9 +58,23 @@ impl RinchDocument {
         // `scroll_height` until the next layout. Shaped only when its text,
         // caret, width or font changed (`form_control::displayed_metrics`).
         // A document that never made a textarea scans nothing.
+        //
+        // Its text column is first set to the unrounded width this layout
+        // gave it (`form_control::text_column`), and a textarea whose column
+        // moved without its rounded box moving is repainted: its lines may
+        // break differently.
         if self.tree.counts.textarea_elements > 0 {
             for (id, node) in self.tree.nodes.iter() {
                 if node.tag() == Some("textarea") {
+                    let width = self
+                        .tree
+                        .taffy
+                        .node_unrounded_layout(node)
+                        .map(crate::form_control::unrounded_content_width);
+                    let caches = node.form_caches_or_init();
+                    if caches.textarea_content_width.replace(width) != width {
+                        self.tree.damage.paint_dirty_nodes.push(id);
+                    }
                     crate::form_control::refresh_textarea_extent(
                         &self.tree,
                         &mut self.font_cx,

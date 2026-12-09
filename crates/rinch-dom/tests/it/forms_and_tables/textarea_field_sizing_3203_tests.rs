@@ -23,16 +23,16 @@ use rinch_dom::RinchDocument;
 const FACE: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
 
 /// The text style the textarea and its `<div>` twin share.
-const TEXT: &str = "font-family: ProbeFace; font-size: 16px; line-height: 20px";
+pub(super) const TEXT: &str = "font-family: ProbeFace; font-size: 16px; line-height: 20px";
 /// The control's box: Chrome 158's numbers above are for this.
-const BOX: &str = "box-sizing: content-box; padding: 5px 7px; border: 1px solid black; \
+pub(super) const BOX: &str = "box-sizing: content-box; padding: 5px 7px; border: 1px solid black; \
                    margin: 0; field-sizing: content";
 /// About four lines at 337px in Inter 16px; words, so it wraps between them.
-const PARAGRAPH: &str = "The quick brown fox jumps over the lazy dog while the \
+pub(super) const PARAGRAPH: &str = "The quick brown fox jumps over the lazy dog while the \
                          patient cat watches from a sunny windowsill and counts \
                          every leaf that falls in the quiet autumn garden below";
 
-fn new_doc() -> RinchDocument {
+pub(super) fn new_doc() -> RinchDocument {
     use parley::fontique::{Blob, FontInfoOverride};
     let mut doc = RinchDocument::new();
     let registered = doc.font_cx.collection.register_fonts(
@@ -46,7 +46,7 @@ fn new_doc() -> RinchDocument {
     doc
 }
 
-fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, style: &str) -> NodeId {
+pub(super) fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, style: &str) -> NodeId {
     let e = doc.create_element(tag);
     doc.set_attribute(e, "style", style);
     doc.append_child(parent, e);
@@ -54,13 +54,18 @@ fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, style: &str) -> NodeId
 }
 
 /// A 600px block to hold the controls, as Chrome's numbers were taken in.
-fn holder(doc: &mut RinchDocument) -> NodeId {
+pub(super) fn holder(doc: &mut RinchDocument) -> NodeId {
     let body = doc.body();
     el(doc, body, "div", "width: 600px")
 }
 
 /// A content-sized textarea in `parent` with `value` and the extra `style`.
-fn textarea(doc: &mut RinchDocument, parent: NodeId, value: &str, style: &str) -> NodeId {
+pub(super) fn textarea(
+    doc: &mut RinchDocument,
+    parent: NodeId,
+    value: &str,
+    style: &str,
+) -> NodeId {
     let ta = el(doc, parent, "textarea", &format!("{TEXT}; {BOX}; {style}"));
     doc.set_attribute(ta, "value", value);
     ta
@@ -82,12 +87,12 @@ fn twin(doc: &mut RinchDocument, parent: NodeId, text: &str, width: f32) -> Node
     d
 }
 
-fn size(doc: &RinchDocument, id: NodeId) -> (f32, f32) {
+pub(super) fn size(doc: &RinchDocument, id: NodeId) -> (f32, f32) {
     let l = &doc.tree.get(id.0).unwrap().layout;
     (l.width, l.height)
 }
 
-fn height(doc: &RinchDocument, id: NodeId) -> f32 {
+pub(super) fn height(doc: &RinchDocument, id: NodeId) -> f32 {
     size(doc, id).1
 }
 
@@ -431,4 +436,43 @@ fn a_value_write_shapes_a_bounded_number_of_layouts() {
         2,
         "a value write"
     );
+}
+
+/// Cascade cases (review of #3203): `var()` resolves to `content`; `initial`
+/// is `fixed` whatever the parent says; an undefined `var()` with no fallback
+/// makes the declaration invalid at computed-value time, so the property is
+/// unset — `fixed`, as it is not inherited.
+#[test]
+fn field_sizing_through_var_initial_and_an_undefined_var() {
+    let mut doc = new_doc();
+    let h = holder(&mut doc);
+    let parent = el(&mut doc, h, "div", "field-sizing: content; --x: content");
+    let base = format!(
+        "{TEXT}; box-sizing: content-box; padding: 5px 7px; border: 1px solid; width: 337px"
+    );
+    let cases = [
+        (
+            "field-sizing: var(--x)",
+            32.0,
+            "var(--x) = content → content",
+        ),
+        ("field-sizing: initial", 52.0, "initial → fixed"),
+        (
+            "field-sizing: var(--undefined)",
+            52.0,
+            "undefined var() → unset → fixed",
+        ),
+    ];
+    let tas: Vec<_> = cases
+        .iter()
+        .map(|(decl, _, _)| {
+            let ta = el(&mut doc, parent, "textarea", &format!("{base}; {decl}"));
+            doc.set_attribute(ta, "value", "a");
+            ta
+        })
+        .collect();
+    doc.resolve_layout(800.0, 600.0);
+    for (ta, (_, want, why)) in tas.into_iter().zip(cases) {
+        assert_eq!(height(&doc, ta), want, "{why}");
+    }
 }

@@ -37,11 +37,35 @@ pub fn is_single_line(node: &Node) -> bool {
 /// border-box left edge: its **content box** — border and padding in on each
 /// side — for a single-line `<input>` (#1721) and a `<textarea>` (#827)
 /// alike, as Chrome lays out both.
+///
+/// A laid-out `<textarea>`'s width is its **unrounded** content width
+/// (`FormCaches::textarea_content_width`), not the rounded `layout.width`
+/// less its edges: the width a `field-sizing: content` textarea's text was
+/// measured at (`content_sized_measure`), and the fractional width Chrome
+/// breaks any textarea's lines at. Broken at the rounded width, a line
+/// within that rounding of the edge wrapped in paint and not in the
+/// measure, and the box scrolled by a line (review of #3203).
 pub fn text_column(node: &Node) -> (f32, f32) {
     let style = &node.computed_style;
     let left = style.border_left_width.to_px() + style.padding_left.to_px();
+    if !is_single_line(node)
+        && let Some(width) = node
+            .form_caches()
+            .and_then(|c| c.textarea_content_width.get())
+    {
+        return (left, width);
+    }
     let right = style.border_right_width.to_px() + style.padding_right.to_px();
     (left, (node.layout.width - left - right).max(0.0))
+}
+
+/// `node`'s unrounded content-box width from its last layout (`unrounded`,
+/// Taffy's), for [`text_column`]: its border-box width less the padding and
+/// border Taffy resolved, as Taffy hands a leaf's measure its available
+/// width.
+pub(crate) fn unrounded_content_width(unrounded: &taffy::Layout) -> f32 {
+    let (p, b) = (unrounded.padding, unrounded.border);
+    (unrounded.size.width - p.left - p.right - b.left - b.right).max(0.0)
 }
 
 /// A `<textarea>`'s content box height, in logical px: the height its text
