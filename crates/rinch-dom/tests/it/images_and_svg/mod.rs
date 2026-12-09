@@ -20,6 +20,7 @@ mod image_decode_size_3234_tests;
 mod image_draws_2769_tests;
 #[cfg(feature = "software-renderer")]
 mod image_minify_2456_tests;
+#[cfg(feature = "software-renderer")]
 mod image_minify_2747_tests;
 mod image_orientation_2785_tests;
 #[cfg(feature = "software-renderer")]
