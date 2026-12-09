@@ -11,7 +11,15 @@
 //! from the padding box's edge: 7 + 500 + 13 down, 17 + 600 + 11 across.
 //! The scroller is `position: relative`, the containing block of an
 //! absolute child.
+//!
+//! **The engines differ** on a box that does not scroll (`visible`, `clip`):
+//! Chrome 158 extends only a scroll container's in-flow content by the end
+//! padding (617x507 here, css-overflow-3 §2.2), Firefox 160 extends every
+//! box's (628x520). Desktop answers Chrome's. Firefox also answers a
+//! non-zero `scrollWidth`/`scrollHeight` for an inline box (3x43 here) where
+//! Chrome answers 0. Each such test states both engines' measured answers.
 
+use crate::engine;
 use crate::page_frame::page_test;
 use rinch::prelude::*;
 use rinch_core::element::ThemeProviderProps;
@@ -108,6 +116,13 @@ impl Fixture {
     }
 }
 
+/// The scrollable overflow of a box that does not scroll, holding in-flow
+/// content: Chrome's `(width, height)` with the start padding alone, or
+/// Firefox's with the end padding too (see the module doc).
+fn unscrolled(chrome: (f64, f64), gecko: (f64, f64)) -> (f64, f64) {
+    if engine::is_gecko() { gecko } else { chrome }
+}
+
 /// The thickness of a classic scrollbar: the width an `overflow: scroll`
 /// box's bar takes from its client box (0 where the engine overlays its bars).
 fn scrollbar_thickness() -> f64 {
@@ -171,8 +186,10 @@ fn a_box_that_does_not_scroll_answers_the_padding_box() {
     assert_eq!(s.client_height(), 193.0);
     assert_eq!(s.client_top(), 2.0);
     assert_eq!(s.client_left(), 4.0);
-    assert_eq!(s.scroll_width(), 617.0);
-    assert_eq!(s.scroll_height(), 507.0);
+    assert_eq!(
+        (s.scroll_width(), s.scroll_height()),
+        unscrolled((617.0, 507.0), (628.0, 520.0))
+    );
     f.teardown();
 }
 
@@ -193,8 +210,10 @@ fn a_hidden_box_keeps_the_end_padding() {
 fn a_right_to_left_box_that_does_not_scroll_gains_its_right_padding() {
     let f = Fixture::mount("cb-visible cb-rtl", "cb-big");
     let s = &f.scroller;
-    assert_eq!(s.scroll_width(), 611.0);
-    assert_eq!(s.scroll_height(), 507.0);
+    assert_eq!(
+        (s.scroll_width(), s.scroll_height()),
+        unscrolled((611.0, 507.0), (628.0, 520.0))
+    );
     f.teardown();
 }
 
@@ -243,7 +262,8 @@ fn a_right_to_left_absolute_child_counts_its_border_box_alone() {
 #[page_test]
 fn a_transformed_child_counts_where_it_is_drawn() {
     let got = ["cb-visible", "cb-auto"].map(|o| scroll_size(o, "cb-big cb-moved", None));
-    assert_eq!(got, [(667.0, 507.0), (667.0, 520.0)], "visible, auto");
+    let visible = unscrolled((667.0, 507.0), (667.0, 520.0));
+    assert_eq!(got, [visible, (667.0, 520.0)], "visible, auto");
 }
 
 /// A `relative` child counts at its offset: 17 + 30 + 600 by 7 + 20 + 500.
@@ -280,7 +300,10 @@ fn a_right_to_left_hidden_box_measures_a_grandchild_without_end_padding() {
 /// only.
 #[page_test]
 fn a_clip_box_gains_only_the_start_padding() {
-    assert_eq!(scroll_size("cb-clip", "cb-big", None), (617.0, 507.0));
+    assert_eq!(
+        scroll_size("cb-clip", "cb-big", None),
+        unscrolled((617.0, 507.0), (628.0, 520.0))
+    );
 }
 
 /// An `inline-block` box that does not scroll measures as a block does.
@@ -288,7 +311,7 @@ fn a_clip_box_gains_only_the_start_padding() {
 fn an_inline_block_box_gains_only_the_start_padding() {
     assert_eq!(
         scroll_size("cb-visible cb-ib", "cb-big", None),
-        (617.0, 507.0)
+        unscrolled((617.0, 507.0), (628.0, 520.0))
     );
 }
 
@@ -307,7 +330,15 @@ fn a_node_with_no_box_answers_zero() {
             s.scroll_width(),
             s.scroll_height(),
         ];
-        assert_eq!(all, [0.0; 6], "{class}");
+        // Firefox measures an inline box's overflow all the same; the handle
+        // answers what the element does.
+        let el = f.element();
+        let scroll = if class == "cb-inline" && engine::is_gecko() {
+            [el.scroll_width() as f64, el.scroll_height() as f64]
+        } else {
+            [0.0; 2]
+        };
+        assert_eq!(all, [0.0, 0.0, 0.0, 0.0, scroll[0], scroll[1]], "{class}");
         f.teardown();
     }
 }
