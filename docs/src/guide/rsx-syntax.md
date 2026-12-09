@@ -552,6 +552,19 @@ scrolls: at a display scale of 125% the offsets are multiples of 0.8px. The
 `set_scroll_top(10.33)` at 125% reads back 9.6. Do not compare an offset you
 wrote with one you read back for equality.
 
+**Scroll geometry** reads as the DOM's on both backends (issue #3212):
+`client_height()` / `client_width()` are the **padding box** less any
+scrollbar that takes room (`clientHeight`; desktop's bars are overlays and take
+none), `client_top()` / `client_left()` the top and left border widths, and
+`scroll_height()` / `scroll_width()` the scrollable overflow measured from the
+padding box's edge (the end padding counts only in a box that scrolls),
+never less than the client size (`scrollHeight`). All six answer 0 for a node
+with no CSS box: `display: none`, `display: contents`, an inline span. So
+`scroll_height() - client_height()` is how far a box scrolls, and a row is in
+view while it lies between `scroll_top()` and `scroll_top() + client_height()`
+from the padding edge. Until #3212 the desktop answered the content box, which
+was short by the padding.
+
 `oninput` and `onchange` follow HTML semantics and are **not** aliases (they
 were before issue #226): `oninput` fires on every keystroke with the live
 value, while `onchange` fires once when the typed gesture *ends* — focus
