@@ -69,6 +69,17 @@ fn metrics(app: &RinchApp) -> (f32, f64, f64) {
     (h, d.client_height(id), d.scroll_height(id))
 }
 
+/// The height the control gives its text: `clientHeight` is the padding box
+/// (#3212), so this is it less the top and bottom padding.
+fn text_height(app: &RinchApp) -> f64 {
+    let id = field(app);
+    let doc = app.doc.as_ref().expect("a mounted document");
+    let d = doc.borrow();
+    let cs = &d.tree.get(id.0).expect("laid out").computed_style;
+    let padding = cs.padding_top.to_px() + cs.padding_bottom.to_px();
+    d.client_height(id) - padding as f64
+}
+
 fn autosized(value: impl Fn() -> String + 'static) -> Textarea {
     let value: std::rc::Rc<dyn Fn() -> String> = std::rc::Rc::new(value);
     Textarea {
@@ -91,10 +102,11 @@ fn a_wrapped_draft_grows_the_control_to_its_lines() {
         "every wrapped line is inside the box: client {client}, scroll {scroll}"
     );
     let one = mount(400.0, |scope| autosized(|| "x".into()).render(scope, &[]));
-    let (one_h, one_client, _) = metrics(&one);
+    let (one_h, ..) = metrics(&one);
+    let (lines, one_line) = (text_height(&app), text_height(&one));
     assert!(
-        client > 3.0 * one_client,
-        "the draft wraps to more than three lines: {client} vs one line {one_client}"
+        lines > 3.0 * one_line,
+        "the draft wraps to more than three lines: {lines} vs one line {one_line}"
     );
     // `min_rows: 1` is one line: the size step's 80px floor does not apply.
     assert!(one_h < 50.0, "one line plus padding and border: {one_h}");
@@ -120,8 +132,13 @@ fn it_follows_the_value_and_scrolls_past_max_rows() {
     app.resolve_and_repaint(400.0, 600.0);
     let (_, client, scroll) = metrics(&app);
     // `max_rows`' cap is 10 lines of `1.2em` (16.8px at the `sm` font
-    // size), the component's own terms; a laid-out line is 17.
-    assert_eq!(client, 168.0, "capped at max_rows (one line: {one_client})");
+    // size), the component's own terms; a laid-out line is 17. The client
+    // box adds the padding around them.
+    assert_eq!(
+        text_height(&app),
+        168.0,
+        "capped at max_rows (client {client}, one line {one_client})"
+    );
     assert!(scroll > client + one_client, "the rest scrolls: {scroll}");
 
     value.set(String::from("x"));

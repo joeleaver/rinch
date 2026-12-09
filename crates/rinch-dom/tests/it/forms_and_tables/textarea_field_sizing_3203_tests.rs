@@ -249,8 +249,8 @@ fn an_empty_value_is_sized_by_its_placeholder() {
 }
 
 /// `min-height` and `max-height` clamp it; past `max-height` the text
-/// scrolls inside (Chrome 158: `max-height: 63px` → 75, and the whole text
-/// is the scroll extent).
+/// scrolls inside (Chrome 158: `max-height: 63px` → 75, and the scroll
+/// extent is the whole text inside the 5px top and bottom padding, #3212).
 #[test]
 fn min_and_max_height_clamp_and_the_rest_scrolls() {
     let mut doc = new_doc();
@@ -267,8 +267,8 @@ fn min_and_max_height_clamp_and_the_rest_scrolls() {
         "the text overflows the capped box and scrolls"
     );
     assert!(
-        doc.scroll_height(capped) == lines,
-        "the scroll extent is the text: {} vs {lines}",
+        doc.scroll_height(capped) == lines + 10.0,
+        "the scroll extent is the text and its padding: {} vs {lines} + 10",
         doc.scroll_height(capped)
     );
 }
