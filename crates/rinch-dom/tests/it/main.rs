@@ -110,6 +110,8 @@ mod paint_layout_width_keep_3243_styles_tests;
 #[cfg(feature = "software-renderer")]
 mod paint_layout_width_keep_3243_tests;
 #[cfg(feature = "software-renderer")]
+mod paint_layout_width_keep_3249_tests;
+#[cfg(feature = "software-renderer")]
 mod perf_counter_baselines;
 #[cfg(feature = "software-renderer")]
 mod perf_regression_scenarios;

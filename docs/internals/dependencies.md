@@ -1124,12 +1124,12 @@ frozen copy of the old rounding arithmetic).
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`3f0748fb598fc40ed09a7447f960c22f992e41f9`, on `rinch-patch`, whose merge of fork PR
-joeleaver/parley-fork#19, item 23, keeps that commit).
+(`0ee57a320af18ba018616871a8653186688c98dd`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#20, item 24).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
-rinch #2962) and #18 (item 21, rinch #2944) merged. All of them are commits on parley's
+rinch #2962), #18 (item 21, rinch #2944), #19 (item 23) and #20 (item 24, rinch #3249) merged. All of them are commits on parley's
 `v0.12.0` tag. Like the Taffy and Vello forks it is a dependency, not a `[patch]` entry. The git
 dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1636,6 +1636,20 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     checkpoint every few dozen characters plus `len_utf8`, styles as runs) and a cluster's
     `style_index` with them, which touches every reader in `atom.rs` and the line breaker: a
     change of its own.
+
+24. **`Layout::break_fit_range`: the widths a line breaking holds at** (`85fdc0d3`, `d75aee4b`,
+    `parley/src/layout/line_break.rs`; fork PR joeleaver/parley-fork#20, rinch #3249). Gives
+    `(lo, hi)`: every line max advance `m` with `lo <= m < hi` makes each decision the last
+    breaking made, so it commits the same lines. The breaker records each comparison it makes
+    against the max advance (an atom or inline box fitting or overflowing, a soft hyphen's and a
+    split ligature's fit, white space hanging, and the conditional hang `commit_line` reads,
+    which pins the range to the max advance) once the opportunity it belongs to commits, and
+    takes back what a line reverted to its last opportunity undoes. `hi` is glyph-granular (the
+    first atom that overflowed): sound, and narrower than it could be. rinch keeps a
+    soft-wrapped paint layout across a width change inside the range (`ifc::WidthKeep`, see
+    `layout-and-style-invalidation.md`). Pinned by the fork's `test_break_fit_range.rs` (ten
+    styles, 60 widths, five widths inside each range commit the same lines; a width below `lo`
+    breaks otherwise) and rinch's `paint_layout_width_keep_3249_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

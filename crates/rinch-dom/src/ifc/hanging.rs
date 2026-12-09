@@ -163,6 +163,11 @@ pub(crate) fn break_lines_hanging_spaces<'p>(
         layout.break_all_lines(max_width);
     }
     let max = max_width.filter(|max| max.is_finite());
+    // The widths parley's own break commits these lines at (#3249), while
+    // nothing below breaks them otherwise.
+    let mut fit = max
+        .filter(|_| !float_boxes)
+        .map(|_| layout.break_fit_range());
     // Lines beside a float are each given their own room, which only the
     // line-by-line pass does.
     let floats = floats.filter(|f| max.is_some() && !f.is_empty());
@@ -209,13 +214,20 @@ pub(crate) fn break_lines_hanging_spaces<'p>(
                     &mut float_drop,
                 )
             }
-            None => break_lines_up_to(layout, max_width, keep),
+            None => {
+                break_lines_up_to(layout, max_width, keep);
+                // The same decisions, up to the empty line, at the same
+                // widths: both breaks must come out the same.
+                let (lo, hi) = layout.break_fit_range();
+                fit = fit.map(|(l, h)| (l.max(lo), h.min(hi)));
+            }
         }
         stats.phantom_rebreaks = 1;
     }
     Broken {
         hang: stats,
         float_drop,
+        fit: fit.filter(|_| fix.is_none()),
     }
 }
 
@@ -241,6 +253,14 @@ pub(crate) struct Broken {
     /// lines' heights and does not count it, so a layout's content height is
     /// its `height` plus this.
     pub(crate) float_drop: f32,
+    /// The line widths `lo <= m < hi` at which breaking again commits these
+    /// same lines, each in the same place ([`parley::Layout::break_fit_range`],
+    /// #3249): `Some` only for a paragraph broken at a finite width by
+    /// parley's breaker alone, beside no float, holding none, and needing no
+    /// [`hang_pass`] (no edge box or seam at a line's end, no inline box
+    /// placed by parley's emergency branch), whose decisions parley does not
+    /// record.
+    pub(crate) fit: Option<(f32, f32)>,
 }
 
 impl Broken {
@@ -248,6 +268,7 @@ impl Broken {
         Self {
             hang,
             float_drop: 0.0,
+            fit: None,
         }
     }
 }

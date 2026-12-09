@@ -4292,14 +4292,16 @@ fn a_text_edit_in_a_chip_in_a_flex_item() {
 /// measures and shapes nothing: `inline_block_computes` 0,
 /// `taffy_root_computes` 1, no shape.
 ///
-/// `shape_ifc_build` is 20, the chip and the tag of each row: each is
-/// capped, so its text wraps, and wrapped lines are broken and their line
-/// boxes sized at the root's unrounded width, the width its measure broke
-/// them at (#3202), which moves by a fraction of a pixel. The label's one
-/// line fits both widths and is kept (`ifc::WidthKeep`, #3243). It was 10
-/// while paint broke at the rounded width (the roots whose rounded box
-/// moved), and 30 once it broke at the unrounded width and built again on
-/// any move of it.
+/// `shape_ifc_build` is 10 of the 20 wrapped roots: each chip and tag is
+/// capped, so its text wraps, and wrapped lines are broken at the root's
+/// unrounded width, the width its measure broke them at (#3202), which moves
+/// by a fraction of a pixel. A wrapped root whose breaks all hold at the new
+/// width is kept (`ifc::WidthKeep`, #3249: parley reports the widths its
+/// breaking holds at), and so is the label's one line, which fits both
+/// widths (#3243); the roots whose breaks move are built again. It was 30 once
+/// paint broke at the unrounded width and built again on any move of it, 20
+/// with #3243's keep, and 10 before #3202, when paint broke at the rounded
+/// width (the roots whose rounded box moved).
 #[test]
 fn a_one_pixel_resize_with_every_chip_capped() {
     let (mut doc, row, _) = chip_rows();
@@ -4323,7 +4325,7 @@ fn a_one_pixel_resize_with_every_chip_capped() {
             (TaffyStyleChanges, 1),
             (ShapeMeasureIfc, 50),
             (IfcRebreakAtWidth, 10),
-            (ShapeIfcBuild, 20),
+            (ShapeIfcBuild, 10),
             (ShapeAtomicInline, 30),
             (IfcMeasureCacheHits, 50),
             (IfcMeasureInvalidations, 10),
