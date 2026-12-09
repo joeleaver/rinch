@@ -17,6 +17,8 @@
 //!
 //! Desktop calls have no echo cancellation (M5): use headphones.
 
+mod speaker;
+
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -545,6 +547,8 @@ fn app() -> NodeHandle {
                         {move || if ui.video_off.get() { "Video on" } else { "Video off" }}
                     }
                 }
+                Divider {}
+                { speaker::speaker_picker(__scope) }
                 Text { size: "xs", color: "dimmed",
                     "Desktop calls have no echo cancellation: use headphones."
                 }

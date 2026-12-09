@@ -229,14 +229,19 @@ valid combinations (without that, `media-core` alone fails with E0599 on
 
 - **Layout.** `media/` holds the API and the main-thread state: `mod.rs`
   the types and the source writers, `local.rs` / `remote.rs` / `sender.rs`
-  the tracks, senders and transceivers, `peer_api.rs` the `Peer` methods and
-  device lists, `peer.rs` the per-peer state and event dispatch. It keeps:
-  - local tracks in their own thread-local `LOCALS` (they belong to no
-    peer);
+  the tracks, senders and transceivers, `peer_api.rs` the `Peer` methods,
+  `devices.rs` the device lists, the audio output choice and the device
+  events (#3206), `peer.rs` the per-peer state and event dispatch. It keeps:
+  - local tracks in their own thread-local `LOCALS` (`local.rs`; they belong
+    to no peer);
   - remote tracks and the `on_track` / `on_negotiation_needed` slots in the
-    peer's registry entry (`PeerEntry::media`), so they follow the
+    peer's registry entry (`PeerEntry::media`, `peer.rs`), so they follow the
     data-channel rules: a batch, owner pruning in `sweep_dead`, `on_ended`
-    for every remote track when the peer closes (`media::peer_closed`).
+    for every remote track when the peer closes (`media::peer_closed`);
+  - the `on_devices_changed` and `on_audio_output_lost` slots in
+    thread-locals of `devices.rs` (the output is the process's, not a
+    peer's). They are run through `registry::run_slot`, so a slot whose
+    owner has unmounted is dropped.
 
   A backend reports `Event::Media(MediaEvent)` through
   `registry::dispatch`. `media/view.rs` is `MediaView`.
@@ -260,6 +265,16 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     through its port) replaces it once loaded.
   - A remote audio track gets a hidden `<audio data-rinch-rtc-audio>` in
     the body, removed on `ended` or close.
+  - Devices are in `wasm_media/devices.rs`. `set_audio_output` checks the
+    id against `enumerateDevices`, records the choice first (so an
+    `<audio>` made while it waits takes it too, through `sink_new` in
+    `play_audio`), then awaits `setSinkId` on every remote `<audio>`. On
+    failure it restores the old choice and sinks. `setSinkId` is called
+    through `Reflect`: web-sys has it only behind `web_sys_unstable_apis`.
+    The watcher is a `devicechange` listener (added with
+    `addEventListener`, so an app's own `ondevicechange` is untouched). On
+    each event it first drops a chosen output that is no longer listed,
+    resetting the sinks to `""` and firing `output_lost`.
   - `MediaView` looks its `<video>` up by `data-rtc-view` on animation
     frames, for up to ~5 s, then sets `srcObject`, and `muted` as a
     property as well as the attribute.
@@ -267,8 +282,36 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `currentTime` advances with the clock, frames or not, so rAF plus
     `currentTime` re-read the frozen last frame.
 - **Desktop (`native_media.rs`).** The module comment lists the threads.
-  The remote-audio mixer and the process's audio output are in
-  `native_media/mixer.rs`.
+  The remote-audio mixer is in `native_media/mixer.rs`. Its devices
+  (#3206) are in four modules:
+  - `host.rs`, the seam: a `Host` trait listing devices and opening an
+    output, with rinch-av (`RinchAv`) the real one. Tests swap in
+    `fake.rs`'s `FakeDevices` (`testing::fake_devices`), whose outputs pull
+    the mixer on a thread paced like a device, so no test lists or opens a
+    real device. `common::init` installs an empty fake with one output for
+    every test, so a test that plays remote audio without
+    `capture_audio_output` still opens no speaker. `set_host` bumps a
+    generation, and the watcher treats a new host's lists as a new
+    baseline, not a change.
+  - `output.rs`, the process's output stream (`OUT`, thread-local: a cpal
+    stream is `!Send`). Moving it opens the new stream first and drops the
+    old after. A global `GEN` is bumped on each open, and a fill callback
+    whose generation is stale plays silence, so two streams never pull the
+    mixer at once. A device-lost report (cpal's `DeviceNotAvailable`, via
+    rinch-av's `on_device_lost`) comes back to the main thread with its
+    generation. Only the current stream's report counts: the stream falls
+    back to the default and fires `output_lost`. A chosen device that is
+    `NotFound` at open also falls back.
+  - `watch.rs`, the `rinch-rtc-devices` thread. cpal has no general
+    hot-plug notification, so it lists the devices every `POLL_MS` (2 s)
+    while `WANTED`, and compares ids. It runs while an `on_devices_changed`
+    listener is registered or an output is chosen. On a difference, the
+    main thread runs `output::outputs_changed` (losing a playing or chosen
+    device that left the list) and then the listeners. Its first look
+    (`baseline`) runs `outputs_changed` too, so an output unplugged between
+    `set_audio_output` and that look is still reported.
+  - A microphone's `on_device_lost` stops the capture and ends its
+    `LocalTrack` (`media::local_ended`).
   Things that are not obvious:
   - **One webrtc-rs track per sender, for life.** webrtc-rs 0.21's
     `RtpSender::replace_track` swaps the track in its core but never binds
@@ -491,8 +534,6 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     step without the autoplay flag pins `WaitingForGesture`
     (`RINCH_RTC_NO_AUTOPLAY`).
 - **Known gaps:**
-  - Remote audio routed to a chosen output device (`setSinkId`) is not
-    exposed.
   - The worklet-or-processor choice is not reported.
   - The gesture that unblocks autoplay is the app's job.
 

@@ -45,11 +45,6 @@ pub(super) fn with_mixer<R>(f: impl FnOnce(&mut Mixer) -> R) -> R {
     }))
 }
 
-thread_local! {
-    /// The process's audio output (main thread: a cpal stream is not Send).
-    static OUTPUT: RefCell<Option<rinch_av::audio::AudioOutputStream>> = const { RefCell::new(None) };
-}
-
 /// Decoded remote audio (48 kHz stereo) for track (peer, key).
 pub(crate) fn mixer_push(peer: u64, key: u64, sink: &Arc<RemoteSink>, pcm: &[f32]) {
     let open = with_mixer(|m| {
@@ -79,73 +74,7 @@ pub(crate) fn mixer_push(peer: u64, key: u64, sink: &Arc<RemoteSink>, pcm: &[f32
     if open {
         // Open the device on the main thread; failure (no device, as on a
         // CI runner) is said once and leaves decoding running.
-        rinch_core::dispatch_main_callback(Box::new(move || open_output(peer)));
-    }
-}
-
-fn open_output(peer: u64) {
-    if OUTPUT.with(|o| o.borrow().is_some()) {
-        return;
-    }
-    // 0 until the device's real rate is known: the first callback can come
-    // before `open_audio_output` returns, and must not build a resampler
-    // for a guessed rate.
-    let rate = Arc::new(AtomicU32::new(0));
-    let channels = Arc::new(AtomicU32::new(2));
-    let (r2, c2) = (rate.clone(), channels.clone());
-    let mut resampler: Option<Resampler> = None;
-    let mut mixed: Vec<f32> = Vec::new();
-    let mut converted: Vec<f32> = Vec::new();
-    let fill = move |out: &mut [f32]| {
-        let dev_rate = r2.load(Ordering::Acquire);
-        if dev_rate == 0 {
-            out.fill(0.0);
-            return;
-        }
-        let dev_ch = c2.load(Ordering::Acquire).max(1) as usize;
-        let frames = out.len() / dev_ch;
-        let rs = resampler.get_or_insert_with(|| Resampler::new(48_000, dev_rate, 2));
-        // Pull enough 48 kHz stereo for `frames` device frames.
-        while converted.len() < frames * 2 {
-            let want =
-                ((frames * 2 - converted.len()) / 2 * 48_000 / dev_rate as usize + 2).max(32);
-            mixed.clear();
-            mix(want, &mut mixed);
-            rs.process(&mixed, &mut converted);
-        }
-        for f in 0..frames {
-            let (l, r) = (converted[f * 2], converted[f * 2 + 1]);
-            for c in 0..dev_ch {
-                out[f * dev_ch + c] = match (dev_ch, c) {
-                    (1, _) => (l + r) * 0.5,
-                    (_, 0) => l,
-                    (_, 1) => r,
-                    _ => 0.0,
-                };
-            }
-        }
-        converted.drain(..frames * 2);
-    };
-    match rinch_av::audio::open_audio_output(rinch_av::audio::AudioOutputConfig::default(), fill) {
-        Ok(stream) => {
-            // Channels first: the rate is what releases the callback.
-            channels.store(u32::from(stream.config().channels), Ordering::Release);
-            rate.store(stream.config().sample_rate, Ordering::Release);
-            OUTPUT.with(|o| *o.borrow_mut() = Some(stream));
-        }
-        Err(e) => {
-            with_mixer(|m| {
-                if matches!(m.output, Output::Device) {
-                    m.output = Output::Failed;
-                }
-            });
-            crate::registry::dispatch(
-                peer,
-                crate::registry::Event::Error(RtcError::Media(format!(
-                    "remote audio cannot play: no audio output ({e})"
-                ))),
-            );
-        }
+        rinch_core::dispatch_main_callback(Box::new(move || super::output::open_output(peer)));
     }
 }
 

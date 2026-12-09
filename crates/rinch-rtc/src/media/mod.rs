@@ -20,15 +20,16 @@
 //! the UI thread; callbacks run there, in a batch, and are dropped when the
 //! component that registered them unmounts.
 
+mod devices;
 mod local;
 mod peer;
 mod peer_api;
 mod remote;
 mod sender;
 mod view;
+pub use devices::*;
 pub use local::*;
 pub(crate) use peer::*;
-pub use peer_api::*;
 pub use remote::*;
 pub use sender::*;
 

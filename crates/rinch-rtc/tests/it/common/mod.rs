@@ -73,6 +73,7 @@ fn reset_hooks() {
         testing::h264_only(false);
         testing::drop_incoming_video(false);
         testing::drop_incoming_audio_every(0);
+        testing::reset_devices();
     }
 }
 

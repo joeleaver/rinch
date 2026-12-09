@@ -1,0 +1,122 @@
+//! Devices: the pickers' lists, the output remote audio plays on (#3206),
+//! and the events for devices coming and going.
+//!
+//! Remote audio plays on one output for the whole process (desktop: the
+//! mixer's one stream; web: every remote `<audio>` element's sink), so the
+//! choice and its events are global, not per peer.
+
+use super::*;
+
+/// Cameras, for a picker (`enumerateDevices` on the web; rinch-av on desktop).
+pub fn video_inputs() -> impl Future<Output = Vec<DeviceInfo>> {
+    backend::devices(MediaKind::Video)
+}
+
+/// Microphones, for a picker.
+pub fn audio_inputs() -> impl Future<Output = Vec<DeviceInfo>> {
+    backend::devices(MediaKind::Audio)
+}
+
+/// Speakers and headphones, for a picker of where remote audio plays.
+///
+/// On the web this is `enumerateDevices`' `audiooutput` entries; Firefox
+/// lists none until the page has had microphone permission (and some
+/// versions never list them).
+pub fn audio_outputs() -> impl Future<Output = Vec<DeviceInfo>> {
+    backend::audio_output_devices()
+}
+
+/// Play remote audio on `device` (an id from [`audio_outputs`]), or on the
+/// system default with `None`.
+///
+/// It applies to every remote track, playing or not, and to tracks that
+/// arrive later. Moving it during a call drops no track: the tracks' buffers
+/// stay, and playback carries on from the new device (desktop opens the new
+/// stream before closing the old; the web sets `setSinkId` on each remote
+/// `<audio>`). An id that is not an output now fails with
+/// [`MediaError::DeviceNotFound`] and changes nothing.
+///
+/// If the chosen device goes away later, playback falls back to the default
+/// and [`on_audio_output_lost`] fires.
+pub fn set_audio_output(device: Option<&str>) -> impl Future<Output = Result<(), MediaError>> {
+    let f = backend::set_audio_output(device.map(str::to_owned));
+    let watched = device.is_some();
+    async move {
+        f.await?;
+        if watched {
+            // Noticing the device go away needs the watcher on (a device
+            // that is chosen but not open yet reports nothing itself).
+            backend::watch_devices(true);
+        }
+        Ok(())
+    }
+}
+
+/// The output chosen with [`set_audio_output`]; `None` is the default.
+pub fn audio_output() -> Option<String> {
+    backend::audio_output()
+}
+
+thread_local! {
+    static CHANGED: RefCell<Vec<Slot<()>>> = const { RefCell::new(Vec::new()) };
+    static OUTPUT_LOST: RefCell<Vec<Slot<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Call `cb` when the chosen output (see [`set_audio_output`]) goes away.
+/// It gets the lost device's id; by then remote audio already plays on the
+/// default output and [`audio_output`] is `None`.
+///
+/// Callbacks are kept until the component that registered them unmounts
+/// (one registered outside a component, for the life of the process).
+pub fn on_audio_output_lost(cb: impl FnMut(String) + 'static) {
+    let slot = Slot::new(Box::new(cb));
+    OUTPUT_LOST.with(|l| l.borrow_mut().push(slot));
+}
+
+/// Call `cb` when a microphone, camera or audio output is plugged in or
+/// removed: the moment to list them again. The browser's `devicechange`.
+///
+/// Desktop has no device notification that covers every system, so rinch
+/// lists the devices every 2 seconds while anything listens (or an output
+/// is chosen). Listing opens no device. Callbacks are kept until the
+/// component that registered them unmounts.
+pub fn on_devices_changed(mut cb: impl FnMut() + 'static) {
+    let slot = Slot::new(Box::new(move |()| cb()));
+    CHANGED.with(|l| l.borrow_mut().push(slot));
+    backend::watch_devices(true);
+}
+
+/// Run every slot in `list` with `arg`, dropping those whose owner is
+/// gone. Slots registered while they run are kept. Returns how many are
+/// left.
+fn run_all<T: Clone + 'static>(
+    list: &'static std::thread::LocalKey<RefCell<Vec<Slot<T>>>>,
+    arg: T,
+) -> usize {
+    let taken: Vec<Slot<T>> = list.with(|l| std::mem::take(&mut *l.borrow_mut()));
+    let kept: Vec<Slot<T>> = taken
+        .into_iter()
+        .filter_map(|s| registry::run_slot(s, arg.clone()))
+        .collect();
+    list.with(|l| {
+        let mut l = l.borrow_mut();
+        let added = std::mem::replace(&mut *l, kept);
+        l.extend(added);
+        l.len()
+    })
+}
+
+/// The backend saw the device lists change (main thread).
+pub(crate) fn devices_changed() {
+    let left = run_all(&CHANGED, ());
+    if left == 0 && backend::audio_output().is_none() {
+        backend::watch_devices(false);
+    }
+}
+
+/// The chosen output `id` went away and playback moved to the default
+/// (main thread).
+pub(crate) fn output_lost(id: String) {
+    tracing::info!("audio output {id:?} went away; remote audio plays on the default");
+    run_all(&OUTPUT_LOST, id);
+}

@@ -42,6 +42,11 @@ use crate::media::{
 };
 use crate::registry::{self, Event};
 
+mod devices;
+pub(crate) use devices::{
+    audio_output, audio_output_devices, devices, set_audio_output, watch_devices,
+};
+
 type JsCallback = Closure<dyn FnMut(JsValue)>;
 
 fn js_err(e: &JsValue) -> String {
@@ -1046,6 +1051,7 @@ fn play_audio(id: u64, stream: &MediaStream) -> Option<HtmlAudioElement> {
     let _ = audio.set_attribute("data-rinch-rtc-audio", "");
     let _ = audio.set_attribute("style", "display: none");
     audio.set_src_object(Some(stream));
+    devices::sink_new(&audio);
     doc.body()?.append_child(&audio).ok()?;
     start_playing(id, &audio);
     Some(audio)
@@ -1457,31 +1463,6 @@ pub(crate) fn create_view(scope: &mut RenderScope, view_id: &str, t: &MediaTrack
         }
     });
     el
-}
-
-pub(crate) async fn devices(kind: MediaKind) -> Vec<DeviceInfo> {
-    let Some(devices) = window().and_then(|w| w.navigator().media_devices().ok()) else {
-        return Vec::new();
-    };
-    let Ok(promise) = devices.enumerate_devices() else {
-        return Vec::new();
-    };
-    let Ok(list) = JsFuture::from(promise).await else {
-        return Vec::new();
-    };
-    let want = match kind {
-        MediaKind::Audio => MediaDeviceKind::Audioinput,
-        MediaKind::Video => MediaDeviceKind::Videoinput,
-    };
-    Array::from(&list)
-        .iter()
-        .filter_map(|d| d.dyn_into::<MediaDeviceInfo>().ok())
-        .filter(|d| d.kind() == want)
-        .map(|d| DeviceInfo {
-            id: d.device_id(),
-            name: d.label(),
-        })
-        .collect()
 }
 
 #[doc(hidden)]

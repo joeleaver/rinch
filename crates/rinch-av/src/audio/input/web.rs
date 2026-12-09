@@ -481,6 +481,7 @@ fn start_audio_input_wasm(
         _wasm_state: state,
         status,
         config,
+        lost: Default::default(),
     }
 }
 

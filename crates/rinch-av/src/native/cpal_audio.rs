@@ -342,6 +342,7 @@ pub(crate) fn open_output_stream<F: FnMut(&mut [f32]) + Send + 'static>(
     sample_rate: u32,
     channels: u16,
     buffer_size: u32,
+    lost: std::sync::Arc<crate::audio::DeviceLost>,
     make_fill: impl FnOnce(Negotiated) -> F,
 ) -> Result<(cpal::Stream, Negotiated), AvError> {
     let (config, negotiated) = negotiate(
@@ -357,8 +358,11 @@ pub(crate) fn open_output_stream<F: FnMut(&mut [f32]) + Send + 'static>(
     // Built now that the stream's real format is known.
     let mut fill = make_fill(negotiated);
 
-    let err_callback = |err: cpal::Error| {
+    let err_callback = move |err: cpal::Error| {
         tracing::error!("audio output stream error: {err}");
+        if err.kind() == cpal::ErrorKind::DeviceNotAvailable {
+            lost.fire();
+        }
     };
 
     let mut f32_buf: Vec<f32> = Vec::new();
@@ -423,6 +427,7 @@ pub(crate) fn open_input_stream<F: FnMut(&[f32]) + Send + 'static>(
     sample_rate: u32,
     channels: u16,
     buffer_size: u32,
+    lost: std::sync::Arc<crate::audio::DeviceLost>,
     make_on_data: impl FnOnce(Negotiated) -> F,
 ) -> Result<(cpal::Stream, Negotiated), AvError> {
     let (config, negotiated) = negotiate(
@@ -438,8 +443,11 @@ pub(crate) fn open_input_stream<F: FnMut(&[f32]) + Send + 'static>(
     // Built now that the stream's real format is known.
     let mut on_data = make_on_data(negotiated);
 
-    let err_callback = |err: cpal::Error| {
+    let err_callback = move |err: cpal::Error| {
         tracing::error!("audio input stream error: {err}");
+        if err.kind() == cpal::ErrorKind::DeviceNotAvailable {
+            lost.fire();
+        }
     };
 
     let mut f32_buf: Vec<f32> = Vec::new();

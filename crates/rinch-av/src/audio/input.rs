@@ -69,6 +69,8 @@ pub struct AudioInputStream {
     #[cfg(target_arch = "wasm32")]
     status: std::rc::Rc<std::cell::RefCell<AudioInputStatus>>,
     config: AudioInputConfig,
+    /// Desktop: set when the device goes away. Never fires on the web.
+    lost: std::sync::Arc<crate::audio::DeviceLost>,
 }
 
 /// Whether an [`AudioInputStream`] is delivering samples.
@@ -103,7 +105,8 @@ pub enum AudioInputStatus {
 
 impl AudioInputStream {
     /// Whether the stream is delivering samples (see [`AudioInputStatus`]).
-    /// Always `Running` on desktop.
+    /// On desktop it is `Running` until the device goes away, then
+    /// `Failed(DeviceNotFound)`.
     pub fn status(&self) -> AudioInputStatus {
         #[cfg(target_arch = "wasm32")]
         {
@@ -111,8 +114,23 @@ impl AudioInputStream {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            AudioInputStatus::Running
+            if self.lost.is_lost() {
+                AudioInputStatus::Failed(AvError::DeviceNotFound(
+                    "the input device went away".into(),
+                ))
+            } else {
+                AudioInputStatus::Running
+            }
         }
+    }
+
+    /// Run `cb` once when the device goes away (unplugged, or removed by
+    /// the audio server), or now if it has gone already. Desktop only: on
+    /// the web the browser ends the track instead. It runs on the audio
+    /// backend's thread; one callback per stream, a second replaces the
+    /// first.
+    pub fn on_device_lost(&self, cb: impl FnMut() + Send + 'static) {
+        self.lost.on_lost(Box::new(cb));
     }
 
     /// What the stream really delivers: the sample rate and channel count
@@ -174,11 +192,13 @@ pub(crate) fn open_audio_input_with<F: FnMut(&[f32]) + Send + 'static>(
             None => crate::native::cpal_audio::default_input_device()?,
         };
         let buffer_size = config.buffer_size;
+        let lost = std::sync::Arc::<crate::audio::DeviceLost>::default();
         let (stream, n) = crate::native::cpal_audio::open_input_stream(
             &dev,
             config.sample_rate,
             config.channels,
             config.buffer_size,
+            lost.clone(),
             |n| {
                 make(&AudioInputConfig {
                     sample_rate: n.sample_rate,
@@ -194,6 +214,7 @@ pub(crate) fn open_audio_input_with<F: FnMut(&[f32]) + Send + 'static>(
                 channels: n.channels,
                 buffer_size,
             },
+            lost,
         })
     }
 
