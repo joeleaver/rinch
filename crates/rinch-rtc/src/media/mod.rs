@@ -136,6 +136,56 @@ impl Default for CameraOptions {
 pub struct MicrophoneOptions {
     /// `None`: the default microphone.
     pub device: Option<String>,
+    /// Echo cancellation, noise suppression and gain control, all on by
+    /// default. Change them later with
+    /// [`LocalTrack::set_audio_processing`].
+    pub processing: AudioProcessing,
+}
+
+/// The voice processing on a microphone track (#3204): what a browser
+/// calls `echoCancellation`, `noiseSuppression` and `autoGainControl`.
+///
+/// On desktop rinch runs WebRTC's own audio processing module (AEC3, the
+/// noise suppressor and AGC2, through the `sonora` crate) on the
+/// microphone, with what the call is playing as the echo canceller's
+/// reference. On the web the browser does it, asked through the track's
+/// constraints; a browser may decline one, and some only take a change
+/// when the track is opened again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioProcessing {
+    /// Remove the far side's voice, played by this device's speaker, from
+    /// what the microphone sends.
+    pub echo_cancellation: bool,
+    /// Remove steady background noise: fans, hum, hiss.
+    pub noise_suppression: bool,
+    /// Bring a quiet or loud voice to a steady level.
+    pub auto_gain_control: bool,
+}
+
+impl AudioProcessing {
+    /// Everything on: the default, as a browser's `getUserMedia` does.
+    pub const ON: Self = Self {
+        echo_cancellation: true,
+        noise_suppression: true,
+        auto_gain_control: true,
+    };
+    /// Everything off: the microphone as it is (music, a studio mic).
+    pub const OFF: Self = Self {
+        echo_cancellation: false,
+        noise_suppression: false,
+        auto_gain_control: false,
+    };
+
+    /// Anything on.
+    pub fn any(&self) -> bool {
+        self.echo_cancellation || self.noise_suppression || self.auto_gain_control
+    }
+}
+
+impl Default for AudioProcessing {
+    fn default() -> Self {
+        Self::ON
+    }
 }
 
 /// Options for [`LocalTrack::video_source`].

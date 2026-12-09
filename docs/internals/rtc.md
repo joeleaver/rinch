@@ -303,10 +303,13 @@ valid combinations (without that, `media-core` alone fails with E0599 on
   The remote-audio mixer is in `native_media/mixer.rs`. Its devices
   (#3206) are in four modules:
   - `host.rs`, the seam: a `Host` trait listing devices and opening an
-    output, with rinch-av (`RinchAv`) the real one. Tests swap in
-    `fake.rs`'s `FakeDevices` (`testing::fake_devices`), whose outputs pull
-    the mixer on a thread paced like a device, so no test lists or opens a
-    real device. `common::init` installs an empty fake with one output for
+    output or an input (the microphone, since #3204), with rinch-av
+    (`RinchAv`) the real one. Tests swap in `fake.rs`'s `FakeDevices`
+    (`testing::fake_devices`), whose outputs pull the mixer on a thread
+    paced like a device and whose inputs capture a test's signal
+    (`set_input_signal`) plus, with `set_echo`, an output's playback after
+    a delay and a gain: a speaker the microphone hears. So no test lists or
+    opens a real device. `common::init` installs an empty fake with one output for
     every test, so a test that plays remote audio without
     `capture_audio_output` still opens no speaker. `set_host` bumps a
     generation, and the watcher treats a new host's lists as a new
@@ -335,10 +338,12 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `LocalSource` and each `RemoteSink`. It sums squares over 50 ms windows
     (the mean over channels) and dispatches each window's dBov.
     - A local track's is fed by its audio pump, on the pump's 20 ms clock,
-      after the zero padding and the `enabled` mask: a source that stops
-      pushing, or a muted track, reads silence, as on the web. Not in
-      `AudioSourceWriter::push` or the microphone callback, which see
-      neither (review of #3247).
+      with the 48 kHz audio about to be encoded: after the zero padding,
+      the `enabled` mask and a microphone's voice processing. A source that
+      stops pushing, or a muted track, reads silence, as on the web, and a
+      microphone's level is that of what it sends (echo removed). Not in
+      `AudioSourceWriter::push` or the microphone callback, which see none
+      of that (review of #3247).
     - A remote track's is fed with the decoded 48 kHz stereo PCM just
       before `mixer_push` (so before volume and pause). Packets stop when
       the far side stops sending, so the `rinch-rtc-levels` thread ticks
@@ -346,6 +351,40 @@ valid combinations (without that, `media-core` alone fails with E0599 on
       windows reports silence once a window. Without it the last level,
       `speaking` included, stood until audio came back. The thread ends
       when no tap meters.
+  - Voice processing (#3204, `native_media/apm.rs`): `sonora` 0.3, a
+    pure-Rust port of WebRTC's audio processing module (AEC3, the noise
+    suppressor, AGC2 with adaptive digital gain, the high-pass filter).
+    Chosen over `webrtc-audio-processing` (which binds the C++ library: a
+    system package or a C++ build) and over the speexdsp bindings (an older
+    canceller, and C): same algorithms as the browsers, no system
+    dependency, BSD-3-Clause.
+    - Only a microphone's `LocalSource` has a `Switch` (`processing`, set
+      once at open); `audio_source` tracks are sent as the app gives them.
+      The pump owns a `Processor` and runs it on each 20 ms of 48 kHz audio
+      (two 10 ms frames, sonora's unit) after resampling, before the level
+      meter and the encoder, with or without a sender, so the canceller
+      keeps adapting. `set_audio_processing` writes the `Switch` and bumps
+      its generation; the pump reconfigures before its next frame
+      (`apply_config`, or dropped entirely when all three are off).
+    - The far-end reference is what is played: `mixer::mix` hands each
+      block (48 kHz stereo, after volume and clamping) to `apm::played`,
+      which appends it as mono to the queue of every processor with echo
+      cancellation on (`REFERENCES`, weak; a processor drops its own to
+      leave). The pump feeds the queued far end to `process_render_f32`
+      ahead of each capture frame. The device latencies are never measured:
+      AEC3's delay estimator finds the echo's delay itself
+      (`set_stream_delay_ms` is left at 0).
+    - Gain control is digital only (`input_volume_controller: false`): the
+      OS's microphone volume stays the user's. It raises only what its RNN
+      voice detector takes for speech; a steady tone is noise to it, which
+      is why its test uses a synthesized vowel.
+    - `testing::echo_return_loss_enhancement` reads AEC3's ERLE, which the
+      pump stores after each block (cleared at once when echo cancellation
+      is switched off).
+    - The web asks the browser instead (`wasm_media/processing.rs`): the
+      three constraints on `getUserMedia`, and `applyConstraints` for a
+      change, whose rejection is the error. `MICS` remembers what was asked
+      per microphone.
   Things that are not obvious:
   - **One webrtc-rs track per sender, for life.** webrtc-rs 0.21's
     `RtpSender::replace_track` swaps the track in its core but never binds

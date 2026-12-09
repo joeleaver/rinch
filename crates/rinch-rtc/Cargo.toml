@@ -51,6 +51,7 @@ media-core = [
     "dep:openh264",
     "dep:opus",
     "dep:rinch-av",
+    "dep:sonora",
     "web-sys/AnalyserNode",
     "web-sys/AudioBuffer",
     "web-sys/AudioContext",
@@ -119,6 +120,10 @@ libc = "0.2"
 # The `media` feature's codecs and devices (desktop only).
 openh264 = { version = "=0.9.9", default-features = false, optional = true }
 opus = { version = "0.4", optional = true }
+# The microphone's echo cancellation, noise suppression and gain control
+# (#3204): a pure-Rust port of WebRTC's audio processing module (AEC3, NS,
+# AGC2), the algorithms browsers run. BSD-3-Clause; no system library.
+sonora = { version = "0.3", optional = true }
 # VP8 (M2, decided 2026-10-27; behind `media-vp8` since 2026-10-28): the
 # system's libvpx, found by pkg-config, bindings generated at build time
 # (bindgen: libclang). libvpx-dev 1.14 on Ubuntu 24.04 is newer than the

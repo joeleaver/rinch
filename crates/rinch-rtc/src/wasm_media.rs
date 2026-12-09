@@ -44,10 +44,12 @@ use crate::registry::{self, Event};
 
 mod devices;
 mod level;
+mod processing;
 pub(crate) use devices::{
     audio_output, audio_output_devices, devices, set_audio_output, watch_devices,
 };
 pub(crate) use level::meter_level;
+pub(crate) use processing::{audio_processing, set_audio_processing};
 
 type JsCallback = Closure<dyn FnMut(JsValue)>;
 
@@ -365,17 +367,20 @@ pub(crate) fn open_microphone(
     o: MicrophoneOptions,
 ) -> impl Future<Output = Result<(), MediaError>> + 'static {
     let c = MediaStreamConstraints::new();
-    match &o.device {
-        Some(d) => {
-            let audio = MediaTrackConstraints::new();
-            let exact = Object::new();
-            let _ = Reflect::set(&exact, &"exact".into(), &d.into());
-            audio.set_device_id(&exact);
-            c.set_audio(&audio);
-        }
-        None => c.set_audio(&JsValue::TRUE),
+    let audio = MediaTrackConstraints::new();
+    if let Some(d) = &o.device {
+        let exact = Object::new();
+        let _ = Reflect::set(&exact, &"exact".into(), &d.into());
+        audio.set_device_id(&exact);
     }
-    request(key, c, MediaKind::Audio)
+    processing::constrain(&audio, o.processing);
+    c.set_audio(&audio);
+    let opened = request(key, c, MediaKind::Audio);
+    async move {
+        opened.await?;
+        processing::opened(key, o.processing);
+        Ok(())
+    }
 }
 
 /// A one-shot channel on the one web thread.
@@ -790,6 +795,7 @@ pub(crate) fn set_local_enabled(key: u64, enabled: bool) {
 }
 
 pub(crate) fn stop_local(key: u64) {
+    processing::forget(key);
     // `try_with`: a track dropped during thread exit has nothing left to stop.
     let gone = LOCAL_WEB
         .try_with(|l| l.borrow_mut().remove(&key))

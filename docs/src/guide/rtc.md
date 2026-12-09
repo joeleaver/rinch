@@ -435,6 +435,47 @@ remote.on_level(move |l| speaking.set(l.speaking));
   on the track (about 43 ms of samples each 50 ms). The two agree to a
   decibel or so on a steady signal.
 
+### Echo cancellation, noise suppression and gain control
+
+A microphone track has all three on by default, on desktop as in a browser,
+so a call on speakers does not send the far side its own voice back.
+
+```rust
+use rinch_rtc::media::{AudioProcessing, LocalTrack, MicrophoneOptions};
+
+// Opened with everything off: music, or a studio microphone.
+let mic = LocalTrack::microphone(MicrophoneOptions {
+    processing: AudioProcessing::OFF,
+    ..Default::default()
+})
+.await?;
+
+// Changed mid-call, one switch at a time.
+mic.set_audio_processing(AudioProcessing {
+    echo_cancellation: true,
+    ..AudioProcessing::OFF
+})
+.await?;
+assert_eq!(mic.audio_processing().map(|p| p.echo_cancellation), Some(true));
+```
+
+- **Desktop** runs WebRTC's own audio processing (AEC3, its noise
+  suppressor and AGC2, through the pure-Rust `sonora` crate) on the
+  microphone. The echo canceller's reference is everything the call plays,
+  so it needs no setup and finds the speaker-to-microphone delay itself.
+  It adapts within a few seconds of the far side talking.
+- **The web** asks the browser, through the track's `echoCancellation`,
+  `noiseSuppression` and `autoGainControl` constraints, and
+  `applyConstraints` for a change. A browser may refuse a change (the
+  future's error), and some apply one only to a newly opened track.
+- Only microphones have it: `set_audio_processing` on an `audio_source`
+  track is `NotSupported`, and `audio_processing()` is `None`. An app that
+  feeds its own audio processes it itself.
+- Gain control is digital: it never touches the system's microphone
+  volume. It raises speech, not steady sounds, which it treats as noise.
+- A microphone's [level](#audio-levels-and-who-is-speaking) is measured
+  after the processing: it is the level of what the track sends.
+
 ### H.264 and its patents: `media` or `media-cisco-openh264`
 
 H.264 is patented. How a desktop build gets its encoder decides who
@@ -527,10 +568,6 @@ show another. Under the hood:
 Both carry `data-rtc-view` with the same view id. On desktop the div also
 carries `data-viewport`, the compositor's key for a video surface, and
 `data-viewport-ready="true"` once a frame has arrived.
-
-**Desktop audio has no echo cancellation** (M5). Browsers cancel echo for
-microphone audio, but desktop capture does not. Two desktop peers on
-speakers will hear themselves, so desktop calls want headphones.
 
 The usual signalling, callback and lifetime rules apply. Media callbacks run
 on the UI thread and are dropped when the component that registered them
