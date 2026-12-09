@@ -227,7 +227,10 @@ H.264 backend, and `lib.rs` stops it with a `compile_error!` naming the two
 valid combinations (without that, `media-core` alone fails with E0599 on
 `OpenH264API::from_source`).
 
-- **Layout.** `media/mod.rs` holds the API and the main-thread state:
+- **Layout.** `media/` holds the API and the main-thread state: `mod.rs`
+  the types and the source writers, `local.rs` / `remote.rs` / `sender.rs`
+  the tracks, senders and transceivers, `peer_api.rs` the `Peer` methods and
+  device lists, `peer.rs` the per-peer state and event dispatch. It keeps:
   - local tracks in their own thread-local `LOCALS` (they belong to no
     peer);
   - remote tracks and the `on_track` / `on_negotiation_needed` slots in the
@@ -264,6 +267,8 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `currentTime` advances with the clock, frames or not, so rAF plus
     `currentTime` re-read the frozen last frame.
 - **Desktop (`native_media.rs`).** The module comment lists the threads.
+  The remote-audio mixer and the process's audio output are in
+  `native_media/mixer.rs`.
   Things that are not obvious:
   - **One webrtc-rs track per sender, for life.** webrtc-rs 0.21's
     `RtpSender::replace_track` swaps the track in its core but never binds
