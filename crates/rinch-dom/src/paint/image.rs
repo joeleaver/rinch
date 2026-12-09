@@ -18,16 +18,8 @@ use crate::image_cache::DecodedImage;
 ///
 /// `sampling` is the element's `image-rendering` (#2098).
 ///
-/// A raster picture is placed by its file's size
-/// ([`DecodedImage::file_size`]), and drawn from the pixels held, which may
-/// be a reduced level of the file (#3234).
-///
-/// `Some` when a draw was issued (the `image_draws` counter's test, #2769):
-/// the transform from the file's pixels to the device it was drawn under,
-/// which the document notes to keep the picture at the size it is drawn at
-/// ([`crate::image_cache::ImageCache::note_draw`]); `Affine::IDENTITY` for a
-/// vector image, which has no file pixels and is never reduced. `None` for an
-/// empty rect or an image with nothing to draw.
+/// `true` when a draw was issued (the `image_draws` counter's test, #2769):
+/// `false` for an empty rect or an image with nothing to draw.
 pub fn paint_image(
     painter: &mut dyn Painter,
     decoded: &DecodedImage,
@@ -36,12 +28,10 @@ pub fn paint_image(
     object_fit: ObjectFitValue,
     node_transform: Affine,
     sampling: ImageSampling,
-) -> Option<Affine> {
+) -> bool {
     if let Some(vector) = decoded.vector() {
-        return paint_vector_image(painter, vector, rect, object_fit, node_transform, sampling)
-            .then_some(Affine::IDENTITY);
+        return paint_vector_image(painter, vector, rect, object_fit, node_transform, sampling);
     }
-    let (fw, fh) = decoded.file_size();
     paint_image_pixels(
         painter,
         &decoded.data,
@@ -50,7 +40,6 @@ pub fn paint_image(
         false,
         decoded.width,
         decoded.height,
-        (f64::from(fw), f64::from(fh)),
         rect,
         scale,
         object_fit,
@@ -129,7 +118,6 @@ pub fn paint_image_data(
         false,
         width,
         height,
-        (f64::from(width), f64::from(height)),
         rect,
         _scale,
         object_fit,
@@ -166,7 +154,6 @@ pub fn paint_frame_data(
         opaque,
         width,
         height,
-        (f64::from(width), f64::from(height)),
         rect,
         scale,
         object_fit,
@@ -175,9 +162,6 @@ pub fn paint_frame_data(
     );
 }
 
-/// `width` x `height` pixels placed into `rect` as a picture of `(iw, ih)`
-/// (its file's size, which a reduced level's pixels are smaller than).
-/// Returns the transform from the `(iw, ih)` space to the device, when drawn.
 #[allow(clippy::too_many_arguments)]
 fn paint_image_pixels(
     painter: &mut dyn Painter,
@@ -187,29 +171,29 @@ fn paint_image_pixels(
     opaque: bool,
     width: u32,
     height: u32,
-    (iw, ih): (f64, f64),
     rect: Rect,
     _scale: f64,
     object_fit: ObjectFitValue,
     node_transform: Affine,
     sampling: ImageSampling,
-) -> Option<Affine> {
-    if width == 0 || height == 0 || iw <= 0.0 || ih <= 0.0 {
-        return None;
+) -> bool {
+    if width == 0 || height == 0 {
+        return false;
     }
 
+    let iw = width as f64;
+    let ih = height as f64;
     let rw = rect.width();
     let rh = rect.height();
 
     if rw <= 0.0 || rh <= 0.0 {
-        return None;
+        return false;
     }
 
-    let (placed, needs_clip) = fit_image(iw, ih, rect, object_fit, node_transform)?;
-    // The held pixels to the device: the file's space scaled down to the
-    // level held (#3234); `placed` itself for the file's own pixels.
-    let img_transform =
-        placed * Affine::scale_non_uniform(iw / f64::from(width), ih / f64::from(height));
+    let Some((img_transform, needs_clip)) = fit_image(iw, ih, rect, object_fit, node_transform)
+    else {
+        return false;
+    };
 
     if needs_clip {
         painter.push_clip(Fill::NonZero, node_transform, &rect.into());
@@ -234,7 +218,7 @@ fn paint_image_pixels(
                 opaque,
                 sampling: ImageSampling::Smooth,
             },
-            placed
+            img_transform
                 * Affine::scale_non_uniform(
                     iw / f64::from(small.width),
                     ih / f64::from(small.height),
@@ -243,14 +227,12 @@ fn paint_image_pixels(
     } else {
         // Drawn from the image itself: bilinearly when it is minified (as
         // Chrome samples level 0), where the software painter's own `Auto`
-        // (nearest) would drop a 1px line in three at 0.6x. Whether it is
-        // minified is the file's scale: a reduced level held (#3234) is drawn
-        // as the minified copy it stands for was, bilinearly, at 1:1 too.
+        // (nearest) would drop a 1px line in three at 0.6x.
         let sampling = match decoded {
             Some(d)
                 if sampling == ImageSampling::Auto
                     && d.vector().is_none()
-                    && crate::image_minify::smooth(placed) =>
+                    && crate::image_minify::smooth(img_transform) =>
             {
                 ImageSampling::Smooth
             }
@@ -273,7 +255,7 @@ fn paint_image_pixels(
     if needs_clip {
         painter.pop_layer();
     }
-    Some(placed)
+    true
 }
 
 /// The transform that places an `iw` x `ih` image into `rect` by

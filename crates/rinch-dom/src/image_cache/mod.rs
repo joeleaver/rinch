@@ -11,7 +11,6 @@ use rinch_core::image::{ImageLoadResult, ImageLoader};
 
 mod cache;
 mod decode;
-mod draw_size;
 mod loads;
 mod reloads;
 mod retention;
@@ -21,7 +20,6 @@ mod tests;
 
 pub use cache::*;
 pub use decode::*;
-pub(crate) use draw_size::Fit;
 pub use loads::*;
 pub use reloads::*;
 pub use retention::*;
@@ -39,25 +37,10 @@ pub struct DecodedImage {
     /// an SVG file. Shared: pixels an app handed over decoded
     /// ([`ImageLoadResult::Decoded`]) are its own buffer, not a copy.
     pub data: ImagePixels,
-    /// Width of the pixels held. Less than the file's own width
-    /// ([`Self::file_size`]) when they are a mipmap level of it
-    /// ([`Self::level`], #3234).
+    /// Image width in pixels.
     pub width: u32,
-    /// Height of the pixels held, as `width`.
+    /// Image height in pixels.
     pub height: u32,
-    /// The file's own (oriented) pixel size, which lays the picture out: the
-    /// same as `width` x `height` unless the pixels are a reduced level.
-    file_size: (u32, u32),
-    /// The mipmap level of the file these pixels are (`0`: the file's own
-    /// pixels), each side `file_size / 2^level` rounded up
-    /// ([`crate::image_minify::level_size`]).
-    level: u32,
-    /// Whether rinch decoded these pixels from an encoded file it can be
-    /// given again (by the loader, or from a `data:` URL), so the document
-    /// may keep a reduced level of them in their place and decode the file
-    /// again when it is drawn larger (#3234). Pixels an app handed over
-    /// decoded are its own, and are never reduced.
-    reducible: bool,
     /// The parsed SVG file, for an SVG source.
     vector: Option<Arc<crate::svg_image::VectorImage>>,
     /// The same pixels premultiplied, made on the first software paint and
@@ -135,40 +118,11 @@ impl DecodedImage {
         Self::from_pixels(data.into(), width, height)
     }
 
-    /// Pixels rinch decoded from an encoded file (#3234): reducible, see
-    /// [`Self::reducible`].
-    pub(crate) fn from_file(data: Vec<u8>, width: u32, height: u32) -> Self {
-        let mut image = Self::new(data, width, height);
-        image.reducible = true;
-        image
-    }
-
-    /// `pixels`, a `width` x `height` mipmap level `steps` below `source`'s
-    /// own pixels (`crate::image_minify`): the same file, at
-    /// `source.level() + steps`. Such a copy can stand for the picture in a
-    /// cache entry in place of `source` (#3234).
-    pub(crate) fn reduced_from(
-        source: &DecodedImage,
-        pixels: Vec<u8>,
-        width: u32,
-        height: u32,
-        steps: u32,
-    ) -> Self {
-        let mut image = Self::new(pixels, width, height);
-        image.file_size = source.file_size;
-        image.level = source.level + steps;
-        image.reducible = source.reducible;
-        image
-    }
-
     fn from_pixels(data: ImagePixels, width: u32, height: u32) -> Self {
         Self {
             data,
             width,
             height,
-            file_size: (width, height),
-            level: 0,
-            reducible: false,
             vector: None,
             premultiplied: std::sync::OnceLock::new(),
             blob: std::sync::OnceLock::new(),
@@ -198,28 +152,8 @@ impl DecodedImage {
     pub fn natural(&self) -> crate::svg_image::NaturalSize {
         match &self.vector {
             Some(v) => v.natural(),
-            None => crate::svg_image::NaturalSize::of_pixels(self.file_size.0, self.file_size.1),
+            None => crate::svg_image::NaturalSize::of_pixels(self.width, self.height),
         }
-    }
-
-    /// The file's own pixel size (oriented), whatever level is held: what a
-    /// raster picture is laid out and placed by. `width` x `height` for an
-    /// SVG file and for pixels an app handed over.
-    pub fn file_size(&self) -> (u32, u32) {
-        self.file_size
-    }
-
-    /// The mipmap level of the file the pixels are: `0` for the file's own
-    /// pixels, `n` for pixels each side `2^n` times smaller, rounded up
-    /// (#3234).
-    pub fn level(&self) -> u32 {
-        self.level
-    }
-
-    /// Whether the document may hold a reduced level of this picture in its
-    /// place, decoding the file again when it is drawn larger (#3234).
-    pub fn reducible(&self) -> bool {
-        self.reducible && self.vector.is_none()
     }
 
     /// This image's process-unique identity.

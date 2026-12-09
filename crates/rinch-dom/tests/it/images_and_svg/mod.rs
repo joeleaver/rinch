@@ -15,11 +15,10 @@ mod half_pixel_image_blit_2254_tests;
 #[cfg(feature = "software-renderer")]
 mod image_cache_retention_tests;
 #[cfg(feature = "software-renderer")]
-mod image_decode_size_3234_tests;
-#[cfg(feature = "software-renderer")]
 mod image_draws_2769_tests;
 #[cfg(feature = "software-renderer")]
 mod image_minify_2456_tests;
+#[cfg(feature = "software-renderer")]
 mod image_minify_2747_tests;
 mod image_orientation_2785_tests;
 #[cfg(feature = "software-renderer")]

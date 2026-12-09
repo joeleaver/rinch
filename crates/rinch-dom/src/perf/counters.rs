@@ -520,13 +520,6 @@ define_counters! {
     /// Image cache entries those sweeps dropped because no node uses their
     /// source any more.
     ImageCacheEvictions = "image_cache_evictions",
-    /// Pictures a document's cache took a smaller level of in place of the
-    /// pixels it held, as they were drawn at half that size or less (#3234,
-    /// `image_cache::draw_size`).
-    ImageReductions = "image_reductions",
-    /// Pictures decoded again because they were drawn larger than the level
-    /// a cache held allows (#3234).
-    ImageRegrows = "image_regrows",
     /// Background layers painted as a repeating pattern whose tile had to be
     /// rasterised this frame (#468): a new image, gradient or tile size.
     BackgroundTileRasters = "background_tile_rasters",

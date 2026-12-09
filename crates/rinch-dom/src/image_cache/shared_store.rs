@@ -27,13 +27,6 @@ use super::*;
 //   document's cache then discards an answer that predates its reload, as
 //   before), but nobody joins it any more and its answer is not kept.
 //
-// - **Levels** (#3234, `draw_size`): a document that holds a reduced level of
-//   the picture in place of the file's pixels records it in the slot
-//   ([`note_reduced`]), weakly too. A document asking for the source while
-//   the file's pixels are gone takes the largest level still held (and
-//   decodes the file again only if it draws it larger); one asking for a
-//   larger size than every level held starts a load, the levels kept.
-//
 // A document whose loader is its own (an app that set
 // `tree.image_loader` per window) shares only with documents holding the same
 // `Arc`: a loader that could answer differently per document is never asked
@@ -47,8 +40,6 @@ pub(super) struct Slot {
     /// reused by another loader while the slot exists.
     pub(super) loader: Arc<dyn ImageLoader>,
     pub(super) state: SlotState,
-    /// Reduced levels of the picture documents hold (#3234), in any state.
-    pub(super) levels: Vec<Weak<DecodedImage>>,
 }
 
 pub(super) enum SlotState {
@@ -63,23 +54,6 @@ impl Slot {
 
     fn is_dead(&self) -> bool {
         matches!(&self.state, SlotState::Ready(w) if w.strong_count() == 0)
-            && self.levels.iter().all(|w| w.strong_count() == 0)
-    }
-
-    /// The picture a request that can draw file level `max_level` takes: the
-    /// file's pixels when a document holds them, else the largest level held
-    /// that is no smaller than `max_level` asks.
-    fn best(&self, max_level: u32) -> Option<Arc<DecodedImage>> {
-        if let SlotState::Ready(weak) = &self.state
-            && let Some(image) = weak.upgrade()
-        {
-            return Some(image);
-        }
-        self.levels
-            .iter()
-            .filter_map(Weak::upgrade)
-            .filter(|level| level.level() <= max_level)
-            .min_by_key(|level| level.level())
     }
 }
 
@@ -95,14 +69,16 @@ pub(super) struct SharedImages {
 }
 
 impl SharedImages {
-    /// The live picture `loader` gave for `src`, if a document still holds it
-    /// (the file's pixels, or the largest reduced level held, #3234).
+    /// The live picture `loader` gave for `src`, if a document still holds it.
     fn ready(&self, src: &str, loader: &Arc<dyn ImageLoader>) -> Option<Arc<DecodedImage>> {
         self.by_src
             .get(src)?
             .iter()
             .find(|slot| slot.is_for(loader))
-            .and_then(|slot| slot.best(u32::MAX))
+            .and_then(|slot| match &slot.state {
+                SlotState::Ready(weak) => weak.upgrade(),
+                SlotState::Loading { .. } => None,
+            })
     }
 }
 
@@ -132,18 +108,11 @@ pub fn shared_images_held() -> (usize, usize) {
     let mut seen = HashSet::new();
     let mut bytes = 0;
     for slot in shared.by_src.values().flatten() {
-        let file = match &slot.state {
-            SlotState::Ready(weak) => Some(weak),
-            SlotState::Loading { .. } => None,
-        };
-        for image in file
-            .into_iter()
-            .chain(&slot.levels)
-            .filter_map(Weak::upgrade)
+        if let SlotState::Ready(weak) = &slot.state
+            && let Some(image) = weak.upgrade()
+            && seen.insert(image.id())
         {
-            if seen.insert(image.id()) {
-                bytes += image.data.len();
-            }
+            bytes += image.data.len();
         }
     }
     (seen.len(), bytes)
@@ -245,7 +214,6 @@ pub(crate) fn resolve_registered(src: &str) -> Option<Result<Arc<DecodedImage>, 
             slots.push(Slot {
                 loader,
                 state: SlotState::Ready(Arc::downgrade(image)),
-                levels: Vec::new(),
             });
         }
         if slots.is_empty() {
@@ -256,39 +224,6 @@ pub(crate) fn resolve_registered(src: &str) -> Option<Result<Arc<DecodedImage>, 
     // Dead slots (and the loaders they hold) drop outside the store's lock.
     drop(graveyard);
     Some(result)
-}
-
-/// Record `level`, a reduced level of the picture `src` through the loader
-/// that answers it for a document whose own loader is `doc_loader`, which a
-/// document now holds in place of the file's pixels (#3234): a document asking
-/// for the source later takes it rather than decoding the file again. Nothing
-/// is recorded when the store has no slot for it (the source was reloaded
-/// since, and the level is of the old picture).
-pub(crate) fn note_reduced(
-    src: &str,
-    doc_loader: &Arc<dyn ImageLoader>,
-    level: &Arc<DecodedImage>,
-) {
-    let loader = effective_loader(src, doc_loader);
-    let mut shared = shared_images();
-    let Some(slot) = shared
-        .by_src
-        .get_mut(src)
-        .and_then(|slots| slots.iter_mut().find(|slot| slot.is_for(&loader)))
-    else {
-        return;
-    };
-    slot.levels.retain(|w| w.strong_count() > 0);
-    if !slot
-        .levels
-        .iter()
-        .any(|w| std::ptr::eq(w.as_ptr(), Arc::as_ptr(level)))
-    {
-        slot.levels.push(Arc::downgrade(level));
-    }
-    drop(shared);
-    // The loader (app code) drops outside the store's lock.
-    drop(loader);
 }
 
 /// Forget what the store knows of `src`, through every loader, so that the
@@ -355,17 +290,10 @@ pub(super) enum Request {
     Start(u64),
 }
 
-/// Ask the store for `src` through `loader` on behalf of `doc_key`, for a draw
-/// that needs file level `max_level` or larger (`u32::MAX`: any picture will
-/// do, a first request; a regrow asks for its draw's level, #3234).
-pub(super) fn request_shared(
-    doc_key: u64,
-    src: &str,
-    loader: &Arc<dyn ImageLoader>,
-    max_level: u32,
-) -> Request {
+/// Ask the store for `src` through `loader` on behalf of `doc_key`.
+pub(super) fn request_shared(doc_key: u64, src: &str, loader: &Arc<dyn ImageLoader>) -> Request {
     let mut graveyard = Vec::new();
-    let request = request_shared_locked(doc_key, src, loader, max_level, &mut graveyard);
+    let request = request_shared_locked(doc_key, src, loader, &mut graveyard);
     drop(graveyard);
     request
 }
@@ -374,7 +302,6 @@ pub(super) fn request_shared_locked(
     doc_key: u64,
     src: &str,
     loader: &Arc<dyn ImageLoader>,
-    max_level: u32,
     graveyard: &mut Vec<Slot>,
 ) -> Request {
     let mut shared = shared_images();
@@ -386,38 +313,34 @@ pub(super) fn request_shared_locked(
     let flight = *next_flight;
     let slots = by_src.entry(src.to_string()).or_default();
     bury_dead(slots, graveyard);
-    let start = Request::Start(flight);
-    let loading = SlotState::Loading {
-        flight,
-        waiters: vec![doc_key],
-    };
-    let request = match slots.iter_mut().find(|slot| slot.is_for(loader)) {
-        Some(slot) => match (slot.best(max_level), &mut slot.state) {
-            (Some(image), _) => return Request::Ready(image),
-            (None, SlotState::Loading { waiters, .. }) => {
-                waiters.push(doc_key);
-                return Request::Joined;
-            }
-            // Only levels smaller than the draw needs are held (the slot is
-            // alive, so dead ones were dropped above): the file is loaded
-            // again, and the levels are kept for the documents they fit.
-            (None, state @ SlotState::Ready(_)) => {
-                *state = loading;
-                start
-            }
+    match slots.iter_mut().find(|slot| slot.is_for(loader)) {
+        Some(Slot {
+            state: SlotState::Ready(weak),
+            ..
+        }) => match weak.upgrade() {
+            Some(image) => Request::Ready(image),
+            None => unreachable!("dead slots were dropped above"),
         },
+        Some(Slot {
+            state: SlotState::Loading { waiters, .. },
+            ..
+        }) => {
+            waiters.push(doc_key);
+            Request::Joined
+        }
         None => {
             slots.push(Slot {
                 loader: loader.clone(),
-                state: loading,
-                levels: Vec::new(),
+                state: SlotState::Loading {
+                    flight,
+                    waiters: vec![doc_key],
+                },
             });
-            start
+            *next_flight += 1;
+            LOADS_STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Request::Start(flight)
         }
-    };
-    *next_flight += 1;
-    LOADS_STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    request
+    }
 }
 
 /// A load numbered `flight` of `src` through `loader` has answered: keep the

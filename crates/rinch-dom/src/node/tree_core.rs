@@ -24,12 +24,8 @@ impl NodeTree {
     /// frame's minify budget (#2456): the next frame owes it a repaint, which
     /// a host whose loop runs only when something is dirty must ask about
     /// (`App::has_dirty_nodes` does).
-    ///
-    /// Also true when paint drew a picture at a size the level its cache
-    /// holds does not fit (#3234, `ImageCache::has_noted_draws`): the next
-    /// layout reduces or regrows it.
     pub fn has_deferred_minify(&self) -> bool {
-        !self.damage.minify_deferred.borrow().is_empty() || self.image_cache.has_noted_draws()
+        !self.damage.minify_deferred.borrow().is_empty()
     }
 
     /// Mark the nodes [`Self::has_deferred_minify`] names paint-dirty
