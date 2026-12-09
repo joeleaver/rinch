@@ -36,9 +36,18 @@ const MAX_REFERENCE: usize = RATE as usize;
 
 /// A microphone's far-end reference: what the output played, 48 kHz mono,
 /// not yet given to its echo canceller.
-#[derive(Default)]
 struct Reference {
     samples: Mutex<VecDeque<f32>>,
+}
+
+impl Default for Reference {
+    /// Room for the cap plus a block over it, so the audio thread's
+    /// `extend` never allocates.
+    fn default() -> Self {
+        Self {
+            samples: Mutex::new(VecDeque::with_capacity(MAX_REFERENCE + RATE as usize / 10)),
+        }
+    }
 }
 
 /// Every live microphone's reference (a processor drops its own to leave).
@@ -94,7 +103,8 @@ impl Switch {
     }
 
     /// Echo return loss enhancement: how far (dB) the canceller has brought
-    /// the echo down, once it has measured it.
+    /// the echo down (near 0 until it has adapted); `None` with echo
+    /// cancellation off.
     pub(crate) fn erle(&self) -> Option<f64> {
         let v = f64::from_bits(self.erle.load(Ordering::Acquire));
         v.is_finite().then_some(v)
@@ -171,10 +181,10 @@ impl Processor {
         match (want.echo_cancellation, &self.reference) {
             (true, None) => {
                 let r = Arc::new(Reference::default());
-                REFERENCES
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push(Arc::downgrade(&r));
+                let mut refs = REFERENCES.lock().unwrap_or_else(|e| e.into_inner());
+                // `played` prunes only while audio plays: prune here too.
+                refs.retain(|w| w.strong_count() > 0);
+                refs.push(Arc::downgrade(&r));
                 self.reference = Some(r);
             }
             // Dropped: `played` forgets it at its next block.
@@ -199,10 +209,24 @@ impl Processor {
             return;
         };
         let ch = self.channels;
-        for frame in pcm.chunks_exact_mut(FRAME * ch) {
-            // The far end played since the last frame, ahead of it.
+        let frames = pcm.len() / (FRAME * ch);
+        // The far end queued now, shared out over this block's capture
+        // frames (as WebRTC interleaves them), not all ahead of the first.
+        let mut queued = self.reference.as_ref().map_or(0, |r| {
+            r.samples.lock().unwrap_or_else(|e| e.into_inner()).len() / FRAME
+        });
+        for (n, frame) in pcm.chunks_exact_mut(FRAME * ch).enumerate() {
+            // The far end played since the last frame, ahead of it; the
+            // last frame takes whatever is left, including what arrived.
+            let last = n + 1 == frames;
+            let mut share = queued.div_ceil(frames - n);
+            queued -= share;
             if let Some(r) = &self.reference {
                 loop {
+                    if !last && share == 0 {
+                        break;
+                    }
+                    share = share.saturating_sub(1);
                     {
                         let mut q = r.samples.lock().unwrap_or_else(|e| e.into_inner());
                         if q.len() < FRAME {
@@ -237,6 +261,15 @@ impl Processor {
                 .echo_return_loss_enhancement
                 .unwrap_or(f64::NAN);
             self.switch.erle.store(erle.to_bits(), Ordering::Release);
+            // A switch-off that landed between the check and the store has
+            // already cleared it: clear it again.
+            if self.switch.generation.load(Ordering::Acquire) != self.seen
+                && !self.switch.get().echo_cancellation
+            {
+                self.switch
+                    .erle
+                    .store(f64::NAN.to_bits(), Ordering::Release);
+            }
         }
     }
 }

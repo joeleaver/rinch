@@ -34,6 +34,10 @@ pub(super) fn constrain(c: &MediaTrackConstraints, p: AudioProcessing) {
 
 /// Microphone `key` opened, asking for `p`.
 pub(super) fn opened(key: u64, p: AudioProcessing) {
+    // Not for a track stopped before its grant came back: `forget` has run.
+    if local_track(key).is_none() {
+        return;
+    }
     MICS.with(|m| m.borrow_mut().insert(key, p));
 }
 

@@ -467,7 +467,8 @@ assert_eq!(mic.audio_processing().map(|p| p.echo_cancellation), Some(true));
 - **The web** asks the browser, through the track's `echoCancellation`,
   `noiseSuppression` and `autoGainControl` constraints, and
   `applyConstraints` for a change. A browser may refuse a change (the
-  future's error), and some apply one only to a newly opened track.
+  future's error), and some apply one only to a newly opened track;
+  `audio_processing()` reports what was asked, not what the browser did.
 - Only microphones have it: `set_audio_processing` on an `audio_source`
   track is `NotSupported`, and `audio_processing()` is `None`. An app that
   feeds its own audio processes it itself.

@@ -338,7 +338,9 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `LocalSource` and each `RemoteSink`. It sums squares over 50 ms windows
     (the mean over channels) and dispatches each window's dBov.
     - A local track's is fed by its audio pump, on the pump's 20 ms clock,
-      with the 48 kHz audio about to be encoded: after the zero padding,
+      with the 48 kHz audio about to be encoded (mapped to at most two
+      channels, so an `audio_source` with more measures the first two
+      only, since #3204): after the zero padding,
       the `enabled` mask and a microphone's voice processing. A source that
       stops pushing, or a muted track, reads silence, as on the web, and a
       microphone's level is that of what it sends (echo removed). Not in
@@ -379,8 +381,12 @@ valid combinations (without that, `media-core` alone fails with E0599 on
       voice detector takes for speech; a steady tone is noise to it, which
       is why its test uses a synthesized vowel.
     - `testing::echo_return_loss_enhancement` reads AEC3's ERLE, which the
-      pump stores after each block (cleared at once when echo cancellation
-      is switched off).
+      pump stores after each block (near 0 until it adapts; cleared by the
+      switch itself when echo cancellation goes off, and cleared again if
+      the pump's store raced that).
+    - The queued far end is shared out over a block's two capture frames
+      rather than all fed ahead of the first, so a late pump does not hand
+      AEC3 a long burst of render frames.
     - The web asks the browser instead (`wasm_media/processing.rs`): the
       three constraints on `getUserMedia`, and `applyConstraints` for a
       change, whose rejection is the error. `MICS` remembers what was asked

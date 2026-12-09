@@ -1603,8 +1603,8 @@ pub mod testing {
     }
 
     /// A microphone's echo return loss enhancement (dB), as its echo
-    /// canceller measures it; `None` before it has, or with echo
-    /// cancellation off.
+    /// canceller measures it (near 0 until it has adapted); `None` with
+    /// echo cancellation off, or before the first 20 ms is processed.
     pub fn echo_return_loss_enhancement(track: &crate::media::LocalTrack) -> Option<f64> {
         super::local_source(track.key())?.processing.get()?.erle()
     }
