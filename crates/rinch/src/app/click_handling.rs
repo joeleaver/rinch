@@ -511,6 +511,9 @@ impl RinchApp {
                     .map(|s| s.selection.clone());
                 self.press_field_selection(nid, &value, byte_offset, prior.as_ref())
             } else {
+                // Another button's press ends a held drag-select: its caret
+                // (the context menu's rule) is not the drag's to move.
+                self.release_field_select();
                 Selection::cursor(byte_offset)
             };
             let mut state = EditableState::new(StringDocument::with_text(&value));

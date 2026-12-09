@@ -55,8 +55,22 @@ pub(crate) struct FieldSelectGesture {
     /// The selection the gesture last set, as `(anchor, head)`: a Shift+press
     /// continues the gesture only while the field still has it.
     pub(crate) made: (usize, usize),
+    /// The text the gesture's offsets index ([`text_key`]). An edit while
+    /// it runs (a key typed with the button held, an IME commit, the app
+    /// rewriting the value) leaves them pointing into old text, maybe inside
+    /// a char: the gesture ends there.
+    pub(crate) text: u64,
     /// Whether the primary button is still down.
     pub(crate) held: bool,
+}
+
+/// A fingerprint of a field's text, to tell whether a gesture's offsets
+/// still index it.
+fn text_key(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }
 
 /// The kind of field a gesture runs in.
@@ -150,7 +164,7 @@ impl RinchApp {
                 let (unit, anchor) = match self.field_select {
                     // The gesture that made this selection goes on, by its
                     // unit (or the press's, if that is larger).
-                    Some(g) if g.node == node && g.made == current => {
+                    Some(g) if g.node == node && g.made == current && g.text == text_key(text) => {
                         (g.unit.max(press_unit), g.anchor)
                     }
                     _ => (press_unit, (current.0, current.0)),
@@ -168,6 +182,7 @@ impl RinchApp {
             unit,
             anchor,
             made,
+            text: text_key(text),
             held: true,
         });
         Selection::new(made.0, made.1)
@@ -224,6 +239,12 @@ impl RinchApp {
         let kind = self.field_kind(g.node);
         let state = self.focused_input_state.as_mut()?;
         let text = state.document.to_text();
+        if text_key(&text) != g.text {
+            // The field was edited under the held button: the selection is
+            // the edit's now, and the drag is over.
+            self.field_select = None;
+            return None;
+        }
         let made = extend(g.anchor, unit_range(&text, offset, g.unit, kind));
         if (state.selection.anchor.0, state.selection.head.0) == made {
             return Some(false);

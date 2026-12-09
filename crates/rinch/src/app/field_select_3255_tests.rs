@@ -383,3 +383,39 @@ fn a_drag_held_below_a_textarea_scrolls_it_down() {
     );
     assert!(scroll_top(app) > 0.0, "the field scrolled down");
 }
+
+/// An edit under the held button ends the drag: the gesture's offsets index
+/// the text it was made on, and the edit's selection is what stays (review
+/// of #3255: a drag after typing two-byte chars over a word put the anchor
+/// inside a char).
+#[test]
+fn an_edit_while_the_button_is_held_ends_the_drag() {
+    let mut p = page();
+    let (app, id) = (&mut p.app, p.input);
+    let world = at(app, id, 8);
+    click(app, world);
+    down(app, world);
+    assert_eq!(selection(app, id), (6, 11), "\"world\"");
+    // Eight two-byte chars over "world": byte 11 is now inside one.
+    ev(
+        app,
+        PlatformEvent::KeyDown {
+            key: KeyCode::Other,
+            logical_key: None,
+            text: Some("éééééééé".into()),
+            modifiers: Modifiers::default(),
+            repeat: KeyRepeat::Fresh,
+        },
+    );
+    assert_eq!(selection(app, id), (22, 22), "the typed text's caret");
+    let q = at(app, id, 1);
+    move_to(app, q);
+    assert!(!app.field_select_held(), "the edit ended the drag");
+    ev(app, PlatformEvent::AboutToWait);
+    up(app, q);
+    assert_eq!(
+        selection(app, id),
+        (22, 22),
+        "the drag moves nothing after it"
+    );
+}
