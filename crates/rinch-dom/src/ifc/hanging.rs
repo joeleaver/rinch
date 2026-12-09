@@ -4,16 +4,12 @@
 use super::*;
 
 /// The width a paragraph that does not wrap is aligned within (#1237): the
-/// root's content width, or, for an auto-width root (`up_to`, the width its
-/// lines are broken at, is the content width plus `ifc_paint_max_width`'s
-/// pixel of slack) whose paragraph is within a pixel of that width, the
+/// root's content width, or, for a root sized from its paragraph's own width
+/// (`up_to`, the unrounded width its lines are broken at, is that width), the
 /// paragraph's own width. A root sized from its text (shrink-to-fit:
 /// `inline-block`, an absolute box, `max-content`, `fit-content`) is as wide
 /// as its widest line rounded to a whole pixel, and its lines are aligned
-/// within the widest line itself, as in Chrome 155 (review of #1868). Not
-/// Chrome's: an auto-width block that stretches to a width its text happens
-/// to be within a pixel of is aligned within the text's width too (off by
-/// that fraction). For a declared width `up_to` is `width`.
+/// within the widest line itself, as in Chrome 155 (review of #1868).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct AlignWidth {
     /// The content-box width.

@@ -955,6 +955,11 @@ fn resize_by_1px() {
 /// The same resize with the chips sized in `vw`: exactly the 40 chips restyle
 /// (`viewport_unit_restyles`, one cascade each), and nothing else does. Their new widths re-size them
 /// (`inline_block_computes`).
+///
+/// `shape_ifc_build` is 80, the 40 rows and the 40 chips: a chip is 5vw,
+/// 40px at 800 and 40.05px at 801, and its paint layout is broken at that
+/// unrounded width, so it is broken again (#3202). It was 40 while paint
+/// broke at the rounded width (40 both times) plus a pixel of slack.
 #[test]
 fn resize_by_1px_with_viewport_units() {
     let mut f = build_with(ROWS, true, ".chip { width: 5vw; }");
@@ -971,7 +976,7 @@ fn resize_by_1px_with_viewport_units() {
             (TaffyStyleSyncs, 40),
             (TaffyStyleChanges, 40),
             (ShapeMeasureIfc, 40),
-            (ShapeIfcBuild, 40),
+            (ShapeIfcBuild, 80),
             (ShapeAtomicInline, 40),
             (IfcMeasureCacheHits, 120),
             (LayoutResolves, 1),

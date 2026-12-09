@@ -4290,6 +4290,12 @@ fn a_text_edit_in_a_chip_in_a_flex_item() {
 /// where main (whose chips are never capped, so the layout is not Chrome's)
 /// measures and shapes nothing: `inline_block_computes` 0,
 /// `taffy_root_computes` 1, no shape.
+///
+/// `shape_ifc_build` is 30, two more per row: a paint layout is broken at
+/// its root's unrounded width, the width its measure broke it at (#3202), and
+/// in each row two roots' unrounded widths move by a fraction of a pixel
+/// while their rounded boxes do not. It was 10 while paint broke at the
+/// rounded width.
 #[test]
 fn a_one_pixel_resize_with_every_chip_capped() {
     let (mut doc, row, _) = chip_rows();
@@ -4313,7 +4319,7 @@ fn a_one_pixel_resize_with_every_chip_capped() {
             (TaffyStyleChanges, 1),
             (ShapeMeasureIfc, 50),
             (IfcRebreakAtWidth, 10),
-            (ShapeIfcBuild, 10),
+            (ShapeIfcBuild, 30),
             (ShapeAtomicInline, 30),
             (IfcMeasureCacheHits, 50),
             (IfcMeasureInvalidations, 10),

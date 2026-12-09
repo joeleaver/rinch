@@ -137,10 +137,10 @@ impl RinchDocument {
             let node = &self.tree.nodes[root_id];
 
             // Skip Parley rebuild if text hasn't changed and the layout already
-            // exists with the same max_width and alignment width (#1237: an
-            // auto-width root and one declared a pixel wider break at the
-            // same width and align within different ones). The existing
-            // text_layout is still valid.
+            // exists with the same max_width and alignment width (#1237: the
+            // unrounded width it is broken at and the rounded one a line is
+            // aligned within move apart, #3202). The existing text_layout is
+            // still valid.
             if !self.tree.ifc.dirty_ifc_text_roots.contains(&root_id) {
                 if let Some(existing) = &node.text_layout {
                     // `==` first: a root laid out unconstrained stores
@@ -206,44 +206,36 @@ impl RinchDocument {
         content_width.max(0.0)
     }
 
-    /// The width an IFC root's paint layout is broken at: its content-box
-    /// width, with the auto-width slack below. Always a width, 0 included
-    /// (#2382); whether the text may wrap at all is `build_inline_layout`'s
-    /// question, from `white-space`.
+    /// The width an IFC root's paint layout is broken at: the content-box
+    /// width its measure broke its lines at, which is the box's **unrounded**
+    /// content width. Always a width, 0 included (#2382); whether the text may
+    /// wrap at all is `build_inline_layout`'s question, from `white-space`.
+    ///
+    /// Layout rounds each box to whole pixels after its measure ran, so the
+    /// rounded width (`ifc_content_width`) can be up to a pixel narrower or
+    /// wider than the width the lines were measured at. Broken at the rounded
+    /// width, a shrink-to-fit box (an `inline-block`, a float, `max-content`)
+    /// floored from its text's width re-wrapped that text inside a box sized
+    /// for one line. That was answered with a pixel of slack for every
+    /// `width: auto` box (#626, #691), which a block that stretches to its
+    /// container does not need: its lines were broken at the container's
+    /// width, and the slack let paint fit a word the measure had wrapped, so
+    /// a line ran up to a pixel past the box and its scroll container showed
+    /// a horizontal scrollbar (#3202). The unrounded width is both answers at
+    /// once: a shrink-to-fit box's is its text's own width, a stretched
+    /// box's is its container's, and a declared width's is that width.
+    ///
+    /// A box Taffy does not lay out (none here today) falls back to the
+    /// rounded width.
     fn ifc_paint_max_width(&self, root_id: RawNodeId) -> f32 {
-        // Use content-box width (subtract padding+border) for line breaking.
-        // For auto-width elements, don't re-constrain text to measured width
-        // as floating-point precision can cause unwanted line breaks.
-        let cs = &self.tree.nodes[root_id].computed_style;
-        let content_width = self.ifc_content_width(root_id);
-        // An auto-width element is sized to its content: its box width is
-        // the text's max-content width (+ padding/border) measured with NO
-        // wrap, then ROUNDED DOWN to an integer pixel — losing strictly
-        // less than 1px of the text's true width. So the paint layout here
-        // must allow up to 1px more than `content_width`, or it re-wraps
-        // the text at a space inside a box that was sized for one line
-        // (the box says one line, the glyphs render two). A 0.5px
-        // tolerance can't absorb a full 1px floor; 1.0px provably can
-        // (`natural - content_width == frac(natural) < 1.0`). Explicit-
-        // width elements get no tolerance — they should wrap at their width.
-        //
-        // The question is whether the width was *derived* rather than
-        // declared, so it is `is_auto_or_keyword` (#626, #691): a
-        // `width: max-content` box is measured and floored the same
-        // way `auto` is and needs the same slack. Reading `is_auto()`
-        // here gave such a box 0px and re-wrapped its text inside a
-        // box sized for one line — the box unchanged, the glyphs on
-        // two.
-        //
-        // A box with no room was not rounded down to 0 from a width its
-        // text needs, so it gets no slack (#2382): a pixel of slack fitted
-        // two 2px-font glyphs a line in a box laid out with one each.
-        let tolerance = if cs.width.is_auto_or_keyword() && content_width > 0.0 {
-            1.0
-        } else {
-            0.0
-        };
-        content_width + tolerance
+        let node = &self.tree.nodes[root_id];
+        match self.tree.taffy.node_unrounded_layout(node) {
+            Some(u) => {
+                (u.size.width - u.padding.left - u.padding.right - u.border.left - u.border.right)
+                    .max(0.0)
+            }
+            None => self.ifc_content_width(root_id),
+        }
     }
 
     /// Shape `root_id`'s paint layout at `max_width` and store it — the
@@ -255,8 +247,8 @@ impl RinchDocument {
         paint_layout_cx: &mut parley::LayoutContext<Brush>,
     ) {
         self.tree.perf.bump(crate::perf::Counter::ShapeIfcBuild);
-        // A paragraph that does not wrap is aligned within the content box
-        // itself, without the auto-width slack `max_width` carries (#1237).
+        // A paragraph that does not wrap is aligned within the rounded
+        // content box, not the unrounded width `max_width` is (#1237, #3202).
         let align_width = Some(AlignWidth {
             width: self.ifc_content_width(root_id),
             up_to: max_width,

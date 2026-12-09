@@ -65,6 +65,7 @@ mod clip_groups_1645_tests;
 mod complex_scripts_tests;
 #[cfg(feature = "software-renderer")]
 mod conic_gradient_2719_tests;
+mod content_sized_wrap_width_tests;
 mod contents_splice_review_2142_tests;
 #[cfg(feature = "software-renderer")]
 mod damage_clip_escape_tests;

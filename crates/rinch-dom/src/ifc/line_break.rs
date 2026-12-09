@@ -27,13 +27,19 @@ pub(super) fn break_lines_up_to(
     breaker.finish();
 }
 
+/// How close a box's unrounded width must be to its paragraph's own width
+/// for [`break_unwrapped_aligned`] to take the box as sized from it: the two
+/// are the same `f32` carried through the measure and Taffy, so only float
+/// noise separates them.
+const SIZED_FROM_TEXT_EPS: f32 = 0.01;
+
 /// [`break_lines_hanging_spaces`] for a paragraph none of whose text may
 /// wrap, aligned within `align` (#1237): broken unconstrained, each line
 /// given the content width as its alignment width ([`break_unwrapped`]).
 /// When the paragraph's own width (its widest line, as a measure counts it:
-/// [`crate::node::measured_width_of`]) turns out to lie between that and
-/// `align.up_to` — a shrink-to-fit box floored from it — the lines are
-/// aligned within that width instead; and when parley left an empty line
+/// [`crate::node::measured_width_of`]) is `align.up_to`, the box's unrounded
+/// width — a shrink-to-fit box sized from it — the lines are aligned within
+/// that width instead; and when parley left an empty line
 /// after a final forced break ([`phantom_last_line`]): for either the
 /// paragraph is broken once more, for both at once.
 pub(super) fn break_unwrapped_aligned(
@@ -55,10 +61,13 @@ pub(super) fn break_unwrapped_aligned(
     );
     // A box sized from the paragraph's own width is that width rounded to
     // a whole pixel, either way (`a\nbbb`, 29.39 wide, is a 29px
-    // inline-block; `a\nbbbbbb`, 58.78, a 59px one). Only an auto-width box
-    // has the slack (`up_to > width`); a declared width is aligned within.
-    let widened =
-        align.up_to > align.width && own != align.width && (own - align.width).abs() < 1.0;
+    // inline-block; `a\nbbbbbb`, 58.78, a 59px one), and its unrounded
+    // width (`up_to`, `ifc_paint_max_width`) is that width exactly. A box
+    // whose width came from anywhere else (declared, stretched) is aligned
+    // within its own width (#3202: this used to read "within a pixel of an
+    // auto box's width", which also caught a stretched block its text
+    // happened to nearly fill).
+    let widened = own != align.width && (own - align.up_to).abs() <= SIZED_FROM_TEXT_EPS;
     let width = if widened { own } else { align.width };
     let keep = phantom_last_line(layout);
     if widened || keep.is_some() {
