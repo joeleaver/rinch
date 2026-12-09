@@ -76,12 +76,13 @@ pub(super) fn paint_img_placeholder(
         .unwrap_or_else(|| AlphaColor::<Srgb>::from_rgba8(0, 0, 0, 255));
     // The alt text, shaped when the element was synced
     // (`RinchDocument::sync_img_placeholder`).
-    let alt = node
-        .taffy_id
-        .and_then(|t| match tree.taffy.get_node_context(t) {
-            Some(crate::node::NodeContext::Image(image)) => image.alt.as_ref(),
-            _ => None,
-        });
+    let alt =
+        tree.taffy
+            .taffy_of_node(node.id)
+            .and_then(|t| match tree.taffy.get_node_context(t) {
+                Some(crate::node::NodeContext::Image(image)) => image.alt.as_ref(),
+                _ => None,
+            });
 
     // The text's origin, the box it is clipped to and the width it wraps at.
     let (origin_x, origin_y, clip, max_width) = match kind {

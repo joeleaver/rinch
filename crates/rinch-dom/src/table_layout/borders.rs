@@ -223,7 +223,7 @@ impl RinchDocument {
             if sides_of(&self.tree.nodes[*id].computed_style) != sides {
                 write_sides(self.tree.nodes[*id].computed_style.make_mut(), &sides);
                 let px = |s: BorderSide| length(s.width.to_px());
-                if let Some(t) = self.tree.nodes[*id].taffy_id
+                if let Some(t) = self.tree.taffy.taffy_of_node(*id)
                     && let Ok(old) = self.tree.taffy.style(t).cloned()
                 {
                     let mut st = old;
@@ -242,7 +242,7 @@ impl RinchDocument {
                 self.tree.damage.paint_dirty_nodes.push(*id);
             }
         }
-        if let Some(t) = self.tree.nodes[table].taffy_id
+        if let Some(t) = self.tree.taffy.taffy_of_node(table)
             && let Ok(old) = self.tree.taffy.style(t).cloned()
             && old.border != taffy::Rect::length(0.0)
         {

@@ -16,7 +16,10 @@ fn laid_out(html: &str) -> (RinchDocument, NodeId) {
 }
 
 fn taffy_id(doc: &RinchDocument, node: NodeId) -> taffy::NodeId {
-    doc.tree.nodes[node.0].taffy_id.expect("an element box")
+    doc.tree
+        .taffy
+        .taffy_of_node(node.0)
+        .expect("an element box")
 }
 
 #[test]
@@ -113,6 +116,12 @@ fn run_styles(doc: &RinchDocument, container: NodeId) -> Vec<taffy::Style> {
         .nodes
         .iter()
         .filter(|(_, n)| n.is_anonymous_block_box && n.parent == Some(container.0))
-        .filter_map(|(_, n)| doc.tree.taffy.style(n.taffy_id?).ok().cloned())
+        .filter_map(|(_, n)| {
+            doc.tree
+                .taffy
+                .style(doc.tree.taffy.taffy_of_node(n.id)?)
+                .ok()
+                .cloned()
+        })
         .collect()
 }

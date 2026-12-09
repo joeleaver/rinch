@@ -234,8 +234,8 @@ impl RinchDocument {
             self.tree.nodes[span_raw].children.push(text_raw);
             // Sync taffy
             if let (Some(parent_taffy), Some(child_taffy)) = (
-                self.tree.nodes[span_raw].taffy_id,
-                self.tree.nodes[text_raw].taffy_id,
+                self.tree.taffy.taffy_of_node(span_raw),
+                self.tree.taffy.taffy_of_node(text_raw),
             ) {
                 let _ = self.tree.taffy.add_child(parent_taffy, child_taffy);
             }
@@ -281,8 +281,8 @@ impl RinchDocument {
                 self.tree.nodes[parent_id].children.insert(0, span_raw);
                 // Sync taffy: insert at index 0
                 if let (Some(parent_taffy), Some(child_taffy)) = (
-                    self.tree.nodes[parent_id].taffy_id,
-                    self.tree.nodes[span_raw].taffy_id,
+                    self.tree.taffy.taffy_of_node(parent_id),
+                    self.tree.taffy.taffy_of_node(span_raw),
                 ) {
                     let _ = self
                         .tree
@@ -293,8 +293,8 @@ impl RinchDocument {
                 // Append at end of parent's children
                 self.tree.nodes[parent_id].children.push(span_raw);
                 if let (Some(parent_taffy), Some(child_taffy)) = (
-                    self.tree.nodes[parent_id].taffy_id,
-                    self.tree.nodes[span_raw].taffy_id,
+                    self.tree.taffy.taffy_of_node(parent_id),
+                    self.tree.taffy.taffy_of_node(span_raw),
                 ) {
                     let _ = self.tree.taffy.add_child(parent_taffy, child_taffy);
                 }
@@ -340,7 +340,7 @@ impl RinchDocument {
             return false;
         }
         if let Some(t) = old_text {
-            if let Some(span_taffy) = self.tree.nodes[span_raw].taffy_id {
+            if let Some(span_taffy) = self.tree.taffy.taffy_of_node(span_raw) {
                 self.taffy_detach_contribution(span_taffy, t);
             }
             self.mark_subtree_paint_dirty(t);
@@ -352,8 +352,8 @@ impl RinchDocument {
             self.tree.nodes[text_raw].parent = Some(span_raw);
             self.tree.nodes[span_raw].children.push(text_raw);
             if let (Some(parent_taffy), Some(child_taffy)) = (
-                self.tree.nodes[span_raw].taffy_id,
-                self.tree.nodes[text_raw].taffy_id,
+                self.tree.taffy.taffy_of_node(span_raw),
+                self.tree.taffy.taffy_of_node(text_raw),
             ) {
                 let _ = self.tree.taffy.add_child(parent_taffy, child_taffy);
             }
@@ -382,7 +382,7 @@ impl RinchDocument {
         // are themselves genuine Taffy members) spliced in directly — the
         // same shape `taffy_detach_contribution` (#515/#517) exists to detach
         // everywhere else.
-        if let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id {
+        if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(parent_id) {
             self.taffy_detach_contribution(parent_taffy, cid);
         }
         // Its pixels are recorded where it was painted before it is freed,
@@ -691,8 +691,8 @@ impl RinchDocument {
             self.tree.nodes[text_raw].parent = Some(span_raw);
             self.tree.nodes[span_raw].children.push(text_raw);
             if let (Some(parent_taffy), Some(child_taffy)) = (
-                self.tree.nodes[span_raw].taffy_id,
-                self.tree.nodes[text_raw].taffy_id,
+                self.tree.taffy.taffy_of_node(span_raw),
+                self.tree.taffy.taffy_of_node(text_raw),
             ) {
                 let _ = self.tree.taffy.add_child(parent_taffy, child_taffy);
             }
@@ -721,8 +721,8 @@ impl RinchDocument {
             self.tree.nodes[span_raw].parent = Some(node_id);
             self.tree.nodes[node_id].children.insert(0, span_raw);
             if let (Some(parent_taffy), Some(child_taffy)) = (
-                self.tree.nodes[node_id].taffy_id,
-                self.tree.nodes[span_raw].taffy_id,
+                self.tree.taffy.taffy_of_node(node_id),
+                self.tree.taffy.taffy_of_node(span_raw),
             ) {
                 let _ = self
                     .tree

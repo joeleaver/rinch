@@ -9,7 +9,7 @@ impl RinchDocument {
     /// children" — the effective list, in DOM order, with every
     /// `display: contents` child replaced by the boxes it flattens (#476).
     ///
-    /// A `display: contents` element generates no box, so its own `taffy_id`
+    /// A `display: contents` element generates no box, so its own Taffy id
     /// is never in the list and its grandchildren appear directly in the
     /// ancestor's; the recursion handles wrappers nested to any depth. The
     /// flattening key is `computed_style.display == Contents`, which selects
@@ -20,7 +20,7 @@ impl RinchDocument {
     /// display match, so a comment declaring `display: contents` would be the
     /// one node they classify differently. It cannot occur: a comment never
     /// goes through style resolution, so its `computed_style.display` keeps
-    /// the default and its `taffy_id` is `None`.)
+    /// the default and it has no box.)
     ///
     /// **Every whole-list rebuild must derive its order from here.** There
     /// are four, and they run in this order inside `resolve_layout`'s
@@ -70,9 +70,10 @@ impl RinchDocument {
     /// wrapper's own detached id instead. Read the two together before changing
     /// either gate.
     pub(crate) fn collect_effective_taffy_children(
-        nodes: &crate::node_slab::NodeSlab,
+        tree: &crate::node::NodeTree,
         node_id: RawNodeId,
     ) -> Vec<taffy::NodeId> {
+        let nodes = &tree.nodes;
         use crate::computed_style::values::DisplayValue;
 
         let mut result = Vec::new();
@@ -102,8 +103,8 @@ impl RinchDocument {
             };
             if child.computed_style.display == DisplayValue::Contents {
                 // Recursively flatten: add grandchildren directly
-                result.extend(Self::collect_effective_taffy_children(nodes, child_id));
-            } else if let Some(child_taffy) = child.taffy_id {
+                result.extend(Self::collect_effective_taffy_children(tree, child_id));
+            } else if let Some(child_taffy) = tree.taffy.taffy_of_node(child.id) {
                 result.push(child_taffy);
             }
         }
@@ -220,21 +221,22 @@ impl RinchDocument {
     /// never pick a wrong slot — while erring narrow silently loses the sibling
     /// and sends the search one step further back than it should go.
     pub(crate) fn collect_taffy_contribution(
-        nodes: &crate::node_slab::NodeSlab,
+        tree: &crate::node::NodeTree,
         node_id: RawNodeId,
         out: &mut Vec<taffy::NodeId>,
     ) {
+        let nodes = &tree.nodes;
         use crate::computed_style::values::DisplayValue;
 
         let Some(node) = nodes.get_live(node_id) else {
             return;
         };
-        if let Some(taffy_id) = node.taffy_id {
+        if let Some(taffy_id) = tree.taffy.taffy_of_node(node.id) {
             out.push(taffy_id);
         }
         if node.computed_style.display == DisplayValue::Contents || node.contents_spliced {
             for &child_id in &node.children {
-                Self::collect_taffy_contribution(nodes, child_id, out);
+                Self::collect_taffy_contribution(tree, child_id, out);
             }
         }
         // A non-atomic inline element that hosts hoisted out-of-flow boxes
@@ -249,7 +251,7 @@ impl RinchDocument {
                     continue;
                 };
                 if n.hoisted_out_of_flow_to().is_some()
-                    && let Some(t) = n.taffy_id
+                    && let Some(t) = tree.taffy.taffy_of_node(n.id)
                 {
                     out.push(t);
                 }
@@ -446,12 +448,12 @@ impl RinchDocument {
         let node = &self.tree.nodes[node_id];
         if node.computed_style.display == DisplayValue::Contents || node.contents_spliced {
             let mut candidates = Vec::new();
-            Self::collect_taffy_detach_candidates(&self.tree.nodes, node_id, &mut candidates);
+            Self::collect_taffy_detach_candidates(&self.tree, node_id, &mut candidates);
             for candidate_taffy in candidates {
                 self.taffy_remove_child_safe(parent_taffy, candidate_taffy);
             }
         }
-        if let Some(node_taffy) = self.tree.nodes[node_id].taffy_id {
+        if let Some(node_taffy) = self.tree.taffy.taffy_of_node(node_id) {
             self.taffy_remove_child_safe(parent_taffy, node_taffy);
             // **And from the list that actually holds it** (#591). The DOM
             // parent's Taffy node is not always the node's Taffy parent: an
@@ -491,10 +493,10 @@ impl RinchDocument {
         }
         let members: std::collections::HashSet<taffy::NodeId> = subtree
             .iter()
-            .filter_map(|&id| self.tree.nodes.get(id).and_then(|n| n.taffy_id))
+            .filter_map(|&id| self.tree.taffy.taffy_of_node(id))
             .collect();
         for &id in &subtree[1..] {
-            let Some(t) = self.tree.nodes.get_live(id).and_then(|n| n.taffy_id) else {
+            let Some(t) = self.tree.taffy.taffy_of_node(id) else {
                 continue;
             };
             if let Some(p) = self.tree.taffy.parent(t)
@@ -517,21 +519,22 @@ impl RinchDocument {
     /// nested wrapper's grandchildren stranded when both wrappers were toggled
     /// away from `contents` in the same flush.
     fn collect_taffy_detach_candidates(
-        nodes: &crate::node_slab::NodeSlab,
+        tree: &crate::node::NodeTree,
         node_id: RawNodeId,
         out: &mut Vec<taffy::NodeId>,
     ) {
+        let nodes = &tree.nodes;
         use crate::computed_style::values::DisplayValue;
 
         for &child_id in &nodes[node_id].children {
             let Some(child) = nodes.get_live(child_id) else {
                 continue;
             };
-            if let Some(child_taffy) = child.taffy_id {
+            if let Some(child_taffy) = tree.taffy.taffy_of_node(child.id) {
                 out.push(child_taffy);
             }
             if child.computed_style.display == DisplayValue::Contents || child.contents_spliced {
-                Self::collect_taffy_detach_candidates(nodes, child_id, out);
+                Self::collect_taffy_detach_candidates(tree, child_id, out);
             }
         }
     }

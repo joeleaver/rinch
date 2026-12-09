@@ -57,7 +57,7 @@ impl RinchDocument {
             if !matches!(child_node.kind, NodeKind::Text(_)) {
                 continue;
             }
-            let taffy_id = child_node.taffy_id;
+            let taffy_id = self.tree.taffy.taffy_of_node(child_node.id);
             // A text run beside a block-level sibling is laid out by an
             // anonymous block box, and one inside a split inline (#513) by the
             // box around its fragment — neither in the element tree, so the
@@ -232,7 +232,7 @@ impl RinchDocument {
         }
         self.tree.ifc.dirty_ifc_text_roots.insert(root_id);
         self.tree.forget_ifc_measures(root_id);
-        if let Some(taffy_id) = self.tree.nodes.get(root_id).and_then(|n| n.taffy_id) {
+        if let Some(taffy_id) = self.tree.taffy.taffy_of_node(root_id) {
             let _ = self.tree.taffy.mark_dirty(taffy_id);
         }
         self.mark_ifc_measure_dirty(root_id);

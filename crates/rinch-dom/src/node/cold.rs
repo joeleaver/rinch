@@ -264,8 +264,10 @@ mod tests {
     /// interned boxed slice (`Attributes`, 16 bytes where the `HashMap` was
     /// 48), and 696 once the dead `computed_style_str` went, the
     /// `transition`/`animation` specs moved to [`MotionSpecs`] and the
-    /// hoisting host and static anchor of out-of-flow boxes to [`RareLayout`].
-    /// The pin is that size exactly (688 in a release build, which drops
+    /// hoisting host and static anchor of out-of-flow boxes to [`RareLayout`];
+    /// 680 once the node stopped keeping its box's Taffy id (a node's box is
+    /// named by the node's id, `docs/design/taffy-own-storage.md` stage 4).
+    /// The pin is that size exactly (672 in a release build, which drops
     /// debug-only fields), so any change is a decision: a field that grows
     /// it belongs in [`FormCaches`], [`RareLayout`], [`MotionSpecs`] or a
     /// box of its own unless most nodes use it, and a change that shrinks
@@ -274,7 +276,7 @@ mod tests {
     #[cfg(target_pointer_width = "64")]
     fn node_stays_small() {
         let size = std::mem::size_of::<Node>();
-        let pinned = if cfg!(debug_assertions) { 696 } else { 688 };
+        let pinned = if cfg!(debug_assertions) { 680 } else { 672 };
         assert_eq!(
             size, pinned,
             "size_of::<Node>() is {size} bytes, pinned at {pinned}: every node in the slab \

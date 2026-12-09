@@ -532,7 +532,9 @@ pub(super) fn child_rect(
         (l.x as f64, l.y as f64, l.width as f64, l.height as f64),
         false,
     );
-    let (Some((container, (ox, oy))), Some(taffy_id)) = (frame.unrounded, child.taffy_id) else {
+    let (Some((container, (ox, oy))), Some(taffy_id)) =
+        (frame.unrounded, tree.taffy.taffy_of_node(child.id))
+    else {
         return rounded;
     };
     if tree.taffy.parent(taffy_id) != Some(container) {

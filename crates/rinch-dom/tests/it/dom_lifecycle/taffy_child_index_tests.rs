@@ -47,8 +47,9 @@ fn span_in(doc: &mut RinchDocument, parent: NodeId, text: &str) -> NodeId {
 }
 
 fn taffy_of(doc: &RinchDocument, node: NodeId) -> taffy::NodeId {
-    doc.tree.nodes[node.0]
-        .taffy_id
+    doc.tree
+        .taffy
+        .taffy_of_node(node.0)
         .unwrap_or_else(|| panic!("node {} has no taffy id", node.0))
 }
 
@@ -70,7 +71,7 @@ fn taffy_index_of(doc: &RinchDocument, parent: NodeId, child: NodeId) -> Option<
 fn dom_sibling_count(doc: &RinchDocument, parent: NodeId, dom_index: usize) -> usize {
     let children = &doc.tree.nodes[parent.0].children;
     (0..dom_index)
-        .filter(|&i| i < children.len() && doc.tree.nodes[children[i]].taffy_id.is_some())
+        .filter(|&i| i < children.len() && doc.tree.taffy.taffy_of_node(children[i]).is_some())
         .count()
 }
 
@@ -665,7 +666,7 @@ fn an_insert_into_a_container_with_a_measure_leaf_lands_between_its_neighbours()
     doc.resolve_layout(VW, VH);
 
     assert!(
-        doc.tree.ifc.ifc_measure_leaves.contains_key(&container.0),
+        doc.tree.taffy.measure_leaf_of(container.0).is_some(),
         "precondition: the measure leaf exists"
     );
     let before = attached(&doc, container);

@@ -50,7 +50,7 @@ pub(crate) fn last_line_baseline(layout: &parley::layout::Layout<Brush>) -> Opti
 pub(crate) fn atomic_inline_baseline(tree: &crate::node::NodeTree, id: RawNodeId) -> Option<f32> {
     use crate::computed_style::{DisplayValue, OverflowValue};
     let node = tree.nodes.get(id)?;
-    let taffy_id = node.taffy_id?;
+    let taffy_id = tree.taffy.taffy_of_node(node.id)?;
     let style = &node.computed_style;
     let first = matches!(
         style.display,

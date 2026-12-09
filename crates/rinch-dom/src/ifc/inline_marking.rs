@@ -143,20 +143,21 @@ impl RinchDocument {
     /// the wrapper was judged transparent, which the scan answers only when no
     /// such box exists at any depth.
     pub(super) fn collect_contents_out_of_flow(
-        nodes: &crate::node_slab::NodeSlab,
+        tree: &crate::node::NodeTree,
         wrapper_id: RawNodeId,
         out: &mut Vec<taffy::NodeId>,
     ) {
+        let nodes = &tree.nodes;
         for &child_id in &nodes[wrapper_id].children {
             let Some(child) = nodes.get_live(child_id) else {
                 continue;
             };
             match child.inline_flow_role() {
                 InlineFlowRole::Contents => {
-                    Self::collect_contents_out_of_flow(nodes, child_id, out);
+                    Self::collect_contents_out_of_flow(tree, child_id, out);
                 }
                 InlineFlowRole::OutOfFlow => {
-                    if let Some(child_taffy) = child.taffy_id {
+                    if let Some(child_taffy) = tree.taffy.taffy_of_node(child.id) {
                         out.push(child_taffy);
                     }
                 }
@@ -335,10 +336,10 @@ impl RinchDocument {
         }
 
         for owner in owners {
-            let Some(owner_taffy) = self.tree.nodes.get(owner).and_then(|n| n.taffy_id) else {
+            let Some(owner_taffy) = self.tree.taffy.taffy_of_node(owner) else {
                 continue;
             };
-            let children = Self::collect_effective_taffy_children(&self.tree.nodes, owner);
+            let children = Self::collect_effective_taffy_children(&self.tree, owner);
             let _ = self.tree.taffy.set_children(owner_taffy, &children);
             // As in `sync_display_contents`: a reparented child may carry cache
             // entries from its old position, and Taffy's dirty propagation stops
@@ -352,14 +353,16 @@ impl RinchDocument {
         }
 
         // Re-derive the record from what actually happened rather than assuming
-        // the rebuild reached every node: an owner with no `taffy_id`, or a node
+        // the rebuild reached every node: an owner with no box, or a node
         // whose owner's list legitimately does not name it, keeps its record and
         // is tried again next pass. Cheap accuracy rather than a fix — leaving
         // the record set forever costs a redundant rebuild per pass and nothing
         // else, and the mutant that does exactly that survives the suite.
         for id in departed {
-            let still_out = self.tree.nodes[id]
-                .taffy_id
+            let still_out = self
+                .tree
+                .taffy
+                .taffy_of_node(id)
                 .is_none_or(|t| self.tree.taffy.parent(t).is_none());
             self.tree.nodes[id].ifc_detached = still_out;
         }
@@ -411,7 +414,7 @@ impl RinchDocument {
                         c.inline_flow_role(),
                         c.is_element() && c.display_mode == DisplayMode::Inline,
                         c.is_text(),
-                        c.taffy_id,
+                        self.tree.taffy.taffy_of_node(c.id),
                     ),
                     None => continue,
                 };

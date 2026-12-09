@@ -386,7 +386,7 @@ fn the_text_like_types_are_measured_and_a_checkbox_is_not() {
     assert_eq!(height(&doc, number), 20.0, "Chrome 153: 20");
     assert_eq!(height(&doc, text), 20.0);
     let measured = |doc: &RinchDocument, id: NodeId| {
-        let t = doc.tree.get(id.0).unwrap().taffy_id.unwrap();
+        let t = doc.tree.taffy.taffy_of_node(id.0).unwrap();
         matches!(
             doc.tree.taffy.get_node_context(t),
             Some(rinch_dom::node::NodeContext::FormControl { .. })

@@ -140,11 +140,11 @@ impl RinchDocument {
         // below cannot reach because a detached wrapper has no ancestors.
         for &node_id in &departed_nodes {
             self.tree.nodes[node_id].contents_spliced = false;
-            let node_taffy = match self.tree.nodes[node_id].taffy_id {
+            let node_taffy = match self.tree.taffy.taffy_of_node(node_id) {
                 Some(t) => t,
                 None => continue,
             };
-            let new_children = Self::collect_effective_taffy_children(&self.tree.nodes, node_id);
+            let new_children = Self::collect_effective_taffy_children(&self.tree, node_id);
             let _ = self.tree.taffy.set_children(node_taffy, &new_children);
             for &child_taffy in &new_children {
                 let _ = self.tree.taffy.mark_dirty(child_taffy);
@@ -156,12 +156,12 @@ impl RinchDocument {
         // display:contents nodes recursively.
         let mut any_rebuilt = false;
         for parent_id in &affected_parents {
-            let parent_taffy = match self.tree.nodes[*parent_id].taffy_id {
+            let parent_taffy = match self.tree.taffy.taffy_of_node(*parent_id) {
                 Some(t) => t,
                 None => continue,
             };
 
-            let new_children = Self::collect_effective_taffy_children(&self.tree.nodes, *parent_id);
+            let new_children = Self::collect_effective_taffy_children(&self.tree, *parent_id);
             // A child list the splice leaves as it was is not touched (#2136).
             // A scoped structural pass reaches every wrapper in its
             // containers' regions — a grid built by a keyed `for` holds one
@@ -205,7 +205,7 @@ impl RinchDocument {
         // which can leave stale cached layouts when available space hasn't
         // changed but children have been swapped.
         if any_rebuilt || !departed_nodes.is_empty() {
-            if let Some(root_taffy) = self.tree.nodes[self.tree.root_id].taffy_id {
+            if let Some(root_taffy) = self.tree.taffy.taffy_of_node(self.tree.root_id) {
                 let _ = self.tree.taffy.mark_dirty(root_taffy);
             }
         }
@@ -216,7 +216,7 @@ impl RinchDocument {
         // detach path) can tell a healed wrapper from a stale-spliced one.
         for node_id in all_contents_nodes {
             self.tree.nodes[node_id].contents_spliced = true;
-            if let Some(node_taffy) = self.tree.nodes[node_id].taffy_id {
+            if let Some(node_taffy) = self.tree.taffy.taffy_of_node(node_id) {
                 let _ = self
                     .tree
                     .taffy

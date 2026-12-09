@@ -258,7 +258,7 @@ impl RinchDocument {
         self.tree.invalidation.layout_epoch = self.tree.invalidation.layout_epoch.wrapping_add(1);
         self.tree.invalidation.layout_dirty = false;
 
-        let root_taffy = match self.tree.nodes[self.tree.root_id].taffy_id {
+        let root_taffy = match self.tree.taffy.taffy_of_node(self.tree.root_id) {
             Some(id) => id,
             None => return,
         };

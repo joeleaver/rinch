@@ -1061,7 +1061,9 @@ fn leaf_measure(
         return None;
     }
     node.cached_text_parley.as_ref()?;
-    let Some(&crate::node::NodeContext::Text(text)) = tree.taffy.get_node_context(node.taffy_id?)
+    let Some(&crate::node::NodeContext::Text(text)) = tree
+        .taffy
+        .get_node_context(tree.taffy.taffy_of_node(node.id)?)
     else {
         return None;
     };

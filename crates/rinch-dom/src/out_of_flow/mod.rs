@@ -425,7 +425,7 @@ impl ContainingBox {
         if !generates_layout_box(node) {
             return inline_fragments_box(tree, cb);
         }
-        let layout = tree.taffy.layout(node.taffy_id?).ok()?;
+        let layout = tree.taffy.layout(tree.taffy.taffy_of_node(node.id)?).ok()?;
         Some(Self {
             width: (layout.size.width - layout.border.left - layout.border.right).max(0.0),
             height: (layout.size.height - layout.border.top - layout.border.bottom).max(0.0),

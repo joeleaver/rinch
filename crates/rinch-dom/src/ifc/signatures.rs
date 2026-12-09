@@ -342,7 +342,7 @@ impl RinchDocument {
                 }
                 continue;
             }
-            if let Some(taffy_id) = node.taffy_id {
+            if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) {
                 let _ = self.tree.taffy.mark_dirty(taffy_id);
             }
             self.mark_ifc_measure_dirty(root);

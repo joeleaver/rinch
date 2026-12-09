@@ -306,7 +306,6 @@ impl RinchDocument {
                         hidden,
                     );
                 }
-                anon_node.taffy_id = Some(anon_taffy);
 
                 match kept {
                     Some(_) => {

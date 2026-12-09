@@ -45,7 +45,8 @@ pub(crate) fn note_containing_block_height(
         return;
     };
     let definite = if (root.is_anonymous_block_box && root.parent.is_some())
-        || root.taffy_id != Some(measured)
+        || crate::node::LayoutBoxId::of_view_node(measured)
+            != crate::node::LayoutBoxId::node(*root_id)
     {
         inputs.parent_size.height.is_some()
     } else {

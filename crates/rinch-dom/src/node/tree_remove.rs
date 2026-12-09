@@ -106,9 +106,7 @@ impl NodeTree {
             }
             // A measure leaf is a Taffy node of the root's own, standing for
             // no DOM node (#466).
-            if !self.ifc.ifc_measure_leaves.is_empty()
-                && let Some(leaf) = self.ifc.ifc_measure_leaves.remove(node_id)
-            {
+            if let Some(leaf) = self.taffy.measure_leaf_of(*node_id) {
                 let _ = self.taffy.remove(leaf);
             }
             // The interaction state names one node each.
@@ -225,7 +223,7 @@ impl NodeTree {
             // Its Taffy node goes with it, context and all (#723:
             // `set_inner_html` leaked one Taffy node per freed node until
             // then). The root's was detached from its parent by the caller.
-            if let Some(taffy_id) = node.taffy_id {
+            if let Some(taffy_id) = self.taffy.taffy_of_node(node.id) {
                 let _ = self.taffy.remove(taffy_id);
             }
         }

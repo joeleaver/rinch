@@ -43,8 +43,10 @@ impl RinchDocument {
                 // own layout and fell through to the unwrapped max-content one
                 // below — one line painted across a box laid out for seven
                 // (#904's review, found on an `inline-grid`).
-                let unrounded = node
-                    .taffy_id
+                let unrounded = self
+                    .tree
+                    .taffy
+                    .taffy_of_node(node.id)
                     .and_then(|t| self.tree.taffy.unrounded_layout(t).size.width.into())
                     .filter(|w: &f32| *w > 0.0);
                 if let Some(layout) = unrounded.and_then(|w| cache.get(&(id, w.to_bits()))) {

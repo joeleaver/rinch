@@ -665,11 +665,10 @@ fn round2_tolerance_probe() {
             r#"<div data-m="f" style="width:{w}"><span data-m="t" style="display:inline-block">{S381}</span></div>"#
         ));
         let t = query_selector(&doc.tree, "[data-m=t]")[0];
-        let n = doc.tree.get(t).unwrap();
         let u = doc
             .tree
             .taffy
-            .unrounded_layout(n.taffy_id.unwrap())
+            .unrounded_layout(doc.tree.taffy.taffy_of_node(t).unwrap())
             .size
             .width;
         println!("TOL cb={w} t={} unrounded={u}", dump(&doc));

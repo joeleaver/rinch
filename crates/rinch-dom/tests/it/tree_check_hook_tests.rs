@@ -82,8 +82,8 @@ fn txt(doc: &mut RinchDocument, parent: NodeId, s: &str) {
 
 fn taffy_id(doc: &RinchDocument, id: NodeId) -> taffy::NodeId {
     doc.tree
-        .get(id.0)
-        .and_then(|n| n.taffy_id)
+        .taffy
+        .taffy_of_node(id.0)
         .unwrap_or_else(|| panic!("node {id:?} has no Taffy node"))
 }
 
@@ -193,11 +193,10 @@ fn a_dom_tree_violation_is_fatal() {
     );
 }
 
-/// A disagreement between rinch's layout tree and Taffy's, or between the
-/// layout tree and the ids that name its boxes, is fatal
-/// (`NodeTree::layout_tree_violations`, `docs/design/taffy-own-storage.md`
-/// stage 1). Every Taffy edit goes through `LayoutTree`, so the corruption is
-/// made on an id beside it: a node whose `taffy_id` names another node's box.
+/// A layout tree that is not whole is fatal
+/// (`NodeTree::layout_tree_violations`, `docs/design/taffy-own-storage.md`).
+/// The corruption is one the layout tree's edits can make: a box measured
+/// with a context that names another node (`L names`).
 #[test]
 fn a_layout_tree_violation_is_fatal() {
     let mut doc = RinchDocument::new();
@@ -207,12 +206,18 @@ fn a_layout_tree_violation_is_fatal() {
     doc.resolve_layout(VW, VH);
     assert!(doc.tree_check_verdict().fatal.is_empty(), "precondition");
 
-    doc.tree.nodes[child.0].taffy_id = Some(taffy_id(&doc, col));
+    doc.tree
+        .taffy
+        .set_node_context(
+            taffy_id(&doc, child),
+            Some(rinch_dom::NodeContext::Element(col.0)),
+        )
+        .unwrap();
 
     let verdict = doc.tree_check_verdict();
     assert!(
-        verdict.fatal.iter().any(|l| l.starts_with("L taffy_id")),
-        "a taffy_id naming another node's box must be fatal:\n  {}",
+        verdict.fatal.iter().any(|l| l.starts_with("L names")),
+        "a box measured with another node's context must be fatal:\n  {}",
         verdict.fatal.join("\n  ")
     );
 }

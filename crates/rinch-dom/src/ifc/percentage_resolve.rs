@@ -62,7 +62,8 @@ impl RinchDocument {
             let Some(node) = self.tree.nodes.get(id) else {
                 continue;
             };
-            let (Some(root_id), Some(_)) = (node.ifc_root, node.taffy_id) else {
+            let (Some(root_id), Some(_)) = (node.ifc_root, self.tree.taffy.taffy_of_node(node.id))
+            else {
                 continue;
             };
             let style = &node.computed_style;
@@ -106,7 +107,11 @@ impl RinchDocument {
                     (Some(l), Some(r)) => l + r,
                     _ => {
                         use taffy::ResolveOrZero;
-                        let Ok(s) = self.tree.taffy.style(node.taffy_id.unwrap()) else {
+                        let Ok(s) = self
+                            .tree
+                            .taffy
+                            .style(self.tree.taffy.taffy_of_node(node.id).unwrap())
+                        else {
                             continue;
                         };
                         let m = s.margin.resolve_or_zero(Some(inner_width), |_, _| 0.0);
@@ -209,7 +214,7 @@ impl RinchDocument {
                     continue;
                 };
                 if n.ifc_root.is_none()
-                    || n.taffy_id.is_none()
+                    || self.tree.taffy.taffy_of_node(n.id).is_none()
                     || !matches!(
                         n.computed_style.width,
                         crate::computed_style::DimensionValue::Auto
@@ -257,7 +262,7 @@ impl RinchDocument {
             let Some(root_id) = self.tree.nodes.get(id).and_then(|n| n.ifc_root) else {
                 continue;
             };
-            if let Some(root_taffy) = self.tree.nodes.get(root_id).and_then(|n| n.taffy_id) {
+            if let Some(root_taffy) = self.tree.taffy.taffy_of_node(root_id) {
                 let _ = self.tree.taffy.mark_dirty(root_taffy);
             }
             self.mark_ifc_measure_dirty(root_id);
@@ -267,7 +272,9 @@ impl RinchDocument {
             let Some(node) = self.tree.nodes.get(id) else {
                 continue;
             };
-            let (Some(root_id), Some(taffy_id)) = (node.ifc_root, node.taffy_id) else {
+            let (Some(root_id), Some(taffy_id)) =
+                (node.ifc_root, self.tree.taffy.taffy_of_node(node.id))
+            else {
                 continue;
             };
             if !node.display_mode.is_atomic_inline() {
@@ -335,7 +342,9 @@ impl RinchDocument {
             let Some(node) = self.tree.nodes.get(id) else {
                 continue;
             };
-            let (Some(root_id), Some(taffy_id)) = (node.ifc_root, node.taffy_id) else {
+            let (Some(root_id), Some(taffy_id)) =
+                (node.ifc_root, self.tree.taffy.taffy_of_node(node.id))
+            else {
                 continue;
             };
             let before = (node.layout.width, node.layout.height);
@@ -387,7 +396,7 @@ impl RinchDocument {
             };
             if n.display_mode.is_atomic_inline()
                 && n.ifc_root.is_some()
-                && n.taffy_id.is_some()
+                && self.tree.taffy.taffy_of_node(n.id).is_some()
                 && (Self::needs_containing_block_width(&n.computed_style)
                     || Self::pins_containing_block_sizes(&n.computed_style))
                 && (plain || plain_shrink_to_fit_margins(&n.computed_style).is_none())
@@ -399,7 +408,8 @@ impl RinchDocument {
         found.sort_by_key(|&(d, _)| std::cmp::Reverse(d));
         for &(_, id) in &found {
             let n = &self.tree.nodes[id];
-            let (Some(root_id), Some(taffy_id)) = (n.ifc_root, n.taffy_id) else {
+            let (Some(root_id), Some(taffy_id)) = (n.ifc_root, self.tree.taffy.taffy_of_node(n.id))
+            else {
                 continue;
             };
             let before = (n.layout.width, n.layout.height);

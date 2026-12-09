@@ -114,8 +114,10 @@ fn a_churned_keyed_for_keeps_the_slab_and_the_taffy_tree_flat() {
         .tree
         .nodes
         .iter()
-        .filter(|(id, n)| {
-            n.taffy_id
+        .filter(|(id, _)| {
+            d.tree
+                .taffy
+                .taffy_of_node(*id)
                 .is_some_and(|t| d.tree.dom_node_of(t) == Some(*id))
         })
         .count();

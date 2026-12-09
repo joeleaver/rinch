@@ -215,9 +215,14 @@ impl RinchDocument {
             .tree
             .nodes
             .iter()
-            .filter_map(|(_, n)| n.taffy_id)
+            .filter_map(|(id, _)| self.tree.taffy.taffy_of_node(id))
             .collect();
-        parents.extend(self.tree.ifc.ifc_measure_leaves.values().copied());
+        parents.extend(
+            self.tree
+                .taffy
+                .measure_leaf_roots()
+                .filter_map(|root| self.tree.taffy.measure_leaf_of(root)),
+        );
         parents.sort_by_key(|t| usize::from(*t));
         parents.dedup();
 
@@ -265,12 +270,7 @@ impl RinchDocument {
         let mut reachable = vec![false; parents.len()];
         {
             let mut frontier: Vec<taffy::NodeId> = self.inline_block_measure_roots();
-            if let Some(root_taffy) = self
-                .tree
-                .nodes
-                .get(self.tree.root_id)
-                .and_then(|n| n.taffy_id)
-            {
+            if let Some(root_taffy) = self.tree.taffy.taffy_of_node(self.tree.root_id) {
                 frontier.push(root_taffy);
             }
             while let Some(t) = frontier.pop() {
@@ -378,11 +378,11 @@ impl RinchDocument {
                 // lays it out and the IFC root draws it. It carries a real
                 // box, so E has nothing to ask here. G: inline text has no
                 // Taffy node at all (`text_leaf.rs`).
-                if node.is_text() && node.taffy_id.is_some() {
+                if node.is_text() && self.tree.taffy.taffy_of_node(node.id).is_some() {
                     out.push(describe("G IFC text holds a leaf"));
                 }
                 false
-            } else if let Some(taffy_id) = node.taffy_id {
+            } else if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) {
                 if self.tree.taffy.parent(taffy_id).is_none() {
                     out.push(describe("C orphan"));
                     true

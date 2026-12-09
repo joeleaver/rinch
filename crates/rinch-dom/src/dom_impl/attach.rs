@@ -150,9 +150,9 @@ mod attach_taffy_child_tests {
         doc.append_child(body, first);
         let stray = doc.create_element("div");
 
-        let parent_taffy = doc.tree.nodes[body.0].taffy_id.unwrap();
-        let first_taffy = doc.tree.nodes[first.0].taffy_id.unwrap();
-        let stray_taffy = doc.tree.nodes[stray.0].taffy_id.unwrap();
+        let parent_taffy = doc.tree.taffy.taffy_of_node(body.0).unwrap();
+        let first_taffy = doc.tree.taffy.taffy_of_node(first.0).unwrap();
+        let stray_taffy = doc.tree.taffy.taffy_of_node(stray.0).unwrap();
         assert_eq!(
             doc.tree.taffy.children(parent_taffy).unwrap().len(),
             1,
@@ -194,10 +194,10 @@ mod attach_taffy_child_tests {
         doc.append_child(body, b);
         let mid = doc.create_element("div");
 
-        let parent_taffy = doc.tree.nodes[body.0].taffy_id.unwrap();
-        let a_taffy = doc.tree.nodes[a.0].taffy_id.unwrap();
-        let b_taffy = doc.tree.nodes[b.0].taffy_id.unwrap();
-        let mid_taffy = doc.tree.nodes[mid.0].taffy_id.unwrap();
+        let parent_taffy = doc.tree.taffy.taffy_of_node(body.0).unwrap();
+        let a_taffy = doc.tree.taffy.taffy_of_node(a.0).unwrap();
+        let b_taffy = doc.tree.taffy.taffy_of_node(b.0).unwrap();
+        let mid_taffy = doc.tree.taffy.taffy_of_node(mid.0).unwrap();
 
         // Index 1 of a two-element list: strictly interior, so neither
         // endpoint can stand in for it.
@@ -214,7 +214,7 @@ mod attach_taffy_child_tests {
 
         // And `index == len` is the last legal index, not the first illegal one.
         let tail = doc.create_element("div");
-        let tail_taffy = doc.tree.nodes[tail.0].taffy_id.unwrap();
+        let tail_taffy = doc.tree.taffy.taffy_of_node(tail.0).unwrap();
         doc.attach_taffy_child_at(parent_taffy, 3, tail_taffy, body.0, tail.0);
         assert_eq!(
             doc.tree.taffy.children(parent_taffy).unwrap(),

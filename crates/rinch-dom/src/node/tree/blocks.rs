@@ -44,7 +44,7 @@ pub struct BlockStructure {
     /// block-level content (#513) — [`Node::is_split_inline`](crate::Node::is_split_inline).
     ///
     /// Recreated from scratch each `ifc_dirty` pass, exactly like
-    /// [`Self::anonymous_block_boxes`] and [`IfcState::ifc_measure_leaves`](crate::IfcState::ifc_measure_leaves), and for
+    /// [`Self::anonymous_block_boxes`] and the IFC measure leaves ([`LayoutTree::measure_leaf_roots`](crate::node::LayoutTree::measure_leaf_roots)), and for
     /// exactly their reason: splitting takes the element's boxes out of its own
     /// Taffy child list and puts them in its block container's, and **nothing
     /// else would put them back** when the element stops being split. That is

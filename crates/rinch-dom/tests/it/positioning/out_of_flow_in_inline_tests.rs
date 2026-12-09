@@ -112,7 +112,7 @@ fn painted_at(doc: &RinchDocument, id: NodeId, container: NodeId) -> (f32, f32) 
 
 /// The DOM node whose Taffy child list holds `id`'s Taffy node.
 fn taffy_parent_dom(doc: &RinchDocument, id: NodeId) -> Option<u64> {
-    let t = doc.tree.get(id.0)?.taffy_id?;
+    let t = doc.tree.taffy.taffy_of_node(id.0)?;
     let p = doc.tree.taffy.parent(t)?;
     doc.tree.dom_node_of(p)
 }
@@ -120,8 +120,8 @@ fn taffy_parent_dom(doc: &RinchDocument, id: NodeId) -> Option<u64> {
 /// Reachable from the document root's Taffy node — the property `D detached`
 /// reports the absence of, asked directly.
 fn reachable(doc: &RinchDocument, id: NodeId) -> bool {
-    let root_taffy = doc.tree.get(doc.tree.root_id).unwrap().taffy_id.unwrap();
-    let Some(t) = doc.tree.get(id.0).and_then(|n| n.taffy_id) else {
+    let root_taffy = doc.tree.taffy.taffy_of_node(doc.tree.root_id).unwrap();
+    let Some(t) = doc.tree.taffy.taffy_of_node(id.0) else {
         return false;
     };
     let mut stack = vec![root_taffy];
@@ -792,7 +792,7 @@ fn removing_the_hoisted_absolute_leaves_a_clean_tree() {
     b.doc.resolve_layout(VW + 1.0, VH);
     assert_eq!(height_of(&b.doc, b.container), LINE);
     assert_consistent(&b.doc, "after remove");
-    let root_taffy = b.doc.tree.get(b.container.0).unwrap().taffy_id.unwrap();
+    let root_taffy = b.doc.tree.taffy.taffy_of_node(b.container.0).unwrap();
     assert!(
         b.doc.tree.taffy.children(root_taffy).unwrap().is_empty(),
         "the root's Taffy list no longer names the removed box"
@@ -809,8 +809,8 @@ fn moving_the_hoisted_absolute_out_of_the_inline_leaves_one_edge() {
     b.doc.remove_child(b.wrapper.unwrap(), b.abs);
     b.doc.append_child(b.container, b.abs);
     // Before the next layout pass: exactly one Taffy parent edge.
-    let t = b.doc.tree.get(b.abs.0).unwrap().taffy_id.unwrap();
-    let root_taffy = b.doc.tree.get(b.container.0).unwrap().taffy_id.unwrap();
+    let t = b.doc.tree.taffy.taffy_of_node(b.abs.0).unwrap();
+    let root_taffy = b.doc.tree.taffy.taffy_of_node(b.container.0).unwrap();
     let count = b
         .doc
         .tree
@@ -949,7 +949,7 @@ fn removing_the_inline_while_the_container_keeps_text_leaves_a_clean_tree() {
         !reachable(&doc, abs),
         "the removed subtree's box is laid out by nobody, rightly"
     );
-    let root_taffy = doc.tree.get(c.0).unwrap().taffy_id.unwrap();
+    let root_taffy = doc.tree.taffy.taffy_of_node(c.0).unwrap();
     assert!(
         doc.tree.taffy.children(root_taffy).unwrap().is_empty(),
         "the container's Taffy list no longer names the removed box"
@@ -968,8 +968,8 @@ fn removing_the_inline_that_was_the_only_child_takes_its_box_with_it() {
     // Before the next pass: the edge is already cut at mutation time. (The
     // root's measure leaf is still in the list — it is Taffy-only and the next
     // pass recreates it — so the assertion is about the box's id, not emptiness.)
-    let root_taffy = doc.tree.get(c.0).unwrap().taffy_id.unwrap();
-    let abs_taffy = doc.tree.get(abs.0).unwrap().taffy_id.unwrap();
+    let root_taffy = doc.tree.taffy.taffy_of_node(c.0).unwrap();
+    let abs_taffy = doc.tree.taffy.taffy_of_node(abs.0).unwrap();
     assert!(
         !doc.tree
             .taffy

@@ -56,8 +56,8 @@ fn txt(doc: &mut RinchDocument, parent: NodeId, s: &str) {
 
 fn taffy_id(doc: &RinchDocument, id: NodeId) -> taffy::NodeId {
     doc.tree
-        .get(id.0)
-        .and_then(|n| n.taffy_id)
+        .taffy
+        .taffy_of_node(id.0)
         .unwrap_or_else(|| panic!("node {id:?} has no Taffy node"))
 }
 

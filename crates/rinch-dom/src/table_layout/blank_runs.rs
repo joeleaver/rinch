@@ -34,7 +34,7 @@ impl RinchDocument {
     pub(super) fn show_blank_runs(&mut self, table: RawNodeId) {
         let boxes: Vec<RawNodeId> = self.tree.nodes[table].run_boxes.clone();
         for b in boxes {
-            let Some(t) = self.tree.nodes.get_live(b).and_then(|n| n.taffy_id) else {
+            let Some(t) = self.tree.taffy.taffy_of_node(b) else {
                 continue;
             };
             if let Ok(old) = self.tree.taffy.style(t).cloned()
@@ -72,7 +72,7 @@ impl RinchDocument {
                 m.text_content()
                     .is_some_and(|t| t.chars().all(char::is_whitespace))
             });
-            if let (true, Some(t)) = (blank, n.taffy_id)
+            if let (true, Some(t)) = (blank, self.tree.taffy.taffy_of_node(n.id))
                 && let Ok(old) = self.tree.taffy.style(t).cloned()
                 && old.display != taffy::Display::None
             {

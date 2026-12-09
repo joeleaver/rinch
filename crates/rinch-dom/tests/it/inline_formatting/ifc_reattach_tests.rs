@@ -103,7 +103,7 @@ fn txt(doc: &mut RinchDocument, parent: NodeId, s: &str) {
 
 /// Whether Taffy holds this node in some parent's child list.
 fn attached(doc: &RinchDocument, id: NodeId) -> bool {
-    let Some(t) = doc.tree.get(id.0).and_then(|n| n.taffy_id) else {
+    let Some(t) = doc.tree.taffy.taffy_of_node(id.0) else {
         return false;
     };
     doc.tree.taffy.parent(t).is_some()
@@ -121,7 +121,7 @@ fn geom(doc: &RinchDocument, id: NodeId) -> (f32, f32, f32, f32) {
 /// The node's index in its Taffy parent's child list, so order is asserted as
 /// order rather than inferred from coordinates.
 fn taffy_index(doc: &RinchDocument, id: NodeId) -> Option<usize> {
-    let t = doc.tree.get(id.0).and_then(|n| n.taffy_id)?;
+    let t = doc.tree.taffy.taffy_of_node(id.0)?;
     let p = doc.tree.taffy.parent(t)?;
     doc.tree
         .taffy
@@ -620,7 +620,7 @@ fn a_healed_out_of_flow_child_leaves_its_roots_measure_leaf_alone() {
     let (panel, text, btn) = (NodeId(3), NodeId(4), NodeId(5));
 
     assert!(
-        r.tree.ifc.ifc_measure_leaves.contains_key(&panel.0),
+        r.tree.taffy.measure_leaf_of(panel.0).is_some(),
         "the root lost its measure leaf, so its inline content is measured by nobody"
     );
     assert!(
@@ -749,7 +749,7 @@ fn the_mirror_case_is_no_longer_stranded() {
 
 /// The DOM node whose Taffy node holds `id`'s Taffy node.
 fn doc_taffy_parent_dom(doc: &RinchDocument, id: NodeId) -> Option<u64> {
-    let t = doc.tree.get(id.0).and_then(|n| n.taffy_id)?;
+    let t = doc.tree.taffy.taffy_of_node(id.0)?;
     let p = doc.tree.taffy.parent(t)?;
     doc.tree.dom_node_of(p)
 }

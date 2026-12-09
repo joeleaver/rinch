@@ -302,7 +302,7 @@ impl RinchDocument {
                 && let Some(n) = self.tree.nodes.get_mut(id)
                 && n.table_cell.take().is_some()
             {
-                if let Some(t) = self.tree.nodes[id].taffy_id {
+                if let Some(t) = self.tree.taffy.taffy_of_node(id) {
                     let composed = self.compose_taffy_style(id);
                     self.store_composed_taffy_style(t, composed);
                     self.tree.invalidation.layout_dirty = true;
@@ -341,7 +341,7 @@ impl RinchDocument {
     }
 
     fn sync_table_style(&mut self, id: RawNodeId) {
-        let Some(t) = self.tree.nodes[id].taffy_id else {
+        let Some(t) = self.tree.taffy.taffy_of_node(id) else {
             return;
         };
         let Ok(old) = self.tree.taffy.style(t).cloned() else {

@@ -962,7 +962,7 @@ fn a_measure_leaf_root_reflows_when_an_atomic_inline_inside_it_grows() {
     let (mut doc, wrap, ib, t) = build("x");
     let before_wrap = size_of(&doc, wrap);
     assert!(
-        doc.tree.ifc.ifc_measure_leaves.contains_key(&wrap.0),
+        doc.tree.taffy.measure_leaf_of(wrap.0).is_some(),
         "positive control: this shape must actually own a measure leaf, or the \
          fixture pins nothing about `mark_ifc_measure_dirty`"
     );

@@ -100,7 +100,7 @@ impl RinchDocument {
                 if !matches!(n.kind, NodeKind::Text(_)) {
                     continue;
                 }
-                let Some(t) = n.taffy_id else {
+                let Some(t) = self.tree.taffy.taffy_of_node(n.id) else {
                     continue;
                 };
                 let want = if item_container && is_white_space_text(n) {

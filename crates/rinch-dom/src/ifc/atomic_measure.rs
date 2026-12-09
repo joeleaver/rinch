@@ -53,7 +53,7 @@ impl RinchDocument {
             // inlines again.
             if node.ifc_root.is_some()
                 && node.display_mode.is_atomic_inline()
-                && let Some(taffy_id) = node.taffy_id
+                && let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id)
                 && let Some(depth) = self.depth_if_connected(id)
             {
                 out.push((depth, taffy_id));
@@ -102,7 +102,8 @@ impl RinchDocument {
             let Some(node) = self.tree.nodes.get(id) else {
                 continue;
             };
-            let (Some(_), Some(taffy_id)) = (node.ifc_root, node.taffy_id) else {
+            let (Some(_), Some(taffy_id)) = (node.ifc_root, self.tree.taffy.taffy_of_node(node.id))
+            else {
                 continue;
             };
             if !node.display_mode.is_atomic_inline() {
@@ -153,7 +154,7 @@ impl RinchDocument {
         // callers), so this is a statement about what the set means rather than
         // a fix.
         for id in std::mem::take(&mut self.tree.ifc.dirty_atomic_inlines) {
-            if let Some(taffy_id) = self.tree.nodes.get(id).and_then(|n| n.taffy_id) {
+            if let Some(taffy_id) = self.tree.taffy.taffy_of_node(id) {
                 let _ = self.tree.taffy.mark_dirty(taffy_id);
             }
         }
@@ -244,7 +245,7 @@ impl RinchDocument {
             };
             if node.display_mode.is_atomic_inline() {
                 if ifc_dirty {
-                    if let Some(taffy_id) = node.taffy_id {
+                    if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) {
                         let _ = self.tree.taffy.mark_dirty(taffy_id);
                     }
                 } else {
@@ -328,7 +329,9 @@ impl RinchDocument {
             let Some(node) = self.tree.nodes.get(id) else {
                 continue;
             };
-            let (Some(root_id), Some(taffy_id)) = (node.ifc_root, node.taffy_id) else {
+            let (Some(root_id), Some(taffy_id)) =
+                (node.ifc_root, self.tree.taffy.taffy_of_node(node.id))
+            else {
                 continue;
             };
             if !node.display_mode.is_atomic_inline() {
@@ -390,7 +393,7 @@ impl RinchDocument {
             // The root's signature hashes the box's size, which has just moved
             // with no structural pass to sign it.
             self.tree.forget_ifc_measures_and_signature(root_id);
-            if let Some(root_taffy) = self.tree.nodes.get(root_id).and_then(|n| n.taffy_id) {
+            if let Some(root_taffy) = self.tree.taffy.taffy_of_node(root_id) {
                 let _ = self.tree.taffy.mark_dirty(root_taffy);
             }
             // The measure may live on the root's measure leaf, which a mark on

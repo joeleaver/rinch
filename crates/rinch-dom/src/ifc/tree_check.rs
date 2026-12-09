@@ -15,14 +15,14 @@ impl RinchDocument {
     ///
     /// Coverage note: this walks DOM-owned Taffy nodes (elements and anonymous
     /// block boxes both live in the slab) **and** the Taffy-only measure
-    /// leaves in `ifc_measure_leaves` (#466), which have no DOM identity. If a
+    /// leaves (`LayoutTree::measure_leaf_roots`, #466), which have no DOM identity. If a
     /// future change hands the context to yet another kind of carrier, that
     /// carrier must be added to this walk. A measure-leaf violation is
     /// reported under its IFC root's DOM id.
     pub fn ifc_leaf_invariant_violations(&self) -> Vec<RawNodeId> {
         let mut violations = Vec::new();
-        for (id, node) in &self.tree.nodes {
-            let Some(taffy_id) = node.taffy_id else {
+        for (id, _) in &self.tree.nodes {
+            let Some(taffy_id) = self.tree.taffy.taffy_of_node(id) else {
                 continue;
             };
             if matches!(
@@ -36,7 +36,10 @@ impl RinchDocument {
         // Measure leaves must carry the context (a leaf without it makes its
         // root's measure unreachable just as surely as a non-leaf carrier
         // does) and must themselves be childless.
-        for (&root_id, &leaf) in &self.tree.ifc.ifc_measure_leaves {
+        for root_id in self.tree.taffy.measure_leaf_roots() {
+            let Some(leaf) = self.tree.taffy.measure_leaf_of(root_id) else {
+                continue;
+            };
             let carries = matches!(
                 self.tree.taffy.get_node_context(leaf),
                 Some(NodeContext::InlineRoot(_))

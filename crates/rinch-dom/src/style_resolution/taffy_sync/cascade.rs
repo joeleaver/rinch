@@ -38,7 +38,7 @@ impl RinchDocument {
         // it paint-dirty), and the paint-damage fallback climbed from it to
         // the page root (#886 review, P3).
         if node.tag().is_some_and(crate::node::is_never_rendered_tag) {
-            let taffy_id = node.taffy_id;
+            let taffy_id = self.tree.taffy.taffy_of_node(node.id);
             if node.computed_style.display != crate::computed_style::DisplayValue::None {
                 self.tree.nodes[node_id].computed_style.make_mut().display =
                     crate::computed_style::DisplayValue::None;
@@ -57,7 +57,7 @@ impl RinchDocument {
         }
 
         // Get Taffy node ID
-        let taffy_id = node.taffy_id?;
+        let taffy_id = self.tree.taffy.taffy_of_node(node.id)?;
 
         // Get computed values from Stylo
         let stylo_data = node.stylo_element_data.borrow();

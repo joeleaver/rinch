@@ -125,8 +125,6 @@ pub struct Node {
     /// its next delta, so a run of sub-pixel deltas (a slow touchpad) still
     /// adds up rather than snapping back to where it started (#1543).
     pub scroll_remainder: (f64, f64),
-    /// Taffy layout node ID.
-    pub taffy_id: Option<taffy::NodeId>,
     /// Computed layout result.
     pub layout: LayoutResult,
     /// For an atomic inline with an entry in

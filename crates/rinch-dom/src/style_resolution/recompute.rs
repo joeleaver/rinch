@@ -198,7 +198,7 @@ impl RinchDocument {
         parent_id: RawNodeId,
         dom_index: usize,
     ) -> usize {
-        let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id else {
+        let Some(parent_taffy) = self.tree.taffy.taffy_of_node(parent_id) else {
             return 0;
         };
         let Ok(attached) = self.tree.taffy.children(parent_taffy) else {
@@ -213,7 +213,7 @@ impl RinchDocument {
         let mut contribution: Vec<taffy::NodeId> = Vec::new();
         for i in (0..dom_index.min(children.len())).rev() {
             contribution.clear();
-            Self::collect_taffy_contribution(&self.tree.nodes, children[i], &mut contribution);
+            Self::collect_taffy_contribution(&self.tree, children[i], &mut contribution);
             // The *last* slot this sibling occupies. `max` rather than "the
             // position of the last contributed id" is **defensive, not
             // demonstrated**: the contribution is collected in DOM pre-order,

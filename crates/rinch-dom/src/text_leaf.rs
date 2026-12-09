@@ -2,8 +2,8 @@
 //!
 //! A text node inside an inline formatting context is shaped by its IFC root
 //! (Parley) and never laid out by Taffy: the root is measured as a whole. So
-//! such a node has **no Taffy node at all** (`Node::taffy_id` is `None`), the
-//! way a comment has none. Until this module it kept a detached leaf anyway —
+//! such a node has **no Taffy node at all** (`LayoutTree::taffy_of_node` is
+//! `None`), the way a comment has none. Until this module it kept a detached leaf anyway —
 //! a slot in Taffy's slotmap, a `NodeContext` and a second copy of its text
 //! in the `TextMeasure` — which was half of every text-heavy document's Taffy
 //! nodes (`docs/internals/memory.md`).
@@ -200,8 +200,8 @@ fn has_display_none_ancestor(nodes: &NodeSlab, id: RawNodeId) -> bool {
     false
 }
 
-fn is_leafless_text(node: &Node) -> bool {
-    matches!(node.kind, NodeKind::Text(_)) && node.taffy_id.is_none()
+fn is_leafless_text(taffy: &crate::node::LayoutTree, node: &Node) -> bool {
+    matches!(node.kind, NodeKind::Text(_)) && taffy.taffy_of_node(node.id).is_none()
 }
 
 impl RinchDocument {
@@ -222,7 +222,12 @@ impl RinchDocument {
                 .nodes
                 .iter()
                 .copied()
-                .filter(|&id| self.tree.nodes.get_live(id).is_some_and(is_leafless_text))
+                .filter(|&id| {
+                    self.tree
+                        .nodes
+                        .get_live(id)
+                        .is_some_and(|n| is_leafless_text(&self.tree.taffy, n))
+                })
                 .collect(),
             None => {
                 let mut out = Vec::new();
@@ -231,7 +236,7 @@ impl RinchDocument {
                     let Some(node) = self.tree.nodes.get_live(id) else {
                         continue;
                     };
-                    if is_leafless_text(node) {
+                    if is_leafless_text(&self.tree.taffy, node) {
                         out.push(id);
                     }
                     stack.extend(node.children.iter().copied());
@@ -282,9 +287,8 @@ impl RinchDocument {
         ) else {
             return;
         };
-        self.tree.nodes[id].taffy_id = Some(leaf);
         self.tree.perf.bump(crate::perf::Counter::TextLeavesMade);
-        if let Some(parent_taffy) = self.tree.nodes[parent_id].taffy_id {
+        if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(parent_id) {
             let index = self.compute_taffy_child_index(parent_id, dom_index);
             self.attach_taffy_child_at(parent_taffy, index, leaf, parent_id, id);
             let _ = self.tree.taffy.mark_dirty(leaf);
@@ -304,7 +308,7 @@ impl RinchDocument {
             return;
         }
         node.cached_text_parley = None;
-        let Some(leaf) = node.taffy_id.take() else {
+        let Some(leaf) = self.tree.taffy.taffy_of_node(id) else {
             return;
         };
         if let Some(parent) = self.tree.taffy.parent(leaf) {

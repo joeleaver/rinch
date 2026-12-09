@@ -107,14 +107,10 @@ impl RinchDocument {
                                     };
                                 }
                                 perf.bump(crate::perf::Counter::ShapeAtomicInline);
-                                let mut placer = block_ctx
-                                    .zip(leaf_box)
-                                    .filter(|_| places_floats)
-                                    .map(|(ctx, leaf)| crate::float_wrap::BlockFloats {
-                                        ctx,
-                                        nodes,
-                                        leaf,
-                                    });
+                                let mut placer =
+                                    block_ctx.zip(leaf_box).filter(|_| places_floats).map(
+                                        |(ctx, leaf)| crate::float_wrap::BlockFloats { ctx, leaf },
+                                    );
                                 let atomic = AtomicContributions {
                                     wrap_width: max_width,
                                     min_content,
@@ -189,7 +185,6 @@ impl RinchDocument {
                                             );
                                             crate::float_wrap::intrinsic_width_beside_floats(
                                                 ctx,
-                                                nodes,
                                                 &max.layout,
                                                 max.measured_width(),
                                                 Some((room, measured)),
@@ -197,7 +192,6 @@ impl RinchDocument {
                                         }
                                         None => crate::float_wrap::intrinsic_width_beside_floats(
                                             ctx,
-                                            nodes,
                                             &inline_layout.layout,
                                             measured,
                                             None,
@@ -350,7 +344,7 @@ impl RinchDocument {
                 );
                 with_first_baseline(out, &inputs, style, first_baseline)
             },
-            |leaf, context| crate::float_wrap::is_measure_leaf(nodes, leaf, context),
+            crate::float_wrap::is_measure_leaf,
         );
         tree.atomic.atomic_leaf_layouts.extend(leaf_layouts);
         for (id, record) in baselines {
@@ -413,8 +407,10 @@ mod atomic_leaf_layout_tests {
         doc.resolve_layout(800.0, 600.0);
         doc.resolve_layout(800.0, 600.0);
 
-        let leaf_taffy = doc.tree.nodes[t.0]
-            .taffy_id
+        let leaf_taffy = doc
+            .tree
+            .taffy
+            .taffy_of_node(t.0)
             .expect("the leaf has a Taffy node");
         let final_width = doc.tree.taffy.unrounded_layout(leaf_taffy).size.width;
         assert!(

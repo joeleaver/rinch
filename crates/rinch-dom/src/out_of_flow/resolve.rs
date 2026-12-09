@@ -71,7 +71,7 @@ impl RinchDocument {
             if kind.is_some() && !moved {
                 continue;
             }
-            let Some(taffy_id) = node.taffy_id else {
+            let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) else {
                 continue;
             };
             // Neither has a size built from its computed values.
@@ -173,7 +173,7 @@ impl RinchDocument {
                 continue;
             }
             let node = &self.tree.nodes[id];
-            let Some(taffy_id) = node.taffy_id else {
+            let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) else {
                 continue;
             };
             // Neither has a size built from its computed values to compare.

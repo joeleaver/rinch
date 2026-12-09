@@ -1496,8 +1496,8 @@ impl crate::RinchDocument {
             };
             lines.push((end.root, (end.line, end.more)));
             let insets = |id: RawNodeId| {
-                nodes[id]
-                    .taffy_id
+                tree.taffy
+                    .taffy_of_node(id)
                     .and_then(|t| tree.taffy.layout(t).ok())
                     .map_or((0.0, 0.0), |l| {
                         (

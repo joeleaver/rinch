@@ -201,8 +201,10 @@ impl RinchDocument {
             // A cell with nothing in it (no line, no box) takes no part (Blink's
             // `RowBaselineTabulator`, the fork's `table_row_baseline_extent`).
             if first.is_none()
-                && node
-                    .taffy_id
+                && self
+                    .tree
+                    .taffy
+                    .taffy_of_node(id)
                     .is_none_or(|t| self.tree.taffy.children(t).is_ok_and(|c| c.is_empty()))
             {
                 return None;

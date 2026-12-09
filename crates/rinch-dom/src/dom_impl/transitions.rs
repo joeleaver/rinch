@@ -242,7 +242,7 @@ impl RinchDocument {
             if !node.dirty.contains(DirtyFlags::LAYOUT) {
                 continue;
             }
-            if let Some(taffy_id) = node.taffy_id {
+            if let Some(taffy_id) = self.tree.taffy.taffy_of_node(node.id) {
                 // The box's style again from its computed values, composed as
                 // the cascade composes it (`sync_composed_taffy_style`: the
                 // base for its kind, the out-of-flow bake, the estimated height

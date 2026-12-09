@@ -92,6 +92,18 @@ impl LayoutBoxes {
         }
     }
 
+    /// Node `node`'s own box: [`Self::get`] for [`LayoutBoxId::node`], with
+    /// no test of the id's kind. The readers that ask this for every node
+    /// (whether it has a box, its layout) run it thousands of times a frame,
+    /// where a field read on the node used to answer.
+    #[inline(always)]
+    pub(crate) fn get_node(&self, node: RawNodeId) -> Option<&LayoutBox> {
+        self.by_slot
+            .get(slot_of(node))?
+            .as_deref()
+            .filter(|b| b.id == LayoutBoxId::node(node))
+    }
+
     #[inline(always)]
     fn get_mut(&mut self, id: LayoutBoxId) -> Option<&mut LayoutBox> {
         match id.kind() {
@@ -190,6 +202,18 @@ impl LayoutBoxes {
             .iter()
             .filter_map(Option::as_deref)
             .chain(self.leaves.values())
+    }
+
+    /// Whether any measure leaf exists: most documents have none, so
+    /// `LayoutTree::measure_leaf_of` asks this before hashing a root.
+    #[inline]
+    pub(crate) fn has_leaves(&self) -> bool {
+        !self.leaves.is_empty()
+    }
+
+    /// The IFC roots whose measure leaf is in the tree.
+    pub(crate) fn leaf_roots(&self) -> impl Iterator<Item = RawNodeId> + '_ {
+        self.leaves.keys().copied()
     }
 
     /// Every slot's entry, including one an earlier generation of the slot

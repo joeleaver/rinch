@@ -96,7 +96,7 @@ pub(crate) fn caption_bands(tree: &NodeTree, node: &crate::node::Node) -> Option
         let Some(n) = tree.nodes.get(id) else {
             continue;
         };
-        let (Some(c), Some(t)) = (&n.table_cell, n.taffy_id) else {
+        let (Some(c), Some(t)) = (&n.table_cell, tree.taffy.taffy_of_node(n.id)) else {
             continue;
         };
         if n.computed_style.table_part != TablePart::Caption

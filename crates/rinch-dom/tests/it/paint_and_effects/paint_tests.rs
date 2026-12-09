@@ -1869,9 +1869,8 @@ fn test_inline_after_a_block_wrapper_is_not_orphaned() {
         ),
         None => assert!(
             doc.tree
-                .get(text.0)
-                .unwrap()
-                .taffy_id
+                .taffy
+                .taffy_of_node(text.0)
                 .and_then(|t| doc.tree.taffy.parent(t))
                 .is_some()
                 || doc.tree.get(text_wrapper.0).unwrap().ifc_root.is_none(),
