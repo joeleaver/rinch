@@ -1308,6 +1308,38 @@ fallback for a drag over no text) is not drawn to them.
 - The walk runs only on copy; a drag's move reads `runs` and the roots
   cache, never the walk.
 
+**Mouse selection in a text field** (desktop; #3255). A primary press in an
+`<input>` of a text-like type or a `<textarea>` selects as Chrome's does
+(`app/field_select.rs`); until #3255 every press only placed the caret.
+
+- The press runs in the click path's input arm (`press_field_selection`,
+  from `click_handling.rs`): one press places the caret, two select the word
+  (`rinch_words::text_word_range`: the rich editor's double-click segment, a
+  run of spaces or one punctuation char included, within the pressed line),
+  three select the line of an `<input>` (all of it) or the paragraph of a
+  `<textarea>` through its `'\n'`. A password field selects all for a word.
+- The press arms a `FieldSelectGesture` (`RinchApp::field_select`): its unit,
+  the range it selected (its anchor) and the selection it last made. It holds
+  the pointer (`pointer_captured`) until the release; `MouseMove` extends the
+  selection to the pointer's unit, the union of the two ranges, backward when
+  the pointer is before the anchor.
+- **Autoscroll.** A move outside the field lands on the text beyond its edge,
+  and the caret sync (`reveal_caret`) scrolls the field to show the head. With
+  the pointer held still outside the field's box, each `AboutToWait` extends
+  again (`tick_field_select_auto_scroll`), so the field scrolls on toward the
+  pointer, as Chrome's autoscroll timer updates a drag-selection each frame.
+  The clock stops when the head stops moving (the text's end).
+- **Shift+press** in the field already focused keeps the selection's anchor
+  and moves its head. While the field still has the selection a gesture made,
+  it continues that gesture by its unit (after a double-click, by words). A
+  Shift+press that focuses the field is a plain press: a blurred field keeps
+  no selection.
+- The gesture is released on the button's release and by the missed-release
+  heal (`release_press_gestures`), and dropped with the field's focus. A right
+  press keeps the text context menu's caret rule above.
+- Pins: `app/field_select_3255_tests.rs`, each gesture through the desktop
+  event path.
+
 ## The key handler order
 
 Issue #3062. The rule is Chrome's: **rinch keeps only what Chrome itself does

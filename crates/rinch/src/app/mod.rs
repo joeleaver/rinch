@@ -36,6 +36,9 @@ mod component_backdrop_in_transform_1372_tests;
 mod context_menu_viewport_1761_tests;
 #[cfg(test)]
 mod dropdown_viewport_1764_tests;
+mod field_select;
+#[cfg(all(test, software_shell))]
+mod field_select_3255_tests;
 #[cfg(test)]
 mod kept_raster_2719_tests;
 #[cfg(test)]
@@ -1603,6 +1606,9 @@ pub struct RinchApp {
     pub(crate) text_selection: Option<TextSelection>,
     /// Whether we're currently mouse-drag selecting text (read-only, non-CE).
     pub(crate) text_selecting: bool,
+    /// The focused text field's mouse selection (#3255): held while its
+    /// press's button is down, kept after for a Shift+press to continue.
+    pub(crate) field_select: Option<field_select::FieldSelectGesture>,
     /// A link's click waiting for the release ([`HeldLinkClick`]).
     pub(crate) held_link_click: Option<HeldLinkClick>,
     /// Node ID of the current file-drop hover target (for enter/leave during OS drag).
@@ -1792,6 +1798,7 @@ impl RinchApp {
             surface_captures: Vec::new(),
             text_selection: None,
             text_selecting: false,
+            field_select: None,
             held_link_click: None,
             file_hover_target: None,
             #[cfg(feature = "windowing")]

@@ -498,10 +498,26 @@ impl RinchApp {
                 self.focused_input_baseline = value.clone();
             }
 
-            // Create EditableState from the current value
-            let mut state = EditableState::new(StringDocument::with_text(&value));
+            // Create EditableState from the current value. A primary press
+            // selects as Chrome's does (#3255): by its click count, from the
+            // anchor with Shift held in the field already focused, and holds
+            // the pointer for a drag-select.
             let byte_offset = input_cursor_offset.unwrap_or(value.len());
-            state.selection = Selection::cursor(byte_offset);
+            let selection = if button == MouseButton::Left {
+                let prior = self
+                    .focused_input_state
+                    .as_ref()
+                    .filter(|_| !focus_changed)
+                    .map(|s| s.selection.clone());
+                self.press_field_selection(nid, &value, byte_offset, prior.as_ref())
+            } else {
+                // Another button's press ends a held drag-select: its caret
+                // (the context menu's rule) is not the drag's to move.
+                self.release_field_select();
+                Selection::cursor(byte_offset)
+            };
+            let mut state = EditableState::new(StringDocument::with_text(&value));
+            state.selection = selection;
             self.focused_input_state = Some(state);
             // The click just placed the caret itself, which supersedes any
             // `set_selection_range()`/`select()` stashed for this node before

@@ -143,6 +143,12 @@ CloseButton { onclick: move || modal_open.set(false) }
 | `Slider` | Range input slider |
 | `Fieldset` | Grouped form fields |
 
+Text fields (`TextInput`, `Textarea`, `PasswordInput`, any `<input>` or
+`<textarea>`) select with the mouse as a browser's do: drag to select (the
+field scrolls while the pointer is held past its edge), double-click for a
+word, triple-click for the line of a `TextInput` or the paragraph of a
+`Textarea`, and Shift+click to extend the selection.
+
 ```rust
 // TextInput with label and description
 TextInput {

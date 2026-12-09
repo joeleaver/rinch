@@ -189,8 +189,9 @@ nothing). A selection of the whole workspace runs the landing shards' own comman
 and passes, and its setup steps are skipped (steps, never the job). The script's self-test
 (`test_changed_crates.py`) runs first, so a PR that breaks the selection is red.
 
-**What it does not catch**, and the landing run does: the `feature-gated` shards, `test-wasm` and
-the GPU tests; a test alive only because an unrelated package turns its feature on (with `-p`,
+**What it does not catch**, and the landing run does: the `feature-gated` shards' test runs, `test-wasm` and
+the GPU tests (each feature set those shards test is *compiled* per PR, tests included, by the
+`clippy` job's "Lint the landing tier's feature-gated sets" step; see "The `test` shards"); a test alive only because an unrelated package turns its feature on (with `-p`,
 cargo unifies features over the selected packages only); and a read outside the package that
 none of the audited shapes shows, such as a path assembled by `format!` from pieces that do not
 climb, or taken from an environment variable, or a file that climbs from a directory handed to
@@ -409,6 +410,22 @@ per-command times, each now has about 15 minutes of commands. A new
 feature-gated combination goes in the shard of its crate. `landing.yml` has the full
 reasoning.
 
+**Each of those feature sets is linted per PR** (#3189), in `ci.yml`'s `clippy` job: `cargo
+clippy -p <crate> <features> --all-targets -- -D warnings`, which type-checks the tests as the
+shard will build them (doctests aside: `--all-targets` does not compile them), about 15 s a line against a shard's quarter of an hour. Until then the
+per-PR tier never compiled them (`--workspace` unifies the default features on, and
+`test-changed` builds each package with its defaults), so code that compiled only with the
+defaults passed every PR check and failed the landing: twice on 2026-12-09 (#3243, #3245), each
+time a new `mod x;` inserted between rinch-dom's `#[cfg(feature = "software-renderer")]` and the
+`mod` it gated ("One integration-test program per crate"). `.github/scripts/feature_gated_lints.py`
+runs first in that step and fails unless every `cargo test` line of the `feature-gated*` shards
+has a `cargo clippy ... --all-targets` line in `ci.yml` with the same package and features, so a
+new feature-gated line needs its lint in the same PR. A target filter on the test line does not
+matter (the lint checks every target). Only lines of the `clippy` job count, outside any step
+with an `if:`, and not a lint of another `--target`; a cargo command other than `cargo test` in
+those shards fails the script until it learns to read it. The lint compiles; it does not run the tests, which only
+the shard does.
+
 That split also dropped a line, `cargo test -p rinch --no-default-features
 --features desktop --lib text_context_menu`. It was there for the text context
 menu's no-clipboard pin, and the `--features windowing --lib` line already runs
@@ -482,6 +499,10 @@ machine's CPU.
   `//! **A program of its own**: <the reason>`. "CI names it with `--test`" is not a reason: CI
   runs a module with `--test it -- <module path>::`.
 - A feature-gated test module is gated on its `mod` line (`#[cfg(feature = "…")] mod x;`).
+  **Add a new `mod` line on a line of its own, never between a `#[cfg]` and the `mod` below it**:
+  the `#[cfg]` then gates the new module, and the one it belonged to builds ungated, which
+  compiles under the default features and fails without them. The `clippy` job's feature-gated
+  step catches it per PR ("The `test` shards"); before it existed, `develop` went red on it twice.
 - Modules of one program run in parallel threads of one process: a module may not assume it is
   alone in its process (rinch-dom's section below lists what is shared).
 
@@ -609,11 +630,13 @@ program's compile (`-Ztime-passes`: 0.78 s of `select_tests`'s 1.0 s); the merge
 
 **Running part of it.** `cargo test -p rinch-dom --test it -- <module path>::` runs one module
 (`background_tiling_embed_tests::`, `line_breaking::soft_hyphen_2614_tests::`); a filter after
-`--` is a substring of `<module path>::<test>`. CI runs `background_tiling_embed_tests` that way
-with `--no-default-features` (`landing.yml`'s `feature-gated-2`, and its `gpu::` tests in
-`release.yml`'s `test-gpu`). Without the software painter `tests/it/` still builds: a module that
-needs it has `#[cfg(feature = "software-renderer")]` on its `mod` line, as every feature a module
-needs is on its `mod` line rather than an inner `#![cfg]`.
+`--` is a substring of `<module path>::<test>`. CI runs all of `it` with `--no-default-features` (`landing.yml`'s `feature-gated-2`, for
+`background_tiling_embed_tests` and the no-painter answers of `inkless_chars_3148_tests`; the
+`gpu::` tests of the first in `release.yml`'s `test-gpu`). Without the software painter
+`tests/it/` still builds, and all of it passes (the `clippy` job compiles it per PR): a module that needs the painter has `#[cfg(feature = "software-renderer")]` on its `mod`
+line, as every feature a module needs is on its `mod` line rather than an inner `#![cfg]`. A test
+whose answer differs without a feature, rather than having nothing to test, states both answers
+(`inkless_chars_3148_tests`' `by_painters`, #3189).
 
 **A stack overflow aborts the whole program**, not one test, and the run stops there with no
 `test result` line. Run it locally with CI's dependency opt-level ("Dependencies at opt-level 1"

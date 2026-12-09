@@ -265,6 +265,7 @@ impl RinchApp {
             || self.active_dnd.is_some()
             || self.scrollbar_drag.is_some()
             || self.text_selecting
+            || self.field_select_held()
             || !self.surface_captures.is_empty()
             || editor_drag
     }
@@ -775,6 +776,13 @@ impl RinchApp {
                     // Not a drag until the pointer leaves the press's spot.
                     let (px, py) = sel.press;
                     sel.dragged = (x - px).hypot(y - py) > 3.0;
+                }
+                // A drag-select in the focused text field (#3255).
+                if self.extend_field_selection_to(x, y).is_some() {
+                    actions.push(AppAction::SetCursor(rinch_platform::CursorStyle::Text));
+                    self.hover_cursor = None;
+                    actions.push(AppAction::RequestRedraw);
+                    return actions;
                 }
                 if self.text_selecting && self.text_selection.as_ref().is_some_and(|s| s.dragged) {
                     self.extend_text_selection_to(x, y);
@@ -1469,6 +1477,7 @@ impl RinchApp {
                 if primary {
                     self.scrollbar_drag = None;
                     self.text_selecting = false;
+                    self.release_field_select();
                     self.release_held_link_click();
 
                     // Clear :active pseudo-class state on mouse release.
@@ -2071,6 +2080,11 @@ impl RinchApp {
                 // A drag resting in an edge band scrolls a frame's worth, and
                 // keeps the clock turning for the next one.
                 if self.tick_drag_auto_scroll(rinch_core::timer::now(), vp_w, vp_h, had_running) {
+                    actions.push(AppAction::RequestRedraw);
+                }
+                // A field drag-select held outside its field scrolls it
+                // toward the pointer each frame (#3255).
+                if self.tick_field_select_auto_scroll() {
                     actions.push(AppAction::RequestRedraw);
                 }
                 // A wheel notch gliding (#2287) moves a frame's worth; the
@@ -2934,6 +2948,7 @@ impl RinchApp {
         released |= self.cancel_active_dnd(vp_w, vp_h);
         released |= self.scrollbar_drag.take().is_some();
         released |= std::mem::take(&mut self.text_selecting);
+        released |= self.release_field_select();
         released |= self.release_surface_captures(pressing);
         released
     }

@@ -473,6 +473,7 @@ impl RinchApp {
                 self.focused_input_baseline.clear();
                 self.focused_input_state = None;
                 self.focused_input_node_id = None;
+                self.field_select = None;
                 self.focused_input_preedit = None;
                 self.focused_input_deferred_value = None;
                 // Clear the input's DOM focus and keyboard focus ring, exactly
