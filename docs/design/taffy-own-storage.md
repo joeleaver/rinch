@@ -343,7 +343,7 @@ to a `TaffyTree` alike, and both lay the trees out (the dev-dependency keeps
 `NodeSlab` (#3233). Memory: `memory.md`, "No `TaffyTree`" (297 to 469 bytes a
 DOM node laid out).
 
-*Status, part 2 (PR PR_NUMBER):* no Taffy id is kept beside the layout tree.
+*Status, part 2 (PR #3239):* no Taffy id is kept beside the layout tree.
 `Node::taffy_id` (16 bytes a node, always the node's own id since part 1) is
 gone: a node's box is named by the node's id, and whether it has one is
 whether the tree holds it (`LayoutTree::taffy_of_node`, an index into the
