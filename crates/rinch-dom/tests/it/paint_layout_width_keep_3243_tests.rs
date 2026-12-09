@@ -146,7 +146,7 @@ fn a_fractional_column_shift_reshapes_only_the_edited_cell() {
 /// A block `.r` holding `text_s`, stretched to a parent `w` px wide, so its
 /// unrounded content width is `w` and its rounded one `w` rounded. Laid out
 /// and settled. Returns the document, the parent and the root.
-fn stretched(css: &str, text_s: &str, w: f32) -> (RinchDocument, NodeId, NodeId) {
+pub(super) fn stretched(css: &str, text_s: &str, w: f32) -> (RinchDocument, NodeId, NodeId) {
     let mut doc = doc_with(css);
     let body = doc.body();
     let parent = el(&mut doc, body, "div", "");
@@ -161,7 +161,7 @@ fn stretched(css: &str, text_s: &str, w: f32) -> (RinchDocument, NodeId, NodeId)
 /// Each line of `root`'s paint layout: its text, why it ended, where it is
 /// placed and how far it reaches, and what paint draws of it (a cut line
 /// with its "…").
-fn lines(doc: &RinchDocument, root: NodeId) -> Vec<String> {
+pub(super) fn lines(doc: &RinchDocument, root: NodeId) -> Vec<String> {
     let tl = doc.tree.nodes[root.0]
         .text_layout
         .as_ref()
