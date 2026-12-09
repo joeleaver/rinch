@@ -66,8 +66,10 @@ thread_local! {
 }
 
 /// Call `cb` when the chosen output (see [`set_audio_output`]) goes away.
-/// It gets the lost device's id; by then remote audio already plays on the
-/// default output and [`audio_output`] is `None`.
+/// It gets the lost device's id; by then [`audio_output`] is `None`, and
+/// remote audio that was playing has moved to the default output (if the
+/// default opens). A device chosen but not playing yet just stops being
+/// chosen: the next remote audio plays on the default.
 ///
 /// Callbacks are kept until the component that registered them unmounts
 /// (one registered outside a component, for the life of the process).
@@ -111,8 +113,13 @@ fn run_all<T: Clone + 'static>(
 
 /// The backend saw the device lists change (main thread).
 pub(crate) fn devices_changed() {
-    run_all(&CHANGED, ());
-    stop_watching_if_idle();
+    if run_all(&CHANGED, ()) > 0 {
+        // A handler that cleared the output ran while the list was taken
+        // out, and may have stopped the watcher: its listeners still need it.
+        backend::watch_devices(true);
+    } else {
+        stop_watching_if_idle();
+    }
 }
 
 /// Stop the watcher when nothing needs it: no listener and no chosen

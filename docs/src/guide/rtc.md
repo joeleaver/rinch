@@ -381,9 +381,10 @@ media::on_devices_changed(|| {
   an output now fails with `MediaError::DeviceNotFound`, and the choice stays
   as it was. A browser without `setSinkId` (Firefox before
   116, older Safari) fails with `MediaError::NotSupported`.
-- If the chosen output goes away, playback falls back to the default,
-  `media::audio_output()` becomes `None`, and then `on_audio_output_lost` gets
-  the lost id. Choosing another output from the handler moves playback there. That happens whether the device was playing or only chosen.
+- If the chosen output goes away, whether it was playing or only chosen,
+  playback falls back to the default, `media::audio_output()` becomes `None`,
+  and then `on_audio_output_lost` gets the lost id. Choosing another output
+  from the handler moves playback there.
 - `on_devices_changed` covers microphones, cameras and outputs. The web uses
   the browser's `devicechange`. Desktop has no notification that works on every
   system, so rinch lists the devices every 2 seconds, on a thread of its own,
