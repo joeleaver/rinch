@@ -4,6 +4,7 @@
 //! frame runs in the shell's order — the change lists drained, then the paint
 //! (`build_scene_with`, the desktop `frame_damage`). Adopted from the
 //! review's probes.
+use crate::support::gated_loader::GatedLoader;
 use peniko::Brush;
 use rinch_core::dom::{DomContent, DomScroll, DomTree};
 use rinch_dom::RinchDocument;
@@ -272,19 +273,18 @@ html, body { margin: 0; background: #fff; }
 #[test]
 fn a_late_image_load_inside_a_filter_is_drawn() {
     use base64::Engine;
-    use rinch_core::image::{ImageLoadResult, ImageLoader};
+    use rinch_core::image::ImageLoadResult;
     const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEUlEQVR4nGP4z8DwH4YZkDkAm34L9XKwuTwAAAAASUVORK5CYII=";
-    struct Later;
-    impl ImageLoader for Later {
-        fn load(&self, _: &str) -> ImageLoadResult {
-            std::thread::sleep(std::time::Duration::from_millis(60));
-            ImageLoadResult::Loaded(
-                base64::engine::general_purpose::STANDARD
-                    .decode(RED)
-                    .unwrap(),
-            )
-        }
-    }
+    // The picture lands only when the test releases it (#3229): a loader that
+    // slept 60ms could land before the first frame, and `before` then already
+    // had the picture.
+    let red = |_: &str| {
+        ImageLoadResult::Loaded(
+            base64::engine::general_purpose::STANDARD
+                .decode(RED)
+                .unwrap(),
+        )
+    };
     let page = r#"<!doctype html><html><head><style>
 html, body { margin: 0; background: #fff; }
 #f { position: absolute; left: 30px; top: 30px; width: 90px; height: 60px; filter: drop-shadow(6px 5px 3px #000); }
@@ -302,18 +302,26 @@ html, body { margin: 0; background: #fff; }
         }
         doc.resolve_layout(W, H);
     };
+    let gate = GatedLoader::new(red);
     let mut doc = RinchDocument::new();
-    doc.tree.image_loader = Some(std::sync::Arc::new(Later));
+    doc.tree.image_loader = Some(gate.clone());
     doc.load_css(part(page, "<style>", "</style>"));
     let body = doc.body();
     doc.set_inner_html(body, part(page, "<body>", "</body>"));
     doc.resolve_layout(W, H);
     let before = frame(&mut doc, 1.0);
     frame(&mut doc, 1.0);
+    assert!(
+        doc.tree.image_cache.get("later-2719.png").is_none(),
+        "control: the picture is still out after two frames"
+    );
+    gate.release();
     load(&mut doc);
     let got = frame(&mut doc, 1.0);
     let mut fresh = RinchDocument::new();
-    fresh.tree.image_loader = Some(std::sync::Arc::new(Later));
+    let fresh_gate = GatedLoader::new(red);
+    fresh_gate.release();
+    fresh.tree.image_loader = Some(fresh_gate);
     fresh.load_css(part(page, "<style>", "</style>"));
     let body = fresh.body();
     fresh.set_inner_html(body, part(page, "<body>", "</body>"));

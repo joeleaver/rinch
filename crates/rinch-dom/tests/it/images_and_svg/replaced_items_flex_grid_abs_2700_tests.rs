@@ -19,6 +19,7 @@
 //! with `getBoundingClientRect` relative to the container. rinch lays out in
 //! whole pixels, so a size may be off by its rounding (0.6), and a size whose
 //! two edges both round by more by up to one pixel (`close_edges`).
+use crate::support::gated_loader::GatedLoader;
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 
@@ -470,20 +471,14 @@ fn a_picture_with_no_src_stretches_only_with_alt_text() {
     check_grid("width=100 height=50", (100.0, 50.0));
 }
 
-/// A load that fails on the loader's thread after 40ms.
-struct FailsLater;
-impl rinch_core::image::ImageLoader for FailsLater {
-    fn load(&self, src: &str) -> rinch_core::image::ImageLoadResult {
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        rinch_core::image::ImageLoadResult::Failed(format!("{src}: no"))
-    }
-}
-
 #[test]
 fn a_loading_picture_sits_at_the_start_until_its_load_fails() {
+    // The load fails only when the test releases it (#3229): a loader that
+    // slept 40ms could fail before the first layout drained it.
+    let gate = GatedLoader::failing();
     let mut d = RinchDocument::new();
     d.load_css(CSS);
-    d.tree.image_loader = Some(std::sync::Arc::new(FailsLater));
+    d.tree.image_loader = Some(gate.clone());
     let body = d.body();
     d.set_inner_html(
         body,
@@ -491,9 +486,14 @@ fn a_loading_picture_sits_at_the_start_until_its_load_fails() {
     );
     d.resolve_layout(800.0, 600.0);
     // Loading: Chrome 157 gives 0x0 (with alt text too).
+    assert!(
+        !d.tree.image_cache.is_failed("remote-2700.png"),
+        "control: the load is still out"
+    );
     let (_, w, h) = rect(&d);
     close(w, 0.0, "loading width");
     close(h, 0.0, "loading height");
+    gate.release();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !d.tree.image_cache.is_failed("remote-2700.png") {
         assert!(

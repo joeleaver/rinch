@@ -22,15 +22,15 @@
 //! Text geometry is never compared with Chrome's (it depends on the host's
 //! fonts): the inline case is compared with the same text laid out as text
 //! in the same document.
+use crate::support::gated_loader::GatedLoader;
 use peniko::Brush;
 use peniko::Fill;
 use peniko::kurbo::{Affine, Rect};
 use rinch_core::dom::{DomContent, DomTree, NodeId};
-use rinch_core::image::{ImageLoadResult, ImageLoader};
 use rinch_dom::RinchDocument;
 use rinch_dom::paint::painter::{PaintShape, Painter};
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const W: u32 = 300;
@@ -273,45 +273,10 @@ fn the_box_is_inside_the_elements_own_padding_and_border() {
     assert_box(&p, [18, 18, 100, 50], "inset by 8px");
 }
 
-/// A loader whose loads fail only when the test says so (#2743).
-///
-/// Each [`Gated::release`] lets one load (on the loader's thread) fail; until
-/// then the load blocks. These fixtures used to sleep 30 ms and fail, so on a
-/// busy host the failure could land before the first `resolve_layout` drained
-/// it, and the "still loading" assertion saw the placeholder instead. Released
-/// by the test, no clock decides what the first frame shows.
-#[derive(Default)]
-struct Gated {
-    permits: Mutex<usize>,
-    released: Condvar,
-}
-
-impl Gated {
-    fn new() -> Arc<Self> {
-        Arc::new(Self::default())
-    }
-
-    /// Let one waiting (or future) load fail.
-    fn release(&self) {
-        *self.permits.lock().unwrap() += 1;
-        self.released.notify_all();
-    }
-}
-
-impl ImageLoader for Gated {
-    fn load(&self, src: &str) -> ImageLoadResult {
-        let mut permits = self
-            .released
-            .wait_while(self.permits.lock().unwrap(), |n| *n == 0)
-            .unwrap();
-        *permits -= 1;
-        ImageLoadResult::Failed(format!("{src}: no"))
-    }
-}
-
-/// Install a [`Gated`] loader and return it, so a test can release its loads.
-fn gated(doc: &mut RinchDocument) -> Arc<Gated> {
-    let gate = Gated::new();
+/// Install a gated, failing loader (#2743) and return it, so a test can
+/// release its loads: no clock decides what the first frame shows.
+fn gated(doc: &mut RinchDocument) -> Arc<GatedLoader> {
+    let gate = GatedLoader::failing();
     doc.tree.image_loader = Some(gate.clone());
     gate
 }
