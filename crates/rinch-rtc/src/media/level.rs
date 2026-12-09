@@ -221,6 +221,8 @@ mod tests {
         feed(&[-45.0, -44.0, -60.0, -60.0, -44.0, -60.0]);
         assert_eq!(*seen.borrow(), [false, true, true, true, true, true]);
 
+        // `set_vad` on a target that is not a live track is ignored: the
+        // default detector (-45 dBov) still decides below.
         set_vad(
             target,
             VadOptions {
@@ -230,7 +232,6 @@ mod tests {
         );
         seen.borrow_mut().clear();
         feed(&[-30.0, -10.0, -30.0]);
-        // set_vad on a target that is not a live track is ignored.
         assert_eq!(*seen.borrow(), [true, true, true]);
         forget(target);
     }
