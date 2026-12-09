@@ -153,6 +153,41 @@ struct State {
     orders: HashMap<OrderKey, Rc<PaintOrder>>,
 }
 
+impl State {
+    /// The bytes the slot-indexed tables hold on the heap.
+    fn slot_table_bytes(&self) -> usize {
+        fn bytes<T>(v: &Vec<T>) -> usize {
+            v.capacity() * std::mem::size_of::<T>()
+        }
+        bytes(&self.extents)
+            + bytes(&self.hoists)
+            + bytes(&self.shows)
+            + bytes(&self.escaping_fixed)
+            + bytes(&self.escaping_fixed_paints)
+            + bytes(&self.escaping_absolute)
+    }
+
+    /// Empty the slot-indexed tables, keeping their capacity: a hit test
+    /// fills them again to about the same length.
+    fn clear_slot_tables(&mut self) {
+        self.for_each_table(|t| t.clear(), |t| t.clear());
+    }
+
+    /// Run `extents` on the extents table and `flags` on each flag table.
+    fn for_each_table(
+        &mut self,
+        extents: impl FnOnce(&mut Vec<Option<Extent>>),
+        mut flags: impl FnMut(&mut Vec<Option<bool>>),
+    ) {
+        extents(&mut self.extents);
+        flags(&mut self.hoists);
+        flags(&mut self.shows);
+        flags(&mut self.escaping_fixed);
+        flags(&mut self.escaping_fixed_paints);
+        flags(&mut self.escaping_absolute);
+    }
+}
+
 /// See the [module docs](self).
 #[derive(Default)]
 pub struct HitCache {
@@ -172,6 +207,28 @@ impl fmt::Debug for HitCache {
 }
 
 impl HitCache {
+    /// The bytes its tables indexed by node slot hold on the heap
+    /// (`NodeTree::node_storage_bytes`, #3231).
+    pub(crate) fn slot_table_bytes(&self) -> usize {
+        self.state.borrow().slot_table_bytes()
+    }
+
+    /// The node slab now ends at `slot_bound` (it dropped its vacant slots
+    /// at the end, #3231): cut the slot-indexed tables to it, and give back
+    /// their capacity once under a quarter of it is in use. Keyed to the slab
+    /// rather than to what one generation filled, so a hit test that reads
+    /// only a few low slots does not shrink and regrow the tables each
+    /// pointer move (that cost 4% on `shell::pointer_move_warm`).
+    pub(crate) fn fit_to(&self, slot_bound: usize) {
+        fn fit<T>(t: &mut Vec<T>, bound: usize) {
+            t.truncate(bound);
+            crate::node_slab::shrink(t);
+        }
+        self.state
+            .borrow_mut()
+            .for_each_table(|t| fit(t, slot_bound), |t| fit(t, slot_bound));
+    }
+
     /// Everything cached so far describes geometry that may no longer hold.
     #[inline]
     pub fn invalidate(&self) {
@@ -212,12 +269,7 @@ impl HitCache {
         // has nothing in it, so agreeing there is harmless.
         if s.filled_at != self.generation.get() {
             s.filled_at = self.generation.get();
-            s.extents.clear();
-            s.hoists.clear();
-            s.shows.clear();
-            s.escaping_fixed.clear();
-            s.escaping_fixed_paints.clear();
-            s.escaping_absolute.clear();
+            s.clear_slot_tables();
             s.orders.clear();
         }
         s

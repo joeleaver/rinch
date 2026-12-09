@@ -175,6 +175,15 @@ impl DeepOverflow {
         state.whole_dropped = false;
     }
 
+    /// The bytes the entries' and records' slot-indexed stores, and the
+    /// lost-parent list, hold on the heap (`NodeTree::node_storage_bytes`).
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let state = self.state.borrow();
+        state.entries.heap_bytes()
+            + state.recs.heap_bytes()
+            + state.lost.capacity() * std::mem::size_of::<RawNodeId>()
+    }
+
     /// Called by `NodeTree::remove_subtree` (and wherever else a node is
     /// freed) with the ids it frees: their records and walks go now, so
     /// nothing keeps a freed box's record, and a later node given its slot
