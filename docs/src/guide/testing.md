@@ -153,7 +153,9 @@ window.resize(400, 250);
 - **Each turn** gives every open child, when its layout is pending, the style,
   layout and bounds the shell resolves before a frame, short of painting, then
   its `AboutToWait` and the layout that left pending: `bounds()` and
-  `bounds_signal()` readers are current.
+  `bounds_signal()` readers are current. That order holds per window only: a
+  child takes its turn after the main window's `AboutToWait`, where winit gives
+  every window its frame before any `about_to_wait`.
 - **Its requests are its own.** What its code asks of its window, through its
   `WindowHandle` or with `rinch::windows` in its document, is in its
   `take_requests()`, in the order made, and no longer in the app's

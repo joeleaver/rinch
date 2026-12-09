@@ -169,8 +169,9 @@ impl Child {
     pub(super) fn turn(&mut self) {
         let (physical, scale, size) = (self.physical(), self.scale, self.size);
         let app = self.window.app_mut();
-        // The frame first, then `AboutToWait`, in winit's order (see
-        // `TestApp::turn`, #3256).
+        // The frame first, then `AboutToWait`, winit's order within one
+        // window (see `TestApp::turn`, #3256). Unlike winit, this runs after
+        // the main window's `AboutToWait`, not before it.
         if app.has_pending_layout() {
             app.resolve_and_repaint(size.0 as f32, size.1 as f32);
         }
