@@ -20,7 +20,7 @@ use rinch_dom::perf::Counter::*;
 const VP: (f32, f32) = (400.0, 300.0);
 const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 
-fn doc_with(css: &str) -> RinchDocument {
+pub(super) fn doc_with(css: &str) -> RinchDocument {
     use parley::fontique::{Blob, FontInfoOverride};
     let mut doc = RinchDocument::new();
     doc.font_cx.collection.register_fonts(
@@ -35,7 +35,7 @@ fn doc_with(css: &str) -> RinchDocument {
     doc
 }
 
-fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, class: &str) -> NodeId {
+pub(super) fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, class: &str) -> NodeId {
     let e = doc.create_element(tag);
     if !class.is_empty() {
         doc.set_attribute(e, "class", class);
@@ -159,8 +159,8 @@ pub(super) fn stretched(css: &str, text_s: &str, w: f32) -> (RinchDocument, Node
 }
 
 /// Each line of `root`'s paint layout: its text, why it ended, where it is
-/// placed and how far it reaches, and what paint draws of it (a cut line
-/// with its "…").
+/// placed and how far it reaches, how much of it hangs, and what paint draws
+/// of it (a cut line with its "…").
 pub(super) fn lines(doc: &RinchDocument, root: NodeId) -> Vec<String> {
     let tl = doc.tree.nodes[root.0]
         .text_layout
@@ -173,11 +173,16 @@ pub(super) fn lines(doc: &RinchDocument, root: NodeId) -> Vec<String> {
         .map(|(i, l)| {
             let m = l.metrics();
             format!(
-                "{:?} {:?} offset {:.4} advance {:.4} baseline {:.4} painted {:?}",
-                &tl.text_content[l.text_range()],
+                "{:?} {:?} offset {:.4} indent {:.4} advance {:.4} hanging {:.4} \
+                 baseline {:.4} painted {:?}",
+                // A line of inline boxes alone has no text: its range is
+                // not one into the text.
+                tl.text_content.get(l.text_range()),
                 l.break_reason(),
                 m.offset,
+                m.indent,
                 m.advance,
+                m.hanging_advance,
                 m.baseline,
                 painted.as_ref().map(|p| p[i].clone()),
             )
@@ -224,13 +229,14 @@ fn a_line_that_fits_both_widths_is_kept() {
     assert_eq!(move_and_compare("", t, base + 0.4, base + 0.1), 0);
 }
 
-/// Text that soft-wraps is built again on any move: where it wraps, and the
-/// line boxes it fills, follow the width.
+/// Text that soft-wraps is kept too when the move leaves every break where
+/// it was (#3249, `paint_layout_width_keep_3249_tests`): parley reports the
+/// widths its breaking holds at, and these two are inside them.
 #[test]
-fn a_soft_wrapped_paragraph_is_built_again() {
+fn a_soft_wrapped_paragraph_whose_breaks_hold_is_kept() {
     let t = "the quick brown fox jumps over the lazy dog again and again";
-    assert_eq!(move_and_compare("", t, 150.1, 150.4), 1);
-    assert_eq!(move_and_compare("", t, 150.4, 150.1), 1);
+    assert_eq!(move_and_compare("", t, 150.1, 150.4), 0);
+    assert_eq!(move_and_compare("", t, 150.4, 150.1), 0);
 }
 
 /// A line that fits the old width and not the new one wraps there, inside

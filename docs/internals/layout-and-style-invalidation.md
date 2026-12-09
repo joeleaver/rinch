@@ -675,7 +675,13 @@ input a shaped layout is built from:
   soft wrap, start-aligned left to right, whose widest line (as a measure
   counts it) fits the new width with 0.01px to spare, and paragraphs that
   may not wrap whose alignment width (`ifc::aligned_within`) comes out the
-  same; in both the glyph-overflow answer must not change. Floats, a
+  same; in both the glyph-overflow answer must not change. Since #3249
+  soft-wrapped paragraphs are kept too, start-aligned left to right and not
+  justified, when the new width lies inside the range over which parley's
+  breaker made each decision it made (`parley::Layout::break_fit_range`,
+  Parley Fork item 24), 0.01px inside each end; a paragraph whose lines
+  rinch breaks again after parley (`hang_pass`) or whose tab stops rebuild
+  it takes none. Floats, a
   percentage `text-indent`, `text-overflow: ellipsis` and `line-clamp`
   take no keep. A kept layout keeps the widths it was built at (so a
   restore after eviction builds the same lines); the one thing that differs

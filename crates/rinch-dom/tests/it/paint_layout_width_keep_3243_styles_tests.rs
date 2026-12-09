@@ -41,12 +41,12 @@ const CASES: &[Case] = &[
     Case {
         css: ".r { text-indent: -20px; padding-left: 20px }",
         text: SENTENCE,
-        built: [1, 1, 1, 0],
+        built: [1, 1, 0, 0],
     },
     Case {
         css: ".r { text-indent: 30px }",
         text: SENTENCE,
-        built: [1, 1, 1, 1],
+        built: [1, 1, 0, 0],
     },
     Case {
         css: ".r { white-space: pre-line; text-indent: 30px each-line }",
@@ -56,7 +56,7 @@ const CASES: &[Case] = &[
     Case {
         css: ".r { text-indent: 30px hanging }",
         text: SENTENCE,
-        built: [1, 1, 1, 0],
+        built: [1, 1, 0, 0],
     },
     Case {
         css: ".r { white-space: pre-wrap }",
@@ -66,17 +66,17 @@ const CASES: &[Case] = &[
     Case {
         css: ".r { white-space: break-spaces }",
         text: "Spaces    that    break     between words   ",
-        built: [1, 1, 1, 0],
+        built: [1, 1, 0, 0],
     },
     Case {
         css: ".r { letter-spacing: 1.5px }",
         text: SENTENCE,
-        built: [1, 1, 1, 1],
+        built: [1, 1, 0, 0],
     },
     Case {
         css: ".r { word-spacing: 6px }",
         text: SENTENCE,
-        built: [1, 1, 1, 1],
+        built: [1, 1, 0, 0],
     },
     Case {
         css: ".r { text-align: justify }",
@@ -111,7 +111,7 @@ const CASES: &[Case] = &[
     Case {
         css: "",
         text: "no\u{a0}break\u{a0}\u{a0}\u{a0}runs keep\u{a0}\u{a0}words together\u{a0}here",
-        built: [1, 1, 1, 0],
+        built: [1, 1, 0, 0],
     },
 ];
 

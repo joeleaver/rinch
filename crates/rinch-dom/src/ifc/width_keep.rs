@@ -1,5 +1,5 @@
 //! When a paint layout broken at one width is still the layout another width
-//! would break (`WidthKeep`, #3243).
+//! would break (`WidthKeep`, #3243, #3249).
 //!
 //! Since #3202 an IFC root's paint layout is broken at the box's unrounded
 //! content width, the width its measure broke it at, and aligned within the
@@ -15,7 +15,7 @@
 //! places. [`WidthKeep`], taken when the layout is built, holds what that
 //! question needs, so asking it costs a few compares and no glyph (an evicted
 //! layout is asked the same way). The widths may move by any amount; a
-//! paragraph qualifies in one of two shapes:
+//! paragraph qualifies in one of three shapes:
 //!
 //! - **Wrapping text that did not wrap**, start-aligned left to right: every
 //!   line ends at a forced break or the end of the text, and the widest, as
@@ -35,8 +35,20 @@
 //!   alignment width ([`super::line_break::aligned_within`]): a line aligned
 //!   away from the start is aligned within `a`, or within the paragraph's own
 //!   width when `w` is that width, and that answer must come out the same.
+//! - **Wrapped text**, start-aligned left to right and not justified, broken
+//!   by parley's breaker alone (#3249): parley records every decision its
+//!   breaking read the width for — where each atom, inline box, soft hyphen
+//!   and split ligature fit or overflowed, and how far white space hangs —
+//!   as the widths `lo <= m < hi` at which each comes out the same
+//!   ([`parley::Layout::break_fit_range`]). A `w2` inside that range, with
+//!   [`MARGIN`] to spare at both ends, commits the same lines, each placed at
+//!   its start as above. A paragraph whose lines rinch breaks again after
+//!   parley (`hang_pass`: next to an edge box, at a seam, beside or holding
+//!   a float), whose tab stops are found by building it again, or whose
+//!   `text-align` is `justify` (a soft-wrapped line is stretched to `w`)
+//!   takes none.
 //!
-//! Both also need the glyph-overflow answer (`InlineLayout::glyph_overflow`,
+//! All three also need the glyph-overflow answer (`InlineLayout::glyph_overflow`,
 //! against the room `min(w, a)`) to be the same. A layout beside floats, with
 //! a percentage `text-indent` (resolved against `a`), cut by `text-overflow:
 //! ellipsis` (cut at `w`) or clamped by `line-clamp` takes none: those all
@@ -59,8 +71,6 @@ const MARGIN: f32 = 0.01;
 /// the layout another width would build ([module docs](self)).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WidthKeep {
-    /// The paragraph's own width: its widest line as a measure counts it.
-    own: f32,
     shape: KeepShape,
     /// Where the lines' glyphs reach, unfiltered
     /// ([`InlineLayout::glyph_reach_of`]), and the lines' height: the inputs
@@ -71,12 +81,17 @@ pub(crate) struct WidthKeep {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum KeepShape {
-    /// Wrapping text with no soft wrap, start-aligned left to right.
-    Unwrapped,
+    /// Wrapping text with no soft wrap, start-aligned left to right. `own`,
+    /// here and below, is the paragraph's own width: its widest line as a
+    /// measure counts it.
+    Unwrapped { own: f32 },
     /// Text that may not wrap. `aligned_away`: its lines are aligned within
     /// an alignment width ([`super::line_break::aligned_within`]) whenever
     /// one is positive; otherwise they are not aligned within anything.
-    NoWrap { aligned_away: bool },
+    NoWrap { own: f32, aligned_away: bool },
+    /// Wrapped text, start-aligned left to right, whose breaking commits the
+    /// same lines at every width `lo <= m < hi`.
+    Wrapped { lo: f32, hi: f32 },
 }
 
 /// How a paint layout was built, for [`WidthKeep::of`].
@@ -92,6 +107,9 @@ pub(crate) struct KeepInputs<'a> {
     pub excluded: bool,
     pub max_width: f32,
     pub align_width: f32,
+    /// The widths its breaking holds at ([`super::Broken::fit`]), when
+    /// nothing but parley's breaker placed its lines; `None` otherwise.
+    pub fit: Option<(f32, f32)>,
 }
 
 impl WidthKeep {
@@ -106,34 +124,41 @@ impl WidthKeep {
         if inputs.excluded || !inputs.max_width.is_finite() || !inputs.align_width.is_finite() {
             return None;
         }
-        let shape = if inputs.wraps {
+        let own = || {
+            crate::node::measured_width_of(
+                layout,
+                text,
+                inputs.preserves_spaces,
+                f32::INFINITY,
+                inputs.break_spaces,
+            )
+        };
+        let shape = if !inputs.wraps {
+            KeepShape::NoWrap {
+                own: own(),
+                aligned_away: inputs.aligned_away,
+            }
+        } else if inputs.aligned_away {
+            return None;
+        } else {
             let soft = layout.lines().any(|l| {
                 matches!(
                     l.break_reason(),
                     BreakReason::Regular | BreakReason::Emergency
                 )
             });
-            if soft || inputs.aligned_away {
-                return None;
-            }
-            KeepShape::Unwrapped
-        } else {
-            KeepShape::NoWrap {
-                aligned_away: inputs.aligned_away,
+            let unwrapped = (!soft)
+                .then(own)
+                .filter(|own| *own <= inputs.max_width - MARGIN);
+            match (unwrapped, inputs.fit) {
+                (Some(own), _) => KeepShape::Unwrapped { own },
+                (None, Some((lo, hi))) if lo <= inputs.max_width && inputs.max_width < hi => {
+                    KeepShape::Wrapped { lo, hi }
+                }
+                _ => return None,
             }
         };
-        let own = crate::node::measured_width_of(
-            layout,
-            text,
-            inputs.preserves_spaces,
-            f32::INFINITY,
-            inputs.break_spaces,
-        );
-        if shape == KeepShape::Unwrapped && own > inputs.max_width - MARGIN {
-            return None;
-        }
         Some(Self {
-            own,
             shape,
             reach: InlineLayout::glyph_reach_of(layout),
             height: layout.height(),
@@ -146,8 +171,9 @@ impl WidthKeep {
             return false;
         }
         let placed_same = match self.shape {
-            KeepShape::Unwrapped => self.own <= w2 - MARGIN,
-            KeepShape::NoWrap { aligned_away } => {
+            KeepShape::Unwrapped { own } => own <= w2 - MARGIN,
+            KeepShape::Wrapped { lo, hi } => lo + MARGIN <= w2 && w2 <= hi - MARGIN,
+            KeepShape::NoWrap { own, aligned_away } => {
                 // `build_inline_layout` hands an alignment width on only for
                 // lines aligned away, and `break_lines_hanging_spaces` uses
                 // it only when it is positive.
@@ -155,9 +181,9 @@ impl WidthKeep {
                 match (aligned(a), aligned(a2)) {
                     (false, false) => true,
                     (true, true) => {
-                        let old = aligned_within(self.own, AlignWidth { width: a, up_to: w });
+                        let old = aligned_within(own, AlignWidth { width: a, up_to: w });
                         let new = aligned_within(
-                            self.own,
+                            own,
                             AlignWidth {
                                 width: a2,
                                 up_to: w2,

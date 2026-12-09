@@ -402,6 +402,7 @@ impl RinchDocument {
             text_indent_of(nodes, root_id, max_width, align_width, atomic);
         let mut hang = HangStats::default();
         let mut float_drop: f32;
+        let mut fit: Option<(f32, f32)>;
         let mut builds = 0u32;
         // The controls rinch wrote for `unicode-bidi` (#2588). parley reopens
         // those still open at a forced break after it, as Blink reopens an
@@ -452,6 +453,7 @@ impl RinchDocument {
             );
             hang.add(broken.hang);
             float_drop = broken.float_drop;
+            fit = broken.fit;
             let Some(stops) = &stops else {
                 break (text_layout, text_content);
             };
@@ -485,6 +487,12 @@ impl RinchDocument {
                         || root_computed.text_indent.has_percentage(),
                     max_width,
                     align_width: a.width,
+                    // A tab stop's spacing is found by building again from
+                    // the lines (#3249), and a justified line is stretched
+                    // to the width.
+                    fit: fit.filter(|_| {
+                        stops.is_none() && alignment != parley::layout::Alignment::Justify
+                    }),
                 },
             )
         });
