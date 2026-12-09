@@ -81,8 +81,10 @@ impl NodeTree {
 
     /// If `id` is a `<textarea>` or one of its text children, queue the
     /// textarea for the extent refresh and scroll clamp the next resolve owes
-    /// it ([`Invalidation::textarea_extent_dirty`](crate::Invalidation::textarea_extent_dirty)).
-    fn note_textarea_extent_dirty(&mut self, id: RawNodeId) {
+    /// it ([`Invalidation::textarea_extent_dirty`](crate::Invalidation::textarea_extent_dirty)),
+    /// and, for a `field-sizing: content` one, the re-measure of its box
+    /// (#3203).
+    pub(crate) fn note_textarea_extent_dirty(&mut self, id: RawNodeId) {
         if self.counts.textarea_elements == 0 {
             return;
         }

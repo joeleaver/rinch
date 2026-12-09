@@ -167,13 +167,19 @@ fn an_open_childs_part_of_a_turn_is_counted() {
     assert_eq!(app.child_turns, before + 1);
 }
 
-/// The harness's own work for a pump after a signal write.
+/// The harness's own work for a pump after a signal write: the wake asks for
+/// the frame, whose layout comes before `AboutToWait`, as winit delivers the
+/// redraw before `about_to_wait` (#3256). It was `0` while `AboutToWait` ran
+/// first and resolved the write itself; the document's own counters (`WRITE`)
+/// are the same either way.
 const WRITE_WORK: HarnessWork = HarnessWork {
     about_to_waits: 1,
-    layouts: 0,
+    layouts: 1,
 };
-/// The harness's own work for a click.
+/// The harness's own work for a click: its layout is the frame's, before
+/// `AboutToWait`, as for `WRITE_WORK` (#3256; it was `0`, the document's own
+/// counters unchanged).
 const CLICK_WORK: HarnessWork = HarnessWork {
     about_to_waits: 3,
-    layouts: 0,
+    layouts: 1,
 };

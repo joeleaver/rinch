@@ -270,13 +270,22 @@ impl TestApp {
         redraw
     }
 
-    /// One turn of the desktop loop after an event: the wake's queues
-    /// (`proxy_wake_up`), `AboutToWait`, and the frame if anything asked for
-    /// one — `redraw_asked` is whether the event itself did (the shell's
-    /// `process_actions` requests that redraw before the loop turns). What the
+    /// One turn of the desktop loop after an event, in winit's order (its
+    /// X11, Wayland and Android `single_iteration`): the wake's queues
+    /// (`proxy_wake_up`), the frame if anything asked for one, then
+    /// `AboutToWait`, and a frame for what that asked. `redraw_asked` is
+    /// whether the event itself asked (the shell's `process_actions` requests
+    /// that redraw, and winit delivers it before `about_to_wait`). What the
     /// drain left to draw asks for the frame too, as `proxy_wake_up` decides
     /// it (`RinchApp::wake_wants_frame`: a signal that changed nothing on
     /// screen asks for none, #2608). Answers whether this turn painted.
+    ///
+    /// The frame comes **before** `AboutToWait`, as on the desktop. With it
+    /// after, `AboutToWait`'s transition tick met the event's dirty nodes
+    /// before any frame had cleared them and re-synced their form-control
+    /// measure, which the desktop never does: a `field-sizing: content`
+    /// textarea grew as it was typed into here and stayed one row tall in a
+    /// real window (#3256).
     pub(super) fn turn(&mut self, redraw_asked: bool) -> bool {
         // The timers due now (their native thread queues them as main-thread
         // callbacks), the main-thread callbacks, then the work other threads
@@ -284,14 +293,17 @@ impl TestApp {
         self.fire_due_timers();
         rinch_core::drain_main_callbacks();
         let ran = self.app.run_deferred_work();
+        let mut painted = false;
+        if (redraw_asked || self.app.wake_wants_frame(ran > 0)) && self.visible {
+            self.paint();
+            painted = true;
+        }
         let asked = self.dispatch(PlatformEvent::AboutToWait);
         let resized = self.follow_content_size();
-        let painted = if (redraw_asked || asked || resized || self.app.wake_wants_frame(ran > 0))
-            && self.visible
-        {
+        if (asked || resized) && self.visible {
             self.paint();
-            true
-        } else {
+            painted = true;
+        } else if !painted {
             // An idle window gives its buffers back (#2843), as
             // `proxy_wake_up` serves the trim when no frame is coming.
             if let Some(presentation) = &mut self.presentation {
@@ -300,8 +312,7 @@ impl TestApp {
                     crate::window_perf::trimmed(&self.app);
                 }
             }
-            false
-        };
+        }
         // Each open child's part of the turn, short of painting (#2793).
         for child in &mut self.children {
             child.turn();

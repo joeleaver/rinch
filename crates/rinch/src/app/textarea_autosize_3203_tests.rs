@@ -160,3 +160,124 @@ fn a_narrower_window_wraps_more_and_grows() {
     );
     assert!(scroll <= client + 1.0, "client {client}, scroll {scroll}");
 }
+
+/// Click into the control, as a person does before typing.
+fn click_into(app: &mut RinchApp, width: u32) {
+    let id = field(app).0;
+    let (x, y) = {
+        let d = app.doc.as_ref().expect("a mounted document").borrow();
+        let (ax, ay, w, h) = painted_element_box(&d.tree, id);
+        (ax + w / 2.0, ay + h / 2.0)
+    };
+    for ev in [
+        PlatformEvent::MouseDown {
+            x,
+            y,
+            button: MouseButton::Left,
+        },
+        PlatformEvent::MouseUp {
+            x,
+            y,
+            button: MouseButton::Left,
+        },
+    ] {
+        app.handle_event(ev, (width, 600), 1.0);
+    }
+    app.resolve_and_repaint(width as f32, 600.0);
+}
+
+/// Type `text` one key at a time through the shell's key path, a frame
+/// after each key, as the desktop event loop does.
+fn type_keys(app: &mut RinchApp, width: u32, text: &str) {
+    let mut buf = [0u8; 4];
+    for ch in text.chars() {
+        app.handle_event(
+            PlatformEvent::KeyDown {
+                key: if ch == ' ' {
+                    KeyCode::Space
+                } else {
+                    KeyCode::Other
+                },
+                logical_key: None,
+                text: Some(ch.encode_utf8(&mut buf).to_owned()),
+                modifiers: Modifiers::default(),
+                repeat: KeyRepeat::Unknown,
+            },
+            (width, 600),
+            1.0,
+        );
+        app.resolve_and_repaint(width as f32, 600.0);
+    }
+}
+
+/// The control the issue measured (#3256): controlled by `value_fn` and
+/// `oninput`, as Postrinch's composer is.
+fn controlled(value: Signal<String>) -> Textarea {
+    Textarea {
+        oninput: Some(rinch_core::events::InputCallback::new(move |v: String| {
+            value.set(v)
+        })),
+        ..autosized(move || value.get())
+    }
+}
+
+/// Typing into a focused content-sized textarea grows it with each wrapped
+/// line, with focus staying put (#3256). The keystroke's `value` write goes
+/// around `set_attribute`, and the controlled field's `value_fn` echo is the
+/// same value, so nothing queued the re-measure: the box stayed one row tall
+/// and grew only when a focus change restyled it.
+#[test]
+fn typing_grows_a_controlled_field_while_it_keeps_focus() {
+    let value = Signal::new(String::new());
+    let mut app = mount(400.0, move |scope| controlled(value).render(scope, &[]));
+    let (one_h, ..) = metrics(&app);
+    click_into(&mut app, 400);
+
+    type_keys(&mut app, 400, &draft());
+    assert_eq!(value.get(), draft(), "every key reached the field");
+    let (grown, client, scroll) = metrics(&app);
+    assert!(grown > one_h, "typing grew it: {grown} vs one row {one_h}");
+    assert!(
+        scroll <= client + 1.0,
+        "every typed line is inside the box: client {client}, scroll {scroll}"
+    );
+
+    // And Backspace shrinks it back, still focused.
+    let backspaces = draft().chars().count() - 1;
+    for _ in 0..backspaces {
+        app.handle_event(
+            PlatformEvent::KeyDown {
+                key: KeyCode::Backspace,
+                logical_key: None,
+                text: None,
+                modifiers: Modifiers::default(),
+                repeat: KeyRepeat::Unknown,
+            },
+            (400, 600),
+            1.0,
+        );
+    }
+    app.resolve_and_repaint(400.0, 600.0);
+    assert_eq!(value.get().chars().count(), 1);
+    assert_eq!(metrics(&app).0, one_h, "deleting shrank it to one row");
+}
+
+/// An uncontrolled field (no `value_fn`) grows as it is typed into too.
+#[test]
+fn typing_grows_an_uncontrolled_field() {
+    let mut app = mount(400.0, |scope| {
+        Textarea {
+            autosize: true,
+            min_rows: Some(1),
+            max_rows: Some(10),
+            ..Default::default()
+        }
+        .render(scope, &[])
+    });
+    let (one_h, ..) = metrics(&app);
+    click_into(&mut app, 400);
+    type_keys(&mut app, 400, &draft());
+    let (grown, client, scroll) = metrics(&app);
+    assert!(grown > one_h, "typing grew it: {grown} vs one row {one_h}");
+    assert!(scroll <= client + 1.0, "client {client}, scroll {scroll}");
+}

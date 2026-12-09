@@ -512,6 +512,14 @@ went stale on class toggles, insertions and removals. Now:
   are cached on the node (`FormCaches::content_sized_heights`), so the
   repeated measures of one layout shape once per width
   (`shape_content_sized_field`: 2 for a value write at a fixed width).
+  The desktop shell writes a focused field's `value` itself as the user types
+  (`write_attribute`, not `set_attribute`), so it calls
+  `RinchDocument::note_field_value_changed`, which queues the textarea there
+  as `push_dirty` would (#3256). Before, nothing queued it: a keystroke left
+  the box one row tall until a focus change restyled it, and `TestApp` hid
+  that because its turn ran `AboutToWait` before the frame, where the
+  transition tick re-synced the measure of every `LAYOUT`-dirty node. Its turn
+  now paints first, as winit does.
 - **Per-element cost**: a bloom filter of the ancestors (pushed and popped by
   the walk) rejects descendant combinators early.
 - **`query_selector` uses the cascade's matcher, without its flags** (#1796,

@@ -169,6 +169,11 @@ impl Child {
     pub(super) fn turn(&mut self) {
         let (physical, scale, size) = (self.physical(), self.scale, self.size);
         let app = self.window.app_mut();
+        // The frame first, then `AboutToWait`, in winit's order (see
+        // `TestApp::turn`, #3256).
+        if app.has_pending_layout() {
+            app.resolve_and_repaint(size.0 as f32, size.1 as f32);
+        }
         let _ = app.handle_event(PlatformEvent::AboutToWait, physical, scale);
         if app.has_pending_layout() {
             app.resolve_and_repaint(size.0 as f32, size.1 as f32);
