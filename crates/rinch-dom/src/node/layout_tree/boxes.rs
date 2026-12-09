@@ -192,8 +192,8 @@ impl LayoutBoxes {
             .chain(self.leaves.values())
     }
 
-    /// Whether any measure leaf exists: most documents have none, so the
-    /// per-node removal path asks this before hashing a root.
+    /// Whether any measure leaf exists: most documents have none, so
+    /// `LayoutTree::measure_leaf_of` asks this before hashing a root.
     #[inline]
     pub(crate) fn has_leaves(&self) -> bool {
         !self.leaves.is_empty()

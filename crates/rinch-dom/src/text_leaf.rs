@@ -2,8 +2,8 @@
 //!
 //! A text node inside an inline formatting context is shaped by its IFC root
 //! (Parley) and never laid out by Taffy: the root is measured as a whole. So
-//! such a node has **no Taffy node at all** (`LayoutTree::taffy_of_node` is `None`), the
-//! way a comment has none. Until this module it kept a detached leaf anyway —
+//! such a node has **no Taffy node at all** (`LayoutTree::taffy_of_node` is
+//! `None`), the way a comment has none. Until this module it kept a detached leaf anyway —
 //! a slot in Taffy's slotmap, a `NodeContext` and a second copy of its text
 //! in the `TextMeasure` — which was half of every text-heavy document's Taffy
 //! nodes (`docs/internals/memory.md`).

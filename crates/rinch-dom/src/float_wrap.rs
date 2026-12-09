@@ -179,6 +179,12 @@ impl LeafBox {
 /// its root's own, which its line breaker places at the lines they stand in;
 /// an IFC root that is its own leaf has no float children, so the floats
 /// before it are its siblings, placed where they stand.
+///
+/// It reads only the box's id and context, never the tree: Taffy calls it
+/// while the layout tree is borrowed for the compute. A leaf whose root was
+/// freed would still answer `true`, but there is none: freeing a root frees
+/// its leaf (`NodeTree::remove_subtree`), and the tree check's
+/// `L freed` names one that survived.
 pub(crate) fn is_measure_leaf(
     leaf: taffy::NodeId,
     context: Option<&crate::node::NodeContext>,
