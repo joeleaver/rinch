@@ -386,12 +386,13 @@ fn a_failed_regrow_is_not_asked_for_again_at_every_paint() {
     assert!(settle(&mut doc, |d| d.tree.image_cache.get(src).is_some()));
     paint_and_fit(&mut doc, Counter::ImageReductions);
 
+    let taken = doc.tree.image_cache.answers_taken();
     doc.set_attribute(img, "style", "width: 400px; height: 400px");
     assert_eq!(paint_and_fit(&mut doc, Counter::ImageRegrows), 1);
-    assert!(settle(&mut doc, |_| asked.load(Ordering::SeqCst) == 2));
-    // Let the failed answer be taken in.
-    std::thread::sleep(Duration::from_millis(50));
-    doc.resolve_layout(VW, VH);
+    // The failed answer taken in: no load of it is out any more.
+    assert!(settle(&mut doc, |d| d.tree.image_cache.answers_taken()
+        == taken + 1));
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
     assert_eq!(held(&doc, src).width, 100, "the level held stays on screen");
 
     for _ in 0..3 {
@@ -399,11 +400,41 @@ fn a_failed_regrow_is_not_asked_for_again_at_every_paint() {
         assert!(!doc.tree.image_cache.has_noted_draws());
         assert_eq!(paint_and_fit(&mut doc, Counter::ImageRegrows), 0);
     }
-    std::thread::sleep(Duration::from_millis(50));
-    doc.resolve_layout(VW, VH);
     assert_eq!(
         asked.load(Ordering::SeqCst),
         2,
         "the loader is not asked again"
     );
+}
+
+#[test]
+fn a_floor_level_the_budget_refuses_is_made_on_a_later_frame() {
+    // As `a_regrow_answered_larger_than_its_floor_is_reduced_to_the_floor`,
+    // with a minify budget too small for both the draw's copy and the
+    // floor's in one frame: the fit waits, its users repaint, and the next
+    // frame makes it.
+    let src = data_url(400, 400);
+    let (mut doc, img) = doc_with_img(&src, "width: 100px; height: 100px");
+    paint_and_fit(&mut doc, Counter::ImageReductions);
+    doc.set_attribute(img, "style", "width: 200px; height: 200px");
+    assert_eq!(paint_and_fit(&mut doc, Counter::ImageRegrows), 1);
+
+    // Each copy filters the 400x400 file: one fits a frame, two do not.
+    let _budget = rinch_dom::image_minify::test_work_budget(200_000);
+    doc.set_attribute(img, "style", "width: 100px; height: 100px");
+    doc.resolve_layout(VW, VH);
+    // What the host takes each frame: only the fit marks it again.
+    doc.take_dirty_nodes();
+    assert_eq!(paint_and_fit(&mut doc, Counter::ImageReductions), 0);
+    assert_eq!(held(&doc, &src).level(), 0, "refused: not made yet");
+    assert!(
+        doc.tree.invalidation.dirty_nodes.contains(&img.0),
+        "its users repaint, so an idle host paints again"
+    );
+
+    assert_eq!(paint_and_fit(&mut doc, Counter::ImageReductions), 1);
+    let image = held(&doc, &src);
+    assert_eq!((image.width, image.level()), (200, 1));
+    paint(&mut doc);
+    assert!(!doc.tree.image_cache.has_noted_draws());
 }
