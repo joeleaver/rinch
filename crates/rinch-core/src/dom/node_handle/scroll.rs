@@ -56,7 +56,9 @@ impl NodeHandle {
     /// Every descendant that overflows the box counts, as in the browser
     /// (#2223; in a scroll container's range since #2054). Until #3212 the
     /// desktop backend measured it from the content box, and a box holding
-    /// less than its size answered what it held.
+    /// less than its size answered what it held. The end padding counts only
+    /// in a box that scrolls, and a node with no CSS box answers 0; see
+    /// [`DomScroll::scroll_height`].
     pub fn scroll_height(&self) -> f64 {
         self.accessed_doc()
             .map(|doc| doc.borrow().scroll_height(self.node_id))

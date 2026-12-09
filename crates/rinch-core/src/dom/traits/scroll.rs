@@ -57,7 +57,14 @@ pub trait DomScroll {
     /// `element.scrollHeight`: the height of the element's scrollable
     /// overflow, measured from the top of its padding box, and never less
     /// than [`Self::client_height`]. `scroll_height - client_height` is the
-    /// vertical scroll range on every backend.
+    /// vertical scroll range on every backend. The end padding is part of a
+    /// scroll container's overflow (`overflow` `hidden`, `scroll` or `auto`)
+    /// only; a box that does not scroll counts its start padding alone, as
+    /// css-overflow-3 and the browsers do.
+    ///
+    /// All six `client_*` / `scroll_*` getters answer 0 for a node with no
+    /// CSS box (`display: none` or under it, `display: contents`, a
+    /// non-atomic inline box, a detached node), as CSSOM View says.
     fn scroll_height(&self, _node: NodeId) -> f64 {
         0.0
     }

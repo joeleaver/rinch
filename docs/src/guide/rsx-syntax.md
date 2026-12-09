@@ -557,7 +557,9 @@ wrote with one you read back for equality.
 scrollbar that takes room (`clientHeight`; desktop's bars are overlays and take
 none), `client_top()` / `client_left()` the top and left border widths, and
 `scroll_height()` / `scroll_width()` the scrollable overflow measured from the
-padding box's edge, never less than the client size (`scrollHeight`). So
+padding box's edge (the end padding counts only in a box that scrolls),
+never less than the client size (`scrollHeight`). All six answer 0 for a node
+with no CSS box: `display: none`, `display: contents`, an inline span. So
 `scroll_height() - client_height()` is how far a box scrolls, and a row is in
 view while it lies between `scroll_top()` and `scroll_top() + client_height()`
 from the padding edge. Until #3212 the desktop answered the content box, which

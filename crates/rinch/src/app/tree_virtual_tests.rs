@@ -518,7 +518,10 @@ fn reveal_gap(style: &'static str, border: f32) -> f32 {
 #[test]
 fn a_padded_tree_reveals_a_row_at_the_edge_of_its_view() {
     let gap = reveal_gap("padding-top: 30px", 0.0);
-    assert!(gap.abs() <= 1.0, "the row's bottom is {gap}px off the view's");
+    assert!(
+        gap.abs() <= 1.0,
+        "the row's bottom is {gap}px off the view's"
+    );
 }
 
 /// Padding on both ends and a border, each a different width: the row
@@ -526,5 +529,8 @@ fn a_padded_tree_reveals_a_row_at_the_edge_of_its_view() {
 #[test]
 fn a_padded_and_bordered_tree_reveals_a_row_at_the_edge_of_its_view() {
     let gap = reveal_gap("padding: 30px 0 6px; border: 10px solid black", 10.0);
-    assert!(gap.abs() <= 1.0, "the row's bottom is {gap}px off the view's");
+    assert!(
+        gap.abs() <= 1.0,
+        "the row's bottom is {gap}px off the view's"
+    );
 }

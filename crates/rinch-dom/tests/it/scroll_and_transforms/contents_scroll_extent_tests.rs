@@ -673,7 +673,10 @@ fn nowrap_text_after_a_block_scrolls_horizontally_by_its_line() {
 /// Unfixed, the relative container reported 50px (the block's bottom).
 #[test]
 fn a_hoisted_absolute_beside_a_block_counts_only_where_the_container_holds_it() {
-    for (position, expected) in [("relative", (Some(210.0), 310.0)), ("static", (None, 100.0))] {
+    for (position, expected) in [
+        ("relative", (Some(210.0), 310.0)),
+        ("static", (None, 100.0)),
+    ] {
         let mut doc = RinchDocument::new();
         // The Chrome numbers were measured under this rule (file docs).
         doc.load_css("* { box-sizing: border-box; }");

@@ -4653,14 +4653,13 @@ impl RinchApp {
             let scroller = page_scroller(&d.tree, container);
             let view = (0.0, vp_h);
             let (port, band) = scroller.map_or((f64::from(vp_h), view), |s| {
-                let cs = &d.tree.nodes[s].computed_style;
                 // `clientHeight`: the padding box (#3212).
                 let port = d.client_height(NodeId(s));
                 if s == d.tree.body_id {
                     return (port, view);
                 }
                 let (_, top, _, _) = painted_element_box(&d.tree, s);
-                let top = top + cs.border_top_width.to_px();
+                let top = top + d.client_top(NodeId(s)) as f32;
                 (port, (top.max(0.0), (top + port as f32).min(vp_h)))
             });
             (scroller, (port.min(f64::from(vp_h)) * 0.875).max(1.0), band)

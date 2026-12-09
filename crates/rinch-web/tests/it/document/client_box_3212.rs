@@ -24,6 +24,11 @@ const CSS: &str = ":where([data-client-box-3212-host]) div { margin: 0; padding:
             border-width: 2px 3px 5px 4px } \
     .cb-auto { overflow: auto } \
     .cb-visible { overflow: visible } \
+    .cb-hidden { overflow: hidden } \
+    .cb-rtl { direction: rtl } \
+    .cb-none { display: none } \
+    .cb-contents { display: contents } \
+    .cb-inline { display: inline } \
     .cb-big { width: 600px; height: 500px } \
     .cb-small { width: 10px; height: 10px } \
     .cb-ref { width: 100px; height: 100px; overflow: scroll }";
@@ -83,7 +88,11 @@ impl Fixture {
 /// The thickness of a classic scrollbar: the width an `overflow: scroll`
 /// box's bar takes from its client box (0 where the engine overlays its bars).
 fn scrollbar_thickness() -> f64 {
-    let r: web_sys::HtmlElement = document().create_element("div").unwrap().dyn_into().unwrap();
+    let r: web_sys::HtmlElement = document()
+        .create_element("div")
+        .unwrap()
+        .dyn_into()
+        .unwrap();
     r.set_class_name("cb-ref");
     document().body().unwrap().append_child(&r).unwrap();
     let thickness = (r.offset_width() - r.client_width()) as f64;
@@ -128,14 +137,60 @@ fn a_scroller_holding_less_answers_its_client_size() {
     f.teardown();
 }
 
-/// A box that does not scroll answers its padding box too.
+/// A box that does not scroll answers its padding box too, and its overflow
+/// gains only the start padding: 17 + 600 by 7 + 500. The end padding is a
+/// scroll container's alone (css-overflow-3).
 #[page_test]
 fn a_box_that_does_not_scroll_answers_the_padding_box() {
-    let f = Fixture::mount("cb-visible", "cb-small");
+    let f = Fixture::mount("cb-visible", "cb-big");
     let s = &f.scroller;
     assert_eq!(s.client_width(), 293.0);
     assert_eq!(s.client_height(), 193.0);
     assert_eq!(s.client_top(), 2.0);
     assert_eq!(s.client_left(), 4.0);
+    assert_eq!(s.scroll_width(), 617.0);
+    assert_eq!(s.scroll_height(), 507.0);
     f.teardown();
+}
+
+/// `overflow: hidden` is a scroll container: the end padding counts. It
+/// draws no bar, so the client box is the whole padding box.
+#[page_test]
+fn a_hidden_box_keeps_the_end_padding() {
+    let f = Fixture::mount("cb-hidden", "cb-big");
+    let s = &f.scroller;
+    assert_eq!(s.client_width(), 293.0);
+    assert_eq!(s.scroll_width(), 628.0);
+    assert_eq!(s.scroll_height(), 520.0);
+    f.teardown();
+}
+
+/// In `direction: rtl` the inline-start padding is the right one: 11 + 600.
+#[page_test]
+fn a_right_to_left_box_that_does_not_scroll_gains_its_right_padding() {
+    let f = Fixture::mount("cb-visible cb-rtl", "cb-big");
+    let s = &f.scroller;
+    assert_eq!(s.scroll_width(), 611.0);
+    assert_eq!(s.scroll_height(), 507.0);
+    f.teardown();
+}
+
+/// A node with no CSS box answers 0 from every getter: its padding and
+/// border do not leak through.
+#[page_test]
+fn a_node_with_no_box_answers_zero() {
+    for class in ["cb-auto cb-none", "cb-auto cb-contents", "cb-inline"] {
+        let f = Fixture::mount(class, "cb-big");
+        let s = &f.scroller;
+        let all = [
+            s.client_width(),
+            s.client_height(),
+            s.client_top(),
+            s.client_left(),
+            s.scroll_width(),
+            s.scroll_height(),
+        ];
+        assert_eq!(all, [0.0; 6], "{class}");
+        f.teardown();
+    }
 }
