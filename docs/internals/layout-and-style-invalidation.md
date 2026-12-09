@@ -648,40 +648,20 @@ input a shaped layout is built from:
   widest line (a right-aligned `a` in a 50px `nowrap` box sat at 0, Chrome
   41.02), so its paint layout is broken line by line with the content width
   set as each line's alignment width (`ifc::break_unwrapped`, through
-  `set_prior_line_width`; the rounded content box — except that a root
-  whose paragraph is as wide as its unrounded content width, a shrink-to-fit
-  box sized from that paragraph, is aligned within the paragraph's own
+  `set_prior_line_width`; the content box itself, not the pixel of auto-width
+  slack `ifc_paint_max_width` breaks with — except that an auto-width root
+  whose paragraph is within a pixel of its content width, a shrink-to-fit
+  box rounded from that paragraph, is aligned within the paragraph's own
   width, `ifc::AlignWidth`), and an overflowing line keeps parley's start
   alignment, as CSS does. Since a line's `inline_max_coord` is then the
   box's width, an overflowing line's content passes it: what reads a line's
   horizontal extent for ink takes its placed content too
   (`paint::text::ink_reach::line_reach`), and the paint layout is rebuilt when the
   alignment width changes as well as the break width
-  (`InlineLayout::align_width`). It is not broken *at* that width:
+  (`InlineLayout::align_width`; an auto-width root and a declared one a pixel
+  wider break at the same width). It is not broken *at* that width:
   parley marks a break opportunity after every inline box whatever the wrap
-  mode, so a `nowrap` paragraph with a chip would wrap after it. **The paint layout is broken at the
-  root's unrounded content width** (#3202, `ifc_paint_max_width`), the width
-  its measure broke the lines at; Taffy rounds the box afterwards. It used to
-  be the rounded width plus a pixel of slack for every `auto`/keyword width
-  (#626, #691), meant for a shrink-to-fit box floored from its text, which
-  let a stretched block's paint fit a word its measure had wrapped: the line
-  ran up to a pixel past the box, and an `overflow-x: auto` ancestor showed a
-  scrollbar (`rinch/src/app/html_view_overflow_3202_tests.rs`). **A paint
-  layout is kept across a width change that moves none of its lines**
-  (#3243, `ifc::WidthKeep`): the unrounded width moves by a fraction of a
-  pixel far more often than the box (an edit in one cell of an auto-layout
-  table moves every column), and rebuilding on every such move cost
-  `dom::table_cell_edit` 29%. Kept are wrapping paragraphs that took no
-  soft wrap, start-aligned left to right, whose widest line (as a measure
-  counts it) fits the new width with 0.01px to spare, and paragraphs that
-  may not wrap whose alignment width (`ifc::aligned_within`) comes out the
-  same; in both the glyph-overflow answer must not change. Floats, a
-  percentage `text-indent`, `text-overflow: ellipsis` and `line-clamp`
-  take no keep. A kept layout keeps the widths it was built at (so a
-  restore after eviction builds the same lines); the one thing that differs
-  from a fresh build is each wrapping line's line-box end
-  (`inline_max_coord`), past its text, which is read only as a bound for
-  culling, ink and the hit-test prune. **Soft wraps
+  mode, so a `nowrap` paragraph with a chip would wrap after it. **Soft wraps
   next to atomic inlines follow `white-space`** (#1238): parley allows
   a break after every inline box, and before one whenever the character
   before it wraps. Chrome 155 asks the `white-space` of the element the box

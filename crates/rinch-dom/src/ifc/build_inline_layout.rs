@@ -471,23 +471,6 @@ impl RinchDocument {
         resolve_out_of_flow_marks(&text_layout, &text_content, scale, &mut out_of_flow);
 
         let max_width = max_width.unwrap_or(f32::INFINITY);
-        let width_keep = align_width.and_then(|a| {
-            WidthKeep::of(
-                &text_layout,
-                &text_content,
-                KeepInputs {
-                    wraps: effective_max_width.is_some(),
-                    aligned_away,
-                    preserves_spaces,
-                    break_spaces: &unhung.breaking,
-                    excluded: floats.is_some_and(|f| !f.is_empty())
-                        || placer.is_some()
-                        || root_computed.text_indent.has_percentage(),
-                    max_width,
-                    align_width: a.width,
-                },
-            )
-        });
         let align_width = align_width.map_or(f32::INFINITY, |a| a.width);
         let glyph_overflow = InlineLayout::glyph_overflow_of(&text_layout, max_width, align_width);
         let lines_x_reach = InlineLayout::lines_x_reach_of(&text_layout);
@@ -522,7 +505,6 @@ impl RinchDocument {
                     .is_some_and(|(_, more)| more),
                 float_bands: floats.filter(|f| !f.is_empty()).cloned(),
                 glyph_overflow,
-                width_keep,
                 lines_x_reach,
                 bidi_control_ranges,
             },
