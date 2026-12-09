@@ -28,10 +28,13 @@ pub(super) fn break_lines_up_to(
 }
 
 /// How close a box's unrounded width must be to its paragraph's own width
-/// for [`break_unwrapped_aligned`] to take the box as sized from it: the two
-/// are the same `f32` carried through the measure and Taffy, so only float
-/// noise separates them.
-const SIZED_FROM_TEXT_EPS: f32 = 0.01;
+/// for [`break_unwrapped_aligned`] to take the box as sized from it. Most
+/// such boxes carry the same `f32` through the measure and Taffy, so only
+/// float noise separates them; an atomic inline resolved through its
+/// max-content probe (`fit-content`, or an `auto` one pinned by percentage
+/// content) is sized `max + 0.01` (`inline_block_measure`), so the margin
+/// covers that pad and its noise.
+const SIZED_FROM_TEXT_EPS: f32 = 0.02;
 
 /// [`break_lines_hanging_spaces`] for a paragraph none of whose text may
 /// wrap, aligned within `align` (#1237): broken unconstrained, each line

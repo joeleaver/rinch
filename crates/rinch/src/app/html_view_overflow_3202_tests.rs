@@ -12,7 +12,7 @@
 //! paragraph so that no line passes the box at any of these widths.
 //!
 //! The widths are every whole pixel from 300 to 699, so no single lucky width
-//! decides it; at 21 of them the slack fitted a word the measure had wrapped.
+//! decides it; at 31 of them the slack fitted a word the measure had wrapped.
 
 // `rsx!` writes absolute `rinch::` paths, and this *is* the rinch crate.
 use super::*;

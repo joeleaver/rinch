@@ -226,9 +226,14 @@ fn the_reviews_shapes_match_chrome_156() {
         // only while every auto-width line was broken and aligned a pixel
         // wider than its box, which shifted the whole line a pixel right
         // of Chrome's (#3202); the line now ends where Chrome's does.
-        let slack = if name == "rtl_inside" { 2 } else { 1 };
+        // x only, as the first table's `marker_tolerance` gives inside markers.
+        let slack = if name == "rtl_inside" {
+            [2, 1, 2, 1]
+        } else {
+            [1; 4]
+        };
         match (m, chrome_marker) {
-            (Some(m), Some(c)) if (0..4).all(|i| (m[i] - c[i]).abs() <= slack) => {}
+            (Some(m), Some(c)) if (0..4).all(|i| (m[i] - c[i]).abs() <= slack[i]) => {}
             (None, None) => {}
             (m, c) => why.push(format!("marker ink {m:?}, Chrome {c:?}")),
         }
