@@ -55,8 +55,8 @@ pub struct InlineLayout {
     pub max_width: f32,
     /// The content width a paragraph that does not wrap was aligned within
     /// (#1237), `f32::INFINITY` when none was given: with `max_width`, what
-    /// decides whether the paint layout must be built again. The two differ
-    /// by an auto-width root's pixel of breaking slack.
+    /// decides whether the paint layout must be built again. `max_width` is
+    /// the box's unrounded content width and this its rounded one (#3202).
     pub align_width: f32,
     /// Whether spaces at the end of a line can be content, not collapsed
     /// away: the IFC holds text under `pre`, `pre-wrap` or `break-spaces` (any element's,
@@ -112,6 +112,10 @@ pub struct InlineLayout {
     /// #1632). Read by the damage ink and the clip proof
     /// (`paint::text::inline_ink_past_lines`).
     pub(crate) glyph_overflow: Option<[f32; 4]>,
+    /// Whether these lines are also the ones another width would build, and
+    /// what that question needs (`crate::ifc::WidthKeep`, #3243); `None` for
+    /// a layout built again whenever a width moves, and for a measure's.
+    pub(crate) width_keep: Option<crate::ifc::WidthKeep>,
     /// Where the lines reach horizontally, `[x0, x1]` in CSS px from the
     /// content origin, `None` for a layout with no lines
     /// ([`Self::lines_x_reach_of`]). Read through [`Self::lines_x_reach`].
@@ -243,14 +247,18 @@ impl InlineLayout {
         } else {
             layout.width()
         };
-        let height = layout.height();
+        Self::glyph_overflow_within(Self::glyph_reach_of(layout), room, layout.height())
+    }
+
+    /// Where `layout`'s glyphs reach, `[x0, y0, x1, y1]`, whatever the room:
+    /// what [`Self::glyph_overflow_of`] compares with it. `None` for a
+    /// layout with no lines.
+    pub(crate) fn glyph_reach_of(layout: &parley::layout::Layout<Brush>) -> Option<[f32; 4]> {
         let mut reach: Option<[f32; 4]> = None;
         for line in layout.lines() {
             let m = line.metrics();
             let start = m.inline_min_coord + m.offset;
-            // The content only: a line box holds no ink of its own, and an
-            // auto-width root's lines are given a pixel of breaking slack
-            // past its box (`max_width`), which is not drawn into.
+            // The content only: a line box holds no ink of its own.
             let r = [
                 start,
                 m.content_block_min_coord,
@@ -266,6 +274,16 @@ impl InlineLayout {
                 ]
             }));
         }
+        reach
+    }
+
+    /// `reach` ([`Self::glyph_reach_of`]) when it is past `[0, room] x [0,
+    /// height]`, else `None`.
+    pub(crate) fn glyph_overflow_within(
+        reach: Option<[f32; 4]>,
+        room: f32,
+        height: f32,
+    ) -> Option<[f32; 4]> {
         reach.filter(|r| r[0] < 0.0 || r[1] < 0.0 || r[2] > room || r[3] > height)
     }
 

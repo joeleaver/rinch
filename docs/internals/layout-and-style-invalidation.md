@@ -653,7 +653,22 @@ input a shaped layout is built from:
   (#626, #691), meant for a shrink-to-fit box floored from its text, which
   let a stretched block's paint fit a word its measure had wrapped: the line
   ran up to a pixel past the box, and an `overflow-x: auto` ancestor showed a
-  scrollbar (`rinch/src/app/html_view_overflow_3202_tests.rs`). **Soft wraps
+  scrollbar (`rinch/src/app/html_view_overflow_3202_tests.rs`). **A paint
+  layout is kept across a width change that moves none of its lines**
+  (#3243, `ifc::WidthKeep`): the unrounded width moves by a fraction of a
+  pixel far more often than the box (an edit in one cell of an auto-layout
+  table moves every column), and rebuilding on every such move cost
+  `dom::table_cell_edit` 29%. Kept are wrapping paragraphs that took no
+  soft wrap, start-aligned left to right, whose widest line (as a measure
+  counts it) fits the new width with 0.01px to spare, and paragraphs that
+  may not wrap whose alignment width (`ifc::aligned_within`) comes out the
+  same; in both the glyph-overflow answer must not change. Floats, a
+  percentage `text-indent`, `text-overflow: ellipsis` and `line-clamp`
+  take no keep. A kept layout keeps the widths it was built at (so a
+  restore after eviction builds the same lines); the one thing that differs
+  from a fresh build is each wrapping line's line-box end
+  (`inline_max_coord`), past its text, which is read only as a bound for
+  culling, ink and the hit-test prune. **Soft wraps
   next to atomic inlines follow `white-space`** (#1238): parley allows
   a break after every inline box, and before one whenever the character
   before it wraps. Chrome 155 asks the `white-space` of the element the box

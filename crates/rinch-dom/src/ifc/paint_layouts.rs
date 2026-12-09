@@ -139,8 +139,9 @@ impl RinchDocument {
             // Skip Parley rebuild if text hasn't changed and the layout already
             // exists with the same max_width and alignment width (#1237: the
             // unrounded width it is broken at and the rounded one a line is
-            // aligned within move apart, #3202). The existing text_layout is
-            // still valid.
+            // aligned within move apart, #3202), or with widths it would break
+            // and place the same lines at (`WidthKeep`, #3243). The existing
+            // text_layout is still valid.
             if !self.tree.ifc.dirty_ifc_text_roots.contains(&root_id) {
                 if let Some(existing) = &node.text_layout {
                     // `==` first: a root laid out unconstrained stores
@@ -151,8 +152,16 @@ impl RinchDocument {
                     // root's paint layout always has a width, a zero one
                     // included, so it stores none; the guard stays for free.
                     let same = |old: f32, new: f32| old == new || (old - new).abs() < 0.01;
-                    if same(existing.max_width, max_width)
-                        && same(existing.align_width, self.ifc_content_width(root_id))
+                    let align_width = self.ifc_content_width(root_id);
+                    let built = (existing.max_width, existing.align_width);
+                    // Or built at other widths that break and place these
+                    // same lines (#3243): a fractional move of the
+                    // unrounded width moves no line of most paragraphs.
+                    let widths_hold = (same(built.0, max_width) && same(built.1, align_width))
+                        || existing
+                            .width_keep
+                            .is_some_and(|k| k.holds(built, (max_width, align_width)));
+                    if widths_hold
                         && existing.float_bands.as_ref()
                             == self.tree.blocks.ifc_float_bands.get(&root_id)
                     {
@@ -290,12 +299,18 @@ impl RinchDocument {
             // the container, which does not clip — so no "…", as in
             // Chrome (#904's second review). It is the only ellipsis
             // site since #982 (`ellipsis_route_tests.rs`).
-            let text_overflow = matches!(cs.text_overflow, TextOverflowValue::Ellipsis)
+            let may_cut = matches!(cs.text_overflow, TextOverflowValue::Ellipsis)
                 && !cs.display.is_flex_or_grid_container()
                 // A `-webkit-box` that does not clamp lays its text out as
                 // Chrome's anonymous flex item, which does not clip (#1703).
                 && !(cs.webkit_box && cs.line_clamp.is_none())
-                && matches!(cs.overflow_x, OverflowValue::Hidden | OverflowValue::Clip)
+                && matches!(cs.overflow_x, OverflowValue::Hidden | OverflowValue::Clip);
+            // A cut is made at `max_width`, and a clamp's "…" placed within
+            // it: such lines are built again whenever it moves (#3243).
+            if may_cut || inline_layout.line_clamp.is_some() {
+                inline_layout.width_keep = None;
+            }
+            let text_overflow = may_cut
                 && container_width.is_finite()
                 && container_width > 0.0
                 // Cheap: the widest line, which parley already knows.

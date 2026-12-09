@@ -106,6 +106,8 @@ mod move_reorder_bench;
 #[cfg(feature = "software-renderer")]
 mod paint_decorations_2396_tests;
 #[cfg(feature = "software-renderer")]
+mod paint_layout_width_keep_3243_tests;
+#[cfg(feature = "software-renderer")]
 mod perf_counter_baselines;
 #[cfg(feature = "software-renderer")]
 mod perf_regression_scenarios;
