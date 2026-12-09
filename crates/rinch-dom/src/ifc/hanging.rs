@@ -257,7 +257,9 @@ pub(crate) struct Broken {
     /// same lines, each in the same place ([`parley::Layout::break_fit_range`],
     /// #3249): `Some` only for a paragraph broken at a finite width by
     /// parley's breaker alone, beside no float, holding none, and needing no
-    /// [`hang_pass`], whose decisions parley does not record.
+    /// [`hang_pass`] (no edge box or seam at a line's end, no inline box
+    /// placed by parley's emergency branch), whose decisions parley does not
+    /// record.
     pub(crate) fit: Option<(f32, f32)>,
 }
 

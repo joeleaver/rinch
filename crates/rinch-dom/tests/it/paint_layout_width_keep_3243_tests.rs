@@ -159,8 +159,9 @@ pub(super) fn stretched(css: &str, text_s: &str, w: f32) -> (RinchDocument, Node
 }
 
 /// Each line of `root`'s paint layout: its text, why it ended, where it is
-/// placed and how far it reaches, how much of it hangs, and what paint draws
-/// of it (a cut line with its "…").
+/// placed and how far it reaches, how much of it hangs, where each of its
+/// glyph runs and inline boxes ends (a justified line's stretch shows only
+/// there), and what paint draws of it (a cut line with its "…").
 pub(super) fn lines(doc: &RinchDocument, root: NodeId) -> Vec<String> {
     let tl = doc.tree.nodes[root.0]
         .text_layout
@@ -172,9 +173,19 @@ pub(super) fn lines(doc: &RinchDocument, root: NodeId) -> Vec<String> {
         .enumerate()
         .map(|(i, l)| {
             let m = l.metrics();
+            let ends: Vec<String> = l
+                .items()
+                .map(|item| match item {
+                    parley::PositionedLayoutItem::GlyphRun(g) => {
+                        let last = g.positioned_glyphs().last().map(|p| p.x);
+                        format!("{:.4}", last.unwrap_or(g.offset()))
+                    }
+                    parley::PositionedLayoutItem::InlineBox(b) => format!("box {:.4}", b.x),
+                })
+                .collect();
             format!(
                 "{:?} {:?} offset {:.4} indent {:.4} advance {:.4} hanging {:.4} \
-                 baseline {:.4} painted {:?}",
+                 baseline {:.4} ends {ends:?} painted {:?}",
                 // A line of inline boxes alone has no text: its range is
                 // not one into the text.
                 tl.text_content.get(l.text_range()),

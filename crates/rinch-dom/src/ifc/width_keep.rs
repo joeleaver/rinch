@@ -43,8 +43,9 @@
 //!   ([`parley::Layout::break_fit_range`]). A `w2` inside that range, with
 //!   [`MARGIN`] to spare at both ends, commits the same lines, each placed at
 //!   its start as above. A paragraph whose lines rinch breaks again after
-//!   parley (`hang_pass`: next to an edge box, at a seam, beside or holding
-//!   a float), whose tab stops are found by building it again, or whose
+//!   parley (`hang_pass`: next to an edge box, at a seam, after an inline
+//!   box its emergency branch placed, beside or holding a float), whose tab
+//!   stops are found by building it again, or whose
 //!   `text-align` is `justify` (a soft-wrapped line is stretched to `w`)
 //!   takes none.
 //!

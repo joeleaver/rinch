@@ -101,6 +101,10 @@ const CASES: &[Case] = &[
          and\u{a0}there as the lines wrap",
     ),
     text(".r { text-align: justify }", PARAGRAPH),
+    text(
+        ".r { white-space: pre-wrap; tab-size: 5 }",
+        "tabs\tbetween\twords move\tto their\tstops as the\tlines wrap\tagain",
+    ),
     text(".r { text-align: right }", PARAGRAPH),
     html(
         ".ib { display: inline-block; width: 37.3px; height: 10px }",

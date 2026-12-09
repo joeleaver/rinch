@@ -1124,7 +1124,8 @@ frozen copy of the old rounding arithmetic).
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`d75aee4bed10ec88f98c69bb3a1c60cb79613bc9`, the head of fork PR joeleaver/parley-fork#20, item 24).
+(`0ee57a320af18ba018616871a8653186688c98dd`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#20, item 24).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
