@@ -377,12 +377,13 @@ media::on_devices_changed(|| {
   Changing it during a call drops no track: on desktop the new output opens
   before the old one closes, and the tracks' buffers carry on into it. On the
   web each remote `<audio>` gets `setSinkId`.
-- An id that is not an output now fails with `MediaError::DeviceNotFound`, and
-  the choice stays as it was. A browser without `setSinkId` (Firefox before
+- The change happens when the returned future is awaited. An id that is not
+  an output now fails with `MediaError::DeviceNotFound`, and the choice stays
+  as it was. A browser without `setSinkId` (Firefox before
   116, older Safari) fails with `MediaError::NotSupported`.
 - If the chosen output goes away, playback falls back to the default,
-  `media::audio_output()` becomes `None`, and `on_audio_output_lost` gets the
-  lost id. That happens whether the device was playing or only chosen.
+  `media::audio_output()` becomes `None`, and then `on_audio_output_lost` gets
+  the lost id. Choosing another output from the handler moves playback there. That happens whether the device was playing or only chosen.
 - `on_devices_changed` covers microphones, cameras and outputs. The web uses
   the browser's `devicechange`. Desktop has no notification that works on every
   system, so rinch lists the devices every 2 seconds, on a thread of its own,

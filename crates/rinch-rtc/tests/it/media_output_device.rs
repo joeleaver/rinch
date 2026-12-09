@@ -116,12 +116,19 @@ fn output_moves_mid_call_without_dropping_tracks() {
 }
 
 #[test]
-fn losing_the_playing_output_falls_back_to_the_default() {
+fn losing_the_playing_output_falls_back_before_telling_the_app() {
     let _main = init();
     let fake = devices();
+    fake.add_audio_output("spk-c");
     let lost: Rc<RefCell<Vec<String>>> = Rc::default();
     let l = lost.clone();
-    on_audio_output_lost(move |id| l.borrow_mut().push(id));
+    on_audio_output_lost(move |id| {
+        // Already on the default when told; choosing again here moves the
+        // open stream (the app's natural answer to the event).
+        assert_eq!(testing::playing_on(), Some(None));
+        l.borrow_mut().push(id);
+        now(set_audio_output(Some("spk-c"))).unwrap();
+    });
     now(set_audio_output(Some("spk-b"))).unwrap();
     let (pair, _audio, run) = call();
     pair.until("the tone on spk-b", || recent_rms(&fake, "spk-b") > 0.1);
@@ -129,10 +136,10 @@ fn losing_the_playing_output_falls_back_to_the_default() {
     fake.remove("spk-b");
     pair.until("the lost event", || !lost.borrow().is_empty());
     assert_eq!(*lost.borrow(), ["spk-b"]);
-    assert_eq!(audio_output(), None);
-    assert_eq!(testing::playing_on(), Some(None));
-    pair.until("the tone on the default", || {
-        recent_rms(&fake, "spk-a") > 0.1
+    assert_eq!(audio_output().as_deref(), Some("spk-c"));
+    assert_eq!(testing::playing_on(), Some(Some("spk-c".into())));
+    pair.until("the tone on the handler's choice", || {
+        recent_rms(&fake, "spk-c") > 0.1
     });
     assert_eq!(pair.remotes.borrow().len(), 1);
     run.store(false, std::sync::atomic::Ordering::Relaxed);

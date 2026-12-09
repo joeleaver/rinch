@@ -34,19 +34,22 @@ pub fn audio_outputs() -> impl Future<Output = Vec<DeviceInfo>> {
 /// stay, and playback carries on from the new device (desktop opens the new
 /// stream before closing the old; the web sets `setSinkId` on each remote
 /// `<audio>`). An id that is not an output now fails with
-/// [`MediaError::DeviceNotFound`] and changes nothing.
+/// [`MediaError::DeviceNotFound`] and changes nothing. Nothing changes
+/// until the future is awaited (on every platform).
 ///
 /// If the chosen device goes away later, playback falls back to the default
 /// and [`on_audio_output_lost`] fires.
 pub fn set_audio_output(device: Option<&str>) -> impl Future<Output = Result<(), MediaError>> {
-    let f = backend::set_audio_output(device.map(str::to_owned));
-    let watched = device.is_some();
+    let device = device.map(str::to_owned);
     async move {
-        f.await?;
+        let watched = device.is_some();
+        backend::set_audio_output(device).await?;
         if watched {
             // Noticing the device go away needs the watcher on (a device
             // that is chosen but not open yet reports nothing itself).
             backend::watch_devices(true);
+        } else {
+            stop_watching_if_idle();
         }
         Ok(())
     }
@@ -108,8 +111,15 @@ fn run_all<T: Clone + 'static>(
 
 /// The backend saw the device lists change (main thread).
 pub(crate) fn devices_changed() {
-    let left = run_all(&CHANGED, ());
-    if left == 0 && backend::audio_output().is_none() {
+    run_all(&CHANGED, ());
+    stop_watching_if_idle();
+}
+
+/// Stop the watcher when nothing needs it: no listener and no chosen
+/// output. (A listener whose owner unmounted is found at the next change.)
+fn stop_watching_if_idle() {
+    let listeners = CHANGED.with(|l| !l.borrow().is_empty());
+    if !listeners && backend::audio_output().is_none() {
         backend::watch_devices(false);
     }
 }
@@ -119,4 +129,5 @@ pub(crate) fn devices_changed() {
 pub(crate) fn output_lost(id: String) {
     tracing::info!("audio output {id:?} went away; remote audio plays on the default");
     run_all(&OUTPUT_LOST, id);
+    stop_watching_if_idle();
 }

@@ -120,10 +120,12 @@ fn start() {
     let generation = GEN.fetch_add(1, Ordering::AcqRel) + 1;
     let chosen = OUT.with(|o| o.borrow().chosen.clone());
     let mut result = open_on(chosen.as_deref(), generation).map(|o| (chosen.clone(), o));
+    // Told only once the fallback plays (end of this function): a handler
+    // that chooses another output then moves a stream that is open.
+    let mut lost = None;
     if let (Err(OpenError::NotFound(_)), Some(id)) = (&result, &chosen) {
-        let id = id.clone();
+        lost = Some(id.clone());
         OUT.with(|o| o.borrow_mut().chosen = None);
-        crate::media::output_lost(id);
         result = open_on(None, generation).map(|o| (None, o));
     }
     match result {
@@ -157,6 +159,9 @@ fn start() {
                 ))),
             );
         }
+    }
+    if let Some(id) = lost {
+        crate::media::output_lost(id);
     }
 }
 
@@ -245,27 +250,35 @@ fn stream_lost(generation: u64) {
 fn lose(device: Option<String>) {
     let old = OUT.with(|o| o.borrow_mut().current.take());
     drop(old);
-    if let Some(id) = device {
-        let was_chosen = OUT.with(|o| {
+    let lost = device.filter(|id| {
+        OUT.with(|o| {
             let mut o = o.borrow_mut();
-            if o.chosen.as_ref() == Some(&id) {
+            let chosen = o.chosen.as_ref() == Some(id);
+            if chosen {
                 o.chosen = None;
-                true
-            } else {
-                false
             }
-        });
-        if was_chosen {
-            crate::media::output_lost(id);
-        }
-    }
+            chosen
+        })
+    });
+    // The default plays before the app hears of it.
     start();
+    if let Some(id) = lost {
+        crate::media::output_lost(id);
+    }
 }
 
 /// The watcher saw the output list change (main thread): a chosen device
 /// that is gone is lost, and an output that failed may open now.
 pub(super) fn outputs_changed(outputs: &[crate::media::DeviceInfo]) {
-    let listed = |id: &String| outputs.iter().any(|d| &d.id == id);
+    // The snapshot is the watcher thread's, and may be older than a choice
+    // made since: a device it lacks is looked for again before it is lost.
+    let listed = |id: &String| {
+        outputs.iter().any(|d| &d.id == id)
+            || host()
+                .devices(DeviceClass::AudioOutput)
+                .iter()
+                .any(|d| &d.id == id)
+    };
     let (chosen, playing_on) = OUT.with(|o| {
         let o = o.borrow();
         (
@@ -290,14 +303,14 @@ pub(super) fn outputs_changed(outputs: &[crate::media::DeviceInfo]) {
     });
 }
 
-/// Test hook: the device the stream is open on (`Some(None)`: the
-/// default), or `None` with no stream.
 /// Test hook: whatever stream still pulls stops (a test thread's output
 /// dies with the thread, possibly after the next test began).
 pub(super) fn retire_streams() {
     GEN.fetch_add(1, Ordering::AcqRel);
 }
 
+/// Test hook: the device the stream is open on (`Some(None)`: the
+/// default), or `None` with no stream.
 pub(super) fn playing_on() -> Option<Option<String>> {
     OUT.with(|o| o.borrow().current.as_ref().map(|c| c.device.clone()))
 }

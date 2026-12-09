@@ -100,7 +100,20 @@ fn sink_error(e: JsValue) -> MediaError {
     }
 }
 
+/// Whether this browser's media elements have `setSinkId`.
+fn sink_supported() -> bool {
+    js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("HTMLMediaElement"))
+        .and_then(|c| Reflect::get(&c, &JsValue::from_str("prototype")))
+        .and_then(|p| Reflect::has(&p, &JsValue::from_str("setSinkId")))
+        .unwrap_or(false)
+}
+
 pub(crate) async fn set_audio_output(device: Option<String>) -> Result<(), MediaError> {
+    if device.is_some() && !sink_supported() {
+        return Err(MediaError::NotSupported(
+            "this browser cannot choose the audio output (no setSinkId)".into(),
+        ));
+    }
     if let Some(id) = &device
         && !audio_output_devices().await.iter().any(|d| &d.id == id)
     {
