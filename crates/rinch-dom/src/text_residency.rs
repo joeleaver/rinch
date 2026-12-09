@@ -338,6 +338,7 @@ pub(crate) fn ensure_drawn(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn
 /// raster it was drawn into is drawn again, with the root where `drawn` says
 /// (as [`ensure_drawn`] was told when the raster was painted). Stamps the
 /// read and shapes nothing: the raster holds the pixels.
+#[cfg(feature = "filter-raster")]
 pub(crate) fn note_drawn_again(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn>) {
     if let Some(inline) = tree.nodes.get(root).and_then(|n| n.text_layout.as_deref()) {
         tree.text_residency.note_read(inline.layout.seen(), drawn);

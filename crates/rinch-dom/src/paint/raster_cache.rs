@@ -30,7 +30,9 @@
 
 use std::cell::Cell;
 
-use crate::node::{Node, NodeTree, RawNodeId};
+#[cfg(feature = "filter-raster")]
+use crate::node::Node;
+use crate::node::{NodeTree, RawNodeId};
 
 use super::drawn_text::DrawnText;
 use super::painter::RasterImage;
@@ -41,6 +43,7 @@ pub const BUDGET_BYTES: usize = 48 << 20;
 
 /// Keep the whole visible raster when it is at most this many times the
 /// part a partial repaint shows; past it, rasterise only that part.
+#[cfg(feature = "filter-raster")]
 pub(super) const KEEP_RATIO: f64 = 4.0;
 
 /// Which raster of a box.
@@ -72,6 +75,13 @@ pub(crate) struct CacheKey {
 /// A raster to keep: its image, where its top-left texel goes, and the IFC
 /// roots drawn into it with where on the frame each was drawn (empty for a
 /// backdrop, whose text the frame paints itself, beneath it).
+#[cfg_attr(
+    not(feature = "filter-raster"),
+    expect(
+        dead_code,
+        reason = "only the offscreen raster (`filter-raster`) keeps or reads one"
+    )
+)]
 #[derive(Debug)]
 pub(crate) struct Kept {
     pub(super) image: RasterImage,
@@ -81,6 +91,13 @@ pub(crate) struct Kept {
 }
 
 /// One kept raster.
+#[cfg_attr(
+    not(feature = "filter-raster"),
+    expect(
+        dead_code,
+        reason = "only the offscreen raster (`filter-raster`) keeps or reads one"
+    )
+)]
 #[derive(Debug)]
 pub(crate) struct CacheEntry {
     key: CacheKey,
@@ -119,6 +136,7 @@ impl RasterCache {
 /// The kept raster of `kind` for `node` when it was drawn under `key`: its
 /// image and where its top-left texel goes. The paint is about to draw it,
 /// so the text drawn into it is read again ([`super::drawn_text::drawn_again`]).
+#[cfg(feature = "filter-raster")]
 pub(super) fn lookup(
     tree: &NodeTree,
     node: &Node,
@@ -137,6 +155,7 @@ pub(super) fn lookup(
 
 /// Keep `kept` as `node_id`'s raster of `kind`, then drop the least recently
 /// drawn rasters until all of them fit [`BUDGET_BYTES`].
+#[cfg(feature = "filter-raster")]
 pub(super) fn store(
     tree: &NodeTree,
     node_id: RawNodeId,
@@ -174,6 +193,7 @@ pub(super) fn store(
 }
 
 /// Drop the least recently drawn rasters, `keep` aside, until all fit.
+#[cfg(feature = "filter-raster")]
 fn evict(tree: &NodeTree, keep: (RawNodeId, Kind)) {
     let mut all: Vec<(u64, RawNodeId, Kind)> = Vec::new();
     for &id in tree.damage.raster_cached.borrow().iter() {
