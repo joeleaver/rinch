@@ -1,9 +1,9 @@
 //! Audio levels and voice activity (#3205): `on_level` on local and remote
 //! audio tracks.
 //!
-//! - The backend measures: desktop in [`LevelTap::feed`] on the audio
-//!   threads (a local track's samples as they are queued, a remote track's
-//!   after decode), the web with an `AnalyserNode`. Either hands one dBov
+//! - The backend measures: the desktop in `native_media/level_tap.rs` (a
+//!   local track's samples as its pump sends them, a remote track's after
+//!   decode), the web with an `AnalyserNode` (`wasm_media/level.rs`). Either hands one dBov
 //!   value per 50 ms window to [`deliver`] on the main thread.
 //! - The voice-activity decision is made here, from those values, so it is
 //!   the same on every backend: over the threshold is speech, and speech
@@ -70,73 +70,6 @@ pub(crate) fn dbov(mean_square: f64) -> f32 {
     ((10.0 * mean_square.log10()) as f32).clamp(SILENCE_DBOV, 0.0)
 }
 
-/// A meter on an audio thread: sums squares over 50 ms windows and sends
-/// each window's level to the main thread. Off (one atomic load per call)
-/// until the main thread turns it on for a target.
-#[derive(Default)]
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) struct LevelTap {
-    on: AtomicBool,
-    state: Mutex<TapState>,
-}
-
-#[derive(Default)]
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-struct TapState {
-    target: Option<Target>,
-    sum: f64,
-    frames: usize,
-}
-
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-impl LevelTap {
-    /// Measure for `target`, or stop with `None` (a partial window is
-    /// dropped).
-    pub(crate) fn set(&self, target: Option<Target>) {
-        if let Ok(mut s) = self.state.lock() {
-            *s = TapState {
-                target,
-                ..TapState::default()
-            };
-        }
-        self.on.store(target.is_some(), Ordering::Release);
-    }
-
-    /// Whether it is measuring (test hook).
-    pub(crate) fn is_on(&self) -> bool {
-        self.on.load(Ordering::Acquire)
-    }
-
-    /// Interleaved samples at `rate`, `channels`: any audio thread.
-    pub(crate) fn feed(&self, samples: &[f32], channels: u16, rate: u32) {
-        if !self.on.load(Ordering::Acquire) {
-            return;
-        }
-        let ch = usize::from(channels.max(1));
-        let window = (rate as usize * LEVEL_INTERVAL_MS as usize / 1000).max(1);
-        let mut done = Vec::new();
-        let target = {
-            let Ok(mut s) = self.state.lock() else { return };
-            let Some(target) = s.target else { return };
-            for frame in samples.chunks(ch) {
-                // The mean over the channels: a mono signal copied to two
-                // channels reads the same as mono.
-                let sq: f32 = frame.iter().map(|x| x * x).sum();
-                s.sum += f64::from(sq) / frame.len() as f64;
-                s.frames += 1;
-                if s.frames == window {
-                    done.push(dbov(s.sum / window as f64));
-                    (s.sum, s.frames) = (0.0, 0);
-                }
-            }
-            target
-        };
-        for level in done {
-            rinch_core::dispatch_main_callback(Box::new(move || deliver(target, level)));
-        }
-    }
-}
-
 /// A track's listeners and detector state (main thread).
 struct Listening {
     slots: Vec<Slot<AudioLevel>>,
@@ -159,8 +92,24 @@ thread_local! {
     static LEVELS: RefCell<HashMap<Target, Listening>> = RefCell::new(HashMap::new());
 }
 
+/// Whether `target` is a track that has not ended: a listener or detector
+/// set on an ended one would never be fed, nor forgotten.
+fn alive(target: Target) -> bool {
+    match target {
+        Target::Local(key) => local::local_live(key),
+        Target::Remote { peer, key } => peer::remote_live(peer, key),
+    }
+}
+
 /// Add a listener for `target`'s level, starting the meter for its first.
+/// On a track that has ended it is dropped at once.
 pub(crate) fn listen(target: Target, cb: Box<dyn FnMut(AudioLevel)>) {
+    if alive(target) {
+        add(target, cb);
+    }
+}
+
+fn add(target: Target, cb: Box<dyn FnMut(AudioLevel)>) {
     let first = LEVELS.with(|l| {
         let mut l = l.borrow_mut();
         let e = l
@@ -176,6 +125,9 @@ pub(crate) fn listen(target: Target, cb: Box<dyn FnMut(AudioLevel)>) {
 
 /// Set `target`'s detector (kept for its later listeners too).
 pub(crate) fn set_vad(target: Target, vad: VadOptions) {
+    if !alive(target) {
+        return;
+    }
     LEVELS.with(|l| {
         l.borrow_mut()
             .entry(target)
@@ -245,5 +197,41 @@ mod tests {
         assert!((dbov(0.5) - -3.0103).abs() < 1e-3, "a full-scale sine");
         assert_eq!(dbov(0.0), SILENCE_DBOV);
         assert_eq!(dbov(1e-30), SILENCE_DBOV);
+    }
+
+    /// The detector, window by window: speech starts with the first loud
+    /// window and holds for the hang (300 ms: six quiet windows) after the
+    /// last one.
+    #[test]
+    fn speech_holds_for_the_hang_after_the_last_loud_window() {
+        let target = Target::Local(u64::MAX - 7);
+        let seen: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let s = seen.clone();
+        add(target, Box::new(move |l| s.borrow_mut().push(l.speaking)));
+        let feed = |levels: &[f32]| levels.iter().for_each(|&l| deliver(target, l));
+        feed(&[
+            -60.0, -30.0, -60.0, -60.0, -60.0, -60.0, -60.0, -60.0, -60.0,
+        ]);
+        assert_eq!(
+            *seen.borrow(),
+            [false, true, true, true, true, true, true, true, false]
+        );
+        // At the threshold is not over it; a loud window mid-hang restarts it.
+        seen.borrow_mut().clear();
+        feed(&[-45.0, -44.0, -60.0, -60.0, -44.0, -60.0]);
+        assert_eq!(*seen.borrow(), [false, true, true, true, true, true]);
+
+        set_vad(
+            target,
+            VadOptions {
+                threshold_dbov: -20.0,
+                hang_ms: 0,
+            },
+        );
+        seen.borrow_mut().clear();
+        feed(&[-30.0, -10.0, -30.0]);
+        // set_vad on a target that is not a live track is ignored.
+        assert_eq!(*seen.borrow(), [true, true, true]);
+        forget(target);
     }
 }

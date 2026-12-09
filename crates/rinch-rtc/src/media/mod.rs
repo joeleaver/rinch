@@ -29,8 +29,8 @@ mod remote;
 mod sender;
 mod view;
 pub use devices::*;
+pub(crate) use level::Target;
 pub use level::{AudioLevel, LEVEL_INTERVAL_MS, SILENCE_DBOV, VadOptions};
-pub(crate) use level::{LevelTap, Target};
 pub use local::*;
 pub(crate) use peer::*;
 pub use remote::*;
@@ -245,8 +245,6 @@ pub(crate) struct AudioQueue {
     /// Samples the backend took off the queue (test hook).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) taken: AtomicU64,
-    /// The track's level meter (desktop; the web meters the track).
-    pub(crate) level: LevelTap,
 }
 
 /// Feeds a [`LocalTrack::audio_source`]. `Send + Sync`.
@@ -264,7 +262,6 @@ impl AudioSourceWriter {
                 channels: options.channels.max(1),
                 ended: Arc::new(AtomicBool::new(false)),
                 taken: AtomicU64::new(0),
-                level: LevelTap::default(),
             }),
         }
     }
@@ -272,8 +269,6 @@ impl AudioSourceWriter {
     /// Queue interleaved `f32` samples in [-1, 1], at the source's rate and
     /// channel count.
     pub fn push(&self, interleaved: &[f32]) {
-        let q = &self.queue;
-        q.level.feed(interleaved, q.channels, q.sample_rate);
         let cap = self.queue.sample_rate as usize * self.queue.channels as usize;
         if let Ok(mut q) = self.queue.samples.lock() {
             q.extend(interleaved.iter().copied());

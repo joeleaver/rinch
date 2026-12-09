@@ -98,6 +98,11 @@ async fn levels_follow_local_and_remote_audio() {
     // Volume is after the meter.
     remote.set_volume(0.0);
     rise_and_fall(&far, &loud).await;
+    // So is pause.
+    remote.set_playing(false);
+    sleep(500).await;
+    let l = last(&far).unwrap();
+    assert!(l.dbov > -20.0 && l.speaking, "paused: {l:?}");
 
     pair.b.close();
     pair.a.close();

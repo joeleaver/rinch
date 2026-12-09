@@ -421,8 +421,16 @@ remote.on_level(move |l| speaking.set(l.speaking));
   `hang_ms` (default 300), so the gaps between words do not flicker it.
   It is a level detector: it tells a talking person from a quiet room, not
   speech from music or a fan.
+- A local track reports what it sends: muted with `set_enabled(false)`, or
+  fed nothing by its source, it reads silence. A remote track whose packets
+  stop (the far side stopped sending, the network dropped) reads silence
+  too, not its last level.
 - Measuring runs only while a callback is kept. It is dropped when the
-  component that registered it unmounts or the track ends.
+  component that registered it unmounts or the track ends; `on_level` on a
+  track that has already ended does nothing.
+- In a background tab, browsers slow page timers to about once a second,
+  and the web's levels with them (the hang counts levels, so it stretches
+  too).
 - Desktop measures the samples themselves; the web uses an `AnalyserNode`
   on the track (about 43 ms of samples each 50 ms). The two agree to a
   decibel or so on a steady signal.

@@ -252,6 +252,13 @@ pub(crate) fn local_id(key: u64) -> String {
         .unwrap_or_else(|| format!("rinch-{key}"))
 }
 
+/// Whether local track `key` has a handle and has not ended.
+pub(crate) fn local_live(key: u64) -> bool {
+    LOCALS
+        .try_with(|l| l.borrow().get(&key).is_some_and(|e| !e.ended))
+        .unwrap_or(false)
+}
+
 /// Whether local track `key` still has a handle (a device that opened
 /// after its track was dropped is closed again).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]

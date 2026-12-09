@@ -4,6 +4,8 @@
 //! - A local audio track's level rises for the tone and falls to digital
 //!   silence, about 20 times a second; speech ends after the hang time.
 //! - A remote audio track's level, measured after decode, does the same.
+//! - A muted local track reads silence (what it sends), and a remote track
+//!   whose packets stop reads silence, not its last level.
 //! - The meter stops when the last listener's owner is gone.
 
 use crate::common;
@@ -22,8 +24,9 @@ use rinch_rtc::media::{
     VadOptions,
 };
 
-/// A 440 Hz sine at half scale (about -9 dBov) while `loud`, digital
-/// silence otherwise, at 48 kHz mono, paced to the clock in 10 ms pushes.
+/// A 440 Hz sine at half scale (about -9 dBov) while `loud`, at 48 kHz
+/// mono, paced to the clock in 10 ms pushes. While not `loud` it pushes
+/// nothing at all: the track's pump pads with silence.
 fn switched_tone(writer: AudioSourceWriter, loud: Arc<AtomicBool>, run: Arc<AtomicBool>) {
     std::thread::Builder::new()
         .name("synth-switched-tone".into())
@@ -33,14 +36,15 @@ fn switched_tone(writer: AudioSourceWriter, loud: Arc<AtomicBool>, run: Arc<Atom
             let mut k = 0u32;
             while run.load(Ordering::Relaxed) && !writer.is_ended() {
                 k += 1;
-                let on = loud.load(Ordering::Relaxed);
-                let out: Vec<f32> = (0..480)
-                    .map(|_| {
-                        phase += 2.0 * std::f64::consts::PI * 440.0 / 48_000.0;
-                        if on { (phase.sin() * 0.5) as f32 } else { 0.0 }
-                    })
-                    .collect();
-                writer.push(&out);
+                if loud.load(Ordering::Relaxed) {
+                    let out: Vec<f32> = (0..480)
+                        .map(|_| {
+                            phase += 2.0 * std::f64::consts::PI * 440.0 / 48_000.0;
+                            (phase.sin() * 0.5) as f32
+                        })
+                        .collect();
+                    writer.push(&out);
+                }
                 let due = start + Duration::from_millis(10) * k;
                 if let Some(d) = due.checked_duration_since(Instant::now()) {
                     std::thread::sleep(d);
@@ -225,4 +229,60 @@ fn the_meter_runs_only_while_a_listener_is_kept() {
     let _ = common::pump_until(|| false, Duration::from_millis(200));
     assert_eq!(levels.borrow().len(), n, "a level after the unmount");
     run.store(false, Ordering::Relaxed);
+}
+
+#[test]
+fn a_muted_local_track_reads_silence() {
+    let _main = init();
+    let (track, _loud, run) = source();
+    let (levels, cb) = recorder();
+    track.on_level(cb);
+    assert!(common::pump_until(
+        || last(&levels).is_some_and(|l| l.dbov > -15.0 && l.speaking),
+        Duration::from_secs(10)
+    ));
+    track.set_enabled(false);
+    assert!(
+        common::pump_until(
+            || last(&levels).is_some_and(|l| l.dbov == SILENCE_DBOV && !l.speaking),
+            Duration::from_secs(10)
+        ),
+        "muted, still {:?}",
+        last(&levels)
+    );
+    track.set_enabled(true);
+    assert!(common::pump_until(
+        || last(&levels).is_some_and(|l| l.dbov > -15.0),
+        Duration::from_secs(10)
+    ));
+    run.store(false, Ordering::Relaxed);
+}
+
+#[test]
+fn a_remote_track_whose_packets_stop_reads_silence() {
+    let _main = init();
+    let _mixed = rinch_rtc::testing::capture_audio_output();
+    let (track, _loud, run) = source();
+    let pair = Pair::new();
+    pair.a.add_track(&track).unwrap();
+    pair.connect(1);
+    let remote = pair.remotes.borrow()[0].clone();
+    let (levels, cb) = recorder();
+    remote.on_level(cb);
+    pair.until("the tone's level", || {
+        last(&levels).is_some_and(|l| l.dbov > -15.0 && l.speaking)
+    });
+    // The sender stops: no more packets, and no end of the remote track
+    // either (the far side only stopped sending).
+    track.stop();
+    pair.until("silence without packets", || {
+        last(&levels).is_some_and(|l| l.dbov == SILENCE_DBOV && !l.speaking)
+    });
+    // Still reported, at about the same pace.
+    let n0 = levels.borrow().len();
+    pair.wait(500);
+    let n = levels.borrow().len() - n0;
+    assert!((7..=13).contains(&n), "{n} silent levels in 500 ms");
+    run.store(false, Ordering::Relaxed);
+    pair.close();
 }

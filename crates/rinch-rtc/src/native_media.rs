@@ -40,7 +40,9 @@ use crate::native_codec::{I420, VideoCodec, VideoEncoder};
 
 mod fake;
 mod host;
+mod level_tap;
 mod mixer;
+use level_tap::LevelTap;
 mod output;
 mod watch;
 use mixer::*;
@@ -268,6 +270,8 @@ pub(crate) struct LocalSource {
     applied_bitrate: AtomicU32,
     /// The largest frame published since a test last asked (bytes).
     largest: std::sync::atomic::AtomicU64,
+    /// Audio: the level meter, fed by the pump (what the track sends).
+    level: Arc<LevelTap>,
 }
 
 impl LocalSource {
@@ -294,6 +298,7 @@ impl LocalSource {
             far_requests: AtomicU32::new(0),
             largest: std::sync::atomic::AtomicU64::new(0),
             applied_bitrate: AtomicU32::new(0),
+            level: Arc::default(),
         })
     }
 
@@ -420,7 +425,12 @@ thread_local! {
 }
 
 pub(crate) fn local_source(key: u64) -> Option<Arc<LocalSource>> {
-    LOCALS.with(|l| l.borrow().get(&key).cloned())
+    // `try_with`: reached from a `LocalTrack` dropped during thread exit
+    // (`level::forget`), when the table may be gone.
+    LOCALS
+        .try_with(|l| l.borrow().get(&key).cloned())
+        .ok()
+        .flatten()
 }
 
 fn start_local(key: u64, source: Arc<LocalSource>) -> Result<(), MediaError> {
@@ -535,7 +545,6 @@ pub(crate) fn open_microphone(
 }
 
 fn push_queue(q: &AudioQueue, samples: &[f32]) {
-    q.level.feed(samples, q.channels, q.sample_rate);
     let cap = q.sample_rate as usize * q.channels as usize;
     if let Ok(mut d) = q.samples.lock() {
         d.extend(samples.iter().copied());
@@ -981,6 +990,7 @@ fn audio_pump(src: Arc<LocalSource>) {
         if !src.enabled.load(Ordering::Acquire) {
             chunk.iter_mut().for_each(|s| *s = 0.0);
         }
+        src.level.feed(&chunk, queue.channels, queue.sample_rate);
         // To the encoder's channel count: first two channels (or the one).
         let frames = chunk.len() / in_ch;
         let mut mapped = Vec::with_capacity(frames * out_ch);
@@ -1236,7 +1246,7 @@ pub(crate) struct RemoteSink {
     /// The views have been told a frame exists.
     shown: AtomicBool,
     /// Audio: the level meter, after decode (48 kHz stereo).
-    level: media::LevelTap,
+    level: Arc<LevelTap>,
     /// Video: (arrival, RTP timestamp) of the last packets that ended a
     /// frame (test hook: timestamps against time).
     pub(crate) frame_times: Mutex<VecDeque<(Instant, u32)>>,
@@ -1252,7 +1262,7 @@ impl RemoteSink {
             announced: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             shown: AtomicBool::new(false),
-            level: media::LevelTap::default(),
+            level: Arc::default(),
             frame_times: Mutex::new(VecDeque::new()),
         })
     }
@@ -1319,8 +1329,8 @@ pub(crate) fn meter_level(target: media::Target, on: bool) {
     let set = on.then_some(target);
     match target {
         media::Target::Local(key) => {
-            if let Some(q) = local_source(key).and_then(|s| s.audio.clone()) {
-                q.level.set(set);
+            if let Some(s) = local_source(key) {
+                s.level.set(set);
             }
         }
         media::Target::Remote { peer, key } => {
@@ -1557,9 +1567,7 @@ pub mod testing {
 
     /// Whether a local audio track's level meter runs.
     pub fn level_metering(track: &crate::media::LocalTrack) -> bool {
-        super::local_source(track.key())
-            .and_then(|s| s.audio.clone())
-            .is_some_and(|q| q.level.is_on())
+        super::local_source(track.key()).is_some_and(|s| s.level.is_on())
     }
 
     /// How often the device watcher lists devices (default 2000 ms).

@@ -330,12 +330,22 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `set_audio_output` and that look is still reported.
   - A microphone's `on_device_lost` stops the capture and ends its
     `LocalTrack` (`media::local_ended`).
-  - Levels (#3205): a `media::LevelTap` (off until `meter_level` sets a target: one
-    atomic load per buffer) sits on each `AudioQueue`, fed in
-    `AudioSourceWriter::push` and the microphone's `push_queue`, and on each
-    `RemoteSink`, fed with the decoded 48 kHz stereo PCM just before
-    `mixer_push` (so before volume and pause). It sums squares over 50 ms
-    windows (the mean over channels) and dispatches each window's dBov.
+  - Levels (#3205, `native_media/level_tap.rs`): a `LevelTap` (off until
+    `meter_level` sets a target: one atomic load per buffer) on each
+    `LocalSource` and each `RemoteSink`. It sums squares over 50 ms windows
+    (the mean over channels) and dispatches each window's dBov.
+    - A local track's is fed by its audio pump, on the pump's 20 ms clock,
+      after the zero padding and the `enabled` mask: a source that stops
+      pushing, or a muted track, reads silence, as on the web. Not in
+      `AudioSourceWriter::push` or the microphone callback, which see
+      neither (review of #3247).
+    - A remote track's is fed with the decoded 48 kHz stereo PCM just
+      before `mixer_push` (so before volume and pause). Packets stop when
+      the far side stops sending, so the `rinch-rtc-levels` thread ticks
+      every metering tap each window, and a tap with nothing for two
+      windows reports silence once a window. Without it the last level,
+      `speaking` included, stood until audio came back. The thread ends
+      when no tap meters.
   Things that are not obvious:
   - **One webrtc-rs track per sender, for life.** webrtc-rs 0.21's
     `RtpSender::replace_track` swaps the track in its core but never binds
