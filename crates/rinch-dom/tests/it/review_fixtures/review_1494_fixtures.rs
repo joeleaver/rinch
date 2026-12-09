@@ -1027,6 +1027,57 @@ const ROWS: &[Row] = &[
         html: r##"<ol style='margin:0;padding-left:40px'><li><span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>item</li></ol>"##,
         want: [51.0, 7.0],
     },
+    // F1: a box first on an anonymous box's line was ~1px right of
+    // Chrome's (rinch: 192, 373) until #3202, while every auto-width line
+    // was aligned across a pixel more than its box.
+    Row {
+        name: "ai_center_first_then_block",
+        c: r##"text-align:center;"##,
+        html: r##"<span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
+        want: [191.328, 7.0],
+    },
+    Row {
+        name: "ai_center_run_first",
+        c: r##"text-align:center;"##,
+        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text"##,
+        want: [191.328, 17.0],
+    },
+    Row {
+        name: "ai_right_first_then_block",
+        c: r##"text-align:right;"##,
+        html: r##"<span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
+        want: [371.672, 7.0],
+    },
+    Row {
+        name: "ai_right_run_first",
+        c: r##"text-align:right;"##,
+        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text"##,
+        want: [371.672, 17.0],
+    },
+    Row {
+        name: "fi_center_first_then_block",
+        c: r##"text-align:center;"##,
+        html: r##"<span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
+        want: [191.328, 7.0],
+    },
+    Row {
+        name: "fi_center_run_first",
+        c: r##"text-align:center;"##,
+        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text"##,
+        want: [191.328, 17.0],
+    },
+    Row {
+        name: "fi_right_first_then_block",
+        c: r##"text-align:right;"##,
+        html: r##"<span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
+        want: [371.672, 7.0],
+    },
+    Row {
+        name: "fi_right_run_first",
+        c: r##"text-align:right;"##,
+        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text"##,
+        want: [371.672, 17.0],
+    },
 ];
 
 const KNOWN: &[Known] = &[
@@ -1055,28 +1106,12 @@ const KNOWN: &[Known] = &[
         rinch: [11.0, 7.0],
     },
     Known {
-        name: "ai_center_first_then_block",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:center;"##,
-        html: r##"<span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
-        chrome: [191.328, 7.0],
-        rinch: [192.0, 7.0],
-    },
-    Known {
-        name: "ai_center_run_first",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:center;"##,
-        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text"##,
-        chrome: [191.328, 17.0],
-        rinch: [192.0, 17.0],
-    },
-    Known {
         name: "ai_center_two_first",
         why: "F1, left: two boxes before the run's text; Chrome puts the first 14px right of the line's start",
         c: r##"text-align:center;"##,
         html: r##"<div style='height:10px'></div><span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span><span data-m="abs2" style="position: absolute; width: 40px; height: 30px;"></span>text"##,
         chrome: [205.5, 17.0],
-        rinch: [192.0, 17.0],
+        rinch: [191.0, 17.0],
     },
     Known {
         name: "ai_prewrap_spaces",
@@ -1085,22 +1120,6 @@ const KNOWN: &[Known] = &[
         html: r##"alpha beta   <span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>gamma delta"##,
         chrome: [103.531, 7.0],
         rinch: [90.0, 7.0],
-    },
-    Known {
-        name: "ai_right_first_then_block",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:right;"##,
-        html: r##"<span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
-        chrome: [371.672, 7.0],
-        rinch: [373.0, 7.0],
-    },
-    Known {
-        name: "ai_right_run_first",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:right;"##,
-        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: absolute; width: 40px; height: 30px;"></span>text"##,
-        chrome: [371.672, 17.0],
-        rinch: [373.0, 17.0],
     },
     Known {
         name: "ai_rtl_first",
@@ -1135,28 +1154,12 @@ const KNOWN: &[Known] = &[
         rinch: [11.0, 7.0],
     },
     Known {
-        name: "fi_center_first_then_block",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:center;"##,
-        html: r##"<span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
-        chrome: [191.328, 7.0],
-        rinch: [192.0, 7.0],
-    },
-    Known {
-        name: "fi_center_run_first",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:center;"##,
-        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text"##,
-        chrome: [191.328, 17.0],
-        rinch: [192.0, 17.0],
-    },
-    Known {
         name: "fi_center_two_first",
         why: "F1, left: two boxes before the run's text; Chrome puts the first 14px right of the line's start",
         c: r##"text-align:center;"##,
         html: r##"<div style='height:10px'></div><span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span><span data-m="abs2" style="position: fixed; width: 40px; height: 30px;"></span>text"##,
         chrome: [205.5, 17.0],
-        rinch: [192.0, 17.0],
+        rinch: [191.0, 17.0],
     },
     Known {
         name: "fi_prewrap_spaces",
@@ -1165,22 +1168,6 @@ const KNOWN: &[Known] = &[
         html: r##"alpha beta   <span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>gamma delta"##,
         chrome: [103.531, 7.0],
         rinch: [90.0, 7.0],
-    },
-    Known {
-        name: "fi_right_first_then_block",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:right;"##,
-        html: r##"<span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text<div style='height:10px'></div>"##,
-        chrome: [371.672, 7.0],
-        rinch: [373.0, 7.0],
-    },
-    Known {
-        name: "fi_right_run_first",
-        why: "F1, fixed: the box starts the anonymous box's first line, which is ~1px from Chrome's",
-        c: r##"text-align:right;"##,
-        html: r##"<div style='height:10px'></div><span data-m="abs" style="position: fixed; width: 40px; height: 30px;"></span>text"##,
-        chrome: [371.672, 17.0],
-        rinch: [373.0, 17.0],
     },
     Known {
         name: "fi_rtl_first",
