@@ -19,6 +19,8 @@ mod display_none_ifc_root_tests;
 mod dom_tests;
 #[cfg(feature = "software-renderer")]
 mod frozen_box_remeasure_tests;
+// Paints with `TinySkiaPainter`, to fill the scrollbar's kept walks.
+#[cfg(feature = "software-renderer")]
 mod high_water_tests;
 mod incremental_matches_fresh_tests;
 mod insert_after_in_place_tests;
