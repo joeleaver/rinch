@@ -1,0 +1,316 @@
+//! The intrinsic content size of a line-sized control (#297, #1177): `<input>`,
+//! `<textarea>`, and a blockified `<br>`.
+//!
+//! An `<input>` and a `<textarea>` hold their value in an **attribute**, not in
+//! a child, so they are childless however much text they show and nothing in
+//! the box tree gives them a height. (A textarea's text *child* is its default
+//! value, and does not size it either — [`is_value_control`].) A browser sizes them from their own
+//! metrics: one line box for a single-line `<input>`, `rows` line boxes for a
+//! `<textarea>` (2 when `rows` is absent or invalid), plus padding and border.
+//! Measured in Chrome 153 with `line-height: 20px; padding: 6px 10px; border:
+//! 1px`: an `<input>` is 34px tall whether it is inline, a flex item or
+//! `display: block`, and a two-row `<textarea>` 54px.
+//!
+//! rinch answers that through a Taffy **measure**, not a `min-height`
+//! (`NodeContext::FormControl`), because the difference is observable: a
+//! column-flex item's `min-height: 0` lets the control shrink below its
+//! content (Chrome: 10px in a 10px column), and `min-height: auto` does not
+//! (20px). A `min-height` written by rinch cannot tell the two apart. Taffy
+//! adds the padding and border to what the measure answers, so the measure
+//! answers the content box alone.
+//!
+//! **Width comes from `size` and `cols`** (#1177), as in Chrome: the primary
+//! font's average character width (`avg`, the OS/2 `xAvgCharWidth` scaled to
+//! the font size) times `size` (an `<input>`, default 20) or `cols` (a
+//! `<textarea>`, default 20), plus, for an `<input>`, its widest glyph extent
+//! less one average character and, for a `<textarea>`, a 15px scrollbar
+//! gutter — at a device scale factor of 1, where Chrome's device-px arithmetic
+//! and rinch's CSS-px arithmetic agree. See `form_control_content_width` for
+//! the formula, the averages Chrome does not trust, and what it does not
+//! model. A face registered after layout re-sizes the controls
+//! (`RinchDocument::note_fonts_registered`). The measure answers it as the content-box width wherever the
+//! width is intrinsic — inline, a flex-row item, inside an `inline-block` —
+//! and an author `width` (or `max-width`) wins as for any box. A control's
+//! value never sizes it. One difference is left: a `display: block` control
+//! with an `auto` width keeps its intrinsic width in Chrome (248px at 16px
+//! Inter); rinch now matches it (#1195): [`crate::replaced::is_unstretched_replaced`]
+//! marks every line-sized control's Taffy style `item_is_replaced`, the same
+//! flag an `<img>` carries, so a block container no longer stretches it
+//! (CSS 2.1 §10.3.4).
+//!
+//! **Every other `<input>` type `input_width_factor` does not size has an
+//! intrinsic width of its own in Chrome 153 too** (#1195):
+//! `picker_input_content_width` sizes the date/time family and `file` from
+//! a representative string shaped in the control's own font plus a small
+//! font-size-only chrome term (an icon this crate does not paint; review of
+//! #1302 — the font-family blindness a pure font-size fit had), and
+//! `button_label_content_width` sizes `submit`/`reset`/`button` to their
+//! label text the same way. Both cache their shaped width on the node
+//! (`cached_label_width`), the way `cached_char_metrics` already does
+//! for the `size`/`cols` path, so a restyle that moves neither the label nor
+//! the font reshapes nothing. `checkbox`, `radio`, `range`, `color`, `image`
+//! and `hidden` are untouched — not line-sized controls at all
+//! (`form_control_content_height` already excludes them), and their own
+//! intrinsic sizes (13x13, 16, 27, the image's) stay unmodelled.
+
+mod content_sizing;
+mod scroll;
+mod text_geometry;
+mod value;
+mod width;
+
+pub use scroll::*;
+pub use text_geometry::*;
+pub use value::*;
+pub use width::*;
+
+use crate::computed_style::{ComputedStyle, OverflowValue};
+use crate::node::RawNodeId;
+use crate::node::{ContentSizing, FormControlMeasure, Node, NodeContext, NodeTree};
+use content_sizing::{content_sized_measure, content_sizing};
+
+/// The content-box height the control at `node` is owed, or `None` when it is
+/// not a line-sized control.
+///
+/// - `<textarea>`: `rows` lines, 2 when `rows` is absent or below 1. (`rows` is
+///   read by HTML's rules for parsing non-negative integers — #1153.)
+/// - `<input>`: one line for **every** type but `checkbox`, `radio`, `range`,
+///   `color`, `image` and `hidden`. That is HTML's rule read from the other
+///   end: an absent or invalid `type` is the Text state, and the date/time
+///   family, the button types and `file` all lay out one line in Chrome 153
+///   (20–22px at `line-height: 20px`). The six excluded types have intrinsic
+///   sizes of their own (13x13, 16, 27, the image's) that this does not model.
+///   `type` is ASCII case-insensitive.
+/// - `<br>`: one line. An in-flow `<br>` is IFC content and never reaches a
+///   Taffy measure; one that is blockified — a flex item, `display: block` — is
+///   a line tall in Chrome 153, which the removed empty-block floor used to
+///   give it (#296).
+pub(crate) fn form_control_content_height(node: &Node) -> Option<f32> {
+    let rows = match node.tag()? {
+        // HTML's rules for parsing non-negative integers, and 2 unless that
+        // gives more than zero (#1153). A float parse took `"1e1"` as 10 rows
+        // and `"inf"` / `"1e30"` as infinite / NaN, which made every box laid
+        // out after the textarea NaN.
+        "textarea" => node
+            .attributes()
+            .get("rows")
+            .and_then(rinch_core::dom::parse_html_non_negative_integer)
+            .filter(|&r| r > 0)
+            .map_or(2.0, |r| r as f32),
+        "input" => {
+            let sized_otherwise = node.attributes().get("type").is_some_and(|t| {
+                matches!(
+                    t.trim().to_ascii_lowercase().as_str(),
+                    "checkbox" | "radio" | "range" | "color" | "image" | "hidden"
+                )
+            });
+            if sized_otherwise {
+                return None;
+            }
+            1.0
+        }
+        "br" => 1.0,
+        // A closed `<select>`: one line of its label plus its inner box's 1px
+        // above and below (#1098, #1129; `select::SELECT_INNER_BLOCK`).
+        "select" => {
+            return Some(
+                node.computed_style.line_height_px() + 2.0 * crate::select::SELECT_INNER_BLOCK,
+            );
+        }
+        _ => return None,
+    };
+    Some(rows * node.computed_style.line_height_px())
+}
+
+/// Make the Taffy measure context of `node_id` say what
+/// [`form_control_content_height`] says, and answer whether it had to change
+/// (the caller then owes a layout: `set_node_context` has already marked the
+/// Taffy node dirty).
+///
+/// Called wherever a node's computed style is (re)written — the cascade and
+/// the two animation ticks — because the line height is part of the answer and
+/// is not a Taffy property: a `line-height` or `font-size` change moves no
+/// Taffy style, so nothing else would dirty the node. `value`/`rows`/`cols`/
+/// `size`/`type` feed the measure too but match no selector, so an attribute
+/// write that only changed one of them needs `note_attribute_change` to
+/// force a restyle of just this node (`mark_restyle`) — see its `(tag, name)`
+/// match in `style_resolution/invalidation.rs` (#1306; `rows`/`cols`/`type`/
+/// `size` were already in that match, `value` was the gap). A
+/// `field-sizing: content` `<textarea>`'s value, children and placeholder
+/// are re-read without a restyle, by
+/// `RinchDocument::resync_content_sized_textareas` (#3203).
+pub(crate) fn sync_form_control_measure(
+    tree: &mut NodeTree,
+    font_cx: &mut parley::FontContext,
+    layout_cx: &mut parley::LayoutContext<peniko::Brush>,
+    node_id: RawNodeId,
+) -> bool {
+    let Some(node) = tree.nodes.get(node_id) else {
+        return false;
+    };
+    let Some(taffy_id) = tree.taffy.taffy_of_node(node.id) else {
+        return false;
+    };
+    let have = match tree.taffy.get_node_context(taffy_id) {
+        Some(NodeContext::FormControl(m)) => Some(&**m),
+        // A context this module did not write is never overwritten: an IFC
+        // root's `InlineRoot`, or a text leaf's. A control whose children form
+        // an inline formatting context is not one of those — the IFC pass
+        // leaves it hollow, carrying the `FormControl` context this function
+        // compares against (#1159) — so its `rows`, line height and `type` are
+        // tracked here like a childless control's.
+        Some(NodeContext::InlineRoot(_)) | Some(NodeContext::Text(_)) => return false,
+        _ => None,
+    };
+    let had = have.is_some();
+    let want = control_measure(
+        &tree.nodes,
+        node_id,
+        have.and_then(|m| m.content_sizing),
+        font_cx,
+        layout_cx,
+        tree.font_generation,
+        &tree.perf,
+    );
+    if want.as_ref() == have {
+        return false;
+    }
+    match want {
+        Some(m) => {
+            let _ = tree
+                .taffy
+                .set_node_context(taffy_id, Some(NodeContext::FormControl(Box::new(m))));
+        }
+        // A control that stopped being one (its `type` became `checkbox`):
+        // take back only the context this module wrote, leaving the plain
+        // element's.
+        None if had => {
+            let _ = tree
+                .taffy
+                .set_node_context(taffy_id, Some(NodeContext::Element(node_id)));
+        }
+        None => return false,
+    }
+    true
+}
+
+/// The measure answer for [`NodeContext::FormControl`] `m`, shared by the
+/// root compute and the atomic-inline sizer. A control sized by `rows`/`cols`
+/// (or `size`) answers the same for every available space: its min-content
+/// width is its max-content width, so an `<input>` in a container narrower
+/// than it overflows rather than shrinks (Chrome 153: 248px in a 50px div).
+/// A `field-sizing: content` `<textarea>` is sized by its text at the width
+/// it is given ([`content_sized_measure`], #3203).
+pub(crate) fn measure(
+    m: &FormControlMeasure,
+    known: taffy::Size<Option<f32>>,
+    available: taffy::Size<taffy::AvailableSpace>,
+    nodes: &crate::node_slab::NodeSlab,
+    font_cx: &mut parley::FontContext,
+    layout_cx: &mut parley::LayoutContext<peniko::Brush>,
+    perf: &crate::perf::PerfCounters,
+) -> taffy::Size<f32> {
+    if let Some(sizing) = &m.content_sizing {
+        return content_sized_measure(
+            nodes, m.node, sizing, known, available, font_cx, layout_cx, perf,
+        );
+    }
+    taffy::Size {
+        width: known.width.unwrap_or(m.content_width),
+        height: known.height.unwrap_or(m.content_height),
+    }
+}
+
+/// Whether `node` is an `<input>` or a `<textarea>`: an element whose children
+/// are not content (#1159).
+///
+/// A browser renders neither element's children. A `<textarea>`'s direct text
+/// children are its **default value** ([`control_value`]); an `<input>` has no
+/// content model and its children are ignored. Measured in Chrome 153: a
+/// textarea holding "hello world foo" as a child is the size of an empty one
+/// and draws the text once, as its value; an `<input>` with a text child draws
+/// nothing. So when such a control's children form an inline formatting
+/// context, the IFC pass leaves it **hollow**: its Taffy node carries
+/// [`NodeContext::FormControl`] (or no context) instead of `InlineRoot`, so it
+/// is measured exactly as a childless control is, and `build_ifc_layouts`
+/// shapes no text for it, so nothing lays its children out or paints them.
+/// `paint_input_value` draws the value. An **element** child of either is
+/// `display: none !important` by the UA sheet and the control is a hollow root
+/// whatever its children are, so a block, atomic-inline or out-of-flow child
+/// is not laid out or painted either (#1178).
+pub fn is_value_control(node: &Node) -> bool {
+    matches!(node.tag(), Some("input" | "textarea"))
+}
+
+/// The Taffy context a hollow control root carries in place of `InlineRoot`
+/// ([`is_value_control`]): what [`sync_form_control_measure`] gives a
+/// childless one. `have` is the context it carries now.
+pub(crate) fn hollow_control_context(
+    nodes: &crate::node_slab::NodeSlab,
+    node_id: RawNodeId,
+    have: Option<&NodeContext>,
+    font_cx: &mut parley::FontContext,
+    layout_cx: &mut parley::LayoutContext<peniko::Brush>,
+    font_generation: u64,
+    perf: &crate::perf::PerfCounters,
+) -> Option<NodeContext> {
+    let had = match have {
+        Some(NodeContext::FormControl(m)) => m.content_sizing,
+        _ => None,
+    };
+    control_measure(
+        nodes,
+        node_id,
+        had,
+        font_cx,
+        layout_cx,
+        font_generation,
+        perf,
+    )
+    .map(|m| NodeContext::FormControl(Box::new(m)))
+}
+
+/// The measure the control at `node_id` is owed, or `None` when it is not a
+/// line-sized control ([`form_control_content_height`]). The width needs the
+/// node's primary font, which is looked up only for a control, and cached on
+/// the node. A `field-sizing: content` `<textarea>` is measured from its
+/// text ([`content_sizing()`]); `had` is what it was measured from before,
+/// reused while its text and font are unchanged.
+fn control_measure(
+    nodes: &crate::node_slab::NodeSlab,
+    node_id: RawNodeId,
+    had: Option<ContentSizing>,
+    font_cx: &mut parley::FontContext,
+    layout_cx: &mut parley::LayoutContext<peniko::Brush>,
+    font_generation: u64,
+    perf: &crate::perf::PerfCounters,
+) -> Option<FormControlMeasure> {
+    let node = nodes.get(node_id)?;
+    let height = form_control_content_height(node)?;
+    if let Some(sizing) = content_sizing(
+        nodes,
+        node_id,
+        had,
+        font_cx,
+        layout_cx,
+        font_generation,
+        perf,
+    ) {
+        // Not `rows` lines: `rows` does not size it, so a `rows` write (an
+        // autosizing component's fallback) owes no layout. Its height is
+        // shaped at the width it is measured at, by `measure`.
+        return Some(FormControlMeasure {
+            node: node_id,
+            content_width: sizing.max_width,
+            content_height: node.computed_style.line_height_px(),
+            content_sizing: Some(sizing),
+        });
+    }
+    let width = form_control_content_width_any(node, font_cx, layout_cx, font_generation, perf);
+    Some(FormControlMeasure {
+        node: node_id,
+        content_width: width,
+        content_height: height,
+        content_sizing: None,
+    })
+}

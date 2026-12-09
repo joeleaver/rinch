@@ -15,6 +15,7 @@ pub mod attr_name;
 mod calc_layout;
 pub mod computed_style;
 mod dom_impl;
+mod field_sizing;
 mod float_wrap;
 mod floats;
 mod font_metrics;
@@ -39,6 +40,7 @@ mod list_marker;
 pub mod node;
 pub mod node_slab;
 mod out_of_flow;
+mod own_declaration;
 pub mod paint;
 pub mod perf;
 pub mod query;
@@ -65,12 +67,12 @@ pub use computed_style::{ComputedStyle, SharedComputedStyle};
 pub use dom_impl::RinchDocument;
 pub use ifc::{HangStats, TreeCheckVerdict};
 pub use node::{
-    Animations, AtomicInlineCaches, Attributes, BlockStructure, DirtyFlags, DisplayMode,
-    ElementCounts, ElementData, FormControlMeasure, IfcState, IfcTextRange, ImageMeasure,
-    InlineFlowRole, InlineLayout, Interaction, Invalidation, LayoutBoxId, LayoutBoxKind,
-    LayoutResult, LayoutTree, Node, NodeContext, NodeKind, NodeTree, OutOfFlowState, PaintDamage,
-    PaintFeatures, PendingImages, ReplacedMeasure, ScrollState, SpellingMarks, TextData,
-    TextMeasure, first_legend_child, node_is_disabled, node_is_disabled_in_tree,
+    Animations, AtomicInlineCaches, Attributes, BlockStructure, ContentSizing, DirtyFlags,
+    DisplayMode, ElementCounts, ElementData, FormControlMeasure, IfcState, IfcTextRange,
+    ImageMeasure, InlineFlowRole, InlineLayout, Interaction, Invalidation, LayoutBoxId,
+    LayoutBoxKind, LayoutResult, LayoutTree, Node, NodeContext, NodeKind, NodeTree, OutOfFlowState,
+    PaintDamage, PaintFeatures, PendingImages, ReplacedMeasure, ScrollState, SpellingMarks,
+    TextData, TextMeasure, first_legend_child, node_is_disabled, node_is_disabled_in_tree,
     tag_is_disableable,
 };
 pub use style_resolution::{ComputedStyleSharing, StyloStyleSharing};

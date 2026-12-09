@@ -157,7 +157,30 @@ pub struct FormControlMeasure {
     /// character width (`crate::form_control::form_control_content_width`).
     pub content_width: f32,
     /// Content-box height: `rows × line-height` (one row for an `<input>`).
+    /// Under `field-sizing: content`, one line, and unread: the measure
+    /// shapes the text at the width it is given instead.
     pub content_height: f32,
+    /// `Some` for a `<textarea>` under `field-sizing: content` (#3203): it is
+    /// sized by its text, at the width it is measured at
+    /// (`crate::form_control::measure`), not by `rows`/`cols`.
+    pub content_sizing: Option<ContentSizing>,
+}
+
+/// What a `field-sizing: content` `<textarea>` is measured from (#3203),
+/// written by `crate::form_control::sync_form_control_measure` and compared
+/// there, so a change of its text or of anything its text is shaped with
+/// owes a layout.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContentSizing {
+    /// A hash of the text it is sized by (its value, or its placeholder
+    /// while empty), the font generation and every style input of the text
+    /// builder.
+    pub key: u64,
+    /// The text's min-content width in px: its widest unbreakable run.
+    pub min_width: f32,
+    /// The text's max-content width in px: its widest line unwrapped (1, the
+    /// caret's, when there is no text).
+    pub max_width: f32,
 }
 
 /// [`NodeContext::Replaced`]'s payload: sized from the element's natural

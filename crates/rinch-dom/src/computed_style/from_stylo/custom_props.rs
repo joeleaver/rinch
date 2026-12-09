@@ -179,7 +179,7 @@ impl ComputedStyle {
             cv,
             self.color,
             self.font_size,
-            |name| crate::webkit_box::own_declaration_inherits(cv, guard, name),
+            |name| crate::own_declaration::own_declaration_inherits(cv, guard, name),
             &parent.text_paint,
         );
     }
@@ -245,7 +245,7 @@ impl ComputedStyle {
         guard: &style::shared_lock::SharedRwLockReadGuard,
         parent: &ComputedStyle,
     ) {
-        use crate::webkit_box::{own_declaration_inherits, own_declares};
+        use crate::own_declaration::{own_declaration_inherits, own_declares};
         if !crate::webkit_box::var_rewrite_seen() {
             return;
         }

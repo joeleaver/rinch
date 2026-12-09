@@ -33,6 +33,10 @@ use crate::animation::types::AnimationSpec;
 use crate::out_of_flow::StaticAnchor;
 use crate::transition::TransitionSpec;
 
+/// A `field-sizing: content` textarea's text heights, `(width bits, height)`,
+/// under the key of what its text is shaped from.
+type ContentSizedHeights = Option<(u64, Vec<(u32, f32)>)>;
+
 /// The shaping caches of a form control (see the module docs). Each one is
 /// keyed by a hash of what it was computed from, so a stale entry is a miss,
 /// never a wrong answer.
@@ -68,6 +72,11 @@ pub(crate) struct FormCaches {
     /// when the control is shaped unfocused, so only the field being edited
     /// keeps one.
     pub(crate) input_text_layout: RefCell<Option<(u64, parley::layout::Layout<Brush>)>>,
+    /// A `field-sizing: content` `<textarea>`'s text height at each width
+    /// it was measured at, under the hash of what its text is shaped from
+    /// (`ContentSizing::key`, #3203), so a layout's repeated measures at one
+    /// width shape once. A few widths are kept; a new key drops them all.
+    pub(crate) content_sized_heights: RefCell<ContentSizedHeights>,
 }
 
 /// Layout state only a few boxes hold (see the module docs). Every field's

@@ -319,9 +319,13 @@ impl RinchDocument {
                                 inputs.available_space,
                             ),
                             Some(NodeContext::FormControl(m)) => crate::form_control::measure(
-                                m.content_width,
-                                m.content_height,
+                                m,
                                 known_dims,
+                                avail_space,
+                                nodes,
+                                font_cx,
+                                layout_cx,
+                                perf,
                             ),
                             Some(NodeContext::Replaced(m)) => crate::replaced::contribution(
                                 crate::replaced::measure(

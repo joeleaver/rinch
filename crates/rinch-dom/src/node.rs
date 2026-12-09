@@ -76,7 +76,8 @@ pub use node_struct::Node;
 pub use painted::{PaintedState, PaintedTransform, SubtreeReach, snap_to_device};
 pub use payload::{DirtyFlags, ElementData, LayoutResult, NodeKind, StyloData, TextData};
 pub use taffy_context::{
-    FormControlMeasure, ImageMeasure, NodeContext, ReplacedMeasure, TextMeasure, dom_node_of,
+    ContentSizing, FormControlMeasure, ImageMeasure, NodeContext, ReplacedMeasure, TextMeasure,
+    dom_node_of,
 };
 pub use tree::{
     Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,

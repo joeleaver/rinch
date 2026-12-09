@@ -44,6 +44,7 @@ mod stepper_moved_step_1428;
 mod stepper_record_growth_1447;
 mod stepper_state_709;
 mod stepper_text_over_children_1440;
+mod textarea_autosize_3203;
 mod textarea_max_rows_715;
 mod tree_virtual;
 mod value_fn_echo_238;

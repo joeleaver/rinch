@@ -189,6 +189,12 @@ define_counters! {
     /// (`form_control::displayed_metrics`). An unfocused field keeps no layout,
     /// so a caret write to one shapes.
     ShapeInputScroll = "shape_input_scroll",
+    /// Parley layouts built to size a `field-sizing: content` `<textarea>`
+    /// by its text (#3203): one for its min- and max-content widths when its
+    /// text or font changes (`form_control::sync_form_control_measure`), and
+    /// one per width a layout measures its height at that it was not
+    /// measured at under that text before (`form_control::measure`).
+    ShapeContentSizedField = "shape_content_sized_field",
     /// IFC measures served from `ifc_measure_cache` without shaping.
     IfcMeasureCacheHits = "ifc_measure_cache_hits",
     /// Per-root invalidations of the IFC measure cache by a restyle or a

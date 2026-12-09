@@ -230,9 +230,9 @@ The rich-text `Editor`'s props (`editor`, `content`, `read_only`, `spellcheck`) 
 | `size` | `String` | `""` | |
 | `disabled` | `bool` | `false` | |
 | `required` | `bool` | `false` | |
-| `autosize` | `bool` | `false` | Grows `rows` to the controlled value's `\n`-line count, clamped to `[min_rows, max_rows]` (issue #715). Reactive only through `value_fn` |
-| `min_rows` | `Option<u32>` | `None` | Visible rows; sizes the control to that many lines. Defaults to 2 (HTML default) when unset. A larger CSS `min-height` wins |
-| `max_rows` | `Option<u32>` | `None` | Caps the control's height at that many lines via `max-height` (issue #715, fixed: the control's `rows` is a Taffy measure, not a `min-height`, so the cap can bind). The sheet's 60–120px size-step `min-height` still wins when it is taller than the cap — ordinary CSS `min` over `max`, not a bug |
+| `autosize` | `bool` | `false` | Sizes the control by its text with `field-sizing: content` (#3203): as tall as its lines as laid out, wrapped lines included, between `min_rows` lines (a `min-height` that replaces the size step's floor) and `max_rows` (past which it scrolls). Follows every value and width change. In a browser without `field-sizing` (Firefox, Safari) `rows` is also kept at the value's `\n`-line count, so it grows by explicit lines only there |
+| `min_rows` | `Option<u32>` | `None` | Visible rows; sizes the control to that many lines. Defaults to 2 (HTML default) when unset. A larger CSS `min-height` wins. With `autosize`, the floor it never shrinks below (at most `max_rows`) |
+| `max_rows` | `Option<u32>` | `None` | Caps the control's height at that many lines via `max-height` (issue #715, fixed: the control's `rows` is a Taffy measure, not a `min-height`, so the cap can bind). The sheet's 60–120px size-step `min-height` still wins when it is taller than the cap — ordinary CSS `min` over `max`, not a bug; with `autosize` that floor is replaced, so every cap binds |
 | `value` | `String` | `""` | |
 | `value_fn` | `Option<ReactiveString>` | `None` | Reactive value binding (auto-wrapped) |
 | `oninput` | `Option<InputCallback>` | `None` | Receives `String` |

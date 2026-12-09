@@ -529,6 +529,8 @@ mod text_selection_leaf_tests;
 mod text_selection_range_552_tests;
 mod text_selection_text;
 #[cfg(test)]
+mod textarea_autosize_3203_tests;
+#[cfg(test)]
 mod textarea_home_end_tests;
 #[cfg(test)]
 mod textarea_max_rows_tests;

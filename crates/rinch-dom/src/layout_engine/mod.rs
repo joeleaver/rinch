@@ -206,6 +206,9 @@ impl RinchDocument {
         // A `<textarea>` whose value changed owes its scroll range and clamp
         // whichever way this goes: here when layout is skipped, and in
         // `clamp_scroll_offsets` (which refreshes every textarea) when it runs.
+        // A `field-sizing: content` textarea whose text was written owes a
+        // layout when the text measures differently (#3203).
+        self.resync_content_sized_textareas();
         if self.tree.invalidation.layout_dirty {
             self.tree.invalidation.textarea_extent_dirty.clear();
         } else {

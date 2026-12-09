@@ -122,7 +122,9 @@ impl RinchDocument {
         // the parent element's cascaded style. Only read when one of the
         // three passes below runs.
         let root_style;
+        let field_sizing = crate::field_sizing::may_declare(computed_values);
         let parent = if crate::webkit_box::may_declare(computed_values)
+            || field_sizing
             || crate::webkit_box::text_paint_seen()
             || crate::webkit_box::var_rewrite_seen()
         {
@@ -168,6 +170,12 @@ impl RinchDocument {
             {
                 self.tree.blocks.line_clamp_roots.push(node_id);
             }
+        }
+
+        // `field-sizing`, from the element's own declarations (#3203).
+        if field_sizing {
+            let guard = self.tree.guard.read();
+            crate::field_sizing::apply(computed_values, &guard, parent, new_style);
         }
 
         // A text-paint value a `var()` left invalid is the parent's
