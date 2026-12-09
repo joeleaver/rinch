@@ -288,7 +288,7 @@ block (the inline `<svg>` gap, `SVG_FILL_WIDTH`). Pins: `rinch-dom/tests/it/svg_
 its GPU twin `rinch/tests/it/gpu_svg_images_2111.rs`, and
 `background_tiling_embed_tests::an_svg_background_and_img_are_drawn_without_the_software_painter`.
 
-**Background layers** (#468, `crates/rinch-dom/src/paint/background.rs`):
+**Background layers** (#468, `crates/rinch-dom/src/paint/background/`: layers in `mod.rs`, tile geometry in `geometry.rs`, the repeating pattern in `pattern.rs`, the tile cache in `tile_cache.rs`):
 **every** layer of `background-image` (#1142) is sized, positioned and tiled by
 its entry of `background-size`/`-position`/`-repeat`/`-origin`, a shorter list
 repeating to the image count (css-backgrounds-3 §2.2), over a painting area that
@@ -787,6 +787,49 @@ software paint): 79.10 MiB of live heap for the picture before, 39.55 MiB after 
 with the last document, a reload and a `register_rgba` update reaching both with one
 load, per-document loaders not shared, a per-document reload),
 and `review_1429_tests.rs`'s `holds_a_reload_reaches_two_documents_and_they_share_one_load`.
+
+**Pictures are kept at the size they are drawn at** (#3234, `image_cache/draw_size.rs`,
+`dom_impl/image_sizes.rs`). A `DecodedImage` carries its file's size (`file_size`, what
+`natural()` and a background's `auto` size read, so no box ever moves), the mipmap
+`level` of the file its pixels are (0: the file's own), and `reducible` (pixels rinch
+decoded from a file it can be given again: `DecodedImage::from_file` in `decode_raster`;
+never an app's `register_rgba`/`Decoded`/`insert_decoded` pixels, nor SVG). Paint places
+a raster picture by its file's size and draws the pixels held scaled to it
+(`paint_image_pixels`' natural size); `paint_image` answers the file-to-device transform
+it drew under, and every draw site (`<img>`, a background tile drawn one by one, a
+pattern's `image_tile_texels`) passes it to `ImageCache::note_draw` with the draw's
+sampling: the `mip_level` of the file that draw needs (`pixelated`/`crisp-edges`: 0, as
+they sample the file's own pixels). A draw at the level held notes nothing; several draws
+note the smallest level. `has_deferred_minify` answers `true` while anything is noted, so
+an idle host still runs the layout, whose `drain_pending_images` first runs
+`fit_pictures_to_draws`: for each noted source, **drawn smaller** than held, the entry
+takes `image_minify::cached_copy` of that level (the minified copy paint drew from, made
+by `minified` as `DecodedImage::reduced_from` the picture, so it *is* that level of the
+file: nothing is made or copied, the draw is byte for byte the same, and the file's
+pixels are freed with their last holder; no copy cached yet, as when the frame's budget
+refused it, and the next draw notes it again); **drawn larger**, the file is decoded
+again (`begin_regrow`: the source goes in `reloading` too, so the level held stays on
+screen and a failure keeps it; a `data:` URL in place, else `request_image_load_at`
+through the loader with the level needed, whose answer `drain_pending` lists in
+`regrown`, not `newly_decoded`: its users repaint, nothing re-lays out). Either way the
+`<img>` and `background-image`/`mask-image` users repaint (`repaint_picture_users`). Each
+entry keeps a **floor**, the smallest level a regrow was for, and is never reduced past
+it again, so a picture drawn at two sizes by turns is decoded again once, not at each
+turn. **The shared store** (#2757) keeps the levels documents took (`Slot::levels`,
+`note_reduced`; not for `data:` URLs, which have no slot): `request_shared` answers a
+request at `max_level` with the primary if alive, else the lowest live level no smaller
+than needed, else starts a load (a `Ready` slot holding only smaller levels becomes
+`Loading` again, the levels kept). Documents drawing one picture at one size take one
+copy, as `image_minify` keys copies by the picture's identity and size. **Full size
+for whoever needs the original pixels:** an app has the file (its loader answered it,
+or the `data:` URL is the file); an app's own pixels are never reduced. Counters:
+`image_reductions`, `image_regrows`. Measured with `examples/mem-probe --scene photos`
+(20 avatars and 6 photos up to 4032x3024 in a 776px column; see `memory.md`): the heap
+at the end 171.6 → 29.3 MiB (Vello), 173.0 → 30.7 MiB (software). Pins:
+`rinch-dom/tests/it/images_and_svg/image_decode_size_3234_tests.rs` (the level held and
+the same pixels, the file freed, a regrow and its pixels, the floor, HiDPI, `pixelated`,
+an app's pixels, a background tile, a loaded picture regrown through its loader and its
+level shared between documents with no load).
 
 **The same two calls on the web** (`crates/rinch-web/src/images.rs`). The browser loads
 `<img>` itself, so `WebDocument::set_attribute` routes an `<img>`'s `src` through
