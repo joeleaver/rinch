@@ -6,7 +6,7 @@
 //! (`testing::deep_overflow_held`, `deep_overflow_walks`,
 //! `deep_overflow_measured`, `deep_overflow_forget_steps`.)
 
-use rinch_core::dom::{DomContent, DomTree, NodeId};
+use rinch_core::dom::{DomContent, DomScroll, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::testing::{
     deep_overflow_forget_steps, deep_overflow_held, deep_overflow_measured, deep_overflow_walks,
@@ -27,15 +27,7 @@ fn by_id(d: &RinchDocument, id: &str) -> NodeId {
 
 fn range_of(d: &RinchDocument, id: &str) -> (f64, f64) {
     let s = by_id(d, id);
-    extent(d, s)
-}
-
-/// The box's scrollable overflow in its content-box frame
-/// (`paint::scrollbar::scroll_extents`), the walk the kept records feed:
-/// `scrollWidth` / `scrollHeight` less the padding, before they are raised
-/// to the client size (#3212).
-fn extent(d: &RinchDocument, n: rinch_core::dom::NodeId) -> (f64, f64) {
-    rinch_dom::paint::scrollbar::scroll_extents(&d.tree, n.0)
+    (d.scroll_width(s), d.scroll_height(s))
 }
 
 /// A layout, a read of `#s`'s range and a paint consuming the tree: one
@@ -119,7 +111,7 @@ fn a_scroller_taken_out_leaves_no_walk() {
             }
             d.append_child(b, x);
             frame(&mut d);
-            assert_eq!(extent(&d, x).0, 230.0, "{how:?}: control, its range");
+            assert_eq!(d.scroll_width(x), 230.0, "{how:?}: control, its range");
             assert!(
                 deep_overflow_held(&d.tree).0 > held.0,
                 "{how:?}: its walk kept"
@@ -206,7 +198,7 @@ fn a_scroller_moved_inside_a_box_keeps_its_transformed_boxes() {
         let (x, i) = nested(&mut d);
         d.append_child(parent, x);
         d.resolve_layout(800.0, 600.0);
-        (range_of(&d, "s"), extent(&d, i))
+        (range_of(&d, "s"), (d.scroll_width(i), d.scroll_height(i)))
     };
     let mut d = kept_doc(NESTED);
     frame(&mut d);
@@ -214,7 +206,7 @@ fn a_scroller_moved_inside_a_box_keeps_its_transformed_boxes() {
     let (x, i) = nested(&mut d);
     d.append_child(p, x);
     d.resolve_layout(800.0, 600.0);
-    let read = |d: &RinchDocument| (range_of(d, "s"), extent(d, i));
+    let read = |d: &RinchDocument| (range_of(d, "s"), (d.scroll_width(i), d.scroll_height(i)));
     assert_eq!(read(&d), fresh("p"), "control: under p");
     assert_eq!(read(&d).1, (260.0, 30.0), "control: the transformed box");
     d.append_child(q, x);
@@ -323,7 +315,7 @@ fn forget_steps_per_removal(n: usize) -> Vec<u64> {
         .collect();
     frame(&mut d);
     for &r in &rows {
-        assert_eq!(extent(&d, r).0, 230.0, "control: each row's range");
+        assert_eq!(d.scroll_width(r), 230.0, "control: each row's range");
     }
     assert_eq!(
         deep_overflow_held(&d.tree).0,
@@ -385,7 +377,7 @@ fn a_hoisted_scroller_taken_out_with_its_inline_leaves_no_walk() {
         d.append_child(span, x);
         d.append_child(b, span);
         frame(&mut d);
-        assert_eq!(extent(&d, x).0, 230.0, "control: its range");
+        assert_eq!(d.scroll_width(x), 230.0, "control: its range");
         assert!(
             deep_overflow_held(&d.tree).0 > held.0,
             "control: its walk kept"

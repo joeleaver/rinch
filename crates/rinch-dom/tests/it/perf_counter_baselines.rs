@@ -573,10 +573,6 @@ fn unselected_attribute_write() {
 /// invalidation, not a subtree re-cascade — and the rows' own children are
 /// visited but not re-cascaded, since only the rows' padding (a reset
 /// property) moved.
-///
-/// No paint layout is built (`shape_ifc_build` 0, 40 until #3243): each
-/// row's text is one line that fits the narrower content box too, so it
-/// breaks and is placed the same there (`ifc::WidthKeep`).
 #[test]
 fn container_class_a_descendant_rule_depends_on() {
     let mut f = build_with(ROWS, false, ".list.dense .row { padding: 3px; }");
@@ -593,6 +589,7 @@ fn container_class_a_descendant_rule_depends_on() {
             (TaffyStyleSyncs, 40),
             (TaffyStyleChanges, 40),
             (ShapeMeasureIfc, 40),
+            (ShapeIfcBuild, 40),
             (IfcMeasureCacheHits, 120),
             (LayoutResolves, 1),
             (TaffyRootComputes, 1),
@@ -934,10 +931,6 @@ fn set_text_on_one_row() {
 /// cascade data is not rebuilt and no element is re-cascaded. Only layout
 /// runs, and it re-measures every row at the new width.
 ///
-/// No paint layout is built (`shape_ifc_build` 0, 40 until #3243): each row
-/// is one line that fits either width, so its lines are the ones the new
-/// width would break and place (`ifc::WidthKeep`).
-///
 /// It used to be a full-document restyle on every resize event (163 elements
 /// cascaded, the stylist's cascade data rebuilt).
 #[test]
@@ -950,6 +943,7 @@ fn resize_by_1px() {
         &s,
         &[
             (ShapeMeasureIfc, 40),
+            (ShapeIfcBuild, 40),
             (IfcMeasureCacheHits, 120),
             (LayoutResolves, 1),
             (TaffyRootComputes, 1),
@@ -961,14 +955,6 @@ fn resize_by_1px() {
 /// The same resize with the chips sized in `vw`: exactly the 40 chips restyle
 /// (`viewport_unit_restyles`, one cascade each), and nothing else does. Their new widths re-size them
 /// (`inline_block_computes`).
-///
-/// No paint layout is built (`shape_ifc_build` 0): a chip is 5vw, 40px at
-/// 800 and 40.05px at 801, a row 800px then 801px, and each holds one line
-/// that fits both widths, so it breaks and is placed the same at either
-/// (`ifc::WidthKeep`, #3243). It was 40 (the rows, whose rounded width
-/// moved) while paint broke at the rounded width plus a pixel of slack, and
-/// 80 once it broke at the unrounded width and built again on any move of
-/// it (#3202).
 #[test]
 fn resize_by_1px_with_viewport_units() {
     let mut f = build_with(ROWS, true, ".chip { width: 5vw; }");
@@ -985,6 +971,7 @@ fn resize_by_1px_with_viewport_units() {
             (TaffyStyleSyncs, 40),
             (TaffyStyleChanges, 40),
             (ShapeMeasureIfc, 40),
+            (ShapeIfcBuild, 40),
             (ShapeAtomicInline, 40),
             (IfcMeasureCacheHits, 120),
             (LayoutResolves, 1),

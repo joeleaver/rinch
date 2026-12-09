@@ -16,9 +16,8 @@
 //!   stores `min_size`/`max_size` as `LengthPercentageAuto`, which has no
 //!   keyword at all (`min_and_max_keywords_still_lay_out_exactly_like_auto`
 //!   is the deviation record, with Chrome's numbers in the table below);
-//! - the used-size gate that must treat a keyword as "no declared length"
-//!   (the `<textarea rows>` floor; the IFC wrap width, which had a second
-//!   such gate until #3202, is `content_sized_wrap_width_tests.rs`);
+//! - two used-size gates that must treat a keyword as "no declared length"
+//!   (the IFC wrap tolerance and the `<textarea rows>` floor);
 //! - the oracle table for the eleven #626 contexts, Chrome 150, now asserted
 //!   for every keyword row rinch implements (`width_and_height_rows_match_the_oracle`).
 //!
@@ -629,6 +628,93 @@ fn rinch_auto_agrees_with_chrome_auto_everywhere_in_the_table() {
         let (doc, t) = build(cb, ts, prop, "auto");
         assert_eq!(size(&doc, t), want, "{label}, `{prop}: auto`");
     }
+}
+
+/// The one place the substitution really did change layout, and the reason
+/// nothing else in this file could see it.
+///
+/// `ifc/` gives a **content-sized** box's text-layout pass 1px of slack
+/// (#120): such a box's width is its text's max-content width measured with no
+/// wrap and then floored to an integer pixel, so the pass that re-lays the text
+/// must be allowed up to 1px more than the content box or it re-wraps at a space
+/// inside a box that was sized for one line — the box unchanged, the glyphs on
+/// two.
+///
+/// That gate asks "was this box content-sized", which is a **used size**
+/// question, so an intrinsic keyword must answer yes. It read the *specified*
+/// value (`matches!(cs.width, DimensionValue::Auto)`) until this PR, which was
+/// harmless while `max-content` became `Auto` at conversion and became a live
+/// regression the moment the keyword survived. Found in review of #690, not by
+/// this file — every other case here holds a **declared block child**, so no
+/// inline formatting context is built and the tolerance is never consulted.
+///
+/// Both assertions are rinch against itself, so neither pins a font: `auto` and
+/// `max-content` shrink-wrap to the same box, so they must be handed the same
+/// `max_width`; and that `max_width` must be the content box plus exactly the
+/// 1px tolerance. Against the `is_auto()` spelling the two differ by 1.0.
+#[test]
+fn a_content_sized_box_keeps_its_one_pixel_wrap_tolerance() {
+    /// `(text_layout.max_width, the IFC root's content-box width)`.
+    fn measure(width_decl: &str) -> (f32, f32) {
+        let mut doc = RinchDocument::new();
+        let body = doc.body();
+        let cb = doc.create_element("div");
+        doc.set_attribute(cb, "style", "width: 800px");
+        doc.append_child(body, cb);
+        let t = doc.create_element("span");
+        doc.set_attribute(
+            t,
+            "style",
+            &format!(
+                "display: inline-block; line-height: 20px; font-size: 16px;                  padding: 0; border: 0; width: {width_decl}"
+            ),
+        );
+        doc.append_child(cb, t);
+        let txt = doc.create_text("the quick brown fox jumps over the lazy dog");
+        doc.append_child(t, txt);
+        doc.resolve_layout(VW, VH);
+
+        // Which node owns the Parley layout depends on the anonymous-box
+        // machinery (#592 made an inline-block a block container), so find it
+        // rather than assume — but only inside the box under test. The
+        // containing block is an IFC root too (the inline-block is an atomic
+        // inline on its line), and its own width is declared, so it is
+        // *correctly* given no tolerance and would mask the one being measured.
+        let mut stack = vec![t.0];
+        let mut roots: Vec<(u64, f32, f32)> = Vec::new();
+        while let Some(id) = stack.pop() {
+            let n = &doc.tree.nodes[id];
+            if let Some(tl) = n.text_layout.as_ref() {
+                roots.push((id, tl.max_width, n.layout.width));
+            }
+            stack.extend(n.children.iter().copied());
+        }
+        assert_eq!(
+            roots.len(),
+            1,
+            "expected exactly one IFC text root inside the inline-block, got {roots:?}"
+        );
+        let (_, max_width, box_width) = roots[0];
+        (max_width, box_width)
+    }
+
+    let (auto_mw, auto_box) = measure("auto");
+    let (kw_mw, kw_box) = measure("max-content");
+
+    assert!(
+        (auto_box - kw_box).abs() < 0.01,
+        "control: both spellings shrink-wrap to the same box ({auto_box} vs {kw_box})"
+    );
+    assert!(
+        (auto_mw - kw_mw).abs() < 0.01,
+        "`width: max-content` is content-sized exactly as `auto` is, so it must get the \
+         same wrap tolerance: auto gave max_width {auto_mw}, max-content gave {kw_mw}"
+    );
+    // And state the tolerance itself, so this cannot pass by both sides being 0.
+    assert!(
+        (kw_mw - kw_box - 1.0).abs() < 0.01,
+        "the content-sized tolerance is 1px: max_width {kw_mw} over a {kw_box} content box"
+    );
 }
 
 /// A float shrink-wraps its content (CSS 2.1 §10.3.5): Chrome 150 gives

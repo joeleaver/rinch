@@ -225,9 +225,9 @@ fn a_shrink_to_fit_box_draws_its_spaces_inside_itself() {
 /// The issue's inline-block row: the box is as wide as `longer line`, and
 /// `abc` and its spaces before the forced break are right-aligned in it as one
 /// piece. Chrome 155: `longer line` at 0 and `abc` at 37.70. Read as the
-/// distance between the two lines, which holds wherever rinch places the
-/// widest line in the box (it put `longer line` 0.88 in while an auto-width
-/// box's lines were broken with a pixel of slack, before #3202).
+/// distance between the two lines, since rinch breaks an auto-width box's
+/// lines at its rounded width plus up to a pixel of slack
+/// (`ifc_paint_max_width`) and so puts `longer line` 0.88 in.
 #[test]
 fn an_inline_blocks_line_before_a_forced_break_counts_its_spaces() {
     let (d, c) = lay_out(

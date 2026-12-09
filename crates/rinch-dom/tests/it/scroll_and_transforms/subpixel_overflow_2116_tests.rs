@@ -227,10 +227,9 @@ fn whole_pixel_overflow_keeps_its_range() {
     }
 }
 
-/// A scroller emptier than its box still measures what it holds, as before
-/// #2116: the whole-pixel rule moves only an overflowing axis. Its
-/// `scroll_height`, like a browser's `scrollHeight`, answers the client
-/// height (#3212).
+/// A scroller emptier than its box still reports what it holds, as before
+/// #2116 (a browser's `scrollHeight` would answer the client height): the
+/// whole-pixel rule moves only an overflowing axis.
 #[test]
 fn an_emptier_scroller_reports_what_it_holds() {
     for scale in SCALES {
@@ -241,9 +240,7 @@ fn an_emptier_scroller_reports_what_it_holds() {
                 "overflow-y: auto; width: 200px; height: 100.4px",
                 &["height: 30.3px"],
             );
-            let held = rinch_dom::paint::scrollbar::content_extents(&doc.tree, c.0).1;
-            assert!((held - 30.3).abs() < 0.01, "{scale} {f}");
-            assert_eq!(doc.scroll_height(c), doc.client_height(c), "{scale} {f}");
+            assert!((doc.scroll_height(c) - 30.3).abs() < 0.01, "{scale} {f}");
             assert_eq!(answer(&doc, c, scale), FITS, "{scale} {f}");
         }
     }

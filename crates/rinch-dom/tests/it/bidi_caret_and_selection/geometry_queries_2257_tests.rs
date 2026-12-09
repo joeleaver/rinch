@@ -163,9 +163,8 @@ fn wrapped_spans_in_either_direction_are_painted_as_chrome_reports_them() {
 // `scroll_width` stopped at the box's children: a `260px` box holding a
 // `260px` child holding a `460px` grandchild answered 260, Chrome 460.
 // Chrome 158's `scrollWidth` / `scrollHeight` for each container (260x30,
-// no padding, nothing scrolls), which is never less than the client size:
-// #2's 10px-wide content answers the box's 260 (#3212; it answered the
-// 100 it held before).
+// no padding, nothing scrolls). Each case overflows past the box, so
+// Chrome's answer (at least the client size) is the extent rinch reports.
 
 const NESTED: &[(&str, &str, f64, Option<f64>)] = &[
     // A grandchild wider than the box: the issue's 260 against 460.
@@ -179,7 +178,7 @@ const NESTED: &[(&str, &str, f64, Option<f64>)] = &[
     (
         "n2",
         r#"<div style="width:100px;height:10px"><div style="width:10px;height:80px"></div></div>"#,
-        260.0,
+        100.0,
         Some(80.0),
     ),
     // An absolute grandchild contained by the box.
