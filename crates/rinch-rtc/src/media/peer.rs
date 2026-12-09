@@ -111,7 +111,13 @@ pub(crate) fn dispatch(id: u64, event: MediaEvent) {
     }
 }
 
+/// Whether remote track `key` of peer `id` is known and has not ended.
+pub(crate) fn remote_live(id: u64, key: u64) -> bool {
+    with_peer(id, |e| e.media.remotes.get(&key).is_some_and(|r| !r.ended)).unwrap_or(false)
+}
+
 fn remote_ended(id: u64, key: u64) {
+    level::forget(level::Target::Remote { peer: id, key });
     let fire = with_peer(id, |e| {
         e.media
             .remotes

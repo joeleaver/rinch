@@ -49,6 +49,8 @@ mod media_drop_at_exit;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_frame_rate;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_levels;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_longrun;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_loopback;
@@ -77,6 +79,8 @@ mod web_channels;
 mod web_devices;
 #[cfg(target_arch = "wasm32")]
 mod web_in_page;
+#[cfg(all(target_arch = "wasm32", feature = "media-core"))]
+mod web_levels;
 #[cfg(target_arch = "wasm32")]
 mod web_live_lite;
 #[cfg(all(target_arch = "wasm32", feature = "media-core"))]

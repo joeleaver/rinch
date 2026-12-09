@@ -396,6 +396,45 @@ media::on_devices_changed(|| {
   microphone permission, and some versions never list them.
 - `examples/video-call`'s speaker picker (`src/speaker.rs`) uses all of it.
 
+### Audio levels and who is speaking
+
+Every audio track, local or remote, reports its level about 20 times a
+second (`media::LEVEL_INTERVAL_MS`, 50 ms) to `on_level`, with a simple
+voice-activity flag. Use it for a microphone meter, a "you are muted but
+talking" hint, or a speaking ring around a participant's tile.
+
+```rust
+use rinch_rtc::media::{AudioLevel, VadOptions};
+
+mic.on_level(move |l: AudioLevel| meter.set(l.dbov));
+remote.set_vad(VadOptions { threshold_dbov: -50.0, hang_ms: 400 });
+remote.on_level(move |l| speaking.set(l.speaking));
+```
+
+- `dbov` is the RMS of the last 50 ms in dBov: 0 is full scale, a
+  full-scale sine is about -3, speech at a normal level is roughly -40 to
+  -20, and `media::SILENCE_DBOV` (-127) is digital silence.
+- A remote track is measured after decode and before `set_volume` and
+  `set_playing`: a muted participant still shows as speaking if they are.
+- `speaking` turns on when the level crosses `VadOptions::threshold_dbov`
+  (default -45) and stays on until the level has been under it for
+  `hang_ms` (default 300), so the gaps between words do not flicker it.
+  It is a level detector: it tells a talking person from a quiet room, not
+  speech from music or a fan.
+- A local track reports what it sends: muted with `set_enabled(false)`, or
+  fed nothing by its source, it reads silence. A remote track whose packets
+  stop (the far side stopped sending, the network dropped) reads silence
+  too, not its last level.
+- Measuring runs only while a callback is kept. It is dropped when the
+  component that registered it unmounts or the track ends; `on_level` on a
+  track that has already ended does nothing.
+- In a background tab, browsers slow page timers to about once a second,
+  and the web's levels with them (the hang counts levels, so it stretches
+  too).
+- Desktop measures the samples themselves; the web uses an `AnalyserNode`
+  on the track (about 43 ms of samples each 50 ms). The two agree to a
+  decibel or so on a steady signal.
+
 ### H.264 and its patents: `media` or `media-cisco-openh264`
 
 H.264 is patented. How a desktop build gets its encoder decides who

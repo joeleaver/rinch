@@ -80,6 +80,31 @@ impl RemoteTrack {
         backend::set_remote_volume(self.peer, self.key, volume.clamp(0.0, 1.0));
     }
 
+    /// Audio: `cb` gets the track's level about 20 times a second
+    /// ([`LEVEL_INTERVAL_MS`]), measured after decode and before
+    /// [`set_volume`](Self::set_volume) and pause, with voice activity
+    /// ([`set_vad`](Self::set_vad)). Kept until the component that
+    /// registered it unmounts or the track ends; measuring runs only while
+    /// a callback is kept.
+    pub fn on_level(&self, cb: impl FnMut(AudioLevel) + 'static) -> &Self {
+        level::listen(self.level_target(), Box::new(cb));
+        self
+    }
+
+    /// Audio: the voice-activity detector for [`on_level`](Self::on_level)
+    /// (default [`VadOptions::default`]).
+    pub fn set_vad(&self, vad: VadOptions) -> &Self {
+        level::set_vad(self.level_target(), vad);
+        self
+    }
+
+    fn level_target(&self) -> level::Target {
+        level::Target::Remote {
+            peer: self.peer,
+            key: self.key,
+        }
+    }
+
     /// Audio: play or pause it. Remote audio plays as soon as it arrives,
     /// but not before [`Peer::on_track`](crate::Peer::on_track) has
     /// returned for it, so pausing it there pauses it before anything is

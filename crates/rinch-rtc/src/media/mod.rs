@@ -21,6 +21,7 @@
 //! component that registered them unmounts.
 
 mod devices;
+pub(crate) mod level;
 mod local;
 mod peer;
 mod peer_api;
@@ -28,6 +29,8 @@ mod remote;
 mod sender;
 mod view;
 pub use devices::*;
+pub(crate) use level::Target;
+pub use level::{AudioLevel, LEVEL_INTERVAL_MS, SILENCE_DBOV, VadOptions};
 pub use local::*;
 pub(crate) use peer::*;
 pub use remote::*;
