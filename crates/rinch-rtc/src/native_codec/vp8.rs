@@ -5,6 +5,33 @@ use std::os::raw::{c_int, c_uint, c_ulong};
 
 use super::{I420, VideoDecoder, VideoEncoder};
 
+// The bindings are generated from the system's libvpx headers at build time.
+// A bindgen that cannot read the libclang it loads emits every struct as an
+// empty placeholder (`_address: u8`, one byte): env-libvpx-sys's bindgen 0.68
+// did so under libclang 22 (#3281). The fields this module reads then fail to
+// compile, but `vpx_codec_ctx_t` is only ever handed to libvpx by pointer, so
+// a placeholder there would compile and libvpx would write a whole context
+// into one byte. Fail the build instead.
+const _: () = {
+    const EMPTY: usize = 1;
+    assert!(
+        std::mem::size_of::<vpx_sys::vpx_codec_ctx_t>() > EMPTY,
+        "libvpx bindings: vpx_codec_ctx_t is empty; bindgen could not read libclang's types (#3281)"
+    );
+    assert!(
+        std::mem::size_of::<vpx_sys::vpx_codec_enc_cfg_t>() > EMPTY,
+        "libvpx bindings: vpx_codec_enc_cfg_t is empty; bindgen could not read libclang's types (#3281)"
+    );
+    assert!(
+        std::mem::size_of::<vpx_sys::vpx_image_t>() > EMPTY,
+        "libvpx bindings: vpx_image_t is empty; bindgen could not read libclang's types (#3281)"
+    );
+    assert!(
+        std::mem::size_of::<vpx_sys::vpx_codec_cx_pkt_t>() > EMPTY,
+        "libvpx bindings: vpx_codec_cx_pkt_t is empty; bindgen could not read libclang's types (#3281)"
+    );
+};
+
 /// A libvpx context; destroyed on drop.
 struct VpxCtx(vpx_sys::vpx_codec_ctx_t);
 
@@ -318,6 +345,70 @@ fn i420_to_rgba(
             out[i + 1] = g.clamp(0, 255) as u8;
             out[i + 2] = b.clamp(0, 255) as u8;
             out[i + 3] = 255;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // The bindings agree with the libvpx they link, field by field: libvpx
+    // writes its VP8 defaults into the struct as its headers lay it out, and
+    // each is read back at the offset the bindings give it. Fields before and
+    // after the struct's pointers are read, so a misplaced pointer shows too.
+    // An empty binding (#3281) fails the build at the `const` above; one of
+    // the wrong shape fails here.
+    #[test]
+    fn the_bindings_read_libvpxs_vp8_encoder_defaults() {
+        // SAFETY: as in `Vp8Encoder::new`: libvpx fills the struct, checked.
+        let cfg = unsafe {
+            let iface = vpx_sys::vpx_codec_vp8_cx();
+            assert!(!iface.is_null());
+            let mut cfg = std::mem::MaybeUninit::<vpx_sys::vpx_codec_enc_cfg_t>::uninit();
+            super::vpx_ok(
+                vpx_sys::vpx_codec_enc_config_default(iface, cfg.as_mut_ptr(), 0),
+                "config",
+            )
+            .unwrap();
+            cfg.assume_init()
+        };
+        assert_eq!((cfg.g_w, cfg.g_h), (320, 240));
+        assert_eq!((cfg.g_timebase.num, cfg.g_timebase.den), (1, 30));
+        assert_eq!(cfg.rc_end_usage, vpx_sys::vpx_rc_mode::VPX_VBR);
+        assert!(cfg.rc_twopass_stats_in.buf.is_null());
+        assert_eq!(cfg.rc_target_bitrate, 256);
+        assert_eq!((cfg.rc_min_quantizer, cfg.rc_max_quantizer), (4, 63));
+        assert_eq!(cfg.kf_mode, vpx_sys::vpx_kf_mode::VPX_KF_AUTO);
+        assert_eq!(cfg.kf_max_dist, 128);
+    }
+
+    #[test]
+    fn the_bindings_read_an_image_libvpx_wrapped() {
+        let (w, h) = (6u32, 4u32);
+        let mut data = vec![0u8; 6 * 4 + 2 * (3 * 2)];
+        // SAFETY: `data` holds a whole I420 picture of w x h and outlives
+        // the image, which only points into it.
+        let img = unsafe {
+            let mut img = std::mem::MaybeUninit::<vpx_sys::vpx_image_t>::uninit();
+            let wrapped = vpx_sys::vpx_img_wrap(
+                img.as_mut_ptr(),
+                vpx_sys::vpx_img_fmt::VPX_IMG_FMT_I420,
+                w,
+                h,
+                1,
+                data.as_mut_ptr(),
+            );
+            assert!(!wrapped.is_null());
+            img.assume_init()
+        };
+        assert_eq!(img.fmt, vpx_sys::vpx_img_fmt::VPX_IMG_FMT_I420);
+        assert_eq!((img.d_w, img.d_h), (w, h));
+        assert_eq!(&img.stride[..3], &[6, 3, 3]);
+        let base = data.as_ptr();
+        // SAFETY: offsets within `data`.
+        unsafe {
+            assert_eq!(img.planes[0].cast_const(), base);
+            assert_eq!(img.planes[1].cast_const(), base.add(24));
+            assert_eq!(img.planes[2].cast_const(), base.add(30));
         }
     }
 }
