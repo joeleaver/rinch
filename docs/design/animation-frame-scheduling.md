@@ -1,7 +1,8 @@
 # Animation frame scheduling
 
-**Status:** Proposed (issue #3318). Option (a) is implemented in PR #3327,
-which is held until this choice is made.
+**Status:** Decided (issue #3318). Joe chose (a), as recommended, on
+2026-12-10; it is implemented in PR #3327. (b) is deferred until a real
+app's profile asks for it; the two follow-ups are their own issues.
 **Scope:** how the desktop shell (GPU and software) decides when a running
 CSS animation costs a frame. Transitions, rinch-web (the browser runs its own
 animations) and the embed API's `next_wake` follow from the choice.
