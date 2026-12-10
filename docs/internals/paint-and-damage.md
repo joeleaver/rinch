@@ -149,11 +149,48 @@ it. Not paced: `Mailbox`/`Immediate` (they never wait, and pacing them would
 cap `set_vsync(false)`), a compositor offering `wp_fifo_v1` by default
 (see below), X11, Windows and macOS (`pre_present_notify` is a
 no-op there, so no callback is requested; presents as before), the software
-renderer (softbuffer never waits for a callback; unchanged), and #2633's
+renderer (paced separately, below), and #2633's
 prepare (no surface, so `present` returns before the gate). Pins:
 `frame_pacing::tests`. The stall itself was reproduced in a headless sway
 (two outputs at one position, a background layer surface on each, and a
 toplevel moved to a workspace not shown), see the PR for #2669.
+
+**The software renderer is paced to the display too (#3317,
+`shell/soft_pacing.rs`).** softbuffer has no vsync, so before this a running
+animation presented as fast as the loop could turn (about 194 fps and a whole
+core on a 144 Hz display). Two ways, the window's software renderer's
+(`SoftbufferRenderer::paced_by_interval`, false on Wayland; a window's first
+frame, before it has one, is not held), kept per OS window (`WindowPacing::of`,
+fresh for a new window id):
+- **Wayland: frame callbacks.** `Presenter::present_pixels` calls the
+  target's `request_frame_callback` (`SoftSurface`: `pre_present_notify`)
+  just before `present`, so winit holds the next `RedrawRequested` until the
+  compositor answers, exactly as for GPU presents above. A held redraw costs
+  winit at most one extra loop turn (its `request_redraw` pings only when no
+  redraw is pending), so nothing spins.
+- **X11, Windows, macOS: the monitor's refresh interval.** `pre_present_notify`
+  is a no-op there. Holding a frame inside `RedrawRequested` would spin, since
+  `AboutToWait` ticks the animations and asks again at once; so the gate holds
+  the frame *request*. `AppAction::RequestRedraw` and the app-wake path in
+  `app_handler.rs` go through `ShellWindow::request_frame`
+  (`rinch_runtime/frame_requests.rs`): a frame due later is remembered
+  (`FrameRequest::Later`), `tick_caret_blink` folds its due time into the
+  loop's `WaitUntil` and `release_due_frame` requests it then. Frames are due
+  on a grid one interval apart (`SoftPacing::presented`: a late present moves
+  the grid, an early one keeps it), the interval from
+  `current_monitor().current_video_mode().refresh_rate_millihertz()`, read
+  again each second (a window moved to another monitor), 60 Hz without one.
+- **Occlusion.** `WindowEvent::Occluded(true)` (X11, macOS; win32 sends none)
+  drops app frame requests and remembers that one was missed;
+  `Occluded(false)` requests it.
+
+Not paced: the shell's own one-off redraws (a resize, an expose, a debug
+screenshot) and the GPU renderer (its own pacing above). Pins:
+`soft_pacing::tests` (fake clock and a fake callback source). Measured on a
+144 Hz KDE Wayland display with `mem-probe keyframes` (release): Wayland
+560–620 fps at 100% CPU → 142.4–144.0 fps at 28–34%; X11 (XWayland) 338–502
+fps at 81–90% → 143.9–144.0 fps at 29–38%. The CPU left is the frame's own
+paint and style cost.
 
 **fifo-v1 (deskrinch's KWin measurement on #2674).** KWin 6.6 offers
 `wp_fifo_v1`; Mesa 26 then paces `Fifo` with `set_barrier`/`wait_barrier` and

@@ -16,6 +16,12 @@ pub(crate) trait PresentTarget {
 
     /// Configure the target at `width` x `height` ahead of a present.
     fn resize(&mut self, width: u32, height: u32);
+
+    /// Ask for a frame callback for the commit the next [`Self::present`]
+    /// makes (#3317): on Wayland, winit then holds the window's next
+    /// `RedrawRequested` until the compositor shows the frame
+    /// ([`super::super::soft_pacing`]). Called right before every present.
+    fn request_frame_callback(&self) {}
 }
 
 /// The shrink rule: a target configured at most `1 / SHRINK_REMAKE_RATIO` of
@@ -76,6 +82,9 @@ pub(crate) struct Presenter<T> {
     idle_period: Option<Duration>,
     /// When the target last presented.
     last_present: Option<Instant>,
+    /// How many presents the target has made: what tells the shell's frame
+    /// pacing that a redraw presented ([`Self::presents`], #3317).
+    presents: u64,
     /// The target was dropped by an idle trim, and none has been made since.
     trimmed: bool,
     /// An idle trim dropped the target, and [`Self::take_trimmed`] has not
@@ -103,6 +112,7 @@ impl<T: PresentTarget> Presenter<T> {
             size: (0, 0),
             idle_period: idle_period.filter(|_| retains),
             last_present: None,
+            presents: 0,
             trimmed: false,
             trim_unreported: false,
             untrimmed: false,
@@ -144,9 +154,18 @@ impl<T: PresentTarget> Presenter<T> {
         }
         self.note_configured(width, height);
         let target = self.target.as_mut().expect("made above");
+        // In the commit the present makes: a frame callback asked for after
+        // it would wait for the next one.
+        target.request_frame_callback();
         target.present(pixels, width, height);
         self.size = (width, height);
         self.last_present = Some(now);
+        self.presents += 1;
+    }
+
+    /// How many presents the target has made.
+    pub(crate) fn presents(&self) -> u64 {
+        self.presents
     }
 
     /// Configure the target at `width` x `height` ahead of a present. With
@@ -376,7 +395,6 @@ impl<T: PresentTarget> IdleTrimmed<T> {
         self.timer.map(|(_, at)| at)
     }
 
-    #[cfg(test)]
     pub(crate) fn presenter(&self) -> &Presenter<T> {
         &self.presenter
     }

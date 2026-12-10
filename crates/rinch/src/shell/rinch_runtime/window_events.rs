@@ -240,6 +240,10 @@ impl RinchRuntime {
                 if self.awaits_gpu(role) {
                     return;
                 }
+                // A software present moves the window's next frame on a
+                // refresh (#3317).
+                let presents_before = self.w(role).soft_presents();
+                let started = std::time::Instant::now();
                 // Paint directly -- this is shell-level, not delegated
                 let painted = match role {
                     WindowRole::Main => self.paint(),
@@ -254,6 +258,7 @@ impl RinchRuntime {
                 // The first frame shown: the generic families are resolved
                 // on a thread from here (#2552), and the pages only starting
                 // up touched are released a little later (#3295).
+                self.w(role).note_redraw(presents_before, started);
                 if painted.is_ok() {
                     crate::font_warmup::window_presented();
                     crate::startup_pages::window_presented();
@@ -535,6 +540,11 @@ impl RinchRuntime {
                     .os_file_drag
                     .dropped(id, std::time::Instant::now());
                 self.run_file_drag_steps(role, steps, event_loop);
+                return;
+            }
+            // A software window draws nothing while occluded (#3317).
+            WindowEvent::Occluded(occluded) => {
+                self.w(role).set_occluded(occluded);
                 return;
             }
             WindowEvent::DragLeft { id } => {

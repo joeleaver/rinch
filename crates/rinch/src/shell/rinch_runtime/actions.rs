@@ -18,11 +18,8 @@ impl RinchRuntime {
                 // redraws it once it has its renderer.
                 #[cfg(feature = "gpu-renderer")]
                 AppAction::RequestRedraw if self.awaits_gpu(role) => {}
-                AppAction::RequestRedraw => {
-                    if let Some(w) = &self.w(role).window {
-                        w.request_redraw();
-                    }
-                }
+                // Paced to the display on the software renderer (#3317).
+                AppAction::RequestRedraw => self.w(role).request_frame(),
                 // The window's app agreed to its close (its close button,
                 // `close_current_window`, a debug `close_app`): the process
                 // ends with the main window, and DevTools just closes.
@@ -383,6 +380,12 @@ impl RinchRuntime {
             .is_some_and(|d| std::time::Instant::now() >= d)
         {
             self.main.settle_maximize_wait();
+        }
+        // A software window's frame deferred to its refresh (#3317): asked
+        // for once due, else woken for.
+        let now = std::time::Instant::now();
+        for role in self.roles() {
+            wake = soonest(wake, self.w(role).release_due_frame(now));
         }
         let wake = match (wake, self.main.maximize_wait.deadline()) {
             (Some(a), Some(b)) => Some(a.min(b)),

@@ -75,6 +75,7 @@ mod devtools;
 mod entry;
 #[cfg(feature = "file-dialogs")]
 mod file_dialogs;
+mod frame_requests;
 mod input_region;
 mod lifecycle;
 mod main_window;
@@ -284,6 +285,9 @@ struct ShellWindow {
     /// desktop build has it; a `gpu-renderer` build presents with it when `renderer` is
     /// `None` (software chosen, or the GPU could not start).
     soft_renderer: Option<super::softbuffer_renderer::SoftbufferRenderer>,
+    /// When the software renderer's next frame is due, a frame request
+    /// deferred to it, and occlusion (#3317): see [`super::soft_pacing`].
+    soft_pacing: super::soft_pacing::WindowPacing,
     /// While a hidden window stays prepared (#2633): the scale its last
     /// preparation painted at, and how many image load answers its document
     /// had taken then. A picture that lands later is painted into it again
@@ -436,6 +440,7 @@ impl ShellWindow {
             prepared_with: super::renderer::Renderer::Auto,
             prepared: None,
             soft_renderer: None,
+            soft_pacing: Default::default(),
             title: title.to_string(),
             width,
             height,

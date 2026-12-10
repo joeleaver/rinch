@@ -31,6 +31,9 @@ pub(crate) use presenter::{IdleTrimmed, PresentTarget, Presenter};
 /// present makes a new one. See `Presenter`.
 pub struct SoftbufferRenderer {
     inner: IdleTrimmed<SoftSurface>,
+    /// Its frames are held to the monitor's refresh interval: not on
+    /// Wayland, where each present waits for a frame callback (#3317).
+    paced_by_interval: bool,
 }
 
 /// A softbuffer surface on a window: a desktop window's [`PresentTarget`].
@@ -90,6 +93,9 @@ impl SoftbufferRenderer {
         let make = move |w, h| first.take().unwrap_or_else(|| make(w, h));
         Self {
             inner: IdleTrimmed::new(Presenter::new(retains, idle_trim.period(), make)),
+            // A Wayland surface (the one that retains its buffer) is paced
+            // by frame callbacks.
+            paced_by_interval: !retains,
         }
     }
 
@@ -152,6 +158,18 @@ impl SoftbufferRenderer {
     pub(crate) fn take_untrimmed(&mut self) -> bool {
         self.inner.take_untrimmed()
     }
+
+    /// How many frames the renderer has presented: a redraw that moved it
+    /// presented one, which the window's frame pacing counts from (#3317).
+    pub(crate) fn presents(&self) -> u64 {
+        self.inner.presenter().presents()
+    }
+
+    /// Whether its frames are held to the monitor's refresh interval, rather
+    /// than paced by Wayland frame callbacks (#3317).
+    pub(crate) fn paced_by_interval(&self) -> bool {
+        self.paced_by_interval
+    }
 }
 
 impl SoftSurface {
@@ -207,6 +225,14 @@ impl PresentTarget for SoftSurface {
                 NonZeroU32::new(self.height).unwrap(),
             )
             .unwrap();
+    }
+
+    /// Ask winit for a frame callback in the commit the present makes
+    /// (#3317): on Wayland it holds the window's next `RedrawRequested` until
+    /// the compositor answers, once a refresh, so frames are paced to the
+    /// display. softbuffer asks for none of its own. Nothing elsewhere.
+    fn request_frame_callback(&self) {
+        self.surface.window().pre_present_notify();
     }
 
     /// Present RGBA8 pixels to the window.

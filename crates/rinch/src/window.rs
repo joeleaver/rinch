@@ -567,9 +567,12 @@ impl PacingOutcomes {
 ///   takes it at creation. The answer is worked out from the main window's
 ///   surface, the same way the shell chooses.
 /// - **Desktop, software renderer**: [`Presentation::Unsupported`]. softbuffer
-///   has no present mode; how its frames are paced is the windowing system's
-///   (on Wayland a frame waits until the compositor releases the buffer it
-///   drew the frame before last into).
+///   has no present mode, and its frames are always paced to the display
+///   (#3317): on Wayland each present asks for the compositor's frame
+///   callback and the next frame waits for it; on X11, Windows and macOS an
+///   app's frames are held to one per refresh interval of the window's
+///   monitor (60 Hz when it reports none). A window the platform reports
+///   occluded draws no app frames until it is shown again.
 /// - **Before the window exists** (or while it starts hidden):
 ///   [`Presentation::Pending`]; the setting is stored and the window takes it.
 /// - **Web and Android**: [`Presentation::Unsupported`], and nothing changes.
