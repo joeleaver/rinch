@@ -1986,8 +1986,10 @@ alpha times the paint's; a fainter brush could only reach ink together with
 others, which is not modelled; a linear gradient
 with distinct ends, a radial one whose circles nest, an invertible brush
 transform) or invisible to both: every COLRv0 glyph and the usual COLRv1
-emoji shapes. A composite, a bare clip glyph, a sweep or a paint error is not
-vouched for, and the glyph is inkless; so is every COLR glyph in a build
+emoji shapes. A composite, a bare clip glyph or a sweep is not
+vouched for, and the glyph is inkless; a glyph skrifa cannot paint (a cycle, a
+paint that does not read) is no colour glyph to either painter, which both
+draw its outline (#3155), so it is judged by its outline; so is every COLR glyph in a build
 without `glyph-atlas` (no software painter to ask). **Sizes:** a strike is
 taken from just above the next smaller ppem up to its own, so the glyph is
 asked at 16px, at every strike ppem either painter reads (and each bitmap's

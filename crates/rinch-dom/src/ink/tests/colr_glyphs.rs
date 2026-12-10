@@ -101,6 +101,24 @@ fn a_colr_glyph_of_plain_fills_is_inked_where_the_software_painter_inks_it() {
     }
 }
 
+/// A COLR glyph skrifa cannot paint (#3155) is drawn from its outline by
+/// both painters, so it is judged by its outline: `cycle`, whose outline is
+/// a box, is inked, with Vello's half saying so by itself (it draws the
+/// outline, no COLR graph to hold to the software painter's pixels);
+/// `cycle_blank`, whose outline is empty, is inkless. Before, the software
+/// painter drew the red layer reached before the error and Vello panicked.
+#[test]
+fn a_colr_glyph_skrifa_cannot_paint_is_judged_by_its_outline() {
+    let verdicts = verdicts(COLR, &['\u{E117}', '\u{E118}']);
+    assert_eq!(
+        verdicts,
+        [
+            ('\u{E117}', true, Some(Vello::Inked)),
+            ('\u{E118}', false, None)
+        ]
+    );
+}
+
 /// The software COLR painter refuses a raster past its pixel cap
 /// (`Colr::OverLimit`), and the atlas hands that on as
 /// [`Looked::Failed`](crate::paint::glyph_atlas::Looked::Failed): "could not

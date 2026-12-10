@@ -144,3 +144,14 @@ fn an_origin_past_i32_is_refused() {
     assert_eq!(device_origin(far, 0.0), None);
     assert_eq!(device_origin(f64::NAN, 0.0), None);
 }
+
+/// A graph skrifa cannot paint (`cycle` and `cycle_blank`: a red layer,
+/// then the glyph itself) is no colour glyph (#3155): the atlas draws its
+/// outline, as Vello does and Chrome does. It used to be the red layer the
+/// traversal reached before the error.
+#[test]
+fn a_graph_skrifa_cannot_paint_is_not_colour() {
+    for ch in ['\u{E117}', '\u{E118}'] {
+        assert!(matches!(draw(ch, 100.0), Colr::NotColour), "{ch:?}");
+    }
+}

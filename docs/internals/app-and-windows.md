@@ -2919,15 +2919,18 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`433e3e6e5a325e05bebcfe0e4b12cda07216b205`, the head of joeleaver/vello-fork#16,
-the atlas keeping no image, on top of the merge of #15's glyph sources (#3148) into
+(`0484a19a4ee17ff3ae248b93cce9a49cdfe54493`, the merge of joeleaver/vello-fork#17,
+COLR glyphs skrifa cannot paint (#3155), into `rinch-patch` over #16's head
+`433e3e6e`, the atlas keeping no image, on top of the merge of #15's glyph sources (#3148) into
 branch `rinch-patch` at `867255c7`, itself over `b800513d`: joeleaver/vello-fork#11's
 bilinear taps (#2528) merged with #13's bump reports and #14, over #10, #9 and #8):
 the vello `v0.11.0` tag plus the image atlas below, **Bump buffers**, the **Blend
 stack**, **Tinted alpha-mask images**, **Subpixel (LCD) mask images**, **Shaders
 from build-time naga IR** and **Bind groups reused** after it, and the public
-**glyph sources**: `vello::GlyphSources::get` (a glyph's COLR glyph, else the
-bitmap `glyph_for_size` picks for the run's font size, else its outline) and
+**glyph sources**: `vello::GlyphSources::get` (a glyph's COLR glyph, if
+skrifa paints its graph without an error, else the bitmap `glyph_for_size`
+picks for the run's font size, else its outline; before #17 a graph skrifa
+could not paint, a cycle or a bad offset, panicked on `paint().unwrap()`) and
 `vello::bitmap_image` (a bitmap's decoded pixels, `None` where `draw` skips
 it), which `DrawGlyphs::draw` calls and `rinch_dom::ink` asks (see
 `platform.md`, "Which characters draw no ink"). The

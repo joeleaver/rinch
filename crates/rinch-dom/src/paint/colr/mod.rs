@@ -37,7 +37,8 @@ use tiny_skia::{Path, PathBuilder, Rect, Transform};
 
 /// What one glyph's colour image is.
 pub(crate) enum Colr {
-    /// The glyph has no COLR record: draw it some other way.
+    /// The glyph has no COLR record, or one skrifa cannot paint: draw it
+    /// some other way (its outline).
     NotColour,
     /// A colour glyph that paints no pixel.
     Empty,
@@ -134,9 +135,15 @@ pub(crate) fn rasterise(data: &[u8], index: u32, glyph: u16, spec: &ColrSpec<'_>
     let to_device = Transform::from_row(s, 0.0, spec.skew * s, -s, spec.x, 0.0);
 
     let mut bounds = Bounds::new(&outlines, to_device);
-    // A paint error (a cycle, a bad offset) leaves what was reached; skrifa
-    // stops the traversal there. The raster pass sees the same graph.
-    let _ = colour.paint(location, &mut bounds);
+    // A graph skrifa cannot paint (a cycle, nesting past its depth limit, an
+    // offset or format that does not read) is not a colour glyph: it is
+    // drawn from its outline, as Chrome draws it and as the Vello fork's
+    // `GlyphSources::get` chooses (#3155). The errors come from the table's
+    // structure, so this pass, which reaches every paint the raster pass
+    // will, finds any there is.
+    if colour.paint(location, &mut bounds).is_err() {
+        return Colr::NotColour;
+    }
     let Some(reach) = bounds.union else {
         return Colr::Empty;
     };
@@ -182,6 +189,8 @@ pub(crate) fn rasterise(data: &[u8], index: u32, glyph: u16, spec: &ColrSpec<'_>
         // Only a raster over the byte budget before it draws gets here.
         return Colr::OverLimit;
     };
+    // The bounds pass painted this graph without an error, so this one
+    // does too; `finish` still closes anything an aborted graph left open.
     let _ = colour.paint(location, &mut painter);
     let Some(pixmap) = painter.finish() else {
         return Colr::OverLimit;
