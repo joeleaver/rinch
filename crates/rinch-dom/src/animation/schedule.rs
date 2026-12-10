@@ -1,6 +1,6 @@
 //! When a node's animations next need a frame (#3318).
 //!
-//! After a tick, [`next_change_ms`] answers the time at which the node's
+//! After a tick, `next_change_ms` answers the time at which the node's
 //! animated output will next be drawn differently from what it shows now, so
 //! the shell can sleep until then instead of ticking every vsync. A
 //! steadily moving animation answers the next sample; one moving a fraction

@@ -33,7 +33,7 @@ use super::visible::Judge;
 /// **A finished `forwards`/`both` animation is the same shape once its fill is
 /// written** (#782): the tick that finishes it writes the fill and dirties the
 /// node, and every later tick re-applies it the same quiet way — see
-/// [`ActiveAnimation::settled`]. **A finished one without a fill is kept too**
+/// [`ActiveAnimation::settled`](super::ActiveAnimation::settled). **A finished one without a fill is kept too**
 /// (#783), as a settled marker with no sample: the tick that finishes it
 /// pushes its node onto [`Animations::ended_animations`](crate::Animations::ended_animations), which
 /// `RinchDocument::tick_animations` turns into a restyle of the node so its
@@ -80,13 +80,13 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
 ///
 /// The node's samples are merged first (the last animation to write a
 /// property wins, as when they are applied in order) and judged against what
-/// `computed_style` holds ([`Judge::differs`], #3318). When none would be
+/// `computed_style` holds (`Judge::differs`, #3318). When none would be
 /// drawn differently, and nothing else forces the write (a fill reached on
 /// this tick, an animation ending, stops rebased), the running samples are
 /// not written and the node is not dirtied: the frame on screen is already
 /// this one. The samples of paused and settled animations are constant and
 /// are re-applied quietly as before. Either way the node's next due time
-/// ([`next_change_ms`]) joins [`Animations::next_tick_due_ms`](crate::Animations::next_tick_due_ms).
+/// (`next_change_ms`) joins [`Animations::next_tick_due_ms`](crate::Animations::next_tick_due_ms).
 fn tick_node(tree: &mut NodeTree, node_id: RawNodeId, current_time_ms: f64) -> bool {
     let Some(animations) = tree.animations.active_animations.get(&node_id) else {
         return false;

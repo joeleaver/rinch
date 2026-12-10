@@ -7,7 +7,7 @@
 //! moved. A graph scrolled by `transform: translateX` one sample a second —
 //! less than a device pixel a second — was painted 142 times a second.
 //!
-//! [`Judge::differs`] answers, for one property, whether the value about to
+//! `Judge::differs` answers, for one property, whether the value about to
 //! be written would be drawn differently from the value `computed_style`
 //! holds now (which is what the last frame drew from: every write to it marks
 //! the node dirty). It is a comparison against the *presented* value, never
@@ -29,7 +29,7 @@
 //!   (and, when the rotation, scale or skew changes, any point within a
 //!   viewport's diagonal of the origin) in **device pixels**, with every
 //!   ancestor's scale and the display scale applied. Below
-//!   [`Judge::tolerance_px`] it is the same frame. See [`DEFAULT_TOLERANCE_PX`]
+//!   the judge's tolerance it is the same frame. See [`DEFAULT_TOLERANCE_PX`]
 //!   for why a quarter of a device pixel.
 //! - **Box lengths** (`width`, `height`, padding, margins, border widths,
 //!   corner radii, `background-position`): the same device-pixel tolerance, a
