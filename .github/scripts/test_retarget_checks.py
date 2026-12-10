@@ -18,10 +18,48 @@ import retarget_checks as rc  # noqa: E402
 GITHUB = os.path.dirname(HERE)
 REPO = os.path.dirname(GITHUB)
 
+# Every repository path this self-test reads, as directories. base-changed.yml's
+# `hold` job runs it in a sparse (cone-mode) checkout, which must list each of
+# them (#3279): `read` refuses a path outside them, the script stops at once
+# naming any that is absent, and `test_base_changed_checks_out_every_input`
+# holds the workflow's sparse-checkout lists to this tuple.
+INPUTS = (".github/scripts", ".github/workflows", "docs/internals")
 
-def read(*parts):
-    with open(os.path.join(*parts), encoding="utf-8") as f:
+
+def missing_inputs(root=REPO):
+    return [d for d in INPUTS if not os.path.isdir(os.path.join(root, d))]
+
+
+def read(rel):
+    """The text of the repository file `rel`, which must lie under INPUTS."""
+    if not any(rel.startswith(d + "/") for d in INPUTS):
+        raise AssertionError(f"{rel} is not under INPUTS; add its directory to INPUTS "
+                             "and to base-changed.yml's sparse-checkout")
+    path = os.path.join(REPO, rel)
+    if not os.path.isfile(path):
+        raise AssertionError(f"input {rel} is missing from this checkout")
+    with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def jobs(wf):
+    """{job id: its text} for the jobs of a workflow file."""
+    body = wf.split("\njobs:\n", 1)[1]
+    return dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", body))
+
+
+def unchecked_out_inputs(job):
+    """The INPUTS a job's checkout leaves out: none for a full checkout."""
+    m = re.search(r"(?m)^( +)sparse-checkout: *(\|)?(.*)$", job)
+    if not m:
+        return []
+    if m.group(2):
+        rest = job[m.end() + 1:]
+        block = re.match(r"(?:%s  .*(?:\n|$))*" % m.group(1), rest).group(0)
+        listed = block.split()
+    else:
+        listed = m.group(3).split()
+    return [d for d in INPUTS if not any(d == p or d.startswith(p + "/") for p in listed)]
 
 
 class FakeApi:
@@ -93,14 +131,14 @@ def doc_list(doc, branch):
 
 class TheRealFiles(unittest.TestCase):
     def test_the_lists_are_the_docs(self):
-        doc = read(REPO, "docs", "internals", "ci.md")
+        doc = read("docs/internals/ci.md")
         for branch, names in rc.REQUIRED.items():
             self.assertEqual(sorted(doc_list(doc, branch)), sorted(names), branch)
 
     def test_every_check_is_a_job_of_its_workflow(self):
         for names in rc.REQUIRED.values():
             for name, workflow in names.items():
-                wf = read(GITHUB, "workflows", f"{workflow}.yml")
+                wf = read(f".github/workflows/{workflow}.yml")
                 m = re.fullmatch(r"(.+) \((.+)\)", name)
                 plain = re.search(rf"^  {re.escape(name)}:$", wf, re.M) or \
                     re.search(rf"^    name: {re.escape(name)}$", wf, re.M)
@@ -110,12 +148,52 @@ class TheRealFiles(unittest.TestCase):
                 self.assertTrue(plain or matrix, f"{name} in {workflow}.yml")
 
     def test_base_changed_calls_each_workflow_and_reports_its_result(self):
-        wf = read(GITHUB, "workflows", "base-changed.yml")
+        wf = read(".github/workflows/base-changed.yml")
         for workflow in {w for names in rc.REQUIRED.values() for w in names.values()}:
             self.assertRegex(wf, rf"(?m)^  {workflow}:\n(?:    .*\n)*?    uses: \./\.github/"
                                  rf"workflows/{workflow}\.yml$")
             self.assertIn(f'"{workflow}": "${{{{ needs.{workflow}.result }}}}"', wf)
 
 
+    def test_base_changed_checks_out_every_input(self):
+        wf = read(".github/workflows/base-changed.yml")
+        running = {name: job for name, job in jobs(wf).items()
+                   if "test_retarget_checks.py" in job}
+        self.assertIn("hold", running)
+        for name, job in running.items():
+            self.assertEqual(unchecked_out_inputs(job), [], name)
+
+
+class TheInputGuard(unittest.TestCase):
+    """The guards above fail when an input is left out, not only pass when none is."""
+
+    def test_a_sparse_checkout_missing_an_input_is_caught(self):
+        job = ("    steps:\n      - uses: actions/checkout@v4\n        with:\n"
+               "          sparse-checkout: .github/scripts\n      - run: x\n")
+        self.assertEqual(unchecked_out_inputs(job), [".github/workflows", "docs/internals"])
+        job = ("        with:\n          sparse-checkout: |\n            .github\n"
+               "            docs/internals\n\n      - run: x\n")
+        self.assertEqual(unchecked_out_inputs(job), [])
+        job = ("        with:\n          sparse-checkout: |\n            .github/scripts\n"
+               "      - run: docs/internals .github/workflows\n")
+        self.assertEqual(unchecked_out_inputs(job), [".github/workflows", "docs/internals"])
+        self.assertEqual(unchecked_out_inputs("      - uses: actions/checkout@v4\n"), [])
+
+    def test_a_read_outside_the_inputs_or_of_a_missing_file_fails(self):
+        with self.assertRaisesRegex(AssertionError, "not under INPUTS"):
+            read("Cargo.toml")
+        with self.assertRaisesRegex(AssertionError, "missing from this checkout"):
+            read("docs/internals/no-such-page.md")
+
+    def test_missing_inputs_names_each_absent_directory(self):
+        self.assertEqual(missing_inputs(os.path.join(REPO, "no-such-dir")), list(INPUTS))
+        self.assertEqual(missing_inputs(), [])
+
+
 if __name__ == "__main__":
+    gone = missing_inputs()
+    if gone:
+        sys.exit(f"test_retarget_checks.py: missing input {', '.join(gone)}. Every path in "
+                 "INPUTS must be checked out, and a sparse checkout (base-changed.yml's "
+                 "hold job) must list each one (#3279).")
     unittest.main()

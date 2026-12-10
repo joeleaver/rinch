@@ -828,7 +828,13 @@ reopened (and Perf on its `perf` and `perf-regression-accepted` labels).
   edit would then start a run whose jobs are skipped under the real checks' names, and the newest
   check of a name is the one the merge box shows, so a red `test-changed` would read as passed
   (#448). Each required list lives in `retarget_checks.py` too, and its self-test (run by `fmt`)
-  fails when that, this page and the workflows' job names disagree.
+  fails when that, this page and the workflows' job names disagree. `hold` runs the self-test
+  first, in a sparse checkout, so the self-test reads only the directories in its `INPUTS`
+  (`.github/scripts`, `.github/workflows`, `docs/internals`) and `hold`'s `sparse-checkout`
+  must list each of them. The self-test enforces both: it stops at once naming any input
+  directory that is absent, refuses to read a file outside `INPUTS`, and fails in `fmt` when a
+  job of `base-changed.yml` that runs it checks out less than `INPUTS`. Until #3279 `hold`
+  checked out `.github/scripts` alone, and every retarget failed there.
 - **Retarget a stacked PR before its base branch is deleted.** Deleting the parent's branch
   closes the child instead of retargeting it, and a PR whose base branch is gone cannot be
   reopened. Change the base first (`gh api -X PATCH repos/OWNER/REPO/pulls/N -f base=develop`),

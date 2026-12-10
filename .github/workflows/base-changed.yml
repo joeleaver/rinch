@@ -96,9 +96,14 @@ jobs:
     outputs:
       runs: ${{ steps.hold.outputs.runs }}
     steps:
+      # The self-test reads the workflows and docs/internals/ci.md too: this
+      # list must cover its INPUTS, which the self-test itself checks (#3279).
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+            docs/internals
 
       - name: Self-test
         run: python3 .github/scripts/test_retarget_checks.py
