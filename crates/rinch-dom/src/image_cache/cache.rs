@@ -36,6 +36,12 @@ pub(super) struct Entry {
     /// drawn at two sizes by turns is not decoded again at each turn
     /// (`draw_size`, #3234).
     pub(super) floor: u32,
+    /// When the last node using the source let go of it, as a stamp of the
+    /// cache's release clock (`0`: never noted): of the pictures no node
+    /// uses, the ones let go of longest ago are dropped first when they are
+    /// over [`UNUSED_BUDGET_BYTES`]
+    /// (`retention`).
+    pub(super) released_at: u64,
     /// The last regrow of the picture held failed (its loader answered an
     /// error, or there is none): it is not decoded again for a larger draw
     /// until the entry's picture is replaced (a reload's answer), so a
@@ -156,6 +162,7 @@ impl ImageCache {
                     idle: false,
                     floor: u32::MAX,
                     regrow_failed: false,
+                    released_at: 0,
                 });
             }
         }

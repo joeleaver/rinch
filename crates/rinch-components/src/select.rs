@@ -98,6 +98,42 @@ fn typeahead_match(labels: &[String], query: &str, from: usize) -> Option<usize>
         .find(|&i| labels[i].to_lowercase().starts_with(&needle))
 }
 
+/// What the closed trigger shows for the selected value `val`.
+#[derive(Debug, PartialEq)]
+enum TriggerDisplay<'a> {
+    /// The label of the option whose value is `val`.
+    Option(&'a str),
+    /// A value no option has, shown as itself.
+    Raw(&'a str),
+    /// No value: the placeholder (possibly empty).
+    Placeholder(&'a str),
+}
+
+impl TriggerDisplay<'_> {
+    fn text(&self) -> &str {
+        match self {
+            Self::Option(t) | Self::Raw(t) | Self::Placeholder(t) => t,
+        }
+    }
+}
+
+/// The trigger's text for `val` (issue #3132). An option is looked up first,
+/// whatever its value — `""` included, so a "(none)" option whose value is
+/// empty shows its label, as the native `<select>` shows it. Only an empty
+/// value that **no** option has means "nothing selected" and shows the
+/// placeholder; a non-empty value no option has is shown as itself.
+fn trigger_display<'a>(
+    options: &'a [SelectOption],
+    val: &'a str,
+    placeholder: &'a str,
+) -> TriggerDisplay<'a> {
+    match options.iter().find(|o| o.value == val) {
+        Some(o) => TriggerDisplay::Option(o.display()),
+        None if val.is_empty() => TriggerDisplay::Placeholder(placeholder),
+        None => TriggerDisplay::Raw(val),
+    }
+}
+
 /// An option in a Select dropdown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectOption {
@@ -139,7 +175,9 @@ pub struct Select {
     pub description: String,
     /// Error message to display.
     pub error: String,
-    /// Placeholder text when no value is selected.
+    /// Placeholder text when no value is selected: the value is `""` and no
+    /// option's value is `""`. An option whose value is `""` (a "None"
+    /// choice) is a real selection and shows its own label (issue #3132).
     pub placeholder: String,
     /// Size (xs, sm, md, lg, xl).
     pub size: String,
@@ -147,7 +185,8 @@ pub struct Select {
     pub disabled: bool,
     /// Whether the select is required.
     pub required: bool,
-    /// Currently selected value.
+    /// Currently selected value. `""` selects the option whose value is
+    /// `""`, if there is one, and otherwise means nothing is selected.
     pub value: String,
     /// Reactive value getter for fine-grained updates.
     pub value_fn: Option<ReactiveString>,
@@ -314,33 +353,18 @@ impl Component for Select {
         let display_text = __scope.create_text("");
         display_span.append_child(&display_text);
 
-        let placeholder = self.placeholder.clone();
         let opts_for_display = options.clone();
-        let placeholder2 = placeholder.clone();
+        let placeholder2 = self.placeholder.clone();
         let display_text_c = display_text.clone();
-        __scope.create_effect(move || {
-            let val = selected_value.get();
-            let text = if val.is_empty() {
-                placeholder2.clone()
-            } else {
-                opts_for_display
-                    .iter()
-                    .find(|o| o.value == val)
-                    .map(|o| o.display().to_string())
-                    .unwrap_or(val)
-            };
-            display_text_c.set_text(&text);
-        });
-
-        // Placeholder styling
-        let placeholder_empty = placeholder.is_empty();
         let display_span_c = display_span.clone();
-        // Adding and removing the one class, never rewriting the attribute
-        // (issue #717) — a rewrite drops whatever a parent patched onto the
-        // span, which is how every #474 category C prop travels.
+        // Adding and removing the placeholder class, never rewriting the
+        // attribute (issue #717) — a rewrite drops whatever a parent patched
+        // onto the span, which is how every #474 category C prop travels.
         __scope.create_effect(move || {
             let val = selected_value.get();
-            if val.is_empty() && !placeholder_empty {
+            let shown = trigger_display(&opts_for_display, &val, &placeholder2);
+            display_text_c.set_text(shown.text());
+            if matches!(shown, TriggerDisplay::Placeholder(p) if !p.is_empty()) {
                 display_span_c.add_class(PLACEHOLDER_CLASS);
             } else {
                 display_span_c.remove_class(PLACEHOLDER_CLASS);

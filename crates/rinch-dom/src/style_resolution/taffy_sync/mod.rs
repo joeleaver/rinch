@@ -253,6 +253,7 @@ impl RinchDocument {
         );
 
         self.tree.note_background_image(&new_style);
+        self.tree.note_style_images_replaced(node_id, &new_style);
 
         self.assign_cascaded_style(
             node_id,
