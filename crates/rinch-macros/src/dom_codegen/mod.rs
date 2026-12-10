@@ -227,6 +227,33 @@ pub(crate) fn generate_child_code(
             // to avoid display:contents wrapper divs that Taffy can't layout
             component_codegen::generate_reactive_component_stmt(element, parent_var, ctx)
         }
+        RsxNode::Expr(expr) if !is_literal_expr(expr) && get_closure_expr(expr).is_none() => {
+            // An expression child goes straight into its parent element
+            // (`IntoNode::append_into`): a `Vec`/`Option` of nodes takes no
+            // wrapper, which inside an `<svg>` would be an unpainted HTML
+            // `<div>` (#3274). While it is evaluated, its parent is declared
+            // the destination, so a wrapper the expression itself builds (an
+            // `rsx!` with control flow at its root) suits the parent.
+            let dest = ctx.next_var("dest");
+            quote! {
+                let #dest = rinch::core::dom::build_into(__scope, &#parent_var);
+                rinch::core::IntoNode::append_into(#expr, __scope, &#parent_var);
+                ::core::mem::drop(#dest);
+            }
+        }
+        RsxNode::Element(element) if element.is_rinch_component() => {
+            // A component built for this parent: a wrapper at its root (control
+            // flow at the root of its `rsx!`) suits the parent (#3274).
+            let child_var = ctx.next_var("child");
+            let dest = ctx.next_var("dest");
+            let child_dom = node_to_dom(child, ctx);
+            quote! {
+                let #dest = rinch::core::dom::build_into(__scope, &#parent_var);
+                let #child_var = #child_dom;
+                ::core::mem::drop(#dest);
+                #parent_var.append_child(&#child_var);
+            }
+        }
         _ => {
             let child_var = ctx.next_var("child");
             let child_dom = node_to_dom(child, ctx);
@@ -392,15 +419,15 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                 }
             }
         }
-        // Native control flow at top level: wrap in display:contents div
+        // Native control flow at top level: wrap in a transparent wrapper (a
+        // `<g>` in SVG content, else a `display:contents` div, #3274)
         // since these need a parent to insert into.
         RsxNode::IfBlock(if_block) => {
             let wrapper_var = ctx.next_var("cf_wrapper");
             let inner = control_flow::generate_if_block(if_block, &wrapper_var, ctx);
             quote! {
                 {
-                    let #wrapper_var = __scope.create_element("div");
-                    #wrapper_var.set_attribute("style", "display:contents");
+                    let #wrapper_var = rinch::core::dom::create_contents_wrapper(__scope);
                     #inner
                     #wrapper_var
                 }
@@ -411,8 +438,7 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
             let inner = control_flow::generate_for_loop(for_loop, &wrapper_var, ctx);
             quote! {
                 {
-                    let #wrapper_var = __scope.create_element("div");
-                    #wrapper_var.set_attribute("style", "display:contents");
+                    let #wrapper_var = rinch::core::dom::create_contents_wrapper(__scope);
                     #inner
                     #wrapper_var
                 }
@@ -423,8 +449,7 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
             let inner = control_flow::generate_match_block(match_block, &wrapper_var, ctx);
             quote! {
                 {
-                    let #wrapper_var = __scope.create_element("div");
-                    #wrapper_var.set_attribute("style", "display:contents");
+                    let #wrapper_var = rinch::core::dom::create_contents_wrapper(__scope);
                     #inner
                     #wrapper_var
                 }

@@ -71,6 +71,9 @@
 
 /// The HTML boolean-attribute set and the truthiness rule for it (issue #551).
 mod bool_attr;
+/// Transparent wrappers that suit their parent's namespace: `<g>` in SVG,
+/// `<div style="display:contents">` elsewhere (#3274).
+mod contents_wrapper;
 mod freed_nodes;
 
 /// HTML's rules for parsing dimension values, for `width`/`height` (#684).
@@ -93,11 +96,14 @@ pub mod mock;
 mod node_handle;
 mod render_scope;
 mod site;
+/// Which tag names are SVG content (#688, #3274).
+mod svg_content;
 pub mod traits;
 
 pub use bool_attr::{
     attr_is_truthy, data_attr_is_on, is_boolean_attribute, is_presence_reflected_attribute,
 };
+pub use contents_wrapper::{DestinationGuard, build_into, create_contents_wrapper, is_svg_content};
 #[doc(hidden)]
 pub use freed_nodes::{FreedNodesListener, on_nodes_freed};
 pub use html_dimension::{HtmlDimension, parse_html_dimension};
@@ -109,6 +115,7 @@ pub use inline_style::{
 pub use late_child::{insert_observer_count, on_child_inserted, on_child_removed};
 pub use render_scope::*;
 pub use site::*;
+pub use svg_content::{SVG_CONTENT_TAGS, is_svg_content_tag};
 pub use traits::*;
 
 use std::cell::RefCell;
