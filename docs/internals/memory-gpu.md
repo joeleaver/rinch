@@ -3,7 +3,8 @@
 Read this page when your task touches: what the GPU renderer costs in resident
 memory, VRAM or GTT, the `monitor` scene of the memory probe, attributing VRAM
 to who made it (`bo-trace`), Vello's buffers and compute passes, or the
-threads that compile Vello's shaders. The probe itself and the CPU-side
+threads that compile Vello's shaders, or how rinch compares with the same
+window in GTK 4 and Qt 6 ("Against GTK and Qt"). The probe itself and the CPU-side
 findings are on `memory.md`.
 
 ## Why
@@ -358,6 +359,103 @@ renderer's (27 against 32 MB here; the software renderer keeps softbuffer's
 7.8 MB of shared buffers); what it holds for good is VRAM, and the 13 MB of
 arenas in swap after a cold start (about 3 MB after a warm one). On a machine with free memory nothing is reclaimed and the
 start's numbers stand.
+
+## Against GTK and Qt (2026-12-10)
+
+The same window in GTK 4 and Qt 6, measured the same way as rinch:
+`examples/mem-probe/compare/` (its README says how to build and run them).
+GTK draws its graphs with Cairo in `GtkDrawingArea`s (or `GskPath`s,
+`gtk-vulkan-gskpath`), Qt Widgets with `QPainter`, Qt Quick with
+`QtQuick.Shapes` (curve renderer). `measure.py` samples every app from
+outside, from `/proc` (the process stopped while it reads), at the probe's
+own points, three runs each at the real pace (one step a second, 15 minutes),
+in a headless KWin 1920x1080; the ten configurations of a run ran at once.
+System GTK 4.22.4 and Qt 6.10.2, RX 9070 XT, RADV, Mesa 26.2.4, develop
+`18e05f623`, release; the machine swapping (13 GiB in swap). MiB, the median
+of three runs, their range where it is wider than 0.1.
+
+**Settled (900 steps, 15 minutes):**
+
+| app | private dirty + swap | PSS + swap | RSS anon | RSS file | shmem | VRAM | GTT |
+|---|---|---|---|---|---|---|---|
+| **rinch software** | **13.7** | 20.7 (20.4–21.0) | 8.2 | 17.1 (15.1–20.1) | 7.8 | | |
+| GTK 4, Cairo renderer | 9.0 (8.3–9.0) | 13.9 (13.1–14.3) | 3.5 | 17.8 (16.1–22.6) | 7.8 | | |
+| Qt Widgets | 17.0 | 23.9 (22.0–26.2) | 2.8 | 67.9 (32.5–101.6) | 7.6 | 4.0 | 4.0 |
+| Qt Quick, software | 34.8 (31.6–34.9) | 40.0 (39.0–40.6) | 19.3 | 65.2 (36.3–107.1) | 6.9 | 4.0 | 4.0 |
+| **rinch GPU** (Vello, Vulkan) | **37.5** (37.4–38.6) | 46.4 (44.0–51.8) | 10.8 | 58.3 (22.0–78.5) | | **89.9** | 17.7 |
+| GTK 4, Vulkan | 52.6 (52.5–53.3) | 55.8 (53.8–60.0) | 4.0 | 58.1 (21.6–78.7) | | 21.9 | 10.4 |
+| GTK 4, Vulkan, `GskPath` graphs | 52.5 | 55.6 (53.8–59.1) | 4.3 | 54.8 (21.6–78.6) | | 17.9 (17.9–21.9) | 15.4 (11.4–15.4) |
+| GTK 4, NGL | 96.9 (95.9–97.1) | 100.4 (98.5–100.6) | 5.3 | 61.3 (28.1–81.5) | | 32.4 (28.0–32.4) | 24.4 (24.4–28.8) |
+| Qt Quick, OpenGL | 69.1 (68.1–70.6) | 74.4 (71.1–74.8) | 36.3 | 74.1 (40.8–115.9) | | 60.2 (55.8–62.2) | 20.4 (18.4–26.8) |
+| Qt Quick, Vulkan | 59.1 (58.9–59.2) | 63.0 (61.1–68.1) | 40.8 | 68.9 (38.0–122.0) | | 87.3 | 36.6 |
+
+**At start (settled 3 s, the history empty), nothing swapped yet:**
+
+| app | PSS | PSS anon | PSS file | RSS anon | RSS file | VRAM | GTT | threads |
+|---|---|---|---|---|---|---|---|---|
+| rinch software | 23.8 (23.1–24.4) | 13.0 | 10.8 (10.1–11.4) | 13.0 | 34.5 (33.2–36.0) | | | 3 |
+| GTK 4, Cairo | 13.5 (12.8–13.8) | 8.1 (7.3–8.1) | 3.5 | 8.1 | 31.4 (31.2–32.6) | | | 5 |
+| Qt Widgets | 26.2 (26.2–28.8) | 16.8 | 5.6 | 16.8 | 103.2 (100.2–108.4) | 4.0 | 4.0 | 16 |
+| Qt Quick, software | 28.5 (28.3–29.4) | 18.9 | 5.6 | 18.9 | 109.0 (99.2–114.3) | 4.0 | 4.0 | 17 |
+| rinch GPU | 54.2 (53.5–54.3) | 32.9 (32.7–33.9) | 20.6 (20.4–21.5) | 32.9 | 97.9 (94.7–101.0) | 60.7 (60.7–61.9) | 17.7 | 13 |
+| GTK 4, Vulkan | 61.5 (61.3–62.0) | 52.5 | 8.8 (8.3–9.6) | 52.5 | 89.7 (87.4–91.4) | 21.9 | 10.5 | 15 |
+| GTK 4, NGL | 104.6 (103.6–105.3) | 96.7 | 7.8 | 96.7 | 93.2 (86.0–97.6) | 32.4 | 28.0 | 18 |
+| Qt Quick, OpenGL | 48.4 (47.3–48.9) | 40.9 | 7.4 | 40.9 | 119.2 (114.8–124.7) | 50.2 (45.8–52.2) | 22.0 (20.0–34.8) | 19 |
+| Qt Quick, Vulkan | 33.6 (33.1–35.0) | 24.8 | 8.8 | 24.8 | 124.7 (115.6–130.4) | 87.3 | 36.6 | 20 |
+
+`private dirty + swap` (`smaps_rollup`'s Private_Dirty + Swap) is what the
+process holds alone, resident or swapped: the number that does not depend on
+what else runs or how hard the kernel reclaims, so the fair one here. PSS
+splits shared pages among their users; the KWins under the runs are Qt apps
+and the ten apps of a run shared LLVM and Mesa, so PSS file reads as "on a
+desktop already running its toolkit". RSS file is reclaimable and fell
+differently in each run (the wide ranges). Peak RSS (VmHWM) over a run:
+rinch software 36 MB, GTK Cairo 45, Qt Widgets 125, rinch GPU 91, GTK Vulkan
+139, Qt Quick OpenGL 159.
+
+**Where rinch wins.**
+
+- **Every GPU configuration, on memory the process holds:** 37.5 MiB private
+  against 52.6 for GTK Vulkan, 59.1 for Qt Quick Vulkan, 69.1 for Qt Quick
+  OpenGL and 96.9 for GTK NGL. GTK's Vulkan renderer keeps a 43 MiB `[heap]`
+  (not attributed here), Mesa's GL driver under GTK NGL 72 MiB of `[anon]`.
+- **Against Qt in software:** 13.7 against 17.0 (Widgets) and 34.8 (Quick):
+  Qt Widgets on Wayland still loads Mesa's EGL and LLVM (its RSS file is 100
+  MiB at start against rinch's 35), and Qt Quick adds its QML engine.
+- **Peak and start RSS**: rinch software's 36 MB peak is the lowest of all;
+  it runs 3 threads where Qt runs 16.
+
+**Where rinch loses**, ranked by gap (the targets for the memory work):
+
+1. **VRAM on the GPU renderer: 89.9 MiB against GTK Vulkan's 21.9 (4.1x,
+   +68 MiB), GTK's `GskPath` graphs 17.9, Qt Quick OpenGL 60.** Only Qt Quick
+   Vulkan (87.3) is as high. The cause is (b) above: Vello's compute
+   pipeline's buffers and the passes' scratch, 60 MiB at start growing to 89
+   as the paths fill; joeleaver/vello-fork#18 takes 13–14 MiB of it. GTK
+   draws the same graphs as textures (Cairo) or tessellated paths with
+   nothing kept per frame.
+2. **Private memory in software: 13.7 MiB against GTK Cairo's 9.0
+   (+4.7 MiB, 1.5x)**; PSS + swap 20.7 against 13.9. rinch's `[heap]` is
+   about GTK's (5.1 against 4.3 MiB); the gap is 5.1 MiB of other anonymous
+   mappings (`[anon]`, against GTK's 2.4) and rinch's own binary's relocated
+   data. With 3 threads it is not arenas; most likely large `mmap`ped
+   allocations (caches, Stylo's and the text stack's tables). `mem-probe`'s
+   own `maps`/`malloc` detail at `end` can attribute them.
+3. **Code not shared: PSS file at start 20.6 MiB (GPU) and 10.8 (software)
+   against 3.5–8.8 for every GTK and Qt configuration.** rinch's code is in
+   its 85 MB binary, shared with no other process, while Qt's and GTK's
+   libraries are shared with every app of their toolkit (and KWin). A second
+   rinch app pays it again; only a shared library or a smaller binary
+   (fewer startup-only pages, see (c)) changes it. It is reclaimable: at the
+   end 8.1 MiB of the binary was still resident on the GPU run, 4.6 on
+   software.
+4. **GTT: 17.7 MiB against GTK Vulkan's 10.4 (+7.3).** The swap chain's
+   linear copies for the headless compositor and a host-visible block, (b)
+   above; Qt Quick (20–37) is higher.
+5. **GPU start, against Qt Quick Vulkan: 32.9 MiB anonymous against 24.8.**
+   Qt Quick grows to 40.8 by the end and rinch falls to 10.8 resident (its
+   shader-compile arenas swapped out, #3289), so this holds only for the
+   first minutes; the startup RSS work and #3289 are the levers.
 
 ## Fixes and issues
 
