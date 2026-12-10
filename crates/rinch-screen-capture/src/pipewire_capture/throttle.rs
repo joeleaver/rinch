@@ -42,10 +42,12 @@ impl Throttle {
 
     /// How often the capture loop checks for a held frame (and for a stop):
     /// half a gap, so a held frame waits at most half a gap past its turn,
-    /// and never more than 100 ms.
+    /// and never more than 100 ms (nor under 1 ms: a zero interval would
+    /// disarm the timer, and the stop with it).
     pub(super) fn tick(&self) -> Duration {
         let max = Duration::from_millis(100);
-        self.gap.map_or(max, |gap| (gap / 2).min(max))
+        self.gap
+            .map_or(max, |gap| (gap / 2).clamp(Duration::from_millis(1), max))
     }
 }
 
@@ -73,6 +75,7 @@ mod tests {
         assert!(t.due(start + Duration::from_millis(88)));
         assert!(t.due(start + Duration::from_millis(500)));
         assert_eq!(t.tick(), Duration::from_millis(50));
+        assert_eq!(Throttle::new(u32::MAX).tick(), Duration::from_millis(1));
     }
 
     /// 60 Hz buffers with a millisecond of jitter, throttled to 15 fps,

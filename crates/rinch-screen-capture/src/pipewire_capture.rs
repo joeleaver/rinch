@@ -381,11 +381,12 @@ fn run_pipewire_capture(
                 // still (`throttle.rs`). The timer below delivers it.
                 let now = std::time::Instant::now();
                 if !process_throttle.borrow().due(now) {
-                    *process_held.borrow_mut() = Some(Held {
-                        bytes: bytes.to_vec(),
-                        info,
-                        stride,
-                    });
+                    // The newest wins; its buffer is reused, not reallocated.
+                    let mut held = process_held.borrow_mut();
+                    let h = held.get_or_insert_with(Held::default);
+                    h.bytes.clear();
+                    h.bytes.extend_from_slice(bytes);
+                    (h.info, h.stride) = (info, stride);
                     return;
                 }
                 process_held.borrow_mut().take();
@@ -473,14 +474,15 @@ enum NegotiatedFormat {
     RGBx,
 }
 
-/// Parse the negotiated video format from a SPA pod.
 /// A buffer the throttle held back: a copy of its bytes, as they were.
+#[derive(Default)]
 struct Held {
     bytes: Vec<u8>,
     info: FormatInfo,
     stride: i32,
 }
 
+/// Parse the negotiated video format from a SPA pod.
 fn parse_video_format(pod: &pipewire::spa::pod::Pod) -> Result<FormatInfo, String> {
     use pipewire::spa::param::format::FormatProperties;
     use pipewire::spa::param::video::VideoFormat;
