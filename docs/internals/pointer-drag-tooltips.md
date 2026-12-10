@@ -524,6 +524,31 @@ suppressed. Web pins: `crates/rinch-web/tests/it/focus/label_onclick_2033.rs`. D
 pins:
 `app/label_activation_866_tests.rs`.
 
+**A checkable input rinch writes keeps its state through a click (#3169).** A
+click toggles a checkbox (or checks a radio, unchecking its group) *before* any
+listener runs. For `Checkbox`/`Switch`/`Radio` the `onchange` sits on the
+wrapping label and runs on `pointerdown`; its effect wrote the new state onto
+`.checked`, and the trailing click — on the input, or the label's forward to
+it — flipped it back, so the native state was always one toggle behind. The
+document click listener now starts with
+`event_delegation/checkable.rs::undo_native_toggle`: for a checkbox or radio
+that rinch has written `checked` on (`mark_checked_owned`, called by
+`sync_presence_property`), when the click resolves to a live `data-rid` outside
+a render surface and the editor, `.checked` is set back to the attribute's
+presence, and an owned radio's whole group with it. That runs before the
+click is dispatched or suppressed, so the handler's effect is the only change.
+Not `preventDefault`: the cancelled-activation step restores the pre-click
+value *after* every listener, overwriting what a keyboard activation's handler
+just wrote. Any write counts, a static `checked: true`/`false` included (rsx
+sends both to the backend), as on desktop where a static `checked` never moves.
+A checkbox with no `checked:` (never written) keeps the native toggle, and so
+does one with a `data-oninput`/`data-onchange` at or below the `data-rid`
+element (a self-reporting checkbox in a clickable row: its `change` reads
+`.checked` after the toggle). The `change` listener's committed-value skip
+(#226's Enter duplicate) no longer applies to a checkbox or radio: Enter never
+toggles one, and its `"true"`/`"false"` repeats whenever the app moved it. Pins:
+`crates/rinch-web/tests/it/components/checkable_sync_3169.rs`.
+
 ### File Drop (OS → App)
 
 File drops from the OS use `data-onfiledragenter`, `data-onfiledragleave` attributes, and `register_file_drop_handler` for the actual drop. See the File Drop section of UI Zoo for an example. The drop handler reads the drop point and its element's painted box through `get_click_context()` (`dispatch_file_drop` sets it, #1650; logical window px, as a click's), and so do the files an editor hands back from a mixed drop. rinch-web dispatches no `data-onfiledrop` (a browser drop has no paths); its `ondropfiles` handler reads the same context (below).

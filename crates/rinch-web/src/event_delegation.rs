@@ -19,9 +19,11 @@ use rinch_core::events;
 
 use crate::editor_input::{add_capture, add_capture_on};
 
+mod checkable;
 mod keys;
 mod press_focus;
 use crate::web_document::{COMPOSING_PROP, WebDocument, flush_deferred_value};
+pub(crate) use checkable::mark_checked_owned;
 pub(crate) use keys::{ensure_window_key_capture, offer_popup_and_app_keys};
 pub(crate) use press_focus::PRESS_FOCUSABLE_SELECTOR;
 use press_focus::{
@@ -3591,6 +3593,13 @@ pub fn setup_event_delegation(doc: &WebDocument) {
         let target_el = event
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+        // A checkbox or radio whose state rinch writes is the handler's to
+        // change, not the click's (issue #3169): undo the toggle the browser
+        // made before this listener, whether the click dispatches below or is
+        // suppressed as the press's duplicate.
+        if let Some(el) = &target_el {
+            checkable::undo_native_toggle(el);
+        }
         // A link inside an element that claims its links (`data-claim-links`,
         // `HtmlView`) is the app's to follow: the browser never navigates
         // the app's own tab to it, whatever input clicked it.
@@ -3889,7 +3898,14 @@ pub fn setup_event_delegation(doc: &WebDocument) {
             && let Some(value) = form_control_value(&target)
             && let Ok(el) = target.clone().dyn_into::<web_sys::Element>()
         {
-            if get_expando_string(&el, COMMITTED_VALUE_PROP).as_deref() == Some(value.as_str()) {
+            // A checkbox's or radio's native `change` is always a toggle the
+            // user just made: Enter never toggles one, so the browser raises
+            // no deferred duplicate of an Enter commit to skip, and the value
+            // it reports ("true"/"false") repeats whenever the app moved the
+            // box in between (issue #3169).
+            if !checkable::is_checkable(&el)
+                && get_expando_string(&el, COMMITTED_VALUE_PROP).as_deref() == Some(value.as_str())
+            {
                 // The browser's deferred duplicate of the Enter commit we
                 // already delivered — skip it.
                 return;
