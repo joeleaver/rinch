@@ -40,9 +40,19 @@ It prints a `series` line every 15 steps and a `detail` line at four points:
   keeps the XML).
 
 ```text
-RINCH_RENDERER=gpu scripts/isolated-session.sh --kwin --width 1920 --height 1080 -- \
+RINCH_RENDERER=gpu MESA_SHADER_CACHE_DIR=$HOME/.cache/mem-probe-mesa \
+    scripts/isolated-session.sh --kwin --width 1920 --height 1080 -- \
     target/release/mem-probe --scene monitor --period 20 > gpu.jsonl
 ```
+
+**Warm the driver's shader cache first.** `isolated-session.sh` gives each
+run a fresh `XDG_CACHE_HOME`, and Mesa keeps its shader cache there, so
+without `MESA_SHADER_CACHE_DIR` every run compiles every shader cold: the
+start a user meets once after each Mesa update, not the one they meet every
+day. A cold start keeps 12–16 MB of glibc arenas and about 12 MB more
+anonymous memory (see the arenas below, #3289). Run the command once to fill
+the directory, then measure; a `Renderer::new` under 20 ms says the cache was
+warm.
 
 **Who made each buffer object** (`examples/mem-probe/bo-trace/`): `bo_trace.so`
 is an `LD_PRELOAD` shim over `ioctl` that logs every amdgpu `GEM_CREATE` (size,
@@ -62,6 +72,9 @@ more per configuration; the spread is given.
 ## What it measured (RX 9070 XT, RADV, Mesa 26.2.4, develop `9ee4369d0`, release)
 
 Fast mode, headless KWin, three GPU runs and one software run; MB are MiB.
+**These GPU runs had a cold shader cache** (the trap above). With a warm one
+the start measured RSS 110–117, anonymous 20.7–20.8, arenas 3.2–3.3 resident,
+glibc free 1.9–2.0 (develop `18e05f623`, three runs; the arenas below).
 
 | | software start | GPU start | GPU settled |
 |---|---|---|---|
@@ -76,7 +89,9 @@ Fast mode, headless KWin, three GPU runs and one software run; MB are MiB.
 
 ### (a) What the GPU start's RSS is
 
-Against the software renderer, the GPU start adds about 86 MB of RSS:
+Against the software renderer, the GPU start adds about 86 MB of RSS with a
+cold driver cache, and about 70 MB with a warm one (the arenas below are most of
+the difference):
 
 - **File-backed, about 65 MB, reclaimable and shared.** `libLLVM.so.22.1`
   41 MB resident (PSS 10–22 MB, as other Mesa users map it too), linked by
@@ -87,24 +102,41 @@ Against the software renderer, the GPU start adds about 86 MB of RSS:
   opens on `vkCreateInstance` (lavapipe 1.9–2.4 MB, asahi 1.8 MB). Of it only
   private dirty pages (2.2 MB of LLVM's relocations, 0.4 MB of each ICD's) are
   the process's own.
-- **glibc arenas, 12–16 MB.** The four threads compiling Vello's shaders each
-  get an arena; what their compilers free stays in each arena's top chunk,
-  which `malloc_trim` cannot give back on an arena other than the main one (it
-  returned 1.2 MB). By thread count, three runs each, warm driver cache:
+- **glibc arenas: 12–16 MB with a cold driver cache, 3 MB with a warm one.**
+  The four threads compiling Vello's shaders each get an arena; what their
+  compilers free stays in each arena's top chunk, which `malloc_trim` cannot
+  give back on an arena other than the main one (it returned 1.2 MB), and
+  glibc's dynamic trim threshold, raised by the compiler's large frees, keeps
+  `free` from shrinking it. By thread count and cache, three runs each
+  (develop `18e05f623`; the time printed around `gpu_init::new_renderer`):
 
-  | init threads | arenas resident | RSS at start | `Renderer::new` |
-  |---|---|---|---|
-  | 1 | 1.2–1.9 MB | 119–120 MB | 143–147 ms |
-  | 2 | 10.6–11.2 MB | 125–126 MB | 101–122 ms |
-  | 4 (the default) | 14.2–14.7 MB | 128 MB | 67–75 ms |
+  | cache | init threads | arenas resident | anonymous RSS | RSS at start | `Renderer::new` |
+  |---|---|---|---|---|---|
+  | warm | 1 | 0.6 MB | 19.9–20.3 MB | 110–117 MB | 5–19 ms |
+  | warm | 4 (the default) | 3.2–3.3 MB | 20.7–20.8 MB | 111–117 MB | 3–7 ms |
+  | cold | 1 | 1.7–2.2 MB | 23.3–23.9 MB | 120–128 MB | 132–219 ms |
+  | cold | 4 (the default) | 13.9–15.4 MB | 31.9–33.4 MB | 135–137 MB | 73–98 ms |
 
-  One thread saves about 9 MB of RSS (the main heap takes some of the work
-  back) for 75 ms more per renderer built. That trade, and making one thread
-  fast instead, is #3289.
+  **Where the time goes** (#3289; `perf` on the compile threads of a bare
+  `Renderer::new`, the same shaders and device): cold, the driver (RADV's ACO
+  compiler) takes about 180 ms of CPU and naga's work in wgpu (decoding the
+  build-time IR, validating, writing SPIR-V) 5 ms; warm, naga's 5 ms is most
+  of it, the driver under 1 ms and the kernel (reading the cache) 5 ms. So
+  translating the shaders to SPIR-V at build time cannot buy the time back:
+  there is at most 5 ms of CPU to save, spread over the threads. A
+  `wgpu::PipelineCache` kept on disk (129 KB) makes a start warm with Mesa's
+  cache disabled (3–7 ms), but it is the same cache as Mesa's: both are keyed
+  on the driver's build, so a Mesa update empties both, and that update is the
+  one cold start a user meets.
+
+  So the arenas are the price of a fast cold start only. On a warm cache, the
+  start a user meets every day, four threads cost about 0.7 MB of anonymous
+  memory over one and save a few milliseconds; on a cold one they cost about
+  9 MB and save 50–120 ms. The default is #3289's question.
 - **The rest, about 5 MB of anonymous memory**: the main heap grows 4.4 MB
   (driver state, wgpu's tracking), stacks and the driver's mappings.
 
-Rinch could avoid the arenas (#3289) and, at most, the two ICDs it does not use
+Rinch could avoid the cold start's arenas (#3289) and, at most, the two ICDs it does not use
 (about 4 MB of shared file pages, by filtering the loader's drivers, which
 would also hide adapters an app may want). LLVM comes with RADV.
 
@@ -201,4 +233,4 @@ start's numbers stand.
 | what | saves | where |
 |---|---|---|
 | one compute pass for consecutive dispatches | 13–14 MiB VRAM settled, 294 buffer objects | joeleaver/vello-fork#18 |
-| shader compile threads' arenas | 9 MB RSS (1 thread), for 75 ms per renderer | #3289 |
+| shader compile threads' arenas | cold driver cache: 9 MB RSS (1 thread), for 50–120 ms per renderer; warm: 0.7 MB | #3289 |
