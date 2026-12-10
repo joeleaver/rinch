@@ -451,6 +451,13 @@ impl RinchRuntime {
                 PlatformEvent::ModifiersChanged(mods)
             }
             WindowEvent::KeyboardInput { ref event, .. } => {
+                // A held window's key-down runs no menu shortcut either: it
+                // is matched here, before `dispatch_event` would drop it
+                // (#3146). Its key-up goes through.
+                #[cfg(feature = "file-dialogs")]
+                if event.state == ElementState::Pressed && self.file_dialog_holds_presses(role) {
+                    return;
+                }
                 let mods = self.w(role).translate_modifiers();
                 let locked = crate::pointer_lock::is_locked_in(self.w(role).facts_key);
                 match Self::route_key_event(&self.w(role).app, event, mods, locked) {

@@ -172,3 +172,81 @@ fn a_winit_press_or_pinch_on_a_held_window_runs_no_handler() {
     pinch(&mut runtime);
     assert_eq!(wheels.get(), 2);
 }
+
+/// A menu shortcut is matched on the key-down before it would reach
+/// `dispatch_event`, so a held window must refuse the key-down first: Ctrl+O
+/// on a window whose Open dialog is up opens no second one.
+#[test]
+fn a_menu_shortcut_on_a_held_window_runs_nothing() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use winit::event::KeyEvent;
+    use winit::keyboard::{Key, KeyCode as WK, KeyLocation, ModifiersState, PhysicalKey, SmolStr};
+
+    rinch_core::mark_host_thread();
+    let (_guard, tx) = fake();
+    let opened = Rc::new(Cell::new(0u32));
+    let opened_in = opened.clone();
+    let menu = crate::menu::Menu::new().item(
+        crate::menu::MenuItem::new("Open…")
+            .shortcut("Ctrl+O")
+            .on_click(move || opened_in.set(opened_in.get() + 1)),
+    );
+    let _chords = crate::menu::register_menu_shortcuts(&[("File", &menu)]);
+    let mut runtime = RinchRuntime::new("t", 640, 480, component, &[]);
+    runtime.main.app.mount_component(640.0, 480.0);
+    let doc = runtime.main.app.doc_key();
+    let event_loop = super::layer_drain_2829_tests::NoOsLoop;
+    runtime.window_event_for(
+        WindowRole::Main,
+        &event_loop,
+        WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into()),
+    );
+    let ctrl_o = |runtime: &mut RinchRuntime| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            let pressed = state == ElementState::Pressed;
+            let event = KeyEvent {
+                physical_key: PhysicalKey::Code(WK::KeyO),
+                logical_key: Key::Character(SmolStr::new("o")),
+                text: None,
+                location: KeyLocation::Standard,
+                state,
+                repeat: false,
+                text_with_all_modifiers: pressed.then(|| SmolStr::new("\u{f}")),
+                key_without_modifiers: Key::Character(SmolStr::new("o")),
+            };
+            runtime.window_event_for(
+                WindowRole::Main,
+                &event_loop,
+                WindowEvent::KeyboardInput {
+                    device_id: None,
+                    event,
+                    is_synthetic: false,
+                },
+            );
+        }
+    };
+
+    // Positive control: the chord runs its item.
+    ctrl_o(&mut runtime);
+    assert_eq!(opened.get(), 1, "an unheld window's Ctrl+O runs Open");
+
+    let (ticket, _pending) = Ticket::new(Request::new(FileDialogKind::PickFile));
+    runtime.show_file_dialog(EventFor::Sender(Some(doc)), &ticket);
+    ctrl_o(&mut runtime);
+    assert_eq!(opened.get(), 1, "a held window's Ctrl+O runs nothing");
+
+    tx.send(None).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while modal::is_open(doc) {
+        assert!(Instant::now() < deadline, "the answer never came back");
+        std::thread::sleep(Duration::from_millis(1));
+        rinch_core::drain_main_callbacks();
+    }
+    ctrl_o(&mut runtime);
+    assert_eq!(
+        opened.get(),
+        2,
+        "the chord works again once the dialog answers"
+    );
+}

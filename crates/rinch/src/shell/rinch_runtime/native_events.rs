@@ -513,8 +513,9 @@ impl RinchRuntime {
         event: PlatformEvent,
         event_loop: &dyn ActiveEventLoop,
     ) {
-        // An injected press or key waits for a file dialog as a real one
-        // does (#3146).
+        // An `InjectedPlatformEvent`'s press or key waits for a file dialog
+        // as a real one does (#3146). (The rinch-debug server's commands
+        // drive the app directly and are not held.)
         #[cfg(feature = "file-dialogs")]
         if self.file_dialog_holds(role, &event) {
             return;

@@ -2368,10 +2368,12 @@ would break CSS semantics and make desktop diverge from rinch-web.
   every place it hands an app input: `RinchRuntime::dispatch_event`, the
   winit press path in `window_event_for` (which makes its own `MouseDown`,
   and drops the press before light dismiss or the pressed pointers see it;
-  and its trackpad pinch, which goes to a surface or `onwheel` directly),
-  and `dispatch_to_app` for injected input; TestApp asks in its
-  `dispatch`/`key_down`. Native menu activations and accelerators are not
-  input events and are not held. rinch holds input itself
+  its trackpad pinch, which goes to a surface or `onwheel` directly; and its
+  key-down, before `route_key_event` can match a menu shortcut), and
+  `dispatch_to_app` for an `InjectedPlatformEvent`; TestApp asks in its
+  `dispatch`/`key_down`. Not held: native (muda) menu activations, which
+  belong to no window; accessibility actions; and the rinch-debug server's
+  commands, which drive the app directly. rinch holds input itself
   because a portal or zenity dialog is another process's window, which the
   compositor does not make modal to ours. **TestApp** takes the event in
   `capture_native_event` into `testing::FileDialog`s
@@ -2379,7 +2381,7 @@ would break CSS semantics and make desktop diverge from rinch-web.
   dropped `Pending` (unmounted asker) cannot close rfd's dialog; its answer is
   dropped. The blocking forms are unchanged. Pins:
   `dialogs::pending::tests`, `shell::rinch_runtime::file_dialogs::tests`
-  (a real winit press and pinch on a held window), `testing::file_dialog_tests`,
+  (a real winit press, pinch and menu chord on a held window), `testing::file_dialog_tests`,
   `rinch_core`'s `reactive::host_thread::tests`.
 - **`rinch::init_logging()`** (`crates/rinch/src/logging.rs`): desktop (and
   the `android` feature on a non-Android host) = tracing-subscriber `fmt` to
