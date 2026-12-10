@@ -120,8 +120,8 @@ impl Judge {
         // The box a percentage resolves against: an in-flow node's nearest
         // ancestor that has a box (a `display: contents` one has none); an
         // out-of-flow node's containing block, which may be any ancestor or
-        // the viewport, so the largest of them all. A larger basis only
-        // draws more.
+        // the viewport, so the largest of them all. `relative` and `sticky`
+        // are in flow. A larger basis only draws more.
         let vp = &tree.viewport;
         let mut percent_basis = size.0.max(size.1);
         if out_of_flow {
@@ -139,6 +139,11 @@ impl Judge {
                 basis_found = true;
             }
             up = a.parent;
+        }
+        if !basis_found {
+            // The root, or a node under only `display: contents` boxes: its
+            // containing block is the viewport.
+            percent_basis = percent_basis.max(vp.width).max(vp.height);
         }
         Self {
             size,
