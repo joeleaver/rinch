@@ -1,7 +1,7 @@
 //! A peer's media on the rinch-rtc worker: its senders' tracks, the
 //! transceiver keys, and the remote tracks' readers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -95,6 +95,9 @@ pub(crate) struct PeerWorker {
     stream_id: String,
     senders: HashMap<u64, SenderState>,
     tx_keys: HashMap<RTCRtpTransceiverId, (u64, u64)>,
+    /// Senders whose transceiver stopped (`stop_sending`): rtc has no
+    /// sender for them any more, and `replace_track` is refused.
+    stopped_senders: HashSet<u64>,
     /// Remote tracks by the stack's track id: a track that comes back
     /// (its transceiver inactive, then active) is the same RemoteTrack.
     remote_keys: HashMap<String, u64>,
@@ -137,6 +140,7 @@ impl PeerWorker {
             senders: HashMap::new(),
             tx_keys: HashMap::new(),
             remote_keys: HashMap::new(),
+            stopped_senders: HashSet::new(),
             remote_state: HashMap::new(),
             readers: Vec::new(),
         }
@@ -292,6 +296,12 @@ impl PeerWorker {
     ) -> Result<(), RtcError> {
         let peer = self.peer;
         let stream_id = self.stream_id.clone();
+        // A stopped transceiver's sender sends nothing again (W3C
+        // `replaceTrack`: InvalidStateError); a forwarder started for it
+        // would wait, and its source encode, until the peer closed.
+        if self.stopped_senders.contains(&sender) {
+            return Err(RtcError::InvalidState("the transceiver is stopped".into()));
+        }
         let st = self
             .senders
             .get_mut(&sender)
@@ -580,6 +590,7 @@ impl PeerWorker {
         let Some(&(_, sender)) = self.tx_keys.get(&id) else {
             return;
         };
+        self.stopped_senders.insert(sender);
         if let Some(st) = self.senders.get_mut(&sender) {
             if let Some(f) = st.forward.take() {
                 f.abort();

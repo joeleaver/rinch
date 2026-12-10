@@ -17,9 +17,10 @@ use crate::common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use common::init;
-use common::media::{Pair, tone};
-use rinch_rtc::media::{AudioSourceOptions, Direction, LocalTrack, MediaKind};
+use common::media::{Pair, moving_box, tone};
+use common::{T, drive, init};
+use rinch_rtc::media::{AudioSourceOptions, Direction, LocalTrack, MediaKind, VideoSourceOptions};
+use rinch_rtc::testing;
 
 #[test]
 fn a_track_arrives_on_a_section_the_answerer_made() {
@@ -59,6 +60,47 @@ fn a_track_arrives_on_a_section_the_answerer_made() {
         "on the transceiver the answerer made"
     );
     assert!(made[0].mid().is_some());
+    run.store(false, Ordering::Relaxed);
+    pair.close();
+}
+
+/// The forwarder now waits out a direction that does not send, so a sender
+/// that is gone must be ended by the worker: when its transceiver stops,
+/// the source stops encoding for it, and a track put on it is refused.
+#[test]
+fn a_stopped_transceiver_stops_its_sender() {
+    let _main = init();
+    let run = Arc::new(AtomicBool::new(true));
+    let opts = || VideoSourceOptions {
+        width: 320,
+        height: 240,
+        fps: 30,
+    };
+    let (video, writer) = LocalTrack::video_source(opts()).unwrap();
+    moving_box(writer, 320, 240, 64, run.clone());
+    let pair = Pair::new();
+    pair.a.add_track(&video).unwrap();
+    pair.connect(1);
+    pair.until("encoding for the sender", || {
+        !testing::sending_codecs(&video).is_empty()
+    });
+
+    let t = pair.a.transceivers();
+    t[0].stop();
+    pair.until("no longer encoding for it", || {
+        testing::sending_codecs(&video).is_empty()
+    });
+    let (again, writer2) = LocalTrack::video_source(opts()).unwrap();
+    moving_box(writer2, 320, 240, 64, run.clone());
+    assert!(
+        drive(t[0].sender().replace_track(Some(&again)), T).is_err(),
+        "a stopped transceiver takes no track"
+    );
+    pair.wait(500);
+    assert!(
+        testing::sending_codecs(&again).is_empty(),
+        "nothing encodes for it"
+    );
     run.store(false, Ordering::Relaxed);
     pair.close();
 }
