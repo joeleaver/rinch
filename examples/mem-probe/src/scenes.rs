@@ -32,10 +32,14 @@ pub enum Scene {
     /// as `data:` URLs, as a mail's inline parts arrive) and 512x512 avatars
     /// drawn at 40px. Scrolled.
     Photos,
+    /// A system monitor (`monitor.rs`): 20 inline-SVG graphs each taking a
+    /// point a step into a 300-point history that fills, then scrolls, and
+    /// labels that change every step. One step is one second of the app.
+    Monitor,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 9] = [
+    pub const ALL: [Scene; 10] = [
         Scene::Text,
         Scene::Markup,
         Scene::Images,
@@ -45,6 +49,7 @@ impl Scene {
         Scene::Gallery,
         Scene::Notes,
         Scene::Photos,
+        Scene::Monitor,
     ];
 
     pub fn name(self) -> &'static str {
@@ -58,6 +63,7 @@ impl Scene {
             Scene::Gallery => "gallery",
             Scene::Notes => "notes",
             Scene::Photos => "photos",
+            Scene::Monitor => "monitor",
         }
     }
 
@@ -70,6 +76,7 @@ impl Scene {
         match self {
             Scene::Zoo => zoo_sections().len() * zoo_rounds(),
             Scene::Resize => RESIZES.len(),
+            Scene::Monitor => crate::monitor::STEPS,
             Scene::Text
             | Scene::Markup
             | Scene::Images
@@ -154,6 +161,7 @@ pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
             PAGE.with(|p| p.set(Some(page)));
             notes(scope, page)
         }
+        Scene::Monitor => crate::monitor::build(scope),
     }
 }
 
@@ -177,6 +185,7 @@ pub fn step(scene: Scene, i: usize) {
                 page.set(i + 1);
             }
         }
+        Scene::Monitor => crate::monitor::step(i),
         Scene::Resize => {
             let (w, h) = RESIZES[i];
             if let Some(window) = WindowHandle::main() {

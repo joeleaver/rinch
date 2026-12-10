@@ -12,7 +12,7 @@ const SETTLE_TICKS: usize = 8;
 pub fn main() {
     heap::start();
     let mut scene = Scene::Text;
-    let mut period = 250u32;
+    let mut period: Option<u32> = None;
     let mut nodes = None;
     let mut high_water = None;
     let mut residency = None;
@@ -26,7 +26,9 @@ pub fn main() {
             "--scene" => {
                 scene = Scene::named(&value).unwrap_or_else(|| usage(&format!("no scene {value}")))
             }
-            "--period" => period = value.parse().unwrap_or_else(|_| usage("--period takes ms")),
+            "--period" => {
+                period = Some(value.parse().unwrap_or_else(|_| usage("--period takes ms")))
+            }
             "--nodes" => {
                 nodes = Some(
                     value
@@ -76,6 +78,9 @@ pub fn main() {
         heap::finish();
         return;
     }
+    // The monitor takes a step a second, as the app it stands for does;
+    // `--period 20` is its fast mode. The other scenes step every 250 ms.
+    let period = period.unwrap_or(if scene == Scene::Monitor { 1000 } else { 250 });
     let renderer = std::env::var("RINCH_RENDERER").unwrap_or_else(|_| "default".into());
     let theme = ThemeProviderProps {
         primary_color: Some("blue".into()),
@@ -86,7 +91,11 @@ pub fn main() {
     }
     let app = App::new(move |scope| {
         let root = crate::scenes::build(scene, scope);
-        drive(scene, renderer.clone(), period);
+        if scene == Scene::Monitor {
+            crate::monitor_probe::drive(renderer.clone(), period);
+        } else {
+            drive(scene, renderer.clone(), period);
+        }
         root
     })
     .title("mem-probe")
@@ -147,7 +156,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes|photos|monitor] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]"
     );
     std::process::exit(2);
 }

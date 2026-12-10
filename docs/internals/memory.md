@@ -46,6 +46,13 @@ document), `notes` (a notes app going from note to note: a new `Editor` on a
 new 200-block document each step, in place of the last). `MEM_PROBE_ROUNDS=N`
 runs `zoo` N times over, to tell growth from a cache filling.
 
+**The GPU renderer, all day:** `mem-probe --scene monitor` is a system
+monitor's window (20 SVG graphs and their labels updated each step, a step a
+second, `--period 20` to fill it fast) sampled with VRAM, GTT, wgpu's
+allocations, RSS by mapping and glibc's arenas; `bo-trace/` attributes VRAM to
+the calls that made it. Both, and what they measured, are on
+`memory-gpu.md`.
+
 **Per node:** `target/release/mem-probe --nodes ROWS` needs no window: it
 builds a list document headless and prints `size_of::<Node>()` and the heap
 a node takes (see "Memory per node" below).
@@ -861,6 +868,16 @@ budget plus `RELEASE_FLOOR_BYTES` (4 MiB), not twice what the document uses.
 While pictures that are let go of are still shown elsewhere (rows of a list
 sharing one), the floor backs off to at most 64 MiB, so those let-gos stop
 bringing on sweeps that free nothing.
+
+## The GPU renderer in an app open all day (2026-12-10)
+
+`memory-gpu.md` holds the measurements of the `monitor` scene and what they
+answer: what the GPU start's ~86 MB more RSS is (65 MB shared driver
+libraries, LLVM among them because RADV links it; 12–16 MB of shader-compile
+arenas, #3289), why VRAM grows from 60 to 89 MiB (Vello's buffers to the
+scene's high-water mark, and RADV command streams from a compute pass per
+dispatch, fixed by one pass: 89 → 75 MiB), and why the software renderer
+settles lower than it starts.
 
 ## Fixes, ranked by memory saved against risk
 
