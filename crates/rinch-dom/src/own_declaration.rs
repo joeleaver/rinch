@@ -20,6 +20,59 @@ pub(crate) fn has_var(v: &str) -> bool {
     contains_ci(v, "var(")
 }
 
+/// The byte offset of the first ASCII-case-insensitive `needle` in
+/// `haystack`.
+fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// An `@supports` prelude with each `name: value` condition whose value
+/// `accepts` carried into `--carried` (the custom property `name` is
+/// rewritten into), so it holds as in Chrome; any other value
+/// (`field-sizing: bogus`) is left, so it fails as it does there. A prelude
+/// that does not name the property is borrowed. Used for `field-sizing`
+/// (#3203) and `transform-box` (#3308).
+pub(crate) fn carry_supports_condition<'a>(
+    prelude: &'a str,
+    name: &str,
+    carried: &str,
+    accepts: impl Fn(&str) -> bool,
+) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    if !contains_ci(prelude, name) {
+        return Cow::Borrowed(prelude);
+    }
+    let mut out = String::with_capacity(prelude.len() + 16);
+    let mut rest = prelude;
+    while let Some(at) = find_ci(rest, name) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let after = &from[name.len()..];
+        // The name itself, not the tail of a longer one (`--x-field-sizing`).
+        let standalone = !before
+            .chars()
+            .next_back()
+            .is_some_and(|c| c == '-' || c.is_ascii_alphanumeric());
+        let value = after
+            .trim_start()
+            .strip_prefix(':')
+            .and_then(|v| v.split(')').next())
+            .map(str::trim);
+        if standalone && value.is_some_and(&accepts) {
+            out.push_str("--");
+            out.push_str(carried);
+        } else {
+            out.push_str(&from[..name.len()]);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
 /// What wins the cascade on the element itself among the declarations
 /// `pick` recognises: Stylo's own order (`DeclarationIterator` in its
 /// `cascade.rs`) — the rule nodes from the most to the least important, and

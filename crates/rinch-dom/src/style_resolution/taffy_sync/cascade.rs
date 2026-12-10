@@ -123,8 +123,10 @@ impl RinchDocument {
         // three passes below runs.
         let root_style;
         let field_sizing = crate::field_sizing::may_declare(computed_values);
+        let transform_box = crate::transform_box::may_declare(computed_values);
         let parent = if crate::webkit_box::may_declare(computed_values)
             || field_sizing
+            || transform_box
             || crate::webkit_box::text_paint_seen()
             || crate::webkit_box::var_rewrite_seen()
         {
@@ -176,6 +178,12 @@ impl RinchDocument {
         if field_sizing {
             let guard = self.tree.guard.read();
             crate::field_sizing::apply(computed_values, &guard, parent, new_style);
+        }
+
+        // `transform-box`, from the element's own declarations (#3308).
+        if transform_box {
+            let guard = self.tree.guard.read();
+            crate::transform_box::apply(computed_values, &guard, parent, new_style);
         }
 
         // A text-paint value a `var()` left invalid is the parent's

@@ -4,8 +4,8 @@
 //! the cascade has none of them). A `var()` in one is substituted from the
 //! element's computed custom properties.
 
-use super::geometry::parse_svg_number;
 use crate::node::Node;
+use crate::svg_hints::parse_svg_number;
 
 /// A property `el` declares, parsed by `parse`: its inline `style`
 /// declaration, which beats the presentation attribute, else the attribute;
@@ -63,17 +63,12 @@ fn is_css_wide_keyword(v: &str) -> bool {
         .any(|k| v.eq_ignore_ascii_case(k))
 }
 
-/// A shape's or group's `opacity`. Stylo resolves the CSS property (a
-/// stylesheet rule or the `style` attribute) into `computed_style.opacity`;
-/// the presentation attribute applies under neither. A CSS declaration of
-/// exactly `1` in a stylesheet cannot be told from none, so the attribute
-/// wins there.
+/// A shape's or group's `opacity`: the computed CSS property, whose
+/// presentational hint the attribute is (`crate::svg_hints`, #3308), so a
+/// rule beats the attribute, `opacity: 1` included, and a transition or an
+/// animation of it fades the element.
 pub(super) fn element_opacity(node: &Node) -> f32 {
-    let css = node.computed_style.opacity;
-    if css < 1.0 || declares_in_style(node, "opacity") {
-        return css;
-    }
-    declared(node, "opacity", parse_alpha).unwrap_or(1.0)
+    node.computed_style.opacity
 }
 
 /// Whether a shape declares `vector-effect: non-scaling-stroke` (the other

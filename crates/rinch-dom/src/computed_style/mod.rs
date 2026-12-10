@@ -562,6 +562,13 @@ pub struct ComputedStyle {
     #[serde(skip)]
     pub svg_geometry: Option<std::sync::Arc<svg::SvgGeometry>>,
 
+    /// `transform-box` (#3308, part 3): the box an SVG element's `transform`
+    /// and `transform-origin` resolve against. Read by the SVG painter only;
+    /// an HTML box's reference is its border box whatever this says. Carried
+    /// through the cascade by `crate::transform_box` (Gecko-only in Stylo).
+    #[serde(skip)]
+    pub transform_box: svg::TransformBox,
+
     // Parsing metadata
     /// Whether display was explicitly set in CSS (affects flex defaults).
     pub has_explicit_display: bool,

@@ -230,6 +230,19 @@ impl RinchDocument {
                 display: inline-block;
             }
 
+            /* SVG content transforms about its user space's origin (#3308):
+               Chrome's UA sheet gives every SVG element but the outermost
+               `<svg>` `transform-origin: 0 0`, where CSS's initial value is
+               `50% 50%`. rinch keeps no namespaces, so the rule names the
+               SVG elements a `transform` applies to (SVG 2 §8.5, `<a>`
+               aside: it is HTML's too here); the tags are SVG's alone and
+               matched case-sensitively (#683). A nested `<svg>` is left out:
+               no selector here can tell its parent is SVG content. */
+            g, path, rect, circle, ellipse, line, polyline, polygon, text,
+            use, image, foreignObject, clipPath, defs, switch {
+                transform-origin: 0 0;
+            }
+
             /* Chrome's UA sheet: an iframe's 2px inset border (#1173). It sits
                outside its 300x150 default object size, so a bare iframe
                measures 304x154 there. */

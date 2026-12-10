@@ -24,7 +24,9 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::computed_style::ComputedStyle;
-use crate::own_declaration::{Declared, contains_ci, custom, has_var, own_winner, substituted};
+use crate::own_declaration::{
+    Declared, carry_supports_condition, custom, has_var, own_winner, substituted,
+};
 
 /// The custom property `field-sizing` is carried in, without its `--`.
 pub(crate) const FIELD_SIZING: &str = "rinch-field-sizing";
@@ -60,45 +62,7 @@ fn is_keyword(v: &str) -> bool {
 /// other value (`field-sizing: bogus`) is left, so it fails as it does in
 /// Chrome. A prelude that does not name the property is borrowed.
 pub(crate) fn supports_prelude(prelude: &str) -> Cow<'_, str> {
-    const NAME: &str = "field-sizing";
-    if !contains_ci(prelude, NAME) {
-        return Cow::Borrowed(prelude);
-    }
-    let mut out = String::with_capacity(prelude.len() + 16);
-    let mut rest = prelude;
-    while let Some(at) = find_ci(rest, NAME) {
-        let (before, from) = rest.split_at(at);
-        out.push_str(before);
-        let after = &from[NAME.len()..];
-        // The name itself, not the tail of a longer one (`--x-field-sizing`).
-        let standalone = !before
-            .chars()
-            .next_back()
-            .is_some_and(|c| c == '-' || c.is_ascii_alphanumeric());
-        let value = after
-            .trim_start()
-            .strip_prefix(':')
-            .and_then(|v| v.split(')').next())
-            .map(str::trim);
-        if standalone && value.is_some_and(is_keyword) {
-            out.push_str("--");
-            out.push_str(FIELD_SIZING);
-        } else {
-            out.push_str(&from[..NAME.len()]);
-        }
-        rest = after;
-    }
-    out.push_str(rest);
-    Cow::Owned(out)
-}
-
-/// The byte offset of the first ASCII-case-insensitive `needle` in
-/// `haystack`.
-fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
-    haystack
-        .as_bytes()
-        .windows(needle.len())
-        .position(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+    carry_supports_condition(prelude, "field-sizing", FIELD_SIZING, is_keyword)
 }
 
 /// Whether the element or an ancestor declares `field-sizing`: the custom
