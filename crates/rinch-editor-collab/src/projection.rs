@@ -202,7 +202,7 @@
 //! ## The broadcast outbox
 //!
 //! Every committed transaction hands its *own* update to an `observe_update_v1`
-//! subscription, which parks it in [`CollabDoc`]'s outbox for
+//! observer, which parks it in [`CollabDoc`]'s outbox for
 //! [`CollabSession::save_incremental`](crate::CollabSession::save_incremental) to drain.
 //! A transaction applying *foreign* bytes is tagged `ENGINE_APPLY_ORIGIN` and skipped:
 //! those changes are already shared, so re-broadcasting them would echo. Locally
@@ -587,7 +587,7 @@ impl Drop for CollabDoc {
     }
 }
 
-// `Subscription` is not `Debug`, and neither is the observer closure behind it, so the
+// The yrs `Doc` (with the observer closures it holds) is not usefully `Debug`, so the
 // derive is replaced by a summary of what a reader actually wants to see.
 //
 // CAUTION: this takes a **read transaction** to report the block count, so formatting a
@@ -4563,6 +4563,69 @@ mod tests {
             cdoc.to_doc(&s).unwrap_err(),
             CollabError::Unsupported(_)
         ));
+    }
+
+    /// An integer attr comes back as the same integer through a document's bytes, at every
+    /// magnitude: yrs 0.28 writes small ones with lib0's integer tag and larger ones as
+    /// floats or a bigint.
+    #[test]
+    fn integer_attrs_round_trip_through_the_bytes_at_every_magnitude() {
+        let ints = [
+            0,
+            5,
+            -7,
+            i64::from(i32::MAX),
+            i64::from(i32::MAX) + 1,
+            i64::from(i32::MIN) - 1,
+            1 << 53,
+            (1 << 53) + 1,
+            i64::MAX,
+            i64::MIN,
+        ];
+        let doc = Doc::new();
+        let map = doc.get_or_insert_map("attrs");
+        {
+            let mut txn = doc.transact_mut();
+            for (k, i) in ints.iter().enumerate() {
+                map.insert(
+                    &mut txn,
+                    k.to_string(),
+                    attr_to_any(&AttrValue::Int(*i)).unwrap(),
+                );
+            }
+        }
+        let bytes = doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let peer = Doc::new();
+        let map = peer.get_or_insert_map("attrs");
+        peer.transact_mut()
+            .apply_update(yrs::Update::decode_v1(&bytes).unwrap())
+            .unwrap();
+        let txn = peer.transact();
+        for (k, i) in ints.iter().enumerate() {
+            let Some(Out::Any(any)) = map.get(&txn, &k.to_string()) else {
+                panic!("attr {k}");
+            };
+            assert_eq!(any_to_attr(&any), Some(AttrValue::Int(*i)), "{i}");
+        }
+    }
+
+    /// A whole float is an integer attr: how yrs 0.27 reads lib0's integer tag, so how a
+    /// peer still on it writes back an integer it read.
+    #[test]
+    fn a_whole_float_reads_as_an_integer_attr() {
+        assert_eq!(
+            any_to_attr(&Any::Number(Number::Float(5.0))),
+            Some(AttrValue::Int(5))
+        );
+        assert_eq!(any_to_attr(&Any::Number(Number::Float(5.5))), None);
+        let attrs = decode_mark_value(&Any::Map(Arc::new(HashMap::from([(
+            "n".to_string(),
+            Any::Number(Number::Float(-3.0)),
+        )]))))
+        .unwrap();
+        assert_eq!(attrs.get("n"), Some(&AttrValue::Int(-3)));
     }
 
     #[test]

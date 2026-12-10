@@ -153,13 +153,15 @@ impl CollabDoc {
             spoiled: false,
         }));
         // Review of #1926. yrs reports a change only inside a type that existed before
-        // the transaction: one whose creator's clock is below the transaction's
-        // `before_state` for that client. A client's state stops at the first gap in
+        // the transaction. yrs 0.27 judged that by the creator's clock against the
+        // transaction's `before_state`, and a client's state stops at the first gap in
         // its clocks (a `Skip`: an update that arrived ahead of one it follows, or a
-        // merged update with a hole), so while a gap is open every type its client
-        // created after it counts as new, whoever changes it, and a change inside one
-        // fires no event and leaves no path. Updates parked on missing dependencies and
-        // integrated now are the same. So while any client holds clocks past its state
+        // merged update with a hole), so while a gap was open every type its client
+        // created after it counted as new, and a change inside one fired no event and
+        // left no path. yrs 0.28 judges by what this transaction itself inserted, which
+        // a gap no longer fools; types integrated in this transaction (updates parked on
+        // missing dependencies, applied now) still report nothing. Rather than lean on
+        // which of those the paths cover, while any client holds clocks past its state
         // (`CollabDoc::clocks_seen`, the upper bound of every update applied) or updates
         // are parked, the record is spoiled: the whole document is read, and no table's
         // cell index is carried (a map it holds may be gone).
