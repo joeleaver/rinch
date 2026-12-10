@@ -16,13 +16,15 @@
 //! copy is `#[ignore]`d for hosts without a GPU adapter:
 //! `cargo test -p rinch-dom --test it -- svg_transform_3308 --ignored`.
 
+#[cfg(feature = "software-renderer")]
 use rinch_core::dom::{DomContent, DomTree};
+#[cfg(feature = "software-renderer")]
 use rinch_dom::RinchDocument;
 use rinch_dom::transition::types::TransitionProperty;
 
-use super::svg_3308_support::{E, G, Render, T0, doc, probes, start, vello};
+use super::svg_3308_support::{E, G, Render, doc, probes, start, vello};
 #[cfg(feature = "software-renderer")]
-use super::svg_3308_support::{VP, full_paint, repaint_matches_full, tiny_skia};
+use super::svg_3308_support::{T0, VP, full_paint, repaint_matches_full, tiny_skia};
 
 #[cfg(feature = "software-renderer")]
 const B: [u8; 4] = [0, 0, 255, 255];
@@ -446,4 +448,26 @@ fn a_child_moving_a_fill_box_group_damages_the_group() {
         },
         &[(105, 150, B), (135, 150, G)],
     );
+}
+
+/// While a `font-size` transition runs, the element's style is cascaded with
+/// its samples (#777, #787) and converted again: that style must keep its
+/// own `transform-box`. Before (#3323 review), it lost it for the length of
+/// the transition, and a bar turned about its own centre jumped to turn
+/// about the view box's: from x 18..22 to x 78..82 (y 30..70).
+#[cfg(feature = "software-renderer")]
+#[test]
+fn transform_box_holds_while_font_size_transitions() {
+    let mut d = doc(
+        "#r { transform-box: fill-box; transform-origin: center;
+              transform: rotate(90deg); transition: font-size 200ms linear;
+              font-size: 10px }
+         #r.on { font-size: 20px }",
+        r#"<rect id="r" x="0" y="8" width="40" height="4" fill="green"/>"#,
+    );
+    let at_rest = [(20, 25, G), (20, 5, G), (35, 10, E), (80, 50, E)];
+    probes("before", &*tiny_skia(&mut d), &at_rest);
+    let (_, t) = start(&mut d, "#r", "on", TransitionProperty::FontSize);
+    rinch_dom::transition::tick_transitions(&mut d.tree, t + 100.0);
+    probes("half-way through font-size", &*tiny_skia(&mut d), &at_rest);
 }

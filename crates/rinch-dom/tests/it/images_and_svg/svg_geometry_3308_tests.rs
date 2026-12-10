@@ -14,13 +14,16 @@
 //! answer. The Vello copy is `#[ignore]`d for hosts without a GPU adapter:
 //! `cargo test -p rinch-dom --test it -- svg_geometry_3308 --ignored`.
 
-use rinch_core::dom::{DomContent, DomTree};
+#[cfg(feature = "software-renderer")]
+use rinch_core::dom::DomContent;
+use rinch_core::dom::DomTree;
+#[cfg(feature = "software-renderer")]
 use rinch_dom::RinchDocument;
 use rinch_dom::transition::types::TransitionProperty;
 
-use super::svg_3308_support::{E, G, Render, T0, doc, probes, start, vello};
+use super::svg_3308_support::{E, G, Render, doc, probes, start, vello};
 #[cfg(feature = "software-renderer")]
-use super::svg_3308_support::{VP, full_paint, repaint_matches_full, tiny_skia};
+use super::svg_3308_support::{T0, VP, full_paint, repaint_matches_full, tiny_skia};
 
 // ---------------------------------------------------------------------------
 // The cascade: attribute < rule < `style`; a bad attribute is dropped
