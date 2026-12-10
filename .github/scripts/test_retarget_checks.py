@@ -53,6 +53,9 @@ def unchecked_out_inputs(job):
     m = re.search(r"(?m)^( +)sparse-checkout: *(\|)?(.*)$", job)
     if not m:
         return []
+    if re.search(r"(?m)^ +sparse-checkout-cone-mode: *false", job):
+        # Patterns, not directories: this check cannot read them, so it fails.
+        return list(INPUTS)
     if m.group(2):
         rest = job[m.end() + 1:]
         block = re.match(r"(?:%s  .*(?:\n|$))*" % m.group(1), rest).group(0)
@@ -154,7 +157,6 @@ class TheRealFiles(unittest.TestCase):
                                  rf"workflows/{workflow}\.yml$")
             self.assertIn(f'"{workflow}": "${{{{ needs.{workflow}.result }}}}"', wf)
 
-
     def test_base_changed_checks_out_every_input(self):
         wf = read(".github/workflows/base-changed.yml")
         running = {name: job for name, job in jobs(wf).items()
@@ -178,6 +180,9 @@ class TheInputGuard(unittest.TestCase):
                "      - run: docs/internals .github/workflows\n")
         self.assertEqual(unchecked_out_inputs(job), [".github/workflows", "docs/internals"])
         self.assertEqual(unchecked_out_inputs("      - uses: actions/checkout@v4\n"), [])
+        job = ("        with:\n          sparse-checkout: .github docs/internals\n"
+               "          sparse-checkout-cone-mode: false\n")
+        self.assertEqual(unchecked_out_inputs(job), list(INPUTS))
 
     def test_a_read_outside_the_inputs_or_of_a_missing_file_fails(self):
         with self.assertRaisesRegex(AssertionError, "not under INPUTS"):
