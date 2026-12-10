@@ -668,8 +668,8 @@ test-only interop peer, and with it `sctp-proto` 0.10.
   uses `try_with` for them: with `with` it panicked there, which aborts
   the process (`tests/it/media_drop_at_exit.rs`).
 - **A peer held at thread exit.** `PeerInner::drop` reaches the registry
-  (`registry::remove_peer`), `native_media::SENDING` and, on the web,
-  `wasm::PEERS` and `wasm_media::PEERS`, all with `try_with` (#1916, #1952).
+  (`registry::remove_peer`), `SENDING` (`native_media/transceivers.rs`) and, on the web,
+  `wasm::PEERS` and `PEERS` (`wasm_media/local.rs`), all with `try_with` (#1916, #1952).
   `tests/it/review_peer_drop_at_exit.rs` is the order-dependent shape (a peer in
   an app's thread-local); `tests/it/peer_drop_in_registry_teardown_1952.rs` the
   forced one, a peer owned by another peer's callback and so dropped by the
