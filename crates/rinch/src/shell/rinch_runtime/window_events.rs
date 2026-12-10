@@ -252,9 +252,11 @@ impl RinchRuntime {
                     }
                 };
                 // The first frame shown: the generic families are resolved
-                // on a thread from here (#2552).
+                // on a thread from here (#2552), and the pages only starting
+                // up touched are released a little later (#3295).
                 if painted.is_ok() {
                     crate::font_warmup::window_presented();
+                    crate::startup_pages::window_presented();
                 }
                 if let Err(e) = painted {
                     // Not `eprintln!`, which panics on a closed stderr (#2531).

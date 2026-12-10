@@ -25,6 +25,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use crate::font::FontWarmup;
 
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// Set while the warm-up's thread runs.
+static RUNNING: AtomicBool = AtomicBool::new(false);
 /// The app's [`FontWarmup`]: 0 after the first frame, 1 at start, 2 off.
 static WHEN: AtomicU8 = AtomicU8::new(0);
 
@@ -51,6 +53,12 @@ pub(crate) fn window_presented() {
     }
 }
 
+/// Whether the warm-up's thread is running: the startup pages are released
+/// after it (`startup_pages.rs`).
+pub(crate) fn running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
+
 /// Start the warm-up once per process, with the app's font defaults (this
 /// thread's, which the documents use). At start no document may have made
 /// the font scan yet: the thread makes it then, as the first document would.
@@ -59,6 +67,7 @@ fn start() -> Option<std::thread::JoinHandle<()>> {
         return None;
     }
     let defaults = rinch_dom::fonts::font_defaults();
+    RUNNING.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new()
         .name("rinch-font-warmup".into())
         .spawn(move || {
@@ -77,10 +86,12 @@ fn start() -> Option<std::thread::JoinHandle<()>> {
                 *LAST.lock().unwrap() = Some(done);
             }
             tracing::debug!("rinch: {line}");
+            RUNNING.store(false, Ordering::Relaxed);
         });
     match spawned {
         Ok(handle) => Some(handle),
         Err(e) => {
+            RUNNING.store(false, Ordering::Relaxed);
             tracing::debug!("rinch: no font warm-up thread ({e})");
             None
         }

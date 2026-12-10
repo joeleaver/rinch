@@ -133,6 +133,9 @@ pub struct App<F, M = NoMenuBar> {
     /// See [`font_warmup`](App::font_warmup).
     #[cfg(feature = "windowing")]
     pub(crate) font_warmup: crate::font::FontWarmup,
+    /// See [`release_startup_pages`](App::release_startup_pages).
+    #[cfg(feature = "windowing")]
+    pub(crate) release_startup_pages: bool,
     /// See [`smooth_wheel_scroll`](App::smooth_wheel_scroll).
     #[cfg(feature = "windowing")]
     pub(crate) smooth_wheel_scroll: bool,
@@ -230,6 +233,8 @@ where
             title_tooltips: true,
             #[cfg(feature = "windowing")]
             font_warmup: crate::font::FontWarmup::AfterFirstFrame,
+            #[cfg(feature = "windowing")]
+            release_startup_pages: true,
             #[cfg(feature = "windowing")]
             smooth_wheel_scroll: true,
             #[cfg(feature = "windowing")]
@@ -334,6 +339,8 @@ pub(crate) struct Startup<F> {
     pub(crate) title_tooltips: bool,
     /// See [`App::font_warmup`].
     pub(crate) font_warmup: crate::font::FontWarmup,
+    /// See [`App::release_startup_pages`].
+    pub(crate) release_startup_pages: bool,
     /// See [`App::smooth_wheel_scroll`].
     pub(crate) smooth_wheel_scroll: bool,
     /// See [`App::devtools`].

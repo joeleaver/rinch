@@ -36,6 +36,7 @@ where
             windowless: self.windowless,
             title_tooltips: self.title_tooltips,
             font_warmup: self.font_warmup,
+            release_startup_pages: self.release_startup_pages,
             smooth_wheel_scroll: self.smooth_wheel_scroll,
             devtools: self.devtools,
             debug_interface: self.debug_interface,
@@ -182,6 +183,7 @@ where
             windowless,
             title_tooltips,
             font_warmup,
+            release_startup_pages,
             smooth_wheel_scroll,
             devtools,
             debug_interface,
@@ -220,6 +222,7 @@ where
         // After the font defaults above: the warm-up heads its lists with
         // them.
         crate::font_warmup::app_started(font_warmup);
+        crate::startup_pages::app_started(release_startup_pages);
         crate::app::set_smooth_wheel_scroll_default(smooth_wheel_scroll);
         crate::app::set_devtools_default(devtools);
         crate::shell::rinch_runtime::set_debug_interface_default(debug_interface);

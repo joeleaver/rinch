@@ -876,8 +876,9 @@ answer: what the GPU start's ~86 MB more RSS is (65 MB shared driver
 libraries, LLVM among them because RADV links it; 12–16 MB of shader-compile
 arenas, #3289), why VRAM grows from 60 to 89 MiB (Vello's buffers to the
 scene's high-water mark, and RADV command streams from a compute pass per
-dispatch, fixed by one pass: 89 → 75 MiB), and why the software renderer
-settles lower than it starts.
+dispatch, fixed by one pass: 89 → 75 MiB), why the software renderer
+settles lower than it starts, and the release of the pages only the start
+touched (#3295: GPU start 137 → 46 MB RSS).
 
 ## Fixes, ranked by memory saved against risk
 

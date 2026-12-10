@@ -148,7 +148,8 @@ calloop-wayland-source = { version = "0.4", features = ["log"], optional = true 
 # broke). Already in Cargo.lock (winit's Wayland backend).
 wayland-client = { version = "0.31", optional = true }
 # `malloc_trim` after a GPU renderer compiles its shaders (#2468,
-# `gpu_init.rs`). Already in Cargo.lock.
+# `gpu_init.rs`), and the startup pages' release (#3295,
+# `startup_pages.rs`). Already in Cargo.lock.
 libc = { version = "0.2", optional = true }
 # The system font watch (#2537): inotify on the font directories, woken by an
 # eventfd, so an idle app makes no wake-ups for it. Already in Cargo.lock with
@@ -319,6 +320,8 @@ windowing = [
     "dep:peniko", "dep:serde_json",
     "dep:winit",
     "dep:x11rb", "dep:objc2", "dep:rustix",
+    # The startup pages' release (#3295): dl_iterate_phdr, dlopen, madvise.
+    "dep:libc",
     "dep:wayland-backend", "dep:calloop-wayland-source", "dep:wayland-client",
     "dep:tracing-subscriber",
     "dep:png", "dep:base64", "dep:keyboard-types", "dep:url",

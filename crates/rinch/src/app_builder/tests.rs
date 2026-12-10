@@ -242,6 +242,18 @@ fn title_tooltips_is_on_unless_turned_off() {
     );
 }
 
+/// `release_startup_pages` reaches the startup (#3295): on unless turned off.
+#[test]
+fn release_startup_pages_is_on_unless_turned_off() {
+    assert!(App::new(component).into_startup().release_startup_pages);
+    assert!(
+        !App::new(component)
+            .release_startup_pages(false)
+            .into_startup()
+            .release_startup_pages
+    );
+}
+
 /// `font_defaults` reaches the startup (#2255): Chrome's unless set, and
 /// a second call replaces the first.
 #[test]

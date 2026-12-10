@@ -205,6 +205,42 @@ let frame = doc.tree.perf.end_frame();
 assert_eq!(frame.get(Counter::TaffyRootComputes), 0, "a colour change must not lay out");
 ```
 
+## Memory the start leaves resident
+
+Starting an app runs code it never runs again: the dynamic linker, the
+Vulkan loader probing every installed driver, the GPU driver and LLVM
+initializing, font discovery, the first layout. On Linux, every page of
+that code stays mapped, and counts in the app's resident memory, until the
+kernel needs the memory back. On a machine with memory to spare, that is
+never. So two seconds after the first frame (or after the font warm-up, if
+it is still running), rinch unmaps the code and read-only data pages of the
+program and every library it loaded. They stay in the page cache: whatever
+the app still runs is mapped again the next time it runs, at the cost of a
+minor fault, with no disk read. On the memory probe's `monitor` scene:
+
+| | at start | after 300 steps |
+|---|---|---|
+| GPU renderer | 137 → 46 MB | 144 → 63 MB |
+| software renderer | 49 → 24 MB | 58 → 42 MB |
+
+It takes 4–10 ms, once, and mapping back what the app still runs costs no
+measurable frame time. Under `RINCH_PERF` it says what it did:
+`[PERF] startup pages: 103.5 MB of file pages resident before, 6.9 MB after (302.3 MB advised, 7.6 ms)`.
+
+- `App::release_startup_pages(false)` turns it off, and
+  `RINCH_RELEASE_STARTUP_PAGES=0` (or `1`) overrides the app's choice.
+- `rinch::memory::release_startup_pages()` does it on demand: after an app's
+  own lazy start-up work, for instance. It returns what it advised and the
+  file-backed resident memory before and after.
+- It skips every page the process has written, resident or swapped out,
+  as `/proc/self/smaps` shows it when the release runs. Under a debugger or
+  other tracer, or without `/proc`, it does nothing. An app that patches its
+  own code at run time should turn it off. It runs on the UI thread.
+- It runs on Linux with glibc. Elsewhere it does nothing.
+
+The detail and the alternatives measured are in
+`docs/internals/memory-gpu.md`, "(a2)".
+
 ## The counters
 
 | Group | Counter | What it counts |
