@@ -22,7 +22,10 @@
 //! again (whoever called the tick), and the child-cascade rule carries the
 //! change to whatever inherits it. Neither the node nor those descendants
 //! match selectors again (#2571): their rules are unchanged, so each keeps
-//! the rule node of its last match (`resolve.rs`, `reuse`). A `color` sample is put
+//! the rule node of its last match (`resolve.rs`, `reuse`). SVG's inherited
+//! paint properties (`fill`, `stroke`, their opacities, `stroke-width` and
+//! the dashes, #3308) go the same way as `color`, so a `<g>`'s shapes paint
+//! its animated stroke. A `color` sample is put
 //! in the cascade only for a node with an element child (a generated box
 //! included): a text child takes its colour from its parent's
 //! `ComputedStyle` at paint, which the tick already wrote, so a button whose
@@ -75,7 +78,89 @@ fn declaration(prop: TransitionProperty, value: &AnimatableValue) -> Option<Prop
                 crate::computed_style::absolute_from_peniko(*c),
             )),
         )),
+        (p, v) if p.is_svg() => svg_declaration(p, v),
         _ => None,
+    }
+}
+
+/// [`declaration`] for SVG's paint properties (#3308), which a `<g>`'s
+/// shapes inherit. A paint is built typed (its colour exact); the rest are
+/// parsed from their CSS text, as their presentation attributes are, since
+/// stylo's specified `Opacity` has no public constructor.
+fn svg_declaration(
+    prop: TransitionProperty,
+    value: &AnimatableValue,
+) -> Option<PropertyDeclaration> {
+    use crate::computed_style::svg::SvgPaintValue;
+    use style::values::generics::svg::{SVGPaint, SVGPaintFallback, SVGPaintKind};
+    if let AnimatableValue::SvgPaint(paint) = value {
+        let kind = match paint {
+            SvgPaintValue::None => SVGPaintKind::None,
+            SvgPaintValue::CurrentColor => SVGPaintKind::Color(specified::Color::CurrentColor),
+            SvgPaintValue::Color(c) => SVGPaintKind::Color(specified::Color::from_absolute_color(
+                crate::computed_style::absolute_from_peniko(*c),
+            )),
+        };
+        let paint = SVGPaint {
+            kind,
+            fallback: SVGPaintFallback::None,
+        };
+        return match prop {
+            TransitionProperty::Fill => Some(PropertyDeclaration::Fill(Box::new(paint))),
+            TransitionProperty::Stroke => Some(PropertyDeclaration::Stroke(Box::new(paint))),
+            _ => None,
+        };
+    }
+    // An overshooting easing interpolates past 0, which the non-negative
+    // properties reject as text: clamp, as CSS clamps an interpolated value
+    // to the property's range (a `calc()` is clamped at its use).
+    let lp_from = |v: &crate::computed_style::LengthPercentageValue, floor: f32| {
+        use crate::computed_style::LengthPercentageValue as L;
+        match *v {
+            L::Zero => "0".to_string(),
+            L::Length(px) => format!("{}px", px.max(floor)),
+            L::Percent(p) => format!("{}%", p.max(floor) * 100.0),
+            L::Calc { px, pct } => format!("calc({px}px + {}%)", pct * 100.0),
+        }
+    };
+    let lp = |v: &crate::computed_style::LengthPercentageValue| lp_from(v, 0.0);
+    let signed_lp =
+        |v: &crate::computed_style::LengthPercentageValue| lp_from(v, f32::NEG_INFINITY);
+    let (name, css) = match (prop, value) {
+        (TransitionProperty::FillOpacity, AnimatableValue::Float(v)) => {
+            ("fill-opacity", v.to_string())
+        }
+        (TransitionProperty::StrokeOpacity, AnimatableValue::Float(v)) => {
+            ("stroke-opacity", v.to_string())
+        }
+        (TransitionProperty::StrokeWidth, AnimatableValue::LengthPercentage(v)) => {
+            ("stroke-width", lp(v))
+        }
+        (TransitionProperty::StrokeDashoffset, AnimatableValue::LengthPercentage(v)) => {
+            ("stroke-dashoffset", signed_lp(v))
+        }
+        (TransitionProperty::StrokeDasharray, AnimatableValue::DashArray(items)) => (
+            "stroke-dasharray",
+            if items.is_empty() {
+                "none".to_string()
+            } else {
+                items.iter().map(lp).collect::<Vec<_>>().join(", ")
+            },
+        ),
+        _ => return None,
+    };
+    crate::svg_hints::parse_declaration(name, &css)
+}
+
+/// Whether a sample of `p` goes through the cascade (module doc):
+/// `font-size` always; `color` and SVG's inherited paint properties when an
+/// element child inherits them (`reaches_children`).
+fn cascades(p: TransitionProperty, reaches_children: impl FnOnce() -> bool) -> bool {
+    match p {
+        TransitionProperty::FontSize => true,
+        TransitionProperty::Color => reaches_children(),
+        p if p.is_svg() => reaches_children(),
+        _ => false,
     }
 }
 
@@ -96,33 +181,24 @@ impl RinchDocument {
         if let Some(anims) = anims {
             // Later animations in the list win, as in the composite order.
             for anim in anims {
-                if !(anim.animates(TransitionProperty::FontSize)
-                    || anim.animates(TransitionProperty::Color))
-                {
+                if !anim.animates_any(|p| cascades(p, || true)) {
                     continue;
                 }
                 if let AnimationResult::Values(values) = anim.values_at(now) {
                     for (p, v) in values {
-                        match p {
-                            TransitionProperty::FontSize => set(&mut out.animations, p, v),
-                            TransitionProperty::Color if wants_colour() => {
-                                set(&mut out.animations, p, v)
-                            }
-                            _ => {}
+                        if cascades(p, &mut wants_colour) {
+                            set(&mut out.animations, p, v);
                         }
                     }
                 }
             }
         }
         if let Some(trans) = trans {
-            for p in [TransitionProperty::FontSize, TransitionProperty::Color] {
-                if p == TransitionProperty::Color && !trans.contains_key(&p) {
+            for (&p, t) in trans {
+                if !cascades(p, &mut wants_colour) {
                     continue;
                 }
-                if p == TransitionProperty::Color && !wants_colour() {
-                    continue;
-                }
-                if let Some(v) = trans.get(&p).and_then(|t| t.value_at(now)) {
+                if let Some(v) = t.value_at(now) {
                     set(&mut out.transitions, p, v);
                 }
             }
@@ -182,9 +258,9 @@ impl NodeTree {
             .iter()
             .filter(|(id, props)| {
                 self.nodes.contains(**id)
-                    && (props.contains_key(&TransitionProperty::FontSize)
-                        || (props.contains_key(&TransitionProperty::Color)
-                            && self.colour_reaches_children(**id)))
+                    && props
+                        .keys()
+                        .any(|&p| cascades(p, || self.colour_reaches_children(**id)))
             })
             .map(|(id, _)| *id)
             .collect()
@@ -202,9 +278,9 @@ impl NodeTree {
                     && anims.iter().any(|a| {
                         !a.is_paused()
                             && !a.settled
-                            && (a.animates(TransitionProperty::FontSize)
-                                || (a.animates(TransitionProperty::Color)
-                                    && self.colour_reaches_children(**id)))
+                            && a.animates_any(|p| {
+                                cascades(p, || self.colour_reaches_children(**id))
+                            })
                     })
             })
             .map(|(id, _)| *id)

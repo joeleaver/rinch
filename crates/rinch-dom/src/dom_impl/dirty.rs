@@ -68,10 +68,15 @@ impl RinchDocument {
         let replaced = crate::replaced::maps_dimension_attributes(tag);
         if !(replaced && matches!(name, "width" | "height"))
             && !crate::legacy_hints::maps_attribute(tag, name)
+            && !crate::svg_hints::maps_attribute(tag, name)
         {
             return;
         }
         let mut css = crate::legacy_hints::hints_css(node).unwrap_or_default();
+        // SVG's paint properties (#3308); no SVG element maps a legacy one.
+        if let Some(svg) = crate::svg_hints::hints_css(node) {
+            css.push_str(&svg);
+        }
         if replaced && let Some(dims) = crate::replaced::dimension_hints_css(node) {
             css.push_str(&dims);
         }
@@ -194,6 +199,7 @@ impl RinchDocument {
             let node = &mut self.tree.nodes[node_id];
             node.painted = None;
             node.prev_layout = node.layout;
+            self.tree.damage.painted_svg_ink.remove(&node_id);
             // Its own bars, if it is a scroll container, are forgotten with
             // the rest of its painted state.
             if node.scrolls_x() || node.scrolls_y() {

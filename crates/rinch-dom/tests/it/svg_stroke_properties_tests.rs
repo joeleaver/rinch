@@ -506,7 +506,7 @@ fn gpu_stroke_properties_match_chrome_on_vello() {
     });
 }
 
-mod gpu {
+pub(crate) mod gpu {
     use peniko::Color;
     use vello::wgpu;
 

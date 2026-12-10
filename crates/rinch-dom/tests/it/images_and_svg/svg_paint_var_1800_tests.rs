@@ -2,11 +2,11 @@
 //!
 //! SVG's `fill` and `stroke` are CSS properties, and their presentation
 //! attributes are parsed as CSS, so `stroke="var(--brand)"` and `style="stroke:
-//! var(--brand)"` both paint in the variable's colour. rinch's Stylo build has
-//! no `fill`/`stroke` property (they are Gecko-only there), so `paint/svg.rs`
-//! reads both itself; before the fix it read only the attribute and parsed a
-//! `var()` as a colour, which failed, so the shape painted nothing (or its
-//! inherited paint).
+//! var(--brand)"` both paint in the variable's colour. Before the fix the
+//! painter read only the attribute and parsed a `var()` as a colour, which
+//! failed, so the shape painted nothing (or its inherited paint). Since #3308
+//! both go through the cascade (`svg_hints.rs`, `ComputedStyle::svg`), which
+//! substitutes the variable.
 //!
 //! **The oracle is Chrome 155** (`getComputedStyle(path).fill`/`.stroke` for
 //! the same markup): a missing variable with no fallback is invalid at

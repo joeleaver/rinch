@@ -1,0 +1,289 @@
+//! Which CSS properties a transition or an animation can move
+//! ([`TransitionProperty`]), and what moving each one invalidates.
+
+// =============================================================================
+// TransitionProperty — which CSS properties can be transitioned
+// =============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TransitionProperty {
+    All,
+    Opacity,
+    BackgroundColor,
+    Color,
+    BorderTopColor,
+    BorderRightColor,
+    BorderBottomColor,
+    BorderLeftColor,
+    Width,
+    Height,
+    PaddingTop,
+    PaddingRight,
+    PaddingBottom,
+    PaddingLeft,
+    MarginTop,
+    MarginRight,
+    MarginBottom,
+    MarginLeft,
+    BorderTopWidth,
+    BorderRightWidth,
+    BorderBottomWidth,
+    BorderLeftWidth,
+    BorderRadiusTopLeft,
+    BorderRadiusTopRight,
+    BorderRadiusBottomRight,
+    BorderRadiusBottomLeft,
+    FontSize,
+    Transform,
+    /// `visibility`, interpolated by css-values-4's rule for it: a discrete
+    /// step in which every progress strictly between 0 and 1 is `visible` when
+    /// either end is (#759). See [`interpolate_visibility`](super::value::interpolate_visibility).
+    Visibility,
+    /// `background-position-x` of the first background layer (#468).
+    BackgroundPositionX,
+    /// `background-position-y` of the first background layer (#468).
+    BackgroundPositionY,
+    /// SVG's `fill` (#3308): a colour against a colour interpolates; `none`
+    /// and `currentcolor` are discrete.
+    Fill,
+    /// SVG's `stroke`, as [`Self::Fill`].
+    Stroke,
+    /// SVG's `fill-opacity`.
+    FillOpacity,
+    /// SVG's `stroke-opacity`.
+    StrokeOpacity,
+    /// SVG's `stroke-width`.
+    StrokeWidth,
+    /// SVG's `stroke-dasharray`: item by item when the two lists are the same
+    /// length, else discrete.
+    StrokeDasharray,
+    /// SVG's `stroke-dashoffset`.
+    StrokeDashoffset,
+}
+
+/// All individual animatable properties (excluding All).
+const _ALL_ANIMATABLE: &[TransitionProperty] = &[
+    TransitionProperty::Opacity,
+    TransitionProperty::BackgroundColor,
+    TransitionProperty::Color,
+    TransitionProperty::BorderTopColor,
+    TransitionProperty::BorderRightColor,
+    TransitionProperty::BorderBottomColor,
+    TransitionProperty::BorderLeftColor,
+    TransitionProperty::Width,
+    TransitionProperty::Height,
+    TransitionProperty::PaddingTop,
+    TransitionProperty::PaddingRight,
+    TransitionProperty::PaddingBottom,
+    TransitionProperty::PaddingLeft,
+    TransitionProperty::MarginTop,
+    TransitionProperty::MarginRight,
+    TransitionProperty::MarginBottom,
+    TransitionProperty::MarginLeft,
+    TransitionProperty::BorderTopWidth,
+    TransitionProperty::BorderRightWidth,
+    TransitionProperty::BorderBottomWidth,
+    TransitionProperty::BorderLeftWidth,
+    TransitionProperty::BorderRadiusTopLeft,
+    TransitionProperty::BorderRadiusTopRight,
+    TransitionProperty::BorderRadiusBottomRight,
+    TransitionProperty::BorderRadiusBottomLeft,
+    TransitionProperty::FontSize,
+    TransitionProperty::Transform,
+    TransitionProperty::Visibility,
+    TransitionProperty::BackgroundPositionX,
+    TransitionProperty::BackgroundPositionY,
+    TransitionProperty::Fill,
+    TransitionProperty::Stroke,
+    TransitionProperty::FillOpacity,
+    TransitionProperty::StrokeOpacity,
+    TransitionProperty::StrokeWidth,
+    TransitionProperty::StrokeDasharray,
+    TransitionProperty::StrokeDashoffset,
+];
+
+impl TransitionProperty {
+    /// Map a CSS property name to our enum.
+    pub(super) fn from_css_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "all" => Self::All,
+            "opacity" => Self::Opacity,
+            "background-color" => Self::BackgroundColor,
+            "color" => Self::Color,
+            "border-top-color" => Self::BorderTopColor,
+            "border-right-color" => Self::BorderRightColor,
+            "border-bottom-color" => Self::BorderBottomColor,
+            "border-left-color" => Self::BorderLeftColor,
+            "width" => Self::Width,
+            "height" => Self::Height,
+            "padding-top" => Self::PaddingTop,
+            "padding-right" => Self::PaddingRight,
+            "padding-bottom" => Self::PaddingBottom,
+            "padding-left" => Self::PaddingLeft,
+            "margin-top" => Self::MarginTop,
+            "margin-right" => Self::MarginRight,
+            "margin-bottom" => Self::MarginBottom,
+            "margin-left" => Self::MarginLeft,
+            "border-top-width" => Self::BorderTopWidth,
+            "border-right-width" => Self::BorderRightWidth,
+            "border-bottom-width" => Self::BorderBottomWidth,
+            "border-left-width" => Self::BorderLeftWidth,
+            "border-top-left-radius" => Self::BorderRadiusTopLeft,
+            "border-top-right-radius" => Self::BorderRadiusTopRight,
+            "border-bottom-right-radius" => Self::BorderRadiusBottomRight,
+            "border-bottom-left-radius" => Self::BorderRadiusBottomLeft,
+            "font-size" => Self::FontSize,
+            "transform" => Self::Transform,
+            "visibility" => Self::Visibility,
+            "background-position-x" => Self::BackgroundPositionX,
+            "background-position-y" => Self::BackgroundPositionY,
+            "fill" => Self::Fill,
+            "stroke" => Self::Stroke,
+            "fill-opacity" => Self::FillOpacity,
+            "stroke-opacity" => Self::StrokeOpacity,
+            "stroke-width" => Self::StrokeWidth,
+            "stroke-dasharray" => Self::StrokeDasharray,
+            "stroke-dashoffset" => Self::StrokeDashoffset,
+            _ => return None,
+        })
+    }
+
+    /// Whether interpolating this property changes how text **measures** — the
+    /// shaped width of a run, and the number of line boxes it breaks into.
+    ///
+    /// A different question from [`Self::affects_layout`], which asks whether
+    /// the *Taffy* style has to be rebuilt. `font-size` is the only property in
+    /// this enum whose effect on a box runs through text
+    /// measurement rather than through a Taffy field — it reaches a Taffy field
+    /// only via a value that *uses* it, an `em` length or a `line-height`
+    /// multiplier — so a frame of a `transition: font-size` re-wraps the text
+    /// and leaves the box around it at the size it was measured at one frame
+    /// earlier, unless the derived layout and the cached measure are dropped.
+    /// That is what this predicate gates (issue #678).
+    ///
+    /// **The `All` arm is unreachable today**, and that is the good outcome
+    /// rather than a hedge. `start_transitions` inserts under
+    /// `change.property`, and the changes come from `diff_animatable` over
+    /// `_ALL_ANIMATABLE`, which excludes `All`; animation keyframes carry
+    /// concrete properties too. So `transition: all 150ms ease` — which
+    /// `checkbox.rs` and `radio.rs` both declare — pays a text-measure
+    /// invalidation only on the frames where `font-size` is what changed. The
+    /// arm stays as the safe answer if a future path ever does key a map by the
+    /// wildcard: a spare invalidation rather than a stale box.
+    pub fn changes_text_measure(&self) -> bool {
+        matches!(self, Self::FontSize | Self::All)
+    }
+
+    /// Whether this property is part of a `display: inline` element's edge
+    /// boxes (#1426): its horizontal margins, borders and paddings take room
+    /// on its lines, so a frame of one re-measures the text around it. Asked
+    /// only of an inline element; a block's padding is a Taffy property.
+    pub fn changes_inline_edge(&self) -> bool {
+        matches!(
+            self,
+            Self::PaddingLeft
+                | Self::PaddingRight
+                | Self::MarginLeft
+                | Self::MarginRight
+                | Self::BorderLeftWidth
+                | Self::BorderRightWidth
+        )
+    }
+
+    /// Whether a transition on this property animates an inset (`left`,
+    /// `top`, `right`, `bottom`).
+    ///
+    /// Asked by the `set_style` inset fast path, which writes an inset
+    /// straight to `ComputedStyle` and Taffy without running the cascade's
+    /// transition hooks (#280): it declines for a node whose `transition`
+    /// covers an inset, so such a move takes the cascade and its transition
+    /// hooks.
+    ///
+    /// No variant answers `true` today — no inset is animatable — and the
+    /// match is exhaustive on purpose, so adding `Left`/`Top`/… here forces
+    /// the question. `All` answers for whatever `_ALL_ANIMATABLE` holds, so
+    /// it follows along without an edit.
+    pub fn covers_inset(&self) -> bool {
+        match self {
+            Self::All => _ALL_ANIMATABLE.iter().any(|p| p.covers_inset()),
+            Self::Opacity
+            | Self::BackgroundColor
+            | Self::Color
+            | Self::BorderTopColor
+            | Self::BorderRightColor
+            | Self::BorderBottomColor
+            | Self::BorderLeftColor
+            | Self::Width
+            | Self::Height
+            | Self::PaddingTop
+            | Self::PaddingRight
+            | Self::PaddingBottom
+            | Self::PaddingLeft
+            | Self::MarginTop
+            | Self::MarginRight
+            | Self::MarginBottom
+            | Self::MarginLeft
+            | Self::BorderTopWidth
+            | Self::BorderRightWidth
+            | Self::BorderBottomWidth
+            | Self::BorderLeftWidth
+            | Self::BorderRadiusTopLeft
+            | Self::BorderRadiusTopRight
+            | Self::BorderRadiusBottomRight
+            | Self::BorderRadiusBottomLeft
+            | Self::FontSize
+            | Self::Transform
+            | Self::Visibility
+            | Self::BackgroundPositionX
+            | Self::BackgroundPositionY
+            | Self::Fill
+            | Self::Stroke
+            | Self::FillOpacity
+            | Self::StrokeOpacity
+            | Self::StrokeWidth
+            | Self::StrokeDasharray
+            | Self::StrokeDashoffset => false,
+        }
+    }
+
+    /// Whether this property affects layout (needs Taffy re-sync).
+    pub fn affects_layout(&self) -> bool {
+        !matches!(
+            self,
+            Self::Opacity
+                | Self::BackgroundColor
+                | Self::Color
+                | Self::BorderTopColor
+                | Self::BorderRightColor
+                | Self::BorderBottomColor
+                | Self::BorderLeftColor
+                | Self::Transform
+                | Self::Visibility
+                | Self::BackgroundPositionX
+                | Self::BackgroundPositionY
+                // SVG content is painted by its `<svg>`, never laid out.
+                | Self::Fill
+                | Self::Stroke
+                | Self::FillOpacity
+                | Self::StrokeOpacity
+                | Self::StrokeWidth
+                | Self::StrokeDasharray
+                | Self::StrokeDashoffset
+        )
+    }
+
+    /// Whether this is one of SVG's paint properties (#3308), which live in
+    /// `ComputedStyle::svg` and reach only SVG elements.
+    pub fn is_svg(&self) -> bool {
+        matches!(
+            self,
+            Self::Fill
+                | Self::Stroke
+                | Self::FillOpacity
+                | Self::StrokeOpacity
+                | Self::StrokeWidth
+                | Self::StrokeDasharray
+                | Self::StrokeDashoffset
+        )
+    }
+}

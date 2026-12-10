@@ -227,17 +227,43 @@ On desktop rinch draws the shapes itself: `path`, `rect` (with `rx`/`ry`
 rounded corners, SVG 2's rules: one radius alone sets both, each is clamped
 to half its side, unequal radii give elliptical corners), `circle`,
 `ellipse`, `line`, `polyline` and `polygon`, at any depth inside `<g>`
-groups. A group's `fill`, `stroke`, `stroke-width`, `stroke-linecap` and
-`stroke-linejoin` are inherited by its content (a child's own value wins, and
-an inherited `currentColor` takes each shape's own `color`), and a
-`transform` attribute (`matrix`, `translate`, `scale`, `rotate` with an
-optional centre, `skewX`, `skewY`, as a list) moves a group or a shape; a
-stroke is scaled with it, as in a browser. Exported logos usually need
-exactly this. Not drawn: `<text>`, `<use>`, `<image>`, gradients and other
-`url()` paint (a `url(#id) fallback` paints the fallback), clip paths, masks,
-filters, `opacity`/`fill-opacity`/`stroke-opacity` on a shape or group,
-`fill-rule`, and dashes. Content outside the `<svg>` box is not clipped as a
-browser clips it (#1990).
+groups. A `transform` attribute (`matrix`, `translate`, `scale`, `rotate`
+with an optional centre, `skewX`, `skewY`, as a list) moves a group or a
+shape; a stroke is scaled with it, as in a browser. Exported logos usually
+need exactly this.
+
+SVG's paint properties are CSS properties, cascaded as in a browser:
+`fill`, `fill-opacity`, `fill-rule`, `stroke`, `stroke-width`,
+`stroke-dasharray`, `stroke-dashoffset`, `stroke-linecap`,
+`stroke-linejoin`, `stroke-miterlimit` and `stroke-opacity` can be set by a
+presentation attribute, a stylesheet rule or the `style` attribute (the
+attribute loses to a rule, the rule to `style`), they inherit through
+groups, `var()` works in all three, and an inherited `currentColor` takes
+each shape's own `color`. `paint-order`, `vector-effect:
+non-scaling-stroke` and `opacity` on shapes and groups are drawn too, and
+`pathLength` rescales a shape's dashes, which is what a gauge needs:
+
+```rust
+// A dial whose arc eases to `value` (0..=100) whenever it changes.
+path {
+    d: "M 10 50 A 40 40 0 1 1 90 50",
+    pathLength: "100",
+    fill: "none", stroke: "teal", stroke-width: "8",
+    style: {move || format!(
+        "stroke-dasharray: 100; stroke-dashoffset: {}; \
+         transition: stroke-dashoffset 250ms ease-out", 100 - value.get()
+    )},
+}
+```
+
+`transition` and `@keyframes` move `fill` and `stroke` (between two
+colours), `fill-opacity`, `stroke-opacity`, `stroke-width`,
+`stroke-dashoffset`, and `stroke-dasharray` (item by item when both lists
+are the same length). A changing stroke repaints only its own bounds. Not
+drawn: `<text>`, `<use>`, `<image>`, markers, gradients and other `url()`
+paint (a `url(#id) fallback` paints the fallback), clip paths, masks and
+filters. Content outside the `<svg>` box is not clipped as a browser clips
+it (#1990).
 
 ### Background layers
 

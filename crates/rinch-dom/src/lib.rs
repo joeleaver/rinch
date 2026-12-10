@@ -52,6 +52,7 @@ pub mod stacking;
 mod style_resolution;
 pub mod stylesheet;
 pub mod stylo_impl;
+mod svg_hints;
 pub mod svg_image;
 mod svg_sanitize;
 pub mod table_layout;

@@ -1256,80 +1256,97 @@ and `viewport_frames_1387_tests.rs` (#1387, #1388);
 unchanged set costs nothing. The GPU shell's own call site
 (`paint` in `shell/rinch_runtime/paint.rs`) has no fixture: it needs a window and a device.
 
-**SVG paint.** `paint/svg.rs` draws an `<svg>`'s shapes (`path`, `rect`,
+**SVG paint.** `paint/svg/` draws an `<svg>`'s shapes (`path`, `rect`,
 `circle`, `ellipse`, `line`, `polyline`, `polygon`) itself, walking `<g>`
-groups to any depth (#1539) iteratively, in document order. Each element
-derives an `SvgInherited` from its parent's: `fill`/`stroke`
-(`InheritedPaint`; `currentcolor` stays symbolic, as CSS inherits the
-keyword, and resolves against each shape's own `color`), the inherited
-stroke properties (see **SVG strokes** below; a usable declaration replaces
-the inherited value), and
-the transform: the parent's times the element's own `transform` attribute
+groups to any depth (#1539) iteratively, in document order (`mod.rs`; the
+shapes and the transform grammar are `geometry.rs`, the stroke `stroke.rs`,
+the properties read from the element `attrs.rs`, the damage ink `ink.rs`).
+Each element derives an `Inherited` from its parent's: the transform, the
+parent's times the element's own `transform` attribute
 (`parse_svg_transform`, SVG's grammar — `translate(10-5)` is two numbers —
 and an unparsable list is ignored whole, as Chrome does; the `<svg>`'s own
-`transform` attribute and a CSS `transform` on a shape are not read). The
-painters stroke in the transform's space, so a `scale` scales the stroke, as
-in a browser. `<rect rx/ry>` and `<ellipse rx/ry>` follow SVG 2's `auto`
-rule (an absent, `auto` or negative radius takes the other; one that is no
-number is `0`, as in Chrome 156, which also reads the attribute keyword
-`auto` as `0` where rinch keeps SVG 2's `auto`; #1538); a rect's
-radii are clamped to half its width and height separately, equal radii are a
-`RoundedRect` and unequal ones a path of quarter ellipses
+`transform` attribute and a CSS `transform` on a shape are not read), and
+`paint-order`. The painters stroke in the transform's space, so a `scale`
+scales the stroke, as in a browser. `<rect rx/ry>` and `<ellipse rx/ry>`
+follow SVG 2's `auto` rule (an absent, `auto` or negative radius takes the
+other; one that is no number is `0`, as in Chrome 156, which also reads the
+attribute keyword `auto` as `0` where rinch keeps SVG 2's `auto`; #1538); a
+rect's radii are clamped to half its width and height separately, equal radii
+are a `RoundedRect` and unequal ones a path of quarter ellipses
 (`elliptical_rounded_rect`); a zero-size rect, circle or ellipse draws
-nothing, stroke included. The `<svg>` box is what culls and damages its
-content: a transform that moves a shape outside it paints unclipped where a
-browser clips (`overflow: hidden` on a non-root `<svg>`) and is not damaged
-there, as for coordinates outside the `viewBox` before (#1990). Pins:
+nothing, stroke included. The `<svg>` box is what culls its content: a
+transform that moves a shape outside it paints unclipped where a browser
+clips (`overflow: hidden` on a non-root `<svg>`), as for coordinates outside
+the `viewBox` before (#1990). Pins:
 `crates/rinch-dom/tests/it/images_and_svg/svg_groups_transforms_shapes_1538_1539_tests.rs`
 (Chrome 156 `elementFromPoint` answers), the parser's unit tests in
-`paint/svg.rs`. rinch's Stylo build
-has no `fill`/`stroke` property (Gecko-only in Stylo), so `declared_paint`
-reads each shape's own: its inline `style` declaration, which beats the
-presentation attribute, else the attribute, with every `var()` substituted
-from the element's computed custom properties (#1800,
-`substitute_vars`; a fallback may hold a `var()`). A missing variable with no
-fallback is invalid at computed-value time, so the shape takes the `<svg>`'s
-paint; a literal `style` value that is no paint is dropped and the attribute
-applies, as Chrome 155 does. Not read: a `fill`/`stroke` in a stylesheet
-rule. Pins: `crates/rinch-dom/tests/it/images_and_svg/svg_paint_var_1800_tests.rs`.
+`paint/svg/tests.rs`.
 
-**SVG strokes.** Every stroke property of the SVG 2 painting chapter is read
-by `SvgInherited::derive` through `declared` (the same rule as
-`declared_paint`: the inline `style` declaration, then the presentation
-attribute, `var()` substituted; a bad attribute is ignored and the parent's
-value applies; a bad literal `style` value is dropped so the attribute
-applies; `initial` reads as `inherit`). None of them is a property in
-rinch's Stylo build (Gecko-only there), so a **stylesheet rule is not read**
-for any of them; `opacity` is the exception, below. All inherit through `<g>`
-except `opacity` and `vector-effect`. Initial values are SVG's: `stroke-width`
-**1** (it was 2 before; every built-in icon sets its width), butt, miter,
+**SVG paint properties are cascaded (#3308).** `fill`, `fill-opacity`,
+`fill-rule`, `stroke`, `stroke-width`, `stroke-dasharray`,
+`stroke-dashoffset`, `stroke-linecap`, `stroke-linejoin`,
+`stroke-miterlimit` and `stroke-opacity` are properties in rinch's Stylo
+build (struct `inherited_svg`; until #3308 this page said they were
+Gecko-only, which was wrong). They reach the painter through the cascade:
+
+- A presentation attribute is a presentational hint (`svg_hints.rs`, read by
+  `sync_presentational_hints` like the HTML legacy hints), parsed as its
+  property with unitless lengths allowed; one that does not parse is
+  dropped, so the inherited value applies. A stylesheet rule beats it, the
+  `style` attribute beats both, `var()` works wherever CSS takes it, and
+  `initial`/`inherit`/`unset` mean what CSS says. Changing a mapped
+  attribute restyles the element (`invalidation.rs`).
+- `ComputedStyle::svg` (`computed_style/svg.rs`, `from_stylo/svg.rs`) holds
+  the computed values, for SVG elements only (`None` elsewhere), behind an
+  `Arc` a child shares with its parent while they are equal.
+  `currentcolor` stays symbolic (`SvgPaintValue::CurrentColor`) and resolves
+  against each shape's own `color`; a paint server, which rinch does not
+  draw, is its fallback colour or `none`; the `context-*` values are `none`.
+- Not cascaded, read from the element by `attrs.rs` (`declared`: the inline
+  `style` declaration, then the attribute, `var()` substituted):
+  `paint-order` and `vector-effect` (Gecko-only in Stylo), and `opacity` as
+  an attribute (below).
+- Transitions and `@keyframes` move `fill`, `stroke` (a colour against a
+  colour interpolates; `none` and `currentcolor` are discrete),
+  `fill-opacity`, `stroke-opacity`, `stroke-width`, `stroke-dashoffset`, and
+  `stroke-dasharray` item by item when both lists are the same length
+  (discrete otherwise). They are `TransitionProperty::is_svg`, written into
+  `ComputedStyle::svg` by `apply_svg`; none affects layout. They inherit,
+  so a `<g>`'s sample goes through the cascade, as `color`'s does, when the
+  group has an element child (`animated_cascade.rs`), and its shapes paint
+  the animated value. A changed `inherited_svg` struct re-cascades the
+  children (`child_cascade.rs`; before #3308 it did not, and a class change
+  on a `<g>` left its shapes on the old paint).
+
+Pins: `crates/rinch-dom/tests/it/images_and_svg/svg_stroke_cascade_3308_tests.rs`
+(a rule's offset, the precedence of attribute, rule and `style`, a
+transition at half its duration, colour, width and `@keyframes`, on
+tiny-skia and Vello) and `svg_paint_var_1800_tests.rs` (`var()`).
+
+**SVG strokes.** Values are SVG's: initial `stroke-width` **1**, butt, miter,
 miter limit 4, no dashes, opacities 1.
 - `stroke-width`, `stroke-dasharray`, `stroke-dashoffset` are
-  `<length-percentage>`s (`parse_svg_length`: a number, `px`, `em` of the
-  element's font size, the absolute units; a percentage is of the viewport's
-  normalized diagonal, `sqrt((vbw² + vbh²) / 2)` of the viewBox), resolved to
-  user units where declared. A negative width is ignored; a zero width
-  strokes nothing (tiny-skia would draw a hairline).
+  `<length-percentage>`s; a percentage is of the viewport's normalized
+  diagonal, `sqrt((vbw² + vbh²) / 2)` of the viewBox, resolved by
+  `ShapeStroke::new`. A zero width strokes nothing (tiny-skia would draw a
+  hairline).
 - `stroke-dasharray`: an odd list is repeated (tiny-skia's `StrokeDash`
-  takes only even ones); all zero, or `none`, is solid; a negative or
-  unparsable value makes the declaration invalid, so the parent's applies
-  (Chrome 152: alone it is solid, under a dashed `<g>` it is the group's
-  dashes). The offset is brought into the first period (`rem_euclid`) so
-  kurbo (Vello) and tiny-skia agree on a negative one.
-- `stroke-miterlimit` below 1 is ignored. `stroke-linejoin` `miter-clip` and
-  `arcs`, and any unknown cap or join keyword, are ignored (Chrome 152 does
-  not implement the two SVG 2 joins; an unknown keyword used to *replace*
-  the inherited join with miter).
-- `stroke-opacity`/`fill-opacity` (number or percentage, clamped) multiply
-  the paint's alpha.
+  takes only even ones); all zero, or `none`, is solid. The offset is
+  brought into the first period (`rem_euclid`) so kurbo (Vello) and
+  tiny-skia agree on a negative one.
+- `pathLength` scales the dash lengths and the offset by the shape's real
+  length over the author's (`path_length_scale`; Blink's rule: a negative
+  value is ignored, a zero-length shape scales them to 0). The real length
+  is exact for a circle and a line, the perimeter for a rect, and each
+  segment's arc length for a path.
+- `stroke-opacity`/`fill-opacity` multiply the paint's alpha.
 - `opacity` (not inherited) on a shape or `<g>` is a layer, so a stroke over
   its own fill, or overlapping children, are composited whole. It is read
   from `computed_style.opacity` (Stylo resolves it from a rule or `style`),
   else the attribute; a rule saying exactly `1` cannot be told from none, so
   there the attribute wins. A shape's layer is its ink box; a group's is the
-  `<svg>` box (its content is not measured first), which a browser clips to
-  anyway. The `<svg>`'s own CSS opacity is `paint_node`'s; its `opacity`
-  attribute is a layer here.
+  `<svg>` box, which a browser clips to anyway. The `<svg>`'s own CSS opacity
+  is `paint_node`'s; its `opacity` attribute is a layer here.
 - `paint-order` (inherited): only whether the stroke precedes the fill
   matters (no markers are drawn).
 - `vector-effect: non-scaling-stroke` (not inherited): the outline is
@@ -1343,14 +1360,36 @@ miter limit 4, no dashes, opacities 1.
 Both painters take the `kurbo::Stroke` (`to_skia_stroke` already carried
 dashes and the miter limit into tiny-skia). Ink bounds: tiny-skia's draw and
 damage-mask bounds already grow by `width / 2 * max(miter_limit, 1.5)`;
-Vello's routing bounds used `width` times the transform's stretch, which a
-miter limit above 4 outgrew, and now use `stroke_outset` (half width times
-the miter limit at a miter join, `√2` at a square cap). The `<svg>` box is
-still what damages SVG content, so a thick stroke past it is unclipped and
-undamaged as before. Pins:
+Vello's routing bounds use `stroke_outset` (half width times the miter limit
+at a miter join, `√2` at a square cap). Pins:
 `crates/rinch-dom/tests/it/svg_stroke_properties_tests.rs`, one table of
 Chrome 152 pixel answers (canvas `getImageData`) run on tiny-skia and, in
 the `#[ignore]`d `gpu_*` test, on Vello.
+
+**SVG damage (#3308).** A shape or a `<g>` has no box (its `<svg>` is a
+replaced element that paints it), so a changed one used to fall to
+`boxed_owner` and damage the whole `<svg>`: an easing gauge repainted its
+box every frame. `compute_damage_impl` now asks `svg::content_ink` first:
+for SVG content it answers the `<svg>` and the ink of what the element
+draws (a shape's `DrawnShape::ink`, a group's drawn shapes' union), in the
+`<svg>`'s border-box space in CSS px, measured by the painter's own
+geometry. `svg::content_damage` places it where the `<svg>` is now, and the
+ink recorded when it was painted (`PaintDamage::painted_svg_ink`) where
+the `<svg>` was painted, both under the
+`<svg>`'s clip chain; the change is attributed to the `<svg>`. The record is renewed for the
+whole `<svg>` whenever anything in it (or the `<svg>` itself) is consumed
+by a paint (`record_content_inks`, one walk), not per changed node: a
+shape's ink depends on its groups' transforms and the `<svg>`'s viewBox and
+size, and a group's on its shapes, so a per-node record went stale and the
+next change left pixels behind (#3308 review). It lives beside
+`PaintedState` rather than in it, which every `Node` holds inline. A node with
+no recorded SVG ink damages its `<svg>`'s painted box, as before. The ink
+grows the outline by `shape_stroke_outset`: half the width, `√2` of it at a
+square cap or a rect's mitered corner, the miter limit only for a general
+path (a line, a circle or a rounded rect has no corner to spike). Pin:
+`svg_stroke_cascade_3308_tests::a_transitioning_stroke_damages_only_its_stroke_bounds`
+(each frame's rects inside the stroke's ink box, and the partial repaint
+equal to the full one).
 
 ### Filters that move pixels (#2719)
 
