@@ -542,8 +542,11 @@ Where the native backend differs from 3.1–3.6, the code holds:
 
 - **Video codecs (M2, decided 2026-10-27: VP8 and H.264; amended
   2026-10-28: VP8 behind `media-vp8`).**
-  - VP8 is libvpx through `env-libvpx-sys` 5.1.3 with its `generate`
-    feature (bindgen at build time), on the system's libvpx (pkg-config),
+  - VP8 is libvpx through `libvpx-native-sys` 5.0.17 (env-libvpx-sys
+    5.1.3 until #3281: archived on bindgen 0.68, which emitted every libvpx
+    struct empty under libclang 22) with its `generate` feature (bindgen
+    0.72 at build time, against the system's headers; `vp8.rs` fails the
+    build if a struct it uses comes out empty), on the system's libvpx (pkg-config),
     only with the `media-vp8` feature (`["media-core", "dep:vpx-sys"]`,
     added to `media` or to `media-cisco-openh264`; alone a
     `compile_error!`). No
@@ -995,9 +998,10 @@ None of these tests touches a real device; every source is synthetic.
     6.30 MB for the data-channel spike (the same webrtc-rs). That is about
     1.5 MB for openh264, the media engine and the interceptors.
 - **VP8 (M2, `media-vp8` only since 2026-10-28)** adds the system libvpx
-  (`libvpx-dev`), `env-libvpx-sys`, and **bindgen with libclang at build
-  time**: the crate's pregenerated bindings stop below the libvpx in
-  current distributions (1.14 on ubuntu-24.04, 1.16 on this host).
+  (`libvpx-dev`), `libvpx-native-sys` (`env-libvpx-sys` until #3281), and
+  **bindgen with libclang at build time**: bindings generated against the
+  headers of the libvpx that is linked, rather than pregenerated ones of a
+  near version, whose struct layout could differ.
   `media` alone adds none of these.
 - **Capture and playback** (cpal, nokhwa) come through rinch-av and are
   already in the tree.

@@ -302,7 +302,7 @@ jobs:
 
       # - libvpx-dev: VP8, rinch-rtc's opt-in `media-vp8` (M2, amended
       #   2026-10-28), which only the feature-gated-2 shard builds; nothing
-      #   under `--workspace` turns it on. env-libvpx-sys finds it by
+      #   under `--workspace` turns it on. libvpx-native-sys finds it by
       #   pkg-config and generates its bindings with bindgen, which uses the
       #   image's libclang (as nokhwa's v4l2-sys already does).
       - name: Install libvpx (rinch-rtc media-vp8)

@@ -11,7 +11,7 @@ full suite. Three tiers of checks:
 |---|---|---|
 | **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` (and into `main`) | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `docs (rustdoc)` |
 | **Landing** (`landing.yml`, `docs.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)` |
-| **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` also on a pull request into `main` | `test-gpu (lavapipe)`, `instruction-counts` (and its `comment`) |
+| **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` also on a pull request into `main` | `test-gpu (lavapipe)`, `vp8-bindings (newest libclang)`, `instruction-counts` (and its `comment`) |
 
 A push to `develop` also runs the per-PR lints again, on the merged commit; that run is what
 writes their caches. Perf's `instruction-counts` is an opt-in on a pull request into
@@ -222,6 +222,15 @@ transitional `libgdk-pixbuf2.0-dev` was gone, and `libspa` 0.8's bindgen output 
 `spa_pod_builder`'s fields. Moving to a new image is its own PR with a green landing run
 (#1902 tracks 26.04). The apt cache key carries `ImageOS`, so a new image starts with a
 cold `.deb` cache.
+
+One job is on `ubuntu-26.04` on purpose: the release tier's `vp8-bindings (newest libclang)`
+(#3281). rinch-rtc's `media-vp8` generates libvpx's bindings with bindgen at build time,
+through the machine's libclang, and env-libvpx-sys's bindgen 0.68 emitted every libvpx
+struct empty under libclang 22, which 24.04 (libclang 18) cannot show. The job pins
+`LIBCLANG_PATH` to the newest libclang on the image, fails if that is older than 22, and runs
+rinch-rtc's VP8 tests (an exact count, 6): `native_codec/vp8.rs` fails the build when a
+libvpx struct it uses comes out empty, and its tests read libvpx's own defaults back through
+the bindings. It has no cargo cache (its image is not the others').
 
 ## The cargo caches
 
