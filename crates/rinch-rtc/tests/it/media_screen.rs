@@ -71,7 +71,7 @@ fn a_shared_screen_reaches_the_far_peer_fitted_and_ends_when_the_person_stops() 
     pair.wait(300);
     assert_eq!(remote_ended.get(), 0);
     // The app stops its transceiver and negotiates: the offer rejects its
-    // m-section (port 0, RFC 8829 5.2.2; the rtc fork, #3267), as a
+    // m-section (port 0, RFC 9429 5.2.2; the rtc fork, #3267), as a
     // browser's does, and the far track ends, once.
     pair.a.transceivers()[0].stop();
     let offer = drive(pair.a.create_offer(), T).unwrap();

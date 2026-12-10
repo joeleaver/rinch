@@ -765,9 +765,10 @@ test-only interop peer, and with it `sctp-proto` 0.10.
 ## The webrtc-rs forks
 
 `webrtc` and `rtc` come from joeleaver/webrtc-fork, pinned by rev. Its `rtc` submodule is
-joeleaver/rtc-fork. Their one change from upstream 0.21.1: a stopped transceiver's m-section
+joeleaver/rtc-fork. What they change from upstream 0.21.1: a stopped transceiver's m-section
 goes out on port 0, as a browser's does, and a rejecting offer or answer stops the transceiver
-on the other side. Between two desktops, stopping the transceiver now ends the far track
+on the other side; `a=inactive` is a direction (it mutes, and can come back), not a stop, and an
+answer's direction is intersected with the offer's. Between two desktops, stopping the transceiver now ends the far track
 (`worker/rejected.rs` ends it, as it does for a browser's offer; #3267). Why there are two
 forks, the revs, how to move a fix in, and how to check there is one `rtc`:
 `dependencies.md` "webrtc-rs Forks".
@@ -776,6 +777,9 @@ forks, the revs, how to move a fix in, and how to check there is one `rtc`:
 
 - On native, TURN is UDP only (D11; #1917).
 - Screen share has no macOS or Windows backend yet (#3265).
+- An unpatched webrtc-rs peer stops a transceiver with port 9 and `a=inactive`, not port 0: a
+  rinch peer reads that as a pause, so its remote track mutes and does not end. Browsers and
+  rinch peers send port 0.
 - On native, an in-band channel's stream id is unknown (webrtc-rs 0.21 does
   not expose it).
 - rtc-sctp's full-window escape may let an endless fragmented message grow

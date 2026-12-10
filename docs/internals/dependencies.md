@@ -1700,8 +1700,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 
 **Carried since #3267 (screen share's far-end end, #3207).** `rinch-rtc`'s native backend
 depends on `webrtc` and `rtc` (webrtc-rs 0.21.1) from https://github.com/joeleaver/webrtc-fork,
-pinned by rev (`5bb90498fa9288c4adc5848bfb426ef023e5137c`, on `rinch-patch`, its merge of
-joeleaver/webrtc-fork#1). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
+pinned by rev (`a3d1440e5f96918c62b61c1ca4340e381241bf02`, on `rinch-patch`, its merge of
+joeleaver/webrtc-fork#2). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
 rev, and they are the only place either crate is named. Like the other forks it is a dependency,
 not a `[patch]` entry. Nothing is filed upstream to webrtc-rs.
 
@@ -1709,7 +1709,7 @@ There are two forks, because upstream `webrtc` carries its sans-IO core, `rtc`, 
 submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` names it by path:
 
 - **joeleaver/rtc-fork**, `rinch-patch`: upstream `rtc` at the v0.21.1 rev (`2a732df5`) plus
-  joeleaver/rtc-fork#1, merged at `e499bfbf`. A stopped transceiver's m-section is offered and
+  joeleaver/rtc-fork#1 and #2, merged at `f7d98a20`. A stopped transceiver's m-section is offered and
   answered with **port 0** (RFC 9429 5.2.2, 5.3.1), outside BUNDLE, with `a=inactive`.
   Upstream offered it on port 9 with `a=inactive`, so the far peer's transceiver went inactive
   and its remote track only muted. The same patch handles a remote port-0 section that has no
@@ -1717,10 +1717,17 @@ submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` na
   patch, such a section was skipped because no direction was read. With no transceiver, the
   answer still has an m-line for it, rejected (RFC 3264 6). An answer that rejects a section
   stops the offerer's transceiver (5.11), and the candidates go on the first section that is
-  not rejected, not on section 0. The tests are in `tests/stopped_transceiver_rejected.rs`.
-- **joeleaver/webrtc-fork**, `rinch-patch`: upstream `webrtc` at rinch's former rev
-  (`d658b5a8`), with `.gitmodules` and the `rtc` gitlink pointed at rtc-fork's `e499bfbf`
-  (joeleaver/webrtc-fork#1). Nothing else changes.
+  not rejected, not on section 0. #2 makes `inactive` a direction again: upstream stopped a
+  transceiver on any remote `a=inactive` (its stand-in for the port 0 it never sent), which with
+  #1 became permanent, so a section set inactive could not come back to sendrecv. An answer now
+  writes the transceiver's direction intersected with the offer's reverse (RFC 3264 6.1), and
+  negotiationneeded compares an answer with that (W3C webrtc 4.7.3, 5.3.2). One consequence: an
+  unpatched webrtc-rs peer, which stops a transceiver by sending port 9 with `a=inactive`, now
+  only mutes a rinch peer's remote track (JSEP reads that as a pause), where it used to end it.
+  The tests are rtc-fork's `tests/stopped_transceiver_rejected.rs`.
+- **joeleaver/webrtc-fork**, `rinch-patch`: upstream `webrtc` at its v0.21.1 rev
+  (`d658b5a8`, the release rinch took from crates.io before), with `.gitmodules` and the `rtc` gitlink pointed at rtc-fork's `f7d98a20`
+  (joeleaver/webrtc-fork#1, #2). Nothing else changes.
 
 **One `rtc` in the graph.** Cargo fetches a git dependency's submodules and finds the `rtc`
 package (and every `rtc-*` crate) inside webrtc-fork's checkout. So `rtc` named from the same
@@ -1735,4 +1742,5 @@ webrtc-fork's `rinch-patch`. Finally, change the rev on both lines in rinch-rtc'
 to webrtc-fork's new merge commit. **Bumping webrtc-rs** rebases each fork's commits onto the
 new upstream revs: rtc-fork first, then webrtc-fork with the gitlink moved. The rinch side's
 `tests/it/media_screen.rs` (`a_shared_screen_reaches_the_far_peer_fitted_and_ends_when_the_person_stops`)
-pins the port-0 behaviour end to end, offer and answer.
+pins the port-0 behaviour end to end, offer and answer, and
+`media_loopback::native_media_end_to_end` an inactive section coming back to sendrecv.
