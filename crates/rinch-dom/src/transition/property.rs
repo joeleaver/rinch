@@ -37,7 +37,7 @@ pub enum TransitionProperty {
     Transform,
     /// `visibility`, interpolated by css-values-4's rule for it: a discrete
     /// step in which every progress strictly between 0 and 1 is `visible` when
-    /// either end is (#759). See [`interpolate_visibility`].
+    /// either end is (#759). See [`interpolate_visibility`](super::value::interpolate_visibility).
     Visibility,
     /// `background-position-x` of the first background layer (#468).
     BackgroundPositionX,
