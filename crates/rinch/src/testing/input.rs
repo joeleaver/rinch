@@ -174,6 +174,11 @@ impl TestApp {
             self.window_by_id(menu).key_down(key);
             return;
         }
+        // A file dialog of this window's is open: the key waits (#3146).
+        #[cfg(feature = "file-dialogs")]
+        if super::file_dialogs::holds_keys(self.app.doc_key()) {
+            return;
+        }
         let mut actions = Vec::new();
         let size = self.physical_size();
         let outcome =

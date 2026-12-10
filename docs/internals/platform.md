@@ -755,6 +755,43 @@ from the document's `LIVE_DOCUMENTS` set and `bury_released` drops the store's d
 slots for them, so neither grows per page. A source used again loads again: an
 `<img src>` write asks (a `data:` URL is decoded again from its key), and the
 cascade notes a `url()` it does not find in the cache (`note_background_image`).
+**Letting go, within a budget.** Growth alone left what a view had shown decoded
+until the cache grew by the floor again: an app moving from note to note under 32 MiB
+of new pictures a note, or one that shows a page of photos and then sits idle, kept the
+last pages' pictures. So nodes letting go of a source also count: a node freed from the
+slab (`free_subtree`), an element's `src` rewritten or removed (`set_attribute` /
+`remove_attribute`, `NodeTree::note_src_replaced`), and a cascade that gives a node a
+style no longer naming a `url()` its old one painted (`note_style_images_replaced`,
+`taffy_sync`). Each calls `ImageCache::note_released`, which stamps the entry's
+`released_at` from a per-cache clock and, the first time the source is let go of since
+the last sweep, adds the bytes the cache holds for it to `released_bytes` (a pinned
+entry counts nothing). `Retention::due` is also true once `released_bytes` reaches the
+release floor (`RELEASE_FLOOR_BYTES`, 4 MiB, at first) **and** `idle_bytes +
+released_bytes > UNUSED_BUDGET_BYTES` (16 MiB), where `idle_bytes` is what the last
+sweep kept unused. The sweep marks and drops as above, then, if the idle entries it
+keeps hold more than the budget, drops them in `(released_at, src)` order (the least
+recently let go of first, the same order on every run) until the rest fit. So the
+decoded bytes no node uses stay within the budget plus the floor, whatever the cache's
+growth, and each such sweep is paid for by at least the floor in released bytes: small
+pictures scrolled in and out (a list of avatars) sweep once per 4 MiB of them, not each
+frame. A view small enough to fit the budget keeps the one-sweep grace period; a picture
+over the budget on its own is dropped at the first sweep after it is let go of.
+
+A let-go is an estimate, since the node letting go may not be the source's last user:
+rows of a list sharing a picture, scrolled out and in, let go of it every frame while it
+stays shown. Counting a source once per interval keeps one shared picture from adding
+up, and the sweep judges what the let-gos bought (`Retention::judge_released`): when
+under half of the bytes let go of turn out unused, the floor doubles, up to
+`RELEASE_FLOOR_MAX_BYTES` (64 MiB); a sweep where they mostly were unused puts it back
+to 4 MiB. Shared pictures let go of and shown again, frame after frame, cost a few
+sweeps and then none. Releases through a path that does not note them (a pseudo-element's
+or anonymous box's style) are still found unused by the next sweep, by either trigger.
+`ImageCache::idle_bytes()` reads what is kept unused. Pins:
+`rinch-dom/tests/it/images_and_svg/image_cache_unused_budget_tests.rs` (note to note,
+the order of letting go, a `src` rewritten and removed, a background `url()` changed,
+no sweep for small pictures, a picture still shown kept whenever it was let go of, rows
+sharing pictures that stop sweeping).
+
 Mark and sweep was chosen over per-source reference
 counts, which every `src` write, style swap, discard and re-insert would have to keep
 exact; the sweep reads what paint reads. Counted by `image_cache_sweeps` and
@@ -787,6 +824,30 @@ software paint): 79.10 MiB of live heap for the picture before, 39.55 MiB after 
 with the last document, a reload and a `register_rgba` update reaching both with one
 load, per-document loaders not shared, a per-document reload),
 and `review_1429_tests.rs`'s `holds_a_reload_reaches_two_documents_and_they_share_one_load`.
+
+**When the app asks** (`rinch::image::release_unused_images`, from
+`rinch_core::image`, which calls each backend's releaser, installed with
+`add_image_releaser` beside the reloader). On the desktop
+(`image_cache/release_now.rs`) it puts every `LIVE_DOCUMENTS` key in
+`RELEASE_REQUESTED` and wakes the UI thread; `has_pending` answers `true` for a
+document with a request, so the frame gate comes round, and
+`NodeTree::release_unused_images` takes the request at the next layout (after the
+cascade, as for any sweep) and sweeps with `everything_unused`: no grace period, no
+budget, every entry no slab node uses dropped, the never-dropped ones (pinned, in
+flight, reloading, retried, newly failed) kept. `RinchDocument::release_unused_images`
+asks for one document. `purge_pending` drops a dropped document's request. In the
+browser (`rinch-web/src/images.rs`, `release_unused`) the browser holds the decoded
+pixels and evicts them itself; what rinch holds is the answer per source, so the
+answers for sources no recorded `<img>` names are forgotten and the object URLs rinch
+made from a loader's bytes revoked (a resolver's own URL is only forgotten), from a
+microtask: an app calls it in the handler that replaces the view, whose batch rebuilds the
+DOM only when it returns. A copy of a rinch `<img>` (a drag image, HTML put on the
+clipboard) keeps the object URL, which goes dead once revoked. Pins:
+`rinch-dom/tests/it/images_and_svg/image_cache_release_now_tests.rs`,
+`rinch-web/tests/it/document/image_sources.rs`
+(`releasing_unused_images_revokes_the_object_urls_no_element_shows`). The integration
+tests use the one-document call: the process-wide one would sweep every other test's
+document in the program, and the exact baselines pin `image_cache_sweeps` at 0.
 
 **Pictures are kept at the size they are drawn at** (#3234, `image_cache/draw_size.rs`,
 `dom_impl/image_sizes.rs`). A `DecodedImage` carries its file's size (`file_size`, what
@@ -1950,8 +2011,10 @@ alpha times the paint's; a fainter brush could only reach ink together with
 others, which is not modelled; a linear gradient
 with distinct ends, a radial one whose circles nest, an invertible brush
 transform) or invisible to both: every COLRv0 glyph and the usual COLRv1
-emoji shapes. A composite, a bare clip glyph, a sweep or a paint error is not
-vouched for, and the glyph is inkless; so is every COLR glyph in a build
+emoji shapes. A composite, a bare clip glyph or a sweep is not
+vouched for, and the glyph is inkless; a glyph skrifa cannot paint (a cycle, a
+paint that does not read) is no colour glyph to either painter, which both
+draw its outline (#3155), so it is judged by its outline; so is every COLR glyph in a build
 without `glyph-atlas` (no software painter to ask). **Sizes:** a strike is
 taken from just above the next smaller ppem up to its own, so the glyph is
 asked at 16px, at every strike ppem either painter reads (and each bitmap's
@@ -2337,6 +2400,52 @@ would break CSS semantics and make desktop diverge from rinch-web.
   `dialogs::portal_runtime::tests::a_portal_call_works_in_either_zbus_mode`
   (a private `dbus-daemon`, the call rfd makes; `RINCH_1526_ZBUS_MODE` asserts
   the mode, run in both by the `feature-gated` shard).
+- **Dialogs that leave the loop running (#3146).** The `_async` file and
+  folder dialogs and `file::FilePicker` go through
+  `dialogs/pending.rs`: the builder fills a plain, `Send` `Request`
+  (`dialogs/request.rs`), `pending::start` makes a `Ticket` and returns a
+  `Pending` future at once. Where the desktop runtime drains the native-event
+  queue, the ticket rides `RinchNativeEvent::ShowFileDialog` (for the caller's
+  document) to `RinchRuntime::show_file_dialog`
+  (`shell/rinch_runtime/file_dialogs.rs`), which shows it on the main thread
+  parented to that window (`pending::WinitParent`, rwh through winit's
+  `dyn Window`); with no runtime (before `App::run`, an embed host, no
+  `windowing`) it is shown at once, unparented. `Ticket::show` begins rfd's
+  `AsyncFileDialog` on the main thread (macOS begins its sheet there; Windows
+  spawns its own owned-dialog thread; the portal request is lazy) and drives
+  the future on a short-lived `rinch-dialog` thread inside the portal runtime
+  with pollster; a panic (beginning the dialog or later) or a thread that
+  cannot be made answers `None`, and a dialog that panics as it begins holds
+  no window. A dialog that holds a window sends its answer back with
+  `rinch_core::HostThread::dispatch` to the thread that showed it (the main
+  thread, or a TestApp's own, #2778), where one callback ends the modal hold
+  and resolves the future. One that holds none (no runtime) resolves the
+  future from the dialog thread itself, since the thread that asked may drain
+  nothing. `HostThread::current` is unrouted (`0`) on any thread that is not a
+  host thread (`mark_host_thread`), as `route_write` is: a worker gets a
+  thread tag at its first signal but never drains, and a closure routed to it
+  never ran. **The modal hold** (`dialogs/pending/modal.rs`): a per-document
+  count; while it is non-zero, the shell drops presses, moves, wheels,
+  key-downs, IME text and file drags for that window, and lets releases,
+  cancels, modifiers, focus and every non-input event through. It asks at
+  every place it hands an app input: `RinchRuntime::dispatch_event`, the
+  winit press path in `window_event_for` (which makes its own `MouseDown`,
+  and drops the press before light dismiss or the pressed pointers see it;
+  its trackpad pinch, which goes to a surface or `onwheel` directly; and its
+  key-down, before `route_key_event` can match a menu shortcut), and
+  `dispatch_to_app` for an `InjectedPlatformEvent`; TestApp asks in its
+  `dispatch`/`key_down`. Not held: native (muda) menu activations, which
+  belong to no window; accessibility actions; and the rinch-debug server's
+  commands, which drive the app directly. rinch holds input itself
+  because a portal or zenity dialog is another process's window, which the
+  compositor does not make modal to ours. **TestApp** takes the event in
+  `capture_native_event` into `testing::FileDialog`s
+  (`TestApp::take_file_dialogs`); answer, cancel or drop one to close it. A
+  dropped `Pending` (unmounted asker) cannot close rfd's dialog; its answer is
+  dropped. The blocking forms are unchanged. Pins:
+  `dialogs::pending::tests`, `shell::rinch_runtime::file_dialogs::tests`
+  (a real winit press, pinch and menu chord on a held window), `testing::file_dialog_tests`,
+  `rinch_core`'s `reactive::host_thread::tests`.
 - **`rinch::init_logging()`** (`crates/rinch/src/logging.rs`): desktop (and
   the `android` feature on a non-Android host) = tracing-subscriber `fmt` to
   stderr, ANSI only when `stderr().is_terminal()`, `RUST_LOG` else the given

@@ -9,7 +9,7 @@
 //! The share ends by itself when the portal closes the session (the
 //! person pressed the desktop's "Stop sharing") or the PipeWire stream
 //! leaves the graph (its node removed, or an error). Either quits the
-//! loop, and the capture reports [`Ended`](crate::Ended).
+//! loop, and the capture reports [`Ended`].
 
 mod throttle;
 

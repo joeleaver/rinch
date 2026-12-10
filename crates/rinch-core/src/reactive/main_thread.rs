@@ -161,7 +161,7 @@ thread_local! {
 }
 
 /// This thread's tag, `0` when it has none. Claims nothing.
-fn current_thread_tag() -> u32 {
+pub(super) fn current_thread_tag() -> u32 {
     QUEUE_THREAD.try_with(|q| q.tag.get()).unwrap_or(0)
 }
 

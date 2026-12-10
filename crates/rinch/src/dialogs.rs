@@ -14,21 +14,52 @@
 //! own, so the portal backend works whichever mode zbus ends up in for the
 //! app's build (#1526, `portal_runtime`).
 //!
+//! # Asynchronous dialogs
+//!
+//! Each file and folder dialog has two forms. The `*_async` ones
+//! ([`OpenFileDialog::pick_file_async`], [`SaveFileDialog::save_async`],
+//! [`FolderDialog::pick_async`], …) show the dialog **now** and return a future
+//! of its answer, and the event loop keeps running while it is up: every window
+//! paints, animates and runs its timers (#3146). In an app, the dialog is
+//! parented to the window whose code opened it, and that window ignores input
+//! until the dialog closes (on macOS it is a sheet on that window). Use them
+//! from event handlers and other UI code, awaited in
+//! [`spawn_local`](crate::task::spawn_local).
+//!
+//! The plain forms ([`OpenFileDialog::pick_file`], [`SaveFileDialog::save`],
+//! [`FolderDialog::pick`], …) block the calling thread until the dialog closes,
+//! with no parent. Called from UI code they freeze the app until then; they
+//! are for code with no event loop to keep running (a command-line tool, setup
+//! before [`App::run`](crate::App::run)).
+//!
+//! A future dropped before its dialog closes (its component unmounted, its
+//! task aborted) drops the answer: a native dialog cannot be closed from the
+//! app, so it stays up until the user closes it, and its window ignores input
+//! until then. Spawn the task under
+//! [`unowned`](rinch_core::reactive::unowned) to keep the answer whatever
+//! becomes of the component. In tests, a [`TestApp`](crate::testing::TestApp)
+//! takes the dialogs its app opens, to be answered by the test; none is shown.
+//!
 //! # Example
 //!
 //! ```ignore
 //! use rinch::dialogs::{open_file, save_file, pick_folder};
+//! use rinch::task::spawn_local;
 //!
-//! // Open a single file
-//! if let Some(path) = open_file()
-//!     .add_filter("Images", &["png", "jpg", "gif"])
-//!     .add_filter("All Files", &["*"])
-//!     .pick_file()
-//! {
-//!     println!("Selected: {}", path.display());
+//! // From an event handler: the window keeps painting while the dialog is up.
+//! onclick: move || {
+//!     let picked = open_file()
+//!         .add_filter("Images", &["png", "jpg", "gif"])
+//!         .add_filter("All Files", &["*"])
+//!         .pick_file_async();
+//!     spawn_local(async move {
+//!         if let Some(path) = picked.await {
+//!             println!("Selected: {}", path.display());
+//!         }
+//!     });
 //! }
 //!
-//! // Save a file
+//! // Blocking, where nothing else needs to run meanwhile.
 //! if let Some(path) = save_file()
 //!     .set_file_name("document.txt")
 //!     .add_filter("Text Files", &["txt"])
@@ -37,7 +68,6 @@
 //!     println!("Save to: {}", path.display());
 //! }
 //!
-//! // Pick a folder
 //! if let Some(path) = pick_folder().pick() {
 //!     println!("Folder: {}", path.display());
 //! }
@@ -50,9 +80,19 @@ pub use native::*;
 pub(crate) mod portal_runtime;
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub(crate) mod pending;
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub(crate) mod request;
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 mod native {
+    use super::pending;
     use super::portal_runtime::run;
-    use rfd::{FileDialog, MessageButtons, MessageDialog};
+    pub use super::request::FileDialogKind;
+    use super::request::Request;
+    use rfd::{MessageButtons, MessageDialog};
+    use std::future::Future;
     use std::path::{Path, PathBuf};
 
     // Re-export MessageLevel for convenience
@@ -60,55 +100,89 @@ mod native {
 
     /// Builder for opening files.
     ///
+    /// Show it with [`pick_file_async`](Self::pick_file_async) /
+    /// [`pick_files_async`](Self::pick_files_async) from UI code: the window
+    /// keeps running while the dialog is up. [`pick_file`](Self::pick_file) /
+    /// [`pick_files`](Self::pick_files) block the calling thread until it
+    /// closes.
+    ///
     /// # Example
     ///
     /// ```ignore
     /// use rinch::dialogs::open_file;
     ///
-    /// let path = open_file()
-    ///     .set_title("Select an image")
-    ///     .add_filter("Images", &["png", "jpg", "gif"])
-    ///     .set_directory("/home/user/pictures")
-    ///     .pick_file();
+    /// onclick: move || {
+    ///     let picked = open_file()
+    ///         .set_title("Select an image")
+    ///         .add_filter("Images", &["png", "jpg", "gif"])
+    ///         .pick_file_async();
+    ///     spawn_local(async move {
+    ///         if let Some(path) = picked.await { /* … */ }
+    ///     });
+    /// }
     /// ```
     pub struct OpenFileDialog {
-        dialog: FileDialog,
+        request: Request,
     }
 
     impl OpenFileDialog {
         /// Create a new open file dialog.
         pub fn new() -> Self {
             Self {
-                dialog: FileDialog::new(),
+                request: Request::new(FileDialogKind::PickFile),
             }
         }
 
         /// Set the dialog title.
         pub fn set_title(mut self, title: impl Into<String>) -> Self {
-            self.dialog = self.dialog.set_title(title);
+            self.request.title = Some(title.into());
             self
         }
 
         /// Set the starting directory.
         pub fn set_directory(mut self, path: impl AsRef<Path>) -> Self {
-            self.dialog = self.dialog.set_directory(path);
+            self.request.directory = Some(path.as_ref().to_path_buf());
             self
         }
 
         /// Add a file filter (e.g., "Images", &["png", "jpg"]).
         pub fn add_filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
-            self.dialog = self.dialog.add_filter(name, extensions);
+            self.request.add_filter(name, extensions);
             self
         }
 
-        /// Show the dialog and pick a single file.
-        pub fn pick_file(self) -> Option<PathBuf> {
-            run(|| self.dialog.pick_file())
+        /// Show the dialog and pick a single file. **Blocks the calling
+        /// thread** until it closes: called from UI code, the app's windows
+        /// stop painting meanwhile. Use [`pick_file_async`](Self::pick_file_async)
+        /// there.
+        pub fn pick_file(mut self) -> Option<PathBuf> {
+            self.request.kind = FileDialogKind::PickFile;
+            single(self.request.run_blocking())
         }
 
-        /// Show the dialog and pick multiple files.
-        pub fn pick_files(self) -> Option<Vec<PathBuf>> {
-            run(|| self.dialog.pick_files())
+        /// Show the dialog and pick multiple files. **Blocks the calling
+        /// thread**, as [`pick_file`](Self::pick_file) does; see
+        /// [`pick_files_async`](Self::pick_files_async).
+        pub fn pick_files(mut self) -> Option<Vec<PathBuf>> {
+            self.request.kind = FileDialogKind::PickFiles;
+            self.request.run_blocking()
+        }
+
+        /// Show the dialog **now** and resolve to the file picked, `None` when
+        /// it was cancelled. The event loop keeps running while it is up: the
+        /// app paints, animates and runs its timers, and the window it was
+        /// opened from ignores input until it closes. See the [module
+        /// docs](super#asynchronous-dialogs).
+        pub fn pick_file_async(mut self) -> impl Future<Output = Option<PathBuf>> + 'static {
+            self.request.kind = FileDialogKind::PickFile;
+            let pending = pending::start(self.request);
+            async move { single(pending.await) }
+        }
+
+        /// [`pick_file_async`](Self::pick_file_async) for several files.
+        pub fn pick_files_async(mut self) -> impl Future<Output = Option<Vec<PathBuf>>> + 'static {
+            self.request.kind = FileDialogKind::PickFiles;
+            pending::start(self.request)
         }
     }
 
@@ -120,6 +194,9 @@ mod native {
 
     /// Builder for saving files.
     ///
+    /// [`save_async`](Self::save_async) from UI code; [`save`](Self::save)
+    /// blocks the calling thread.
+    ///
     /// # Example
     ///
     /// ```ignore
@@ -129,47 +206,60 @@ mod native {
     ///     .set_title("Save document")
     ///     .set_file_name("untitled.txt")
     ///     .add_filter("Text Files", &["txt"])
-    ///     .save();
+    ///     .save_async();
+    /// spawn_local(async move {
+    ///     if let Some(path) = path.await { /* … */ }
+    /// });
     /// ```
     pub struct SaveFileDialog {
-        dialog: FileDialog,
+        request: Request,
     }
 
     impl SaveFileDialog {
         /// Create a new save file dialog.
         pub fn new() -> Self {
             Self {
-                dialog: FileDialog::new(),
+                request: Request::new(FileDialogKind::SaveFile),
             }
         }
 
         /// Set the dialog title.
         pub fn set_title(mut self, title: impl Into<String>) -> Self {
-            self.dialog = self.dialog.set_title(title);
+            self.request.title = Some(title.into());
             self
         }
 
         /// Set the starting directory.
         pub fn set_directory(mut self, path: impl AsRef<Path>) -> Self {
-            self.dialog = self.dialog.set_directory(path);
+            self.request.directory = Some(path.as_ref().to_path_buf());
             self
         }
 
         /// Set the default file name.
         pub fn set_file_name(mut self, name: impl Into<String>) -> Self {
-            self.dialog = self.dialog.set_file_name(name);
+            self.request.file_name = Some(name.into());
             self
         }
 
         /// Add a file filter (e.g., "Text Files", &["txt"]).
         pub fn add_filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
-            self.dialog = self.dialog.add_filter(name, extensions);
+            self.request.add_filter(name, extensions);
             self
         }
 
-        /// Show the dialog and get the save path.
+        /// Show the dialog and get the save path. **Blocks the calling
+        /// thread** until it closes; from UI code use
+        /// [`save_async`](Self::save_async).
         pub fn save(self) -> Option<PathBuf> {
-            run(|| self.dialog.save_file())
+            single(self.request.run_blocking())
+        }
+
+        /// Show the dialog **now** and resolve to the path to save to, `None`
+        /// when it was cancelled, with the event loop running meanwhile (as
+        /// [`OpenFileDialog::pick_file_async`]).
+        pub fn save_async(self) -> impl Future<Output = Option<PathBuf>> + 'static {
+            let pending = pending::start(self.request);
+            async move { single(pending.await) }
         }
     }
 
@@ -181,48 +271,75 @@ mod native {
 
     /// Builder for picking folders.
     ///
+    /// [`pick_async`](Self::pick_async) from UI code; [`pick`](Self::pick)
+    /// blocks the calling thread.
+    ///
     /// # Example
     ///
     /// ```ignore
     /// use rinch::dialogs::pick_folder;
     ///
-    /// let path = pick_folder()
+    /// let folder = pick_folder()
     ///     .set_title("Select output folder")
     ///     .set_directory("/home/user")
-    ///     .pick();
+    ///     .pick_async();
+    /// spawn_local(async move {
+    ///     if let Some(path) = folder.await { /* … */ }
+    /// });
     /// ```
     pub struct FolderDialog {
-        dialog: FileDialog,
+        request: Request,
     }
 
     impl FolderDialog {
         /// Create a new folder picker dialog.
         pub fn new() -> Self {
             Self {
-                dialog: FileDialog::new(),
+                request: Request::new(FileDialogKind::PickFolder),
             }
         }
 
         /// Set the dialog title.
         pub fn set_title(mut self, title: impl Into<String>) -> Self {
-            self.dialog = self.dialog.set_title(title);
+            self.request.title = Some(title.into());
             self
         }
 
         /// Set the starting directory.
         pub fn set_directory(mut self, path: impl AsRef<Path>) -> Self {
-            self.dialog = self.dialog.set_directory(path);
+            self.request.directory = Some(path.as_ref().to_path_buf());
             self
         }
 
-        /// Show the dialog and pick a folder.
-        pub fn pick(self) -> Option<PathBuf> {
-            run(|| self.dialog.pick_folder())
+        /// Show the dialog and pick a folder. **Blocks the calling thread**
+        /// until it closes; from UI code use [`pick_async`](Self::pick_async).
+        pub fn pick(mut self) -> Option<PathBuf> {
+            self.request.kind = FileDialogKind::PickFolder;
+            single(self.request.run_blocking())
         }
 
-        /// Show the dialog and pick multiple folders.
-        pub fn pick_multiple(self) -> Option<Vec<PathBuf>> {
-            run(|| self.dialog.pick_folders())
+        /// Show the dialog and pick multiple folders. **Blocks the calling
+        /// thread**; see [`pick_multiple_async`](Self::pick_multiple_async).
+        pub fn pick_multiple(mut self) -> Option<Vec<PathBuf>> {
+            self.request.kind = FileDialogKind::PickFolders;
+            self.request.run_blocking()
+        }
+
+        /// Show the dialog **now** and resolve to the folder picked, `None`
+        /// when it was cancelled, with the event loop running meanwhile (as
+        /// [`OpenFileDialog::pick_file_async`]).
+        pub fn pick_async(mut self) -> impl Future<Output = Option<PathBuf>> + 'static {
+            self.request.kind = FileDialogKind::PickFolder;
+            let pending = pending::start(self.request);
+            async move { single(pending.await) }
+        }
+
+        /// [`pick_async`](Self::pick_async) for several folders.
+        pub fn pick_multiple_async(
+            mut self,
+        ) -> impl Future<Output = Option<Vec<PathBuf>>> + 'static {
+            self.request.kind = FileDialogKind::PickFolders;
+            pending::start(self.request)
         }
     }
 
@@ -230,6 +347,11 @@ mod native {
         fn default() -> Self {
             Self::new()
         }
+    }
+
+    /// The one path a single-choice dialog answers.
+    fn single(answer: Option<Vec<PathBuf>>) -> Option<PathBuf> {
+        answer.and_then(|paths| paths.into_iter().next())
     }
 
     /// Builder for message dialogs (alerts, confirmations).

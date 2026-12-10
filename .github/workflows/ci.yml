@@ -307,9 +307,10 @@ jobs:
           # turns it on) are linted only here. `media-vp8` goes with either
           # H.264 choice (alone it is a compile_error!), so both pairs.
           # `media-screen` (Linux screen share through the portal, #3207) is
-          # opt-in too and linted here with the built-in H.264.
+          # opt-in too and linted here with the landing tier's exact set
+          # (`test (feature-gated-2)`), which the clippy job checks it has.
           cargo clippy -p rinch-rtc --features media --all-targets -- -D warnings
-          cargo clippy -p rinch-rtc --features media,media-screen --all-targets -- -D warnings
+          cargo clippy -p rinch-rtc --features media,media-screen,media-vp8 --all-targets -- -D warnings
           cargo clippy -p rinch-rtc --features media,media-vp8 --all-targets -- -D warnings
           cargo clippy -p rinch-rtc --features media-cisco-openh264 --all-targets -- -D warnings
           cargo clippy -p rinch-rtc --features media-cisco-openh264,media-vp8 --all-targets -- -D warnings
@@ -395,6 +396,7 @@ jobs:
           cargo clippy -p rinch --no-default-features --features worker --all-targets -- -D warnings
           cargo clippy -p rinch --no-default-features --features file-dialogs,system-tray --all-targets -- -D warnings
           cargo clippy -p rinch --no-default-features --features file-dialogs --all-targets -- -D warnings
+          cargo clippy -p rinch --no-default-features --features windowing,file-dialogs,testing --all-targets -- -D warnings
           cargo clippy -p rinch-editor-core --features serde,markdown --all-targets -- -D warnings
           cargo clippy -p rinch-editor-view --features collaboration --all-targets -- -D warnings
           # rinch-dom without the software painter: rinch-html's and

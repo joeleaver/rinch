@@ -101,11 +101,15 @@ rinch-android = { path = "crates/rinch-android" }
 # scene draws, and the resolver lets go of its upload and pending lists after
 # each render, so a picture or frame rinch drops is freed with the renderer
 # alive (the atlas held up to 256 MiB of dead pixels per renderer).
-# Pinned at #16's head (433e3e6e), on top of #15's merge into `rinch-patch`.
+# And a COLR glyph skrifa cannot paint (joeleaver/vello-fork#17, #3155):
+# `GlyphSources::get` names COLR only for a glyph whose paint graph skrifa
+# walks without an error, so a broken one draws from its bitmap or outline
+# instead of panicking, and a paint error part-way closes the layers it opened.
+# Pinned at #17's merge into `rinch-patch` (0484a19a), over #16's head.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "433e3e6e5a325e05bebcfe0e4b12cda07216b205" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "0484a19a4ee17ff3ae248b93cce9a49cdfe54493" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch

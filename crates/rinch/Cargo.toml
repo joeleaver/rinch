@@ -420,7 +420,9 @@ embed = [
 ]
 # On Linux and the BSDs rfd's dialogs run inside a tokio runtime of rinch's own,
 # so they work whichever mode zbus is in (#1526, `dialogs::portal_runtime`).
-file-dialogs = ["rfd", "dep:tokio", "tokio/rt-multi-thread"]
+# The asynchronous dialogs are driven to their answer with pollster on a
+# thread of their own, so the event loop keeps running (#3146).
+file-dialogs = ["rfd", "dep:tokio", "tokio/rt-multi-thread", "dep:pollster"]
 clipboard = ["dep:rinch-clipboard"]
 # The tray's menus are muda's, so the tray brings the native menus with it.
 # zbus, tokio and futures-lite follow the tray's names on Linux (#3114,

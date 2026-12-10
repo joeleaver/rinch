@@ -45,6 +45,9 @@ web-sys = { version = "0.3", features = [
     # `<video>`/`<audio>`'s live `.muted` property, mirrored from the `muted`
     # attribute's presence the same way `checked`/`selected` are (#754).
     "HtmlMediaElement",
+    # A radio's form owner, to find its group when a click's toggle is undone
+    # (#3169).
+    "HtmlFormElement",
     "Node", "NodeList", "Text", "Comment",
     # `isolate_styles` (#2357): an `HtmlView`'s document goes in a shadow
     # root, where the page's style sheets do not match it.

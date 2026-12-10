@@ -153,7 +153,8 @@ pub fn run_queued_loads() -> bool {
     false
 }
 
-/// Whether any decode is queued for this document.
+/// Whether any decode is queued for this document, or anything else its next
+/// layout has to do for its image cache (a reload, a requested release).
 ///
 /// A completed image load dirties no DOM node — the decoding thread has no idea
 /// which nodes reference the source, and [`ImageCache::drain_pending`] is what
@@ -182,6 +183,7 @@ pub fn has_pending(doc_key: u64) -> bool {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .contains_key(&doc_key)
+        || super::release_now::release_requested(doc_key)
 }
 
 /// Remove all queued entries for a document that is being torn down.
@@ -204,6 +206,7 @@ pub fn purge_pending(doc_key: u64) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(&doc_key);
+    super::release_now::forget_release_request(doc_key);
     // No longer waiting for any load (one still running answers the others,
     // or nobody), and the slots of pictures nobody holds any more go.
     let mut graveyard = Vec::new();

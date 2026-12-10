@@ -12,8 +12,10 @@ mod block_replaced_image_tests;
 mod child_list_replaced_1440_tests;
 #[cfg(feature = "software-renderer")]
 mod half_pixel_image_blit_2254_tests;
+mod image_cache_release_now_tests;
 #[cfg(feature = "software-renderer")]
 mod image_cache_retention_tests;
+mod image_cache_unused_budget_tests;
 #[cfg(feature = "software-renderer")]
 mod image_decode_size_3234_tests;
 #[cfg(feature = "software-renderer")]

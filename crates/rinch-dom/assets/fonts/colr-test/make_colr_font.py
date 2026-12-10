@@ -58,6 +58,14 @@ Deep layers, for the painter's memory budget:
   (so each level holds two layers at once, 60 in all), the innermost
   source a red `box`, every backdrop a blue `small` (ink).
 
+Paint graphs skrifa cannot paint (#3155): a red `box` layer, then a
+`PaintColrGlyph` of the glyph itself, a cycle skrifa reports after the red
+box is drawn. A painter falls back to the glyph's outline, as Chrome does,
+so these two are the exception to the empty outlines above:
+
+- U+E117 `cycle`: its own outline is `box` (ink, in the text colour).
+- U+E118 `cycle_blank`: its own outline is empty (blank).
+
 A COLRv0 glyph (a base glyph record and its layers):
 
 - U+E110 `v0`: `box` in blue, then `small` in the foreground.
@@ -113,7 +121,12 @@ CHARS = {
     0xE114: "scale0_solid",
     0xE115: "scale0_repeat",
     0xE116: "nested",
+    0xE117: "cycle",
+    0xE118: "cycle_blank",
 }
+
+# The colour glyphs with an outline of their own.
+OWN_OUTLINES = {"cycle": OUTLINES["box"]}
 
 NESTED_LEVELS = 30
 
@@ -195,6 +208,13 @@ def nested(levels):
     return paint
 
 
+def cycle(name):
+    return {
+        "Format": P.PaintColrLayers,
+        "Layers": [fill("box", solid(0)), {"Format": P.PaintColrGlyph, "Glyph": name}],
+    }
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     order = [".notdef", "space"] + list(OUTLINES) + list(CHARS.values())
@@ -203,7 +223,7 @@ def main():
     cmap = {0x20: "space"}
     cmap.update(CHARS)
     fb.setupCharacterMap(cmap)
-    fb.setupGlyf({name: glyph(OUTLINES.get(name)) for name in order})
+    fb.setupGlyf({name: glyph(OUTLINES.get(name) or OWN_OUTLINES.get(name)) for name in order})
     # Each left side bearing is its outline's xMin, as a font compiler
     # writes it: a TrueType scaler places the outline by the bearing (the
     # phantom points), so any other value would move it.
@@ -251,6 +271,8 @@ def main():
             "scale0_solid": fill("box", scale0(solid(0))),
             "scale0_repeat": fill("box", scale0(linear(100, 300, "repeat"))),
             "nested": nested(NESTED_LEVELS),
+            "cycle": cycle("cycle"),
+            "cycle_blank": cycle("cycle_blank"),
         },
         clipBoxes={"clipped": (100, 0, 400, 800)},
     )

@@ -73,6 +73,8 @@ mod debug;
 mod device_loss;
 mod devtools;
 mod entry;
+#[cfg(feature = "file-dialogs")]
+mod file_dialogs;
 mod input_region;
 mod lifecycle;
 mod main_window;

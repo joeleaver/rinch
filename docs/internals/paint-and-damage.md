@@ -1554,9 +1554,16 @@ face is Vello's (`DrawColorGlyphs` in the fork).
     base outline. It is never `Empty`: "could not rasterise" is not "no ink",
     and a reader of the atlas such as `inkless_chars` must not read it as
     inkless. The software painter draws nothing for it.
-  - **An aborted graph** (skrifa stops at a cycle or a bad offset) leaves layers
-    and clips open; `finish` merges each layer through the clip it was pushed
-    under, dropping clips pushed inside it.
+  - **A graph skrifa cannot paint** (a cycle, nesting past its depth limit, an
+    offset or format that does not read) is not a colour glyph (#3155): the
+    bounds pass sees the error and `rasterise` returns `Colr::NotColour`, so the
+    atlas draws the glyph's outline, as Chrome does and as the Vello fork's
+    `GlyphSources::get` chooses (nothing, where the outline is empty). It used
+    to draw what the traversal reached before the error. The errors come from
+    the table's structure, so the raster pass, which sees the same graph,
+    always completes; should a traversal still stop part way, `finish` merges
+    each open layer through the clip it was pushed under, dropping clips pushed
+    inside it.
 - **Where this differs from the Vello fork, on purpose.** The fork draws every
   blend mode as source-over and its sweep gradients mirrored (`TODO: This is
   upside-down`); this follows the spec. The text colour's alpha scales the

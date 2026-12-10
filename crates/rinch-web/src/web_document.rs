@@ -611,10 +611,13 @@ fn sync_reflected_property(node: &web_sys::Node, name: &str, value: &str) {
 fn sync_presence_property(node: &web_sys::Node, name: &str, present: bool) {
     match name {
         "checked" => {
-            if let Some(input) = node.dyn_ref::<web_sys::HtmlInputElement>()
-                && input.checked() != present
-            {
-                input.set_checked(present);
+            if let Some(input) = node.dyn_ref::<web_sys::HtmlInputElement>() {
+                // From here on rinch owns its checked state: a click running a
+                // rinch handler does not toggle it natively (issue #3169).
+                crate::event_delegation::mark_checked_owned(input);
+                if input.checked() != present {
+                    input.set_checked(present);
+                }
             }
         }
         "selected" => {

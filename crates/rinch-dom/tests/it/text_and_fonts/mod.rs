@@ -9,6 +9,7 @@
 mod color_bitmap_glyph_804_tests;
 #[cfg(feature = "software-renderer")]
 mod colr_glyph_3151_tests;
+mod colr_paint_error_3155_tests;
 mod emoji_presentation_family_tests;
 #[cfg(feature = "software-renderer")]
 mod faux_bold_2296_tests;

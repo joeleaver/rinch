@@ -397,6 +397,8 @@ use rinch_core::timer::virtual_time;
 
 #[cfg(test)]
 mod app_key_windows_tests;
+#[cfg(all(test, feature = "file-dialogs"))]
+mod file_dialog_tests;
 #[cfg(test)]
 mod idle_trim_perf_2852_tests;
 #[cfg(test)]
@@ -407,6 +409,9 @@ mod popup_tests;
 mod children;
 mod document;
 mod event_loop;
+/// The file dialogs the app opens, for the test to answer (#3146).
+#[cfg(feature = "file-dialogs")]
+mod file_dialogs;
 mod input;
 mod lifecycle;
 mod played_outputs;
@@ -417,6 +422,8 @@ mod target;
 mod test_window;
 mod window_state;
 
+#[cfg(feature = "file-dialogs")]
+pub use file_dialogs::FileDialog;
 pub use lifecycle::TestAppBuilder;
 pub use target::Target;
 pub use test_window::TestWindow;
@@ -467,6 +474,10 @@ struct Sink {
     /// Mounting a child now: what the child's mount sends from its document
     /// (whose key `opened` has not got yet) is this app's.
     opening: Cell<bool>,
+    /// The file dialogs its code opened, open, since the test last took
+    /// them.
+    #[cfg(feature = "file-dialogs")]
+    dialogs: RefCell<Vec<file_dialogs::FileDialog>>,
 }
 
 impl Sink {
@@ -546,13 +557,23 @@ pub(crate) fn capture_native_event(
         })
         .ok()
         .flatten();
-    match sink {
-        Some(sink) => {
-            sink.events.borrow_mut().push((to, event));
-            None
+    let Some(sink) = sink else {
+        return Some(event);
+    };
+    match event {
+        // A file dialog is the test's to answer, at once: it is never
+        // shown.
+        #[cfg(feature = "file-dialogs")]
+        RinchNativeEvent::ShowFileDialog(ticket) => {
+            let doc = match to {
+                EventFor::Sender(doc) => doc,
+                EventFor::Window(_) => None,
+            };
+            file_dialogs::capture(&sink, doc, ticket);
         }
-        None => Some(event),
+        event => sink.events.borrow_mut().push((to, event)),
     }
+    None
 }
 
 /// A component mounted into a headless app, for a test to drive.

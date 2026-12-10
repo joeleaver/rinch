@@ -166,9 +166,12 @@ pub(super) fn forget_held(doc_key: u64, released: &[String]) {
 /// [`purge_pending`] when the document drops.
 pub(crate) fn register_document(doc_key: u64) {
     // The first document also makes this backend answer the cross-target
-    // `rinch_core::image::reload_image`.
+    // `rinch_core::image::reload_image` and `release_unused_images`.
     static REGISTER_RELOADER: std::sync::Once = std::sync::Once::new();
-    REGISTER_RELOADER.call_once(|| rinch_core::image::add_image_reloader(reload_image));
+    REGISTER_RELOADER.call_once(|| {
+        rinch_core::image::add_image_reloader(reload_image);
+        rinch_core::image::add_image_releaser(release_unused_images);
+    });
     LIVE_DOCUMENTS
         .lock()
         .unwrap_or_else(|e| e.into_inner())

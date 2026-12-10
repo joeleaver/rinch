@@ -243,13 +243,15 @@ pub fn install_web_runtime() {}
 /// answer for its own URL schemes (`register_image_scheme`,
 /// or [`App::image_scheme`](crate::App::image_scheme) on the builder), and
 /// `reload_image` to have a source that failed, or
-/// changed, loaded again; and `register_rgba` to show decoded pixels the app
+/// changed, loaded again; `release_unused_images` to let go at once of the
+/// pictures no element shows; and `register_rgba` to show decoded pixels the app
 /// holds under a name (`<img src="rinch-image:name">`).
 pub mod image {
     pub use rinch_core::image::{
         DecodedImageError, ImageLoadResult, ImageLoader, MAX_DECODED_IMAGE_BYTES, RGBA_SCHEME,
-        check_rgba, register_image_scheme, register_image_scheme_arc, register_rgba, reload_image,
-        rgba_src, scheme_of, unregister_image_scheme, unregister_rgba,
+        check_rgba, register_image_scheme, register_image_scheme_arc, register_rgba,
+        release_unused_images, reload_image, rgba_src, scheme_of, unregister_image_scheme,
+        unregister_rgba,
     };
     /// Colour management of ICC-tagged pictures at decode (#2779): on by
     /// default; `set_color_management(false)` turns it off for the process.
