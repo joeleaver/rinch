@@ -23,6 +23,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rinch_components::textarea::Textarea;
+use rinch_core::dom::line_bounds::MAX_LINES_ATTR;
 use rinch_core::dom::traits::DomTree;
 use rinch_core::dom::{NodeHandle, RenderScope, mock::MockDomDocument};
 use rinch_core::events::{EventHandlerId, dispatch_input_event};
@@ -50,8 +51,9 @@ fn mount(textarea: Textarea) -> Mounted {
     }
 }
 
-/// With no `max_rows`, nothing writes `max-height` — the prop stays silent
-/// when unset, as every other optional style prop does.
+/// With no `max_rows`, nothing caps the height: no line cap and no
+/// `max-height` — the prop stays silent when unset, as every other optional
+/// style prop does.
 #[test]
 fn with_no_max_rows_nothing_caps_the_height() {
     let m = mount(Textarea::default());
@@ -60,26 +62,25 @@ fn with_no_max_rows_nothing_caps_the_height() {
         !style.contains("max-height"),
         "no max_rows was given: {style:?}"
     );
+    assert_eq!(m.field.get_attribute(MAX_LINES_ATTR), None);
 }
 
-/// `max_rows` writes a `max-height` naming that many rows — the two-line
-/// change issue #715 predicted, now that the DOM layer can honour it.
+/// `max_rows` writes a line cap naming the row count (#3264), and no
+/// inline `max-height`: one in the stylesheet's default padding was the
+/// wrong height for a restyled field (issue #715's first form of it).
 ///
 /// Mutant this kills: wiring `self.max_rows` into a local the render never
-/// writes anywhere (read, then discarded) leaves `style` with no
-/// `max-height` at all — the exact #474 shape this allowlist entry used to
-/// flag.
+/// writes anywhere (read, then discarded) leaves no cap at all — the exact
+/// #474 shape this allowlist entry used to flag.
 #[test]
-fn max_rows_writes_a_max_height_naming_the_row_count() {
+fn max_rows_writes_a_line_cap_naming_the_row_count() {
     let m = mount(Textarea {
         max_rows: Some(5),
         ..Default::default()
     });
+    assert_eq!(m.field.get_attribute(MAX_LINES_ATTR), Some("5".to_string()));
     let style = m.field.get_attribute("style").unwrap_or_default();
-    assert!(
-        style.contains("max-height") && style.contains("1.2em * 5"),
-        "expected a 5-row max-height, got {style:?}"
-    );
+    assert!(!style.contains("max-height"), "{style:?}");
 }
 
 /// Without `autosize`, `rows` is `min_rows` (or absent) and the value never

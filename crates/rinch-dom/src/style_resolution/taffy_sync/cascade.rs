@@ -239,6 +239,8 @@ impl RinchDocument {
         let is_textarea = node.tag() == Some("textarea");
         if is_textarea {
             textarea_overflow(new_style);
+            // Its line bounds bound its box too, not only its content (#3264).
+            crate::form_control::apply_line_bounds(node, new_style);
         }
 
         // A closed `<select>` shows one option's label, so browsers size it to
@@ -299,6 +301,7 @@ impl RinchDocument {
         let mut a = ComputedStyle::from_stylo(values);
         if self.tree.nodes[node_id].tag() == Some("textarea") {
             textarea_overflow(&mut a);
+            crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], &mut a);
         }
         crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut a);
         a

@@ -181,6 +181,11 @@ pub struct ContentSizing {
     /// The text's max-content width in px: its widest line unwrapped (1, the
     /// caret's, when there is no text).
     pub max_width: f32,
+    /// The floor in lines its content height is clamped to (#3264,
+    /// `crate::form_control::line_bounds`), in `key` too.
+    pub min_lines: Option<u32>,
+    /// The cap in lines its content height is clamped to (#3264).
+    pub max_lines: Option<u32>,
 }
 
 /// [`NodeContext::Replaced`]'s payload: sized from the element's natural

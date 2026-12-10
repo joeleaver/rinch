@@ -34,42 +34,51 @@ pub struct Textarea {
     /// Chrome's own `<textarea>` keeps its `rows` height whatever it holds
     /// unless CSS says `field-sizing: content`; this turns that on (#3203).
     /// The control is then as tall as its text's lines as laid out —
-    /// **wrapped lines included** — at least `min_rows` lines (default 2, a
-    /// `min-height` that replaces the size step's 60–120px floor) and at most
-    /// `max_rows` (its `max-height`; past it the text scrolls inside). It
-    /// follows every value change, typed or set, and every width change, in
-    /// rinch and in a browser that has `field-sizing` (Chrome and Edge 123+).
+    /// **wrapped lines included** — at least `min_rows` lines (default 2;
+    /// it replaces the size step's 60–120px floor) and at most `max_rows`
+    /// (past it the text scrolls inside). It follows every value change,
+    /// typed or set, and every width change, in rinch and in a browser that
+    /// has `field-sizing` (Chrome and Edge 123+).
     ///
-    /// For a browser without it (Firefox, Safari), the `rows` attribute is
-    /// also kept at the value's `\n`-separated line count, clamped to
-    /// `min_rows` and `max_rows`, so the control still grows by explicit lines
-    /// there; wrapped lines do not grow it in those browsers. `rows` tracks a
-    /// controlled value ([`Self::value_fn`]) on every change and an
-    /// uncontrolled `value` once, at mount. Under `field-sizing: content`
-    /// `rows` is ignored.
+    /// The floor and the cap are lines of the control's own line height
+    /// inside its **real** padding and border, under either `box-sizing`
+    /// (#3264): a restyled field is `min_rows` lines tall, not the default
+    /// padding's height. An app's own `min-height` and `max-height` still
+    /// apply on top: the field is at least the larger of the app's
+    /// `min-height` and `min_rows` lines, at most the smaller of its
+    /// `max-height` and `max_rows` lines.
+    ///
+    /// For a browser without `field-sizing` (Firefox, Safari), the `rows`
+    /// attribute is also kept at the value's `\n`-separated line count,
+    /// clamped to `min_rows` and `max_rows`, so the control still grows by
+    /// explicit lines there; wrapped lines do not grow it in those browsers.
+    /// `rows` tracks a controlled value ([`Self::value_fn`]) on every change
+    /// and an uncontrolled `value` once, at mount. Under `field-sizing:
+    /// content` `rows` is ignored.
     pub autosize: bool,
     /// Minimum number of visible text rows.
     ///
     /// Renders as the `rows` attribute, which sizes the control to that many
     /// lines (plus padding and border). Defaults to 2 rows when unset, matching
     /// HTML. A larger CSS `min-height` still wins. With [`Self::autosize`] on,
-    /// this is the floor the control never shrinks below (a `min-height` of
-    /// that many lines, no more than `max_rows`) rather than the fixed value.
+    /// this is the floor the control never shrinks below (that many lines of
+    /// its text inside its own padding and border, no more than `max_rows`)
+    /// rather than the fixed value.
     pub min_rows: Option<u32>,
     /// Maximum number of visible text rows.
     ///
-    /// Sets `max-height` to `rows` lines (at the control's own `normal` —
-    /// 1.2× font-size — line height, plus its padding and border), which binds
-    /// because the control's content height is now a Taffy *measure*
-    /// (#297/#1152) rather than a `min-height` rinch wrote — before that fix,
-    /// one `min-height` always beat the other in CSS, so nothing here could
-    /// ever cap anything (issue #715). The stylesheet's own 60–120px
-    /// `min-height` floor still wins when it is taller than this cap, exactly
-    /// as an author's `min-height` beats `max-height` on any element — so a
-    /// `max_rows` under about 3 lines is unreachable at every size step,
-    /// which is a CSS fact about the two declarations, not a bug in this
-    /// prop. With [`Self::autosize`] on, that floor is replaced by
-    /// `min_rows` lines (no more than `max_rows`), so every `max_rows` binds.
+    /// Caps the control at that many lines of its own line height, inside
+    /// its own padding and border under either `box-sizing` (#3264; before,
+    /// a `max-height` in the stylesheet's default padding, issue #715). The
+    /// cap is written as a line bound (`rinch_core::dom::line_bounds`):
+    /// rinch clamps the control's content height to it, and in a browser
+    /// rinch-web writes the matching `max-height`, the smaller of the app's
+    /// own and the cap. A `min-height` still wins over it, as an author's
+    /// `min-height` beats `max-height` on any element: the stylesheet's own
+    /// 60–120px floor when it is taller, so a `max_rows` under about 3 lines
+    /// is unreachable at every size step. With [`Self::autosize`] on, that
+    /// floor is replaced by `min_rows` lines (no more than `max_rows`), so
+    /// every `max_rows` binds.
     pub max_rows: Option<u32>,
     /// Current value.
     pub value: String,
@@ -198,34 +207,33 @@ impl Component for Textarea {
             textarea.set_attribute("required", "");
         }
 
-        // `max_rows` caps the control's height at that many lines of its own
-        // `normal` (1.2× font-size) line height, plus its padding and border
-        // — the same terms the stylesheet's own box uses, so this tracks the
-        // control's actual font-size and size step rather than a baked-in
-        // pixel value (issue #715).
+        // `max_rows` caps the control at that many lines of its own text, and
+        // under `autosize` `min_rows` floors it: line bounds both backends
+        // read (#3264, `rinch_core::dom::line_bounds`), not a `min-height` or
+        // `max-height` written here. Those were in the stylesheet's default
+        // padding and border, so a restyled field was the wrong height, and
+        // inline they beat the app's own `min-height`. rinch-dom clamps the
+        // content height to them, so the field's real padding, border and
+        // `box-sizing` surround it and the app's `min-height`/`max-height`
+        // clamp the result; rinch-web works them out from the computed style
+        // and combines them with the app's values.
+        use rinch_core::dom::line_bounds::{MAX_LINES_ATTR, MIN_LINES_ATTR};
         if let Some(rows) = self.max_rows {
-            textarea.set_style(
-                "max-height",
-                &format!("calc(1.2em * {rows} + 2 * var(--rinch-spacing-sm) + 2px)"),
-            );
+            textarea.set_attribute(MAX_LINES_ATTR, &rows.max(1).to_string());
         }
 
         let min_rows = self.min_rows.unwrap_or(2).max(1);
         if self.autosize {
             // The control is sized by its text, wrapped lines and all
-            // (#3203), between `min_rows` and `max_rows` lines. The floor is a
-            // `min-height` in the terms `max_rows`' cap uses, and replaces the
-            // size step's stylesheet floor (60–120px, more than one line), so
-            // `min_rows: 1` is one line. It never exceeds the cap: a
-            // `min-height` would beat the `max-height`.
+            // (#3203), between `min_rows` and `max_rows` lines. The floor
+            // replaces the size step's stylesheet floor (60–120px, more than
+            // one line), which leaves out `--autosize` fields, so `min_rows: 1`
+            // is one line. It never exceeds the cap.
             let floor = self
                 .max_rows
                 .map_or(min_rows, |max| min_rows.min(max.max(1)));
             textarea.set_style("field-sizing", "content");
-            textarea.set_style(
-                "min-height",
-                &format!("calc(1.2em * {floor} + 2 * var(--rinch-spacing-sm) + 2px)"),
-            );
+            textarea.set_attribute(MIN_LINES_ATTR, &floor.to_string());
             let max_rows = self.max_rows;
             let rows_for = move |value: &str| -> u32 {
                 let lines = (value.lines().count().max(1) as u32).max(min_rows);

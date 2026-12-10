@@ -95,6 +95,7 @@ mod event_delegation;
 mod highlight;
 mod images;
 mod key_layout;
+mod line_bounds;
 mod menu_bar;
 mod page_init;
 mod pointer_lock;

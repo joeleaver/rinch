@@ -19,3 +19,4 @@ mod review_1527_menu_check;
 mod review_1601_tree_keys;
 mod select_keyboard;
 mod tabs_css_hooks;
+mod textarea_line_bounds_3264;

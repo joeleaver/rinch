@@ -120,6 +120,9 @@ impl DomContent for WebDocument {
                     }
                     _ => {
                         el.set_attribute(name, value).ok();
+                        if rinch_core::dom::line_bounds::is_line_bound_attr(matched) {
+                            crate::line_bounds::note(node.0, &el);
+                        }
                     }
                 }
             }
@@ -160,6 +163,9 @@ impl DomContent for WebDocument {
                     crate::images::remove_img_src(&el);
                 }
                 el.remove_attribute(name).ok();
+                if rinch_core::dom::line_bounds::is_line_bound_attr(matched) {
+                    crate::line_bounds::note(node.0, &el);
+                }
             }
             // Keep the reflected property in sync when the attribute is removed,
             // otherwise a dirtied control keeps showing the stale property (#100).

@@ -56,6 +56,7 @@ mod table_width_distribution_2306_tests;
 mod textarea_calc_em_715_tests;
 mod textarea_field_sizing_3203_tests;
 mod textarea_field_sizing_wrap_width_3203_tests;
+mod textarea_line_bounds_3264_tests;
 #[cfg(feature = "software-renderer")]
 mod textarea_line_break_2387_tests;
 mod ua_form_control_defaults_tests;

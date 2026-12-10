@@ -229,7 +229,11 @@ impl RinchDocument {
             // `type` and `size` (an input) — #297, #1177, `form_control.rs` —
             // and only a restyle re-reads it: no selector has to depend on
             // them for the write to matter.
+            // A textarea's line bounds (#3264) feed its measure the same way.
             (Some("textarea"), "rows" | "cols") => self.mark_restyle(node, false),
+            (Some("textarea"), n) if rinch_core::dom::line_bounds::is_line_bound_attr(n) => {
+                self.mark_restyle(node, false)
+            }
             (Some("input"), "type" | "size") => self.mark_restyle(node, false),
             // A `submit`/`reset`/`button` input's measure is its `value` —
             // its label text (#1195, `button_label_content_width`) — which,
