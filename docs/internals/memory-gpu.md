@@ -73,7 +73,7 @@ more per configuration; the spread is given.
 
 Fast mode, headless KWin, three GPU runs and one software run; MB are MiB.
 **These GPU runs had a cold shader cache** (the trap above). With a warm one
-the start measured RSS 110–117, anonymous 20.7–20.8, arenas 3.2–3.3 resident,
+the start (4 threads) measured RSS 111–117, anonymous 20.7–20.8, arenas 3.2–3.3 resident,
 glibc free 1.9–2.0 (develop `18e05f623`, three runs; the arenas below).
 
 | | software start | GPU start | GPU settled |
@@ -120,8 +120,8 @@ the difference):
   **Where the time goes** (#3289; `perf` on the compile threads of a bare
   `Renderer::new`, the same shaders and device): cold, the driver (RADV's ACO
   compiler) takes about 180 ms of CPU and naga's work in wgpu (decoding the
-  build-time IR, validating, writing SPIR-V) 5 ms; warm, naga's 5 ms is most
-  of it, the driver under 1 ms and the kernel (reading the cache) 5 ms. So
+  build-time IR, validating, writing SPIR-V) 5 ms; warm, naga's 5 ms is about
+  half of it, the kernel 5 ms and the driver under 1 ms. So
   translating the shaders to SPIR-V at build time cannot buy the time back:
   there is at most 5 ms of CPU to save, spread over the threads. A
   `wgpu::PipelineCache` kept on disk (129 KB) makes a start warm with Mesa's
@@ -132,7 +132,7 @@ the difference):
   So the arenas are the price of a fast cold start only. On a warm cache, the
   start a user meets every day, four threads cost about 0.7 MB of anonymous
   memory over one and save a few milliseconds; on a cold one they cost about
-  9 MB and save 50–120 ms. The default is #3289's question.
+  9 MB and save 60–120 ms. The default is #3289's question.
 - **The rest, about 5 MB of anonymous memory**: the main heap grows 4.4 MB
   (driver state, wgpu's tracking), stacks and the driver's mappings.
 
@@ -209,7 +209,8 @@ reproduces the field's shape (38.7 MB at start, 21.7 MB at 10 minutes):
   the idle trim (#2843) had dropped softbuffer's two buffers; a window
   updating every second keeps both (1280x800, 4 MB each).
 
-The GPU renderer settles the same way, and further, measured at real pace:
+The GPU renderer settles the same way, and further, measured at real pace
+(a cold driver cache, as above; warm, the arenas are about 3 MB):
 
 | GPU, real pace | start | 2 min | 4 min to 15 min |
 |---|---|---|---|
@@ -225,7 +226,7 @@ swapped out whole. That is the field's 108 → 26.6 MB. So on a machine under
 memory pressure the GPU renderer's steady RSS is close to the software
 renderer's (27 against 32 MB here; the software renderer keeps softbuffer's
 7.8 MB of shared buffers); what it holds for good is VRAM, and the 13 MB of
-arenas in swap. On a machine with free memory nothing is reclaimed and the
+arenas in swap after a cold start (about 3 MB after a warm one). On a machine with free memory nothing is reclaimed and the
 start's numbers stand.
 
 ## Fixes and issues
@@ -233,4 +234,4 @@ start's numbers stand.
 | what | saves | where |
 |---|---|---|
 | one compute pass for consecutive dispatches | 13–14 MiB VRAM settled, 294 buffer objects | joeleaver/vello-fork#18 |
-| shader compile threads' arenas | cold driver cache: 9 MB RSS (1 thread), for 50–120 ms per renderer; warm: 0.7 MB | #3289 |
+| shader compile threads' arenas | cold driver cache: 9 MB RSS (1 thread), for 60–120 ms per renderer; warm: 0.7 MB | #3289 |
