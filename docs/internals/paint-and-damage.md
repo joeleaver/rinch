@@ -1374,9 +1374,15 @@ for SVG content it answers the `<svg>` and the ink of what the element
 draws (a shape's `DrawnShape::ink`, a group's drawn shapes' union), in the
 `<svg>`'s border-box space in CSS px, measured by the painter's own
 geometry. `svg::content_damage` places it where the `<svg>` is now, and the
-ink recorded when it was painted (`PaintedState::svg_ink`, written by
-`consume_paint_dirty`) where the `<svg>` was painted, both under the
-`<svg>`'s clip chain; the change is attributed to the `<svg>`. A node with
+ink recorded when it was painted (`PaintDamage::painted_svg_ink`) where
+the `<svg>` was painted, both under the
+`<svg>`'s clip chain; the change is attributed to the `<svg>`. The record is renewed for the
+whole `<svg>` whenever anything in it (or the `<svg>` itself) is consumed
+by a paint (`record_content_inks`, one walk), not per changed node: a
+shape's ink depends on its groups' transforms and the `<svg>`'s viewBox and
+size, and a group's on its shapes, so a per-node record went stale and the
+next change left pixels behind (#3308 review). It lives beside
+`PaintedState` rather than in it, which every `Node` holds inline. A node with
 no recorded SVG ink damages its `<svg>`'s painted box, as before. The ink
 grows the outline by `shape_stroke_outset`: half the width, `√2` of it at a
 square cap or a rect's mitered corner, the miter limit only for a general

@@ -30,6 +30,14 @@ pub struct PaintDamage {
     /// so the damage compares the bars now against these and names the
     /// container's bar strips when they differ — or when it has none here.
     pub(crate) painted_bars: HashMap<RawNodeId, crate::paint::scrollbar::Scrollbars>,
+    /// For each painted node that is SVG content (a shape or a group, which
+    /// have no box of their own), the ink of what it drew, in its `<svg>`'s
+    /// border-box space in CSS px (`paint::svg::content_ink`, renewed per `<svg>`
+    /// by `paint::svg::record_content_inks`, #3308):
+    /// its old pixels, which a change damages along with the new. `None`
+    /// when it drew nothing. Kept here rather than in `PaintedState`, which
+    /// every `Node` holds inline (`node_stays_small`).
+    pub(crate) painted_svg_ink: HashMap<RawNodeId, Option<peniko::kurbo::Rect>>,
     /// Set when the whole document was restyled (a stylesheet, the theme, the
     /// viewport, the device pixel ratio or the root font-size changed —
     /// [`NodeTree::note_full_restyle`](crate::NodeTree::note_full_restyle)). Such a restyle can change the paint of
@@ -70,6 +78,7 @@ impl PaintDamage {
             paint_dirty_removed_rects: Vec::new(),
             bar_check_parents: Vec::new(),
             painted_bars: HashMap::new(),
+            painted_svg_ink: HashMap::new(),
             whole_document_damaged: false,
             backdrop_nodes: Vec::new(),
             raster_cached: std::cell::RefCell::new(Vec::new()),

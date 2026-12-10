@@ -111,15 +111,21 @@ fn svg_declaration(
             _ => None,
         };
     }
-    let lp = |v: &crate::computed_style::LengthPercentageValue| {
+    // An overshooting easing interpolates past 0, which the non-negative
+    // properties reject as text: clamp, as CSS clamps an interpolated value
+    // to the property's range (a `calc()` is clamped at its use).
+    let lp_from = |v: &crate::computed_style::LengthPercentageValue, floor: f32| {
         use crate::computed_style::LengthPercentageValue as L;
         match *v {
             L::Zero => "0".to_string(),
-            L::Length(px) => format!("{px}px"),
-            L::Percent(p) => format!("{}%", p * 100.0),
+            L::Length(px) => format!("{}px", px.max(floor)),
+            L::Percent(p) => format!("{}%", p.max(floor) * 100.0),
             L::Calc { px, pct } => format!("calc({px}px + {}%)", pct * 100.0),
         }
     };
+    let lp = |v: &crate::computed_style::LengthPercentageValue| lp_from(v, 0.0);
+    let signed_lp =
+        |v: &crate::computed_style::LengthPercentageValue| lp_from(v, f32::NEG_INFINITY);
     let (name, css) = match (prop, value) {
         (TransitionProperty::FillOpacity, AnimatableValue::Float(v)) => {
             ("fill-opacity", v.to_string())
@@ -131,7 +137,7 @@ fn svg_declaration(
             ("stroke-width", lp(v))
         }
         (TransitionProperty::StrokeDashoffset, AnimatableValue::LengthPercentage(v)) => {
-            ("stroke-dashoffset", lp(v))
+            ("stroke-dashoffset", signed_lp(v))
         }
         (TransitionProperty::StrokeDasharray, AnimatableValue::DashArray(items)) => (
             "stroke-dasharray",

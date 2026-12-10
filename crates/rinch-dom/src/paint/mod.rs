@@ -59,9 +59,11 @@ use layer_bounds::{
     clip_cuts_nothing, opacity_layer_shape, subtree_is_entirely_outside, subtree_paint_extent,
 };
 pub use subtree::{paint_subtree, paint_subtree_at, paint_subtree_bounds};
-pub(crate) use svg::content_ink as svg_content_ink;
 pub(crate) use svg::parse_paint_order;
 use svg::*;
+pub(crate) use svg::{
+    content_root as svg_content_root, record_content_inks as record_svg_content_inks,
+};
 pub(crate) use text::LayeredSpans;
 pub use text::paints_in_own_entry;
 pub(crate) use text::take_span_line_visits;

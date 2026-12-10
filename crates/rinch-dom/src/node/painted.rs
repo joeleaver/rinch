@@ -59,12 +59,6 @@ pub struct PaintedState {
     /// only moved keeps it, which is what lets a reflow that shifts a long
     /// list damage each moved row without walking its subtree.
     pub subtree_reach: Option<SubtreeReach>,
-    /// For SVG content (a shape or a group, which have no box of their own),
-    /// the ink of what it drew, in its `<svg>`'s border-box space in CSS px
-    /// ([`crate::paint::svg_content_ink`], #3308): its old pixels, which a
-    /// change damages along with the new. `Some(None)` when it drew nothing;
-    /// `None` when it was no SVG content.
-    pub svg_ink: Option<Option<peniko::kurbo::Rect>>,
 }
 
 /// A subtree's painted reach ([`PaintedState::subtree_reach`]).
@@ -134,9 +128,7 @@ impl PaintedState {
             })
         });
         let (clips_x, clips_y) = node.clip_axes();
-        let svg_ink = crate::paint::svg_content_ink(&get, node).map(|(_, ink)| ink);
         Self {
-            svg_ink,
             ink: crate::paint::ink_outsets_in(node, members, get),
             transform,
             clips_x,

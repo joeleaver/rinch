@@ -28,7 +28,7 @@ use geometry::{
     parse_svg_transform, parse_viewbox, shape_geometry, shape_path, viewbox_to_box_transform,
 };
 pub(super) use ink::content_damage;
-pub(crate) use ink::content_ink;
+pub(crate) use ink::{content_ink, content_root, record_content_inks};
 use stroke::ShapeStroke;
 pub(in crate::paint) use stroke::stroke_outset;
 

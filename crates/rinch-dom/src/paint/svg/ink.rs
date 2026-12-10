@@ -101,6 +101,90 @@ fn drawn_ink<'a>(
     ink
 }
 
+/// The `<svg>` whose content `node` is, or `node` itself when it is an
+/// `<svg>`: the root whose inks [`record_content_inks`] renews when `node`'s
+/// paint changed. `None` for anything else.
+pub(crate) fn content_root<'a>(
+    get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
+    node: &'a Node,
+) -> Option<RawNodeId> {
+    let mut el = node;
+    loop {
+        match el.tag()? {
+            "svg" => return Some(el.id),
+            t if rinch_core::dom::is_svg_content_tag(t) => el = get(el.parent?)?,
+            _ => return None,
+        }
+    }
+}
+
+/// Record the ink of every element of `svg_id`'s content, as
+/// [`content_ink`] answers it, into `out`, in one walk. Called for each
+/// `<svg>` the paint just consumed a change in (`consume_paint_dirty`): a
+/// shape's ink depends on its `<g>`s and its `<svg>` (their transforms, the
+/// viewBox, the box size) and a group's on its shapes, so the record of every
+/// element in it is renewed together, or a later change would damage where
+/// one of them no longer is (#3308 review).
+pub(crate) fn record_content_inks<'a>(
+    get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
+    svg_id: RawNodeId,
+    out: &mut std::collections::HashMap<RawNodeId, Option<Rect>>,
+) {
+    let Some(svg) = get(svg_id) else {
+        return;
+    };
+    let viewport = SvgViewport::new(
+        svg,
+        0.0,
+        0.0,
+        svg.layout.width as f64,
+        svg.layout.height as f64,
+    );
+    let root = viewport.map(|v| (Inherited::at(v.user_to_box).derive(svg), v.diagonal));
+    for &c in &svg.children {
+        record(get, c, root, out);
+    }
+}
+
+/// [`record_content_inks`] for `id` and its content, drawn under `drawn`
+/// (`None` when the painter draws nothing here); answers its ink.
+fn record<'a>(
+    get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
+    id: RawNodeId,
+    drawn: Option<(Inherited, f64)>,
+    out: &mut std::collections::HashMap<RawNodeId, Option<Rect>>,
+) -> Option<Rect> {
+    let el = get(id)?;
+    let NodeKind::Element(ref e) = el.kind else {
+        return None;
+    };
+    // A nested `<svg>` is its own root; anything else that is not SVG
+    // content is not drawn, and neither is what it holds.
+    if !rinch_core::dom::is_svg_content_tag(&e.tag) {
+        return None;
+    }
+    let drawn = drawn.filter(|_| renders(el));
+    let ink = if e.tag == "g" {
+        let below = drawn.map(|(i, d)| (i.derive(el), d));
+        let mut ink: Option<Rect> = None;
+        for &c in &el.children {
+            if let Some(r) = record(get, c, below, out) {
+                ink = Some(ink.map_or(r, |i| i.union(r)));
+            }
+        }
+        ink
+    } else {
+        for &c in &el.children {
+            record(get, c, None, out);
+        }
+        drawn.and_then(|(inherited, diagonal)| {
+            DrawnShape::new(el, &e.tag, inherited, diagonal, 1.0).map(|s| s.ink())
+        })
+    };
+    out.insert(id, ink);
+    ink
+}
+
 /// `compute_damage_impl` for SVG content (#3308): what `node` draws now
 /// (`now`, from [`content_ink`]) where its `<svg>` is, and what it drew
 /// where its `<svg>` was painted. `add(rect, painted)` answers whether the
@@ -133,8 +217,12 @@ pub(in crate::paint) fn content_damage(
     {
         return true;
     }
-    match node.painted.as_ref().map(|p| p.svg_ink) {
-        Some(Some(Some(r))) => add(
+    let recorded = node
+        .painted
+        .as_ref()
+        .and_then(|_| tree.damage.painted_svg_ink.get(&node.id));
+    match recorded.copied() {
+        Some(Some(r)) => add(
             place(
                 r,
                 crate::paint::position_and_transform_in(
@@ -146,8 +234,8 @@ pub(in crate::paint) fn content_damage(
             ),
             true,
         ),
-        Some(Some(None)) => false,
-        _ => crate::paint::painted_rect_with(tree, svg_id, scale, crate::paint::Outsets::ZERO)
+        Some(None) => false,
+        None => crate::paint::painted_rect_with(tree, svg_id, scale, crate::paint::Outsets::ZERO)
             .is_some_and(|r| add(r, true)),
     }
 }

@@ -38,13 +38,15 @@ impl NodeTree {
         let members = self.walks_inline_members();
         let taffy = &self.taffy;
         let nodes = &mut self.nodes;
+        let svg_inks = &mut self.damage.painted_svg_ink;
+        let mut svg_roots: Vec<RawNodeId> = Vec::new();
         // Each state is read with the slab borrowed shared (an IFC root's ink
         // reads its inline elements' styles, #1048), then written.
         // Answers whether the node's subtree reach is to be measured after
         // the paint: a box painted for the first time, or one that moved —
         // what a later move would read. A box that changed in place is left
         // unmeasured until it moves (a text edit does not pay for it).
-        let refresh = |nodes: &mut crate::node_slab::NodeSlab, id: RawNodeId, layout: bool| {
+        let mut refresh = |nodes: &mut crate::node_slab::NodeSlab, id: RawNodeId, layout: bool| {
             let Some(node) = nodes.get(id) else {
                 return false;
             };
@@ -53,6 +55,13 @@ impl NodeTree {
                     || node.prev_layout.x != node.layout.x
                     || node.prev_layout.y != node.layout.y);
             let mut state = PaintedState::of_in(node, members, |i| nodes.get(i));
+            // SVG content's ink is recorded per `<svg>`, below.
+            match crate::paint::svg_content_root(&|i| nodes.get(i), node) {
+                Some(root) => svg_roots.push(root),
+                None => {
+                    svg_inks.remove(&id);
+                }
+            }
             state.unrounded = unrounded_rect(taffy, node);
             // A box that only moved keeps its subtree's reach (#2222): its
             // size, scroll offset and clip are what of its own the reach
@@ -131,6 +140,13 @@ impl NodeTree {
             if let Some(state) = nodes[root].painted.as_mut() {
                 state.ink = ink;
             }
+        }
+        // The ink of everything in each `<svg>` a change was painted in
+        // (`paint::svg::record_content_inks`).
+        svg_roots.sort_unstable();
+        svg_roots.dedup();
+        for root in svg_roots {
+            crate::paint::record_svg_content_inks(&|i| self.nodes.get(i), root, svg_inks);
         }
         // Before the visits are folded: measuring an IFC root's reach walks
         // its spans' lines, and those visits belong to this frame.

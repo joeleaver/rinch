@@ -336,12 +336,9 @@ fn gpu_path_length_scales_the_dashes_on_vello() {
 #[cfg(feature = "software-renderer")]
 #[test]
 fn a_transitioning_stroke_damages_only_its_stroke_bounds() {
-    use peniko::Fill;
-    use peniko::kurbo::{Affine, Rect};
-    use rinch_dom::paint::painter::PaintShape;
+    use peniko::kurbo::Rect;
     use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
-    const VP: (f32, f32) = (300.0, 300.0);
     let gauge = |d: &mut RinchDocument| {
         d.set_animation_clock_ms(Some(1_000_000.0));
         d.load_css(
@@ -363,16 +360,10 @@ fn a_transitioning_stroke_damages_only_its_stroke_bounds() {
         d.tree.animations.transitions_enabled = true;
         d.resolve_layout(VP.0, VP.1);
     };
-    let full = |d: &mut RinchDocument, p: &mut TinySkiaPainter| {
-        p.fill_white();
-        let mut cx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
-        rinch_dom::paint::paint_document(&d.tree, p, 1.0, VP, &mut d.font_cx, &mut cx);
-    };
-
     let mut d = RinchDocument::new();
     gauge(&mut d);
     let mut p = TinySkiaPainter::new(VP.0 as u32, VP.1 as u32);
-    full(&mut d, &mut p);
+    full_paint(&mut d, &mut p);
     d.tree.consume_paint_dirty();
 
     let line = d.query_selector("#l").unwrap();
@@ -402,29 +393,151 @@ fn a_transitioning_stroke_damages_only_its_stroke_bounds() {
         }
 
         // The damage is enough: repainting only it gives the full paint.
-        let rects = damage.rects().to_vec();
-        for r in &rects {
-            let r = r.intersect(Rect::new(0.0, 0.0, VP.0 as f64, VP.1 as f64));
-            p.clear_rect_white(
-                r.x0 as u32,
-                r.y0 as u32,
-                r.width().ceil() as u32,
-                r.height().ceil() as u32,
-            );
-        }
-        rinch_dom::paint::set_dirty_rects(Some(&rects));
-        for r in &rects {
-            p.push_clip(Fill::NonZero, Affine::IDENTITY, &PaintShape::Rect(*r));
-            let mut cx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
-            rinch_dom::paint::paint_document(&d.tree, &mut p, 1.0, VP, &mut d.font_cx, &mut cx);
-            p.pop_layer();
-        }
-        rinch_dom::paint::set_dirty_region(None);
-        let mut q = TinySkiaPainter::new(VP.0 as u32, VP.1 as u32);
-        full(&mut d, &mut q);
-        assert!(
-            p.pixels() == q.pixels(),
-            "{ms}ms: the partial paint differs from the full one"
+        repaint_matches_full(&mut d, &mut p, &damage, &format!("{ms}ms"));
+    }
+}
+
+/// The page the damage tests paint: 300x300, so an `<svg>` can sit inside it.
+#[cfg(feature = "software-renderer")]
+const VP: (f32, f32) = (300.0, 300.0);
+
+#[cfg(feature = "software-renderer")]
+fn full_paint(d: &mut RinchDocument, p: &mut rinch_dom::paint::skia_painter::TinySkiaPainter) {
+    p.fill_white();
+    let mut cx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
+    rinch_dom::paint::paint_document(&d.tree, p, 1.0, VP, &mut d.font_cx, &mut cx);
+}
+
+/// Repaint only `damage` over `p` (last frame's pixels) and assert it gives
+/// what a full paint gives: no stale pixel outside the damage.
+#[cfg(feature = "software-renderer")]
+fn repaint_matches_full(
+    d: &mut RinchDocument,
+    p: &mut rinch_dom::paint::skia_painter::TinySkiaPainter,
+    damage: &rinch_dom::paint::DamageRegion,
+    what: &str,
+) {
+    use peniko::Fill;
+    use peniko::kurbo::{Affine, Rect};
+    use rinch_dom::paint::painter::PaintShape;
+    let rects = damage.rects().to_vec();
+    for r in &rects {
+        let r = r.intersect(Rect::new(0.0, 0.0, VP.0 as f64, VP.1 as f64));
+        p.clear_rect_white(
+            r.x0 as u32,
+            r.y0 as u32,
+            r.width().ceil() as u32,
+            r.height().ceil() as u32,
         );
     }
+    rinch_dom::paint::set_dirty_rects(Some(&rects));
+    for r in &rects {
+        p.push_clip(Fill::NonZero, Affine::IDENTITY, &PaintShape::Rect(*r));
+        let mut cx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
+        rinch_dom::paint::paint_document(&d.tree, p, 1.0, VP, &mut d.font_cx, &mut cx);
+        p.pop_layer();
+    }
+    rinch_dom::paint::set_dirty_region(None);
+    let mut q = rinch_dom::paint::skia_painter::TinySkiaPainter::new(VP.0 as u32, VP.1 as u32);
+    full_paint(d, &mut q);
+    assert!(
+        p.pixels() == q.pixels(),
+        "{what}: the partial paint differs from the full one"
+    );
+}
+
+/// A shape's recorded ink follows changes around it: its `<g>`'s transform,
+/// the `<svg>`'s `viewBox`, a sibling it shares a group with. Each step
+/// repaints only its damage and must match a full paint. Before the record
+/// was renewed per `<svg>` (#3308 review), the shape kept the ink it was
+/// last painted with *itself*, and the step after a group or viewBox change
+/// left its old pixels behind; and a removed shape was cleared by its
+/// group's ink from before the shape moved.
+#[cfg(feature = "software-renderer")]
+#[test]
+fn svg_damage_follows_group_viewbox_and_removal() {
+    use rinch_dom::paint::skia_painter::TinySkiaPainter;
+    let mut d = RinchDocument::new();
+    let body = d.body();
+    let host = d.create_element("div");
+    d.append_child(body, host);
+    d.set_inner_html(
+        host,
+        r#"<svg id="s" viewBox="0 0 100 100" style="position: absolute; left: 100px;
+            top: 100px; display: block; width: 100px; height: 100px">
+           <g id="g"><circle id="c" cx="20" cy="20" r="10" fill="red"/>
+             <circle id="k" cx="20" cy="70" r="8" fill="blue"/></g></svg>"#,
+    );
+    d.resolve_layout(VP.0, VP.1);
+    let mut p = TinySkiaPainter::new(VP.0 as u32, VP.1 as u32);
+    full_paint(&mut d, &mut p);
+    d.tree.consume_paint_dirty();
+    let id = |d: &RinchDocument, sel: &str| d.query_selector(sel).unwrap();
+    type Step<'a> = (&'a str, &'a dyn Fn(&mut RinchDocument));
+    let steps: [Step; 6] = [
+        ("move the group", &|d| {
+            let g = id(d, "#g");
+            d.set_attribute(g, "transform", "translate(50, 0)");
+        }),
+        ("shrink the circle", &|d| {
+            let c = id(d, "#c");
+            d.set_attribute(c, "r", "5");
+        }),
+        ("change the viewBox", &|d| {
+            let s = id(d, "#s");
+            // Content stays inside the box: what a viewBox scales past it paints
+            // unclipped, which no damage of the box covers (#1990).
+            d.set_attribute(s, "viewBox", "0 0 200 200");
+        }),
+        ("move the circle", &|d| {
+            let c = id(d, "#c");
+            d.set_attribute(c, "cx", "10");
+        }),
+        ("move the other circle", &|d| {
+            let k = id(d, "#k");
+            d.set_attribute(k, "cx", "5");
+        }),
+        ("remove the other circle", &|d| {
+            let k = id(d, "#k");
+            d.remove_node(k);
+        }),
+    ];
+    for (what, step) in steps {
+        step(&mut d);
+        d.resolve_layout(VP.0, VP.1);
+        let damage = rinch_dom::paint::compute_damage(&d.tree, 1.0, VP.0 as f64, VP.1 as f64);
+        assert!(!damage.is_full(), "{what}: the frame repainted in full");
+        repaint_matches_full(&mut d, &mut p, &damage, what);
+        d.tree.consume_paint_dirty();
+    }
+}
+
+/// An easing that overshoots below 0 gives a `<g>`'s shapes a negative
+/// `stroke-width` sample, which the cascade would reject as text: it is
+/// clamped to 0, as CSS clamps it. Before, the sample was dropped and the
+/// shape took the group's end width.
+#[cfg(feature = "software-renderer")]
+#[test]
+fn an_overshooting_group_stroke_width_clamps_at_zero() {
+    let mut d = doc(
+        "#g { stroke: green; stroke-width: 0; \
+              transition: stroke-width 1000ms cubic-bezier(0.5, -2, 0.5, 1) }
+         #g.on { stroke-width: 20 }",
+        r#"<g id="g"><line x1="0" y1="50" x2="100" y2="50"/></g>"#,
+    );
+    let g = d.query_selector("#g").unwrap();
+    d.set_attribute(g, "class", "on");
+    d.resolve_layout(100.0, 100.0);
+    let start =
+        d.tree.animations.active_transitions[&g.0][&TransitionProperty::StrokeWidth].start_time_ms;
+    rinch_dom::transition::tick_transitions(&mut d.tree, start + 150.0);
+    d.set_animation_clock_ms(Some(start + 150.0));
+    d.resolve_layout(100.0, 100.0);
+    // The easing is below 0 here: the line draws nothing (width 0), where
+    // the dropped sample left it 20 wide.
+    assert_eq!(
+        tiny_skia(&mut d)(50, 50)[3],
+        0,
+        "the clamped width paints nothing"
+    );
 }
