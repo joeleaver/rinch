@@ -12,8 +12,10 @@
 //!   `malloc_trim`): resident memory by mapping (`maps.rs`), glibc's arenas
 //!   (`malloc_info`), every DRM client and every wgpu allocation label.
 //!
-//! The first sample's `hwm_kb` is the process's own high-water mark since it
-//! started; the later ones are per period, as in the other scenes.
+//! At a step with both, the `series` line and the `detail` line share one
+//! sample. The first sample's `hwm_kb` is the process's own high-water mark
+//! since it started; each later one covers the steps since the sample before
+//! it ([`SERIES_EVERY`] of them), and `trimmed`'s covers the trim.
 
 use crate::gpu_mem::{self, AllocSummary};
 use crate::maps;
@@ -40,42 +42,54 @@ pub fn drive(renderer: String, period: u32) {
         // Step `i` has been taken `i` times: the sample before step `i` is
         // the scene after `i` points.
         let i = t - settle;
-        if i == 0 {
-            line(&renderer, "series", i);
-            detail(&renderer, "start", i);
-        } else if i.is_multiple_of(SERIES_EVERY) || i == STEPS {
-            line(&renderer, "series", i);
-        }
-        if i == HISTORY {
-            detail(&renderer, "filled", i);
+        let series = i.is_multiple_of(SERIES_EVERY) || i == STEPS;
+        let point = match i {
+            0 => Some("start"),
+            HISTORY => Some("filled"),
+            STEPS => Some("end"),
+            _ => None,
+        };
+        if series || point.is_some() {
+            if let Some(point) = point {
+                mark(point);
+            }
+            // One sample for both lines, taken before either resets the
+            // peaks: a detail sampled after its series line's reset had a
+            // high-water mark of no time at all.
+            let s = Sample::now();
+            if series {
+                line(&renderer, i, &s);
+            }
+            if let Some(point) = point {
+                detail(&renderer, point, i, &s);
+            }
+            Sample::reset_peaks();
         }
         if i < STEPS {
             crate::scenes::step(crate::scenes::Scene::Monitor, i);
             return;
         }
-        detail(&renderer, "end", i);
         let trimmed = crate::sample::trim();
         println!(
             "{{\"scene\":\"monitor\",\"renderer\":\"{renderer}\",\"step\":\"trim\",\"rss_freed_by_trim_kb\":{trimmed}}}"
         );
-        detail(&renderer, "trimmed", i);
+        mark("trimmed");
+        detail(&renderer, "trimmed", i, &Sample::now());
         crate::heap::finish();
         rinch::exit();
     });
 }
 
-/// A `series` line: the scene after `points` points.
-fn line(renderer: &str, kind: &str, points: usize) {
-    let s = Sample::now();
-    Sample::reset_peaks();
+/// A `series` line: the scene after `points` points, sampled in `s`.
+fn line(renderer: &str, points: usize, s: &Sample) {
     let drm = gpu_mem::drm_clients();
     let alloc = gpu_mem::alloc_summary();
     println!(
-        "{{\"scene\":\"monitor\",\"renderer\":\"{renderer}\",\"step\":\"{kind}\",\"points\":{points},{},\
+        "{{\"scene\":\"monitor\",\"renderer\":\"{renderer}\",\"step\":\"series\",\"points\":{points},{},\
          \"vram_kb\":{},\"gtt_kb\":{},{},\"labels\":{}}}",
         s.json(),
-        gpu_mem::drm_sum(&drm, "drm-memory-vram"),
-        gpu_mem::drm_sum(&drm, "drm-memory-gtt"),
+        gpu_mem::drm_sum_json(&drm, "drm-memory-vram"),
+        gpu_mem::drm_sum_json(&drm, "drm-memory-gtt"),
         alloc.as_ref().map_or_else(
             || "\"wgpu_allocated_kb\":null".into(),
             AllocSummary::totals_json
@@ -86,10 +100,8 @@ fn line(renderer: &str, kind: &str, points: usize) {
     );
 }
 
-/// A `detail` line at one of the study's fixed points.
-fn detail(renderer: &str, point: &str, points: usize) {
-    mark(point);
-    let s = Sample::now();
+/// A `detail` line at one of the study's fixed points, sampled in `s`.
+fn detail(renderer: &str, point: &str, points: usize, s: &Sample) {
     let maps = maps::breakdown();
     let arenas = maps::malloc_arenas();
     let drm = gpu_mem::drm_clients();

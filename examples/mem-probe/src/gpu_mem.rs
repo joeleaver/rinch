@@ -20,7 +20,7 @@ pub struct DrmClient {
     pub pdev: String,
     pub driver: String,
     pub client_id: String,
-    /// Every `drm-*`/`amd-*` key whose value is a size, in KiB.
+    /// Every memory key ([`is_memory_key`]), in KiB.
     pub kib: BTreeMap<String, u64>,
 }
 
@@ -52,7 +52,7 @@ pub fn drm_clients() -> Vec<DrmClient> {
                 "drm-pdev" => client.pdev = value.to_string(),
                 "drm-driver" => client.driver = value.to_string(),
                 "drm-client-id" => client.client_id = value.to_string(),
-                _ if key.starts_with("drm-") || key.starts_with("amd-") => {
+                _ if is_memory_key(key) => {
                     if let Some(kib) = parse_size_kib(value) {
                         client.kib.insert(key.to_string(), kib);
                     }
@@ -70,6 +70,32 @@ pub fn drm_clients() -> Vec<DrmClient> {
     clients.into_values().collect()
 }
 
+/// Whether an fdinfo key is an amount of memory. The DRM usage stats
+/// (`drm-usage-stats.rst`) give memory as `drm-memory-<region>` and
+/// `drm-{total,shared,resident,purgeable,active}-<region>`, a unitless value
+/// being bytes; amdgpu adds `amd-memory-*`, `amd-evicted-*` and
+/// `amd-requested-*`, in KiB. Every other key is not memory: `drm-engine-*`
+/// is nanoseconds and `drm-cycles-*` and `drm-total-cycles-*` (xe, i915) are
+/// cycles, and those values, unitless too, would read as bytes.
+fn is_memory_key(key: &str) -> bool {
+    if key.starts_with("drm-total-cycles-") {
+        return false;
+    }
+    [
+        "drm-memory-",
+        "drm-total-",
+        "drm-shared-",
+        "drm-resident-",
+        "drm-purgeable-",
+        "drm-active-",
+        "amd-memory-",
+        "amd-evicted-",
+        "amd-requested-",
+    ]
+    .iter()
+    .any(|p| key.starts_with(p))
+}
+
 /// `"12345 KiB"` / `"3 MiB"` / `"512"` (bytes) as KiB.
 fn parse_size_kib(value: &str) -> Option<u64> {
     let mut it = value.split_whitespace();
@@ -83,9 +109,15 @@ fn parse_size_kib(value: &str) -> Option<u64> {
     }
 }
 
-/// The sum of `key` over every client (KiB).
-pub fn drm_sum(clients: &[DrmClient], key: &str) -> u64 {
-    clients.iter().filter_map(|c| c.kib.get(key)).sum()
+/// The sum of `key` over every client (KiB), as JSON: `null` where no client
+/// reports it (no DRM device open, the software renderer, or a driver that
+/// names its memory otherwise), not a 0 that reads as a measurement.
+pub fn drm_sum_json(clients: &[DrmClient], key: &str) -> String {
+    let mut values = clients.iter().filter_map(|c| c.kib.get(key)).peekable();
+    if values.peek().is_none() {
+        return "null".into();
+    }
+    values.sum::<u64>().to_string()
 }
 
 /// The DRM clients as a JSON array.
@@ -193,5 +225,53 @@ mod tests {
         assert_eq!(parse_size_kib("3 MiB"), Some(3072));
         assert_eq!(parse_size_kib("2048"), Some(2));
         assert_eq!(parse_size_kib("0000:03:00.0"), None);
+    }
+
+    #[test]
+    fn only_memory_keys_are_sizes() {
+        for key in [
+            "drm-memory-vram",
+            "drm-memory-gtt",
+            "drm-total-system0",
+            "drm-resident-vram0",
+            "drm-shared-gtt",
+            "drm-purgeable-vram0",
+            "drm-active-gtt",
+            "amd-memory-visible-vram",
+            "amd-evicted-vram",
+            "amd-requested-gtt",
+        ] {
+            assert!(is_memory_key(key), "{key}");
+        }
+        for key in [
+            "drm-engine-gfx",
+            "drm-cycles-rcs",
+            "drm-total-cycles-rcs",
+            "drm-engine-capacity-vcs",
+            "drm-maxfreq-gt0",
+            "drm-client-id",
+            "amd-something-else",
+        ] {
+            assert!(!is_memory_key(key), "{key}");
+        }
+    }
+
+    fn client(kib: &[(&str, u64)]) -> DrmClient {
+        DrmClient {
+            kib: kib.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+            ..DrmClient::default()
+        }
+    }
+
+    #[test]
+    fn a_key_no_client_reports_is_null() {
+        assert_eq!(drm_sum_json(&[], "drm-memory-vram"), "null");
+        let clients = [
+            client(&[("drm-memory-vram", 0)]),
+            client(&[("drm-memory-gtt", 7)]),
+        ];
+        assert_eq!(drm_sum_json(&clients, "drm-memory-vram"), "0");
+        assert_eq!(drm_sum_json(&clients, "drm-memory-gtt"), "7");
+        assert_eq!(drm_sum_json(&clients, "drm-memory-cpu"), "null");
     }
 }

@@ -52,8 +52,9 @@ def metrics(s):
         "RSS file": st.get("RssFile", 0),
         "RSS shmem": st.get("RssShmem", 0),
         "swap": st.get("VmSwap", 0),
-        "VRAM": s.get("vram_kb", 0),
-        "GTT": s.get("gtt_kb", 0),
+        # None where the app opened no DRM device (`measure.py`).
+        "VRAM": s.get("vram_kb"),
+        "GTT": s.get("gtt_kb"),
     }
 
 
@@ -129,7 +130,7 @@ def main():
         for name in names:
             samples = [r[point] for r in runs[name].values() if point in r]
             vals = [metrics(s) for s in samples]
-            row = [cell([v[c] for v in vals]) for c in cols]
+            row = [cell([v[c] for v in vals if v[c] is not None]) for c in cols]
             print(f"| {name} | {len(samples)} | " + " | ".join(row) + " |")
     for name in names:
         for run, r in sorted(runs[name].items()):
