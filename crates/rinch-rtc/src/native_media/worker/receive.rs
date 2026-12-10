@@ -221,7 +221,13 @@ pub(super) async fn read_remote(
                                     gate.awaiting = true;
                                     video = Some((
                                         codec,
-                                        start_video_decoder(key, codec, sink.clone(), pli_tx.clone()),
+                                        start_video_decoder(
+                                            (peer, key),
+                                            track.track_id().await,
+                                            codec,
+                                            sink.clone(),
+                                            pli_tx.clone(),
+                                        ),
                                         Assembler::new(codec),
                                     ));
                                 }

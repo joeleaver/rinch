@@ -22,7 +22,7 @@
 //!   mixed, and played through one rinch-av output stream for the process.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -267,6 +267,31 @@ impl LocalSource {
                     Err(tokio::sync::mpsc::error::TrySendError::Closed(_))
                 )
             });
+        }
+    }
+
+    /// A video codec of this track failed (#3280): `on_error` of each peer
+    /// with a sender of `codec` hears `RtcError::Media` naming the track,
+    /// once per failure (`told` holds the peers already told; the pump
+    /// clears it when the codec works again). The track itself stays live,
+    /// as a browser's does: its self-views keep showing the source.
+    fn report_codec_failure(&self, codec: VideoCodec, what: &str, told: &mut HashSet<u64>) {
+        let mut peers = Vec::new();
+        if let Ok(s) = self.subscribers.lock() {
+            for ((peer, _), _, c) in s.iter() {
+                if codec_of(c.load(Ordering::Acquire)) == Some(codec) && told.insert(*peer) {
+                    peers.push(*peer);
+                }
+            }
+        }
+        for peer in peers {
+            let msg = format!(
+                "local video track {}: the {codec:?} {what}; it sends no video in {codec:?} until that recovers",
+                self.id
+            );
+            rinch_core::dispatch_main_callback(Box::new(move || {
+                crate::registry::dispatch(peer, crate::registry::Event::Error(RtcError::Media(msg)))
+            }));
         }
     }
 

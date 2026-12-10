@@ -430,6 +430,17 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     parameters of a replaced track report no codecs. The sender's codec goes
     into an `AtomicU8` the pump reads (`wanted_codecs`), so the pump encodes
     once per codec in use and nothing before any is known.
+    rtc has no sender while the transceiver's direction does not send, so
+    `get_parameters` fails then: `forward` keeps waiting rather than ending
+    (a track added and set `RecvOnly` before the first offer, as Postrinch
+    does, never sent once the direction came back to `SendRecv`; #3276).
+    The worker ends a forwarder whose sender is gone: on close, on
+    `replace_track`, and when its transceiver stops (`stop_sending`, here
+    or by a rejecting description).
+  - **A transceiver's kind** is webrtc-fork's `RtpTransceiver::kind`. One a
+    remote offer made has neither a sender track nor a receiver until media
+    flows, and read from those an answerer's audio transceiver was called
+    video (#3276; `tests/it/media_answerer_section.rs`).
   - **Codec order.** `media_engine` registers VP8 (only with `media-vp8`)
     then H.264 (when `h264_available()`: built from source, or Cisco's
     binary loaded), no RTX. Without `media-vp8` the `VideoCodec::Vp8`
@@ -452,6 +463,24 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     itself says nothing, so before this a VP8-only offer to a build without
     `media-vp8` lost its video silently (#1975's review;
     `tests/media_vp8_only_offer.rs`).
+  - **A video codec that fails is reported, and the track stays live**
+    (#3280). An encoder that cannot be made, or whose encodes fail, gives
+    each peer with a sender of that codec one `on_error(RtcError::Media(..))`
+    naming the local track id, the codec and the error
+    (`LocalSource::report_codec_failure`). The pump retries the encoder each
+    frame (a new size may work) and stays quiet until the codec has produced
+    a frame again; a failure after that is told again, and a sender that
+    joins meanwhile is told too. A decoder that cannot be made gives the
+    receiving peer one error naming the remote track id
+    (`start_video_decoder`). A frame that fails to decode is not reported:
+    loss does that, and the keyframe request recovers it. **Neither ends the
+    track**, as in a browser: Chrome and Firefox report a codec failure
+    (an `RTCError`, a log, stats), and the `MediaStreamTrack` stays `live`,
+    because a track is its source (the camera still works, and a self-view
+    keeps showing it), not its encoding; a remote one just shows no new
+    frames. An app that wants to stop the call or switch codec does so
+    from `on_error`. Tests inject the failure
+    (`testing::fail_video_codecs`): `tests/it/media_codec_failure.rs`.
   - **Trap: a sender track's codec label.** rtc uses it twice.
     `codec_preferences_from_encodings` makes it the transceiver's only
     codec preference (a labelled track offers that codec alone), and
@@ -804,7 +833,9 @@ test-only interop peer, and with it `sctp-proto` 0.10.
 joeleaver/rtc-fork. What they change from upstream 0.21.1: a stopped transceiver's m-section
 goes out on port 0, as a browser's does, and a rejecting offer or answer stops the transceiver
 on the other side; `a=inactive` is a direction (it mutes, and can come back), not a stop, and an
-answer's direction is intersected with the offer's. Between two desktops, stopping the transceiver now ends the far track
+answer's direction is intersected with the offer's; and every transceiver has a receiver, so a
+section the answerer made while it did not receive gets the far track once the offerer sends on
+it, and a transceiver knows its own kind (#3276). Between two desktops, stopping the transceiver now ends the far track
 (`worker/rejected.rs` ends it, as it does for a browser's offer; #3267). Why there are two
 forks, the revs, how to move a fix in, and how to check there is one `rtc`:
 `dependencies.md` "webrtc-rs Forks".

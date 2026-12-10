@@ -37,7 +37,10 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
     // One encoder per codec the senders negotiated.
     let mut encoders: HashMap<VideoCodec, PumpEncoder> = HashMap::new();
     let mut last_encode = Instant::now() - Duration::from_secs(1);
-    let mut warned = false;
+    // Per codec that is failing (no encoder, or its encodes fail): the peers
+    // told so far. Cleared by the codec's next good frame, so a failure
+    // after a recovery is reported again.
+    let mut failing: HashMap<VideoCodec, HashSet<u64>> = HashMap::new();
     let mut was_enabled = true;
     let started = Instant::now();
     while !src.stopped.load(Ordering::Acquire) {
@@ -171,10 +174,13 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
                         );
                     }
                     Err(e) => {
-                        if !warned {
+                        let told = failing.entry(codec).or_insert_with(|| {
                             tracing::error!("rinch-rtc: {codec:?} encoder: {e}");
-                            warned = true;
-                        }
+                            HashSet::new()
+                        });
+                        // Retried each frame (a new size may work); a
+                        // sender that joins meanwhile is told too.
+                        src.report_codec_failure(codec, &format!("encoder failed: {e}"), told);
                         continue;
                     }
                 }
@@ -219,6 +225,7 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
                 || since > Duration::from_secs(10);
             match e.enc.encode(&pic, ts, key) {
                 Ok(data) if !data.is_empty() => {
+                    failing.remove(&codec);
                     if key {
                         e.fresh = false;
                         e.key_pending = false;
@@ -243,7 +250,13 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
                     });
                 }
                 Ok(_) => {} // skipped by rate control
-                Err(err) => tracing::warn!("rinch-rtc: {codec:?} encode: {err}"),
+                Err(err) => {
+                    let told = failing.entry(codec).or_insert_with(|| {
+                        tracing::warn!("rinch-rtc: {codec:?} encode: {err}");
+                        HashSet::new()
+                    });
+                    src.report_codec_failure(codec, &format!("encoder failed: {err}"), told);
+                }
             }
         }
     }

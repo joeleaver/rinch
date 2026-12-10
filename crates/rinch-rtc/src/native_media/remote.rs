@@ -82,8 +82,15 @@ pub(crate) fn on_remote_frame(p: u64, k: u64, cb: media::FrameCallback) {
 /// A decoder thread for one remote video track: access units of `codec`
 /// in, RGBA out to the sink. A frame it cannot decode asks for a keyframe
 /// through `pli` (at most once a second).
+/// The decoder thread for remote video track `key` of `peer`, whose sender
+/// calls it `track_id`. A decoder that cannot be made is reported to the
+/// peer's `on_error` as `RtcError::Media` naming the track (#3280); the
+/// track stays live, as a browser's does, and shows no new frames until a
+/// codec change brings a decoder that works. A frame that fails to decode
+/// is not reported: loss does that, and a keyframe request recovers it.
 pub(crate) fn start_video_decoder(
-    key: u64,
+    (peer, key): (u64, u64),
+    track_id: String,
     codec: VideoCodec,
     sink: Arc<RemoteSink>,
     pli: tokio::sync::mpsc::UnboundedSender<()>,
@@ -96,6 +103,15 @@ pub(crate) fn start_video_decoder(
                 Ok(d) => d,
                 Err(e) => {
                     tracing::error!("rinch-rtc: no {codec:?} decoder: {e}");
+                    let msg = format!(
+                        "remote video track {track_id}: the {codec:?} decoder failed: {e}; it shows no video in {codec:?}"
+                    );
+                    rinch_core::dispatch_main_callback(Box::new(move || {
+                        crate::registry::dispatch(
+                            peer,
+                            crate::registry::Event::Error(crate::RtcError::Media(msg)),
+                        )
+                    }));
                     return;
                 }
             };

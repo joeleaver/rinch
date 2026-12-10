@@ -6,6 +6,8 @@
 
 use std::os::raw::c_int;
 
+pub(crate) mod inject;
+
 #[cfg(feature = "media-vp8")]
 mod vp8;
 
@@ -119,6 +121,11 @@ pub(crate) fn new_encoder(
     // each picture.
     #[cfg(not(feature = "media-vp8"))]
     let _ = (w, h);
+    match inject::current() {
+        inject::CodecFailure::CreateEncoder => return Err("injected encoder failure".into()),
+        inject::CodecFailure::Encode => return Ok(Box::new(inject::FailingEncoder)),
+        _ => {}
+    }
     match codec {
         VideoCodec::H264 => H264Encoder::new(fps, bitrate, hint).map(|e| Box::new(e) as Box<_>),
         #[cfg(feature = "media-vp8")]
@@ -129,6 +136,9 @@ pub(crate) fn new_encoder(
 }
 
 pub(crate) fn new_decoder(codec: VideoCodec) -> Result<Box<dyn VideoDecoder>, String> {
+    if inject::current() == inject::CodecFailure::CreateDecoder {
+        return Err("injected decoder failure".into());
+    }
     match codec {
         VideoCodec::H264 => H264Decoder::new().map(|d| Box::new(d) as Box<_>),
         #[cfg(feature = "media-vp8")]

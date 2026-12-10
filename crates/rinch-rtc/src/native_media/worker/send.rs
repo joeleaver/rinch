@@ -104,8 +104,12 @@ pub(super) async fn forward(
                         source.request_keyframe();
                     }
                 }
-                // The sender is gone.
-                Err(_) => break,
+                // rtc has no sender while the transceiver's direction does
+                // not send (`set_direction(RecvOnly)` before an offer,
+                // #3276): wait for it to send again. Ending here stopped
+                // the track for good. A sender that is gone (closed,
+                // replaced, stopped) has this task ended by the worker.
+                Err(_) => continue,
             }
         }
         let Some(f) = frame else { continue };

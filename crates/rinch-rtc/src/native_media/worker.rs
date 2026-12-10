@@ -1,7 +1,7 @@
 //! A peer's media on the rinch-rtc worker: its senders' tracks, the
 //! transceiver keys, and the remote tracks' readers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -95,6 +95,9 @@ pub(crate) struct PeerWorker {
     stream_id: String,
     senders: HashMap<u64, SenderState>,
     tx_keys: HashMap<RTCRtpTransceiverId, (u64, u64)>,
+    /// Senders whose transceiver stopped (`stop_sending`): rtc has no
+    /// sender for them any more, and `replace_track` is refused.
+    stopped_senders: HashSet<u64>,
     /// Remote tracks by the stack's track id: a track that comes back
     /// (its transceiver inactive, then active) is the same RemoteTrack.
     remote_keys: HashMap<String, u64>,
@@ -137,6 +140,7 @@ impl PeerWorker {
             senders: HashMap::new(),
             tx_keys: HashMap::new(),
             remote_keys: HashMap::new(),
+            stopped_senders: HashSet::new(),
             remote_state: HashMap::new(),
             readers: Vec::new(),
         }
@@ -279,6 +283,7 @@ impl PeerWorker {
             MediaCmd::StopTransceiver { tx } => {
                 if let Some(t) = self.transceiver(pc, tx).await {
                     let _ = t.stop().await;
+                    self.stop_sending(t.id());
                 }
             }
         }
@@ -291,6 +296,12 @@ impl PeerWorker {
     ) -> Result<(), RtcError> {
         let peer = self.peer;
         let stream_id = self.stream_id.clone();
+        // A stopped transceiver's sender sends nothing again (W3C
+        // `replaceTrack`: InvalidStateError); a forwarder started for it
+        // would wait, and its source encode, until the peer closed.
+        if self.stopped_senders.contains(&sender) {
+            return Err(RtcError::InvalidState("the transceiver is stopped".into()));
+        }
         let st = self
             .senders
             .get_mut(&sender)
@@ -364,18 +375,15 @@ impl PeerWorker {
             .find(|t| t.id() == id)
     }
 
+    /// The transceiver's own kind (webrtc-fork's `RtpTransceiver::kind`). Its
+    /// receiver's or sender's track cannot stand in: one a remote offer made
+    /// has neither before media flows, and read that way the answerer's audio
+    /// transceiver for a receive-only offer was reported as video (#3276).
     async fn kind_of(t: &Arc<dyn RtpTransceiver>) -> MediaKind {
-        if let Ok(Some(r)) = t.receiver().await
-            && r.track().kind().await == RtpCodecKind::Audio
-        {
-            return MediaKind::Audio;
+        match t.kind().await {
+            Ok(RtpCodecKind::Audio) => MediaKind::Audio,
+            _ => MediaKind::Video,
         }
-        if let Ok(Some(s)) = t.sender().await
-            && s.track().kind().await == RtpCodecKind::Audio
-        {
-            return MediaKind::Audio;
-        }
-        MediaKind::Video
     }
 
     /// Bring the main thread's mirror up to date: new transceivers (a
@@ -436,6 +444,7 @@ impl PeerWorker {
                 {
                     continue;
                 }
+                self.stop_sending(t.id());
                 let gone: Vec<u64> = self
                     .remote_state
                     .iter()
@@ -570,6 +579,25 @@ impl PeerWorker {
         });
         if let Some(sink) = remote(self.peer, key) {
             remote_ended(self.peer, key, &sink);
+        }
+    }
+
+    /// Transceiver `id` stopped, here or by the far side: its sender's
+    /// forwarder ends and its source stops encoding for it. (The forwarder
+    /// cannot tell this itself: rtc has no sender for a transceiver whose
+    /// direction does not send, stopped or not.)
+    fn stop_sending(&mut self, id: RTCRtpTransceiverId) {
+        let Some(&(_, sender)) = self.tx_keys.get(&id) else {
+            return;
+        };
+        self.stopped_senders.insert(sender);
+        if let Some(st) = self.senders.get_mut(&sender) {
+            if let Some(f) = st.forward.take() {
+                f.abort();
+            }
+            if let Some(src) = st.source.take() {
+                src.unsubscribe((self.peer, sender));
+            }
         }
     }
 

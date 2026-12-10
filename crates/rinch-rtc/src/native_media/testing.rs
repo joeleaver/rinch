@@ -99,6 +99,14 @@ pub fn capture_audio_output() -> Arc<Mutex<Vec<f32>>> {
     buf
 }
 
+pub use crate::native_codec::inject::CodecFailure;
+
+/// Make a video codec step fail on purpose, for every encoder or decoder
+/// made from now on, until set back to `CodecFailure::None` (#3280).
+pub fn fail_video_codecs(failure: CodecFailure) {
+    crate::native_codec::inject::set(failure);
+}
+
 /// Drop every incoming video packet while `on` (loss injection).
 pub fn drop_incoming_video(on: bool) {
     super::DROP_VIDEO.store(on, std::sync::atomic::Ordering::Relaxed);
