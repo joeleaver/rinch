@@ -283,7 +283,32 @@ Two paths interpolate point by point when they have the same commands once
 made absolute (`h10` and `H30` match, `H` and `L` do not); otherwise an
 animation switches from one to the other half-way, and a transition jumps
 at once. A moving shape repaints only where it was and where it is, and a
-`<rect>`'s `width` and `height` lay nothing out. Not drawn: `<text>`, `<use>`, `<image>`, markers, gradients and other `url()`
+`<rect>`'s `width` and `height` lay nothing out.
+
+A shape's or a group's `transform` is the CSS property, with the attribute
+beneath a rule and `style` (the attribute keeps SVG's grammar,
+`rotate(45 12 12)`; in CSS a length needs its unit, `translate(5px, 0px)`).
+As in a browser, SVG content turns about its user space's origin
+(`transform-origin: 0 0`) measured in the `viewBox` (`transform-box:
+view-box`); `transform-box: fill-box` measures the origin and any
+percentage translate against the shape's own bounds (a group's: its
+content's), and `stroke-box` adds the stroke. `opacity` cascades the same
+way, attribute beneath CSS. Both transition and animate, repaint only the
+shape's old and new ink, and never lay out:
+
+```rust
+// A spinner: the arc turns about its own centre.
+svg { width: "24", height: "24", viewBox: "0 0 24 24",
+    path {
+        d: "M12 3 A9 9 0 0 1 21 12",
+        fill: "none", stroke: "currentColor", stroke-width: "2",
+        style: "transform-box: view-box; transform-origin: 12px 12px; \
+                animation: spin 800ms linear infinite",
+    }
+}
+// In the stylesheet:
+// @keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+``` Not drawn: `<text>`, `<use>`, `<image>`, markers, gradients and other `url()`
 paint (a `url(#id) fallback` paints the fallback), clip paths, masks and
 filters. Content outside the `<svg>` box is not clipped as a browser clips
 it (#1990).

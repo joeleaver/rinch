@@ -15,6 +15,7 @@ mod ink;
 mod stroke;
 #[cfg(test)]
 mod tests;
+mod transform;
 
 use peniko::Fill;
 use peniko::kurbo::{Affine, Rect};
@@ -26,13 +27,13 @@ use crate::node::{Node, NodeKind, NodeTree};
 pub(crate) use attrs::parse_paint_order;
 use attrs::{declared, declares_in_style, element_opacity, non_scaling_stroke, parse_alpha};
 pub(in crate::paint) use geometry::ViewportSize;
-use geometry::{
-    parse_svg_transform, parse_viewbox, shape_geometry, shape_path, viewbox_to_box_transform,
-};
+use geometry::{parse_viewbox, shape_geometry, shape_path, viewbox_to_box_transform};
 pub(super) use ink::content_damage;
 pub(crate) use ink::{content_ink, content_root, record_content_inks};
 use stroke::ShapeStroke;
 pub(in crate::paint) use stroke::stroke_outset;
+pub(in crate::paint) use transform::Resolver;
+use transform::own_transform;
 
 /// The SVG properties of an element the cascade gave none (one cascaded
 /// before it was known to be SVG): every initial value.
@@ -97,13 +98,18 @@ pub(super) fn paint_svg(
         painter.push_layer(BlendMode::Normal, root_opacity, css_transform, &svg_box);
     }
 
-    // What the `<svg>` hands its content. The `<svg>`'s own `transform`
-    // attribute is not read.
+    // What the `<svg>` hands its content. The `<svg>`'s own `transform` is
+    // its box's (`css_transform`).
+    let get = |id| tree.get_live(id);
+    let r = Resolver {
+        get: &get,
+        viewport: viewport.size,
+    };
     let root = Inherited {
         transform,
         stroke_first: false,
     }
-    .derive(node);
+    .derive(node, r);
 
     // A depth-first walk in document order, so later shapes paint over
     // earlier ones. Iterative: a group's nesting is the document's, and paint
@@ -139,7 +145,7 @@ pub(super) fn paint_svg(
         if tag == "g" {
             // A hidden group still paints a child that sets `visibility`
             // back to `visible`, so only shapes ask.
-            let derived = inherited.derive(child);
+            let derived = inherited.derive(child, r);
             // The group's content is not measured, so its layer is the
             // `<svg>` box, which a browser clips SVG content to anyway.
             let layer = opacity < 1.0;
@@ -149,7 +155,7 @@ pub(super) fn paint_svg(
             stack.push((child, derived, 0, layer));
             continue;
         }
-        let Some(drawn) = DrawnShape::new(child, tag, inherited, viewport.size, scale) else {
+        let Some(drawn) = DrawnShape::new(child, tag, inherited, r, scale) else {
             continue;
         };
         let layer = opacity < 1.0;
@@ -235,17 +241,18 @@ impl Inherited {
         }
     }
 
-    /// `el`'s own values: its `transform` composes after its parent's, and a
-    /// `paint-order` it declares replaces the inherited one.
-    pub(super) fn derive(&self, el: &Node) -> Self {
-        let transform = match el.attributes().get("transform") {
-            // The `<svg>` itself reads no `transform` (the caller's is the
-            // viewBox one), and an attribute that does not parse is ignored.
-            Some(t) if el.tag() != Some("svg") => match parse_svg_transform(t) {
-                Some(own) => self.transform * own,
-                None => self.transform,
-            },
-            _ => self.transform,
+    /// `el`'s own values: its `transform` (the computed CSS one, which the
+    /// attribute is a hint of, `transform::own_transform`) composes after its
+    /// parent's, and a `paint-order` it declares replaces the inherited one.
+    pub(super) fn derive(&self, el: &Node, r: Resolver) -> Self {
+        // The `<svg>`'s own transform is its box's, applied by `paint_node`
+        // (the caller's is the viewBox one).
+        let own = (el.tag() != Some("svg"))
+            .then(|| own_transform(el, r))
+            .flatten();
+        let transform = match own {
+            Some(own) => self.transform * own,
+            None => self.transform,
         };
         Self {
             transform,
@@ -268,15 +275,16 @@ pub(super) struct DrawnShape {
 
 impl DrawnShape {
     /// The shape element `el` (a `tag` that draws) under `inherited`, in an
-    /// `<svg>` whose viewport is `viewport`; `None` when it draws nothing.
+    /// `<svg>` whose viewport `r` holds; `None` when it draws nothing.
     /// `scale` is the device scale.
     pub(super) fn new(
         el: &Node,
         tag: &str,
         inherited: Inherited,
-        viewport: ViewportSize,
+        r: Resolver,
         scale: f64,
     ) -> Option<Self> {
+        let viewport = r.viewport;
         if !matches!(
             tag,
             "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
@@ -289,8 +297,9 @@ impl DrawnShape {
             return None;
         }
         let (shape, fillable) = shape_geometry(el, tag, viewport)?;
-        let own = inherited.derive(el);
-        // `skewX(90)` (see `tan_degrees`): nothing a browser draws either.
+        let own = inherited.derive(el, r);
+        // A transform that is no longer finite (a `scale` past `f32`, an
+        // infinite composition): nothing to draw.
         if !own.transform.is_finite() {
             return None;
         }

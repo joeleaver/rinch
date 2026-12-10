@@ -195,6 +195,7 @@ impl Default for ComputedStyle {
 
             svg: None,
             svg_geometry: None,
+            transform_box: crate::computed_style::svg::TransformBox::ViewBox,
             has_explicit_display: false,
         }
     }

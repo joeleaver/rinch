@@ -7,13 +7,15 @@
 
 use peniko::kurbo::{Affine, Rect};
 
-use super::{DrawnShape, Inherited, SvgViewport, ViewportSize, renders};
+use super::transform::depends_on_content;
+use super::{DrawnShape, Inherited, Resolver, SvgViewport, renders};
 use crate::node::{Node, NodeKind, NodeTree, RawNodeId};
 
-/// `node`'s `<svg>` and the ink of what `node` draws, in the `<svg>`'s
-/// border-box space in CSS px (before the `<svg>`'s own CSS transform):
-/// `Some((svg, None))` when it draws nothing. `None` when `node` is not SVG
-/// content (the `<svg>` itself included), or has no `<svg>` above it.
+/// `node`'s `<svg>` and the ink of what `node`'s *subject* draws (below), in
+/// the `<svg>`'s border-box space in CSS px (before the `<svg>`'s own CSS
+/// transform): `Some((svg, None))` when it draws nothing. `None` when `node`
+/// is not SVG content (the `<svg>` itself included), or has no `<svg>` above
+/// it.
 ///
 /// The ink is what the painter draws, measured by the painter's own
 /// [`DrawnShape`]: geometry, transforms, stroke reach, dashes or not (a dash
@@ -23,11 +25,57 @@ pub(crate) fn content_ink<'a>(
     get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
     node: &'a Node,
 ) -> Option<(RawNodeId, Option<Rect>)> {
-    let tag = node.tag()?;
-    if !rinch_core::dom::is_svg_content_tag(tag) {
+    let Subject {
+        svg_id,
+        subject,
+        chain,
+    } = subject(get, node)?;
+    let svg = get(svg_id)?;
+    let drawn = (|| {
+        let viewport = SvgViewport::new(
+            svg,
+            0.0,
+            0.0,
+            svg.layout.width as f64,
+            svg.layout.height as f64,
+        )?;
+        let r = Resolver {
+            get,
+            viewport: viewport.size,
+        };
+        // Content under anything but `<g>` groups (a nested `<svg>`, `<defs>`)
+        // is not drawn by the painter, nor is a hidden group's.
+        if !renders(subject) || chain.iter().any(|el| el.tag() != Some("g") || !renders(el)) {
+            return None;
+        }
+        let inherited = chain.iter().rev().fold(
+            Inherited::at(viewport.user_to_box).derive(svg, r),
+            |i, el| i.derive(el, r),
+        );
+        drawn_ink(subject, inherited, r)
+    })();
+    Some((svg_id, drawn))
+}
+
+/// The element whose ink a change of `node` names, with its `<svg>` and the
+/// SVG content between them.
+struct Subject<'a> {
+    svg_id: RawNodeId,
+    /// `node` itself, unless a group above it resolves its `transform`
+    /// against its content (`transform-box: fill-box` or `stroke-box`,
+    /// #3308 part 3): a change of `node` moves that group's origin, and with
+    /// it every other child, so the outermost such group is the subject.
+    subject: &'a Node,
+    /// The subject's ancestors below the `<svg>`, nearest first.
+    chain: Vec<&'a Node>,
+}
+
+/// [`Subject`] of `node`; `None` when `node` is not SVG content under an
+/// `<svg>`.
+fn subject<'a>(get: &dyn Fn(RawNodeId) -> Option<&'a Node>, node: &'a Node) -> Option<Subject<'a>> {
+    if !rinch_core::dom::is_svg_content_tag(node.tag()?) {
         return None;
     }
-    // The chain from `node`'s parent up to its `<svg>`, nearest first.
     let mut chain = Vec::new();
     let mut cur = node.parent;
     let svg_id = loop {
@@ -40,39 +88,23 @@ pub(crate) fn content_ink<'a>(
         }
         cur = el.parent;
     };
-    let svg = get(svg_id)?;
-    let drawn = (|| {
-        let viewport = SvgViewport::new(
-            svg,
-            0.0,
-            0.0,
-            svg.layout.width as f64,
-            svg.layout.height as f64,
-        )?;
-        // Content under anything but `<g>` groups (a nested `<svg>`, `<defs>`)
-        // is not drawn by the painter, nor is a hidden group's.
-        if !renders(node) || chain.iter().any(|el| el.tag() != Some("g") || !renders(el)) {
-            return None;
-        }
-        let inherited = chain
-            .iter()
-            .rev()
-            .fold(Inherited::at(viewport.user_to_box).derive(svg), |i, el| {
-                i.derive(el)
-            });
-        drawn_ink(get, node, inherited, viewport.size)
-    })();
-    Some((svg_id, drawn))
+    Some(match chain.iter().rposition(|el| depends_on_content(el)) {
+        Some(i) => Subject {
+            svg_id,
+            subject: chain[i],
+            chain: chain.split_off(i + 1),
+        },
+        None => Subject {
+            svg_id,
+            subject: node,
+            chain,
+        },
+    })
 }
 
 /// What `el` draws under `inherited`: a shape's ink, or the union of a
 /// group's drawn shapes. `None` when it draws nothing.
-fn drawn_ink<'a>(
-    get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
-    el: &'a Node,
-    inherited: Inherited,
-    viewport: ViewportSize,
-) -> Option<Rect> {
+fn drawn_ink(el: &Node, inherited: Inherited, r: Resolver) -> Option<Rect> {
     let mut ink: Option<Rect> = None;
     let mut stack = vec![(el, inherited)];
     while let Some((el, inherited)) = stack.pop() {
@@ -83,19 +115,19 @@ fn drawn_ink<'a>(
             continue;
         }
         if e.tag == "g" {
-            let derived = inherited.derive(el);
+            let derived = inherited.derive(el, r);
             stack.extend(
                 el.children
                     .iter()
-                    .filter_map(|&c| get(c))
+                    .filter_map(|&c| (r.get)(c))
                     .map(|c| (c, derived)),
             );
             continue;
         }
         // CSS px: a non-scaling stroke's width is in CSS px at scale 1.
-        if let Some(shape) = DrawnShape::new(el, &e.tag, inherited, viewport, 1.0) {
-            let r = shape.ink();
-            ink = Some(ink.map_or(r, |i| i.union(r)));
+        if let Some(shape) = DrawnShape::new(el, &e.tag, inherited, r, 1.0) {
+            let b = shape.ink();
+            ink = Some(ink.map_or(b, |i| i.union(b)));
         }
     }
     ink
@@ -140,7 +172,13 @@ pub(crate) fn record_content_inks<'a>(
         svg.layout.width as f64,
         svg.layout.height as f64,
     );
-    let root = viewport.map(|v| (Inherited::at(v.user_to_box).derive(svg), v.size));
+    let root = viewport.map(|v| {
+        let r = Resolver {
+            get,
+            viewport: v.size,
+        };
+        (Inherited::at(v.user_to_box).derive(svg, r), r)
+    });
     for &c in &svg.children {
         record(get, c, root, out);
     }
@@ -151,7 +189,7 @@ pub(crate) fn record_content_inks<'a>(
 fn record<'a>(
     get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
     id: RawNodeId,
-    drawn: Option<(Inherited, ViewportSize)>,
+    drawn: Option<(Inherited, Resolver<'_, 'a>)>,
     out: &mut std::collections::HashMap<RawNodeId, Option<Rect>>,
 ) -> Option<Rect> {
     let el = get(id)?;
@@ -165,11 +203,11 @@ fn record<'a>(
     }
     let drawn = drawn.filter(|_| renders(el));
     let ink = if e.tag == "g" {
-        let below = drawn.map(|(i, d)| (i.derive(el), d));
+        let below = drawn.map(|(i, r)| (i.derive(el, r), r));
         let mut ink: Option<Rect> = None;
         for &c in &el.children {
-            if let Some(r) = record(get, c, below, out) {
-                ink = Some(ink.map_or(r, |i| i.union(r)));
+            if let Some(b) = record(get, c, below, out) {
+                ink = Some(ink.map_or(b, |i| i.union(b)));
             }
         }
         ink
@@ -177,18 +215,18 @@ fn record<'a>(
         for &c in &el.children {
             record(get, c, None, out);
         }
-        drawn.and_then(|(inherited, viewport)| {
-            DrawnShape::new(el, &e.tag, inherited, viewport, 1.0).map(|s| s.ink())
+        drawn.and_then(|(inherited, r)| {
+            DrawnShape::new(el, &e.tag, inherited, r, 1.0).map(|s| s.ink())
         })
     };
     out.insert(id, ink);
     ink
 }
 
-/// `compute_damage_impl` for SVG content (#3308): what `node` draws now
-/// (`now`, from [`content_ink`]) where its `<svg>` is, and what it drew
-/// where its `<svg>` was painted. `add(rect, painted)` answers whether the
-/// frame went full. A node with no SVG ink recorded (never painted as SVG
+/// `compute_damage_impl` for SVG content (#3308): what `node`'s subject
+/// ([`Subject`]) draws now (`now`, from [`content_ink`]) where its `<svg>`
+/// is, and what it drew where its `<svg>` was painted. `add(rect, painted)`
+/// answers whether the frame went full. A node with no SVG ink recorded (never painted as SVG
 /// content) damages its `<svg>`'s painted box instead.
 pub(in crate::paint) fn content_damage(
     tree: &NodeTree,
@@ -217,6 +255,7 @@ pub(in crate::paint) fn content_damage(
     {
         return true;
     }
+    let node = subject(&|id| tree.get_live(id), node).map_or(node, |s| s.subject);
     let recorded = node
         .painted
         .as_ref()

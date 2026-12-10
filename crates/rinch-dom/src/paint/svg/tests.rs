@@ -1,102 +1,10 @@
-//! Unit tests of the SVG painter's parsers.
+//! Unit tests of the SVG painter's parsers. The `transform` attribute's are
+//! `crate::svg_hints`'s.
 
 use super::geometry::*;
 
 fn approx(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-9, "expected {a} ≈ {b}");
-}
-
-fn coeffs(t: &str) -> [f64; 6] {
-    parse_svg_transform(t)
-        .unwrap_or_else(|| panic!("{t:?} should parse"))
-        .as_coeffs()
-}
-
-fn assert_coeffs(t: &str, want: [f64; 6]) {
-    let got = coeffs(t);
-    for (g, w) in got.iter().zip(want) {
-        assert!((g - w).abs() < 1e-9, "{t:?}: got {got:?}, want {want:?}");
-    }
-}
-
-#[test]
-fn transform_functions_map_to_svgs_matrices() {
-    assert_coeffs("", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    assert_coeffs("matrix(1 2 3 4 5 6)", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-    assert_coeffs("translate(7)", [1.0, 0.0, 0.0, 1.0, 7.0, 0.0]);
-    assert_coeffs("translate(7 -3)", [1.0, 0.0, 0.0, 1.0, 7.0, -3.0]);
-    assert_coeffs("scale(2)", [2.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
-    assert_coeffs("scale(2, 3)", [2.0, 0.0, 0.0, 3.0, 0.0, 0.0]);
-    let (s, c) = 30f64.to_radians().sin_cos();
-    assert_coeffs("rotate(30)", [c, s, -s, c, 0.0, 0.0]);
-    // About (10, 20): translate(10,20) rotate(30) translate(-10,-20).
-    assert_coeffs(
-        "rotate(30 10 20)",
-        [
-            c,
-            s,
-            -s,
-            c,
-            10.0 - c * 10.0 + s * 20.0,
-            20.0 - s * 10.0 - c * 20.0,
-        ],
-    );
-    let t = 20f64.to_radians().tan();
-    assert_coeffs("skewX(20)", [1.0, 0.0, t, 1.0, 0.0, 0.0]);
-    assert_coeffs("skewY(20)", [1.0, t, 0.0, 1.0, 0.0, 0.0]);
-}
-
-#[test]
-fn a_transform_list_multiplies_left_to_right() {
-    // translate(5,0) scale(2): x' = 5 + 2x.
-    assert_coeffs("translate(5,0) scale(2)", [2.0, 0.0, 0.0, 2.0, 5.0, 0.0]);
-    // scale(2) translate(5,0): x' = 2(x + 5).
-    assert_coeffs("scale(2),translate(5,0)", [2.0, 0.0, 0.0, 2.0, 10.0, 0.0]);
-    assert_coeffs(" scale(2)translate(5) ", [2.0, 0.0, 0.0, 2.0, 10.0, 0.0]);
-}
-
-#[test]
-fn transform_numbers_follow_svgs_grammar() {
-    assert_coeffs("translate(10-5)", [1.0, 0.0, 0.0, 1.0, 10.0, -5.0]);
-    assert_coeffs("translate(.5.25)", [1.0, 0.0, 0.0, 1.0, 0.5, 0.25]);
-    assert_coeffs("translate(1e1,+2.)", [1.0, 0.0, 0.0, 1.0, 10.0, 2.0]);
-    assert_coeffs("translate(1E-1 , 3)", [1.0, 0.0, 0.0, 1.0, 0.1, 3.0]);
-    assert_coeffs("translate ( 1 2 )", [1.0, 0.0, 0.0, 1.0, 1.0, 2.0]);
-}
-
-#[test]
-fn an_unparsable_transform_is_none() {
-    for t in [
-        "translate(1,2,3)",
-        "rotate(1 2)",
-        "matrix(1 2 3 4 5)",
-        "translate()",
-        "translate(,1)",
-        "translate(1,)",
-        "translate(1,,2)",
-        "translate(1",
-        "translate 1",
-        "Translate(1)",
-        "skewx(1)",
-        "translate(1) bogus(2)",
-        "translate(1),",
-        "translate(1px)",
-        "translate(e1)",
-        "translate(.)",
-        "translate(1 2 3 4 5 6 7)",
-    ] {
-        assert!(parse_svg_transform(t).is_none(), "{t:?} should not parse");
-    }
-}
-
-/// The pixel fixture cannot tell `inf` from `f64`'s 1.6e16 (both shear the
-/// shape out of sight), so the pole is pinned here.
-#[test]
-fn a_skew_of_ninety_degrees_is_not_finite() {
-    for t in ["skewX(90)", "skewY(-90)", "skewX(270)"] {
-        assert!(!coeffs(t).iter().all(|c| c.is_finite()), "{t}");
-    }
-    assert!(coeffs("skewX(89.9)").iter().all(|c| c.is_finite()));
 }
 
 #[test]

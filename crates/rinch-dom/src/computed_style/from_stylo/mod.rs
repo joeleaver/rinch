@@ -393,6 +393,7 @@ impl ComputedStyle {
             // Set for SVG elements only, by `set_svg_from_stylo`.
             svg: None,
             svg_geometry: None,
+            transform_box: crate::computed_style::svg::TransformBox::ViewBox,
 
             // Display was explicitly set by Stylo
             has_explicit_display: !box_style.display.is_none(),

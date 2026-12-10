@@ -1299,14 +1299,12 @@ unchanged set costs nothing. The GPU shell's own call site
 **SVG paint.** `paint/svg/` draws an `<svg>`'s shapes (`path`, `rect`,
 `circle`, `ellipse`, `line`, `polyline`, `polygon`) itself, walking `<g>`
 groups to any depth (#1539) iteratively, in document order (`mod.rs`; the
-shapes and the transform grammar are `geometry.rs`, the stroke `stroke.rs`,
-the properties read from the element `attrs.rs`, the damage ink `ink.rs`).
-Each element derives an `Inherited` from its parent's: the transform, the
-parent's times the element's own `transform` attribute
-(`parse_svg_transform`, SVG's grammar — `translate(10-5)` is two numbers —
-and an unparsable list is ignored whole, as Chrome does; the `<svg>`'s own
-`transform` attribute and a CSS `transform` on a shape are not read), and
-`paint-order`. The painters stroke in the transform's space, so a `scale`
+shapes are `geometry.rs`, the stroke `stroke.rs`, an element's own
+transform `transform.rs`, the properties read from the element `attrs.rs`,
+the damage ink `ink.rs`). Each element derives an `Inherited` from its
+parent's: the transform, the parent's times the element's own computed CSS
+`transform` (below; the `<svg>`'s own is its box's, applied by
+`paint_node`), and `paint-order`. The painters stroke in the transform's space, so a `scale`
 scales the stroke, as in a browser. `<rect rx/ry>` and `<ellipse rx/ry>`
 follow SVG 2's `auto` rule (an absent, `auto` or negative radius takes the
 other; an attribute that is no length is `0`, as in Chrome 156, which also
@@ -1322,6 +1320,52 @@ the `viewBox` before (#1990). Pins:
 `crates/rinch-dom/tests/it/images_and_svg/svg_groups_transforms_shapes_1538_1539_tests.rs`
 (Chrome 156 `elementFromPoint` answers), the parser's unit tests in
 `paint/svg/tests.rs`.
+
+**SVG transforms are CSS's (#3308, part 3).** A shape's or a group's
+`transform` is the CSS property, as in browsers:
+
+- **The attribute is a hint.** `svg_hints/transform.rs` parses the
+  `transform` attribute in SVG's grammar (unitless numbers and angles,
+  commas or spaces, `translate(10-5)` two numbers, `rotate(a cx cy)`) and
+  writes it as a CSS function list (`rotate(a cx cy)` as
+  `translate(cx, cy) rotate(a) translate(-cx, -cy)`), so a transition from
+  it interpolates function by function. An unparsable list, or one with a
+  number past `f64`, is dropped whole, as Chrome does. A rule or the `style`
+  attribute beats it; there the CSS grammar holds (`translate(5, 0)` is
+  invalid, a length needs a unit). The `<svg>`'s own attribute is not mapped.
+  `opacity` is a content hint too (it used to be read off the attribute
+  beneath any CSS value but `1`, so a rule's `opacity: 1` lost to it); the
+  `<svg>`'s own `opacity` attribute is still the painter's.
+- **`transform-origin`** is `0 0` on SVG content: a UA-sheet rule naming the
+  SVG elements a transform applies to (`ua_stylesheet.rs`; rinch has no
+  namespaces, so it names tags, and a nested `<svg>` is left out).
+- **`transform-box`** is Gecko-only in Stylo's servo build, so it is carried
+  through the cascade as the custom property `--rinch-transform-box`
+  (`webkit_box/rewrite.rs`, as `field-sizing` is) and read back off the
+  element's own winning declaration (`transform_box.rs`) into
+  `ComputedStyle::transform_box`. `content-box` is `fill-box` and
+  `border-box` `stroke-box`, as CSS Transforms 1 says for SVG.
+- **Resolving** (`paint/svg/transform.rs`, `own_transform`): the reference
+  box is the viewBox's size at the user space's origin (`view-box`), the
+  object bounding box in the element's own space (`fill-box`: a shape's
+  geometry, a group's children's boxes under their own transforms), or that
+  with each stroke's outline (`stroke-box`, `kurbo::stroke`). Percentage
+  translates take the box's size (`TransformValue::pct_translate_*`), the
+  origin resolves against it, and the matrix is `T(origin) M T(-origin)`,
+  composed after the parent's.
+- **No box effects.** SVG content is `display: inline` here, so
+  `Node::transform_applies` is false and a transformed shape makes no
+  stacking context or containing block; the painter reads
+  `computed_style.transform` itself. A `transform` change is paint-only
+  (`TransitionProperty::affects_layout`). rinch does not hit-test inside an
+  `<svg>` (its box is one hit target), so there is nothing to transform there.
+
+Pins: `crates/rinch-dom/tests/it/images_and_svg/svg_transform_3308_tests.rs`
+(the cascade in both grammars, origin and reference boxes, a percentage
+translate per box, a group's fill box, a rotate transition on both painters,
+`@keyframes`, `opacity` transitions, the damage) and
+`svg_hints/transform_tests.rs` (the attribute grammar against the computed
+matrix).
 
 **SVG paint properties are cascaded (#3308).** `fill`, `fill-opacity`,
 `fill-rule`, `stroke`, `stroke-width`, `stroke-dasharray`,
@@ -1492,7 +1536,14 @@ old ink and the new one, and the node is only paint-dirty, no relayout
 equal to the full one) and
 `svg_geometry_3308_tests::a_moving_circle_damages_only_its_old_and_new_ink`
 (each frame's rects inside the old and the new ink, no Taffy compute, the
-partial repaint the full one's).
+partial repaint the full one's). A transform change takes it too (the ink
+is measured under the computed transform). One more case: a group whose
+transform resolves against its content (`fill-box`/`stroke-box`,
+`transform::depends_on_content`) moves every child when any one changes, so
+`content_ink` names that group (the outermost such) as the change's
+*subject*, and its old and new ink are damaged. Pins:
+`svg_transform_3308_tests::a_transform_transition_damages_only_its_old_and_new_ink`
+and `a_child_moving_a_fill_box_group_damages_the_group`.
 
 ### Filters that move pixels (#2719)
 

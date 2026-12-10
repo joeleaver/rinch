@@ -31,6 +31,7 @@ pub(super) fn wanted(css: &str) -> bool {
         || contains_ci(css, "word-break")
         || contains_ci(css, "text-indent")
         || contains_ci(css, "field-sizing")
+        || contains_ci(css, "transform-box")
         // `display: var(--d)` may name `-webkit-box` (#2870).
         || (contains_ci(css, "display") && has_var(css))
 }
@@ -264,6 +265,13 @@ pub(super) fn rewrite_list(list: &str, out: &mut String) {
                 let name = crate::field_sizing::FIELD_SIZING;
                 out.push_str(&format!("{lead}--{name}: {v}{bang}"));
             }
+            // `transform-box` (#3308): read back off the element's own
+            // declaration (`crate::transform_box::apply`).
+            "transform-box" if crate::transform_box::valid(v) => {
+                crate::transform_box::note();
+                let name = crate::transform_box::TRANSFORM_BOX;
+                out.push_str(&format!("{lead}--{name}: {v}{bang}"));
+            }
             "-webkit-box-orient" if valid_orient(v) => {
                 out.push_str(&format!("{lead}--{ORIENT}: {v}{bang}"));
             }
@@ -307,12 +315,16 @@ pub(super) fn rewrite_list(list: &str, out: &mut String) {
 /// An `@supports` prelude with the spellings [`rewrite_list`] rewrites
 /// rewritten the same way, so `@supports (-webkit-line-clamp: 2)` holds as
 /// it does in Chrome; any other prelude as it is. A `field-sizing` condition
-/// is carried by `crate::field_sizing::supports_prelude` (#3203).
+/// is carried by `crate::field_sizing::supports_prelude` (#3203), a
+/// `transform-box` one by `crate::transform_box::supports_prelude` (#3308).
 pub(super) fn supports_prelude(prelude: &str) -> Cow<'_, str> {
     if !contains_ci(prelude, "@supports") {
         return Cow::Borrowed(prelude);
     }
-    let prelude = crate::field_sizing::supports_prelude(prelude);
+    let prelude = match crate::field_sizing::supports_prelude(prelude) {
+        Cow::Borrowed(p) => crate::transform_box::supports_prelude(p),
+        Cow::Owned(p) => Cow::Owned(crate::transform_box::supports_prelude(&p).into_owned()),
+    };
     if !contains_ci(&prelude, "-webkit-") {
         return prelude;
     }

@@ -16,6 +16,18 @@
 //! `Node::presentational_hints` as the block's own serialization, so a value
 //! cannot add a declaration of its own, and equal hints share one parsed
 //! block (`NodeTree::declaration_blocks`).
+//!
+//! The `transform` attribute (#3308, part 3) is a hint too, on every SVG
+//! element but the `<svg>` itself, in SVG's own grammar ([`transform`]); so
+//! is `opacity`, as Chrome maps it, which the painter used to read off the
+//! attribute beneath any CSS `opacity` but `1` (a rule's `opacity: 1` lost to
+//! the attribute, and no transition could start from it). The `<svg>`'s own
+//! `opacity` attribute is still read by the painter (`paint/svg/mod.rs`):
+//! its CSS `opacity` is its box's.
+
+mod transform;
+
+pub(crate) use transform::parse_svg_number;
 
 use crate::node::Node;
 use style::context::QuirksMode;
@@ -68,7 +80,18 @@ pub(crate) fn is_svg_element(tag: &str) -> bool {
 
 /// Whether writing `name` on `tag` can change that element's hints.
 pub(crate) fn maps_attribute(tag: &str, name: &str) -> bool {
-    (PROPERTIES.contains(&name) && is_svg_element(tag)) || maps_geometry(tag, name)
+    (PROPERTIES.contains(&name) && is_svg_element(tag))
+        || maps_geometry(tag, name)
+        || (CONTENT_PROPERTIES.contains(&name) && maps_content(tag))
+}
+
+/// The presentation attributes mapped on SVG content alone (every SVG
+/// element but the `<svg>`, whose box CSS transforms and fades).
+const CONTENT_PROPERTIES: &[&str] = &["transform", "opacity"];
+
+/// Whether `tag` is SVG content: an SVG element other than the `<svg>`.
+fn maps_content(tag: &str) -> bool {
+    tag != "svg" && is_svg_element(tag)
 }
 
 /// Whether `name` is a geometry presentation attribute of `tag`.
@@ -157,6 +180,21 @@ pub(crate) fn hints_css(node: &Node) -> Option<String> {
         if let Some(mut parsed) = parse_attribute(id, name, value) {
             block.extend(parsed.drain(), Importance::Normal);
         }
+    }
+    if maps_content(tag)
+        && let Some(value) = attrs.get("opacity")
+        && let Ok(id) = PropertyId::parse_enabled_for_all_content("opacity")
+        && let Some(mut parsed) = parse(id, value)
+    {
+        block.extend(parsed.drain(), Importance::Normal);
+    }
+    if maps_content(tag)
+        && let Some(value) = attrs.get("transform")
+        && let Some(css) = transform::css(value)
+        && let Ok(id) = PropertyId::parse_enabled_for_all_content("transform")
+        && let Some(mut parsed) = parse(id, &css)
+    {
+        block.extend(parsed.drain(), Importance::Normal);
     }
     if block.is_empty() {
         return None;

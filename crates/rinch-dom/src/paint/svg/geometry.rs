@@ -1,7 +1,8 @@
-//! SVG shape geometry and the attributes it is read from: shapes, `transform`,
-//! `viewBox` and `preserveAspectRatio`.
+//! SVG shape geometry and the attributes it is read from: shapes, `viewBox`
+//! and `preserveAspectRatio`. The `transform` attribute is a presentational
+//! hint (`crate::svg_hints`), read from the cascade (`super::transform`).
 
-use peniko::kurbo::{Affine, BezPath, Circle, Ellipse, Line, Rect, RoundedRect, Shape};
+use peniko::kurbo::{BezPath, Circle, Ellipse, Line, Rect, RoundedRect, Shape};
 
 use crate::computed_style::{DimensionValue, LengthPercentageAutoValue, LengthPercentageValue};
 use crate::node::Node;
@@ -168,133 +169,6 @@ fn elliptical_rounded_rect(x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64) -> 
     p.curve_to((x, y + ry - ky), (x + rx - kx, y), (x + rx, y));
     p.close_path();
     p
-}
-
-/// Parse an SVG `transform` attribute: a list of `matrix(a b c d e f)`,
-/// `translate(x [y])`, `scale(x [y])`, `rotate(a [cx cy])`, `skewX(a)` and
-/// `skewY(a)` (angles in degrees), separated by whitespace and/or a comma,
-/// applied right to left. Arguments are SVG numbers separated by whitespace
-/// and/or one comma, or by nothing where the next one starts with a sign or a
-/// second `.` (`translate(10-5)`). `None` when any of it does not parse,
-/// which makes the whole attribute ignored, as in Chrome.
-pub(super) fn parse_svg_transform(s: &str) -> Option<Affine> {
-    let mut out = Affine::IDENTITY;
-    let mut rest = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
-    while !rest.is_empty() {
-        let name_len = rest
-            .find(|c: char| !c.is_ascii_alphabetic())
-            .unwrap_or(rest.len());
-        let name = &rest[..name_len];
-        rest = rest[name_len..]
-            .trim_start_matches(|c: char| c.is_ascii_whitespace())
-            .strip_prefix('(')?;
-        let mut args = [0.0f64; 6];
-        let mut count = 0;
-        loop {
-            rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
-            if let Some(r) = rest.strip_prefix(')') {
-                rest = r;
-                break;
-            }
-            if count > 0
-                && let Some(r) = rest.strip_prefix(',')
-            {
-                rest = r.trim_start_matches(|c: char| c.is_ascii_whitespace());
-            }
-            if count == args.len() {
-                return None;
-            }
-            let (v, r) = parse_svg_number(rest)?;
-            args[count] = v;
-            count += 1;
-            rest = r;
-        }
-        let a = &args[..count];
-        let t = match (name, a) {
-            ("matrix", &[a, b, c, d, e, f]) => Affine::new([a, b, c, d, e, f]),
-            ("translate", &[tx]) => Affine::translate((tx, 0.0)),
-            ("translate", &[tx, ty]) => Affine::translate((tx, ty)),
-            ("scale", &[s]) => Affine::scale(s),
-            ("scale", &[sx, sy]) => Affine::scale_non_uniform(sx, sy),
-            ("rotate", &[deg]) => Affine::rotate(deg.to_radians()),
-            ("rotate", &[deg, cx, cy]) => Affine::rotate_about(deg.to_radians(), (cx, cy)),
-            ("skewX", &[deg]) => Affine::new([1.0, 0.0, tan_degrees(deg), 1.0, 0.0, 0.0]),
-            ("skewY", &[deg]) => Affine::new([1.0, tan_degrees(deg), 0.0, 1.0, 0.0, 0.0]),
-            _ => return None,
-        };
-        out *= t;
-        // Between two functions: optional whitespace and one optional comma.
-        let trimmed = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
-        rest = match trimmed.strip_prefix(',') {
-            Some(r) => {
-                let r = r.trim_start_matches(|c: char| c.is_ascii_whitespace());
-                // A trailing comma is not a list.
-                if r.is_empty() {
-                    return None;
-                }
-                r
-            }
-            None => trimmed,
-        };
-    }
-    Some(out)
-}
-
-/// `tan` of an angle in degrees, infinite at an odd multiple of 90° (where
-/// `f64`'s radians land just off the pole and give about `1.6e16`): a skew of
-/// 90° makes a transform no browser draws through (Chrome 156 draws nothing
-/// for `skewX(90)`), and an infinite one is skipped by the walk.
-fn tan_degrees(deg: f64) -> f64 {
-    if (deg % 180.0).abs() == 90.0 {
-        f64::INFINITY
-    } else {
-        deg.to_radians().tan()
-    }
-}
-
-/// One SVG number at the start of `s` (`-1`, `.5`, `1e-3`, `+2.`), and the
-/// rest of `s` after it. A second `.` or a sign ends it (`1.5.5` is `1.5`,
-/// `.5`); an `e` not followed by digits is not part of it.
-pub(super) fn parse_svg_number(s: &str) -> Option<(f64, &str)> {
-    let b = s.as_bytes();
-    let mut i = 0;
-    if matches!(b.first(), Some(b'+' | b'-')) {
-        i += 1;
-    }
-    let int_start = i;
-    while b.get(i).is_some_and(u8::is_ascii_digit) {
-        i += 1;
-    }
-    let mut digits = i - int_start;
-    if b.get(i) == Some(&b'.') {
-        let frac_start = i + 1;
-        let mut j = frac_start;
-        while b.get(j).is_some_and(u8::is_ascii_digit) {
-            j += 1;
-        }
-        digits += j - frac_start;
-        if digits > 0 {
-            i = j;
-        }
-    }
-    if digits == 0 {
-        return None;
-    }
-    if matches!(b.get(i), Some(b'e' | b'E')) {
-        let mut j = i + 1;
-        if matches!(b.get(j), Some(b'+' | b'-')) {
-            j += 1;
-        }
-        let exp_start = j;
-        while b.get(j).is_some_and(u8::is_ascii_digit) {
-            j += 1;
-        }
-        if j > exp_start {
-            i = j;
-        }
-    }
-    let v: f64 = s[..i].parse().ok()?;
-    Some((v, &s[i..]))
 }
 
 /// Parse SVG viewBox attribute: "minX minY width height"

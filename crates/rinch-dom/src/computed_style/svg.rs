@@ -107,3 +107,35 @@ pub struct SvgGeometry {
     /// `None` for `d: none`.
     pub d: Option<SvgPath>,
 }
+
+/// A computed `transform-box` (CSS Transforms 1 §6): the reference box of an
+/// SVG element's `transform-origin` and percentage `translate`s. SVG content
+/// has no CSS box, so `content-box` computes as `fill-box` and `border-box`
+/// as `stroke-box` there, as the spec maps them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TransformBox {
+    /// The object bounding box: the geometry, without the stroke.
+    FillBox,
+    /// The stroke bounding box: the geometry with its stroke.
+    StrokeBox,
+    /// The nearest SVG viewport: its viewBox's size, at the user space's
+    /// origin.
+    #[default]
+    ViewBox,
+}
+
+impl TransformBox {
+    /// A `transform-box` keyword; `None` for anything else.
+    pub fn parse(v: &str) -> Option<Self> {
+        let is = |k: &str| v.eq_ignore_ascii_case(k);
+        if is("fill-box") || is("content-box") {
+            Some(Self::FillBox)
+        } else if is("stroke-box") || is("border-box") {
+            Some(Self::StrokeBox)
+        } else if is("view-box") {
+            Some(Self::ViewBox)
+        } else {
+            None
+        }
+    }
+}
