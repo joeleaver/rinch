@@ -16,7 +16,6 @@
 //! `cargo test -p rinch-dom --test it -- svg_stroke_cascade_3308 --ignored`.
 
 use peniko::Brush;
-use peniko::kurbo::Point;
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::paint::painter::Painter;
@@ -336,7 +335,7 @@ fn gpu_path_length_scales_the_dashes_on_vello() {
 #[cfg(feature = "software-renderer")]
 #[test]
 fn a_transitioning_stroke_damages_only_its_stroke_bounds() {
-    use peniko::kurbo::Rect;
+    use peniko::kurbo::{Point, Rect};
     use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
     let gauge = |d: &mut RinchDocument| {
