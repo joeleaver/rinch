@@ -110,16 +110,21 @@ media-core = [
 ]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# webrtc-rs 0.21: an async driver over its sans-IO `rtc` core, with STUN and
-# TURN (UDP) gathering. Pinned exactly: pre-1.0, a minor bump may break, and
-# only `native.rs` names it. `crypto-ring`: no aws-lc C build, and the
-# provider is chosen per connection (no process-global rustls install).
-webrtc = { version = "=0.21.1", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
+# webrtc-rs 0.21.1: an async driver over its sans-IO `rtc` core, with STUN
+# and TURN (UDP) gathering. From rinch's fork, pinned by rev (`rinch-patch`):
+# its `rtc` submodule is joeleaver/rtc-fork, which offers and answers a
+# stopped transceiver's m-section on port 0 (#3267). Not a `[patch]`; the
+# `rtc` line below names the same repository and rev, so the graph has one
+# `rtc`. docs/internals/dependencies.md "webrtc-rs Forks". `crypto-ring`: no
+# aws-lc C build, and the provider is chosen per connection (no
+# process-global rustls install).
+webrtc = { git = "https://github.com/joeleaver/webrtc-fork", rev = "a3d1440e5f96918c62b61c1ca4340e381241bf02", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
+# webrtc-rs's sans-IO core, already in the graph through `webrtc` (the same
+# repository and rev, so the same package): named only for
+# `SctpMaxMessageSize`, which `webrtc` does not re-export.
+rtc = { git = "https://github.com/joeleaver/webrtc-fork", rev = "a3d1440e5f96918c62b61c1ca4340e381241bf02", default-features = false }
 # The one worker thread's current-thread runtime. tokio is already in every
 # `gpu`, `notifications` and `global-hotkeys` build.
-# webrtc-rs's sans-IO core, already in the graph through `webrtc`: named
-# only for `SctpMaxMessageSize`, which `webrtc` does not re-export.
-rtc = { version = "=0.21.1", default-features = false }
 tokio = { version = "1.52", default-features = false, features = ["rt", "sync", "time", "net", "macros"] }
 bytes = "1"
 async-trait = "0.1"
