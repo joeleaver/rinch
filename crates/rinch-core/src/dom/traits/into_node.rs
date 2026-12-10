@@ -10,6 +10,21 @@ use crate::dom::{NodeHandle, RenderScope};
 pub trait IntoNode {
     /// Convert this value into a DOM node.
     fn into_node(self, scope: &mut RenderScope) -> NodeHandle;
+
+    /// Append this value to `parent` as `rsx!` does for an expression child
+    /// of an element (`svg { {lines} }`).
+    ///
+    /// The default appends [`into_node`](Self::into_node)'s node. A list of
+    /// nodes appends each of them directly, with no wrapper (#3274): a
+    /// wrapper is an element of its own, and an HTML one inside an `<svg>` is
+    /// not painted.
+    fn append_into(self, scope: &mut RenderScope, parent: &NodeHandle)
+    where
+        Self: Sized,
+    {
+        let node = self.into_node(scope);
+        parent.append_child(&node);
+    }
 }
 
 impl IntoNode for NodeHandle {
@@ -48,19 +63,30 @@ impl IntoNode for std::borrow::Cow<'_, str> {
 }
 
 impl IntoNode for Vec<NodeHandle> {
-    /// Append all NodeHandles as children of a transparent wrapper.
+    /// Append all NodeHandles as children of a transparent wrapper — an SVG
+    /// `<g>` where it lands in SVG content, else
+    /// `<div style="display:contents">`
+    /// ([`create_contents_wrapper`](crate::dom::create_contents_wrapper),
+    /// #3274). As an element's child (`ul { {items} }`) the list takes no
+    /// wrapper at all: see [`append_into`](IntoNode::append_into).
     ///
     /// This enables the `.iter().map(|x| rsx!{...}).collect::<Vec<_>>()` pattern in RSX.
     /// For reactive lists that update when signals change, prefer `for` loops with keyed
     /// reconciliation instead.
     #[inline]
     fn into_node(self, scope: &mut RenderScope) -> NodeHandle {
-        let container = scope.create_element("div");
-        container.set_attribute("style", "display:contents");
+        let container = crate::dom::create_contents_wrapper(scope);
         for child in &self {
             container.append_child(child);
         }
         container
+    }
+
+    /// Each node, appended to `parent` in order; nothing for an empty list.
+    fn append_into(self, _scope: &mut RenderScope, parent: &NodeHandle) {
+        for child in &self {
+            parent.append_child(child);
+        }
     }
 }
 
@@ -75,6 +101,13 @@ impl IntoNode for Option<NodeHandle> {
         self.into_iter()
             .collect::<Vec<NodeHandle>>()
             .into_node(scope)
+    }
+
+    /// The node, appended to `parent`; nothing for `None`.
+    fn append_into(self, _scope: &mut RenderScope, parent: &NodeHandle) {
+        if let Some(node) = self {
+            parent.append_child(&node);
+        }
     }
 }
 

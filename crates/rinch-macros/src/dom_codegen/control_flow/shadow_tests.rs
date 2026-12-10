@@ -1,0 +1,333 @@
+//! Shadow clones of the names an `if`/`for`/`match` site shares (issue #223).
+
+use super::{generate_for_loop, generate_if_block, generate_match_block};
+use crate::dom_codegen::DomCodegenContext;
+use crate::node::{RsxForLoop, RsxIfBlock, RsxMatchBlock};
+use quote::quote;
+
+fn parent() -> syn::Ident {
+    syn::Ident::new("__parent", proc_macro2::Span::call_site())
+}
+
+/// The generated code for one `rsx!` construct, whitespace-free so the
+/// shadow bindings can be matched as substrings.
+fn if_code(src: proc_macro2::TokenStream) -> String {
+    let block: RsxIfBlock = syn::parse2(src).expect("parse if");
+    generate_if_block(&block, &parent(), &mut DomCodegenContext::new())
+        .to_string()
+        .replace(' ', "")
+}
+
+fn for_code(src: proc_macro2::TokenStream) -> String {
+    let block: RsxForLoop = syn::parse2(src).expect("parse for");
+    generate_for_loop(&block, &parent(), &mut DomCodegenContext::new())
+        .to_string()
+        .replace(' ', "")
+}
+
+fn match_code(src: proc_macro2::TokenStream) -> String {
+    let block: RsxMatchBlock = syn::parse2(src).expect("parse match");
+    generate_match_block(&block, &parent(), &mut DomCodegenContext::new())
+        .to_string()
+        .replace(' ', "")
+}
+
+/// `let mut #name = Clone::clone(&#name);` as it appears in the output.
+fn shadow(name: &str) -> String {
+    format!("letmut{name}=::std::clone::Clone::clone(&{name});")
+}
+
+/// The headline case: a value both branches name is cloned once per branch,
+/// so each closure owns a copy and the enclosing scope keeps the original.
+#[test]
+fn a_value_two_branches_share_is_cloned_at_each_site() {
+    let code = if_code(quote! {
+        if shown.get() {
+            p { {label.clone()} }
+        } else {
+            span { {label.clone()} }
+        }
+    });
+    assert_eq!(
+        code.matches(&shadow("label")).count(),
+        2,
+        "one shadow per branch: {code}"
+    );
+}
+
+/// The condition is a third closure, constructed with the branches.
+#[test]
+fn a_value_the_condition_shares_with_a_branch_is_cloned() {
+    let code = if_code(quote! {
+        if label.is_empty() {
+            p { {label.clone()} }
+        }
+    });
+    assert_eq!(
+        code.matches(&shadow("label")).count(),
+        2,
+        "condition and branch each get one: {code}"
+    );
+}
+
+/// The over-cloning guard, stated in the codegen rather than in rustc: a
+/// value only one site names is moved, not cloned — including a `Signal`,
+/// which is `Copy` precisely so users never have to clone it.
+#[test]
+fn a_value_only_one_site_names_is_not_cloned() {
+    let code = if_code(quote! {
+        if shown.get() {
+            p { {only_then.clone()} }
+        } else {
+            span { {only_else.clone()} }
+        }
+    });
+    assert!(!code.contains(&shadow("only_then")), "{code}");
+    assert!(!code.contains(&shadow("only_else")), "{code}");
+    assert!(!code.contains(&shadow("shown")), "{code}");
+}
+
+/// Two signals in two branches are two distinct names, so nothing is
+/// contested and nothing is cloned — `Signal` and `Memo` are `Copy`
+/// precisely so users never write `.clone()` on them.
+#[test]
+fn distinct_signals_in_sibling_branches_are_not_cloned() {
+    let code = if_code(quote! {
+        if toggled.get() {
+            p { {left.get().to_string()} }
+        } else {
+            p { {right.get().to_string()} }
+        }
+    });
+    assert!(!code.contains(&shadow("left")), "{code}");
+    assert!(!code.contains(&shadow("right")), "{code}");
+    assert!(!code.contains(&shadow("toggled")), "{code}");
+}
+
+/// A reactive binding *inside* a branch is a different matter: the effect
+/// is a `'static move` closure rebuilt on every render of that branch, so
+/// it does take a shadow — one, from the branch's own copy. On a `Copy`
+/// `Signal` that clone is a copy; on a `String` it is the difference
+/// between compiling and not.
+#[test]
+fn an_effect_inside_a_branch_shadows_what_it_captures() {
+    let code = if_code(quote! {
+        if toggled.get() {
+            p { {|| left.get().to_string()} }
+        }
+    });
+    assert_eq!(code.matches(&shadow("left")).count(), 1, "{code}");
+    assert!(!code.contains(&shadow("toggled")), "{code}");
+}
+
+/// A `match` scrutinee is re-emitted by the discriminant and by every arm.
+#[test]
+fn a_match_scrutinee_is_cloned_for_the_discriminant_and_each_arm() {
+    let code = match_code(quote! {
+        match label.as_str() {
+            "a" => p { "first" },
+            _ => span { "rest" },
+        }
+    });
+    assert_eq!(
+        code.matches(&shadow("label")).count(),
+        3,
+        "discriminant + two arms: {code}"
+    );
+}
+
+/// An arm's own pattern binding is not a capture and is never cloned.
+#[test]
+fn a_match_arm_binding_is_not_cloned() {
+    let code = match_code(quote! {
+        match slot.clone() {
+            Some(name) => p { {name} },
+            None => span { "none" },
+        }
+    });
+    assert!(!code.contains(&shadow("name")), "{code}");
+}
+
+/// The iterator expression keeps its unconditional shadow (issue #26), and
+/// a value the per-item view shares with it gets one of its own.
+#[test]
+fn a_for_clones_its_iterator_source_and_anything_the_view_shares() {
+    let code = for_code(quote! {
+        for name in names.clone() {
+            p { key: name.clone(), {names.len().to_string()} }
+        }
+    });
+    assert_eq!(
+        code.matches(&shadow("names")).count(),
+        2,
+        "collection closure + view closure: {code}"
+    );
+}
+
+/// A `match` nested inside a `match` arm: the outer arms must see the value
+/// the inner arms capture, or the outer arm that mentions it moves it and
+/// the inner one is left with nothing (a plain E0382 from inside `rsx!`).
+///
+/// They only see it because the branch list is built without `vec![…]`: a
+/// macro body is an opaque token stream to `syn`, so every closure inside
+/// one is invisible to the enclosing capture scan.
+#[test]
+fn a_match_nested_in_a_match_arm_is_visible_to_the_outer_capture_scan() {
+    let code = match_code(quote! {
+        match outer.get() {
+            0 => span { {label.clone()} },
+            _ => div {
+                match inner.get() {
+                    0 => span { {label.clone()} },
+                    _ => span { {label.clone()} "!" },
+                }
+            },
+        }
+    });
+    assert_eq!(
+        code.matches(&shadow("label")).count(),
+        4,
+        "two outer arms and two inner arms each need their own: {code}"
+    );
+}
+
+/// The loop pattern binds the item; shadow-cloning it would name a binding
+/// the enclosing scope does not have.
+#[test]
+fn a_for_never_clones_its_own_item() {
+    let code = for_code(quote! {
+        for item in items.get() {
+            p { key: item.id, {item.name.clone()} }
+        }
+    });
+    assert!(!code.contains(&shadow("item")), "{code}");
+}
+
+// ---- issue #2105: which branches follow their bound value ----
+
+#[test]
+fn an_if_let_that_binds_emits_the_rebinding_show() {
+    let code = if_code(quote! {
+        if let Some(name) = user.get() { p { {name} } }
+    });
+    assert!(code.contains("rinch::core::show_dom_rebinding("), "{code}");
+}
+
+#[test]
+fn an_if_let_that_binds_nothing_and_a_plain_if_emit_the_plain_show() {
+    for code in [
+        if_code(quote! { if let Some(_) = user.get() { p { "x" } } }),
+        if_code(quote! { if let None = user.get() { p { "x" } } }),
+        if_code(quote! { if user.get().is_some() { p { "x" } } }),
+    ] {
+        assert!(code.contains("rinch::core::show_dom("), "{code}");
+        assert!(!code.contains("show_dom_rebinding"), "{code}");
+    }
+}
+
+#[test]
+fn an_else_if_let_that_binds_gets_its_own_rebinding_show() {
+    let code = if_code(quote! {
+        if flag.get() { p { "a" } } else if let Some(v) = other.get() { p { {v} } }
+    });
+    assert!(code.contains("rinch::core::show_dom("), "outer: {code}");
+    assert!(
+        code.contains("rinch::core::show_dom_rebinding("),
+        "inner: {code}"
+    );
+}
+
+#[test]
+fn a_match_marks_the_arms_that_bind() {
+    let code = match_code(quote! {
+        match sel.get() {
+            Some(n) if n > 3 => p { {n.to_string()} },
+            Some(_) => p { "small" },
+            None => p { "none" },
+        }
+    });
+    assert!(code.contains("rinch::core::match_dom_rebinding("), "{code}");
+    assert!(
+        code.contains("::std::vec::Vec::from([true,false,false])"),
+        "{code}"
+    );
+}
+
+#[test]
+fn a_match_whose_arms_bind_nothing_emits_the_plain_match() {
+    let code = match_code(quote! {
+        match tab.get() {
+            0 => p { "home" },
+            Tab::About => p { "about" },
+            _ => p { "other" },
+        }
+    });
+    assert!(code.contains("rinch::core::match_dom("), "{code}");
+    assert!(!code.contains("match_dom_rebinding"), "{code}");
+}
+
+// ---- issue #2105: the `#[once]` opt-out ----
+
+#[test]
+fn once_on_an_if_let_emits_the_plain_show_for_the_whole_chain() {
+    let code = if_code(quote! {
+        #[once]
+        if let Some(a) = x.get() { p { {a} } } else if let Some(b) = y.get() { p { {b} } }
+    });
+    assert!(code.contains("rinch::core::show_dom("), "{code}");
+    assert!(!code.contains("show_dom_rebinding"), "{code}");
+}
+
+#[test]
+fn once_on_a_match_or_on_an_arm_clears_its_flag() {
+    let whole = match_code(quote! {
+        #[once]
+        match sel.get() {
+            Some(n) => p { {n.to_string()} },
+            None => p { "none" },
+        }
+    });
+    assert!(whole.contains("rinch::core::match_dom("), "{whole}");
+    assert!(!whole.contains("match_dom_rebinding"), "{whole}");
+
+    let one_arm = match_code(quote! {
+        match sel.get() {
+            #[once]
+            Ok(n) => p { {n.to_string()} },
+            Err(e) => p { {e} },
+        }
+    });
+    assert!(
+        one_arm.contains("::std::vec::Vec::from([false,true])"),
+        "{one_arm}"
+    );
+}
+
+#[test]
+fn once_is_seen_through_a_transparent_brace() {
+    let node: crate::node::RsxNode = syn::parse2(quote! {
+        { #[once] match sel.get() { Some(n) => p { {n.to_string()} }, None => p { "-" } } }
+    })
+    .expect("parse");
+    match node {
+        crate::node::RsxNode::MatchBlock(m) => assert!(m.once),
+        _ => panic!("a braced `#[once] match` is still a reactive match"),
+    }
+}
+
+#[test]
+fn an_attribute_other_than_once_is_an_error() {
+    let err = syn::parse2::<crate::node::RsxNode>(quote! {
+        #[cached] if let Some(n) = sel.get() { p { "x" } }
+    })
+    .err()
+    .expect("unknown attribute");
+    assert!(err.to_string().contains("`#[once]`"), "{err}");
+
+    let err = syn::parse2::<crate::node::RsxNode>(quote! {
+        #[once] div { "x" }
+    })
+    .err()
+    .expect("`#[once]` on an element");
+    assert!(err.to_string().contains("`if`, a `match`"), "{err}");
+}

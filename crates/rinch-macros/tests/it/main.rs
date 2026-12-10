@@ -27,6 +27,7 @@ mod rsx_reactive_icon_718_shapes;
 mod rsx_rerender_bindings_in_branch;
 mod rsx_rerender_caller_bindings;
 mod rsx_style_prop;
+mod rsx_svg_children_3274;
 mod rsx_unused_bindings;
 mod text_over_handed_children_1487;
 
@@ -34,5 +35,5 @@ mod text_over_handed_children_1487;
 /// one that is not, without a word.
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 28);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 29);
 }

@@ -25,6 +25,9 @@ rinch = { path = "../rinch", default-features = false, features = ["desktop", "c
 # actual `set_style` merge a style shorthand performs rather than the mock's
 # approximation of it (issue #647).
 rinch-dom = { workspace = true }
+# Test-only: the layout context `rinch_dom::paint::paint_document` takes, for
+# `rsx_svg_children_3274`'s software paint (issue #3274).
+parley = { workspace = true }
 # Test-only: the headless DomDocument double, so the `for` loop's duplicate-key
 # behaviour (issue #185) can be asserted against a real rsx! expansion rather
 # than a hand-written mirror of the macro's fallback key.

@@ -164,6 +164,7 @@ const SVG_TAGS: &[&str] = &[
     "clipPath",
     "defs",
     "ellipse",
+    "foreignObject",
     "g",
     "line",
     "linearGradient",

@@ -148,11 +148,8 @@ pub fn generate_reactive_component_stmt(
     // captured from the body it was built in and moved out of it (issue #223).
     // Its children are a caller-owned region (issue #3030).
     ctx.push_caller_frame();
-    let children_code: Vec<TokenStream2> = element
-        .children
-        .iter()
-        .map(|child| super::generate_child_code(child, &temp_var, ctx))
-        .collect();
+    let children_code: Vec<TokenStream2> =
+        super::generate_component_children(&element.children, &temp_var, ctx);
     ctx.pop_closure_frame();
 
     let bindings = RootBindings::plan(
@@ -290,11 +287,8 @@ pub fn element_to_dom_component(element: &RsxElement, ctx: &mut DomCodegenContex
     let children_var = ctx.next_var("children");
     let temp_var = ctx.next_var("temp");
 
-    let children_code: Vec<TokenStream2> = element
-        .children
-        .iter()
-        .map(|child| super::generate_child_code(child, &temp_var, ctx))
-        .collect();
+    let children_code: Vec<TokenStream2> =
+        super::generate_component_children(&element.children, &temp_var, ctx);
 
     // Generate post-render attribute/style/class/shorthand application code
     let attr_code = generate_attr_code(&attr_props, &result_var, ctx);
@@ -344,7 +338,7 @@ pub fn element_to_dom_component(element: &RsxElement, ctx: &mut DomCodegenContex
 /// When any component prop is a closure (e.g., `variant: {|| if active.get() { "filled" } else { "light" }}`),
 /// the entire component is reconstructed whenever those signals change.
 ///
-/// Uses a `display:contents` wrapper div as the parent for `reactive_component_dom`, so the
+/// Uses a transparent wrapper (`create_contents_wrapper`) as the parent for `reactive_component_dom`, so the
 /// returned node can be appended to any parent by the caller. This avoids using
 /// `__scope.parent()` which would misroute to the scope root (body).
 #[allow(clippy::too_many_arguments)]
@@ -379,11 +373,8 @@ pub fn element_to_dom_component_reactive(
     // captured from the body it was built in and moved out of it (issue #223).
     // Its children are a caller-owned region (issue #3030).
     ctx.push_caller_frame();
-    let children_code: Vec<TokenStream2> = element
-        .children
-        .iter()
-        .map(|child| super::generate_child_code(child, &temp_var, ctx))
-        .collect();
+    let children_code: Vec<TokenStream2> =
+        super::generate_component_children(&element.children, &temp_var, ctx);
     ctx.pop_closure_frame();
 
     let bindings = RootBindings::plan(
@@ -398,7 +389,7 @@ pub fn element_to_dom_component_reactive(
     // `ref:` binds each render's root, in that render's scope (issue #1779).
     let ref_code = generate_ref_code(ref_prop, &result_var);
 
-    // Use a display:contents wrapper div as the parent for reactive_component_dom.
+    // Use a transparent wrapper as the parent for reactive_component_dom.
     // This ensures the component content is placed inside the wrapper, which the caller
     // then appends to the actual parent — avoiding __scope.parent() misrouting.
     let body = quote! {
@@ -447,8 +438,7 @@ pub fn element_to_dom_component_reactive(
     quote! {
         {
             #binding_fns
-            let #wrapper_var = __scope.create_element("div");
-            #wrapper_var.set_attribute("style", "display:contents");
+            let #wrapper_var = rinch::core::dom::create_contents_wrapper(__scope);
             #placement
             #wrapper_var
         }

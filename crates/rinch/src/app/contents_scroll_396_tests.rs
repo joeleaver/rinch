@@ -1,7 +1,9 @@
 //! A scroll region whose rows come from `rsx!` control flow scrolls (#396).
 //!
-//! `rsx!` wraps every `for`, `if`, `match`, reactive text and embedded
-//! `Vec<NodeHandle>` in a `display: contents` element. That wrapper has no box,
+//! `rsx!` wraps control flow that is a branch's only child or the root of an
+//! `rsx!`, and a `Vec<NodeHandle>` where it must be one node (a branch's only
+//! child; as an element's child it goes in bare since #3274) in a
+//! `display: contents` element. That wrapper has no box,
 //! and the scroll range used to be measured from the container's *direct*
 //! children only — so an `overflow-y: auto` region holding nothing but a `for`
 //! reported no content, painted no bar, and ignored the wheel.
@@ -136,10 +138,13 @@ fn a_rows_component_in_a_scroll_region_scrolls_with_the_wheel() {
     assert_scrolls(&mut app);
 }
 
-/// Issue #396's own repro: an embedded `Vec<NodeHandle>`.
+/// Issue #396's own repro: an embedded `Vec<NodeHandle>`, here as a branch's
+/// only child, where it is still wrapped. (Written straight into the scroller,
+/// as #396 had it, its rows are the scroller's own children since #3274.)
 #[test]
 fn an_embedded_vec_of_rows_scrolls_with_the_wheel() {
     let mut app = mount(|__scope: &mut RenderScope| {
+        let loaded = Signal::new(true);
         let rows: Vec<NodeHandle> = (0..ROWS)
             .map(|_| {
                 rsx! { div { class: "row", style: "height: 27px;" } }
@@ -147,7 +152,7 @@ fn an_embedded_vec_of_rows_scrolls_with_the_wheel() {
             .collect();
         rsx! {
             div { class: "scroller", style: "width: 200px; height: 300px; overflow-y: auto;",
-                {rows}
+                if loaded.get() { {rows.clone()} }
             }
         }
     });

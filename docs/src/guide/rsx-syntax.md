@@ -1149,6 +1149,50 @@ rsx! {
 }
 ```
 
+### Lists of nodes, and SVG
+
+A `Vec<NodeHandle>` or `Option<NodeHandle>` in braces is inserted into its
+parent element as it is: each node of the list in order, the node of a `Some`,
+nothing for `None` or an empty list. No element is put around them, so
+`ul { {items} }` is `ul > li` and a `:first-child` or `ul > li` rule sees the
+items themselves.
+
+```rust
+let lines: Vec<NodeHandle> = [25, 50, 75]
+    .iter()
+    .map(|y| rsx! { line { x1: "0", x2: "100", y1: {y.to_string()}, y2: {y.to_string()}, stroke: "red" } })
+    .collect();
+let marker: Option<NodeHandle> = Some(rsx! { circle { cx: "50", cy: "50", r: "10", fill: "blue" } });
+let show = Signal::new(true);
+
+rsx! {
+    svg { viewBox: "0 0 100 100", style: "width: 200px; height: 200px",
+        {lines}
+        {marker}
+        if show.get() {
+            line { x1: "0", y1: "0", x2: "100", y2: "100", stroke: "green" }
+            line { x1: "100", y1: "0", x2: "0", y2: "100", stroke: "green" }
+        }
+    }
+}
+```
+
+Where several nodes have to travel as one — a branch of an `if` or `match` or
+a `for` row with more than one child, control flow at the root of an `rsx!` or
+a component, a list that is a branch's only child — rinch groups them in a
+wrapper that suits the place it lands: an SVG `<g>` inside an `<svg>`, and
+`<div style="display:contents">` in HTML, including the HTML inside a
+`<foreignObject>`. Neither changes how its children lay out or paint. (Until
+#3274 the wrapper was always the `div`, which SVG does not draw, so shapes
+added these ways were missing.)
+
+Children you hand to a component are built before the component places them,
+so a multi-child branch written there gets the HTML wrapper; inside an `<svg>`
+give such a branch one root, such as a `g { … }`. A list handed to a component
+also stays **one** of its children (a wrapper holding the list), because a
+component may read its children by position: in `ContextMenu { {target} … }`
+the first child is the target.
+
 ## Reactive Expressions
 
 For fine-grained reactivity, use **closure syntax** `{|| expr}` to create expressions that automatically update when signals change. Without the closure, values are captured once at initial render and never update.
@@ -1288,7 +1332,7 @@ This approach has benefits:
 | `if`/`else` blocks | ✅ Yes | Native reactive conditional rendering |
 | `for` loops | ✅ Yes | Native reactive list rendering with keyed reconciliation |
 | `match` blocks | ✅ Yes | Native reactive multi-branch rendering |
-| `.iter().map()` | ✅ Yes | Creates a `display:contents` wrapper for the Vec |
+| `.iter().map()` | ❌ Built once | A `Vec` child of an element goes in bare, one node after another (see [Lists of nodes](#lists-of-nodes-and-svg)); use `for` to update it |
 | Window/Menu | N/A | Native OS elements, not DOM |
 
 ## Control Flow
