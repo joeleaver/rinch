@@ -52,27 +52,38 @@ fn constraints(o: &ScreenOptions) -> DisplayMediaStreamConstraints {
     c
 }
 
-async fn get_display_media(c: DisplayMediaStreamConstraints) -> Result<MediaStream, MediaError> {
-    let promise = match FAKE.with(|f| f.borrow().clone()) {
-        Some(fake) => fake
-            .call1(&JsValue::NULL, &c)
-            .map(|p| js_sys::Promise::resolve(&p))
-            .map_err(|e| gum_error(&e))?,
-        None => window()
-            .ok_or_else(|| MediaError::NotSupported("no window".into()))?
-            .navigator()
-            .media_devices()
-            .map_err(|_| {
-                MediaError::NotSupported("navigator.mediaDevices (needs a secure context)".into())
-            })?
-            .get_display_media_with_constraints(&c)
-            // No getDisplayMedia at all (a phone's browser): a TypeError.
-            .map_err(|e| gum_error(&e))?,
-    };
-    JsFuture::from(promise)
-        .await
-        .map(|s| s.unchecked_into())
-        .map_err(|e| gum_error(&e))
+/// Calls `getDisplayMedia` now, synchronously, so the call is inside the
+/// click or key handler that called `LocalTrack::screen` (a browser allows
+/// it only there), and gives the future of its answer.
+fn get_display_media(
+    c: DisplayMediaStreamConstraints,
+) -> impl Future<Output = Result<MediaStream, MediaError>> + 'static {
+    let promise = (|| -> Result<js_sys::Promise, MediaError> {
+        Ok(match FAKE.with(|f| f.borrow().clone()) {
+            Some(fake) => fake
+                .call1(&JsValue::NULL, &c)
+                .map(|p| js_sys::Promise::resolve(&p))
+                .map_err(|e| gum_error(&e))?,
+            None => window()
+                .ok_or_else(|| MediaError::NotSupported("no window".into()))?
+                .navigator()
+                .media_devices()
+                .map_err(|_| {
+                    MediaError::NotSupported(
+                        "navigator.mediaDevices (needs a secure context)".into(),
+                    )
+                })?
+                .get_display_media_with_constraints(&c)
+                // No getDisplayMedia at all (a phone's browser): a TypeError.
+                .map_err(|e| gum_error(&e))?,
+        })
+    })();
+    async move {
+        JsFuture::from(promise?)
+            .await
+            .map(|s| s.unchecked_into())
+            .map_err(|e| gum_error(&e))
+    }
 }
 
 /// [`LocalTrack::screen`](crate::media::LocalTrack::screen) on the web.

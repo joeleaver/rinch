@@ -183,7 +183,8 @@ pub(crate) fn scale_down(
 fn frame_feed(writer: VideoSourceWriter, options: ScreenOptions) -> OnFrame {
     let mut scaled = Vec::new();
     Box::new(move |rgba: &[u8], w: u32, h: u32| {
-        if writer.is_ended() || rgba.len() != (w as usize) * (h as usize) * 4 {
+        // (The track's stop drops the capture, and with it this callback.)
+        if rgba.len() != (w as usize) * (h as usize) * 4 {
             return;
         }
         let (dw, dh) = fit(w, h, options.max_width, options.max_height);

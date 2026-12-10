@@ -130,8 +130,9 @@ fn dropping_the_track_ends_the_share() {
 }
 
 /// The person stops the share while the picker's answer is still on its
-/// way to the main thread: the track comes back already ended, holding no
-/// capture.
+/// way to the main thread, and the track's end (a main-thread callback)
+/// runs before the future resumes: the track comes back already ended, and
+/// the capture is dropped rather than kept for a track that is gone.
 #[test]
 fn a_share_stopped_before_the_track_is_ready_comes_back_ended() {
     let _main = init();
@@ -141,9 +142,11 @@ fn a_share_stopped_before_the_track_is_ready_comes_back_ended() {
     // The picker runs on its own thread as soon as `screen` is called.
     assert!(pump_until(|| fake.sharing(), T));
     fake.stop_sharing();
+    // Run the queued end first (the future is not polled here).
+    pump_until(|| false, std::time::Duration::from_millis(50));
     let track = drive(fut, T).unwrap();
-    assert!(pump_until(|| track.ended(), T));
-    assert!(!fake.sharing());
+    assert!(track.ended(), "it came back ended");
+    assert!(fake.dropped(), "the capture was dropped, not kept");
 }
 
 /// A browser offers a stopped transceiver's m-section with port 0: the

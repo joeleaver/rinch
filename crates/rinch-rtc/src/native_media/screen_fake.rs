@@ -78,6 +78,13 @@ impl FakeScreen {
         })
     }
 
+    /// Whether the last share's handle was dropped: the track let go of
+    /// its capture (its stop, its drop, or a share it no longer wanted).
+    pub fn dropped(&self) -> bool {
+        self.current()
+            .is_some_and(|s| s.dropped.load(Ordering::Acquire))
+    }
+
     /// Frames the running (or last) share has painted.
     pub fn frames(&self) -> u64 {
         self.current()

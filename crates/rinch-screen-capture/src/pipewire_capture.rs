@@ -11,6 +11,10 @@
 //! leaves the graph (its node removed, or an error). Either quits the
 //! loop, and the capture reports [`Ended`](crate::Ended).
 
+mod throttle;
+
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -216,7 +220,7 @@ fn run_portal_dialog(
 /// Connect to PipeWire and stream frames to the VideoTrack.
 fn run_pipewire_capture(
     portal: PortalResult,
-    mut delivery: Delivery,
+    delivery: Delivery,
     max_fps: u32,
     stop: &AtomicBool,
     gone: Arc<AtomicBool>,
@@ -301,9 +305,30 @@ fn run_pipewire_capture(
     let format_info_clone = format_info.clone();
 
     // Set up frame callback.
+    // The listener's callbacks and the loop's timer run on this thread, the
+    // loop's, so they share the delivery, the throttle and a held frame
+    // through `Rc`.
     let capture_start = std::time::Instant::now();
-    let min_gap = (max_fps > 0).then(|| std::time::Duration::from_secs(1) / max_fps);
-    let mut last_frame: Option<std::time::Instant> = None;
+    let throttle = Rc::new(RefCell::new(throttle::Throttle::new(max_fps)));
+    let tick = throttle.borrow().tick();
+    let held: Rc<RefCell<Option<Held>>> = Rc::default();
+    let delivery = Rc::new(RefCell::new(delivery));
+    let send = {
+        let throttle = throttle.clone();
+        let delivery = delivery.clone();
+        move |rgba: Vec<u8>, info: &FormatInfo, now: std::time::Instant| {
+            throttle.borrow_mut().delivered(now);
+            delivery.borrow_mut().deliver(VideoFrame {
+                data: rgba,
+                width: info.width,
+                height: info.height,
+                timestamp_us: capture_start.elapsed().as_micros() as u64,
+            });
+        }
+    };
+    let send = Rc::new(send);
+    let (process_held, process_send, process_throttle) =
+        (held.clone(), send.clone(), throttle.clone());
     let gone_state = gone.clone();
 
     let _listener = stream
@@ -335,13 +360,6 @@ fn run_pipewire_capture(
                     return;
                 }
 
-                // At most `max_fps`: a skipped buffer is only requeued.
-                let now = std::time::Instant::now();
-                if let (Some(gap), Some(last)) = (min_gap, last_frame)
-                    && now.duration_since(last) < gap
-                {
-                    return;
-                }
                 let data = &mut datas[0];
                 let chunk = data.chunk();
                 let size = chunk.size() as usize;
@@ -350,25 +368,30 @@ fn run_pipewire_capture(
                 if size == 0 {
                     return;
                 }
-
-                if let Some(raw) = data.data() {
-                    let info = format_info.lock().unwrap().clone();
-                    if info.width == 0 || info.height == 0 {
-                        return;
-                    }
-                    let Some(bytes) = raw.get(offset..offset.saturating_add(size)) else {
-                        return;
-                    };
-                    let rgba = convert_to_rgba(bytes, &info, stride);
-                    if !rgba.is_empty() {
-                        last_frame = Some(now);
-                        delivery.deliver(VideoFrame {
-                            data: rgba,
-                            width: info.width,
-                            height: info.height,
-                            timestamp_us: capture_start.elapsed().as_micros() as u64,
-                        });
-                    }
+                let Some(raw) = data.data() else { return };
+                let info = format_info.lock().unwrap().clone();
+                if info.width == 0 || info.height == 0 {
+                    return;
+                }
+                let Some(bytes) = raw.get(offset..offset.saturating_add(size)) else {
+                    return;
+                };
+                // At most `max_fps`. A buffer that comes too soon is held,
+                // not dropped: it may be the last before the screen goes
+                // still (`throttle.rs`). The timer below delivers it.
+                let now = std::time::Instant::now();
+                if !process_throttle.borrow().due(now) {
+                    *process_held.borrow_mut() = Some(Held {
+                        bytes: bytes.to_vec(),
+                        info,
+                        stride,
+                    });
+                    return;
+                }
+                process_held.borrow_mut().take();
+                let rgba = convert_to_rgba(bytes, &info, stride);
+                if !rgba.is_empty() {
+                    process_send(rgba, &info, now);
                 }
             }
         })
@@ -394,8 +417,24 @@ fn run_pipewire_capture(
     let mainloop_weak = mainloop.downgrade();
     let stop_ref = stop as *const AtomicBool;
 
-    // Check stop flag periodically via a timer.
+    // Check the stop flag, and deliver a held frame whose turn has come,
+    // periodically via a timer.
     let timer = mainloop.loop_().add_timer(move |_| {
+        let now = std::time::Instant::now();
+        if held.borrow().is_some() && throttle.borrow().due(now) {
+            let frame = held.borrow_mut().take();
+            if let Some(Held {
+                bytes,
+                info,
+                stride,
+            }) = frame
+            {
+                let rgba = convert_to_rgba(&bytes, &info, stride);
+                if !rgba.is_empty() {
+                    send(rgba, &info, now);
+                }
+            }
+        }
         let stop = unsafe { &*stop_ref };
         if (stop.load(Ordering::Relaxed) || gone.load(Ordering::Acquire))
             && let Some(ml) = mainloop_weak.upgrade()
@@ -404,10 +443,7 @@ fn run_pipewire_capture(
         }
     });
 
-    timer.update_timer(
-        Some(std::time::Duration::from_millis(100)),
-        Some(std::time::Duration::from_millis(100)),
-    );
+    timer.update_timer(Some(tick), Some(tick));
 
     mainloop.run();
 
@@ -438,6 +474,13 @@ enum NegotiatedFormat {
 }
 
 /// Parse the negotiated video format from a SPA pod.
+/// A buffer the throttle held back: a copy of its bytes, as they were.
+struct Held {
+    bytes: Vec<u8>,
+    info: FormatInfo,
+    stride: i32,
+}
+
 fn parse_video_format(pod: &pipewire::spa::pod::Pod) -> Result<FormatInfo, String> {
     use pipewire::spa::param::format::FormatProperties;
     use pipewire::spa::param::video::VideoFormat;

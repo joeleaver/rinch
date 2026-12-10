@@ -604,17 +604,22 @@ the user has interacted with the page. Start a call from a click.
 track of what the person picked, ready for `add_track` like a camera:
 
 ```rust
-use rinch_rtc::media::{LocalTrack, MediaError, ScreenOptions};
+use rinch_rtc::media::{Direction, LocalTrack, MediaError, MediaKind, ScreenOptions};
 
 match LocalTrack::screen(ScreenOptions::default()).await {
     Ok(screen) => {
-        let tx = peer.add_track(&screen)?;
-        screen.on_ended(move || {
+        let tx = peer.add_transceiver(MediaKind::Video, Direction::SendOnly)?;
+        tx.sender().replace_track(Some(&screen)).await?;
+        let stop = move || {
             // The person pressed the desktop's or browser's "Stop sharing".
             tx.stop();
             // ...then offer again (your signalling), so the far side's
             // track ends too.
-        });
+        };
+        // A share stopped while the picker's answer was on its way comes
+        // back already ended, and `on_ended` does not fire for an ended
+        // track (as in a browser).
+        if screen.ended() { stop() } else { screen.on_ended(stop); }
     }
     Err(MediaError::PermissionDenied) => { /* they closed the picker */ }
     Err(e) => { /* NotSupported: no screen share here */ }

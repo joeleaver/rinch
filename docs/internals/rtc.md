@@ -639,7 +639,11 @@ The backends' `open_screen` gives the future.
     `fit`) with a box filter (`scale_down`: thin text fades rather than
     vanishing) and pushes them into the track's `VideoSlot`. The pump then
     treats it as any source: unchanged frames are skipped, a still screen is
-    re-sent every 500 ms.
+    re-sent every 500 ms. rinch-screen-capture caps the buffers at
+    `fps` (`pipewire_capture/throttle.rs`). A screencast sends a buffer
+    only when the picture changes, so one that comes too soon is held,
+    not dropped (it may be the last before the screen goes still), and
+    the capture loop's timer delivers it when its turn comes.
   - The source carries `ContentHint::Detail` (`LocalSource::set_hint`).
     The pump hands it to `native_codec::new_encoder`: openh264's
     `ScreenContentRealTime` usage, libvpx's `VP8E_SET_SCREEN_CONTENT_MODE`.
@@ -651,11 +655,13 @@ The backends' `open_screen` gives the future.
     (`Unconnected`, `Error`). Our own `stop` or a drop never fires it.
     `open_screen`'s `on_ended` posts `stop_local` and `local_ended` to the
     main thread, as an unplugged microphone does. A share ended before the
-    future finished (`ended_early`) comes back as an ended track holding no
-    capture.
+    future finished (`ended_early`, or the end already run) comes back as
+    an ended track, and its capture is dropped. `on_ended` does not fire
+    for an already-ended track, so the guide's recipe checks `ended()`.
 - **Web (`wasm_media/screen.rs`).** `getDisplayMedia` with
   `{ video: { width: {max}, height: {max}, frameRate: {max}, cursor }, audio:
-  false }`, through `request_with` (the same own-task request as
+  false }`, called synchronously in `open_screen` (inside the app's click
+  handler, where a browser allows it), awaited through `request_with` (the same own-task request as
   `getUserMedia`, so a dropped future leaves nothing on). The track gets
   `contentHint = "detail"` (by `Reflect`: web-sys lacks it) before
   `keep_local`, whose `onended` ends the local track when the person stops.
