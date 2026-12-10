@@ -324,7 +324,11 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     sound server's client where one runs, so every sink and source is
     listed and opened by its server name (`native/cpal_devices.rs` drops
     the `.monitor` sources). Through ALSA a PipeWire desktop listed only
-    the `pulse` PCM. Neither opens a real device in a test: both are
+    the `pulse` PCM. That host is a server connection whose reactor
+    thread never exits while the server is up, so rinch-av makes it once
+    per process (`native/cpal_host.rs`) and replaces it only when its
+    requests fail `StreamInvalidated` (the server went away): a host per
+    call leaked a thread and a descriptor on each of the watcher's lists. Neither opens a real device in a test: both are
     tested on fixtures. `common::init` installs an empty fake with one output for
     every test, so a test that plays remote audio without
     `capture_audio_output` still opens no speaker. `set_host` bumps a

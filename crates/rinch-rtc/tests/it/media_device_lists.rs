@@ -70,6 +70,12 @@ fn the_default_is_flagged_and_listed_first() {
         flags(&now(video_inputs())),
         [("cam-b", true), ("cam-a", false)]
     );
+    // Unplugging the default leaves one: the system picks another.
+    fake.remove("mic-c");
+    assert_eq!(
+        flags(&now(audio_inputs())),
+        [("mic-a", true), ("mic-b", false)]
+    );
 }
 
 #[test]

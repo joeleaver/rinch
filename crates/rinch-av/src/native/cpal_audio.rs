@@ -3,7 +3,7 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
-    BufferSize, Device, Host, SampleFormat, StreamConfig, SupportedStreamConfig,
+    BufferSize, Device, SampleFormat, StreamConfig, SupportedStreamConfig,
     SupportedStreamConfigRange,
 };
 
@@ -11,12 +11,8 @@ use super::cpal_devices::device_id;
 pub(crate) use super::cpal_devices::{
     enumerate_input_devices, enumerate_output_devices, get_input_device, get_output_device,
 };
+use super::cpal_host::with_host;
 use crate::error::AvError;
-
-/// Get the default cpal host (on Linux, PulseAudio where a server runs).
-pub(super) fn host() -> Host {
-    cpal::default_host()
-}
 
 /// Map a cpal error into an `AvError`.
 pub(super) fn map_err(e: cpal::Error) -> AvError {
@@ -325,34 +321,28 @@ pub(crate) fn open_input_stream<F: FnMut(&[f32]) + Send + 'static>(
 /// even though cpal returns it. We verify the device can provide a config
 /// before accepting it, and fall back to the "pulse" ALSA plugin otherwise.
 pub(crate) fn default_output_device() -> Result<Device, AvError> {
-    let host = host();
-
-    // Try the system default first, but verify it actually works
-    if let Some(device) = host.default_output_device()
-        && device.default_output_config().is_ok()
-    {
-        return Ok(device);
-    }
-
-    // Fallback: try "pulse" device (works on PipeWire systems via pipewire-alsa)
-    if let Ok(devices) = host.output_devices() {
-        for device in devices {
-            if device_id(&device) == "pulse" && device.default_output_config().is_ok() {
-                return Ok(device);
-            }
+    // Listing first: a dead sound-server connection fails here, where
+    // `with_host` replaces it, rather than reading as "no device".
+    let found = with_host(|host| {
+        let devices: Vec<Device> = host.output_devices()?.collect();
+        // Try the system default first, but verify it actually works
+        if let Some(device) = host.default_output_device()
+            && device.default_output_config().is_ok()
+        {
+            return Ok(Some(device));
         }
-    }
-
-    // Last resort: first available output device that can provide a config
-    if let Ok(devices) = host.output_devices() {
-        for device in devices {
-            if device.default_output_config().is_ok() {
-                return Ok(device);
-            }
-        }
-    }
-
-    Err(AvError::DeviceNotFound("no default output device".into()))
+        // Fallback: the "pulse" device (PipeWire through pipewire-alsa,
+        // under cpal's ALSA host), then the first that gives a config.
+        let works = |d: &&Device| d.default_output_config().is_ok();
+        Ok(devices
+            .iter()
+            .filter(works)
+            .find(|d| device_id(d) == "pulse")
+            .or_else(|| devices.iter().find(works))
+            .cloned())
+    })
+    .map_err(map_err)?;
+    found.ok_or_else(|| AvError::DeviceNotFound("no default output device".into()))
 }
 
 /// Get the default input device.
@@ -361,34 +351,28 @@ pub(crate) fn default_output_device() -> Result<Device, AvError> {
 /// even though cpal returns it. We verify the device can provide a config
 /// before accepting it, and fall back to the "pulse" ALSA plugin otherwise.
 pub(crate) fn default_input_device() -> Result<Device, AvError> {
-    let host = host();
-
-    // Try the system default first, but verify it actually works
-    if let Some(device) = host.default_input_device()
-        && device.default_input_config().is_ok()
-    {
-        return Ok(device);
-    }
-
-    // Fallback: try "pulse" device (works on PipeWire systems via pipewire-alsa)
-    if let Ok(devices) = host.input_devices() {
-        for device in devices {
-            if device_id(&device) == "pulse" && device.default_input_config().is_ok() {
-                return Ok(device);
-            }
+    // Listing first: a dead sound-server connection fails here, where
+    // `with_host` replaces it, rather than reading as "no device".
+    let found = with_host(|host| {
+        let devices: Vec<Device> = host.input_devices()?.collect();
+        // Try the system default first, but verify it actually works
+        if let Some(device) = host.default_input_device()
+            && device.default_input_config().is_ok()
+        {
+            return Ok(Some(device));
         }
-    }
-
-    // Last resort: first available input device that can provide a config
-    if let Ok(devices) = host.input_devices() {
-        for device in devices {
-            if device.default_input_config().is_ok() {
-                return Ok(device);
-            }
-        }
-    }
-
-    Err(AvError::DeviceNotFound("no default input device".into()))
+        // Fallback: the "pulse" device (PipeWire through pipewire-alsa,
+        // under cpal's ALSA host), then the first that gives a config.
+        let works = |d: &&Device| d.default_input_config().is_ok();
+        Ok(devices
+            .iter()
+            .filter(works)
+            .find(|d| device_id(d) == "pulse")
+            .or_else(|| devices.iter().find(works))
+            .cloned())
+    })
+    .map_err(map_err)?;
+    found.ok_or_else(|| AvError::DeviceNotFound("no default input device".into()))
 }
 
 #[cfg(test)]

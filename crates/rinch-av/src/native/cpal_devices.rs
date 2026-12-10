@@ -12,7 +12,8 @@
 use cpal::Device;
 use cpal::traits::{DeviceTrait, HostTrait};
 
-use super::cpal_audio::{host, map_err};
+use super::cpal_audio::map_err;
+use super::cpal_host::with_host;
 use crate::device::{DeviceId, DeviceInfo, DeviceKind};
 use crate::error::AvError;
 
@@ -196,21 +197,29 @@ fn raw_list(
 
 /// Enumerate output devices with friendly names.
 pub(crate) fn enumerate_output_devices() -> Result<Vec<DeviceInfo>, AvError> {
-    let host = host();
-    let devices = host.output_devices().map_err(map_err)?;
-    let raw = raw_list(
-        devices,
-        host.default_output_device(),
-        DeviceKind::AudioOutput,
-    );
+    let raw = with_host(|host| {
+        let devices = host.output_devices()?;
+        Ok(raw_list(
+            devices,
+            host.default_output_device(),
+            DeviceKind::AudioOutput,
+        ))
+    })
+    .map_err(map_err)?;
     Ok(listed(raw, DeviceKind::AudioOutput))
 }
 
 /// Enumerate input devices with friendly names (no sink monitors).
 pub(crate) fn enumerate_input_devices() -> Result<Vec<DeviceInfo>, AvError> {
-    let host = host();
-    let devices = host.input_devices().map_err(map_err)?;
-    let raw = raw_list(devices, host.default_input_device(), DeviceKind::AudioInput);
+    let raw = with_host(|host| {
+        let devices = host.input_devices()?;
+        Ok(raw_list(
+            devices,
+            host.default_input_device(),
+            DeviceKind::AudioInput,
+        ))
+    })
+    .map_err(map_err)?;
     Ok(listed(raw, DeviceKind::AudioInput))
 }
 
@@ -218,26 +227,24 @@ pub(crate) fn enumerate_input_devices() -> Result<Vec<DeviceInfo>, AvError> {
 
 /// Find a specific output device by ID.
 pub(crate) fn get_output_device(device_id: &DeviceId) -> Result<Device, AvError> {
-    let host = host();
-    let devices = host.output_devices().map_err(map_err)?;
-    for device in devices {
-        if self::device_id(&device) == device_id.0 {
-            return Ok(device);
-        }
-    }
-    Err(AvError::DeviceNotFound(device_id.0.clone()))
+    with_host(|host| {
+        Ok(host
+            .output_devices()?
+            .find(|d| self::device_id(d) == device_id.0))
+    })
+    .map_err(map_err)?
+    .ok_or_else(|| AvError::DeviceNotFound(device_id.0.clone()))
 }
 
 /// Find a specific input device by ID.
 pub(crate) fn get_input_device(device_id: &DeviceId) -> Result<Device, AvError> {
-    let host = host();
-    let devices = host.input_devices().map_err(map_err)?;
-    for device in devices {
-        if self::device_id(&device) == device_id.0 {
-            return Ok(device);
-        }
-    }
-    Err(AvError::DeviceNotFound(device_id.0.clone()))
+    with_host(|host| {
+        Ok(host
+            .input_devices()?
+            .find(|d| self::device_id(d) == device_id.0))
+    })
+    .map_err(map_err)?
+    .ok_or_else(|| AvError::DeviceNotFound(device_id.0.clone()))
 }
 
 #[cfg(test)]

@@ -115,11 +115,19 @@ impl FakeDevices {
 
     /// Unplug device `id`: it leaves the lists, and an output open on it
     /// reports its device lost (from this thread, as cpal does from its
-    /// own) and plays nothing more.
+    /// own) and plays nothing more. Unplugging a kind's default makes the
+    /// first one left of that kind the default, as a system does.
     pub fn remove(&self, id: &str) {
         let lost: Vec<Lost> = {
             let mut s = self.lock();
+            let gone = s.devices.iter().find(|(_, d)| d.id == id).cloned();
             s.devices.retain(|(_, d)| d.id != id);
+            if let Some((class, d)) = gone
+                && d.is_default
+                && let Some((_, next)) = s.devices.iter_mut().find(|(c, _)| *c == class)
+            {
+                next.is_default = true;
+            }
             let State {
                 open,
                 inputs,
