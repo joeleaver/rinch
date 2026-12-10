@@ -240,7 +240,7 @@ Two things grow:
   As the graphs fill, `segments_buf` goes 2 → 6 MiB, `lines_buf` 0.75 → 3,
   `seg_counts_buf` 0.75 → 2; wgpu reserves 32 → 48 MiB of blocks for 22 → 30
   MiB allocated. That is what the scene needs; Vello keeps the largest size it
-  has needed, which is right for a scene that stays as large. Superseded size
+  has needed (before #3300, which now learns and shrinks them), which is right for a scene that stays as large. Superseded size
   classes of the other buffers (4 `scene`, 5 `tagmonoid_buf`) hold under 1 MiB.
 - **RADV keeps a command stream for every Vulkan command buffer ever
   recorded.** Vello opened a compute pass per dispatch, wgpu-core records each
@@ -286,21 +286,54 @@ objects), the swap chain (13.7 MiB, 6 objects), RADV's first-submit buffers
   draws glyphs as alpha masks in it, so it is in use (63 KiB in this scene),
   and it grows by doubling within the resolve when a scene needs more. Alone it
   frees 4 MiB of allocation but no block; with 4 MiB blocks it frees both.
-- **Vello's working buffers** are sized by `BumpSizes::initial`'s rules, 3–14×
-  this scene's need (ptcl 8 MiB for 1 MiB used). Tighter rule constants took
-  the scene to 59.5–65.0 MiB with 0 overflows, and with the two fixes above to
-  55.7–55.9, but the calibration scenes need the current margins; learning
-  each renderer's need is #3300. Releasing pooled buffers idle for 64
-  recordings measured no change (the superseded classes are under 1 MiB), so
-  it was not kept.
+- **Vello's working buffers are learned per renderer** (#3300,
+  joeleaver/vello-fork#20). `BumpSizes::initial`'s rules were 3–14× this
+  scene's need (ptcl 8 MiB for 1 MiB used). Now each renderer keeps a
+  `BumpPolicy`:
+  - The rules are the first size, and the ceiling unless a frame needed more.
+  - After 120 fitted frames, a frame gets twice the high-water need per rule
+    unit (path tags, target tiles). That is never less than the most any
+    recorded calibration frame needed per unit, so a calm app that opens a
+    page of dense curves still fits its first frame. It is never more than
+    the rule, except where a frame itself needed more (see
+    `app-and-windows.md`, "Bump buffers", item 5).
+  - Every 120 frames, a size shrinks to the most that window asked for, where
+    that is under ¾ of it.
+  - An overflow goes back to the rules (or what the failed stage asked +25%),
+    and its redraw fits, as before.
+  - The engine's pool now frees a buffer's other sizes, so a shrink returns
+    memory.
+
+  Bump buffers, KiB, before → after:
+  - ptcl 8193 → 2049
+  - segments 6145 → 3073
+  - lines 3073 → 2049
+  - tiles 2049 → 1025
+  - seg_counts 2049 → 769
+
+  Tighter fixed rule constants, tried first, got the scene to 59.5–65.0 MiB alone and 55.7–55.9 MiB with the two pool fixes, lower than learned sizes settle, but with no margin for a denser scene than the calibration's.
+  But the calibration scenes need the rules' margins, which is why each
+  renderer learns its own. Releasing pooled buffers idle for 64 recordings
+  measured no change (the superseded classes are under 1 MiB), so it was not
+  kept.
 - **Render texture**: stays (above).
 
 | `monitor`, 3 runs each | VRAM at start | VRAM settled | wgpu allocated / reserved | paint p50 / p95 | present p50 / p95 |
 |---|---|---|---|---|---|
 | before (8 MiB blocks, 1024 atlas) | 57.8 MiB | 75.3–75.5 MiB | 31 / 48 MiB | 0.72 / 1.23 ms | 0.67 / 1.21 ms |
 | 4 MiB blocks + 256 atlas | 54.1–54.2 MiB | 69.6–69.9 MiB | 27 / 42 MiB | 0.63 / 0.99 ms | 0.57 / 0.92 ms |
+| + learned bump sizes (#3300), interleaved with the row above re-run | 54.1–55.4 MiB | 59.6–59.8 MiB | 14.7 / 32.4 MiB | 0.51–0.54 / 0.69–0.73 ms | 0.50–0.53 / 0.78–0.81 ms |
 
 Timing is `RINCH_PERF=1` over about 2650 frames per configuration.
+For #3300 the two builds were run in turn, three runs each, 903 frames a
+run. The 4 MiB-block build measured 54.1–55.4 / 69.6–69.8 MiB, paint
+0.59–0.65 / 0.82–1.03 ms and present 0.51–0.68 / 0.81–0.97 ms in the same
+sitting. Neither build overflowed. The learned build settled at 59.6 MiB in all three runs. Three later runs on the fork's head after review fixes settled at 59.6–59.8 MiB. Those review fixes change only scenes past their rules. The learned build's VRAM at start is
+unchanged by design: the first frames get the rules.
+`bump-calibration` loses no frame before or after. Its `--shared` run (one
+renderer per size: ui-zoo eight times, then curves, ui-zoo, curves, at 720p
+and 4K) also loses none. Before the "most recorded" floor, the first curves
+frame after the calm ui-zoo frames was lost at each size.
 The `zoo` scene draws far more glyphs (`atlas_kb` 2047 at the end), so its
 atlas grows from 256 in its first frames: its VRAM high-water mark from bo-trace was
 85.1–93.3 MiB before and 87.4–92.9 MiB after (3 runs each), and its first
