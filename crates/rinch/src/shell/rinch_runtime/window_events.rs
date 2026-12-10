@@ -386,6 +386,11 @@ impl RinchRuntime {
             // A pinch no surface takes is an `onwheel` with Ctrl held, as a
             // browser reports it.
             WindowEvent::PinchGesture { delta, .. } => {
+                // A held window takes no pinch, as it takes no wheel (#3146).
+                #[cfg(feature = "file-dialogs")]
+                if self.file_dialog_holds_presses(role) {
+                    return;
+                }
                 if delta.is_finite()
                     && !self.w(role).app.surface_pinch_gesture(delta as f32)
                     && self.w(role).app.pinch_as_wheel(delta as f32)

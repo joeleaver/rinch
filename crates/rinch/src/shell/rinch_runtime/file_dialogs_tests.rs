@@ -81,7 +81,7 @@ fn with_its_window_closed_a_dialog_holds_no_window() {
 /// window parented is open: the shell's press path hands the app its
 /// `MouseDown` itself, not through `dispatch_event`.
 #[test]
-fn a_winit_press_on_a_held_window_runs_no_handler() {
+fn a_winit_press_or_pinch_on_a_held_window_runs_no_handler() {
     use std::cell::Cell;
     use std::rc::Rc;
     use winit::event::{ButtonSource, ElementState, MouseButton as WinitButton};
@@ -90,6 +90,8 @@ fn a_winit_press_on_a_held_window_runs_no_handler() {
     let (_guard, tx) = fake();
     let clicks = Rc::new(Cell::new(0u32));
     let clicks_in = clicks.clone();
+    let wheels = Rc::new(Cell::new(0u32));
+    let wheels_in = wheels.clone();
     let mut runtime = RinchRuntime::new(
         "t",
         640,
@@ -99,6 +101,14 @@ fn a_winit_press_on_a_held_window_runs_no_handler() {
             button.set_attribute("style", "display: block; width: 200px; height: 100px");
             let rid = scope.register_handler(move || clicks_in.set(clicks_in.get() + 1));
             button.set_attribute("data-rid", &rid.0.to_string());
+            let wheel =
+                rinch_core::events::register_wheel_handler(rinch_core::events::WheelCallback::new(
+                    move |_w: &rinch_core::events::WheelEvent| {
+                        wheels_in.set(wheels_in.get() + 1);
+                        true
+                    },
+                ));
+            button.set_attribute("data-onwheel", &wheel.0.to_string());
             button
         },
         &[],
@@ -108,6 +118,18 @@ fn a_winit_press_on_a_held_window_runs_no_handler() {
     runtime.main.app.cursor_pos = Some((50.0, 50.0));
     let doc = runtime.main.app.doc_key();
     let event_loop = super::layer_drain_2829_tests::NoOsLoop;
+    // A trackpad pinch, which the shell offers the app as a Ctrl wheel.
+    let pinch = |runtime: &mut RinchRuntime| {
+        runtime.window_event_for(
+            WindowRole::Main,
+            &event_loop,
+            WindowEvent::PinchGesture {
+                device_id: None,
+                delta: 0.25,
+                phase: winit::event::TouchPhase::Moved,
+            },
+        );
+    };
     let click = |runtime: &mut RinchRuntime| {
         for state in [ElementState::Pressed, ElementState::Released] {
             runtime.window_event_for(
@@ -128,11 +150,15 @@ fn a_winit_press_on_a_held_window_runs_no_handler() {
     // Positive control: the press reaches the button.
     click(&mut runtime);
     assert_eq!(clicks.get(), 1, "an unheld window's press runs its handler");
+    pinch(&mut runtime);
+    assert_eq!(wheels.get(), 1, "and its pinch reaches onwheel");
 
     let (ticket, _pending) = Ticket::new(Request::new(FileDialogKind::PickFile));
     runtime.show_file_dialog(EventFor::Sender(Some(doc)), &ticket);
     click(&mut runtime);
     assert_eq!(clicks.get(), 1, "a held window's press runs nothing");
+    pinch(&mut runtime);
+    assert_eq!(wheels.get(), 1, "nor its pinch");
 
     tx.send(None).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -143,4 +169,6 @@ fn a_winit_press_on_a_held_window_runs_no_handler() {
     }
     click(&mut runtime);
     assert_eq!(clicks.get(), 2, "its input is back once the dialog answers");
+    pinch(&mut runtime);
+    assert_eq!(wheels.get(), 2);
 }
