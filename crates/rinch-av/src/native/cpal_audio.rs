@@ -336,8 +336,7 @@ pub(crate) fn default_output_device() -> Result<Device, AvError> {
         let works = |d: &&Device| d.default_output_config().is_ok();
         Ok(devices
             .iter()
-            .filter(works)
-            .find(|d| device_id(d) == "pulse")
+            .find(|d| device_id(d) == "pulse" && works(d))
             .or_else(|| devices.iter().find(works))
             .cloned())
     })
@@ -366,8 +365,7 @@ pub(crate) fn default_input_device() -> Result<Device, AvError> {
         let works = |d: &&Device| d.default_input_config().is_ok();
         Ok(devices
             .iter()
-            .filter(works)
-            .find(|d| device_id(d) == "pulse")
+            .find(|d| device_id(d) == "pulse" && works(d))
             .or_else(|| devices.iter().find(works))
             .cloned())
     })
