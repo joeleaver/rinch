@@ -2740,6 +2740,7 @@ version = "0.1.0"
 dependencies = [
  "rinch",
  "rinch-core",
+ "rinch-dylib",
 ]
 
 [[package]]
@@ -3506,6 +3507,7 @@ dependencies = [
  "rinch",
  "rinch-core",
  "rinch-dom",
+ "rinch-dylib",
  "ui-zoo",
 ]
 
@@ -5835,6 +5837,13 @@ dependencies = [
 [[package]]
 name = "rinch-dsp"
 version = "0.1.0"
+
+[[package]]
+name = "rinch-dylib"
+version = "0.1.0"
+dependencies = [
+ "rinch",
+]
 
 [[package]]
 name = "rinch-editable"

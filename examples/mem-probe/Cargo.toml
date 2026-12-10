@@ -21,8 +21,13 @@ libc = "0.2"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 dhat = { version = "0.3", optional = true }
+# The shared-library prototype (docs/design/shared-library.md).
+rinch-dylib = { path = "../../crates/rinch-dylib", optional = true }
 
 [features]
 # Heap attribution: dhat's allocator in place of the counting one; writes
 # dhat-heap.json (open with dh_view.html, or `examples/mem-probe/dhat-top.py`).
 dhat-heap = ["dep:dhat"]
+# Take rinch and its dependencies from the shared `librinch_dylib.so` instead
+# of linking them in (docs/design/shared-library.md).
+shared-rinch = ["dep:rinch-dylib"]

@@ -6,3 +6,10 @@ edition.workspace = true
 [dependencies]
 rinch = { workspace = true, features = ["desktop", "debug"] }
 rinch-core = { workspace = true }
+# The shared-library prototype (docs/design/shared-library.md).
+rinch-dylib = { path = "../../crates/rinch-dylib", optional = true }
+
+[features]
+# Take rinch and its dependencies from the shared `librinch_dylib.so` instead
+# of linking them in.
+shared-rinch = ["dep:rinch-dylib"]

@@ -36,6 +36,11 @@
 //! Linux only (`mallinfo2`, `/proc/self`, `clear_refs`); elsewhere it builds
 //! and says so.
 
+// Naming the shared library once makes rustc take `rinch` and everything
+// under it from `librinch_dylib.so` (docs/design/shared-library.md).
+#[cfg(feature = "shared-rinch")]
+use rinch_dylib as _;
+
 #[cfg(all(target_os = "linux", not(feature = "dhat-heap")))]
 mod alloc;
 #[cfg(target_os = "linux")]

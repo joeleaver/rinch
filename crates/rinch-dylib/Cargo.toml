@@ -1,0 +1,16 @@
+[package]
+name = "rinch-dylib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Prototype: rinch and its heavy dependencies as one Rust dylib, shared by every app of a suite built together (docs/design/shared-library.md)"
+
+[lib]
+# A Rust `dylib`, not a `cdylib`: it carries Rust metadata, so apps link to it
+# as to any crate, and every crate inside it (rinch, rinch-dom, stylo, parley,
+# taffy, wgpu, vello, ...) is linked from here, once, instead of into each app.
+crate-type = ["dylib"]
+
+[dependencies]
+rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme"] }

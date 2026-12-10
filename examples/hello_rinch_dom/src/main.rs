@@ -1,3 +1,8 @@
+// Naming the shared library once makes rustc take `rinch` and everything
+// under it from `librinch_dylib.so` (docs/design/shared-library.md).
+#[cfg(feature = "shared-rinch")]
+use rinch_dylib as _;
+
 use rinch::prelude::*;
 
 #[component]
