@@ -106,7 +106,85 @@ Against the software renderer, the GPU start adds about 86 MB of RSS:
 
 Rinch could avoid the arenas (#3289) and, at most, the two ICDs it does not use
 (about 4 MB of shared file pages, by filtering the loader's drivers, which
-would also hide adapters an app may want). LLVM comes with RADV.
+would also hide adapters an app may want). LLVM comes with RADV. What was done
+about the file pages, and what was written off, is the next section.
+
+### (a2) The start's pages, released (#3295, 2026-12-10)
+
+Measured on `mem-probe --scene monitor --period 20`, develop `18e05f623` plus
+#3295, one binary with `RINCH_RELEASE_STARTUP_PAGES=0` or on, three runs each,
+MB of RSS:
+
+| | GPU start | GPU after 300 steps | software start | software after 300 steps |
+|---|---|---|---|---|
+| kept (`=0`) | 136.7–137.1 | 140.7–145.7 | 49.0–49.1 | 57.4–57.8 |
+| released | 44.9–47.2 | 61.5–64.0 | 23.7–23.9 | 41.5–41.9 |
+| file-backed, kept → released | 111 → 20 | 111 → 34 | 39.5 → 14.2 | 39.5 → 23.1 |
+| file PSS, kept → released | 38.7 → 13.9 | 38.7 → 24.0 | 24.8 → 9.0 | 24.9 → 17.0 |
+
+**What it is.** Two seconds after the first presented frame (later if the
+font warm-up still runs), `crates/rinch/src/startup_pages.rs` walks every
+loaded object (`dl_iterate_phdr`) and runs `madvise(MADV_DONTNEED)` on each
+`PT_LOAD` segment without `PF_W`, less any range `/proc/self/smaps` shows
+with anonymous pages (text relocations, breakpoints). Under a tracer it does
+nothing. It advises 302 MB of address space on the GPU path and 93 MB on the
+software path, and takes 7.6–10.1 ms on the UI thread on GPU (4.3 ms on
+software), once. The pages stay in the page cache. What the app still runs
+comes back on a minor fault: the probe's binary re-faults 8.4 → 18 MB, RADV
+0.8 → 3.2 MB and LLVM nothing. That costs no measurable frame time (three
+runs each, `RINCH_PERF`, style + layout + paint + present): the first frame
+after the release took 0.2–4.5 ms released against 3.6–5.0 ms kept, and frames
+4–40 averaged 2.3–3.5 ms against 3.5–3.9 ms. It is on by default, and an app turns it off with
+`App::release_startup_pages(false)` or `RINCH_RELEASE_STARTUP_PAGES=0`.
+
+**Alternatives measured (a small Vulkan program building the same wgpu
+stack; RSS of the driver objects):**
+
+- `MADV_COLD`: no change. It only ages the pages in the LRU.
+- `MADV_PAGEOUT`: only the private dirty pages go, to swap (relro, 3.5 MB).
+  Shared file pages are skipped, since other processes map them.
+- `MADV_DONTNEED` on the never-written segments: 51.5 → 3.5 MB of driver
+  RSS, PSS 18.8 → 10.2 MB. A second renderer stack built afterwards takes
+  30–32 ms, against 30–37 ms with nothing advised, and faults back 9 MB.
+
+**The ICDs the loader probes (item 1, written off).** `vkCreateInstance`
+loads every ICD manifest on the system. Here that is nine, and lavapipe and
+asahi stay mapped. Selecting only the one in use (`VK_LOADER_DRIVERS_SELECT=
+'*radeon*'`, three runs) saved 4.9 MB of file pages, 1 MB of anonymous memory
+(the C heap) and 1.06 MB of private dirty pages, and cut instance plus
+adapter creation from 19–33 ms to 10–17 ms. With the pages released, the
+file pages' share is gone already (lavapipe and asahi are no longer
+resident), so what is left to gain is about 2 MB and 10 ms. Getting it means
+setting the loader's environment variable in the process, which glibc does
+not make safe against a concurrent `getenv`. That is sound only before the
+first thread starts (mem-probe has 1 thread at `try_run`, ui-zoo-desktop
+already 6). It also means guessing which ICD the adapter will come from
+(an NVIDIA hybrid laptop, an app's own adapter, `external_gpu`). The loader's
+`VK_LUNARG_direct_driver_loading` in exclusive mode is worse: every ICD the
+loader preloads for `vkEnumerateInstanceExtensionProperties` (all nine) stays
+mapped, 78 MB RSS against 70.7 MB. Not worth an API and an
+environment-variable race for 2 MB.
+
+**The binary's startup-only pages (item 2, written off).** Released with
+everything else above (the probe's binary 17–28 MB → 8.4 MB at start). What
+comes back is what the app runs: sampled in the steady state (`perf`), the
+functions it ran total 3.5 MB of code spread over 215 64 KB fault-around
+windows (13.4 MB), which matches the 14 MB the binary re-faults. Ordering hot
+code together (lld's `--symbol-ordering-file` from a profile) could save
+about 9 MB of that. It can only be done in each app's own link step, from
+that app's own profile, so it is left to an app that wants it.
+
+**The GPU path's heap (item 4).** The `[heap]` mapping is 8.8 MB on GPU and
+4.4 MB on software. dhat at the run's end found 6.2 MB of live Rust heap on
+GPU and 7.5 MB on software (the software one includes its pixmaps). Of the
+GPU side, naga holds 1.94 MB: wgpu-core keeps each shader module's naga IR
+for as long as a pipeline uses the module, and Vello keeps its pipelines
+(0.94 MB through `WgpuEngine::create_compute_pipeline`, 0.57 MB through
+`create_shader_module`). Vello's encoding holds 0.23 MB and wgpu-core/hal
+0.2 MB. The C side (`mallinfo2` used less Rust's live heap) is about 5.0 MB on
+GPU and 1.1 MB on software: the Vulkan loader and RADV. Selecting only RADV
+(above) takes 1 MB of that back. Dropping the naga IR once the pipelines are
+built is a change in wgpu-core, through a fork, not in rinch.
 
 ### (b) What VRAM is, and why it grows from 60 to 89 MB
 
@@ -168,8 +246,9 @@ reproduces the field's shape (38.7 MB at start, 21.7 MB at 10 minutes):
   pages that only starting up touched (initialization, font discovery) stay
   mapped until the kernel needs the memory. On this machine
   (15 GiB in swap) that happened between minutes 7 and 9; on an idle machine
-  it may not happen at all. Not memory rinch holds; a smaller binary or fewer
-  startup-only pages is the only lever.
+  it may not happen at all. Not memory rinch holds; since #3295 rinch unmaps
+  them itself two seconds after the first frame (see (a2)), so they no longer
+  wait for memory pressure.
 - **Anonymous memory falls 5 MB.** Startup's transient heap is freed (the
   `[heap]` mapping 4.4 → 3.6 MB) and cold anonymous pages go to swap (2.3 MB
   swapped by minute 5).
@@ -202,3 +281,4 @@ start's numbers stand.
 |---|---|---|
 | one compute pass for consecutive dispatches | 13–14 MiB VRAM settled, 294 buffer objects | joeleaver/vello-fork#18 |
 | shader compile threads' arenas | 9 MB RSS (1 thread), for 75 ms per renderer | #3289 |
+| release the pages only the start touched | GPU start 137 → 46 MB RSS, after 300 steps 144 → 63; software 49 → 24 / 58 → 42 | #3295 |

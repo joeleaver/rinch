@@ -159,6 +159,8 @@ pub mod shell;
 pub(crate) mod split_compositor;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub(crate) mod split_frame;
+#[cfg(feature = "windowing")]
+mod startup_pages;
 /// The system font watch behind [`font::watch_system_fonts`] (#2486, #2537).
 #[cfg(any(feature = "windowing", feature = "android", feature = "embed"))]
 mod system_font_watch;
@@ -300,6 +302,8 @@ pub mod worker;
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod memory {
     pub use crate::shell::memory_profile::*;
+    #[cfg(feature = "windowing")]
+    pub use crate::startup_pages::{DELAY_MS, ReleasedPages, release_startup_pages};
 }
 
 /// Fine-grained reactive rendering.

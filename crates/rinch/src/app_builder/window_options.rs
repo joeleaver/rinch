@@ -218,6 +218,8 @@ where
             #[cfg(feature = "windowing")]
             font_warmup: self.font_warmup,
             #[cfg(feature = "windowing")]
+            release_startup_pages: self.release_startup_pages,
+            #[cfg(feature = "windowing")]
             smooth_wheel_scroll: self.smooth_wheel_scroll,
             #[cfg(feature = "windowing")]
             devtools: self.devtools,
@@ -310,6 +312,25 @@ where
     #[cfg(feature = "windowing")]
     pub fn font_warmup(mut self, when: crate::font::FontWarmup) -> Self {
         self.font_warmup = when;
+        self
+    }
+
+    /// Whether the pages of code and read-only data that only starting up
+    /// touched are handed back once the app has started (issue #3295): on
+    /// by default, on Linux. Two seconds after the first frame, rinch drops
+    /// the process's mappings of every loaded library's and the program's
+    /// never-written pages, so the drivers', the loader's and start-up's own
+    /// code stop counting in the app's resident memory; what the app still
+    /// runs is mapped again from the page cache when it next runs (a minor
+    /// fault, no disk read). The `monitor` scene's GPU start measured 137 MB
+    /// resident before, 46 MB after (144 → 63 MB once it has run a while).
+    /// `false` keeps them mapped;
+    /// `RINCH_RELEASE_STARTUP_PAGES=0` or `1` overrides either way, and
+    /// [`rinch::memory::release_startup_pages`](crate::memory::release_startup_pages)
+    /// does it on demand.
+    #[cfg(feature = "windowing")]
+    pub fn release_startup_pages(mut self, enabled: bool) -> Self {
+        self.release_startup_pages = enabled;
         self
     }
 
