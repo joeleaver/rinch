@@ -454,7 +454,7 @@ fn a_child_moving_a_fill_box_group_damages_the_group() {
 /// its samples (#777, #787) and converted again: that style must keep its
 /// own `transform-box`. Before (#3323 review), it lost it for the length of
 /// the transition, and a bar turned about its own centre jumped to turn
-/// about the view box's: from x 18..22 to x 78..82 (y 30..70).
+/// about the view box's: from x 18..22, y -10..30 to x 88..92, y 0..40.
 #[cfg(feature = "software-renderer")]
 #[test]
 fn transform_box_holds_while_font_size_transitions() {
@@ -465,9 +465,11 @@ fn transform_box_holds_while_font_size_transitions() {
          #r.on { font-size: 20px }",
         r#"<rect id="r" x="0" y="8" width="40" height="4" fill="green"/>"#,
     );
-    let at_rest = [(20, 25, G), (20, 5, G), (35, 10, E), (80, 50, E)];
+    let at_rest = [(20, 25, G), (20, 5, G), (35, 10, E), (90, 20, E)];
     probes("before", &*tiny_skia(&mut d), &at_rest);
     let (_, t) = start(&mut d, "#r", "on", TransitionProperty::FontSize);
     rinch_dom::transition::tick_transitions(&mut d.tree, t + 100.0);
+    // Cascaded again with the half-way sample.
+    d.resolve_layout(100.0, 100.0);
     probes("half-way through font-size", &*tiny_skia(&mut d), &at_rest);
 }
