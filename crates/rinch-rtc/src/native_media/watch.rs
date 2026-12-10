@@ -1,6 +1,7 @@
 //! The device watcher (#3206): lists microphones, cameras and outputs
 //! every `POLL_MS` on its own thread while anything needs it, and tells the
-//! main thread when a list changed.
+//! main thread when a list changed: a device came or went, or the system's
+//! default moved (a browser fires `devicechange` for both).
 //!
 //! cpal and nokhwa have no hot-plug notification that covers every system
 //! (cpal reports only a stream's own device going away), so this polls.
@@ -19,26 +20,33 @@ static WANTED: AtomicBool = AtomicBool::new(false);
 /// The thread is running.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Every list, as ids (names may change with no device coming or going).
+/// Every list, as ids (names may change with no device coming or going),
+/// and each kind's default.
 #[derive(Clone, PartialEq, Eq, Default)]
 struct Snapshot {
     inputs: Vec<String>,
     video: Vec<String>,
     outputs: Vec<DeviceInfo>,
+    /// The default's id per kind (inputs, video, outputs).
+    defaults: [Option<String>; 3],
 }
 
 fn snapshot() -> Snapshot {
     let h = host();
-    let ids = |class| {
-        let mut v: Vec<String> = h.devices(class).into_iter().map(|d| d.id).collect();
+    let default = |list: &[DeviceInfo]| list.iter().find(|d| d.is_default).map(|d| d.id.clone());
+    let ids = |list: Vec<DeviceInfo>| {
+        let mut v: Vec<String> = list.into_iter().map(|d| d.id).collect();
         v.sort();
         v
     };
+    let inputs = h.devices(DeviceClass::AudioInput);
+    let video = h.devices(DeviceClass::Video);
     let mut outputs = h.devices(DeviceClass::AudioOutput);
     outputs.sort_by(|a, b| a.id.cmp(&b.id));
     Snapshot {
-        inputs: ids(DeviceClass::AudioInput),
-        video: ids(DeviceClass::Video),
+        defaults: [default(&inputs), default(&video), default(&outputs)],
+        inputs: ids(inputs),
+        video: ids(video),
         outputs,
     }
 }
@@ -47,6 +55,7 @@ impl Snapshot {
     fn same_devices(&self, other: &Snapshot) -> bool {
         self.inputs == other.inputs
             && self.video == other.video
+            && self.defaults == other.defaults
             && self
                 .outputs
                 .iter()

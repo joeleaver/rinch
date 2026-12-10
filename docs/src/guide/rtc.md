@@ -353,8 +353,20 @@ rinch-rtc = { workspace = true, features = ["media"] }
 ### Devices: pickers, the speaker and hot-plug
 
 `media::audio_inputs()`, `media::video_inputs()` and `media::audio_outputs()`
-list microphones, cameras and speakers for a picker (`DeviceInfo { id, name }`).
-Listing opens nothing.
+list microphones, cameras and speakers for a picker
+(`DeviceInfo { id, name, is_default }`). Each list is what a browser's
+`enumerateDevices` gives a page: every device the app can open, with the
+system's default first and flagged `is_default`, so a picker can preselect
+it. `device: None` opens that default. Listing starts no capture.
+
+On the Linux desktop that means every sink and source of PulseAudio or
+PipeWire (not the monitors of the sinks, which are not microphones),
+opened by name through the sound server; and every V4L2 node that
+captures video, named by its USB product (a UVC camera's second,
+metadata-only node is not a camera). Without a sound server, audio goes
+through ALSA: one entry per sound card. In the browser, the list is the
+browser's own, and its first entry of each kind (Chrome's `"default"`) is
+the flagged one.
 
 Remote audio plays on one output for the whole app. Choose it with
 `media::set_audio_output(Some(id))`, or go back to the system default with

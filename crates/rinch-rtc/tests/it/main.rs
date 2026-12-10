@@ -45,6 +45,8 @@ mod media_codecs;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_dc_latency;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_device_lists;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_drop_at_exit;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_frame_rate;
@@ -70,6 +72,8 @@ mod media_screen;
 mod media_sizes;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_unlabelled_codec;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_view;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_voice_processing;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
@@ -101,6 +105,6 @@ mod web_voice_processing;
 fn every_file_is_a_module() {
     support::program_modules::assert_every_file_is_a_module(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it"),
-        33,
+        35,
     );
 }

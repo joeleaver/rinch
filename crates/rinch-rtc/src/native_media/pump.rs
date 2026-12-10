@@ -107,7 +107,9 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
             }
             &black
         };
-        if fresh || !enabled {
+        // A view added since the last frame gets the current picture now:
+        // a still source pushes no new one.
+        if fresh || !enabled || src.views.waiting() {
             src.show(picture, w, h);
         }
         let codecs = src.wanted_codecs();

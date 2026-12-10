@@ -224,10 +224,8 @@ pub fn add_self_view(
     track: &crate::media::LocalTrack,
     sink: rinch_core::video_sink::VideoFrameSink,
 ) {
-    if let Some(s) = super::local_source(track.key())
-        && let Ok(mut v) = s.views.lock()
-    {
-        v.push(("testing".to_owned(), sink));
+    if let Some(s) = super::local_source(track.key()) {
+        s.views.add("testing".to_owned(), sink);
     }
 }
 

@@ -1,10 +1,11 @@
-//! The seam between the call's audio and the system's devices.
+//! The seam between the call's media and the system's devices.
 //!
-//! Playback, the microphone and the device watcher reach devices only
-//! through [`Host`]:
+//! Playback, the microphone, the camera and the device watcher reach
+//! devices only through [`Host`]:
 //! rinch-av (cpal, nokhwa) in an app, or a fake in rinch-rtc's tests
 //! ([`testing::FakeDevices`](super::testing::FakeDevices)), so a test can
-//! plug and unplug outputs without any real device being listed or opened.
+//! plug and unplug devices, and capture a synthetic camera, without any real
+//! device being listed or opened.
 
 use std::any::Any;
 use std::sync::{Arc, RwLock};
@@ -42,6 +43,8 @@ pub(crate) type Fill = Box<dyn FnMut(&mut [f32]) + Send>;
 pub(crate) type Data = Box<dyn FnMut(&[f32]) + Send>;
 /// Called once if the device goes away under the stream (any thread).
 pub(crate) type Lost = Box<dyn FnMut() + Send>;
+/// Takes each camera frame, decoded to RGBA (the capture's thread).
+pub(crate) type OnFrame = Box<dyn FnMut(rinch_av::camera::VideoFrame) + Send>;
 
 /// An open output or input: its real format, and what keeps it open
 /// (dropped to close; a cpal stream, which is `!Send`, so it lives on the
@@ -68,6 +71,14 @@ pub(crate) trait Host: Send + Sync {
     /// reports.
     fn open_input(&self, device: Option<&str>, data: Data, lost: Lost)
     -> Result<Opened, OpenError>;
+    /// Open camera `device` (`None`: the default) near `config`; frames go
+    /// to `on_frame` until the returned guard drops.
+    fn open_camera(
+        &self,
+        device: Option<&str>,
+        config: rinch_av::camera::CameraConfig,
+        on_frame: OnFrame,
+    ) -> Result<Box<dyn Any>, rinch_av::AvError>;
 }
 
 fn av_open_error(e: rinch_av::AvError) -> OpenError {
@@ -92,8 +103,23 @@ impl Host for RinchAv {
             .map(|d| DeviceInfo {
                 id: d.id.0,
                 name: d.name,
+                is_default: d.is_default,
             })
             .collect()
+    }
+
+    fn open_camera(
+        &self,
+        device: Option<&str>,
+        config: rinch_av::camera::CameraConfig,
+        on_frame: OnFrame,
+    ) -> Result<Box<dyn Any>, rinch_av::AvError> {
+        use rinch_av::camera::{open_camera, open_camera_on};
+        let capture = match device {
+            Some(d) => open_camera_on(&rinch_av::DeviceId(d.to_owned()), config, on_frame),
+            None => open_camera(config, on_frame),
+        }?;
+        Ok(Box::new(capture))
     }
 
     fn open_output(

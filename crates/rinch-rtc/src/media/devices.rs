@@ -8,22 +8,47 @@
 use super::*;
 
 /// Cameras, for a picker (`enumerateDevices` on the web; rinch-av on desktop).
+///
+/// Every list holds what a browser's `enumerateDevices` gives a page: each
+/// device an app can open, the system's default first with
+/// [`DeviceInfo::is_default`] set. On Linux that means every V4L2 node
+/// that captures video (a UVC camera's metadata node is left out) and,
+/// where PulseAudio or PipeWire runs, every sink and source of the sound
+/// server, without the monitors of the sinks.
 pub fn video_inputs() -> impl Future<Output = Vec<DeviceInfo>> {
-    backend::devices(MediaKind::Video)
+    let list = backend::devices(MediaKind::Video);
+    async move { default_first(list.await) }
 }
 
-/// Microphones, for a picker.
+/// Microphones, for a picker (see [`video_inputs`] for what is listed).
 pub fn audio_inputs() -> impl Future<Output = Vec<DeviceInfo>> {
-    backend::devices(MediaKind::Audio)
+    let list = backend::devices(MediaKind::Audio);
+    async move { default_first(list.await) }
 }
 
-/// Speakers and headphones, for a picker of where remote audio plays.
+/// Speakers and headphones, for a picker of where remote audio plays (see
+/// [`video_inputs`] for what is listed).
 ///
 /// On the web this is `enumerateDevices`' `audiooutput` entries; Firefox
 /// lists none until the page has had microphone permission (and some
 /// versions never list them).
 pub fn audio_outputs() -> impl Future<Output = Vec<DeviceInfo>> {
-    backend::audio_output_devices()
+    let list = backend::audio_output_devices();
+    async move { default_first(list.await) }
+}
+
+/// The default device first (the order a browser lists them in), the rest
+/// in the backend's order; only the first device flagged default stays
+/// flagged.
+pub(crate) fn default_first(mut list: Vec<DeviceInfo>) -> Vec<DeviceInfo> {
+    if let Some(i) = list.iter().position(|d| d.is_default) {
+        let d = list.remove(i);
+        list.insert(0, d);
+    }
+    for d in list.iter_mut().skip(1) {
+        d.is_default = false;
+    }
+    list
 }
 
 /// Play remote audio on `device` (an id from [`audio_outputs`]), or on the

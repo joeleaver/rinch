@@ -4,6 +4,8 @@
 mod capture;
 #[cfg(target_arch = "wasm32")]
 mod capture_wasm;
+#[cfg(target_os = "linux")]
+mod v4l_list;
 
 mod format;
 

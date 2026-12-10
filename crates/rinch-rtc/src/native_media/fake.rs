@@ -3,14 +3,15 @@
 //! device, and inputs that capture a test's signal and, optionally, the
 //! echo of an output (a speaker the microphone hears). Output choice,
 //! hot-plug and the microphone's voice processing are tested with no real
-//! device listed or opened.
+//! device listed or opened. Cameras capture a synthetic picture
+//! ([`FakeDevices::CAMERA_RGBA`]).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::host::{Data, DeviceClass, Fill, Host, Lost, OpenError, Opened, set_host};
+use super::host::{Data, DeviceClass, Fill, Host, Lost, OnFrame, OpenError, Opened, set_host};
 use crate::media::DeviceInfo;
 
 /// What a fake input captures each 10 ms (48 kHz mono): a test's signal,
@@ -36,10 +37,12 @@ struct OpenStream {
 
 #[derive(Default)]
 struct State {
-    /// Per class, in order; the first output is the default.
+    /// Per class, in order; the one flagged default (the first plugged in,
+    /// unless a test moved it) is what `None` opens.
     devices: Vec<(DeviceClass, DeviceInfo)>,
     open: Vec<OpenStream>,
     inputs: Vec<OpenStream>,
+    cameras: Vec<OpenStream>,
     /// Per input id: what it captures.
     feeds: HashMap<String, Arc<Mutex<Feed>>>,
     /// What each output device has played (48 kHz stereo), by id.
@@ -69,14 +72,32 @@ impl FakeDevices {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The RGBA every pixel of a fake camera's frames holds.
+    pub const CAMERA_RGBA: [u8; 4] = [200, 120, 40, 255];
+
     fn add(&self, class: DeviceClass, id: &str) {
-        self.lock().devices.push((
+        let mut s = self.lock();
+        let first = !s.devices.iter().any(|(c, _)| *c == class);
+        s.devices.push((
             class,
             DeviceInfo {
                 id: id.into(),
                 name: format!("Fake {id}"),
+                is_default: first,
             },
         ));
+    }
+
+    /// Make `id` its kind's default (as a person choosing it in the
+    /// system's settings does); the others of its kind stop being it.
+    pub fn set_default(&self, id: &str) {
+        let mut s = self.lock();
+        let Some(class) = s.devices.iter().find(|(_, d)| d.id == id).map(|(c, _)| *c) else {
+            return;
+        };
+        for (_, d) in s.devices.iter_mut().filter(|(c, _)| *c == class) {
+            d.is_default = d.id == id;
+        }
     }
 
     /// Plug in an output (the first one plugged in is the default).
@@ -99,9 +120,15 @@ impl FakeDevices {
         let lost: Vec<Lost> = {
             let mut s = self.lock();
             s.devices.retain(|(_, d)| d.id != id);
-            let State { open, inputs, .. } = &mut *s;
+            let State {
+                open,
+                inputs,
+                cameras,
+                ..
+            } = &mut *s;
             open.iter_mut()
                 .chain(inputs.iter_mut())
+                .chain(cameras.iter_mut())
                 .filter(|o| o.device == id && o.alive.load(Ordering::Acquire))
                 .filter_map(|o| {
                     o.alive.store(false, Ordering::Release);
@@ -158,6 +185,16 @@ impl FakeDevices {
         self.lock().opens.clone()
     }
 
+    /// The cameras open now, by id.
+    pub fn open_cameras(&self) -> Vec<String> {
+        self.lock()
+            .cameras
+            .iter()
+            .filter(|o| o.alive.load(Ordering::Acquire))
+            .map(|o| o.device.clone())
+            .collect()
+    }
+
     /// How many outputs are open now.
     pub fn open_outputs(&self) -> usize {
         self.lock()
@@ -175,6 +212,20 @@ impl Drop for Keep {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
     }
+}
+
+/// The id `device` names in `class` (`None`: the default), if listed.
+fn resolve(s: &State, class: DeviceClass, device: Option<&str>) -> Option<String> {
+    let mut list = s
+        .devices
+        .iter()
+        .filter(|(c, _)| *c == class)
+        .map(|(_, d)| d);
+    match device {
+        Some(id) => list.find(|d| d.id == id),
+        None => list.find(|d| d.is_default),
+    }
+    .map(|d| d.id.clone())
 }
 
 impl Host for FakeHost {
@@ -195,20 +246,8 @@ impl Host for FakeHost {
     ) -> Result<Opened, OpenError> {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         s.opens.push(device.unwrap_or("default").to_owned());
-        let outputs = s
-            .devices
-            .iter()
-            .filter(|(c, _)| *c == DeviceClass::AudioOutput);
-        let id = match device {
-            Some(d) => outputs
-                .map(|(_, x)| x.id.clone())
-                .find(|x| x == d)
-                .ok_or_else(|| OpenError::NotFound(d.to_owned()))?,
-            None => outputs
-                .map(|(_, x)| x.id.clone())
-                .next()
-                .ok_or_else(|| OpenError::NotFound("no default output".into()))?,
-        };
+        let id = resolve(&s, DeviceClass::AudioOutput, device)
+            .ok_or_else(|| OpenError::NotFound(device.unwrap_or("no default output").into()))?;
         let alive = Arc::new(AtomicBool::new(true));
         let played = s.played.entry(id.clone()).or_default().clone();
         s.open.push(OpenStream {
@@ -252,19 +291,8 @@ impl Host for FakeHost {
         lost: Lost,
     ) -> Result<Opened, OpenError> {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let mut inputs = s
-            .devices
-            .iter()
-            .filter(|(c, _)| *c == DeviceClass::AudioInput)
-            .map(|(_, x)| x.id.clone());
-        let id = match device {
-            Some(d) => inputs
-                .find(|x| x == d)
-                .ok_or_else(|| OpenError::NotFound(d.to_owned()))?,
-            None => inputs
-                .next()
-                .ok_or_else(|| OpenError::NotFound("no default input".into()))?,
-        };
+        let id = resolve(&s, DeviceClass::AudioInput, device)
+            .ok_or_else(|| OpenError::NotFound(device.unwrap_or("no default input").into()))?;
         let alive = Arc::new(AtomicBool::new(true));
         let feed = s.feeds.entry(id.clone()).or_default().clone();
         s.inputs.push(OpenStream {
@@ -339,5 +367,44 @@ impl Host for FakeHost {
             channels: 1,
             _keep: Box::new(Keep(alive)),
         })
+    }
+
+    fn open_camera(
+        &self,
+        device: Option<&str>,
+        config: rinch_av::camera::CameraConfig,
+        mut on_frame: OnFrame,
+    ) -> Result<Box<dyn std::any::Any>, rinch_av::AvError> {
+        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let id = resolve(&s, DeviceClass::Video, device).ok_or_else(|| {
+            rinch_av::AvError::DeviceNotFound(device.unwrap_or("no default camera").into())
+        })?;
+        let alive = Arc::new(AtomicBool::new(true));
+        s.cameras.push(OpenStream {
+            device: id,
+            alive: alive.clone(),
+            lost: None,
+        });
+        let a = alive.clone();
+        let (w, h) = (config.width.max(1), config.height.max(1));
+        let period = Duration::from_secs_f64(1.0 / f64::from(config.fps.clamp(1, 60)));
+        std::thread::spawn(move || {
+            let data: Vec<u8> = FakeDevices::CAMERA_RGBA.repeat((w * h) as usize);
+            let start = Instant::now();
+            let mut k = 0u32;
+            while a.load(Ordering::Acquire) {
+                on_frame(rinch_av::camera::VideoFrame {
+                    data: data.clone(),
+                    width: w,
+                    height: h,
+                    timestamp_us: start.elapsed().as_micros() as u64,
+                });
+                k += 1;
+                if let Some(d) = (start + period * k).checked_duration_since(Instant::now()) {
+                    std::thread::sleep(d);
+                }
+            }
+        });
+        Ok(Box::new(Keep(alive)))
     }
 }
