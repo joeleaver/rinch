@@ -1,6 +1,7 @@
 name: Release checks
 
-# The release tier (docs/internals/ci.md): the GPU pixel tests on lavapipe.
+# The release tier (docs/internals/ci.md): the GPU pixel tests on lavapipe,
+# and rinch-rtc's VP8 bindings under the newest libclang (`vp8-bindings`).
 # They take about 12 minutes and fail rarely, so they run AFTER promotion
 # rather than gate it: on every push to `main` (a promotion), nightly, by
 # hand, and on a pull request into `main` (the urgent-fix path). A release is
@@ -328,7 +329,7 @@ jobs:
       - name: Pin the newest libclang
         run: |
           set -euo pipefail
-          lib=$(ls /usr/lib/llvm-*/lib/libclang.so.1 /usr/lib/llvm-*/lib/libclang-*.so* 2>/dev/null \
+          lib=$(ls /usr/lib/llvm-*/lib/libclang.so.1 /usr/lib/llvm-*/lib/libclang-[0-9]*.so* 2>/dev/null \
                 | sort -V | tail -n 1 || true)
           [ -n "$lib" ] || { echo "::error::no libclang under /usr/lib/llvm-*"; exit 1; }
           major=$(echo "$lib" | sed -nE 's|^/usr/lib/llvm-([0-9]+)/.*|\1|p')
