@@ -23,7 +23,8 @@ highest of its per-period marks.
 mem-probe goes on after its last `series` line (its own `end` detail, then
 `malloc_trim`), so measure.py's stop races with the trim. The table warns
 for each run whose end sample is nearer the probe's `trimmed` RssAnon than
-its `end` one: that run's end was read after the trim.
+its `end` one, where the trim freed more than 256 kB: that run's end was
+read after the trim.
 
 --files N adds the N biggest mappings (Pss + Swap) of each configuration
 at the end point of its first run.
@@ -135,7 +136,10 @@ def main():
             pe = r["probe_end"]
             if pe and "end" in r:
                 ours = r["end"]["status"].get("RssAnon", 0)
-                if abs(ours - pe["trimmed"]) < abs(ours - pe["end"]):
+                freed = pe["end"] - pe["trimmed"]
+                # RssAnon moves by a few pages between reads: only a trim
+                # that freed more than that can be told apart.
+                if freed > 256 and abs(ours - pe["trimmed"]) < abs(ours - pe["end"]):
                     print(f"\nWARNING: {name} run {run}: end read after malloc_trim "
                           f"(RssAnon {ours} kB; probe end {pe['end']}, trimmed {pe['trimmed']})")
     print("\n#### Lifetime peak RSS (MiB) and threads (median of the runs, range in brackets)\n")

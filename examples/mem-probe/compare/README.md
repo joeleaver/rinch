@@ -79,7 +79,8 @@ Two things the probe does differently, which `summary.py` handles:
 - After its last `series` line it writes its `end` detail, then calls
   `malloc_trim` and exits, so the stop at 900 races with the trim.
   `summary.py` warns for any run whose end sample is nearer the probe's
-  `trimmed` RssAnon than its `end` one.
+  `trimmed` RssAnon than its `end` one, where the trim freed more than
+  256 kB (in these runs it freed under 100 kB, so the race moves nothing).
 
 ## Reading the numbers
 
