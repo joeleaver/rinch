@@ -280,6 +280,7 @@ impl Component for Spy {
 #[test]
 fn a_list_stays_one_child_of_a_component() {
     let saw = |build: fn(&mut RenderScope) -> NodeHandle| {
+        SEEN.with(|s| s.borrow_mut().clear());
         let _ = mount(build);
         SEEN.with(|s| s.borrow().clone())
     };
