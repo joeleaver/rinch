@@ -165,17 +165,20 @@ fn a_percentage_translate_is_of_the_reference_box() {
     );
 }
 
-/// A group's fill box is its children's: a green bar at x 10..20 and a
-/// blue one at 30..40, turned 180deg about the group's centre (25, 50),
-/// swap places. About the view box's centre the green one would be at
-/// 80..90.
+/// A group's fill box is its children's, each under its own transform: a
+/// green bar at x 10..20 and a blue one drawn at 10 but translated to
+/// 30..40, turned 180deg about the group's centre (25, 50), swap places.
+/// About the view box's centre the green one would be at 80..90; with the
+/// blue bar's own transform left out of the box (centre (15, 50)) the green
+/// one would stay at 10..20 under the blue.
 #[cfg(feature = "software-renderer")]
 #[test]
 fn a_groups_fill_box_is_its_contents() {
     let mut d = doc(
         "g { transform-box: fill-box; transform-origin: center; transform: rotate(180deg) }",
         r#"<g><rect x="10" y="40" width="10" height="20" fill="green"/>
-              <rect x="30" y="40" width="10" height="20" fill="blue"/></g>"#,
+              <rect x="10" y="40" width="10" height="20" transform="translate(20 0)"
+                    fill="blue"/></g>"#,
     );
     probes(
         "turned about its contents' centre",

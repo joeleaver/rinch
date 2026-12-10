@@ -11,17 +11,11 @@ use super::transform::depends_on_content;
 use super::{DrawnShape, Inherited, Resolver, SvgViewport, renders};
 use crate::node::{Node, NodeKind, NodeTree, RawNodeId};
 
-/// `node`'s `<svg>`, the element whose ink a change of `node` names (its
-/// *subject*), and the ink of what the subject draws, in the `<svg>`'s
-/// border-box space in CSS px (before the `<svg>`'s own CSS transform):
-/// `Some((svg, subject, None))` when it draws nothing. `None` when `node` is
-/// not SVG content (the `<svg>` itself included), or has no `<svg>` above it.
-///
-/// The subject is `node` itself, unless a group above it resolves its
-/// `transform` against its content (`transform-box: fill-box` or
-/// `stroke-box`, #3308 part 3): a change of `node` moves that group's
-/// origin, and with it every other child, so the outermost such group is
-/// the subject.
+/// `node`'s `<svg>` and the ink of what `node`'s *subject* draws (below), in
+/// the `<svg>`'s border-box space in CSS px (before the `<svg>`'s own CSS
+/// transform): `Some((svg, None))` when it draws nothing. `None` when `node`
+/// is not SVG content (the `<svg>` itself included), or has no `<svg>` above
+/// it.
 ///
 /// The ink is what the painter draws, measured by the painter's own
 /// [`DrawnShape`]: geometry, transforms, stroke reach, dashes or not (a dash
@@ -30,28 +24,12 @@ use crate::node::{Node, NodeKind, NodeTree, RawNodeId};
 pub(crate) fn content_ink<'a>(
     get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
     node: &'a Node,
-) -> Option<(RawNodeId, RawNodeId, Option<Rect>)> {
-    let tag = node.tag()?;
-    if !rinch_core::dom::is_svg_content_tag(tag) {
-        return None;
-    }
-    // The chain from `node`'s parent up to its `<svg>`, nearest first.
-    let mut chain = Vec::new();
-    let mut cur = node.parent;
-    let svg_id = loop {
-        let id = cur?;
-        let el = get(id)?;
-        match el.tag()? {
-            "svg" => break id,
-            t if rinch_core::dom::is_svg_content_tag(t) => chain.push(el),
-            _ => return None,
-        }
-        cur = el.parent;
-    };
-    let (subject, chain) = match chain.iter().rposition(|el| depends_on_content(el)) {
-        Some(i) => (chain[i], &chain[i + 1..]),
-        None => (node, &chain[..]),
-    };
+) -> Option<(RawNodeId, Option<Rect>)> {
+    let Subject {
+        svg_id,
+        subject,
+        chain,
+    } = subject(get, node)?;
     let svg = get(svg_id)?;
     let drawn = (|| {
         let viewport = SvgViewport::new(
@@ -76,7 +54,52 @@ pub(crate) fn content_ink<'a>(
         );
         drawn_ink(subject, inherited, r)
     })();
-    Some((svg_id, subject.id, drawn))
+    Some((svg_id, drawn))
+}
+
+/// The element whose ink a change of `node` names, with its `<svg>` and the
+/// SVG content between them.
+struct Subject<'a> {
+    svg_id: RawNodeId,
+    /// `node` itself, unless a group above it resolves its `transform`
+    /// against its content (`transform-box: fill-box` or `stroke-box`,
+    /// #3308 part 3): a change of `node` moves that group's origin, and with
+    /// it every other child, so the outermost such group is the subject.
+    subject: &'a Node,
+    /// The subject's ancestors below the `<svg>`, nearest first.
+    chain: Vec<&'a Node>,
+}
+
+/// [`Subject`] of `node`; `None` when `node` is not SVG content under an
+/// `<svg>`.
+fn subject<'a>(get: &dyn Fn(RawNodeId) -> Option<&'a Node>, node: &'a Node) -> Option<Subject<'a>> {
+    if !rinch_core::dom::is_svg_content_tag(node.tag()?) {
+        return None;
+    }
+    let mut chain = Vec::new();
+    let mut cur = node.parent;
+    let svg_id = loop {
+        let id = cur?;
+        let el = get(id)?;
+        match el.tag()? {
+            "svg" => break id,
+            t if rinch_core::dom::is_svg_content_tag(t) => chain.push(el),
+            _ => return None,
+        }
+        cur = el.parent;
+    };
+    Some(match chain.iter().rposition(|el| depends_on_content(el)) {
+        Some(i) => Subject {
+            svg_id,
+            subject: chain[i],
+            chain: chain.split_off(i + 1),
+        },
+        None => Subject {
+            svg_id,
+            subject: node,
+            chain,
+        },
+    })
 }
 
 /// What `el` draws under `inherited`: a shape's ink, or the union of a
@@ -200,11 +223,10 @@ fn record<'a>(
     ink
 }
 
-/// `compute_damage_impl` for SVG content (#3308): what `node` (the subject
-/// [`content_ink`] named) draws now (`now`, from [`content_ink`]) where its
-/// `<svg>` is, and what it drew where its `<svg>` was painted. `add(rect,
-/// painted)` answers whether the
-/// frame went full. A node with no SVG ink recorded (never painted as SVG
+/// `compute_damage_impl` for SVG content (#3308): what `node`'s subject
+/// ([`Subject`]) draws now (`now`, from [`content_ink`]) where its `<svg>`
+/// is, and what it drew where its `<svg>` was painted. `add(rect, painted)`
+/// answers whether the frame went full. A node with no SVG ink recorded (never painted as SVG
 /// content) damages its `<svg>`'s painted box instead.
 pub(in crate::paint) fn content_damage(
     tree: &NodeTree,
@@ -233,6 +255,7 @@ pub(in crate::paint) fn content_damage(
     {
         return true;
     }
+    let node = subject(&|id| tree.get_live(id), node).map_or(node, |s| s.subject);
     let recorded = node
         .painted
         .as_ref()

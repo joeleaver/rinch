@@ -313,16 +313,13 @@ fn compute_damage_impl(
         // SVG content (#3308): a shape or a group has no box, and its
         // `<svg>` paints it. Its ink now and as it was painted, where its
         // `<svg>` is and was, under the `<svg>`'s clip; the `<svg>` places it.
-        // A group whose transform resolves against its content stands for
-        // the change (`content_ink`'s subject).
-        if let Some((svg_id, subject, now)) = svg::content_ink(&|id| tree.get_live(id), node) {
+        if let Some((svg_id, now)) = svg::content_ink(&|id| tree.get_live(id), node) {
             located.set(Some(svg_id));
             let clips = (
                 clip_chain_bounds(tree, svg_id, scale, false),
                 clip_chain_bounds(tree, svg_id, scale, true),
             );
-            let subject = tree.get_live(subject).unwrap_or(node);
-            let full = svg::content_damage(tree, subject, svg_id, now, scale, &mut |r, painted| {
+            let full = svg::content_damage(tree, node, svg_id, now, scale, &mut |r, painted| {
                 add(r, if painted { clips.1 } else { clips.0 })
             });
             if full {
