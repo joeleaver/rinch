@@ -22,14 +22,20 @@
 //! What it does not do: free memory. The pages are the page cache's, as
 //! they were; the kernel reclaims unmapped cache first, and without
 //! scanning the process, which is what makes the resident set smaller in
-//! fact and not only in the count. It never touches a written page: a
-//! segment the object may write (its data, its relocated `RELRO`) is not
-//! advised, and neither is any page of a read-only segment that holds
-//! anonymous memory (text relocations, a debugger's breakpoint); under a
-//! tracer nothing is advised at all. Each object is held open
-//! (`dlopen(RTLD_NOLOAD)`) while its segments are advised, so another
-//! thread's `dlclose` cannot unmap it and leave its addresses to something
-//! else in between.
+//! fact and not only in the count. It never advises a page the process has
+//! written: a segment the object may write (its data, its relocated
+//! `RELRO`) is not advised, and neither is any mapping of a read-only
+//! segment that holds a private copy of a page, resident or swapped out
+//! (text relocations, a debugger's breakpoint, an `mprotect`ed patch), as
+//! `/proc/self/smaps` shows it when the release runs. Under a tracer, or
+//! without `/proc`, nothing is advised at all. A page written after that
+//! read (a debugger attaching in the same few milliseconds) is not seen;
+//! an app that patches its own code at run time turns the release off.
+//! Every object is held open (`dlopen(RTLD_NOLOAD)`) before smaps is read
+//! and until its segments are advised, and checked to be still loaded at
+//! the address listed (`dlinfo(RTLD_DI_LINKMAP)`), so another thread's
+//! `dlclose`, or a library unloaded and loaded again elsewhere, cannot leave
+//! the advice on addresses something else now uses.
 //!
 //! When: once per process, [`DELAY_MS`] after the first presented frame, and
 //! after the font warm-up (#2552) if it is still running then. An app turns
@@ -127,14 +133,15 @@ fn fire(waits: u8) {
 /// Drop this process's mappings of every loaded object's never-written
 /// pages (its code and read-only data): see the module docs. Safe to call
 /// at any time and from any thread; a page the process uses again is mapped
-/// again from the page cache on its next use. Linux only; elsewhere it does
-/// nothing.
+/// again from the page cache on its next use. Linux with glibc only;
+/// elsewhere it does nothing.
 pub fn release_startup_pages() -> ReleasedPages {
     imp::release()
 }
 
 /// `segments` less every range in `written`, each piece shrunk to whole
 /// pages: what may be advised. Both lists hold `[start, end)` byte ranges.
+#[cfg(any(all(target_os = "linux", target_env = "gnu"), test))]
 fn releasable(
     segments: &[(usize, usize)],
     written: &[(usize, usize)],
@@ -169,11 +176,12 @@ fn releasable(
     out
 }
 
-#[cfg(target_os = "linux")]
+// glibc only: `dlinfo(RTLD_DI_LINKMAP)` checks a held object's address.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[path = "startup_pages/linux.rs"]
 mod imp;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 mod imp {
     pub(super) fn release() -> super::ReleasedPages {
         super::ReleasedPages::default()

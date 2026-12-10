@@ -317,7 +317,7 @@ where
 
     /// Whether the pages of code and read-only data that only starting up
     /// touched are handed back once the app has started (issue #3295): on
-    /// by default, on Linux. Two seconds after the first frame, rinch drops
+    /// by default, on Linux (glibc). Two seconds after the first frame, rinch drops
     /// the process's mappings of every loaded library's and the program's
     /// never-written pages, so the drivers', the loader's and start-up's own
     /// code stop counting in the app's resident memory; what the app still

@@ -232,8 +232,11 @@ measurable frame time. Under `RINCH_PERF` it says what it did:
 - `rinch::memory::release_startup_pages()` does it on demand: after an app's
   own lazy start-up work, for instance. It returns what it advised and the
   file-backed resident memory before and after.
-- It never touches a page the process wrote. Under a debugger or other
-  tracer it does nothing. Elsewhere than Linux it does nothing.
+- It skips every page the process has written, resident or swapped out,
+  as `/proc/self/smaps` shows it when the release runs. Under a debugger or
+  other tracer, or without `/proc`, it does nothing. An app that patches its
+  own code at run time should turn it off. It runs on the UI thread.
+- It runs on Linux with glibc. Elsewhere it does nothing.
 
 The detail and the alternatives measured are in
 `docs/internals/memory-gpu.md`, "(a2)".

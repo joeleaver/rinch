@@ -45,10 +45,11 @@ fn the_environment_wins_over_the_apps_choice() {
     assert!(!resolve(Some("maybe"), false));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod linux {
     use super::super::imp::parse_written;
     use super::*;
+    use std::ffi::c_void;
 
     #[test]
     fn smaps_ranges_with_anonymous_pages_are_written() {
@@ -60,8 +61,76 @@ Anonymous:             0 kB
 Anonymous:             4 kB
 9000-a000 rw-p 00005000 08:01 12 /usr/lib/libfoo.so
 Anonymous:             0 kB
+a000-b000 r--p 00006000 08:01 12 /usr/lib/libfoo.so
+Anonymous:             0 kB
+Swap:                  4 kB
+SwapPss:               4 kB
+b000-c000 r--p 00007000 08:01 12 /usr/lib/libfoo.so
+Anonymous:             4 kB
+Swap:                  4 kB
+c000-d000 r--p 00008000 08:01 12 /usr/lib/libfoo.so
+Anonymous:             0 kB
+Swap:                  0 kB
 ";
-        assert_eq!(parse_written(smaps), vec![(0x8000, 0x9000)]);
+        // A private copy counts resident or swapped out, and a mapping
+        // with both is listed once.
+        assert_eq!(
+            parse_written(smaps),
+            vec![(0x8000, 0x9000), (0xa000, 0xb000), (0xb000, 0xc000)]
+        );
+    }
+
+    /// A page of the program's read-only data that the process wrote (made
+    /// writable with `mprotect`, written, made read-only again: what a text
+    /// relocation or a breakpoint does to code) keeps what was written,
+    /// while the untouched page beside it is released and reads the file's
+    /// bytes again.
+    #[test]
+    fn a_written_page_of_a_read_only_segment_keeps_its_bytes() {
+        use std::hint::black_box;
+        use std::ptr::{read_volatile, write_volatile};
+        const SPAN: usize = 3 * 16384;
+        // Immutable and not zero, so it is in the program's read-only data.
+        static PAGES: [u8; SPAN] = [0xa5; SPAN];
+        if super::super::imp::traced() != Some(false) {
+            return;
+        }
+        // SAFETY: sysconf has no preconditions.
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+        if page > SPAN / 3 {
+            return;
+        }
+        let base = black_box(PAGES.as_ptr()) as usize;
+        let target = base.div_ceil(page) * page;
+        assert!(target + 2 * page <= base + SPAN);
+        let program = &super::super::imp::loaded_objects()[0];
+        assert!(
+            program
+                .segments
+                .iter()
+                .any(|&(s, e)| s <= target && target + 2 * page <= e),
+            "the static is not in a never-written segment of the program"
+        );
+        // SAFETY: `target` is a whole page inside `PAGES`; it is made
+        // writable, written through a volatile pointer the compiler cannot
+        // see through, and made read-only again. Every read below is
+        // volatile too, so nothing assumes the static's bytes.
+        unsafe {
+            let p = target as *mut c_void;
+            assert_eq!(
+                libc::mprotect(p, page, libc::PROT_READ | libc::PROT_WRITE),
+                0
+            );
+            write_volatile(target as *mut u8, 0x5a);
+            assert_eq!(libc::mprotect(p, page, libc::PROT_READ), 0);
+        }
+        let released = release_startup_pages();
+        assert!(released.advised > 0, "{released:?}");
+        // SAFETY: both pages are inside `PAGES`, mapped and readable.
+        unsafe {
+            assert_eq!(read_volatile(target as *const u8), 0x5a);
+            assert_eq!(read_volatile((target + page) as *const u8), 0xa5);
+        }
     }
 
     /// The test program's own code: resident before, its pages fewer after,
@@ -75,7 +144,7 @@ Anonymous:             0 kB
         for (i, v) in table.iter_mut().enumerate() {
             *v = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         }
-        if super::super::imp::traced() {
+        if super::super::imp::traced() != Some(false) {
             // Under a debugger nothing is released, by design.
             return;
         }

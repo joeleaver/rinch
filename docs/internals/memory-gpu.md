@@ -157,9 +157,10 @@ MB of RSS:
 **What it is.** Two seconds after the first presented frame (later if the
 font warm-up still runs), `crates/rinch/src/startup_pages.rs` walks every
 loaded object (`dl_iterate_phdr`) and runs `madvise(MADV_DONTNEED)` on each
-`PT_LOAD` segment without `PF_W`, less any range `/proc/self/smaps` shows
-with anonymous pages (text relocations, breakpoints). Under a tracer it does
-nothing. It advises 302 MB of address space on the GPU path and 93 MB on the
+`PT_LOAD` segment without `PF_W`, less any mapping `/proc/self/smaps` shows
+with a private copy of a page, resident or swapped out (text relocations,
+breakpoints). It holds each object and checks its load address first. Under a
+tracer or without `/proc` it does nothing, and it runs on glibc only. It advises 302 MB of address space on the GPU path and 93 MB on the
 software path, and takes 7.6–10.1 ms on the UI thread on GPU (4.3 ms on
 software), once. The pages stay in the page cache. What the app still runs
 comes back on a minor fault: the probe's binary re-faults 8.4 → 18 MB, RADV

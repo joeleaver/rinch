@@ -6,10 +6,32 @@ use super::{ReleasedPages, releasable};
 use std::ffi::{CStr, CString, c_int, c_void};
 
 /// A loaded object: its name as the dynamic linker knows it (empty for the
-/// program) and its never-written `PT_LOAD` segments' address ranges.
-struct Object {
+/// program), its load address (`dlpi_addr`) and its never-written `PT_LOAD`
+/// segments' address ranges.
+pub(super) struct Object {
     name: CString,
+    base: usize,
+    pub(super) segments: Vec<(usize, usize)>,
+}
+
+/// The head of glibc's `struct link_map`, whose first field is the object's
+/// load address; `dlinfo(RTLD_DI_LINKMAP)` gives a pointer to it.
+#[repr(C)]
+struct LinkMapHead {
+    l_addr: usize,
+}
+
+/// A loaded object held open, so no other thread's `dlclose` can unmap it.
+struct Held {
+    handle: *mut c_void,
     segments: Vec<(usize, usize)>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: `handle` came from a successful dlopen in `hold`.
+        unsafe { libc::dlclose(self.handle) };
+    }
 }
 
 pub(super) fn release() -> ReleasedPages {
@@ -19,53 +41,87 @@ pub(super) fn release() -> ReleasedPages {
         file_resident_after: before,
         ..ReleasedPages::default()
     };
-    // A debugger writes its breakpoints into code pages as private copies;
-    // one set between reading smaps and the advice would be dropped.
-    if traced() {
-        tracing::debug!("rinch: traced, startup pages not released");
+    // A debugger writes its breakpoints into code pages as private copies.
+    // Without `/proc` there is no telling, so nothing is released then.
+    if traced() != Some(false) {
+        tracing::debug!("rinch: traced, or no /proc: startup pages not released");
         return released;
     }
     // SAFETY: sysconf has no preconditions.
     let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096);
-    let written = written_ranges();
-    for (i, object) in loaded_objects().iter().enumerate() {
-        // Hold the object while its segments are advised: no other thread's
-        // dlclose can unmap it, and its addresses be reused, meanwhile. The
-        // program (the first object) is never unloaded. The vDSO, which no
-        // file backs, is not dlopen-able and is skipped here.
-        // SAFETY: `name` is a NUL-terminated string; RTLD_NOLOAD loads
-        // nothing and runs no initializer, it only takes a reference.
-        let handle = unsafe {
-            if i == 0 {
-                libc::dlopen(std::ptr::null(), libc::RTLD_LAZY)
-            } else {
-                libc::dlopen(object.name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_NOLOAD)
-            }
-        };
-        if handle.is_null() {
-            continue;
-        }
+    // Hold every object first, and only then read which pages are written:
+    // an object loaded (and relocated) meanwhile is either not in the list,
+    // or held and its private copies already in smaps.
+    let held: Vec<Held> = loaded_objects()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, object)| hold(i, object))
+        .collect();
+    let Some(written) = written_ranges() else {
+        tracing::debug!("rinch: no /proc/self/smaps: startup pages not released");
+        return released;
+    };
+    for object in &held {
         for (start, end) in releasable(&object.segments, &written, page) {
-            // SAFETY: the range is inside a segment the object never writes
-            // and that holds no anonymous page, of an object held open, so
-            // it is mapped from the object's file and every page in it is
-            // that file's content: dropping the mapping loses nothing, and
-            // the next access maps the same bytes again. An error (a locked
-            // mapping) leaves it as it was.
+            // SAFETY: the range is inside a segment of a held object, at
+            // the address the object is loaded at, that the object never
+            // writes and in whose mappings smaps showed no anonymous or
+            // swapped page: every page in it is the file's content, so
+            // dropping the mapping loses nothing, and the next access maps
+            // the same bytes again. An error (a locked mapping) leaves it as
+            // it was.
             if unsafe { libc::madvise(start as *mut c_void, end - start, libc::MADV_DONTNEED) } == 0
             {
                 released.advised += end - start;
             }
         }
-        // SAFETY: `handle` came from the dlopen above.
-        unsafe { libc::dlclose(handle) };
     }
+    drop(held);
     released.file_resident_after = file_resident();
     released
 }
 
+/// Take a reference to `object` (the `i`th from `dl_iterate_phdr`), if it
+/// is still loaded at the address listed. `RTLD_NOLOAD` matches by name, so
+/// a library unloaded and loaded again elsewhere since it was listed would
+/// be held at its new address: its load address is checked against the
+/// listed one, and a mismatch is let go.
+fn hold(i: usize, object: Object) -> Option<Held> {
+    // The program is listed first with an empty name. Another object with
+    // no name, or the vDSO (no file backs it), is skipped.
+    let name = object.name.to_bytes();
+    if i > 0
+        && (name.is_empty() || name.starts_with(b"linux-vdso") || name.starts_with(b"linux-gate"))
+    {
+        return None;
+    }
+    // SAFETY: `name` is a NUL-terminated string; RTLD_NOLOAD loads nothing
+    // and runs no initializer, it only takes a reference.
+    let handle = unsafe {
+        if i == 0 {
+            libc::dlopen(std::ptr::null(), libc::RTLD_LAZY)
+        } else {
+            libc::dlopen(object.name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_NOLOAD)
+        }
+    };
+    if handle.is_null() {
+        return None;
+    }
+    let held = Held {
+        handle,
+        segments: object.segments,
+    };
+    let mut map: *mut LinkMapHead = std::ptr::null_mut();
+    // SAFETY: `handle` is a live dlopen handle, and RTLD_DI_LINKMAP writes
+    // a `struct link_map *` to the pointer it is given.
+    let ok = unsafe { libc::dlinfo(handle, libc::RTLD_DI_LINKMAP, (&raw mut map).cast()) } == 0;
+    // SAFETY: a non-null link map stays valid while the object is held, and
+    // its first field is `l_addr`.
+    (ok && !map.is_null() && unsafe { (*map).l_addr } == object.base).then_some(held)
+}
+
 /// Every loaded object, the program first.
-fn loaded_objects() -> Vec<Object> {
+pub(super) fn loaded_objects() -> Vec<Object> {
     unsafe extern "C" fn collect(
         info: *mut libc::dl_phdr_info,
         _size: usize,
@@ -89,7 +145,11 @@ fn loaded_objects() -> Vec<Object> {
                 segments.push((start, start + ph.p_memsz as usize));
             }
         }
-        objects.push(Object { name, segments });
+        objects.push(Object {
+            name,
+            base: info.dlpi_addr as usize,
+            segments,
+        });
         0
     }
     let mut objects: Vec<Object> = Vec::new();
@@ -98,13 +158,14 @@ fn loaded_objects() -> Vec<Object> {
     objects
 }
 
-/// The mappings with anonymous pages in them, from `/proc/self/smaps`: a
-/// private copy of a page (a written page, a text relocation's, a
-/// breakpoint's) must stay.
-fn written_ranges() -> Vec<(usize, usize)> {
+/// The mappings with private copies of pages in them, resident
+/// (`Anonymous:`) or swapped out (`Swap:`), from `/proc/self/smaps`: a
+/// written page, a text relocation's, a breakpoint's must stay. `None` when
+/// smaps cannot be read.
+fn written_ranges() -> Option<Vec<(usize, usize)>> {
     std::fs::read_to_string("/proc/self/smaps")
+        .ok()
         .map(|smaps| parse_written(&smaps))
-        .unwrap_or_default()
 }
 
 pub(super) fn parse_written(smaps: &str) -> Vec<(usize, usize)> {
@@ -113,13 +174,17 @@ pub(super) fn parse_written(smaps: &str) -> Vec<(usize, usize)> {
     for line in smaps.lines() {
         if let Some(range) = mapping_range(line) {
             current = Some(range);
-        } else if let (Some(range), Some(kb)) = (current, line.strip_prefix("Anonymous:")) {
+        } else if let (Some(range), Some(kb)) = (
+            current,
+            line.strip_prefix("Anonymous:")
+                .or_else(|| line.strip_prefix("Swap:")),
+        ) {
             let kb: u64 = kb
                 .split_whitespace()
                 .next()
                 .and_then(|n| n.parse().ok())
                 .unwrap_or(1);
-            if kb > 0 {
+            if kb > 0 && out.last() != Some(&range) {
                 out.push(range);
             }
         }
@@ -145,8 +210,10 @@ fn status_field(name: &str) -> Option<String> {
         .map(|v| v.trim().to_owned())
 }
 
-pub(super) fn traced() -> bool {
-    status_field("TracerPid:").is_some_and(|pid| pid != "0")
+/// Whether a tracer is attached; `None` when `/proc/self/status` cannot be
+/// read.
+pub(super) fn traced() -> Option<bool> {
+    status_field("TracerPid:").map(|pid| pid != "0")
 }
 
 /// `RssFile`, in bytes.
