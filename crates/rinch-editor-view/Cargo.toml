@@ -35,7 +35,7 @@ rinch-core = { workspace = true, features = ["test-util"] }
 # `collab_receive` (#196). Bytes-only coupling: the tests hand `Vec<u8>` across, so
 # this only needs to speak the same lib0 v1 wire encoding as rinch-editor-collab's
 # pin — no types are shared.
-yrs = "0.27"
+yrs = "0.28"
 # The collab adapter's test-only client-id seam (`rinch_editor_collab::testing`), so a
 # multi-peer fuzz builds its sessions with pinned yrs client ids and a seed replays
 # (`EditorHandle::start_collaboration_host_with`). A dev-dependency only: no build of

@@ -21,7 +21,7 @@ rinch-editor-core = { workspace = true }
 # to match. We need that: `CollabDoc` holds the update subscription that feeds the
 # broadcast outbox, and `CollabSession` must stay `Send` because a server holds one
 # across an `.await`. The `Send` bound is pinned by a static assertion in `lib.rs`.
-yrs = { version = "0.27", features = ["sync"] }
+yrs = { version = "0.28", features = ["sync"] }
 thiserror.workspace = true
 
 [features]

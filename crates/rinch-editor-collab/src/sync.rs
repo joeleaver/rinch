@@ -33,7 +33,8 @@ use std::sync::{Arc, Mutex};
 use yrs::types::{Path, PathSegment};
 use yrs::updates::decoder::Decode;
 use yrs::{
-    DeepObservable, Observable, Origin, ReadTxn, StateVector, Transact, Update, merge_updates_v1,
+    ArrayRef, DeepObservable, MapRef, Observable, Origin, ReadTxn, StateVector, Transact, Update,
+    merge_updates_v1,
 };
 
 use crate::error::Result;
@@ -175,24 +176,31 @@ impl CollabDoc {
         }
         self.clocks_seen.merge(clocks_inserted(&update));
         let applied = {
-            // Both observers are dropped after the transaction, which fires them as it
-            // commits: locals drop in reverse order, `txn` first.
+            // Both observers are removed after the transaction, which fires them as it
+            // commits: locals drop in reverse order, `txn` before `_observing`.
             let atoms = self.doc.get_or_insert_map(crate::atoms::ATOMS);
+            let _observing = ApplyObservers {
+                content: self.content.clone(),
+                atoms: atoms.clone(),
+            };
             let sink = changes.clone();
-            let _deep = self.content.observe_deep(move |_, events| {
-                let mut c = lock_changes(&sink);
-                for e in events.iter() {
-                    if c.paths.len() >= AppliedChanges::MAX_PATHS {
-                        c.spoiled = true;
-                        break;
+            self.content
+                .observe_deep(APPLY_OBSERVER_KEY, move |_, events| {
+                    let mut c = lock_changes(&sink);
+                    for e in events.iter() {
+                        if c.paths.len() >= AppliedChanges::MAX_PATHS {
+                            c.spoiled = true;
+                            break;
+                        }
+                        c.paths.push(e.path());
                     }
-                    c.paths.push(e.path());
-                }
-            });
+                });
             // A changed `atoms` entry changes the read of whichever block holds the
             // atom it is for, which no path names.
             let sink = changes.clone();
-            let _atoms = atoms.observe(move |_, _| lock_changes(&sink).spoiled = true);
+            atoms.observe(APPLY_OBSERVER_KEY, move |_, _| {
+                lock_changes(&sink).spoiled = true
+            });
             let mut txn = self
                 .doc
                 .transact_mut_with(Origin::from(ENGINE_APPLY_ORIGIN));
@@ -257,5 +265,23 @@ impl CollabDoc {
     pub fn merge_from(&mut self, other: &CollabDoc) -> Result<()> {
         let missing = other.diff_since(&self.state_vector());
         self.apply_update(&missing)
+    }
+}
+
+/// The key the observers that note what one apply changed are registered under, for as
+/// long as [`ApplyObservers`] lives.
+const APPLY_OBSERVER_KEY: &str = "rinch-editor-collab/apply";
+
+/// Removes the observers an apply registered, when it drops: after the apply's
+/// transaction has committed and fired them, and on every way out of the apply.
+struct ApplyObservers {
+    content: ArrayRef,
+    atoms: MapRef,
+}
+
+impl Drop for ApplyObservers {
+    fn drop(&mut self) {
+        self.content.unobserve_deep(APPLY_OBSERVER_KEY);
+        self.atoms.unobserve(APPLY_OBSERVER_KEY);
     }
 }
