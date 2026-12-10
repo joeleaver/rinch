@@ -3057,10 +3057,9 @@ about it.
    floating-panels-demo) and a deliberately curve-heavy scene at 1280x720,
    1080p and 4K on a Radeon 890M; its table is in joeleaver/vello-fork#8, and
    `vello_encoding`'s `config::initial` tests pin each rule against recorded
-   counts. Pimble and other GPUs were not in it. A renderer keeps the largest
-   sizes any frame was given or needed (a high-water mark; it never shrinks),
-   so a window's partial frames, slices and full frames share one size per
-   buffer. `use_cpu` and WebAssembly, which read no counters back and so would
+   counts. Pimble and other GPUs were not in it. Since #3300 these rules are
+   the first size and the ceiling. They are not every frame's size (item 5).
+   `use_cpu` and WebAssembly, which read no counters back and so would
    never see an overflow, keep Vello's sizes raised to the target floors of
    joeleaver/vello-fork#3 and #4 (`BumpSizes::floors`: tiles 32 and ptcl 512
    words per target tile); rinch uses neither. With the readback, 512 ptcl
@@ -3115,11 +3114,39 @@ about it.
    segments and segment counts to 8 per line asked for, so it does not then
    run out of those in turn.
 4. *No dead sizes in the pool.* The engine's pool keeps buffers for reuse by
-   size class and label. Since #2466, once one of the six bump buffers sized by
-   the high-water mark (tiles, segments, ptcl, lines, seg_counts, blend spill)
-   is created at a new size, the pool drops the smaller ones of that label,
-   which no frame asks for again. `bin_data` is not among them: its size also
-   counts the scene's binning info, so it moves both ways.
+   size class and label. Once one of the six bump buffers (tiles, segments,
+   ptcl, lines, seg_counts, blend spill) is created at a new size, the pool
+   drops its other sizes of that label (`BUMP_BUFFERS`), smaller or larger, so
+   a learned shrink (item 5) frees memory. Until #3300 it dropped only smaller
+   ones. `bin_data` is not among them: its size also counts the scene's
+   binning info, so it moves both ways.
+5. *Learned sizes (#3300, joeleaver/vello-fork#20).* Each renderer has a
+   `vello_encoding::BumpPolicy`:
+   - Each fitted frame's bump report gives its need per rule unit. The policy
+     keeps the high-water mark of each.
+   - After 120 fitted frames, a frame is given twice that need times its own
+     units, never less than the most any recorded calibration frame needed
+     per unit (`BumpSizes::most_recorded`). A scene no denser than those
+     recorded fits from its first frame, whatever the renderer drew before.
+   - Each field has a ceiling. It is the rule, unless a frame needed more
+     than its rule. Then it is the rule times the most any frame needed over
+     its rule, +25%. That part is never more than the most any frame needed,
+     +25%, so a sparse scene past a floor-sized rule cannot lift a dense
+     scene's size. A per-unit peak never carries a size past the ceiling.
+   - Every 120 frames, the sizes shrink to the most that window asked for,
+     where that is under ¾ of them.
+   - An overflow (item 3) puts the sizes back to at least the rules (and what
+     the failed stage asked for, +25%), so the redraw fits. If the old
+     never-shrinking sizes would have held the frame, the warm-up doubles. A
+     scene that keeps jumping thus soon stays on the rules.
+   - Blend spill is not learned: its rule is the exact bound.
+   - A window's partial frames, slices and full frames share one size per
+     buffer.
+
+   The cost: a scene denser than twice anything the renderer has seen and
+   than every recorded frame, but within its rules, loses one frame where the
+   fixed rules held it, and is redrawn at once.
+   The system-monitor scene settles 10 MiB of VRAM lower (`memory-gpu.md`).
 
 Pins: `app::gpu_bump_overflow_2071_tests` (overflow found, repaired, never
 forgotten; eight full-window layers at 4K draw first time) and
@@ -3151,7 +3178,11 @@ buffer's smallest first size over need (the margin the rule leaves, under 1
 where a first frame runs out), lines and segments per path tag, tiles and ptcl
 words per target tile, and the deepest nesting. Run it in an isolated session:
 `scripts/isolated-session.sh cargo run --release -p bump-calibration`
-(`-- --size WxH --scene curves|ui-zoo`, each repeatable). On the Radeon 890M it
+(`-- --size WxH --scene curves|ui-zoo`, each repeatable). With `--shared`,
+each size has one renderer for all the scenes, in the order given, and a scene
+may be given more than once. A later scene then meets the sizes the renderer
+learned from the earlier ones. The `given/need` column is the smallest size a
+frame was given over its need: under 1 where it ran out. On the Radeon 890M it
 gives #2466's figures for these scenes exactly (curves at 4K: 27.58 tiles and
 64.5 ptcl words a target tile; ui-zoo at 720p: 5.90 and 81.0). The calibration's
 other examples (markdown-editor, node-graph-demo, tree-demo, todo-app,

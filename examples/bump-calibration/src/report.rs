@@ -27,6 +27,10 @@ pub struct Summary {
     /// Per buffer, the smallest first size over need: the margin the rule
     /// left, `None` where no frame needed any.
     pub margin: Vec<Option<f64>>,
+    /// Over every buffer but blend, the smallest size a frame was given over
+    /// its need: under 1 where it ran out. Below the rules' margins once the
+    /// renderer has learned its frames' needs (#3300).
+    pub given: Option<f64>,
     /// The most lines and segments per path tag, tiles and ptcl words per
     /// target tile: the units the rules are written in.
     pub lines_per_tag: f64,
@@ -56,6 +60,10 @@ impl Summary {
                 }
                 let m = f64::from(of(&initial)) / f64::from(need);
                 s.margin[i] = Some(s.margin[i].map_or(m, |old: f64| old.min(m)));
+                if BUFFERS[i].0 != "blend" {
+                    let g = f64::from(of(&r.given)) / f64::from(need);
+                    s.given = Some(s.given.map_or(g, |old: f64| old.min(g)));
+                }
             }
             let tags = f64::from(g.layout.path_tags_size().max(1));
             let tiles = f64::from((g.width_in_tiles * g.height_in_tiles).max(1));
@@ -75,9 +83,9 @@ impl Summary {
 pub fn header() -> String {
     let names: Vec<&str> = BUFFERS.iter().map(|(n, _)| *n).collect();
     format!(
-        "| scene | size | frames | lost | {} | lines/tag | segments/tag | tiles/T | ptcl/T | nesting |\n|{}",
+        "| scene | size | frames | lost | given/need | {} | lines/tag | segments/tag | tiles/T | ptcl/T | nesting |\n|{}",
         names.join(" | "),
-        "---|".repeat(9 + names.len())
+        "---|".repeat(10 + names.len())
     )
 }
 
@@ -89,9 +97,10 @@ pub fn row(scene: &str, width: u32, height: u32, s: &Summary) -> String {
         .map(|m| m.map_or("-".into(), |m| format!("{m:.2}")))
         .collect();
     format!(
-        "| {scene} | {width}x{height} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {} |",
+        "| {scene} | {width}x{height} | {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {} |",
         s.frames,
         s.lost,
+        s.given.map_or("-".into(), |g| format!("{g:.2}")),
         margins.join(" | "),
         s.lines_per_tag,
         s.segments_per_tag,

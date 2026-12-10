@@ -114,11 +114,18 @@ rinch-android = { path = "crates/rinch-android" }
 # 4 MiB of VRAM an app with few glyphs never filled; it grows by doubling
 # within a resolve when a scene needs more. With rinch's 4 MiB allocator
 # blocks the monitor scene settles at 69.6-69.9 MiB (`memory-gpu.md`).
-# Pinned at #19's merge into `rinch-patch` (e85698bd), over #18's merge.
+# And its learned bump sizes (joeleaver/vello-fork#20, #3300): each renderer
+# sizes its bump buffers from what its own frames needed. Before learning, a
+# frame gets the rules (`BumpSizes::initial`); after, twice the need per rule
+# unit, never under the densest recorded frame. A size past a rule is held
+# only where a frame needed it. An overflow goes back to the rules and its
+# redraw fits. The engine frees a shrunk buffer. The monitor scene settles at
+# 59.6-59.8 MiB of VRAM, down from 69.6-69.8 (`memory-gpu.md`).
+# Pinned at #20's merge into `rinch-patch` (2696f671), over #19's merge.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "e85698bdd23b5c2f0cdde9c0a32cf7ebb027908e" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "2696f671ddf7399d5d59800702619728a62f6753" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch

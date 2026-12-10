@@ -16,7 +16,12 @@
 //! ```
 //!
 //! With no arguments: both scenes (`curves`, `ui-zoo`) at 1280x720,
-//! 1920x1080 and 3840x2160. Run it in an isolated session
+//! 1920x1080 and 3840x2160. With `--shared`, each size has one renderer for
+//! all the scenes, in the order given (a scene may be given more than once),
+//! so a later scene meets the sizes the renderer learned from the earlier
+//! ones (vello's `BumpPolicy`, #3300): `--shared --scene ui-zoo --scene ui-zoo
+//! --scene curves` is a calm application that then opens a page of large
+//! curves. Run it in an isolated session
 //! (`scripts/isolated-session.sh`): it needs only the GPU, and ui-zoo's
 //! sections may look for session services.
 
@@ -33,23 +38,40 @@ const REPORTS: usize = 1024;
 
 fn main() {
     rinch::init_logging();
-    let (sizes, scenes) = arguments();
+    let (sizes, scenes, shared) = arguments();
     let (device, queue) = gpu();
     println!("{}", report::header());
+    if shared {
+        for &(width, height) in &sizes {
+            let mut overlay = renderer(&device, width, height);
+            for &scene in &scenes {
+                let summary = measure(&device, &queue, &mut overlay, scene, width, height);
+                println!("{}", report::row(scene.name(), width, height, &summary));
+            }
+        }
+        return;
+    }
     for &scene in &scenes {
         for &(width, height) in &sizes {
-            let summary = measure(&device, &queue, scene, width, height);
+            let mut overlay = renderer(&device, width, height);
+            let summary = measure(&device, &queue, &mut overlay, scene, width, height);
             println!("{}", report::row(scene.name(), width, height, &summary));
         }
     }
 }
 
-/// `--size WxH` and `--scene NAME`, each repeatable; the defaults otherwise.
-fn arguments() -> (Vec<(u32, u32)>, Vec<Scene>) {
+/// `--size WxH` and `--scene NAME`, each repeatable, and `--shared`; the
+/// defaults otherwise.
+fn arguments() -> (Vec<(u32, u32)>, Vec<Scene>, bool) {
     let mut sizes = Vec::new();
     let mut scenes = Vec::new();
+    let mut shared = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--shared" {
+            shared = true;
+            continue;
+        }
         let value = args
             .next()
             .unwrap_or_else(|| usage(&format!("{arg} needs a value")));
@@ -66,7 +88,7 @@ fn arguments() -> (Vec<(u32, u32)>, Vec<Scene>) {
     if scenes.is_empty() {
         scenes = Scene::ALL.to_vec();
     }
-    (sizes, scenes)
+    (sizes, scenes, shared)
 }
 
 fn size(value: &str) -> (u32, u32) {
@@ -80,7 +102,7 @@ fn size(value: &str) -> (u32, u32) {
 fn usage(problem: &str) -> ! {
     eprintln!(
         "bump-calibration: {problem}\n\
-         usage: bump-calibration [--size WxH]... [--scene curves|ui-zoo]..."
+         usage: bump-calibration [--shared] [--size WxH]... [--scene curves|ui-zoo]..."
     );
     std::process::exit(2)
 }
@@ -106,10 +128,19 @@ fn gpu() -> (wgpu::Device, wgpu::Queue) {
     .expect("a device")
 }
 
-/// Every frame of `scene` at `width` x `height`, on a new renderer.
+/// A renderer for `width` x `height` frames, keeping its bump reports.
+fn renderer(device: &wgpu::Device, width: u32, height: u32) -> RinchOverlayRenderer {
+    let mut overlay =
+        RinchOverlayRenderer::new(device, width, height, wgpu::TextureFormat::Rgba8Unorm);
+    overlay.record_bump_reports(REPORTS);
+    overlay
+}
+
+/// Every frame of `scene` at `width` x `height`, on `overlay`.
 fn measure(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    overlay: &mut RinchOverlayRenderer,
     scene: Scene,
     width: u32,
     height: u32,
@@ -124,16 +155,13 @@ fn measure(
     let mut ctx = RinchContext::new(config, move |scope: &mut RenderScope| {
         scene.build(scope, width, height)
     });
-    let mut overlay =
-        RinchOverlayRenderer::new(device, width, height, wgpu::TextureFormat::Rgba8Unorm);
-    overlay.record_bump_reports(REPORTS);
     for step in 0..scene.steps() {
         scene.show_step(step);
         // Twice: the second frame is the one a resolved layout draws.
         for _ in 0..2 {
             ctx.update(&[]);
             let _ = overlay.render(device, queue, &mut ctx);
-            settle(device, queue, &mut overlay, &mut ctx);
+            settle(device, queue, overlay, &mut ctx);
         }
     }
     scene.finish();
