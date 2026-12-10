@@ -1700,8 +1700,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 
 **Carried since #3267 (screen share's far-end end, #3207).** `rinch-rtc`'s native backend
 depends on `webrtc` and `rtc` (webrtc-rs 0.21.1) from https://github.com/joeleaver/webrtc-fork,
-pinned by rev (`a3d1440e5f96918c62b61c1ca4340e381241bf02`, on `rinch-patch`, its merge of
-joeleaver/webrtc-fork#2). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
+pinned by rev (`6c5663ef47d302cdac7c27a4cece7e4bae8ec27b`, on `rinch-patch`, its merge of
+joeleaver/webrtc-fork#3). Both lines in `crates/rinch-rtc/Cargo.toml` name that repository and
 rev, and they are the only place either crate is named. Like the other forks it is a dependency,
 not a `[patch]` entry. Nothing is filed upstream to webrtc-rs.
 
@@ -1725,9 +1725,18 @@ submodule** (path `rtc`, a workspace of `rtc-*` crates), and its `Cargo.toml` na
   unpatched webrtc-rs peer, which stops a transceiver by sending port 9 with `a=inactive`, now
   only mutes a rinch peer's remote track (JSEP reads that as a pause), where it used to end it.
   The tests are rtc-fork's `tests/stopped_transceiver_rejected.rs`.
+  joeleaver/rtc-fork#3 (merged at `3edf00f1`, #3276) gives **every transceiver a receiver**
+  (W3C webrtc 5.4: a transceiver always has one), whatever its direction. Upstream made one only
+  for a direction that received, so the transceiver an answerer makes for a recvonly offer
+  (sendonly) had none, and when the offerer later sent on that section `start_rtp` found no
+  receiver and the track never surfaced. An undeclared SSRC still binds only to a transceiver
+  whose direction receives. It also adds `RTCRtpTransceiver::kind`. Tests: rtc-fork's
+  `tests/receive_after_direction_gains_recv.rs` and the `bind_undeclared_ssrc` unit tests.
 - **joeleaver/webrtc-fork**, `rinch-patch`: upstream `webrtc` at its v0.21.1 rev
   (`d658b5a8`, the release rinch took from crates.io before), with `.gitmodules` and the `rtc` gitlink pointed at rtc-fork's `f7d98a20`
-  (joeleaver/webrtc-fork#1, #2). Nothing else changes.
+  (joeleaver/webrtc-fork#1, #2), then at `3edf00f1` (#3). #3 also adds
+  `RtpTransceiver::kind`: a transceiver a remote offer made has no sender track and no receiver
+  until media flows, so nothing else tells its kind (`tests/transceiver_kind.rs`).
 
 **One `rtc` in the graph.** Cargo fetches a git dependency's submodules and finds the `rtc`
 package (and every `rtc-*` crate) inside webrtc-fork's checkout. So `rtc` named from the same

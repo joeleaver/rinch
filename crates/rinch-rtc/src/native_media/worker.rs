@@ -279,6 +279,7 @@ impl PeerWorker {
             MediaCmd::StopTransceiver { tx } => {
                 if let Some(t) = self.transceiver(pc, tx).await {
                     let _ = t.stop().await;
+                    self.stop_sending(t.id());
                 }
             }
         }
@@ -364,18 +365,15 @@ impl PeerWorker {
             .find(|t| t.id() == id)
     }
 
+    /// The transceiver's own kind (webrtc-fork's `RtpTransceiver::kind`). Its
+    /// receiver's or sender's track cannot stand in: one a remote offer made
+    /// has neither before media flows, and read that way the answerer's audio
+    /// transceiver for a receive-only offer was reported as video (#3276).
     async fn kind_of(t: &Arc<dyn RtpTransceiver>) -> MediaKind {
-        if let Ok(Some(r)) = t.receiver().await
-            && r.track().kind().await == RtpCodecKind::Audio
-        {
-            return MediaKind::Audio;
+        match t.kind().await {
+            Ok(RtpCodecKind::Audio) => MediaKind::Audio,
+            _ => MediaKind::Video,
         }
-        if let Ok(Some(s)) = t.sender().await
-            && s.track().kind().await == RtpCodecKind::Audio
-        {
-            return MediaKind::Audio;
-        }
-        MediaKind::Video
     }
 
     /// Bring the main thread's mirror up to date: new transceivers (a
@@ -436,6 +434,7 @@ impl PeerWorker {
                 {
                     continue;
                 }
+                self.stop_sending(t.id());
                 let gone: Vec<u64> = self
                     .remote_state
                     .iter()
@@ -570,6 +569,24 @@ impl PeerWorker {
         });
         if let Some(sink) = remote(self.peer, key) {
             remote_ended(self.peer, key, &sink);
+        }
+    }
+
+    /// Transceiver `id` stopped, here or by the far side: its sender's
+    /// forwarder ends and its source stops encoding for it. (The forwarder
+    /// cannot tell this itself: rtc has no sender for a transceiver whose
+    /// direction does not send, stopped or not.)
+    fn stop_sending(&mut self, id: RTCRtpTransceiverId) {
+        let Some(&(_, sender)) = self.tx_keys.get(&id) else {
+            return;
+        };
+        if let Some(st) = self.senders.get_mut(&sender) {
+            if let Some(f) = st.forward.take() {
+                f.abort();
+            }
+            if let Some(src) = st.source.take() {
+                src.unsubscribe((self.peer, sender));
+            }
         }
     }
 

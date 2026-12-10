@@ -37,9 +37,13 @@ mod review_peer_drop_at_exit;
 mod two_peers;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_answerer_section;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_audio_rates;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_bitrate;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_codec_failure;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_codecs;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
@@ -101,6 +105,6 @@ mod web_voice_processing;
 fn every_file_is_a_module() {
     support::program_modules::assert_every_file_is_a_module(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it"),
-        33,
+        35,
     );
 }
