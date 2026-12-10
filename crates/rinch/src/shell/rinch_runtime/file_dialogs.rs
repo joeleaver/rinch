@@ -25,11 +25,11 @@ impl RinchRuntime {
         modal::drops(self.w(role).app.doc_key(), event)
     }
 
-    /// Whether `role`'s window drops a button or touch press now. The shell
-    /// judges a press (light dismiss, the pressed pointers) before it makes
-    /// the `MouseDown` [`Self::file_dialog_holds`] would drop, so it asks
-    /// here first.
-    pub(super) fn file_dialog_holds_presses(&mut self, role: WindowRole) -> bool {
+    /// Whether `role`'s window drops its input now: asked where the shell
+    /// judges an input before it makes the event [`Self::file_dialog_holds`]
+    /// would drop (a press before light dismiss and the pressed pointers, a
+    /// pinch, a key-down before the menu shortcuts).
+    pub(super) fn file_dialog_holds_input(&mut self, role: WindowRole) -> bool {
         modal::is_open(self.w(role).app.doc_key())
     }
 }

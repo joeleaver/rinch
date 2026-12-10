@@ -120,7 +120,7 @@ impl RinchRuntime {
             // nowhere, not even to close a popup (#3146). Its release still
             // goes through, which a pointer never pressed here ignores.
             #[cfg(feature = "file-dialogs")]
-            if pressed && self.file_dialog_holds_presses(role) {
+            if pressed && self.file_dialog_holds_input(role) {
                 return;
             }
             // Any press or release ends a layer move or resize (#1523); a
@@ -388,7 +388,7 @@ impl RinchRuntime {
             WindowEvent::PinchGesture { delta, .. } => {
                 // A held window takes no pinch, as it takes no wheel (#3146).
                 #[cfg(feature = "file-dialogs")]
-                if self.file_dialog_holds_presses(role) {
+                if self.file_dialog_holds_input(role) {
                     return;
                 }
                 if delta.is_finite()
@@ -455,7 +455,7 @@ impl RinchRuntime {
                 // is matched here, before `dispatch_event` would drop it
                 // (#3146). Its key-up goes through.
                 #[cfg(feature = "file-dialogs")]
-                if event.state == ElementState::Pressed && self.file_dialog_holds_presses(role) {
+                if event.state == ElementState::Pressed && self.file_dialog_holds_input(role) {
                     return;
                 }
                 let mods = self.w(role).translate_modifiers();

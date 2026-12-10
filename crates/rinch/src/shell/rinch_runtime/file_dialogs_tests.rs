@@ -39,7 +39,7 @@ fn the_asking_window_ignores_input_until_its_dialog_answers() {
         y: 1.0,
         button: rinch_platform::MouseButton::Left,
     };
-    assert!(!runtime.file_dialog_holds_presses(WindowRole::Main));
+    assert!(!runtime.file_dialog_holds_input(WindowRole::Main));
     assert!(!runtime.file_dialog_holds(WindowRole::Main, &press));
 
     runtime.show_file_dialog(EventFor::Sender(Some(doc)), &ticket);
@@ -47,7 +47,7 @@ fn the_asking_window_ignores_input_until_its_dialog_answers() {
     assert!(ticket.request().is_none(), "shown");
     // What the shell asks before a press, and before any input reaches the
     // window's app.
-    assert!(runtime.file_dialog_holds_presses(WindowRole::Main));
+    assert!(runtime.file_dialog_holds_input(WindowRole::Main));
     assert!(runtime.file_dialog_holds(WindowRole::Main, &press));
 
     tx.send(None).unwrap();
@@ -57,7 +57,7 @@ fn the_asking_window_ignores_input_until_its_dialog_answers() {
         std::thread::sleep(Duration::from_millis(1));
         rinch_core::drain_main_callbacks();
     }
-    assert!(!runtime.file_dialog_holds_presses(WindowRole::Main));
+    assert!(!runtime.file_dialog_holds_input(WindowRole::Main));
     assert!(!runtime.file_dialog_holds(WindowRole::Main, &press));
 }
 
