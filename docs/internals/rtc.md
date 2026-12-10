@@ -616,6 +616,76 @@ valid combinations (without that, `media-core` alone fails with E0599 on
   - The worklet-or-processor choice is not reported.
   - The gesture that unblocks autoplay is the app's job.
 
+### Screen share (#3207)
+
+`LocalTrack::screen(ScreenOptions)` is a local video track like a camera's.
+The backends' `open_screen` gives the future.
+
+- **Desktop (`native_media/screen.rs`).**
+  - The picker is behind `ScreenHost`, a process-wide seam: `System` is
+    rinch-screen-capture's portal and PipeWire stream (Linux, `media-screen`;
+    `NotSupported` elsewhere), and the tests install `FakeScreen`
+    (`screen_fake.rs`, `testing::fake_screen`). **`testing::reset_devices`
+    installs a fresh fake too**, so no test can reach the real portal.
+  - `open` blocks until the person picks, so it runs on its own thread
+    (`rinch-rtc-screen-<key>`) and hands the capture to the future through a
+    oneshot. The future finishes on the main thread: the track's
+    `LocalSource` and pump start there, and the capture handle is kept in
+    `CAPTURES` (`Capture::Screen`), so `stop_local` (`stop`, drop) drops it,
+    which ends the portal session. A future dropped while the picker is
+    open drops the receiver, and the share is dropped on the picker thread.
+  - Frames arrive on the capture's thread at the screen's size. `frame_feed`
+    fits them to `max_width`×`max_height` (shape kept, never enlarged,
+    `fit`) with a box filter (`scale_down`: thin text fades rather than
+    vanishing) and pushes them into the track's `VideoSlot`. The pump then
+    treats it as any source: unchanged frames are skipped, a still screen is
+    re-sent every 500 ms.
+  - The source carries `ContentHint::Detail` (`LocalSource::set_hint`).
+    The pump hands it to `native_codec::new_encoder`: openh264's
+    `ScreenContentRealTime` usage, libvpx's `VP8E_SET_SCREEN_CONTENT_MODE`.
+    `LocalSource::bitrate` uses `screen_bitrate` for it (2.5 Mb/s above
+    1280×720, 1.5 above 640×480, 0.8 below) before any cap.
+  - **The end of a share.** rinch-screen-capture reports the person's "Stop
+    sharing" through `ScreenCapture::on_ended`: the portal session's
+    `Closed` signal, or the PipeWire stream leaving the graph
+    (`Unconnected`, `Error`). Our own `stop` or a drop never fires it.
+    `open_screen`'s `on_ended` posts `stop_local` and `local_ended` to the
+    main thread, as an unplugged microphone does. A share ended before the
+    future finished (`ended_early`) comes back as an ended track holding no
+    capture.
+- **Web (`wasm_media/screen.rs`).** `getDisplayMedia` with
+  `{ video: { width: {max}, height: {max}, frameRate: {max}, cursor }, audio:
+  false }`, through `request_with` (the same own-task request as
+  `getUserMedia`, so a dropped future leaves nothing on). The track gets
+  `contentHint = "detail"` (by `Reflect`: web-sys lacks it) before
+  `keep_local`, whose `onended` ends the local track when the person stops.
+  `testing::fake_display_media` replaces `getDisplayMedia` with a test's
+  function. A dismissed picker's `NotAllowedError` maps to
+  `PermissionDenied` (`gum_error`).
+- **The far side.** A browser does not end a remote track when its sender's
+  source ends: the app stops the transceiver and renegotiates (the guide's
+  recipe). A browser offers a stopped transceiver's m-section with port 0.
+  The native worker's `refresh` ends every remote track whose m-section the
+  negotiated descriptions reject (`worker/rejected.rs`, `rejected_mids`:
+  port 0, not `bundle-only`). It aborts the track's reader and emits
+  `Ended` once (`remote_ended`, shared with the reader's own end).
+  webrtc-rs 0.21 has no end for that case: it stops the transceiver (on
+  any remote `inactive`), but its `TrackRemote` reports nothing. Its own
+  offer for a stopped transceiver is port 9 with `a=inactive`, so between
+  two desktops the far track only mutes (#3267, under Known gaps).
+- **Tests.** `tests/it/media_screen.rs` (native, fake picker): an
+  800×500 screen reaches the far peer at 400×250 with its box intact, the
+  screen bitrate is chosen, "Stop sharing" ends the local track once, the
+  transceiver's stop then mutes the far track (#3267), a port-0 offer
+  (a browser's, by rewriting) ends it, a refusal is
+  `PermissionDenied`, `stop` and drop end the share, and a share stopped
+  before the future finished comes back ended.
+  `tests/it/web_screen.rs` (browser, a canvas stream as the "screen"):
+  the constraints asked for, `contentHint`, frames at the far peer, the
+  `ended` event and the far end after renegotiating, and a refusal.
+  rinch-screen-capture's own unit tests cover the stride-aware conversion
+  and which stream states end a share.
+
 ## The call demos, and what they replaced (#1916, step 4)
 
 `rinch-webrtc` (a str0m 0.7 media crate that never carried media),
@@ -688,6 +758,11 @@ test-only interop peer, and with it `sctp-proto` 0.10.
 ## Known gaps
 
 - On native, TURN is UDP only (D11; #1917).
+- Screen share has no macOS or Windows backend yet (#3265).
+- Between two desktop peers a stopped transceiver does not end the far
+  track, which only mutes (#3267): webrtc-rs 0.21 offers it on port 9 with
+  `a=inactive`, not port 0 (RFC 8829, 5.2.2). A browser's port-0 offer does
+  end it (`native_media/worker/rejected.rs`).
 - On native, an in-band channel's stream id is unknown (webrtc-rs 0.21 does
   not expose it).
 - rtc-sctp's full-window escape may let an endless fragmented message grow

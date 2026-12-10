@@ -236,8 +236,10 @@ jobs:
               # `media-vp8` they run in the integration-1 shard, where
               # video-call (selected there: it has no integration tests)
               # turns `media` on: H.264 alone, and a browser-shaped VP8-first
-              # offer answered in H.264.
-              cargo test -p rinch-rtc --features media,media-vp8
+              # offer answered in H.264. `media-screen` builds the portal
+              # backend of screen share (#3207) in; its tests run on the
+              # fake picker, never the portal.
+              cargo test -p rinch-rtc --features media,media-vp8,media-screen
               # rinch-dom without the software painter or the glyph atlas: its
               # background pattern path (#468, #1158) is cfg'd on that
               # (`background_tiling_embed_tests`), and so is the answer of

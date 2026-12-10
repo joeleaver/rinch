@@ -59,10 +59,12 @@ const MTU: usize = 1200;
 mod codecs;
 mod jitter;
 mod receive;
+mod rejected;
 mod send;
 pub(crate) use codecs::*;
 pub(crate) use jitter::*;
 pub(crate) use receive::*;
+use rejected::rejected_mids;
 use send::*;
 
 struct SenderState {
@@ -100,7 +102,8 @@ pub(crate) struct PeerWorker {
     /// reports no mute when negotiation stops a track's media, so the
     /// worker does, as browsers do (and unmutes on the next packet).
     remote_state: HashMap<u64, (RTCRtpTransceiverId, Arc<std::sync::atomic::AtomicBool>)>,
-    readers: Vec<tokio::task::JoinHandle<()>>,
+    /// Each remote track's reader task, by remote track key.
+    readers: Vec<(u64, tokio::task::JoinHandle<()>)>,
 }
 
 fn emit(id: u64, event: Event) {
@@ -418,6 +421,33 @@ impl PeerWorker {
                 stopped: false,
             });
         }
+        // Remote tracks whose m-section the negotiation rejected (a
+        // transceiver stopped, on either side): ended, as a browser's are.
+        // webrtc-rs stops the transceiver but its track reports no end.
+        let rejected = rejected_mids(pc).await;
+        if !rejected.is_empty() {
+            for t in pc.get_transceivers().await {
+                if !t
+                    .mid()
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|m| rejected.contains(&m))
+                {
+                    continue;
+                }
+                let gone: Vec<u64> = self
+                    .remote_state
+                    .iter()
+                    .filter(|(_, (tid, _))| *tid == t.id())
+                    .map(|(k, _)| *k)
+                    .collect();
+                for key in gone {
+                    self.remote_state.remove(&key);
+                    self.end_remote(key);
+                }
+            }
+        }
         // Remote tracks whose media negotiation stopped: muted.
         for t in pc.get_transceivers().await {
             let receiving = matches!(
@@ -522,10 +552,25 @@ impl PeerWorker {
                 receiver = Some(r);
             }
         }
-        self.readers.retain(|r| !r.is_finished());
-        self.readers.push(tokio::spawn(read_remote(
-            peer, key, kind, track, receiver, sink, muted,
-        )));
+        self.readers.retain(|(_, r)| !r.is_finished());
+        self.readers.push((
+            key,
+            tokio::spawn(read_remote(peer, key, kind, track, receiver, sink, muted)),
+        ));
+    }
+
+    /// Remote track `key` ends for good: its reader stops, and the main
+    /// thread hears `Ended` (once, whoever ends it first).
+    fn end_remote(&mut self, key: u64) {
+        self.readers.retain(|(k, r)| {
+            if *k == key {
+                r.abort();
+            }
+            *k != key
+        });
+        if let Some(sink) = remote(self.peer, key) {
+            remote_ended(self.peer, key, &sink);
+        }
     }
 
     /// The peer is closing: stop sending and reading.
@@ -538,7 +583,7 @@ impl PeerWorker {
                 src.unsubscribe((self.peer, sender));
             }
         }
-        for r in self.readers.drain(..) {
+        for (_, r) in self.readers.drain(..) {
             r.abort();
         }
         drop_remotes(self.peer);

@@ -46,6 +46,13 @@ media-cisco-openh264 = ["media-core", "openh264?/libloading", "dep:sha2"]
 # needs its headers (`libvpx-dev`) and libclang at build time; `media` alone
 # needs neither. No effect on the web, where the browser has its own codecs.
 media-vp8 = ["media-core", "dep:vpx-sys"]
+# Screen share on the Linux desktop (`LocalTrack::screen`, #3207): the XDG
+# desktop portal's picker and a PipeWire stream, through rinch-screen-capture.
+# Add it to `media` or `media-cisco-openh264`. It links the system's
+# libpipewire (`libpipewire-0.3-dev` and libclang at build time). Without it
+# `LocalTrack::screen` is `NotSupported` on the desktop; other desktops have
+# no backend yet. No effect on the web, where `getDisplayMedia` needs nothing.
+media-screen = ["media-core", "dep:rinch-screen-capture"]
 # What both share (the cfg gate in the code). Not for direct use.
 media-core = [
     "dep:openh264",
@@ -67,6 +74,7 @@ media-core = [
     "web-sys/Blob",
     "web-sys/BlobPropertyBag",
     "web-sys/CanvasRenderingContext2d",
+    "web-sys/DisplayMediaStreamConstraints",
     "web-sys/Document",
     "web-sys/Element",
     "web-sys/HtmlAudioElement",
@@ -132,6 +140,10 @@ vpx-sys = { package = "env-libvpx-sys", version = "=5.1.3", features = ["generat
 # Hashing Cisco's OpenH264 binary before it is loaded (media-cisco-openh264).
 sha2 = { version = "0.10", optional = true }
 rinch-av = { workspace = true, features = ["audio", "camera"], optional = true }
+
+# Screen share's portal and PipeWire capture (`media-screen`).
+[target.'cfg(target_os = "linux")'.dependencies]
+rinch-screen-capture = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

@@ -146,7 +146,7 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
         let now = Instant::now();
         for codec in codecs {
             if encoders.get(&codec).is_none_or(|e| (e.w, e.h) != (w, h)) {
-                match crate::native_codec::new_encoder(codec, w, h, src.fps, bitrate) {
+                match crate::native_codec::new_encoder(codec, w, h, src.fps, bitrate, src.hint()) {
                     Ok(enc) => {
                         // A new size is a new encoder, starting with a
                         // keyframe; the send budget and the timing carry

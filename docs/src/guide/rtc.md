@@ -598,6 +598,57 @@ the user has interacted with the page. Start a call from a click.
   the same `RemoteTrack`: it mutes, then unmutes. `on_track` does not fire
   again.
 
+### Screen share
+
+`LocalTrack::screen` opens the system's screen picker and returns a video
+track of what the person picked, ready for `add_track` like a camera:
+
+```rust
+use rinch_rtc::media::{LocalTrack, MediaError, ScreenOptions};
+
+match LocalTrack::screen(ScreenOptions::default()).await {
+    Ok(screen) => {
+        let tx = peer.add_track(&screen)?;
+        screen.on_ended(move || {
+            // The person pressed the desktop's or browser's "Stop sharing".
+            tx.stop();
+            // ...then offer again (your signalling), so the far side's
+            // track ends too.
+        });
+    }
+    Err(MediaError::PermissionDenied) => { /* they closed the picker */ }
+    Err(e) => { /* NotSupported: no screen share here */ }
+}
+```
+
+- **Where it works.** In the browser it is `getDisplayMedia`, which a browser
+  allows only from a click or key press: call it from the handler. On the
+  Linux desktop it is the XDG desktop portal's picker (GNOME, KDE and
+  wlroots desktops, X11 or Wayland) with a PipeWire stream, behind the
+  **`media-screen`** feature (with `media` or `media-cisco-openh264`; it
+  needs `libpipewire-0.3-dev` and libclang to build). Without the feature,
+  and on macOS and Windows for now (#3265), it is `MediaError::NotSupported`.
+- **What is sent.** `ScreenOptions` caps the picture (default 1920×1080, the
+  shape kept, never enlarged) and the frame rate (default 15), and says
+  whether the pointer is drawn (`cursor`, default on). The encoder is set
+  for screen content (the browser's `contentHint = "detail"`, openh264's
+  screen-content mode, libvpx's screen mode) with a higher default bitrate
+  than a camera's at the same size, so text stays sharp; a still screen
+  costs almost nothing.
+- **Closing the picker** is `MediaError::PermissionDenied`, as a browser's
+  `NotAllowedError` is.
+- **Stopping.** When the person stops sharing from the system's own controls,
+  the track ends: `on_ended` fires and its senders send nothing more.
+  `stop()` or dropping the track ends the share from the app's side (the
+  desktop's sharing indicator goes away).
+- **The far side's track does not end by itself**, as in a browser: the
+  sender just goes quiet. Stop the transceiver in `on_ended` and negotiate
+  again, as above; the far `RemoteTrack`'s `on_ended` fires once the new
+  offer and answer are applied. Between two desktop peers it only mutes for
+  now (#3267), so treat a muted screen track as ended, or tell the far side
+  through your signalling. Or keep the transceiver and `replace_track` a
+  camera onto it.
+
 ### A whole call: the examples
 
 Two examples show the API end to end, with synthetic sources until you ask

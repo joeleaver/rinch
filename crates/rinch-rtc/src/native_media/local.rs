@@ -5,15 +5,17 @@ use super::*;
 
 /// A device a local track holds open (main thread only: a cpal stream is
 /// not `Send` everywhere).
-enum Capture {
+pub(super) enum Capture {
     Camera(#[allow(dead_code)] rinch_av::camera::CameraCapture),
     /// The open input (a drop guard, from `host::Host::open_input`).
     Microphone(#[allow(dead_code)] Box<dyn std::any::Any>),
+    /// A screen share's capture (a drop guard, from `screen::ScreenHost`).
+    Screen(#[allow(dead_code)] Box<dyn std::any::Any + Send>),
 }
 
 thread_local! {
     static LOCALS: RefCell<HashMap<u64, Arc<LocalSource>>> = RefCell::new(HashMap::new());
-    static CAPTURES: RefCell<HashMap<u64, Capture>> = RefCell::new(HashMap::new());
+    pub(super) static CAPTURES: RefCell<HashMap<u64, Capture>> = RefCell::new(HashMap::new());
 }
 
 pub(crate) fn local_source(key: u64) -> Option<Arc<LocalSource>> {
@@ -25,7 +27,7 @@ pub(crate) fn local_source(key: u64) -> Option<Arc<LocalSource>> {
         .flatten()
 }
 
-fn start_local(key: u64, source: Arc<LocalSource>) -> Result<(), MediaError> {
+pub(super) fn start_local(key: u64, source: Arc<LocalSource>) -> Result<(), MediaError> {
     let s = source.clone();
     std::thread::Builder::new()
         .name(format!("rinch-rtc-enc-{key}"))

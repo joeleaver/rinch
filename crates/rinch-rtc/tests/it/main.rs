@@ -65,6 +65,8 @@ mod media_reenable;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_rtp_time;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
+mod media_screen;
+#[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_sizes;
 #[cfg(all(not(target_arch = "wasm32"), feature = "media"))]
 mod media_unlabelled_codec;
@@ -89,6 +91,8 @@ mod web_live_lite;
 mod web_media;
 #[cfg(all(target_arch = "wasm32", feature = "media-core"))]
 mod web_media_native;
+#[cfg(all(target_arch = "wasm32", feature = "media-core"))]
+mod web_screen;
 #[cfg(all(target_arch = "wasm32", feature = "media-core"))]
 mod web_voice_processing;
 

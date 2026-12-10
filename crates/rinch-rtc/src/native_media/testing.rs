@@ -2,12 +2,23 @@
 use std::sync::{Arc, Mutex};
 
 pub use super::fake::FakeDevices;
+pub use super::screen_fake::FakeScreen;
 
 /// Replace the device lists and outputs with fakes, empty to begin
 /// with, until the next call or [`reset_devices`]. No real device is
 /// listed or opened meanwhile.
 pub fn fake_devices() -> FakeDevices {
     FakeDevices::install()
+}
+
+/// Replace the screen picker with a fresh fake (a synthetic 1280×720
+/// screen that the person shares when asked) until the next call. The
+/// real portal is never opened meanwhile. [`reset_devices`] installs one
+/// too, so no test reaches the real picker.
+pub fn fake_screen() -> FakeScreen {
+    let fake = FakeScreen::default();
+    super::screen::set_screen_host(Some(Arc::new(fake.clone())));
+    fake
 }
 
 /// Whether a local audio track's level meter runs.
@@ -54,6 +65,7 @@ pub fn reset_devices() {
     fake_devices().add_audio_output("default");
     super::output::retire_streams();
     super::with_mixer(|m| m.output = super::Output::None);
+    fake_screen();
 }
 
 /// Collect the mixed remote audio (48 kHz stereo) instead of opening an

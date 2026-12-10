@@ -54,12 +54,14 @@ pub(crate) use processing::{audio_processing, set_audio_processing};
 mod local;
 mod peer;
 mod remote;
+mod screen;
 mod sources;
 #[doc(hidden)]
 pub mod testing;
 pub(crate) use local::*;
 pub(crate) use peer::*;
 pub(crate) use remote::*;
+pub(crate) use screen::open_screen;
 pub(crate) use sources::*;
 
 type JsCallback = Closure<dyn FnMut(JsValue)>;

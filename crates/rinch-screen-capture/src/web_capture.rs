@@ -11,24 +11,31 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use js_sys::Reflect;
-use rinch_av::VideoTrack;
 use rinch_av::camera::VideoFrame;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
-use crate::{CaptureConfig, CaptureError};
+use crate::{CaptureConfig, CaptureError, Delivery, Ended};
+
+/// What a capture holds for its drop: the stop flag the loop reads, the
+/// stream whose tracks it stops, and the hidden elements it removes.
+#[derive(Clone, Default)]
+struct Held {
+    /// Set to `true` to stop the rAF loop and clean up.
+    stop: Rc<Cell<bool>>,
+    stream: Rc<Cell<Option<web_sys::MediaStream>>>,
+    video: Rc<Cell<Option<web_sys::HtmlVideoElement>>>,
+    canvas: Rc<Cell<Option<web_sys::HtmlCanvasElement>>>,
+}
+
+/// The rAF loop's own closure, which reschedules itself.
+type RafSlot = Rc<Cell<Option<Closure<dyn FnMut()>>>>;
 
 /// Handle to a browser screen capture session.
 ///
 /// Dropping this stops all MediaStream tracks and cancels the rAF loop.
 pub(crate) struct WebCapture {
-    /// Shared flag — set to `true` to stop the rAF loop and clean up.
-    stop: Rc<Cell<bool>>,
-    /// The MediaStream, kept alive so we can stop tracks on drop.
-    stream: Rc<Cell<Option<web_sys::MediaStream>>>,
-    /// Hidden DOM elements to clean up on drop.
-    video: Rc<Cell<Option<web_sys::HtmlVideoElement>>>,
-    canvas: Rc<Cell<Option<web_sys::HtmlCanvasElement>>>,
+    held: Held,
 }
 
 impl WebCapture {
@@ -36,54 +43,35 @@ impl WebCapture {
     ///
     /// Returns immediately. The actual `getDisplayMedia()` call and frame loop
     /// run asynchronously via `spawn_local`. If the user cancels or an error
-    /// occurs, the `VideoTrack` simply never receives frames.
-    pub fn start(track: &VideoTrack, config: &CaptureConfig) -> Result<Self, CaptureError> {
-        let stop = Rc::new(Cell::new(false));
-        let stream_holder: Rc<Cell<Option<web_sys::MediaStream>>> = Rc::new(Cell::new(None));
-        let video_holder: Rc<Cell<Option<web_sys::HtmlVideoElement>>> = Rc::new(Cell::new(None));
-        let canvas_holder: Rc<Cell<Option<web_sys::HtmlCanvasElement>>> = Rc::new(Cell::new(None));
-
-        let sink = track.frame_sink();
-        let max_fps = config.max_fps;
-        let show_cursor = config.show_cursor;
-
-        let stop_clone = stop.clone();
-        let stream_clone = stream_holder.clone();
-        let video_clone = video_holder.clone();
-        let canvas_clone = canvas_holder.clone();
-
+    /// occurs, the `VideoTrack` never receives frames and the capture ends
+    /// (`is_ended`).
+    pub fn start(
+        delivery: Delivery,
+        config: &CaptureConfig,
+        ended: Ended,
+    ) -> Result<Self, CaptureError> {
+        let held = Held::default();
+        let config = config.clone();
+        let h = held.clone();
         wasm_bindgen_futures::spawn_local(async move {
-            if let Err(e) = run_capture(
-                sink,
-                max_fps,
-                show_cursor,
-                stop_clone,
-                stream_clone,
-                video_clone,
-                canvas_clone,
-            )
-            .await
-            {
+            let failed = ended.clone();
+            if let Err(e) = run_capture(delivery, ended, config, h).await {
                 tracing::warn!("screen capture error: {e}");
+                // A refused picker or a failed stream: the capture is over.
+                failed.fire();
             }
         });
-
-        Ok(Self {
-            stop,
-            stream: stream_holder,
-            video: video_holder,
-            canvas: canvas_holder,
-        })
+        Ok(Self { held })
     }
 }
 
 impl Drop for WebCapture {
     fn drop(&mut self) {
         // Signal the rAF loop to stop.
-        self.stop.set(true);
+        self.held.stop.set(true);
 
         // Stop all MediaStream tracks.
-        if let Some(stream) = self.stream.take() {
+        if let Some(stream) = self.held.stream.take() {
             let tracks = stream.get_tracks();
             for i in 0..tracks.length() {
                 if let Some(track) = tracks.get(i).dyn_ref::<web_sys::MediaStreamTrack>() {
@@ -93,10 +81,10 @@ impl Drop for WebCapture {
         }
 
         // Remove hidden DOM elements.
-        if let Some(video) = self.video.take() {
+        if let Some(video) = self.held.video.take() {
             video.remove();
         }
-        if let Some(canvas) = self.canvas.take() {
+        if let Some(canvas) = self.held.canvas.take() {
             canvas.remove();
         }
     }
@@ -104,14 +92,15 @@ impl Drop for WebCapture {
 
 /// Run the async capture pipeline.
 async fn run_capture(
-    sink: crate::FrameSink,
-    max_fps: u32,
-    show_cursor: bool,
-    stop: Rc<Cell<bool>>,
-    stream_holder: Rc<Cell<Option<web_sys::MediaStream>>>,
-    video_holder: Rc<Cell<Option<web_sys::HtmlVideoElement>>>,
-    canvas_holder: Rc<Cell<Option<web_sys::HtmlCanvasElement>>>,
+    delivery: Delivery,
+    ended: Ended,
+    config: CaptureConfig,
+    held: Held,
 ) -> Result<(), String> {
+    let CaptureConfig {
+        max_fps,
+        show_cursor,
+    } = config;
     // 1. Call getDisplayMedia().
     let window = web_sys::window().ok_or("no global window")?;
     let navigator = window.navigator();
@@ -150,7 +139,7 @@ async fn run_capture(
         .map_err(|_| "getDisplayMedia did not return a MediaStream")?;
 
     // Store stream so Drop can stop tracks.
-    stream_holder.set(Some(stream.clone()));
+    held.stream.set(Some(stream.clone()));
 
     // 2. Create hidden <video> element and attach the stream.
     let document = window.document().ok_or("no document")?;
@@ -202,7 +191,7 @@ async fn run_capture(
         .await
         .map_err(|e| format!("video play failed: {e:?}"))?;
 
-    video_holder.set(Some(video.clone()));
+    held.video.set(Some(video.clone()));
 
     // 3. Create hidden <canvas> for pixel readback.
     let canvas: web_sys::HtmlCanvasElement = document
@@ -222,7 +211,7 @@ async fn run_capture(
         .append_child(&canvas)
         .map_err(|e| format!("append canvas: {e:?}"))?;
 
-    canvas_holder.set(Some(canvas.clone()));
+    held.canvas.set(Some(canvas.clone()));
 
     let ctx: web_sys::CanvasRenderingContext2d = canvas
         .get_context("2d")
@@ -241,46 +230,60 @@ async fn run_capture(
     let perf = window.performance().ok_or("no performance object")?;
 
     // Listen for the stream ending (user clicks "Stop sharing" in browser UI).
-    let stop_on_end = stop.clone();
+    let stop_on_end = held.stop.clone();
     let track_list = stream.get_video_tracks();
-    if track_list.length() > 0 {
-        if let Some(first_track) = track_list.get(0).dyn_ref::<web_sys::MediaStreamTrack>() {
-            let onended = Closure::<dyn FnMut()>::new(move || {
-                stop_on_end.set(true);
-            });
-            first_track.set_onended(Some(onended.as_ref().unchecked_ref()));
-            onended.forget(); // leak — cleaned up when track/page is destroyed
-        }
+    if track_list.length() > 0
+        && let Some(first_track) = track_list.get(0).dyn_ref::<web_sys::MediaStreamTrack>()
+    {
+        let onended = Closure::<dyn FnMut()>::new(move || {
+            stop_on_end.set(true);
+            ended.fire();
+        });
+        first_track.set_onended(Some(onended.as_ref().unchecked_ref()));
+        onended.forget(); // leak — cleaned up when track/page is destroyed
     }
 
     // Start the rAF loop using a recursive closure pattern.
-    run_raf_loop(
+    run_raf_loop(Readback {
         video,
         canvas,
         ctx,
-        sink,
-        stop,
+        delivery,
+        stop: held.stop.clone(),
         last_frame_time,
-        min_frame_interval_ms,
+        min_interval_ms: min_frame_interval_ms,
         perf,
-    );
+    });
 
     Ok(())
 }
 
-/// Kick off the requestAnimationFrame loop.
-fn run_raf_loop(
+/// What the requestAnimationFrame loop reads frames with.
+struct Readback {
     video: web_sys::HtmlVideoElement,
     canvas: web_sys::HtmlCanvasElement,
     ctx: web_sys::CanvasRenderingContext2d,
-    sink: crate::FrameSink,
+    delivery: Delivery,
     stop: Rc<Cell<bool>>,
     last_frame_time: Rc<Cell<f64>>,
     min_interval_ms: f64,
     perf: web_sys::Performance,
-) {
+}
+
+/// Kick off the requestAnimationFrame loop.
+fn run_raf_loop(r: Readback) {
+    let Readback {
+        video,
+        canvas,
+        ctx,
+        mut delivery,
+        stop,
+        last_frame_time,
+        min_interval_ms,
+        perf,
+    } = r;
     // Shared closure reference for self-scheduling.
-    let closure: Rc<Cell<Option<Closure<dyn FnMut()>>>> = Rc::new(Cell::new(None));
+    let closure: RafSlot = Rc::new(Cell::new(None));
     let closure_clone = closure.clone();
 
     let cb = Closure::<dyn FnMut()>::new(move || {
@@ -324,10 +327,8 @@ fn run_raf_loop(
                         height: vh,
                         timestamp_us: (now * 1000.0) as u64,
                     };
-                    // Push to the shared sink (same mechanism as PipeWire capture).
-                    if let Ok(mut guard) = sink.lock() {
-                        *guard = Some(frame);
-                    }
+                    // To the callback and the track (as the PipeWire capture does).
+                    delivery.deliver(frame);
                 }
             }
         }
@@ -342,13 +343,13 @@ fn run_raf_loop(
 }
 
 /// Schedule the closure for the next requestAnimationFrame.
-fn schedule_raf(closure_cell: &Rc<Cell<Option<Closure<dyn FnMut()>>>>) {
+fn schedule_raf(closure_cell: &RafSlot) {
     // We need to temporarily take the closure out to get a reference to it.
     let cb = closure_cell.take();
-    if let Some(ref closure) = cb {
-        if let Some(window) = web_sys::window() {
-            let _ = window.request_animation_frame(closure.as_ref().unchecked_ref());
-        }
+    if let Some(ref closure) = cb
+        && let Some(window) = web_sys::window()
+    {
+        let _ = window.request_animation_frame(closure.as_ref().unchecked_ref());
     }
     // Put it back.
     closure_cell.set(cb);

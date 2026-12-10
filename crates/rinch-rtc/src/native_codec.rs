@@ -79,6 +79,19 @@ impl I420 {
     }
 }
 
+/// What a video track shows, for its encoder (a browser's
+/// `MediaStreamTrack.contentHint`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ContentHint {
+    /// A camera: motion matters more than a sharp still.
+    #[default]
+    Motion,
+    /// A screen ('detail'): text and lines stay sharp, and under a tight
+    /// budget frames are skipped rather than the picture blurred.
+    /// openh264 runs in its screen-content mode, libvpx in VP8's.
+    Detail,
+}
+
 pub(crate) trait VideoEncoder: Send {
     /// Encode one picture; `key` forces a keyframe. An empty result is a
     /// frame the rate control skipped.
@@ -100,15 +113,18 @@ pub(crate) fn new_encoder(
     h: u32,
     fps: u32,
     bitrate: u32,
+    hint: ContentHint,
 ) -> Result<Box<dyn VideoEncoder>, String> {
     // The picture size is VP8's to know up front; openh264 takes it from
     // each picture.
     #[cfg(not(feature = "media-vp8"))]
     let _ = (w, h);
     match codec {
-        VideoCodec::H264 => H264Encoder::new(fps, bitrate).map(|e| Box::new(e) as Box<_>),
+        VideoCodec::H264 => H264Encoder::new(fps, bitrate, hint).map(|e| Box::new(e) as Box<_>),
         #[cfg(feature = "media-vp8")]
-        VideoCodec::Vp8 => vp8::Vp8Encoder::new(w, h, fps, bitrate).map(|e| Box::new(e) as Box<_>),
+        VideoCodec::Vp8 => {
+            vp8::Vp8Encoder::new(w, h, fps, bitrate, hint).map(|e| Box::new(e) as Box<_>)
+        }
     }
 }
 
@@ -125,6 +141,7 @@ pub(crate) fn new_decoder(codec: VideoCodec) -> Result<Box<dyn VideoDecoder>, St
 struct H264Encoder {
     enc: openh264::encoder::Encoder,
     fps: u32,
+    hint: ContentHint,
     /// openh264 initialises itself on the first picture; options can be
     /// set only after that.
     started: bool,
@@ -143,26 +160,39 @@ struct SBitrateInfo {
 const ENCODER_OPTION_BITRATE: c_int = 5;
 
 impl H264Encoder {
-    fn new(fps: u32, bitrate: u32) -> Result<Self, String> {
+    fn new(fps: u32, bitrate: u32, hint: ContentHint) -> Result<Self, String> {
         Ok(Self {
-            enc: Self::make(fps, bitrate)?,
+            enc: Self::make(fps, bitrate, hint)?,
             fps,
+            hint,
             started: false,
         })
     }
 
-    fn make(fps: u32, bitrate: u32) -> Result<openh264::encoder::Encoder, String> {
+    fn make(
+        fps: u32,
+        bitrate: u32,
+        hint: ContentHint,
+    ) -> Result<openh264::encoder::Encoder, String> {
         let api = crate::native_media::h264_api().map_err(|e| e.to_string())?;
         // Bitrate mode with frame skipping: without skipping, openh264
         // cannot hold a bitrate (it warns so), and full-frame noise ran at
         // 17 Mbps under a 300 kbps cap.
+        let screen = hint == ContentHint::Detail;
         let config = openh264::encoder::EncoderConfig::new()
             .bitrate(openh264::encoder::BitRate::from_bps(bitrate))
             .max_frame_rate(openh264::encoder::FrameRate::from_hz(fps as f32))
-            .usage_type(openh264::encoder::UsageType::CameraVideoRealTime)
+            .usage_type(match hint {
+                ContentHint::Motion => openh264::encoder::UsageType::CameraVideoRealTime,
+                ContentHint::Detail => openh264::encoder::UsageType::ScreenContentRealTime,
+            })
             .rate_control_mode(openh264::encoder::RateControlMode::Bitrate)
             .profile(openh264::encoder::Profile::Baseline)
-            .skip_frames(true);
+            .skip_frames(true)
+            // Neither works on screen content (openh264 turns them off
+            // itself, with a warning per encoder).
+            .adaptive_quantization(!screen)
+            .background_detection(!screen);
         openh264::encoder::Encoder::with_api_config(api, config).map_err(|e| e.to_string())
     }
 }
@@ -184,7 +214,7 @@ impl VideoEncoder for H264Encoder {
 
     fn set_bitrate(&mut self, bps: u32) -> Result<(), String> {
         if !self.started {
-            self.enc = Self::make(self.fps, bps)?;
+            self.enc = Self::make(self.fps, bps, self.hint)?;
             return Ok(());
         }
         let mut info = SBitrateInfo {
@@ -252,9 +282,9 @@ mod tests {
         f
     }
 
-    fn round_trip(codec: VideoCodec) {
+    fn round_trip(codec: VideoCodec, hint: ContentHint) {
         let (w, h) = (160usize, 96usize);
-        let mut enc = new_encoder(codec, w as u32, h as u32, 30, 300_000).unwrap();
+        let mut enc = new_encoder(codec, w as u32, h as u32, 30, 300_000, hint).unwrap();
         let mut dec = new_decoder(codec).unwrap();
         let mut out = Vec::new();
         let mut shown = 0;
@@ -284,12 +314,25 @@ mod tests {
     #[cfg(feature = "media-vp8")]
     #[test]
     fn vp8_round_trips_a_moving_box() {
-        round_trip(VideoCodec::Vp8);
+        round_trip(VideoCodec::Vp8, ContentHint::Motion);
     }
 
     #[test]
     fn h264_round_trips_a_moving_box() {
-        round_trip(VideoCodec::H264);
+        round_trip(VideoCodec::H264, ContentHint::Motion);
+    }
+
+    /// A screen track's encoders (screen-content modes) make streams the
+    /// ordinary decoders read.
+    #[cfg(feature = "media-vp8")]
+    #[test]
+    fn vp8_round_trips_in_screen_content_mode() {
+        round_trip(VideoCodec::Vp8, ContentHint::Detail);
+    }
+
+    #[test]
+    fn h264_round_trips_in_screen_content_mode() {
+        round_trip(VideoCodec::H264, ContentHint::Detail);
     }
 
     /// A busy but compressible picture: a gradient, a textured square
@@ -316,7 +359,15 @@ mod tests {
     /// rate without a new encoder (a cap set mid-call costs no keyframe).
     fn takes_a_new_bitrate(codec: VideoCodec) {
         let (w, h) = (640usize, 480usize);
-        let mut enc = new_encoder(codec, w as u32, h as u32, 30, 1_500_000).unwrap();
+        let mut enc = new_encoder(
+            codec,
+            w as u32,
+            h as u32,
+            30,
+            1_500_000,
+            ContentHint::Motion,
+        )
+        .unwrap();
         let mut seed = 1u32;
         let bytes = |enc: &mut Box<dyn VideoEncoder>, from: usize, n: usize, seed: &mut u32| {
             (from..from + n)

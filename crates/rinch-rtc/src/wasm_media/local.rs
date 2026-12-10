@@ -128,7 +128,7 @@ fn release(mut w: LocalWeb) {
     wasm_bindgen_futures::spawn_local(async move { drop(w) });
 }
 
-fn gum_error(e: &JsValue) -> MediaError {
+pub(super) fn gum_error(e: &JsValue) -> MediaError {
     let name = Reflect::get(e, &"name".into())
         .ok()
         .and_then(|n| n.as_string())
@@ -168,19 +168,31 @@ pub(super) fn first_track(stream: &MediaStream, kind: MediaKind) -> Option<Media
 }
 
 /// Ask for `constraints` and keep the first `kind` track for local track
-/// `key`. The request runs in its own task, not in the returned future: a
-/// future dropped while the permission prompt is open (its component
-/// unmounted) must not leave the device the browser grants later running.
-/// `keep_local` stops a track whose `LocalTrack` is gone.
+/// `key` (see [`request_with`]).
 fn request(
     key: u64,
     constraints: MediaStreamConstraints,
     kind: MediaKind,
 ) -> impl Future<Output = Result<(), MediaError>> + 'static {
+    request_with(key, kind, get_user_media(constraints), |_| ())
+}
+
+/// Wait for `stream` and keep its first `kind` track for local track `key`,
+/// `prepare`d first. The request runs in its own task, not in the returned
+/// future: a future dropped while the permission prompt (or the screen
+/// picker) is open, its component unmounted, must not leave the device the
+/// browser grants later running. `keep_local` stops a track whose
+/// `LocalTrack` is gone.
+pub(super) fn request_with(
+    key: u64,
+    kind: MediaKind,
+    stream: impl Future<Output = Result<MediaStream, MediaError>> + 'static,
+    prepare: impl FnOnce(&MediaStreamTrack) + 'static,
+) -> impl Future<Output = Result<(), MediaError>> + 'static {
     let (tx, rx) = oneshot();
     wasm_bindgen_futures::spawn_local(async move {
         let result = async {
-            let stream = get_user_media(constraints).await?;
+            let stream = stream.await?;
             let track = first_track(&stream, kind)
                 .ok_or_else(|| MediaError::DeviceNotFound(format!("no {kind:?} track")))?;
             // Any other tracks the stream carries are not ours to keep.
@@ -191,6 +203,7 @@ fn request(
                     t.stop();
                 }
             }
+            prepare(&track);
             keep_local(key, track, None);
             Ok(())
         }
