@@ -3898,10 +3898,11 @@ pub fn setup_event_delegation(doc: &WebDocument) {
             && let Some(value) = form_control_value(&target)
             && let Ok(el) = target.clone().dyn_into::<web_sys::Element>()
         {
-            // A checkbox's or radio's `change` is always a toggle the user
-            // just made: Enter never toggles one, so there is no deferred
-            // duplicate to skip, and the value it reports ("true"/"false")
-            // repeats whenever the app moved the box in between (issue #3169).
+            // A checkbox's or radio's native `change` is always a toggle the
+            // user just made: Enter never toggles one, so the browser raises
+            // no deferred duplicate of an Enter commit to skip, and the value
+            // it reports ("true"/"false") repeats whenever the app moved the
+            // box in between (issue #3169).
             if !checkable::is_checkable(&el)
                 && get_expando_string(&el, COMMITTED_VALUE_PROP).as_deref() == Some(value.as_str())
             {

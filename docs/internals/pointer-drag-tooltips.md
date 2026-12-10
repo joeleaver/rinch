@@ -539,7 +539,9 @@ presence, and an owned radio's whole group with it. That runs before the
 click is dispatched or suppressed, so the handler's effect is the only change.
 Not `preventDefault`: the cancelled-activation step restores the pre-click
 value *after* every listener, overwriting what a keyboard activation's handler
-just wrote. An unbound checkbox (never written) keeps the native toggle, and so
+just wrote. Any write counts, a static `checked: true`/`false` included (rsx
+sends both to the backend), as on desktop where a static `checked` never moves.
+A checkbox with no `checked:` (never written) keeps the native toggle, and so
 does one with a `data-oninput`/`data-onchange` at or below the `data-rid`
 element (a self-reporting checkbox in a clickable row: its `change` reads
 `.checked` after the toggle). The `change` listener's committed-value skip

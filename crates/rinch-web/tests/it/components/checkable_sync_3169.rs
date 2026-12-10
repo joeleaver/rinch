@@ -187,10 +187,13 @@ fn assert_state(input: &web_sys::HtmlInputElement, want: bool, what: &str) {
 /// An app-controlled toggle: `(state, handler runs)`.
 type Toggle = (Signal<bool>, Rc<Cell<u32>>);
 
+/// What a mounted app hands back to the test.
+type Slot<T> = Rc<RefCell<Option<T>>>;
+
 /// Mount a `Checkbox` (`switch == false`) or a `Switch` bound to a signal.
 /// `toggles` false makes a handler that refuses the change.
 fn mount_toggle(switch: bool, toggles: bool) -> (Fixture, Toggle) {
-    let out: Rc<RefCell<Option<Toggle>>> = Rc::default();
+    let out: Slot<Toggle> = Rc::default();
     let o = out.clone();
     let f = Fixture::mount(move |__scope| {
         let on = Signal::new(false);
@@ -308,7 +311,7 @@ async fn a_refused_switch_toggle_leaves_the_input_unchecked() {
 
 /// Two radios bound to one selection. `selects` false refuses every change.
 fn mount_radios(selects: bool) -> (Fixture, Signal<&'static str>, Rc<Cell<u32>>) {
-    let out: Rc<RefCell<Option<(Signal<&'static str>, Rc<Cell<u32>>)>>> = Rc::default();
+    let out: Slot<(Signal<&'static str>, Rc<Cell<u32>>)> = Rc::default();
     let o = out.clone();
     let f = Fixture::mount(move |__scope| {
         let sel = Signal::new("a");
@@ -388,7 +391,7 @@ async fn a_refused_radio_selection_keeps_the_group_as_the_app_has_it() {
 #[page_test]
 async fn a_raw_checkbox_bound_to_state_inside_a_clickable_label_follows_it() {
     // The same shape in raw markup: `checked:` bound, the handler on the label.
-    let out: Rc<RefCell<Option<Signal<bool>>>> = Rc::default();
+    let out: Slot<Signal<bool>> = Rc::default();
     let o = out.clone();
     let f = Fixture::mount(move |__scope| {
         let on = Signal::new(false);
@@ -442,7 +445,7 @@ async fn a_checkbox_change_repeating_its_last_report_is_still_delivered() {
     // (the Enter duplicate of #226). A checkbox reports "true"/"false", so a
     // toggle after the app moved the box repeats its last report: checked by
     // the user ("true"), unchecked by the app, checked by the user ("true").
-    let out: Rc<RefCell<Option<(Signal<bool>, Rc<Cell<u32>>)>>> = Rc::default();
+    let out: Slot<Toggle> = Rc::default();
     let o = out.clone();
     let f = Fixture::mount(move |__scope| {
         let on = Signal::new(false);
@@ -477,7 +480,7 @@ async fn a_self_reporting_checkbox_in_a_clickable_row_keeps_the_native_toggle() 
     // The checkbox reports its own state through `onchange`, which reads
     // `.checked` after the browser's toggle; the row's `onclick` is another
     // handler. Undoing the toggle would make every check report "false".
-    let out: Rc<RefCell<Option<(Signal<bool>, Rc<Cell<u32>>)>>> = Rc::default();
+    let out: Slot<Toggle> = Rc::default();
     let o = out.clone();
     let f = Fixture::mount(move |__scope| {
         let on = Signal::new(false);
@@ -503,5 +506,41 @@ async fn a_self_reporting_checkbox_in_a_clickable_row_keeps_the_native_toggle() 
     f.keyboard_click("input").await;
     assert_eq!((on.get(), rows.get()), (false, 2));
     assert_state(&input, false, "after a keyboard activation");
+    f.teardown();
+}
+
+#[page_test]
+async fn a_static_checked_with_an_onclick_stays_as_written() {
+    // A static `checked:` is a write too: the box is the app's, and it never
+    // moves, as on desktop, where nothing toggles natively. Both literals reach
+    // the backend (`false` as a removal).
+    let runs = Rc::new(Cell::new(0u32));
+    let r = runs.clone();
+    let f = Fixture::mount(move |__scope| {
+        let (r1, r2) = (r.clone(), r);
+        rsx! {
+            div {
+                label {
+                    id: "on",
+                    onclick: move || r1.set(r1.get() + 1),
+                    input { r#type: "checkbox", checked: true }
+                    span { class: "t1", "On" }
+                }
+                label {
+                    id: "off",
+                    onclick: move || r2.set(r2.get() + 1),
+                    input { r#type: "checkbox", checked: false }
+                    span { class: "t2", "Off" }
+                }
+            }
+        }
+    });
+    f.press(".t1").await;
+    f.press("#off input").await;
+    f.keyboard_click("#on input").await;
+    f.keyboard_click("#off input").await;
+    assert_eq!(runs.get(), 4, "each activation ran its handler");
+    assert_state(&f.input("#on input"), true, "a static checked: true");
+    assert_state(&f.input("#off input"), false, "a static checked: false");
     f.teardown();
 }

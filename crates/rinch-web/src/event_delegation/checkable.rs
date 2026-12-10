@@ -25,8 +25,9 @@
 //! during a keyboard activation.
 //!
 //! **Which inputs.** Only an input rinch has written `checked` on (set or
-//! removed, recorded by [`mark_checked_owned`]) — a raw `input { type:
-//! "checkbox", onclick }` with no `checked` binding keeps toggling natively —
+//! removed, recorded by [`mark_checked_owned`]; a static `checked: false` is a
+//! write too, and such a box stays put as it does on desktop) — a raw `input {
+//! type: "checkbox", onclick }` with no `checked:` keeps toggling natively —
 //! and only when the click runs (or is suppressed as the duplicate of) a
 //! `data-rid` handler. An input reporting its own state through `oninput` /
 //! `onchange` is left alone, even inside a clickable row: a value handler
