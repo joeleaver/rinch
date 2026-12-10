@@ -20,6 +20,7 @@ use rinch::image::{
 };
 use rinch_core::dom::{NodeHandle, RenderScope};
 use rinch_core::element::ThemeProviderProps;
+use rinch_core::reactive::{Effect, Signal, batch};
 use rinch_editor_core::serialize::node_to_html;
 use rinch_web::{LOGICAL_SRC_ATTR, RootHandle, create_editor, register_image_url_scheme};
 use wasm_bindgen::JsCast;
@@ -394,10 +395,19 @@ async fn the_desktop_loader_call_shows_its_bytes_through_an_object_url() {
     assert!(unregister_image_scheme("web-img-bytes"));
 }
 
+/// Wait for the microtasks queued so far (rinch's release among them).
+async fn microtasks() {
+    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&wasm_bindgen::JsValue::NULL))
+        .await
+        .unwrap();
+}
+
 /// `rinch::image::release_unused_images` revokes the object URL rinch made
 /// for a source no element names any more, so the browser can free its
-/// bytes, and keeps the one an element still shows. The source named again
-/// asks the loader again.
+/// bytes, and keeps the one an element still shows. It is called the way an
+/// app calls it: in the same batch that replaces the view, whose effects run
+/// only when the batch ends, so the release must act after that. The source
+/// named again asks the loader again.
 #[page_test]
 async fn releasing_unused_images_revokes_the_object_urls_no_element_shows() {
     let asked = Arc::new(Mutex::new(0usize));
@@ -406,17 +416,48 @@ async fn releasing_unused_images_revokes_the_object_urls_no_element_shows() {
         *asked_in.lock().unwrap() += 1;
         ImageLoadResult::Loaded(RED_3X2_PNG.to_vec())
     });
-    let f = Fixture::with_images(&[
-        ("kept", "web-img-release:kept"),
-        ("gone", "web-img-release:gone"),
-    ]);
+    let showing = Signal::new(true);
+    let f = Fixture::mount(move |scope| {
+        let root = scope.create_element("div");
+        let mut made = HashMap::new();
+        for (id, src) in [
+            ("kept", "web-img-release:kept"),
+            ("gone", "web-img-release:gone"),
+        ] {
+            let img = scope.create_element("img");
+            img.set_attribute("id", id);
+            root.append_child(&img);
+            if id == "kept" {
+                img.set_attribute("src", src);
+            } else {
+                let view = img.clone();
+                Effect::new(move || {
+                    if showing.get() {
+                        view.set_attribute("src", src);
+                    } else {
+                        view.remove_attribute("src");
+                    }
+                });
+            }
+            made.insert(id, img);
+        }
+        (root, made)
+    });
+    microtasks().await;
     let kept = f.shown("kept").expect("an object URL");
     let gone = f.shown("gone").expect("an object URL");
     assert_eq!(decoded(&f.img("kept")).await, (3, 2));
     assert_eq!(*asked.lock().unwrap(), 2);
 
-    f.handle("gone").remove_attribute("src");
-    release_unused_images();
+    batch(|| {
+        showing.set(false);
+        release_unused_images();
+    });
+    assert!(
+        f.shown("gone").is_none(),
+        "the batch's effect ran at its end"
+    );
+    microtasks().await;
 
     let window = web_sys::window().unwrap();
     let fetch = |url: &str| wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url));
@@ -430,12 +471,8 @@ async fn releasing_unused_images_revokes_the_object_urls_no_element_shows() {
     );
     assert_eq!(f.shown("kept").as_deref(), Some(kept.as_str()));
 
-    f.handle("gone")
-        .set_attribute("src", "web-img-release:gone");
-    // A source with no remembered answer is asked for from a microtask.
-    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&wasm_bindgen::JsValue::NULL))
-        .await
-        .unwrap();
+    showing.set(true);
+    microtasks().await;
     let again = f.shown("gone").expect("asked again and shown");
     assert_ne!(again, gone, "a new object URL");
     assert_eq!(*asked.lock().unwrap(), 3, "the loader was asked again");

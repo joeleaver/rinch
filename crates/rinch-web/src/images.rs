@@ -600,16 +600,40 @@ pub(crate) fn reload(src: &str) {
     remember(src, fresh);
 }
 
-/// The browser half of [`rinch_core::image::release_unused_images`]: forget
-/// the answer for every source no `<img>` rinch was given still names,
-/// revoking the object URLs rinch made from a loader's bytes, so the browser
-/// can free those bytes. The browser decodes and evicts the pixels itself;
-/// what rinch holds is the `Blob` behind each object URL, kept until a
-/// reload before this. An element given such a source later asks the app
-/// again, as on the desktop, where the dropped picture is loaded again.
+/// The browser half of [`rinch_core::image::release_unused_images`]: from a
+/// microtask, forget the answer for every source no `<img>` rinch was given
+/// still names, revoking the object URLs rinch made from a loader's bytes, so
+/// the browser can free those bytes. The browser decodes and evicts the
+/// pixels itself; what rinch holds is the `Blob` behind each object URL, kept
+/// until a reload before this. An element given such a source later asks the
+/// app again, as on the desktop, where the dropped picture is loaded again.
 /// A URL the app answered with is the app's and is only forgotten, never
 /// revoked; "not yet" answers are kept.
+///
+/// From a microtask, as the desktop acts at its next layout: an app calls
+/// this right after replacing a view, often in an event handler, whose batch
+/// rebuilds the DOM only when the handler returns. Run at once, it would find
+/// the old view's elements still naming every source and let go of nothing.
 pub(crate) fn release_unused() {
+    thread_local! {
+        static RELEASE_SCHEDULED: Cell<bool> = const { Cell::new(false) };
+    }
+    if RELEASE_SCHEDULED.replace(true) {
+        return;
+    }
+    let Some(window) = web_sys::window() else {
+        RELEASE_SCHEDULED.set(false);
+        return;
+    };
+    let run = wasm_bindgen::closure::Closure::once_into_js(|| {
+        RELEASE_SCHEDULED.set(false);
+        release_unused_now();
+    });
+    window.queue_microtask(run.unchecked_ref());
+}
+
+/// [`release_unused`]'s work, outside every borrow.
+fn release_unused_now() {
     resolve_pending();
     let unused: Vec<String> = RESOLVED.with(|r| {
         r.borrow()

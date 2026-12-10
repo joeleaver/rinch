@@ -552,13 +552,14 @@ static RELEASERS: RwLock<Vec<fn()>> = RwLock::new(Vec::new());
 /// A picture any element still names (attached or not, `display: none`
 /// included), one still loading, and one the app put in a cache itself is
 /// kept. A picture dropped here and named again later is loaded again from
-/// its source, as a first use is. Each window acts on the call at its next
-/// frame, after the changes made before the call are laid out, so call it
-/// right after replacing the view; the frame it costs walks the document's
-/// nodes once.
+/// its source, as a first use is. Every live document (each window's, each
+/// mounted root's) acts on the call after the changes made before it have
+/// reached the page: on the desktop at its next layout, which walks the
+/// document's nodes once; in the browser from a microtask. So call it right
+/// after replacing the view, in the same handler if you like.
 ///
 /// Callable from any thread on desktop (it queues the request and wakes the
-/// UI thread); in the browser there is one thread and it acts at once.
+/// UI thread).
 pub fn release_unused_images() {
     let releasers: Vec<fn()> = RELEASERS.read().unwrap_or_else(|e| e.into_inner()).clone();
     for release in releasers {
@@ -580,7 +581,7 @@ pub fn add_image_releaser(release: fn()) {
 mod tests {
     use super::*;
 
-    /// Every backend that installed a releaser hears the call, once each.
+    /// Every backend that installed a releaser hears the call.
     #[test]
     fn releasing_unused_images_reaches_every_backend() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -593,8 +594,9 @@ mod tests {
             SECOND.fetch_add(1, Ordering::SeqCst);
         });
         release_unused_images();
-        assert_eq!(FIRST.load(Ordering::SeqCst), 1);
-        assert_eq!(SECOND.load(Ordering::SeqCst), 1);
+        // At least: another test of this program may call it too.
+        assert!(FIRST.load(Ordering::SeqCst) >= 1);
+        assert!(SECOND.load(Ordering::SeqCst) >= 1);
     }
 
     #[test]

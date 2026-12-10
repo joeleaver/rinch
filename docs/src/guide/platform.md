@@ -772,15 +772,17 @@ says so:
 rinch::image::release_unused_images();
 ```
 
-Each window drops, at its next frame, every picture no element names
+Every window drops, at its next frame, every picture no element names
 (attached or not, hidden included), and keeps the ones still loading and the
-ones the app put in a cache itself. Call it right after replacing the view:
-the frame acts on the elements as they are then. A picture dropped and named
+ones the app put in a cache itself. Call it right after replacing the view,
+in the same handler if you like: it acts once the view's changes have reached
+the page. A picture dropped and named
 again later is loaded again from its source; a view hidden rather than
 discarded still names its pictures and keeps them. In the browser, where the
 browser decodes and evicts pictures itself, it revokes the object URLs rinch
-made from a loader's bytes for sources no `<img>` shows. Callable from any
-thread on the desktop.
+made from a loader's bytes for sources no `<img>` shows (a copy of such an
+`<img>`, a drag image or HTML on the clipboard, then shows nothing). Callable
+from any thread on the desktop.
 
 #### Pictures the app holds as pixels
 

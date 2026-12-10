@@ -249,7 +249,7 @@ impl RinchDocument {
     /// does to each live document, available directly to a host that holds
     /// the document. Pictures still loading, reloading or retried, and the
     /// ones the app inserted itself, are kept.
-    pub fn release_unused_images(&mut self) {
+    pub fn release_unused_images(&self) {
         crate::image_cache::request_release(self.doc_key);
     }
 

@@ -84,7 +84,7 @@
 //!
 //! **When the app asks.** An app that knows a view has gone (a page turned,
 //! a document closed) calls `rinch::image::release_unused_images`
-//! ([`release_unused_images`](super::release_unused_images) here): each live
+//! ([`release_unused_images`] here): each live
 //! document's next layout sweeps whatever the rules above say, with no grace
 //! period and no budget, so every picture no node uses goes at once. Without
 //! it a notes app moving to a note with no pictures keeps up to the budget
@@ -326,7 +326,7 @@ impl ImageCache {
     /// rest fit.
     ///
     /// With `everything_unused` (an app's
-    /// [`release_unused_images`](super::release_unused_images)) there is no
+    /// [`release_unused_images`]) there is no
     /// grace period and no budget: every entry no node uses now is dropped,
     /// the never-dropped ones above excepted.
     pub(crate) fn sweep(
@@ -468,7 +468,7 @@ impl NodeTree {
     /// Let go of the pictures no node in the slab uses, when the cache has
     /// grown enough since the last sweep to pay for the walk (see the
     /// [module docs](self)), or all of them when the app asked
-    /// ([`release_unused_images`](super::release_unused_images)). Called at
+    /// ([`release_unused_images`]). Called at
     /// each layout, after the cascade's image URLs have been asked for.
     pub(crate) fn release_unused_images(&mut self) {
         let asked = super::release_now::take_release_request(self.image_cache.doc_key);

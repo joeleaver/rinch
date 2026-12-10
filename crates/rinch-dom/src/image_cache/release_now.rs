@@ -12,9 +12,8 @@ static RELEASE_REQUESTED: LazyLock<Mutex<HashSet<u64>>> =
 
 /// The desktop half of [`rinch_core::image::release_unused_images`]: every
 /// live document, at its next layout, drops each cached picture no node in
-/// its slab uses, with no grace period and no budget (see
-/// [`ImageCache::sweep`]). Pictures still loading, being reloaded or retried,
-/// and pinned ones ([`ImageCache::insert_decoded`]) are kept, as at any sweep.
+/// its slab uses, with no grace period and no budget. Pictures still loading, being reloaded or retried,
+/// and pinned ones (inserted decoded by the app) are kept, as at any sweep.
 ///
 /// Callable from **any thread**: it records the request and wakes the UI
 /// thread, and [`has_pending`] answers `true` for each document until its
