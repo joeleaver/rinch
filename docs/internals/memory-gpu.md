@@ -240,7 +240,7 @@ Two things grow:
   As the graphs fill, `segments_buf` goes 2 → 6 MiB, `lines_buf` 0.75 → 3,
   `seg_counts_buf` 0.75 → 2; wgpu reserves 32 → 48 MiB of blocks for 22 → 30
   MiB allocated. That is what the scene needs; Vello keeps the largest size it
-  has needed, which is right for a scene that stays as large. Superseded size
+  has needed (before #3300, which now learns and shrinks them), which is right for a scene that stays as large. Superseded size
   classes of the other buffers (4 `scene`, 5 `tagmonoid_buf`) hold under 1 MiB.
 - **RADV keeps a command stream for every Vulkan command buffer ever
   recorded.** Vello opened a compute pass per dispatch, wgpu-core records each
@@ -290,14 +290,15 @@ objects), the swap chain (13.7 MiB, 6 objects), RADV's first-submit buffers
   joeleaver/vello-fork#20). `BumpSizes::initial`'s rules were 3–14× this
   scene's need (ptcl 8 MiB for 1 MiB used). Now each renderer keeps a
   `BumpPolicy`:
-  - The rules are the first size and the ceiling.
+  - The rules are the first size, and the ceiling unless a frame needed more.
   - After 120 fitted frames, a frame gets twice the high-water need per rule
     unit (path tags, target tiles). That is never less than the most any
     recorded calibration frame needed per unit, so a calm app that opens a
     page of dense curves still fits its first frame. It is never more than
     the rule, except where a frame itself needed more (see
     `app-and-windows.md`, "Bump buffers", item 5).
-  - Every 120 frames, the size shrinks to what that window asked for.
+  - Every 120 frames, a size shrinks to the most that window asked for, where
+    that is under ¾ of it.
   - An overflow goes back to the rules (or what the failed stage asked +25%),
     and its redraw fits, as before.
   - The engine's pool now frees a buffer's other sizes, so a shrink returns
@@ -310,7 +311,7 @@ objects), the swap chain (13.7 MiB, 6 objects), RADV's first-submit buffers
   - tiles 2049 → 1025
   - seg_counts 2049 → 769
 
-  Tighter fixed rule constants, tried first, got the scene to 55.7–65.0 MiB.
+  Tighter fixed rule constants, tried first, got the scene to 59.5–65.0 MiB alone and 55.7–55.9 MiB with the two pool fixes, lower than learned sizes settle, but with no margin for a denser scene than the calibration's.
   But the calibration scenes need the rules' margins, which is why each
   renderer learns its own. Releasing pooled buffers idle for 64 recordings
   measured no change (the superseded classes are under 1 MiB), so it was not

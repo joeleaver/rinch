@@ -2919,8 +2919,9 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`e85698bdd23b5c2f0cdde9c0a32cf7ebb027908e`, the merge of joeleaver/vello-fork#19,
-the image atlas starting at 256, into `rinch-patch` over `88a4d4be`, the merge of #18,
+(`2696f671ddf7399d5d59800702619728a62f6753`, the merge of joeleaver/vello-fork#20,
+learned bump sizes (#3300), into `rinch-patch` over `e85698bd`, the merge of #19,
+the image atlas starting at 256, over `88a4d4be`, the merge of #18,
 one compute pass for consecutive dispatches (#2688), over
 `0484a19a`, the merge of #17,
 COLR glyphs skrifa cannot paint (#3155), over #16's head
@@ -3058,7 +3059,8 @@ about it.
    1080p and 4K on a Radeon 890M; its table is in joeleaver/vello-fork#8, and
    `vello_encoding`'s `config::initial` tests pin each rule against recorded
    counts. Pimble and other GPUs were not in it. Since #3300 these rules are
-   the first size and the ceiling. They are not every frame's size (item 5).
+   the first size, and the ceiling unless a frame needed more. They are not
+   every frame's size (item 5).
    `use_cpu` and WebAssembly, which read no counters back and so would
    never see an overflow, keep Vello's sizes raised to the target floors of
    joeleaver/vello-fork#3 and #4 (`BumpSizes::floors`: tiles 32 and ptcl 512
@@ -3136,8 +3138,9 @@ about it.
    - Every 120 frames, the sizes shrink to the most that window asked for,
      where that is under ¾ of them.
    - An overflow (item 3) puts the sizes back to at least the rules (and what
-     the failed stage asked for, +25%), so the redraw fits. If the old
-     never-shrinking sizes would have held the frame, the warm-up doubles. A
+     the failed stage asked for, +25%), so the redraw fits. If the rules, or
+     what an earlier overflow grew a buffer to, would have held the frame, the
+     warm-up doubles. A
      scene that keeps jumping thus soon stays on the rules.
    - Blend spill is not learned: its rule is the exact bound.
    - A window's partial frames, slices and full frames share one size per
