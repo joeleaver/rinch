@@ -59,6 +59,7 @@ use layer_bounds::{
     clip_cuts_nothing, opacity_layer_shape, subtree_is_entirely_outside, subtree_paint_extent,
 };
 pub use subtree::{paint_subtree, paint_subtree_at, paint_subtree_bounds};
+pub(crate) use svg::content_ink as svg_content_ink;
 pub(crate) use svg::parse_paint_order;
 use svg::*;
 pub(crate) use text::LayeredSpans;
@@ -306,6 +307,25 @@ fn compute_damage_impl(
         named_rects.borrow_mut().clear();
         located.set(Some(node_id));
         spread.set(filter::ancestor_reach(tree, node_id, scale));
+
+        // SVG content (#3308): a shape or a group has no box, and its
+        // `<svg>` paints it. Its ink now and as it was painted, where its
+        // `<svg>` is and was, under the `<svg>`'s clip; the `<svg>` places it.
+        if let Some((svg_id, now)) = svg::content_ink(&|id| tree.get_live(id), node) {
+            located.set(Some(svg_id));
+            let clips = (
+                clip_chain_bounds(tree, svg_id, scale, false),
+                clip_chain_bounds(tree, svg_id, scale, true),
+            );
+            let full = svg::content_damage(tree, node, svg_id, now, scale, &mut |r, painted| {
+                add(r, if painted { clips.1 } else { clips.0 })
+            });
+            if full {
+                return DamageRegion::full(viewport_w, viewport_h);
+            }
+            record_named(by_node.as_deref_mut(), tree, &named_rects, located.get());
+            continue;
+        }
 
         // Current position. CSS transforms displace where a node renders, so
         // use the transform-aware absolute rect — the region must cover the
@@ -656,29 +676,7 @@ fn compute_damage_impl(
                 return DamageRegion::full(viewport_w, viewport_h);
             }
         }
-        if let Some(out) = by_node.as_deref_mut() {
-            let rects = std::mem::take(&mut *named_rects.borrow_mut());
-            if !rects.is_empty() {
-                // Text is painted by the box its inline content flows into,
-                // which paint starts; a text node itself is never started.
-                let node = located
-                    .get()
-                    .and_then(|id| match tree.get(id) {
-                        Some(n) if matches!(n.kind, crate::node::NodeKind::Text(_)) => {
-                            n.ifc_root.or(n.parent)
-                        }
-                        _ => Some(id),
-                    })
-                    // A change to a box that is no stacking context can
-                    // change what a negatively z-indexed descendant paints
-                    // (its clip, its scroll offset, its position), and that
-                    // descendant is hoisted into an ancestor context's
-                    // negative layer, painted before the box starts: such a
-                    // change is not placed by the box's start (#1923 review).
-                    .filter(|&id| !hoists_negative_z(tree, id));
-                out.push(NodeDamage { node, rects });
-            }
-        }
+        record_named(by_node.as_deref_mut(), tree, &named_rects, located.get());
     }
 
     // Include rects from removed nodes (saved before deletion), already grown
@@ -1254,6 +1252,38 @@ impl PaintedStyle {
             contains_abs: node.establishes_abs_containing_block(),
             contained_fixed: node.is_contained_fixed(),
             contains_fixed: node.establishes_fixed_containing_block(),
+        }
+    }
+}
+
+/// The rects the node just measured named, with the node that paints them,
+/// into `by_node` when [`compute_damage_attributed`] asks.
+fn record_named(
+    by_node: Option<&mut Vec<NodeDamage>>,
+    tree: &NodeTree,
+    named_rects: &RefCell<Vec<Rect>>,
+    located: Option<RawNodeId>,
+) {
+    if let Some(out) = by_node {
+        let rects = std::mem::take(&mut *named_rects.borrow_mut());
+        if !rects.is_empty() {
+            // Text is painted by the box its inline content flows into,
+            // which paint starts; a text node itself is never started.
+            let node = located
+                .and_then(|id| match tree.get(id) {
+                    Some(n) if matches!(n.kind, crate::node::NodeKind::Text(_)) => {
+                        n.ifc_root.or(n.parent)
+                    }
+                    _ => Some(id),
+                })
+                // A change to a box that is no stacking context can
+                // change what a negatively z-indexed descendant paints
+                // (its clip, its scroll offset, its position), and that
+                // descendant is hoisted into an ancestor context's
+                // negative layer, painted before the box starts: such a
+                // change is not placed by the box's start (#1923 review).
+                .filter(|&id| !hoists_negative_z(tree, id));
+            out.push(NodeDamage { node, rects });
         }
     }
 }

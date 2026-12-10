@@ -188,6 +188,9 @@ impl RinchDocument {
             new_style.inherit_invalid_text_paint(computed_values, &guard, parent);
         }
 
+        // SVG's paint properties, on SVG elements (#3308).
+        self.set_svg_style(node_id, computed_values, new_style);
+
         // `hyphens`, `word-break` and `text-indent` values a `var()` left
         // invalid are the parent's (#2870).
         if crate::webkit_box::var_rewrite_seen()
@@ -299,12 +302,32 @@ impl RinchDocument {
         values: &ComputedValues,
     ) -> ComputedStyle {
         let mut a = ComputedStyle::from_stylo(values);
+        self.set_svg_style(node_id, values, &mut a);
         if self.tree.nodes[node_id].tag() == Some("textarea") {
             textarea_overflow(&mut a);
             crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], &mut a);
         }
         crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut a);
         a
+    }
+
+    /// Fill `style.svg` from `values` when `node_id` is an SVG element
+    /// (#3308), sharing its parent's when they are equal.
+    fn set_svg_style(
+        &self,
+        node_id: RawNodeId,
+        values: &ComputedValues,
+        style: &mut ComputedStyle,
+    ) {
+        let node = &self.tree.nodes[node_id];
+        if !node.tag().is_some_and(crate::svg_hints::is_svg_element) {
+            return;
+        }
+        let parent = node
+            .parent
+            .and_then(|p| self.tree.nodes.get(p))
+            .map(|p| &*p.computed_style);
+        style.set_svg_from_stylo(values, parent);
     }
 
     /// What `node_id`'s style was before this cascade assigns `new_style`,

@@ -641,7 +641,7 @@ close_app()                         # Done
 |-------|-------|--------------|
 | Borders appearing unexpectedly | `border_*_width` should be 0 for `border: none` | `computed_style/` - check `border-style` |
 | SVG icons 0x0 | Missing inline width/height styles | Add `style="width: Xpx; height: Xpx"` |
-| SVG `fill`/`stroke` attribute not painting | Must be a CSS `<color>` (parsed by `layout::parse_color_with_current`); `none`/`currentcolor` are case-insensitive; an absent `fill` is black | `paint/svg.rs` `parse_svg_paint` / `SvgPaint` (#464 replaced the old `resolve_svg_color`) |
-| currentColor not resolving | Check how `currentcolor` is threaded through `parse_color_with_current` | `computed_style/`, `paint/svg.rs` |
+| SVG `fill`/`stroke` not painting | They are cascaded (#3308): attribute < rule < `style`; an attribute that does not parse as the property is dropped; an absent `fill` is black. Check `computed_style.svg` | `svg_hints.rs`, `computed_style/from_stylo/svg.rs`, `paint/svg/` |
+| currentColor not resolving | An SVG paint keeps `currentcolor` symbolic (`SvgPaintValue::CurrentColor`) and resolves it against the shape's own `color` | `computed_style/svg.rs`, `paint/svg/mod.rs` |
 | Reactive state not updating | Need `{|| expr}` closure syntax | Component render method |
 | Menu active state stale | Missing reactive effect | Add `create_effect()` for class updates |

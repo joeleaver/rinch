@@ -193,6 +193,7 @@ impl Default for ComputedStyle {
                 end: taffy::GridPlacement::Auto,
             },
 
+            svg: None,
             has_explicit_display: false,
         }
     }

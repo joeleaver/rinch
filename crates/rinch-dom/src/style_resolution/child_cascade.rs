@@ -40,7 +40,8 @@ pub(crate) enum ChildCascade {
 /// which lives in Stylo's own traversal and so never runs for rinch's.
 ///
 /// Children must follow when anything they can read from the parent changed:
-/// an inherited style struct (font, inherited text / box / table / UI, list),
+/// an inherited style struct (font, inherited text / box / table / UI / SVG,
+/// list),
 /// a custom property, the inherited computed-value flags (text-decoration
 /// propagation among them), the effective zoom, the writing mode, or the
 /// `display` (blockification of children and `display: contents` read it).
@@ -67,6 +68,7 @@ pub(crate) fn child_cascade(old: Option<&ComputedValues>, new: &ComputedValues) 
         && same(old.get_inherited_box(), new.get_inherited_box())
         && same(old.get_inherited_table(), new.get_inherited_table())
         && same(old.get_inherited_ui(), new.get_inherited_ui())
+        && same(old.get_inherited_svg(), new.get_inherited_svg())
         && same(old.get_list(), new.get_list())
         && old.custom_properties() == new.custom_properties()
         && old.clone_display() == new.clone_display();

@@ -5,8 +5,10 @@
 
 mod apply;
 mod diff;
+mod property;
 pub mod transform;
 pub mod types;
+mod value;
 
 pub use apply::apply_value_to_style;
 pub use diff::diff_animatable;

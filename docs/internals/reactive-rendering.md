@@ -1164,8 +1164,10 @@ cascade itself starts or ends is put on `Animations::animated_recascade`, and
 `color` transition starts in hands its children the *start* colour, not one
 frame of the end colour.
 
-Only what needs it: a `font-size` sample always, a `color` sample only on a
-node with an element child (a generated box included). A text child takes its
+Only what needs it: a `font-size` sample always, a `color` sample, or one of
+SVG's inherited paint properties (`fill`, `stroke`, their opacities,
+`stroke-width` and the dashes, #3308), only on a node with an element child
+(a generated box included). A text child takes its
 colour from its parent's `ComputedStyle` at paint, which the tick wrote
 already, so a button whose text is its own pays no per-frame restyle. The
 restyled children's colour change re-shapes nothing

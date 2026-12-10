@@ -361,6 +361,13 @@ impl ActiveAnimation {
             .any(|k| k.values.iter().any(|(p, _)| p.changes_inline_edge()))
     }
 
+    /// Whether any keyframe of this animation sets a property `pred` holds for.
+    pub(crate) fn animates_any(&self, mut pred: impl FnMut(TransitionProperty) -> bool) -> bool {
+        self.keyframe_stops
+            .iter()
+            .any(|k| k.values.iter().any(|(p, _)| pred(*p)))
+    }
+
     /// Whether any keyframe of this animation sets `property`.
     pub fn animates(&self, property: TransitionProperty) -> bool {
         self.keyframe_stops

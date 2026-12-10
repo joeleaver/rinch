@@ -277,6 +277,11 @@ impl RinchDocument {
             (Some(tag), name) if crate::legacy_hints::maps_attribute(tag, name) => {
                 self.mark_restyle(node, false)
             }
+            // SVG presentation attributes (#3308): hints, which inherit, so
+            // the subtree is restyled through the cascade's own inheritance.
+            (Some(tag), name) if crate::svg_hints::maps_attribute(tag, name) => {
+                self.mark_restyle(node, false)
+            }
             (Some("ol"), "start") => self.mark_element_children(node, false),
             (Some("li"), "value") => {
                 self.mark_restyle(node, false);

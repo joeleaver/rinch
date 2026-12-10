@@ -18,6 +18,7 @@ pub(crate) use from_stylo::{
     font_family_from_stylo as font_family_css, font_style_from_stylo as font_style_css,
 };
 mod shared;
+pub mod svg;
 pub(crate) mod taffy_conversion;
 mod text_layout;
 pub mod values;
@@ -546,6 +547,13 @@ pub struct ComputedStyle {
     /// Grid item row placement (`grid-row`) — the `rowspan` analogue.
     #[serde(skip)]
     pub grid_row: taffy::Line<taffy::GridPlacement<String>>,
+
+    /// SVG's paint properties (#3308): `Some` on SVG elements only (the
+    /// `<svg>` and the tags only SVG has), set where the cascade knows the
+    /// element (`RinchDocument::adjust_cascaded_style`). Shared: a shape's
+    /// usually equals its parent's.
+    #[serde(skip)]
+    pub svg: Option<std::sync::Arc<svg::SvgStyle>>,
 
     // Parsing metadata
     /// Whether display was explicitly set in CSS (affects flex defaults).

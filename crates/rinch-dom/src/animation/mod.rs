@@ -5,6 +5,7 @@
 
 pub(crate) mod extract;
 pub mod keyframes;
+mod stop_values;
 pub mod types;
 
 pub use types::*;

@@ -2,6 +2,7 @@
 
 use peniko::Color;
 
+use crate::computed_style::svg::SvgStyle;
 use crate::computed_style::{
     BackgroundValue, ComputedStyle, DimensionValue, LengthPercentageAutoValue,
     LengthPercentageValue, TransformValue,
@@ -243,7 +244,65 @@ pub fn diff_animatable(old: &ComputedStyle, new: &ComputedStyle) -> Vec<Property
         });
     }
 
+    // SVG's paint properties (#3308), between two styles of an SVG element.
+    if let (Some(old), Some(new)) = (&old.svg, &new.svg)
+        && !std::sync::Arc::ptr_eq(old, new)
+    {
+        diff_svg(old, new, &mut changes);
+    }
+
     changes
+}
+
+/// [`diff_animatable`] for SVG's paint properties.
+fn diff_svg(old: &SvgStyle, new: &SvgStyle, changes: &mut Vec<PropertyChange>) {
+    use AnimatableValue as V;
+    let pairs = [
+        (
+            TransitionProperty::Fill,
+            V::SvgPaint(old.fill),
+            V::SvgPaint(new.fill),
+        ),
+        (
+            TransitionProperty::Stroke,
+            V::SvgPaint(old.stroke),
+            V::SvgPaint(new.stroke),
+        ),
+        (
+            TransitionProperty::FillOpacity,
+            V::Float(old.fill_opacity),
+            V::Float(new.fill_opacity),
+        ),
+        (
+            TransitionProperty::StrokeOpacity,
+            V::Float(old.stroke_opacity),
+            V::Float(new.stroke_opacity),
+        ),
+        (
+            TransitionProperty::StrokeWidth,
+            V::LengthPercentage(old.stroke_width),
+            V::LengthPercentage(new.stroke_width),
+        ),
+        (
+            TransitionProperty::StrokeDasharray,
+            V::DashArray(old.stroke_dasharray.clone()),
+            V::DashArray(new.stroke_dasharray.clone()),
+        ),
+        (
+            TransitionProperty::StrokeDashoffset,
+            V::LengthPercentage(old.stroke_dashoffset),
+            V::LengthPercentage(new.stroke_dashoffset),
+        ),
+    ];
+    for (property, old_value, new_value) in pairs {
+        if !old_value.same_computed_value(&new_value) {
+            changes.push(PropertyChange {
+                property,
+                old_value,
+                new_value,
+            });
+        }
+    }
 }
 
 /// The tolerance every animatable comparison in this module uses: two computed

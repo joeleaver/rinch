@@ -105,6 +105,36 @@ pub fn apply_value_to_style(
         (TransitionProperty::BackgroundPositionY, AnimatableValue::LengthPercentage(lp)) => {
             style.background_position_y = *lp;
         }
+        (prop, value) if prop.is_svg() => apply_svg(style, prop, value),
+        _ => {}
+    }
+}
+
+/// [`apply_value_to_style`] for SVG's paint properties (#3308). An element
+/// with no SVG style is no SVG element, and nothing of it is written.
+fn apply_svg(style: &mut ComputedStyle, prop: TransitionProperty, value: &AnimatableValue) {
+    let Some(svg) = style.svg.as_mut() else {
+        return;
+    };
+    let svg = std::sync::Arc::make_mut(svg);
+    match (prop, value) {
+        (TransitionProperty::Fill, AnimatableValue::SvgPaint(p)) => svg.fill = *p,
+        (TransitionProperty::Stroke, AnimatableValue::SvgPaint(p)) => svg.stroke = *p,
+        (TransitionProperty::FillOpacity, AnimatableValue::Float(v)) => {
+            svg.fill_opacity = v.clamp(0.0, 1.0);
+        }
+        (TransitionProperty::StrokeOpacity, AnimatableValue::Float(v)) => {
+            svg.stroke_opacity = v.clamp(0.0, 1.0);
+        }
+        (TransitionProperty::StrokeWidth, AnimatableValue::LengthPercentage(lp)) => {
+            svg.stroke_width = *lp;
+        }
+        (TransitionProperty::StrokeDasharray, AnimatableValue::DashArray(d)) => {
+            svg.stroke_dasharray = d.clone();
+        }
+        (TransitionProperty::StrokeDashoffset, AnimatableValue::LengthPercentage(lp)) => {
+            svg.stroke_dashoffset = *lp;
+        }
         _ => {}
     }
 }

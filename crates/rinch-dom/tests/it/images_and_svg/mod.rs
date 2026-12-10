@@ -42,6 +42,7 @@ mod svg_groups_transforms_shapes_1538_1539_tests;
 #[cfg(feature = "software-renderer")]
 mod svg_paint_var_1800_tests;
 mod svg_size_attributes_1797_tests;
+mod svg_stroke_cascade_3308_tests;
 #[cfg(feature = "software-renderer")]
 mod svg_thin_strokes_2344_tests;
 mod svg_type_selector_tests;
