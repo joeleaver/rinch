@@ -3273,7 +3273,7 @@ RADV keeps a command stream for every command buffer an encoder records, so
 each encoder in flight held about 30 of them. The fork's `run_recording`
 keeps one pass open across consecutive dispatches (`Encoding` in
 `wgpu_engine.rs`) and ends it only where the encoder itself is needed: a
-clear, a copy, a texture write, the debug layers' render pass. A frame is now 3
+clear, a buffer or texture copy, the debug layers' render pass. A frame is now 3
 passes. In the `mem-probe` `monitor` scene the command-stream objects went
 from 405 (21.8 MiB) to 111 (6.7 MiB) and settled VRAM from 89 to 75–76 MiB
 (`memory-gpu.md`). wgpu still puts barriers between the dispatches of one
