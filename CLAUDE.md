@@ -48,7 +48,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 | `spellcheck.md` | `rinch-spell` (#2862): the `SpellChecker` trait, the spellbook Hunspell backend, dictionary loading and system discovery, word segmentation and skip rules, the personal dictionary and session ignores |
 | `html-cleaning.md` | `rinch-html`'s `clean` pipeline, `Policy::allow`/`AllowList`, carried attributes and why they are renamed after ammonia, `<pre>` newlines through re-serializing |
 | `memory.md` | how much memory rinch holds and who holds it, the memory probe (`examples/mem-probe`), caches that must stay bounded, the ranked memory fixes |
-| `memory-gpu.md` | the GPU renderer's resident memory, VRAM and GTT, the probe's `monitor` scene, attributing VRAM (`bo-trace`), Vello's compute passes, the shader-compile threads' arenas |
+| `memory-gpu.md` | the GPU renderer's resident memory, VRAM and GTT, the probe's `monitor` scene, attributing VRAM (`bo-trace`), Vello's compute passes, the shader-compile threads' arenas, rinch against the same window in GTK 4 and Qt 6 |
 | `ci.md` | GitHub Actions workflows, the per-PR/landing/release tiers and required checks, promotion to `main`, a red `develop`, the urgent-fix path, tests of what changed, the `test` shards, one integration-test program per crate (`tests/it`), retargets |
 
 User-facing guides are in `docs/src/guide/`, architecture write-ups in `docs/src/architecture/`, design records in `docs/design/`. The rsx usage rules every UI change needs are in `.claude/rules/rinch-best-practices.md` (loaded automatically).
