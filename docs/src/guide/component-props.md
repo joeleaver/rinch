@@ -333,11 +333,11 @@ Custom Default: `toggle_visibility` defaults to `true`.
 | `id` | `String` | `""` | The trigger's `id`; empty generates a unique `rinch-field-{n}`. The trigger is a `div`, which a `for` cannot reach, so it names its label (`{id}-label`) in `aria-labelledby` and a press on the label focuses it; description/error as for `TextInput` (#2034) |
 | `description` | `String` | `""` | |
 | `error` | `String` | `""` | |
-| `placeholder` | `String` | `""` | |
+| `placeholder` | `String` | `""` | Shown when nothing is selected: `value` is `""` and no option has the value `""` |
 | `size` | `String` | `""` | |
 | `disabled` | `bool` | `false` | |
 | `required` | `bool` | `false` | |
-| `value` | `String` | `""` | |
+| `value` | `String` | `""` | `""` selects an option whose value is `""` (a "None" choice shows its label, as a native `<select>` does, #3132); with no such option it means nothing is selected |
 | `value_fn` | `Option<ReactiveString>` | `None` | Reactive value binding (auto-wrapped) |
 | `onchange` | `Option<InputCallback>` | `None` | Receives selected value as `String` |
 | `data` | `Vec<SelectOption>` | `[]` | The list of selectable options |
