@@ -163,15 +163,21 @@ impl GpuHandle {
     }
 }
 
-/// The size of every memory block wgpu's allocator opens for rinch's device
-/// (#2473): fixed at 8 MiB, where `MemoryHints::MemoryUsage` let it double
-/// with each block open (8 to 64 MiB), so that what is reserved follows what
-/// is allocated. Measured on #2473: ui-zoo's VRAM fell from 72.4 to 48.4 MiB
-/// (an 8..16 MiB range gave 56.4), the bar's and the editor's did not change,
-/// and nothing measured cost more. wgpu gives host-visible blocks half of it
-/// (4 MiB), and gpu-allocator makes an allocation larger than a block a
-/// dedicated one.
-const DEVICE_MEMORY_BLOCK: std::ops::Range<u64> = (8 << 20)..(8 << 20);
+/// The size of every memory block wgpu's allocator opens for rinch's device:
+/// fixed, so that what is reserved follows what is allocated, where
+/// `MemoryHints::MemoryUsage` let it double with each block open (8 to
+/// 64 MiB). #2473 fixed it at 8 MiB: ui-zoo's VRAM fell from 72.4 to
+/// 48.4 MiB (an 8..16 MiB range gave 56.4), the bar's and the editor's did
+/// not change, and nothing measured cost more. 4 MiB now: with Vello's
+/// 256-square first atlas, the mem-probe `monitor` scene settles at 69.6-69.9
+/// MiB, from 75.3-75.5 (first frame 57.8 to 54.1), and paints no slower
+/// (`docs/internals/memory-gpu.md`). A smaller block leaves less of each
+/// block unused, and Vello's buffers past 4 MiB (`ptcl`, `segments`, the
+/// render texture at large window sizes) become dedicated allocations, sized
+/// to themselves. gpu-allocator opens no block under 4 MiB, so this is the
+/// smallest it takes; wgpu asks half of it for host-visible blocks, which
+/// that floor also raises to 4 MiB.
+const DEVICE_MEMORY_BLOCK: std::ops::Range<u64> = (4 << 20)..(4 << 20);
 
 /// Request rinch's own device from `adapter` for a surface of `format`, with
 /// the app's [`RinchGpuConfig`] (#57, #2085), or the defaults without one.
@@ -2698,12 +2704,13 @@ mod pacing_and_features_tests {
     }
 
     /// #2473 on a real adapter (lavapipe in CI): rinch's device opens no
-    /// memory block larger than 8 MiB, however much is allocated. Ten 3 MiB
-    /// buffers fill several blocks; with `MemoryHints::MemoryUsage` the
-    /// blocks doubled as they opened (8, 16, 32 MiB; host-visible 4, 8, 16).
+    /// memory block larger than [`DEVICE_MEMORY_BLOCK`] (4 MiB), however much
+    /// is allocated. Ten 3 MiB buffers fill several blocks; with
+    /// `MemoryHints::MemoryUsage` the blocks doubled as they opened (8, 16,
+    /// 32 MiB; host-visible 4, 8, 16), and at #2473's 8 MiB two shared one.
     #[test]
     #[ignore = "needs a GPU adapter (lavapipe in CI)"]
-    fn gpu_memory_blocks_stay_at_8_mib_2473() {
+    fn gpu_memory_blocks_stay_at_4_mib_2473() {
         const MIB: u64 = 1 << 20;
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -2715,7 +2722,7 @@ mod pacing_and_features_tests {
         let buffers: Vec<wgpu::Buffer> = (0..10)
             .map(|_| {
                 device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("gpu_memory_blocks_stay_at_8_mib_2473"),
+                    label: Some("gpu_memory_blocks_stay_at_4_mib_2473"),
                     size: 3 * MIB,
                     usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
@@ -2736,8 +2743,8 @@ mod pacing_and_features_tests {
             "the buffers fill more than one block: {sizes:?}"
         );
         assert!(
-            sizes.iter().all(|&size| size <= 8 * MIB),
-            "no block is larger than 8 MiB: {sizes:?}"
+            sizes.iter().all(|&size| size <= 4 * MIB),
+            "no block is larger than 4 MiB: {sizes:?}"
         );
         drop(buffers);
     }

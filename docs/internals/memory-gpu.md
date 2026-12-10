@@ -147,7 +147,7 @@ VRAM objects, of 442 in all; VRAM with GTT fallback):
 
 | who | at start | settled |
 |---|---|---|
-| wgpu's memory blocks for buffers (8 MiB each, #2473) | 20.5 MiB | 36.9 MiB |
+| wgpu's memory blocks for buffers (8 MiB each at the time, #2473) | 20.5 MiB | 36.9 MiB |
 | wgpu's block for textures: the render texture (4.4 MiB) and Vello's image atlas (4.1 MiB) | 8 MiB | 8 MiB |
 | swap chain images (6 objects) | 13.7 MiB | 13.7 MiB |
 | RADV's own buffers made at the first `Queue::submit` (rings, scratch) | 11.0 MiB | 11.0 MiB |
@@ -176,6 +176,56 @@ Two things grow:
 | VRAM at start | 60 MiB | 57 MiB |
 | VRAM settled | 89 MiB | 75–76 MiB |
 | buffer objects at the end | 442 | 148 |
+
+**What is left after #18, item by item** (2026-12-10; `monitor` at 1280x800,
+`--period 20`, 3 runs each, bo-trace and the allocator's block report). At
+75.3–75.5 MiB settled, the VRAM was wgpu's buffer blocks (36.9 MiB, 5
+objects), the swap chain (13.7 MiB, 6 objects), RADV's first-submit buffers
+(11.0 MiB), the texture block (8 MiB) and command streams (6.7 MiB).
+
+- **Swap chain: no cut possible.** There are 3 images, not 6: each is 4.4 MiB
+  in VRAM (4480 KiB with DCC metadata), and the other objects are their
+  metadata. Mesa's Wayland WSI asks at least 3 images for FIFO with the
+  `fifo-v1` protocol (4 without it, or for MAILBOX), and wgpu asks
+  `desired_maximum_frame_latency + 1`, clamped to that minimum, so rinch's
+  latency of 2 is already the fewest. vkcube uses 3 too. The GTT copies
+  (3 × 3.9 MiB) are the headless compositor's linear copies.
+- **RADV's 11 MiB at the first submit is `ge_rings`** (11010048 bytes), the
+  attribute/position/primitive ring that RADV gives every graphics (GENERAL)
+  queue on GFX11 and later, unconditionally (`radv_queue.c`). Nothing in
+  rinch's device setup causes it: vkcube gets the same object (it reads
+  15.1 MiB of VRAM here, so #2466's 4.6 MB vkcube was another GPU). Avoiding it
+  would take a compute-only queue, which wgpu cannot select and which could
+  not present (#3298).
+- **Allocator blocks: 8 → 4 MiB.** The blocks held 3.5 MiB free beside the
+  atlas, and small superseded pool buffers kept otherwise empty blocks open.
+  4 MiB alone: −1.5 MiB settled. gpu-allocator keeps the last block of each
+  memory type, so two empty 4 MiB host blocks stay (one in ReBAR VRAM, one in
+  GTT); 4 MiB is its smallest block (#3299).
+- **Image atlas: first size 1024 → 256** (joeleaver/vello-fork#19). rinch
+  draws glyphs as alpha masks in it, so it is in use (63 KiB in this scene),
+  and it grows by doubling within the resolve when a scene needs more. Alone it
+  frees 4 MiB of allocation but no block; with 4 MiB blocks it frees both.
+- **Vello's working buffers** are sized by `BumpSizes::initial`'s rules, 3–14×
+  this scene's need (ptcl 8 MiB for 1 MiB used). Tighter rule constants took
+  the scene to 59.5–65.0 MiB with 0 overflows, and with the two fixes above to
+  55.7–55.9, but the calibration scenes need the current margins; learning
+  each renderer's need is #3300. Releasing pooled buffers idle for 64
+  recordings measured no change (the superseded classes are under 1 MiB), so
+  it was not kept.
+- **Render texture**: stays (above).
+
+| `monitor`, 3 runs each | VRAM at start | VRAM settled | wgpu allocated / reserved | paint p50 / p95 | present p50 / p95 |
+|---|---|---|---|---|---|
+| before (8 MiB blocks, 1024 atlas) | 57.8 MiB | 75.3–75.5 MiB | 31 / 48 MiB | 0.72 / 1.23 ms | 0.67 / 1.21 ms |
+| 4 MiB blocks + 256 atlas | 54.1–54.2 MiB | 69.6–69.9 MiB | 27 / 42 MiB | 0.63 / 0.99 ms | 0.57 / 0.92 ms |
+
+Timing is `RINCH_PERF=1` over about 2650 frames per configuration.
+The `zoo` scene draws far more glyphs (`atlas_kb` 2047 at the end), so its
+atlas grows from 256 in its first frames: its VRAM high-water mark from bo-trace was
+85.1–93.3 MiB before and 87.4–92.9 MiB after (3 runs each), and its first
+frame painted in 3.0 ms either way. The frame medians over its 21 frames
+were within run-to-run noise.
 
 The render texture stays: Vello writes its output through a storage texture,
 which a swap chain image cannot be, and partial frames (#1718) need the last

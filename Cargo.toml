@@ -110,11 +110,15 @@ rinch-android = { path = "crates/rinch-android" }
 # wgpu-core records a pass as two Vulkan command buffers and RADV keeps a
 # command stream for each, so a frame's ~15 passes became 3 and a system
 # monitor's settled VRAM fell from 89 to 75-76 MiB (`memory-gpu.md`).
-# Pinned at #18's merge into `rinch-patch` (88a4d4be), over #17's merge.
+# And its image atlas starting at 256, not 1024 (joeleaver/vello-fork#19):
+# 4 MiB of VRAM an app with few glyphs never filled; it grows by doubling
+# within a resolve when a scene needs more. With rinch's 4 MiB allocator
+# blocks the monitor scene settles at 69.6-69.9 MiB (`memory-gpu.md`).
+# Pinned at #19's merge into `rinch-patch` (e85698bd), over #18's merge.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "88a4d4be45690fc1742fefdf52927570de2b0dce" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "e85698bdd23b5c2f0cdde9c0a32cf7ebb027908e" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch
