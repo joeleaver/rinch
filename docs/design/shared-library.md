@@ -87,8 +87,8 @@ are mem-probe's, not rinch's. The dylib exports **57,406 symbols**; the
 mem-probe executable imports 1,284 Rust symbols from it. A Rust dylib
 exports every public item any downstream crate could reach, since generic
 and `#[inline]` code instantiated in the app may call any of them. That
-export table is where the dylib's extra cost at N = 1 and at startup comes
-from (below).
+export table is where the dylib's extra startup work goes, and part of its
+extra memory at N = 1 (both below).
 
 Traps the prototype hit:
 
@@ -169,11 +169,14 @@ chooses the app from `argv[0]` (symlinks `rinchdesk-panel`,
 
 The measurement runs N processes of one static mem-probe (`static-same`).
 A real suite binary differs in that each app touches its own code, which only
-that app's processes share. The dylib layouts measure how much that costs:
-alternating two different apps (`dylib-mix`) against N copies of one
-(`dylib`) leaves the shared code per app where it was (6.4–6.9 MiB mixed, 7.4–7.6
-MiB one app, at N = 6), because an app's own code is small next to rinch's (mem-probe touches 2.0 MiB of its executable,
-hello-rinch-dom 0.8 MiB).
+that app's processes share. Two different apps in one file were not
+measured. What bounds the difference is how much of its own code an app
+touches, which is small next to rinch's: in the dylib layouts, where an
+app's own code is its executable, mem-probe touches 2.0 MiB of it and
+hello-rinch-dom 0.8 MiB, against 33–37 MiB of the dylib. A suite binary of
+K apps would add about that much file-backed PSS per app over `static-same`,
+shared only among the processes of the same app. (`dylib-mix` against
+`dylib` does not test this: both apps map about as much of the dylib.)
 
 ## Memory: N apps at once
 
@@ -192,14 +195,19 @@ executable, as two different apps would not.
 - `static-same`: N processes of one static file: the multi-call binary.
 
 **Totals are PSS + SwapPss.** The machine is never idle and swaps (17 of
-23 GiB of swap in use during these runs): on a loaded run half of an app's
-anonymous pages could be out, which PSS alone reads as a saving. A file page
+23 GiB of swap in use during these runs). Swap touched few samples (SwapPss
+summed over every sample is about 38 MiB, none at N = 1), but in a first,
+discarded run it took half the anonymous pages of some apps, which PSS alone
+read as a saving. A file page
 under pressure is dropped rather than swapped and is counted nowhere, so the
 file-backed column can read low, never high. "rinch code, clean" is the PSS
 of the executable, `librinch_dylib.so` and `libstd` less their private dirty
 pages: what sharing divides. "relocated" is those files' private dirty pages
 (and their swap): the pages relocation wrote, which every process holds for
-itself.
+itself. "anon+swap" is everything not file-backed, so it also holds the
+relocated pages and, on the software renderer, the half of softbuffer's
+8 MiB `memfd` buffer that KWin shares; that is why it reads 18.2 MiB on the
+dylib against 17.1 static.
 
 MiB, min–max over three runs:
 
@@ -260,7 +268,8 @@ Read across N for each renderer:
 The table above puts it at 15–16 MiB of extra code PSS (35.7–36.0 against
 20.4–20.8) and 1.1 MiB of extra relocation. By mapping, one dylib-linked
 mem-probe on the software renderer against the static one (KiB resident;
-one run, a separate session; how much fault-around maps varies between runs):
+one run in a separate session, in which the dylib's mapping read about
+5 MiB lower than in all three matrix runs):
 
 | | static mem-probe | dylib: `librinch_dylib.so` | dylib: its executable |
 |---|---|---|---|
@@ -274,13 +283,19 @@ one run, a separate session; how much fault-around maps varies between runs):
   crate in it (41.8 MiB of text against the 40.2 MiB mem-probe links of
   them), so what one app runs is spread over more pages, and the kernel maps
   neighbouring pages around each fault.
-- **About 1.1 MiB more relocated data**: GOT entries for every exported
-  symbol, which a static binary resolves at link time.
+- **About 1.1 MiB more relocated data**, nearly all `.data.rel.ro` (2.6 MiB
+  in the dylib against 2.0 MiB static, and 0.4 MiB in the dylib's
+  executable): the vtables and pointer tables of everything the dylib holds,
+  not only what one app reaches. The GOT differs by about 20 KiB.
+
+These explain about 9 of the 16–17 MiB. The rest was not pinned down: the
+matrix runs map about 5 MiB more of the dylib than the separate session, in
+every run, and the measurement here does not say which pages.
 
 Exporting only what the suite's apps import (a version script built from
-their undefined symbols) would cut the first item and most of the third; it
-is a build step of its own, it needs every app known when the dylib is
-linked, and it fails at load time if one is missed.
+their undefined symbols) would cut the first item; it is a build step of its
+own, it needs every app known when the dylib is linked, and it fails at load
+time if one is missed.
 
 ## Startup
 
@@ -297,9 +312,14 @@ of `perf stat` each:
 | task clock, whole run | 19.2 ms | 22.5 ms |
 | page faults, whole run | 2,089 | 2,613 |
 
-`perf record` puts the 28 M extra instructions in `ld-linux-x86-64.so.2`:
-binding symbols against the dylib's table. A few milliseconds per process
-start; the panel and the notifications start once a session.
+`perf record` puts the 28 M extra instructions in `ld-linux-x86-64.so.2`,
+and within it in symbol lookup: `_dl_lookup_symbol_x` and `do_lookup_x` grow
+from about 4 M instructions to about 31 M, while `__tls_get_addr` is not among
+its top functions. That is more than `LD_DEBUG`'s 0.2 ms of extra startup
+relocation can hold, so part of it is lookups after startup: modules loaded
+later with `dlopen` (GTK's, GIO's) search the global scope, which now holds
+the dylib's 57,406 exports. A few milliseconds per process start; the panel
+and the notifications start once a session.
 
 ## Runtime
 
@@ -315,11 +335,12 @@ There is little to lose: rinch's release profile has no LTO and 16 codegen
 units, so a static build inlines across crates only what is generic or
 `#[inline]` (and small functions rustc marks inlinable), and those are still
 instantiated in the app against the dylib. Calls from the app into the dylib
-go through the PLT, but the app's own code is thin. Two costs that do not
-show here: `thread_local!` in a dylib uses the general-dynamic TLS model
-(`__tls_get_addr`) where an executable uses local-exec, and the reactive
-runtime and rinch-dom's registries are thread-locals; and LTO, which (a)
-rules out.
+go through the PLT, but the app's own code is thin. `thread_local!` in a
+dylib uses the general-dynamic TLS model (`__tls_get_addr`; the dylib carries
+68 `DTPMOD64` relocations) where an executable uses local-exec, and the
+reactive runtime and rinch-dom's registries are thread-locals; that cost is
+inside the counts above, which moved less than 1%. What does not show here
+is LTO, which (a) rules out.
 
 ## Packaging, if a dylib were shipped
 
