@@ -52,6 +52,9 @@ pub(crate) mod run_error;
 pub mod screenshot;
 #[cfg(feature = "windowing")]
 pub mod softbuffer_renderer;
+// The software renderer's presents paced to the display (#3317).
+#[cfg(feature = "windowing")]
+pub(crate) mod soft_pacing;
 // The split-layer compositor (#1865), used by `split_frame`. Crate-level
 // modules since the embed overlay composites with them too (#1866).
 #[cfg(feature = "gpu-renderer")]

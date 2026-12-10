@@ -36,10 +36,16 @@ pub enum Scene {
     /// point a step into a 300-point history that fills, then scrolls, and
     /// labels that change every step. One step is one second of the app.
     Monitor,
+    /// rinchmon's scrolling graphs as a CSS animation (#3317): eight small
+    /// layers sliding by an infinite `@keyframes translateX` (window-wide
+    /// with `MEM_PROBE_KEYFRAMES_FULL=1`). The steps do nothing:
+    /// it is for counting frames and CPU (`RINCH_PERF=1`, `/proc`) while it
+    /// runs, against the display's refresh rate.
+    Keyframes,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 10] = [
+    pub const ALL: [Scene; 11] = [
         Scene::Text,
         Scene::Markup,
         Scene::Images,
@@ -50,6 +56,7 @@ impl Scene {
         Scene::Notes,
         Scene::Photos,
         Scene::Monitor,
+        Scene::Keyframes,
     ];
 
     pub fn name(self) -> &'static str {
@@ -64,6 +71,7 @@ impl Scene {
             Scene::Notes => "notes",
             Scene::Photos => "photos",
             Scene::Monitor => "monitor",
+            Scene::Keyframes => "keyframes",
         }
     }
 
@@ -77,6 +85,8 @@ impl Scene {
             Scene::Zoo => zoo_sections().len() * zoo_rounds(),
             Scene::Resize => RESIZES.len(),
             Scene::Monitor => crate::monitor::STEPS,
+            // 30 s at the default period.
+            Scene::Keyframes => 120,
             Scene::Text
             | Scene::Markup
             | Scene::Images
@@ -162,6 +172,7 @@ pub fn build(scene: Scene, scope: &mut RenderScope) -> NodeHandle {
             notes(scope, page)
         }
         Scene::Monitor => crate::monitor::build(scope),
+        Scene::Keyframes => keyframes(scope),
     }
 }
 
@@ -186,10 +197,44 @@ pub fn step(scene: Scene, i: usize) {
             }
         }
         Scene::Monitor => crate::monitor::step(i),
+        Scene::Keyframes => {}
         Scene::Resize => {
             let (w, h) = RESIZES[i];
             if let Some(window) = WindowHandle::main() {
                 window.set_size(w, h);
+            }
+        }
+    }
+}
+
+/// The keyframes scene: eight small graphs, each a striped layer sliding
+/// left by an infinite `@keyframes` animation, as rinchmon's graphs scroll.
+/// `MEM_PROBE_KEYFRAMES_FULL=1` makes them as wide as the window, so every
+/// frame repaints it whole.
+#[component]
+fn keyframes() -> NodeHandle {
+    let full = std::env::var_os("MEM_PROBE_KEYFRAMES_FULL").is_some();
+    let (graph, layer) = if full {
+        ("height: 80px; margin: 8px", "width: 1600px; height: 80px")
+    } else {
+        (
+            "width: 320px; height: 40px; margin: 8px",
+            "width: 640px; height: 40px",
+        )
+    };
+    let css = format!(
+        "@keyframes probe-slide {{ from {{ transform: translateX(0); }} \
+         to {{ transform: translateX(-200px); }} }} \
+         .probe-graph {{ {graph}; overflow: hidden; }} \
+         .probe-layer {{ {layer}; \
+         background: repeating-linear-gradient(90deg, #4a90d9 0 10px, #fff 10px 20px); \
+         animation: probe-slide 4s linear infinite; }}"
+    );
+    rsx! {
+        div {
+            style { {css} }
+            for i in 0..8usize {
+                div { key: i, class: "probe-graph", div { class: "probe-layer" } }
             }
         }
     }

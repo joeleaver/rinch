@@ -69,9 +69,11 @@ impl ApplicationHandler for RinchRuntime {
         for role in self.roles() {
             let w = self.w(role);
             if w.app.wake_wants_frame(deferred_ran.contains(&role)) {
-                if let Some(w) = &w.window {
-                    w.request_redraw();
-                }
+                // An app's frame, paced on the software renderer like the
+                // ones its turns ask for (#3317): a timer or a thread
+                // waking it faster than the display would draw unseen
+                // frames, and step outside the refresh grid.
+                w.request_frame();
             } else if let Some(renderer) = &mut w.soft_renderer {
                 // A software window idle for its period gives its buffers
                 // back (#2843); the timer that woke the loop for it is one of
