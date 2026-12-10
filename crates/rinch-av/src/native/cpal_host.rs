@@ -14,17 +14,16 @@
 //! connection and the request is tried once more. Any other error is the
 //! request's own and is returned as it is, with the host kept.
 //!
-//! A process that started before the sound server (a login race) got
-//! cpal's ALSA host; once a server's socket appears, that host is replaced
-//! by the server's on the next call. An ALSA host holds no thread, so
-//! dropping it leaks nothing either.
+//! A process whose first call came before the sound server was up keeps
+//! cpal's ALSA host (its `pulse` PCM) until it restarts. Retrying the
+//! server is not free: a socket file with no server behind it makes cpal
+//! wait 2 s for the handshake and leave that thread behind, on every try.
 
 use std::sync::Mutex;
 
 use cpal::{ErrorKind, Host};
 
-/// A host made on first use, and again only after its connection died or
-/// a better one became possible.
+/// A host made on first use, and again only after its connection died.
 pub(super) struct Shared<H> {
     slot: Mutex<Option<H>>,
 }
@@ -36,19 +35,14 @@ impl<H> Shared<H> {
         }
     }
 
-    /// Run `f` on the host (made by `make` if there is none yet, or if
-    /// `stale` says a better one can be made now). A dead connection's
-    /// error replaces the host and runs `f` once more.
+    /// Run `f` on the host (made by `make` if there is none yet). A dead
+    /// connection's error replaces the host and runs `f` once more.
     pub(super) fn with<T>(
         &self,
         make: impl Fn() -> H,
-        stale: impl Fn(&H) -> bool,
         f: impl Fn(&H) -> Result<T, cpal::Error>,
     ) -> Result<T, cpal::Error> {
         let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.as_ref().is_some_and(&stale) {
-            *slot = None;
-        }
         let host = slot.get_or_insert_with(&make);
         match f(host) {
             Err(e) if e.kind() == ErrorKind::StreamInvalidated => {
@@ -64,19 +58,7 @@ static HOST: Shared<Host> = Shared::new();
 
 /// Run `f` on the process's cpal host.
 pub(super) fn with_host<T>(f: impl Fn(&Host) -> Result<T, cpal::Error>) -> Result<T, cpal::Error> {
-    HOST.with(cpal::default_host, server_came_up, f)
-}
-
-/// The host is not the sound server's, and a server is there now.
-#[cfg(target_os = "linux")]
-fn server_came_up(host: &Host) -> bool {
-    host.id() != cpal::HostId::PulseAudio
-        && cpal::available_hosts().contains(&cpal::HostId::PulseAudio)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn server_came_up(_: &Host) -> bool {
-    false
+    HOST.with(cpal::default_host, f)
 }
 
 #[cfg(test)]
@@ -99,10 +81,7 @@ mod tests {
         let made = Counter(Cell::new(0));
         let shared = Shared::new();
         for _ in 0..5 {
-            assert_eq!(
-                shared.with(|| made.make(), |_| false, |h| Ok(*h)).unwrap(),
-                1
-            );
+            assert_eq!(shared.with(|| made.make(), |h| Ok(*h)).unwrap(), 1);
         }
         assert_eq!(made.0.get(), 1, "a host per call leaks a connection each");
     }
@@ -111,41 +90,24 @@ mod tests {
     fn a_dead_connection_is_replaced_once() {
         let made = Counter(Cell::new(0));
         let shared = Shared::new();
-        shared.with(|| made.make(), |_| false, |h| Ok(*h)).unwrap();
+        shared.with(|| made.make(), |h| Ok(*h)).unwrap();
         // Host 1 died: its requests fail invalidated; host 2 answers.
         let got = shared.with(
             || made.make(),
-            |_| false,
             |h| match h {
                 1 => Err(cpal::Error::new(ErrorKind::StreamInvalidated)),
                 h => Ok(*h),
             },
         );
         assert_eq!(got.unwrap(), 2);
-        assert_eq!(
-            shared.with(|| made.make(), |_| false, |h| Ok(*h)).unwrap(),
-            2
-        );
+        assert_eq!(shared.with(|| made.make(), |h| Ok(*h)).unwrap(), 2);
         // A server that stays down: one new try, then the error.
         let got = shared.with(
             || made.make(),
-            |_| false,
             |_| Err::<u32, _>(cpal::Error::new(ErrorKind::StreamInvalidated)),
         );
         assert_eq!(got.unwrap_err().kind(), ErrorKind::StreamInvalidated);
         assert_eq!(made.0.get(), 3);
-    }
-
-    #[test]
-    fn a_stale_host_is_replaced_once() {
-        let made = Counter(Cell::new(0));
-        let shared = Shared::new();
-        shared.with(|| made.make(), |_| false, |h| Ok(*h)).unwrap();
-        // Host 1 is the fallback; a better one can be made now.
-        let stale = |h: &u32| *h == 1;
-        assert_eq!(shared.with(|| made.make(), stale, |h| Ok(*h)).unwrap(), 2);
-        assert_eq!(shared.with(|| made.make(), stale, |h| Ok(*h)).unwrap(), 2);
-        assert_eq!(made.0.get(), 2);
     }
 
     #[test]
@@ -154,14 +116,10 @@ mod tests {
         let shared = Shared::new();
         let got = shared.with(
             || made.make(),
-            |_| false,
             |_| Err::<u32, _>(cpal::Error::new(ErrorKind::DeviceNotAvailable)),
         );
         assert_eq!(got.unwrap_err().kind(), ErrorKind::DeviceNotAvailable);
-        assert_eq!(
-            shared.with(|| made.make(), |_| false, |h| Ok(*h)).unwrap(),
-            1
-        );
+        assert_eq!(shared.with(|| made.make(), |h| Ok(*h)).unwrap(), 1);
         assert_eq!(made.0.get(), 1);
     }
 }
