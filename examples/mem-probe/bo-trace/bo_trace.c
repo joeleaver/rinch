@@ -79,6 +79,15 @@ int ioctl(int fd, unsigned long req, ...)
 	struct gem_create in = {0};
 	if (req == BO_GEM_CREATE && arg)
 		memcpy(&in, arg, sizeof in);
+	/* A close is logged before it happens: once it has, another thread may
+	 * be given the same handle, and its create must come after this line. */
+	if (req == BO_GEM_CLOSE && arg && log_fd >= 0 && !busy) {
+		char line[64];
+		int len = snprintf(line, sizeof line, "F %d %u\n", fd, *(const uint32_t *)arg);
+		pthread_mutex_lock(&lock);
+		(void)!write(log_fd, line, (size_t)len);
+		pthread_mutex_unlock(&lock);
+	}
 	int ret = real_ioctl(fd, req, arg);
 	if (log_fd < 0 || ret != 0 || busy)
 		return ret;
@@ -109,12 +118,6 @@ int ioctl(int fd, unsigned long req, ...)
 		(void)!write(log_fd, line, n);
 		pthread_mutex_unlock(&lock);
 		busy = 0;
-	} else if (req == BO_GEM_CLOSE) {
-		char line[64];
-		int len = snprintf(line, sizeof line, "F %d %u\n", fd, *(const uint32_t *)arg);
-		pthread_mutex_lock(&lock);
-		(void)!write(log_fd, line, (size_t)len);
-		pthread_mutex_unlock(&lock);
 	}
 	return ret;
 }

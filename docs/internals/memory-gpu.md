@@ -33,7 +33,9 @@ It prints a `series` line every 15 steps and a `detail` line at four points:
   `Device::generate_allocator_report`, by resource label.
 - `maps`: `/proc/self/smaps` by class (`maps.rs`): `heap`, glibc `arena`s
   (64 MiB-aligned anonymous), `stack`, other `anon`, `dri`, `shmem`, `file`,
-  and the resident files by name, each with RSS, PSS, private dirty and swap.
+  `reserved` (anonymous `---p` address space: guard pages, arenas' unused
+  tails), and the resident files by name, each with RSS, PSS, private dirty
+  and swap.
 - `malloc`: each glibc arena from `malloc_info` (`MEM_PROBE_MALLOC_XML=PATH`
   keeps the XML).
 
@@ -108,8 +110,8 @@ would also hide adapters an app may want). LLVM comes with RADV.
 
 ### (b) What VRAM is, and why it grows from 60 to 89 MB
 
-At the end of a run, the buffer objects traced at the ioctl (91.9 MiB in 437
-objects, VRAM with GTT fallback):
+At the end of a run, the buffer objects traced at the ioctl (91.9 MiB in the 437
+VRAM objects, of 442 in all; VRAM with GTT fallback):
 
 | who | at start | settled |
 |---|---|---|

@@ -20,6 +20,9 @@ use std::fmt::Write as _;
 
 /// Points a graph keeps: the history fills in this many steps.
 pub const HISTORY: usize = 300;
+/// The graphs' last x coordinate, `HISTORY - 1`, for the grid lines.
+const X_END: &str = "299";
+const _: () = assert!(HISTORY == 300, "X_END is HISTORY - 1");
 /// Graphs in the window.
 pub const GRAPHS: usize = 20;
 /// Steps a run takes: the history fills, then scrolls twice its length.
@@ -94,9 +97,9 @@ fn graph(__scope: &mut RenderScope, g: usize, tick: Signal<u64>) -> NodeHandle {
                 viewBox: {view_box.clone()},
                 preserveAspectRatio: "none",
                 style: "flex: 1; width: 100%; min-height: 0;",
-                line { x1: "0", x2: "299", y1: "25", y2: "25", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
-                line { x1: "0", x2: "299", y1: "50", y2: "50", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
-                line { x1: "0", x2: "299", y1: "75", y2: "75", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
+                line { x1: "0", x2: {X_END}, y1: "25", y2: "25", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
+                line { x1: "0", x2: {X_END}, y1: "50", y2: "50", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
+                line { x1: "0", x2: {X_END}, y1: "75", y2: "75", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
                 path {
                     fill: colour,
                     fill-opacity: "0.25",
@@ -120,9 +123,9 @@ fn graph(__scope: &mut RenderScope, g: usize, tick: Signal<u64>) -> NodeHandle {
                 viewBox: {view_box.clone()},
                 preserveAspectRatio: "none",
                 style: "flex: 1; width: 100%; min-height: 0;",
-                line { x1: "0", x2: "299", y1: "25", y2: "25", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
-                line { x1: "0", x2: "299", y1: "50", y2: "50", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
-                line { x1: "0", x2: "299", y1: "75", y2: "75", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
+                line { x1: "0", x2: {X_END}, y1: "25", y2: "25", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
+                line { x1: "0", x2: {X_END}, y1: "50", y2: "50", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
+                line { x1: "0", x2: {X_END}, y1: "75", y2: "75", stroke: "#d6d9de", stroke-width: "1", vector-effect: "non-scaling-stroke" }
                 polyline {
                     fill: "none",
                     stroke: colour,
