@@ -695,6 +695,18 @@ again by the label's click: `Checkbox`, `Radio` and `Switch` put their
 them once. A browser runs such a handler twice; rinch-web suppresses the
 second as the gesture's duplicate (#272, #2033) and desktop never raises it
 (#866).
+
+**A bound `checked` is the app's.** Once rinch has written an input's
+`checked` (a `Checkbox`, `Switch` or `Radio` with `checked_fn`, or a raw
+`input { r#type: "checkbox", checked: {|| on.get()} }`), a click that runs an
+`onclick` on or above it does not toggle it on its own: the handler changes
+the state, and `.checked`, `:checked` and what assistive technology reads
+follow the state, by mouse, by Space and on a press of the label (issue
+#3169). A handler that leaves the state alone leaves the box as it was. This
+is the desktop's rule, where `:checked` is the attribute and nothing else.
+A checkbox whose `checked` nothing binds still toggles natively on the web, and
+so does one that reports itself through its own `oninput`/`onchange`, even
+inside a clickable row: those read `.checked` after the browser's toggle.
 `TextInput`'s and `Textarea`'s labels are not yet associated with their field,
 so a press on them focuses nothing on either backend (#2034).
 

@@ -2,6 +2,7 @@
 //!
 //! Each module runs in a page of its own (`it/support/page_frame.rs`).
 
+mod checkable_sync_3169;
 mod color_input_dismiss;
 mod color_input_focus_leave_1572;
 mod color_input_hidden_escape_802;
