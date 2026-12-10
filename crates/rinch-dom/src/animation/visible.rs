@@ -33,8 +33,10 @@
 //!   for why a quarter of a device pixel.
 //! - **Box lengths** (`width`, `height`, padding, margins, border widths,
 //!   corner radii, `background-position`): the same device-pixel tolerance, a
-//!   percentage resolved against the larger of the node's and its parent's
-//!   box. A change this small moves a box edge by less than the tolerance in
+//!   percentage resolved against the largest box it may resolve against (the
+//!   node's own and its nearest boxed ancestor's; for an absolute or fixed
+//!   node, every ancestor's and the viewport's, since its containing block can
+//!   be any of them). A change this small moves a box edge by less than the tolerance in
 //!   ordinary layout; layout that multiplies a length (an `aspect-ratio`
 //!   child, a child sized at several hundred percent) can show it a little
 //!   earlier than the tolerance says, and an app that minds sets the tolerance
@@ -51,8 +53,8 @@
 use peniko::kurbo::{Affine, Point};
 
 use crate::computed_style::{
-    BackgroundValue, ComputedStyle, DimensionValue, LengthPercentageAutoValue,
-    LengthPercentageValue,
+    BackgroundValue, ComputedStyle, DimensionValue, DisplayValue, LengthPercentageAutoValue,
+    LengthPercentageValue, PositionValue,
 };
 use crate::node::{NodeTree, RawNodeId};
 use crate::transition::{AnimatableTransform, AnimatableValue, TransitionProperty};
@@ -78,8 +80,9 @@ pub const DEFAULT_TOLERANCE_PX: f32 = 0.25;
 pub(crate) struct Judge {
     /// The node's border box, in CSS px.
     size: (f32, f32),
-    /// The larger of the node's and its parent's box sides, the basis a
-    /// percentage length is resolved against here.
+    /// The largest box side a percentage length of this node may resolve
+    /// against: its own, its nearest boxed ancestor's, and for an absolute or
+    /// fixed node every ancestor's and the viewport's.
     percent_basis: f32,
     /// The node's `transform-origin`, resolved, in CSS px.
     origin: (f32, f32),
@@ -107,25 +110,39 @@ impl Judge {
             cs.transform_origin_y.resolve(size.1),
         );
         let parent = n.parent.and_then(|p| tree.get(p));
-        let parent_side = parent.map_or(0.0, |p| p.layout.width.max(p.layout.height));
+        let out_of_flow = matches!(cs.position, PositionValue::Absolute | PositionValue::Fixed);
         let in_svg = cs.svg.is_some() && parent.is_some_and(|p| p.computed_style.svg.is_some());
         let mut scale = if tree.device_scale > 0.0 {
             tree.device_scale
         } else {
             1.0
         };
+        // The box a percentage resolves against: an in-flow node's nearest
+        // ancestor that has a box (a `display: contents` one has none); an
+        // out-of-flow node's containing block, which may be any ancestor or
+        // the viewport, so the largest of them all. A larger basis only
+        // draws more.
+        let vp = &tree.viewport;
+        let mut percent_basis = size.0.max(size.1);
+        if out_of_flow {
+            percent_basis = percent_basis.max(vp.width).max(vp.height);
+        }
+        let mut basis_found = false;
         let mut up = n.parent;
         while let Some(id) = up {
             let Some(a) = tree.get(id) else { break };
             if a.has_applied_transform() {
                 scale *= max_stretch(&a.computed_style.transform.matrix);
             }
+            if out_of_flow || (!basis_found && a.computed_style.display != DisplayValue::Contents) {
+                percent_basis = percent_basis.max(a.layout.width.max(a.layout.height));
+                basis_found = true;
+            }
             up = a.parent;
         }
-        let vp = &tree.viewport;
         Self {
             size,
-            percent_basis: size.0.max(size.1).max(parent_side),
+            percent_basis,
             origin,
             reach: f64::from(vp.width).hypot(f64::from(vp.height)),
             scale,

@@ -8,7 +8,8 @@
 //!
 //! It samples ahead rather than solving the easing function: a step of
 //! [`SCAN_STEP_MS`], about one frame of a 240 Hz display, for up to
-//! [`SCAN_HORIZON_MS`]. Sampling is exact for every easing (a cubic-bézier
+//! [`SCAN_HORIZON_MS`]. Sampling is exact, to within one
+//! [`SCAN_STEP_MS`], for every easing (a cubic-bézier
 //! that overshoots and comes back, `steps()`, `linear()` with any stops)
 //! where an analytic answer would need each function solved for the time its
 //! output crosses a threshold, and it is cheap: each step is an interpolation

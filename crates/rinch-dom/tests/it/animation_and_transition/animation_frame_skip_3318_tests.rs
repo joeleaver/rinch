@@ -196,3 +196,39 @@ fn the_display_scale_brings_the_next_frame_forward() {
     // 0.2 CSS px is 0.4 device px at scale 2.
     assert!(tick_at(&mut doc, node, 100.0));
 }
+
+/// A fixed box's percentage resolves against the viewport, not against its
+/// small parent: judged against the parent, 1% of a 20 px button is 0.2 px,
+/// and the toast below would sit still for over a second, then jump (#3327
+/// review). Against the 800 px viewport it moves 0.8 px/s, and crosses a
+/// quarter pixel at 312.5 ms.
+#[test]
+fn a_fixed_box_judges_its_percentages_against_the_viewport() {
+    let mut doc = RinchDocument::new();
+    doc.set_animation_clock_ms(Some(T0));
+    doc.load_css(
+        "@keyframes k3318-grow { from { width: 1%; } to { width: 2%; } }
+         .btn { width: 20px; height: 20px; }
+         .toast { position: fixed; height: 10px; animation: k3318-grow 10s linear 1; }",
+    );
+    let body = doc.body();
+    let btn = doc.create_element("div");
+    doc.set_attribute(btn, "class", "btn");
+    doc.append_child(body, btn);
+    let toast = doc.create_element("div");
+    doc.set_attribute(toast, "class", "toast");
+    doc.append_child(btn, toast);
+    doc.resolve_layout(VP.0, VP.1);
+    doc.tick_animations();
+    doc.resolve_layout(VP.0, VP.1);
+    assert!(!tick_at(&mut doc, toast, 250.0), "0.2 px of motion");
+    assert!(
+        tick_at(&mut doc, toast, 400.0),
+        "0.32 px of motion is drawn"
+    );
+    let w = doc.tree.get(toast.0).unwrap().computed_style.width;
+    let rinch_dom::computed_style::DimensionValue::Percent(f) = w else {
+        panic!("the toast presents a percentage: {w:?}");
+    };
+    assert!((f - 0.0104).abs() < 1e-6, "it presents 1.04%: {f}");
+}
