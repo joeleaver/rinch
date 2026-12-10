@@ -105,11 +105,16 @@ rinch-android = { path = "crates/rinch-android" }
 # `GlyphSources::get` names COLR only for a glyph whose paint graph skrifa
 # walks without an error, so a broken one draws from its bitmap or outline
 # instead of panicking, and a paint error part-way closes the layers it opened.
-# Pinned at #17's merge into `rinch-patch` (0484a19a), over #16's head.
+# And its single compute pass (joeleaver/vello-fork#18, #2688): consecutive
+# dispatches of a recording share one compute pass, where each had its own.
+# wgpu-core records a pass as two Vulkan command buffers and RADV keeps a
+# command stream for each, so a frame's ~15 passes became 3 and a system
+# monitor's settled VRAM fell from 89 to 75-76 MiB (`memory-gpu.md`).
+# Pinned at #18's merge into `rinch-patch` (88a4d4be), over #17's merge.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "0484a19a4ee17ff3ae248b93cce9a49cdfe54493" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "88a4d4be45690fc1742fefdf52927570de2b0dce" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch

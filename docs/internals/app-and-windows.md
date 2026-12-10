@@ -2919,14 +2919,16 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`0484a19a4ee17ff3ae248b93cce9a49cdfe54493`, the merge of joeleaver/vello-fork#17,
-COLR glyphs skrifa cannot paint (#3155), into `rinch-patch` over #16's head
+(`88a4d4be45690fc1742fefdf52927570de2b0dce`, the merge of joeleaver/vello-fork#18,
+one compute pass for consecutive dispatches (#2688), into `rinch-patch` over
+`0484a19a`, the merge of #17,
+COLR glyphs skrifa cannot paint (#3155), over #16's head
 `433e3e6e`, the atlas keeping no image, on top of the merge of #15's glyph sources (#3148) into
 branch `rinch-patch` at `867255c7`, itself over `b800513d`: joeleaver/vello-fork#11's
 bilinear taps (#2528) merged with #13's bump reports and #14, over #10, #9 and #8):
 the vello `v0.11.0` tag plus the image atlas below, **Bump buffers**, the **Blend
 stack**, **Tinted alpha-mask images**, **Subpixel (LCD) mask images**, **Shaders
-from build-time naga IR** and **Bind groups reused** after it, and the public
+from build-time naga IR**, **Bind groups reused** and **One compute pass** after it, and the public
 **glyph sources**: `vello::GlyphSources::get` (a glyph's COLR glyph, if
 skrifa paints its graph without an error, else the bitmap `glyph_for_size`
 picks for the run's font size, else its outline; before #17 a graph skrifa
@@ -3263,6 +3265,20 @@ healed by the looks alone, and a hidden prepared one through
 shown window's `request_redraw` needs an OS window, which no test has: to see
 it, run a page of 400 layers in a nested compositor with `RINCH_PERF=1` and see
 the frames repeat with no input.
+
+**One compute pass (#2688, joeleaver/vello-fork#18).** Stock Vello began a
+compute pass for each dispatch, about 15 a frame. wgpu-core records every
+compute pass into two Vulkan command buffers (the pass and its barriers), and
+RADV keeps a command stream for every command buffer an encoder records, so
+each encoder in flight held about 30 of them. The fork's `run_recording`
+keeps one pass open across consecutive dispatches (`Encoding` in
+`wgpu_engine.rs`) and ends it only where the encoder itself is needed: a
+clear, a copy, a texture write, the debug layers' render pass. A frame is now 3
+passes. In the `mem-probe` `monitor` scene the command-stream objects went
+from 405 (21.8 MiB) to 111 (6.7 MiB) and settled VRAM from 89 to 75–76 MiB
+(`memory-gpu.md`). wgpu still puts barriers between the dispatches of one
+pass, so the order of their reads and writes is unchanged. Pin: the fork's
+`consecutive_dispatches_share_a_compute_pass` (ignored, needs an adapter).
 
 **Downstream apps copy nothing for Vello**, and delete the five wgpu-fork
 patch lines they used to copy. On a Vello bump, rebase the commits onto the new
