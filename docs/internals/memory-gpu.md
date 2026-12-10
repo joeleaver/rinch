@@ -371,8 +371,8 @@ outside, from `/proc` (the process stopped while it reads), at the probe's
 own points, three runs each at the real pace (one step a second, 15 minutes),
 in a headless KWin 1920x1080. System GTK 4.22.4 and Qt 6.10.2, RX 9070 XT,
 RADV, Mesa 26.2.4, release builds, the machine swapping (13 GiB in swap).
-MiB, the median of three runs, their range in brackets where it is wider
-than 0.1.
+MiB, the median of three runs, their range in brackets where its ends
+differ at one decimal.
 
 Which code each row ran:
 
@@ -386,8 +386,9 @@ Which code each row ran:
   - The first rinch rows, from `18e05f623` before #3292, read 89.9 MiB of
     VRAM and 37.5 private; these replace them.
 
-Running as a pair, rather than among ten, changes only PSS file (fewer
-processes share the libraries); private dirty + swap does not move with it.
+Running as a pair, rather than among ten, should move only PSS file (fewer
+processes share the libraries), not private dirty + swap; no same-commit run
+here checks that.
 
 **Settled (900 steps, 15 minutes):**
 
@@ -499,7 +500,7 @@ How to read the columns:
      `mem-probe`'s own `maps`/`malloc` detail at `end` can attribute them.
 3. **GTT: 17.7 MiB against GTK Vulkan's 10.4 (+7.3).** That is the swap
    chain's linear copies for the headless compositor and a host-visible
-   block, (b) above. Qt Quick (20–37) is higher.
+   block, (b) above. Qt Quick on the GPU (20–37) is higher.
 4. **GPU start, against Qt Quick Vulkan: 31.8 MiB anonymous against 24.8
    (+7.0).** It holds only for the first minutes: Qt Quick grows to 40.8 by
    the end, while rinch falls to 8.3 resident (its shader-compile arenas
