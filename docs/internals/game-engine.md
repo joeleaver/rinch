@@ -595,15 +595,17 @@ the adapter's (a maximum lowered, an alignment raised) and never below the requi
 adapter cannot meet still fails device creation. The web's `web_gpu::acquire` uses the same function.
 Pin: `optional_limits_follow_the_adapter_2121` (pure).
 
-**Memory blocks of 8 MiB (#2473).** `request_rinch_device` asks for
-`MemoryHints::Manual { suballocated_device_memory_block_size: 8..8 MiB }`
+**Memory blocks of 4 MiB (8 MiB from #2473, now 4).** `request_rinch_device` asks for
+`MemoryHints::Manual { suballocated_device_memory_block_size: 4..4 MiB }`
 (`DEVICE_MEMORY_BLOCK`). With `MemoryUsage`, wgpu-hal gave gpu-allocator a range of 8 to 64 MiB,
 and each block it opened was twice the last, so a window-sized app reserved far more than it
-allocated. The measurement is the issue's table, summed up beside the constant. Host-visible blocks are half the range
-(4 MiB), and an allocation larger than a block is a dedicated one. Android's two device requests
+allocated. #2473 fixed the size at 8 MiB; 4 MiB, with Vello's 256-square first image atlas,
+took the mem-probe `monitor` scene from 75.3–75.5 to 69.6–69.9 MiB settled (`memory-gpu.md`). 4 MiB is
+gpu-allocator's smallest block, so host-visible blocks (wgpu asks half the range) are 4 MiB too,
+and an allocation larger than a block is a dedicated one. Android's two device requests
 keep `MemoryHints::Performance` (not measured), and `external_gpu`'s device is the app's own.
-Pin: `gpu_memory_blocks_stay_at_8_mib_2473` (`#[ignore]`d, lavapipe in CI: ten 3 MiB buffers
-open several blocks, none larger than 8 MiB).
+Pin: `gpu_memory_blocks_stay_at_4_mib_2473` (`#[ignore]`d, lavapipe in CI: ten 3 MiB buffers
+open several blocks, none larger than 4 MiB).
 - `crates/rinch/src/app_builder/` — the `App` builder (`gpu_config` / `external_gpu` in `render_options.rs`); `crates/rinch/src/shell/mod.rs` holds the deprecated shims
 
 ### Embed API

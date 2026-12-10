@@ -2919,8 +2919,9 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`88a4d4be45690fc1742fefdf52927570de2b0dce`, the merge of joeleaver/vello-fork#18,
-one compute pass for consecutive dispatches (#2688), into `rinch-patch` over
+(`e85698bdd23b5c2f0cdde9c0a32cf7ebb027908e`, the merge of joeleaver/vello-fork#19,
+the image atlas starting at 256, into `rinch-patch` over `88a4d4be`, the merge of #18,
+one compute pass for consecutive dispatches (#2688), over
 `0484a19a`, the merge of #17,
 COLR glyphs skrifa cannot paint (#3155), over #16's head
 `433e3e6e`, the atlas keeping no image, on top of the merge of #15's glyph sources (#3148) into
@@ -2979,6 +2980,15 @@ dirty. Three parts of that broke rinch, and none has a cheap rinch-side fix:
    (the current scene's at once, any other when next drawn); and the resolver
    drops its pending images after each resolve and its uploads when the
    renderer has recorded them (`Resolver::release_uploads`).
+4. **The atlas started at 1024x1024** (joeleaver/vello-fork#19), 4 MiB of
+   Rgba8 VRAM from the first frame, which an app with few glyphs never
+   fills (the mem-probe `monitor` scene uses 63 KiB of it). The patch starts
+   it at 256x256 (`DEFAULT_ATLAS_SIZE`, 256 KiB). A scene that needs more
+   grows it by doubling inside the same resolve, as before
+   (`resolve_pending_images` restarts its pass), so a larger need costs a
+   re-upload per doubling, never a frame. With rinch's 4 MiB allocator
+   blocks (`DEVICE_MEMORY_BLOCK`), the monitor scene's settled VRAM went
+   from 75.3–75.5 to 69.6–69.9 MiB (`memory-gpu.md`).
 
 **Why 0 is safe.** A render's atlas writes are `Queue::write_texture` for CPU
 images and `copy_texture_to_texture` for override textures, recorded in that
