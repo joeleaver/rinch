@@ -536,9 +536,66 @@ pub fn add_image_reloader(reload: fn(&str)) {
         .push(reload);
 }
 
+/// What each rendering backend does when [`release_unused_images`] is called.
+static RELEASERS: RwLock<Vec<fn()>> = RwLock::new(Vec::new());
+
+/// Let go now of every picture no element uses: decoded pixels on the
+/// desktop, the object URLs rinch made from a loader's bytes in the browser.
+///
+/// rinch already lets go of such pictures on its own, but within a budget
+/// and only once enough has gone out of use to pay for looking (on the
+/// desktop, `rinch_dom::image_cache::retention`): what a view showed last
+/// may stay decoded, up to tens of megabytes, while the screen it moved to
+/// shows nothing new. An app that knows a view has gone (a page turned, a
+/// document closed, a gallery left) calls this to have it all go at once.
+///
+/// A picture any element still names (attached or not, `display: none`
+/// included), one still loading, and one the app put in a cache itself is
+/// kept. A picture dropped here and named again later is loaded again from
+/// its source, as a first use is. Each window acts on the call at its next
+/// frame, after the changes made before the call are laid out, so call it
+/// right after replacing the view; the frame it costs walks the document's
+/// nodes once.
+///
+/// Callable from any thread on desktop (it queues the request and wakes the
+/// UI thread); in the browser there is one thread and it acts at once.
+pub fn release_unused_images() {
+    let releasers: Vec<fn()> = RELEASERS.read().unwrap_or_else(|e| e.into_inner()).clone();
+    for release in releasers {
+        release();
+    }
+}
+
+/// Install a backend's half of [`release_unused_images`]. For rendering
+/// backends (`rinch-dom`, `rinch-web`), which call it once; not for apps.
+#[doc(hidden)]
+pub fn add_image_releaser(release: fn()) {
+    RELEASERS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(release);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every backend that installed a releaser hears the call, once each.
+    #[test]
+    fn releasing_unused_images_reaches_every_backend() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static FIRST: AtomicUsize = AtomicUsize::new(0);
+        static SECOND: AtomicUsize = AtomicUsize::new(0);
+        add_image_releaser(|| {
+            FIRST.fetch_add(1, Ordering::SeqCst);
+        });
+        add_image_releaser(|| {
+            SECOND.fetch_add(1, Ordering::SeqCst);
+        });
+        release_unused_images();
+        assert_eq!(FIRST.load(Ordering::SeqCst), 1);
+        assert_eq!(SECOND.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn a_scheme_is_what_precedes_the_colon_and_a_drive_letter_is_not_one() {

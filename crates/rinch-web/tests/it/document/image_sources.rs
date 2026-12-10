@@ -14,7 +14,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use crate::page_frame::page_test;
-use rinch::image::{ImageLoadResult, register_image_scheme, reload_image, unregister_image_scheme};
+use rinch::image::{
+    ImageLoadResult, register_image_scheme, release_unused_images, reload_image,
+    unregister_image_scheme,
+};
 use rinch_core::dom::{NodeHandle, RenderScope};
 use rinch_core::element::ThemeProviderProps;
 use rinch_editor_core::serialize::node_to_html;
@@ -389,6 +392,56 @@ async fn the_desktop_loader_call_shows_its_bytes_through_an_object_url() {
 
     f.teardown();
     assert!(unregister_image_scheme("web-img-bytes"));
+}
+
+/// `rinch::image::release_unused_images` revokes the object URL rinch made
+/// for a source no element names any more, so the browser can free its
+/// bytes, and keeps the one an element still shows. The source named again
+/// asks the loader again.
+#[page_test]
+async fn releasing_unused_images_revokes_the_object_urls_no_element_shows() {
+    let asked = Arc::new(Mutex::new(0usize));
+    let asked_in = asked.clone();
+    register_image_scheme("web-img-release", move |_src: &str| {
+        *asked_in.lock().unwrap() += 1;
+        ImageLoadResult::Loaded(RED_3X2_PNG.to_vec())
+    });
+    let f = Fixture::with_images(&[
+        ("kept", "web-img-release:kept"),
+        ("gone", "web-img-release:gone"),
+    ]);
+    let kept = f.shown("kept").expect("an object URL");
+    let gone = f.shown("gone").expect("an object URL");
+    assert_eq!(decoded(&f.img("kept")).await, (3, 2));
+    assert_eq!(*asked.lock().unwrap(), 2);
+
+    f.handle("gone").remove_attribute("src");
+    release_unused_images();
+
+    let window = web_sys::window().unwrap();
+    let fetch = |url: &str| wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url));
+    assert!(
+        fetch(&gone).await.is_err(),
+        "the object URL no element shows was revoked"
+    );
+    assert!(
+        fetch(&kept).await.is_ok(),
+        "the one an element shows is kept"
+    );
+    assert_eq!(f.shown("kept").as_deref(), Some(kept.as_str()));
+
+    f.handle("gone")
+        .set_attribute("src", "web-img-release:gone");
+    // A source with no remembered answer is asked for from a microtask.
+    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&wasm_bindgen::JsValue::NULL))
+        .await
+        .unwrap();
+    let again = f.shown("gone").expect("asked again and shown");
+    assert_ne!(again, gone, "a new object URL");
+    assert_eq!(*asked.lock().unwrap(), 3, "the loader was asked again");
+
+    f.teardown();
+    assert!(unregister_image_scheme("web-img-release"));
 }
 
 /// The editor's `image` node: the page shows the resolved URL, and the model

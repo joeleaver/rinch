@@ -600,13 +600,42 @@ pub(crate) fn reload(src: &str) {
     remember(src, fresh);
 }
 
-/// Make this backend answer `rinch::image::reload_image`. Idempotent.
+/// The browser half of [`rinch_core::image::release_unused_images`]: forget
+/// the answer for every source no `<img>` rinch was given still names,
+/// revoking the object URLs rinch made from a loader's bytes, so the browser
+/// can free those bytes. The browser decodes and evicts the pixels itself;
+/// what rinch holds is the `Blob` behind each object URL, kept until a
+/// reload before this. An element given such a source later asks the app
+/// again, as on the desktop, where the dropped picture is loaded again.
+/// A URL the app answered with is the app's and is only forgotten, never
+/// revoked; "not yet" answers are kept.
+pub(crate) fn release_unused() {
+    resolve_pending();
+    let unused: Vec<String> = RESOLVED.with(|r| {
+        r.borrow()
+            .keys()
+            .filter(|src| elements_naming(src).is_empty())
+            .cloned()
+            .collect()
+    });
+    for src in unused {
+        if let Some(old) = RESOLVED.with(|r| r.borrow_mut().remove(&src))
+            && old.owned
+        {
+            web_sys::Url::revoke_object_url(&old.url).ok();
+        }
+    }
+}
+
+/// Make this backend answer `rinch::image::reload_image` and
+/// `release_unused_images`. Idempotent.
 pub(crate) fn install_reloader() {
     thread_local! {
         static INSTALLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
     if !INSTALLED.replace(true) {
         rinch_core::image::add_image_reloader(reload);
+        rinch_core::image::add_image_releaser(release_unused);
     }
 }
 

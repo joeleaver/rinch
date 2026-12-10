@@ -243,6 +243,16 @@ impl RinchDocument {
         self.reload_image_here(src);
     }
 
+    /// Drop, at this document's next layout, every cached picture no node
+    /// uses: what
+    /// [`release_unused_images`](crate::image_cache::release_unused_images)
+    /// does to each live document, available directly to a host that holds
+    /// the document. Pictures still loading, reloading or retried, and the
+    /// ones the app inserted itself, are kept.
+    pub fn release_unused_images(&mut self) {
+        crate::image_cache::request_release(self.doc_key);
+    }
+
     /// [`Self::reload_image`] for a source the process-wide reload already
     /// forgot in the shared store: every document it reaches shares one new
     /// load.

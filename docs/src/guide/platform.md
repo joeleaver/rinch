@@ -759,6 +759,29 @@ one has decoded. A window that never named the source is not woken by the call.
   of `src` queued every frame, so the app never goes idle.
 
 
+#### Letting go of pictures
+
+rinch drops the decoded pictures no element names any more on its own, but
+only within a budget and once enough has gone out of use to be worth looking,
+so what a view showed last can stay decoded (up to tens of megabytes) while
+the screen it moved to shows nothing new. An app that knows a view has gone
+says so:
+
+```rust
+// The document, page or gallery was closed or replaced:
+rinch::image::release_unused_images();
+```
+
+Each window drops, at its next frame, every picture no element names
+(attached or not, hidden included), and keeps the ones still loading and the
+ones the app put in a cache itself. Call it right after replacing the view:
+the frame acts on the elements as they are then. A picture dropped and named
+again later is loaded again from its source; a view hidden rather than
+discarded still names its pictures and keeps them. In the browser, where the
+browser decodes and evicts pictures itself, it revokes the object URLs rinch
+made from a loader's bytes for sources no `<img>` shows. Callable from any
+thread on the desktop.
+
 #### Pictures the app holds as pixels
 
 Some pictures never were files: a desktop notification's raw image, a frame

@@ -82,6 +82,15 @@
 //! go of, finds those let-gos mostly unused; until then the bound on unused
 //! bytes is the budget plus the raised floor, at most 80 MiB.
 //!
+//! **When the app asks.** An app that knows a view has gone (a page turned,
+//! a document closed) calls `rinch::image::release_unused_images`
+//! ([`release_unused_images`](super::release_unused_images) here): each live
+//! document's next layout sweeps whatever the rules above say, with no grace
+//! period and no budget, so every picture no node uses goes at once. Without
+//! it a notes app moving to a note with no pictures keeps up to the budget
+//! (16 MiB) of the last notes' pictures decoded for as long as it shows that
+//! note, and all of them while what it let go of is under the floor.
+//!
 //! **"Uses"** is every node in the slab, attached or not: a node taken out
 //! with `remove` (not `discard`) is alive and may be put back, so its picture
 //! stays. A `display: none` element is in the slab too, and keeps its
@@ -315,7 +324,16 @@ impl ImageCache {
     /// it, those let go of longest ago ([`Entry::released_at`], then by
     /// source, so the order is the same on every run) are dropped until the
     /// rest fit.
-    pub(crate) fn sweep(&mut self, in_use: impl Fn(&str) -> bool) -> usize {
+    ///
+    /// With `everything_unused` (an app's
+    /// [`release_unused_images`](super::release_unused_images)) there is no
+    /// grace period and no budget: every entry no node uses now is dropped,
+    /// the never-dropped ones above excepted.
+    pub(crate) fn sweep(
+        &mut self,
+        in_use: impl Fn(&str) -> bool,
+        everything_unused: bool,
+    ) -> usize {
         let ImageCache {
             entries,
             doc_key,
@@ -348,7 +366,7 @@ impl ImageCache {
             if entry.released_at > swept_at {
                 released_unused += bytes_of(&entry.state);
             }
-            if !entry.idle {
+            if !entry.idle && !everything_unused {
                 entry.idle = true;
                 return true;
             }
@@ -449,17 +467,19 @@ impl NodeTree {
 
     /// Let go of the pictures no node in the slab uses, when the cache has
     /// grown enough since the last sweep to pay for the walk (see the
-    /// [module docs](self)). Called at each layout, after the cascade's image
-    /// URLs have been asked for.
+    /// [module docs](self)), or all of them when the app asked
+    /// ([`release_unused_images`](super::release_unused_images)). Called at
+    /// each layout, after the cascade's image URLs have been asked for.
     pub(crate) fn release_unused_images(&mut self) {
-        if !self.image_cache.sweep_due() {
+        let asked = super::release_now::take_release_request(self.image_cache.doc_key);
+        if !asked && !self.image_cache.sweep_due() {
             return;
         }
         let mut in_use: HashSet<&str> = HashSet::new();
         for (_, node) in self.nodes.iter() {
             in_use.extend(sources_used_by(node));
         }
-        let released = self.image_cache.sweep(|src| in_use.contains(src));
+        let released = self.image_cache.sweep(|src| in_use.contains(src), asked);
         self.perf.bump(crate::perf::Counter::ImageCacheSweeps);
         self.perf
             .add(crate::perf::Counter::ImageCacheEvictions, released as u64);

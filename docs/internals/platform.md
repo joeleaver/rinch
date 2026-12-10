@@ -791,6 +791,28 @@ or anonymous box's style) are still found unused by the next sweep, by either tr
 the order of letting go, a `src` rewritten and removed, a background `url()` changed,
 no sweep for small pictures, a picture still shown kept whenever it was let go of, rows
 sharing pictures that stop sweeping).
+
+**When the app asks** (`rinch::image::release_unused_images`, from
+`rinch_core::image`, which calls each backend's releaser, installed with
+`add_image_releaser` beside the reloader). On the desktop
+(`image_cache/release_now.rs`) it puts every `LIVE_DOCUMENTS` key in
+`RELEASE_REQUESTED` and wakes the UI thread; `has_pending` answers `true` for a
+document with a request, so the frame gate comes round, and
+`NodeTree::release_unused_images` takes the request at the next layout (after the
+cascade, as for any sweep) and sweeps with `everything_unused`: no grace period, no
+budget, every entry no slab node uses dropped, the never-dropped ones (pinned, in
+flight, reloading, retried, newly failed) kept. `RinchDocument::release_unused_images`
+asks for one document. `purge_pending` drops a dropped document's request. In the
+browser (`rinch-web/src/images.rs`, `release_unused`) the browser holds the decoded
+pixels and evicts them itself; what rinch holds is the answer per source, so the
+answers for sources no recorded `<img>` names are forgotten and the object URLs rinch
+made from a loader's bytes revoked (a resolver's own URL is only forgotten). Pins:
+`rinch-dom/tests/it/images_and_svg/image_cache_release_now_tests.rs`,
+`rinch-web/tests/it/document/image_sources.rs`
+(`releasing_unused_images_revokes_the_object_urls_no_element_shows`). The integration
+tests use the one-document call: the process-wide one would sweep every other test's
+document in the program, and the exact baselines pin `image_cache_sweeps` at 0.
+
 Mark and sweep was chosen over per-source reference
 counts, which every `src` write, style swap, discard and re-insert would have to keep
 exact; the sweep reads what paint reads. Counted by `image_cache_sweeps` and
