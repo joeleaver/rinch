@@ -168,7 +168,7 @@ pub(super) fn read_idents(tokens: &TokenStream2) -> HashSet<String> {
 /// Every identifier that *might* be referenced by `tokens`.
 ///
 /// Deliberately a token-level over-approximation rather than the scope-aware
-/// [`collect_capture_idents`]: this drives a decision about what to **discard**,
+/// [`collect_capture_idents`](crate::dom_codegen::captures::collect_capture_idents): this drives a decision about what to **discard**,
 /// so the only acceptable error is keeping too much. Two things a `syn::Expr`
 /// walk misses outright, both of which would silently drop a binding the key
 /// needs and turn it into a compile error in user code:

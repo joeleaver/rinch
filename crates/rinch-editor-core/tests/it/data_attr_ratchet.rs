@@ -91,7 +91,10 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if path.is_dir() {
-            if name != "tests" {
+            // A `foo_tests/` directory is the split form of a `foo_tests.rs`
+            // file (its children are the test module's submodules), so it is
+            // skipped the way that file is.
+            if name != "tests" && !name.ends_with("_tests") {
                 rust_files(&path, out);
             }
         } else if name.ends_with(".rs") && !name.ends_with("_tests.rs") && name != "tests.rs" {
