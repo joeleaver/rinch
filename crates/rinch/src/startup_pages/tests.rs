@@ -76,8 +76,21 @@ Swap:                  0 kB
         // with both is listed once.
         assert_eq!(
             parse_written(smaps),
-            vec![(0x8000, 0x9000), (0xa000, 0xb000), (0xb000, 0xc000)]
+            Some(vec![(0x8000, 0x9000), (0xa000, 0xb000), (0xb000, 0xc000)])
         );
+    }
+
+    /// A kernel whose smaps does not say which pages are anonymous: nothing
+    /// can be told apart, so nothing is released.
+    #[test]
+    fn smaps_without_anonymous_counts_says_nothing() {
+        let smaps = "\
+5000-8000 r-xp 00001000 08:01 12 /usr/lib/libfoo.so
+Anonymous:             0 kB
+8000-9000 r--p 00004000 08:01 12 /usr/lib/libfoo.so
+Rss:                   4 kB
+";
+        assert_eq!(parse_written(smaps), None);
     }
 
     /// A page of the program's read-only data that the process wrote (made
@@ -97,9 +110,10 @@ Swap:                  0 kB
         }
         // SAFETY: sysconf has no preconditions.
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
-        if page > SPAN / 3 {
-            return;
-        }
+        assert!(
+            page <= SPAN / 3,
+            "a {page}-byte page: make SPAN at least three pages"
+        );
         let base = black_box(PAGES.as_ptr()) as usize;
         let target = base.div_ceil(page) * page;
         assert!(target + 2 * page <= base + SPAN);

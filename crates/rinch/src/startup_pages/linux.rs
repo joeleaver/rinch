@@ -163,33 +163,48 @@ pub(super) fn loaded_objects() -> Vec<Object> {
 /// written page, a text relocation's, a breakpoint's must stay. `None` when
 /// smaps cannot be read.
 fn written_ranges() -> Option<Vec<(usize, usize)>> {
-    std::fs::read_to_string("/proc/self/smaps")
-        .ok()
-        .map(|smaps| parse_written(&smaps))
+    parse_written(&std::fs::read_to_string("/proc/self/smaps").ok()?)
 }
 
-pub(super) fn parse_written(smaps: &str) -> Vec<(usize, usize)> {
+/// `None` unless every mapping has an `Anonymous:` line: a kernel that does
+/// not report it cannot say which pages are written.
+pub(super) fn parse_written(smaps: &str) -> Option<Vec<(usize, usize)>> {
     let mut out = Vec::new();
-    let mut current = None;
+    // The current mapping, and whether it reported `Anonymous:`.
+    let mut current: Option<((usize, usize), bool)> = None;
     for line in smaps.lines() {
         if let Some(range) = mapping_range(line) {
-            current = Some(range);
-        } else if let (Some(range), Some(kb)) = (
-            current,
-            line.strip_prefix("Anonymous:")
-                .or_else(|| line.strip_prefix("Swap:")),
-        ) {
-            let kb: u64 = kb
-                .split_whitespace()
-                .next()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(1);
-            if kb > 0 && out.last() != Some(&range) {
-                out.push(range);
+            if current.is_some_and(|(_, anonymous)| !anonymous) {
+                return None;
             }
+            current = Some((range, false));
+            continue;
+        }
+        let Some((range, anonymous)) = current.as_mut() else {
+            continue;
+        };
+        let kb = if let Some(kb) = line.strip_prefix("Anonymous:") {
+            *anonymous = true;
+            kb
+        } else if let Some(kb) = line.strip_prefix("Swap:") {
+            kb
+        } else {
+            continue;
+        };
+        // An unreadable size counts as written.
+        let kb: u64 = kb
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(1);
+        if kb > 0 && out.last() != Some(&*range) {
+            out.push(*range);
         }
     }
-    out
+    if current.is_some_and(|(_, anonymous)| !anonymous) {
+        return None;
+    }
+    Some(out)
 }
 
 /// `start-end perms …`, a mapping's first line in smaps.
