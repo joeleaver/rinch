@@ -25,8 +25,8 @@
 //! ```
 //!
 //! The picker is on the web always and on native builds with the
-//! `file-dialogs` feature (it is `rinch::dialogs`' `rfd` dialog, modal like
-//! them). `ondropfiles` works wherever an OS drop reaches rinch: the desktop
+//! `file-dialogs` feature (it is `rinch::dialogs`' asynchronous `rfd` dialog:
+//! modal to its window, with the event loop running while it is up). `ondropfiles` works wherever an OS drop reaches rinch: the desktop
 //! window and, on the web, a page under `rinch-web`.
 
 pub use rinch_core::file::{FileSource, LocalFile, ReadFuture};
@@ -112,7 +112,12 @@ impl FilePicker {
     /// }
     /// ```
     ///
-    /// On the desktop the dialog is modal: `pick` returns once it closes.
+    /// On the desktop `pick` returns at once too, and the event loop keeps
+    /// running while the dialog is up (#3146): the app paints, animates and
+    /// runs its timers, and the window it was opened from ignores input until
+    /// the dialog closes (on macOS it is a sheet on that window). Dropping the
+    /// future drops the answer; the dialog stays up until the user closes it
+    /// (see [`rinch::dialogs`](crate::dialogs#asynchronous-dialogs)).
     pub fn pick(self) -> impl std::future::Future<Output = Vec<LocalFile>> + 'static {
         self.start()
     }
@@ -131,29 +136,25 @@ impl FilePicker {
         not(all(target_arch = "wasm32", target_os = "unknown")),
         feature = "file-dialogs"
     ))]
-    fn start(self) -> std::future::Ready<Vec<LocalFile>> {
-        let mut dialog = rfd::FileDialog::new();
-        if let Some(title) = &self.title {
-            dialog = dialog.set_title(title);
-        }
-        for (name, extensions) in &self.filters {
-            dialog = dialog.add_filter(name, extensions);
-        }
-        // Inside the dialogs' runtime, so the portal works whichever mode zbus
-        // is in (#1526).
-        let paths = crate::dialogs::portal_runtime::run(|| {
-            if self.multiple {
-                dialog.pick_files().unwrap_or_default()
-            } else {
-                dialog.pick_file().into_iter().collect()
-            }
+    fn start(self) -> impl std::future::Future<Output = Vec<LocalFile>> + 'static {
+        use crate::dialogs::request::{FileDialogKind, Request};
+        let mut request = Request::new(if self.multiple {
+            FileDialogKind::PickFiles
+        } else {
+            FileDialogKind::PickFile
         });
-        std::future::ready(
-            paths
+        request.title = self.title;
+        request.filters = self.filters;
+        // Shown beside the event loop, not inside this call (#3146).
+        let picked = crate::dialogs::pending::start(request);
+        async move {
+            picked
+                .await
+                .unwrap_or_default()
                 .into_iter()
                 .filter_map(|p| LocalFile::from_path(p).ok())
-                .collect(),
-        )
+                .collect()
+        }
     }
 
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

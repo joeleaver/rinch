@@ -621,7 +621,9 @@ the context: `rinch/src/app/file_drop_click_context_1650_tests.rs`,
 **The picker** (`rinch::file::FilePicker`, web always, native with
 `file-dialogs`): `pick()` starts the picker when called (a browser needs the
 user gesture) and returns a future; `open(cb)` is `pick()` in `spawn_local`.
-Native: the blocking `rfd` dialog, the future already resolved. Web: a hidden
+Native: rfd's asynchronous dialog, shown beside the event loop and parented
+to the asking window (#3146; "Dialogs that leave the loop running" in
+`platform.md`). Web: a hidden
 but rendered `<input type=file data-rinch-file-picker>` in `<body>` (an input
 that is not rendered makes `showPicker()` throw `NotSupportedError`), one
 closure on `change` and `cancel` that removes the input, takes itself off

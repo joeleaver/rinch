@@ -105,7 +105,7 @@ pub use timer::{
 
 // Re-export reactive types for convenience
 pub use reactive::{
-    Effect, ElementBounds, Memo, OwnedCounts, Owner, PollRate, Scope, Signal,
+    Effect, ElementBounds, HostThread, Memo, OwnedCounts, Owner, PollRate, Scope, Signal,
     SignalChangeSubscription, TrackingSuspended, batch, clear_main_callbacks,
     clear_on_signal_change, clear_signals_changed, current_owner, derived, dispatch_main_callback,
     drain_main_callbacks, drain_polls, flush_pending_effects, is_main_thread,

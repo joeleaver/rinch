@@ -392,6 +392,7 @@ jobs:
           cargo clippy -p rinch --no-default-features --features worker --all-targets -- -D warnings
           cargo clippy -p rinch --no-default-features --features file-dialogs,system-tray --all-targets -- -D warnings
           cargo clippy -p rinch --no-default-features --features file-dialogs --all-targets -- -D warnings
+          cargo clippy -p rinch --no-default-features --features windowing,file-dialogs,testing --all-targets -- -D warnings
           cargo clippy -p rinch-editor-core --features serde,markdown --all-targets -- -D warnings
           cargo clippy -p rinch-editor-view --features collaboration --all-targets -- -D warnings
           # rinch-dom without the software painter: rinch-html's and
