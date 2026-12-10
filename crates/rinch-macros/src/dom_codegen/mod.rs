@@ -87,6 +87,10 @@ pub struct DomCodegenContext {
     /// `caller_region` as it was when each frame of `closure_frames` was
     /// pushed, restored when it pops.
     saved_regions: Vec<bool>,
+    /// Set by [`generate_component_children`] for the one child it is about
+    /// to generate, and taken by [`generate_child_code`]: that child is one of
+    /// a component's `children`, not a child of an element.
+    component_child: bool,
 }
 
 impl DomCodegenContext {
@@ -97,6 +101,7 @@ impl DomCodegenContext {
             closure_frames: vec![HashSet::new()],
             caller_region: false,
             saved_regions: Vec::new(),
+            component_child: false,
         }
     }
 
@@ -193,6 +198,30 @@ impl Default for DomCodegenContext {
     }
 }
 
+/// Generate the code that builds a component's `children` into `template`,
+/// the `<template>` element the component later reads them from.
+///
+/// Each child written in the caller's `rsx!` stays **one** entry of the
+/// component's `children` slice: a `{vec}` or `{option}` is one wrapper node
+/// (`IntoNode::into_node`), as it always was. A component may split its
+/// children by position — `ContextMenu` takes `children[0]` as its target and
+/// the rest as menu items — so flattening a list there would hand it a
+/// different set of children (review of #3274). Only an element's children
+/// go in bare.
+pub(crate) fn generate_component_children(
+    children: &[RsxNode],
+    template: &syn::Ident,
+    ctx: &mut DomCodegenContext,
+) -> Vec<TokenStream2> {
+    children
+        .iter()
+        .map(|child| {
+            ctx.component_child = true;
+            generate_child_code(child, template, ctx)
+        })
+        .collect()
+}
+
 /// Generate child code for a parent element.
 ///
 /// Control flow elements use marker-based rendering and insert directly
@@ -202,6 +231,8 @@ pub(crate) fn generate_child_code(
     parent_var: &syn::Ident,
     ctx: &mut DomCodegenContext,
 ) -> TokenStream2 {
+    // Taken here, so the flag reaches this child only, never its descendants.
+    let component_child = std::mem::take(&mut ctx.component_child);
     match child {
         RsxNode::IfBlock(if_block) => {
             // Native if/else inserts marker + content directly into parent
@@ -227,7 +258,9 @@ pub(crate) fn generate_child_code(
             // to avoid display:contents wrapper divs that Taffy can't layout
             component_codegen::generate_reactive_component_stmt(element, parent_var, ctx)
         }
-        RsxNode::Expr(expr) if !is_literal_expr(expr) && get_closure_expr(expr).is_none() => {
+        RsxNode::Expr(expr)
+            if !component_child && !is_literal_expr(expr) && get_closure_expr(expr).is_none() =>
+        {
             // An expression child goes straight into its parent element
             // (`IntoNode::append_into`): a `Vec`/`Option` of nodes takes no
             // wrapper, which inside an `<svg>` would be an unpainted HTML
@@ -241,9 +274,10 @@ pub(crate) fn generate_child_code(
                 ::core::mem::drop(#dest);
             }
         }
-        RsxNode::Element(element) if element.is_rinch_component() => {
+        RsxNode::Element(element) if !component_child && element.is_rinch_component() => {
             // A component built for this parent: a wrapper at its root (control
-            // flow at the root of its `rsx!`) suits the parent (#3274).
+            // flow at the root of its `rsx!`) suits the parent (#3274). Not for
+            // another component's child: its `<template>` is not where it ends up.
             let child_var = ctx.next_var("child");
             let dest = ctx.next_var("dest");
             let child_dom = node_to_dom(child, ctx);

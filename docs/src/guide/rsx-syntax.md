@@ -1188,7 +1188,10 @@ added these ways were missing.)
 
 Children you hand to a component are built before the component places them,
 so a multi-child branch written there gets the HTML wrapper; inside an `<svg>`
-give such a branch one root, such as a `g { … }`.
+give such a branch one root, such as a `g { … }`. A list handed to a component
+also stays **one** of its children (a wrapper holding the list), because a
+component may read its children by position: in `ContextMenu { {target} … }`
+the first child is the target.
 
 ## Reactive Expressions
 

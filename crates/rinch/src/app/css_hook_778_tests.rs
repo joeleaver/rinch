@@ -22,8 +22,7 @@
 //! itself). But the round-2 review of #774 measured that `>` breaks exactly
 //! this shape for `DropdownMenu`'s **panel**: `rsx!` is not always handing the
 //! caller's child over as a direct child. It inserts a `display: contents`
-//! wrapper of its own for a `{Option<NodeHandle>}` that is a branch's only
-//! child (a bare one goes in directly since #3274), for every branch of
+//! wrapper of its own for a `{Option<NodeHandle>}` child, for every branch of
 //! an `if` after the first, for a reactive-prop component inside an `if`, and
 //! for a helper component whose body is control flow — and a caller may wrap
 //! the panel in a plain `div` too. So this fix copies `DropdownMenu`'s *panel*
@@ -358,22 +357,20 @@ fn an_open_popover_nested_in_an_open_ones_dropdown_is_shown() {
 // ── 3. Wrapper shapes ────────────────────────────────────────────────────
 
 /// `rsx!` inserts a `display: contents` wrapper around an `{Option<NodeHandle>}`
-/// that is a branch's only child — exactly the shape the review of #774 found
-/// breaks a plain `>` fix (a bare `{Option}` child goes in directly since
-/// #3274). The outer popover's own dropdown must still open from behind it.
+/// child — exactly the shape the review of #774 found breaks a plain `>` fix.
+/// The outer popover's own dropdown must still open from behind it.
 ///
 /// Kills the reveal rule respelled `--opened > __dropdown`.
 #[test]
 fn a_popovers_own_dropdown_behind_an_option_wrapper_still_opens() {
     let opened = Signal::new(false);
     let mut app = mount(move |__scope: &mut RenderScope| {
-        let shown = Signal::new(true);
         let text = __scope.create_text("content");
         let dropdown: Option<NodeHandle> = Some(PopoverDropdown.render(__scope, &[text]));
         rsx! {
             Popover { opened_fn: move || opened.get(), onclose: || {},
                 PopoverTarget { button { "t" } }
-                if shown.get() { {dropdown.clone()} }
+                {dropdown}
             }
         }
     });
@@ -406,9 +403,6 @@ fn a_popovers_own_dropdown_behind_an_option_wrapper_still_opens() {
 #[test]
 fn a_closed_popover_behind_a_wrapper_nested_in_an_open_ones_dropdown_stays_hidden() {
     let mut app = mount(move |__scope: &mut RenderScope| {
-        // A branch's only child, so it is wrapped (a bare `{Option}` goes in
-        // directly since #3274).
-        let shown = Signal::new(true);
         let inner: Option<NodeHandle> = Some({
             let inner_target = PopoverTarget.render(__scope, &[]);
             let inner_dropdown = PopoverDropdown.render(__scope, &[]);
@@ -424,7 +418,7 @@ fn a_closed_popover_behind_a_wrapper_nested_in_an_open_ones_dropdown_stays_hidde
         rsx! {
             Popover { opened_fn: move || true, onclose: || {},
                 PopoverTarget { button { "t" } }
-                PopoverDropdown { if shown.get() { {inner.clone()} } }
+                PopoverDropdown { {inner} }
             }
         }
     });

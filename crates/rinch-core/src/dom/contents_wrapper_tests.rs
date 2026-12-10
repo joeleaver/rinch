@@ -136,6 +136,25 @@ fn nested_destinations_of_one_scope_take_the_innermost() {
     assert_eq!(w.tag_name().as_deref(), Some("g"));
 }
 
+/// Guards dropped out of order, or an inner one forgotten, leave no entry
+/// behind: after the outer guard goes, the scope's own parent decides again.
+#[test]
+fn an_out_of_order_or_forgotten_guard_leaves_no_destination_behind() {
+    let doc = doc();
+    let (mut scope, svg) = svg_in_body(&doc);
+
+    let outer = build_into(&scope, &svg);
+    let inner = build_into(&scope, &svg);
+    drop(outer);
+    drop(inner);
+    assert!(is_html_wrapper(&create_contents_wrapper(&mut scope)));
+
+    let outer = build_into(&scope, &svg);
+    std::mem::forget(build_into(&scope, &svg));
+    drop(outer);
+    assert!(is_html_wrapper(&create_contents_wrapper(&mut scope)));
+}
+
 /// As an element's child a list of nodes takes no wrapper at all; where it
 /// must be one node, its wrapper suits where it lands.
 #[test]

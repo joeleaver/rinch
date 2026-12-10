@@ -37,6 +37,10 @@ thread_local! {
 /// Returned by [`build_into`]; dropping it ends the declaration.
 #[must_use = "the destination is declared only while the guard lives"]
 pub struct DestinationGuard {
+    /// The stack's length before this guard's entry: dropping truncates back
+    /// to it, so a guard dropped out of order (or one inside it forgotten)
+    /// cannot leave an entry behind or pop someone else's.
+    depth: usize,
     /// The stack is thread-local, so the guard must be dropped on the thread
     /// that made it.
     _not_send: PhantomData<*const ()>,
@@ -44,9 +48,7 @@ pub struct DestinationGuard {
 
 impl Drop for DestinationGuard {
     fn drop(&mut self) {
-        DESTINATIONS.with(|d| {
-            d.borrow_mut().pop();
-        });
+        DESTINATIONS.with(|d| d.borrow_mut().truncate(self.depth));
     }
 }
 
@@ -55,8 +57,13 @@ impl Drop for DestinationGuard {
 /// `parent`'s namespace. `rsx!` emits this around an element child that is a
 /// component or an expression; app code rarely needs it.
 pub fn build_into(scope: &RenderScope, parent: &NodeHandle) -> DestinationGuard {
-    DESTINATIONS.with(|d| d.borrow_mut().push((scope.id(), parent.clone())));
+    let depth = DESTINATIONS.with(|d| {
+        let mut d = d.borrow_mut();
+        d.push((scope.id(), parent.clone()));
+        d.len() - 1
+    });
     DestinationGuard {
+        depth,
         _not_send: PhantomData,
     }
 }

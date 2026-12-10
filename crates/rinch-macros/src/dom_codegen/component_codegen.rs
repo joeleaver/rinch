@@ -148,11 +148,8 @@ pub fn generate_reactive_component_stmt(
     // captured from the body it was built in and moved out of it (issue #223).
     // Its children are a caller-owned region (issue #3030).
     ctx.push_caller_frame();
-    let children_code: Vec<TokenStream2> = element
-        .children
-        .iter()
-        .map(|child| super::generate_child_code(child, &temp_var, ctx))
-        .collect();
+    let children_code: Vec<TokenStream2> =
+        super::generate_component_children(&element.children, &temp_var, ctx);
     ctx.pop_closure_frame();
 
     let bindings = RootBindings::plan(
@@ -290,11 +287,8 @@ pub fn element_to_dom_component(element: &RsxElement, ctx: &mut DomCodegenContex
     let children_var = ctx.next_var("children");
     let temp_var = ctx.next_var("temp");
 
-    let children_code: Vec<TokenStream2> = element
-        .children
-        .iter()
-        .map(|child| super::generate_child_code(child, &temp_var, ctx))
-        .collect();
+    let children_code: Vec<TokenStream2> =
+        super::generate_component_children(&element.children, &temp_var, ctx);
 
     // Generate post-render attribute/style/class/shorthand application code
     let attr_code = generate_attr_code(&attr_props, &result_var, ctx);
@@ -379,11 +373,8 @@ pub fn element_to_dom_component_reactive(
     // captured from the body it was built in and moved out of it (issue #223).
     // Its children are a caller-owned region (issue #3030).
     ctx.push_caller_frame();
-    let children_code: Vec<TokenStream2> = element
-        .children
-        .iter()
-        .map(|child| super::generate_child_code(child, &temp_var, ctx))
-        .collect();
+    let children_code: Vec<TokenStream2> =
+        super::generate_component_children(&element.children, &temp_var, ctx);
     ctx.pop_closure_frame();
 
     let bindings = RootBindings::plan(

@@ -251,3 +251,46 @@ fn foreign_object_content_takes_an_html_wrapper_and_nested_svg_a_g() {
     let nested = elements(&root.children()[1]);
     assert_eq!(tags(&nested), ["g", "rect", "rect"], "svg in svg");
 }
+
+thread_local! {
+    /// What [`Spy`] was handed, one entry per child: its tag, or `#text`.
+    static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A component that records its `children` slice, the way `ContextMenu`
+/// reads it: by position.
+#[derive(Debug, Default)]
+struct Spy;
+
+impl Component for Spy {
+    fn render(&self, scope: &mut RenderScope, children: &[NodeHandle]) -> NodeHandle {
+        let seen = children
+            .iter()
+            .map(|c| c.tag_name().unwrap_or_else(|| "#text".into()))
+            .collect();
+        SEEN.with(|s| *s.borrow_mut() = seen);
+        scope.create_element("div")
+    }
+}
+
+/// A `{vec}` or `{option}` is still **one** of a component's children: a
+/// component that splits its children by position (`ContextMenu`'s target is
+/// `children[0]`) must get the same slice it always did. Only an element's
+/// children go in bare (review of #3274).
+#[test]
+fn a_list_stays_one_child_of_a_component() {
+    let saw = |build: fn(&mut RenderScope) -> NodeHandle| {
+        let _ = mount(build);
+        SEEN.with(|s| s.borrow().clone())
+    };
+    let pair = saw(|__scope| {
+        let items: Vec<NodeHandle> = vec![rsx! { p {} }, rsx! { p {} }];
+        rsx! { Spy { {items.clone()} span {} } }
+    });
+    assert_eq!(pair, ["div", "span"], "a Vec is one wrapper");
+    let none = saw(|__scope| {
+        let target: Option<NodeHandle> = None;
+        rsx! { Spy { {target.clone()} span {} } }
+    });
+    assert_eq!(none, ["div", "span"], "None is one empty wrapper");
+}

@@ -9,10 +9,9 @@ use super::*;
 // broke compositions `main` handles, most of them through a wrapper the caller
 // never wrote (second review of #774). `rsx!` puts a `display: contents`
 // `<div>` between the menu root and the panel for a `{Option<NodeHandle>}`
-// that is a branch's only child (as a direct child of the menu it goes in bare
-// since #3274), for every branch of an `if` after the first, for a component
-// with a reactive prop inside an `if`, and for a helper component whose body is
-// an `if`. Behind any of those the menu never opened.
+// child, for every branch of an `if` after the first, for a component with a
+// reactive prop inside an `if`, and for a helper component whose body is an
+// `if`. Behind any of those the menu never opened.
 //
 // These fixtures are written with **real `rsx!`**, not `Component::render`:
 // every other fixture in this file hand-builds its tree, which is exactly why
@@ -106,23 +105,20 @@ fn assert_the_menu_opens_through(mut app: RinchApp, opened: Signal<bool>, shape:
     );
 }
 
-/// A `DropdownMenuDropdown` passed as `{Option<NodeHandle>}`, the only child
-/// of an `if` branch.
+/// A `DropdownMenuDropdown` passed as `{Option<NodeHandle>}`.
 ///
-/// A branch is one node, so `IntoNode for Option<NodeHandle>` puts a
-/// `display: contents` wrapper around it there. Killed by the panel rule
-/// respelled `--opened > __dropdown`.
+/// `IntoNode for Option<NodeHandle>` inserts a `display: contents` wrapper.
+/// Killed by the panel rule respelled `--opened > __dropdown`.
 #[test]
 fn a_dropdown_passed_as_an_option_opens() {
     let opened = Signal::new(false);
     let app = mount(move |__scope: &mut RenderScope| {
-        let shown = Signal::new(true);
         let dropdown: Option<NodeHandle> =
             Some(rsx! { DropdownMenuDropdown { DropdownMenuItem { "One" } } });
         rsx! {
             DropdownMenu { opened_fn: move || opened.get(), on_close: || {},
                 DropdownMenuTarget { button { "t" } }
-                if shown.get() { {dropdown.clone()} }
+                {dropdown}
             }
         }
     });
@@ -329,9 +325,6 @@ fn a_closed_menu_with_a_wrapped_panel_nested_in_an_open_ones_panel_stays_closed(
     let outer_open = Signal::new(false);
     let inner_open = Signal::new(false);
     let mut app = mount(move |__scope: &mut RenderScope| {
-        // A branch's only child, so it is wrapped (a bare one goes in
-        // directly since #3274).
-        let shown = Signal::new(true);
         let inner_panel: Option<NodeHandle> =
             Some(rsx! { DropdownMenuDropdown { class: "probe-inner", DropdownMenuItem { "i" } } });
         rsx! {
@@ -340,7 +333,7 @@ fn a_closed_menu_with_a_wrapped_panel_nested_in_an_open_ones_panel_stays_closed(
                 DropdownMenuDropdown { class: "probe-outer",
                     DropdownMenu { opened_fn: move || inner_open.get(), on_close: || {},
                         DropdownMenuTarget { button { "inner" } }
-                        if shown.get() { {inner_panel.clone()} }
+                        {inner_panel}
                     }
                 }
             }
