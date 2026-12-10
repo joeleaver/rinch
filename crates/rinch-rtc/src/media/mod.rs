@@ -108,6 +108,10 @@ impl std::error::Error for MediaError {}
 pub struct DeviceInfo {
     pub id: String,
     pub name: String,
+    /// The system's default device of its kind: what `device: None` opens
+    /// (desktop), or the browser's first entry of the kind (web). A list
+    /// has at most one, and puts it first.
+    pub is_default: bool,
 }
 
 /// Options for [`LocalTrack::camera`].

@@ -21,13 +21,18 @@ async fn enumerate(want: MediaDeviceKind) -> Vec<DeviceInfo> {
     let Ok(list) = JsFuture::from(promise).await else {
         return Vec::new();
     };
+    // The spec has the browser list the system's default first in each
+    // kind (Chrome's first is its `"default"` entry, which follows the
+    // system's choice).
     Array::from(&list)
         .iter()
         .filter_map(|d| d.dyn_into::<MediaDeviceInfo>().ok())
         .filter(|d| d.kind() == want)
-        .map(|d| DeviceInfo {
+        .enumerate()
+        .map(|(i, d)| DeviceInfo {
             id: d.device_id(),
             name: d.label(),
+            is_default: i == 0,
         })
         .collect()
 }

@@ -23,6 +23,18 @@ rtrb = { version = "0.3", optional = true }
 # Camera (desktop)
 nokhwa = { version = "0.10", features = ["input-native"], optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# On Linux, cpal's PulseAudio host as well (a pure-Rust client of the
+# PulseAudio protocol, which PipeWire's pipewire-pulse speaks too): where a
+# sound server runs, `cpal::default_host()` is it, so every sink and source
+# is listed and opened by name, as a browser offers them (#3272). Through
+# ALSA, a PipeWire/Pulse desktop showed only the `pulse` PCM. With no
+# server (a CI runner, a bare ALSA system) cpal falls back to ALSA.
+cpal = { version = "0.18", features = ["pulseaudio"], optional = true }
+# The camera list's VIDIOC_QUERYCAP (`camera/v4l_list.rs`): the same crate
+# and features nokhwa's V4L2 backend uses.
+v4l = { version = "0.14", optional = true }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -77,7 +89,7 @@ web-sys = { version = "0.3", features = [
 [features]
 default = []
 audio = ["dep:cpal", "dep:rtrb"]
-camera = ["dep:nokhwa"]
+camera = ["dep:nokhwa", "dep:v4l"]
 # `rinch_av::testing`: count device opens and deny them, for an app's test
 # that its UI opens no device until asked. Off by default, so no build an
 # app ships has the switch; turn it on from a dev-dependency.

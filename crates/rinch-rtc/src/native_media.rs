@@ -133,8 +133,8 @@ pub(crate) struct LocalSource {
     keyframe: AtomicBool,
     /// `set_max_bitrate` per (peer, sender); the encoder runs at the lowest.
     caps: Mutex<HashMap<(u64, u64), u32>>,
-    /// Self-views: (view id, sink).
-    views: Mutex<Vec<(String, VideoFrameSink)>>,
+    /// Self-views.
+    views: Views,
     /// Encoded bytes published, all codecs (test hook: the real bitrate).
     encoded_bytes: std::sync::atomic::AtomicU64,
     /// Keyframe requests (PLI, FIR) from the far side of any sender.
@@ -173,7 +173,7 @@ impl LocalSource {
             subscribers: Mutex::new(Vec::new()),
             keyframe: AtomicBool::new(true),
             caps: Mutex::new(HashMap::new()),
-            views: Mutex::new(Vec::new()),
+            views: Views::default(),
             encoded_bytes: std::sync::atomic::AtomicU64::new(0),
             far_requests: AtomicU32::new(0),
             largest: std::sync::atomic::AtomicU64::new(0),
@@ -296,12 +296,10 @@ impl LocalSource {
             .unwrap_or(default)
     }
 
+    /// The pump's frame to the self-views; the first readies them (#3271:
+    /// a local track's views were fed but never readied, so stayed black).
     fn show(&self, rgba: &[u8], w: u32, h: u32) {
-        if let Ok(v) = self.views.lock() {
-            for (_, sink) in v.iter() {
-                sink(rgba, w, h);
-            }
-        }
+        self.views.deliver(rgba, w, h);
     }
 }
 
@@ -311,7 +309,7 @@ impl LocalSource {
 /// main thread.
 pub(crate) struct RemoteSink {
     frame_cb: Mutex<Option<media::FrameCallback>>,
-    views: Mutex<Vec<(String, VideoFrameSink)>>,
+    views: Views,
     /// f32 bits.
     volume: AtomicU32,
     playing: AtomicBool,
@@ -322,8 +320,6 @@ pub(crate) struct RemoteSink {
     /// (#2649).
     announced: AtomicBool,
     pub(crate) ended: AtomicBool,
-    /// The views have been told a frame exists.
-    shown: AtomicBool,
     /// Audio: the level meter, after decode (48 kHz stereo).
     level: Arc<LevelTap>,
     /// Video: (arrival, RTP timestamp) of the last packets that ended a
@@ -335,27 +331,18 @@ impl RemoteSink {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             frame_cb: Mutex::new(None),
-            views: Mutex::new(Vec::new()),
+            views: Views::default(),
             volume: AtomicU32::new(1.0f32.to_bits()),
             playing: AtomicBool::new(true),
             announced: AtomicBool::new(false),
             ended: AtomicBool::new(false),
-            shown: AtomicBool::new(false),
             level: Arc::default(),
             frame_times: Mutex::new(VecDeque::new()),
         })
     }
 
     pub(crate) fn deliver(&self, rgba: &[u8], w: u32, h: u32) {
-        if let Ok(v) = self.views.lock() {
-            for (_, sink) in v.iter() {
-                sink(rgba, w, h);
-            }
-            if !v.is_empty() && !self.shown.swap(true, Ordering::AcqRel) {
-                let ids: Vec<String> = v.iter().map(|(id, _)| id.clone()).collect();
-                rinch_core::dispatch_main_callback(Box::new(move || view_ready(&ids)));
-            }
-        }
+        self.views.deliver(rgba, w, h);
         if let Ok(mut cb) = self.frame_cb.lock()
             && let Some(cb) = cb.as_mut()
         {

@@ -303,13 +303,33 @@ valid combinations (without that, `media-core` alone fails with E0599 on
   The remote-audio mixer is in `native_media/mixer.rs`. Its devices
   (#3206) are in four modules:
   - `host.rs`, the seam: a `Host` trait listing devices and opening an
-    output or an input (the microphone, since #3204), with rinch-av
-    (`RinchAv`) the real one. Tests swap in `fake.rs`'s `FakeDevices`
-    (`testing::fake_devices`), whose outputs pull the mixer on a thread
-    paced like a device and whose inputs capture a test's signal
+    output, an input (the microphone, since #3204) or a camera (#3271),
+    with rinch-av (`RinchAv`) the real one. Tests swap in `fake.rs`'s
+    `FakeDevices` (`testing::fake_devices`), whose outputs pull the mixer
+    on a thread paced like a device, whose inputs capture a test's signal
     (`set_input_signal`) plus, with `set_echo`, an output's playback after
-    a delay and a gain: a speaker the microphone hears. So no test lists or
-    opens a real device. `common::init` installs an empty fake with one output for
+    a delay and a gain (a speaker the microphone hears), and whose cameras
+    send frames of `FakeDevices::CAMERA_RGBA` at the asked size and rate.
+    So no test lists or opens a real device. Each fake device of a kind
+    is flagged default when first plugged in, and `set_default` moves it;
+    `None` opens the flagged one.
+  - The lists (#3272) are what a browser's `enumerateDevices` gives:
+    `media::default_first` puts the flagged default first (both backends),
+    and the web flags each kind's first entry, which the spec makes the
+    default. rinch-av decides what is listed on Linux:
+    `camera/v4l_list.rs` keeps the V4L2 nodes whose `VIDIOC_QUERYCAP`
+    device caps include video capture (not a UVC camera's metadata node),
+    named by the USB `product` from sysfs (V4L2's `card` is cut to 31
+    bytes); and cpal's `pulseaudio` feature makes `default_host()` the
+    sound server's client where one runs, so every sink and source is
+    listed and opened by its server name (`native/cpal_devices.rs` drops
+    the `.monitor` sources). Through ALSA a PipeWire desktop listed only
+    the `pulse` PCM. That host is a server connection whose reactor
+    thread never exits while the server is up, so rinch-av makes it once
+    per process (`native/cpal_host.rs`) and replaces it only when its
+    requests fail `StreamInvalidated` (the server went away): a host per
+    call leaked a thread and a descriptor on each of the watcher's lists. Neither opens a real device in a test: both are
+    tested on fixtures. `common::init` installs an empty fake with one output for
     every test, so a test that plays remote audio without
     `capture_audio_output` still opens no speaker. `set_host` bumps a
     generation, and the watcher treats a new host's lists as a new
@@ -325,7 +345,8 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     `NotFound` at open also falls back.
   - `watch.rs`, the `rinch-rtc-devices` thread. cpal has no general
     hot-plug notification, so it lists the devices every `POLL_MS` (2 s)
-    while `WANTED`, and compares ids. It runs while an `on_devices_changed`
+    while `WANTED`, and compares ids and each kind's default (a browser
+    fires `devicechange` when the default moves). It runs while an `on_devices_changed`
     listener is registered or an output is chosen. On a difference, the
     main thread runs `output::outputs_changed` (losing a playing or chosen
     device that left the list) and then the listeners. Its first look
@@ -565,6 +586,21 @@ valid combinations (without that, `media-core` alone fails with E0599 on
     now takes a `Send + Sync` factory (an API break).
     `MediaView`'s sink is created on the main thread (the surface registry
     is the main thread's) and dropped by the view's scope cleanup.
+  - **Ready on the first frame (#3271).** `create_view` stamps
+    `data-viewport-ready="false"` and a black background, and
+    `rinch_dom::paint::viewport_ready` paints no surface until it reads
+    `"true"`. A local track's and a remote track's views are one `Views`
+    (`native_media/view.rs`): `deliver` feeds the sinks and, on the first
+    frame since a view was added, dispatches `view_ready` to the main
+    thread. Until #3271 only `RemoteSink::deliver` readied its views, so a
+    local camera's self-view got every frame and stayed black. `add`
+    resets `shown` under the list's lock, or a frame delivered between the
+    reset and the push readied only the older views and left the new one
+    black. A still `video_source` pushes no new frame, so the video pump
+    also shows its current picture again while `Views::waiting` (a view
+    added since the last frame). `tests/it/media_view.rs` mounts views in
+    rinch-core's mock document with a recording sink factory, on the fake
+    camera.
 - **Trap: `MediaStreamTrack` and `MediaStream` have an inherent `clone()`**
   (JS `clone()`, which makes a *new* track), and it outranks `Clone::clone`.
   `track.clone()` handed the sender a copy that `set_enabled` never

@@ -1,10 +1,12 @@
 use crate::AvError;
 use crate::camera::format::{PixelFormat, VideoFrame};
-use crate::device::{DeviceId, DeviceInfo, DeviceKind};
+#[cfg(not(target_os = "linux"))]
+use crate::device::DeviceKind;
+use crate::device::{DeviceId, DeviceInfo};
 use nokhwa::pixel_format::RgbAFormat;
-use nokhwa::utils::{
-    ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
-};
+#[cfg(not(target_os = "linux"))]
+use nokhwa::utils::ApiBackend;
+use nokhwa::utils::{CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -59,29 +61,47 @@ impl Drop for CameraCapture {
     }
 }
 
-/// Enumerate available camera devices.
+/// Enumerate the cameras, the default (the first) flagged.
+///
+/// On Linux, only the V4L2 nodes that capture video, named by their USB
+/// product where there is one (see `v4l_list`). Elsewhere, what nokhwa
+/// lists. Each id is the backend's index, which [`open_camera_on`] opens.
 pub fn camera_devices() -> Result<Vec<DeviceInfo>, AvError> {
-    let cameras = nokhwa::query(ApiBackend::Auto).map_err(map_nokhwa_error)?;
-    Ok(cameras
-        .into_iter()
-        .enumerate()
-        .map(|(i, info)| DeviceInfo {
-            id: DeviceId(format!("{}", i)),
-            name: info.human_name(),
-            kind: DeviceKind::Camera,
-            is_default: i == 0,
-        })
-        .collect())
+    #[cfg(target_os = "linux")]
+    {
+        Ok(super::v4l_list::list())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let cameras = nokhwa::query(ApiBackend::Auto).map_err(map_nokhwa_error)?;
+        Ok(cameras
+            .into_iter()
+            .enumerate()
+            .map(|(i, info)| DeviceInfo {
+                id: DeviceId(info.index().to_string()),
+                name: info.human_name(),
+                kind: DeviceKind::Camera,
+                is_default: i == 0,
+            })
+            .collect())
+    }
 }
 
-/// Open the default camera.
+/// Open the default camera: the first [`camera_devices`] lists (on Linux
+/// the first node that captures video, not `/dev/video0` whatever it is).
 ///
 /// `on_frame` is called on a background capture thread with each decoded RGBA frame.
 pub fn open_camera(
     config: CameraConfig,
     on_frame: impl FnMut(VideoFrame) + Send + 'static,
 ) -> Result<CameraCapture, AvError> {
-    open_camera_with_index(CameraIndex::Index(0), config, on_frame)
+    let first = camera_devices()
+        .ok()
+        .and_then(|l| l.into_iter().find(|d| d.is_default));
+    match first {
+        Some(d) => open_camera_on(&d.id, config, on_frame),
+        None => open_camera_with_index(CameraIndex::Index(0), config, on_frame),
+    }
 }
 
 /// Open a specific camera by device ID.

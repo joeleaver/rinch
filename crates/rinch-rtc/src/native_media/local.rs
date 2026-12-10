@@ -6,7 +6,8 @@ use super::*;
 /// A device a local track holds open (main thread only: a cpal stream is
 /// not `Send` everywhere).
 pub(super) enum Capture {
-    Camera(#[allow(dead_code)] rinch_av::camera::CameraCapture),
+    /// The open camera (a drop guard, from `host::Host::open_camera`).
+    Camera(#[allow(dead_code)] Box<dyn std::any::Any>),
     /// The open input (a drop guard, from `host::Host::open_input`).
     Microphone(#[allow(dead_code)] Box<dyn std::any::Any>),
     /// A screen share's capture (a drop guard, from `screen::ScreenHost`).
@@ -66,13 +67,9 @@ pub(crate) fn open_camera(
         let on_frame = move |f: rinch_av::camera::VideoFrame| {
             writer.push_rgba(&f.data, f.width, f.height);
         };
-        let capture = match &o.device {
-            Some(d) => {
-                rinch_av::camera::open_camera_on(&rinch_av::DeviceId(d.clone()), config, on_frame)
-            }
-            None => rinch_av::camera::open_camera(config, on_frame),
-        }
-        .map_err(av_error)?;
+        let capture = host::host()
+            .open_camera(o.device.as_deref(), config, Box::new(on_frame))
+            .map_err(av_error)?;
         start_local(
             key,
             LocalSource::new(MediaKind::Video, key, Some(slot), o.fps, None),
@@ -211,9 +208,7 @@ pub(crate) fn stop_local(key: u64) {
         if let Ok(mut subs) = s.subscribers.lock() {
             subs.clear();
         }
-        if let Ok(mut v) = s.views.lock() {
-            v.clear();
-        }
+        s.views.clear();
     }
     let capture = CAPTURES
         .try_with(|c| c.borrow_mut().remove(&key))

@@ -28,6 +28,79 @@ fn fire_devicechange() {
     md.dispatch_event(&ev).unwrap();
 }
 
+/// `navigator.mediaDevices.enumerateDevices` answers `devices` (kind, id,
+/// label: real `MediaDeviceInfo` objects in all but their values) until
+/// dropped. No device exists, so no permission is asked.
+struct FakeEnumeration;
+
+impl FakeEnumeration {
+    fn install(devices: &[(&str, &str, &str)]) -> Self {
+        let list: String = devices
+            .iter()
+            .map(|(k, id, label)| format!("mk({k:?}, {id:?}, {label:?}),"))
+            .collect();
+        js_sys::Function::new_no_args(&format!(
+            "const mk = (kind, deviceId, label) => {{
+                const d = Object.create(MediaDeviceInfo.prototype);
+                Object.defineProperties(d, {{
+                    kind: {{ value: kind }}, deviceId: {{ value: deviceId }},
+                    label: {{ value: label }}, groupId: {{ value: '' }},
+                }});
+                return d;
+            }};
+            navigator.mediaDevices.enumerateDevices = () => Promise.resolve([{list}]);"
+        ))
+        .call0(&wasm_bindgen::JsValue::UNDEFINED)
+        .unwrap();
+        FakeEnumeration
+    }
+}
+
+impl Drop for FakeEnumeration {
+    fn drop(&mut self) {
+        let _ = js_sys::Function::new_no_args("delete navigator.mediaDevices.enumerateDevices;")
+            .call0(&wasm_bindgen::JsValue::UNDEFINED);
+    }
+}
+
+fn flags(list: &[media::DeviceInfo]) -> Vec<(&str, &str, bool)> {
+    list.iter()
+        .map(|d| (d.id.as_str(), d.name.as_str(), d.is_default))
+        .collect()
+}
+
+/// The spec has a browser list each kind's default first (Chrome's first
+/// is its `"default"` entry): that one is flagged, and every entry is
+/// kept, as `enumerateDevices` gave it (#3272).
+#[wasm_bindgen_test]
+async fn the_first_of_each_kind_is_the_default() {
+    let _fake = FakeEnumeration::install(&[
+        ("audioinput", "default", "Default - Mic B"),
+        ("videoinput", "cam-a", "Cam A"),
+        ("audioinput", "mic-a", "Mic A"),
+        ("audiooutput", "spk-a", "Spk A"),
+        ("audioinput", "mic-b", "Mic B"),
+        ("videoinput", "cam-b", "Cam B"),
+        ("audiooutput", "spk-b", "Spk B"),
+    ]);
+    assert_eq!(
+        flags(&media::audio_inputs().await),
+        [
+            ("default", "Default - Mic B", true),
+            ("mic-a", "Mic A", false),
+            ("mic-b", "Mic B", false),
+        ]
+    );
+    assert_eq!(
+        flags(&media::video_inputs().await),
+        [("cam-a", "Cam A", true), ("cam-b", "Cam B", false)]
+    );
+    assert_eq!(
+        flags(&media::audio_outputs().await),
+        [("spk-a", "Spk A", true), ("spk-b", "Spk B", false)]
+    );
+}
+
 #[wasm_bindgen_test]
 async fn an_unknown_output_is_refused() {
     match media::set_audio_output(Some("no-such-output")).await {

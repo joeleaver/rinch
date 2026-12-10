@@ -181,7 +181,8 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
-rinch-core = { workspace = true }
+# `test-util`: the mock document `MediaView`'s tests mount views in.
+rinch-core = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # The interop target: a str0m ICE-lite peer shaped like Playweft's hosted
