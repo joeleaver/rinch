@@ -9,7 +9,7 @@
 //! that can change matching reaches the element as a match.
 //!
 //! The counts and timings of the 1000-child cases are in
-//! `perf_counter_baselines.rs`.
+//! `perf_counter_baselines/`.
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;

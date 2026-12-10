@@ -52,12 +52,17 @@ const PHYSICAL: (u32, u32) = (800, 600);
 
 /// `width` affects layout and `font-size` affects text measurement — the two
 /// ways a tick can dirty the tree without the tick itself answering `true`.
+///
+/// Both run in 100ms, so a 4ms turn moves the width 2.4px: a tick draws only a
+/// sample drawn differently (#3318), and the positive controls need one that
+/// visibly moves on every turn. Over 1000s, as they were, a turn moved it
+/// 0.0002px and drew nothing.
 const CSS: &str = "
     @keyframes k763-grow { from { width: 40px; } to { width: 100px; } }
     @keyframes k763-type { from { font-size: 10px; } to { font-size: 30px; } }
     .box  { width: 10px; height: 10px; font-size: 16px; line-height: 20px; }
-    .grow { animation: k763-grow 1000s linear infinite; }
-    .type { animation: k763-type 1000s linear infinite; }
+    .grow { animation: k763-grow 100ms linear infinite; }
+    .type { animation: k763-type 100ms linear infinite; }
     .held { animation-play-state: paused; }
 ";
 

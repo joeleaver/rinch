@@ -493,7 +493,7 @@ went stale on class toggles, insertions and removals. Now:
   not implemented; when they are, a style-query container's change must give
   its descendants a hint. Generated `::before`/`::after` boxes still match on
   each cascade of their element. A 1000-child colour animation tick went from
-  1001 matches to none (`perf_counter_baselines.rs`,
+  1001 matches to none (`perf_counter_baselines/`,
   `colour_animation_over_1000_children`).
 - **Non-cascade inputs of `apply_stylo_styles_to_taffy` are re-synced
   explicitly**: a node that starts or stops being a containing block re-syncs its

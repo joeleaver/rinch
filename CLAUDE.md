@@ -526,7 +526,7 @@ Make changes, rebuild, launch again. The full cycle:
 
 **The exact counter baselines are the performance contract.** Four files assert
 **whole frames** (every non-timing counter exact, every unlisted counter `0`):
-`crates/rinch-dom/tests/it/perf_counter_baselines.rs` (#877),
+`crates/rinch-dom/tests/it/perf_counter_baselines/` (#877),
 `crates/rinch-dom/tests/it/perf_regression_scenarios.rs` (one document per counter
 increment site, #879), `crates/rinch/src/app/perf_regression_tests.rs` and
 `crates/rinch/src/app/perf_regression_editor_tests.rs` (shell scenarios driven

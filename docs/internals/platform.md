@@ -1212,7 +1212,7 @@ as before. Pinned by `shell/rinch_runtime/perf_attribution_2798_tests.rs`.
 `RINCH_PERF=1` prints one line per frame (the env var is read once), `perf_stats`
 serves them over MCP, and `RinchApp::last_frame_perf` / `doc.tree.perf.frame()`
 serve tests. **Prove a perf fix with a counter, not a timing**:
-`crates/rinch-dom/tests/it/perf_counter_baselines.rs` asserts every counter of the
+`crates/rinch-dom/tests/it/perf_counter_baselines/` asserts every counter of the
 frame **exactly** per scenario (hover with/without a `display: contents`
 wrapper, append, remove, resize, text edit, transform tick), so an increment
 that stops counting fails too; a fix updates the numbers it moves, and that

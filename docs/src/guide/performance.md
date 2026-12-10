@@ -241,6 +241,34 @@ measurable frame time. Under `RINCH_PERF` it says what it did:
 The detail and the alternatives measured are in
 `docs/internals/memory-gpu.md`, "(a2)".
 
+## Animations draw only what changes
+
+A running CSS animation costs a frame only when its next sample would be drawn
+differently from the frame on screen. A position or length (a `transform`, a
+`width`, a margin) is drawn once it has moved a quarter of a device pixel or
+more; a colour once a channel moves by one 8-bit level; an opacity once its
+8-bit alpha changes. Between those, the loop asks for no redraw and sleeps
+until the next change is due, or until the animation reaches the end of its
+delay, an iteration or its run, so the end of an animation lands on time. An
+animation that moves a fraction of a pixel a second, such as a slowly
+scrolling graph, is painted a few times a second instead of at the display's
+rate. A fast one is still drawn every frame.
+
+A quarter pixel is the precision rinch places glyphs and path edges at
+already. To draw every change however small, set the tolerance to `0`:
+
+```rust
+doc.set_animation_motion_tolerance(0.0); // `RinchDocument`, device pixels
+```
+
+`font-size`, `visibility`, SVG geometry (`stroke-width`, dashes, `cx`, `r`,
+`d` and the rest) and any length or `transform` of an element inside an
+`<svg>` are always drawn on any change: a `viewBox` can magnify them by any
+factor.
+Transitions draw every frame while they run. The internals are in
+`docs/internals/reactive-rendering.md`, "An animation draws only what
+changes".
+
 ## The counters
 
 | Group | Counter | What it counts |
@@ -435,7 +463,7 @@ numbers through a real `VelloPainter`.
 
 ## The committed baselines
 
-`crates/rinch-dom/tests/it/perf_counter_baselines.rs` runs the paths that matter
+`crates/rinch-dom/tests/it/perf_counter_baselines/` runs the paths that matter
 for responsiveness on a 40-row list and asserts today's counter values:
 
 - idle
@@ -459,7 +487,7 @@ A press shares its hit test the same way: a click on an editor toolbar button
 runs one hit test for the press and one for the release
 (`perf_regression_editor_tests::a_toolbar_bold_over_a_word`, #908).
 
-Each scenario in `perf_counter_baselines.rs` asserts the **whole frame**:
+Each scenario in `perf_counter_baselines/` asserts the **whole frame**:
 every counter's exact value, with any counter the baseline does not list
 expected to be zero. `perf_stats_tests.rs` is exact on the counters each test
 names and does not check the rest of the frame. That catches a path
@@ -525,7 +553,7 @@ then shows up as a baseline that falls.
 
 ## The baselines are the contract
 
-Four files assert whole frames: `perf_counter_baselines.rs` and the three
+Four files assert whole frames: `perf_counter_baselines/` and the three
 regression-scenario files. Each checks every non-timing counter exactly, and
 any counter the baseline does not list must be `0`. `perf_stats_tests.rs` is
 exact only on the counters it names. Two counters are left out of the whole

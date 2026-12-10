@@ -1,7 +1,7 @@
 //! Performance regression scenarios on a bare `RinchDocument`: one per
 //! **increment site** of the counters that have more than one (#879).
 //!
-//! `perf_counter_baselines.rs` pins each counter on the paths that matter for
+//! `perf_counter_baselines/` pins each counter on the paths that matter for
 //! responsiveness, and its positive control checks that every counter fires
 //! *somewhere*. That is per-counter, not per-site: `shape_paint` is bumped at
 //! three sites, and deleting the `<select>` label's increment survived the

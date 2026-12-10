@@ -8,6 +8,7 @@
 mod animated_cascade_tests;
 #[cfg(feature = "software-renderer")]
 mod animated_text_brush_679_tests;
+mod animation_frame_skip_3318_tests;
 mod animation_restyle_refresh_tests;
 mod animation_start_gating_tests;
 #[cfg(feature = "software-renderer")]

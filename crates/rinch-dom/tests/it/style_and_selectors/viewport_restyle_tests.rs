@@ -6,7 +6,7 @@
 //! (`Node::uses_viewport_units`), with their subtrees. These fixtures are the
 //! correctness half: after each resize the document must compute exactly what
 //! a fresh one built at the final size computes (`style_twin::assert_twin`).
-//! `perf_counter_baselines::resize_by_1px*` is the cost half.
+//! `perf_counter_baselines::scenarios::resize_by_1px*` is the cost half.
 
 use crate::support::style_twin;
 

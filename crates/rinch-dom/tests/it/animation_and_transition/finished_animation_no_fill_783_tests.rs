@@ -58,7 +58,7 @@
 //!
 //! | mutant | killed by |
 //! |---|---|
-//! | MF1 markers kept in `active_animations` (the PR's first shape) | 7 here, `perf_counter_baselines::transform_animation_tick_beside_finished_one_shots`, the zero-duration pin |
+//! | MF1 markers kept in `active_animations` (the PR's first shape) | 7 here, `perf_counter_baselines::animation::transform_animation_tick_beside_finished_one_shots`, the zero-duration pin |
 //! | MC `ended_animations` never cleared | `a_later_real_change_after_the_end_still_transitions`, `the_frames_after_the_end_restyle_nothing`, `resuming_…`, the baseline |
 //! | MD every tick restyles every finished node | `the_frames_after_the_end_restyle_nothing`, `resuming_…`, the baseline |
 //! | MF4 `settled` recomputed with `is_complete` (cleared by a pause) | `resuming_a_paused_finished_animation_costs_no_frame`, alone |

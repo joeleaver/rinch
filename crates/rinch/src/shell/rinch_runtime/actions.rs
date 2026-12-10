@@ -336,8 +336,9 @@ impl RinchRuntime {
 impl RinchRuntime {
     /// Blink the focused editor's caret by arming a `WaitUntil` wake for the next
     /// phase toggle (see [`crate::editor::caret_blink_tick`]), for a pending
-    /// `title` tooltip's deadline, or for a file drop's (ending the drops past
-    /// theirs), whichever is sooner. Owns the event loop's control flow:
+    /// `title` tooltip's deadline, for a file drop's (ending the drops past
+    /// theirs), or for a CSS animation's next visible change (#3318),
+    /// whichever is sooner. Owns the event loop's control flow:
     /// `WaitUntil` while any is due, `Wait` otherwise.
     ///
     /// *Which* editor blinks is [`RinchApp::blinking_editor_id`]'s decision, not
@@ -372,6 +373,9 @@ impl RinchRuntime {
                 self.run_file_drag_steps(role, expired, event_loop);
             }
             wake = soonest(wake, self.w(role).os_file_drag.next_deadline());
+            // A CSS animation whose next frames would draw nothing new sleeps
+            // until its next visible change or boundary (#3318): the seventh.
+            wake = soonest(wake, self.w(role).app.animation_deadline());
         }
         // A window created maximized is read once more when the maximize
         // wait's grace ends (#1884): the fourth. Settled, the wait has no
