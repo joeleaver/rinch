@@ -213,16 +213,24 @@ struct CallbackSource {
     /// Presents made while a callback was outstanding: frames the display
     /// cannot show.
     presents: Rc<Cell<usize>>,
+    /// The callback was asked for since the last present: it must ride the
+    /// present's commit, so it comes first.
+    asked: Cell<bool>,
 }
 
 impl PresentTarget for CallbackSource {
     fn present(&mut self, _pixels: &[u8], _width: u32, _height: u32) {
+        assert!(
+            self.asked.replace(false),
+            "a present without a frame callback asked for just before it"
+        );
         self.presents.set(self.presents.get() + 1);
     }
 
     fn resize(&mut self, _width: u32, _height: u32) {}
 
     fn request_frame_callback(&self) {
+        self.asked.set(true);
         self.outstanding.set(true);
     }
 }
@@ -239,6 +247,7 @@ fn wayland_presents_once_per_frame_callback_3317() {
     let mut presenter = Presenter::new(true, None, move |_, _| CallbackSource {
         outstanding: o.clone(),
         presents: p.clone(),
+        asked: Cell::new(false),
     });
     let pixels = [0u8; 4];
     let now = Instant::now();

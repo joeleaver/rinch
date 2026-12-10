@@ -11,7 +11,7 @@
 //! The software path is paced in two ways:
 //!
 //! - **Wayland: frame callbacks.** `SoftSurface::present` asks winit for a
-//!   frame callback ([`Window::pre_present_notify`]) just before it commits
+//!   frame callback ([`Window::pre_present_notify`](winit::window::Window::pre_present_notify)) just before it commits
 //!   the frame. winit then holds the window's next `RedrawRequested` until the
 //!   compositor answers that callback, which it does when it shows the frame,
 //!   once a refresh. A redraw asked for meanwhile pings the loop only once

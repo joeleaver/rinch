@@ -255,10 +255,10 @@ impl RinchRuntime {
                         painted
                     }
                 };
+                self.w(role).note_redraw(presents_before, started);
                 // The first frame shown: the generic families are resolved
                 // on a thread from here (#2552), and the pages only starting
                 // up touched are released a little later (#3295).
-                self.w(role).note_redraw(presents_before, started);
                 if painted.is_ok() {
                     crate::font_warmup::window_presented();
                     crate::startup_pages::window_presented();

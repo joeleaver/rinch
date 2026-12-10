@@ -180,12 +180,15 @@ fresh for a new window id):
   the grid, an early one keeps it), the interval from
   `current_monitor().current_video_mode().refresh_rate_millihertz()`, read
   again each second (a window moved to another monitor), 60 Hz without one.
-- **Occlusion.** `WindowEvent::Occluded(true)` (X11, macOS; win32 sends none)
+- **Occlusion.** `WindowEvent::Occluded(true)` (macOS; X11 only from
+  `VisibilityNotify`, which a compositing window manager never sends as
+  obscured; win32 sends none)
   drops app frame requests and remembers that one was missed;
   `Occluded(false)` requests it.
 
 Not paced: the shell's own one-off redraws (a resize, an expose, a debug
-screenshot) and the GPU renderer (its own pacing above). Pins:
+screenshot, a shortcut, DevTools hover), a `RenderSurface`'s own
+`request_repaint`, and the GPU renderer (its own pacing above). Pins:
 `soft_pacing::tests` (fake clock and a fake callback source). Measured on a
 144 Hz KDE Wayland display with `mem-probe keyframes` (release): Wayland
 560–620 fps at 100% CPU → 142.4–144.0 fps at 28–34%; X11 (XWayland) 338–502
