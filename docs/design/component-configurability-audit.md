@@ -1008,7 +1008,7 @@ Two things cut across several components:
   - Can the app change it? Yes, via CSS. There is no prop.
   - Proposal: `resize: String` prop defaulting to `"both"` (Chrome). Autosize keeps `none`.
   - Likelihood: **Low/Medium**.
-- **textarea.rs:177-181 (`max_rows` cap).** The cap is written **inline** as `calc(1.2em * rows + 2*var(--rinch-spacing-sm) + 2px)`. It assumes the default line-height and padding. If an app restyles either, the cap is wrong and CSS cannot fix it.
+- **textarea.rs:177-181 (`max_rows` cap).** The cap is written **inline** as `calc(1.2em * rows + 2*var(--rinch-spacing-sm) + 2px)`. It assumes the default line-height and padding. If an app restyles either, the cap is wrong and CSS cannot fix it. **Fixed by #3264:** the floor and cap are line bounds in the field's own padding and border.
   - *Chrome:* no equivalent. `field-sizing: content` (Chrome 123+) grows a textarea, and an app caps it with its own `max-height`.
   - Proposal: publish `--rinch-textarea-max-rows` and compute `max-height` in the stylesheet from `--rinch-textarea-line-height` / padding variables.
   - Likelihood: **Low/Medium**.

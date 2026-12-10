@@ -82,6 +82,8 @@ mod html_integer;
 /// Declaration-level arithmetic on an inline `style` attribute (issue #647).
 mod inline_style;
 mod late_child;
+/// A `<textarea>`'s floor and cap in lines of its own text (#3264).
+pub mod line_bounds;
 /// [`NodeHandle::computed_font_family`]: the stack a node's text is drawn in
 /// (#3148).
 mod node_font;

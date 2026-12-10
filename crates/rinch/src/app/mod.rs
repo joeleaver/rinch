@@ -538,6 +538,8 @@ mod textarea_autosize_3203_tests;
 #[cfg(test)]
 mod textarea_home_end_tests;
 #[cfg(test)]
+mod textarea_line_bounds_3264_tests;
+#[cfg(test)]
 mod textarea_max_rows_tests;
 #[cfg(test)]
 mod textarea_newline_tests;

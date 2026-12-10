@@ -22,7 +22,6 @@ pub fn styles() -> String {
     border-radius: var(--rinch-radius-default);
     padding: var(--rinch-spacing-sm);
     resize: vertical;
-    min-height: 80px;
     transition: border-color 150ms ease;
 }
 
@@ -55,12 +54,20 @@ pub fn styles() -> String {
     border-color: var(--rinch-color-red-6);
 }
 
-/* Textarea sizes */
-.rinch-textarea--xs .rinch-textarea__input { min-height: 60px; font-size: var(--rinch-font-size-xs); }
-.rinch-textarea--sm .rinch-textarea__input { min-height: 70px; }
-.rinch-textarea--md .rinch-textarea__input { min-height: 80px; }
-.rinch-textarea--lg .rinch-textarea__input { min-height: 100px; font-size: var(--rinch-font-size-md); }
-.rinch-textarea--xl .rinch-textarea__input { min-height: 120px; font-size: var(--rinch-font-size-md); }
+/* Textarea sizes. The floors are for a rows-sized field only: an autosize
+   field's floor is `min_rows` lines of its content, a line bound the
+   component writes (#3264), so no stylesheet `min-height` reaches it and an
+   app's own applies at any specificity. `:where()` keeps each selector's
+   specificity what it was without the exclusion. */
+:where(.rinch-textarea:not(.rinch-textarea--autosize)) .rinch-textarea__input { min-height: 80px; }
+.rinch-textarea--xs:where(:not(.rinch-textarea--autosize)) .rinch-textarea__input { min-height: 60px; }
+.rinch-textarea--sm:where(:not(.rinch-textarea--autosize)) .rinch-textarea__input { min-height: 70px; }
+.rinch-textarea--md:where(:not(.rinch-textarea--autosize)) .rinch-textarea__input { min-height: 80px; }
+.rinch-textarea--lg:where(:not(.rinch-textarea--autosize)) .rinch-textarea__input { min-height: 100px; }
+.rinch-textarea--xl:where(:not(.rinch-textarea--autosize)) .rinch-textarea__input { min-height: 120px; }
+.rinch-textarea--xs .rinch-textarea__input { font-size: var(--rinch-font-size-xs); }
+.rinch-textarea--lg .rinch-textarea__input { font-size: var(--rinch-font-size-md); }
+.rinch-textarea--xl .rinch-textarea__input { font-size: var(--rinch-font-size-md); }
 
 /* Auto resize (no resize handle) */
 .rinch-textarea--autosize .rinch-textarea__input {

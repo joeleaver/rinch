@@ -15,6 +15,14 @@
 //!   gutter is reserved. Empty, it is 1px (the caret's).
 //! - An empty value is sized by its **placeholder** instead.
 //!
+//! **rinch's own:** the lines are then clamped to the control's line bounds
+//! (`data-rinch-min-lines`/`data-rinch-max-lines`, #3264,
+//! [`rinch_core::dom::line_bounds`]), which `Textarea`'s `min_rows` and
+//! `max_rows` write. They bound the content height as Chrome's one-line
+//! floor does, so the box adds the control's real padding and border under
+//! its own `box-sizing`, and an app's `min-height`/`max-height` still clamp
+//! it. Past the cap the text scrolls inside.
+//!
 //! So the measure ([`content_sized_measure`]) shapes the text at the width it
 //! is measured at — the known width, or the auto width picked from the text's
 //! min- and max-content widths — and answers that layout's height, so the box
@@ -83,9 +91,11 @@ pub(super) fn content_sizing(
     }
     let text = sizing_text(nodes, node_id);
     let style = &node.computed_style;
+    let (min_lines, max_lines) = super::line_bounds(node);
     let mut h = std::collections::hash_map::DefaultHasher::new();
     font_generation.hash(&mut h);
     text.hash(&mut h);
+    (min_lines, max_lines).hash(&mut h);
     // Everything `field_text_layout_at` reads (#320, #2939).
     style.hash_text_layout_inputs(&mut h);
     (field_base_direction(node) as u8).hash(&mut h);
@@ -101,6 +111,8 @@ pub(super) fn content_sizing(
             key,
             min_width: 1.0,
             max_width: 1.0,
+            min_lines,
+            max_lines,
         });
     }
     perf.bump(crate::perf::Counter::ShapeContentSizedField);
@@ -113,6 +125,8 @@ pub(super) fn content_sizing(
         key,
         min_width: widths.min.min(max).ceil(),
         max_width: max.ceil(),
+        min_lines,
+        max_lines,
     })
 }
 
@@ -185,9 +199,12 @@ pub(super) fn content_sized_measure(
     };
     let height = match (known.height, nodes.get(node_id)) {
         (Some(h), _) => h,
-        (None, Some(node)) => {
-            content_sized_height(node, sizing, column, nodes, font_cx, layout_cx, perf)
-        }
+        (None, Some(node)) => rinch_core::dom::line_bounds::clamp_to_lines(
+            content_sized_height(node, sizing, column, nodes, font_cx, layout_cx, perf),
+            node.computed_style.line_height_px(),
+            sizing.min_lines,
+            sizing.max_lines,
+        ),
         (None, None) => 0.0,
     };
     taffy::Size {

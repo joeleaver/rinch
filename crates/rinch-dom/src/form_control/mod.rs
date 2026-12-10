@@ -73,7 +73,8 @@ use content_sizing::{content_sized_measure, content_sizing};
 /// not a line-sized control.
 ///
 /// - `<textarea>`: `rows` lines, 2 when `rows` is absent or below 1. (`rows` is
-///   read by HTML's rules for parsing non-negative integers — #1153.)
+///   read by HTML's rules for parsing non-negative integers — #1153.) Then
+///   clamped to its line bounds ([`line_bounds`], #3264).
 /// - `<input>`: one line for **every** type but `checkbox`, `radio`, `range`,
 ///   `color`, `image` and `hidden`. That is HTML's rule read from the other
 ///   end: an absent or invalid `type` is the Text state, and the date/time
@@ -119,7 +120,29 @@ pub(crate) fn form_control_content_height(node: &Node) -> Option<f32> {
         }
         _ => return None,
     };
-    Some(rows * node.computed_style.line_height_px())
+    let line = node.computed_style.line_height_px();
+    let (min, max) = line_bounds(node);
+    Some(rinch_core::dom::line_bounds::clamp_to_lines(
+        rows * line,
+        line,
+        min,
+        max,
+    ))
+}
+
+/// A `<textarea>`'s floor and cap in lines (#3264,
+/// [`rinch_core::dom::line_bounds`]): `(None, None)` for any other element.
+/// They bound the content height, so the box around them is the control's
+/// own padding and border under its own `box-sizing`, and an app's
+/// `min-height`/`max-height` clamp the result as they clamp any box's.
+pub(crate) fn line_bounds(node: &Node) -> (Option<u32>, Option<u32>) {
+    use rinch_core::dom::line_bounds::{MAX_LINES_ATTR, MIN_LINES_ATTR, parse_line_bound};
+    if node.tag() != Some("textarea") {
+        return (None, None);
+    }
+    let attrs = node.attributes();
+    let read = |name| attrs.get(name).and_then(parse_line_bound);
+    (read(MIN_LINES_ATTR), read(MAX_LINES_ATTR))
 }
 
 /// Make the Taffy measure context of `node_id` say what
