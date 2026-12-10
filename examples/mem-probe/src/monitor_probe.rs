@@ -1,0 +1,124 @@
+//! The `monitor` scene's driver: it samples at fixed points of the scene,
+//! never at wall-clock times, so a run in fast mode (`--period 20`) and one
+//! at the app's own pace (one step a second) measure the same scene.
+//!
+//! - A `series` line every [`SERIES_EVERY`] steps: the usual sample plus
+//!   VRAM and GTT (DRM fdinfo), wgpu's allocator totals and its allocations
+//!   by label (Vello's buffers among them, so their sizes over time show
+//!   what fills up).
+//! - A `detail` line at the four points the study compares: `start` (the
+//!   window settled, the history empty), `filled` (the history just full),
+//!   `end` (it has scrolled twice its length) and `trimmed` (after
+//!   `malloc_trim`): resident memory by mapping (`maps.rs`), glibc's arenas
+//!   (`malloc_info`), every DRM client and every wgpu allocation label.
+//!
+//! The first sample's `hwm_kb` is the process's own high-water mark since it
+//! started; the later ones are per period, as in the other scenes.
+
+use crate::gpu_mem::{self, AllocSummary};
+use crate::maps;
+use crate::monitor::{HISTORY, STEPS};
+use crate::sample::Sample;
+use rinch::prelude::*;
+use std::cell::Cell;
+
+/// Steps between two `series` lines.
+pub const SERIES_EVERY: usize = 15;
+/// Wall time the window gets to settle before the first sample: the GPU
+/// renderer's start, the first layout and frames.
+const SETTLE_MS: u32 = 3000;
+
+pub fn drive(renderer: String, period: u32) {
+    let settle = (SETTLE_MS / period.max(1)).max(8) as usize;
+    let tick = Cell::new(0usize);
+    let _ = set_interval(period, move || {
+        let t = tick.get();
+        tick.set(t + 1);
+        if t < settle {
+            return;
+        }
+        // Step `i` has been taken `i` times: the sample before step `i` is
+        // the scene after `i` points.
+        let i = t - settle;
+        if i == 0 {
+            line(&renderer, "series", i);
+            detail(&renderer, "start", i);
+        } else if i.is_multiple_of(SERIES_EVERY) || i == STEPS {
+            line(&renderer, "series", i);
+        }
+        if i == HISTORY {
+            detail(&renderer, "filled", i);
+        }
+        if i < STEPS {
+            crate::scenes::step(crate::scenes::Scene::Monitor, i);
+            return;
+        }
+        detail(&renderer, "end", i);
+        let trimmed = crate::sample::trim();
+        println!(
+            "{{\"scene\":\"monitor\",\"renderer\":\"{renderer}\",\"step\":\"trim\",\"rss_freed_by_trim_kb\":{trimmed}}}"
+        );
+        detail(&renderer, "trimmed", i);
+        crate::heap::finish();
+        rinch::exit();
+    });
+}
+
+/// A `series` line: the scene after `points` points.
+fn line(renderer: &str, kind: &str, points: usize) {
+    let s = Sample::now();
+    Sample::reset_peaks();
+    let drm = gpu_mem::drm_clients();
+    let alloc = gpu_mem::alloc_summary();
+    println!(
+        "{{\"scene\":\"monitor\",\"renderer\":\"{renderer}\",\"step\":\"{kind}\",\"points\":{points},{},\
+         \"vram_kb\":{},\"gtt_kb\":{},{},\"labels\":{}}}",
+        s.json(),
+        gpu_mem::drm_sum(&drm, "drm-memory-vram"),
+        gpu_mem::drm_sum(&drm, "drm-memory-gtt"),
+        alloc.as_ref().map_or_else(
+            || "\"wgpu_allocated_kb\":null".into(),
+            AllocSummary::totals_json
+        ),
+        alloc
+            .as_ref()
+            .map_or_else(|| "[]".into(), AllocSummary::labels_json),
+    );
+}
+
+/// A `detail` line at one of the study's fixed points.
+fn detail(renderer: &str, point: &str, points: usize) {
+    mark(point);
+    let s = Sample::now();
+    let maps = maps::breakdown();
+    let arenas = maps::malloc_arenas();
+    let drm = gpu_mem::drm_clients();
+    let alloc = gpu_mem::alloc_summary();
+    println!(
+        "{{\"scene\":\"monitor\",\"renderer\":\"{renderer}\",\"step\":\"detail\",\"point\":\"{point}\",\
+         \"points\":{points},{},\"maps\":{},\"malloc\":{},\"drm\":{},{},\"labels\":{}}}",
+        s.json(),
+        maps.json(16),
+        maps::arenas_json(&arenas),
+        gpu_mem::drm_json(&drm),
+        alloc.as_ref().map_or_else(
+            || "\"wgpu_allocated_kb\":null".into(),
+            AllocSummary::totals_json
+        ),
+        alloc
+            .as_ref()
+            .map_or_else(|| "[]".into(), AllocSummary::labels_json),
+    );
+}
+
+/// Marks `point` in `bo_trace`'s log (`BO_TRACE`, `bo-trace/`), so its
+/// report can say which buffer objects were live there.
+fn mark(point: &str) {
+    use std::io::Write as _;
+    let Some(path) = std::env::var_os("BO_TRACE") else {
+        return;
+    };
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
+        let _ = writeln!(f, "# mark {point}");
+    }
+}

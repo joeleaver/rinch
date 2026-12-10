@@ -24,6 +24,11 @@
 //! `--text-residency text|markup|zoo [--scrolls N]` measures the shaped
 //! text a document holds, by why it is unseen, headless (`residency.rs`).
 //!
+//! `--scene monitor` is a system monitor's window, sampled at fixed points
+//! of its scene with VRAM, GTT, wgpu's allocations, resident memory by
+//! mapping and glibc's arenas (`monitor.rs`, `monitor_probe.rs`); it steps
+//! once a second, `--period 20` fills its history in seconds.
+//!
 //! With `--features dhat-heap` the heap is dhat's, which also writes
 //! `dhat-heap.json`: every allocation site with its bytes at the heap's peak
 //! and at the end (`examples/mem-probe/dhat-top.py` lists them).
@@ -34,9 +39,17 @@
 #[cfg(all(target_os = "linux", not(feature = "dhat-heap")))]
 mod alloc;
 #[cfg(target_os = "linux")]
+mod gpu_mem;
+#[cfg(target_os = "linux")]
 mod heap;
 #[cfg(target_os = "linux")]
 mod high_water;
+#[cfg(target_os = "linux")]
+mod maps;
+#[cfg(target_os = "linux")]
+mod monitor;
+#[cfg(target_os = "linux")]
+mod monitor_probe;
 #[cfg(target_os = "linux")]
 mod nodes;
 #[cfg(target_os = "linux")]
