@@ -2337,6 +2337,36 @@ would break CSS semantics and make desktop diverge from rinch-web.
   `dialogs::portal_runtime::tests::a_portal_call_works_in_either_zbus_mode`
   (a private `dbus-daemon`, the call rfd makes; `RINCH_1526_ZBUS_MODE` asserts
   the mode, run in both by the `feature-gated` shard).
+- **Dialogs that leave the loop running (#3146).** The `_async` file and
+  folder dialogs and `file::FilePicker` go through
+  `dialogs/pending.rs`: the builder fills a plain, `Send` `Request`
+  (`dialogs/request.rs`), `pending::start` makes a `Ticket` and returns a
+  `Pending` future at once. Where the desktop runtime drains the native-event
+  queue, the ticket rides `RinchNativeEvent::ShowFileDialog` (for the caller's
+  document) to `RinchRuntime::show_file_dialog`
+  (`shell/rinch_runtime/file_dialogs.rs`), which shows it on the main thread
+  parented to that window (`pending::WinitParent`, rwh through winit's
+  `dyn Window`); with no runtime (before `App::run`, an embed host, no
+  `windowing`) it is shown at once, unparented. `Ticket::show` begins rfd's
+  `AsyncFileDialog` on the main thread (macOS begins its sheet there; Windows
+  spawns its own owned-dialog thread; the portal request is lazy) and drives
+  the future on a short-lived `rinch-dialog` thread inside the portal runtime
+  with pollster; a panic or a thread that cannot be made answers `None`. The
+  answer goes back with `rinch_core::HostThread::dispatch`, to the thread that
+  asked (a TestApp's own, #2778), where one callback ends the modal hold and
+  resolves the future. **The modal hold** (`dialogs/pending/modal.rs`): a
+  per-document count; while it is non-zero, `RinchRuntime::dispatch_event`
+  (and TestApp's `dispatch`/`key_down`) drop presses, moves, wheels, key-downs,
+  IME text and file drags for that window, and let releases, cancels,
+  modifiers, focus and every non-input event through. rinch holds input itself
+  because a portal or zenity dialog is another process's window, which the
+  compositor does not make modal to ours. **TestApp** takes the event in
+  `capture_native_event` into `testing::FileDialog`s
+  (`TestApp::take_file_dialogs`); answer, cancel or drop one to close it. A
+  dropped `Pending` (unmounted asker) cannot close rfd's dialog; its answer is
+  dropped. The blocking forms are unchanged. Pins:
+  `dialogs::pending::tests`, `shell::rinch_runtime::file_dialogs::tests`,
+  `testing::file_dialog_tests`.
 - **`rinch::init_logging()`** (`crates/rinch/src/logging.rs`): desktop (and
   the `android` feature on a non-Android host) = tracing-subscriber `fmt` to
   stderr, ANSI only when `stderr().is_terminal()`, `RUST_LOG` else the given

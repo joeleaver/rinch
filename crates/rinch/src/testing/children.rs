@@ -184,6 +184,11 @@ impl Child {
     /// `event` handed to this window's app; answers whether it agreed to
     /// close ([`Self::answered`]).
     pub(super) fn dispatch(&mut self, event: PlatformEvent) -> bool {
+        // A file dialog of this window's is open: its input waits (#3146).
+        #[cfg(feature = "file-dialogs")]
+        if super::file_dialogs::drops(self.doc(), &event) {
+            return false;
+        }
         let (physical, scale) = (self.physical(), self.scale);
         let actions = self.window.app_mut().handle_event(event, physical, scale);
         Self::answered(&actions)
@@ -192,6 +197,11 @@ impl Child {
     /// The key `key` names pressed in this window, with its modifiers;
     /// answers whether its app agreed to close ([`Self::answered`]).
     pub(super) fn key_down(&mut self, key: &str) -> bool {
+        // A file dialog of this window's is open: the key waits (#3146).
+        #[cfg(feature = "file-dialogs")]
+        if super::file_dialogs::holds_keys(self.doc()) {
+            return false;
+        }
         let mut actions = Vec::new();
         let (physical, scale, modifiers) = (self.physical(), self.scale, self.modifiers);
         let outcome = self.window.app_mut().dispatch_named_key_down(

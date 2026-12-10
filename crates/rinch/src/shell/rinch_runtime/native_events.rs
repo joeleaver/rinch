@@ -138,6 +138,12 @@ impl RinchRuntime {
                 self.register_queued_fonts();
                 return;
             }
+            // Its window's if it is open, else unparented (#3146).
+            #[cfg(feature = "file-dialogs")]
+            RinchNativeEvent::ShowFileDialog(ticket) => {
+                self.show_file_dialog(to, &ticket);
+                return;
+            }
             _ => {}
         }
         let Some(role) = self.role_for(to) else {
@@ -476,6 +482,8 @@ impl RinchRuntime {
             RinchNativeEvent::OpenWindow(_)
             | RinchNativeEvent::Exit
             | RinchNativeEvent::RegisterFonts => return,
+            #[cfg(feature = "file-dialogs")]
+            RinchNativeEvent::ShowFileDialog(_) => return,
             #[cfg(feature = "a11y")]
             RinchNativeEvent::A11yAction(req) => {
                 self.main.apply_a11y_action(req);

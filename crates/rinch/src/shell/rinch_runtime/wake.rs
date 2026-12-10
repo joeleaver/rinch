@@ -179,6 +179,38 @@ pub(crate) fn send_native_event_for(to: EventFor, event: RinchNativeEvent) {
     }
 }
 
+/// Hand a file dialog to the desktop runtime, for the window of the document
+/// whose code asked (#3146). `None` when it was taken (by the runtime, or by
+/// a `TestApp` on this thread for its test to answer); the ticket back when
+/// no runtime is running to show it, for the caller to show unparented.
+#[cfg(feature = "file-dialogs")]
+pub(crate) fn send_file_dialog(
+    ticket: crate::dialogs::pending::Ticket,
+) -> Option<crate::dialogs::pending::Ticket> {
+    let to = EventFor::Sender(rinch_core::current_dispatching_doc());
+    let event = RinchNativeEvent::ShowFileDialog(ticket);
+    // A `TestApp` on this thread takes it for its test to answer: `None`,
+    // nothing for the caller to show.
+    #[cfg(feature = "testing")]
+    let event = crate::testing::capture_native_event(to, event)?;
+    let RinchNativeEvent::ShowFileDialog(ticket) = event else {
+        unreachable!("a capture hands back the event it was given");
+    };
+    {
+        let mut queue = NATIVE_EVENT_QUEUE.lock().unwrap();
+        // Before `App::run`, in an embed host, or after the run: no runtime
+        // will show it soon, so the caller does, now.
+        if queue.drainer() != Drainer::Runtime {
+            return Some(ticket);
+        }
+        queue.push(to, RinchNativeEvent::ShowFileDialog(ticket));
+    }
+    if let Some(proxy) = GLOBAL_PROXY.get() {
+        proxy.wake_up();
+    }
+    None
+}
+
 /// The two halves of a `proxy_wake_up`: run the queued main-thread work
 /// (`run_queued`: the callbacks, then the deferred-work inboxes they woke),
 /// then the queued native events (`drain_native`, which re-arms the
@@ -359,6 +391,10 @@ pub enum RinchNativeEvent {
     /// thread; applied to the focused editor on the main thread).
     #[cfg(feature = "a11y")]
     A11yAction(accesskit::ActionRequest),
+    /// Show a file dialog parented to the sending document's window, which
+    /// ignores input until it closes (#3146, `dialogs::pending`).
+    #[cfg(feature = "file-dialogs")]
+    ShowFileDialog(crate::dialogs::pending::Ticket),
 }
 
 /// Inject a synthetic [`PlatformEvent`] into the rinch event loop.

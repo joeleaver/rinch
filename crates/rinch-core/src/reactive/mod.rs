@@ -82,6 +82,7 @@ mod counters;
 #[cfg(test)]
 mod drain_batching_tests;
 mod effect;
+mod host_thread;
 mod main_thread;
 mod memo;
 #[cfg(test)]
@@ -135,6 +136,7 @@ pub use counters::{
     reactive_counters, unattributed_reactive_counters,
 };
 pub(crate) use counters::{count_effect_run, count_signal_notify};
+pub use host_thread::HostThread;
 use main_thread::is_host_tag;
 pub(crate) use main_thread::{
     WriteRoute, WriteThread, dispatch_main_callback_for, dispatch_to_main_thread_for, route_write,

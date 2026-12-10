@@ -235,6 +235,12 @@ impl TestApp {
 
     /// `handle_event` alone, keeping what the app asked for.
     fn dispatch(&mut self, event: PlatformEvent) -> bool {
+        // A file dialog of this window's is open: its input waits, as the
+        // shell's `dispatch_event` drops it (#3146).
+        #[cfg(feature = "file-dialogs")]
+        if super::file_dialogs::drops(self.app.doc_key(), &event) {
+            return false;
+        }
         // The shell sets the surface's size before the `Resized` its
         // `SurfaceResized` makes.
         if matches!(event, PlatformEvent::Resized { .. }) {

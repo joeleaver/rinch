@@ -1,0 +1,350 @@
+//! File dialogs that leave the event loop running (#3146).
+//!
+//! [`start`] answers a [`Pending`] future at once and the dialog is shown
+//! beside the loop, not inside the caller:
+//!
+//! 1. The request becomes a [`Ticket`]. Where a desktop runtime drains the
+//!    native-event queue, the ticket goes to it
+//!    (`RinchNativeEvent::ShowFileDialog`, sent for the caller's document), and
+//!    the runtime shows it on the main thread, parented to that document's
+//!    window, which ignores input until the dialog closes ([`modal`]). A
+//!    `TestApp` on the thread takes it instead, for the test to answer, so a
+//!    test never opens a real dialog. Anywhere else (no runtime: before
+//!    `App::run`, an embed host, no `windowing`) it is shown at once,
+//!    unparented, from the calling thread.
+//! 2. Showing it ([`Ticket::show`]) asks the [backend](show_with_backend) for
+//!    rfd's asynchronous dialog **on the main thread**, which is where macOS
+//!    begins its sheet (rfd's `AsyncFileDialog` is a sheet on the parent there,
+//!    so AppKit keeps the run loop going and blocks only the parent's input).
+//!    That future is then driven on a short-lived `rinch-dialog` thread, inside
+//!    the portal runtime (#1526): on Linux and the BSDs rfd's portal (or
+//!    zenity) request runs there; on Windows rfd shows the dialog on a thread
+//!    of its own, owned by the parent, which Windows disables meanwhile.
+//! 3. When it closes, the answer is sent back to the thread that asked
+//!    ([`HostThread`]), where the window's input comes back and the future
+//!    resolves, in one main-thread callback.
+//!
+//! **A dropped future** (its component unmounted, an aborted task) cannot close
+//! the native dialog: rfd has no way to. The dialog stays up until the user
+//! closes it, its window keeps ignoring input meanwhile, and its answer is
+//! dropped. A task that must see the answer whatever happens to its component
+//! is spawned under `unowned` (the `spawn_local` rule).
+
+use super::request::{Answer, Request};
+use rinch_core::HostThread;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
+
+pub(crate) mod modal;
+
+/// A dialog being shown: resolves once with what it answered.
+pub(crate) type DialogFuture = Pin<Box<dyn Future<Output = Answer> + Send>>;
+
+/// Where an answer lands, shared by the future and the dialog.
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    answer: Option<Answer>,
+    finished: bool,
+    waker: Option<Waker>,
+}
+
+impl Shared {
+    /// Give the future its answer. Only the first call counts.
+    fn finish(&self, answer: Answer) {
+        let waker = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.finished {
+                return;
+            }
+            state.finished = true;
+            state.answer = Some(answer);
+            state.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+}
+
+/// A file dialog's answer, once it closes: the paths chosen, or `None` when it
+/// was cancelled or could not be shown.
+pub(crate) struct Pending {
+    shared: Arc<Shared>,
+}
+
+impl Future for Pending {
+    type Output = Answer;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Answer> {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match state.answer.take() {
+            Some(answer) => Poll::Ready(answer),
+            None => {
+                state.waker = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+}
+
+/// A dialog waiting to be shown, on its way to whoever shows it.
+///
+/// `Clone` (native events are), but shown at most once: the first
+/// [`show`](Self::show) or [`answer`](Self::answer) takes it. One never shown
+/// answers `None` when the last clone drops.
+///
+/// `pub` only because the public `RinchNativeEvent` carries it; its module is
+/// the crate's own, so nothing outside can name or make one.
+#[derive(Clone)]
+pub struct Ticket(Arc<TicketInner>);
+
+struct TicketInner {
+    job: Mutex<Option<Job>>,
+    shared: Arc<Shared>,
+}
+
+struct Job {
+    request: Request,
+    /// The thread that asked: where the answer goes back to.
+    home: HostThread,
+}
+
+impl Drop for TicketInner {
+    fn drop(&mut self) {
+        let unshown = self
+            .job
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .is_some();
+        if unshown {
+            self.shared.finish(None);
+        }
+    }
+}
+
+impl std::fmt::Debug for Ticket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = self.request().map(|r| r.kind);
+        f.debug_tuple("Ticket").field(&kind).finish()
+    }
+}
+
+impl Ticket {
+    /// A dialog for `request`, asked for on this thread, and the future its
+    /// answer resolves.
+    pub(crate) fn new(request: Request) -> (Self, Pending) {
+        let shared = Arc::new(Shared::default());
+        let ticket = Ticket(Arc::new(TicketInner {
+            job: Mutex::new(Some(Job {
+                request,
+                home: HostThread::current(),
+            })),
+            shared: shared.clone(),
+        }));
+        (ticket, Pending { shared })
+    }
+
+    /// What it asks for; `None` once it has been shown or answered.
+    pub(crate) fn request(&self) -> Option<Request> {
+        self.lock_job().as_ref().map(|job| job.request.clone())
+    }
+
+    fn lock_job(&self) -> std::sync::MutexGuard<'_, Option<Job>> {
+        self.0.job.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Answer it without showing anything (a test's dialog). `false` when it
+    /// was shown or answered already.
+    #[cfg(any(test, all(feature = "testing", feature = "windowing")))]
+    pub(crate) fn answer(&self, answer: Answer) -> bool {
+        if self.lock_job().take().is_none() {
+            return false;
+        }
+        self.0.shared.finish(answer);
+        true
+    }
+
+    /// Show the dialog, parented to `parent`, with the window of the document
+    /// `modal_doc` ignoring input until it closes. Call on the main thread
+    /// (macOS begins a sheet here). Returns at once; a no-op when it was shown
+    /// or answered already.
+    pub(crate) fn show(&self, parent: Option<&dyn Parent>, modal_doc: Option<u64>) {
+        let Some(job) = self.lock_job().take() else {
+            return;
+        };
+        if let Some(doc) = modal_doc {
+            modal::begin(doc);
+        }
+        let shared = self.0.shared.clone();
+        let home = job.home;
+        let done: Box<dyn FnOnce(Answer) + Send> = Box::new(move |answer| {
+            home.dispatch(Box::new(move || {
+                if let Some(doc) = modal_doc {
+                    modal::end(doc);
+                }
+                shared.finish(answer);
+            }));
+        });
+        let future = show_with_backend(&job.request, parent);
+        drive(future, done);
+    }
+}
+
+/// Start a dialog for `request` and answer its future; see the module docs.
+pub(crate) fn start(request: Request) -> Pending {
+    let (ticket, pending) = Ticket::new(request);
+    #[cfg(feature = "windowing")]
+    let Some(ticket) = crate::shell::rinch_runtime::send_file_dialog(ticket) else {
+        return pending;
+    };
+    ticket.show(None, None);
+    pending
+}
+
+/// Drive `future` to its answer on a `rinch-dialog` thread, then call `done`
+/// there. A thread that cannot be made, or a dialog that panics, answers
+/// `None`, so the window it holds always gets its input back.
+fn drive(future: DialogFuture, done: Box<dyn FnOnce(Answer) + Send>) {
+    let done = Arc::new(Mutex::new(Some(done)));
+    let finish = {
+        let done = done.clone();
+        move |answer: Answer| {
+            let done = done.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(done) = done {
+                done(answer);
+            }
+        }
+    };
+    let on_thread = finish.clone();
+    let spawned = std::thread::Builder::new()
+        .name("rinch-dialog".into())
+        .spawn(move || {
+            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                super::portal_runtime::run(|| pollster::block_on(future))
+            }))
+            .unwrap_or_else(|_| {
+                tracing::warn!("rinch dialogs: the file dialog panicked; answered as cancelled");
+                None
+            });
+            on_thread(answer);
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("rinch dialogs: no thread for the file dialog ({e}); answered as cancelled");
+        finish(None);
+    }
+}
+
+/// The window a dialog is parented to.
+pub(crate) trait Parent {
+    /// `dialog` with this window as its parent.
+    fn parent(&self, dialog: rfd::AsyncFileDialog) -> rfd::AsyncFileDialog;
+}
+
+/// A winit window as a dialog's parent.
+#[cfg(feature = "windowing")]
+pub(crate) struct WinitParent<'a>(pub(crate) &'a dyn winit::window::Window);
+
+#[cfg(feature = "windowing")]
+impl Parent for WinitParent<'_> {
+    fn parent(&self, dialog: rfd::AsyncFileDialog) -> rfd::AsyncFileDialog {
+        dialog.set_parent(&self.0)
+    }
+}
+
+/// Shows a request: rfd's asynchronous dialog, or a test's own
+/// ([`backend::set`]).
+fn show_with_backend(request: &Request, parent: Option<&dyn Parent>) -> DialogFuture {
+    if let Some(fake) = backend::get() {
+        return fake(request);
+    }
+    show_rfd(request, parent)
+}
+
+/// rfd's asynchronous dialog for `request`, begun now.
+fn show_rfd(request: &Request, parent: Option<&dyn Parent>) -> DialogFuture {
+    use super::request::FileDialogKind as K;
+    let mut dialog = request.to_rfd_async();
+    if let Some(parent) = parent {
+        dialog = parent.parent(dialog);
+    }
+    let paths = |handles: Option<Vec<rfd::FileHandle>>| {
+        handles.map(|h| h.iter().map(|h| h.path().to_path_buf()).collect())
+    };
+    let one = |handle: Option<rfd::FileHandle>| handle.map(|h| vec![h.path().to_path_buf()]);
+    // Each call begins the dialog where rfd's backend begins it (the macOS
+    // sheet, the Windows thread) and is otherwise lazy (the portal request):
+    // the `rinch-dialog` thread's first poll sends it.
+    match request.kind {
+        K::PickFile => {
+            let f = dialog.pick_file();
+            Box::pin(async move { one(f.await) })
+        }
+        K::PickFiles => {
+            let f = dialog.pick_files();
+            Box::pin(async move { paths(f.await) })
+        }
+        K::SaveFile => {
+            let f = dialog.save_file();
+            Box::pin(async move { one(f.await) })
+        }
+        K::PickFolder => {
+            let f = dialog.pick_folder();
+            Box::pin(async move { one(f.await) })
+        }
+        K::PickFolders => {
+            let f = dialog.pick_folders();
+            Box::pin(async move { paths(f.await) })
+        }
+    }
+}
+
+/// The dialog backend a test puts in rfd's place, per thread.
+pub(crate) mod backend {
+    use super::{DialogFuture, Request};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    type Fake = Rc<dyn Fn(&Request) -> DialogFuture>;
+
+    thread_local! {
+        static FAKE: RefCell<Option<Fake>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn get() -> Option<Fake> {
+        FAKE.try_with(|f| f.borrow().clone()).ok().flatten()
+    }
+
+    /// Show this thread's dialogs with `fake` instead of rfd, until the
+    /// guard drops.
+    #[cfg(test)]
+    pub(crate) fn set(fake: impl Fn(&Request) -> DialogFuture + 'static) -> Guard {
+        FAKE.with(|f| *f.borrow_mut() = Some(Rc::new(fake)));
+        Guard(())
+    }
+
+    #[cfg(test)]
+    pub(crate) struct Guard(());
+
+    #[cfg(test)]
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = FAKE.try_with(|f| f.borrow_mut().take());
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "pending_tests.rs"]
+mod tests;

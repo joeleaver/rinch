@@ -950,8 +950,10 @@ fn importer() -> NodeHandle {
   comes back is taken as cancelled. On the web a filter's extensions
   are the input's `accept`, which the browser treats as a suggestion. On the
   desktop the picker is the native dialog of [File Dialogs](#file-dialogs) and
-  needs the `file-dialogs` feature; it is modal, so `pick()` returns once it
-  closes. The browser build needs no feature.
+  needs the `file-dialogs` feature. There too `pick()` and `open()` return at
+  once and the app keeps running while the dialog is up; see
+  [Without blocking the UI](#without-blocking-the-ui). The browser build needs
+  no feature.
 - **Drops.** `ondropfiles: move |files: Vec<LocalFile>| …` on any element
   takes files dropped from the OS onto it or a descendant, on the desktop and
   on the web, and reads the drop point through `get_click_context()` as
@@ -998,6 +1000,67 @@ On Linux the dialogs go through the XDG desktop portal over D-Bus (zbus), and
 each one runs inside a tokio runtime that rinch keeps for them, so they work
 whatever else in your app uses zbus or tokio (#1526). The feature builds tokio
 natively for that.
+
+### Without blocking the UI
+
+Each file and folder dialog has two forms. The `_async` ones (and
+`FilePicker`) return a future at once, and the app keeps running while the
+dialog is up: it paints, animates and runs its timers. The window it was opened
+from ignores presses, keys and typed text until the dialog closes (on macOS the
+dialog is a sheet on that window; on Windows the window owns it). Await the
+future in [`spawn_local`](./async.md):
+
+```rust
+use rinch::dialogs::open_file;
+
+button {
+    onclick: move || {
+        let picked = open_file().add_filter("Text", &["txt"]).pick_file_async();
+        spawn_local(async move {
+            if let Some(path) = picked.await {
+                status.set(format!("opened {}", path.display()));
+            }
+        });
+    },
+    "Open…"
+}
+```
+
+| Blocking | Without blocking |
+|---|---|
+| `open_file().pick_file()` | `open_file().pick_file_async()` |
+| `open_file().pick_files()` | `open_file().pick_files_async()` |
+| `save_file().save()` | `save_file().save_async()` |
+| `pick_folder().pick()` | `pick_folder().pick_async()` |
+| `pick_folder().pick_multiple()` | `pick_folder().pick_multiple_async()` |
+
+The blocking forms are unchanged: they return once the dialog closes, and the
+event loop waits with them, so use them only where nothing has to move
+meanwhile (a command-line tool, a setup step before `App::run`).
+
+- **The answer comes once,** on the UI thread, in one batch: the paths chosen,
+  or `None` when the user cancelled (or the dialog could not be shown).
+- **Unmounting.** A task spawned during a render ends when its component
+  unmounts, and its answer is dropped. The dialog itself cannot be closed
+  from the app: it stays up until the user closes it, and its window ignores
+  input until then. A task that must see the answer whatever happens to its
+  component is spawned under `unowned`.
+- **Before `App::run`,** or in an app embedded in another host, there is no
+  window to parent to: the dialog is shown at once, unparented, and the
+  future still resolves.
+- **Message dialogs** (below) still block.
+
+**In tests,** a `TestApp` never opens a real dialog. It takes the dialogs the
+app opens for the test to answer, with the window ignoring input meanwhile, as
+on the desktop:
+
+```rust
+app.click_on("#open");
+let dialog = app.take_file_dialogs().pop().expect("the click opened one");
+assert_eq!(dialog.title(), Some("Select an image"));
+dialog.answer(["/tmp/cat.png"]); // or dialog.cancel(), or drop it
+app.settle(); // the answer reaches the app
+```
 
 ### Opening Files
 
