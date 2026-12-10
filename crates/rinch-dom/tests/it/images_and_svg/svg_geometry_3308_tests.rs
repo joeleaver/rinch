@@ -205,7 +205,8 @@ fn percentages_are_of_the_viewbox() {
         r#"<svg viewBox="0 0 200 100" style="position: absolute; left: 0; top: 0;
             display: block; width: 100px; height: 50px">
            <circle cx="25%" cy="50%" r="10%" fill="green"/>
-           <ellipse cx="75%" cy="50%" rx="10%" ry="10" fill="green"/></svg>"#,
+           <ellipse cx="75%" cy="50%" rx="10%" ry="10" fill="green"/>
+           <rect x="0" y="60" width="25%" height="20%" fill="green"/></svg>"#,
     );
     d.resolve_layout(100.0, 100.0);
     probes(
@@ -229,6 +230,14 @@ fn percentages_are_of_the_viewbox() {
             (88, 25, E),
             (75, 33, E),
         ],
+    );
+    // A rect's `width` is of the viewBox's width (200: 50 units, 25px) and
+    // its `height` of its height (100: 20 units, 10px); the other axis would
+    // make it 12.5px wide and 20px tall.
+    probes(
+        "the rect",
+        &*tiny_skia(&mut d),
+        &[(20, 35, G), (27, 35, E), (12, 38, G), (12, 43, E)],
     );
 }
 
