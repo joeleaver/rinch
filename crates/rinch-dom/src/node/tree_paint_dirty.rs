@@ -58,9 +58,11 @@ impl NodeTree {
             // SVG content's ink is recorded per `<svg>`, below.
             match crate::paint::svg_content_root(&|i| nodes.get(i), node) {
                 Some(root) => svg_roots.push(root),
-                None => {
+                // Skip the hash where no SVG was painted (#783).
+                None if !svg_inks.is_empty() => {
                     svg_inks.remove(&id);
                 }
+                None => {}
             }
             state.unrounded = unrounded_rect(taffy, node);
             // A box that only moved keeps its subtree's reach (#2222): its
