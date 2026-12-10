@@ -1,9 +1,13 @@
-//! Stylo's `inherited_svg` struct as an [`SvgStyle`] (#3308).
+//! Stylo's `inherited_svg` struct as an [`SvgStyle`] and the geometry in
+//! its `svg` struct as an [`SvgGeometry`] (#3308).
 
 use super::box_model::lp_value_from_stylo;
 use super::color::color_from_computed;
-use crate::computed_style::svg::{SvgPaintValue, SvgStyle};
+use crate::computed_style::LengthPercentageAutoValue;
+use crate::computed_style::svg::{SvgGeometry, SvgPaintValue, SvgStyle};
+use crate::computed_style::svg_path::SvgPath;
 use peniko::kurbo::{Cap, Join};
+use std::sync::{Arc, LazyLock};
 use style::properties::ComputedValues;
 use style::values::computed;
 use style::values::generics::svg::{SVGLength, SVGOpacity, SVGPaintFallback, SVGPaintKind};
@@ -80,5 +84,64 @@ fn opacity(o: &computed::SVGOpacity) -> f32 {
     match o {
         SVGOpacity::Opacity(v) => v.clamp(0.0, 1.0),
         _ => 1.0,
+    }
+}
+
+/// The geometry of an element whose properties are all initial, shared:
+/// as [`svg_geometry_from_stylo`] converts Stylo's initial values (a zero
+/// length is `Length(0.0)` there, not `Zero`).
+static INITIAL_GEOMETRY: LazyLock<Arc<SvgGeometry>> = LazyLock::new(|| {
+    use crate::computed_style::LengthPercentageValue::Length;
+    Arc::new(SvgGeometry {
+        cx: Length(0.0),
+        cy: Length(0.0),
+        r: Length(0.0),
+        rx: LengthPercentageAutoValue::Auto,
+        ry: LengthPercentageAutoValue::Auto,
+        x: Length(0.0),
+        y: Length(0.0),
+        d: None,
+    })
+});
+
+/// `cv`'s SVG geometry properties: the shared initial value when every one
+/// is initial (a group, a `<line>`, the `<svg>`), else its own.
+pub(crate) fn svg_geometry_from_stylo(cv: &ComputedValues) -> Arc<SvgGeometry> {
+    use style::values::generics::length::GenericLengthPercentageOrAuto as Lpa;
+    let svg = cv.get_svg();
+    let radius = |r: &computed::NonNegativeLengthPercentageOrAuto| match r {
+        Lpa::Auto => LengthPercentageAutoValue::Auto,
+        Lpa::LengthPercentage(lp) => match lp_value_from_stylo(&lp.0) {
+            crate::computed_style::LengthPercentageValue::Zero => {
+                LengthPercentageAutoValue::Length(0.0)
+            }
+            crate::computed_style::LengthPercentageValue::Length(v) => {
+                LengthPercentageAutoValue::Length(v)
+            }
+            crate::computed_style::LengthPercentageValue::Percent(v) => {
+                LengthPercentageAutoValue::Percent(v)
+            }
+            crate::computed_style::LengthPercentageValue::Calc { px, pct } => {
+                LengthPercentageAutoValue::Calc { px, pct }
+            }
+        },
+    };
+    let geometry = SvgGeometry {
+        cx: lp_value_from_stylo(&svg.cx),
+        cy: lp_value_from_stylo(&svg.cy),
+        r: lp_value_from_stylo(&svg.r.0),
+        rx: radius(&svg.rx),
+        ry: radius(&svg.ry),
+        x: lp_value_from_stylo(&svg.x),
+        y: lp_value_from_stylo(&svg.y),
+        d: match &svg.d {
+            computed::DProperty::Path(data) => Some(SvgPath::new(data.clone())),
+            computed::DProperty::None => None,
+        },
+    };
+    if geometry == **INITIAL_GEOMETRY {
+        INITIAL_GEOMETRY.clone()
+    } else {
+        Arc::new(geometry)
     }
 }

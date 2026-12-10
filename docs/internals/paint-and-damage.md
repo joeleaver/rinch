@@ -1269,8 +1269,9 @@ and an unparsable list is ignored whole, as Chrome does; the `<svg>`'s own
 `paint-order`. The painters stroke in the transform's space, so a `scale`
 scales the stroke, as in a browser. `<rect rx/ry>` and `<ellipse rx/ry>`
 follow SVG 2's `auto` rule (an absent, `auto` or negative radius takes the
-other; one that is no number is `0`, as in Chrome 156, which also reads the
-attribute keyword `auto` as `0` where rinch keeps SVG 2's `auto`; #1538); a
+other; an attribute that is no length is `0`, as in Chrome 156, which also
+reads the attribute keyword `auto` as `0` where rinch keeps SVG 2's `auto`;
+#1538); a
 rect's radii are clamped to half its width and height separately, equal radii
 are a `RoundedRect` and unequal ones a path of quarter ellipses
 (`elliptical_rounded_rect`); a zero-size rect, circle or ellipse draws
@@ -1323,8 +1324,63 @@ Pins: `crates/rinch-dom/tests/it/images_and_svg/svg_stroke_cascade_3308_tests.rs
 transition at half its duration, colour, width and `@keyframes`, on
 tiny-skia and Vello) and `svg_paint_var_1800_tests.rs` (`var()`).
 
+**SVG geometry is cascaded too (#3308, part 2).** `cx`, `cy`, `r`, `rx`,
+`ry`, `x`, `y` and `d` are servo longhands in Stylo's `svg` struct, not
+inherited; a `<rect>`'s `width` and `height` are the CSS `width` and
+`height`. The painter reads them from the cascade, never the attributes:
+
+- Each attribute is a presentational hint on the elements it applies to only
+  (`svg_hints::GEOMETRY`: `r` on a circle, `x`/`y`/`width`/`height` on a
+  rect, `d` on a path, …; an `<svg>`'s own `width`/`height` stay
+  `replaced.rs`'s). It parses as its property, so units, percentages,
+  `calc()` and `var()` work and a bad value is dropped (initial: `0`, or
+  `auto` for `rx`/`ry`, or `none` for `d`). Two exceptions: `d="…"` is the
+  `d` property's string, `path("…")` (escaped with
+  `cssparser::serialize_string`, so the data cannot add a declaration); and
+  an `rx`/`ry` that is no length at all is `0` where a negative one is
+  dropped, keeping #1538's Chrome 156 answers.
+- `ComputedStyle::svg_geometry` (`computed_style/svg.rs`'s `SvgGeometry`,
+  set by `set_svg_from_stylo` beside `svg`) holds them, one shared `Arc` for
+  the all-initial case, so a shape's paint `Arc` stays shared with its
+  group's. `d` is an `SvgPath` (`computed_style/svg_path.rs`): Stylo's own
+  `SVGPathData` and the kurbo outline built once from it (normalized to
+  absolute `M`/`L`/`C`/`A`/`Z`, arcs to cubics at kurbo's `from_svg`
+  tolerance), so the painter never re-parses a path.
+- Percentages are of the viewBox (`geometry::ViewportSize`): `x`, `cx`, `rx`
+  and `width` of its width, the `y` ones of its height, `r` of its
+  normalized diagonal, as the stroke lengths are.
+- **A `<rect>`'s `width`/`height` are no box size.** Mapping them onto CSS
+  `width`/`height` is what a browser does, and it is clean for layout here
+  because nothing lays a shape out (its `<svg>` is a hollow replaced box
+  that paints it): `taffy_style_from_computed` gives a rect `size: auto`
+  (`svg_hints::sizes_by_geometry`), so a change of them changes no Taffy
+  style and runs no compute, and `TransitionProperty::affects_layout_of`
+  answers `false` for `Width`/`Height` on a rect, so an animation frame of
+  them only repaints. The alternative, reading the attributes, would have
+  left a rule, `style` and transitions without effect on the rect's size.
+- Transitions and `@keyframes` move all eight (`TransitionProperty::Cx` …
+  `D`, `is_svg_geometry`; `diff_svg_geometry`, `apply_svg_geometry`, which
+  clamps an overshooting radius at `0`, and `svg_stop_values.rs` for a
+  keyframe's declaration). `rx`/`ry` against `auto` is discrete. `d`
+  interpolates through Stylo's own `Animate` for `SVGPathData`, which makes
+  both paths absolute and pairs their commands; a pair it rejects (a
+  different command list) answers `None`, so an animation switches at 50%
+  and a transition jumps at once (no `transition-behavior:
+  allow-discrete`). None affects layout, and none inherits, so
+  `animated_cascade.rs` writes no sample for them: the node's own style is
+  the whole effect.
+
+Pins: `crates/rinch-dom/tests/it/images_and_svg/svg_geometry_3308_tests.rs`
+(attribute < rule < `style` and a dropped value, a rect from a rule with a
+percentage radius, `r` and `cx` half-way on tiny-skia and Vello, a rect's
+`width` transition running no layout, `@keyframes` on `cx`, `d` between
+paths of the same and of different commands, and a moving circle's damage)
+and `svg_hints.rs`'s unit tests.
+
 **SVG strokes.** Values are SVG's: initial `stroke-width` **1**, butt, miter,
-miter limit 4, no dashes, opacities 1.
+miter limit 4, no dashes, opacities 1. A stroke follows the shape's computed
+geometry (above), so a moving or growing shape carries its stroke, dashes
+and `pathLength` scaling with it.
 - `stroke-width`, `stroke-dasharray`, `stroke-dashoffset` are
   `<length-percentage>`s; a percentage is of the viewport's normalized
   diagonal, `sqrt((vbw² + vbh²) / 2)` of the viewBox, resolved by
@@ -1386,10 +1442,17 @@ next change left pixels behind (#3308 review). It lives beside
 no recorded SVG ink damages its `<svg>`'s painted box, as before. The ink
 grows the outline by `shape_stroke_outset`: half the width, `√2` of it at a
 square cap or a rect's mitered corner, the miter limit only for a general
-path (a line, a circle or a rounded rect has no corner to spike). Pin:
+path (a line, a circle or a rounded rect has no corner to spike). A
+geometry change (#3308, part 2) takes the same path: the ink is measured by
+`DrawnShape::new` from the computed geometry, so the damage is the recorded
+old ink and the new one, and the node is only paint-dirty, no relayout
+(`affects_layout_of`, above). Pins:
 `svg_stroke_cascade_3308_tests::a_transitioning_stroke_damages_only_its_stroke_bounds`
 (each frame's rects inside the stroke's ink box, and the partial repaint
-equal to the full one).
+equal to the full one) and
+`svg_geometry_3308_tests::a_moving_circle_damages_only_its_old_and_new_ink`
+(each frame's rects inside the old and the new ink, no Taffy compute, the
+partial repaint the full one's).
 
 ### Filters that move pixels (#2719)
 

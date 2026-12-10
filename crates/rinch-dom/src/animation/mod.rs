@@ -6,6 +6,7 @@
 pub(crate) mod extract;
 pub mod keyframes;
 mod stop_values;
+mod svg_stop_values;
 pub mod types;
 
 pub use types::*;
@@ -542,7 +543,7 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
                         );
                         if newly_finished {
                             needs_paint = true;
-                            if prop.affects_layout() {
+                            if prop.affects_layout_of(&tree.nodes[node_id]) {
                                 needs_layout = true;
                             }
                         }
@@ -565,7 +566,7 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
                             value,
                         );
                         needs_paint = true;
-                        if prop.affects_layout() {
+                        if prop.affects_layout_of(&tree.nodes[node_id]) {
                             needs_layout = true;
                         }
                     }
@@ -601,9 +602,11 @@ pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
         if rebased {
             needs_paint = true;
             needs_layout |= animations.iter().any(|a| {
-                a.keyframe_stops
-                    .iter()
-                    .any(|k| k.values.iter().any(|(p, _)| p.affects_layout()))
+                a.keyframe_stops.iter().any(|k| {
+                    k.values
+                        .iter()
+                        .any(|(p, _)| p.affects_layout_of(&tree.nodes[node_id]))
+                })
             });
         }
 

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::transform::{Affine, TransformOp, compose, interpolate_lists, lists_equivalent};
 use crate::computed_style::svg::SvgPaintValue;
+use crate::computed_style::svg_path::SvgPath;
 use crate::computed_style::{
     DimensionValue, LengthPercentageAutoValue, LengthPercentageValue, TransformValue,
     VisibilityValue,
@@ -33,6 +34,8 @@ pub enum AnimatableValue {
     SvgPaint(SvgPaintValue),
     /// SVG's `stroke-dasharray` as written; empty for `none` (#3308).
     DashArray(Arc<[LengthPercentageValue]>),
+    /// SVG's `d`; `None` for `none` (#3308).
+    Path(Option<SvgPath>),
 }
 
 /// A transform captured for interpolation: the computed **function list**
@@ -240,6 +243,12 @@ impl AnimatableValue {
                     .collect::<Option<Arc<[_]>>>()?;
                 Some(AnimatableValue::DashArray(items))
             }
+            // Two paths with the same commands, once made absolute,
+            // interpolate number by number; any other pair (`none` among
+            // them) is discrete.
+            (AnimatableValue::Path(Some(a)), AnimatableValue::Path(Some(b))) => {
+                Some(AnimatableValue::Path(Some(a.interpolate(b, t)?)))
+            }
             // A length against a percentage (or a `calc()`) interpolates as a
             // `calc()`: its length and percentage parts each go their own way
             // (css-values-4 §3.4.3; #767). Every pair of the same kind was
@@ -319,6 +328,7 @@ impl AnimatableValue {
                         .zip(b.iter())
                         .all(|(a, b)| length_percentage_eq(a, b))
             }
+            (AnimatableValue::Path(a), AnimatableValue::Path(b)) => a == b,
             _ => false,
         }
     }

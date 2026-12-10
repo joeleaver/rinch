@@ -360,6 +360,21 @@ fn base_style_value(
                 _ => return None,
             }
         }
+        // SVG's geometry properties, on an SVG element only (#3308).
+        p if p.is_svg_geometry() => {
+            let g = style.svg_geometry.as_deref()?;
+            match p {
+                TransitionProperty::Cx => AnimatableValue::LengthPercentage(g.cx),
+                TransitionProperty::Cy => AnimatableValue::LengthPercentage(g.cy),
+                TransitionProperty::R => AnimatableValue::LengthPercentage(g.r),
+                TransitionProperty::Rx => AnimatableValue::LengthPercentageAuto(g.rx),
+                TransitionProperty::Ry => AnimatableValue::LengthPercentageAuto(g.ry),
+                TransitionProperty::X => AnimatableValue::LengthPercentage(g.x),
+                TransitionProperty::Y => AnimatableValue::LengthPercentage(g.y),
+                TransitionProperty::D => AnimatableValue::Path(g.d.clone()),
+                _ => return None,
+            }
+        }
         _ => return None,
     })
 }

@@ -7,7 +7,7 @@
 
 use peniko::kurbo::{Affine, Rect};
 
-use super::{DrawnShape, Inherited, SvgViewport, renders};
+use super::{DrawnShape, Inherited, SvgViewport, ViewportSize, renders};
 use crate::node::{Node, NodeKind, NodeTree, RawNodeId};
 
 /// `node`'s `<svg>` and the ink of what `node` draws, in the `<svg>`'s
@@ -60,7 +60,7 @@ pub(crate) fn content_ink<'a>(
             .fold(Inherited::at(viewport.user_to_box).derive(svg), |i, el| {
                 i.derive(el)
             });
-        drawn_ink(get, node, inherited, viewport.diagonal)
+        drawn_ink(get, node, inherited, viewport.size)
     })();
     Some((svg_id, drawn))
 }
@@ -71,7 +71,7 @@ fn drawn_ink<'a>(
     get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
     el: &'a Node,
     inherited: Inherited,
-    diagonal: f64,
+    viewport: ViewportSize,
 ) -> Option<Rect> {
     let mut ink: Option<Rect> = None;
     let mut stack = vec![(el, inherited)];
@@ -93,7 +93,7 @@ fn drawn_ink<'a>(
             continue;
         }
         // CSS px: a non-scaling stroke's width is in CSS px at scale 1.
-        if let Some(shape) = DrawnShape::new(el, &e.tag, inherited, diagonal, 1.0) {
+        if let Some(shape) = DrawnShape::new(el, &e.tag, inherited, viewport, 1.0) {
             let r = shape.ink();
             ink = Some(ink.map_or(r, |i| i.union(r)));
         }
@@ -140,7 +140,7 @@ pub(crate) fn record_content_inks<'a>(
         svg.layout.width as f64,
         svg.layout.height as f64,
     );
-    let root = viewport.map(|v| (Inherited::at(v.user_to_box).derive(svg), v.diagonal));
+    let root = viewport.map(|v| (Inherited::at(v.user_to_box).derive(svg), v.size));
     for &c in &svg.children {
         record(get, c, root, out);
     }
@@ -151,7 +151,7 @@ pub(crate) fn record_content_inks<'a>(
 fn record<'a>(
     get: &dyn Fn(RawNodeId) -> Option<&'a Node>,
     id: RawNodeId,
-    drawn: Option<(Inherited, f64)>,
+    drawn: Option<(Inherited, ViewportSize)>,
     out: &mut std::collections::HashMap<RawNodeId, Option<Rect>>,
 ) -> Option<Rect> {
     let el = get(id)?;
@@ -177,8 +177,8 @@ fn record<'a>(
         for &c in &el.children {
             record(get, c, None, out);
         }
-        drawn.and_then(|(inherited, diagonal)| {
-            DrawnShape::new(el, &e.tag, inherited, diagonal, 1.0).map(|s| s.ink())
+        drawn.and_then(|(inherited, viewport)| {
+            DrawnShape::new(el, &e.tag, inherited, viewport, 1.0).map(|s| s.ink())
         })
     };
     out.insert(id, ink);

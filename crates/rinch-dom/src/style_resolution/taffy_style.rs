@@ -181,6 +181,16 @@ impl RinchDocument {
         if self.tree.nodes[node_id].display_mode == DisplayMode::Inline {
             style.inset = taffy::Rect::auto();
         }
+        // A `<rect>`'s `width` and `height` are its SVG geometry, which its
+        // `<svg>` paints (#3308): nothing lays the element out, so they size
+        // no Taffy box, and a change or a transition of them runs no layout
+        // (`TransitionProperty::affects_layout_of`).
+        if self.tree.nodes[node_id]
+            .tag()
+            .is_some_and(crate::svg_hints::sizes_by_geometry)
+        {
+            style.size = taffy::Size::auto();
+        }
         // A block container does not stretch a replaced element to its width
         // (CSS 2.1 §10.3.4); Taffy's block layout reads this flag (#1173, and
         // #788 for an `<img>`).

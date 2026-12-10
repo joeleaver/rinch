@@ -59,6 +59,25 @@ pub enum TransitionProperty {
     StrokeDasharray,
     /// SVG's `stroke-dashoffset`.
     StrokeDashoffset,
+    /// SVG's `cx` (a circle's or an ellipse's centre).
+    Cx,
+    /// SVG's `cy`.
+    Cy,
+    /// SVG's `r` (a circle's radius).
+    R,
+    /// SVG's `rx` (an ellipse's or a rect's horizontal radius): a length
+    /// against `auto` is discrete.
+    Rx,
+    /// SVG's `ry`, as [`Self::Rx`].
+    Ry,
+    /// SVG's `x` (a rect's left edge).
+    X,
+    /// SVG's `y`.
+    Y,
+    /// SVG's `d` (a path's data): number by number when both paths have the
+    /// same commands once made absolute, else discrete
+    /// ([`SvgPath::interpolate`](crate::computed_style::svg_path::SvgPath::interpolate)).
+    D,
 }
 
 /// All individual animatable properties (excluding All).
@@ -100,6 +119,14 @@ const _ALL_ANIMATABLE: &[TransitionProperty] = &[
     TransitionProperty::StrokeWidth,
     TransitionProperty::StrokeDasharray,
     TransitionProperty::StrokeDashoffset,
+    TransitionProperty::Cx,
+    TransitionProperty::Cy,
+    TransitionProperty::R,
+    TransitionProperty::Rx,
+    TransitionProperty::Ry,
+    TransitionProperty::X,
+    TransitionProperty::Y,
+    TransitionProperty::D,
 ];
 
 impl TransitionProperty {
@@ -144,6 +171,14 @@ impl TransitionProperty {
             "stroke-width" => Self::StrokeWidth,
             "stroke-dasharray" => Self::StrokeDasharray,
             "stroke-dashoffset" => Self::StrokeDashoffset,
+            "cx" => Self::Cx,
+            "cy" => Self::Cy,
+            "r" => Self::R,
+            "rx" => Self::Rx,
+            "ry" => Self::Ry,
+            "x" => Self::X,
+            "y" => Self::Y,
+            "d" => Self::D,
             _ => return None,
         })
     }
@@ -242,7 +277,15 @@ impl TransitionProperty {
             | Self::StrokeOpacity
             | Self::StrokeWidth
             | Self::StrokeDasharray
-            | Self::StrokeDashoffset => false,
+            | Self::StrokeDashoffset
+            | Self::Cx
+            | Self::Cy
+            | Self::R
+            | Self::Rx
+            | Self::Ry
+            | Self::X
+            | Self::Y
+            | Self::D => false,
         }
     }
 
@@ -269,7 +312,25 @@ impl TransitionProperty {
                 | Self::StrokeWidth
                 | Self::StrokeDasharray
                 | Self::StrokeDashoffset
+                | Self::Cx
+                | Self::Cy
+                | Self::R
+                | Self::Rx
+                | Self::Ry
+                | Self::X
+                | Self::Y
+                | Self::D
         )
+    }
+
+    /// [`Self::affects_layout`] on `node`: a `<rect>`'s `width` and `height`
+    /// are its SVG geometry, which its `<svg>` paints and nothing lays out
+    /// (`svg_hints::sizes_by_geometry`, #3308), so a frame of one repaints
+    /// it and runs no layout.
+    pub fn affects_layout_of(&self, node: &crate::node::Node) -> bool {
+        self.affects_layout()
+            && !(matches!(self, Self::Width | Self::Height)
+                && node.tag().is_some_and(crate::svg_hints::sizes_by_geometry))
     }
 
     /// Whether this is one of SVG's paint properties (#3308), which live in
@@ -284,6 +345,17 @@ impl TransitionProperty {
                 | Self::StrokeWidth
                 | Self::StrokeDasharray
                 | Self::StrokeDashoffset
+        )
+    }
+
+    /// Whether this is one of SVG's geometry properties (#3308), which live
+    /// in `ComputedStyle::svg_geometry` and reach only SVG elements. They do
+    /// not inherit. A `<rect>`'s `width` and `height` are not among them:
+    /// they are [`Self::Width`] and [`Self::Height`].
+    pub fn is_svg_geometry(&self) -> bool {
+        matches!(
+            self,
+            Self::Cx | Self::Cy | Self::R | Self::Rx | Self::Ry | Self::X | Self::Y | Self::D
         )
     }
 }

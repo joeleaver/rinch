@@ -524,7 +524,7 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
                 }
                 completed.push(*prop);
                 needs_paint = true;
-                if prop.affects_layout() {
+                if prop.affects_layout_of(&tree.nodes[node_id]) {
                     needs_layout = true;
                 }
             } else {
@@ -536,7 +536,7 @@ pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
                         &value,
                     );
                     needs_paint = true;
-                    if prop.affects_layout() {
+                    if prop.affects_layout_of(&tree.nodes[node_id]) {
                         needs_layout = true;
                     }
                 }

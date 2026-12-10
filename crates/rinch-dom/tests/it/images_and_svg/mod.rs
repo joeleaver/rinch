@@ -37,6 +37,7 @@ mod opaque_image_copy_tests;
 mod replaced_inline_tests;
 mod replaced_items_flex_grid_abs_2700_tests;
 mod ring_fill_rule_1865_tests;
+mod svg_geometry_3308_tests;
 #[cfg(feature = "software-renderer")]
 mod svg_groups_transforms_shapes_1538_1539_tests;
 #[cfg(feature = "software-renderer")]
