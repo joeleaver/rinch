@@ -64,11 +64,22 @@ lines (rinch's probe prints the same ones), and at points 0 (start), 300
 (the history filled) and 900 (it has scrolled twice its length: 15 minutes
 at the real pace) stops the process with `SIGSTOP`, reads `/proc/PID/status`,
 `smaps_rollup`, `smaps` by mapping and the DRM fdinfo (`drm-resident-vram`,
-`drm-resident-gtt`, each DRM client once), and lets it go on. Nothing runs
-inside the measured process, so rinch's probe and the copies are measured
-alike. (The probe's own `detail` lines come after the sample; at 900 it
-trims and exits, and its own RSS there matches the sampler's, so the stop
-lands before the trim.)
+`drm-resident-gtt`, each DRM client once), and lets it go on. measure.py
+runs nothing inside the measured process, so every app is read alike. The
+probe does run its own sampling inside rinch, which the copies do not: a
+counting global allocator, `/proc/self` and wgpu's allocator report every 15
+steps, `maps` and `malloc_info` at its `detail` points. That costs rinch a
+little, never the copies.
+
+Two things the probe does differently, which `summary.py` handles:
+
+- It resets VmHWM after each of its samples (`clear_refs`), so the VmHWM
+  read from outside covers only its last period. The peak column takes the
+  highest `hwm_kb` the probe printed instead, which covers its whole life.
+- After its last `series` line it writes its `end` detail, then calls
+  `malloc_trim` and exits, so the stop at 900 races with the trim.
+  `summary.py` warns for any run whose end sample is nearer the probe's
+  `trimmed` RssAnon than its `end` one.
 
 ## Reading the numbers
 
@@ -78,11 +89,15 @@ lands before the trim.)
   kernel reclaims, so it is the fairest single number.
 - **PSS** divides each shared page among the processes mapping it. On a
   KDE desktop Qt's libraries are shared with KWin and every other Qt app,
-  GTK's with every GTK app; rinch's code is in its own binary, shared with
-  nothing. The runs of one round run at once, so libraries such as LLVM and
+  GTK's with every GTK app; rinch's code is in its own binary, shared only
+  with other copies of that binary (`run-compare.sh` runs rinch GPU and
+  rinch software at once from the same `mem-probe`, which roughly halves
+  each one's share of it). The runs of one round run at once, so libraries such as LLVM and
   Mesa are shared among them too, and PSS file depends on what else is
   running. Read it as "what this app adds on a desktop full of its toolkit".
 - **RSS file** is file-backed pages resident: code and data the kernel can
   drop and read again. On a machine under memory pressure it falls over the
   15 minutes as startup-only pages are reclaimed, so it is reported apart.
 - **VRAM / GTT** are the process's DRM clients' resident buffer objects.
+- **Peak RSS** is the lifetime high-water mark (see above for rinch);
+  threads are counted at start and at the end.
