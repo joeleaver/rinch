@@ -145,6 +145,65 @@ pub(crate) fn line_bounds(node: &Node) -> (Option<u32>, Option<u32>) {
     (read(MIN_LINES_ATTR), read(MAX_LINES_ATTR))
 }
 
+/// Fold a `<textarea>`'s line bounds into its own `min-height`/`max-height`
+/// (#3264), as rinch-web writes them in a browser: the floor's box is the
+/// larger of the author's `min-height` and the floor's lines with the
+/// control's own padding and border under its own `box-sizing`, and the
+/// cap's the smaller of the author's `max-height` and the cap's. The measure
+/// clamps the content height to the same lines ([`line_bounds`]), so the two
+/// agree wherever the height is the content's; this is what still bounds a
+/// height that is not — an author `height`, a flex item's stretch — as the
+/// inline `min-height`/`max-height` bound it in a browser.
+///
+/// An author value it cannot take a `max`/`min` with here — a percentage or a
+/// mixed `calc()`, whose basis is not known until layout — is left as it is,
+/// as is the box's when its vertical padding is one: the content height is
+/// still bounded by the measure.
+pub(crate) fn apply_line_bounds(node: &Node, style: &mut ComputedStyle) {
+    use crate::computed_style::{DimensionValue, LengthPercentageValue};
+    let (min, max) = line_bounds(node);
+    if min.is_none() && max.is_none() {
+        return;
+    }
+    let px = |v: LengthPercentageValue| match v {
+        LengthPercentageValue::Zero => Some(0.0),
+        LengthPercentageValue::Length(l) => Some(l.max(0.0)),
+        _ => None,
+    };
+    // What the box adds around the lines under its `box-sizing`.
+    let frame = if style.box_sizing_border_box {
+        match (
+            px(style.padding_top),
+            px(style.padding_bottom),
+            px(style.border_top_width),
+            px(style.border_bottom_width),
+        ) {
+            (Some(a), Some(b), Some(c), Some(d)) => a + b + c + d,
+            _ => return,
+        }
+    } else {
+        0.0
+    };
+    let line = style.line_height_px();
+    let bound = |lines: u32| lines as f32 * line + frame;
+    // The cap first, the floor over it: the floor wins, as `min-height` wins
+    // over `max-height`.
+    if let Some(cap) = max.map(bound) {
+        match style.max_height {
+            DimensionValue::Auto => style.max_height = DimensionValue::Length(cap),
+            DimensionValue::Length(a) => style.max_height = DimensionValue::Length(a.min(cap)),
+            _ => {}
+        }
+    }
+    if let Some(floor) = min.map(bound) {
+        match style.min_height {
+            DimensionValue::Auto => style.min_height = DimensionValue::Length(floor),
+            DimensionValue::Length(a) => style.min_height = DimensionValue::Length(a.max(floor)),
+            _ => {}
+        }
+    }
+}
+
 /// Make the Taffy measure context of `node_id` say what
 /// [`form_control_content_height`] says, and answer whether it had to change
 /// (the caller then owes a layout: `set_node_context` has already marked the

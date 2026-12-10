@@ -227,8 +227,8 @@ impl Component for Textarea {
             // The control is sized by its text, wrapped lines and all
             // (#3203), between `min_rows` and `max_rows` lines. The floor
             // replaces the size step's stylesheet floor (60–120px, more than
-            // one line; the `--autosize` rule resets it), so `min_rows: 1` is
-            // one line. It never exceeds the cap.
+            // one line), which leaves out `--autosize` fields, so `min_rows: 1`
+            // is one line. It never exceeds the cap.
             let floor = self
                 .max_rows
                 .map_or(min_rows, |max| min_rows.min(max.max(1)));

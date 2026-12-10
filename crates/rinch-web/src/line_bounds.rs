@@ -216,13 +216,18 @@ fn lines(n: u32, extra: f64) -> String {
 fn apply(window: &web_sys::Window, el: &web_sys::HtmlElement) {
     let read = |name| el.get_attribute(name).as_deref().and_then(parse_line_bound);
     let (min, max) = (read(MIN_LINES_ATTR), read(MAX_LINES_ATTR));
-    clear(el);
     if min.is_none() && max.is_none() {
+        clear(el);
         return;
     }
     let Some(cs) = window.get_computed_style(el).ok().flatten() else {
         return;
     };
+    // The box is read while the bounds are still on the field: neither
+    // `box-sizing`, padding nor border depends on them, and a padding read
+    // can flush layout (Firefox always, Chrome for a percentage), which with
+    // the bounds removed would lay the page out with the field shrunk and
+    // could clamp a scroll position (review of #3286).
     let border_box = cs
         .get_property_value("box-sizing")
         .is_ok_and(|v| v.trim() == "border-box");
@@ -239,6 +244,9 @@ fn apply(window: &web_sys::Window, el: &web_sys::HtmlElement) {
     } else {
         0.0
     };
+    // Then the app's own `min-height`/`max-height`, with this module's
+    // removed: a style read, no layout. `cs` is live.
+    clear(el);
     let app = |property| cs.get_property_value(property).unwrap_or_default();
     let style = el.style();
     if let Some(n) = min {

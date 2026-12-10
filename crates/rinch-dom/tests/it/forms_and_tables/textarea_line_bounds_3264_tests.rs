@@ -195,3 +195,29 @@ fn a_bound_write_re_measures() {
     doc.resolve_layout(800.0, 900.0);
     assert_eq!(height(&doc, ta), 28.0, "Chrome's own one line");
 }
+
+/// An author `height` is bounded too, as the inline `min-height`/
+/// `max-height` bound it in a browser: the measure is never asked for a
+/// definite height, so the bounds are the box's own (review of #3286).
+#[test]
+fn an_author_height_is_bounded_under_both_box_sizings() {
+    for sizing in ["content-box", "border-box"] {
+        let mut doc = new_doc();
+        let h = holder(&mut doc);
+        let tall = format!("{RESTYLED}; box-sizing: {sizing}; height: 300px");
+        let capped = bounded(&mut doc, h, &tall, "x", None, Some(3));
+        let short = format!("{RESTYLED}; box-sizing: {sizing}; height: 10px");
+        let floored = bounded(&mut doc, h, &short, "x", Some(2), None);
+        let both = format!("{RESTYLED}; box-sizing: {sizing}; height: 300px; max-height: 50px");
+        let author_cap = bounded(&mut doc, h, &both, "x", None, Some(3));
+        doc.resolve_layout(800.0, 900.0);
+        assert_eq!(height(&doc, capped), 68.0, "{sizing}: 3 lines + 8");
+        assert_eq!(height(&doc, floored), 48.0, "{sizing}: 2 lines + 8");
+        let want = if sizing == "border-box" { 50.0 } else { 58.0 };
+        assert_eq!(
+            height(&doc, author_cap),
+            want,
+            "{sizing}: the author's smaller cap"
+        );
+    }
+}
