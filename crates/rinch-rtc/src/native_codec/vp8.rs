@@ -48,7 +48,13 @@ pub(super) struct Vp8Encoder {
 unsafe impl Send for Vp8Encoder {}
 
 impl Vp8Encoder {
-    pub(super) fn new(w: u32, h: u32, fps: u32, bitrate: u32) -> Result<Self, String> {
+    pub(super) fn new(
+        w: u32,
+        h: u32,
+        fps: u32,
+        bitrate: u32,
+        hint: super::ContentHint,
+    ) -> Result<Self, String> {
         // SAFETY: plain libvpx calls on zero-initialised C structs, each
         // result checked; the interface pointer is a static.
         unsafe {
@@ -111,6 +117,15 @@ impl Vp8Encoder {
                 vpx_sys::vp8e_enc_control_id::VP8E_SET_MAX_INTRA_BITRATE_PCT as c_int,
                 (30 * fps).max(300) as c_uint,
             );
+            // A screen: libvpx's screen-content tools (text and flat
+            // areas), as WebRTC sets for a 'detail' track.
+            if hint == super::ContentHint::Detail {
+                let _ = vpx_sys::vpx_codec_control_(
+                    &mut ctx.0,
+                    vpx_sys::vp8e_enc_control_id::VP8E_SET_SCREEN_CONTENT_MODE as c_int,
+                    1 as c_uint,
+                );
+            }
             Ok(Self {
                 ctx,
                 cfg,

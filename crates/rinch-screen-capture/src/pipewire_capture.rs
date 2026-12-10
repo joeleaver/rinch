@@ -5,14 +5,23 @@
 //! 2. Portal returns a PipeWire node ID + file descriptor
 //! 3. pipewire-rs connects to the node and streams frames
 //! 4. Frames are converted to RGBA and pushed to the VideoTrack
+//!
+//! The share ends by itself when the portal closes the session (the
+//! person pressed the desktop's "Stop sharing") or the PipeWire stream
+//! leaves the graph (its node removed, or an error). Either quits the
+//! loop, and the capture reports [`Ended`].
 
+mod throttle;
+
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rinch_av::camera::VideoFrame;
 use tracing::{debug, warn};
 
-use crate::{CaptureConfig, CaptureError, FrameSink};
+use crate::{CaptureConfig, CaptureError, Delivery, Ended};
 
 /// Persistent tokio runtime for portal D-Bus calls.
 ///
@@ -60,9 +69,16 @@ struct PortalResult {
 }
 
 impl PipeWireCapture {
-    pub fn start(sink: FrameSink, config: &CaptureConfig) -> Result<Self, CaptureError> {
+    pub fn start(
+        delivery: Delivery,
+        config: &CaptureConfig,
+        ended: Ended,
+    ) -> Result<Self, CaptureError> {
+        // Set by the portal's `Closed` signal or the stream leaving the
+        // graph; the loop's timer quits on it.
+        let gone = Arc::new(AtomicBool::new(false));
         // Step 1: Run the portal dialog (needs a tokio runtime for ashpd).
-        let portal = run_portal_dialog(config)?;
+        let portal = run_portal_dialog(config, gone.clone())?;
 
         debug!("portal: node_id={}, fd={:?}", portal.node_id, portal.pw_fd);
 
@@ -74,8 +90,12 @@ impl PipeWireCapture {
         let thread = std::thread::Builder::new()
             .name("rinch-screen-capture".into())
             .spawn(move || {
-                if let Err(e) = run_pipewire_capture(portal, sink, max_fps, &stop_clone) {
+                if let Err(e) = run_pipewire_capture(portal, delivery, max_fps, &stop_clone, gone) {
                     warn!("PipeWire capture error: {e}");
+                }
+                // Anything but our own stop ends the share by itself.
+                if !stop_clone.load(Ordering::Relaxed) {
+                    ended.fire();
                 }
                 debug!("screen capture thread exiting");
             })
@@ -89,7 +109,10 @@ impl PipeWireCapture {
 }
 
 /// Open the XDG ScreenCast portal dialog. Blocks until the user selects a source.
-fn run_portal_dialog(config: &CaptureConfig) -> Result<PortalResult, CaptureError> {
+fn run_portal_dialog(
+    config: &CaptureConfig,
+    gone: Arc<AtomicBool>,
+) -> Result<PortalResult, CaptureError> {
     use ashpd::desktop::PersistMode;
     use ashpd::desktop::screencast::{CursorMode, Screencast, SourceType};
 
@@ -157,13 +180,33 @@ fn run_portal_dialog(config: &CaptureConfig) -> Result<PortalResult, CaptureErro
 
         // The session must stay alive while PipeWire streams frames.
         // Spawn a task on the portal runtime that holds the Session and waits
-        // for a close signal. This uses ashpd's cached D-Bus connection
-        // (same one that created the session) so the portal accepts the Close.
+        // for our close signal, or for the portal to close it (the person
+        // stopped sharing from the desktop's own indicator). The close uses
+        // ashpd's cached D-Bus connection (same one that created the
+        // session) so the portal accepts it.
         let (close_tx, close_rx) = tokio::sync::oneshot::channel::<()>();
         tokio::spawn(async move {
-            let _ = close_rx.await;
-            debug!("closing portal session");
-            let _ = session.close().await;
+            use futures_util::StreamExt;
+            let closed = session.receive_closed().await;
+            let by_portal = async {
+                match closed {
+                    Ok(mut s) => {
+                        s.next().await;
+                    }
+                    // No signal to wait on: only our own close ends it.
+                    Err(_) => std::future::pending::<()>().await,
+                }
+            };
+            tokio::select! {
+                _ = close_rx => {
+                    debug!("closing portal session");
+                    let _ = session.close().await;
+                }
+                () = by_portal => {
+                    debug!("the portal closed the session");
+                    gone.store(true, Ordering::Release);
+                }
+            }
         });
 
         Ok(PortalResult {
@@ -177,9 +220,10 @@ fn run_portal_dialog(config: &CaptureConfig) -> Result<PortalResult, CaptureErro
 /// Connect to PipeWire and stream frames to the VideoTrack.
 fn run_pipewire_capture(
     portal: PortalResult,
-    sink: FrameSink,
-    _max_fps: u32,
+    delivery: Delivery,
+    max_fps: u32,
     stop: &AtomicBool,
+    gone: Arc<AtomicBool>,
 ) -> Result<(), String> {
     use pipewire as pw;
     use pw::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
@@ -261,10 +305,40 @@ fn run_pipewire_capture(
     let format_info_clone = format_info.clone();
 
     // Set up frame callback.
+    // The listener's callbacks and the loop's timer run on this thread, the
+    // loop's, so they share the delivery, the throttle and a held frame
+    // through `Rc`.
     let capture_start = std::time::Instant::now();
+    let throttle = Rc::new(RefCell::new(throttle::Throttle::new(max_fps)));
+    let tick = throttle.borrow().tick();
+    let held: Rc<RefCell<Option<Held>>> = Rc::default();
+    let delivery = Rc::new(RefCell::new(delivery));
+    let send = {
+        let throttle = throttle.clone();
+        let delivery = delivery.clone();
+        move |rgba: Vec<u8>, info: &FormatInfo, now: std::time::Instant| {
+            throttle.borrow_mut().delivered(now);
+            delivery.borrow_mut().deliver(VideoFrame {
+                data: rgba,
+                width: info.width,
+                height: info.height,
+                timestamp_us: capture_start.elapsed().as_micros() as u64,
+            });
+        }
+    };
+    let send = Rc::new(send);
+    let (process_held, process_send, process_throttle) =
+        (held.clone(), send.clone(), throttle.clone());
+    let gone_state = gone.clone();
 
     let _listener = stream
         .add_local_listener_with_user_data(())
+        .state_changed(move |_, _, old, new| {
+            debug!("PipeWire stream state: {old:?} -> {new:?}");
+            if leaves_the_graph(&new) {
+                gone_state.store(true, Ordering::Release);
+            }
+        })
         .param_changed(move |_, _, id, pod| {
             if id != pw::spa::param::ParamType::Format.as_raw() {
                 return;
@@ -289,26 +363,36 @@ fn run_pipewire_capture(
                 let data = &mut datas[0];
                 let chunk = data.chunk();
                 let size = chunk.size() as usize;
+                let stride = chunk.stride();
+                let offset = chunk.offset() as usize;
                 if size == 0 {
                     return;
                 }
-
-                if let Some(raw) = data.data() {
-                    let info = format_info.lock().unwrap().clone();
-                    if info.width == 0 || info.height == 0 {
-                        return;
-                    }
-
-                    let rgba = convert_to_rgba(&raw[..size], &info);
-                    if !rgba.is_empty() {
-                        let frame = VideoFrame {
-                            data: rgba,
-                            width: info.width,
-                            height: info.height,
-                            timestamp_us: capture_start.elapsed().as_micros() as u64,
-                        };
-                        *sink.lock().unwrap() = Some(frame);
-                    }
+                let Some(raw) = data.data() else { return };
+                let info = format_info.lock().unwrap().clone();
+                if info.width == 0 || info.height == 0 {
+                    return;
+                }
+                let Some(bytes) = raw.get(offset..offset.saturating_add(size)) else {
+                    return;
+                };
+                // At most `max_fps`. A buffer that comes too soon is held,
+                // not dropped: it may be the last before the screen goes
+                // still (`throttle.rs`). The timer below delivers it.
+                let now = std::time::Instant::now();
+                if !process_throttle.borrow().due(now) {
+                    // The newest wins; its buffer is reused, not reallocated.
+                    let mut held = process_held.borrow_mut();
+                    let h = held.get_or_insert_with(Held::default);
+                    h.bytes.clear();
+                    h.bytes.extend_from_slice(bytes);
+                    (h.info, h.stride) = (info, stride);
+                    return;
+                }
+                process_held.borrow_mut().take();
+                let rgba = convert_to_rgba(bytes, &info, stride);
+                if !rgba.is_empty() {
+                    process_send(rgba, &info, now);
                 }
             }
         })
@@ -334,20 +418,33 @@ fn run_pipewire_capture(
     let mainloop_weak = mainloop.downgrade();
     let stop_ref = stop as *const AtomicBool;
 
-    // Check stop flag periodically via a timer.
+    // Check the stop flag, and deliver a held frame whose turn has come,
+    // periodically via a timer.
     let timer = mainloop.loop_().add_timer(move |_| {
+        let now = std::time::Instant::now();
+        if held.borrow().is_some() && throttle.borrow().due(now) {
+            let frame = held.borrow_mut().take();
+            if let Some(Held {
+                bytes,
+                info,
+                stride,
+            }) = frame
+            {
+                let rgba = convert_to_rgba(&bytes, &info, stride);
+                if !rgba.is_empty() {
+                    send(rgba, &info, now);
+                }
+            }
+        }
         let stop = unsafe { &*stop_ref };
-        if stop.load(Ordering::Relaxed)
+        if (stop.load(Ordering::Relaxed) || gone.load(Ordering::Acquire))
             && let Some(ml) = mainloop_weak.upgrade()
         {
             ml.quit();
         }
     });
 
-    timer.update_timer(
-        Some(std::time::Duration::from_millis(100)),
-        Some(std::time::Duration::from_millis(100)),
-    );
+    timer.update_timer(Some(tick), Some(tick));
 
     mainloop.run();
 
@@ -375,6 +472,14 @@ enum NegotiatedFormat {
     BGRx,
     RGBA,
     RGBx,
+}
+
+/// A buffer the throttle held back: a copy of its bytes, as they were.
+#[derive(Default)]
+struct Held {
+    bytes: Vec<u8>,
+    info: FormatInfo,
+    stride: i32,
 }
 
 /// Parse the negotiated video format from a SPA pod.
@@ -414,45 +519,97 @@ fn parse_video_format(pod: &pipewire::spa::pod::Pod) -> Result<FormatInfo, Strin
     Ok(info)
 }
 
-/// Convert raw pixel data to RGBA based on the negotiated format.
-fn convert_to_rgba(raw: &[u8], info: &FormatInfo) -> Vec<u8> {
-    let pixel_count = (info.width * info.height) as usize;
-    let expected = pixel_count * 4;
+/// Whether a stream state means the source is gone for good: the node was
+/// removed (the share was stopped) or the stream failed.
+fn leaves_the_graph(state: &pipewire::stream::StreamState) -> bool {
+    use pipewire::stream::StreamState;
+    matches!(state, StreamState::Unconnected | StreamState::Error(_))
+}
 
-    match info.format {
-        NegotiatedFormat::RGBA => {
-            if raw.len() >= expected {
-                raw[..expected].to_vec()
-            } else {
-                Vec::new()
+/// Convert raw pixel data to RGBA based on the negotiated format. `stride`
+/// is the chunk's bytes per row (0 or less than a row: tightly packed); a
+/// window's buffer often pads its rows.
+fn convert_to_rgba(raw: &[u8], info: &FormatInfo, stride: i32) -> Vec<u8> {
+    let (w, h) = (info.width as usize, info.height as usize);
+    let row = w * 4;
+    let stride = usize::try_from(stride).unwrap_or(0).max(row);
+    if h == 0 || raw.len() < stride * (h - 1) + row {
+        return Vec::new();
+    }
+    let mut rgba = Vec::with_capacity(row * h);
+    for y in 0..h {
+        let src = &raw[y * stride..y * stride + row];
+        match info.format {
+            NegotiatedFormat::RGBA => rgba.extend_from_slice(src),
+            // BGRx (and an unknown format, read as the portal's default):
+            // swap B and R; the x byte is padding, not alpha.
+            NegotiatedFormat::BGRx | NegotiatedFormat::Unknown => {
+                for px in src.as_chunks::<4>().0 {
+                    rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+                }
+            }
+            NegotiatedFormat::RGBx => {
+                for px in src.as_chunks::<4>().0 {
+                    rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+                }
             }
         }
-        NegotiatedFormat::BGRx | NegotiatedFormat::Unknown => {
-            // BGRx → RGBA: swap B↔R, set A=255.
-            if raw.len() < expected {
-                return Vec::new();
-            }
-            let mut rgba = vec![0u8; expected];
-            for i in 0..pixel_count {
-                let src = i * 4;
-                let dst = i * 4;
-                rgba[dst] = raw[src + 2]; // R ← B
-                rgba[dst + 1] = raw[src + 1]; // G
-                rgba[dst + 2] = raw[src]; // B ← R
-                rgba[dst + 3] = 255; // A (BGRx has padding, not alpha)
-            }
-            rgba
+    }
+    rgba
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pipewire::stream::StreamState;
+
+    fn info(format: NegotiatedFormat) -> FormatInfo {
+        FormatInfo {
+            width: 2,
+            height: 2,
+            format,
         }
-        NegotiatedFormat::RGBx => {
-            // RGBx → RGBA: just set A=255.
-            if raw.len() < expected {
-                return Vec::new();
-            }
-            let mut rgba = raw[..expected].to_vec();
-            for i in 0..pixel_count {
-                rgba[i * 4 + 3] = 255;
-            }
-            rgba
+    }
+
+    #[test]
+    fn padded_rows_are_read_by_their_stride() {
+        // Two BGRx pixels a row, rows padded to 12 bytes (4 of junk).
+        let raw = [
+            1, 2, 3, 0, 4, 5, 6, 0, 99, 99, 99, 99, //
+            7, 8, 9, 0, 10, 11, 12, 0, 99, 99, 99, 99,
+        ];
+        let got = convert_to_rgba(&raw, &info(NegotiatedFormat::BGRx), 12);
+        assert_eq!(
+            got,
+            [3, 2, 1, 255, 6, 5, 4, 255, 9, 8, 7, 255, 12, 11, 10, 255]
+        );
+        // The last row need not carry its padding.
+        assert_eq!(
+            convert_to_rgba(&raw[..20], &info(NegotiatedFormat::BGRx), 12).len(),
+            16
+        );
+        // Short of the last row: nothing.
+        assert!(convert_to_rgba(&raw[..19], &info(NegotiatedFormat::BGRx), 12).is_empty());
+    }
+
+    #[test]
+    fn a_zero_stride_is_tightly_packed() {
+        let raw: Vec<u8> = (0..16).collect();
+        assert_eq!(convert_to_rgba(&raw, &info(NegotiatedFormat::RGBA), 0), raw);
+        let x = convert_to_rgba(&raw, &info(NegotiatedFormat::RGBx), 0);
+        assert_eq!(&x[..4], &[0, 1, 2, 255]);
+    }
+
+    #[test]
+    fn only_a_gone_stream_ends_the_share() {
+        assert!(leaves_the_graph(&StreamState::Unconnected));
+        assert!(leaves_the_graph(&StreamState::Error("node removed".into())));
+        for live in [
+            StreamState::Connecting,
+            StreamState::Paused,
+            StreamState::Streaming,
+        ] {
+            assert!(!leaves_the_graph(&live));
         }
     }
 }

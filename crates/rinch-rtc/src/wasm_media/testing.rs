@@ -46,3 +46,11 @@ pub fn sender_track_id(sender: &crate::media::Sender) -> Option<String> {
 pub fn local_media_track(track: &crate::media::LocalTrack) -> Option<web_sys::MediaStreamTrack> {
     super::local_track(track.key())
 }
+
+/// Stand in for `navigator.mediaDevices.getDisplayMedia` (`None`: the
+/// browser's own again). `f` is called with the constraints and returns a
+/// stream, or a promise of one; a throw or rejection is the picker's answer
+/// (a `NotAllowedError` is the person dismissing it).
+pub fn fake_display_media(f: Option<js_sys::Function>) {
+    super::screen::FAKE.with(|s| *s.borrow_mut() = f);
+}

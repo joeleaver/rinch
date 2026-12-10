@@ -4,8 +4,8 @@
 //! The model is the browser's, simplified:
 //!
 //! - A [`LocalTrack`] is something this app sends: the camera, the
-//!   microphone, or a source the app feeds itself ([`LocalTrack::video_source`],
-//!   [`LocalTrack::audio_source`]).
+//!   microphone, a screen ([`LocalTrack::screen`]), or a source the app
+//!   feeds itself ([`LocalTrack::video_source`], [`LocalTrack::audio_source`]).
 //! - [`Peer::add_track`](crate::Peer::add_track) sends one, through a
 //!   [`Sender`] (`replace_track` swaps it without renegotiating).
 //!   [`Peer::add_transceiver`](crate::Peer::add_transceiver) asks to
@@ -127,6 +127,35 @@ impl Default for CameraOptions {
             width: 640,
             height: 480,
             fps: 30,
+        }
+    }
+}
+
+/// Options for [`LocalTrack::screen`]: what a screen share sends.
+///
+/// The defaults are screen-friendly, as a browser's `getDisplayMedia` with
+/// `contentHint = 'detail'`: a large picture at a low frame rate, encoded
+/// to keep text sharp (frames are skipped under a tight budget, never the
+/// picture blurred).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenOptions {
+    /// The largest picture sent. A bigger screen or window is scaled down
+    /// to fit, keeping its shape; a smaller one is sent as it is.
+    pub max_width: u32,
+    pub max_height: u32,
+    /// Frames a second, at most (a still screen sends fewer).
+    pub fps: u32,
+    /// Show the pointer in the picture. On the web the browser decides.
+    pub cursor: bool,
+}
+
+impl Default for ScreenOptions {
+    fn default() -> Self {
+        Self {
+            max_width: 1920,
+            max_height: 1080,
+            fps: 15,
+            cursor: true,
         }
     }
 }

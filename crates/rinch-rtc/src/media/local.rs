@@ -58,7 +58,8 @@ pub enum LocalStatus {
     Ended,
 }
 
-/// Something this app sends: a camera, a microphone, or an app-fed source.
+/// Something this app sends: a camera, a microphone, a screen, or an
+/// app-fed source.
 /// Cheap to clone; `!Send`. The device is released by [`stop`](Self::stop)
 /// or when the last clone drops.
 #[derive(Clone)]
@@ -112,6 +113,31 @@ impl LocalTrack {
     pub fn camera(options: CameraOptions) -> impl Future<Output = Result<LocalTrack, MediaError>> {
         let track = new_local(MediaKind::Video);
         let opened = backend::open_camera(track.key(), options);
+        async move {
+            opened.await?;
+            Ok(track)
+        }
+    }
+
+    /// Share a screen or a window: the system's picker opens, and the track
+    /// sends what the person picks, with [`ScreenOptions`]' screen-friendly
+    /// settings (content hint 'detail').
+    ///
+    /// - **Desktop (Linux):** the XDG desktop portal's ScreenCast picker,
+    ///   then PipeWire. Needs the `media-screen` feature; without it, and
+    ///   on macOS and Windows for now, the result is `NotSupported`.
+    /// - **Web:** `getDisplayMedia`, which a browser allows only from a
+    ///   click or key press.
+    ///
+    /// The person dismissing the picker is `PermissionDenied`. When they
+    /// stop sharing from the system's own controls (the desktop's "Stop
+    /// sharing", the browser's bar), the track ends: `on_ended` fires and
+    /// its senders send nothing more. The far side's track does not end by
+    /// itself, as in a browser: stop the transceiver in `on_ended` and
+    /// renegotiate (see the guide's "Screen share").
+    pub fn screen(options: ScreenOptions) -> impl Future<Output = Result<LocalTrack, MediaError>> {
+        let track = new_local(MediaKind::Video);
+        let opened = backend::open_screen(track.key(), options);
         async move {
             opened.await?;
             Ok(track)
@@ -249,7 +275,8 @@ impl LocalTrack {
         self
     }
 
-    /// The track ended: [`stop`](Self::stop), or the device went away.
+    /// The track ended: [`stop`](Self::stop), the device went away, or (a
+    /// screen) the person stopped sharing.
     pub fn on_ended(&self, cb: impl FnMut() + 'static) -> &Self {
         let mut cb = cb;
         let slot = Slot::new(Box::new(move |()| cb()));

@@ -276,9 +276,17 @@ pub(super) async fn read_remote(
             }
         }
     }
-    sink.ended.store(true, Ordering::Release);
-    mixer_remove(peer, key);
-    emit(peer, Event::Media(MediaEvent::Ended { key }));
+    remote_ended(peer, key, &sink);
+}
+
+/// Remote track `key` ended (its reader saw the end, or negotiation
+/// rejected its m-section): out of the mix, and `Ended` to the main thread
+/// once.
+pub(super) fn remote_ended(peer: u64, key: u64, sink: &RemoteSink) {
+    if !sink.ended.swap(true, Ordering::AcqRel) {
+        mixer_remove(peer, key);
+        emit(peer, Event::Media(MediaEvent::Ended { key }));
+    }
 }
 
 #[cfg(test)]

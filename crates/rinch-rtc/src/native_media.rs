@@ -54,6 +54,8 @@ mod h264;
 mod local;
 mod pump;
 mod remote;
+mod screen;
+mod screen_fake;
 mod transceivers;
 mod view;
 #[cfg(feature = "media-cisco-openh264")]
@@ -62,6 +64,7 @@ pub(crate) use h264::*;
 pub(crate) use local::*;
 pub(crate) use pump::*;
 pub(crate) use remote::*;
+pub(crate) use screen::open_screen;
 pub(crate) use transceivers::*;
 pub(crate) use view::*;
 #[doc(hidden)]
@@ -146,6 +149,9 @@ pub(crate) struct LocalSource {
     /// A microphone's voice processing switches (#3204); unset for every
     /// other track, which is sent as it is.
     processing: std::sync::OnceLock<Arc<apm::Switch>>,
+    /// What the picture shows, for the encoders; unset is a camera's
+    /// motion. A screen share sets `Detail` (#3207).
+    hint: std::sync::OnceLock<crate::native_codec::ContentHint>,
 }
 
 impl LocalSource {
@@ -174,6 +180,7 @@ impl LocalSource {
             applied_bitrate: AtomicU32::new(0),
             level: Arc::default(),
             processing: std::sync::OnceLock::new(),
+            hint: std::sync::OnceLock::new(),
         })
     }
 
@@ -263,12 +270,23 @@ impl LocalSource {
         }
     }
 
-    /// The encoder's target bitrate: the lowest cap, or a default by size.
+    /// Set what the picture shows, once, before the pump starts.
+    pub(crate) fn set_hint(&self, hint: crate::native_codec::ContentHint) {
+        let _ = self.hint.set(hint);
+    }
+
+    /// What the picture shows (a camera's motion unless set).
+    pub(crate) fn hint(&self) -> crate::native_codec::ContentHint {
+        self.hint.get().copied().unwrap_or_default()
+    }
+
+    /// The encoder's target bitrate: the lowest cap, or a default by size
+    /// (a screen's higher: sharp text costs more bits than a face).
     fn bitrate(&self, width: u32, height: u32) -> u32 {
-        let default = if width * height > 640 * 480 {
-            1_500_000
-        } else {
-            800_000
+        let default = match self.hint() {
+            crate::native_codec::ContentHint::Detail => screen::screen_bitrate(width, height),
+            crate::native_codec::ContentHint::Motion if width * height > 640 * 480 => 1_500_000,
+            crate::native_codec::ContentHint::Motion => 800_000,
         };
         self.caps
             .lock()

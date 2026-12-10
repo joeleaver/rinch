@@ -5908,6 +5908,7 @@ dependencies = [
  "opus",
  "rinch-av",
  "rinch-core",
+ "rinch-screen-capture",
  "rinch-web",
  "rtc",
  "serde",
@@ -5928,6 +5929,7 @@ name = "rinch-screen-capture"
 version = "0.1.0"
 dependencies = [
  "ashpd",
+ "futures-util",
  "js-sys",
  "pipewire",
  "rinch-av",
