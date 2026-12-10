@@ -17,7 +17,7 @@ guide is `docs/src/guide/rtc.md`.
   - The slots are rinch-ws's (`crates/rinch-ws/src/lib.rs`): each records its
     owner and `CallbackFrame`, is taken out while it runs, and is pruned (with
     its dead siblings swept) once its owner has gone.
-- `src/native.rs`: webrtc-rs 0.21.
+- `src/native.rs`: webrtc-rs 0.21.1, from rinch's forks (below, "The webrtc-rs forks").
 - `src/wasm.rs`: web-sys.
 
 There are no cargo features for the backends: the target picks one.
@@ -675,15 +675,16 @@ The backends' `open_screen` gives the future.
   negotiated descriptions reject (`worker/rejected.rs`, `rejected_mids`:
   port 0, not `bundle-only`). It aborts the track's reader and emits
   `Ended` once (`remote_ended`, shared with the reader's own end).
-  webrtc-rs 0.21 has no end for that case: it stops the transceiver (on
-  any remote `inactive`), but its `TrackRemote` reports nothing. Its own
-  offer for a stopped transceiver is port 9 with `a=inactive`, so between
-  two desktops the far track only mutes (#3267, under Known gaps).
+  webrtc-rs has no end for that case: it stops the transceiver, but its
+  `TrackRemote` reports nothing. Upstream 0.21.1 also offered a stopped
+  transceiver on port 9 with `a=inactive`; the rtc fork (below, "The
+  webrtc-rs forks") offers and answers it on port 0, as a browser does, so
+  the far track ends between two desktops too (#3267).
 - **Tests.** `tests/it/media_screen.rs` (native, fake picker): an
   800×500 screen reaches the far peer at 400×250 with its box intact, the
   screen bitrate is chosen, "Stop sharing" ends the local track once, the
-  transceiver's stop then mutes the far track (#3267), a port-0 offer
-  (a browser's, by rewriting) ends it, a refusal is
+  transceiver's stop then sends a port-0 offer and answer and ends the far
+  track once, a refusal is
   `PermissionDenied`, `stop` and drop end the share, and a share stopped
   before the future finished comes back ended.
   `tests/it/web_screen.rs` (browser, a canvas stream as the "screen"):
@@ -761,14 +762,20 @@ test-only interop peer, and with it `sctp-proto` 0.10.
   need no libvpx (until 2026-10-28 VP8 was part of `media` and they all
   installed it).
 
+## The webrtc-rs forks
+
+`webrtc` and `rtc` come from joeleaver/webrtc-fork, pinned by rev. Its `rtc` submodule is
+joeleaver/rtc-fork. Their one change from upstream 0.21.1: a stopped transceiver's m-section
+goes out on port 0, as a browser's does, and a rejecting offer or answer stops the transceiver
+on the other side. Between two desktops, stopping the transceiver now ends the far track
+(`worker/rejected.rs` ends it, as it does for a browser's offer; #3267). Why there are two
+forks, the revs, how to move a fix in, and how to check there is one `rtc`:
+`dependencies.md` "webrtc-rs Forks".
+
 ## Known gaps
 
 - On native, TURN is UDP only (D11; #1917).
 - Screen share has no macOS or Windows backend yet (#3265).
-- Between two desktop peers a stopped transceiver does not end the far
-  track, which only mutes (#3267): webrtc-rs 0.21 offers it on port 9 with
-  `a=inactive`, not port 0 (RFC 8829, 5.2.2). A browser's port-0 offer does
-  end it (`native_media/worker/rejected.rs`).
 - On native, an in-band channel's stream id is unknown (webrtc-rs 0.21 does
   not expose it).
 - rtc-sctp's full-window escape may let an endless fragmented message grow

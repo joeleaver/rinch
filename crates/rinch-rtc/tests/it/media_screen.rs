@@ -3,8 +3,7 @@
 //! captured. A shared screen reaches the far peer, fitted to the options'
 //! largest picture; a dismissed picker is `PermissionDenied`; the person
 //! stopping the share from the desktop ends the local track, and the app
-//! stopping its transceiver then quiets the far one (and a port-0 offer,
-//! as a browser makes for a stopped transceiver, ends it); `stop` ends the share
+//! stopping its transceiver then ends the far one; `stop` ends the share
 //! (one `on_ended`, its own; the share's end adds none).
 
 use crate::common;
@@ -71,13 +70,20 @@ fn a_shared_screen_reaches_the_far_peer_fitted_and_ends_when_the_person_stops() 
     // As in a browser the far track does not end by itself.
     pair.wait(300);
     assert_eq!(remote_ended.get(), 0);
-    // The app stops its transceiver and negotiates. webrtc-rs 0.21 offers
-    // a stopped transceiver as `a=inactive` on port 9, not port 0 (RFC
-    // 8829, 5.2.2), so between two desktops the far track only goes quiet
-    // (muted); a browser's offer, port 0, ends it (the next test).
+    // The app stops its transceiver and negotiates: the offer rejects its
+    // m-section (port 0, RFC 8829 5.2.2; the rtc fork, #3267), as a
+    // browser's does, and the far track ends, once.
     pair.a.transceivers()[0].stop();
-    pair.negotiate();
-    pair.until("the far track goes quiet", || remote.muted());
+    let offer = drive(pair.a.create_offer(), T).unwrap();
+    assert!(offer.sdp.contains("m=video 0 "), "{}", offer.sdp);
+    drive(pair.b.set_remote_description(offer), T).unwrap();
+    let answer = drive(pair.b.create_answer(), T).unwrap();
+    assert!(answer.sdp.contains("m=video 0 "), "{}", answer.sdp);
+    drive(pair.a.set_remote_description(answer), T).unwrap();
+    pair.until("the far track ends", || remote_ended.get() == 1);
+    assert!(remote.ended());
+    pair.wait(200);
+    assert_eq!(remote_ended.get(), 1, "the far track ended once");
     assert_eq!(local_ended.get(), 1, "the local track ended once");
     pair.close();
 }
@@ -147,36 +153,4 @@ fn a_share_stopped_before_the_track_is_ready_comes_back_ended() {
     let track = drive(fut, T).unwrap();
     assert!(track.ended(), "it came back ended");
     assert!(fake.dropped(), "the capture was dropped, not kept");
-}
-
-/// A browser offers a stopped transceiver's m-section with port 0: the
-/// desktop peer then ends the remote track it carried, once. (webrtc-rs
-/// offers it on port 9, so the offer is rewritten here to stand in for a
-/// browser's.)
-#[test]
-fn a_port_0_section_in_an_offer_ends_the_far_track() {
-    let _main = init();
-    let fake = testing::fake_screen();
-    fake.set_size(320, 200);
-    let track = drive(LocalTrack::screen(OPTIONS), T).unwrap();
-    let pair = Pair::new();
-    pair.a.add_track(&track).unwrap();
-    pair.connect(1);
-    let remote = pair.remotes.borrow()[0].clone();
-    let ended = Rc::new(Cell::new(0));
-    let e = ended.clone();
-    remote.on_ended(move || e.set(e.get() + 1));
-
-    pair.a.transceivers()[0].stop();
-    let mut offer = drive(pair.a.create_offer(), T).unwrap();
-    assert!(offer.sdp.contains("m=video 9 "), "{}", offer.sdp);
-    offer.sdp = offer.sdp.replacen("m=video 9 ", "m=video 0 ", 1);
-    drive(pair.b.set_remote_description(offer), T).unwrap();
-    let answer = drive(pair.b.create_answer(), T).unwrap();
-    drive(pair.a.set_remote_description(answer), T).unwrap();
-    pair.until("the far track ends", || ended.get() == 1);
-    assert!(remote.ended());
-    pair.wait(200);
-    assert_eq!(ended.get(), 1, "ended once");
-    pair.close();
 }

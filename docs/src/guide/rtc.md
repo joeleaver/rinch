@@ -649,10 +649,8 @@ match LocalTrack::screen(ScreenOptions::default()).await {
 - **The far side's track does not end by itself**, as in a browser: the
   sender just goes quiet. Stop the transceiver in `on_ended` and negotiate
   again, as above; the far `RemoteTrack`'s `on_ended` fires once the new
-  offer and answer are applied. Between two desktop peers it only mutes for
-  now (#3267), so treat a muted screen track as ended, or tell the far side
-  through your signalling. Or keep the transceiver and `replace_track` a
-  camera onto it.
+  offer and answer are applied, between any two peers. Or keep the
+  transceiver and `replace_track` a camera onto it.
 
 ### A whole call: the examples
 
