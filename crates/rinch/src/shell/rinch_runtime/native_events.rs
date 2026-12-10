@@ -513,6 +513,12 @@ impl RinchRuntime {
         event: PlatformEvent,
         event_loop: &dyn ActiveEventLoop,
     ) {
+        // An injected press or key waits for a file dialog as a real one
+        // does (#3146).
+        #[cfg(feature = "file-dialogs")]
+        if self.file_dialog_holds(role, &event) {
+            return;
+        }
         let size = self.w(role).window_size();
         let scale = self.w(role).scale_factor();
         let actions = self.w(role).app.handle_event(event, size, scale);

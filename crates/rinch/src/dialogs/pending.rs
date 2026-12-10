@@ -20,9 +20,10 @@
 //!    the portal runtime (#1526): on Linux and the BSDs rfd's portal (or
 //!    zenity) request runs there; on Windows rfd shows the dialog on a thread
 //!    of its own, owned by the parent, which Windows disables meanwhile.
-//! 3. When it closes, the answer is sent back to the thread that asked
-//!    ([`HostThread`]), where the window's input comes back and the future
-//!    resolves, in one main-thread callback.
+//! 3. When it closes, the answer is sent back to the thread that showed it
+//!    ([`HostThread`]: the main thread, or a `TestApp`'s), where the window's
+//!    input comes back and the future resolves, in one main-thread callback.
+//!    A dialog that holds no window resolves its future from its own thread.
 //!
 //! **A dropped future** (its component unmounted, an aborted task) cannot close
 //! the native dialog: rfd has no way to. The dialog stays up until the user
@@ -110,14 +111,9 @@ impl Future for Pending {
 pub struct Ticket(Arc<TicketInner>);
 
 struct TicketInner {
-    job: Mutex<Option<Job>>,
+    /// The dialog to show; taken by whoever shows or answers it.
+    job: Mutex<Option<Request>>,
     shared: Arc<Shared>,
-}
-
-struct Job {
-    request: Request,
-    /// The thread that asked: where the answer goes back to.
-    home: HostThread,
 }
 
 impl Drop for TicketInner {
@@ -147,10 +143,7 @@ impl Ticket {
     pub(crate) fn new(request: Request) -> (Self, Pending) {
         let shared = Arc::new(Shared::default());
         let ticket = Ticket(Arc::new(TicketInner {
-            job: Mutex::new(Some(Job {
-                request,
-                home: HostThread::current(),
-            })),
+            job: Mutex::new(Some(request)),
             shared: shared.clone(),
         }));
         (ticket, Pending { shared })
@@ -158,10 +151,10 @@ impl Ticket {
 
     /// What it asks for; `None` once it has been shown or answered.
     pub(crate) fn request(&self) -> Option<Request> {
-        self.lock_job().as_ref().map(|job| job.request.clone())
+        self.lock_job().clone()
     }
 
-    fn lock_job(&self) -> std::sync::MutexGuard<'_, Option<Job>> {
+    fn lock_job(&self) -> std::sync::MutexGuard<'_, Option<Request>> {
         self.0.job.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -180,24 +173,47 @@ impl Ticket {
     /// `modal_doc` ignoring input until it closes. Call on the main thread
     /// (macOS begins a sheet here). Returns at once; a no-op when it was shown
     /// or answered already.
+    ///
+    /// With a `modal_doc`, the answer comes back to this thread (whose
+    /// windows' hold is this thread's: `modal` is per thread), in one
+    /// main-thread callback that gives the window its input back and resolves
+    /// the future; so call it only on a thread that drains those (the main
+    /// thread, a `TestApp`'s). With none, nothing here waits for the answer:
+    /// the dialog's thread resolves the future itself, so it resolves where
+    /// nothing drains the queue too (a tool with no event loop).
     pub(crate) fn show(&self, parent: Option<&dyn Parent>, modal_doc: Option<u64>) {
-        let Some(job) = self.lock_job().take() else {
+        let Some(request) = self.lock_job().take() else {
+            return;
+        };
+        let shared = self.0.shared.clone();
+        let done_shared = shared.clone();
+        let done: Box<dyn FnOnce(Answer) + Send> = match modal_doc {
+            Some(doc) => {
+                let here = HostThread::current();
+                Box::new(move |answer| {
+                    here.dispatch(Box::new(move || {
+                        modal::end(doc);
+                        done_shared.finish(answer);
+                    }));
+                })
+            }
+            None => Box::new(move |answer| done_shared.finish(answer)),
+        };
+        // A backend that panics while it begins the dialog (rfd's macOS one,
+        // asked off the main thread with no app running) answers cancelled,
+        // as one that panics later does, and holds no window: the hold
+        // begins once the dialog has.
+        let begun = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            show_with_backend(&request, parent)
+        }));
+        let Ok(future) = begun else {
+            tracing::warn!("rinch dialogs: the file dialog panicked; answered as cancelled");
+            shared.finish(None);
             return;
         };
         if let Some(doc) = modal_doc {
             modal::begin(doc);
         }
-        let shared = self.0.shared.clone();
-        let home = job.home;
-        let done: Box<dyn FnOnce(Answer) + Send> = Box::new(move |answer| {
-            home.dispatch(Box::new(move || {
-                if let Some(doc) = modal_doc {
-                    modal::end(doc);
-                }
-                shared.finish(answer);
-            }));
-        });
-        let future = show_with_backend(&job.request, parent);
         drive(future, done);
     }
 }

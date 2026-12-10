@@ -254,7 +254,7 @@ impl RinchRuntime {
         // A file dialog this window parented is open: its input waits
         // (#3146).
         #[cfg(feature = "file-dialogs")]
-        if crate::dialogs::pending::modal::drops(self.w(role).app.doc_key(), &platform_event) {
+        if self.file_dialog_holds(role, &platform_event) {
             return;
         }
         let size = self.w(role).window_size();

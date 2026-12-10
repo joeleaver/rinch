@@ -116,6 +116,13 @@ impl RinchRuntime {
         } = &event
         {
             let pressed = *state == ElementState::Pressed;
+            // A file dialog this window parented is open: the press goes
+            // nowhere, not even to close a popup (#3146). Its release still
+            // goes through, which a pointer never pressed here ignores.
+            #[cfg(feature = "file-dialogs")]
+            if pressed && self.file_dialog_holds_presses(role) {
+                return;
+            }
             // Any press or release ends a layer move or resize (#1523); a
             // press proves a release was missed.
             if let Some(layer) = self.w(role).layer.as_mut() {

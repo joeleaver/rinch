@@ -226,8 +226,9 @@ jobs:
               RINCH_1526_ZBUS_MODE=async-io cargo test -p rinch --no-default-features --features file-dialogs --lib dialogs::
               # #3146: the dialogs that leave the event loop running, through
               # the desktop runtime and TestApp, which need `windowing` beside
-              # `file-dialogs` (the lines above have no shell).
-              cargo test -p rinch --no-default-features --features windowing,file-dialogs --lib -- dialogs:: file_dialog
+              # `file-dialogs` (the lines above have no shell), and `testing`
+              # for TestApp (`testing::file_dialog_tests`).
+              cargo test -p rinch --no-default-features --features windowing,file-dialogs,testing --lib -- dialogs:: file_dialog
           - shard: feature-gated-2
             run: |
               cargo test -p rinch-editor-core --features serde,markdown

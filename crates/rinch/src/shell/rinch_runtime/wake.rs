@@ -392,8 +392,11 @@ pub enum RinchNativeEvent {
     #[cfg(feature = "a11y")]
     A11yAction(accesskit::ActionRequest),
     /// Show a file dialog parented to the sending document's window, which
-    /// ignores input until it closes (#3146, `dialogs::pending`).
+    /// ignores input until it closes (#3146, `dialogs::pending`). The
+    /// runtime's own: its ticket is made only by `rinch::dialogs` and
+    /// `rinch::file::FilePicker`.
     #[cfg(feature = "file-dialogs")]
+    #[doc(hidden)]
     ShowFileDialog(crate::dialogs::pending::Ticket),
 }
 

@@ -1,7 +1,7 @@
 //! [`HostThread`]: a closure sent back to the thread that is waiting for it
 //! (issue #3146).
 
-use super::main_thread::{current_thread_tag, dispatch_main_callback_for};
+use super::main_thread::{current_thread_tag, dispatch_main_callback_for, is_host_tag};
 
 /// The host thread this was taken on: where a closure
 /// [`dispatch`](Self::dispatch)ed through it runs, from any thread.
@@ -24,16 +24,22 @@ use super::main_thread::{current_thread_tag, dispatch_main_callback_for};
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostThread {
-    /// The thread's tag; `0` (a thread that never had one) routes to
-    /// whichever host drains first, as `dispatch_main_callback` does.
+    /// The host thread's tag; `0` (any other thread) routes to whichever
+    /// host drains first, as `dispatch_main_callback` does.
     tag: u32,
 }
 
 impl HostThread {
-    /// The current thread.
+    /// The current thread, if it is a [host thread](crate::mark_host_thread).
+    /// Any other thread (the app's main thread, a worker) answers the
+    /// unrouted `HostThread`, whose closures run on whichever host drains
+    /// first, as [`dispatch_main_callback`](crate::dispatch_main_callback)'s
+    /// do: a worker never drains the queue, so a closure routed to it would
+    /// never run (signal writes are routed the same way).
     pub fn current() -> Self {
+        let tag = current_thread_tag();
         Self {
-            tag: current_thread_tag(),
+            tag: if is_host_tag(tag) { tag } else { 0 },
         }
     }
 
@@ -43,5 +49,35 @@ impl HostThread {
     /// runs `f` inline, even when called on that thread.
     pub fn dispatch(self, f: Box<dyn FnOnce() + Send>) {
         dispatch_main_callback_for(self.tag, f);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_worker_that_made_a_signal_is_not_sent_back_to() {
+        let (taken, tag) = std::thread::spawn(|| {
+            // Its first signal gives the worker a thread tag.
+            let _signal = crate::Signal::new(0);
+            (HostThread::current(), current_thread_tag())
+        })
+        .join()
+        .unwrap();
+        assert_ne!(tag, 0, "the worker has a tag");
+        assert_eq!(taken, HostThread { tag: 0 }, "but drains nothing: unrouted");
+    }
+
+    #[test]
+    fn a_host_thread_is_sent_back_to() {
+        std::thread::spawn(|| {
+            crate::mark_host_thread();
+            let taken = HostThread::current();
+            assert_ne!(taken.tag, 0);
+            assert_eq!(taken.tag, current_thread_tag());
+        })
+        .join()
+        .unwrap();
     }
 }

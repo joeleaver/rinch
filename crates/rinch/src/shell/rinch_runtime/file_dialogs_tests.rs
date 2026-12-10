@@ -34,9 +34,21 @@ fn the_asking_window_ignores_input_until_its_dialog_answers() {
     let doc = runtime.main.app.doc_key();
     let (ticket, _pending) = Ticket::new(Request::new(FileDialogKind::PickFile));
 
+    let press = PlatformEvent::MouseDown {
+        x: 1.0,
+        y: 1.0,
+        button: rinch_platform::MouseButton::Left,
+    };
+    assert!(!runtime.file_dialog_holds_presses(WindowRole::Main));
+    assert!(!runtime.file_dialog_holds(WindowRole::Main, &press));
+
     runtime.show_file_dialog(EventFor::Sender(Some(doc)), &ticket);
     assert!(modal::is_open(doc), "held while the dialog is up");
     assert!(ticket.request().is_none(), "shown");
+    // What the shell asks before a press, and before any input reaches the
+    // window's app.
+    assert!(runtime.file_dialog_holds_presses(WindowRole::Main));
+    assert!(runtime.file_dialog_holds(WindowRole::Main, &press));
 
     tx.send(None).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -45,6 +57,8 @@ fn the_asking_window_ignores_input_until_its_dialog_answers() {
         std::thread::sleep(Duration::from_millis(1));
         rinch_core::drain_main_callbacks();
     }
+    assert!(!runtime.file_dialog_holds_presses(WindowRole::Main));
+    assert!(!runtime.file_dialog_holds(WindowRole::Main, &press));
 }
 
 #[test]
@@ -61,4 +75,72 @@ fn with_its_window_closed_a_dialog_holds_no_window() {
     assert!(ticket.request().is_none(), "shown all the same");
     assert!(!modal::is_open(doc));
     tx.send(None).unwrap();
+}
+
+/// A real press, as winit sends it, reaches the app only while no dialog the
+/// window parented is open: the shell's press path hands the app its
+/// `MouseDown` itself, not through `dispatch_event`.
+#[test]
+fn a_winit_press_on_a_held_window_runs_no_handler() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use winit::event::{ButtonSource, ElementState, MouseButton as WinitButton};
+
+    rinch_core::mark_host_thread();
+    let (_guard, tx) = fake();
+    let clicks = Rc::new(Cell::new(0u32));
+    let clicks_in = clicks.clone();
+    let mut runtime = RinchRuntime::new(
+        "t",
+        640,
+        480,
+        move |scope: &mut RenderScope| {
+            let button = scope.create_element("button");
+            button.set_attribute("style", "display: block; width: 200px; height: 100px");
+            let rid = scope.register_handler(move || clicks_in.set(clicks_in.get() + 1));
+            button.set_attribute("data-rid", &rid.0.to_string());
+            button
+        },
+        &[],
+    );
+    runtime.main.app.mount_component(640.0, 480.0);
+    runtime.main.app.resolve_and_repaint(640.0, 480.0);
+    runtime.main.app.cursor_pos = Some((50.0, 50.0));
+    let doc = runtime.main.app.doc_key();
+    let event_loop = super::layer_drain_2829_tests::NoOsLoop;
+    let click = |runtime: &mut RinchRuntime| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            runtime.window_event_for(
+                WindowRole::Main,
+                &event_loop,
+                WindowEvent::PointerButton {
+                    device_id: None,
+                    state,
+                    position: (50.0, 50.0).into(),
+                    primary: true,
+                    button: ButtonSource::Mouse(WinitButton::Left),
+                    is_macos_activation_click: false,
+                },
+            );
+        }
+    };
+
+    // Positive control: the press reaches the button.
+    click(&mut runtime);
+    assert_eq!(clicks.get(), 1, "an unheld window's press runs its handler");
+
+    let (ticket, _pending) = Ticket::new(Request::new(FileDialogKind::PickFile));
+    runtime.show_file_dialog(EventFor::Sender(Some(doc)), &ticket);
+    click(&mut runtime);
+    assert_eq!(clicks.get(), 1, "a held window's press runs nothing");
+
+    tx.send(None).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while modal::is_open(doc) {
+        assert!(Instant::now() < deadline, "the answer never came back");
+        std::thread::sleep(Duration::from_millis(1));
+        rinch_core::drain_main_callbacks();
+    }
+    click(&mut runtime);
+    assert_eq!(clicks.get(), 2, "its input is back once the dialog answers");
 }

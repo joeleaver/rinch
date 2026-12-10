@@ -1,7 +1,7 @@
 //! Showing a file dialog for the window whose code asked (#3146).
 
 use super::*;
-use crate::dialogs::pending::{Parent, Ticket, WinitParent};
+use crate::dialogs::pending::{Parent, Ticket, WinitParent, modal};
 
 impl RinchRuntime {
     /// Show `ticket`'s dialog parented to the window `to` is for, which
@@ -16,6 +16,21 @@ impl RinchRuntime {
         let doc = window.app.doc_key();
         let parent = window.window.as_ref().map(|w| WinitParent(w.raw()));
         ticket.show(parent.as_ref().map(|p| p as &dyn Parent), Some(doc));
+    }
+
+    /// Whether `role`'s window drops `event`: a file dialog it parented is
+    /// open (`dialogs::pending::modal::drops`). Asked wherever the shell hands
+    /// the window's app input.
+    pub(super) fn file_dialog_holds(&mut self, role: WindowRole, event: &PlatformEvent) -> bool {
+        modal::drops(self.w(role).app.doc_key(), event)
+    }
+
+    /// Whether `role`'s window drops a button or touch press now. The shell
+    /// judges a press (light dismiss, the pressed pointers) before it makes
+    /// the `MouseDown` [`Self::file_dialog_holds`] would drop, so it asks
+    /// here first.
+    pub(super) fn file_dialog_holds_presses(&mut self, role: WindowRole) -> bool {
+        modal::is_open(self.w(role).app.doc_key())
     }
 }
 
