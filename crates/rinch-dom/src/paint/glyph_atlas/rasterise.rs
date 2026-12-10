@@ -139,8 +139,8 @@ pub(super) fn rasterise(
 }
 
 /// Glyph `id` of `spec`'s face as a COLR colour glyph at sub-pixel `x`
-/// ([`super::super::colr`]); `None` when it has no COLR record, so another source
-/// draws it.
+/// ([`super::super::colr`]); `None` when it has no COLR record, or one
+/// skrifa cannot paint (#3155), so its outline draws it.
 ///
 /// A colour glyph past the COLR painter's limits (`Colr::OverLimit`: a
 /// raster over its pixel cap, or a graph whose layers and clips pass its

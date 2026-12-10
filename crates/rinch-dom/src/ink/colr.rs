@@ -36,7 +36,9 @@
 //! `PaintGlyph` over a solid, linear or radial brush, under transforms and
 //! clip boxes). Any `push_layer` (`PaintComposite`), a bare `fill` or
 //! `push_clip_glyph` (a `PaintGlyph` whose child is not a brush), a sweep, a
-//! paint error, or a face without `CPAL` is not.
+//! paint error, or a face without `CPAL` is not. (A glyph skrifa cannot
+//! paint does not get here: both painters draw it from its outline, and the
+//! fork's `GlyphSources::get` names the outline for it, #3155.)
 //!
 //! Why that suffices: with no layers, every fill lands source-over on the
 //! glyph's image in both painters, so a pixel the software painter inks lies
