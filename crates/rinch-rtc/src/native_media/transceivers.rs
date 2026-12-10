@@ -1,0 +1,209 @@
+//! The main thread's mirror of each peer's transceivers, and the track
+//! and transceiver calls answered from it.
+
+use super::*;
+
+/// What the main thread knows of a peer's transceivers. The worker fills
+/// in what negotiation decides (mid, current direction); the main thread
+/// answers from here without a round trip.
+#[derive(Debug, Clone)]
+pub(crate) struct TxMirror {
+    pub(crate) key: u64,
+    pub(crate) sender: u64,
+    pub(crate) kind: MediaKind,
+    pub(crate) direction: Direction,
+    pub(crate) current: Option<Direction>,
+    pub(crate) mid: Option<String>,
+    pub(crate) stopped: bool,
+}
+
+static MIRRORS: Mutex<Option<HashMap<u64, Vec<TxMirror>>>> = Mutex::new(None);
+
+pub(crate) fn with_mirror<R>(peer: u64, f: impl FnOnce(&mut Vec<TxMirror>) -> R) -> R {
+    let mut m = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = m.get_or_insert_with(HashMap::new);
+    f(map.entry(peer).or_default())
+}
+
+pub(crate) fn drop_mirror(peer: u64) {
+    let mut m = MIRRORS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(map) = m.as_mut() {
+        map.remove(&peer);
+    }
+}
+
+thread_local! {
+    /// (peer, sender key) → the local track it carries (for set_max_bitrate).
+    static SENDING: RefCell<HashMap<(u64, u64), u64>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) fn add_track(p: u64, l: u64, s: u64, t: u64) -> Result<(), RtcError> {
+    let source =
+        local_source(l).ok_or_else(|| RtcError::InvalidState("the track is not open".into()))?;
+    let kind = source.kind;
+    with_mirror(p, |m| {
+        m.push(TxMirror {
+            key: t,
+            sender: s,
+            kind,
+            direction: Direction::SendRecv,
+            current: None,
+            mid: None,
+            stopped: false,
+        })
+    });
+    SENDING.with(|m| m.borrow_mut().insert((p, s), l));
+    crate::native::post_media(
+        p,
+        MediaCmd::AddTrack {
+            sender: s,
+            tx: t,
+            source,
+        },
+    );
+    Ok(())
+}
+
+pub(crate) fn add_transceiver(
+    p: u64,
+    k: MediaKind,
+    d: Direction,
+    s: u64,
+    t: u64,
+) -> Result<(), RtcError> {
+    with_mirror(p, |m| {
+        m.push(TxMirror {
+            key: t,
+            sender: s,
+            kind: k,
+            direction: d,
+            current: None,
+            mid: None,
+            stopped: false,
+        })
+    });
+    crate::native::post_media(
+        p,
+        MediaCmd::AddTransceiver {
+            kind: k,
+            direction: d,
+            sender: s,
+            tx: t,
+        },
+    );
+    Ok(())
+}
+
+pub(crate) fn transceivers(p: u64) -> Vec<(u64, u64, MediaKind)> {
+    with_mirror(p, |m| m.iter().map(|t| (t.key, t.sender, t.kind)).collect())
+}
+
+pub(crate) fn replace_track(
+    p: u64,
+    s: u64,
+    l: Option<u64>,
+) -> impl std::future::Future<Output = Result<(), RtcError>> + 'static {
+    let started = (|| {
+        let source = match l {
+            Some(l) => Some(
+                local_source(l)
+                    .ok_or_else(|| RtcError::InvalidState("the track is not open".into()))?,
+            ),
+            None => None,
+        };
+        let req = crate::registry::new_request(p);
+        match l {
+            Some(l) => SENDING.with(|m| m.borrow_mut().insert((p, s), l)),
+            None => SENDING.with(|m| m.borrow_mut().remove(&(p, s))),
+        };
+        crate::native::post_media(
+            p,
+            MediaCmd::ReplaceTrack {
+                req,
+                sender: s,
+                source,
+            },
+        );
+        Ok(req)
+    })();
+    async move {
+        let req = started?;
+        crate::registry::reply(p, req).await.map(|_| ())
+    }
+}
+
+pub(crate) fn set_max_bitrate(p: u64, s: u64, bps: Option<u32>) {
+    let Some(l) = SENDING.with(|m| m.borrow().get(&(p, s)).copied()) else {
+        return;
+    };
+    if let Some(src) = local_source(l)
+        && let Ok(mut c) = src.caps.lock()
+    {
+        match bps {
+            Some(b) => c.insert((p, s), b.max(30_000)),
+            None => c.remove(&(p, s)),
+        };
+    }
+}
+
+pub(crate) fn transceiver_mid(p: u64, t: u64) -> Option<String> {
+    with_mirror(p, |m| {
+        m.iter().find(|x| x.key == t).and_then(|x| x.mid.clone())
+    })
+}
+
+pub(crate) fn transceiver_direction(p: u64, t: u64) -> Direction {
+    with_mirror(p, |m| {
+        m.iter()
+            .find(|x| x.key == t)
+            .map(|x| {
+                if x.stopped {
+                    Direction::Inactive
+                } else {
+                    x.direction
+                }
+            })
+            .unwrap_or(Direction::Inactive)
+    })
+}
+
+pub(crate) fn set_transceiver_direction(p: u64, t: u64, d: Direction) {
+    let ok = with_mirror(p, |m| {
+        m.iter_mut()
+            .find(|x| x.key == t && !x.stopped)
+            .map(|x| x.direction = d)
+            .is_some()
+    });
+    if ok {
+        crate::native::post_media(
+            p,
+            MediaCmd::SetDirection {
+                tx: t,
+                direction: d,
+            },
+        );
+    }
+}
+
+pub(crate) fn transceiver_current_direction(p: u64, t: u64) -> Option<Direction> {
+    with_mirror(p, |m| m.iter().find(|x| x.key == t).and_then(|x| x.current))
+}
+
+pub(crate) fn stop_transceiver(p: u64, t: u64) {
+    with_mirror(p, |m| {
+        if let Some(x) = m.iter_mut().find(|x| x.key == t) {
+            x.stopped = true;
+        }
+    });
+    crate::native::post_media(p, MediaCmd::StopTransceiver { tx: t });
+}
+
+pub(crate) fn transceiver_sender(p: u64, t: u64) -> Option<u64> {
+    with_mirror(p, |m| m.iter().find(|x| x.key == t).map(|x| x.sender))
+}
+
+/// The main thread's part of a peer closing.
+pub(crate) fn peer_closed_main(p: u64) {
+    drop_mirror(p);
+    let _ = SENDING.try_with(|m| m.borrow_mut().retain(|(peer, _), _| *peer != p));
+}
