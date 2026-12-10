@@ -3,6 +3,7 @@
 
 use peniko::kurbo::{Affine, BezPath, Circle, Ellipse, Line, Rect, RoundedRect, Shape};
 
+use crate::computed_style::{DimensionValue, LengthPercentageAutoValue, LengthPercentageValue};
 use crate::node::Node;
 use crate::paint::painter::PaintShape;
 
@@ -18,30 +19,13 @@ pub(super) fn shape_path(shape: &PaintShape) -> BezPath {
     }
 }
 
-/// A numeric geometry attribute (`x`, `cx`, `r`, …); `None` when absent or
-/// not a number.
+/// A numeric attribute that is no property (`x1`, `pathLength`, …); `None`
+/// when absent or not a number.
 pub(super) fn num_attr(node: &Node, name: &str) -> Option<f64> {
     node.attributes()
         .get(name)
         .and_then(|v| v.trim().parse::<f64>().ok())
         .filter(|v| v.is_finite())
-}
-
-/// A radius that may be `auto` (`rx`/`ry` of `<rect>` and `<ellipse>`):
-/// `None` for `auto` — absent, the keyword, or negative (an error, which is
-/// ignored, leaving the initial `auto`) — else its value. Any other value
-/// that is not a number is `0`, as in Chrome 156 (which also reads the
-/// attribute *keyword* `auto` as `0`, against SVG 2; its `style="rx: auto"`
-/// is `auto`).
-fn radius_attr(node: &Node, name: &str) -> Option<f64> {
-    let v = node.attributes().get(name)?.trim();
-    if v.eq_ignore_ascii_case("auto") {
-        return None;
-    }
-    match v.parse::<f64>() {
-        Ok(r) if r.is_finite() => (r >= 0.0).then_some(r),
-        _ => Some(0.0),
-    }
 }
 
 /// SVG 2's `auto` rule for a pair of radii: an `auto` one takes the other's
@@ -54,22 +38,74 @@ pub(super) fn resolve_radii(rx: Option<f64>, ry: Option<f64>) -> (f64, f64) {
     }
 }
 
+/// The size of an `<svg>`'s viewport in its user units (its viewBox), which
+/// a percentage geometry or stroke length is of.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::paint) struct ViewportSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+impl ViewportSize {
+    /// The normalized diagonal, `sqrt((w² + h²) / 2)`, which a length of no
+    /// direction (`r`, a stroke's width and dashes) is a percentage of.
+    pub(super) fn diagonal(self) -> f64 {
+        ((self.width * self.width + self.height * self.height) / 2.0).sqrt()
+    }
+
+    fn x(self, lp: &LengthPercentageValue) -> f64 {
+        lp.resolve(self.width as f32) as f64
+    }
+
+    fn y(self, lp: &LengthPercentageValue) -> f64 {
+        lp.resolve(self.height as f32) as f64
+    }
+
+    /// A `<rect>`'s `width` or `height` against `basis`: `auto` and a sizing
+    /// keyword are `0` (SVG 2 §10.2).
+    fn size(self, d: &DimensionValue, basis: f64) -> f64 {
+        match *d {
+            DimensionValue::Length(v) => v as f64,
+            DimensionValue::Percent(p) => p as f64 * basis,
+            DimensionValue::Calc { px, pct } => px as f64 + pct as f64 * basis,
+            _ => 0.0,
+        }
+    }
+
+    /// An `rx`/`ry` against `basis` (the width or the height): `None` for
+    /// `auto`. A `calc()` that comes out negative is `0`.
+    fn radius(self, r: &LengthPercentageAutoValue, basis: f64) -> Option<f64> {
+        r.resolve(basis as f32).map(|v| (v as f64).max(0.0))
+    }
+}
+
 /// A shape element's geometry in its user space, and whether it has an
 /// interior to fill (a `<line>` has none). `None` when the element renders
-/// nothing (a missing `d`, a zero size or radius).
-pub(super) fn shape_geometry(el: &Node, tag: &str) -> Option<(PaintShape, bool)> {
+/// nothing (a `d` of `none`, a zero size or radius). The geometry
+/// properties are the cascade's (`ComputedStyle::svg_geometry`, #3308), a
+/// `<rect>`'s size its CSS `width` and `height`; percentages are of
+/// `viewport`. A `<line>`'s, a polyline's and a polygon's are attributes.
+pub(super) fn shape_geometry(
+    el: &Node,
+    tag: &str,
+    viewport: ViewportSize,
+) -> Option<(PaintShape, bool)> {
+    let g = super::svg_geometry(el);
     let n = |name| num_attr(el, name).unwrap_or(0.0);
     match tag {
-        "path" => {
-            let path = BezPath::from_svg(el.attributes().get("d")?).ok()?;
-            Some((PaintShape::BezPath(path), true))
-        }
+        "path" => Some((PaintShape::BezPath(g.d.as_ref()?.outline().clone()), true)),
         "rect" => {
-            let (x, y, w, h) = (n("x"), n("y"), n("width"), n("height"));
+            let style = &el.computed_style;
+            let (x, y) = (viewport.x(&g.x), viewport.y(&g.y));
+            let w = viewport.size(&style.width, viewport.width);
+            let h = viewport.size(&style.height, viewport.height);
             if w <= 0.0 || h <= 0.0 {
                 return None;
             }
-            let (rx, ry) = resolve_radii(radius_attr(el, "rx"), radius_attr(el, "ry"));
+            let (rx, ry) = resolve_radii(
+                viewport.radius(&g.rx, viewport.width),
+                viewport.radius(&g.ry, viewport.height),
+            );
             // Each radius is clamped to half its side, separately.
             let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
             let shape = if rx <= 0.0 || ry <= 0.0 {
@@ -82,18 +118,23 @@ pub(super) fn shape_geometry(el: &Node, tag: &str) -> Option<(PaintShape, bool)>
             Some((shape, true))
         }
         "circle" => {
-            let r = n("r");
+            let r = g.r.resolve(viewport.diagonal() as f32) as f64;
             if r <= 0.0 {
                 return None;
             }
-            Some((Circle::new((n("cx"), n("cy")), r).into(), true))
+            let center = (viewport.x(&g.cx), viewport.y(&g.cy));
+            Some((Circle::new(center, r).into(), true))
         }
         "ellipse" => {
-            let (rx, ry) = resolve_radii(radius_attr(el, "rx"), radius_attr(el, "ry"));
+            let (rx, ry) = resolve_radii(
+                viewport.radius(&g.rx, viewport.width),
+                viewport.radius(&g.ry, viewport.height),
+            );
             if rx <= 0.0 || ry <= 0.0 {
                 return None;
             }
-            let ellipse = Ellipse::new((n("cx"), n("cy")), (rx, ry), 0.0);
+            let center = (viewport.x(&g.cx), viewport.y(&g.cy));
+            let ellipse = Ellipse::new(center, (rx, ry), 0.0);
             Some((PaintShape::BezPath(ellipse.to_path(0.01)), true))
         }
         "line" => {

@@ -390,15 +390,17 @@ impl ComputedStyle {
                 &position_style.grid_row_end,
             ),
 
-            // Set for SVG elements only, by `with_svg`.
+            // Set for SVG elements only, by `set_svg_from_stylo`.
             svg: None,
+            svg_geometry: None,
 
             // Display was explicitly set by Stylo
             has_explicit_display: !box_style.display.is_none(),
         }
     }
 
-    /// Fill [`Self::svg`] from `cv`, for an SVG element (#3308). `parent` is
+    /// Fill [`Self::svg`] and [`Self::svg_geometry`] from `cv`, for an SVG
+    /// element (#3308). `parent` is
     /// the parent element's style: when the element's SVG properties equal
     /// its parent's, as most shapes' do, the two share one allocation.
     pub(crate) fn set_svg_from_stylo(&mut self, cv: &ComputedValues, parent: Option<&Self>) {
@@ -407,5 +409,6 @@ impl ComputedStyle {
             Some(p) if **p == own => p.clone(),
             _ => std::sync::Arc::new(own),
         });
+        self.svg_geometry = Some(svg::svg_geometry_from_stylo(cv));
     }
 }

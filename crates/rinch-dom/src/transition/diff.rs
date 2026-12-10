@@ -2,7 +2,7 @@
 
 use peniko::Color;
 
-use crate::computed_style::svg::SvgStyle;
+use crate::computed_style::svg::{SvgGeometry, SvgStyle};
 use crate::computed_style::{
     BackgroundValue, ComputedStyle, DimensionValue, LengthPercentageAutoValue,
     LengthPercentageValue, TransformValue,
@@ -250,6 +250,11 @@ pub fn diff_animatable(old: &ComputedStyle, new: &ComputedStyle) -> Vec<Property
     {
         diff_svg(old, new, &mut changes);
     }
+    if let (Some(old), Some(new)) = (&old.svg_geometry, &new.svg_geometry)
+        && !std::sync::Arc::ptr_eq(old, new)
+    {
+        diff_svg_geometry(old, new, &mut changes);
+    }
 
     changes
 }
@@ -293,6 +298,47 @@ fn diff_svg(old: &SvgStyle, new: &SvgStyle, changes: &mut Vec<PropertyChange>) {
             V::LengthPercentage(old.stroke_dashoffset),
             V::LengthPercentage(new.stroke_dashoffset),
         ),
+    ];
+    for (property, old_value, new_value) in pairs {
+        if !old_value.same_computed_value(&new_value) {
+            changes.push(PropertyChange {
+                property,
+                old_value,
+                new_value,
+            });
+        }
+    }
+}
+
+/// [`diff_animatable`] for SVG's geometry properties (#3308).
+fn diff_svg_geometry(old: &SvgGeometry, new: &SvgGeometry, changes: &mut Vec<PropertyChange>) {
+    use AnimatableValue as V;
+    use TransitionProperty as P;
+    let pairs = [
+        (
+            P::Cx,
+            V::LengthPercentage(old.cx),
+            V::LengthPercentage(new.cx),
+        ),
+        (
+            P::Cy,
+            V::LengthPercentage(old.cy),
+            V::LengthPercentage(new.cy),
+        ),
+        (P::R, V::LengthPercentage(old.r), V::LengthPercentage(new.r)),
+        (
+            P::Rx,
+            V::LengthPercentageAuto(old.rx),
+            V::LengthPercentageAuto(new.rx),
+        ),
+        (
+            P::Ry,
+            V::LengthPercentageAuto(old.ry),
+            V::LengthPercentageAuto(new.ry),
+        ),
+        (P::X, V::LengthPercentage(old.x), V::LengthPercentage(new.x)),
+        (P::Y, V::LengthPercentage(old.y), V::LengthPercentage(new.y)),
+        (P::D, V::Path(old.d.clone()), V::Path(new.d.clone())),
     ];
     for (property, old_value, new_value) in pairs {
         if !old_value.same_computed_value(&new_value) {

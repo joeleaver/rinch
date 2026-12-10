@@ -154,7 +154,9 @@ fn svg_declaration(
 
 /// Whether a sample of `p` goes through the cascade (module doc):
 /// `font-size` always; `color` and SVG's inherited paint properties when an
-/// element child inherits them (`reaches_children`).
+/// element child inherits them (`reaches_children`). SVG's geometry
+/// properties (#3308) never: none of them inherits, so a sample written into
+/// the node's own style is the whole effect.
 fn cascades(p: TransitionProperty, reaches_children: impl FnOnce() -> bool) -> bool {
     match p {
         TransitionProperty::FontSize => true,

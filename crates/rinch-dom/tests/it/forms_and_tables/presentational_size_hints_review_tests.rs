@@ -190,11 +190,12 @@ fn uppercase_removal_removes_the_hint() {
     assert!(doc.tree.get(img.0).unwrap().presentational_hints.is_none());
 }
 
+/// No legacy size hint on these. A `<rect>` is not among them since #3308:
+/// its `width` and `height` are SVG presentation attributes, its geometry
+/// (`svg_geometry_3308_tests`), asserted at the end.
 #[test]
 fn unmapped_elements_hold_no_hint_block() {
-    for tag in [
-        "div", "span", "canvas", "input", "image", "rect", "object", "embed",
-    ] {
+    for tag in ["div", "span", "canvas", "input", "image", "object", "embed"] {
         let (doc, _, e) = build_in("", BOX, tag, BOTH, "");
         assert!(
             doc.tree.get(e.0).unwrap().presentational_hints.is_none(),
@@ -210,6 +211,11 @@ fn unmapped_elements_hold_no_hint_block() {
         "",
     );
     assert!(doc.tree.get(e.0).unwrap().presentational_hints.is_none());
+    let (doc, _, e) = build_in("", BOX, "rect", BOTH, "");
+    assert!(
+        doc.tree.get(e.0).unwrap().presentational_hints.is_some(),
+        "a <rect>'s size is its SVG geometry (#3308)"
+    );
 }
 
 /// An svg `<image>`'s `width`/`height` map nothing. The outer `<svg>`'s are

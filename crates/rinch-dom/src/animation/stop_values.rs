@@ -4,7 +4,6 @@
 use style::properties::PropertyDeclaration;
 use style::values::specified::Color as SpecifiedColor;
 
-use crate::computed_style::svg::SvgPaintValue;
 use crate::computed_style::{
     DimensionValue, LengthPercentageAutoValue, LengthPercentageValue, color_from_specified,
 };
@@ -44,7 +43,7 @@ pub(super) fn convert_declaration(
         return Some((property, AnimatableValue::Color(color)));
     }
 
-    if let Some(svg) = svg_declaration(declaration, basis) {
+    if let Some(svg) = super::svg_stop_values::svg_declaration(declaration, basis) {
         return Some(svg);
     }
 
@@ -244,7 +243,7 @@ fn color_declaration(
 // Specified-value resolution
 // =============================================================================
 
-type SpecLengthPercentage = style::values::specified::LengthPercentage;
+pub(super) type SpecLengthPercentage = style::values::specified::LengthPercentage;
 
 /// A `<length-percentage>` from an authored keyframe stop, resolved as far as
 /// the extractor can take it.
@@ -265,13 +264,13 @@ type SpecLengthPercentage = style::values::specified::LengthPercentage;
 /// as before — the point of #255 is that the *list above* used to also contain
 /// `em`, `rem` and every percentage.
 #[derive(Clone, Copy)]
-enum StopLength {
+pub(super) enum StopLength {
     Px(f32),
     Percent(f32),
 }
 
 impl StopLength {
-    fn resolve(lp: &SpecLengthPercentage, basis: &StopBasis) -> Option<Self> {
+    pub(super) fn resolve(lp: &SpecLengthPercentage, basis: &StopBasis) -> Option<Self> {
         use style::values::specified::length::LengthUnit;
         match lp {
             SpecLengthPercentage::Length(len) => {
@@ -307,7 +306,7 @@ impl StopLength {
         }
     }
 
-    fn length_percentage(self) -> LengthPercentageValue {
+    pub(super) fn length_percentage(self) -> LengthPercentageValue {
         match self {
             // A zero length is unitless, and `LengthPercentageValue` has a
             // variant that says so. It matters: `Zero` interpolates against a
@@ -319,7 +318,7 @@ impl StopLength {
         }
     }
 
-    fn length_percentage_auto(self) -> LengthPercentageAutoValue {
+    pub(super) fn length_percentage_auto(self) -> LengthPercentageAutoValue {
         match self {
             Self::Px(px) => LengthPercentageAutoValue::Length(px),
             Self::Percent(p) => LengthPercentageAutoValue::Percent(p),
@@ -499,81 +498,4 @@ fn transform_ops(
             })
         })
         .collect()
-}
-
-/// [`convert_declaration`] for SVG's paint properties (#3308). The context
-/// values (`context-fill`, `context-value`, …) have no value outside a
-/// `<marker>` or `<use>`, which rinch does not draw, so their stop is dropped.
-fn svg_declaration(
-    declaration: &PropertyDeclaration,
-    basis: &StopBasis,
-) -> Option<(TransitionProperty, AnimatableValue)> {
-    use style::values::generics::svg::{
-        SVGLength, SVGOpacity, SVGPaint, SVGPaintFallback, SVGPaintKind, SVGStrokeDashArray,
-    };
-    let len = |lp: &SpecLengthPercentage| {
-        StopLength::resolve(lp, basis).map(StopLength::length_percentage)
-    };
-    let paint = |p: &SVGPaint<SpecifiedColor, _>| -> Option<AnimatableValue> {
-        let colour = |c: &SpecifiedColor| match c {
-            SpecifiedColor::CurrentColor => Some(SvgPaintValue::CurrentColor),
-            other => color_from_specified(other).map(SvgPaintValue::Color),
-        };
-        let value = match &p.kind {
-            SVGPaintKind::None => SvgPaintValue::None,
-            SVGPaintKind::Color(c) => colour(c)?,
-            // A paint server rinch does not draw falls back as the computed
-            // style does (`from_stylo/svg.rs`).
-            SVGPaintKind::PaintServer(_) => match &p.fallback {
-                SVGPaintFallback::Color(c) => colour(c)?,
-                _ => SvgPaintValue::None,
-            },
-            SVGPaintKind::ContextFill | SVGPaintKind::ContextStroke => return None,
-        };
-        Some(AnimatableValue::SvgPaint(value))
-    };
-    // `fill-opacity` and `stroke-opacity` hold stylo's `Opacity`, whose field
-    // is private; it serialises as a bare number, as `opacity` does above.
-    let opacity = |o: &SVGOpacity<_>| -> Option<AnimatableValue> {
-        if !matches!(o, SVGOpacity::Opacity(_)) {
-            return None;
-        }
-        let mut css = String::new();
-        declaration.to_css(&mut css).ok()?;
-        let v: f32 = css.trim().parse().ok()?;
-        Some(AnimatableValue::Float(v.clamp(0.0, 1.0)))
-    };
-    Some(match declaration {
-        PropertyDeclaration::Fill(p) => (TransitionProperty::Fill, paint(p)?),
-        PropertyDeclaration::Stroke(p) => (TransitionProperty::Stroke, paint(p)?),
-        PropertyDeclaration::FillOpacity(o) => (TransitionProperty::FillOpacity, opacity(o)?),
-        PropertyDeclaration::StrokeOpacity(o) => (TransitionProperty::StrokeOpacity, opacity(o)?),
-        PropertyDeclaration::StrokeWidth(w) => match w {
-            SVGLength::LengthPercentage(lp) => (
-                TransitionProperty::StrokeWidth,
-                AnimatableValue::LengthPercentage(len(&lp.0)?),
-            ),
-            SVGLength::ContextValue => return None,
-        },
-        PropertyDeclaration::StrokeDashoffset(o) => match o {
-            SVGLength::LengthPercentage(lp) => (
-                TransitionProperty::StrokeDashoffset,
-                AnimatableValue::LengthPercentage(len(lp)?),
-            ),
-            SVGLength::ContextValue => return None,
-        },
-        PropertyDeclaration::StrokeDasharray(d) => match d {
-            SVGStrokeDashArray::Values(items) => (
-                TransitionProperty::StrokeDasharray,
-                AnimatableValue::DashArray(
-                    items
-                        .iter()
-                        .map(|lp| len(&lp.0))
-                        .collect::<Option<std::sync::Arc<[_]>>>()?,
-                ),
-            ),
-            SVGStrokeDashArray::ContextValue => return None,
-        },
-        _ => return None,
-    })
 }

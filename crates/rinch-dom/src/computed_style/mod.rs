@@ -19,6 +19,7 @@ pub(crate) use from_stylo::{
 };
 mod shared;
 pub mod svg;
+pub mod svg_path;
 pub(crate) mod taffy_conversion;
 mod text_layout;
 pub mod values;
@@ -554,6 +555,12 @@ pub struct ComputedStyle {
     /// usually equals its parent's.
     #[serde(skip)]
     pub svg: Option<std::sync::Arc<svg::SvgStyle>>,
+
+    /// SVG's geometry properties (#3308): `Some` on SVG elements only, as
+    /// [`Self::svg`]. Every element with the initial geometry (a group, a
+    /// `<line>`, the `<svg>`) shares one allocation.
+    #[serde(skip)]
+    pub svg_geometry: Option<std::sync::Arc<svg::SvgGeometry>>,
 
     // Parsing metadata
     /// Whether display was explicitly set in CSS (affects flex defaults).

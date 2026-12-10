@@ -1,10 +1,11 @@
 //! SVG element painting.
 //!
 //! The paint properties (`fill`, `stroke`, the stroke's width, dashes, caps,
-//! joins, miter limit and the two opacities) come from the cascade
-//! (`ComputedStyle::svg`, #3308), so a stylesheet rule, the `style`
-//! attribute and a presentation attribute apply with CSS precedence, and a
-//! transition moves them. What the cascade does not carry is read from the
+//! joins, miter limit and the two opacities) and the geometry ones (`cx`,
+//! `cy`, `r`, `rx`, `ry`, `x`, `y`, `d`, a `<rect>`'s `width` and `height`)
+//! come from the cascade (`ComputedStyle::svg` and `svg_geometry`, #3308), so
+//! a stylesheet rule, the `style` attribute and a presentation attribute
+//! apply with CSS precedence, and a transition moves them. What the cascade does not carry is read from the
 //! element (`attrs`): `opacity` as a presentation attribute, `paint-order`
 //! and `vector-effect`.
 
@@ -20,10 +21,11 @@ use peniko::kurbo::{Affine, Rect};
 use std::sync::LazyLock;
 
 use super::painter::{BlendMode, PaintShape, Painter};
-use crate::computed_style::svg::SvgStyle;
+use crate::computed_style::svg::{SvgGeometry, SvgStyle};
 use crate::node::{Node, NodeKind, NodeTree};
 pub(crate) use attrs::parse_paint_order;
 use attrs::{declared, declares_in_style, element_opacity, non_scaling_stroke, parse_alpha};
+pub(in crate::paint) use geometry::ViewportSize;
 use geometry::{
     parse_svg_transform, parse_viewbox, shape_geometry, shape_path, viewbox_to_box_transform,
 };
@@ -36,9 +38,20 @@ pub(in crate::paint) use stroke::stroke_outset;
 /// before it was known to be SVG): every initial value.
 static INITIAL: LazyLock<SvgStyle> = LazyLock::new(SvgStyle::default);
 
+/// The geometry of an element the cascade gave none: every initial value.
+static INITIAL_GEOMETRY: LazyLock<SvgGeometry> = LazyLock::new(SvgGeometry::default);
+
 /// `node`'s computed SVG properties.
 fn svg_style(node: &Node) -> &SvgStyle {
     node.computed_style.svg.as_deref().unwrap_or(&INITIAL)
+}
+
+/// `node`'s computed SVG geometry properties.
+fn svg_geometry(node: &Node) -> &SvgGeometry {
+    node.computed_style
+        .svg_geometry
+        .as_deref()
+        .unwrap_or(&INITIAL_GEOMETRY)
 }
 
 /// Paint an `<svg>` element and its shapes (`path`, `rect` with `rx`/`ry`,
@@ -136,7 +149,7 @@ pub(super) fn paint_svg(
             stack.push((child, derived, 0, layer));
             continue;
         }
-        let Some(drawn) = DrawnShape::new(child, tag, inherited, viewport.diagonal, scale) else {
+        let Some(drawn) = DrawnShape::new(child, tag, inherited, viewport.size, scale) else {
             continue;
         };
         let layer = opacity < 1.0;
@@ -156,12 +169,12 @@ pub(super) fn paint_svg(
 }
 
 /// An `<svg>`'s viewport: the map from its user space to its box, and the
-/// normalized diagonal its percentage stroke lengths are of.
+/// size in user units its percentage lengths are of.
 #[derive(Clone, Copy)]
 pub(super) struct SvgViewport {
     pub user_to_box: Affine,
-    /// `sqrt((w² + h²) / 2)` of the viewBox, in user units.
-    pub diagonal: f64,
+    /// The viewBox's size.
+    pub size: ViewportSize,
 }
 
 impl SvgViewport {
@@ -184,7 +197,10 @@ impl SvgViewport {
         let (sx, sy, tx, ty) = viewbox_to_box_transform(viewbox, (x, y, w, h), preserve_aspect);
         Some(Self {
             user_to_box: Affine::new([sx, 0.0, 0.0, sy, tx, ty]),
-            diagonal: ((vb_w * vb_w + vb_h * vb_h) / 2.0).sqrt(),
+            size: ViewportSize {
+                width: vb_w,
+                height: vb_h,
+            },
         })
     }
 }
@@ -251,13 +267,14 @@ pub(super) struct DrawnShape {
 }
 
 impl DrawnShape {
-    /// The shape element `el` (a `tag` that draws) under `inherited`, `None`
-    /// when it draws nothing. `scale` is the device scale.
+    /// The shape element `el` (a `tag` that draws) under `inherited`, in an
+    /// `<svg>` whose viewport is `viewport`; `None` when it draws nothing.
+    /// `scale` is the device scale.
     pub(super) fn new(
         el: &Node,
         tag: &str,
         inherited: Inherited,
-        diagonal: f64,
+        viewport: ViewportSize,
         scale: f64,
     ) -> Option<Self> {
         if !matches!(
@@ -271,7 +288,7 @@ impl DrawnShape {
         if super::text::is_hidden(el) {
             return None;
         }
-        let (shape, fillable) = shape_geometry(el, tag)?;
+        let (shape, fillable) = shape_geometry(el, tag, viewport)?;
         let own = inherited.derive(el);
         // `skewX(90)` (see `tan_degrees`): nothing a browser draws either.
         if !own.transform.is_finite() {
@@ -289,7 +306,7 @@ impl DrawnShape {
             (rule, c.multiply_alpha(svg.fill_opacity))
         });
         let stroke = svg.stroke.resolve(current).and_then(|color| {
-            let s = ShapeStroke::new(svg, el, &shape, diagonal);
+            let s = ShapeStroke::new(svg, el, &shape, viewport.diagonal());
             // A zero width strokes nothing (tiny-skia would draw a hairline).
             if s.width <= 0.0 {
                 return None;

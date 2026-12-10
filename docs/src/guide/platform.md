@@ -259,8 +259,31 @@ path {
 `transition` and `@keyframes` move `fill` and `stroke` (between two
 colours), `fill-opacity`, `stroke-opacity`, `stroke-width`,
 `stroke-dashoffset`, and `stroke-dasharray` (item by item when both lists
-are the same length). A changing stroke repaints only its own bounds. Not
-drawn: `<text>`, `<use>`, `<image>`, markers, gradients and other `url()`
+are the same length). A changing stroke repaints only its own bounds.
+
+A shape's geometry is CSS too, with the same precedence: `cx`, `cy` and `r`
+on a `<circle>`, `cx`, `cy`, `rx` and `ry` on an `<ellipse>`, `x`, `y`,
+`width`, `height`, `rx` and `ry` on a `<rect>`, and `d` on a `<path>` (in
+CSS, `d: path("M0 0 L10 10")`). An attribute that is no valid value is
+ignored. A percentage is of the `viewBox`: `x`, `cx`, `rx` and `width` of
+its width, the `y` ones of its height, `r` of its normalized diagonal.
+`transition` and `@keyframes` move each of them, so a dot can slide or a
+bar grow with no code:
+
+```rust
+circle {
+    cy: "50", r: "6", fill: "teal",
+    style: {move || format!(
+        "cx: {}px; transition: cx 200ms ease-out", 10 + 80 * step.get()
+    )},
+}
+```
+
+Two paths interpolate point by point when they have the same commands once
+made absolute (`h10` and `H30` match, `H` and `L` do not); otherwise an
+animation switches from one to the other half-way, and a transition jumps
+at once. A moving shape repaints only where it was and where it is, and a
+`<rect>`'s `width` and `height` lay nothing out. Not drawn: `<text>`, `<use>`, `<image>`, markers, gradients and other `url()`
 paint (a `url(#id) fallback` paints the fallback), clip paths, masks and
 filters. Content outside the `<svg>` box is not clipped as a browser clips
 it (#1990).

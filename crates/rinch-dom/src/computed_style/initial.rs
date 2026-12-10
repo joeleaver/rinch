@@ -194,6 +194,7 @@ impl Default for ComputedStyle {
             },
 
             svg: None,
+            svg_geometry: None,
             has_explicit_display: false,
         }
     }

@@ -73,7 +73,8 @@ impl RinchDocument {
             return;
         }
         let mut css = crate::legacy_hints::hints_css(node).unwrap_or_default();
-        // SVG's paint properties (#3308); no SVG element maps a legacy one.
+        // SVG's paint and geometry properties (#3308); no SVG element maps a
+        // legacy one.
         if let Some(svg) = crate::svg_hints::hints_css(node) {
             css.push_str(&svg);
         }

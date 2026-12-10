@@ -10,8 +10,15 @@
 //!
 //! Lengths are kept as `<length-percentage>`: a percentage is of the SVG
 //! viewport's normalized diagonal, which only the painter knows.
+//!
+//! The geometry properties (`cx`, `cy`, `r`, `rx`, `ry`, `x`, `y`, `d`;
+//! Stylo's `svg` struct) are [`SvgGeometry`], beside the paint ones: they do
+//! not inherit, so a shape's differ from its group's, and keeping them apart
+//! lets a shape still share its paint with its parent. A `<rect>`'s `width`
+//! and `height` are the ordinary CSS properties (`ComputedStyle::width`).
 
-use super::values::LengthPercentageValue;
+use super::svg_path::SvgPath;
+use super::values::{LengthPercentageAutoValue, LengthPercentageValue};
 use peniko::kurbo::{Cap, Join};
 use std::sync::Arc;
 
@@ -77,4 +84,26 @@ impl SvgPaintValue {
             Self::Color(c) => Some(c),
         }
     }
+}
+
+/// An SVG element's computed geometry properties (#3308), each read by the
+/// shapes it applies to: `cx`/`cy` by `<circle>` and `<ellipse>`, `r` by
+/// `<circle>`, `rx`/`ry` by `<ellipse>` and `<rect>`, `x`/`y` by `<rect>`,
+/// `d` by `<path>`. A percentage is of the SVG viewport (`x`, `cx`, `rx`
+/// of its width, `y`, `cy`, `ry` of its height, `r` of its normalized
+/// diagonal), which only the painter knows.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SvgGeometry {
+    pub cx: LengthPercentageValue,
+    pub cy: LengthPercentageValue,
+    /// Never negative: Stylo rejects a negative `r`.
+    pub r: LengthPercentageValue,
+    /// `Auto` takes the other radius (SVG 2). Never negative.
+    pub rx: LengthPercentageAutoValue,
+    /// As [`Self::rx`].
+    pub ry: LengthPercentageAutoValue,
+    pub x: LengthPercentageValue,
+    pub y: LengthPercentageValue,
+    /// `None` for `d: none`.
+    pub d: Option<SvgPath>,
 }
