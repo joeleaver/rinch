@@ -154,3 +154,53 @@ fn a_selection_set_in_the_fields_own_keydown_applies_to_that_key() {
     press(&mut app, KeyCode::KeyX, "x");
     assert_eq!(text_and_caret(&app, id), ("!xabc".to_string(), 2));
 }
+
+/// A handler that writes the field's value and then places the caret in it
+/// (a snippet inserted with the caret inside its `()`): the selection indexes
+/// the new value, and the new value stays. The drain after the handler runs
+/// before the frame adopts the write, so applying the selection there must
+/// adopt it first (review of #3347).
+#[test]
+fn a_selection_set_after_a_value_write_in_the_same_handler_keeps_the_write() {
+    let ids: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
+    let ids_in = ids.clone();
+    let mut app = mount(move |__scope: &mut RenderScope| {
+        let text = Signal::new(String::from("foo"));
+        let field = rsx! {
+            input {
+                style: "width: 200px; height: 30px",
+                value: {move || text.get()},
+                oninput: move |v: String| text.set(v),
+            }
+        };
+        let handle = field.clone();
+        let field_in = field.clone();
+        let root = rsx! {
+            div {
+                onkeydown: move |key: &KeyEventData| {
+                    if key.is_down() && key.key == "(" {
+                        text.set(String::from("foo()"));
+                        handle.set_selection_range(4, 4, SelectionDirection::Forward);
+                        return true;
+                    }
+                    false
+                },
+                {field_in}
+            }
+        };
+        *ids_in.borrow_mut() = Some(field);
+        root
+    });
+    let field = ids.borrow_mut().take().expect("field");
+    let id = field.node_id().0;
+    field.focus();
+    app.handle_event(PlatformEvent::AboutToWait, VP, 1.0);
+    assert_eq!(text_and_caret(&app, id), ("foo".to_string(), 3));
+
+    press(&mut app, KeyCode::Digit9, "(");
+    assert_eq!(text_and_caret(&app, id), ("foo()".to_string(), 4));
+    app.handle_event(PlatformEvent::AboutToWait, VP, 1.0);
+    assert_eq!(text_and_caret(&app, id), ("foo()".to_string(), 4));
+    press(&mut app, KeyCode::KeyX, "x");
+    assert_eq!(text_and_caret(&app, id), ("foo(x)".to_string(), 5));
+}

@@ -6205,6 +6205,17 @@ impl RinchApp {
         end: usize,
         direction: rinch_core::dom::SelectionDirection,
     ) -> bool {
+        if self.focused_input_node_id == Some(node_id) {
+            // The offsets index the value the app sees, which may be one it
+            // has just written (`text.set(..)` then `set_selection_range` in
+            // one handler). The drain after a handler runs before the frame's
+            // `resolve_and_repaint` adopts that write, so adopt it first:
+            // otherwise the offsets would be clamped to the old text and
+            // `sync_input_cursor_to_dom` would write the old text back over
+            // the app's (review of #3347). A browser's `setSelectionRange`
+            // always sees the latest `.value`.
+            self.adopt_focused_input_value_from_dom();
+        }
         if self.focused_input_node_id == Some(node_id)
             && let Some(state) = self.focused_input_state.as_mut()
         {
