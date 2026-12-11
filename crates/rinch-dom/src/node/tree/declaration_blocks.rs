@@ -29,9 +29,19 @@ pub struct DeclarationBlocks {
     map: FxHashMap<Box<str>, ServoArc<Locked<PropertyDeclarationBlock>>>,
     /// Prune when the map grows past this (at least [`PRUNE_FLOOR`]).
     prune_above: usize,
+    /// Bytes of CSS text parsed into new blocks since the last release.
+    parsed_since_release: usize,
 }
 
 impl DeclarationBlocks {
+    /// The bytes of CSS text parsed into new blocks since the last release
+    /// past which the document asks for one at the end of the frame
+    /// ([`Self::wants_release`]), whatever the count. A block's parsed size
+    /// follows its text (a path's commands are a few times its `d`), so this
+    /// bounds what replaced blocks can hold between releases at a small
+    /// multiple of it (#3343).
+    pub(crate) const RELEASE_BUDGET: usize = 256 << 10;
+
     /// The block for inline style text `css`: the one an element already
     /// holds for the same text, or `css` parsed and wrapped in `lock`.
     pub(crate) fn get_or_parse(
@@ -44,18 +54,54 @@ impl DeclarationBlocks {
         }
         let block = ServoArc::new(lock.wrap(crate::dom_impl::parse_inline_style(css)));
         self.map.insert(css.into(), block.clone());
+        self.parsed_since_release += css.len();
         if self.map.len() > self.prune_above.max(PRUNE_FLOOR) {
-            // Only this map holds it: no element's `style`, and no rule node
-            // (the rule tree frees unused nodes on its own).
-            self.map.retain(|_, block| !block.is_unique());
-            self.prune_above = self.map.len() * 2;
+            self.retain_held();
         }
         block
+    }
+
+    /// Drop the blocks only this map holds: no element's `style` or hints,
+    /// and no rule node (the rule tree frees unused nodes in its GC). A
+    /// replaced block a dead rule node or a cached style still holds stays;
+    /// [`Self::release`] runs after those are let go.
+    fn retain_held(&mut self) {
+        self.map.retain(|_, block| !block.is_unique());
+        self.prune_above = self.map.len() * 2;
+    }
+
+    /// As [`Self::retain_held`], once the caches that hold rule nodes and the
+    /// rule tree's free nodes have let go of theirs
+    /// (`RinchDocument::release_unused_styles`), and the count of bytes
+    /// parsed since starts again.
+    pub(crate) fn release(&mut self) {
+        self.retain_held();
+        self.parsed_since_release = 0;
+    }
+
+    /// Whether the blocks parsed since the last release hold enough text that
+    /// the ones they replaced should be let go now, not when the map's count
+    /// or the rule tree's free nodes next reach their thresholds
+    /// ([`Self::RELEASE_BUDGET`], `RinchDocument::release_unused_styles`).
+    ///
+    /// Counts alone bound how many blocks are kept, not how large they are:
+    /// an SVG chart rewriting a few hundred points of `d` every sample makes
+    /// a new hint block per path per sample, and the 256 to 512 blocks the
+    /// map held, the 300 dead rule nodes the GC waits for and the styles the
+    /// cascade-sharing cache kept were 11 MiB of path data (#3343).
+    pub(crate) fn wants_release(&self) -> bool {
+        self.parsed_since_release > Self::RELEASE_BUDGET
     }
 
     /// How many blocks the map holds.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.map.len()
+    }
+
+    /// The bytes of CSS text of the blocks the map holds.
+    #[cfg(test)]
+    pub(crate) fn text_bytes(&self) -> usize {
+        self.map.keys().map(|css| css.len()).sum()
     }
 }

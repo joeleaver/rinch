@@ -79,6 +79,8 @@ pub use taffy_context::{
     ContentSizing, FormControlMeasure, ImageMeasure, NodeContext, ReplacedMeasure, TextMeasure,
     dom_node_of,
 };
+#[cfg(test)]
+pub(crate) use tree::DeclarationBlocks;
 pub use tree::{
     Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,
     Invalidation, NodeTree, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ScrollState,
