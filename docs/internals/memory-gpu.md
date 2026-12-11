@@ -295,7 +295,13 @@ objects), the swap chain (13.7 MiB, 6 objects), RADV's first-submit buffers
   atlas, and small superseded pool buffers kept otherwise empty blocks open.
   4 MiB alone: −1.5 MiB settled. gpu-allocator keeps the last block of each
   memory type, so two empty 4 MiB host blocks stay (one in ReBAR VRAM, one in
-  GTT); 4 MiB is its smallest block (#3299).
+  GTT); 4 MiB is its smallest block (#3299). They cannot be freed from rinch:
+  gpu-allocator 0.28's `MemoryType::free` destroys an empty block only when it
+  is dedicated or not the last general block, with no setting and no trim
+  call, and wgpu-hal 30's Vulkan device always allocates through it
+  (`AllocationScheme::GpuAllocatorManaged`) and exposes neither. Changing that
+  takes a `[patch]` of gpu-allocator or a wgpu fork again, which the
+  dependency policy (`dependencies.md`) rules out for 8 MiB.
 - **Image atlas: first size 1024 → 256** (joeleaver/vello-fork#19). rinch
   draws glyphs as alpha masks in it, so it is in use (63 KiB in this scene),
   and it grows by doubling within the resolve when a scene needs more. Alone it
@@ -337,8 +343,25 @@ objects), the swap chain (13.7 MiB, 6 objects), RADV's first-submit buffers
 | before (8 MiB blocks, 1024 atlas) | 57.8 MiB | 75.3–75.5 MiB | 31 / 48 MiB | 0.72 / 1.23 ms | 0.67 / 1.21 ms |
 | 4 MiB blocks + 256 atlas | 54.1–54.2 MiB | 69.6–69.9 MiB | 27 / 42 MiB | 0.63 / 0.99 ms | 0.57 / 0.92 ms |
 | + learned bump sizes (#3300), interleaved with the row above re-run | 54.1–55.4 MiB | 59.6–59.8 MiB | 14.7 / 32.4 MiB | 0.51–0.54 / 0.69–0.73 ms | 0.50–0.53 / 0.78–0.81 ms |
+| develop at b2f7089d8, interleaved with the row below | 54.1–55.4 MiB | 64.0–64.1 MiB | 19.1 / 36.8 MiB | | |
+| + a read bump download goes back to the pool (#3299) | 54.1–54.2 MiB | 64.0–64.2 MiB | 19.1 / 36.8 MiB | | |
 
 Timing is `RINCH_PERF=1` over about 2650 frames per configuration.
+The last two rows (#3299) are `--period 20`, three runs each with bo-trace
+on, isolated KWin at 1920x1080 and a warm shader cache; they measure memory,
+not time. By then develop itself settled 4.2–4.5 MiB above #3300's row, with
+4.4 MiB more allocated; what moved it was not looked into here. Vello
+used to make a `download` buffer for the bump counters every frame and drop
+it once read; a read one now goes back to the renderer's pool, so after the
+first frame it makes none while the bump sizes hold
+(`frames_after_the_first_make_no_buffer`: 22
+buffers after the first frame and after nine; with the download dropped
+instead, 30 after nine). It saves no memory, as #3299
+expected: bo-trace sees the one 1 KiB `download` allocation live for the whole
+run instead of a create and free each frame (172 → 178 creates in one run
+each, within the RADV command streams' spread; 41 closes in both). Buffer
+objects at start / filled / end were 116–135 / 150–158 / 150–158 before and
+116 / 150–164 / 150–164 after, a spread that is the command streams in both.
 For #3300 the two builds were run in turn, three runs each, 903 frames a
 run. The 4 MiB-block build measured 54.1–55.4 / 69.6–69.8 MiB, paint
 0.59–0.65 / 0.82–1.03 ms and present 0.51–0.68 / 0.81–0.97 ms in the same
@@ -572,3 +595,4 @@ How to read the columns:
 | one compute pass for consecutive dispatches | 13–14 MiB VRAM settled, 294 buffer objects | joeleaver/vello-fork#18 |
 | shader compile threads' arenas | cold driver cache: 9 MB RSS (1 thread), for 60–120 ms per renderer; warm: 0.7 MB | #3289 |
 | release the pages only the start touched | GPU start 137 → 46 MB RSS, after 300 steps 144 → 63; software 49 → 24 / 58 → 42 | #3295 |
+| reuse the bump counters' download buffer | a buffer created and freed every frame; no memory (8 MiB of empty allocator blocks stay, above) | joeleaver/vello-fork#23, #3299 |
