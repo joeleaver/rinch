@@ -3,7 +3,17 @@
 
 use rinch_core::element::ThemeProviderProps;
 
-/// Generate the theme (+ component) CSS for the given props.
+/// Generate the theme (+ component) CSS for the given props, as one text:
+/// [`generate_theme`]'s [`full_text`](rinch_core::ThemeCss::full_text), what
+/// a backend that installs the whole theme at once (the web) uses.
+#[cfg(feature = "theme")]
+pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
+    generate_theme(props).full_text()
+}
+
+/// Generate the theme for the given props: its head CSS, and its component
+/// sheets apart from it, for a document to install as it comes to use them
+/// (#3315).
 ///
 /// The theme part is the `:root` custom properties followed by the base
 /// styles, or under [`ThemeProviderProps::base_styles`] =
@@ -16,7 +26,7 @@ use rinch_core::element::ThemeProviderProps;
 /// [`update_theme`] (which writes the slot); an embed `RinchContext` owns its
 /// CSS per document instead (issue #138).
 #[cfg(feature = "theme")]
-pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
+pub fn generate_theme(props: &ThemeProviderProps) -> rinch_core::ThemeCss {
     use rinch_core::BaseStyles;
     use rinch_theme::{ColorName, RadiusSize, Theme, generate_island_css, generate_theme_css};
 
@@ -57,9 +67,11 @@ pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
     };
 
     #[cfg(feature = "components")]
-    let css = rinch_components::compose_theme_and_component_css(&css, props.component_styles);
+    let theme = rinch_components::theme_with_components(&css, props.component_styles);
+    #[cfg(not(feature = "components"))]
+    let theme = rinch_core::ThemeCss::from_text(css);
 
-    css
+    theme
 }
 
 /// Dynamically update theme CSS at runtime.
@@ -69,7 +81,7 @@ pub fn generate_theme_css_string(props: &ThemeProviderProps) -> String {
 /// `embed::RinchContext::set_theme` there instead (issue #138).
 #[cfg(feature = "theme")]
 pub fn update_theme(props: &ThemeProviderProps) {
-    rinch_core::set_current_theme_css(Some(generate_theme_css_string(props)));
+    rinch_core::set_current_theme(Some(generate_theme(props)));
 }
 
 /// No-op when theme feature is disabled.

@@ -286,3 +286,13 @@ pub fn styles() -> String {
 "#
     .to_string()
 }
+
+/// Classes that make this sheet needed (`super::CATALOG`, #3315).
+pub const TRIGGERS: &[&str] = &[
+    "rinch-app-menu-bar",
+    "rinch-app-menu-bar-wrapper",
+    "rinch-app-menu-entry",
+    "rinch-app-menu-item",
+    "rinch-app-menu-separator",
+    "rinch-app-menu-submenu",
+];

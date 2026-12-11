@@ -220,11 +220,11 @@ impl RinchContext {
         // restyle a concurrent one (or a mounted shell/web root).
         #[cfg(feature = "theme")]
         {
-            let css = match config.theme {
-                Some(ref theme) => crate::generate_theme_css_string(theme),
-                None => crate::generate_theme_css_string(&ThemeProviderProps::default()),
+            let theme = match config.theme {
+                Some(ref theme) => crate::generate_theme(theme),
+                None => crate::generate_theme(&ThemeProviderProps::default()),
             };
-            app.set_owned_theme_css(Some(css));
+            app.set_owned_theme(Some(theme));
         }
         let _ = &config.theme; // suppress unused warning when theme feature is off
 
@@ -831,8 +831,7 @@ impl RinchContext {
     /// path for changing an embedded context's theme.
     #[cfg(feature = "theme")]
     pub fn set_theme(&mut self, theme: &ThemeProviderProps) {
-        self.app
-            .set_owned_theme_css(Some(crate::generate_theme_css_string(theme)));
+        self.app.set_owned_theme(Some(crate::generate_theme(theme)));
         // Wake the next update() — resolve_and_repaint detects the owned-CSS
         // change against its cached last_theme_key and does the full restyle,
         // exactly like the shell's thread-slot comparison path.

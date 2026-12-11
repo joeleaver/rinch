@@ -3,6 +3,8 @@
 //! Generates CSS classes for all components that integrate with the theme.
 //! Each component has its own style module for maintainability.
 
+use rinch_core::ComponentSheet;
+
 mod accordion;
 mod action_icon;
 mod alert;
@@ -63,80 +65,182 @@ mod title;
 mod tooltip;
 mod tree;
 
-/// Generate all component CSS styles.
+/// Every component sheet, in cascade order (#3315): the order the sheets
+/// always joined the theme in. A document installs each one the first time an
+/// element carries one of its trigger classes, in this order's place, so which
+/// sheets are installed never changes the order of any two rules.
+pub static CATALOG: [ComponentSheet; 59] = [
+    sheet("button", button::styles, button::TRIGGERS, false),
+    sheet(
+        "text_input",
+        text_input::styles,
+        text_input::TRIGGERS,
+        false,
+    ),
+    sheet("text", text::styles, text::TRIGGERS, false),
+    sheet("paper", paper::styles, paper::TRIGGERS, false),
+    sheet("stack", stack::styles, stack::TRIGGERS, false),
+    sheet("group", group::styles, group::TRIGGERS, false),
+    sheet(
+        "simple_grid",
+        simple_grid::styles,
+        simple_grid::TRIGGERS,
+        false,
+    ),
+    sheet("badge", badge::styles, badge::TRIGGERS, false),
+    sheet("divider", divider::styles, divider::TRIGGERS, false),
+    sheet("container", container::styles, container::TRIGGERS, false),
+    sheet("center", center::styles, center::TRIGGERS, false),
+    sheet("space", space::styles, space::TRIGGERS, false),
+    sheet("title", title::styles, title::TRIGGERS, false),
+    sheet("anchor", anchor::styles, anchor::TRIGGERS, false),
+    sheet("code", code::styles, code::TRIGGERS, false),
+    sheet("kbd", kbd::styles, kbd::TRIGGERS, false),
+    sheet("textarea", textarea::styles, textarea::TRIGGERS, false),
+    sheet("checkbox", checkbox::styles, checkbox::TRIGGERS, false),
+    sheet("switch", switch::styles, switch::TRIGGERS, false),
+    sheet("select", select::styles, select::TRIGGERS, false),
+    sheet("fieldset", fieldset::styles, fieldset::TRIGGERS, false),
+    sheet("alert", alert::styles, alert::TRIGGERS, false),
+    sheet("loader", loader::styles, loader::TRIGGERS, false),
+    sheet("progress", progress::styles, progress::TRIGGERS, false),
+    sheet(
+        "action_icon",
+        action_icon::styles,
+        action_icon::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "close_button",
+        close_button::styles,
+        close_button::TRIGGERS,
+        false,
+    ),
+    sheet("radio", radio::styles, radio::TRIGGERS, false),
+    sheet(
+        "number_input",
+        number_input::styles,
+        number_input::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "password_input",
+        password_input::styles,
+        password_input::TRIGGERS,
+        false,
+    ),
+    sheet("avatar", avatar::styles, avatar::TRIGGERS, false),
+    sheet("card", card::styles, card::TRIGGERS, false),
+    sheet("tooltip", tooltip::styles, tooltip::TRIGGERS, false),
+    sheet("skeleton", skeleton::styles, skeleton::TRIGGERS, false),
+    sheet("image", image::styles, image::TRIGGERS, false),
+    sheet("list", list::styles, list::TRIGGERS, false),
+    sheet("slider", slider::styles, slider::TRIGGERS, false),
+    sheet(
+        "color_picker",
+        color_picker::styles,
+        color_picker::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "blockquote",
+        blockquote::styles,
+        blockquote::TRIGGERS,
+        false,
+    ),
+    sheet("mark", mark::styles, mark::TRIGGERS, false),
+    sheet("highlight", highlight::styles, highlight::TRIGGERS, false),
+    sheet("tabs", tabs::styles, tabs::TRIGGERS, false),
+    sheet("accordion", accordion::styles, accordion::TRIGGERS, false),
+    sheet(
+        "breadcrumbs",
+        breadcrumbs::styles,
+        breadcrumbs::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "pagination",
+        pagination::styles,
+        pagination::TRIGGERS,
+        false,
+    ),
+    sheet("navlink", navlink::styles, navlink::TRIGGERS, false),
+    sheet("stepper", stepper::styles, stepper::TRIGGERS, false),
+    sheet("sortable", sortable::styles, sortable::TRIGGERS, false),
+    sheet("tree", tree::styles, tree::TRIGGERS, false),
+    sheet("modal", modal::styles, modal::TRIGGERS, false),
+    sheet("drawer", drawer::styles, drawer::TRIGGERS, false),
+    sheet(
+        "notification",
+        notification::styles,
+        notification::TRIGGERS,
+        false,
+    ),
+    sheet("popover", popover::styles, popover::TRIGGERS, false),
+    sheet(
+        "dropdown_menu",
+        dropdown_menu::styles,
+        dropdown_menu::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "context_menu",
+        context_menu::styles,
+        context_menu::TRIGGERS,
+        true,
+    ),
+    sheet(
+        "hover_card",
+        hover_card::styles,
+        hover_card::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "loading_overlay",
+        loading_overlay::styles,
+        loading_overlay::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "borderless_window",
+        borderless_window::styles,
+        borderless_window::TRIGGERS,
+        true,
+    ),
+    sheet(
+        "floating_panel",
+        floating_panel::styles,
+        floating_panel::TRIGGERS,
+        false,
+    ),
+    sheet(
+        "app_menu_bar",
+        app_menu_bar::styles,
+        app_menu_bar::TRIGGERS,
+        true,
+    ),
+];
+
+const fn sheet(
+    name: &'static str,
+    css: fn() -> String,
+    triggers: &'static [&'static str],
+    chrome: bool,
+) -> ComponentSheet {
+    ComponentSheet {
+        name,
+        css,
+        triggers,
+        chrome,
+    }
+}
+
+/// Generate all component CSS styles: every [`CATALOG`] sheet, in order.
 pub fn generate_all_component_styles() -> String {
     let mut css = String::with_capacity(32768);
-
-    css.push_str(&button::styles());
-    css.push_str(&text_input::styles());
-    css.push_str(&text::styles());
-    css.push_str(&paper::styles());
-    css.push_str(&stack::styles());
-    css.push_str(&group::styles());
-    css.push_str(&simple_grid::styles());
-    css.push_str(&badge::styles());
-    css.push_str(&divider::styles());
-    css.push_str(&container::styles());
-    css.push_str(&center::styles());
-    css.push_str(&space::styles());
-    css.push_str(&title::styles());
-    css.push_str(&anchor::styles());
-    css.push_str(&code::styles());
-    css.push_str(&kbd::styles());
-    css.push_str(&textarea::styles());
-    css.push_str(&checkbox::styles());
-    css.push_str(&switch::styles());
-    css.push_str(&select::styles());
-    css.push_str(&fieldset::styles());
-    css.push_str(&alert::styles());
-    css.push_str(&loader::styles());
-    css.push_str(&progress::styles());
-    css.push_str(&action_icon::styles());
-    css.push_str(&close_button::styles());
-    css.push_str(&radio::styles());
-    css.push_str(&number_input::styles());
-    css.push_str(&password_input::styles());
-
-    // Tier 2 components
-    css.push_str(&avatar::styles());
-    css.push_str(&card::styles());
-    css.push_str(&tooltip::styles());
-    css.push_str(&skeleton::styles());
-    css.push_str(&image::styles());
-    css.push_str(&list::styles());
-    css.push_str(&slider::styles());
-    css.push_str(&color_picker::styles());
-    css.push_str(&blockquote::styles());
-    css.push_str(&mark::styles());
-    css.push_str(&highlight::styles());
-
-    // Tier 3 components
-    css.push_str(&tabs::styles());
-    css.push_str(&accordion::styles());
-    css.push_str(&breadcrumbs::styles());
-    css.push_str(&pagination::styles());
-    css.push_str(&navlink::styles());
-    css.push_str(&stepper::styles());
-    css.push_str(&sortable::styles());
-    css.push_str(&tree::styles());
-
-    // Tier 4 components (overlays)
-    css.push_str(&modal::styles());
-    css.push_str(&drawer::styles());
-    css.push_str(&notification::styles());
-    css.push_str(&popover::styles());
-    css.push_str(&dropdown_menu::styles());
-    css.push_str(&context_menu::styles());
-    css.push_str(&hover_card::styles());
-    css.push_str(&loading_overlay::styles());
-
-    // Window components
-    css.push_str(&borderless_window::styles());
-    css.push_str(&floating_panel::styles());
-
-    // App menu bar (in-app menu for Linux)
-    css.push_str(&app_menu_bar::styles());
-
+    for sheet in &CATALOG {
+        css.push_str(&(sheet.css)());
+    }
     css
 }
 
@@ -148,8 +252,8 @@ pub fn generate_all_component_styles() -> String {
 /// are rinch's chrome, not components an app restyles.
 pub fn generate_chrome_styles() -> String {
     let mut css = String::new();
-    css.push_str(&context_menu::styles());
-    css.push_str(&borderless_window::styles());
-    css.push_str(&app_menu_bar::styles());
+    for sheet in CATALOG.iter().filter(|s| s.chrome) {
+        css.push_str(&(sheet.css)());
+    }
     css
 }

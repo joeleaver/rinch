@@ -36,6 +36,7 @@ impl RinchDocument {
             stylist,
             device_params,
             theme_stylesheet: None,
+            component_sheets: None,
             author_stylesheets: Vec::new(),
             reduced_motion: crate::reduced_motion::prefers_reduced_motion(),
             motion_sheets: Vec::new(),

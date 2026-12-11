@@ -41,3 +41,6 @@ pub fn styles() -> String {
 "#
     .into()
 }
+
+/// Classes that make this sheet needed (`super::CATALOG`, #3315).
+pub const TRIGGERS: &[&str] = &["rinch-context-menu"];
