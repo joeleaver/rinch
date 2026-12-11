@@ -97,15 +97,14 @@ where
         let mut block_ctx = block_ctx;
         // A box laid out beside floats of its block formatting context
         // depends on where they are, which the cache key does not say. A box
-        // that places floats in that context (#3339) has an effect on it
-        // that a cached size does not carry: the floats, and how far down
-        // they reach, which the blocks after it are placed beside. Either is
-        // computed afresh each time.
+        // that places floats in that context (`Cache::places_floats`, #3339)
+        // has an effect on it that a cached size does not carry: the floats,
+        // which the blocks after it are placed beside. Either is computed
+        // afresh each time.
         if let Some(ctx) = block_ctx.as_deref()
             && (ctx.has_active_floats(0.0)
                 || !ctx.pending_floats().is_empty()
-                || (!self.boxes.float_placers.is_empty()
-                    && self.boxes.float_placers.contains(&box_of(node))))
+                || self.state_mut(node).cache.places_floats())
         {
             self.state_mut(node).cache.clear_for_uncached_compute();
             self.spoil_log(node);
@@ -120,20 +119,17 @@ where
         })
     }
 
-    /// After an uncached compute of box `node` in `block_ctx`: whether it
-    /// placed floats there (a float of its own subtree, as the context's
-    /// float extent says), which decides whether the next compute in a
-    /// block context may be answered from its cache. A cache hit leaves
-    /// the record alone: only a box that placed none can be answered from
-    /// the cache, and the answer places none either.
+    /// After an uncached compute of box `node` in `block_ctx`: record
+    /// whether it placed floats there (`Cache::places_floats`, which the
+    /// cache's clear forgets). A cache hit leaves the record alone: only a
+    /// box that placed none is answered from its cache in a block context,
+    /// and the answer places none either.
     #[inline]
     fn note_float_placer(&mut self, node: NodeId, block_ctx: Option<&BlockContext<'_>>) {
-        let Some(ctx) = block_ctx else { return };
-        let id = box_of(node);
-        if ctx.floated_content_height_contribution() > f32::NEG_INFINITY {
-            self.boxes.float_placers.insert(id);
-        } else if !self.boxes.float_placers.is_empty() {
-            self.boxes.float_placers.remove(&id);
+        if let Some(ctx) = block_ctx {
+            self.state_mut(node)
+                .cache
+                .set_places_floats(ctx.has_placed_floats());
         }
     }
 

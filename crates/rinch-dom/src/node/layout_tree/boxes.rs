@@ -13,7 +13,7 @@
 //! together; a test-only mirror (`super::oracle`) still checks the edits
 //! against `TaffyTree`'s.
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use super::box_id::{LayoutBoxId, LayoutBoxKind};
 use super::measure_log::MeasureLog;
@@ -69,14 +69,6 @@ pub(crate) struct LayoutBoxes {
     /// [`super::measure_log`]), dropped with each one's cache. Few: the
     /// boxes of text an app rewrites.
     pub(crate) logs: FxHashMap<LayoutBoxId, MeasureLog>,
-    /// The boxes whose last layout placed floats in the block formatting
-    /// context their parent handed them (#3339): a box in normal flow
-    /// holding a float that is not in a formatting context of its own.
-    /// Such a box is laid out afresh each time its parent lays it out
-    /// (`LayoutView::compute_child`): a cached answer would leave its floats
-    /// out of the context, and the blocks after it would be placed as if
-    /// they were not there. Few: the blocks around a document's floats.
-    pub(crate) float_placers: FxHashSet<LayoutBoxId>,
 }
 
 #[cold]
@@ -341,7 +333,6 @@ impl LayoutBoxes {
     /// have no parent, its parent is dirty, and it is gone.
     pub(crate) fn remove(&mut self, id: LayoutBoxId) {
         self.logs.remove(&id);
-        self.float_placers.remove(&id);
         let (parent, children) = {
             let b = self.expect_mut(id);
             (b.parent, std::mem::take(&mut b.children))

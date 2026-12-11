@@ -308,7 +308,7 @@ figures that came out the size they were (72 clocks ticking: 3.4 ms a frame,
   differences that are not the cut-off's, both present without it: a clean
   block whose float leaves it was answered from its cache, so the float was
   not placed again and later blocks were not placed beside it (#3339, fixed:
-  `dependencies.md` "Taffy Fork", item 1; the oracle's floats now leave their
+  `dependencies.md` "Taffy Fork", item 37; the oracle's floats now leave their
   parents), and lines kept by `WidthKeep` (#3243) keep the line box they were
   built with (the oracle compares where each line's content sits).
 

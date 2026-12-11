@@ -377,10 +377,13 @@ impl LayoutTree {
         self.boxes.logs.len()
     }
 
-    /// How many boxes placed floats in their parent's block formatting
-    /// context at their last layout (#3339): for tests.
-    pub fn float_placer_count(&self) -> usize {
-        self.boxes.float_placers.len()
+    /// Whether `node`'s box placed floats in its parent's block formatting
+    /// context at its last layout, so that it is laid out afresh there
+    /// (`taffy::Cache::places_floats`, #3339): for tests.
+    pub fn places_floats(&self, node: taffy::NodeId) -> bool {
+        self.box_of(node)
+            .and_then(|id| self.boxes.try_state(id))
+            .is_some_and(|s| s.cache.places_floats())
     }
 
     // ---- Dirtying and laying out -----------------------------------------

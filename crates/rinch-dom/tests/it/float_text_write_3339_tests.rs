@@ -70,6 +70,14 @@ fn build(texts: &[&str]) -> Doc {
     }
 }
 
+/// Whether the block holding float `i` (0 or 1) places it in the body's
+/// block formatting context, and so is laid out afresh there.
+fn places_floats(d: &Doc, i: usize) -> bool {
+    let holder = d.boxes[2 * i];
+    let id = d.doc.tree.taffy.taffy_of_node(holder.0).expect("a box");
+    d.doc.tree.taffy.places_floats(id)
+}
+
 fn rects(d: &Doc) -> Vec<(f32, f32, f32, f32)> {
     d.boxes
         .iter()
@@ -106,10 +114,9 @@ fn a_later_write_keeps_a_clean_blocks_float_beside_the_row() {
         d.doc.tree.nodes[row.0].layout.x, 50.0,
         "the fixture's row is not beside the float"
     );
-    assert_eq!(
-        d.doc.tree.taffy.float_placer_count(),
-        4,
-        "the two blocks, <body> and <html> place floats"
+    assert!(
+        places_floats(&d, 0) && places_floats(&d, 1),
+        "both blocks place their floats"
     );
     write_and_compare(&mut d, &mut current, 3, "a longer end that still fits");
     assert_eq!(d.doc.tree.nodes[row.0].layout.x, 50.0);
@@ -140,15 +147,17 @@ fn a_float_whose_text_changes_height_moves_the_blocks_after_it() {
 fn a_block_that_loses_its_float_is_cached_again() {
     let current = ["x", TALL, "para", "end"];
     let mut d = build(&current);
-    // The two blocks, `<body>` and `<html>`.
-    assert_eq!(d.doc.tree.taffy.float_placer_count(), 4);
+    assert!(places_floats(&d, 0) && places_floats(&d, 1));
     let second_float = d.boxes[3];
     d.doc.remove_attribute(second_float, "class");
     d.doc.resolve_layout(VP.0, VP.1);
-    assert_eq!(
-        d.doc.tree.taffy.float_placer_count(),
-        3,
+    assert!(
+        !places_floats(&d, 1),
         "the block whose float went is still laid out afresh"
+    );
+    assert!(
+        places_floats(&d, 0),
+        "the other block still places its float"
     );
     assert_eq!(d.doc.tree.nodes[d.boxes[4].0].layout.x, 0.0);
 }

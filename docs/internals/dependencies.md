@@ -464,7 +464,7 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1`, the head of fork PR joeleaver/taffy-fork#30 (item 36) on branch `rinch-patch`, with fork PRs #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): fifty-nine commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`53230e33d42e510105a5b371796f78397802799b`, the head of fork PR joeleaver/taffy-fork#31 (item 37) on branch `rinch-patch`, with fork PRs #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): sixty commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
@@ -499,16 +499,8 @@ describe `TaffyTree`, which only the test oracle builds now.
    rather than answered from Taffy's layout cache, whose key does not hold
    where the floats are: a paragraph would otherwise keep lines broken around a
    float that has since moved. So is a box whose last layout placed floats in
-   the context it was handed (`LayoutBoxes::float_placers`, #3339: a block in
-   normal flow holding a float that is not in a formatting context of its
-   own, and its block ancestors up to the context's root): a cached answer
-   carries its size but not the floats, so the blocks after it were placed as
-   if they were not there whenever its parent laid out again with the box
-   itself clean (a later text write, a colour restyle). The record is taken
-   after each uncached compute in a block context, from the context's float
-   extent (`floated_content_height_contribution`); a box that loses its float
-   is cached again. A document with no floats takes exactly the old path (the
-   perf counter baselines are unchanged).
+   that context (item 37, #3339). A document with no floats takes exactly the
+   old path (the perf counter baselines are unchanged).
 2. **`ContentSlot::height`.** `FloatContext::find_content_slot` always
    reported `f32::INFINITY`, so a caller could not tell where the room beside
    the floats next changes. It is now the distance to the end of the slot's
@@ -1119,6 +1111,22 @@ describe `TaffyTree`, which only the test oracle builds now.
    the size pin now runs (its old gate, `not(detailed_layout_info)`, was never met in the test
    build, as the test helpers turn the defaults on). Measured in `memory.md`, "The rounded
    layout is computed when read".
+37. **A node that places floats in its block context is laid out afresh there** (fork PR
+   #31, commit `53230e33`, #3339). A block in normal flow holding a float that leaves it was
+   answered from its cache whenever its parent laid out again with the block itself clean (a
+   later text write, a colour restyle): the cache holds its size but not the floats it places
+   in the block formatting context, so the float was left out and the blocks after it were
+   placed as if it were not there. `Cache::places_floats` records whether the node's last
+   compute in a block context placed floats there (`BlockContext::has_placed_floats`, the
+   context's float extent is finite), taken after each uncached compute in one; `Cache::clear`
+   forgets it, as the next compute is uncached and records it again. `TaffyView::compute_child_layout`
+   and rinch's `LayoutView::compute_child` lay such a node out afresh in a block context, as
+   they do one beside floats: the block holding the float and its block ancestors up to the
+   context's root. A box that loses its float is cached again. The flag sits in the cache's
+   padding (`BoxLayoutState` stays 216 bytes). `tests/float_cache.rs` and
+   `cache::tests::clear_forgets_placed_floats` pin it in the fork, and
+   `float_text_write_3339_tests` and the #3313 oracle (whose floats leave their parents again)
+   in rinch.
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1126,7 +1134,8 @@ and 9, (6,286 tests) with 10, (6,021 generated tests, 6,293 in all) with 12, (6,
 with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 generated, plus
 `tests/fit_content_flex.rs`) with 18, (6,345 in all) with 19, (6,348 in all) with 20, with 21 and with 22, and with 23 (eight generated expectations updated, item 23; 6,349 in all), with 24 (6,021 generated), with 26 (6,021 generated), with 28 (6,021 generated, 6,357 in all), with 29 (6,021 generated, 31 in `tests/fit_content_flex.rs`), with 30 (6,363 in all), with 31 (6,021 generated, 6,369 in all), and with 32 (6,373 in all on `6e4523b9`), and with 33 (6,021 generated, 6,380 in all on `c1b43f9a`), and with 34 (6,021 generated, with rinch's features and with the defaults; `tree::cache` and `tree::stored_style` unit tests pin 34), and with 35 (6,396 in all on
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
-frozen copy of the old rounding arithmetic).
+frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
+all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37).
 
 
 ## Parley Fork
