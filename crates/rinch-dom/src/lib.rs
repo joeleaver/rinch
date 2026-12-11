@@ -14,6 +14,8 @@ pub mod animation;
 pub mod attr_name;
 mod calc_layout;
 pub mod computed_style;
+#[doc(hidden)]
+pub mod css_audit;
 mod dom_impl;
 mod field_sizing;
 mod float_wrap;

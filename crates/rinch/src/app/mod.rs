@@ -432,6 +432,8 @@ mod popover_dropdown_transform_hit_test_tests;
 mod stepper_window_2195_tests;
 // Uses `perf_expect` (software shell) and names the pointer (desktop).
 mod animation_clock;
+#[cfg(all(test, feature = "components"))]
+mod lazy_component_sheets_3315_tests;
 #[cfg(all(test, software_shell, feature = "windowing"))]
 mod rehover_2766_tests;
 #[cfg(all(test, feature = "windowing"))]
@@ -1325,12 +1327,12 @@ pub struct RinchApp {
     /// change detection).
     #[cfg(feature = "theme")]
     pub(crate) last_theme_key: Option<ThemeKey>,
-    /// Per-document theme CSS owned by this app (issue #138). `None` = follow
+    /// Per-document theme owned by this app (issue #138). `None` = follow
     /// the thread-global theme slot (the single-root shell/web/android paths).
     /// Embed contexts set this so creating another context on the same thread
-    /// never restyles this one. Written through [`Self::set_owned_theme_css`],
+    /// never restyles this one. Written through [`Self::set_owned_theme`],
     /// which keeps `owned_theme_generation` in step.
-    pub(crate) owned_theme_css: Option<String>,
+    pub(crate) owned_theme_css: Option<rinch_core::ThemeCss>,
     /// Bumped whenever `owned_theme_css` changes; the owned half of [`ThemeKey`].
     #[cfg(feature = "theme")]
     pub(crate) owned_theme_generation: u64,
@@ -2160,16 +2162,24 @@ impl RinchApp {
 
     // ── Component mounting ───────────────────────────────────────────────
 
-    /// Set (or clear) this document's own theme CSS. Embed contexts are the
-    /// only production caller.
+    /// Set (or clear) this document's own theme as this CSS alone, with no
+    /// component sheets: for tests.
+    #[cfg(all(test, feature = "theme"))]
+    pub(crate) fn set_owned_theme_css(&mut self, css: Option<String>) {
+        self.set_owned_theme(css.map(rinch_core::ThemeCss::from_text));
+    }
+
+    /// Set (or clear) this document's own theme, its component sheets
+    /// separate from its head (#3315). Embed contexts are the only
+    /// production caller.
     #[cfg(feature = "theme")]
     #[cfg_attr(
         not(any(feature = "gpu-renderer", feature = "embed")),
         allow(dead_code)
     )]
-    pub(crate) fn set_owned_theme_css(&mut self, css: Option<String>) {
-        if self.owned_theme_css != css {
-            self.owned_theme_css = css;
+    pub(crate) fn set_owned_theme(&mut self, theme: Option<rinch_core::ThemeCss>) {
+        if self.owned_theme_css != theme {
+            self.owned_theme_css = theme;
             self.owned_theme_generation = self.owned_theme_generation.wrapping_add(1);
         }
     }
@@ -2205,14 +2215,14 @@ impl RinchApp {
         }
     }
 
-    /// The theme CSS this document should be using: the per-document owned CSS
+    /// The theme this document should be using: the per-document owned theme
     /// when set (embed contexts, issue #138), otherwise the thread-global slot
     /// (the single-root shell/web/android default).
     #[cfg(feature = "theme")]
-    pub(crate) fn effective_theme_css(&self) -> String {
+    pub(crate) fn effective_theme(&self) -> Option<rinch_core::ThemeCss> {
         match &self.owned_theme_css {
-            Some(css) => css.clone(),
-            None => rinch_core::get_current_theme_css().unwrap_or_default(),
+            Some(theme) => Some(theme.clone()),
+            None => rinch_core::get_current_theme(),
         }
     }
 
@@ -2280,12 +2290,13 @@ impl RinchApp {
             let mut d = doc.borrow_mut();
             #[cfg(feature = "theme")]
             {
-                let theme_css = self.effective_theme_css();
-                if !theme_css.is_empty() {
+                if let Some(theme) = self.effective_theme().filter(|t| !t.is_empty()) {
                     // Must go through the theme slot (not load_css) so a later
                     // theme regeneration replaces this sheet instead of stacking
-                    // a second one after the app's CSS.
-                    d.set_theme_css(&theme_css);
+                    // a second one after the app's CSS. The component sheets
+                    // are installed as elements come to use them (#3315).
+                    d.set_theme_css(&theme.head);
+                    d.set_component_sheets(theme.components);
                 }
             }
             // Set viewport size so vh/vw units resolve correctly during DOM construction
@@ -2474,10 +2485,12 @@ impl RinchApp {
 
             if theme_changed {
                 self.last_theme_key = Some(key);
-                let current_theme = self.effective_theme_css();
-                if !current_theme.is_empty() {
+                if let Some(theme) = self.effective_theme().filter(|t| !t.is_empty()) {
                     let mut d = doc.borrow_mut();
-                    d.update_theme_variables(&current_theme);
+                    d.update_theme_variables(&theme.head);
+                    // The same sheets keep the installed ones, parsed once:
+                    // they read the theme through its custom properties.
+                    d.set_component_sheets(theme.components);
                     d.recompute_all_styles_full();
                 }
                 // Force full repaint — recompute_all_styles_full() updates computed

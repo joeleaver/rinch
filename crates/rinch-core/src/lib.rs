@@ -71,9 +71,10 @@ pub use image::{ImageLoadResult, ImageLoader};
 
 // Re-export element types for convenience
 pub use element::{
-    BaseStyles, Callback, Children, Component, ComponentStyles, Element, ForItem, HandlerId,
-    IntoDom, IntoElement, IntoEventHandler, MenuBarContext, MenuBarLayout, MenuBarRenderer,
-    Reactive, ThemeProviderProps, ValueCallback, WindowProps,
+    BaseStyles, Callback, Children, Component, ComponentSheet, ComponentSheets, ComponentStyles,
+    Element, ForItem, HandlerId, IntoDom, IntoElement, IntoEventHandler, MenuBarContext,
+    MenuBarLayout, MenuBarRenderer, Reactive, ThemeCss, ThemeProviderProps, ValueCallback,
+    WindowProps,
 };
 
 // Re-export Show and For functions (fine-grained DOM-based)
@@ -219,26 +220,26 @@ pub fn stored_effect_count() -> usize {
     STORED_EFFECTS.with(|e| e.borrow().len())
 }
 
-// Thread-local storage for the current theme CSS (for snapshot creation)
+// Thread-local storage for the current theme (for snapshot creation)
 #[cfg(feature = "theme")]
 thread_local! {
-    static CURRENT_THEME_CSS: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// Bumped every time [`set_current_theme_css`] actually changes the slot.
+    static CURRENT_THEME: RefCell<Option<ThemeCss>> = const { RefCell::new(None) };
+    /// Bumped every time [`set_current_theme`] actually changes the slot.
     static CURRENT_THEME_CSS_GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Set the current theme CSS for snapshot creation.
+/// Set the current theme: its head CSS and its component sheets (#3315).
 ///
-/// Setting the same CSS again changes nothing, including the
+/// Setting an equal theme again changes nothing, including the
 /// [generation](current_theme_css_generation).
 #[cfg(feature = "theme")]
-pub fn set_current_theme_css(css: Option<String>) {
-    let changed = CURRENT_THEME_CSS.with(|theme_css| {
-        let mut slot = theme_css.borrow_mut();
-        if *slot == css {
+pub fn set_current_theme(theme: Option<ThemeCss>) {
+    let changed = CURRENT_THEME.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if *slot == theme {
             false
         } else {
-            *slot = css;
+            *slot = theme;
             true
         }
     });
@@ -250,19 +251,35 @@ pub fn set_current_theme_css(css: Option<String>) {
     }
 }
 
-/// A counter that moves whenever the current theme CSS changes.
+/// Set the current theme to this CSS alone, with no component sheets.
 ///
-/// The cheap way to ask "has the theme changed since I last looked?": the CSS
-/// itself is tens of kilobytes (every palette in ten shades), and a host that
-/// cloned and compared it on every signal flush paid for that on every
-/// re-render.
+/// Setting the same CSS again changes nothing, including the
+/// [generation](current_theme_css_generation).
+#[cfg(feature = "theme")]
+pub fn set_current_theme_css(css: Option<String>) {
+    set_current_theme(css.map(ThemeCss::from_text));
+}
+
+/// A counter that moves whenever the current theme changes.
+///
+/// The cheap way to ask "has the theme changed since I last looked?" without
+/// cloning and comparing the theme on every signal flush.
 #[cfg(feature = "theme")]
 pub fn current_theme_css_generation() -> u64 {
     CURRENT_THEME_CSS_GENERATION.with(|g| g.get())
 }
 
-/// Get the current theme CSS for snapshot creation.
+/// The current theme, its component sheets separate from its head (#3315):
+/// what a document that installs component sheets on demand reads.
+#[cfg(feature = "theme")]
+pub fn get_current_theme() -> Option<ThemeCss> {
+    CURRENT_THEME.with(|slot| slot.borrow().clone())
+}
+
+/// The current theme's whole text, the head followed by every component
+/// sheet it includes ([`ThemeCss::full_text`]): what a backend that installs
+/// it all at once (the web) reads.
 #[cfg(feature = "theme")]
 pub fn get_current_theme_css() -> Option<String> {
-    CURRENT_THEME_CSS.with(|theme_css| theme_css.borrow().clone())
+    CURRENT_THEME.with(|slot| slot.borrow().as_ref().map(ThemeCss::full_text))
 }

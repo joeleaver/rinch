@@ -880,6 +880,31 @@ dispatch, fixed by one pass: 89 → 75 MiB), why the software renderer
 settles lower than it starts, and the release of the pages only the start
 touched (#3295: GPU start 137 → 46 MB RSS).
 
+## Component sheets on demand (#3315, 2026-12-11, develop `6c3fd6a6f`, release)
+
+The theme used to be one text: the custom properties, the base styles and
+every component's CSS (59 sheets), parsed and kept by every document whatever
+it mounted. heaptrack on rinchmon put the parsed component CSS at 1.59 MB and
+a copy of its source (kept for the reduced-motion re-parse) at 250 KB more.
+Now a document parses a component sheet only when an element first carries
+one of its classes (`docs/internals/platform.md`, "Component sheets on
+demand"), keeps no copy of a component sheet's source, and the theme's slot
+holds the head without the component text.
+
+`target/release/mem-probe --theme-sheets small|zoo --install whole|on-demand`
+measures it headless: it sets the theme whole (one text, what every document
+did before) or as a head and sheets, mounts the scene in `TestApp`, settles
+it, and prints the heap grown since before the theme was set. One process an
+arm; two runs of each agreed to the KB.
+
+| scene | whole | on demand | saved | sheets installed |
+|---|---|---|---|---|
+| `small` (a monitor-like window: title, text, cards, progress bars, badges) | 7,718 KB | 5,972 KB | **1,746 KB** (23%) | 7 of 59 |
+| `zoo` (every ui-zoo section but the media ones, in one document) | 35,821 KB | 35,102 KB | 719 KB | 49 of 59 |
+
+The zoo uses most sheets and still saves the unused ten and the two copies
+of the whole text (the slot's and the re-parse list's).
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -904,3 +929,4 @@ touched (#3295: GPU start 137 → 46 MB RSS).
 | 12 | decode a picture at the largest size it is drawn, not its file's size (see "Postrinch") | Postrinch: 48 MiB of photos in one open mail; 7.3 → ~1.7 MiB for a 1600×1200 photo drawn 776 px wide | medium: decode again when drawn larger; HiDPI scale; the cache key must include the size | done (#3234): the cache takes the minified level paint drew from; photos scene 172 → 30 MiB at the end |
 | 12b | the image cache holds the pictures no node uses to a budget, dropping the least recently let go of first (see "Pictures no node uses, within a budget") | what a view showed, after it is gone: up to ~2x the pictures in use plus the 32 MiB floor → at most 16 + 4 MiB (16 + the raised floor, at most 64, while shared pictures are let go of and still shown) | low: the sweep's own rules (pinned, in flight, used by any slab node) are unchanged; only its trigger and an LRU cut over idle entries are new | #3261 |
 | 12c | an app that knows a view has gone asks for every unused picture to go now (`rinch::image::release_unused_images`) | the budget 12b keeps (16 MiB, more under the release floor) after a view is left for one with no pictures | low: the same sweep, without its grace period and budget | #3273 |
+| 13 | a component's sheet is parsed when an element first carries one of its classes, not with the theme (see "Component sheets on demand") | 1,746 KB on a small app (7 of 59 sheets in use); 719 KB with ui-zoo's 49 | low: a test parses every sheet and holds its trigger classes to its selectors; cascade order and theme switches compared node by node against the whole sheet | #3315 |

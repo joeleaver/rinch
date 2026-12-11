@@ -775,6 +775,19 @@ unlayered app `!important`. An app can put its own CSS in layers after these
 the `components` feature; `rinch_components::compose_theme_and_component_css`
 builds the same string for a document you load yourself.
 
+### Component sheets load on demand (desktop)
+
+On the desktop a component's stylesheet is parsed the first time an element
+in the window carries one of its classes, not with the theme: an app that
+uses five components keeps five components' rules, about 1.7 MB less heap
+than all of them (#3315). Nothing about the cascade changes: each sheet takes
+its place between the theme and your own CSS, in the order the whole sheet
+had, so a rule of yours overrides a component rule exactly as before, even
+when the component first appears long after your stylesheet. The trigger is
+the class, not the component, so markup that borrows a component's classes
+(`div { class: "rinch-paper" }`) is styled too. A theme switch keeps the
+sheets already loaded. In the browser the theme goes into the page whole.
+
 ## Dark Mode
 
 ```rust

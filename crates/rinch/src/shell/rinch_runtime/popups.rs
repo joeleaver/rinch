@@ -265,7 +265,7 @@ impl RinchRuntime {
         #[cfg(feature = "theme")]
         window
             .app
-            .set_owned_theme_css(self.w(parent_role).app.owned_theme_css.clone());
+            .set_owned_theme(self.w(parent_role).app.owned_theme_css.clone());
         // At the parent's scale from the first frame, fractional included.
         let scale = self.w(parent_role).app.device_pixel_ratio;
         window_handle::mounting(id, || window.mount_before_window(scale));

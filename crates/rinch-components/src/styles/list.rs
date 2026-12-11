@@ -72,3 +72,6 @@ pub fn styles() -> String {
 "#
     .to_string()
 }
+
+/// Classes that make this sheet needed (`super::CATALOG`, #3315).
+pub const TRIGGERS: &[&str] = &["rinch-list"];

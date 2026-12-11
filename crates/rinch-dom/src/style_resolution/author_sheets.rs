@@ -8,11 +8,41 @@ use style::context::QuirksMode;
 
 use crate::RinchDocument;
 
+/// Where an author sheet's source comes from, kept for re-parsing it when the
+/// reduced-motion preference changes (#2209).
+pub(crate) enum SheetSource {
+    /// Text the document was handed, kept as it was.
+    Text(String),
+    /// A component sheet (#3315), whose text its catalog regenerates: the
+    /// document keeps no copy.
+    Component(rinch_core::ComponentSheets, usize),
+}
+
+impl SheetSource {
+    fn text(&self) -> std::borrow::Cow<'_, str> {
+        match self {
+            Self::Text(text) => std::borrow::Cow::Borrowed(text),
+            Self::Component(sheets, index) => std::borrow::Cow::Owned(sheets.sheet_text(*index)),
+        }
+    }
+}
+
 impl RinchDocument {
     /// Parse a CSS string into an author-origin Stylo stylesheet.
     pub(super) fn parse_author_stylesheet(
         &mut self,
         css: &str,
+    ) -> style::stylesheets::DocumentStyleSheet {
+        self.parse_author_stylesheet_from(css, SheetSource::Text(String::new()))
+    }
+
+    /// [`Self::parse_author_stylesheet`], with where the text comes from for a
+    /// later re-parse. A `SheetSource::Text` is filled with `css` only if the
+    /// sheet needs re-parsing, so callers pass it empty.
+    pub(super) fn parse_author_stylesheet_from(
+        &mut self,
+        css: &str,
+        source: SheetSource,
     ) -> style::stylesheets::DocumentStyleSheet {
         use style::media_queries::MediaList;
         use style::stylesheets::{AllowImportRules, DocumentStyleSheet, Origin, Stylesheet};
@@ -20,6 +50,7 @@ impl RinchDocument {
         let url_data = crate::layout::BLANK_URL_DATA.clone();
 
         let media = ServoArc::new(self.tree.guard.wrap(MediaList::empty()));
+        let kept_source = source;
         let source = css;
         let css = self.author_sheet_text(source);
         let stylesheet = Stylesheet::from_str(
@@ -37,7 +68,11 @@ impl RinchDocument {
         let sheet = DocumentStyleSheet(ServoArc::new(stylesheet));
         self.note_sheet_layers(&sheet);
         if crate::reduced_motion::mentions(source) {
-            self.motion_sheets.push((sheet.clone(), source.to_string()));
+            let kept = match kept_source {
+                SheetSource::Text(_) => SheetSource::Text(source.to_string()),
+                component => component,
+            };
+            self.motion_sheets.push((sheet.clone(), kept));
         }
         sheet
     }
@@ -65,11 +100,13 @@ impl RinchDocument {
             return;
         }
         let theme = &self.theme_stylesheet;
+        let components = &self.component_sheets;
         let author = &self.author_stylesheets;
         let elements = &self.style_element_sheets;
         self.motion_sheets.retain(|(sheet, _)| {
             let is = |l: &style::stylesheets::DocumentStyleSheet| ServoArc::ptr_eq(&l.0, &sheet.0);
             theme.iter().any(is)
+                || components.iter().flat_map(|c| c.installed()).any(is)
                 || author.iter().any(is)
                 || elements.iter().filter_map(|e| e.sheet.as_ref()).any(is)
         });
@@ -101,7 +138,8 @@ impl RinchDocument {
 
         let sheets = std::mem::take(&mut self.motion_sheets);
         for (sheet, source) in &sheets {
-            let css = self.author_sheet_text(source);
+            let source = source.text();
+            let css = self.author_sheet_text(&source);
             let contents = StylesheetContents::from_str(
                 &css,
                 crate::layout::BLANK_URL_DATA.clone(),
@@ -187,6 +225,7 @@ impl RinchDocument {
         let sheets: Vec<style::stylesheets::DocumentStyleSheet> = self
             .theme_stylesheet
             .iter()
+            .chain(self.component_sheets.iter().flat_map(|c| c.installed()))
             .chain(self.author_stylesheets.iter())
             .chain(
                 self.style_element_sheets
@@ -282,10 +321,11 @@ impl RinchDocument {
         has_focus && !anchored
     }
 
-    /// Install (or replace) the theme stylesheet.
+    /// Install (or replace) the theme stylesheet: the theme's head when its
+    /// component sheets come separately ([`Self::set_component_sheets`]).
     ///
-    /// The theme sheet occupies a stable slot *before* every app stylesheet, so
-    /// app CSS always cascades over it. This mirrors rinch-web, where the theme
+    /// The theme sheet occupies a stable slot *before* every component sheet
+    /// and every app stylesheet, so they always cascade over it. This mirrors rinch-web, where the theme
     /// lives in a single `<style data-rinch-theme>` in `<head>` that is updated
     /// in place — its document position never changes.
     ///
@@ -302,14 +342,13 @@ impl RinchDocument {
             self.stylist.remove_stylesheet(old, &guard);
         }
 
-        // Re-insert ahead of the first app sheet so app CSS keeps overriding the
-        // theme. With no app sheets yet, appending puts it first anyway.
-        let first_app = self
-            .author_stylesheets
-            .first()
-            .cloned()
-            .or_else(|| self.first_style_element_sheet());
-        match first_app {
+        // Re-insert ahead of the first component sheet, else the first app
+        // sheet, so they keep overriding the theme. With neither yet,
+        // appending puts it first anyway.
+        let first_after = self
+            .first_component_sheet()
+            .or_else(|| self.first_app_sheet());
+        match first_after {
             Some(first_app) => {
                 self.stylist
                     .insert_stylesheet_before(new_sheet.clone(), first_app, &guard);

@@ -24,6 +24,7 @@ mod being_rendered;
 mod cascade_element;
 mod cascade_sharing;
 mod child_cascade;
+mod component_sheets;
 mod device;
 mod invalidation;
 mod pseudo;
@@ -39,7 +40,9 @@ pub(crate) mod taffy_base;
 mod taffy_style;
 mod taffy_sync;
 
+pub(crate) use author_sheets::SheetSource;
 pub(crate) use cascade_sharing::CascadeSharingCache;
+pub(crate) use component_sheets::ComponentSheetState;
 pub(crate) use sheets::{LayerPath, StyleElementSheet};
 pub use style_sharing::ComputedStyleSharing;
 pub(crate) use style_sharing::StyleSharingCache;

@@ -695,5 +695,5 @@ pub use rinch_renderer as renderer;
 
 mod theme_css;
 #[cfg(feature = "theme")]
-pub use theme_css::generate_theme_css_string;
+pub use theme_css::{generate_theme, generate_theme_css_string};
 pub use theme_css::{setup_theme_css, update_theme};

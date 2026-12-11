@@ -334,3 +334,6 @@ pub fn styles() -> String {
 .rinch-dropdown-menu--shadow-xl .rinch-dropdown-menu__sub-dropdown { box-shadow: var(--rinch-shadow-xl); }
 "#.to_string()
 }
+
+/// Classes that make this sheet needed (`super::CATALOG`, #3315).
+pub const TRIGGERS: &[&str] = &["rinch-dropdown-menu"];

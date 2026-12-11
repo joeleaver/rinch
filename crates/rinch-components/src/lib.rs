@@ -288,23 +288,44 @@ pub const THEME_LAYER: &str = "rinch-theme";
 /// puts the component sheet in.
 pub const COMPONENTS_LAYER: &str = "rinch-components";
 
-/// The theme sheet followed by the component sheet, joined to the cascade the
-/// way `mode` says (#2208): concatenated as before, each in its cascade layer
-/// (theme first) so any unlayered app rule outranks them, or the theme with
-/// only rinch's window chrome ([`styles::generate_chrome_styles`]).
+/// The component sheets joined to the cascade the way `mode` says (#2208,
+/// #3315): every [`styles::CATALOG`] sheet as it is, each in the cascade
+/// layer [`COMPONENTS_LAYER`], or only rinch's window chrome.
+pub fn component_sheets(mode: rinch_core::ComponentStyles) -> rinch_core::ComponentSheets {
+    rinch_core::ComponentSheets {
+        catalog: &styles::CATALOG,
+        mode,
+        layer: (mode == rinch_core::ComponentStyles::Layered).then_some(COMPONENTS_LAYER),
+    }
+}
+
+/// The theme's sheet with the component sheets beside it, joined to the
+/// cascade the way `mode` says (#2208): the theme head as it is, or under
+/// [`ComponentStyles::Layered`](rinch_core::ComponentStyles::Layered) in the
+/// cascade layer [`THEME_LAYER`] after the statement that orders the two
+/// layers (theme first), so any unlayered app rule outranks both.
+pub fn theme_with_components(
+    theme_css: &str,
+    mode: rinch_core::ComponentStyles,
+) -> rinch_core::ThemeCss {
+    let head = match mode {
+        rinch_core::ComponentStyles::Layered => format!(
+            "@layer {THEME_LAYER}, {COMPONENTS_LAYER};\n\
+             @layer {THEME_LAYER} {{\n{theme_css}\n}}\n"
+        ),
+        _ => theme_css.to_string(),
+    };
+    rinch_core::ThemeCss {
+        head,
+        components: Some(component_sheets(mode)),
+    }
+}
+
+/// The theme sheet followed by the component sheets as one text
+/// ([`theme_with_components`]'s [`full_text`](rinch_core::ThemeCss::full_text)).
 pub fn compose_theme_and_component_css(
     theme_css: &str,
     mode: rinch_core::ComponentStyles,
 ) -> String {
-    use rinch_core::ComponentStyles;
-    match mode {
-        ComponentStyles::Unlayered => format!("{theme_css}{}", generate_component_css()),
-        ComponentStyles::Layered => format!(
-            "@layer {THEME_LAYER}, {COMPONENTS_LAYER};\n\
-             @layer {THEME_LAYER} {{\n{theme_css}\n}}\n\
-             @layer {COMPONENTS_LAYER} {{\n{}\n}}\n",
-            generate_component_css()
-        ),
-        ComponentStyles::Off => format!("{theme_css}{}", styles::generate_chrome_styles()),
-    }
+    theme_with_components(theme_css, mode).full_text()
 }

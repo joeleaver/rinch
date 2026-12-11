@@ -5,10 +5,12 @@ use std::rc::Rc;
 
 mod layer_shell;
 mod theme;
+mod theme_sheets;
 mod window;
 
 pub use layer_shell::*;
 pub use theme::*;
+pub use theme_sheets::{ComponentSheet, ComponentSheets, ThemeCss};
 pub use window::*;
 
 /// Trait for extensible components.
