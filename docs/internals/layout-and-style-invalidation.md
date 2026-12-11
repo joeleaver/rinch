@@ -268,8 +268,14 @@ figures that came out the size they were (72 clocks ticking: 3.4 ms a frame,
   (`valid = false`) on what its input does not describe: a measure beside
   floats or for an intrinsic block context (`BlockContext`), any other compute
   measuring the box (`logs_measures` is set only by `run_taffy`), a layout of
-  the box under floats, more than 24 entries. `mark_dirty` and a cache clear
-  empty it with the cache.
+  the box under floats, more than 24 entries, the same input answered twice
+  differently. An input logged again moves to the end, so the log ends with
+  the box's current final layout (Taffy keeps one per box), which the check
+  must replay last. `mark_dirty` and a cache clear empty it with the cache,
+  and an **empty log checks nothing**: a restyle that re-shapes the text
+  (`:hover { color }`) marks the box without laying out, and a write after
+  it was cut off against no answers at all, leaving the box its old size
+  (`a_write_after_a_colour_restyle_lays_out`).
 - **The write** (`write_text_checked`, from `set_text_content`): a box that
   can be checked (`checkable_text_leaf`: a text leaf, `NodeContext::Text`, or
   an IFC root whose own box is a childless `InlineRoot` holding only text and

@@ -57,13 +57,24 @@ impl MeasureLog {
         self.valid = true;
     }
 
-    /// Record that the box answered `output` under `input`.
+    /// Record that the box answered `output` under `input`. The entry goes
+    /// last even when the input was logged before: the newest final layout
+    /// must be the last one the check replays (Taffy keeps one final layout
+    /// per box, and a final layout taken again is measured again, so the
+    /// last one logged is the one the box holds). The same input answered
+    /// differently means an ancestor may hold either answer: the log gives
+    /// up.
     pub(crate) fn record(&mut self, input: LayoutInput, output: LayoutOutput) {
         if !self.valid {
             return;
         }
-        if let Some(e) = self.entries.iter_mut().find(|(i, _)| *i == input) {
-            e.1 = output;
+        if let Some(at) = self.entries.iter().position(|(i, _)| *i == input) {
+            if self.entries[at].1 != output {
+                self.give_up();
+                return;
+            }
+            let e = self.entries.remove(at);
+            self.entries.push(e);
             return;
         }
         if self.entries.len() >= MAX_ENTRIES {
@@ -77,5 +88,53 @@ impl MeasureLog {
     pub(crate) fn give_up(&mut self) {
         self.valid = false;
         self.entries = Vec::new();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taffy::{LayoutInput, LayoutOutput, Size};
+
+    fn input(width: f32) -> LayoutInput {
+        LayoutInput {
+            known_dimensions: Size {
+                width: Some(width),
+                height: None,
+            },
+            ..LayoutInput::HIDDEN
+        }
+    }
+
+    fn output(height: f32) -> LayoutOutput {
+        LayoutOutput::from_outer_size(Size { width: 1.0, height })
+    }
+
+    /// Layouts at A, B, then A again: A is the box's current final layout,
+    /// and the check must replay it last (review of #3345).
+    #[test]
+    fn an_input_logged_again_goes_last() {
+        let mut log = MeasureLog::new();
+        log.record(input(10.0), output(1.0));
+        log.record(input(20.0), output(2.0));
+        log.record(input(10.0), output(1.0));
+        let widths: Vec<_> = log
+            .entries
+            .iter()
+            .map(|(i, _)| i.known_dimensions.width)
+            .collect();
+        assert_eq!(widths, [Some(20.0), Some(10.0)]);
+        assert!(log.valid);
+    }
+
+    /// The same input answered differently: an ancestor may hold either
+    /// answer, so the log cannot vouch for the box.
+    #[test]
+    fn a_second_answer_to_the_same_input_gives_up() {
+        let mut log = MeasureLog::new();
+        log.record(input(10.0), output(1.0));
+        log.record(input(10.0), output(2.0));
+        assert!(!log.valid);
+        assert!(log.entries.is_empty());
     }
 }

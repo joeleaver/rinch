@@ -52,7 +52,13 @@ where
         Option<&mut taffy::BlockContext<'_>>,
     ) -> taffy::LayoutOutput,
 {
-    let Some(log) = taffy.measure_log(leaf).filter(|l| l.valid) else {
+    // An empty log is a box whose cache was emptied since the last compute
+    // (a restyle that re-shapes its text marks it without laying out): its
+    // ancestors' answers are older than anything it could be compared with.
+    let Some(log) = taffy
+        .measure_log(leaf)
+        .filter(|l| l.valid && !l.entries.is_empty())
+    else {
         return Some(Vec::new());
     };
     if taffy.child_count(leaf) != 0 {
@@ -62,9 +68,10 @@ where
         return Some(Vec::new());
     };
     let context = taffy.get_node_context(leaf);
-    // In the order they were logged: the last final layout is replayed last,
-    // so what a final layout notes on the way (its containing block's
-    // height, `note_containing_block_height`) is the current one's.
+    // In the order they were logged, which ends with the box's current final
+    // layout (`MeasureLog::record`): what a final layout notes on the way
+    // (its containing block's height, `note_containing_block_height`) is
+    // that one's.
     let mut taken = Vec::new();
     for &(input, output) in &log.entries {
         let answer = measure(input, leaf, context, style, None);

@@ -91,6 +91,7 @@ const CSS: &str = "
     .fl { float: left; width: 50px; }
     .bfc { display: flow-root; }
     .big { font-size: 20px; line-height: normal; }
+    [data-tint] { color: #c00; }
 ";
 
 /// One document: `texts` are its writable text nodes' contents, in order,
@@ -211,7 +212,7 @@ fn snapshot(doc: &RinchDocument) -> Vec<String> {
         ));
         if let Some(t) = &n.text_layout {
             out.push(format!(
-                "{id:?} lines={} {}x{} placed={:?} cls={:?} text={:?}",
+                "{id:?} lines={} {}x{} placed={:?} glyphs={:?} cls={:?} text={:?}",
                 t.layout.len(),
                 t.layout.width(),
                 t.layout.height(),
@@ -225,15 +226,39 @@ fn snapshot(doc: &RinchDocument) -> Vec<String> {
                         (m.offset, m.advance, m.baseline)
                     })
                     .collect::<Vec<_>>(),
+                glyphs(&t.layout),
                 doc.get_attribute(NodeId(id), "class"),
                 doc.text_content(NodeId(id)),
             ));
         }
         if let Some(p) = &n.cached_text_parley {
-            out.push(format!("{id:?} leaf={}x{}", p.width(), p.height()));
+            out.push(format!(
+                "{id:?} leaf={}x{} glyphs={:?}",
+                p.width(),
+                p.height(),
+                glyphs(p)
+            ));
         }
     }
     out
+}
+
+/// The glyphs a layout draws, line by line: what paint shows, so a layout
+/// left holding the old text differs even where the old and new text
+/// measure the same.
+fn glyphs<B: parley::Brush>(layout: &parley::Layout<B>) -> Vec<Vec<u32>> {
+    layout
+        .lines()
+        .map(|line| {
+            line.items()
+                .filter_map(|item| match item {
+                    parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+                    _ => None,
+                })
+                .flat_map(|run| run.glyphs().map(|g| g.id).collect::<Vec<_>>())
+                .collect()
+        })
+        .collect()
 }
 
 fn texts_of(doc: &RinchDocument, ids: &[NodeId]) -> Vec<String> {
@@ -257,6 +282,18 @@ fn rewritten_text_lays_out_as_a_fresh_document() {
         for frame in 0..10 {
             doc.tree.perf.reset();
             for &id in &ids {
+                // Sometimes a colour-only restyle first, in the same frame or
+                // the frame before a write: it re-shapes the text and empties
+                // its box's cache without laying out.
+                if rng.below(5) == 0 {
+                    let parent = doc.tree.nodes[id.0].parent.unwrap();
+                    let tinted = doc.get_attribute(NodeId(parent), "data-tint").is_some();
+                    if tinted {
+                        doc.remove_attribute(NodeId(parent), "data-tint");
+                    } else {
+                        doc.set_attribute(NodeId(parent), "data-tint", "");
+                    }
+                }
                 if rng.below(3) == 0 {
                     // Two times in three a figure from pairs that measure the
                     // same in Inter: the case the cut-off exists for.
@@ -329,5 +366,39 @@ fn a_same_size_write_runs_no_compute_and_a_wider_one_moves_its_neighbour() {
     assert!(
         doc.tree.nodes[b.0].layout.x > x0,
         "the wider text did not push its neighbour"
+    );
+}
+
+/// A colour-only restyle empties the box's cache, and its log, without
+/// laying out; a write after it has nothing to be compared with and must lay
+/// out (review of #3345: it was cut off, and the box kept its old height).
+#[test]
+fn a_write_after_a_colour_restyle_lays_out() {
+    let mut doc = doc_with(&format!("{CSS} .red {{ color: red; }}"));
+    let body = doc.body();
+    let wrap = el(&mut doc, body, "div", &[("style", "width: 100px")]);
+    let p = el(&mut doc, wrap, "p", &[]);
+    let t = text(&mut doc, p, "56");
+    let next = el(&mut doc, wrap, "div", &[]);
+    text(&mut doc, next, "x");
+    settle(&mut doc);
+    doc.set_text_content(t, "65");
+    settle(&mut doc);
+    let (h0, y0) = (
+        doc.tree.nodes[p.0].layout.height,
+        doc.tree.nodes[next.0].layout.y,
+    );
+
+    doc.set_attribute(p, "class", "red");
+    settle(&mut doc);
+    doc.set_text_content(t, "a much longer text that wraps onto several lines");
+    doc.resolve_layout(VP.0, VP.1);
+    assert!(
+        doc.tree.nodes[p.0].layout.height > h0,
+        "the paragraph kept its height"
+    );
+    assert!(
+        doc.tree.nodes[next.0].layout.y > y0,
+        "its neighbour did not move"
     );
 }

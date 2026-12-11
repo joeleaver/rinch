@@ -3208,7 +3208,9 @@ fn probed_card_grid(cards: usize) -> (RinchDocument, Vec<NodeId>) {
 /// measure log. Its new text is wider ("89" against "88" in Inter's
 /// proportional figures), so the check finds a changed answer and the
 /// compute runs; the answers the check took are put in the leaf's cache, so
-/// it shapes no more than the first edit. It forgets no IFC root's measures:
+/// nothing is shaped twice, and the check, which replays the box's final
+/// layout last, stops at the first changed answer: two shapes and two
+/// measure calls fewer than the first edit. It forgets no IFC root's measures:
 /// the count is a text leaf, and the first edit's two invalidations were of
 /// its parent, `.meta`, which holds no IFC.
 #[test]
@@ -3216,14 +3218,15 @@ fn a_label_edit_in_a_grid_probed_at_four_widths_measures_one_card() {
     for cards in [24, 48] {
         let (mut doc, counts) = probed_card_grid(cards);
         // Twice: the second edit is the steady state, where the thrash was.
-        for (label, hits, calls, checked) in
-            [("88 uses", 17, 114, false), ("89 uses", 16, 113, true)]
-        {
+        for (label, shapes, hits, calls, checked) in [
+            ("88 uses", 24, 17, 114, false),
+            ("89 uses", 22, 16, 111, true),
+        ] {
             doc.set_text_content(counts[10], label);
             doc.resolve_layout(1440.0, 900.0);
             let s = doc.tree.perf.end_frame();
             let mut frame = vec![
-                (ShapeMeasureText, 24),
+                (ShapeMeasureText, shapes),
                 (IfcMeasureCacheHits, hits),
                 (LayoutResolves, 1),
                 (TaffyRootComputes, 1),
