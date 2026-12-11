@@ -34,13 +34,38 @@ pub struct DeclarationBlocks {
 }
 
 impl DeclarationBlocks {
-    /// The bytes of CSS text parsed into new blocks since the last release
-    /// past which the document asks for one at the end of the frame
-    /// ([`Self::wants_release`]), whatever the count. A block's parsed size
-    /// follows its text (a path's commands are a few times its `d`), so this
-    /// bounds what replaced blocks can hold between releases at a small
+    /// The most bytes of CSS text parsed into new blocks since the last
+    /// release before the document asks for one at the end of the frame
+    /// ([`Self::wants_release`]), however large its caches. A block's parsed
+    /// size follows its text (a path's commands are a few times its `d`), so
+    /// this bounds what replaced blocks can hold between releases at a small
     /// multiple of it (#3343).
     pub(crate) const RELEASE_BUDGET: usize = 256 << 10;
+
+    /// The fewest bytes of new block text a release waits for, so that a
+    /// document with almost nothing cached does not release for every block.
+    pub(crate) const RELEASE_FLOOR: usize = 4 << 10;
+
+    /// The bytes of new block text a release waits for per entry it scans
+    /// (this map's blocks and the cascade-sharing cache's styles).
+    ///
+    /// A release costs a pass over both caches; parsing 64 bytes of CSS
+    /// costs far more than checking one entry, so a release paid for by this
+    /// much parsing adds little to it. A fixed budget made the replaced
+    /// blocks a saw-tooth instead: rinchmon's charts parse about 96 KB of
+    /// `d` a sample against some 700 entries, so 256 KiB was three samples
+    /// of parsed paths, about 1.8 MB, built up and let go every third sample
+    /// (#3351). Scaled to the caches it releases every sample.
+    pub(crate) const RELEASE_BYTES_PER_ENTRY: usize = 64;
+
+    /// The bytes of new block text past which a release is due, for a
+    /// release that scans `entries` entries: [`Self::RELEASE_BYTES_PER_ENTRY`]
+    /// each, within [`Self::RELEASE_FLOOR`] and [`Self::RELEASE_BUDGET`].
+    pub(crate) fn release_budget(entries: usize) -> usize {
+        entries
+            .saturating_mul(Self::RELEASE_BYTES_PER_ENTRY)
+            .clamp(Self::RELEASE_FLOOR, Self::RELEASE_BUDGET)
+    }
 
     /// The block for inline style text `css`: the one an element already
     /// holds for the same text, or `css` parsed and wrapped in `lock`.
@@ -81,16 +106,18 @@ impl DeclarationBlocks {
 
     /// Whether the blocks parsed since the last release hold enough text that
     /// the ones they replaced should be let go now, not when the map's count
-    /// or the rule tree's free nodes next reach their thresholds
-    /// ([`Self::RELEASE_BUDGET`], `RinchDocument::release_unused_styles`).
+    /// or the rule tree's free nodes next reach their thresholds: more than
+    /// [`Self::release_budget`] for a release that scans this map and
+    /// `other_entries` more (the cascade-sharing cache's styles;
+    /// `RinchDocument::release_unused_styles`).
     ///
     /// Counts alone bound how many blocks are kept, not how large they are:
     /// an SVG chart rewriting a few hundred points of `d` every sample makes
     /// a new hint block per path per sample, and the 256 to 512 blocks the
     /// map held, the 300 dead rule nodes the GC waits for and the styles the
     /// cascade-sharing cache kept were 11 MiB of path data (#3343).
-    pub(crate) fn wants_release(&self) -> bool {
-        self.parsed_since_release > Self::RELEASE_BUDGET
+    pub(crate) fn wants_release(&self, other_entries: usize) -> bool {
+        self.parsed_since_release > Self::release_budget(self.map.len() + other_entries)
     }
 
     /// How many blocks the map holds.

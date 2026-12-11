@@ -1,5 +1,6 @@
 //! A chart whose paths' `d` changes every frame keeps only a budget's worth
-//! of the blocks it replaced (#3343).
+//! of the blocks it replaced (#3343), a budget that follows the caches a
+//! release scans (#3351).
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 
@@ -94,5 +95,79 @@ fn replaced_path_data_is_let_go_within_the_budget() {
         outline.map(|d| d.outline().elements().len()),
         Some(POINTS),
         "the first path's computed `d` is its last one's {POINTS} commands"
+    );
+}
+
+/// A chart in a document whose caches are small gets its replaced path data
+/// let go at the end of the frame that replaced it, so the map holds the same
+/// blocks every frame. A fixed 256 KiB budget let them build up for two
+/// frames (126 kB, 252 kB, 377 kB of text, then back) here, and for three
+/// samples in rinchmon's window, a saw-tooth of about 1.8 MB in its live heap
+/// (#3351): the release now waits for 64 bytes of parsing per cached entry,
+/// which this frame's 114 kB of `d` passes many times over.
+#[test]
+fn replaced_path_data_is_let_go_the_frame_it_is_replaced() {
+    let (mut doc, paths) = charts();
+    for frame in 0..12 {
+        for (i, &path) in paths.iter().enumerate() {
+            doc.set_attribute(path, "d", &path_data(frame, i));
+        }
+        doc.resolve_layout(800.0, 1400.0);
+        // Each path holds its own `d` block and the `<svg>`s share one
+        // `style` block: any more is a replaced block still kept.
+        let blocks = doc.tree.declaration_blocks.len();
+        assert_eq!(
+            blocks,
+            paths.len() + 1,
+            "frame {frame}: the map holds {blocks} blocks, not the {} paths' \
+             and the `<svg>`s' style",
+            paths.len()
+        );
+    }
+}
+
+/// A small inline style rewritten every frame (an animation driven through
+/// `style:`) does not pay for a release every frame: its replaced blocks are
+/// kept until at least `RELEASE_FLOOR` bytes of them have been parsed.
+#[test]
+fn a_small_style_animation_releases_only_past_the_floor() {
+    let (mut doc, _) = charts();
+    doc.resolve_layout(800.0, 1400.0);
+    let body = doc.body();
+    let moving = doc.create_element("div");
+    doc.append_child(body, moving);
+    doc.resolve_layout(800.0, 1400.0);
+    let before = doc.tree.declaration_blocks.len();
+    let mut parsed = 0;
+    let mut most = 0;
+    for frame in 0..200 {
+        let css = format!("transform: translateX({frame}px)");
+        parsed += css.len();
+        doc.set_attribute(moving, "style", &css);
+        doc.resolve_layout(800.0, 1400.0);
+        most = most.max(doc.tree.declaration_blocks.len() - before);
+        if parsed >= DeclarationBlocks::RELEASE_FLOOR {
+            break;
+        }
+    }
+    assert!(
+        most > 10,
+        "the replaced `style` blocks were let go every few frames (at most \
+         {most} held): a release per frame for a few bytes of parsing"
+    );
+}
+
+/// The budget is 64 bytes of new text per entry a release scans, within the
+/// floor and the cap.
+#[test]
+fn the_release_budget_scales_with_the_caches_within_its_bounds() {
+    assert_eq!(
+        DeclarationBlocks::release_budget(0),
+        DeclarationBlocks::RELEASE_FLOOR
+    );
+    assert_eq!(DeclarationBlocks::release_budget(700), 700 * 64);
+    assert_eq!(
+        DeclarationBlocks::release_budget(usize::MAX),
+        DeclarationBlocks::RELEASE_BUDGET
     );
 }

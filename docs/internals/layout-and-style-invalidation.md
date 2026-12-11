@@ -1494,8 +1494,10 @@ do:
   sources apart by address, builds one rule node for all of them. Blocks are
   never written after parsing (a new value parses or finds another), so
   sharing one is safe; the map drops blocks only it holds once it doubles past
-  256. Once 256 KiB of new block text has been parsed since the last release
-  (an SVG chart rewriting `d` every sample), the frame's end also prunes the
+  256. Once enough new block text has been parsed since the last release
+  (64 bytes per entry the two caches hold, within 4 and 256 KiB:
+  `DeclarationBlocks::release_budget`, #3351), as an SVG chart rewriting `d`
+  every sample does, the frame's end also prunes the
   cascade-sharing cache and runs the rule tree's GC first, since a replaced
   block stays while a dead rule node or a cached style names it
   (`style_resolution/unused_styles.rs`, #3343; numbers in `memory.md`).
