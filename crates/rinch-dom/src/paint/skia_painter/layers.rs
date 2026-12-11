@@ -72,7 +72,7 @@ impl TinySkiaPainter {
     /// A transparent surface-sized pixmap for a layer: from the pool when one
     /// is there.
     pub(super) fn acquire_layer(&mut self) -> Pixmap {
-        self.layer_use.acquired();
+        self.layer_use.acquired(1);
         if !self.reference_mode
             && let Some(p) = self.layer_pool.pop()
         {
@@ -85,7 +85,7 @@ impl TinySkiaPainter {
 
     /// Hand a layer pixmap back: clear what was drawn into it, then pool it.
     pub(super) fn release_layer(&mut self, mut p: Pixmap, drawn: &Touched) {
-        self.layer_use.released();
+        self.layer_use.released(1);
         if self.reference_mode
             || self.layer_pool.len() >= POOL_MAX
             || p.width() != self.pixmap.width()

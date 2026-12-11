@@ -5,14 +5,16 @@
 //! [`TinySkiaPainter`] and its [`Painter`] impl live here; the work is
 //! split by responsibility into the submodules: `convert` (peniko/kurbo
 //! to tiny-skia), `device_rect` (where pixels may have been written),
-//! `clip` and `layers` (the clip and layer stacks), `draw` (paths and
-//! glyph runs), `image` (images and raster blits), `glyph_blit` (glyph
-//! placement and blitters) and `stats` (counters and buffer pools).
+//! `clip` and `layers` (the clip and layer stacks), `mask_pool` (clip masks
+//! sized to their clips, and their pool), `mask_view` (reading a mask in
+//! device coordinates), `draw` (paths and glyph runs), `image` (images and
+//! raster blits), `glyph_blit` (glyph placement and blitters) and `stats`
+//! (counters and buffer pools).
 
 use peniko::kurbo::{Affine, Stroke as KurboStroke};
 use peniko::{Brush, Fill, FontData};
 
-use tiny_skia::{Mask, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 use super::glyph_atlas::{SharedAtlas, thread_atlas};
 use super::painter::{BlendMode, GlyphSynthesis, PaintGlyph, PaintImage, PaintShape, Painter};
@@ -31,10 +33,14 @@ mod draw;
 mod glyph_blit;
 mod image;
 mod layers;
+mod mask_pool;
+mod mask_view;
 mod resize;
 mod stats;
 mod try_new;
 
+#[cfg(test)]
+mod bounded_mask_tests;
 #[cfg(test)]
 mod half_pixel_glyph_blit_helper_tests;
 #[cfg(test)]
@@ -73,8 +79,11 @@ pub struct TinySkiaPainter {
     /// Scratch for a run's atlas keys and glyph origins, reused across runs.
     glyph_keys: Vec<(u32, u8)>,
     glyph_origins: Vec<(f32, f32)>,
-    /// All-zero surface-sized masks ready for reuse.
-    mask_pool: Vec<Mask>,
+    /// Byte buffers for clip masks, ready for reuse (#3314): masks are the
+    /// size of their clips, so the pool keeps buffers, bounded in bytes.
+    mask_pool: Vec<Vec<u8>>,
+    /// The capacity of every buffer in `mask_pool`, summed.
+    mask_pool_bytes: usize,
     /// Fully transparent surface-sized pixmaps ready for reuse as layers.
     layer_pool: Vec<Pixmap>,
     /// While a layer is open: the device pixels drawn into it so far. `None`
@@ -120,6 +129,7 @@ impl TinySkiaPainter {
             glyph_keys: Vec::new(),
             glyph_origins: Vec::new(),
             mask_pool: Vec::new(),
+            mask_pool_bytes: 0,
             layer_pool: Vec::new(),
             touched: None,
             mask_use: PoolUse::default(),
@@ -185,22 +195,26 @@ impl TinySkiaPainter {
         &self.atlas
     }
 
-    /// Close a frame: release pooled masks and layer pixmaps beyond the
-    /// largest number any of the last `POOL_TRIM_WINDOW` frames had open at
-    /// once. The shell calls this after each software paint; a painter nobody
-    /// calls it on keeps what it pooled (bounded by `POOL_MAX` of each)
-    /// until it is resized or dropped.
+    /// Close a frame: release pooled layer pixmaps beyond the largest number
+    /// any of the last `POOL_TRIM_WINDOW` frames had open at once, and pooled
+    /// mask buffers beyond the most mask bytes any of those frames had live
+    /// at once, or larger than any one mask those frames needed (#3314). The shell calls this after each software paint; a
+    /// painter nobody calls it on keeps what it pooled (bounded by `POOL_MAX`
+    /// layers, and `POOL_MAX` surfaces' worth of mask bytes) until it is
+    /// resized or dropped.
     pub fn end_frame(&mut self) {
-        let keep_masks = self.mask_use.end_frame();
+        let keep_mask_bytes = self.mask_use.end_frame();
+        let largest_mask = self.mask_use.recent_largest();
         let keep_layers = self.layer_use.end_frame();
-        let trimmed = self.mask_pool.len().saturating_sub(keep_masks)
+        let trimmed = self.trim_mask_pool(keep_mask_bytes, largest_mask)
             + self.layer_pool.len().saturating_sub(keep_layers);
-        self.mask_pool.truncate(keep_masks);
         self.layer_pool.truncate(keep_layers);
         self.stats.surface_trims += trimmed as u64;
     }
 
-    /// How many (masks, layer pixmaps) the pool holds right now.
+    /// How many (mask buffers, layer pixmaps) the pool holds right now. The
+    /// mask buffers come in every size: [`Self::pooled_mask_bytes`] is what
+    /// they hold.
     pub fn pooled_buffers(&self) -> (usize, usize) {
         (self.mask_pool.len(), self.layer_pool.len())
     }

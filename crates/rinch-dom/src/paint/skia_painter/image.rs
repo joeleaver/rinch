@@ -12,6 +12,7 @@ use super::clip::ClipMask;
 use super::convert::{affine_to_transform, to_skia_color};
 use super::device_rect::{DeviceRect, inner_span};
 use super::glyph_blit::snap_image_placement;
+use super::mask_view::{MaskView, mask_row_mut};
 
 impl TinySkiaPainter {
     /// Blit RGBA pixel data into a destination rectangle on the surface.
@@ -156,14 +157,11 @@ impl TinySkiaPainter {
                 return true; // wholly clipped away
             }
             inner = dst.intersect(m.full);
-            let md = m.mask.data();
+            let md = MaskView::new(&m.mask);
             for y in dst.y0..dst.y1 {
-                let row_bytes = &md[(y * sw) as usize..][..sw as usize];
                 let (a, b) = inner_span(inner, y, dst);
-                let partial = |c: &u8| *c != 0 && *c != 255;
-                if row_bytes[dst.x0 as usize..a as usize].iter().any(partial)
-                    || row_bytes[b as usize..dst.x1 as usize].iter().any(partial)
-                {
+                let partial = |c: u8| c != 0 && c != 255;
+                if md.row(y, dst.x0, a).any(partial) || md.row(y, b, dst.x1).any(partial) {
                     return false; // a partial clip: masked coverage is draw_pixmap's
                 }
             }
@@ -190,7 +188,7 @@ impl TinySkiaPainter {
             })
             .collect();
         let stride = sw as usize * 4;
-        let mask = self.clip_mask.as_ref().map(|m| m.mask.data());
+        let mask = self.clip_mask.as_ref().map(|m| MaskView::new(&m.mask));
         let data = self.pixmap.data_mut();
         for y in dst.y0..dst.y1 {
             let src_y = if unscaled {
@@ -221,9 +219,8 @@ impl TinySkiaPainter {
             }
             // The band outside it, where the mask is 0 or 255 (checked above).
             if let Some(md) = mask {
-                let mrow = &md[(y * sw) as usize..][..sw as usize];
                 for x in (dst.x0..a).chain(b.max(dst.x0)..dst.x1) {
-                    if mrow[x as usize] == 255 {
+                    if md.at(x as i64, y as i64) == 255 {
                         let c = columns[(x - dst.x0) as usize];
                         out_row[x as usize * 4..][..4].copy_from_slice(&src_row[c..c + 4]);
                     }
@@ -345,9 +342,10 @@ impl TinySkiaPainter {
             && ts.tx.fract() == 0.0
             && ts.ty.fract() == 0.0
         {
-            // On whole pixels: the coverage goes into a pooled surface mask,
-            // intersected with the clip in force, and the colour is filled
-            // through it — tiny-skia's solid-colour mask fill, with no RGBA
+            // On whole pixels: the coverage goes into a pooled mask over the
+            // part of the image the clip in force can let through (#3314),
+            // intersected with that clip, and the colour is filled through
+            // it — tiny-skia's solid-colour mask fill, with no RGBA
             // intermediate at all.
             let (sw, sh) = (self.pixmap.width() as i64, self.pixmap.height() as i64);
             let (ox, oy, w, h) = (ts.tx as i64, ts.ty as i64, width as i64, height as i64);
@@ -356,37 +354,46 @@ impl TinySkiaPainter {
             if x0 >= x1 || y0 >= y1 {
                 return;
             }
-            let mut m = self.acquire_mask();
+            let mut bounds = DeviceRect {
+                x0: x0 as u32,
+                y0: y0 as u32,
+                x1: x1 as u32,
+                y1: y1 as u32,
+            };
+            if let Some(c) = self.clip_mask.as_ref().filter(|_| !self.reference_mode) {
+                // Outside the clip's bounds its coverage is zero, so the
+                // product is: nothing there to hold or fill. Reference mode
+                // fills the whole image rect, as before #3314.
+                bounds = bounds.intersect(c.bounds);
+                if bounds.is_empty() {
+                    return;
+                }
+            }
+            let mut m = self.acquire_mask(bounds);
             {
-                let stride = sw as usize;
-                let clip = self.clip_mask.as_ref().map(|c| c.mask.data());
-                let data = m.data_mut();
-                let span = (x1 - x0) as usize;
-                for y in y0..y1 {
-                    let src_at = ((y - oy) * w + (x0 - ox)) as usize;
-                    let src = &mask[src_at..src_at + span];
-                    let at = y as usize * stride + x0 as usize;
-                    let dst = &mut data[at..at + span];
+                let clip = self.clip_mask.as_ref().map(|c| MaskView::new(&c.mask));
+                for y in bounds.y0..bounds.y1 {
+                    let src_at = ((y as i64 - oy) * w + (bounds.x0 as i64 - ox)) as usize;
+                    let src = &mask[src_at..src_at + (bounds.x1 - bounds.x0) as usize];
+                    let dst = mask_row_mut(&mut m, y, bounds.x0, bounds.x1);
                     match clip {
                         None => dst.copy_from_slice(src),
                         Some(clip) => {
-                            for ((d, &s), &k) in dst.iter_mut().zip(src).zip(&clip[at..at + span]) {
+                            let k = clip.row(y, bounds.x0, bounds.x1);
+                            for ((d, &s), k) in dst.iter_mut().zip(src).zip(k) {
                                 *d = ((s as u32 * k as u32 + 127) / 255) as u8;
                             }
                         }
                     }
                 }
             }
-            let bounds = DeviceRect {
-                x0: x0 as u32,
-                y0: y0 as u32,
-                x1: x1 as u32,
-                y1: y1 as u32,
-            };
             self.touch(bounds);
-            if let Some(rect) =
-                tiny_skia::Rect::from_ltrb(x0 as f32, y0 as f32, x1 as f32, y1 as f32)
-            {
+            if let Some(rect) = tiny_skia::Rect::from_ltrb(
+                bounds.x0 as f32,
+                bounds.y0 as f32,
+                bounds.x1 as f32,
+                bounds.y1 as f32,
+            ) {
                 let paint = Paint {
                     shader: tiny_skia::Shader::SolidColor(to_skia_color(color)),
                     anti_alias: false,

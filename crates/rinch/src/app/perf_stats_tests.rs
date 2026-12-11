@@ -151,8 +151,9 @@ fn a_hover_repaints_a_region_and_counts_its_hit_tests() {
         (Counter::GlyphAtlasMisses, 0),
         (Counter::GlyphAtlasHits, 15),
         // The first frame was a full repaint and pushed no clip, so the pool
-        // was empty: this frame allocates the one mask every later partial
-        // frame reuses (`a_second_partial_frame_allocates_nothing`).
+        // was empty: this frame allocates the mask buffer later partial
+        // frames reuse, growing it when one needs a larger mask
+        // (`a_second_partial_frame_allocates_nothing`).
         (Counter::PaintSurfaceAllocs, 1),
         (Counter::PaintLayers, 0),
     ] {
@@ -160,16 +161,28 @@ fn a_hover_repaints_a_region_and_counts_its_hit_tests() {
     }
 }
 
-/// The pool the first partial frame filled serves every later one.
+/// The pool serves later partial frames. Masks are the size of their clips
+/// (#3314), so a frame whose damage mask is larger than any buffer the pool
+/// holds grows one, once; a later frame of the same size allocates nothing.
 #[test]
 fn a_second_partial_frame_allocates_nothing() {
     let (mut app, _) = mount();
     frame(&mut app);
     app.handle_event(PlatformEvent::MouseMove { x: 20.0, y: 30.0 }, SIZE, 1.0);
     frame(&mut app);
+    // The hover moves two rows down: the damage is the old row and the new
+    // one, 57 600 mask bytes where the first partial frame needed 25 600
+    // (pooled as 32 768), so its buffer grows once.
     app.handle_event(PlatformEvent::MouseMove { x: 20.0, y: 70.0 }, SIZE, 1.0);
     let s = frame(&mut app);
     assert_eq!(s.get(Counter::RepaintPartial), 1, "{s:?}");
+    assert_eq!(s.get(Counter::ClipMaskPx), 57_600, "{s:?}");
+    assert_eq!(s.get(Counter::PaintSurfaceAllocs), 1, "{s:?}");
+    // Back again: the same two rows, and the grown buffer serves them.
+    app.handle_event(PlatformEvent::MouseMove { x: 20.0, y: 30.0 }, SIZE, 1.0);
+    let s = frame(&mut app);
+    assert_eq!(s.get(Counter::RepaintPartial), 1, "{s:?}");
+    assert_eq!(s.get(Counter::ClipMaskPx), 57_600, "{s:?}");
     assert_eq!(s.get(Counter::PaintSurfaceAllocs), 0, "{s:?}");
     assert_eq!(s.get(Counter::GlyphAtlasMisses), 0, "{s:?}");
     assert!(s.get(Counter::GlyphAtlasHits) > 0, "{s:?}");

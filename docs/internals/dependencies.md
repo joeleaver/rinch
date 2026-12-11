@@ -1696,6 +1696,32 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
   floats it placed (no placer), a line holding its own float after content does not move down
   for it, as in the pass that placed it (#2331).
 
+## tiny-skia Fork
+
+**Carried since #3314 (clip masks the size of their clips).** `rinch-dom`'s software painter
+depends on `tiny-skia` 0.12.0 from https://github.com/joeleaver/tiny-skia-fork, pinned by rev
+(`7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b`, on `rinch-patch`, its merge of fork PR
+joeleaver/tiny-skia-fork#1: `ec91150`, masks of any size with an origin, and `a65ee0c`, the
+review's fixes: a faster load of a full-size mask, `MaskCtx::load`, and origins far from the
+surface). The line is in one place, `crates/rinch-dom/Cargo.toml`. Like the Taffy, parley and
+Vello forks it is a dependency, not a `[patch]` entry; nothing is filed upstream.
+
+**What it changes.** A `Mask` may be smaller than the pixmap it is drawn through and sit at an
+origin (`Mask::new_at`, `origin`, `set_origin`): coverage outside its rect reads 0, so a draw
+through it is byte-identical to a draw through the surface-sized mask with the same bytes in that
+rect and zeros elsewhere. `set_pixmap_size(Some(size))` names the pixmap a mask is used with;
+`fill_path` and `intersect_path` accept a mask of another size only when it is set, so the painter
+sets it on every mask it makes (`skia_painter/mask_pool.rs`, `wrap_mask`). A mask with no origin
+and no pixmap size behaves as upstream's.
+
+**Two copies of tiny-skia.** `resvg` (SVG images, `svg_image.rs`) and `sctk-adwaita` (winit's
+Wayland decorations) still depend on crates.io's `tiny-skia` 0.12.0, so the build has both. No type
+crosses between them: `svg_image.rs` uses `resvg::tiny_skia` throughout and hands rinch plain
+RGBA bytes, and the painter's own pixmaps and masks are the fork's. Do not pass a `Pixmap`,
+`Mask` or `Transform` from one to the other; it would not compile, and converting by hand would
+copy the pixels. The second copy, with this change's painter code, added 397,656 bytes to a release `hello-rinch-dom` (45,482,032 → 45,879,688, 0.9%; measured 2026-12-11). Moving `resvg` onto the fork would need a
+fork of `resvg` too; a tiny-skia bump rebases the fork's commits onto the new tag.
+
 ## webrtc-rs Forks
 
 **Carried since #3267 (screen share's far-end end, #3207).** `rinch-rtc`'s native backend

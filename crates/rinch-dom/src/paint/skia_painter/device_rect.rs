@@ -194,14 +194,11 @@ pub(super) fn full_coverage_rect(shape: &PaintShape, ts: Transform, w: u32, h: u
 /// touched.
 #[cfg(debug_assertions)]
 pub(super) fn debug_assert_full(mask: &Mask, r: DeviceRect, what: &str) {
-    let stride = mask.width() as usize;
-    let data = mask.data();
-    for y in r.y0 as usize..r.y1 as usize {
-        let row = &data[y * stride + r.x0 as usize..y * stride + r.x1 as usize];
-        if let Some(i) = row.iter().position(|&c| c != 255) {
+    let view = super::mask_view::MaskView::new(mask);
+    for y in r.y0..r.y1 {
+        if let Some((i, c)) = view.row(y, r.x0, r.x1).enumerate().find(|&(_, c)| c != 255) {
             panic!(
-                "push_clip: {what} is not fully covered over {r:?}: coverage {} at ({}, {y})",
-                row[i],
+                "push_clip: {what} is not fully covered over {r:?}: coverage {c} at ({}, {y})",
                 r.x0 as usize + i
             );
         }

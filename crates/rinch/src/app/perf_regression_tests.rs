@@ -1597,7 +1597,11 @@ fn a_scale_factor_change_restyles_and_repaints_in_full() {
             // the comment on the same move in `a_focused_input_idles_for_free`.
             (ClipMasks, 2),
             (ClipMaskPx, 149920),
-            (PaintSurfaceAllocs, 1),
+            // 1 → 2 (#3314): the resize emptied the pool, and the two masks
+            // are now each the size of their clip, so the second, larger
+            // one cannot reuse the first's buffer as the one surface-sized
+            // mask used to serve both.
+            (PaintSurfaceAllocs, 2),
         ],
     );
 }
@@ -1678,7 +1682,10 @@ fn full_repaint_resize() {
             // fixtures below share `static_page()` and move identically.
             (ClipMasks, 2),
             (ClipMaskPx, 38656),
-            (PaintSurfaceAllocs, 1),
+            // 1 → 2 (#3314): the resize emptied the pool, and the masks are
+            // now each the size of their clip, so the larger second one
+            // grows the buffer the first left behind.
+            (PaintSurfaceAllocs, 2),
         ],
     );
 }
@@ -2098,6 +2105,10 @@ fn late_class_rule_restyles_and_repaints_what_it_matches() {
             (GlyphAtlasHits, 50),
             (ClipMasks, 1),
             (ClipMaskPx, 164800),
+            // 0 → 1 (#3314): the damage clip's mask is the size of the
+            // damage, larger than any mask an earlier frame of this fixture
+            // pooled, so a buffer grows to hold it.
+            (PaintSurfaceAllocs, 1),
         ],
     );
 }

@@ -5,6 +5,16 @@
 //! the fast painter and by the reference painter, which must agree byte for
 //! byte.
 //!
+//! Since #3314 the fast painter's clip masks cover only their clip within the
+//! enclosing mask (under a damage clip, at most the damage), while reference
+//! mode keeps them surface-sized: so this is also the oracle for masks at an
+//! origin. The sequences draw, besides fills, alpha masks (a box shadow's or
+//! a glyph's coverage: the whole-pixel path writes into a mask of its own
+//! through the clip, the others go through `draw_pixmap`) and images (opaque
+//! ones at scale 1 and 2 on whole pixels take the hand-written copy that
+//! reads the clip's bytes; the rest `draw_pixmap`), and the outer damage
+//! clip is sometimes flush with the surface's edges.
+//!
 //! In a release build this kills the "fully covered rect's margin moved one
 //! pixel outward" mutant by pixels, which `skia_painter_oracle_tests` kills
 //! only through `push_clip`'s debug assertions. Debug builds run fewer cases
@@ -14,7 +24,7 @@
 use peniko::kurbo::{Affine, Rect, RoundedRect, RoundedRectRadii};
 use peniko::{Brush, Color, Fill};
 use rinch_dom::paint::painter::BlendMode;
-use rinch_dom::paint::painter::{PaintShape, Painter};
+use rinch_dom::paint::painter::{PaintImage, PaintShape, Painter};
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
 struct Rng(u64);
@@ -39,7 +49,36 @@ enum Op {
     Clip(Affine, PaintShape),
     Layer(f32),
     Fill(Affine, PaintShape, [u8; 4]),
+    /// Coverage `w` x `h`, its colour, where.
+    AlphaMask(Affine, u32, u32, Vec<u8>, [u8; 4]),
+    /// RGBA `w` x `h` (premultiplied-ready straight alpha), opaque or not,
+    /// where.
+    Image(Affine, u32, u32, Vec<u8>, bool),
     Pop,
+}
+
+/// `n` bytes of noise from `r`, with runs of 0 and 255 so masks and images
+/// have the fixed points as well as everything between.
+fn noise(r: &mut Rng, n: usize) -> Vec<u8> {
+    (0..n)
+        .map(|_| match r.pick(4) {
+            0 => 0,
+            1 => 255,
+            _ => r.pick(256) as u8,
+        })
+        .collect()
+}
+
+/// Where an alpha mask or image goes: mostly on whole pixels (the paths the
+/// painter writes by hand), sometimes scaled by 2 there, sometimes anywhere.
+fn placement(r: &mut Rng) -> Affine {
+    let at = |r: &mut Rng, lim: u32| r.f(-20.0, lim as f64 + 5.0).floor();
+    let t = Affine::translate((at(r, W), at(r, H)));
+    match r.pick(5) {
+        0 | 1 => t,
+        2 => t * Affine::scale(2.0),
+        _ => transform(r),
+    }
 }
 
 const W: u32 = 97;
@@ -95,23 +134,49 @@ fn transform(r: &mut Rng) -> Affine {
 fn gen_ops(r: &mut Rng) -> Vec<Op> {
     let mut ops = Vec::new();
     let mut depth = 0;
-    // outer damage clip, like build_pixels
-    let dx = r.f(0.0, W as f64 - 10.0).floor();
-    let dy = r.f(0.0, H as f64 - 10.0).floor();
+    // outer damage clip, like build_pixels: whole pixels, sometimes flush
+    // with the surface's edges (where its padded mask is clamped)
+    let (mut dx0, mut dy0) = (
+        r.f(0.0, W as f64 - 10.0).floor(),
+        r.f(0.0, H as f64 - 10.0).floor(),
+    );
+    let mut dx1 = (dx0 + r.f(1.0, 60.0)).floor().min(W as f64);
+    let mut dy1 = (dy0 + r.f(1.0, 60.0)).floor().min(H as f64);
+    match r.pick(4) {
+        0 => (dx0, dy0) = (0.0, 0.0),
+        1 => (dx1, dy1) = (W as f64, H as f64),
+        _ => {}
+    }
     if r.pick(4) != 0 {
         ops.push(Op::Clip(
             Affine::IDENTITY,
-            PaintShape::Rect(Rect::new(
-                dx,
-                dy,
-                (dx + r.f(1.0, 60.0)).floor().min(W as f64),
-                (dy + r.f(1.0, 60.0)).floor().min(H as f64),
-            )),
+            PaintShape::Rect(Rect::new(dx0, dy0, dx1, dy1)),
         ));
         depth += 1;
     }
     for _ in 0..(10 + r.pick(20)) {
-        match r.pick(7) {
+        match r.pick(9) {
+            7 => {
+                let (w, h) = (1 + r.pick(30) as u32, 1 + r.pick(30) as u32);
+                let m = noise(r, (w * h) as usize);
+                let c = [r.pick(256) as u8, 40, 200, [255u8, 160][r.pick(2) as usize]];
+                ops.push(Op::AlphaMask(placement(r), w, h, m, c));
+            }
+            8 => {
+                let (w, h) = (1 + r.pick(30) as u32, 1 + r.pick(30) as u32);
+                let opaque = r.pick(3) != 0;
+                let mut px = noise(r, (w * h * 4) as usize);
+                for p in px.as_chunks_mut::<4>().0 {
+                    if opaque {
+                        p[3] = 255;
+                    }
+                    // Premultiplied input: no channel above alpha.
+                    for c in 0..3 {
+                        p[c] = p[c].min(p[3]);
+                    }
+                }
+                ops.push(Op::Image(placement(r), w, h, px, opaque));
+            }
             0..=2 => {
                 ops.push(Op::Clip(transform(r), shape(r)));
                 depth += 1;
@@ -163,6 +228,21 @@ fn run(p: &mut TinySkiaPainter, ops: &[Op]) -> Vec<u8> {
                 &Brush::Solid(Color::from_rgba8(c[0], c[1], c[2], c[3])),
                 s,
             ),
+            Op::AlphaMask(t, w, h, m, c) => {
+                p.draw_alpha_mask(m, *w, *h, Color::from_rgba8(c[0], c[1], c[2], c[3]), *t)
+            }
+            Op::Image(t, w, h, px, opaque) => p.draw_image(
+                &PaintImage {
+                    data: px,
+                    width: *w,
+                    height: *h,
+                    decoded: None,
+                    frame: None,
+                    opaque: *opaque,
+                    sampling: Default::default(),
+                },
+                *t,
+            ),
             Op::Pop => p.pop_layer(),
         }
     }
@@ -208,4 +288,6 @@ fn random_clip_sequences_match_the_reference_painter() {
         s.clip_mask_px,
         rs.clip_mask_px
     );
+    // ... and the hand-written image copy ran, through clips of every kind.
+    assert!(s.opaque_image_copies > 0, "{s:?}");
 }
