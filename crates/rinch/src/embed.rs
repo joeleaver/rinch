@@ -747,14 +747,20 @@ impl RinchContext {
     ///
     /// As of the last `update`: it moves when the caret moves (the blink
     /// restarts solid) and becomes `None` when the editor loses the keyboard or
-    /// the host window reports `WindowFocus(false)`. A running transition or
-    /// animation is not a wake — `update` answers `RequestRedraw` for each of
-    /// its frames instead.
+    /// the host window reports `WindowFocus(false)`. A running transition, or
+    /// an animation frame that moves something, is not a wake — `update`
+    /// answers `RequestRedraw` for each of its frames instead. An animation
+    /// whose next sample would be drawn unchanged is (#3318): `update` asks
+    /// for no redraw for it, and this is when its next visible change, or the
+    /// end of its delay, an iteration or its run, is due.
     pub fn next_wake(&self) -> Option<rinch_platform::Instant> {
-        match (self.next_wake, self.app.title_tooltip_deadline()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        let soonest =
+            |a: Option<rinch_platform::Instant>, b: Option<rinch_platform::Instant>| match (a, b) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        let wake = soonest(self.next_wake, self.app.title_tooltip_deadline());
+        soonest(wake, self.app.animation_deadline())
     }
 
     /// Notify rinch the window was resized.

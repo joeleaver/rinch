@@ -59,6 +59,30 @@ impl RinchDocument {
         *now += ms;
     }
 
+    /// When the running animations next need a tick, on the animation clock
+    /// ([`Self::animation_now_ms`]), as the last [`Self::tick_animations`]
+    /// found it; `None` when nothing runs (#3318).
+    ///
+    /// A tick draws an animation only when its new sample would be drawn
+    /// differently ([`crate::animation::visible`]), so a slow one leaves the
+    /// frame on screen for many vsyncs. The shell sleeps until this time
+    /// instead of ticking at the display's rate: the soonest moment a node's
+    /// drawn output changes, or an animation reaches the end of its delay,
+    /// an iteration or its active duration.
+    pub fn animation_next_tick_due_ms(&self) -> Option<f64> {
+        self.tree.animations.next_tick_due_ms
+    }
+
+    /// How far, in device pixels, an animated position or length may drift
+    /// from the frame on screen before a tick draws it (#3318). The default,
+    /// [`crate::animation::visible::DEFAULT_TOLERANCE_PX`], is a quarter of a
+    /// device pixel, the precision the painters place text and edges at; `0`
+    /// draws every change, however small, as rinch did before. Colours and
+    /// opacities are judged at 8 bits a channel whatever this says.
+    pub fn set_animation_motion_tolerance(&mut self, device_px: f32) {
+        self.tree.animations.motion_tolerance_px = device_px.max(0.0);
+    }
+
     /// Advance all active CSS animations by one frame.
     /// Returns true if any **running** animation is still active (caller should
     /// keep polling). A paused one, and a finished one, is kept but not
@@ -157,7 +181,12 @@ impl RinchDocument {
             .collect();
         self.settle_ticked_text(colour_done, bare_inlines);
 
+        // A node the tick judged unchanged (#3318) kept its sample, so its
+        // text measures nothing new.
         for node_id in text_measure_nodes {
+            if !self.tree.animations.ticked.contains(&node_id) {
+                continue;
+            }
             self.invalidate_text_measure_for_node(node_id);
             self.tree.invalidation.layout_dirty = true;
         }

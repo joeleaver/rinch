@@ -2050,7 +2050,14 @@ impl RinchApp {
                 // sample still has to reach `computed_style` on each cascade —
                 // but it has nothing to advance, and counting it here marked
                 // the scene dirty on every pass, which the Android loop reads
-                // as a frame to present (#763).
+                // as a frame to present (#763). A running animation that the
+                // tick judges unchanged moves nothing either (#3318), so the
+                // scene is dirtied by transitions and by animations that drew;
+                // `had_running` still holds the drag auto-scroll's clock.
+                let had_transitions = self
+                    .doc
+                    .as_ref()
+                    .is_some_and(|doc| !doc.borrow().tree.animations.active_transitions.is_empty());
                 let had_running = self.doc.as_ref().is_some_and(|doc| {
                     let d = doc.borrow();
                     !d.tree.animations.active_transitions.is_empty()
@@ -2065,15 +2072,20 @@ impl RinchApp {
                     false
                 };
 
-                let any_animations = if let Some(doc) = &self.doc {
-                    doc.borrow_mut().tick_animations()
-                } else {
-                    false
-                };
+                // Whether anything still runs is not what asks for a frame
+                // (#3318): what the tick drew is (`animation_tick_drew`), and
+                // `animation_deadline` wakes the loop for the rest.
+                if let Some(doc) = &self.doc {
+                    doc.borrow_mut().tick_animations();
+                }
 
                 // Transitions/animations modify computed_style directly — mark scene dirty
                 // so build_scene() rebuilds the Vello scene with interpolated values.
-                if any_transitions || any_animations || had_running {
+                // An animation counts only when the tick wrote a sample (#3318):
+                // one judged unchanged left the frame on screen as it is, and
+                // `animation_deadline` wakes the loop when it next moves.
+                let animations_drew = self.animation_tick_drew();
+                if any_transitions || animations_drew || had_transitions {
                     self.scene_dirty = true;
                 }
 
@@ -2135,7 +2147,11 @@ impl RinchApp {
                     }
                 }
 
-                if any_transitions || any_animations || any_video {
+                // A tick that drew asks for its frame, the one that ended the
+                // last animation (writing a fill, handing back the cascaded
+                // values) as well as a moving one; a running animation the
+                // tick judged unchanged asks for none (#3318).
+                if any_transitions || animations_drew || any_video {
                     actions.push(AppAction::RequestRedraw);
                 }
 

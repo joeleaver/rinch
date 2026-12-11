@@ -5,7 +5,7 @@
 //! attached.
 //!
 //! `#[ignore]`d and informational: nothing is asserted. The exact counters for
-//! the same shapes are pinned in `perf_counter_baselines.rs`; this file is
+//! the same shapes are pinned in `perf_counter_baselines/`; this file is
 //! where the timings come from. Run it in release:
 //!
 //! ```text

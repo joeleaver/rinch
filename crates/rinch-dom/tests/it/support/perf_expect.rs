@@ -2,7 +2,7 @@
 //! scenarios (`perf_regression_scenarios.rs`). Included with `#[path]`, so it is
 //! not a test target of its own.
 //!
-//! The contract is the one `perf_counter_baselines.rs` set in #877: every
+//! The contract is the one `perf_counter_baselines/` set in #877: every
 //! non-`time_*` counter is compared exactly, and a counter the baseline does not
 //! list must be `0`. A rise is a path that got more expensive; a fall is either
 //! a fix (update the baseline and say why in the PR) or an increment that

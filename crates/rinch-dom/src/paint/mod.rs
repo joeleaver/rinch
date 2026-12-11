@@ -3422,7 +3422,7 @@ pub fn compose_node_transform(
 /// descendant included: the transformed element is its containing block, so
 /// it paints under this transform (#1372).
 #[allow(clippy::too_many_arguments)]
-fn compose_transform_parts(
+pub(crate) fn compose_transform_parts(
     tf: &crate::computed_style::TransformValue,
     origin: (f32, f32),
     size: (f32, f32),

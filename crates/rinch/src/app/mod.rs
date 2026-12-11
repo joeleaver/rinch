@@ -413,6 +413,9 @@ mod overlay_z_index_tests;
 mod padded_scroll_overflow_769_tests;
 #[cfg(all(test, any(feature = "windowing", feature = "android")))]
 mod paused_animation_frames_tests;
+// Uses `perf_expect`, which exists only with the software shell.
+#[cfg(all(test, software_shell))]
+mod animation_clock_tests;
 #[cfg(all(test, software_shell))]
 pub(crate) mod perf_expect;
 #[cfg(all(test, software_shell, feature = "windowing"))]
@@ -426,6 +429,7 @@ mod popover_dropdown_transform_hit_test_tests;
 #[cfg(test)]
 mod stepper_window_2195_tests;
 // Uses `perf_expect` (software shell) and names the pointer (desktop).
+mod animation_clock;
 #[cfg(all(test, software_shell, feature = "windowing"))]
 mod rehover_2766_tests;
 #[cfg(all(test, feature = "windowing"))]

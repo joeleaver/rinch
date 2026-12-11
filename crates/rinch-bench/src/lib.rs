@@ -100,7 +100,7 @@ const LIST_CSS: &str = "
 /// `body > div.list (flex column) > LIST_ROWS × div.row`, each row holding
 /// `span > text`, a `display: contents` wrapper around a second text (what
 /// `rsx!` emits for every `{|| …}` and `if`/`for`/`match`) and an
-/// `inline-block` chip: the shape `perf_counter_baselines.rs` pins, at 500
+/// `inline-block` chip: the shape `perf_counter_baselines/` pins, at 500
 /// rows.
 pub struct ListFixture {
     pub doc: RinchDocument,

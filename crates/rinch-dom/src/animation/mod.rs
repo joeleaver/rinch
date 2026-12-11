@@ -5,9 +5,14 @@
 
 pub(crate) mod extract;
 pub mod keyframes;
+pub mod schedule;
 mod stop_values;
 mod svg_stop_values;
+mod tick;
 pub mod types;
+pub mod visible;
+
+pub use tick::tick_animations;
 
 pub use types::*;
 
@@ -18,9 +23,8 @@ use style::shared_lock::SharedRwLockReadGuard;
 use style::stylist::Stylist;
 
 use crate::computed_style::ComputedStyle;
-use crate::node::{DirtyFlags, NodeTree, RawNodeId};
+use crate::node::{NodeTree, RawNodeId};
 use crate::stylo_impl::RinchNode;
-use crate::transition::apply_value_to_style;
 
 /// Start or update animations for a node based on its current animation specs.
 ///
@@ -439,224 +443,4 @@ pub(crate) fn rebase_node_stops(
         }
     }
     changed
-}
-
-/// Advance all active animations by one frame. Returns true if any running
-/// animation is still active — i.e. whether the caller should keep polling.
-///
-/// For each active animation:
-/// 1. Compute interpolated values
-/// 2. Write to node's computed_style
-/// 3. Mark node dirty (PAINT, and LAYOUT if layout-affecting)
-/// 4. Keep completed animations as settled entries (see below)
-///
-/// **A paused animation is kept, and is not counted and not marked dirty**
-/// (#763). Its elapsed time is frozen, so its sample is the one the cascade
-/// already wrote into `computed_style` when it paused, and the tick has nothing
-/// to advance. Counting it made the frame clock schedule a frame every frame,
-/// forever; marking its node dirty did the same by a second route, since a
-/// `LAYOUT`-dirty node is resolved and repainted. The sample is still
-/// re-applied, so a paused animation keeps the same precedence over a
-/// transition on the same property that a running one has: a transition that
-/// finishes on this tick writes its end value first, and has marked the node
-/// dirty itself.
-///
-/// **A finished `forwards`/`both` animation is the same shape once its fill is
-/// written** (#782): the tick that finishes it writes the fill and dirties the
-/// node, and every later tick re-applies it the same quiet way — see
-/// [`ActiveAnimation::settled`]. **A finished one without a fill is kept too**
-/// (#783), as a settled marker with no sample: the tick that finishes it
-/// pushes its node onto [`Animations::ended_animations`](crate::Animations::ended_animations), which
-/// `RinchDocument::tick_animations` turns into a restyle of the node so its
-/// cascaded values replace the last sample, and moves the entry to
-/// [`Animations::finished_animations`](crate::Animations::finished_animations), which no tick walks. A caller of this
-/// function alone owns that restyle.
-pub fn tick_animations(tree: &mut NodeTree, current_time_ms: f64) -> bool {
-    // The twin of `tick_transitions`' (#777, #787).
-    let cascade_nodes = tree.animation_cascade_nodes();
-    if !cascade_nodes.is_empty() {
-        // A style change is owed: a host that skips a clean frame
-        // (`RinchApp::resolve_and_repaint`) must still run the cascade.
-        tree.invalidation.styles_dirty = true;
-        tree.animations.animated_recascade.extend(cascade_nodes);
-    }
-    let node_ids: Vec<RawNodeId> = tree.animations.active_animations.keys().copied().collect();
-    let mut any_active = false;
-
-    for node_id in node_ids {
-        if !tree.nodes.contains(node_id) {
-            tree.animations.active_animations.remove(&node_id);
-            continue;
-        }
-
-        let mut animations = match tree.animations.active_animations.get(&node_id) {
-            Some(a) => a.clone(),
-            None => continue,
-        };
-        // Stops computed at this sample (#2056, #2058). A stop that moved
-        // dirties the node even for a paused or filling animation, whose
-        // sample is otherwise constant.
-        let rebased = {
-            let guard = tree.guard.read();
-            rebase_node_stops(&mut animations, tree, node_id, &guard, current_time_ms)
-        };
-
-        let mut needs_layout = false;
-        let mut needs_paint = false;
-        let mut ended = Vec::new();
-        let mut kept_animations = Vec::new();
-        let hit_key = crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style);
-        let region_key = crate::hit_cache::region_paint_key(&tree.nodes[node_id].computed_style);
-        let moves = animations
-            .iter()
-            .any(|a| a.animates(crate::transition::TransitionProperty::Transform));
-
-        for anim in &animations {
-            if anim.is_paused() {
-                if let AnimationResult::Values(values) = anim.values_at(current_time_ms) {
-                    for (prop, value) in &values {
-                        apply_value_to_style(
-                            tree.nodes[node_id].computed_style.make_mut(),
-                            *prop,
-                            value,
-                        );
-                    }
-                }
-                kept_animations.push(anim.clone());
-                continue;
-            }
-
-            // A finished animation that fills has a constant sample, exactly
-            // like a paused one (#782). The tick that finishes it writes the
-            // fill and dirties the node, because that frame shows the end;
-            // every later tick re-applies it quietly. It is never counted: the
-            // finishing tick is presented through K23's "was there anything to
-            // tick" guard, as a finishing animation without a fill is.
-            if anim.is_filling(current_time_ms) {
-                let newly_finished = !anim.settled;
-                if let AnimationResult::Values(values) = anim.values_at(current_time_ms) {
-                    for (prop, value) in &values {
-                        apply_value_to_style(
-                            tree.nodes[node_id].computed_style.make_mut(),
-                            *prop,
-                            value,
-                        );
-                        if newly_finished {
-                            needs_paint = true;
-                            if prop.affects_layout_of(&tree.nodes[node_id]) {
-                                needs_layout = true;
-                            }
-                        }
-                    }
-                }
-                let mut settled = anim.clone();
-                settled.settled = true;
-                kept_animations.push(settled);
-                continue;
-            }
-
-            let result = anim.values_at(current_time_ms);
-
-            match result {
-                AnimationResult::Values(values) => {
-                    for (prop, value) in &values {
-                        apply_value_to_style(
-                            tree.nodes[node_id].computed_style.make_mut(),
-                            *prop,
-                            value,
-                        );
-                        needs_paint = true;
-                        if prop.affects_layout_of(&tree.nodes[node_id]) {
-                            needs_layout = true;
-                        }
-                    }
-
-                    // Keep this animation if it's not complete (a filling one
-                    // was handled above)
-                    if !anim.is_complete(current_time_ms) {
-                        kept_animations.push(anim.clone());
-                        any_active = true;
-                    }
-                }
-                AnimationResult::NoValues => {
-                    // Still in delay — keep it
-                    kept_animations.push(anim.clone());
-                    any_active = true;
-                }
-                AnimationResult::Complete => {
-                    // Finished with no fill to hold (#783). The entry is kept,
-                    // settled, as a marker in `finished_animations`: the next
-                    // cascade of the node finds it by name, applies nothing
-                    // and does not start the still-declared animation again
-                    // from t=0. The tick that finishes it cannot put the
-                    // cascaded values back itself — `computed_style` holds the
-                    // last sample and nothing under it — so it asks for a
-                    // restyle of the node. Later ticks never see it.
-                    let mut settled = anim.clone();
-                    settled.settled = true;
-                    ended.push(settled);
-                }
-            }
-        }
-
-        if rebased {
-            needs_paint = true;
-            needs_layout |= animations.iter().any(|a| {
-                a.keyframe_stops.iter().any(|k| {
-                    k.values
-                        .iter()
-                        .any(|(p, _)| p.affects_layout_of(&tree.nodes[node_id]))
-                })
-            });
-        }
-
-        if !ended.is_empty() {
-            tree.animations
-                .finished_animations
-                .entry(node_id)
-                .or_default()
-                .extend(ended);
-            if !tree.animations.ended_animations.contains(&node_id) {
-                tree.animations.ended_animations.push(node_id);
-            }
-        }
-
-        // A colour or opacity animation (a `Loader`, a shimmer) leaves every
-        // hit-test input alone, so it must not cost every pointer move its
-        // memo; a `transform` or `visibility` step does (`HitStyleKey`).
-        if hit_key != crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style) {
-            tree.hit_cache.invalidate();
-        }
-        // An input region moves with every transform frame (the hit cache
-        // sees only `none` or not) and with a colour fade across alpha 0
-        // (#2741; `NodeTree::region_generation`).
-        if moves
-            || region_key != crate::hit_cache::region_paint_key(&tree.nodes[node_id].computed_style)
-        {
-            tree.region_generation += 1;
-        }
-
-        // Mark dirty
-        if needs_paint {
-            tree.nodes[node_id].dirty.insert(DirtyFlags::PAINT);
-            tree.damage.paint_dirty_nodes.push(node_id);
-        }
-        if needs_layout {
-            tree.nodes[node_id]
-                .dirty
-                .insert(DirtyFlags::LAYOUT | DirtyFlags::PAINT);
-            tree.invalidation.dirty_nodes.insert(node_id);
-        }
-
-        // Update or remove
-        if kept_animations.is_empty() {
-            tree.animations.active_animations.remove(&node_id);
-        } else {
-            tree.animations
-                .active_animations
-                .insert(node_id, kept_animations);
-        }
-    }
-
-    any_active
 }

@@ -820,7 +820,7 @@ Three things it deliberately does not do.
   finishing tick) starts no transition and jumps; the previous cascaded value
   it would start from is not kept anywhere.
   `tests/it/animation_and_transition/finished_animation_no_fill_783_tests.rs` is the pin, and
-  `perf_counter_baselines::transform_animation_tick_beside_finished_one_shots`
+  `perf_counter_baselines::animation::transform_animation_tick_beside_finished_one_shots`
   pins the frame. A caller of `animation::tick_animations` alone (several
   tests do) gets the marker but owns the restyle. **The component library declares the pause itself** (#912):
   `.rinch-drawer__root--hidden *`, a closed `.rinch-popover__dropdown`'s
@@ -1190,3 +1190,78 @@ t = 0 until then (`ActiveAnimation::elapsed_ms`), and `resolve_layout` starts
 every pending one at its own time (`NodeTree::start_pending_animations`). See
 `docs/src/architecture/rendering-pipeline.md`.
 
+
+### An animation draws only what changes, and sleeps until it does (#3318)
+
+A tick used to write every running animation's sample into `computed_style`,
+mark its node dirty and ask the shell for a redraw, every turn of the loop,
+however little it moved. rinchmon scrolls a 600-sample history graph with
+`transform: translateX` at less than a device pixel a second, and rinch painted
+it 142 times a second on a 144 Hz display.
+
+Now `animation::tick` (`tick_node`) compares each running sample against the
+value the node **presents** (`animation::visible::Judge::differs`, against what
+`computed_style` holds, so motion below the threshold accumulates and nothing
+drifts) and writes the node's samples only when one of them would be drawn
+differently. A node it writes, or whose animation ended, goes into
+`Animations::ticked`; one it does not is left untouched: no `PAINT` or
+`LAYOUT` flag, no `region_generation` bump, no text re-measure, no inherited
+re-cascade. Paused samples and the settled fill are constant and are still
+re-applied quietly, as before; a tick that rebased a node's stops or wrote a
+finishing fill always draws.
+
+What "drawn differently" means, per family (the module doc of
+`animation/visible.rs` has the reasoning):
+
+| family | judged |
+|---|---|
+| colours (incl. SVG `fill`/`stroke` colours) | RGBA8, exactly (interpolation already rounds to it) |
+| `opacity`, `fill-opacity`, `stroke-opacity` | the alpha rounded to 8 bits |
+| `transform` (outside an `<svg>`) | the composed matrix, as paint composes it (`paint::compose_transform_parts`), by how far it moves the box's corners and, when the linear part changes, any point within a viewport's diagonal of the origin, in device px with every ancestor's stretch and the display scale applied; under the tolerance is the same frame |
+| box lengths (width, height, padding, margins, border widths, radii, background position) | the change, a percentage resolved against the larger of the node's and its parent's box, in device px, against the same tolerance |
+| `font-size`, `visibility`, SVG geometry (`stroke-*`, `cx`, `cy`, `r`, `rx`, `ry`, `x`, `y`, `d`), SVG non-colour paints, and every length and `transform` of an element inside an `<svg>` (user units the `viewBox` can magnify) | exactly: any change is drawn |
+
+The tolerance is `animation::visible::DEFAULT_TOLERANCE_PX`, a quarter of a
+device pixel: the precision both renderers already place content at (four
+horizontal glyph positions in the GPU glyph atlas, whole pixels for the
+software renderer's glyphs, tiny-skia's four sub-samples a pixel). An app sets
+another, or `0` for every change, with
+`RinchDocument::set_animation_motion_tolerance`. Layout that multiplies a
+length (an `aspect-ratio` child, a child sized at several hundred percent) can
+show a change a little before the tolerance says, and transformed content
+further than a viewport's diagonal from its origin is not looked at.
+
+**When to come back.** After writing, the tick asks
+`animation::schedule::next_change_ms` when the node next needs a tick, and keeps
+the soonest over all nodes in `Animations::next_tick_due_ms`
+(`RinchDocument::animation_next_tick_due_ms`). It samples ahead in steps of
+`SCAN_STEP_MS` (a 240 Hz frame) for up to `SCAN_HORIZON_MS` (250 ms), merging
+the node's animations last-writer-wins and asking the judge at each sample, so
+every easing is exact (`steps()`, an overshooting `cubic-bezier`, `linear()`)
+without solving any of them; each sample is a keyframe interpolation, no
+restyle or paint. The answer is also never later than an animation's next
+**boundary**: the end of its delay, of its iteration, of its active duration.
+The tick at the end writes the fill or hands the cascaded values back
+(#782, #783), and it happens on time though the frames before it drew nothing.
+A pending animation (#768) answers the next step; paused and settled ones
+answer nothing.
+
+**The shell.** The `AboutToWait` arm dirties the scene and asks for a redraw
+when transitions ran or the tick drew (`RinchApp::animation_tick_drew`), not
+because an animation is running. `RinchApp::animation_deadline` turns the due
+time into an instant on rinch's clock, and the shells fold it into their timed
+wake: the desktop's `tick_caret_blink` (`ControlFlow::WaitUntil`),
+`RinchContext::next_wake`, and the Android loop's poll timeout. It is `None`
+while the last tick drew: the redraw is presented and the turn after it ticks
+again at the display's pace, so a fast animation still draws every frame and
+no timer wakes the loop between vsyncs.
+
+Transitions are unchanged: they still tick and draw every frame while they run
+(they are short, and their every frame usually moves).
+
+Tests: `animation/visible_tests.rs` (the judge, per family, on both sides of
+each threshold), `tests/it/animation_and_transition/animation_frame_skip_3318_tests.rs`
+(skipping, the due time, the boundaries, tolerance `0`, the display scale),
+`crates/rinch/src/app/animation_clock_tests.rs` (no redraw and a deadline on
+the shell's turns), and `perf_counter_baselines::animation::transform_animation_tick_below_the_tolerance`
+(the skipped tick's whole frame).

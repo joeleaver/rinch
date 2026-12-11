@@ -251,10 +251,18 @@ impl LoopState {
             // `android_frame::poll_timeout`.
             earliest_due(
                 earliest_due(
-                    rinch_core::reactive::next_poll_due(),
-                    self.gesture.long_press_due(Instant::now()),
+                    earliest_due(
+                        rinch_core::reactive::next_poll_due(),
+                        self.gesture.long_press_due(Instant::now()),
+                    ),
+                    self.vello_check_in,
                 ),
-                self.vello_check_in,
+                // A CSS animation whose next frames would draw nothing new
+                // (#3318): the loop presents nothing for it and sleeps until
+                // its next visible change or boundary.
+                self.app
+                    .animation_deadline()
+                    .map(|at| at.saturating_duration_since(Instant::now())),
             ),
         )
     }
