@@ -17,6 +17,7 @@
 //!   box clipped to the viewport; in a text control, the caret at the
 //!   selection's **start**, whatever its direction: its left edge, halfway down
 //!   it; with nothing focused, `(1, 1)`.
+//! - **Modifiers.** None, Shift+F10's included (`shiftKey` is false).
 //!
 //! The nearest live `data-oncontextmenu` on the target's ancestor chain runs
 //! with its click context at that point, as for a right press. With none, a
@@ -74,25 +75,9 @@ impl RinchApp {
         };
 
         if let Some(claim) = Self::oncontextmenu_handler_at(&doc, target) {
-            let Modifiers {
-                shift,
-                ctrl,
-                alt,
-                meta,
-            } = modifiers;
-            Self::fire_oncontextmenu(
-                claim,
-                x,
-                y,
-                vp_w,
-                vp_h,
-                events::ModifierState {
-                    shift,
-                    ctrl,
-                    alt,
-                    meta,
-                },
-            );
+            // No modifiers, even for Shift+F10: Chrome's keyboard-sourced
+            // event has `shiftKey` false (measured, Chrome 159).
+            Self::fire_oncontextmenu(claim, x, y, vp_w, vp_h, events::ModifierState::default());
             // A focus move the handler made (a menu that focuses its first
             // item) is applied now, as after a press's handler.
             self.drain_focus_requests(false);
@@ -141,19 +126,21 @@ impl RinchApp {
 
     /// The caret rect `(x, y, w, h)` at the start of the selection of the text
     /// control `node`, when `node` is the focused `<input>`/`<textarea>` or the
-    /// focused rich-text editor and the caret can be measured.
+    /// focused rich-text editor: where the caret for that offset is painted,
+    /// an empty field's and a blank line's included.
     fn selection_start_caret(&mut self, node: u64) -> Option<(f32, f32, f32, f32)> {
         match self.focus_target {
             FocusTarget::Input(id) if id == node => {
                 // A value the app wrote since the last frame is adopted first,
-                // so the offsets index the text the layout is built from (as
+                // so the offsets index the text paint draws (as
                 // `text_edit_state` does).
                 self.adopt_focused_input_value_from_dom();
-                let doc = self.doc.clone()?;
                 let state = self.focused_input_state.as_ref()?;
                 let start = state.selection.start().0;
                 let head = state.selection.head.0;
-                let d = doc.borrow();
+                let doc = self.doc.clone()?;
+                let mut d = doc.borrow_mut();
+                let d = &mut *d;
                 if !Self::is_text_like_field(d.tree.get(node)?) {
                     return None;
                 }
@@ -168,21 +155,25 @@ impl RinchApp {
                 } else {
                     rinch_core::dom::CaretAffinity::Downstream
                 };
-                Self::input_caret_rect_with_affinity(
+                // Paint's own caret: through the field's scroll and transform,
+                // and for an empty field where its alignment puts the caret.
+                let (x, y, h) = rinch_dom::form_control::painted_caret_rect(
                     &d.tree,
-                    &mut self.hit_test_font_cx,
-                    &mut self.hit_test_layout_cx,
+                    &mut d.font_cx,
+                    &mut d.layout_cx,
                     node,
                     start,
                     affinity,
-                )
+                )?;
+                Some((x, y, 1.0, h))
             }
             #[cfg(feature = "windowing")]
             FocusTarget::Editor(container) if container == node => {
                 let handle = crate::editor::editor_for_doc(self.doc_key(), container)?;
-                let from = handle.selection().from();
-                let (x, y, h) = self.editor_caret_point(&handle, from)?;
-                Some((x, y, 1.0, h))
+                // The editor's own caret rect, which answers on a blank line
+                // too (`editor_caret_point` measures text only).
+                let rect = handle.caret_rect(handle.selection().from())?;
+                Some((rect.x, rect.y, 1.0, rect.height))
             }
             _ => None,
         }

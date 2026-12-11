@@ -82,14 +82,16 @@ fn recorder(fired: &Fired) -> impl Fn() + 'static {
     let fired = fired.clone();
     move || {
         let ClickContext {
-            mouse_x, mouse_y, ..
+            mouse_x,
+            mouse_y,
+            modifiers,
+            ..
         } = get_click_context();
+        // Chrome's keyboard-sourced event carries no modifiers, Shift+F10's
+        // included.
+        assert_eq!(modifiers, events::ModifierState::default());
         fired.borrow_mut().push((mouse_x, mouse_y));
     }
-}
-
-fn close(a: (f32, f32), b: (f32, f32)) -> bool {
-    (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01
 }
 
 // ── A focused element with a handler ────────────────────────────────────────
@@ -421,6 +423,40 @@ fn the_text_menu_the_key_opened_stays_open_until_escape() {
     assert!(fired.borrow().is_empty());
 }
 
+#[test]
+fn in_an_empty_field_the_point_is_its_caret_not_its_centre() {
+    // An empty 300 px field with no padding: the caret is at its left edge,
+    // where Chrome puts the point, not at the box's centre (review of #3342).
+    let slot: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
+    let slot_in = slot.clone();
+    let mut app = mount(move |__scope: &mut RenderScope| {
+        let field = rsx! { input { style: FIELD_STYLE, value: "" } };
+        *slot_in.borrow_mut() = Some(field.clone());
+        rsx! { div { style: "padding: 20px", {field} } }
+    });
+    let field = slot.borrow_mut().take().unwrap();
+    let id = field.node_id().0;
+    focus(&mut app, &field);
+
+    menu_key(&mut app);
+    let at = app
+        .open_text_menu
+        .as_ref()
+        .expect("the text menu opened")
+        .at;
+    let (bx, by, _, bh) = abs_box(&app, id);
+    assert!(
+        at.0 >= bx && at.0 <= bx + 2.0,
+        "x {} is the empty field's caret at its left edge {bx}",
+        at.0
+    );
+    assert!(
+        (at.1 - (by + bh / 2.0)).abs() <= 1.5,
+        "y {} is halfway down the caret",
+        at.1
+    );
+}
+
 // ── The rich-text editor ────────────────────────────────────────────────────
 
 #[test]
@@ -458,7 +494,12 @@ fn in_the_editor_the_text_menu_opens_at_the_selection_start() {
         .expect("the text menu opened")
         .at;
     let (x, y, h) = app.editor_caret_point(&handle, Pos(3)).unwrap();
-    assert!(close(at, (x, y + h / 2.0)), "{at:?} at the start caret");
+    // The drawn caret is the glyphs' height inside the line box that
+    // `editor_caret_point` answers, so the midpoints agree within a pixel.
+    assert!(
+        (at.0 - x).abs() < 0.01 && (at.1 - (y + h / 2.0)).abs() <= 1.0,
+        "{at:?} at the start caret ({x}, {y}, {h})"
+    );
     let (_, head_y, _) = app.editor_caret_point(&handle, Pos(14)).unwrap();
     assert!(head_y > y, "the head is on a later line");
     assert_eq!(app.focus_target, FocusTarget::Editor(id));
@@ -466,4 +507,66 @@ fn in_the_editor_the_text_menu_opens_at_the_selection_start() {
 
     key(&mut app, KeyCode::Escape);
     assert!(!app.is_text_context_menu_open());
+}
+
+/// The editor's start caret on a blank line, and in an empty editor: the
+/// caret's own place, not the centre of the 400x200 editor (review of #3342).
+#[test]
+fn in_the_editor_a_blank_line_gives_its_caret() {
+    use rinch_editor_core::{Pos, Selection};
+    for (html, pos) in [("<p>one</p><p></p><p>two</p>", 6), ("<p></p>", 1)] {
+        let slot: Rc<RefCell<Option<(NodeHandle, crate::editor::EditorHandle)>>> =
+            Rc::new(RefCell::new(None));
+        let slot_in = slot.clone();
+        let mut app = mount(move |scope: &mut RenderScope| {
+            let root = scope.create_element("div");
+            let (container, handle) = crate::editor::mount_editor(scope);
+            handle.load_html(html);
+            container.set_attribute(
+                "style",
+                "width: 400px; height: 200px; font-size: 16px; line-height: 24px; \
+                 font-family: sans-serif",
+            );
+            root.append_child(&container);
+            *slot_in.borrow_mut() = Some((container, handle));
+            root
+        });
+        let (container, handle) = slot.borrow_mut().take().unwrap();
+        let id = container.node_id().0;
+        focus(&mut app, &container);
+        handle.set_selection(Selection::cursor(Pos(pos)));
+        app.handle_event(PlatformEvent::AboutToWait, VP, 1.0);
+
+        menu_key(&mut app);
+        let at = app
+            .open_text_menu
+            .as_ref()
+            .expect("the text menu opened")
+            .at;
+        let (bx, by, _, _) = abs_box(&app, id);
+        // The blank line is the second (24 px lines) or the first, whatever
+        // the editor's own padding; its caret is near the left edge.
+        let line = if pos == 6 { 1.0 } else { 0.0 };
+        if pos == 6 {
+            let (_, y1, h1) = app.editor_caret_point(&handle, Pos(2)).unwrap();
+            let (_, y3, _) = app.editor_caret_point(&handle, Pos(9)).unwrap();
+            assert!(
+                at.1 > y1 + h1 && at.1 < y3,
+                "{html}: y {} lies between the lines around it ({y1}, {y3})",
+                at.1
+            );
+        }
+        assert!(
+            at.1 < by + 24.0 * (line + 1.0) + 24.0,
+            "{html}: y {} is on line {line}, not the editor's centre {}",
+            at.1,
+            by + 100.0
+        );
+        assert!(
+            at.0 < bx + 40.0,
+            "{html}: x {} is at the line's start, not the centre {}",
+            at.0,
+            bx + 200.0
+        );
+    }
 }

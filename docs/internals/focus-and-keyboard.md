@@ -1364,7 +1364,7 @@ offered in this order, and the first party that consumes it ends the walk:
 | 3 | The target phase: the focused editor's `EditorHandle::on_key`, a node view's `on_key`, or the focused element's `onkeydown` and then its ancestors'. | `offer_key`, `offer_node_view_key`, `offer_element_key` |
 | 4 | The open popups' key entries (`push_key_handler`), then for Escape the dismiss stack. | `events::dispatch_popup_key` |
 | 5 | By the focus arbiter. Editor: the app-wide listeners (`on_app_key`), then its Tab handling and keymap (only while the editor still holds the keyboard). Surface: its `set_key_handler` claim, then the app-wide listeners. Input / Node / nothing: a registered widget's `FocusEntry::on_key` (#147), then the app-wide listeners. | `offer_app_key` |
-| 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys, the context-menu keys (#3342; for the editor, in its step-5 arm after the keymap's turn). | `handle_unclaimed_key_fallback`, `keyboard_context_menu` |
+| 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys, the context-menu keys (#3342; for the editor, in its step-5 arm, after the app-wide listeners and before its keymap, which binds neither key). | `handle_unclaimed_key_fallback`, `keyboard_context_menu` |
 
 A release goes to the interceptor, then the element's `onkeyup` (whose
 consumption stops only its ancestors), then the app-wide listeners — only when
@@ -1448,7 +1448,8 @@ Linux, and pinned by `keyboard_context_menu_3342_tests`:
   rinch's defaults is offered the press first, and one that consumes it
   cancels the event (a `keydown` listener's `preventDefault`). So it runs from
   `handle_unclaimed_key_fallback` (step 6), and for the rich-text editor from
-  its step-5 arm, after the app-wide listeners and the editor's keymap.
+  its step-5 arm, after the app-wide listeners (its keymap, which comes
+  next, binds neither key).
 - **The target** is the document's active element, or `<body>` with nothing
   focused (so a handler inside the page never hears that case).
 - **The point**, given to the handler as its click context's `mouse_x` /
@@ -1458,6 +1459,12 @@ Linux, and pinned by `keyboard_context_menu_3342_tests`:
   `<textarea>` or the editor, it is the caret at the selection's **start**,
   whatever the direction: its left edge, halfway down it. With nothing
   focused, `(1, 1)`.
+- **No modifiers**, Shift+F10's included (`shiftKey` false). Chrome's `button`
+  is -1; rinch's click context has no such value and says `Right`, as for a
+  right press.
+- **The caret** is the one paint draws: `painted_caret_rect` for a field (an
+  empty field's caret where its alignment puts it), the editor's
+  `caret_rect` (a blank line's included).
 
 The nearest live `data-oncontextmenu` on the target's chain runs, as for a
 right press (`oncontextmenu_handler_at`, `fire_oncontextmenu`), then the focus
