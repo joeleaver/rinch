@@ -35,7 +35,13 @@ struct FakeTarget {
 }
 
 impl PresentTarget for FakeTarget {
-    fn present(&mut self, pixels: &[u8], width: u32, height: u32) {
+    fn present(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        _changes: crate::shell::softbuffer_renderer::damage::Changes<'_>,
+    ) {
         assert_eq!(pixels.len(), (width * height * 4) as usize);
         self.log
             .borrow_mut()

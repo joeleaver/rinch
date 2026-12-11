@@ -1284,10 +1284,14 @@ fn ten_queued_drag_moves_lay_out_once() {
             (DamageRects, 2),
             (RepaintedPx, 6048),
             (SurfacePx, 480000),
-            (PaintNodesVisited, 3),
-            (StackingOrderBuilds, 1),
-            (ClipMasks, 1),
-            (ClipMaskPx, 13776),
+            // Each of the two rects (the panel's old place and its new one)
+            // is painted in a pass of its own (#3312): the root is visited
+            // and its stacking order built once a pass, and each pass's
+            // damage clip is a mask of its own rect alone.
+            (PaintNodesVisited, 5),
+            (StackingOrderBuilds, 2),
+            (ClipMasks, 2),
+            (ClipMaskPx, 6608),
             (PaintSurfaceAllocs, 1),
             (EffectRuns, 10),
             (SignalNotifies, 10),

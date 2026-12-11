@@ -195,10 +195,11 @@ impl ShellWindow {
             .as_ref()
             .map(|p| p.pixels())
             .unwrap_or(&[]);
+        let log = &self.app.pixels_log;
         let presented = self
             .soft_renderer
             .as_mut()
-            .is_some_and(|renderer| renderer.present_frame(pixels, w, h, generation));
+            .is_some_and(|renderer| renderer.present_frame(pixels, w, h, generation, log));
         // A redraw that presented nothing serves the idle trim, and says so;
         // the present that made the buffers again after a trim says so too,
         // both before this frame's own `RINCH_PERF` line (#2852).

@@ -13,6 +13,7 @@ pub mod clip;
 mod colr;
 mod contenteditable;
 pub mod damage;
+mod document;
 mod drawn_text;
 mod evicted_ink;
 pub(crate) mod filter;
@@ -52,7 +53,10 @@ pub use clip::{
     border_radii, clip_shape, padding_box_insets, padding_box_insets_for_size, padding_box_radii,
 };
 use contenteditable::*;
-pub use damage::{DamageRegion, MAX_DAMAGE_RECTS};
+pub use damage::{DamageRegion, MAX_DAMAGE_RECTS, MAX_SOFTWARE_DAMAGE_RECTS};
+pub use document::paint_document;
+#[cfg(feature = "software-renderer")]
+pub use document::paint_document_damage;
 pub(crate) use layer_bounds::measure_subtree_reach;
 pub use layer_bounds::{UNBOUNDED, opacity_layer_bounds};
 use layer_bounds::{
@@ -173,7 +177,20 @@ pub fn compute_damage(
     viewport_w: f64,
     viewport_h: f64,
 ) -> DamageRegion {
-    compute_damage_impl(tree, scale, viewport_w, viewport_h, None)
+    compute_damage_impl(tree, scale, viewport_w, viewport_h, MAX_DAMAGE_RECTS, None)
+}
+
+/// [`compute_damage`] into a region keeping up to `max_rects` rects
+/// ([`DamageRegion::with_max_rects`]): the software renderer's
+/// [`MAX_SOFTWARE_DAMAGE_RECTS`], which it paints a pass per rect (#3312).
+pub fn compute_damage_with_max_rects(
+    tree: &NodeTree,
+    scale: f64,
+    viewport_w: f64,
+    viewport_h: f64,
+    max_rects: usize,
+) -> DamageRegion {
+    compute_damage_impl(tree, scale, viewport_w, viewport_h, max_rects, None)
 }
 
 /// What one change named in [`compute_damage_attributed`]: its rects, and
@@ -199,7 +216,14 @@ pub fn compute_damage_attributed(
     viewport_h: f64,
 ) -> (DamageRegion, Vec<NodeDamage>) {
     let mut by_node = Vec::new();
-    let region = compute_damage_impl(tree, scale, viewport_w, viewport_h, Some(&mut by_node));
+    let region = compute_damage_impl(
+        tree,
+        scale,
+        viewport_w,
+        viewport_h,
+        MAX_DAMAGE_RECTS,
+        Some(&mut by_node),
+    );
     if region.is_full() {
         by_node.clear();
     }
@@ -211,9 +235,10 @@ fn compute_damage_impl(
     scale: f64,
     viewport_w: f64,
     viewport_h: f64,
+    max_rects: usize,
     mut by_node: Option<&mut Vec<NodeDamage>>,
 ) -> DamageRegion {
-    let mut region = DamageRegion::new(viewport_w, viewport_h);
+    let mut region = DamageRegion::with_max_rects(viewport_w, viewport_h, max_rects);
     if tree.damage.paint_dirty_nodes.is_empty() {
         return region;
     }
@@ -4251,103 +4276,6 @@ pub(crate) fn fold_span_line_visits(tree: &NodeTree) {
         crate::perf::Counter::TextLinesCulled,
         text::take_text_lines_culled(),
     );
-}
-
-/// Paint the entire document using a Painter.
-///
-/// `scale` is the DPI scale factor (1.0 = 96dpi).
-///
-/// `viewport` is the viewport size in **logical (CSS) pixels** — the layout
-/// viewport, which is what every caller already has to hand. The parameter was
-/// documented as *physical* and then ignored, so the two never disagreed about
-/// anything; card K43 gave it a job (it is now the rect outside which nothing
-/// is drawn) and the unit had to be settled. Logical, because that is what
-/// `logical_size()` returns at every desktop, DevTools and Android call site,
-/// and because `embed` — the one caller that passed physical — is a one-line
-/// change rather than a fleet of them.
-///
-/// Passing a zero in either axis means "no target", and disables the cull and
-/// the covers-the-window clip elision rather than culling the whole document.
-pub fn paint_document(
-    tree: &NodeTree,
-    painter: &mut dyn Painter,
-    scale: f64,
-    viewport: (f32, f32),
-    font_cx: &mut parley::FontContext,
-    layout_cx: &mut parley::LayoutContext<Brush>,
-) {
-    // Nothing is held over from a paint that did not finish (#2666).
-    HELD_HIGHLIGHTS.with(|h| h.borrow_mut().clear());
-    PAINTED_HIGHLIGHTS.with(|h| h.borrow_mut().clear());
-    // The window, in the physical pixels paint works in, plus the margin the
-    // cull tests against. Nothing outside the second is emitted; see
-    // [`intersects_dirty_region`] and [`INK_MARGIN_CSS_PX`].
-    //
-    // A zero in either axis means "no target given" and disables both the cull
-    // and the covers-the-window elision, rather than culling everything.
-    VIEWPORT.with(|v| {
-        v.set(if viewport.0 > 0.0 && viewport.1 > 0.0 {
-            let target = Rect::new(
-                0.0,
-                0.0,
-                viewport.0 as f64 * scale,
-                viewport.1 as f64 * scale,
-            );
-            Some(Viewport {
-                target,
-                cull: target.inflate(INK_MARGIN_CSS_PX * scale, INK_MARGIN_CSS_PX * scale),
-            })
-        } else {
-            None
-        })
-    });
-    // One painted frame on text residency's clock, with what it repaints:
-    // the roots this frame would have drawn and does not reach are the ones
-    // that left the view (`crate::text_residency`).
-    DIRTY_REGION.with(|d| tree.text_residency.begin_frame(d.borrow().as_deref()));
-    // Kept rasters a change made stale (#2719), for a caller that paints
-    // before it drains the change lists; the shell drains first, and
-    // `consume_paint_dirty` has already done this.
-    raster_cache::invalidate(tree);
-    tree.damage
-        .raster_serial
-        .set(tree.damage.raster_serial.get() + 1);
-    // One painted frame on the background-tile cache's clock: tiles unused
-    // for a while are forgotten (#1157).
-    #[cfg(feature = "software-renderer")]
-    tree.damage.background_tiles.borrow_mut().begin_frame();
-    // And the SVG rasters (#2111): ones this frame draws are kept.
-    crate::svg_image::begin_frame();
-    // And the minified image copies (#2456).
-    crate::image_minify::begin_frame();
-    // The document is the outermost backdrop root (#2719).
-    let _backdrop_root = tree
-        .paint_features
-        .backdrop_filters
-        .then(|| backdrop::RootGuard::push(tree.body_id, 0.0, 0.0, Affine::IDENTITY));
-    ClipTrackingPainter::run(painter, scale, &tree.perf, |painter| {
-        paint_node(
-            tree,
-            tree.body_id,
-            painter,
-            scale,
-            0.0,
-            0.0,
-            font_cx,
-            layout_cx,
-            Affine::IDENTITY,
-        )
-    });
-    // Rasters kept for boxes now far from the window are dropped (#2719).
-    if let Some(vp) = VIEWPORT.with(|v| v.get()) {
-        raster_cache::sweep(tree, scale, vp.target);
-    }
-    // Cleared, not left behind. `paint_subtree` renders into a pixmap sized to
-    // one element and never sets this, so a stale window from the last frame
-    // would have it culling against a rect that has nothing to do with what it
-    // is drawing into.
-    VIEWPORT.with(|v| v.set(None));
-    fold_span_line_visits(tree);
 }
 
 thread_local! {

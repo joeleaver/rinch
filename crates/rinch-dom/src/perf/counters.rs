@@ -366,8 +366,10 @@ define_counters! {
     /// and nothing was painted.
     RepaintNone = "repaint_none",
     /// Rects the partial repaints cleared and painted (at most
-    /// `MAX_DAMAGE_RECTS` per frame). Two changes far apart are two rects, not
-    /// the span between them.
+    /// `MAX_SOFTWARE_DAMAGE_RECTS` per software frame, `MAX_DAMAGE_RECTS` per
+    /// GPU frame). Two changes far apart are two rects, not the span between
+    /// them. A software frame paints each rect in a pass of its own (#3312),
+    /// so this is also its tree walks.
     DamageRects = "damage_rects",
     /// Full repaints, any reason. Each is also counted under one
     /// `repaint_full_*` reason below.

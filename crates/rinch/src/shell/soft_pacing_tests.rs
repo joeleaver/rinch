@@ -219,7 +219,13 @@ struct CallbackSource {
 }
 
 impl PresentTarget for CallbackSource {
-    fn present(&mut self, _pixels: &[u8], _width: u32, _height: u32) {
+    fn present(
+        &mut self,
+        _pixels: &[u8],
+        _width: u32,
+        _height: u32,
+        _changes: crate::shell::softbuffer_renderer::damage::Changes<'_>,
+    ) {
         assert!(
             self.asked.replace(false),
             "a present without a frame callback asked for just before it"
@@ -261,7 +267,7 @@ fn wayland_presents_once_per_frame_callback_3317() {
         // The animation asks for a frame every turn; winit delivers the
         // redraw only with no callback outstanding.
         if !outstanding.get() {
-            assert!(presenter.present_frame(&pixels, 1, 1, turn + 1, now));
+            assert!(presenter.present_frame(&pixels, 1, 1, turn + 1, None, now));
         }
     }
     assert_eq!(presenter.presents() as usize, presents.get());
