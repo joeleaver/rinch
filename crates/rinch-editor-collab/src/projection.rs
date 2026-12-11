@@ -202,7 +202,7 @@
 //! ## The broadcast outbox
 //!
 //! Every committed transaction hands its *own* update to an `observe_update_v1`
-//! subscription, which parks it in [`CollabDoc`]'s outbox for
+//! observer, which parks it in [`CollabDoc`]'s outbox for
 //! [`CollabSession::save_incremental`](crate::CollabSession::save_incremental) to drain.
 //! A transaction applying *foreign* bytes is tagged `ENGINE_APPLY_ORIGIN` and skipped:
 //! those changes are already shared, so re-broadcasting them would echo. Locally
@@ -241,8 +241,8 @@ use std::sync::{Arc, Mutex};
 use yrs::types::Attrs as YAttrs;
 use yrs::updates::decoder::Decode;
 use yrs::{
-    Any, Array, ArrayPrelim, ArrayRef, ClientID, Doc, Map, MapPrelim, MapRef, OffsetKind, Options,
-    Origin, Out, ReadTxn, StateVector, Subscription, Text, TextPrelim, TextRef, Transact,
+    Any, Array, ArrayPrelim, ArrayRef, ClientID, Doc, Map, MapPrelim, MapRef, Number, OffsetKind,
+    Options, Origin, Out, ReadTxn, StateVector, Text, TextPrelim, TextRef, Transact,
     TransactionMut, Update,
 };
 
@@ -259,17 +259,15 @@ use crate::table::{
     read_model_table, read_table_data, reconcile_table, table_map_is_void, write_table,
 };
 
-/// What [`CollabDoc::blank`] builds: the document, its outbox and the observer filling
-/// it, the `atoms` map's read cache and the observer dropping it, and the count of
-/// transactions that changed the document ([`CollabDoc::epoch`]).
-type Blank = (
-    Doc,
-    Outbox,
-    Subscription,
-    OverlayCache,
-    Subscription,
-    Arc<AtomicU64>,
-);
+/// What [`CollabDoc::blank`] builds: the document (its observers registered: one fills
+/// the outbox, one drops the `atoms` map's read cache), its outbox, that read cache, and
+/// the count of transactions that changed the document ([`CollabDoc::epoch`]).
+type Blank = (Doc, Outbox, OverlayCache, Arc<AtomicU64>);
+
+/// The key [`CollabDoc::blank`] registers its observers under. They live as long as the
+/// document: it is never handed out of this crate, so nothing else holds it, and they go
+/// when it drops.
+const OBSERVER_KEY: &str = "rinch-editor-collab";
 
 /// yrs key/root names used by the projection.
 pub(crate) const CONTENT: &str = "content";
@@ -559,14 +557,9 @@ pub struct CollabDoc {
     /// read found them ([`CollabDoc::to_doc`], the join gate). While it is non-empty a
     /// session refuses every local change; see `CollabSession::record_local`.
     pub(crate) oversized: Mutex<Vec<OversizedTable>>,
-    /// Keeps the update observer alive — dropping the subscription unsubscribes it, and
-    /// the outbox would silently stop filling.
-    _updates: Subscription,
     /// The last read of the `atoms` map (`crate::atoms::overlay_scope`), dropped by an
-    /// observer on the map whenever it changes.
+    /// observer on the map whenever it changes ([`CollabDoc::blank`]).
     pub(crate) overlay: OverlayCache,
-    /// Keeps that observer alive.
-    _atoms_changed: Subscription,
     /// How many transactions have changed the CRDT, local or remote: the update
     /// observer counts every one. A table cell index (`table::locate_cell`) is valid
     /// at one value of it, and is carried to the next only by a write known to leave
@@ -594,7 +587,7 @@ impl Drop for CollabDoc {
     }
 }
 
-// `Subscription` is not `Debug`, and neither is the observer closure behind it, so the
+// The yrs `Doc` (with the observer closures it holds) is not usefully `Debug`, so the
 // derive is replaced by a summary of what a reader actually wants to see.
 //
 // CAUTION: this takes a **read transaction** to report the block count, so formatting a
@@ -645,22 +638,21 @@ impl CollabDoc {
         // never collects an empty update and "outbox is empty" really does mean "nothing
         // to send". It fires for every other one, local or remote, which is what makes
         // it the place to count them ([`CollabDoc::epoch`]).
-        let updates = doc
-            .observe_update_v1(move |txn, e| {
-                count.fetch_add(1, Ordering::Relaxed);
-                if txn.origin() != Some(&remote) {
-                    lock_outbox(&sink).push(e.update.clone());
-                }
-            })
-            .expect("a freshly built document has no live transaction to conflict with");
+        doc.observe_update_v1(OBSERVER_KEY, move |txn, e| {
+            count.fetch_add(1, Ordering::Relaxed);
+            if txn.origin() != Some(&remote) {
+                lock_outbox(&sink).push(e.update.clone());
+            }
+        })
+        .expect("a freshly built document has no live transaction to conflict with");
         // The `atoms` map's read is kept between operations and dropped by any change of
         // the map, local or remote. Resolving the root writes nothing to the document.
         let overlay: OverlayCache = Arc::new(Mutex::new(None));
         let stale = overlay.clone();
-        let atoms_changed = yrs::Observable::observe(&doc.get_or_insert_map(ATOMS), move |_, _| {
+        yrs::Observable::observe(&doc.get_or_insert_map(ATOMS), OBSERVER_KEY, move |_, _| {
             invalidate(&stale)
         });
-        (doc, outbox, updates, overlay, atoms_changed, epoch)
+        (doc, outbox, overlay, epoch)
     }
 
     /// Build a fresh projection from a model document. Fails loud
@@ -682,7 +674,7 @@ impl CollabDoc {
             nodes.push(read_node(doc.child(i))?);
         }
 
-        let (ydoc, outbox, updates, overlay, atoms_changed, epoch) = CollabDoc::blank(client_id);
+        let (ydoc, outbox, overlay, epoch) = CollabDoc::blank(client_id);
         let clocks_seen = StateVector::default();
         // Both roots are resolved before the write transaction opens: resolving one takes
         // exclusive store access and panics if a transaction is already live.
@@ -710,9 +702,7 @@ impl CollabDoc {
             // Nor a table too large to read: the model's own tables are bounded the
             // same way on write.
             oversized: Mutex::new(Vec::new()),
-            _updates: updates,
             overlay,
-            _atoms_changed: atoms_changed,
             epoch,
             uid: crate::atom_cache::next_uid(),
             last_apply: None,
@@ -760,7 +750,7 @@ impl CollabDoc {
     ) -> Result<CollabDoc> {
         let update = Update::decode_v1(bytes)?;
         let clocks_seen = crate::sync::clocks_inserted(&update);
-        let (ydoc, outbox, updates, overlay, atoms_changed, epoch) = CollabDoc::blank(client_id);
+        let (ydoc, outbox, overlay, epoch) = CollabDoc::blank(client_id);
         {
             let mut txn = ydoc.transact_mut_with(Origin::from(ENGINE_APPLY_ORIGIN));
             txn.apply_update(update)?;
@@ -794,9 +784,7 @@ impl CollabDoc {
             outbox,
             top_void,
             oversized: Mutex::new(oversized),
-            _updates: updates,
             overlay,
-            _atoms_changed: atoms_changed,
             epoch,
             uid: crate::atom_cache::next_uid(),
             last_apply: None,
@@ -4013,9 +4001,10 @@ fn read_attrs<T: ReadTxn>(txn: &T, obj: &MapRef) -> Attrs {
 pub(crate) fn attr_to_any(v: &AttrValue) -> Option<Any> {
     match v {
         AttrValue::Str(s) => Some(Any::String(s.as_ref().into())),
-        // Written explicitly as a `BigInt` so the encoding does not depend on the
-        // value's magnitude; `any_to_attr` accepts both encodings regardless.
-        AttrValue::Int(i) => Some(Any::BigInt(*i)),
+        // yrs picks the wire encoding by magnitude (lib0's integer tag for most); a
+        // reader gets an integer back either way, and `any_to_attr` also accepts a
+        // whole float, which is how yrs before 0.28 reads that tag.
+        AttrValue::Int(i) => Some(Any::Number(Number::Int(*i))),
         AttrValue::Bool(b) => Some(Any::Bool(*b)),
         AttrValue::Null => None,
     }
@@ -4024,14 +4013,13 @@ pub(crate) fn attr_to_any(v: &AttrValue) -> Option<Any> {
 /// One yrs [`Any`] as a model attr value, or `None` for a shape the projection never
 /// writes.
 ///
-/// Integers are accepted in **both** encodings: yrs picks between `BigInt` and
-/// `Number` by magnitude, so matching only the arm we write would silently drop
-/// attributes that came from another writer (or a future yrs).
+/// Integers are accepted however they arrive: as an integer, or as a whole float (what
+/// a yrs before 0.28, or another writer, may have stored). Matching only the kind we
+/// write would silently drop attributes that came from elsewhere.
 fn any_to_attr(v: &Any) -> Option<AttrValue> {
     match v {
         Any::String(s) => Some(AttrValue::from(s.to_string())),
-        Any::BigInt(i) => Some(AttrValue::Int(*i)),
-        Any::Number(n) if n.fract() == 0.0 => Some(AttrValue::Int(*n as i64)),
+        Any::Number(n) => n.as_i64().map(AttrValue::Int),
         Any::Bool(b) => Some(AttrValue::Bool(*b)),
         _ => None,
     }
@@ -4083,13 +4071,14 @@ pub(crate) fn decode_attr_value(k: &str, v: &Any) -> Result<AttrValue> {
     Ok(match v {
         Any::String(s) => AttrValue::from(s.to_string()),
         Any::Bool(b) => AttrValue::Bool(*b),
-        Any::BigInt(i) => AttrValue::Int(*i),
-        Any::Number(n) if n.fract() == 0.0 => AttrValue::Int(*n as i64),
-        Any::Number(n) => {
-            return Err(CollabError::schema(format!(
-                "non-integer number in mark attr `{k}`: {n}"
-            )));
-        }
+        Any::Number(n) => match n.as_i64() {
+            Some(i) => AttrValue::Int(i),
+            None => {
+                return Err(CollabError::schema(format!(
+                    "non-integer number in mark attr `{k}`: {n:?}"
+                )));
+            }
+        },
         Any::Null | Any::Undefined => AttrValue::Null,
         other => {
             return Err(CollabError::schema(format!(
@@ -4576,6 +4565,69 @@ mod tests {
         ));
     }
 
+    /// An integer attr comes back as the same integer through a document's bytes, at every
+    /// magnitude: yrs 0.28 writes small ones with lib0's integer tag and larger ones as
+    /// floats or a bigint.
+    #[test]
+    fn integer_attrs_round_trip_through_the_bytes_at_every_magnitude() {
+        let ints = [
+            0,
+            5,
+            -7,
+            i64::from(i32::MAX),
+            i64::from(i32::MAX) + 1,
+            i64::from(i32::MIN) - 1,
+            1 << 53,
+            (1 << 53) + 1,
+            i64::MAX,
+            i64::MIN,
+        ];
+        let doc = Doc::new();
+        let map = doc.get_or_insert_map("attrs");
+        {
+            let mut txn = doc.transact_mut();
+            for (k, i) in ints.iter().enumerate() {
+                map.insert(
+                    &mut txn,
+                    k.to_string(),
+                    attr_to_any(&AttrValue::Int(*i)).unwrap(),
+                );
+            }
+        }
+        let bytes = doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let peer = Doc::new();
+        let map = peer.get_or_insert_map("attrs");
+        peer.transact_mut()
+            .apply_update(yrs::Update::decode_v1(&bytes).unwrap())
+            .unwrap();
+        let txn = peer.transact();
+        for (k, i) in ints.iter().enumerate() {
+            let Some(Out::Any(any)) = map.get(&txn, &k.to_string()) else {
+                panic!("attr {k}");
+            };
+            assert_eq!(any_to_attr(&any), Some(AttrValue::Int(*i)), "{i}");
+        }
+    }
+
+    /// A whole float is an integer attr: how yrs 0.27 reads lib0's integer tag, so how a
+    /// peer still on it writes back an integer it read.
+    #[test]
+    fn a_whole_float_reads_as_an_integer_attr() {
+        assert_eq!(
+            any_to_attr(&Any::Number(Number::Float(5.0))),
+            Some(AttrValue::Int(5))
+        );
+        assert_eq!(any_to_attr(&Any::Number(Number::Float(5.5))), None);
+        let attrs = decode_mark_value(&Any::Map(Arc::new(HashMap::from([(
+            "n".to_string(),
+            Any::Number(Number::Float(-3.0)),
+        )]))))
+        .unwrap();
+        assert_eq!(attrs.get("n"), Some(&AttrValue::Int(-3)));
+    }
+
     #[test]
     fn decode_mark_value_fails_loud_on_corruption() {
         // attr-less encoding decodes to empty attrs
@@ -4592,16 +4644,16 @@ mod tests {
         assert!(
             decode_mark_value(&Any::Map(Arc::new(HashMap::from([(
                 "n".to_string(),
-                Any::Number(1.5)
+                Any::Number(Number::Float(1.5))
             )]))))
             .is_err()
         ); // non-integer
-        assert!(decode_mark_value(&Any::BigInt(5)).is_err()); // wrong kind
+        assert!(decode_mark_value(&Any::Number(Number::Int(5))).is_err()); // wrong kind
     }
 
     /// Encode a whole foreign document as an update, for the `load` guard cases.
     fn foreign_update(build: impl FnOnce(&Doc)) -> Vec<u8> {
-        let (doc, _outbox, _sub, _overlay, _atoms, _epoch) = CollabDoc::blank(None);
+        let (doc, _outbox, _overlay, _epoch) = CollabDoc::blank(None);
         build(&doc);
         doc.transact()
             .encode_state_as_update_v1(&StateVector::default())

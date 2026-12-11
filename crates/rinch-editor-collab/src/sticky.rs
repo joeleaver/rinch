@@ -305,12 +305,14 @@ impl CollabDoc {
         let (crdt_text, view) = model_view(&txn, &text, block)?;
         let at = u16_offset(&crdt_text, view.stored_at(rp.parent_offset()));
         let sticky = match assoc {
-            // yrs refuses `After` at the end of a text (there is no character there to
-            // stick to), including the only offset of an empty one; `Before` then
-            // sticks to the last character, or names the `Text` itself when there is
-            // none.
+            // At the end of a text (including the only offset of an empty one) there
+            // is no character to stick to. yrs then answers `After` with an index on
+            // the `Text` itself, which follows whatever is appended later (yrs 0.28, as
+            // Yjs does; 0.27 answered none). That is not this position: `Before` sticks
+            // to the last character, or names the `Text`'s start when there is none.
             StickyAssoc::After => text
                 .sticky_index(&txn, at, Assoc::After)
+                .filter(|sticky| sticky.id().is_some())
                 .or_else(|| text.sticky_index(&txn, at, Assoc::Before))?,
             // `Before` at offset 0 names the `Text` itself (its start).
             StickyAssoc::Before => text.sticky_index(&txn, at, Assoc::Before)?,
