@@ -617,6 +617,9 @@ pub struct WgpuRenderer {
     /// The target a partial frame is rendered into, reused while it is big
     /// enough (sizes rounded up to [`PARTIAL_TARGET_STEP`]).
     pub(crate) partial_target: Option<Texture>,
+    /// The frames since a partial frame used [`Self::partial_target`], which
+    /// is dropped once they reach [`PARTIAL_TARGET_IDLE_FRAMES`] (#3334).
+    pub(crate) partial_target_idle: PartialTargetIdle,
     /// The present modes the surface offers (#2095).
     present_modes: Vec<PresentMode>,
     /// `surface_config.present_mode` changed since the surface was last
@@ -657,6 +660,36 @@ pub struct WgpuRenderer {
 /// A partial frame's target grows in steps of this many device pixels, so a
 /// hover that moves a few pixels reuses it (#1718).
 const PARTIAL_TARGET_STEP: u32 = 128;
+
+/// A partial frame's target is dropped after this many frames in a row that
+/// did not use it (#3334), and made again by the next partial frame that needs one.
+/// Its damage reaches from the surface origin, so the target is often as
+/// large as the UI texture itself: a system monitor whose first frames were
+/// partial and every later one full kept a second window-sized texture
+/// (4.4 MiB of VRAM at 1280x800) for as long as it ran. 120 frames is two
+/// seconds at 60 Hz, the window Vello's own buffers shrink over (#3300).
+pub(crate) const PARTIAL_TARGET_IDLE_FRAMES: u32 = 120;
+
+/// Counts the frames since a partial frame used the partial target, and says
+/// when to drop it ([`PARTIAL_TARGET_IDLE_FRAMES`]).
+#[derive(Debug, Default)]
+pub(crate) struct PartialTargetIdle {
+    frames: u32,
+}
+
+impl PartialTargetIdle {
+    /// Note a frame painted: `partial` when it rendered into the partial
+    /// target. Answers whether the target is to be dropped now, which it is
+    /// once, at the frame that makes [`PARTIAL_TARGET_IDLE_FRAMES`].
+    pub(crate) fn note_frame(&mut self, partial: bool) -> bool {
+        if partial {
+            self.frames = 0;
+            return false;
+        }
+        self.frames = self.frames.saturating_add(1);
+        self.frames == PARTIAL_TARGET_IDLE_FRAMES
+    }
+}
 
 impl WgpuRenderer {
     /// Create a new GPU renderer for the given window.
@@ -848,6 +881,7 @@ impl WgpuRenderer {
             composited_texture: None,
             ui_state: UiTextureState::default(),
             partial_target: None,
+            partial_target_idle: PartialTargetIdle::default(),
             present_modes,
             reconfigure: false,
             hands_over_frames: false,
@@ -1039,6 +1073,7 @@ impl WgpuRenderer {
             composited_texture: None,
             ui_state: UiTextureState::default(),
             partial_target: None,
+            partial_target_idle: PartialTargetIdle::default(),
             present_modes: Vec::new(),
             reconfigure: false,
             hands_over_frames: false,
@@ -1098,6 +1133,7 @@ impl WgpuRenderer {
             composited_texture: None,
             ui_state: UiTextureState::default(),
             partial_target: None,
+            partial_target_idle: PartialTargetIdle::default(),
             present_modes: vec![PresentMode::Fifo],
             reconfigure: false,
             hands_over_frames: false,
@@ -1220,7 +1256,9 @@ impl WgpuRenderer {
     /// built (#1718). A full frame renders the whole UI texture; a partial
     /// one renders its scene into a target the size of its damage and copies
     /// each damage rect into the UI texture; an unchanged one renders
-    /// nothing. Each then presents the UI texture (over the layers).
+    /// nothing. Each then presents the UI texture (over the layers). The
+    /// partial target is dropped after [`PARTIAL_TARGET_IDLE_FRAMES`] frames
+    /// that did not use it.
     pub fn paint_frame(
         &mut self,
         frame: crate::app::GpuFrame<'_>,
@@ -1232,6 +1270,10 @@ impl WgpuRenderer {
         let mut encoder = self.begin_frame();
         self.presented = false;
         self.held = false;
+        let partial = matches!(frame, GpuFrame::Partial { .. });
+        if self.partial_target_idle.note_frame(partial) {
+            self.partial_target = None;
+        }
         match frame {
             GpuFrame::Full(scene) => self.render_ui(scene, w, h, base_color).map(|()| true),
             GpuFrame::Partial { scene, size, rects } => self
