@@ -222,3 +222,27 @@ pub(crate) fn render_partial_into(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PARTIAL_TARGET_IDLE_FRAMES, PartialTargetIdle};
+
+    /// #3334: the target is dropped once, at the
+    /// `PARTIAL_TARGET_IDLE_FRAMES`-th frame in a row that did not use it,
+    /// and a partial frame starts the count again.
+    #[test]
+    fn the_partial_target_is_dropped_once_after_the_idle_frames() {
+        let mut idle = PartialTargetIdle::default();
+        for _ in 1..PARTIAL_TARGET_IDLE_FRAMES {
+            assert!(!idle.note_frame(false), "dropped too early");
+        }
+        assert!(!idle.note_frame(true), "a partial frame keeps the target");
+        for _ in 1..PARTIAL_TARGET_IDLE_FRAMES {
+            assert!(!idle.note_frame(false), "the partial frame reset nothing");
+        }
+        assert!(idle.note_frame(false), "dropped at the idle frame count");
+        for _ in 0..2 * PARTIAL_TARGET_IDLE_FRAMES {
+            assert!(!idle.note_frame(false), "dropped a second time");
+        }
+    }
+}
