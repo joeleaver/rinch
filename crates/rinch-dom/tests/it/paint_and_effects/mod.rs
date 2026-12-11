@@ -54,7 +54,9 @@ mod paint_phases_2276_tests;
 mod paint_tests;
 #[cfg(feature = "software-renderer")]
 mod skia_oracle_support;
+#[cfg(feature = "software-renderer")]
 mod skia_painter_damage_oracle_tests;
+#[cfg(feature = "software-renderer")]
 mod skia_painter_oracle_tests;
 #[cfg(feature = "software-renderer")]
 mod stale_node_id_paint_tests;
