@@ -31,13 +31,15 @@ pub(crate) const MAX_ENTRIES: usize = 24;
 #[derive(Debug, Clone)]
 pub(crate) struct MeasureLog {
     /// Each input the box was measured under, with what it answered, one per
-    /// distinct input, newest answer kept.
+    /// distinct input, in the order last measured (so ending with the box's
+    /// current final layout).
     pub(crate) entries: Vec<(LayoutInput, LayoutOutput)>,
     /// Whether `entries` covers every measure since the box's cache was last
     /// emptied. `false` once a measure was not recorded: one beside floats
     /// (whose answer the input does not describe), one made by a compute
-    /// other than the root compute (with another measure function), or one
-    /// past [`MAX_ENTRIES`]. Cleared to `true` with the cache.
+    /// other than the root compute (with another measure function), one
+    /// past [`MAX_ENTRIES`], or a second, different answer to an input
+    /// already logged. Cleared to `true` with the cache.
     pub(crate) valid: bool,
 }
 
