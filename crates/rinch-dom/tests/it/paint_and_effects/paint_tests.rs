@@ -2756,7 +2756,7 @@ mod software_video_inline {
 //     `painter.push_layer(BlendMode::Normal, opacity, node_transform, &rect.into())`,
 //     where `rect` is the same `Rect` the background and borders are painted
 //     into.
-//   * `paint/skia_painter.rs` names that parameter `_bounds` and never reads
+//   * `paint/skia_painter/layers.rs` names that parameter `_bounds` and never reads
 //     it. Its layer is a full-surface pixmap and `pop_layer` composites the
 //     whole thing back, so nothing is clipped, ever.
 //   * `paint/vello_painter.rs` hands it to `vello::Scene::push_layer`, whose
@@ -3624,7 +3624,7 @@ mod opacity_layer_bounds {
 /// separate question, and `TinySkiaPainter` truncated the premultiply on both
 /// of its glyph paths — so text, which none of these fixtures touch, carried
 /// exactly the bias this module is about. That half now lives in
-/// `glyph_premultiply_tests.rs` and in `skia_painter.rs`'s own
+/// `glyph_premultiply_tests.rs` and in `skia_painter`'s own
 /// `premultiply_tests`.
 ///
 /// The *apparent* direction differs, which is worth knowing before reading the
