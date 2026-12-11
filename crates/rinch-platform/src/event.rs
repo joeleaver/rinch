@@ -609,6 +609,10 @@ pub enum KeyCode {
     AltLeft,
     AltRight,
 
+    /// The keyboard's menu key (W3C `code` and `key` `"ContextMenu"`), which
+    /// opens the focused element's context menu, as Shift+F10 does (#3342).
+    ContextMenu,
+
     /// A key code not covered by the common set.
     /// The platform backend may include additional info in the event's `text` field.
     Other,

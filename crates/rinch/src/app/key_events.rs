@@ -332,6 +332,9 @@ impl RinchApp {
                         // A listener moved the keyboard off the editor: the
                         // editor no longer holds it, so its keymap does not
                         // act on the key.
+                    } else if self.keyboard_context_menu(key, modifiers, (vp_w, vp_h), actions) {
+                        // The menu key or Shift+F10 (#3342): the app's
+                        // `oncontextmenu`, or the text menu at the caret.
                     } else if key == KeyCode::Tab && !ctrl && !alt && !modifiers.meta {
                         // Tab and Shift+Tab are offered to the editor
                         // (`tab_key`: a table cell, a list binding that

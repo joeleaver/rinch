@@ -311,6 +311,7 @@ impl RinchRuntime {
             WK::ControlRight => KeyCode::ControlRight,
             WK::AltLeft => KeyCode::AltLeft,
             WK::AltRight => KeyCode::AltRight,
+            WK::ContextMenu => KeyCode::ContextMenu,
             _ => KeyCode::Other,
         }
     }

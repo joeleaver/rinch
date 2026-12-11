@@ -105,6 +105,8 @@ mod image_filter_2534;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod input_region_2741;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod keyboard_context_menu_3342;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod keyboard_scroll_2977;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod layer_namespace_2821;

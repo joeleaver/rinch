@@ -181,7 +181,8 @@ impl TestApp {
     /// (`"a"`, `"A"`, `"/"`) is that character, and `"Enter"`, `"Tab"`,
     /// `"Escape"`, `"Backspace"`, `"Delete"`, `"Space"`, `"ArrowLeft"`,
     /// `"ArrowRight"`, `"ArrowUp"`, `"ArrowDown"`, `"Home"`, `"End"`,
-    /// `"PageUp"`, `"PageDown"` and `"F1"`–`"F12"` are those keys — the names
+    /// `"PageUp"`, `"PageDown"`, `"F1"`–`"F12"` and `"ContextMenu"` (the menu
+    /// key) are those keys — the names
     /// the MCP `key_press` tool takes. With Shift held, a letter types its
     /// capital (`"c"` types `"C"`), as a QWERTY layout does; other characters
     /// type themselves (name `"!"`, not Shift+`"1"`). A menu shortcut matching the chord takes it
