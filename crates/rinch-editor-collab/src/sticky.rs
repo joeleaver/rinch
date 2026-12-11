@@ -19,8 +19,9 @@
 //! index of this projection is (`OffsetKind::Utf16`) — **but only if the resolver's
 //! own `yrs::Doc` was built for it**. The offset kind belongs to each `Doc`, not to
 //! the bytes, and [`yrs::Doc::new`] defaults to `OffsetKind::Bytes`, under which
-//! `get_offset` answers a number in neither unit once the text has been edited (it
-//! mixes the clock's UTF-16 units with the byte lengths of the items to the left).
+//! `get_offset` answers in UTF-8 bytes: a consistent offset (yrs 0.28 converts the
+//! index's place inside its item with the same unit as the items to its left), but
+//! not one this projection, or an editor position, can use without converting it.
 //! Build the resolver's replica as the adapter builds its own:
 //!
 //! ```
@@ -175,7 +176,8 @@ impl CollabDoc {
     /// UTF-16 offset into that text **provided the resolver's `yrs::Doc` was built
     /// with `Options { offset_kind: OffsetKind::Utf16, .. }`**. The offset kind is per
     /// `Doc` and not in the bytes, and a default [`yrs::Doc::new`] (`OffsetKind::Bytes`)
-    /// gives an index in neither unit once the text has been edited.
+    /// gives a UTF-8 byte offset into the text instead: consistent, but not the unit of
+    /// this projection or of an editor position.
     ///
     /// It follows its character through any edit elsewhere; a deleted character
     /// resolves to where it was; it ends with its block. The projection has no

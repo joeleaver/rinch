@@ -213,6 +213,22 @@ impl TestWindow<'_> {
         self.click(x, y);
     }
 
+    /// A left double click at `(x, y)`: two clicks, as
+    /// [`TestApp::double_click`] sends them, the second skipped if the first
+    /// closed the window.
+    pub fn double_click(&mut self, x: f32, y: f32) {
+        self.click(x, y);
+        if self.is_open() {
+            self.click(x, y);
+        }
+    }
+
+    /// A left double click at the centre of `target`'s box.
+    pub fn double_click_on(&mut self, target: impl Target) {
+        let (x, y) = self.center(target);
+        self.double_click(x, y);
+    }
+
     /// Press the key `key` names (see [`TestApp::key_down`]), with this
     /// window's held modifiers.
     pub fn key_down(&mut self, key: &str) {

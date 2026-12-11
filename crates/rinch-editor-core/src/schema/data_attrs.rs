@@ -220,6 +220,7 @@ pub const RESERVED_DATA_ATTRS: &[&str] = &[
     "data-ondragover",
     "data-ondragleave",
     "data-oncontextmenu",
+    "data-ondblclick",
     // An element whose links are the app's to follow (rinch-html's
     // `HtmlView`): rinch-web cancels the browser's default on them.
     "data-claim-links",

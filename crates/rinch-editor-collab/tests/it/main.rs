@@ -21,6 +21,7 @@ mod collab;
 mod embed;
 mod fuzz;
 mod image_attrs;
+mod int_attr_range_3335;
 mod one_block_value_match;
 mod parked;
 mod poison;
@@ -44,6 +45,6 @@ mod undo_among_peers_1249;
 fn every_file_is_a_module() {
     support::program_modules::assert_every_file_is_a_module(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it"),
-        32,
+        33,
     );
 }
