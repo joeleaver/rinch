@@ -926,7 +926,7 @@ comments' mechanism wrong.
 - `crates/rinch-dom/src/paint/clip.rs` — the clip predicate and shape
 - `crates/rinch-dom/src/paint/painter.rs` — Abstract `Painter` trait
 - `crates/rinch-dom/src/paint/vello_painter.rs` — GPU backend
-- `crates/rinch-dom/src/paint/skia_painter.rs` — Software backend
+- `crates/rinch-dom/src/paint/skia_painter/` — Software backend
 - `crates/rinch-dom/src/paint/mod.rs` — `paint_document()`, dirty region computation, subtree pruning
 - `crates/rinch/src/app/mod.rs` — `build_scene()` (GPU) / `build_pixels()` (software)
 

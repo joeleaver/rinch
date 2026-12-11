@@ -81,13 +81,13 @@
 //! `200, 150, 100` and passed against it, measured. Even at `199, 151, 101` the
 //! margin is 9 samples out of 6 822 and depends on the face
 //! happening to produce those alphas, so the *guarantee* against that mutant is
-//! the exhaustive unit fixture in `skia_painter.rs`, not this one.
+//! the exhaustive unit fixture in `skia_painter/premultiply_tests.rs`, not this one.
 //!
 //! # What it does not catch
 //!
 //! - **The colour-glyph path.** A COLR glyph needs a colour font no CI host is
 //!   guaranteed to have, so `blit_color_glyph` is pinned font-free inside
-//!   `skia_painter.rs` instead, beside the mask path's own unit fixtures. That
+//!   `skia_painter/premultiply_tests.rs` instead, beside the mask path's own unit fixtures. That
 //!   module is also where the `PremultipliedColorU8` validity proof over the
 //!   whole 256x256 domain lives. (The *bitmap* colour path — CBDT/CBLC and
 //!   sbix strikes, #804 — does not go through `blit_color_glyph`: it is
@@ -252,7 +252,7 @@ fn edge_band(painter: &TinySkiaPainter) -> EdgeBand {
 /// # Against a mutant
 ///
 /// Every mutation below was run, one at a time, against this file and the five
-/// unit fixtures in `skia_painter.rs`:
+/// unit fixtures in `skia_painter/premultiply_tests.rs`:
 ///
 /// - **truncation**, in the shared helper or at the mask call site: fails
 ///   `over_half` (3 457 samples) and `mean` (-0.505).
