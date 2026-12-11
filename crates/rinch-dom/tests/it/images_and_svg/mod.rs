@@ -38,11 +38,14 @@ mod replaced_inline_tests;
 mod replaced_items_flex_grid_abs_2700_tests;
 mod ring_fill_rule_1865_tests;
 mod svg_3308_support;
+mod svg_computed_json_3333_tests;
 mod svg_geometry_3308_tests;
 #[cfg(feature = "software-renderer")]
 mod svg_groups_transforms_shapes_1538_1539_tests;
 #[cfg(feature = "software-renderer")]
 mod svg_paint_var_1800_tests;
+#[cfg(feature = "software-renderer")]
+mod svg_path_errors_discrete_3320_3321_tests;
 mod svg_size_attributes_1797_tests;
 mod svg_stroke_cascade_3308_tests;
 #[cfg(feature = "software-renderer")]

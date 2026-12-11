@@ -53,6 +53,10 @@ impl TestApp {
     /// computed style (`"display"`, `"background_color"`; a CSS spelling
     /// such as `"background-color"` is accepted), and a value that is not a
     /// plain string comes back as its JSON (`"12.0"`, `"[0,0,0,255]"`).
+    /// An SVG element's paint and geometry properties (`fill`,
+    /// `stroke-dashoffset`, `r`, `d`, …) are read in their CSS spelling
+    /// (`"40px"`, `"#ff0000"`, `"path(\"M 0 5 H 10\")"`; #3333), a running
+    /// transition's value included.
     ///
     /// **Unstable:** the names and the value spellings are rinch's internal
     /// computed style, and change when it does. Prefer [`Self::bounds`] or an

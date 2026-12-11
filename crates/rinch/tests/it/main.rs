@@ -28,6 +28,8 @@ mod component_colors_2200;
 mod component_layers_2208;
 #[cfg(feature = "windowing")]
 mod component_sheet_triggers_3315;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod dblclick_3341;
 #[cfg(feature = "windowing")]
 mod debug_event_latency;
 #[cfg(feature = "windowing")]
@@ -103,6 +105,8 @@ mod image_filter_2534;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod input_region_2741;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod keyboard_context_menu_3342;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod keyboard_scroll_2977;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod layer_namespace_2821;
@@ -120,6 +124,8 @@ mod support;
 mod test_app_children_2793;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod test_app_outputs_2836;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod test_app_svg_styles_3333;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod testing_harness;
 #[cfg(all(feature = "testing", feature = "windowing"))]

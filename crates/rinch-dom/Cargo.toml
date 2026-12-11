@@ -9,7 +9,7 @@ license.workspace = true
 rinch-words.workspace = true
 rinch-core = { workspace = true }
 slab = "0.4"
-# Taffy 0.14 from joeleaver/taffy-fork, branch `rinch-patch`: v0.14.0 plus fifty-nine commits (seven for floats, one
+# Taffy 0.14 from joeleaver/taffy-fork, branch `rinch-patch`: v0.14.0 plus sixty commits (eight for floats, one
 # laying a float out in its container's run mode, review of #2313, the last
 # keeping the tail of a float that reaches below the others, #2362; the measure
 # cache's sixteen entries, an auto-height grid's rows sized to their content,
@@ -33,7 +33,8 @@ slab = "0.4"
 # replaced grid item to `start` and measuring a replaced flex item with its
 # row's width, #2700 #1280, and seven shrinking a node (the measure cache grown
 # as it is filled, the style boxed and absent when default, three sharing equal
-# styles, two computing the rounded layout when it is read), after two for
+# styles, two computing the rounded layout when it is read), and one laying a
+# node that places floats out afresh in its block context, #3339, after two for
 # aspect-ratio, `77ed3108` and `85244a41` (#1561 #1562 #1570 #1571 #2536); list in
 # `docs/internals/dependencies.md` "Taffy Fork"). `TaffyTree::compute_layout_with_block_measure` hands a
 # leaf's measure the `BlockContext` it is laid out in, so an IFC root wraps its
@@ -96,7 +97,7 @@ slab = "0.4"
 # dev-dependency below must carry the same list plus `taffy_tree`, or `cargo
 # test` unifies the defaults back in and the suite runs a different Taffy than
 # the build; `taffy_tree` gates only the `TaffyTree` type, not the algorithms.
-taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout"] }
+taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "53230e33d42e510105a5b371796f78397802799b", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout"] }
 bitflags = "2"
 # Monotonic/wall clock usable on wasm32-unknown-unknown (layout perf timers + CSS
 # transition/animation clocks). Re-exports std::time on native — zero cost off web.
@@ -213,7 +214,7 @@ pollster = "0.4"
 # check the layout tree's edits and layouts against a `TaffyTree` built beside
 # it (`node/layout_tree/oracle.rs`), and two intrinsic-sizing tests lay out a
 # `TaffyTree` of their own.
-taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "02d4ac22d65e7d3cdb8a92781b5050fa6ed18fb1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
+taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "53230e33d42e510105a5b371796f78397802799b", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
 
 # What this package's sources read beyond its own directory, so that a pull
 # request changing those files runs this package's tests (`test-changed`,

@@ -377,6 +377,15 @@ impl LayoutTree {
         self.boxes.logs.len()
     }
 
+    /// Whether `node`'s box placed floats in its parent's block formatting
+    /// context at its last layout, so that it is laid out afresh there
+    /// (`taffy::Cache::places_floats`, #3339): for tests.
+    pub fn places_floats(&self, node: taffy::NodeId) -> bool {
+        self.box_of(node)
+            .and_then(|id| self.boxes.try_state(id))
+            .is_some_and(|s| s.cache.places_floats())
+    }
+
     // ---- Dirtying and laying out -----------------------------------------
 
     /// Mark `node`'s box, and its ancestors, as needing layout

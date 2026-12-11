@@ -78,6 +78,8 @@ mod detached_cascade_bench;
 #[cfg(feature = "software-renderer")]
 mod ellipsis_paint_cut_1100_tests;
 #[cfg(feature = "software-renderer")]
+mod float_text_write_3339_tests;
+#[cfg(feature = "software-renderer")]
 mod frozen_box_remeasure_bench;
 #[cfg(feature = "software-renderer")]
 mod game_viewport_base_layer_1866_tests;

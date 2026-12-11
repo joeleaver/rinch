@@ -1,0 +1,29 @@
+error: component prop `top` cannot be set from `rsx!`: at a call site `top:` is the style shorthand for `top` on the component's root element, so a value written for this prop would never reach it. Rename the prop (for example `top_value`); the reserved names are `style`, `class`, `ref`, `key` and the style shorthands (`w`, `h`, `p`, `m`, `top`, `left`, `display`, `pos`, …)
+ --> tests/ui/component_reserved_prop_3304.rs:8:13
+  |
+8 | pub fn Plot(top: f64, title: String) -> NodeHandle {
+  |             ^^^
+
+error: component prop `style` cannot be set from `rsx!`: at a call site `style:` is the component's root element's `style`, so a value written for this prop would never reach it. Rename the prop (for example `style_value`); the reserved names are `style`, `class`, `ref`, `key` and the style shorthands (`w`, `h`, `p`, `m`, `top`, `left`, `display`, `pos`, …)
+  --> tests/ui/component_reserved_prop_3304.rs:14:14
+   |
+14 | pub fn Panel(style: String) -> NodeHandle {
+   |              ^^^^^
+
+error: component prop `key` cannot be set from `rsx!`: at a call site `key:` is the keyed reconciliation of the enclosing `for` loop, so a value written for this prop would never reach it. Rename the prop (for example `key_value`); the reserved names are `style`, `class`, `ref`, `key` and the style shorthands (`w`, `h`, `p`, `m`, `top`, `left`, `display`, `pos`, …)
+  --> tests/ui/component_reserved_prop_3304.rs:20:12
+   |
+20 | pub fn Row(key: String) -> NodeHandle {
+   |            ^^^
+
+error: component prop `class` cannot be set from `rsx!`: at a call site `class:` is the component's root element's `class`, so a value written for this prop would never reach it. Rename the prop (for example `class_value`); the reserved names are `style`, `class`, `ref`, `key` and the style shorthands (`w`, `h`, `p`, `m`, `top`, `left`, `display`, `pos`, …)
+  --> tests/ui/component_reserved_prop_3304.rs:26:13
+   |
+26 | pub fn Chip(class: String) -> NodeHandle {
+   |             ^^^^^
+
+error: component prop `ref` cannot be set from `rsx!`: at a call site `ref:` is the binding of the component's rendered root, so a value written for this prop would never reach it. Rename the prop (for example `ref_value`); the reserved names are `style`, `class`, `ref`, `key` and the style shorthands (`w`, `h`, `p`, `m`, `top`, `left`, `display`, `pos`, …)
+  --> tests/ui/component_reserved_prop_3304.rs:33:15
+   |
+33 | pub fn Handle(r#ref: String) -> NodeHandle {
+   |               ^^^^^

@@ -94,20 +94,44 @@ where
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return taffy::compute_hidden_layout(self, node);
         }
+        let mut block_ctx = block_ctx;
         // A box laid out beside floats of its block formatting context
-        // depends on where they are, which the cache key does not say: it is
-        // computed afresh each time.
-        if block_ctx
-            .as_deref()
-            .is_some_and(|ctx| ctx.has_active_floats(0.0) || !ctx.pending_floats().is_empty())
+        // depends on where they are, which the cache key does not say. A box
+        // that places floats in that context (`Cache::places_floats`, #3339)
+        // has an effect on it that a cached size does not carry: the floats,
+        // which the blocks after it are placed beside. Either is computed
+        // afresh each time.
+        if let Some(ctx) = block_ctx.as_deref()
+            && (ctx.has_active_floats(0.0)
+                || !ctx.pending_floats().is_empty()
+                || self.boxes.expect(box_of(node)).layout.cache.places_floats())
         {
             self.state_mut(node).cache.clear_for_uncached_compute();
             self.spoil_log(node);
-            return self.compute_uncached(node, inputs, block_ctx);
+            let out = self.compute_uncached(node, inputs, block_ctx.as_deref_mut());
+            self.note_float_placer(node, block_ctx.as_deref());
+            return out;
         }
         taffy::compute_cached_layout(self, node, inputs, |tree, node, inputs| {
-            tree.compute_uncached(node, inputs, block_ctx)
+            let out = tree.compute_uncached(node, inputs, block_ctx.as_deref_mut());
+            tree.note_float_placer(node, block_ctx.as_deref());
+            out
         })
+    }
+
+    /// After an uncached compute of box `node` in `block_ctx`: record
+    /// whether it placed floats there (`Cache::places_floats`, which the
+    /// cache's clear forgets). A cache hit leaves the record alone: a box is
+    /// answered from its cache in a block context only when its last
+    /// uncached compute there recorded that it placed none (or it has had
+    /// none there yet), and the answer places none either.
+    #[inline]
+    fn note_float_placer(&mut self, node: NodeId, block_ctx: Option<&BlockContext<'_>>) {
+        if let Some(ctx) = block_ctx {
+            self.state_mut(node)
+                .cache
+                .set_places_floats(ctx.has_placed_floats());
+        }
     }
 
     /// Dispatch on the box's display and whether it has layout children.

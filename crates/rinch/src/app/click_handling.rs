@@ -714,12 +714,11 @@ impl RinchApp {
         // No layout has run since the handler mutated state, so an
         // overlay request is re-parked rather than resolved against the
         // pre-open tree (issue #695).
+        // The drain applies a pending set_selection_range()/select()
+        // (issue #552) after the focus request, so a selection posted
+        // alongside a focus() for the same node lands on the input the
+        // focus request just focused.
         self.drain_focus_requests(false);
-        // Likewise a pending set_selection_range()/select() (issue
-        // #552) — drained *after* the focus request above, so a
-        // selection posted alongside a focus() for the same node
-        // lands on the input the focus request just focused.
-        self.drain_pending_text_selection();
     }
 
     // ── Label activation (issue #866) ────────────────────────────────────

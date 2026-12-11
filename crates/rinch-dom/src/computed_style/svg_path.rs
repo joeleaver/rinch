@@ -42,6 +42,17 @@ impl SvgPath {
         &self.outline
     }
 
+    /// The value as CSS spells it: `path("M 0 5 H 10")`, the commands as
+    /// written (relative ones kept).
+    pub fn to_css(&self) -> String {
+        let mut css = String::from("path(");
+        self.data
+            .to_css(&mut style_traits::CssWriter::new(&mut css), true)
+            .expect("writing into a String cannot fail");
+        css.push(')');
+        css
+    }
+
     /// The path at progress `t` from `self` to `to`, when the two have the
     /// same commands once made absolute; `None` when they do not, and the
     /// value is discrete.

@@ -646,6 +646,7 @@ key is resolved in four steps:
 
 1. **A key with a fixed spelling wins over the text it would insert** —
    `"ArrowLeft"`, `"Enter"`, `"Escape"`, `"Tab"`, `"PageUp"`, `"F1"`…`"F12"`,
+   `"ContextMenu"`,
    `"Shift"`, and the spacebar's `" "`, so a release (no text) and a chord
    (text suppressed) spell it like a plain press.
 2. **Otherwise the inserted text wins**, so a non-QWERTY layout reports the
@@ -1259,6 +1260,14 @@ transparent window, and follows the theme's palette when there is one.
 - **A `data-oncontextmenu` handler still wins.** If the pressed node or any
   ancestor carries a live one, it runs exactly as before and the built-in menu
   stays shut. Attach one to a field to give it a menu of your own.
+- **The keyboard opens it too.** The menu key, or Shift+F10, sends
+  `contextmenu` to the focused element on desktop, as a browser does (#3342):
+  its `data-oncontextmenu` (or the nearest ancestor's) runs with the click
+  context at the centre of the element's visible box, or, in a text field or
+  the editor, at the caret where the selection starts; with no handler there,
+  this menu opens at that caret. Nothing focused sends it to `<body>`. An
+  `onkeydown` that consumes the key cancels it, like `preventDefault`. Only
+  the bare menu key and Shift+F10 alone count; other modifiers send nothing.
 - **Each item runs the code its chord runs** — `Ctrl+X` / `Ctrl+C` / `Ctrl+V`
   / `Ctrl+A` (`Cmd` on macOS), including the editor's asynchronous, anchored
   paste. Today that is literally one function per operation on both paths, and

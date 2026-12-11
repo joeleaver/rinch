@@ -21,6 +21,8 @@
 /// the rest are `Fn()` handlers registered with `register_handler`.
 pub const HTML_EVENTS: &[(&str, &str)] = &[
     ("onclick", "data-rid"),
+    // After a double click's second `click` (issue #3341).
+    ("ondblclick", "data-ondblclick"),
     ("oninput", "data-oninput"),
     ("onchange", "data-onchange"),
     ("onscroll", "data-onscroll"),

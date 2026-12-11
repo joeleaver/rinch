@@ -184,11 +184,12 @@ use rinch_editor_core::{AttrValue, Attrs, Node};
 
 use rinch_editor_core::tables::GRID_SLOT_FLOOR;
 
+use crate::attr_value::{reconcile_attrs, write_attrs};
 use crate::error::{CollabError, Result};
 use crate::projection::{
     ATTRS, BlockData, CONTENT, CollabDoc, Model, NodeData, TYPE, common_runs, identity_runs,
-    insert_node, node_attrs, node_content, node_type, read_children, read_node, reconcile_attrs,
-    reconcile_child_list, write_attrs,
+    insert_node, node_attrs, node_content, node_type, read_children, read_node,
+    reconcile_child_list,
 };
 
 /// The table node type, and its row type.

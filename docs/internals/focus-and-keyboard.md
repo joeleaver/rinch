@@ -269,8 +269,14 @@ discard the focus request, and per-node because two *different* nodes'
 them — a form restoring two independent selections) must not clobber each
 other the way `FocusRequest`'s slot correctly does for focus itself (only
 one node can hold the keyboard; any node can hold a pending selection) —
-review of #1325, finding 2. Drained in full at the same points
-`FocusRequest` is, applied live to `RinchApp::focused_input_state`'s
+review of #1325, finding 2. Drained in full by every focus drain
+(`RinchApp::drain_focus_requests` ends with `drain_pending_text_selection`),
+so a selection a key handler sets is in place before the next key is routed,
+including the keys of the same platform batch, and a key the handler lets
+through is inserted at it, as a browser's `setSelectionRange` applies at once
+(#3347: the drain after an element's `onkeydown` used to apply its `focus()`
+alone, and the selection waited for the frame, behind the queued keys, then
+moved the caret back). Applied live to `RinchApp::focused_input_state`'s
 `EditableState` (converting UTF-16 to the byte offsets it keeps) if the
 node is the focused input, or stashed in `RinchApp::pending_text_selection`
 for `try_focus_input` to consult the next time that node is focused —
@@ -973,6 +979,8 @@ shell with its own toolbar: `RinchApp::text_edit_state()`,
 `set_text_context_menu_presentation(Shell)`, under which the gesture emits
 `AppAction::ShowTextContextMenu` instead of opening the DOM menu — what the
 Android half of #813 builds on.
+The menu key and Shift+F10 open it too, at the selection's start caret
+(#3342, "The context-menu keys" below).
 
 **A right press on a misspelled word adds spelling rows above the edit rows**
 (#2862 stage 3; detail in `spellcheck.md`, "The context menu"). The caret rule
@@ -1362,7 +1370,7 @@ offered in this order, and the first party that consumes it ends the walk:
 | 3 | The target phase: the focused editor's `EditorHandle::on_key`, a node view's `on_key`, or the focused element's `onkeydown` and then its ancestors'. | `offer_key`, `offer_node_view_key`, `offer_element_key` |
 | 4 | The open popups' key entries (`push_key_handler`), then for Escape the dismiss stack. | `events::dispatch_popup_key` |
 | 5 | By the focus arbiter. Editor: the app-wide listeners (`on_app_key`), then its Tab handling and keymap (only while the editor still holds the keyboard). Surface: its `set_key_handler` claim, then the app-wide listeners. Input / Node / nothing: a registered widget's `FocusEntry::on_key` (#147), then the app-wide listeners. | `offer_app_key` |
-| 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys. | `handle_unclaimed_key_fallback` |
+| 6 | Rinch's defaults: the field's editing, Tab, activation, `onsubmit`, the DevTools keys, the context-menu keys (#3342; for the editor, in its step-5 arm, after the app-wide listeners and before its keymap, which binds neither key). | `handle_unclaimed_key_fallback`, `keyboard_context_menu` |
 
 A release goes to the interceptor, then the element's `onkeyup` (whose
 consumption stops only its ancestors), then the app-wide listeners — only when
@@ -1432,6 +1440,47 @@ Pins: `rinch-web/tests/it/focus/key_order_3062.rs`, `element_key_1678.rs`,
   press; pair presses and releases there by tracking your own `onkeydown`.
 - On desktop, `on_app_key` is not offered a key while the rich-text editor
   shows an IME composition (it already was not for a composing field).
+
+## The context-menu keys (#3342)
+
+`app/keyboard_context_menu.rs`. The menu key (`KeyCode::ContextMenu`, key and
+code `"ContextMenu"`) with no modifier, and F10 with Shift alone, send
+`contextmenu` to the focused element, as Chrome does. Measured in Chrome 159 on
+Linux, and pinned by `keyboard_context_menu_3342_tests`:
+
+- **Only those two chords.** Shift, Ctrl or Alt with the menu key, and Ctrl or
+  Alt added to Shift+F10, send nothing.
+- **It is the press's default action.** Every party in the key order before
+  rinch's defaults is offered the press first, and one that consumes it
+  cancels the event (a `keydown` listener's `preventDefault`). So it runs from
+  `handle_unclaimed_key_fallback` (step 6), and for the rich-text editor from
+  its step-5 arm, after the app-wide listeners (its keymap, which comes
+  next, binds neither key).
+- **The target** is the document's active element, or `<body>` with nothing
+  focused (so a handler inside the page never hears that case).
+- **The point**, given to the handler as its click context's `mouse_x` /
+  `mouse_y`: the centre of the element's painted box clipped to the viewport
+  (a box at 100,50 sized 200x40 gives 200,70; a box half below the window
+  gives the centre of the part inside it). In a text control, an `<input>`,
+  `<textarea>` or the editor, it is the caret at the selection's **start**,
+  whatever the direction: its left edge, halfway down it. With nothing
+  focused, `(1, 1)`.
+- **No modifiers**, Shift+F10's included (`shiftKey` false). Chrome's `button`
+  is -1; rinch's click context has no such value and says `Right`, as for a
+  right press.
+- **The caret** is the one paint draws: `painted_caret_rect` for a field (an
+  empty field's caret where its alignment puts it), the editor's
+  `caret_rect` (a blank line's included).
+
+The nearest live `data-oncontextmenu` on the target's chain runs, as for a
+right press (`oncontextmenu_handler_at`, `fire_oncontextmenu`), then the focus
+requests it made are drained. With none, a focused text control opens the
+built-in text menu (#813) at that point, keeping its selection, since no press
+moved it; under `TextContextMenuPresentation::Shell` the key emits
+`AppAction::ShowTextContextMenu` instead. Anything else leaves the key unused.
+`TestApp` sends the key as `press_key("ContextMenu")`.
+
+Not mapped yet: Android's `KEYCODE_MENU`.
 
 ## Keyboard scrolling (#2977)
 

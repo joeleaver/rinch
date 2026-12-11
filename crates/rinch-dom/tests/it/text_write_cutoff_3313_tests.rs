@@ -89,7 +89,6 @@ const CSS: &str = "
     .fit { width: fit-content; }
     .ib { display: inline-block; }
     .fl { float: left; width: 50px; }
-    .bfc { display: flow-root; }
     .big { font-size: 20px; line-height: normal; }
     [data-tint] { color: #c00; }
 ";
@@ -160,11 +159,10 @@ fn build(seed: u64, texts: Option<&[String]>) -> (RinchDocument, Vec<NodeId>) {
                 out.push(text(&mut doc, p, &v));
             }
             6 => {
-                // In its own block formatting context: a float that leaves
-                // its parent is not re-placed against later blocks when its
-                // text changes its height, with or without the cut-off
-                // (#3339), which this oracle would report on every seed.
-                let p = el(&mut doc, body, "div", &[("class", "bfc")]);
+                // The float leaves its parent and reaches the blocks after
+                // it, which must be placed beside it however the frame went
+                // (#3339).
+                let p = el(&mut doc, body, "div", &[]);
                 let f = el(&mut doc, p, "div", &[("class", "fl")]);
                 let v = take(&mut rng, &mut out);
                 out.push(text(&mut doc, f, &v));

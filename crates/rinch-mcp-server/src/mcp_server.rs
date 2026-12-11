@@ -646,7 +646,9 @@ impl RinchMcpServer {
         .await
     }
 
-    #[tool(description = "Get computed CSS styles for a specific DOM node.")]
+    #[tool(
+        description = "Get computed CSS styles for a specific DOM node. An SVG element also lists its paint and geometry properties (fill, stroke, stroke_width, stroke_dasharray, stroke_dashoffset, cx, r, d, ...) in their CSS spelling, a running transition's current value included."
+    )]
     async fn get_computed_styles(
         &self,
         params: Parameters<NodeIdParams>,

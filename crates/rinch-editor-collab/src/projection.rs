@@ -234,16 +234,15 @@
 //! block's text, which is not how this projection writes an atom.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use yrs::types::Attrs as YAttrs;
 use yrs::updates::decoder::Decode;
 use yrs::{
-    Any, Array, ArrayPrelim, ArrayRef, ClientID, Doc, Map, MapPrelim, MapRef, Number, OffsetKind,
-    Options, Origin, Out, ReadTxn, StateVector, Text, TextPrelim, TextRef, Transact,
-    TransactionMut, Update,
+    Any, Array, ArrayPrelim, ArrayRef, ClientID, Doc, Map, MapPrelim, MapRef, OffsetKind, Options,
+    Origin, Out, ReadTxn, StateVector, Text, TextPrelim, TextRef, Transact, TransactionMut, Update,
 };
 
 use rinch_editor_core::{AttrValue, Attrs, Fragment, Mark, Node, NodeType, Schema};
@@ -252,6 +251,7 @@ use crate::atoms::{
     ATOMS, AtomChar, ModelAtom, OverlayCache, invalidate, merged_atoms, overlay_scope, scan_text,
     write_atom_change, write_own_value,
 };
+use crate::attr_value::{encode_mark_value, read_attrs, reconcile_attrs, write_attrs};
 use crate::error::{CollabError, Result};
 use crate::steps::Hunk;
 use crate::table::{
@@ -3397,7 +3397,7 @@ fn push_mark_span(marks: &mut Vec<SpanMark>, name: &str, attrs: Attrs, start: us
 /// name under [`ATOM_TYPE`], as one flat attr set.
 ///
 /// Flat, rather than a nested `{type, attrs}` map, so the value encodes and decodes
-/// through the *same* [`encode_mark_value`] / [`decode_mark_value`] pair every other
+/// through the *same* [`encode_mark_value`] / [`decode_mark_value`](crate::attr_value::decode_mark_value) pair every other
 /// mark uses — which is what lets [`read_text_data`] read an atom back without a case
 /// of its own (it makes a [`SpanMark`] of every formatting attribute, and this is one).
 /// The flattening is only safe because the type key is reserved: an atom that carries
@@ -3924,173 +3924,10 @@ fn same_mark_set(a: &[Mark], b: &[Mark]) -> bool {
     a.len() == b.len() && a.iter().all(|m| b.iter().any(|n| n == m))
 }
 
-// --- attr / mark-value encoding ------------------------------------------------
-
-/// Write a model attr set into a yrs map. Values stay **typed** — an integer is an
-/// integer, not a stringified one.
-pub(crate) fn write_attrs(txn: &mut TransactionMut, obj: &MapRef, attrs: &Attrs) {
-    for (k, v) in attrs.iter() {
-        // `attr_to_any` yields `None` for `AttrValue::Null`, which means "explicitly
-        // absent" — storing it would be indistinguishable from a cleared key on
-        // read-back.
-        if let Some(any) = attr_to_any(v) {
-            obj.insert(txn, k.to_string(), any);
-        }
-    }
-}
-
-/// Bring a node's existing `attrs` map in step with `target` by **per-key**
-/// insert/remove on the same map object — never by replacing the object (see the
-/// caller, [`reconcile_node`], for why replacing loses concurrent peer edits).
-///
-/// `current` is the attr set already read back from the node (so the caller's
-/// changed-at-all check and this diff agree on what the CRDT holds). Keys the target
-/// no longer carries — or carries as [`AttrValue::Null`], which [`write_attrs`] never
-/// stores — are removed; keys whose value differs are written; equal keys are left
-/// untouched, keeping their CRDT history out of the transaction entirely.
-pub(crate) fn reconcile_attrs(
-    txn: &mut TransactionMut,
-    node: &MapRef,
-    current: &Attrs,
-    target: &Attrs,
-) {
-    let obj = match node.get(txn, ATTRS) {
-        Some(Out::YMap(m)) => m,
-        // Every projected node is written with an attrs map (`write_node`), but a
-        // missing/foreign one is recoverable: install a fresh map, and the loop below
-        // fills it (nothing to remove — `current` is empty for a non-map entry).
-        _ => node.insert(txn, ATTRS, MapPrelim::default()),
-    };
-    // Remove stale keys. Collected first: the iteration holds a read borrow of the
-    // transaction. Iterating the live map (not `current`) also sweeps keys a foreign
-    // writer left in shapes `read_attrs` skips.
-    let stale: Vec<String> = obj
-        .iter(txn)
-        .map(|(k, _)| k.to_string())
-        .filter(|k| target.get(k).is_none_or(|v| attr_to_any(v).is_none()))
-        .collect();
-    for k in &stale {
-        obj.remove(txn, k);
-    }
-    // Write only the keys whose value actually changed.
-    for (k, v) in target.iter() {
-        if let Some(any) = attr_to_any(v)
-            && current.get(k) != Some(v)
-        {
-            obj.insert(txn, k.to_string(), any);
-        }
-    }
-}
-
-/// Read a yrs map back into a model attr set. Values yrs cannot have come from
-/// [`write_attrs`] (a nested shared type, a buffer) are skipped rather than guessed at.
-fn read_attrs<T: ReadTxn>(txn: &T, obj: &MapRef) -> Attrs {
-    let mut out: Vec<(&str, AttrValue)> = Vec::new();
-    for (key, value) in obj.iter(txn) {
-        if let Out::Any(any) = value
-            && let Some(v) = any_to_attr(&any)
-        {
-            out.push((key, v));
-        }
-    }
-    Attrs::from_iter(out)
-}
-
-/// One model attr value as a yrs [`Any`]. `None` for [`AttrValue::Null`], which is not
-/// stored at all.
-pub(crate) fn attr_to_any(v: &AttrValue) -> Option<Any> {
-    match v {
-        AttrValue::Str(s) => Some(Any::String(s.as_ref().into())),
-        // yrs picks the wire encoding by magnitude (lib0's integer tag for most); a
-        // reader gets an integer back either way, and `any_to_attr` also accepts a
-        // whole float, which is how yrs before 0.28 reads that tag.
-        AttrValue::Int(i) => Some(Any::Number(Number::Int(*i))),
-        AttrValue::Bool(b) => Some(Any::Bool(*b)),
-        AttrValue::Null => None,
-    }
-}
-
-/// One yrs [`Any`] as a model attr value, or `None` for a shape the projection never
-/// writes.
-///
-/// Integers are accepted however they arrive: as an integer, or as a whole float (what
-/// a yrs before 0.28, or another writer, may have stored). Matching only the kind we
-/// write would silently drop attributes that came from elsewhere.
-fn any_to_attr(v: &Any) -> Option<AttrValue> {
-    match v {
-        Any::String(s) => Some(AttrValue::from(s.to_string())),
-        Any::Number(n) => n.as_i64().map(AttrValue::Int),
-        Any::Bool(b) => Some(AttrValue::Bool(*b)),
-        _ => None,
-    }
-}
-
-/// Encode a mark's attrs as its yrs formatting-attribute **value**.
-///
-/// Two encodings, mirrored by [`decode_mark_value`]: `true` for an attr-less mark
-/// (bold, italic) and a `Map` of typed values for an attr-bearing one (a link's
-/// `href`). yrs formatting attributes carry structured values, so — unlike automerge,
-/// whose marks held a single scalar — no JSON-string indirection is needed.
-pub(crate) fn encode_mark_value(attrs: &Attrs) -> Any {
-    if attrs.is_empty() {
-        return Any::Bool(true);
-    }
-    let mut map: HashMap<String, Any> = HashMap::new();
-    for (k, v) in attrs.iter() {
-        map.insert(k.to_string(), attr_to_any(v).unwrap_or(Any::Null));
-    }
-    Any::Map(Arc::new(map))
-}
-
-/// Decode a mark's yrs formatting value back into model attrs. Fails loud on anything
-/// [`encode_mark_value`] could not have produced — a wrong value kind, a non-integer
-/// number, a nested collection — rather than silently dropping a peer's corrupted mark
-/// attrs (A22).
-pub(crate) fn decode_mark_value(value: &Any) -> Result<Attrs> {
-    let map = match value {
-        // The attr-less encoding — no attributes to decode.
-        Any::Bool(_) => return Ok(Attrs::new()),
-        Any::Map(map) => map,
-        other => {
-            return Err(CollabError::schema(format!(
-                "mark value must be `true` or a map of attributes, got {other:?}"
-            )));
-        }
-    };
-    let mut out: Vec<(&str, AttrValue)> = Vec::with_capacity(map.len());
-    for (k, v) in map.iter() {
-        out.push((k.as_str(), decode_attr_value(k, v)?));
-    }
-    Ok(Attrs::from_iter(out))
-}
-
-/// One attr value of a mark's (or an atom's) formatting value, decoded as
-/// [`decode_mark_value`] decodes each. Fails loud on a value [`attr_to_any`] could not
-/// have written.
-pub(crate) fn decode_attr_value(k: &str, v: &Any) -> Result<AttrValue> {
-    Ok(match v {
-        Any::String(s) => AttrValue::from(s.to_string()),
-        Any::Bool(b) => AttrValue::Bool(*b),
-        Any::Number(n) => match n.as_i64() {
-            Some(i) => AttrValue::Int(i),
-            None => {
-                return Err(CollabError::schema(format!(
-                    "non-integer number in mark attr `{k}`: {n:?}"
-                )));
-            }
-        },
-        Any::Null | Any::Undefined => AttrValue::Null,
-        other => {
-            return Err(CollabError::schema(format!(
-                "unsupported value in mark attr `{k}`: {other:?}"
-            )));
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::attr_value::decode_mark_value;
     use std::rc::Rc;
 
     fn schema() -> Rc<Schema> {
@@ -4563,92 +4400,6 @@ mod tests {
             cdoc.to_doc(&s).unwrap_err(),
             CollabError::Unsupported(_)
         ));
-    }
-
-    /// An integer attr comes back as the same integer through a document's bytes, at every
-    /// magnitude: yrs 0.28 writes small ones with lib0's integer tag and larger ones as
-    /// floats or a bigint.
-    #[test]
-    fn integer_attrs_round_trip_through_the_bytes_at_every_magnitude() {
-        let ints = [
-            0,
-            5,
-            -7,
-            i64::from(i32::MAX),
-            i64::from(i32::MAX) + 1,
-            i64::from(i32::MIN) - 1,
-            1 << 53,
-            (1 << 53) + 1,
-            i64::MAX,
-            i64::MIN,
-        ];
-        let doc = Doc::new();
-        let map = doc.get_or_insert_map("attrs");
-        {
-            let mut txn = doc.transact_mut();
-            for (k, i) in ints.iter().enumerate() {
-                map.insert(
-                    &mut txn,
-                    k.to_string(),
-                    attr_to_any(&AttrValue::Int(*i)).unwrap(),
-                );
-            }
-        }
-        let bytes = doc
-            .transact()
-            .encode_state_as_update_v1(&StateVector::default());
-        let peer = Doc::new();
-        let map = peer.get_or_insert_map("attrs");
-        peer.transact_mut()
-            .apply_update(yrs::Update::decode_v1(&bytes).unwrap())
-            .unwrap();
-        let txn = peer.transact();
-        for (k, i) in ints.iter().enumerate() {
-            let Some(Out::Any(any)) = map.get(&txn, &k.to_string()) else {
-                panic!("attr {k}");
-            };
-            assert_eq!(any_to_attr(&any), Some(AttrValue::Int(*i)), "{i}");
-        }
-    }
-
-    /// A whole float is an integer attr: how yrs 0.27 reads lib0's integer tag, so how a
-    /// peer still on it writes back an integer it read.
-    #[test]
-    fn a_whole_float_reads_as_an_integer_attr() {
-        assert_eq!(
-            any_to_attr(&Any::Number(Number::Float(5.0))),
-            Some(AttrValue::Int(5))
-        );
-        assert_eq!(any_to_attr(&Any::Number(Number::Float(5.5))), None);
-        let attrs = decode_mark_value(&Any::Map(Arc::new(HashMap::from([(
-            "n".to_string(),
-            Any::Number(Number::Float(-3.0)),
-        )]))))
-        .unwrap();
-        assert_eq!(attrs.get("n"), Some(&AttrValue::Int(-3)));
-    }
-
-    #[test]
-    fn decode_mark_value_fails_loud_on_corruption() {
-        // attr-less encoding decodes to empty attrs
-        assert!(decode_mark_value(&Any::Bool(true)).unwrap().is_empty());
-        // valid attr map decodes
-        let attrs = decode_mark_value(&encode_mark_value(
-            &Attrs::new().with("href", AttrValue::from("x")),
-        ))
-        .unwrap();
-        assert_eq!(attrs.get_str("href"), Some("x"));
-        // malformed values fail loud rather than silently dropping the attrs
-        assert!(decode_mark_value(&Any::String("not a map".into())).is_err()); // wrong kind
-        assert!(decode_mark_value(&Any::Array(Arc::from([Any::Bool(true)]))).is_err()); // not a map
-        assert!(
-            decode_mark_value(&Any::Map(Arc::new(HashMap::from([(
-                "n".to_string(),
-                Any::Number(Number::Float(1.5))
-            )]))))
-            .is_err()
-        ); // non-integer
-        assert!(decode_mark_value(&Any::Number(Number::Int(5))).is_err()); // wrong kind
     }
 
     /// Encode a whole foreign document as an update, for the `load` guard cases.
