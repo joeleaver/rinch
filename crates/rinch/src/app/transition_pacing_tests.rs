@@ -10,6 +10,7 @@
 
 use super::perf_expect::{about_to_wait, mount_settled, paint};
 use super::*;
+use rinch_dom::animation::schedule::SCAN_STEP_MS;
 use rinch_dom::computed_style::LengthPercentageValue;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -223,13 +224,14 @@ fn a_turn_that_draws_nothing_sleeps_until_the_next_change() {
     assert!(slept > 0, "some turns of a slow ease draw nothing");
 }
 
-/// A loop that turns only when it is told to (after a frame, at the next
-/// vsync; after a turn that drew nothing, at the deadline it was handed)
-/// still draws the whole ease: each deadline is a turn that draws, never the
-/// end standing in for the changes before it. A look-ahead that slept to the
-/// end would freeze the dash and then jump.
+/// The look-ahead's deadline is the next visible change, not later: after
+/// each turn that drew nothing, no display turn before the deadline would
+/// draw (to within the look-ahead's resolution, one `SCAN_STEP_MS`), and the
+/// turn at the deadline does. A look-ahead that slept to the
+/// end, or for a fixed stretch, would sleep through changes and the dash
+/// would freeze, then jump.
 #[test]
-fn a_loop_woken_only_at_its_deadlines_draws_the_whole_ease() {
+fn a_skipped_turn_s_deadline_is_the_next_visible_change() {
     let (mut app, t0, probe) = dial(dial_css(55.0));
     probe
         .borrow()
@@ -237,10 +239,6 @@ fn a_loop_woken_only_at_its_deadlines_draws_the_whole_ease() {
         .unwrap()
         .set_attribute("class", "arc next");
     let step = 1000.0 / 144.0;
-    let (mut at, mut drew, mut woken, mut drew_after_a_sleep) = (t0, 0, 0, 0);
-    let mut by_deadline = false;
-    // The first turn restyles the class change and starts the transition;
-    // the loop runs until its end has been drawn.
     let running = |app: &RinchApp| {
         !app.doc
             .as_ref()
@@ -251,48 +249,61 @@ fn a_loop_woken_only_at_its_deadlines_draws_the_whole_ease() {
             .active_transitions
             .is_empty()
     };
+    let (mut at, mut drew, mut slept, mut probed) = (t0, 0, 0, 0);
+    // The first turn restyles the class change and starts the transition;
+    // the loop runs until its end has been drawn.
     while drew == 0 || running(&app) {
-        // The end, and the hair a deadline wake adds (below).
-        assert!(at <= t0 + 250.1, "past the end at {}", at - t0);
+        assert!(at <= t0 + 250.0 + 1e-3, "past the end at {}", at - t0);
         set_clock(&app, at);
         if about_to_wait(&mut app) {
             paint(&mut app);
             drew += 1;
-            if woken > 0 {
-                drew_after_a_sleep += 1;
-            }
             at += step;
-        } else {
-            assert!(
-                !by_deadline,
-                "the deadline woke a turn that drew nothing, at {}ms",
-                at - t0
-            );
-            let wait = app
-                .animation_deadline()
-                .expect("a running transition has a deadline")
-                .saturating_duration_since(rinch_core::timer::now())
-                .as_secs_f64()
-                * 1000.0;
-            // The deadline is an `Instant` against the wall clock: a hair
-            // of it passed between handing it back and reading it.
-            at += wait + 0.05;
-            woken += 1;
-            by_deadline = true;
             continue;
         }
-        by_deadline = false;
+        // The deadline is an `Instant` on the wall clock, `wait` after the
+        // moment it was asked for; read from before asking, it is at most a
+        // few microseconds long, never short.
+        let asked = rinch_core::timer::now();
+        let wait = app
+            .animation_deadline()
+            .expect("a running transition has a deadline")
+            .saturating_duration_since(asked)
+            .as_secs_f64()
+            * 1000.0;
+        assert!(wait > 0.0, "a skipped turn at {}ms sleeps", at - t0);
+        let due = at + wait;
+        // Every display turn it sleeps through would have drawn nothing,
+        // but for one in the scan step before the deadline: the look-ahead
+        // samples `SCAN_STEP_MS` apart, so a change it finds may have begun
+        // up to that much earlier. A turn that draws nothing changes
+        // nothing, so asking is harmless.
+        let mut g = at + step;
+        while g <= due - SCAN_STEP_MS {
+            set_clock(&app, g);
+            assert!(
+                !about_to_wait(&mut app),
+                "slept through a visible change at {}ms (deadline {}ms)",
+                g - t0,
+                due - t0
+            );
+            probed += 1;
+            g += step;
+        }
+        set_clock(&app, due);
+        assert!(
+            about_to_wait(&mut app),
+            "the deadline at {}ms draws",
+            due - t0
+        );
+        paint(&mut app);
+        drew += 1;
+        slept += 1;
+        at = due + step;
     }
     assert_eq!(dashoffset(&app, &probe), 55.0);
-    assert!(drew >= 10, "the dash moves through its ease: {drew} frames");
-    // The ease's tail sleeps between its frames and still draws them: a
-    // look-ahead that slept to the end would wake once and draw only the
-    // end value there.
-    assert!(woken >= 2, "the tail sleeps between frames: {woken} sleeps");
-    assert!(
-        drew_after_a_sleep >= 3,
-        "the tail draws after sleeping: {drew_after_a_sleep} frames"
-    );
+    assert!(slept >= 2, "the ease's tail sleeps between frames: {slept}");
+    assert!(probed >= 1, "some sleep spans a display turn: {probed}");
 }
 
 /// The app's rate cap holds a transition to at most that many frames a
