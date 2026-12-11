@@ -399,6 +399,7 @@ fn view_over(tree: &mut LayoutTree) -> LayoutView<'_, NoMeasure, PlacesFloats> {
         boxes: &mut tree.boxes,
         measure: no_measure,
         places_floats,
+        logs_measures: false,
     }
 }
 

@@ -70,6 +70,12 @@ pub struct Invalidation {
     /// and clamps their scroll, as `clamp_scroll_offsets` does for every
     /// scroll container when layout runs.
     pub(crate) textarea_extent_dirty: Vec<RawNodeId>,
+    /// The text boxes a text write left to be checked (#3313): each is a
+    /// leaf whose new text the next resolve measures again under every input
+    /// its log holds, marking it dirty for the compute only if an answer
+    /// changed (`RinchDocument::check_text_writes`). A write that adds one
+    /// sets no `layout_dirty`.
+    pub(crate) text_checks: Vec<taffy::NodeId>,
 }
 
 impl Invalidation {
@@ -89,6 +95,7 @@ impl Invalidation {
             relative_offset_roots: Default::default(),
             styled_unrendered: Vec::new(),
             textarea_extent_dirty: Vec::new(),
+            text_checks: Vec::new(),
         }
     }
 }

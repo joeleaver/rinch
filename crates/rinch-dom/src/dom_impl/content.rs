@@ -53,6 +53,11 @@ impl DomContent for RinchDocument {
                 }
             }
         }
+        // A write whose box can be checked marks nothing in Taffy: the next
+        // resolve lays out above it only if its sizes changed (#3313).
+        if self.write_text_checked(n, text) {
+            return;
+        }
         // Past the no-op return: an identical write moves nothing, and must
         // not leave the next pointer move with a cold hit cache.
         self.tree.hit_cache.invalidate();
@@ -585,7 +590,7 @@ impl RinchDocument {
     /// span (#1128). Past the option, only `<optgroup>` may stand between it
     /// and the select. In a document that has never created an `<option>`
     /// this returns at once; otherwise it walks the node's ancestors.
-    pub(super) fn note_select_content_changed(&mut self, node: RawNodeId) {
+    pub(crate) fn note_select_content_changed(&mut self, node: RawNodeId) {
         if self.tree.counts.option_elements == 0 {
             return;
         }

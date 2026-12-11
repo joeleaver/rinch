@@ -39,6 +39,7 @@ mod box_id;
 mod boxes;
 mod check;
 mod error;
+mod measure_log;
 mod overrides;
 mod results;
 mod stored_style;
@@ -49,6 +50,7 @@ pub use box_id::{LayoutBoxId, LayoutBoxKind};
 pub(crate) use boxes::LayoutBox;
 use boxes::LayoutBoxes;
 pub use error::{LayoutError, LayoutResult};
+pub use measure_log::MeasureLog;
 pub use overrides::{OverrideSource, StyleOverrides};
 
 use super::{NodeContext, RawNodeId};
@@ -62,6 +64,10 @@ pub struct LayoutTree {
     /// [`overrides`]), for the few boxes that hold anything: most hold
     /// nothing, so a map costs them no bytes.
     overrides: rustc_hash::FxHashMap<LayoutBoxId, Box<StyleOverrides>>,
+    /// Whether the next compute's measures are logged (#3313): set by the
+    /// root compute around its call, the only compute whose measure
+    /// function a text write's check runs again.
+    logs_measures: bool,
 }
 
 #[cold]
@@ -323,6 +329,54 @@ impl LayoutTree {
         Ok(node)
     }
 
+    // ---- Measure logs (#3313) ------------------------------------------
+
+    /// Keep a [`MeasureLog`] for leaf `node` from now on, if it keeps none.
+    /// The log starts empty, so the caller must empty the box's cache too
+    /// ([`Self::mark_dirty`]): it then holds every answer anything above the
+    /// box computes from.
+    pub fn arm_measure_log(&mut self, node: taffy::NodeId) {
+        let id = self.expect_box(node);
+        self.boxes.logs.entry(id).or_insert_with(MeasureLog::new);
+    }
+
+    /// Leaf `node`'s log, if a text write armed it.
+    pub fn measure_log(&self, node: taffy::NodeId) -> Option<&MeasureLog> {
+        self.boxes.logs.get(&self.box_of(node)?)
+    }
+
+    /// Put measures of leaf `node`, taken with the root compute's measure
+    /// function after its cache was emptied, into its cache and its log
+    /// (#3313): the answers a text write's check took, which the compute
+    /// that follows would otherwise take again.
+    pub(crate) fn seed_measures(
+        &mut self,
+        node: taffy::NodeId,
+        measures: &[(taffy::LayoutInput, taffy::LayoutOutput)],
+    ) {
+        let Some(id) = self.box_of(node) else {
+            return;
+        };
+        for &(input, output) in measures {
+            self.boxes.state_mut(id).cache.store(&input, output);
+            if let Some(log) = self.boxes.logs.get_mut(&id) {
+                log.record(input, output);
+            }
+        }
+    }
+
+    /// Have the next compute log the measures of armed boxes: the root
+    /// compute's (`run_taffy`). Any other compute that measures an armed box
+    /// spoils its log.
+    pub(crate) fn log_next_compute(&mut self) {
+        self.logs_measures = true;
+    }
+
+    /// How many boxes keep a log: for tests.
+    pub fn measure_log_count(&self) -> usize {
+        self.boxes.logs.len()
+    }
+
     // ---- Dirtying and laying out -----------------------------------------
 
     /// Mark `node`'s box, and its ancestors, as needing layout
@@ -364,6 +418,7 @@ impl LayoutTree {
             boxes: &mut self.boxes,
             measure,
             places_floats,
+            logs_measures: std::mem::take(&mut self.logs_measures),
         };
         taffy::compute_root_layout(&mut view, root, available_space);
         self.boxes.record_rounding_origins(root_box);

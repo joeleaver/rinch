@@ -245,6 +245,12 @@ define_counters! {
     LayoutSkippedPaintOnly = "layout_skipped_paint_only",
     /// ...that skipped Taffy but rebuilt dirty IFC text layouts.
     LayoutSkippedTextOnly = "layout_skipped_text_only",
+    /// Text writes checked at their box and found to leave every size it
+    /// answered the same: nothing above the box is laid out (#3313).
+    TextWritesCutOff = "text_writes_cut_off",
+    /// Text writes whose box was checked and answered differently, or could
+    /// not be checked, and was laid out again with its ancestors.
+    TextWritesRelaidOut = "text_writes_relaid_out",
     /// IFC structural setup passes, whole-document or scoped
     /// (`sync_display_contents` + `setup_inline_formatting_contexts` +
     /// atomic-inline sizing). Same semantics as the

@@ -9,6 +9,8 @@
 //! - `display_contents`: `display: contents` splicing and the box-tree walk.
 //! - `taffy_children`: Taffy child lists and owners, checked add / remove / detach.
 //! - `invalidation`: text and IFC invalidation.
+//! - `text_cutoff`: a text write that keeps its box's size lays out nothing above it.
+//! - `text_only`: the pass that rebuilds lines when no box needs laying out.
 //! - `detach_styles`: style state reset when a subtree leaves the document.
 
 mod detach_styles;
@@ -18,6 +20,8 @@ mod read_back;
 mod scroll_extents;
 mod taffy_children;
 mod taffy_compute;
+mod text_cutoff;
+mod text_only;
 
 use crate::RinchDocument;
 
@@ -208,6 +212,9 @@ impl RinchDocument {
         // `clamp_scroll_offsets` (which refreshes every textarea) when it runs.
         // A `field-sizing: content` textarea whose text was written owes a
         // layout when the text measures differently (#3203).
+        // A text write checked here marks layout dirty only if its box
+        // measures differently (#3313, `text_cutoff`).
+        let text_cut = self.check_text_writes();
         self.resync_content_sized_textareas();
         if self.tree.invalidation.layout_dirty {
             self.tree.invalidation.textarea_extent_dirty.clear();
@@ -220,31 +227,7 @@ impl RinchDocument {
             if !self.tree.ifc.dirty_ifc_text_roots.is_empty()
                 || !self.tree.invalidation.relative_offset_roots.is_empty()
             {
-                self.tree.hit_cache.invalidate();
-                self.tree.invalidation.layout_epoch =
-                    self.tree.invalidation.layout_epoch.wrapping_add(1);
-                self.tree.perf.bump(Counter::LayoutSkippedTextOnly);
-                let t = web_time::Instant::now();
-                let mut temp_layout_cx = std::mem::take(&mut self.layout_cx);
-                self.build_ifc_layouts(&mut temp_layout_cx);
-                self.layout_cx = temp_layout_cx;
-                self.tree.perf.add_elapsed(Counter::TimeBuildIfcNs, t);
-                self.tree.ifc.dirty_ifc_text_roots.clear();
-                // The rebuild may have moved an
-                // atomic inline along its line (`text-align`), and no
-                // read-back runs on this path. It moves an inline span the
-                // same way, and a box whose containing block that span is
-                // (#631) with it; nothing but a second look says so.
-                if self.tree.out_of_flow.abs_inline_cb_seen {
-                    self.measure_inline_containing_blocks();
-                    self.tree.out_of_flow.abs_late_moves = true;
-                }
-                crate::out_of_flow::replace_all(&mut self.tree);
-                // The rebuild may also have moved the static position of a
-                // box that is shrunk to fit from it (`text-align` moves its
-                // line, or an atomic inline it sits in): its width is owed a
-                // compute after all (#1404).
-                if !self.resolve_static_shrink_to_fit() {
+                if !self.resolve_text_only(text_cut) {
                     return;
                 }
             } else {

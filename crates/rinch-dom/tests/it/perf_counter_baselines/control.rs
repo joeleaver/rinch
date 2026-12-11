@@ -28,6 +28,7 @@ fn every_rinch_dom_counter_fires_somewhere() {
         .gen::before { content: \"*\"; }
         .inset { width: 20px; height: 20px; box-shadow: inset 0 0 4px rgb(0, 0, 0); }
         .hang { width: 1px; }
+        .sized { width: 80px; height: 20px; }
         @media (min-width: 801px) { .mq { color: rgb(0, 0, 255); } }
         ",
     );
@@ -48,6 +49,16 @@ fn every_rinch_dom_counter_fires_somewhere() {
     let ft = doc.create_text("flex item text");
     doc.append_child(flex, ft);
     doc.append_child(body, flex);
+    // A flex item of a fixed size holding only text: a write to it is
+    // checked (#3313), and its answers cannot change.
+    let row = doc.create_element("div");
+    doc.set_attribute(row, "class", "flex");
+    let sized = doc.create_element("span");
+    doc.set_attribute(sized, "class", "sized");
+    let st = doc.create_text("1");
+    doc.append_child(sized, st);
+    doc.append_child(row, sized);
+    doc.append_child(body, row);
     // Ellipsis truncation.
     let clip = doc.create_element("div");
     doc.set_attribute(clip, "class", "clip");
@@ -100,6 +111,15 @@ fn every_rinch_dom_counter_fires_somewhere() {
     doc.resolve_layout(VP.0, VP.1);
     // A text edit: cache retains, and hits on the second measure.
     doc.set_text_content(t, "hello again ");
+    doc.resolve_layout(VP.0, VP.1);
+    // Text writes checked against their box's measures (#3313): the first
+    // write to each arms its log; the fixed-size item's second is cut off,
+    // and the flex container's own text, longer again, is laid out again.
+    doc.set_text_content(st, "2");
+    doc.set_text_content(ft, "flex item text, longer");
+    doc.resolve_layout(VP.0, VP.1);
+    doc.set_text_content(st, "3");
+    doc.set_text_content(ft, "flex item text, longer still");
     doc.resolve_layout(VP.0, VP.1);
     // A colour-only restyle: the text-only skip, and a paint-only one after.
     doc.set_style(p, "color", "rgb(255, 0, 0)");
@@ -175,6 +195,8 @@ fn every_rinch_dom_counter_fires_somewhere() {
         LayoutResolves,
         LayoutSkippedPaintOnly,
         LayoutSkippedTextOnly,
+        TextWritesCutOff,
+        TextWritesRelaidOut,
         IfcSetupPasses,
         IfcFullPasses,
         IfcFullInitial,

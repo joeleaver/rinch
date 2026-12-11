@@ -425,6 +425,8 @@ mod perf_regression_editor_tests;
 #[cfg(all(test, software_shell))]
 mod perf_regression_tests;
 #[cfg(all(test, software_shell))]
+mod perf_regression_text_tests;
+#[cfg(all(test, software_shell))]
 mod perf_stats_tests;
 #[cfg(test)]
 mod popover_dropdown_transform_hit_test_tests;
