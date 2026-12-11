@@ -31,6 +31,9 @@ pub struct DeclarationBlocks {
     prune_above: usize,
     /// Bytes of CSS text parsed into new blocks since the last release.
     parsed_since_release: usize,
+    /// The [`Self::release_budget`] of the entries the last release left
+    /// (0 before the first: [`Self::RELEASE_FLOOR`]).
+    release_after: usize,
 }
 
 impl DeclarationBlocks {
@@ -54,7 +57,7 @@ impl DeclarationBlocks {
     /// much parsing adds little to it. A fixed budget made the replaced
     /// blocks a saw-tooth instead: rinchmon's charts parse about 96 KB of
     /// `d` a sample against some 700 entries, so 256 KiB was three samples
-    /// of parsed paths, about 1.8 MB, built up and let go every third sample
+    /// of parsed paths, about 1.6 MB, built up and let go every third sample
     /// (#3351). Scaled to the caches it releases every sample.
     pub(crate) const RELEASE_BYTES_PER_ENTRY: usize = 64;
 
@@ -98,26 +101,42 @@ impl DeclarationBlocks {
     /// As [`Self::retain_held`], once the caches that hold rule nodes and the
     /// rule tree's free nodes have let go of theirs
     /// (`RinchDocument::release_unused_styles`), and the count of bytes
-    /// parsed since starts again.
-    pub(crate) fn release(&mut self) {
+    /// parsed since starts again. `other_entries` is what the other cache
+    /// the release scans kept (the cascade-sharing cache's styles): with this
+    /// map's kept blocks, they set the next release's budget.
+    pub(crate) fn release(&mut self, other_entries: usize) {
         self.retain_held();
         self.parsed_since_release = 0;
+        self.release_after = Self::release_budget(self.map.len() + other_entries);
     }
 
     /// Whether the blocks parsed since the last release hold enough text that
     /// the ones they replaced should be let go now, not when the map's count
     /// or the rule tree's free nodes next reach their thresholds: more than
-    /// [`Self::release_budget`] for a release that scans this map and
-    /// `other_entries` more (the cascade-sharing cache's styles;
-    /// `RinchDocument::release_unused_styles`).
+    /// the [`Self::release_budget`] of what the last release left in this
+    /// map and the cascade-sharing cache ([`Self::release`]).
+    ///
+    /// The budget is fixed at the last release, not read from the caches
+    /// now: the replaced blocks waiting in them would raise it, and blocks
+    /// shorter than [`Self::RELEASE_BYTES_PER_ENTRY`] (a `style:` animation)
+    /// would raise it faster than they are parsed, so it would never be
+    /// reached. The release still scans them too, each paid for by its own
+    /// parsing.
     ///
     /// Counts alone bound how many blocks are kept, not how large they are:
     /// an SVG chart rewriting a few hundred points of `d` every sample makes
     /// a new hint block per path per sample, and the 256 to 512 blocks the
     /// map held, the 300 dead rule nodes the GC waits for and the styles the
     /// cascade-sharing cache kept were 11 MiB of path data (#3343).
-    pub(crate) fn wants_release(&self, other_entries: usize) -> bool {
-        self.parsed_since_release > Self::release_budget(self.map.len() + other_entries)
+    pub(crate) fn wants_release(&self) -> bool {
+        self.parsed_since_release > self.release_after.max(Self::RELEASE_FLOOR)
+    }
+
+    /// The bytes of new block text parsed since the last release: 0 right
+    /// after one.
+    #[cfg(test)]
+    pub(crate) fn parsed_since_release(&self) -> usize {
+        self.parsed_since_release
     }
 
     /// How many blocks the map holds.

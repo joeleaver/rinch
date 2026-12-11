@@ -21,12 +21,12 @@
 //! holds, in the order that frees each holder's referent for the next: the
 //! cascade-sharing styles, then the rule tree's free nodes, then the blocks.
 //! Each step is a pass over its cache or free list, paid for by the text
-//! parsed since the last one: 64 bytes per entry the two caches hold, at
-//! least 4 KiB and at most 256 KiB. A fixed 256 KiB made the replaced blocks
-//! a saw-tooth in an app whose caches are small and whose charts parse a lot
-//! (rinchmon's live heap rose ~1.8 MB over three samples and dropped back,
-//! #3351); scaled to the caches, it releases as soon as the parsing outweighs
-//! the scan.
+//! parsed since the last one: 64 bytes per entry the two caches kept at the
+//! last release, at least 4 KiB and at most 256 KiB. A fixed 256 KiB made the
+//! replaced blocks a saw-tooth in an app whose caches are small and whose
+//! charts parse a lot (rinchmon's live heap rose ~1.6 MB over three samples
+//! and dropped back, #3351); scaled to the caches, it releases as soon as the
+//! parsing outweighs the scan.
 //!
 //! A GC frees one level of a dead rule path: a node whose last child it
 //! frees joins the next free list, not this one. Author rules come after
@@ -48,14 +48,14 @@ impl RinchDocument {
     /// budget. Single-threaded, which the rule tree's GC requires. See the
     /// [module documentation](self).
     pub(crate) fn release_unused_styles(&mut self) {
-        let cached_styles = self.tree.cascade_sharing.len();
-        if !self.tree.declaration_blocks.wants_release(cached_styles) {
+        if !self.tree.declaration_blocks.wants_release() {
             self.stylist.rule_tree().maybe_gc();
             return;
         }
         self.tree.cascade_sharing.prune();
         self.stylist.rule_tree().gc();
-        self.tree.declaration_blocks.release();
+        let cached_styles = self.tree.cascade_sharing.len();
+        self.tree.declaration_blocks.release(cached_styles);
     }
 }
 

@@ -102,7 +102,7 @@ fn replaced_path_data_is_let_go_within_the_budget() {
 /// let go at the end of the frame that replaced it, so the map holds the same
 /// blocks every frame. A fixed 256 KiB budget let them build up for two
 /// frames (126 kB, 252 kB, 377 kB of text, then back) here, and for three
-/// samples in rinchmon's window, a saw-tooth of about 1.8 MB in its live heap
+/// samples in rinchmon's window, a saw-tooth of about 1.6 MB in its live heap
 /// (#3351): the release now waits for 64 bytes of parsing per cached entry,
 /// which this frame's 114 kB of `d` passes many times over.
 #[test]
@@ -127,34 +127,76 @@ fn replaced_path_data_is_let_go_the_frame_it_is_replaced() {
 }
 
 /// A small inline style rewritten every frame (an animation driven through
-/// `style:`) does not pay for a release every frame: its replaced blocks are
-/// kept until at least `RELEASE_FLOOR` bytes of them have been parsed.
+/// `style:`) does not pay for a release every frame, and is still released:
+/// its replaced blocks are kept until the budget the last release set, and
+/// then let go. The budget is set from what that release kept, not from the
+/// caches as they grow: each replaced block shorter than 64 bytes would raise
+/// it by more than its own text, so it would never be reached.
 #[test]
-fn a_small_style_animation_releases_only_past_the_floor() {
-    let (mut doc, _) = charts();
-    doc.resolve_layout(800.0, 1400.0);
+fn a_small_style_animation_releases_past_its_budget_not_every_frame() {
+    let (mut doc, paths) = charts();
+    // One frame of path data releases (it is far over the floor) and sets
+    // the budget from the 70-odd entries the release keeps: more than
+    // `RELEASE_FLOOR` / 64.
+    for (i, &path) in paths.iter().enumerate() {
+        doc.set_attribute(path, "d", &path_data(0, i));
+    }
     let body = doc.body();
     let moving = doc.create_element("div");
     doc.append_child(body, moving);
     doc.resolve_layout(800.0, 1400.0);
-    let before = doc.tree.declaration_blocks.len();
+    let blocks = &doc.tree.declaration_blocks;
+    assert_eq!(blocks.parsed_since_release(), 0, "the path data released");
+    let budget = DeclarationBlocks::release_budget(blocks.len() + doc.tree.cascade_sharing.len());
+    assert!(
+        budget > DeclarationBlocks::RELEASE_FLOOR,
+        "{budget}: not over the floor"
+    );
     let mut parsed = 0;
-    let mut most = 0;
-    for frame in 0..200 {
+    for frame in 0..1000 {
         let css = format!("transform: translateX({frame}px)");
         parsed += css.len();
         doc.set_attribute(moving, "style", &css);
         doc.resolve_layout(800.0, 1400.0);
-        most = most.max(doc.tree.declaration_blocks.len() - before);
-        if parsed >= DeclarationBlocks::RELEASE_FLOOR {
-            break;
+        let released = doc.tree.declaration_blocks.parsed_since_release() == 0;
+        assert_eq!(
+            released,
+            parsed > budget,
+            "frame {frame}: {parsed} bytes of `style` parsed against the {budget} \
+             the path data's release set, and a release {}",
+            if released { "came" } else { "did not" }
+        );
+        if released {
+            return;
         }
     }
-    assert!(
-        most > 10,
-        "the replaced `style` blocks were let go every few frames (at most \
-         {most} held): a release per frame for a few bytes of parsing"
-    );
+    panic!("1,000 frames of a replaced `style` were never released");
+}
+
+/// A release sets the next one's budget from the entries it kept, its own
+/// and the cascade-sharing cache's: below it nothing is due, past it a
+/// release is.
+#[test]
+fn a_release_sets_the_next_budget_from_both_caches() {
+    let lock = style::shared_lock::SharedRwLock::new();
+    let mut blocks = DeclarationBlocks::default();
+    blocks.release(1000);
+    let budget = DeclarationBlocks::release_budget(1000);
+    assert_eq!(budget, 64_000);
+    let mut parsed = 0;
+    let mut n = 0;
+    while parsed <= budget {
+        assert!(
+            !blocks.wants_release(),
+            "a release was due after {parsed} bytes, under the {budget} the \
+             1,000 kept styles set"
+        );
+        let css = format!("width: {n}px; height: {n}px; margin-left: {n}px");
+        parsed += css.len();
+        n += 1;
+        let _held = blocks.get_or_parse(&css, &lock);
+    }
+    assert!(blocks.wants_release(), "{parsed} bytes and no release due");
 }
 
 /// The budget is 64 bytes of new text per entry a release scans, within the
