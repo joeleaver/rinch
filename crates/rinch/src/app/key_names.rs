@@ -98,6 +98,7 @@ pub(crate) fn keyname_to_keycode(key: &str) -> Option<KeyCode> {
         "F10" => KeyCode::F10,
         "F11" => KeyCode::F11,
         "F12" => KeyCode::F12,
+        "ContextMenu" => KeyCode::ContextMenu,
         k if k.chars().count() == 1 => char_to_keycode(k.chars().next().unwrap()),
         _ => return None,
     })
@@ -145,6 +146,7 @@ pub(crate) fn keyname_to_w3c_code(key: &str) -> Option<&'static str> {
         "F10" => "F10",
         "F11" => "F11",
         "F12" => "F12",
+        "ContextMenu" => "ContextMenu",
         k if k.chars().count() == 1 => char_to_w3c_code(k.chars().next().unwrap())?,
         _ => return None,
     })

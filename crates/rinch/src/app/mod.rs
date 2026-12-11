@@ -332,6 +332,9 @@ mod inline_drop_target_2246_tests;
 mod key_events;
 #[cfg(all(test, feature = "windowing"))]
 mod key_order_3062_tests;
+mod keyboard_context_menu;
+#[cfg(all(test, feature = "windowing"))]
+mod keyboard_context_menu_3342_tests;
 #[cfg(all(test, feature = "windowing"))]
 mod spellcheck_menu_tests;
 // A window's input region (#2741): the desktop shell's alone.

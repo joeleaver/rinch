@@ -2295,6 +2295,12 @@ impl RinchApp {
             return true;
         }
 
+        // The menu key and Shift+F10 (#3342): `contextmenu` at the focused
+        // element, or the built-in text menu in a text control.
+        if self.keyboard_context_menu(key, modifiers, (vp_w, vp_h), actions) {
+            return true;
+        }
+
         // Keyboard scrolling (#2977): with no text field holding the keyboard,
         // an arrow, Page Up / Down, Home / End or Space scrolls, as Chrome's
         // default action does, after every handler has had the key. Space on
@@ -4197,6 +4203,7 @@ fn named_key_str(key: KeyCode) -> Option<&'static str> {
         KeyCode::F10 => "F10",
         KeyCode::F11 => "F11",
         KeyCode::F12 => "F12",
+        KeyCode::ContextMenu => "ContextMenu",
         _ => return None,
     })
 }
