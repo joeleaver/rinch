@@ -307,22 +307,26 @@ fn a_capped_animation_sleeps_for_the_interval() {
 }
 
 /// The end of a run is never held back by the cap: a 2 Hz cap would allow
-/// the next frame 500 ms after the last, but the run ends 400 ms after it,
+/// the next frame 500 ms after the last, but the run ends 100 ms after it,
 /// and the turn at its end writes the fill.
 #[test]
 fn a_capped_animation_ends_on_time() {
     let (mut app, t0, probe) = mount(Box::leak(
         format!("{FADE} .a {{ animation: fade 700ms linear 1 forwards; }}").into_boxed_str(),
     ));
-    // Set after the mount's own turn, which drew at `t0`.
+    // The cap's interval starts at a frame this test draws, not at whatever
+    // the mount's own turn did.
+    set_clock(&app, t0 + 100.0);
+    assert!(about_to_wait(&mut app), "precondition: an uncapped frame");
+    paint(&mut app);
     crate::set_max_animation_rate(Some(2.0));
-    set_clock(&app, t0 + 300.0);
+    set_clock(&app, t0 + 400.0);
     let early = about_to_wait(&mut app);
-    set_clock(&app, t0 + 500.0);
+    set_clock(&app, t0 + 600.0);
     let capped = about_to_wait(&mut app);
     paint(&mut app);
     let w = wait_ms(&app);
-    set_clock(&app, t0 + 600.0);
+    set_clock(&app, t0 + 650.0);
     let held = about_to_wait(&mut app);
     set_clock(&app, t0 + 700.0);
     let at_end = about_to_wait(&mut app);
@@ -335,7 +339,7 @@ fn a_capped_animation_ends_on_time() {
     );
     assert!(capped, "a frame once the interval has passed");
     assert!(
-        (w - 200.0).abs() < 0.01,
+        (w - 100.0).abs() < 0.01,
         "due at the end, not the cap: {w}ms"
     );
     assert!(!held, "between, the cap holds");
