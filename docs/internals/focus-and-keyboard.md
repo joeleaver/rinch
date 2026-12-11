@@ -269,8 +269,14 @@ discard the focus request, and per-node because two *different* nodes'
 them — a form restoring two independent selections) must not clobber each
 other the way `FocusRequest`'s slot correctly does for focus itself (only
 one node can hold the keyboard; any node can hold a pending selection) —
-review of #1325, finding 2. Drained in full at the same points
-`FocusRequest` is, applied live to `RinchApp::focused_input_state`'s
+review of #1325, finding 2. Drained in full by every focus drain
+(`RinchApp::drain_focus_requests` ends with `drain_pending_text_selection`),
+so a selection a key handler sets is in place before the next key is routed,
+including the keys of the same platform batch, and a key the handler lets
+through is inserted at it, as a browser's `setSelectionRange` applies at once
+(#3347: the drain after an element's `onkeydown` used to apply its `focus()`
+alone, and the selection waited for the frame, behind the queued keys, then
+moved the caret back). Applied live to `RinchApp::focused_input_state`'s
 `EditableState` (converting UTF-16 to the byte offsets it keeps) if the
 node is the focused input, or stashed in `RinchApp::pending_text_selection`
 for `try_focus_input` to consult the next time that node is focused —

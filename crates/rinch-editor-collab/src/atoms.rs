@@ -106,11 +106,9 @@ use yrs::{
 
 use rinch_editor_core::{AttrValue, Attrs, Node};
 
+use crate::attr_value::{attr_to_any, decode_attr_value, decode_mark_value, encode_mark_value};
 use crate::error::{CollabError, Result};
-use crate::projection::{
-    ATOM_MARK, ATOM_PLACEHOLDER, ATOM_TYPE, CONTENT, RESERVED_PREFIX, attr_to_any,
-    decode_attr_value, decode_mark_value, encode_mark_value,
-};
+use crate::projection::{ATOM_MARK, ATOM_PLACEHOLDER, ATOM_TYPE, CONTENT, RESERVED_PREFIX};
 
 /// The root map holding every atom attribute written after its atom's char.
 pub(crate) const ATOMS: &str = "atoms";

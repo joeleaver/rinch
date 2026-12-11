@@ -441,7 +441,6 @@ impl RinchApp {
             _ => false,
         };
         if drained {
-            self.drain_pending_text_selection();
             actions.push(AppAction::RequestRedraw);
         }
         // Where the pointer is, before anything can take the move: the desktop
@@ -1030,6 +1029,9 @@ impl RinchApp {
 
                 self.last_click_time = now;
                 self.last_click_pos = (x, y);
+                // The second press of a run arms `data-ondblclick` for its
+                // release (#3341); any other press disarms it.
+                self.arm_dblclick(x, y);
 
                 // New editor (M5): a left click inside an editor places the cursor
                 // (and arms a drag-select). This MUST run in the Left-specific arm —
@@ -1205,6 +1207,10 @@ impl RinchApp {
                 }
             }
             PlatformEvent::MouseDown { x, y, button } => {
+                // Another button's press ends a left run, as Chrome counts
+                // clicks per button: left, right, left is no double click
+                // (#3341) and selects no word.
+                self.click_count = 0;
                 self.dispatch_mouse_attr(
                     "data-onmousedown",
                     x,
@@ -1338,6 +1344,13 @@ impl RinchApp {
                 // `data-onmouseup` above and a focused render surface below,
                 // which are told which button it was.
                 let primary = button == MouseButton::Left;
+                // A double click's second release (#3341), read before the
+                // drags below end: a press that became a drag is no click.
+                let dblclick_press = if primary {
+                    self.take_dblclick_press()
+                } else {
+                    None
+                };
 
                 // New editor (M5): end any drag-select.
                 #[cfg(feature = "windowing")]
@@ -1379,6 +1392,13 @@ impl RinchApp {
                         }
                     }
                     self.end_active_dnd(&drag, vp_w, vp_h);
+                    actions.push(AppAction::RequestRedraw);
+                }
+
+                // After the press's click, which a draggable's pending drag
+                // ran just above: `click`, then `dblclick`, as in a browser.
+                if let Some(pressed) = dblclick_press {
+                    self.dispatch_dblclick(pressed, (x, y), (vp_w, vp_h));
                     actions.push(AppAction::RequestRedraw);
                 }
 
@@ -1910,12 +1930,9 @@ impl RinchApp {
                 }
                 // Process any pending input focus request (e.g., from an Effect
                 // triggered by run_on_main_thread that called request_focus).
+                // It applies any set_selection_range()/select() (issue #552)
+                // after the focus request, for the same reason.
                 if self.drain_focus_requests(true) {
-                    actions.push(AppAction::RequestRedraw);
-                }
-                // And any pending set_selection_range()/select() (issue #552),
-                // drained after the focus request above for the same reason.
-                if self.drain_pending_text_selection() {
                     actions.push(AppAction::RequestRedraw);
                 }
             }
@@ -2117,14 +2134,10 @@ impl RinchApp {
                 }
 
                 // Process any pending input focus request from effects
+                // It applies any set_selection_range()/select() (issue #552)
+                // after the focus request. A selection applied here is drawn:
+                // the wake that sent it decided before this turn (#2608 review).
                 if self.drain_focus_requests(true) {
-                    actions.push(AppAction::RequestRedraw);
-                }
-                // And any pending set_selection_range()/select() (issue #552),
-                // drained after the focus request above for the same reason.
-                // A selection applied here is drawn: the wake that sent it
-                // decided before this turn (#2608 review).
-                if self.drain_pending_text_selection() {
                     actions.push(AppAction::RequestRedraw);
                 }
 
@@ -2972,6 +2985,8 @@ impl RinchApp {
     ///
     /// Returns whether anything was in flight.
     fn release_press_gestures(&mut self, vp_w: f32, vp_h: f32, pressing: Option<u64>) -> bool {
+        // A double click armed by this press is no double click now (#3341).
+        self.dblclick_press = None;
         let mut released = self.pending_drag.take().is_some();
         released |= self.cancel_active_dnd(vp_w, vp_h);
         released |= self.scrollbar_drag.take().is_some();

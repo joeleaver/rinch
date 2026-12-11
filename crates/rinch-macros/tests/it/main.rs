@@ -4,6 +4,8 @@
 
 mod support;
 
+mod compile_fail_ui;
+mod component_memo_prop_lint_3303;
 mod rsx_boolean_attrs;
 mod rsx_braced_control_flow;
 mod rsx_capture_clone;
