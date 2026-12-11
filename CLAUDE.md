@@ -20,6 +20,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 - **skrifa 0.44**, the version parley uses; move it with any parley bump.
 - **wgpu 30** (crates.io) and **Vello 0.11 from `joeleaver/vello-fork` at a pinned rev** (#1955, image-atlas fixes; a dependency, not a patch). Apps use `rinch::wgpu` and `rinch::vello`. See `docs/internals/app-and-windows.md` "Vello Fork".
 - **winit 0.31.0-beta.4 from `joeleaver/winit-fork` at a pinned rev** (#1962, the layer-shell role; a dependency, no `[patch]` lines anywhere). See `docs/internals/app-and-windows.md` "winit Fork".
+- **tiny-skia 0.12.0 from `joeleaver/tiny-skia-fork` at a pinned rev** in `rinch-dom` (#3314, masks with an origin, so clip masks are clip-sized; a dependency, not a patch). resvg and sctk-adwaita keep crates.io's copy; no type crosses between the two. See `docs/internals/dependencies.md` "tiny-skia Fork".
 - **webrtc-rs 0.21.1 (`webrtc` and `rtc`) from `joeleaver/webrtc-fork` at a pinned rev**, whose `rtc` submodule is `joeleaver/rtc-fork` (#3267, a stopped transceiver on port 0; a dependency, not a patch). Both lines name the same repository and rev, so there is one `rtc`. See `docs/internals/dependencies.md` "webrtc-rs Forks".
 
 ## Where the detail lives

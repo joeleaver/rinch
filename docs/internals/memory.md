@@ -118,7 +118,7 @@ Scrolling the text page moves the heap's high-water mark 0.5 MiB above
 steady state; a frame allocates and frees little. The painters' caches are
 bounded (the glyph-mask atlas at 32 MiB accounted, kept rasters at 48 MiB per
 document, SVG rasters and minified images at 64 MiB each, the software
-painter's mask/layer pools trimmed to the last 8 frames' need). What is large
+painter's mask/layer pools trimmed to the last 8 frames' need, the masks clip-sized since #3314). What is large
 is what a document keeps, and three things nothing bounds.
 
 ### Who holds it
@@ -1004,6 +1004,30 @@ frames, and the map's text stays under the live paths' text plus the budget
 without the GC). Pruning the computed-style sharing cache too measured no
 lower (it keeps at most four styles per fingerprint), so the release leaves it
 alone.
+
+## Clip masks the size of their clips (#3314, 2026-12-11)
+
+The software painter's clip masks used to be surface-sized (tiny-skia took a
+mask only at the pixmap's size), and its mask pool was bounded by count: the
+most masks open at once in the last 8 frames, each a whole surface, at most 8.
+On the tiny-skia fork (`dependencies.md` "tiny-skia Fork") a mask has an
+origin, and each is now allocated at its clip's device bounds within the
+enclosing mask's (`paint-and-damage.md`, "The software painter's caches").
+
+**The pool is bounded by bytes.** It holds byte buffers, trimmed at each
+frame's end to the most mask bytes (buffer capacity) open at once in the last
+8 frames, keeping its largest buffers that fit and none larger than any one
+mask in those frames needed, and never more than 8 surfaces' worth
+(`stats::mask_pool_cap_bytes`). A buffer's capacity is the
+mask's size rounded up to a power of two, at least 4 KiB, at most the surface.
+
+Measured at 1180x1060 (1,250,800 bytes a surface mask) on the damage oracle's
+document, three clips deep (`skia_painter_damage_oracle_tests`): the pool held
+3 surface masks, **3,752,400 bytes**, after a full frame. Now it
+holds **135,168 bytes** after the full frame, and settles at **8,192 bytes** (two
+buffers) about nine frames into repainting a small damage rect.
+The bound before was 10.0 MB (8 surfaces); the hard cap is the same, but it
+is reached only by eight surface-sized clips open at once.
 
 ## Fixes, ranked by memory saved against risk
 

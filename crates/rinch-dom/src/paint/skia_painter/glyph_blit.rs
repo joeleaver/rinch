@@ -10,6 +10,7 @@ use super::TinySkiaPainter;
 use super::clip::ClipMask;
 use super::convert::premultiply_channel;
 use super::device_rect::{DEVICE_PAD, DeviceRect, Touched};
+use super::mask_view::MaskView;
 
 /// Where a cached glyph image goes: `transform` after a translation to the
 /// image's top-left corner `(gx, gy)`.
@@ -233,7 +234,7 @@ pub(super) fn blit_subpixel_mask_into(
     let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
     let alpha = ca as f32 / 255.0;
     let colour = [cr as f32, cg as f32, cb as f32];
-    let clip_data = clip.map(|m| (m.data(), m.width() as i32));
+    let clip = clip.map(MaskView::new);
     let data = pixmap.data_mut();
     for my in 0..g.height as i32 {
         let y = y0 + my;
@@ -250,8 +251,8 @@ pub(super) fn blit_subpixel_mask_into(
             if cov == [0, 0, 0] {
                 continue;
             }
-            let k = match clip_data {
-                Some((m, mw)) => m[(y * mw + x) as usize] as f32 / 255.0,
+            let k = match clip {
+                Some(m) => m.at(x as i64, y as i64) as f32 / 255.0,
                 None => 1.0,
             };
             if k == 0.0 {

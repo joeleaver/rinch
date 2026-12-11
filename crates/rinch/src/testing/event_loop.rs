@@ -406,7 +406,7 @@ impl TestApp {
             presentation
         });
         let generation = self.app.pixels_generation();
-        presentation.present_frame(&[], w, h, generation, rinch_core::timer::now());
+        presentation.present_frame(&[], w, h, generation, None, rinch_core::timer::now());
         if presentation.take_trimmed() {
             crate::window_perf::trimmed(&self.app);
         }

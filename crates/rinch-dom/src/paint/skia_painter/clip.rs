@@ -1,5 +1,5 @@
-//! Clip masks: [`ClipMask`], the pool of surface-sized masks, the damage
-//! clip and [`Painter::push_clip`].
+//! Clip masks: [`ClipMask`], the damage clip and [`Painter::push_clip`]. The
+//! masks themselves come from `mask_pool`.
 
 use peniko::Fill;
 use peniko::kurbo::Affine;
@@ -14,21 +14,24 @@ use super::convert::{affine_to_transform, shape_to_path, to_fill_rule};
 use super::device_rect::debug_assert_full;
 use super::device_rect::{DEVICE_PAD, DeviceRect, device_rect_within, full_coverage_rect};
 use super::layers::LayerState;
-use super::stats::POOL_MAX;
+use super::mask_view::{MaskView, mask_rect};
 
 /// A clip mask plus the part of it that can be non-zero.
 ///
-/// tiny-skia takes a mask only at the size of the pixmap it masks, so a mask
-/// is always surface-sized; what `bounds` buys is that nothing ever *touches*
-/// more of it than the clip covers. Creating one costs nothing (it comes
-/// zeroed out of the pool), filling it costs its path, intersecting it with
-/// its parent costs its bounds, and returning it to the pool costs zeroing its
-/// bounds again. Before, every one of those was a whole-surface pass — the
-/// allocation's zeroing included — per clip push (card K24, #F3 of the paint
-/// audit).
+/// The mask covers only the device rect where it can be non-zero — the
+/// clip's own device bounds within the enclosing mask's `bounds`, so under a
+/// damage clip at most the damage rect — and sits at that rect's origin
+/// (#3314; tiny-skia's fork reads coverage `0` outside a mask's rect, and
+/// draws through it exactly as through the surface-sized mask holding the
+/// same coverage). Creating, filling and intersecting one costs its own area,
+/// in memory and in work. Before #3314 every mask was surface-sized, and
+/// before card K24 (#F3 of the paint audit) every one of those steps was a
+/// whole-surface pass per clip push. Reference mode still makes every mask
+/// surface-sized at the origin: it is the oracle.
 pub(super) struct ClipMask {
     pub(super) mask: Mask,
-    /// Outside this rect every byte of `mask` is zero.
+    /// Outside this rect every byte of `mask` is zero. It lies inside the
+    /// mask's own rect (`mask_rect`), except when `EMPTY`.
     pub(super) bounds: DeviceRect,
     /// Inside this rect every byte of `mask` is 255 — a conservative
     /// under-estimate, `EMPTY` whenever unknown (#907). A clip whose own
@@ -43,39 +46,6 @@ pub(super) struct ClipMask {
 }
 
 impl TinySkiaPainter {
-    /// An all-zero surface-sized mask: from the pool when one is there.
-    pub(super) fn acquire_mask(&mut self) -> Mask {
-        self.mask_use.acquired();
-        if !self.reference_mode
-            && let Some(m) = self.mask_pool.pop()
-        {
-            return m;
-        }
-        self.stats.surface_allocs += 1;
-        Mask::new(self.pixmap.width(), self.pixmap.height()).expect("failed to create clip mask")
-    }
-
-    /// Hand a mask back: zero what it may hold, then pool it.
-    pub(super) fn release_mask(&mut self, mut m: ClipMask) {
-        self.mask_use.released();
-        if self.reference_mode
-            || self.mask_pool.len() >= POOL_MAX
-            || m.mask.width() != self.pixmap.width()
-            || m.mask.height() != self.pixmap.height()
-        {
-            return;
-        }
-        let b = m.bounds;
-        if !b.is_empty() {
-            let stride = m.mask.width() as usize;
-            let data = m.mask.data_mut();
-            for y in b.y0 as usize..b.y1 as usize {
-                data[y * stride + b.x0 as usize..y * stride + b.x1 as usize].fill(0);
-            }
-        }
-        self.mask_pool.push(m.mask);
-    }
-
     /// Open a partial repaint's damage clip: [`Painter::push_clip`] of the
     /// region's rects, closed by [`Painter::pop_layer`] like any clip, and
     /// pushed with no clip already open (a damage clip pushed inside another
@@ -167,37 +137,6 @@ impl TinySkiaPainter {
         true
     }
 
-    /// A copy of `m`: its bounds copied into a pooled mask.
-    pub(super) fn clone_mask(&mut self, m: &ClipMask) -> ClipMask {
-        if self.reference_mode {
-            self.stats.surface_allocs += 1;
-            return ClipMask {
-                mask: m.mask.clone(),
-                bounds: m.bounds,
-                full: m.full,
-                damage_only: false,
-            };
-        }
-        let mut mask = self.acquire_mask();
-        let b = m.bounds;
-        if !b.is_empty() {
-            let stride = mask.width() as usize;
-            let src = m.mask.data();
-            let dst = mask.data_mut();
-            for y in b.y0 as usize..b.y1 as usize {
-                let row = y * stride;
-                dst[row + b.x0 as usize..row + b.x1 as usize]
-                    .copy_from_slice(&src[row + b.x0 as usize..row + b.x1 as usize]);
-            }
-        }
-        ClipMask {
-            mask,
-            bounds: b,
-            full: m.full,
-            damage_only: false,
-        }
-    }
-
     pub(super) fn push_clip_impl(&mut self, fill: Fill, transform: Affine, shape: &PaintShape) {
         self.stats.clip_masks += 1;
         let previous_mask = self.clip_mask.take();
@@ -264,8 +203,10 @@ impl TinySkiaPainter {
             //
             // This is also the branch that used to leak the enclosing clip, per
             // the rule above; the all-zero mask is stricter than `previous_mask`
-            // by construction, so it settles both halves at once.
-            let mask = self.acquire_mask();
+            // by construction, so it settles both halves at once. A mask
+            // cannot be empty: outside reference mode this is a 1x1 one
+            // (coverage `0` everywhere else).
+            let mask = self.acquire_mask(DeviceRect::EMPTY);
             self.clip_mask = Some(ClipMask {
                 mask,
                 bounds: DeviceRect::EMPTY,
@@ -328,21 +269,17 @@ impl TinySkiaPainter {
             return;
         }
 
-        let mut mask = self.acquire_mask();
-        mask.fill_path(&path, fill_rule, true, ts);
-
         // Where the new mask can be non-zero: the path's device-space bounds.
         //
-        // `acquire_mask` hands back a mask of zeroes and `fill_path` writes only
-        // inside the path, so every byte outside those bounds is still zero,
-        // and zero times whatever the parent mask holds is zero. Multiplying
-        // those bytes is arithmetic whose answer is already in the buffer.
-        // Running the loop over the whole mask regardless is what made a clip
-        // cost the surface rather than the box: at 1080×2460 that is 2.66
-        // million multiply-and-divides per nested clip, and the library screen
-        // pushes seventeen clips a frame — every `overflow: hidden` box, every
-        // scroller, every rounded thumbnail — for about 35ms of a 90ms frame on
-        // the moto g stylus 5G. See card K24.
+        // `fill_path` writes only inside the path, and outside its bounds the
+        // product with the parent is zero whatever the parent holds.
+        // Multiplying those bytes, or even holding them, is work whose answer
+        // is already known. Running the loop over the whole mask regardless
+        // is what made a clip cost the surface rather than the box: at
+        // 1080×2460 that is 2.66 million multiply-and-divides per nested
+        // clip, and the library screen pushes seventeen clips a frame — every
+        // `overflow: hidden` box, every scroller, every rounded thumbnail — for
+        // about 35ms of a 90ms frame on the moto g stylus 5G. See card K24.
         //
         // The bounds are padded because `fill_path` is called with
         // anti-aliasing on and its coverage can spill into the pixel outside
@@ -350,11 +287,8 @@ impl TinySkiaPainter {
         //
         // If the bounds cannot be mapped into device space the whole surface
         // is used. Narrowing on a guess would be the one way to get this
-        // wrong — outside the region it walks, the parent mask is never
-        // applied, and content paints straight through the enclosing clip. The
-        // same bounds decide what `release_mask` zeroes before pooling the
-        // mask, so a narrow guess there would also leave coverage behind for
-        // the next clip to inherit.
+        // wrong: the mask is allocated over these bounds, and coverage outside
+        // it reads `0`, so a narrow guess would cut the clip short.
         let path_rect = if self.reference_mode {
             DeviceRect::full(w, h)
         } else {
@@ -369,42 +303,81 @@ impl TinySkiaPainter {
                 h,
             )
         };
-        let mut new_bounds = path_rect;
+        // The converse of the skip above (#907): everywhere this fill can be
+        // non-zero the enclosing mask is 255, so the product is the fill
+        // itself and the multiply is skipped. A damage rect around a whole
+        // scroller is this shape.
+        let inside_prev_full = previous_mask
+            .as_ref()
+            .is_some_and(|prev| !prev.full.is_empty() && device_rect_within(path_rect, prev.full));
+        // The mask's own rect (#3314): the path's bounds, within the
+        // enclosing mask's bounds when there is one to intersect with — where
+        // the parent is zero, so is the product. Under a damage clip, at most
+        // the damage rect. In reference mode `acquire_mask` ignores it and
+        // hands back the surface.
+        let mask_at = match &previous_mask {
+            Some(prev) if !inside_prev_full => path_rect.intersect(prev.bounds),
+            _ => path_rect,
+        };
+        if mask_at.is_empty() && !self.reference_mode {
+            // Nothing of the path lies where the enclosing clip lets anything
+            // through (or the path misses the surface): the intersection is
+            // the strictest clip, as in the degenerate branch above.
+            let mask = self.acquire_mask(DeviceRect::EMPTY);
+            self.clip_mask = Some(ClipMask {
+                mask,
+                bounds: DeviceRect::EMPTY,
+                full: DeviceRect::EMPTY,
+                damage_only: false,
+            });
+            self.layer_stack.push(LayerState::Clip { previous_mask });
+            return;
+        }
+        let mut mask = self.acquire_mask(mask_at);
+        mask.fill_path(&path, fill_rule, true, ts);
+        let mask_area = mask_rect(&mask).area();
+
+        let mut new_bounds = mask_at;
         let mut new_full = own_full;
-        let mut worked = path_rect.area();
-        if let Some(ref prev) = previous_mask
-            && !prev.full.is_empty()
-            && device_rect_within(path_rect, prev.full)
-        {
-            // The converse of the skip above (#907): everywhere this fill can
-            // be non-zero the enclosing mask is 255, so the product is the
-            // fill itself and the multiply is skipped. A damage rect around a
-            // whole scroller is this shape.
+        // The fill's share: the mask's own area (#3314; see `ClipMaskPx`).
+        let mut worked = mask_area;
+        if inside_prev_full {
             #[cfg(debug_assertions)]
-            debug_assert_full(
-                &prev.mask,
-                path_rect,
-                "a skipped intersection's enclosing mask",
-            );
+            if let Some(prev) = &previous_mask {
+                debug_assert_full(
+                    &prev.mask,
+                    path_rect,
+                    "a skipped intersection's enclosing mask",
+                );
+            }
             // `own_full` lies inside `path_rect`, so inside `prev.full`:
             // it needs no narrowing.
         } else if let Some(ref prev) = previous_mask {
-            // In reference mode, the whole-surface walk the painter used to
-            // make before card K24 narrowed it; otherwise the path's bounds.
-            let walk = path_rect;
-            let stride = w as usize;
+            // Every byte of the mask, each in its own coordinates: the
+            // mask's rect lies inside the parent's bounds, so inside the
+            // parent's own rect (in reference mode both are the surface, the
+            // whole-surface walk the painter made before card K24).
+            let r = mask_rect(&mask);
+            let parent = MaskView::new(&prev.mask);
+            let stride = (r.x1 - r.x0) as usize;
             let mask_data = mask.data_mut();
-            let prev_data = prev.mask.data();
-            for y in walk.y0 as usize..walk.y1 as usize {
-                let row = y * stride;
-                let m = &mut mask_data[row + walk.x0 as usize..row + walk.x1 as usize];
-                let p = &prev_data[row + walk.x0 as usize..row + walk.x1 as usize];
-                for (m, p) in m.iter_mut().zip(p.iter()) {
-                    *m = ((*m as u16 * *p as u16 + 127) / 255) as u8;
+            for (y, m) in (r.y0..r.y1).zip(mask_data.chunks_exact_mut(stride)) {
+                match parent.row_slice(y, r.x0, r.x1) {
+                    Some(p) => {
+                        for (m, p) in m.iter_mut().zip(p) {
+                            *m = ((*m as u16 * *p as u16 + 127) / 255) as u8;
+                        }
+                    }
+                    None => {
+                        for (m, p) in m.iter_mut().zip(parent.row(y, r.x0, r.x1)) {
+                            *m = ((*m as u16 * p as u16 + 127) / 255) as u8;
+                        }
+                    }
                 }
             }
-            worked += walk.area();
-            // Outside the parent's bounds the parent is zero, so the product is.
+            worked += mask_area;
+            // Outside the parent's bounds the parent is zero, so the product
+            // is (`mask_at` already says so outside reference mode).
             new_bounds = new_bounds.intersect(prev.bounds);
             // 255 only where both are.
             new_full = new_full.intersect(prev.full);

@@ -636,7 +636,14 @@ pub struct TestApp {
 struct NoSurface;
 
 impl PresentTarget for NoSurface {
-    fn present(&mut self, _pixels: &[u8], _width: u32, _height: u32) {}
+    fn present(
+        &mut self,
+        _pixels: &[u8],
+        _width: u32,
+        _height: u32,
+        _changes: crate::shell::softbuffer_renderer::damage::Changes<'_>,
+    ) {
+    }
 
     fn resize(&mut self, _width: u32, _height: u32) {}
 }

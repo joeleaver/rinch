@@ -134,6 +134,49 @@ fn software_subpixel_text_over_an_opaque_page() {
     assert!(fringed(&c) > 150, "through a clip: {}", fringed(&c));
 }
 
+/// Subpixel text cut by a clip whose mask does not start at the surface's
+/// origin (#3314: a clip mask covers only its clip, and the subpixel blit
+/// reads it by hand in the mask's own coordinates). Inside the clip, on whole
+/// pixels `50..150`, every pixel is the unclipped text's; outside it, the
+/// page. A coverage read one pixel off at either edge fails here; the
+/// reference painter, which reads its surface-sized masks the same way,
+/// cannot tell.
+#[test]
+fn software_subpixel_text_through_a_clip_off_the_origin() {
+    let text = |overflow: &str| {
+        format!(
+            "<div style='position:absolute; left:50px; top:12px; width:100px;              height:30px; {overflow}'><p style='margin:0; position:relative;              left:-17px; white-space:nowrap'>{TEXT}</p></div>"
+        )
+    };
+    let lcd = policy(Some(SubpixelOrder::Rgb));
+    let open = software(&mut document("background: #fff;", &text("")), lcd);
+    let clipped = software(
+        &mut document("background: #fff;", &text("overflow:hidden")),
+        lcd,
+    );
+    let mut inside_ink = 0;
+    for y in 0..H as usize {
+        for x in 0..W as usize {
+            let (o, c) = (open[y * W as usize + x], clipped[y * W as usize + x]);
+            if (50..150).contains(&x) && (12..42).contains(&y) {
+                assert_eq!(c, o, "inside the clip at ({x}, {y})");
+                inside_ink += usize::from(o != [255; 4]);
+            } else {
+                assert_eq!(c, [255; 4], "outside the clip at ({x}, {y})");
+            }
+        }
+    }
+    // Positive controls: the text reaches both of the clip's side edges, and
+    // is per channel there.
+    let col =
+        |px: &[[u8; 4]], x: usize| (0..H as usize).any(|y| px[y * W as usize + x] != [255; 4]);
+    for x in [49, 50, 149, 150] {
+        assert!(col(&open, x), "the open text inks column {x}");
+    }
+    assert!(inside_ink > 200, "{inside_ink}");
+    assert!(fringed(&clipped) > 50, "{}", fringed(&clipped));
+}
+
 /// BGR is RGB with red and blue swapped, exactly, for black on white.
 #[test]
 fn software_bgr_swaps_red_and_blue() {

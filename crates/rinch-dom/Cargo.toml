@@ -168,7 +168,14 @@ web_atoms = "0.3"
 # are the SIMD paths, chosen at run time.
 moxcms = { version = "0.8", optional = true }
 
-tiny-skia = { version = "0.12", optional = true }
+# The software painter's rasteriser: tiny-skia 0.12.0 from
+# `joeleaver/tiny-skia-fork` at a pinned rev (#3314), whose masks may be
+# smaller than the pixmap they clip and sit at an origin, so a clip mask covers
+# its clip's bounds rather than the surface. A dependency, not a `[patch]`:
+# resvg and sctk-adwaita keep crates.io's 0.12, a second copy in the binary,
+# and nothing of one crosses to the other (see `docs/internals/dependencies.md`
+# "tiny-skia Fork").
+tiny-skia = { git = "https://github.com/joeleaver/tiny-skia-fork", rev = "7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b", optional = true }
 swash = { version = "0.2", optional = true }
 
 [features]

@@ -66,7 +66,13 @@ impl FakeSurface {
 }
 
 impl PresentTarget for FakeSurface {
-    fn present(&mut self, pixels: &[u8], width: u32, height: u32) {
+    fn present(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        _changes: crate::shell::softbuffer_renderer::damage::Changes<'_>,
+    ) {
         assert_eq!(pixels.len(), (width * height * 4) as usize);
         let back = &mut self.buffers[self.back];
         if back.is_none() {
@@ -128,12 +134,12 @@ fn resident(shm: &Rc<RefCell<Shm>>) -> usize {
 fn two_frames_then_idle_past_the_period_release_both_buffers() {
     let (mut p, shm) = presentation(true, IdleTrim::After(PERIOD));
     let t0 = Instant::now();
-    assert!(p.present_frame(&frame(10, (0, 1)), W, H, 1, t0));
+    assert!(p.present_frame(&frame(10, (0, 1)), W, H, 1, None, t0));
     assert_eq!(resident(&shm), 1, "one frame writes one buffer");
     // The timer is armed for the first frame's deadline...
     assert_eq!(p.timer_deadline(), Some(t0 + PERIOD));
     let t1 = t0 + 16 * MS;
-    assert!(p.present_frame(&frame(10, (1, 2)), W, H, 2, t1));
+    assert!(p.present_frame(&frame(10, (1, 2)), W, H, 2, None, t1));
     assert_eq!(resident(&shm), 2, "the second frame writes the spare");
     // ...and a frame while it is armed does not re-arm it.
     assert_eq!(p.timer_deadline(), Some(t0 + PERIOD));
@@ -165,18 +171,18 @@ fn a_redraw_that_presents_nothing_still_serves_the_trim() {
     let (mut p, shm) = presentation(true, IdleTrim::After(PERIOD));
     let t0 = Instant::now();
     let b = frame(10, (1, 2));
-    p.present_frame(&frame(10, (0, 1)), W, H, 1, t0);
+    p.present_frame(&frame(10, (0, 1)), W, H, 1, None, t0);
     let t1 = t0 + 16 * MS;
-    p.present_frame(&b, W, H, 2, t1);
+    p.present_frame(&b, W, H, 2, None, t1);
     assert_eq!(live_timers(), 1);
     // The timer's wake at t0 + 2 s, served by a redraw of the same frame:
     // not idle yet, so it arms for the later deadline.
-    assert!(!p.present_frame(&b, W, H, 2, t0 + PERIOD));
+    assert!(!p.present_frame(&b, W, H, 2, None, t0 + PERIOD));
     assert_eq!(resident(&shm), 2);
     assert_eq!(p.timer_deadline(), Some(t1 + PERIOD));
     assert_eq!(live_timers(), 1);
     // That timer's wake, again with a redraw that presents nothing: idle.
-    assert!(!p.present_frame(&b, W, H, 2, t1 + PERIOD));
+    assert!(!p.present_frame(&b, W, H, 2, None, t1 + PERIOD));
     assert_eq!(resident(&shm), 0, "both buffers released");
     assert_eq!(live_timers(), 0);
 }
@@ -187,8 +193,8 @@ fn dropping_a_surface_with_a_trim_pending_clears_its_timer() {
     // the event loop at the deadline for nothing.
     let (mut p, shm) = presentation(true, IdleTrim::After(PERIOD));
     let t0 = Instant::now();
-    p.present_frame(&frame(10, (0, 1)), W, H, 1, t0);
-    p.present_frame(&frame(10, (1, 2)), W, H, 2, t0 + 16 * MS);
+    p.present_frame(&frame(10, (0, 1)), W, H, 1, None, t0);
+    p.present_frame(&frame(10, (1, 2)), W, H, 2, None, t0 + 16 * MS);
     assert_eq!(live_timers(), 1);
     drop(p);
     assert_eq!(live_timers(), 0, "the timer is cleared");
@@ -200,15 +206,15 @@ fn the_frame_after_a_trim_is_a_whole_frame_on_a_new_surface() {
     let (mut p, shm) = presentation(true, IdleTrim::After(PERIOD));
     let t0 = Instant::now();
     let b = frame(10, (1, 2));
-    p.present_frame(&frame(10, (0, 1)), W, H, 1, t0);
-    p.present_frame(&b, W, H, 2, t0 + 16 * MS);
+    p.present_frame(&frame(10, (0, 1)), W, H, 1, None, t0);
+    p.present_frame(&b, W, H, 2, None, t0 + 16 * MS);
     assert!(p.service_idle_trim(t0 + 16 * MS + PERIOD));
     assert_eq!(resident(&shm), 0);
 
     // A redraw of the frame the compositor still shows (a configure's)
     // presents nothing, and so allocates nothing.
     let t2 = t0 + 5 * PERIOD;
-    assert!(!p.present_frame(&b, W, H, 2, t2));
+    assert!(!p.present_frame(&b, W, H, 2, None, t2));
     assert_eq!(shm.borrow().made, 1);
     assert!(p.presenter().target().is_none());
     assert_eq!(p.timer_deadline(), None);
@@ -216,14 +222,14 @@ fn the_frame_after_a_trim_is_a_whole_frame_on_a_new_surface() {
     // The next painted frame differs from the last one in one pixel: the
     // painter repainted only that. The new surface is given all of it.
     let c = frame(10, (5, 3));
-    assert!(p.present_frame(&c, W, H, 3, t2));
+    assert!(p.present_frame(&c, W, H, 3, None, t2));
     assert_eq!(shm.borrow().made, 2, "a new surface");
     assert_eq!(resident(&shm), 1, "one buffer again");
     let target = p.presenter().target().unwrap();
     assert_eq!(target.front(), &c[..], "the whole frame, pixel for pixel");
     // The frame after it writes the spare again, and arms the trim again.
     let d = frame(20, (2, 4));
-    assert!(p.present_frame(&d, W, H, 4, t2 + 16 * MS));
+    assert!(p.present_frame(&d, W, H, 4, None, t2 + 16 * MS));
     assert_eq!(resident(&shm), 2);
     assert_eq!(p.presenter().target().unwrap().front(), &d[..]);
     assert_eq!(p.timer_deadline(), Some(t2 + PERIOD));
@@ -233,8 +239,8 @@ fn the_frame_after_a_trim_is_a_whole_frame_on_a_new_surface() {
 fn never_keeps_both_buffers() {
     let (mut p, shm) = presentation(true, IdleTrim::Never);
     let t0 = Instant::now();
-    p.present_frame(&frame(10, (0, 1)), W, H, 1, t0);
-    p.present_frame(&frame(10, (1, 2)), W, H, 2, t0 + 16 * MS);
+    p.present_frame(&frame(10, (0, 1)), W, H, 1, None, t0);
+    p.present_frame(&frame(10, (1, 2)), W, H, 2, None, t0 + 16 * MS);
     assert_eq!(p.timer_deadline(), None, "nothing to wake for");
     assert!(!p.service_idle_trim(t0 + 3600 * PERIOD));
     assert_eq!(resident(&shm), 2);
@@ -245,11 +251,11 @@ fn never_keeps_both_buffers() {
 fn a_frame_before_the_period_cancels_the_trim() {
     let (mut p, shm) = presentation(true, IdleTrim::After(PERIOD));
     let t0 = Instant::now();
-    p.present_frame(&frame(10, (0, 1)), W, H, 1, t0);
-    p.present_frame(&frame(10, (1, 2)), W, H, 2, t0 + 16 * MS);
+    p.present_frame(&frame(10, (0, 1)), W, H, 1, None, t0);
+    p.present_frame(&frame(10, (1, 2)), W, H, 2, None, t0 + 16 * MS);
     // A frame 1.5 s in: the timer armed for t0 + 2 s finds it.
     let t1 = t0 + 1500 * MS;
-    p.present_frame(&frame(10, (2, 3)), W, H, 3, t1);
+    p.present_frame(&frame(10, (2, 3)), W, H, 3, None, t1);
     assert!(!p.service_idle_trim(t0 + PERIOD));
     assert_eq!(resident(&shm), 2, "kept: the window drew 0.5 s ago");
     assert_eq!(p.timer_deadline(), Some(t1 + PERIOD));
@@ -264,8 +270,8 @@ fn a_surface_that_does_not_keep_its_contents_is_not_trimmed() {
     // (macOS) dropping the surface takes the picture off the window.
     let (mut p, shm) = presentation(false, IdleTrim::After(PERIOD));
     let t0 = Instant::now();
-    p.present_frame(&frame(10, (0, 1)), W, H, 1, t0);
-    p.present_frame(&frame(10, (1, 2)), W, H, 2, t0 + 16 * MS);
+    p.present_frame(&frame(10, (0, 1)), W, H, 1, None, t0);
+    p.present_frame(&frame(10, (1, 2)), W, H, 2, None, t0 + 16 * MS);
     assert_eq!(p.timer_deadline(), None);
     assert!(!p.service_idle_trim(t0 + 100 * PERIOD));
     assert_eq!(resident(&shm), 2);

@@ -16,8 +16,9 @@ impl TinySkiaPainter {
     /// Resize the painting surface, clearing all content. A zero width or
     /// height, or the size the surface has, changes nothing.
     ///
-    /// Every surface-sized buffer the painter holds (the surface, the clip
-    /// mask and saved layers, the pooled masks and layer pixmaps) is dropped
+    /// Every buffer the painter holds for the old surface (the surface, the
+    /// clip masks and saved layers, the pooled mask buffers and layer
+    /// pixmaps) is dropped
     /// before the new surface is allocated, so the old and new sizes are
     /// never held at once.
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -35,6 +36,7 @@ impl TinySkiaPainter {
         // `clear` keeps a `Vec`'s capacity, not its elements' buffers: the
         // masks and pixmaps themselves are dropped here.
         self.mask_pool.clear();
+        self.mask_pool_bytes = 0;
         self.layer_pool.clear();
         self.mask_use.live = 0;
         self.layer_use.live = 0;
@@ -106,12 +108,14 @@ mod tests {
     fn resize_gives_a_cleared_surface_of_the_new_size_and_empties_the_pools() {
         let mut p = TinySkiaPainter::new(40, 30);
         p.pixmap.data_mut().fill(7);
-        p.mask_pool.push(tiny_skia::Mask::new(40, 30).unwrap());
+        p.mask_pool.push(vec![0; 40 * 30]);
+        p.mask_pool_bytes = 40 * 30;
         p.layer_pool.push(Pixmap::new(40, 30).unwrap());
         p.resize(60, 20);
         assert_eq!((p.pixmap.width(), p.pixmap.height()), (60, 20));
         assert!(p.pixmap.data().iter().all(|&b| b == 0));
         assert_eq!(p.pooled_buffers(), (0, 0));
+        assert_eq!(p.pooled_mask_bytes(), 0);
     }
 
     #[test]

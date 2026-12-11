@@ -372,8 +372,10 @@ define_counters! {
     /// and nothing was painted.
     RepaintNone = "repaint_none",
     /// Rects the partial repaints cleared and painted (at most
-    /// `MAX_DAMAGE_RECTS` per frame). Two changes far apart are two rects, not
-    /// the span between them.
+    /// `MAX_SOFTWARE_DAMAGE_RECTS` per software frame, `MAX_DAMAGE_RECTS` per
+    /// GPU frame). Two changes far apart are two rects, not the span between
+    /// them. A software frame paints each rect in a pass of its own (#3312),
+    /// so this is also its tree walks.
     DamageRects = "damage_rects",
     /// Full repaints, any reason. Each is also counted under one
     /// `repaint_full_*` reason below.
@@ -488,20 +490,28 @@ define_counters! {
     /// Software painter: clip masks pushed.
     ClipMasks = "clip_masks",
     /// Software painter: mask pixels those clips were filled and intersected
-    /// over — each clip's own bounds, not the surface; none for a clip that
-    /// fully covers the clip enclosing it, and no intersection for one inside
-    /// the enclosing clip's fully covered area (#907).
+    /// over. Each mask is the size of its clip's padded device bounds within
+    /// the enclosing mask's bounds (#3314: under a damage clip, at most the
+    /// damage), and this counts that area once for the fill and once more
+    /// for the intersection: the bytes the painter really allocates, fills
+    /// and multiplies, never the surface. None for a clip that fully covers
+    /// the clip enclosing it, and no intersection for one inside the
+    /// enclosing clip's fully covered area (#907).
     ClipMaskPx = "clip_mask_px",
     /// Software painter: opacity layers opened.
     PaintLayers = "paint_layers",
     /// Software painter: layer pixels composited back onto their parent —
     /// the part of each layer something was drawn into.
     LayerPx = "layer_px",
-    /// Software painter: surface-sized masks and layer pixmaps newly
-    /// allocated rather than reused from its pool. Zero in a steady state.
+    /// Software painter: buffers allocated rather than reused from its pool:
+    /// a surface-sized layer pixmap, or a clip-mask buffer allocated or grown
+    /// because no pooled one held the mask (#3314: masks are the size of
+    /// their clips, and a buffer grows to a power of two). Zero in a steady
+    /// state.
     PaintSurfaceAllocs = "paint_surface_allocs",
-    /// Software painter: pooled masks and layer pixmaps released at the end
-    /// of a frame because no recent frame needed that many at once.
+    /// Software painter: pooled mask buffers and layer pixmaps released at the
+    /// end of a frame because no recent frame needed that many layers, or
+    /// that many mask bytes, at once.
     PaintSurfaceTrims = "paint_surface_trims",
     /// Software painter: images premultiplied at draw time. A cached `<img>`
     /// or `background-image` is premultiplied once, on its first software

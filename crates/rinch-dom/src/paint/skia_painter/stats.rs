@@ -1,5 +1,5 @@
 //! What the software painter counts ([`SkiaPainterStats`]) and how its
-//! pools of surface-sized buffers are sized ([`PoolUse`]).
+//! pools of masks and layer pixmaps are sized ([`PoolUse`]).
 
 use crate::paint::glyph_atlas::AtlasStats;
 
@@ -16,18 +16,20 @@ pub struct SkiaPainterStats {
     pub atlas: AtlasStats,
     /// Clip masks pushed (`push_clip` calls).
     pub clip_masks: u64,
-    /// Mask pixels those pushes worked over: the clip's bounds, filled and
-    /// intersected. A surface-sized clip costs the surface; a small one its
-    /// own area; one that fully covers the clip enclosing it, nothing; one lying
-    /// wholly inside the enclosing clip's fully covered area, its fill alone
-    /// (#907).
+    /// Mask pixels those pushes worked over: each mask's own area (the clip's
+    /// bounds within the enclosing mask's, #3314), filled and intersected. A
+    /// surface-sized clip costs the surface; a small one, or any one under a
+    /// small damage clip, its own area; one that fully covers the clip
+    /// enclosing it, nothing; one lying wholly inside the enclosing clip's
+    /// fully covered area, its fill alone (#907).
     pub clip_mask_px: u64,
     /// Opacity layers opened (`push_layer` calls that allocated a layer).
     pub layers: u64,
     /// Layer pixels composited back onto their parent.
     pub layer_px: u64,
-    /// Surface-sized buffers (masks and layer pixmaps) newly allocated, as
-    /// opposed to reused from the pool. Zero in a steady state.
+    /// Buffers newly allocated, as opposed to reused from the pool: layer
+    /// pixmaps (surface-sized), and clip-mask buffers allocated or grown
+    /// because no pooled one held the mask (#3314). Zero in a steady state.
     pub surface_allocs: u64,
     /// Images premultiplied at draw time. Zero for a cached `<img>` or
     /// `background-image` after its first software paint; a live frame
@@ -44,9 +46,10 @@ pub struct SkiaPainterStats {
     /// rotation or skew and no clip mask where it lands. The others blend a
     /// path `destination-out`.
     pub rect_erases: u64,
-    /// Pooled surface-sized buffers released by
-    /// [`TinySkiaPainter::end_frame`](super::TinySkiaPainter::end_frame) because no recent frame needed that
-    /// many at once.
+    /// Pooled buffers released by
+    /// [`TinySkiaPainter::end_frame`](super::TinySkiaPainter::end_frame)
+    /// because no recent frame needed that many layers, or that many mask
+    /// bytes, at once.
     pub surface_trims: u64,
 }
 
@@ -67,9 +70,18 @@ impl SkiaPainterStats {
     }
 }
 
-/// Pooled surface-sized buffers kept per painter. A frame reaches this depth
-/// only with that many clips or layers open at once.
+/// Pooled layer pixmaps kept per painter. A frame reaches this depth only
+/// with that many layers open at once. The mask pool's hard cap is this many
+/// surfaces' worth of bytes ([`mask_pool_cap_bytes`]): the most it could hold
+/// when every mask was surface-sized.
 pub(super) const POOL_MAX: usize = 8;
+
+/// The most bytes the mask pool ever keeps for a `width` x `height` surface:
+/// [`POOL_MAX`] surface-sized masks, the pool's worst case before masks were
+/// sized to their clips (#3314).
+pub(super) fn mask_pool_cap_bytes(width: u32, height: u32) -> usize {
+    POOL_MAX * width as usize * height as usize
+}
 
 /// How many recent frames' peak buffer use the pool is sized to. A buffer
 /// beyond the largest peak in this window is released at the end of a frame,
@@ -78,36 +90,59 @@ pub(super) const POOL_MAX: usize = 8;
 /// does not reallocate every other frame.
 pub(super) const POOL_TRIM_WINDOW: usize = 8;
 
-/// Live and peak counts of one kind of pooled buffer, and the recent peaks
-/// the pool is trimmed to.
+/// Live and peak use of one kind of pooled buffer, and the recent peaks the
+/// pool is trimmed to. Layers count buffers (each is surface-sized); masks
+/// count bytes (each is the size of its clip, #3314).
 #[derive(Default)]
 pub(super) struct PoolUse {
-    /// Buffers of this kind currently out of the pool (in the clip stack or
-    /// the layer stack).
+    /// Use currently out of the pool (in the clip stack or the layer stack).
     pub(super) live: usize,
     /// The most `live` has been since the last `end_frame`.
     pub(super) peak: usize,
     /// The peaks of the last [`POOL_TRIM_WINDOW`] frames, newest last.
     pub(super) recent: std::collections::VecDeque<usize>,
+    /// The largest single acquisition since the last `end_frame`, as
+    /// [`Self::needed`] notes it (masks: the buffer a mask needed, which may
+    /// be less than the pooled buffer it got).
+    pub(super) largest: usize,
+    /// The largest acquisitions of the last [`POOL_TRIM_WINDOW`] frames.
+    pub(super) recent_largest: std::collections::VecDeque<usize>,
 }
 
 impl PoolUse {
-    pub(super) fn acquired(&mut self) {
-        self.live += 1;
+    pub(super) fn acquired(&mut self, amount: usize) {
+        self.live += amount;
         self.peak = self.peak.max(self.live);
     }
 
-    pub(super) fn released(&mut self) {
-        self.live = self.live.saturating_sub(1);
+    /// Note that one acquisition needed `amount` (masks only).
+    pub(super) fn needed(&mut self, amount: usize) {
+        self.largest = self.largest.max(amount);
     }
 
-    /// Close a frame and answer how many buffers the pool should keep.
+    /// The most any one acquisition needed in the last
+    /// [`POOL_TRIM_WINDOW`] frames, as of the last `end_frame`.
+    pub(super) fn recent_largest(&self) -> usize {
+        self.recent_largest.iter().copied().max().unwrap_or(0)
+    }
+
+    pub(super) fn released(&mut self, amount: usize) {
+        self.live = self.live.saturating_sub(amount);
+    }
+
+    /// Close a frame and answer how much the pool should keep: the largest
+    /// peak of the last [`POOL_TRIM_WINDOW`] frames.
     pub(super) fn end_frame(&mut self) -> usize {
         if self.recent.len() == POOL_TRIM_WINDOW {
             self.recent.pop_front();
         }
         self.recent.push_back(self.peak);
         self.peak = self.live;
+        if self.recent_largest.len() == POOL_TRIM_WINDOW {
+            self.recent_largest.pop_front();
+        }
+        self.recent_largest.push_back(self.largest);
+        self.largest = 0;
         self.recent.iter().copied().max().unwrap_or(0)
     }
 }

@@ -5435,7 +5435,7 @@ dependencies = [
  "pico-args",
  "rgb",
  "svgtypes",
- "tiny-skia",
+ "tiny-skia 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "usvg",
 ]
 
@@ -5685,7 +5685,7 @@ dependencies = [
  "svgtypes",
  "swash",
  "taffy",
- "tiny-skia",
+ "tiny-skia 0.12.0 (git+https://github.com/joeleaver/tiny-skia-fork?rev=7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b)",
  "tracing",
  "url",
  "vello",
@@ -6565,7 +6565,7 @@ dependencies = [
  "memmap2",
  "skrifa 0.44.0",
  "smithay-client-toolkit",
- "tiny-skia",
+ "tiny-skia 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
@@ -7571,7 +7571,21 @@ dependencies = [
  "cfg-if 1.0.4",
  "log",
  "png 0.18.1",
- "tiny-skia-path",
+ "tiny-skia-path 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
+]
+
+[[package]]
+name = "tiny-skia"
+version = "0.12.0"
+source = "git+https://github.com/joeleaver/tiny-skia-fork?rev=7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b#7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b"
+dependencies = [
+ "arrayref",
+ "arrayvec",
+ "bytemuck",
+ "cfg-if 1.0.4",
+ "log",
+ "png 0.18.1",
+ "tiny-skia-path 0.12.0 (git+https://github.com/joeleaver/tiny-skia-fork?rev=7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b)",
 ]
 
 [[package]]
@@ -7579,6 +7593,16 @@ name = "tiny-skia-path"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9"
+dependencies = [
+ "arrayref",
+ "bytemuck",
+ "strict-num",
+]
+
+[[package]]
+name = "tiny-skia-path"
+version = "0.12.0"
+source = "git+https://github.com/joeleaver/tiny-skia-fork?rev=7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b#7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b"
 dependencies = [
  "arrayref",
  "bytemuck",
@@ -8096,7 +8120,7 @@ dependencies = [
  "siphasher",
  "strict-num",
  "svgtypes",
- "tiny-skia-path",
+ "tiny-skia-path 0.12.0 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
