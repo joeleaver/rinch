@@ -1039,6 +1039,17 @@ them would raise it, and blocks under 64 bytes would raise it faster than
 they are parsed, putting the release off until the count prunes held them
 down.
 
+A release records the hashes of the texts it let go (up to 4,096, then it
+starts again), and parsing one of them again does not count toward the next
+release. Without that, values that alternate thrash: the release lets the
+value not shown go, it is parsed again when it comes back, and that parse
+pays for the next release, which lets the other value go. With a budget
+scaled to small caches that was a parse and a release every frame: #3316's
+steady-frame scene (a dozen cards alternating between two states) allocated
+244 more times a frame. The values a style alternates between are a set
+the count prune bounds, so leaving them to it keeps nothing unbounded; new
+text, a chart's ever-new `d`, still pays for releases.
+
 rinchmon's window (`TestApp`, a counting allocator, a 20 ms sampler, the live
 heap at each round's end, 300 rounds after 400 of warm-up; rinchmon at
 `63005d8`, rinch by path):
@@ -1046,7 +1057,7 @@ heap at each round's end, 300 rounds after 400 of warm-up; rinchmon at
 | rinch | rounds at 18.5–18.6 MB | at 19.1–20.2 MB |
 |---|---|---|
 | develop `f3822aee5` | 86 | 202 |
-| with the scaled budget | 298 | 0 |
+| with the scaled budget | 298, 300 | 0, 0 |
 
 Runs with and without it also have a few rounds about 1.6 MB *below* the
 rest (16.7–17.3 MB; up to 26 of the 300, most of them in the first 16 after
@@ -1054,13 +1065,15 @@ warm-up). That is
 something else, the same with and without this change, and it lets go, not
 grows.
 
-`unused_styles_tests.rs` pins both sides: the 36 paths' map holds exactly
-their 36 blocks and the `<svg>`s' shared style after every frame (with the
-fixed budget it held 37, 73, 109 by turns); a `style` rewritten each frame is
-released on the first frame its text passes the budget the path data's
-release set (4,928 bytes), not before (a release on every frame fails at its
-first frame) and not later (a budget read from the filling caches fails at
-frame 179); and a release given 1,000 kept styles sets a 64,000-byte budget.
+`unused_styles_tests.rs` pins it. The 36 paths' map holds exactly their 36
+blocks and the `<svg>`s' shared style after every frame (with the fixed
+budget it held 37, 73, 109 by turns). Paths cycling through two or three
+series parse nothing once each series has come back (counted, the series not
+drawn is parsed every frame). A `style` rewritten each frame is released on
+the first frame its text passes the budget the path data's release set
+(4,928 bytes), not before (a release every frame fails at its first frame)
+and not later (a budget read from the filling caches fails at frame 179). A
+release given 1,000 kept styles sets a 64,000-byte budget.
 
 ## Clip masks the size of their clips (#3314, 2026-12-11)
 

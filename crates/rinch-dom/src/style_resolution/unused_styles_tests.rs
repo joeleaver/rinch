@@ -126,6 +126,37 @@ fn replaced_path_data_is_let_go_the_frame_it_is_replaced() {
     }
 }
 
+/// A chart cycling through two or three series finds every series' blocks
+/// again once each has come back after a release, and parses nothing more:
+/// parsing a text a release let go does not count toward the next release.
+/// Counted, the series not drawn was parsed again every frame, and that
+/// parsing paid for the next release, which let another series go: a parse
+/// and a release every frame (#3351).
+#[test]
+fn recurring_path_data_is_parsed_again_once() {
+    for series in [2, 3] {
+        let (mut doc, paths) = charts();
+        let mut before = 0;
+        for frame in 0..20 {
+            for (i, &path) in paths.iter().enumerate() {
+                doc.set_attribute(path, "d", &path_data(frame % series, i));
+            }
+            doc.resolve_layout(800.0, 1400.0);
+            let total = doc.tree.declaration_blocks.parsed_total();
+            let parsed = total - std::mem::replace(&mut before, total);
+            // Each series is parsed when first drawn and once more when it
+            // comes back after the release that let it go.
+            if frame >= 2 * series {
+                assert_eq!(
+                    parsed, 0,
+                    "{series} series, frame {frame}: {parsed} bytes of path \
+                     data parsed, though every series has come back before"
+                );
+            }
+        }
+    }
+}
+
 /// A small inline style rewritten every frame (an animation driven through
 /// `style:`) does not pay for a release every frame, and is still released:
 /// its replaced blocks are kept until the budget the last release set, and

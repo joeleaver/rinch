@@ -2,7 +2,9 @@
 //! per-document state: one parsed declaration block per distinct inline
 //! `style` (or presentational-hint) text.
 
-use rustc_hash::FxHashMap;
+use std::hash::BuildHasher;
+
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use servo_arc::Arc as ServoArc;
 use style::properties::PropertyDeclarationBlock;
 use style::shared_lock::{Locked, SharedRwLock};
@@ -10,6 +12,13 @@ use style::shared_lock::{Locked, SharedRwLock};
 /// The map is pruned of blocks no element holds any more once it is this
 /// large, and after each prune once it has doubled.
 const PRUNE_FLOOR: usize = 256;
+
+/// The most hashes of released texts kept ([`DeclarationBlocks::release`]);
+/// past this the set starts again. rinchmon lets go of about 190 blocks a
+/// sample, so this remembers about twenty samples: a value cycling through
+/// that many others is still recognised when it comes back. At most a few
+/// dozen KB.
+const RELEASED_REMEMBERED: usize = 4096;
 
 /// The parsed inline declaration blocks the document's elements hold, by
 /// their CSS text, so elements with equal inline styles hold **one** block.
@@ -31,6 +40,13 @@ pub struct DeclarationBlocks {
     prune_above: usize,
     /// Bytes of CSS text parsed into new blocks since the last release.
     parsed_since_release: usize,
+    /// The hashes of the texts whose blocks releases let go, since the set
+    /// last filled ([`RELEASED_REMEMBERED`]). Parsing one of them again does
+    /// not count toward the next release ([`Self::get_or_parse`]).
+    released: FxHashSet<u64>,
+    /// Bytes of CSS text parsed into new blocks ever.
+    #[cfg(test)]
+    parsed_total: usize,
     /// The [`Self::release_budget`] of the entries the last release left
     /// (0 before the first: [`Self::RELEASE_FLOOR`]).
     release_after: usize,
@@ -82,7 +98,20 @@ impl DeclarationBlocks {
         }
         let block = ServoArc::new(lock.wrap(crate::dom_impl::parse_inline_style(css)));
         self.map.insert(css.into(), block.clone());
-        self.parsed_since_release += css.len();
+        // A text a release let go that comes back (a style toggled between
+        // two values, a chart alternating between series) is not new garbage
+        // for a release to collect: the values it alternates with are a set
+        // the count prune bounds. Counted, its parse paid for the next
+        // release, which let the other value go for it to be parsed in turn:
+        // with the budget scaled to small caches (#3351), a parse and a
+        // release every frame.
+        if !self.released.contains(&text_hash(css)) {
+            self.parsed_since_release += css.len();
+        }
+        #[cfg(test)]
+        {
+            self.parsed_total += css.len();
+        }
         if self.map.len() > self.prune_above.max(PRUNE_FLOOR) {
             self.retain_held();
         }
@@ -98,14 +127,28 @@ impl DeclarationBlocks {
         self.prune_above = self.map.len() * 2;
     }
 
-    /// As [`Self::retain_held`], once the caches that hold rule nodes and the
-    /// rule tree's free nodes have let go of theirs
-    /// (`RinchDocument::release_unused_styles`), and the count of bytes
-    /// parsed since starts again. `other_entries` is what the other cache
-    /// the release scans kept (the cascade-sharing cache's styles): with this
+    /// Let go of the blocks only this map holds, once the caches that hold
+    /// rule nodes and the rule tree's free nodes have let go of theirs
+    /// (`RinchDocument::release_unused_styles`), and start the count of bytes
+    /// parsed since again. `other_entries` is what the other cache the
+    /// release scans kept (the cascade-sharing cache's styles): with this
     /// map's kept blocks, they set the next release's budget.
+    ///
+    /// It records the hashes of the texts it lets go, so that parsing one
+    /// again does not count toward the next ([`Self::get_or_parse`]).
     pub(crate) fn release(&mut self, other_entries: usize) {
-        self.retain_held();
+        let released = &mut self.released;
+        if released.len() > RELEASED_REMEMBERED {
+            released.clear();
+        }
+        self.map.retain(|css, block| {
+            let held = !block.is_unique();
+            if !held {
+                released.insert(text_hash(css));
+            }
+            held
+        });
+        self.prune_above = self.map.len() * 2;
         self.parsed_since_release = 0;
         self.release_after = Self::release_budget(self.map.len() + other_entries);
     }
@@ -139,6 +182,12 @@ impl DeclarationBlocks {
         self.parsed_since_release
     }
 
+    /// The bytes of CSS text ever parsed into new blocks.
+    #[cfg(test)]
+    pub(crate) fn parsed_total(&self) -> usize {
+        self.parsed_total
+    }
+
     /// How many blocks the map holds.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
@@ -150,4 +199,11 @@ impl DeclarationBlocks {
     pub(crate) fn text_bytes(&self) -> usize {
         self.map.keys().map(|css| css.len()).sum()
     }
+}
+
+/// The hash a release records of a text it let go
+/// ([`DeclarationBlocks::release`]). A collision only leaves one new text's
+/// parse uncounted.
+fn text_hash(css: &str) -> u64 {
+    FxBuildHasher.hash_one(css)
 }
