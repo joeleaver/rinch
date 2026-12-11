@@ -788,6 +788,11 @@ the class, not the component, so markup that borrows a component's classes
 (`div { class: "rinch-paper" }`) is styled too. A theme switch keeps the
 sheets already loaded. In the browser the theme goes into the page whole.
 
+The `@keyframes` a component defines (`rinch-loader-spin`,
+`rinch-skeleton-pulse`, `rinch-progress-stripes`, …) come with its sheet. An
+`animation:` of your own that names one runs only once that component's sheet
+is loaded; to animate your own elements, define your own `@keyframes`.
+
 ## Dark Mode
 
 ```rust
