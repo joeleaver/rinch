@@ -927,7 +927,9 @@ What went, largest first:
   answer and measured-root lists from empty every frame; in this scene every
   value changes width, so all sixty writes are checked and then laid out
   anyway, and that was 131 allocations a frame. The lists are read in place
-  or kept between resolves (`ChangedLeaves`). `PerfCounters::end_frame` built
+  or kept between resolves (`ChangedLeaves`), with room for at most
+  `KEPT_ROOM` (256) entries each, so a burst of writes does not keep its
+  room. `PerfCounters::end_frame` built
   the frame's `[PERF]` line every frame and printed it only with `RINCH_PERF`
   set; it builds it only to print it now. 11,114 → 10,972.
 

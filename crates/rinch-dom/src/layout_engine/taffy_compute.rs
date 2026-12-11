@@ -74,7 +74,7 @@ impl RinchDocument {
         // A root a text write's check measured this resolve (#3313) holds the
         // new text's sizes only, and keeps them.
         // Emptied, not taken: the list keeps its room for the next write's
-        // check (#3316).
+        // check (#3316, `KEPT_ROOM`).
         let ifc = &mut self.tree.ifc;
         for root in &ifc.dirty_ifc_text_roots {
             if ifc.measured_since_write.contains(root) {
@@ -84,7 +84,7 @@ impl RinchDocument {
                 entry.sizes.clear();
             }
         }
-        ifc.measured_since_write.clear();
+        crate::layout_engine::empty_keeping_room(&mut ifc.measured_since_write);
 
         // Cache for text layouts built during measurement.
         // Key: (node_id, wrap_width as bits) - wrap width is part of key since layout depends on it

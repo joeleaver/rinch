@@ -23,7 +23,7 @@ mod taffy_compute;
 mod text_cutoff;
 mod text_only;
 
-pub(crate) use text_cutoff::ChangedLeaves;
+pub(crate) use text_cutoff::{ChangedLeaves, empty_keeping_room};
 
 use crate::RinchDocument;
 

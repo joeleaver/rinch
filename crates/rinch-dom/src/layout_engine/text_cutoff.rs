@@ -34,6 +34,18 @@ use crate::node::{DisplayMode, LayoutTree, NodeContext, NodeKind, RawNodeId};
 /// measure first, for the new text.
 pub(crate) type Answers = Vec<(taffy::LayoutInput, taffy::LayoutOutput)>;
 
+/// The most entries a list the check keeps between resolves keeps room
+/// for: enough for a dashboard's worth of writes a frame, so a steady frame
+/// allocates none of them again (#3316), while one burst of thousands of
+/// writes does not keep its room for the life of the document.
+pub(crate) const KEPT_ROOM: usize = 256;
+
+/// Empty `list`, keeping room for at most [`KEPT_ROOM`] entries.
+pub(crate) fn empty_keeping_room<T>(list: &mut Vec<T>) {
+    list.clear();
+    list.shrink_to(KEPT_ROOM);
+}
+
 /// The leaves a check found changed, or could not check, each with the
 /// answers it took of it ([`changed_answers`]). One buffer holds every
 /// leaf's answers, and both are kept across resolves
@@ -49,10 +61,10 @@ pub(crate) struct ChangedLeaves {
 }
 
 impl ChangedLeaves {
-    /// Empty, keeping the capacity.
+    /// Empty, keeping room for [`KEPT_ROOM`] entries in each list.
     pub(crate) fn clear(&mut self) {
-        self.leaves.clear();
-        self.answers.clear();
+        empty_keeping_room(&mut self.leaves);
+        empty_keeping_room(&mut self.answers);
     }
 
     /// Check `leaf` ([`changed_answers`]), and keep it if it changed.
@@ -282,13 +294,12 @@ impl RinchDocument {
             return false;
         }
         // Both lists are handed back, emptied, at the end: a steady frame
-        // of text writes allocates neither again (#3316).
+        // of text writes allocates neither again (#3316, `KEPT_ROOM`).
         let mut leaves = std::mem::take(&mut self.tree.invalidation.text_checks);
         leaves.sort_unstable_by_key(|&leaf| u64::from(leaf));
         leaves.dedup();
         leaves.retain(|&leaf| self.tree.taffy.box_of(leaf).is_some());
         let mut changed = std::mem::take(&mut self.tree.invalidation.text_check_changes);
-        changed.clear();
         // A structural pass can change what holds the text, and lays out
         // again what it touches anyway: the check is for a tree whose shape
         // stands.
@@ -336,7 +347,8 @@ impl RinchDocument {
         }
         // Nothing above writes text, so nothing was queued meanwhile.
         debug_assert!(self.tree.invalidation.text_checks.is_empty());
-        leaves.clear();
+        empty_keeping_room(&mut leaves);
+        changed.clear();
         self.tree.invalidation.text_checks = leaves;
         self.tree.invalidation.text_check_changes = changed;
         unchanged > 0
