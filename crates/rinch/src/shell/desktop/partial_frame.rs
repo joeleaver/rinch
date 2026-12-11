@@ -12,7 +12,7 @@ use super::WgpuRenderer;
 
 /// A partial frame's target grows in steps of this many device pixels, so a
 /// hover that moves a few pixels reuses it (#1718).
-const PARTIAL_TARGET_STEP: u32 = 128;
+pub(super) const PARTIAL_TARGET_STEP: u32 = 128;
 
 /// A partial frame's target is dropped after this many frames in a row that
 /// did not use it (#3334), and made again by the next partial frame that needs one.

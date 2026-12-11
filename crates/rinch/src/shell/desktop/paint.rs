@@ -100,9 +100,8 @@ impl WgpuRenderer {
     /// one renders its scene into a target the size of its damage and copies
     /// each damage rect into the UI texture; an unchanged one renders
     /// nothing. Each then presents the UI texture (over the layers). The
-    /// partial target is dropped after
-    /// [`PARTIAL_TARGET_IDLE_FRAMES`](super::partial_frame::PARTIAL_TARGET_IDLE_FRAMES)
-    /// frames that did not use it.
+    /// partial target is dropped after `PARTIAL_TARGET_IDLE_FRAMES` frames
+    /// that did not use it (#3334).
     pub fn paint_frame(
         &mut self,
         frame: crate::app::GpuFrame<'_>,

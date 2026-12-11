@@ -57,7 +57,7 @@ pub use winit_window::WinitWindow;
 #[derive(Debug)]
 pub(crate) enum GpuStartError {
     /// The renderer choice declined the only adapter that can present, a
-    /// software driver ([`renderer::adapter_use`], #2436). Its info, for the
+    /// software driver ([`crate::shell::renderer::adapter_use`], #2436). Its info, for the
     /// log.
     DeclinedCpuAdapter(Box<wgpu::AdapterInfo>),
     /// The GPU could not start, and why.
@@ -484,7 +484,7 @@ pub struct WgpuRenderer {
     /// place only while it holds a frame over the base colour this frame needs.
     ui_state: UiTextureState,
     /// The target a partial frame is rendered into, reused while it is big
-    /// enough (sizes rounded up to [`PARTIAL_TARGET_STEP`](partial_frame::PARTIAL_TARGET_STEP)).
+    /// enough (sizes rounded up to [`PARTIAL_TARGET_STEP`](crate::shell::desktop::partial_frame::PARTIAL_TARGET_STEP)).
     pub(crate) partial_target: Option<Texture>,
     /// The frames since a partial frame used [`Self::partial_target`], which
     /// is dropped once they reach
