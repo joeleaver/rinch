@@ -59,18 +59,40 @@ impl RinchDocument {
         *now += ms;
     }
 
-    /// When the running animations next need a tick, on the animation clock
-    /// ([`Self::animation_now_ms`]), as the last [`Self::tick_animations`]
-    /// found it; `None` when nothing runs (#3318).
+    /// When the running animations and transitions next need a tick, on the
+    /// animation clock ([`Self::animation_now_ms`]), as the last
+    /// [`Self::tick_animations`] and [`Self::tick_transitions`] found them;
+    /// `None` when nothing runs (#3318, #3344).
     ///
-    /// A tick draws an animation only when its new sample would be drawn
-    /// differently ([`crate::animation::visible`]), so a slow one leaves the
-    /// frame on screen for many vsyncs. The shell sleeps until this time
-    /// instead of ticking at the display's rate: the soonest moment a node's
-    /// drawn output changes, or an animation reaches the end of its delay,
-    /// an iteration or its active duration.
+    /// A tick draws an animation or a transition only when its new sample
+    /// would be drawn differently ([`crate::animation::visible`]), so a slow
+    /// one leaves the frame on screen for many vsyncs. The shell sleeps until
+    /// this time instead of ticking at the display's rate: the soonest moment
+    /// a node's drawn output changes, an animation reaches the end of its
+    /// delay, an iteration or its active duration, or a transition begins or
+    /// ends.
     pub fn animation_next_tick_due_ms(&self) -> Option<f64> {
-        self.tree.animations.next_tick_due_ms
+        let a = &self.tree.animations;
+        match (a.next_tick_due_ms, a.transitions_due_ms) {
+            (Some(x), Some(y)) => Some(x.min(y)),
+            (x, y) => x.or(y),
+        }
+    }
+
+    /// Whether the last tick of animations or transitions wrote a sample, or
+    /// ended one: a frame of it is owed (#3318, #3344). `false` when every
+    /// running one was judged to draw the frame on screen unchanged.
+    pub fn animation_tick_drew(&self) -> bool {
+        let a = &self.tree.animations;
+        !a.ticked.is_empty() || !a.transitions_ticked.is_empty()
+    }
+
+    /// Forget what the last tick drew, for a turn that does not tick (a
+    /// window that cannot be seen, a turn the app's rate cap holds back).
+    pub fn forget_animation_tick(&mut self) {
+        let a = &mut self.tree.animations;
+        a.ticked.clear();
+        a.transitions_ticked.clear();
     }
 
     /// The soonest end, on the animation clock, of a running animation's

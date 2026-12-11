@@ -80,6 +80,16 @@ pub struct Animations {
     /// nothing runs. The shell sleeps until then instead of ticking at the
     /// display's rate (`crate::animation::schedule`).
     pub next_tick_due_ms: Option<f64>,
+    /// The transition twin of [`Self::ticked`] (#3344): the nodes whose
+    /// transition samples the last `tick_transitions` wrote, or whose
+    /// transition it ended. A transition whose sample would be drawn as the
+    /// frame on screen is not written, and its node is not here.
+    pub transitions_ticked: Vec<RawNodeId>,
+    /// The transition twin of [`Self::next_tick_due_ms`] (#3344): when the
+    /// running transitions next change what is drawn, or one of them begins
+    /// or ends, as the last `tick_transitions` found it. `None` when none
+    /// runs.
+    pub transitions_due_ms: Option<f64>,
     /// How far an animated position may drift, in device pixels, before the
     /// change is drawn ([`crate::animation::visible::DEFAULT_TOLERANCE_PX`]);
     /// `0` draws every change.
@@ -98,6 +108,8 @@ impl Animations {
             animated_recascade: Vec::new(),
             ticked: Vec::new(),
             next_tick_due_ms: None,
+            transitions_ticked: Vec::new(),
+            transitions_due_ms: None,
             motion_tolerance_px: crate::animation::visible::DEFAULT_TOLERANCE_PX,
         }
     }

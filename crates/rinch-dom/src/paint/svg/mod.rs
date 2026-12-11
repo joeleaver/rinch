@@ -16,6 +16,7 @@ mod stroke;
 #[cfg(test)]
 mod tests;
 mod transform;
+mod units;
 
 use peniko::Fill;
 use peniko::kurbo::{Affine, Rect};
@@ -34,6 +35,7 @@ use stroke::ShapeStroke;
 pub(in crate::paint) use stroke::stroke_outset;
 pub(in crate::paint) use transform::Resolver;
 use transform::own_transform;
+pub(crate) use units::{UserUnits, max_stretch, user_units};
 
 /// The SVG properties of an element the cascade gave none (one cascaded
 /// before it was known to be SVG): every initial value.

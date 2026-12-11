@@ -2052,15 +2052,13 @@ impl RinchApp {
                 // the scene dirty on every pass, which the Android loop reads
                 // as a frame to present (#763). A running animation that the
                 // tick judges unchanged moves nothing either (#3318), so the
-                // scene is dirtied by transitions and by animations that drew;
+                // scene is dirtied by the animations and transitions that drew
+                // (#3344: a transition is judged as an animation is, and the
+                // tick that ends one always draws its end value);
                 // `had_running` still holds the drag auto-scroll's clock.
                 // A window that cannot be seen, or a turn sooner than the
                 // app's rate cap allows, ticks nothing (#3328, #3329).
                 let may_tick = self.begin_animation_turn();
-                let had_transitions = may_tick
-                    && self.doc.as_ref().is_some_and(|doc| {
-                        !doc.borrow().tree.animations.active_transitions.is_empty()
-                    });
                 let had_running = self.doc.as_ref().is_some_and(|doc| {
                     let d = doc.borrow();
                     !d.tree.animations.active_transitions.is_empty()
@@ -2069,10 +2067,11 @@ impl RinchApp {
 
                 // Tick active CSS transitions — this updates interpolated values
                 // in computed_style and marks affected nodes dirty.
-                let any_transitions = match &self.doc {
-                    Some(doc) if may_tick => doc.borrow_mut().tick_transitions(),
-                    _ => false,
-                };
+                if let Some(doc) = &self.doc
+                    && may_tick
+                {
+                    doc.borrow_mut().tick_transitions();
+                }
 
                 // Whether anything still runs is not what asks for a frame
                 // (#3318): what the tick drew is (`animation_tick_drew`), and
@@ -2085,11 +2084,11 @@ impl RinchApp {
 
                 // Transitions/animations modify computed_style directly — mark scene dirty
                 // so build_scene() rebuilds the Vello scene with interpolated values.
-                // An animation counts only when the tick wrote a sample (#3318):
-                // one judged unchanged left the frame on screen as it is, and
-                // `animation_deadline` wakes the loop when it next moves.
-                let animations_drew = self.animation_tick_drew();
-                let drew = any_transitions || animations_drew || had_transitions;
+                // An animation or a transition counts only when the tick wrote
+                // a sample or ended it (#3318, #3344): one judged unchanged left
+                // the frame on screen as it is, and `animation_deadline` wakes
+                // the loop when it next moves.
+                let drew = self.animation_tick_drew();
                 if drew {
                     self.scene_dirty = true;
                 }
@@ -2155,14 +2154,15 @@ impl RinchApp {
 
                 // A tick that drew asks for its frame, the one that ended the
                 // last animation (writing a fill, handing back the cascaded
-                // values) as well as a moving one; a running animation the
-                // tick judged unchanged asks for none (#3318). The tick that
-                // finished the last transition drew too (`had_transitions`):
-                // `tick_transitions` answers only whether any still run, and
-                // its end value was otherwise left unpainted until something
-                // else asked for a frame — a step a visible window's last
-                // frame hid, and the whole run for a window shown again after
-                // the transition ended while it was hidden (#3328).
+                // values) as well as a moving one; a running animation or
+                // transition the tick judged unchanged asks for none (#3318,
+                // #3344). The tick that finished the last transition drew too
+                // (it is in `transitions_ticked`): `tick_transitions` answers
+                // only whether any still run, and its end value was once left
+                // unpainted until something else asked for a frame — a step a
+                // visible window's last frame hid, and the whole run for a
+                // window shown again after the transition ended while it was
+                // hidden (#3328).
                 if drew || any_video {
                     actions.push(AppAction::RequestRedraw);
                 }

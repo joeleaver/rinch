@@ -29,9 +29,8 @@ fn mount(keyframes: &'static str, animation: &'static str) -> (RinchApp, f64) {
         root
     });
     let start = {
-        let mut doc = app.doc.as_ref().unwrap().borrow_mut();
+        let doc = app.doc.as_ref().unwrap().borrow();
         let now = doc.animation_now_ms();
-        doc.set_animation_clock_ms(Some(now));
         let anims = &doc.tree.animations.active_animations;
         assert_eq!(anims.len(), 1, "precondition: one animated node");
         let a = &anims.values().next().unwrap()[0];
@@ -43,7 +42,16 @@ fn mount(keyframes: &'static str, animation: &'static str) -> (RinchApp, f64) {
         );
         a.start_time_ms
     };
-    // One turn on the pinned clock, so the deadline is measured from it.
+    // One turn on the clock pinned at the animation's start, so the deadline
+    // is measured from it and every later turn's distance from the frame on
+    // screen is the one the test names. Settling ran on the wall clock: a
+    // turn pinned to wherever it stopped could sit within a quarter pixel of
+    // a test's first turn, which then rightly drew nothing.
+    app.doc
+        .as_ref()
+        .unwrap()
+        .borrow_mut()
+        .set_animation_clock_ms(Some(start));
     if about_to_wait(&mut app) {
         paint(&mut app);
     }

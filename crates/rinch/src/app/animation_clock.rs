@@ -96,14 +96,19 @@ impl RinchApp {
             ) {
                 (Some(interval), Some(last)) => {
                     let now = doc.animation_now_ms();
-                    now >= last + interval
+                    // A clock moved back before the last frame (a pinned
+                    // clock, `set_animation_clock_ms`) starts the interval
+                    // afresh rather than holding every turn until it
+                    // catches up.
+                    now < last
+                        || now >= last + interval
                         || doc.animation_next_end_ms(now).is_some_and(|end| now >= end)
                 }
                 _ => true,
             }
         };
         if !may_tick {
-            doc.tree.animations.ticked.clear();
+            doc.forget_animation_tick();
         }
         self.animation_clock.held_by_cap = !may_tick && !self.animations_held_hidden();
         may_tick
@@ -116,14 +121,14 @@ impl RinchApp {
         }
     }
 
-    /// Whether the last animation tick wrote a sample, or ended an
-    /// animation: a frame of it is owed. `false` when every running
-    /// animation was judged to draw the frame on screen unchanged, and on a
-    /// turn that did not tick.
+    /// Whether the last tick of animations and transitions wrote a sample,
+    /// or ended one: a frame of it is owed. `false` when every running
+    /// animation and transition was judged to draw the frame on screen
+    /// unchanged (#3318, #3344), and on a turn that did not tick.
     pub(crate) fn animation_tick_drew(&self) -> bool {
         self.doc
             .as_ref()
-            .is_some_and(|doc| !doc.borrow().tree.animations.ticked.is_empty())
+            .is_some_and(|doc| doc.borrow().animation_tick_drew())
     }
 
     /// When the running CSS animations and transitions next need a tick, as
@@ -131,13 +136,14 @@ impl RinchApp {
     /// clock under the test harness); `None` when none is running, or the
     /// window cannot be seen (#3328).
     ///
-    /// Without a rate cap it is `None` while the last tick drew, and for
-    /// transitions: the redraw that was asked for is presented, and the loop
-    /// turn after that presentation ticks again, at the display's pace. A
-    /// timed wake a few milliseconds out would only tick again between
-    /// vsyncs. With one (#3329), it is the later of the next change and the
-    /// end of the cap's interval, or the next end of an animation's run or a
-    /// transition if that comes first.
+    /// Without a rate cap it is `None` while the last tick drew: the redraw
+    /// that was asked for is presented, and the loop turn after that
+    /// presentation ticks again, at the display's pace. A timed wake a few
+    /// milliseconds out would only tick again between vsyncs. Otherwise it is
+    /// the next visible change the look-ahead found, transitions' as well as
+    /// animations' (#3344). With a cap (#3329), it is the later of the next
+    /// change and the end of the cap's interval, or the next end of an
+    /// animation's run or a transition if that comes first.
     ///
     /// A shell wakes at this time even when nothing else happens: the tick
     /// then draws the animation's next visible change, or writes the fill and
@@ -149,21 +155,28 @@ impl RinchApp {
         let drew = self.animation_tick_drew();
         let doc = self.doc.as_ref()?.borrow();
         let now_ms = doc.animation_now_ms();
-        let transitions = !doc.tree.animations.active_transitions.is_empty();
+        // A tick that drew the last end (a transition's end value, an
+        // animation's fill) leaves nothing to wake for.
+        if !doc.tree.has_running_animations() && doc.tree.animations.active_transitions.is_empty() {
+            return None;
+        }
         // A turn the cap held did not renew the look-ahead, which knows
-        // nothing of an animation started or resumed since: a running one is
-        // taken to change now, so the next frame allowed ticks it and the
-        // look-ahead is current again. Read in both branches, for a cap
-        // lifted between the held turn and this question (an embedder).
-        let stale = self.animation_clock.held_by_cap && doc.tree.has_running_animations();
+        // nothing of an animation or transition started or resumed since: a
+        // running one is taken to change now, so the next frame allowed
+        // ticks it and the look-ahead is current again. Read in both
+        // branches, for a cap lifted between the held turn and this question
+        // (an embedder).
+        let stale = self.animation_clock.held_by_cap
+            && (doc.tree.has_running_animations()
+                || !doc.tree.animations.active_transitions.is_empty());
         let due_ms = match crate::animation_policy::min_frame_interval_ms() {
             None if drew => return None,
             None if stale => now_ms,
             None => doc.animation_next_tick_due_ms()?,
             Some(interval) => {
-                // A drawing animation or a transition changes on the next
+                // A drawing animation or transition changes on the next
                 // tick; anything else when the look-ahead said.
-                let change = if drew || transitions || stale {
+                let change = if drew || stale {
                     now_ms
                 } else {
                     doc.animation_next_tick_due_ms()?
@@ -171,6 +184,7 @@ impl RinchApp {
                 let allowed = self
                     .animation_clock
                     .last_frame_ms
+                    .filter(|last| *last <= now_ms)
                     .map_or(change, |last| change.max(last + interval));
                 doc.animation_next_end_ms(now_ms)
                     .map_or(allowed, |end| allowed.min(end))

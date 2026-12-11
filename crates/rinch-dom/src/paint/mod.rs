@@ -62,7 +62,8 @@ pub use subtree::{paint_subtree, paint_subtree_at, paint_subtree_bounds};
 pub(crate) use svg::parse_paint_order;
 use svg::*;
 pub(crate) use svg::{
-    content_root as svg_content_root, record_content_inks as record_svg_content_inks,
+    UserUnits as SvgUserUnits, content_root as svg_content_root, max_stretch as affine_max_stretch,
+    record_content_inks as record_svg_content_inks, user_units as svg_user_units,
 };
 pub(crate) use text::LayeredSpans;
 pub use text::paints_in_own_entry;

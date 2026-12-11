@@ -4788,6 +4788,10 @@ fn a_colour_tick_on_every_pill_refreshes_the_paragraph_once() {
         let _ = rinch_dom::paint::compute_damage(&doc.tree, 1.0, VP.0 as f64, VP.1 as f64);
         paint(&mut doc);
         doc.tree.consume_paint_dirty();
+        // Half-way through, where each tick's colour is a visible one: a
+        // tick that would draw every span unchanged writes nothing (#3344).
+        let now = doc.animation_now_ms();
+        doc.set_animation_clock_ms(Some(now + 50_000_000.0));
         doc.tree.perf.reset();
         assert!(doc.tick_transitions(), "precondition: the transitions run");
         doc.resolve_layout(VP.0, VP.1);

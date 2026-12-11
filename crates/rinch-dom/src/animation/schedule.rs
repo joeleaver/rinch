@@ -85,17 +85,30 @@ pub(crate) fn next_change_ms(
             due = due.min(b);
         }
     }
-    let mut t = now_ms + SCAN_STEP_MS;
-    while t < due {
-        let differs = merged_values_at(animations, t)
+    Some(first_change_ms(now_ms, due, |t| {
+        merged_values_at(animations, t)
             .iter()
-            .any(|(prop, value)| judge.differs(style, *prop, value));
-        if differs {
-            return Some(t);
+            .any(|(prop, value)| judge.differs(style, *prop, value))
+    }))
+}
+
+/// The first look-ahead sample after `now_ms`, [`SCAN_STEP_MS`] apart and
+/// before `due_ms`, at which `differs_at` says the output is drawn
+/// differently; `due_ms` when none is. Animations and transitions (#3344)
+/// both look ahead with it.
+pub(crate) fn first_change_ms(
+    now_ms: f64,
+    due_ms: f64,
+    mut differs_at: impl FnMut(f64) -> bool,
+) -> f64 {
+    let mut t = now_ms + SCAN_STEP_MS;
+    while t < due_ms {
+        if differs_at(t) {
+            return t;
         }
         t += SCAN_STEP_MS;
     }
-    Some(due)
+    due_ms
 }
 
 /// The first of `anim`'s boundaries after `now_ms` on the shared clock: the
