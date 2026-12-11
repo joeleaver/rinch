@@ -13,7 +13,7 @@
 //! rules — `*`, `:root`, `div` — reach the app's elements beside the view, the
 //! view's own rules still apply, and switching back and forth lands on each
 //! document's styles every time. The cost of the switch is pinned in
-//! `perf_regression_tests::html_view_swap_restyles_the_views_not_the_window`.
+//! `perf_regression_tests::restyle::html_view_swap_restyles_the_views_not_the_window`.
 
 // `rsx!` writes absolute `rinch::` paths, and this *is* the rinch crate.
 use super::*;

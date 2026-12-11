@@ -832,7 +832,7 @@ Three things it deliberately does not do.
   is the exact complement of the rule making the dropdown visible (Stylo and
   Chrome both match it). A closed drawer holding a `Loader` now asks for no
   frames and resumes where it paused on open — pinned by
-  `perf_regression_tests::a_loader_in_a_closed_drawer_idles` and
+  `perf_regression_tests::loaders_and_drawers::a_loader_in_a_closed_drawer_idles` and
   `paused_animation_frames_tests::a_loader_in_a_closed_drawer_idles_and_resumes_where_it_paused`.
   A browser stops the spinner during a popover's or hover card's 150ms
   fade-out, since the pause lands when the dropdown starts to close. **No

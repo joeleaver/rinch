@@ -195,7 +195,7 @@ since #2731 a hidden window shown again presents before the keyboard enter,
 so every show after a hide paid it as a second frame. Now an unchanged
 `data-preedit` names nothing and `dispatch_input_ime` answers `false`, so the
 event asks for no redraw either (as `Enabled` already did, #2698). Pins:
-`perf_regression_tests::a_window_focus_round_trip_repaints_nothing_in_a_focused_input`
+`perf_regression_tests::idle::a_window_focus_round_trip_repaints_nothing_in_a_focused_input`
 (red before: 6656 px each way) and its editor twin in
 `perf_regression_editor_tests.rs`.
 

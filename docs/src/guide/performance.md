@@ -538,7 +538,7 @@ for responsiveness on a 40-row list and asserts today's counter values:
 - a 1px resize, with and without `vw` rules
 - a `transform` animation tick
 
-`crates/rinch/src/app/perf_stats_tests.rs` covers the counters only the shell
+`crates/rinch/src/app/perf_stats_tests/` covers the counters only the shell
 fills: the full-repaint reasons, the dirty region, hit testing, and the
 reactive deltas. It also pins the pointer-move path: a warm move over a
 500-row scroller runs one hit test that visits the four boxes under the pointer
@@ -550,7 +550,7 @@ runs one hit test for the press and one for the release
 
 Each scenario in `perf_counter_baselines/` asserts the **whole frame**:
 every counter's exact value, with any counter the baseline does not list
-expected to be zero. `perf_stats_tests.rs` is exact on the counters each test
+expected to be zero. `perf_stats_tests/` is exact on the counters each test
 names and does not check the rest of the frame. That catches a path
 that got more expensive and, just as important, an increment that stopped
 counting, which an upper bound alone would read as a saving. A test in the same
@@ -586,7 +586,7 @@ PRs do not collide in one file.
   last route to it, and the file keeps a scenario pinning that a flex
   container's own text builds none (Chrome draws no "…" there). A per-counter check cannot see a deleted
   increment while a sibling site still fires; one document per site can.
-- `crates/rinch/src/app/perf_regression_tests.rs` drives a real `RinchApp` the
+- `crates/rinch/src/app/perf_regression_tests/` drives a real `RinchApp` the
   way the desktop loop does (`AboutToWait`, then the paint the loop asked for):
   - idle: a plain page, a focused `<input>`, a paused animation, a running
     `Loader`, and a `Loader` in a closed `Drawer` (which idles: the drawer's
@@ -616,7 +616,7 @@ then shows up as a baseline that falls.
 
 Four files assert whole frames: `perf_counter_baselines/` and the three
 regression-scenario files. Each checks every non-timing counter exactly, and
-any counter the baseline does not list must be `0`. `perf_stats_tests.rs` is
+any counter the baseline does not list must be `0`. `perf_stats_tests/` is
 exact only on the counters it names. Two counters are left out of the whole
 frame: the `time_*` counters, which are wall-clock, and `rerender_events_queued`
 in the shell scenarios, whose share from no document is folded in from a

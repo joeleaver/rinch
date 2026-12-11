@@ -2079,7 +2079,7 @@ const SCROLLER_CSS: &str = "
 
 /// A 400px scroller of `LIST_ROWS` 20px rows (each `div > span > text`),
 /// scrolled to the middle, with a `:hover` rule on the rows: the shape
-/// `perf_stats_tests.rs` pins the pointer-move path on.
+/// `perf_stats_tests/` pins the pointer-move path on.
 fn mount_scroller() -> RinchApp {
     let out: Rc<RefCell<Option<NodeHandle>>> = Rc::new(RefCell::new(None));
     let out2 = out.clone();

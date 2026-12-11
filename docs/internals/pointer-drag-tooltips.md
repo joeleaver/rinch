@@ -294,7 +294,7 @@ model. `on_move`, `data-ondragmove`/`data-ondragover`, `onmousemove` and hover
 all see the latest position once per batch, not every raw report. The drag arm
 of `MouseMove` no longer calls `resolve_and_repaint`: `on_move`'s signal writes
 patch the DOM, and the layout runs once at `AboutToWait` or in the paint
-preamble. `perf_stats_tests::queued_drag_moves_lay_out_once` pins it (5 moves,
+preamble. `perf_stats_tests::pointer_moves::queued_drag_moves_lay_out_once` pins it (5 moves,
 1 layout; it was 5). The layout is **owed**, not skipped
 (`RinchApp::drag_layout_owed`): `handle_event` settles it before any event
 other than a move, so a release, press or wheel delivered in the same batch as
@@ -940,7 +940,7 @@ DOM write whose layout has not run moves neither, so those frames hit-test
 nothing; a frame that moved something but not what is under the pointer pays
 one hit test and finds the same element: no event, no `SetCursor` (it is sent
 only when the shape changes, `hover_cursor`), no restyle, no frame (pinned by
-`perf_regression_tests::a_relayout_under_a_still_pointer_costs_one_hit_test`).
+`perf_regression_tests::pointer::a_relayout_under_a_still_pointer_costs_one_hit_test`).
 When the element changed, `:hover` restyles and the frame is resolved there
 and then, the leave and enter handlers run as for a move, the cursor follows,
 and the `title` tooltip restarts its rest on the new element. Not looked at:

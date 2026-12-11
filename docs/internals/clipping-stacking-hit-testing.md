@@ -112,7 +112,7 @@ rows, are culled too. A box with nothing in its box tree builds no paint
 sequence. Pins: `rinch-dom/tests/it/clip_damage_and_culling/positioned_row_cull_1719_tests.rs` (pixels
 against an oracle, scrolled four ways, full and partial repaints),
 `perf_regression_scenarios::*rows_paint_the_rows_on_screen`,
-`perf_regression_tests::a_scrolled_open_tree_paints_the_rows_on_screen` (the
+`perf_regression_tests::scroll::a_scrolled_open_tree_paints_the_rows_on_screen` (the
 real `Tree`, 363 open rows: 604 → 172 visits). The ink margin is the window cull's
 policy, with its known loss: ink cast more than 64 CSS px from a box that sits
 outside a clip is not drawn back into it.
@@ -338,7 +338,7 @@ cull nor hit testing's flow-extent prune skipped one — 300 rows in a 400px
 scroller cost `PaintNodesVisited` 24 → 303 and `StackingOrderBuilds` 2 → 313
 on a wheel notch, `HitTestNodesVisited` 4 → 285 on a warm pointer move,
 against the `transform: none` twin. #1719 culls and prunes such rows (24, 2,
-2: `perf_regression_tests::identity_transform_rows_cost_what_any_stacking_context_costs`);
+2: `perf_regression_tests::stacking_contexts::identity_transform_rows_cost_what_any_stacking_context_costs`);
 a stacking context whose subtree hoists something, or a non-identity
 transform (inverted on entry), is still entered by the hit test. So a component's
 resting state says `transform: none`, not `scale(1)` / `translateY(0)` /
@@ -796,7 +796,7 @@ full.) A new scroll-offset writer that changes nothing else should use
 The wheel arm runs **one** hit test for both the render-surface check and the
 scroll routing. Measured on 500 rows: the second and later notches went from 2
 hit tests and 493 extents to 1 and 0
-(`perf_regression_tests::a_second_wheel_notch_recomputes_no_extent`); the first
+(`perf_regression_tests::scroll::a_second_wheel_notch_recomputes_no_extent`); the first
 notch after a layout still finds the cache cold (498).
 `prune_tests::nested_scrollers_scrolled_one_at_a_time_hit_identically` and
 `a_resize_that_moves_percentage_boxes_drops_the_memo` are its oracles.

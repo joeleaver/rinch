@@ -2,7 +2,7 @@
 //! keystroke, one caret move and one toolbar command cost in a 30-paragraph
 //! document, and what a focused editor costs while idle.
 //!
-//! Same contract and harness as `perf_regression_tests.rs` (`perf_expect`):
+//! Same contract and harness as `perf_regression_tests/` (`perf_expect`):
 //! whole frames, every non-timing counter exact, unlisted counters `0`, each
 //! scenario with a positive control that it did what it names.
 //!
@@ -350,7 +350,7 @@ fn enter_splits_a_paragraph() {
             // padding box now, a border-width's worth smaller on every side
             // than the border box the push used to mask — fewer pixels for
             // the same one push, not an extra one (contrast the `.field`
-            // moves in `perf_regression_tests.rs`, where the clip went from
+            // moves in `perf_regression_tests/`, where the clip went from
             // elided to pushed).
             (ClipMasks, 1),
             (ClipMaskPx, 301702),
