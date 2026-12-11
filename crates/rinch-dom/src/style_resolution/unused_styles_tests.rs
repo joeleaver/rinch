@@ -21,10 +21,21 @@ fn path_data(frame: usize, path: usize) -> String {
     d
 }
 
-/// [`CHARTS`] `<svg>`s of [`PATHS_PER_CHART`] `<path>`s each, styled once.
+/// Three author rules every path matches. Stylo puts author rules after
+/// presentational hints in a rule path, so each path's hint node has three
+/// levels of rule nodes beneath it, which a GC frees one level at a time (a
+/// node freed by its child's drop joins the next free list).
+const AUTHOR_CSS: &str = "svg path { stroke-linecap: round } path { stroke-linejoin: round } .line { stroke-width: 2px }";
+
+/// [`CHARTS`] `<svg>`s of [`PATHS_PER_CHART`] `<path>`s each, with
+/// [`AUTHOR_CSS`].
 fn charts() -> (RinchDocument, Vec<NodeId>) {
     let mut doc = RinchDocument::new();
     let body = doc.body();
+    let style_el = doc.create_element("style");
+    let sheet = doc.create_text(AUTHOR_CSS);
+    doc.append_child(style_el, sheet);
+    doc.append_child(body, style_el);
     let mut paths = Vec::new();
     for _ in 0..CHARTS {
         let svg = doc.create_element("svg");
@@ -35,6 +46,7 @@ fn charts() -> (RinchDocument, Vec<NodeId>) {
             let path = doc.create_element("path");
             doc.set_attribute(path, "fill", "none");
             doc.set_attribute(path, "stroke", "green");
+            doc.set_attribute(path, "class", "line");
             doc.append_child(svg, path);
             paths.push(path);
         }

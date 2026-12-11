@@ -21,7 +21,16 @@
 //! what no element holds, in the order that frees each holder's referent for
 //! the next: the cascade-sharing styles, then the rule tree's free nodes,
 //! then the blocks. Each step is a pass over its cache or free list, paid for
-//! by the budget's worth of text parsed since the last one. (The
+//! by the budget's worth of text parsed since the last one.
+//!
+//! A GC frees one level of a dead rule path: a node whose last child it
+//! frees joins the next free list, not this one. Author rules come after
+//! presentational hints in a rule path, so a replaced hint block whose path
+//! also matched author rules is let go only once its levels beneath are. A
+//! chart that churns hints frees one node per level per path each sample, so
+//! `maybe_gc`'s 300 free nodes are reached within a frame or two and the
+//! levels go one by one between releases (the test's paths match three
+//! author rules and stay within the budget). (The
 //! computed-style sharing cache keeps at most four styles per fingerprint,
 //! and pruning it here measured no lower.)
 
