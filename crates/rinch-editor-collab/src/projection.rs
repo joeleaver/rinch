@@ -251,7 +251,7 @@ use crate::atoms::{
     ATOMS, AtomChar, ModelAtom, OverlayCache, invalidate, merged_atoms, overlay_scope, scan_text,
     write_atom_change, write_own_value,
 };
-use crate::attr_value::{check_attrs, encode_mark_value, read_attrs, reconcile_attrs, write_attrs};
+use crate::attr_value::{encode_mark_value, read_attrs, reconcile_attrs, write_attrs};
 use crate::error::{CollabError, Result};
 use crate::steps::Hunk;
 use crate::table::{
@@ -3263,7 +3263,6 @@ pub(crate) fn read_node(node: &Node) -> Result<NodeData> {
                 node.type_name()
             )));
         }
-        check_attrs(node.attrs(), || format!("a `{}`", node.type_name()))?;
         let mut children = Vec::with_capacity(node.child_count());
         for i in 0..node.child_count() {
             children.push(read_node(node.child(i))?);
@@ -3290,7 +3289,6 @@ pub(crate) fn read_node(node: &Node) -> Result<NodeData> {
 /// A textblock's children may be text nodes **or inline atoms** ([`is_inline_atom`]);
 /// an atom becomes one [`ATOM_PLACEHOLDER`] char plus an [`ATOM_MARK`] span over it.
 pub(crate) fn read_block(block: &Node) -> Result<BlockData> {
-    check_attrs(block.attrs(), || format!("a `{}`", block.type_name()))?;
     if is_leaf_block_atom(block.node_type()) {
         // An atom holds nothing (`is_leaf` *is* "the content match accepts nothing"), so
         // it projects as a block with empty text and no marks — and reads back from the
@@ -3357,7 +3355,6 @@ pub(crate) fn read_block(block: &Node) -> Result<BlockData> {
         }
         let end = text.chars().count();
         for m in child.marks() {
-            check_attrs(&m.attrs, || format!("a `{}` mark", m.type_name()))?;
             push_span(&mut marks, m, start, end);
         }
     }
@@ -3420,7 +3417,6 @@ fn atom_attrs(atom: &Node) -> Result<Attrs> {
         }
         attrs.push((k, v.clone()));
     }
-    check_attrs(atom.attrs(), || format!("an inline `{}`", atom.type_name()))?;
     attrs.push((ATOM_TYPE, AttrValue::from(atom.type_name())));
     Ok(Attrs::from_iter(attrs))
 }

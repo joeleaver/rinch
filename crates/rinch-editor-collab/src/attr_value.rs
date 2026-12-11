@@ -5,31 +5,26 @@
 //! value of its formatting attribute ([`encode_mark_value`], [`decode_mark_value`]).
 //! Values stay typed: a string is a string, a bool a bool, an integer a number.
 //!
-//! ## Integers, and the one that cannot travel
+//! ## Integers, and the one whose bytes are shared
 //!
 //! yrs 0.28 writes an integer by magnitude, as lib0 does: within ±(2³¹ − 1) with lib0's
 //! integer tag, beyond that as a float32 or float64 when the float holds it exactly, and
-//! as a 64-bit bigint otherwise. Every `i64` reads back exactly but one. The float test
-//! is a saturating cast (`(n as f32) as i64 == n`), and `2⁶³ as i64` saturates to
-//! `i64::MAX`, so `i64::MAX` goes out as the float32 2⁶³: the same bytes a foreign writer
-//! produces for the float 2⁶³, a number one past every `i64`.
+//! as a 64-bit bigint otherwise. The float test is a saturating cast
+//! (`(n as f32) as i64 == n`), and `2⁶³ as i64` saturates to `i64::MAX`, so `i64::MAX`
+//! goes out as the float32 2⁶³.
 //!
-//! The bytes cannot say which was meant, so the projection takes neither (#3335):
+//! Reading, [`number_to_i64`] takes a float as an integer when it is whole and
+//! −2⁶³ ≤ f < 2⁶³, **and also when it is exactly 2⁶³, which it reads as `i64::MAX`**:
+//! that is how yrs itself encodes `i64::MAX`, so this is the only reading under which
+//! every `i64` round-trips through the bytes
+//! (`integer_attrs_round_trip_through_the_bytes_at_every_magnitude`). A foreign writer
+//! that means the float 2⁶³, a number one past every `i64`, writes the very same bytes;
+//! nothing in them can tell the two apart, so that case is ambiguous by construction,
+//! and the projection resolves it the way yrs's own encoding requires (#3335). Every
+//! other float outside the range, a fraction, NaN and the infinities are still refused
+//! (a node attr is skipped, a mark's value fails loud).
 //!
-//! * **Reading**, a float is an integer only if it is whole and inside `i64`'s range,
-//!   −2⁶³ ≤ f < 2⁶³ ([`number_to_i64`]). The float 2⁶³ is refused like any other number
-//!   outside it (a node attr is skipped, a mark's value fails loud), never read as
-//!   `i64::MAX`. `Number::Int(i64::MAX)`, which only a writer in this process holds
-//!   before it is encoded, is refused too, so a value reads the same before and after
-//!   the bytes.
-//! * **Writing**, an `i64::MAX` attr is refused before anything is written
-//!   ([`check_attrs`], called by `read_node`, `read_block` and `read_model_table`, which
-//!   validate a model change before its write transaction opens). The local change fails
-//!   with [`CollabError::Unsupported`] rather than sending a number that every peer, this
-//!   one included once it reloads, would refuse.
-//!
-//! Every other `i64` travels exactly
-//! (`integer_attrs_round_trip_through_the_bytes_at_every_magnitude`).
+//! Nothing is refused on the way out: every `i64` can be written.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,34 +39,23 @@ use crate::projection::ATTRS;
 /// 2⁶³: the first float above every `i64`. −2⁶³ is `i64::MIN` exactly.
 const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
 
-/// A yrs number as an integer attr: an integer, or a whole float inside `i64`'s range
-/// (−2⁶³ ≤ f < 2⁶³). `None` for a fraction, NaN, an infinity, anything outside the
-/// range, and `i64::MAX` itself, which yrs cannot carry (see the module docs).
+/// A yrs number as an integer attr: an integer, a whole float inside `i64`'s range
+/// (−2⁶³ ≤ f < 2⁶³), or the float 2⁶³ exactly, which is how yrs writes `i64::MAX` and
+/// so reads as `i64::MAX` (see the module docs). `None` for a fraction, NaN, an
+/// infinity and every other float outside the range.
 ///
-/// Not `Number::as_i64`: its float check is a saturating cast, so it reads the float
-/// 2⁶³ as `i64::MAX`.
+/// Not `Number::as_i64`: its float check is a saturating cast, so it reads every float
+/// above the range as `i64::MAX`, and every one below as `i64::MIN`.
 pub(crate) fn number_to_i64(n: Number) -> Option<i64> {
     match n {
-        Number::Int(i) => (i != i64::MAX).then_some(i),
+        Number::Int(i) => Some(i),
+        // yrs's encoding of `i64::MAX`.
+        Number::Float(f) if f == TWO_POW_63 => Some(i64::MAX),
         // Both ends are powers of two, which a float holds, so the range check is exact.
         // NaN and the infinities fail it.
         Number::Float(f) => {
             (f.fract() == 0.0 && (-TWO_POW_63..TWO_POW_63).contains(&f)).then_some(f as i64)
         }
-    }
-}
-
-/// Refuse a model attr set the CRDT cannot carry: today only an integer equal to
-/// `i64::MAX` (see the module docs). `owner` names what holds the attrs, for the
-/// error; it is called only when there is one.
-pub(crate) fn check_attrs(attrs: &Attrs, owner: impl FnOnce() -> String) -> Result<()> {
-    match attrs.iter().find(|(_, v)| **v == AttrValue::Int(i64::MAX)) {
-        None => Ok(()),
-        Some((k, _)) => Err(CollabError::unsupported(format!(
-            "attr `{k}` of {} is i64::MAX, which yrs writes as the float 2^63, so it \
-             cannot travel (every other integer can)",
-            owner()
-        ))),
     }
 }
 
@@ -165,8 +149,8 @@ pub(crate) fn attr_to_any(v: &AttrValue) -> Option<Any> {
 /// Integers are accepted however they arrive: as an integer, or as a whole float (what
 /// a yrs before 0.28, or another writer, may have stored). Matching only the kind we
 /// write would silently drop attributes that came from elsewhere. The range is
-/// [`number_to_i64`]'s, which refuses the one number at the edge that would read off
-/// by one.
+/// [`number_to_i64`]'s, which reads the float 2⁶³ as `i64::MAX` (yrs's encoding of it)
+/// and refuses every other number outside `i64`.
 pub(crate) fn any_to_attr(v: &Any) -> Option<AttrValue> {
     match v {
         Any::String(s) => Some(AttrValue::from(s.to_string())),
@@ -275,8 +259,8 @@ mod tests {
 
     /// An integer attr comes back as the same integer through a document's bytes, at every
     /// magnitude: yrs 0.28 writes small ones with lib0's integer tag and larger ones as
-    /// floats or a bigint. `i64::MAX` is the one exception, refused on both sides
-    /// (`i64_max_is_refused_on_both_sides`).
+    /// floats or a bigint. `i64::MAX` included, which yrs writes as the float 2^63
+    /// (`i64_max_round_trips_as_the_float_two_pow_63`).
     #[test]
     fn integer_attrs_round_trip_through_the_bytes_at_every_magnitude() {
         let ints = [
@@ -289,6 +273,7 @@ mod tests {
             1 << 53,
             (1 << 53) + 1,
             i64::MAX - 1,
+            i64::MAX,
             i64::MIN,
             i64::MIN + 1,
         ];
@@ -301,18 +286,19 @@ mod tests {
         }
     }
 
-    /// The float 2^63 is one past every `i64`, so it is not an integer attr: not read as
-    /// `i64::MAX`, which `Number::as_i64`'s saturating cast made of it (#3335). Its
-    /// neighbours inside the range still read.
+    /// The float 2^63 reads as `i64::MAX`, yrs's encoding of it, in a node attr and in a
+    /// mark's value alike. Every other float outside `i64`'s range is still refused, a
+    /// node attr skipped and a mark's value failing loud (#3335), and the floats just
+    /// inside the range read as themselves.
     #[test]
-    fn the_float_two_pow_63_is_refused() {
+    fn only_the_float_two_pow_63_past_the_range_reads_as_an_integer() {
         let two_pow_63 = Any::Number(Number::Float(TWO_POW_63));
-        assert_eq!(any_to_attr(&two_pow_63), None);
+        assert_eq!(any_to_attr(&two_pow_63), Some(AttrValue::Int(i64::MAX)));
         let mark = Any::Map(Arc::new(HashMap::from([("n".to_string(), two_pow_63)])));
-        assert!(matches!(
-            decode_mark_value(&mark),
-            Err(CollabError::Schema(_))
-        ));
+        assert_eq!(
+            decode_mark_value(&mark).unwrap().get("n"),
+            Some(&AttrValue::Int(i64::MAX))
+        );
         // The largest float below 2^63, and -2^63 (`i64::MIN`), are integers.
         assert_eq!(
             any_to_attr(&Any::Number(Number::Float(TWO_POW_63 - 1024.0))),
@@ -322,32 +308,41 @@ mod tests {
             any_to_attr(&Any::Number(Number::Float(-TWO_POW_63))),
             Some(AttrValue::Int(i64::MIN))
         );
-        for f in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 2.0 * TWO_POW_63] {
-            assert_eq!(any_to_attr(&Any::Number(Number::Float(f))), None, "{f}");
+        // The next float above 2^63, the next below -2^63, and the non-finite ones.
+        let past = [
+            f64::from_bits(TWO_POW_63.to_bits() + 1),
+            f64::from_bits((-TWO_POW_63).to_bits() + 1),
+            2.0 * TWO_POW_63,
+            -2.0 * TWO_POW_63,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for f in past {
+            let any = Any::Number(Number::Float(f));
+            assert_eq!(any_to_attr(&any), None, "{f}");
+            let mark = Any::Map(Arc::new(HashMap::from([("n".to_string(), any)])));
+            assert!(
+                matches!(decode_mark_value(&mark), Err(CollabError::Schema(_))),
+                "{f}"
+            );
         }
     }
 
-    /// yrs 0.28 sends `i64::MAX` as the float 2^63, the bytes of a number no `i64`
-    /// holds, so it reads back refused; and the projection refuses to write it, so a
-    /// model holding one fails loud instead of sending what no peer can read.
+    /// yrs 0.28 sends `i64::MAX` as the float 2^63, and it reads back as `i64::MAX`, the
+    /// same value it reads as before the bytes.
     #[test]
-    fn i64_max_is_refused_on_both_sides() {
-        let sent = [Any::Number(Number::Int(i64::MAX))];
+    fn i64_max_round_trips_as_the_float_two_pow_63() {
+        let sent = [attr_to_any(&AttrValue::Int(i64::MAX)).unwrap()];
+        assert_eq!(sent[0], Any::Number(Number::Int(i64::MAX)));
+        assert_eq!(any_to_attr(&sent[0]), Some(AttrValue::Int(i64::MAX)));
         let got = through_the_bytes(&sent);
         assert_eq!(
             got[0],
             Any::Number(Number::Float(TWO_POW_63)),
             "yrs's encoding"
         );
-        assert_eq!(any_to_attr(&got[0]), None);
-        // Before the bytes too, so a value reads the same on both sides of them.
-        assert_eq!(any_to_attr(&sent[0]), None);
-
-        let attrs = Attrs::new().with("n", AttrValue::Int(i64::MAX));
-        let err = check_attrs(&attrs, || "a test".to_string()).unwrap_err();
-        assert!(matches!(err, CollabError::Unsupported(_)), "{err:?}");
-        let fine = Attrs::new().with("n", AttrValue::Int(i64::MAX - 1));
-        assert!(check_attrs(&fine, || unreachable!()).is_ok());
+        assert_eq!(any_to_attr(&got[0]), Some(AttrValue::Int(i64::MAX)));
     }
 
     /// A whole float is an integer attr: how yrs 0.27 reads lib0's integer tag, so how a
