@@ -285,7 +285,7 @@ impl<'a> PaintLine<'a> {
             index,
             line,
             items: Vec::new(),
-            glyphs: super::reuse::take(&super::reuse::LINE_GLYPHS),
+            glyphs: Vec::new(),
             limit: None,
             bytes: std::cell::OnceCell::new(),
         }
@@ -434,14 +434,6 @@ impl<'a> PaintLine<'a> {
             let end = self.glyphs.len();
             self.items.push((item, start..end));
         }
-    }
-}
-
-/// The glyph buffer goes back to the thread's pool for the next text's line
-/// (#3316).
-impl Drop for PaintLine<'_> {
-    fn drop(&mut self) {
-        super::reuse::give(&super::reuse::LINE_GLYPHS, std::mem::take(&mut self.glyphs));
     }
 }
 

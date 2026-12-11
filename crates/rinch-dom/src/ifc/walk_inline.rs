@@ -25,9 +25,7 @@ impl RinchDocument {
         // recorded run, not its (empty) `children` (#566). The two must walk
         // exactly the same set — that is [`Node::inline_flow_role`]'s contract
         // (#366) and it now includes where the set comes from.
-        // Borrowed, not copied: `nodes` lives for `'a` and the walk only reads
-        // it (#3316: the copy was an allocation per inline box per shape).
-        let children: &'a [RawNodeId] = nodes[parent_id].ifc_children();
+        let children: Vec<RawNodeId> = nodes[parent_id].ifc_children().to_vec();
 
         // **A split inline's own background has to be reached from its members**
         // (#513). The element is flattened out of the box tree, so the arm below
@@ -60,7 +58,7 @@ impl RinchDocument {
             &[]
         };
 
-        for (member_index, &child_id) in children.iter().enumerate() {
+        for (member_index, child_id) in children.into_iter().enumerate() {
             for &(_, id) in between.iter().filter(|(at, _)| *at == member_index) {
                 builder.note_out_of_flow(id);
             }
