@@ -148,10 +148,12 @@ impl<T: 'static> Signal<T> {
     /// section of the [`reactive`](crate::reactive) module docs.
     fn notify(&self) {
         super::count_signal_notify();
-        let subscribers: Vec<ObserverId> = SIGNAL_STORE
-            .with(|store| store.borrow().get_inner(self.id, self.generation))
-            .map(|inner| inner.subscribers.borrow().iter().copied().collect())
-            .unwrap_or_default();
+        let mut subscribers = take_subscriber_buffer();
+        if let Some(inner) =
+            SIGNAL_STORE.with(|store| store.borrow().get_inner(self.id, self.generation))
+        {
+            subscribers.extend(inner.subscribers.borrow().iter().copied());
+        }
 
         tracing::debug!(
             "Signal({}).notify(): {} subscribers",
@@ -171,7 +173,7 @@ impl<T: 'static> Signal<T> {
             // Mark that signals have changed (for request_render optimization)
             rt.signals_changed = true;
 
-            for observer in subscribers {
+            for &observer in &subscribers {
                 // A direct reader of a signal that changed runs whatever its
                 // memos say: it is *definite*, not a maybe (`flush_effects`).
                 rt.definite_effects.insert(observer);
@@ -179,6 +181,8 @@ impl<T: 'static> Signal<T> {
                     rt.pending_effects.push_back(observer);
                 }
             }
+            // Back before the flush, which may write (and so notify) again.
+            give_back_subscriber_buffer(std::mem::take(&mut subscribers));
 
             tracing::debug!(
                 "Signal({}).notify(): batching={}, pending_effects={}",
@@ -197,6 +201,43 @@ impl<T: 'static> Signal<T> {
             }
         });
     }
+}
+
+thread_local! {
+    /// Snapshot buffers for [`Signal::notify`]'s subscriber list, reused so a
+    /// write allocates nothing once the pool has grown to the deepest nesting
+    /// of notifies (a write inside an effect a write flushed, …; #3316).
+    static SUBSCRIBER_BUFFERS: std::cell::RefCell<Vec<Vec<ObserverId>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// An empty subscriber buffer, from the pool if it holds one.
+fn take_subscriber_buffer() -> Vec<ObserverId> {
+    // `try_with`: a signal written while the thread's locals are torn down
+    // still notifies, with a buffer of its own.
+    SUBSCRIBER_BUFFERS
+        .try_with(|pool| pool.borrow_mut().pop())
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// Return a buffer [`take_subscriber_buffer`] handed out, emptied. A pool
+/// already as deep as any nesting seen is enough; past 16 the buffer is
+/// dropped, so a one-off deep cascade does not keep its buffers, and so is
+/// one grown past 1024 subscribers, so one huge fan-out does not keep its
+/// capacity on the thread.
+fn give_back_subscriber_buffer(mut buffer: Vec<ObserverId>) {
+    if buffer.capacity() > 1024 {
+        return;
+    }
+    buffer.clear();
+    let _ = SUBSCRIBER_BUFFERS.try_with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.len() < 16 {
+            pool.push(buffer);
+        }
+    });
 }
 
 impl<T: Clone + 'static> Signal<T> {
@@ -344,9 +385,16 @@ impl<T: 'static> Signal<T> {
         // `RefCell<value>` borrow ends (the block below), not inside it: a
         // `T` whose `Drop` touches this same signal would otherwise
         // `BorrowMutError` — genuine reentrancy, same as any other `RefCell`.
+        //
+        // The new value goes into the box the old one is in: a write
+        // allocates nothing (#3316: a dashboard writes dozens of signals a
+        // tick, and each write used to box its value afresh).
         let displaced = {
             let mut slot_value = inner.value.borrow_mut();
-            std::mem::replace(&mut *slot_value, Box::new(value))
+            let current = slot_value
+                .downcast_mut::<T>()
+                .expect("Signal type mismatch (internal error)");
+            std::mem::replace(current, value)
         };
         drop(displaced);
         self.notify();
@@ -392,19 +440,20 @@ impl<T: 'static> Signal<T> {
         /// dropping — deferred until this signal's own `value` borrow below
         /// has ended, same reason as `set_at`.
         enum Outcome<T> {
-            Changed(Box<dyn std::any::Any>),
+            Changed(T),
             Unchanged(T),
         }
 
         let outcome = {
             let mut slot_value = inner.value.borrow_mut();
             let old = slot_value
-                .downcast_ref::<T>()
+                .downcast_mut::<T>()
                 .expect("Signal type mismatch (internal error)");
             if *old == value {
                 Outcome::Unchanged(value)
             } else {
-                Outcome::Changed(std::mem::replace(&mut *slot_value, Box::new(value)))
+                // In place, as `set_at` writes (#3316).
+                Outcome::Changed(std::mem::replace(old, value))
             }
         };
 
