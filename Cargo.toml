@@ -123,8 +123,8 @@ rinch-android = { path = "crates/rinch-android" }
 # 59.6-59.8 MiB of VRAM, down from 69.6-69.8 (`memory-gpu.md`).
 # And its reused bump download (joeleaver/vello-fork#23, #3299): the buffer the
 # bump counters are read back through goes back to the renderer's pool once
-# read, so a frame after the first makes no buffer; before, one was created and
-# freed every frame. It saves no memory.
+# read, so a frame after the first makes no download buffer; before, one was
+# created and freed every frame. It saves no memory.
 # Pinned at #23's merge into `rinch-patch` (632339dd), over #20's merge.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch

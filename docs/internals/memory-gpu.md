@@ -353,7 +353,8 @@ not time. By then develop itself settled 4.2–4.5 MiB above #3300's row, with
 4.4 MiB more allocated; what moved it was not looked into here. Vello
 used to make a `download` buffer for the bump counters every frame and drop
 it once read; a read one now goes back to the renderer's pool, so after the
-first frame it makes none (`frames_after_the_first_make_no_buffer`: 22
+first frame it makes none while the bump sizes hold
+(`frames_after_the_first_make_no_buffer`: 22
 buffers after the first frame and after nine; with the download dropped
 instead, 30 after nine). It saves no memory, as #3299
 expected: bo-trace sees the one 1 KiB `download` allocation live for the whole
