@@ -103,7 +103,7 @@ jobs:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev libpipewire-0.3-dev
+            libasound2-dev
             mesa-vulkan-drivers vulkan-tools
 
       - name: Check the Vulkan device is lavapipe
@@ -357,3 +357,12 @@ jobs:
             echo "::error::the VP8 tests passed $got tests; this job expects 6 (update the count in release.yml if a VP8 test was added or removed)"
             exit 1
           fi
+
+      # #3326: screen share under the same libclang. libspa-sys 0.8's
+      # bindgen read libclang 22's structs as opaque, and `media-screen`
+      # failed to build here. rinch-screen-capture now generates no bindings
+      # (libpipewire is loaded at run time, #3325); this is the build that
+      # broke, kept where the newest libclang is. No libpipewire is installed
+      # on this job: the build needs none.
+      - name: Build screen share
+        run: cargo check -p rinch-rtc --features media-cisco-openh264,media-screen --all-targets

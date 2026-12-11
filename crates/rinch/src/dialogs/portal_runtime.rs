@@ -3,14 +3,15 @@
 //! On Linux and the BSDs rfd shows its dialogs through the XDG desktop portal:
 //! ashpd over zbus, blocked on with `pollster` on the caller's thread. zbus is
 //! one crate per build, and its mode is the union of every crate's features.
-//! Once anything in the app turns on `zbus/tokio` (ksni for rinch's
-//! `system-tray`, ashpd's default features, an app's own zbus), zbus spawns its
-//! tasks with `tokio::spawn` and `spawn_blocking`. On a thread with no tokio
-//! runtime that panics: "there is no reactor running, must be called from the
-//! context of a Tokio 1.x runtime". rinch cannot know which mode an app's build
-//! ends up in, so every dialog (`rinch::dialogs`, and `file::FilePicker` on the
-//! desktop) runs with this runtime entered. In async-io mode
-//! zbus never looks at it.
+//! rfd's ashpd is on tokio (#3322: the one ashpd runtime the workspace uses,
+//! as rinch-screen-capture's is; ashpd does not build with both), which turns
+//! on `zbus/tokio`, and ashpd itself then reads files and sockets through
+//! tokio. zbus spawns its tasks with `tokio::spawn` and `spawn_blocking`. On a
+//! thread with no tokio runtime that panics: "there is no reactor running,
+//! must be called from the context of a Tokio 1.x runtime". So every dialog
+//! (`rinch::dialogs`, and `file::FilePicker` on the desktop) runs with this
+//! runtime entered. Before #3322 `file-dialogs` alone left zbus in async-io
+//! mode, where it never looks at the runtime; the runtime is right in either.
 //!
 //! A multi-thread runtime with one worker: its worker drives zbus's tasks while
 //! the caller's thread is blocked in `pollster`. One runtime for the whole
@@ -206,11 +207,12 @@ mod tests {
     }
 
     /// #1526: a portal dialog works whichever mode zbus is in. In tokio mode
-    /// (`system-tray`'s ksni, the workspace's ashpd) the same call outside the
-    /// runtime panicked, "there is no reactor running"; in async-io mode it
-    /// works either way. The call outside is the control: it says which mode
-    /// this build is in, and `RINCH_1526_ZBUS_MODE` (`tokio` or `async-io`),
-    /// set by CI, asserts that the build is the one the line meant to test.
+    /// (rfd's ashpd since #3322, `system-tray`'s ksni) the same call outside
+    /// the runtime panicked, "there is no reactor running"; in async-io mode
+    /// it works either way. The call outside is the control: it says which
+    /// mode this build is in, and `RINCH_1526_ZBUS_MODE` (`tokio` or
+    /// `async-io`), set by CI, asserts that the build is the one the line
+    /// meant to test.
     #[test]
     fn a_portal_call_works_in_either_zbus_mode() {
         let expected = std::env::var("RINCH_1526_ZBUS_MODE").ok();

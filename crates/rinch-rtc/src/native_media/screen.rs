@@ -29,6 +29,10 @@ pub(crate) type OnEnded = Box<dyn FnOnce() + Send>;
 /// runs on the picker thread) and returns the running capture: dropping it
 /// stops the capture without calling `on_ended`.
 pub(crate) trait ScreenHost: Send + Sync {
+    /// Whether `open` can show a picker here, without showing one: the
+    /// error `open` would return before it, if any.
+    fn availability(&self) -> Result<(), MediaError>;
+
     fn open(
         &self,
         options: &ScreenOptions,
@@ -57,15 +61,33 @@ fn screen_host() -> Arc<dyn ScreenHost> {
 /// The desktop's own picker.
 struct System;
 
+/// rinch-screen-capture's refusals as the media errors.
+#[cfg(all(feature = "media-screen", target_os = "linux"))]
+fn capture_error(e: rinch_screen_capture::CaptureError) -> MediaError {
+    use rinch_screen_capture::CaptureError;
+    match e {
+        CaptureError::Cancelled => MediaError::PermissionDenied,
+        // No libpipewire on this machine (#3325): the program runs, and
+        // screen share is not offered.
+        CaptureError::Unavailable(why) => MediaError::NotSupported(why),
+        CaptureError::Unsupported => MediaError::NotSupported(e.to_string()),
+        CaptureError::Platform(m) => MediaError::Backend(m),
+    }
+}
+
 #[cfg(all(feature = "media-screen", target_os = "linux"))]
 impl ScreenHost for System {
+    fn availability(&self) -> Result<(), MediaError> {
+        rinch_screen_capture::availability().map_err(capture_error)
+    }
+
     fn open(
         &self,
         options: &ScreenOptions,
         mut on_frame: OnFrame,
         on_ended: OnEnded,
     ) -> Result<Box<dyn Any + Send>, MediaError> {
-        use rinch_screen_capture::{CaptureConfig, CaptureError, ScreenCapture, VideoFrame};
+        use rinch_screen_capture::{CaptureConfig, ScreenCapture, VideoFrame};
         let config = CaptureConfig {
             max_fps: options.fps,
             show_cursor: options.cursor,
@@ -74,30 +96,42 @@ impl ScreenHost for System {
             config,
             Box::new(move |f: &VideoFrame| on_frame(&f.data, f.width, f.height)),
         )
-        .map_err(|e| match e {
-            CaptureError::Cancelled => MediaError::PermissionDenied,
-            CaptureError::Unsupported => MediaError::NotSupported(e.to_string()),
-            CaptureError::Platform(m) => MediaError::Backend(m),
-        })?;
+        .map_err(capture_error)?;
         capture.on_ended(on_ended);
         Ok(Box::new(capture))
     }
 }
 
+/// Why there is no screen share in this build.
+#[cfg(not(all(feature = "media-screen", target_os = "linux")))]
+fn no_backend() -> MediaError {
+    MediaError::NotSupported(if cfg!(target_os = "linux") {
+        "screen share on the desktop needs rinch-rtc's `media-screen` feature".into()
+    } else {
+        "screen share is not yet supported on this desktop (Linux only)".into()
+    })
+}
+
 #[cfg(not(all(feature = "media-screen", target_os = "linux")))]
 impl ScreenHost for System {
+    fn availability(&self) -> Result<(), MediaError> {
+        Err(no_backend())
+    }
+
     fn open(
         &self,
         _options: &ScreenOptions,
         _on_frame: OnFrame,
         _on_ended: OnEnded,
     ) -> Result<Box<dyn Any + Send>, MediaError> {
-        Err(MediaError::NotSupported(if cfg!(target_os = "linux") {
-            "screen share on the desktop needs rinch-rtc's `media-screen` feature".into()
-        } else {
-            "screen share is not yet supported on this desktop (Linux only)".into()
-        }))
+        Err(no_backend())
     }
+}
+
+/// [`LocalTrack::can_share_screen`](crate::media::LocalTrack::can_share_screen)
+/// on the desktop.
+pub(crate) fn screen_availability() -> Result<(), MediaError> {
+    screen_host().availability()
 }
 
 /// The largest bitrate a screen track's encoder aims for by default, by
@@ -256,6 +290,27 @@ pub(crate) fn open_screen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The system host's answer, with no fake installed: with
+    /// `media-screen` on Linux, whether libpipewire loads (CI installs it
+    /// and sets `RINCH_REQUIRE_LIBPIPEWIRE`, so there it must be `Ok`);
+    /// without the feature, `NotSupported` naming it.
+    #[test]
+    fn the_system_host_says_whether_a_share_can_open() {
+        let got = System.availability();
+        if cfg!(all(feature = "media-screen", target_os = "linux")) {
+            if std::env::var_os("RINCH_REQUIRE_LIBPIPEWIRE").is_some() {
+                assert!(got.is_ok(), "{got:?}");
+            } else {
+                assert!(
+                    matches!(got, Ok(()) | Err(MediaError::NotSupported(_))),
+                    "{got:?}"
+                );
+            }
+        } else {
+            assert!(matches!(got, Err(MediaError::NotSupported(_))), "{got:?}");
+        }
+    }
 
     #[test]
     fn a_picture_is_fitted_shape_kept_and_never_enlarged() {

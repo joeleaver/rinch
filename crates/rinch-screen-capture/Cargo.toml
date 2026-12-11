@@ -10,8 +10,14 @@ rinch-av = { workspace = true, features = ["camera"] }
 tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The portal on tokio: the one ashpd runtime the workspace uses (#3322).
+# rinch's rfd is on it too, and ashpd fails to build with both runtimes on.
 ashpd = { version = "0.11", default-features = false, features = ["tokio"] }
-pipewire = { version = "0.8" }
+# libpipewire is opened when the first share needs it, never linked, and its
+# few functions are declared by hand (`pipewire_capture/ffi.rs`): a program
+# starts without PipeWire (#3325), and no bindgen runs at build time (#3326,
+# libspa-sys 0.8's bindings broke under libclang 22).
+libloading = "0.8"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros"] }
 # `StreamExt::next` on the portal session's `Closed` signal.
 futures-util = { version = "0.3", default-features = false }

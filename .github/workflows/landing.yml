@@ -212,18 +212,16 @@ jobs:
               # `rinch::worker` (#1772) on the desktop: off by default, and nothing
               # in the workspace turns it on for a host build.
               cargo test -p rinch --no-default-features --features worker --test main_thread -- worker_1772::
-              # #1526: rfd's portal dialogs in both of zbus's modes. zbus is one
-              # crate per build and any crate can turn on its `tokio` mode, in
-              # which a portal call outside a tokio runtime panicked ("there is
-              # no reactor running"). `system-tray` (ksni) puts zbus in tokio
-              # mode, the configuration of an app with a tray; `file-dialogs`
-              # alone leaves it in async-io mode. Nothing in the workspace turns
-              # `file-dialogs` on, so these two lines are where the test runs;
-              # the tray's own tests run in tokio mode under `--workspace`
-              # (rinch-screen-capture's ashpd turns it on there). The variable makes the test assert the mode it found, so a change of
-              # features cannot quietly turn one line into the other.
-              RINCH_1526_ZBUS_MODE=tokio cargo test -p rinch --no-default-features --features file-dialogs,system-tray --lib dialogs::
-              RINCH_1526_ZBUS_MODE=async-io cargo test -p rinch --no-default-features --features file-dialogs --lib dialogs::
+              # #1526: rfd's portal dialogs run inside rinch's tokio runtime. In
+              # zbus's tokio mode a portal call outside one panicked ("there is
+              # no reactor running"). Since #3322 rfd's portal backend is ashpd
+              # on tokio, the workspace's one ashpd runtime, so `file-dialogs`
+              # alone puts zbus in tokio mode: async-io mode can no longer
+              # happen for a dialog. Nothing in the workspace turns
+              # `file-dialogs` on, so this line is where the test runs. The
+              # variable makes the test assert the mode it found, so rfd back
+              # on async-std (and zbus in async-io mode) fails here too.
+              RINCH_1526_ZBUS_MODE=tokio cargo test -p rinch --no-default-features --features file-dialogs --lib dialogs::
               # #3146: the dialogs that leave the event loop running, through
               # the desktop runtime and TestApp, which need `windowing` beside
               # `file-dialogs` (the lines above have no shell), and `testing`
@@ -274,7 +272,7 @@ jobs:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev libpipewire-0.3-dev
+            libasound2-dev
 
       # rinch-video loads libmpv at run time and needs nothing of it to build
       # (#3116). Its tests play real files with it, so every shard that can run
@@ -284,6 +282,15 @@ jobs:
         uses: ./.github/actions/apt-install
         with:
           packages: libmpv2
+
+      # rinch-screen-capture loads libpipewire at run time and needs nothing
+      # of it to build (#3325). Its loader test opens the library (no
+      # capture, no daemon), and `RINCH_REQUIRE_LIBPIPEWIRE` below makes it
+      # fail rather than skip without it.
+      - name: Install libpipewire (rinch-screen-capture's tests)
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libpipewire-0.3-0t64
 
       # rinch-rtc's `media` feature (#1916). The shards build it: the
       # feature-gated-2 one names it (`cargo test -p rinch-rtc --features
@@ -341,6 +348,7 @@ jobs:
       - name: Run tests
         env:
           RINCH_REQUIRE_LIBMPV: '1'
+          RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
         run: ${{ matrix.run }}
 

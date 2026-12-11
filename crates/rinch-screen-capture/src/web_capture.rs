@@ -354,3 +354,22 @@ fn schedule_raf(closure_cell: &RafSlot) {
     // Put it back.
     closure_cell.set(cb);
 }
+
+/// Whether this browser can share a screen: `getDisplayMedia` exists on
+/// `navigator.mediaDevices` (absent outside a secure context, and in some
+/// mobile browsers).
+pub(crate) fn availability() -> Result<(), CaptureError> {
+    let devices = web_sys::window()
+        .map(|w| w.navigator())
+        .and_then(|n| n.media_devices().ok());
+    let has = devices.is_some_and(|d| {
+        Reflect::get(&d, &JsValue::from_str("getDisplayMedia")).is_ok_and(|f| f.is_function())
+    });
+    if has {
+        Ok(())
+    } else {
+        Err(CaptureError::Unavailable(
+            "this browser has no navigator.mediaDevices.getDisplayMedia".into(),
+        ))
+    }
+}

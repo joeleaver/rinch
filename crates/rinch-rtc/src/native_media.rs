@@ -64,7 +64,7 @@ pub(crate) use h264::*;
 pub(crate) use local::*;
 pub(crate) use pump::*;
 pub(crate) use remote::*;
-pub(crate) use screen::open_screen;
+pub(crate) use screen::{open_screen, screen_availability};
 pub(crate) use transceivers::*;
 pub(crate) use view::*;
 #[doc(hidden)]

@@ -61,7 +61,7 @@ pub mod testing;
 pub(crate) use local::*;
 pub(crate) use peer::*;
 pub(crate) use remote::*;
-pub(crate) use screen::open_screen;
+pub(crate) use screen::{open_screen, screen_availability};
 pub(crate) use sources::*;
 
 type JsCallback = Closure<dyn FnMut(JsValue)>;
