@@ -50,7 +50,7 @@ pub use box_id::{LayoutBoxId, LayoutBoxKind};
 pub(crate) use boxes::LayoutBox;
 use boxes::LayoutBoxes;
 pub use error::{LayoutError, LayoutResult};
-pub use measure_log::MeasureLog;
+pub(crate) use measure_log::MeasureLog;
 pub use overrides::{OverrideSource, StyleOverrides};
 
 use super::{NodeContext, RawNodeId};
@@ -335,13 +335,13 @@ impl LayoutTree {
     /// The log starts empty, so the caller must empty the box's cache too
     /// ([`Self::mark_dirty`]): it then holds every answer anything above the
     /// box computes from.
-    pub fn arm_measure_log(&mut self, node: taffy::NodeId) {
+    pub(crate) fn arm_measure_log(&mut self, node: taffy::NodeId) {
         let id = self.expect_box(node);
         self.boxes.logs.entry(id).or_insert_with(MeasureLog::new);
     }
 
     /// Leaf `node`'s log, if a text write armed it.
-    pub fn measure_log(&self, node: taffy::NodeId) -> Option<&MeasureLog> {
+    pub(crate) fn measure_log(&self, node: taffy::NodeId) -> Option<&MeasureLog> {
         self.boxes.logs.get(&self.box_of(node)?)
     }
 

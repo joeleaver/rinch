@@ -13,7 +13,7 @@
 //! the box's text layout and measured sizes, as before, and leaves the box on
 //! `Invalidation::text_checks`. The next resolve measures it again, with the
 //! root compute's own measure function, under every input its
-//! [`MeasureLog`](crate::node::layout_tree::MeasureLog) holds: each question
+//! `MeasureLog` (`node/layout_tree/measure_log.rs`) holds: each question
 //! an ancestor asked it since its cache was last emptied, with the answer it
 //! got ([`changed_answers`]). If every answer is the same, every cached
 //! result above the box still holds, and nothing is marked: the resolve takes

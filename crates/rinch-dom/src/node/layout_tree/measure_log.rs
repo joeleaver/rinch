@@ -29,7 +29,7 @@ pub(crate) const MAX_ENTRIES: usize = 24;
 /// One armed box's log (see the module docs). No `Default`: an empty log is
 /// valid ([`MeasureLog::new`]), and a derived one would not be.
 #[derive(Debug, Clone)]
-pub struct MeasureLog {
+pub(crate) struct MeasureLog {
     /// Each input the box was measured under, with what it answered, one per
     /// distinct input, newest answer kept.
     pub(crate) entries: Vec<(LayoutInput, LayoutOutput)>,
