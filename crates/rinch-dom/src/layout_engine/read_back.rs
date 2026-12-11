@@ -136,6 +136,19 @@ impl RinchDocument {
         }))
     }
 
+    /// [`Self::read_layout_results`] for each of `node_id`'s children, in
+    /// order. Reads the list by index rather than cloning it, since this runs
+    /// for every node of every layout (#3316: the clone was an allocation per
+    /// parent per layout); reading a layout back never changes the tree's
+    /// structure, so the list is the same at every step.
+    fn read_children_layout_results(&mut self, node_id: RawNodeId) {
+        let mut index = 0;
+        while let Some(&child_id) = self.tree.nodes[node_id].children.get(index) {
+            self.read_layout_results(child_id);
+            index += 1;
+        }
+    }
+
     /// Read one anonymous block box's Taffy layout back into its `layout`.
     ///
     /// The box is outside the element tree (#566), so
@@ -217,7 +230,6 @@ impl RinchDocument {
     /// Recursively read Taffy layout results into node LayoutResult fields.
     pub(crate) fn read_layout_results(&mut self, node_id: RawNodeId) {
         let node = &self.tree.nodes[node_id];
-        let children: Vec<RawNodeId> = node.children.clone();
         // Read here, where the node is in hand: most nodes are not table
         // cells, and this runs for every node.
         let is_table_cell = node.table_cell.is_some()
@@ -241,9 +253,7 @@ impl RinchDocument {
                 node.layout = zero;
                 self.tree.damage.paint_dirty_nodes.push(node_id);
             }
-            for child_id in children {
-                self.read_layout_results(child_id);
-            }
+            self.read_children_layout_results(node_id);
             return;
         }
 
@@ -279,9 +289,7 @@ impl RinchDocument {
                 node.layout = zero;
                 self.tree.damage.paint_dirty_nodes.push(node_id);
             }
-            for child_id in children {
-                self.read_layout_results(child_id);
-            }
+            self.read_children_layout_results(node_id);
             return;
         }
 
@@ -312,9 +320,7 @@ impl RinchDocument {
                 node.layout = zero;
                 self.tree.damage.paint_dirty_nodes.push(node_id);
             }
-            for child_id in children {
-                self.read_layout_results(child_id);
-            }
+            self.read_children_layout_results(node_id);
             return;
         }
 
@@ -653,9 +659,7 @@ impl RinchDocument {
             }
         }
 
-        for child_id in children {
-            self.read_layout_results(child_id);
-        }
+        self.read_children_layout_results(node_id);
         if is_table_cell {
             self.note_table_cell_read(node_id);
         }
