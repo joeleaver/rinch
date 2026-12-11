@@ -223,6 +223,78 @@ fn a_turn_that_draws_nothing_sleeps_until_the_next_change() {
     assert!(slept > 0, "some turns of a slow ease draw nothing");
 }
 
+/// A loop that turns only when it is told to (after a frame, at the next
+/// vsync; after a turn that drew nothing, at the deadline it was handed)
+/// still draws the whole ease: each deadline is a turn that draws, never the
+/// end standing in for the changes before it. A look-ahead that slept to the
+/// end would freeze the dash and then jump.
+#[test]
+fn a_loop_woken_only_at_its_deadlines_draws_the_whole_ease() {
+    let (mut app, t0, probe) = dial(dial_css(55.0));
+    probe
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .set_attribute("class", "arc next");
+    let step = 1000.0 / 144.0;
+    let (mut at, mut drew, mut woken, mut drew_after_a_sleep) = (t0, 0, 0, 0);
+    let mut by_deadline = false;
+    // The first turn restyles the class change and starts the transition;
+    // the loop runs until its end has been drawn.
+    let running = |app: &RinchApp| {
+        !app.doc
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tree
+            .animations
+            .active_transitions
+            .is_empty()
+    };
+    while drew == 0 || running(&app) {
+        // The end, and the hair a deadline wake adds (below).
+        assert!(at <= t0 + 250.1, "past the end at {}", at - t0);
+        set_clock(&app, at);
+        if about_to_wait(&mut app) {
+            paint(&mut app);
+            drew += 1;
+            if woken > 0 {
+                drew_after_a_sleep += 1;
+            }
+            at += step;
+        } else {
+            assert!(
+                !by_deadline,
+                "the deadline woke a turn that drew nothing, at {}ms",
+                at - t0
+            );
+            let wait = app
+                .animation_deadline()
+                .expect("a running transition has a deadline")
+                .saturating_duration_since(rinch_core::timer::now())
+                .as_secs_f64()
+                * 1000.0;
+            // The deadline is an `Instant` against the wall clock: a hair
+            // of it passed between handing it back and reading it.
+            at += wait + 0.05;
+            woken += 1;
+            by_deadline = true;
+            continue;
+        }
+        by_deadline = false;
+    }
+    assert_eq!(dashoffset(&app, &probe), 55.0);
+    assert!(drew >= 10, "the dash moves through its ease: {drew} frames");
+    // The ease's tail sleeps between its frames and still draws them: a
+    // look-ahead that slept to the end would wake once and draw only the
+    // end value there.
+    assert!(woken >= 2, "the tail sleeps between frames: {woken} sleeps");
+    assert!(
+        drew_after_a_sleep >= 3,
+        "the tail draws after sleeping: {drew_after_a_sleep} frames"
+    );
+}
+
 /// The app's rate cap holds a transition to at most that many frames a
 /// second, as it holds an animation (#3329): 30 Hz over 250 ms is eight
 /// frames, and the end is one of them.
