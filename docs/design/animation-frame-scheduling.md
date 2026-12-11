@@ -116,6 +116,11 @@ do, instead of restyling and repainting.
    default. It fits on top of (a): the deadline becomes the later of the next
    change and the last frame plus 1/cap.
 
+Both follow-ups are built (#3328, #3329): hidden windows tick nothing, with
+the timeline running on as in Chrome rather than rebased on show, and
+`App::max_animation_rate` is the cap. See `docs/internals/reactive-rendering.md`,
+"Hidden windows and the rate cap".
+
 Do (b) only if a profile of a real app shows fast transform or opacity
 animations costing too much per frame. It is the most expensive option, and
 it does not fix rinchmon, whose problem is frames that change nothing, not

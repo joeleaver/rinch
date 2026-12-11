@@ -417,6 +417,8 @@ mod paused_animation_frames_tests;
 #[cfg(all(test, software_shell))]
 mod animation_clock_tests;
 #[cfg(all(test, software_shell))]
+mod animation_policy_tests;
+#[cfg(all(test, software_shell))]
 pub(crate) mod perf_expect;
 #[cfg(all(test, software_shell, feature = "windowing"))]
 mod perf_regression_editor_tests;
@@ -1630,6 +1632,9 @@ pub struct RinchApp {
     /// Smooth wheel scrolling (#2287): whether it is on, and the scrollers
     /// gliding now.
     pub(crate) smooth_wheel: smooth_wheel::SmoothWheelState,
+    /// Whether the window can be seen, and when an animation tick last drew
+    /// (#3328, #3329): see `animation_clock`.
+    pub(crate) animation_clock: animation_clock::AnimationClockState,
     /// Whether F12 reaches DevTools (#2689).
     pub(crate) devtools_keys: devtools_keys::DevToolsKeys,
     /// Whether rinch had no use for the last `KeyDown` (#3062): see
@@ -1812,6 +1817,7 @@ impl RinchApp {
             inspect_highlight: None,
             title_tooltip: Default::default(),
             smooth_wheel: Default::default(),
+            animation_clock: Default::default(),
             devtools_keys: Default::default(),
             key_down_unused: false,
             pending_fonts: AppFontList::new(),

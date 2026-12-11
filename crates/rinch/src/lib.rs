@@ -77,6 +77,9 @@ pub mod perf {
 ))]
 pub mod app_builder;
 
+/// How often CSS animations draw, and whether they run in a hidden window
+/// (#3328, #3329).
+pub mod animation_policy;
 /// The window's composited frame handed to the app on the GPU (#2215); the
 /// API is re-exported through [`window`].
 #[cfg(feature = "gpu-renderer")]
@@ -87,6 +90,9 @@ mod composited_frame;
 pub mod editor;
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub mod embed;
+pub use animation_policy::{
+    animate_while_hidden, max_animation_rate, set_animate_while_hidden, set_max_animation_rate,
+};
 /// The antialiasing the GPU renderer draws a window's scene with (#2286).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
 pub mod gpu_antialiasing;

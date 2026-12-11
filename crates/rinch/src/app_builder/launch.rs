@@ -41,6 +41,7 @@ where
             devtools: self.devtools,
             debug_interface: self.debug_interface,
             vsync: self.vsync,
+            animation: self.animation,
             text_rasterization: self.text_rasterization,
             #[cfg(feature = "gpu-renderer")]
             gpu_antialiasing: self.gpu_antialiasing,
@@ -188,6 +189,7 @@ where
             devtools,
             debug_interface,
             vsync,
+            animation,
             text_rasterization,
             #[cfg(feature = "gpu-renderer")]
             gpu_antialiasing,
@@ -198,6 +200,8 @@ where
         // The app's text rasterization; the OS's settings it follows are read
         // when the first glyph run is painted (#2286, #2773).
         crate::text_rasterization::set_text_rasterization(text_rasterization);
+        // The animation rate cap and the hidden-window policy (#3328, #3329).
+        animation.apply();
         // The OS's reduced-motion setting (#2209), read again whenever a
         // window gains focus.
         crate::reduced_motion::refresh_from_os();
@@ -323,6 +327,7 @@ where
             rinch_dom::fonts::set_font_defaults(defaults);
         }
         crate::text_rasterization::set_text_rasterization(self.text_rasterization);
+        self.animation.apply();
         rinch_spell::runtime::set_config(self.spellcheck.clone());
         crate::setup_theme_css(&self.theme.unwrap_or_default());
         crate::shell::android_runtime::run_component(android_app, self.component, &self.fonts);

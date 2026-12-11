@@ -2054,10 +2054,13 @@ impl RinchApp {
                 // tick judges unchanged moves nothing either (#3318), so the
                 // scene is dirtied by transitions and by animations that drew;
                 // `had_running` still holds the drag auto-scroll's clock.
-                let had_transitions = self
-                    .doc
-                    .as_ref()
-                    .is_some_and(|doc| !doc.borrow().tree.animations.active_transitions.is_empty());
+                // A window that cannot be seen, or a turn sooner than the
+                // app's rate cap allows, ticks nothing (#3328, #3329).
+                let may_tick = self.begin_animation_turn();
+                let had_transitions = may_tick
+                    && self.doc.as_ref().is_some_and(|doc| {
+                        !doc.borrow().tree.animations.active_transitions.is_empty()
+                    });
                 let had_running = self.doc.as_ref().is_some_and(|doc| {
                     let d = doc.borrow();
                     !d.tree.animations.active_transitions.is_empty()
@@ -2066,16 +2069,17 @@ impl RinchApp {
 
                 // Tick active CSS transitions — this updates interpolated values
                 // in computed_style and marks affected nodes dirty.
-                let any_transitions = if let Some(doc) = &self.doc {
-                    doc.borrow_mut().tick_transitions()
-                } else {
-                    false
+                let any_transitions = match &self.doc {
+                    Some(doc) if may_tick => doc.borrow_mut().tick_transitions(),
+                    _ => false,
                 };
 
                 // Whether anything still runs is not what asks for a frame
                 // (#3318): what the tick drew is (`animation_tick_drew`), and
                 // `animation_deadline` wakes the loop for the rest.
-                if let Some(doc) = &self.doc {
+                if let Some(doc) = &self.doc
+                    && may_tick
+                {
                     doc.borrow_mut().tick_animations();
                 }
 
@@ -2085,9 +2089,11 @@ impl RinchApp {
                 // one judged unchanged left the frame on screen as it is, and
                 // `animation_deadline` wakes the loop when it next moves.
                 let animations_drew = self.animation_tick_drew();
-                if any_transitions || animations_drew || had_transitions {
+                let drew = any_transitions || animations_drew || had_transitions;
+                if drew {
                     self.scene_dirty = true;
                 }
+                self.end_animation_turn(drew);
 
                 // A drag resting in an edge band scrolls a frame's worth, and
                 // keeps the clock turning for the next one.
@@ -2150,8 +2156,14 @@ impl RinchApp {
                 // A tick that drew asks for its frame, the one that ended the
                 // last animation (writing a fill, handing back the cascaded
                 // values) as well as a moving one; a running animation the
-                // tick judged unchanged asks for none (#3318).
-                if any_transitions || animations_drew || any_video {
+                // tick judged unchanged asks for none (#3318). The tick that
+                // finished the last transition drew too (`had_transitions`):
+                // `tick_transitions` answers only whether any still run, and
+                // its end value was otherwise left unpainted until something
+                // else asked for a frame — a step a visible window's last
+                // frame hid, and the whole run for a window shown again after
+                // the transition ended while it was hidden (#3328).
+                if drew || any_video {
                     actions.push(AppAction::RequestRedraw);
                 }
 

@@ -9237,7 +9237,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "cfg_aliases",
@@ -9263,7 +9263,7 @@ dependencies = [
 [[package]]
 name = "winit-android"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "android-activity",
  "bitflags 2.10.0",
@@ -9278,7 +9278,7 @@ dependencies = [
 [[package]]
 name = "winit-appkit"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "block2 0.6.2",
@@ -9300,7 +9300,7 @@ dependencies = [
 [[package]]
 name = "winit-common"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "block2 0.6.2",
  "dpi",
@@ -9318,7 +9318,7 @@ dependencies = [
 [[package]]
 name = "winit-core"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "cursor-icon",
@@ -9332,7 +9332,7 @@ dependencies = [
 [[package]]
 name = "winit-orbital"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "dpi",
@@ -9348,7 +9348,7 @@ dependencies = [
 [[package]]
 name = "winit-uikit"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "block2 0.6.2",
@@ -9368,7 +9368,7 @@ dependencies = [
 [[package]]
 name = "winit-wayland"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "calloop",
@@ -9395,7 +9395,7 @@ dependencies = [
 [[package]]
 name = "winit-web"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "atomic-waker",
  "bitflags 2.10.0",
@@ -9417,7 +9417,7 @@ dependencies = [
 [[package]]
 name = "winit-win32"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "cursor-icon",
@@ -9435,7 +9435,7 @@ dependencies = [
 [[package]]
 name = "winit-x11"
 version = "0.31.0-beta.4"
-source = "git+https://github.com/joeleaver/winit-fork?rev=debcf476b05eb00181f8dc23219fdf7d3c96ed53#debcf476b05eb00181f8dc23219fdf7d3c96ed53"
+source = "git+https://github.com/joeleaver/winit-fork?rev=f18ecc97926cd1b9280391b4dd74b8bca08cceb8#f18ecc97926cd1b9280391b4dd74b8bca08cceb8"
 dependencies = [
  "bitflags 2.10.0",
  "bytemuck",

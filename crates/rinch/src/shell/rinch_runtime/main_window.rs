@@ -985,6 +985,8 @@ impl ShellWindow {
         self.prepared = None;
         // A re-created window starts on the default cursor.
         self.applied_cursor = None;
+        // Its animations stand still until it is shown (#3328).
+        self.app.set_withdrawn(true);
     }
 
     /// Show a previously hidden window by recreating the OS window and GPU surface.
@@ -1026,6 +1028,8 @@ impl ShellWindow {
         let window = event_loop
             .create_window(window_attrs)
             .expect("Failed to recreate window");
+        // Its animations run again, caught up at the next turn (#3328).
+        self.app.set_withdrawn(false);
         // Given in the attributes; one token is for one window.
         self.activation_token = None;
         overlay_window::after_create(&*window, steps, self.main_window_always_on_top());

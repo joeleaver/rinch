@@ -542,9 +542,13 @@ impl RinchRuntime {
                 self.run_file_drag_steps(role, steps, event_loop);
                 return;
             }
-            // A software window draws nothing while occluded (#3317).
+            // A window that cannot be seen draws nothing while it is: a
+            // software window presents no frame (#3317), and its animation
+            // clock stops ticking (#3328); the `AboutToWait` after the event
+            // that shows it catches its animations up.
             WindowEvent::Occluded(occluded) => {
                 self.w(role).set_occluded(occluded);
+                self.w(role).app.set_occluded(occluded);
                 return;
             }
             WindowEvent::DragLeft { id } => {
