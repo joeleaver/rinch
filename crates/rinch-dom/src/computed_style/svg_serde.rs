@@ -66,22 +66,23 @@ pub(crate) fn geometry<S: Serializer>(
     map.end()
 }
 
-/// A number as CSS writes it: `40`, `0.5`.
+/// A number as CSS writes it: `40`, `0.5`, to four decimals, so a
+/// fraction scaled to a percentage reads `7%` and not `7.0000005%`.
 fn number(v: f32) -> String {
-    format!("{v}")
+    let rounded = (f64::from(v) * 1e4).round() / 1e4;
+    format!("{rounded}")
 }
 
 fn paint_css(paint: SvgPaintValue) -> String {
     match paint {
         SvgPaintValue::None => "none".to_owned(),
         SvgPaintValue::CurrentColor => "currentcolor".to_owned(),
+        // As the style's other colours are (`color_serde`).
         SvgPaintValue::Color(c) => {
-            let c = c.to_rgba8();
-            if c.a == 255 {
-                format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-            } else {
-                format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a)
-            }
+            super::values::color_serde::serialize_direct(&c, serde_json::value::Serializer)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .expect("a colour serializes as a string")
         }
     }
 }
@@ -146,6 +147,15 @@ mod tests {
         assert_eq!(lp(LengthPercentageValue::Zero), "0px");
         assert_eq!(lp(LengthPercentageValue::Length(40.0)), "40px");
         assert_eq!(lp(LengthPercentageValue::Percent(0.5)), "50%");
+        assert_eq!(lp(LengthPercentageValue::Percent(0.07)), "7%");
+        assert_eq!(paint_css(SvgPaintValue::None), "none");
+        assert_eq!(paint_css(SvgPaintValue::CurrentColor), "currentcolor");
+        assert_eq!(
+            paint_css(SvgPaintValue::Color(peniko::Color::from_rgba8(
+                0, 128, 0, 128
+            ))),
+            "#00800080"
+        );
         assert_eq!(
             lp(LengthPercentageValue::Calc {
                 px: -4.0,

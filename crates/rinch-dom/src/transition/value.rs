@@ -273,7 +273,8 @@ impl AnimatableValue {
                 ))
             }
             // Incompatible types — `auto`, a sizing keyword, or two different
-            // value kinds — are discrete: the caller flips at the midpoint.
+            // value kinds — are discrete: an animation flips at the midpoint,
+            // and a transition does not start (`Self::transitionable`, #3320).
             _ => None,
         }
     }
