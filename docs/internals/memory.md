@@ -905,6 +905,46 @@ arm; two runs of each agreed to the KB.
 The zoo uses most sheets and still saves the unused ten and the two copies
 of the whole text (the slot's and the re-parse list's).
 
+## Replaced declaration blocks, within a budget (#3343, 2026-12-11, develop `7354dc1fa`, release)
+
+#3319 made SVG's geometry real properties: `d="…"` on a `<path>` is a
+presentational hint, parsed by Stylo into a declaration block holding the
+path's commands. An app that redraws charts every sample (rinchmon: a dozen
+`<svg>`s, each with `<path>`s of a few hundred points rewritten every sample)
+makes a new hint block per path per sample. The replaced blocks were let go
+only by counts: `NodeTree::declaration_blocks` pruned them at 256 blocks and
+then each time it doubled, but a block stayed while a dead rule node named it
+(Stylo's rule tree frees those once 300 are free) or while a cascade-sharing
+style's rules named that node (pruned at 256 styles, then at each doubling).
+Counted, not weighed: heaptrack at the peak put 10.4 MiB in parsed path
+commands under `DeclarationBlocks::get_or_parse` and 0.8 MiB more in the
+blocks and their text.
+
+Now the map counts the CSS text it has parsed since the last release, and
+once that passes `DeclarationBlocks::RELEASE_BUDGET` (256 KiB) the frame's end
+(`style_resolution/unused_styles.rs`) prunes the cascade-sharing cache, runs
+the rule tree's GC and prunes the map, in that order, each freeing the next
+one's referents. Below the budget nothing changes (`maybe_gc` as before), so
+an app with small inline styles never pays for it.
+
+rinchmon's `heap_budget` test (a counting allocator, the real window in
+`TestApp`, a 20 ms sampler, the live heap's high-water mark over 100 measured
+rounds; rinchmon at `d258234`, rinch patched in by path):
+
+| rinch | live heap peak |
+|---|---|
+| `88509ef38` (#3311, the parent of #3319's merge) | 17.54, 17.56, 17.56 MiB |
+| `b2f7089d8` (#3319) | 28.88, 27.21, 29.89 MiB |
+| `7354dc1fa` (develop) | 24.29, 26.86, 26.89 MiB |
+| develop with the release | **17.36, 17.53, 17.81 MiB** |
+
+`unused_styles_tests.rs` pins it: 36 paths of 300 points get a new `d` for 60
+frames, and the map's text stays under the live paths' text plus the budget
+(1.74 MB without the release, 1.0 MB without the cascade-sharing prune, 1.7 MB
+without the GC). Pruning the computed-style sharing cache too measured no
+lower (it keeps at most four styles per fingerprint), so the release leaves it
+alone.
+
 ## Clip masks the size of their clips (#3314, 2026-12-11)
 
 The software painter's clip masks used to be surface-sized (tiny-skia took a
@@ -954,3 +994,4 @@ is reached only by eight surface-sized clips open at once.
 | 12b | the image cache holds the pictures no node uses to a budget, dropping the least recently let go of first (see "Pictures no node uses, within a budget") | what a view showed, after it is gone: up to ~2x the pictures in use plus the 32 MiB floor → at most 16 + 4 MiB (16 + the raised floor, at most 64, while shared pictures are let go of and still shown) | low: the sweep's own rules (pinned, in flight, used by any slab node) are unchanged; only its trigger and an LRU cut over idle entries are new | #3261 |
 | 12c | an app that knows a view has gone asks for every unused picture to go now (`rinch::image::release_unused_images`) | the budget 12b keeps (16 MiB, more under the release floor) after a view is left for one with no pictures | low: the same sweep, without its grace period and budget | #3273 |
 | 13 | a component's sheet is parsed when an element first carries one of its classes, not with the theme (see "Component sheets on demand") | 1,746 KB on a small app (7 of 59 sheets in use); 719 KB with ui-zoo's 49 | low: a test parses every sheet and holds its trigger classes to its selectors; cascade order and theme switches compared node by node against the whole sheet | #3315 |
+| 14 | replaced declaration blocks, the dead rule nodes and cascade-sharing styles that hold them are let go once 256 KiB of new block text has been parsed (see "Replaced declaration blocks, within a budget") | rinchmon (charts whose `d` changes every sample): peak 24.3–26.9 → 17.4–17.8 MiB | low: only frees what no element holds; below the budget nothing changes | #3343 |
