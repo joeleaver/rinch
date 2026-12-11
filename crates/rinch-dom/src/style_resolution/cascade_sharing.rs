@@ -193,7 +193,6 @@ impl CascadeSharingCache {
     }
 
     /// How many styles the map holds.
-    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.0.borrow().map.len()
     }

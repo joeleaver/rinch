@@ -1,5 +1,6 @@
 //! A chart whose paths' `d` changes every frame keeps only a budget's worth
-//! of the blocks it replaced (#3343).
+//! of the blocks it replaced (#3343), a budget that follows the caches a
+//! release scans (#3351).
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 
@@ -94,5 +95,182 @@ fn replaced_path_data_is_let_go_within_the_budget() {
         outline.map(|d| d.outline().elements().len()),
         Some(POINTS),
         "the first path's computed `d` is its last one's {POINTS} commands"
+    );
+}
+
+/// A chart in a document whose caches are small gets its replaced path data
+/// let go at the end of the frame that replaced it, so the map holds the same
+/// blocks every frame. A fixed 256 KiB budget let them build up for two
+/// frames (126 kB, 252 kB, 377 kB of text, then back) here, and for three
+/// samples in rinchmon's window, a saw-tooth of about 1.6 MB in its live heap
+/// (#3351): the release now waits for 64 bytes of parsing per cached entry,
+/// which this frame's 114 kB of `d` passes many times over.
+#[test]
+fn replaced_path_data_is_let_go_the_frame_it_is_replaced() {
+    let (mut doc, paths) = charts();
+    for frame in 0..12 {
+        for (i, &path) in paths.iter().enumerate() {
+            doc.set_attribute(path, "d", &path_data(frame, i));
+        }
+        doc.resolve_layout(800.0, 1400.0);
+        // Each path holds its own `d` block and the `<svg>`s share one
+        // `style` block: any more is a replaced block still kept.
+        let blocks = doc.tree.declaration_blocks.len();
+        assert_eq!(
+            blocks,
+            paths.len() + 1,
+            "frame {frame}: the map holds {blocks} blocks, not the {} paths' \
+             and the `<svg>`s' style",
+            paths.len()
+        );
+    }
+}
+
+/// A chart cycling through two or three series finds every series' blocks
+/// again once each has come back after a release, and parses nothing more:
+/// parsing a text a release let go counts against the fixed 256 KiB budget,
+/// not the scaled one. Counted against the scaled one, the series not drawn
+/// was parsed again every frame, and that parsing paid for the next release,
+/// which let another series go: a parse and a release every frame (#3351).
+#[test]
+fn recurring_path_data_is_parsed_again_once() {
+    for series in [2, 3] {
+        let (mut doc, paths) = charts();
+        let mut before = 0;
+        for frame in 0..20 {
+            for (i, &path) in paths.iter().enumerate() {
+                doc.set_attribute(path, "d", &path_data(frame % series, i));
+            }
+            doc.resolve_layout(800.0, 1400.0);
+            let total = doc.tree.declaration_blocks.parsed_total();
+            let parsed = total - std::mem::replace(&mut before, total);
+            // Each series is parsed when first drawn and once more when it
+            // comes back after the release that let it go.
+            if frame >= 2 * series {
+                assert_eq!(
+                    parsed, 0,
+                    "{series} series, frame {frame}: {parsed} bytes of path \
+                     data parsed, though every series has come back before"
+                );
+            }
+        }
+    }
+}
+
+/// A chart replaying a recorded loop of eight frames brings back every text
+/// a release let go from its second lap on. Those parses still pay for a
+/// release against the fixed 256 KiB budget, so the map never holds much
+/// more than that of text beyond the frame drawn. Not counted at all, no
+/// release came after the first lap, and the whole loop's path data (about
+/// 900 kB) stayed held, as #3343's counts-only bound let it.
+#[test]
+fn a_replayed_loop_of_path_data_is_still_released() {
+    const LOOP: usize = 8;
+    let (mut doc, paths) = charts();
+    let mut frame_bytes = 0;
+    for frame in 0..4 * LOOP {
+        frame_bytes = 0;
+        for (i, &path) in paths.iter().enumerate() {
+            let d = path_data(frame % LOOP, i);
+            frame_bytes += d.len();
+            doc.set_attribute(path, "d", &d);
+        }
+        doc.resolve_layout(800.0, 1400.0);
+        let held = doc.tree.declaration_blocks.text_bytes();
+        let bound = DeclarationBlocks::RELEASE_BUDGET + 2 * frame_bytes;
+        assert!(
+            held <= bound,
+            "frame {frame}: the map holds {held} bytes of text, more than \
+             the 256 KiB budget and two frames' {frame_bytes} bytes"
+        );
+    }
+    assert!(LOOP * frame_bytes > DeclarationBlocks::RELEASE_BUDGET + 2 * frame_bytes);
+}
+
+/// A small inline style rewritten every frame (an animation driven through
+/// `style:`) does not pay for a release every frame, and is still released:
+/// its replaced blocks are kept until the budget the last release set, and
+/// then let go. The budget is set from what that release kept, not from the
+/// caches as they grow: each replaced block shorter than 64 bytes would raise
+/// it by more than its own text, so it would never be reached.
+#[test]
+fn a_small_style_animation_releases_past_its_budget_not_every_frame() {
+    let (mut doc, paths) = charts();
+    // One frame of path data releases (it is far over the floor) and sets
+    // the budget from the 70-odd entries the release keeps: more than
+    // `RELEASE_FLOOR` / 64.
+    for (i, &path) in paths.iter().enumerate() {
+        doc.set_attribute(path, "d", &path_data(0, i));
+    }
+    let body = doc.body();
+    let moving = doc.create_element("div");
+    doc.append_child(body, moving);
+    doc.resolve_layout(800.0, 1400.0);
+    let blocks = &doc.tree.declaration_blocks;
+    assert_eq!(blocks.parsed_since_release(), 0, "the path data released");
+    let budget = DeclarationBlocks::release_budget(blocks.len() + doc.tree.cascade_sharing.len());
+    assert!(
+        budget > DeclarationBlocks::RELEASE_FLOOR,
+        "{budget}: not over the floor"
+    );
+    let mut parsed = 0;
+    for frame in 0..1000 {
+        let css = format!("transform: translateX({frame}px)");
+        parsed += css.len();
+        doc.set_attribute(moving, "style", &css);
+        doc.resolve_layout(800.0, 1400.0);
+        let released = doc.tree.declaration_blocks.parsed_since_release() == 0;
+        assert_eq!(
+            released,
+            parsed > budget,
+            "frame {frame}: {parsed} bytes of `style` parsed against the {budget} \
+             the path data's release set, and a release {}",
+            if released { "came" } else { "did not" }
+        );
+        if released {
+            return;
+        }
+    }
+    panic!("1,000 frames of a replaced `style` were never released");
+}
+
+/// A release sets the next one's budget from the entries it kept, its own
+/// and the cascade-sharing cache's: below it nothing is due, past it a
+/// release is.
+#[test]
+fn a_release_sets_the_next_budget_from_both_caches() {
+    let lock = style::shared_lock::SharedRwLock::new();
+    let mut blocks = DeclarationBlocks::default();
+    blocks.release(1000);
+    let budget = DeclarationBlocks::release_budget(1000);
+    assert_eq!(budget, 64_000);
+    let mut parsed = 0;
+    let mut n = 0;
+    while parsed <= budget {
+        assert!(
+            !blocks.wants_release(),
+            "a release was due after {parsed} bytes, under the {budget} the \
+             1,000 kept styles set"
+        );
+        let css = format!("width: {n}px; height: {n}px; margin-left: {n}px");
+        parsed += css.len();
+        n += 1;
+        let _held = blocks.get_or_parse(&css, &lock);
+    }
+    assert!(blocks.wants_release(), "{parsed} bytes and no release due");
+}
+
+/// The budget is 64 bytes of new text per entry a release scans, within the
+/// floor and the cap.
+#[test]
+fn the_release_budget_scales_with_the_caches_within_its_bounds() {
+    assert_eq!(
+        DeclarationBlocks::release_budget(0),
+        DeclarationBlocks::RELEASE_FLOOR
+    );
+    assert_eq!(DeclarationBlocks::release_budget(700), 700 * 64);
+    assert_eq!(
+        DeclarationBlocks::release_budget(usize::MAX),
+        DeclarationBlocks::RELEASE_BUDGET
     );
 }

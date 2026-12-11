@@ -16,12 +16,17 @@
 //! styles, then each time it doubles). An SVG chart that rewrites a few
 //! hundred points of `d` every sample makes a new hint block per path per
 //! sample, and those counts held 11 MiB of path data (#3343). So once the
-//! blocks parsed since the last release hold
-//! `DeclarationBlocks::RELEASE_BUDGET` bytes of text, all three let go of
-//! what no element holds, in the order that frees each holder's referent for
-//! the next: the cascade-sharing styles, then the rule tree's free nodes,
-//! then the blocks. Each step is a pass over its cache or free list, paid for
-//! by the budget's worth of text parsed since the last one.
+//! blocks parsed since the last release hold enough text
+//! (`DeclarationBlocks::release_budget`), all three let go of what no element
+//! holds, in the order that frees each holder's referent for the next: the
+//! cascade-sharing styles, then the rule tree's free nodes, then the blocks.
+//! Each step is a pass over its cache or free list, paid for by the text
+//! parsed since the last one: 64 bytes per entry the two caches kept at the
+//! last release, at least 4 KiB and at most 256 KiB. A fixed 256 KiB made the
+//! replaced blocks a saw-tooth in an app whose caches are small and whose
+//! charts parse a lot (rinchmon's live heap rose ~1.6 MB over three samples
+//! and dropped back, #3351); scaled to the caches, it releases as soon as the
+//! parsing outweighs the scan.
 //!
 //! A GC frees one level of a dead rule path: a node whose last child it
 //! frees joins the next free list, not this one. Author rules come after
@@ -49,7 +54,8 @@ impl RinchDocument {
         }
         self.tree.cascade_sharing.prune();
         self.stylist.rule_tree().gc();
-        self.tree.declaration_blocks.release();
+        let cached_styles = self.tree.cascade_sharing.len();
+        self.tree.declaration_blocks.release(cached_styles);
     }
 }
 

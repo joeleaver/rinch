@@ -943,13 +943,11 @@ text ranges, the child positions, the font family string). Full repaints of
 the window are #3312/#3314's. The SVG path re-parse and the cascade of the
 changed attributes are a few hundred.
 
-**The rinchmon saw-tooth is not this.** Its live heap still rises by
-300–450 kB a round for a few rounds and drops back (range about 2 MB over 300
-rounds, before and after). All of it is on the main thread and freed in many
-small frees, not a few large ones. Stylo's rule tree GC is not the cause:
-collecting it every frame changed nothing. The scene above shows no
-saw-tooth at all, so it is in what rinchmon has and the scene does not
-(#3351).
+**The rinchmon saw-tooth is not this.** Its live heap still rose by
+300–450 kB a round for a few rounds and dropped back, on the main thread and
+in many small frees, and the scene above shows none. It was the replaced
+chart path data of #3343's release, let go every 256 KiB of new block text
+(#3351): see "A budget that follows the caches".
 
 ## Component sheets on demand (#3315, 2026-12-11, develop `6c3fd6a6f`, release)
 
@@ -1016,6 +1014,70 @@ without the GC). Pruning the computed-style sharing cache too measured no
 lower (it keeps at most four styles per fingerprint), so the release leaves it
 alone.
 
+### A budget that follows the caches (#3351, 2026-12-11, release)
+
+The fixed 256 KiB was the rinchmon saw-tooth that #3316's work left
+unexplained (#3351). rinchmon's charts parse about 96 KB of `d` a sample,
+against some 450 cascade-sharing styles and 190–250 blocks, so a release came
+every third sample, and the live heap rose by a sample's parsed paths
+(~600 kB) twice and dropped back. Releasing on every frame that parsed a block
+flattened it (60 rounds after 400 of warm-up: range 1,646 kB → 30 and 37 kB),
+and measured that one release costs 60–170 µs there, most of it the
+cascade-sharing prune and the frees it would make anyway.
+
+A release costs a pass over the two caches, so the budget is now
+`DeclarationBlocks::release_budget`: 64 bytes of new block text per entry the
+two caches kept at the last release, at least 4 KiB (`RELEASE_FLOOR`) and at
+most the old 256 KiB (`RELEASE_BUDGET`). Parsing 64 bytes of CSS costs far
+more than checking an entry, so the scan stays a small part of the parsing
+that pays for it. A chart that parses much more than its caches hold
+releases every sample; a `style:` animation rewriting a few dozen bytes a
+frame releases once its text passes the budget; a document with very large
+caches keeps the old bound. The budget is set at each release from what it
+kept, not read from the caches as they fill: the replaced blocks waiting in
+them would raise it, and blocks under 64 bytes would raise it faster than
+they are parsed, putting the release off until the count prunes held them
+down.
+
+A release records the hashes of the texts it let go (up to 4,096, then it
+starts again), and parsing one of them again counts against the fixed
+256 KiB budget, not the scaled one. Against the scaled one, values that
+alternate thrash: the release lets the value not shown go, it is parsed
+again when it comes back, and that parse pays for the next release, which
+lets the other value go. That was a parse and a release every frame: #3316's
+steady-frame scene (a dozen cards alternating between two states) allocated
+244 more times a frame. Not counted at all, a loop of many large values (a
+recorded chart replayed) never released after its first lap, and only the
+counts bounded its bytes, as in #3343. Against the fixed budget it releases
+no more often than before #3351, with its bytes bounded.
+
+rinchmon's window (`TestApp`, a counting allocator, a 20 ms sampler, the live
+heap at each round's end, 300 rounds after 400 of warm-up; rinchmon at
+`63005d8`, rinch by path):
+
+| rinch | rounds at 18.5–18.6 MB | at 19.1–20.2 MB |
+|---|---|---|
+| develop `f3822aee5` | 86 | 202 |
+| with the scaled budget | 298, 300 | 0, 0 |
+
+Runs with and without it also have a few rounds about 1.6 MB *below* the
+rest (16.7–17.3 MB; up to 26 of the 300, most of them in the first 16 after
+warm-up). That is
+something else, the same with and without this change, and it lets go, not
+grows.
+
+`unused_styles_tests.rs` pins it. The 36 paths' map holds exactly their 36
+blocks and the `<svg>`s' shared style after every frame (with the fixed
+budget it held 37, 73, 109 by turns). Paths cycling through two or three
+series parse nothing once each series has come back (counted against the
+scaled budget, the series not drawn is parsed every frame), and a replayed
+loop of eight frames holds at most 256 KiB of text beyond two frames' (not
+counted, 597 kB by frame 11). A `style` rewritten each frame is released on
+the first frame its text passes the budget the path data's release set
+(4,928 bytes), not before (a release every frame fails at its first frame)
+and not later (a budget read from the filling caches fails at frame 179). A
+release given 1,000 kept styles sets a 64,000-byte budget.
+
 ## Clip masks the size of their clips (#3314, 2026-12-11)
 
 The software painter's clip masks used to be surface-sized (tiny-skia took a
@@ -1065,4 +1127,4 @@ is reached only by eight surface-sized clips open at once.
 | 12b | the image cache holds the pictures no node uses to a budget, dropping the least recently let go of first (see "Pictures no node uses, within a budget") | what a view showed, after it is gone: up to ~2x the pictures in use plus the 32 MiB floor → at most 16 + 4 MiB (16 + the raised floor, at most 64, while shared pictures are let go of and still shown) | low: the sweep's own rules (pinned, in flight, used by any slab node) are unchanged; only its trigger and an LRU cut over idle entries are new | #3261 |
 | 12c | an app that knows a view has gone asks for every unused picture to go now (`rinch::image::release_unused_images`) | the budget 12b keeps (16 MiB, more under the release floor) after a view is left for one with no pictures | low: the same sweep, without its grace period and budget | #3273 |
 | 13 | a component's sheet is parsed when an element first carries one of its classes, not with the theme (see "Component sheets on demand") | 1,746 KB on a small app (7 of 59 sheets in use); 719 KB with ui-zoo's 49 | low: a test parses every sheet and holds its trigger classes to its selectors; cascade order and theme switches compared node by node against the whole sheet | #3315 |
-| 14 | replaced declaration blocks, the dead rule nodes and cascade-sharing styles that hold them are let go once 256 KiB of new block text has been parsed (see "Replaced declaration blocks, within a budget") | rinchmon (charts whose `d` changes every sample): peak 24.3–26.9 → 17.4–17.8 MiB | low: only frees what no element holds; below the budget nothing changes | #3343 |
+| 14 | replaced declaration blocks, the dead rule nodes and cascade-sharing styles that hold them are let go once enough new block text has been parsed: 64 bytes per entry kept at the last release, within 4–256 KiB since #3351 (see "Replaced declaration blocks, within a budget") | rinchmon (charts whose `d` changes every sample): peak 24.3–26.9 → 17.4–17.8 MiB | low: only frees what no element holds; below the budget nothing changes | #3343 |
