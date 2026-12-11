@@ -178,6 +178,12 @@ impl CascadeSharingCache {
         }
     }
 
+    /// Drop what only this map still holds, now
+    /// (`RinchDocument::release_unused_styles`).
+    pub(crate) fn prune(&self) {
+        self.0.borrow_mut().prune();
+    }
+
     /// Forget every style: something every cascade reads changed (the
     /// Device, the stylesheets, the root style).
     pub(crate) fn clear(&self) {

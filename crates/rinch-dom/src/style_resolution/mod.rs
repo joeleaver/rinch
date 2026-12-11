@@ -16,7 +16,9 @@
 //! - `animated_cascade`, `style_sharing`: cascading with animation samples, and
 //!   sharing equal computed styles;
 //! - `cascade_element`, `cascade_sharing`: cascading one element, and sharing
-//!   one Stylo style between elements whose cascades had the same inputs.
+//!   one Stylo style between elements whose cascades had the same inputs;
+//! - `unused_styles`: freeing the styles, rule nodes and declaration blocks
+//!   no element holds any more, each frame.
 
 mod animated_cascade;
 mod author_sheets;
@@ -39,6 +41,7 @@ mod stylo_sharing_stats;
 pub(crate) mod taffy_base;
 mod taffy_style;
 mod taffy_sync;
+mod unused_styles;
 
 pub(crate) use author_sheets::SheetSource;
 pub(crate) use cascade_sharing::CascadeSharingCache;
