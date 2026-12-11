@@ -56,6 +56,11 @@ pub(in crate::paint) fn draw_text(
         }
         None => moved_by,
     };
+    // The stretch buffers below, lent by the thread's pools for this text
+    // and given back after it (#3316): a buffer per run was an allocation
+    // per run per paint.
+    let mut segments = super::reuse::take(&super::reuse::STRETCH_SEGMENTS);
+    let mut glyphs = super::reuse::take(&super::reuse::STRETCH_GLYPHS);
     text.for_each_line(mask, |line| {
         if let Some(cull) = cull
             && !line_ink_reaches(line, transform, sf, moved_by, cull)
@@ -241,8 +246,8 @@ pub(in crate::paint) fn draw_text(
 
             // The x extents of the shown stretches of this run, for the
             // decorations: the whole run when nothing in it is hidden.
-            let mut segments: Vec<(f32, f32)> = Vec::new();
-            let mut glyphs: Vec<PaintGlyph> = Vec::new();
+            segments.clear();
+            glyphs.clear();
             // Each glyph's `font-synthesis-weight: none` (bit 0) and its
             // fill and outline style (the bits above), merged so that a run
             // with neither, the common case, looks nothing up per glyph.
@@ -296,6 +301,8 @@ pub(in crate::paint) fn draw_text(
             draw(&glyphs, &segments, stretch);
         }
     });
+    super::reuse::give(&super::reuse::STRETCH_SEGMENTS, segments);
+    super::reuse::give(&super::reuse::STRETCH_GLYPHS, glyphs);
 }
 
 /// What [`draw_painted_glyphs`] draws of a stretch.

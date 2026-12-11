@@ -41,6 +41,8 @@ mod half_pixel_glyph_blit_helper_tests;
 mod premultiply_tests;
 #[cfg(test)]
 mod touched_and_lift_tests;
+#[cfg(test)]
+mod whole_pixel_blit_3316_tests;
 
 // ── TinySkiaPainter ───────────────────────────────────────────────────────
 

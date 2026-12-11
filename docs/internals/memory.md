@@ -880,6 +880,65 @@ dispatch, fixed by one pass: 89 → 75 MiB), why the software renderer
 settles lower than it starts, and the release of the pages only the start
 touched (#3295: GPU start 137 → 46 MB RSS).
 
+## Allocations on a steady frame (#3316, #3309, 2026-12-11)
+
+Not memory held but memory churned: a frame that changes a dashboard's
+figures allocates, and frees again, several thousand times. It costs time in
+the allocator and fragments the heap of an app open all day.
+
+**Pinned:** `crates/rinch/tests/steady_frame_allocs_3316.rs`, a monitor-shaped
+scene (12 cards of 5 text values, a 60-point SVG graph and a meter each, all
+changed each frame, 1180x1060, software paint, bundled Inter). Ten steady
+frames' allocations are exact there (about 10,970 each; debug build), and the
+live heap they leave does not grow. A change that lowers them updates the
+numbers in the PR. `crates/rinch-core/tests/virtual_list_allocs_3309.rs` pins
+a `virtual_list` update whose visible keys did not change at **0**
+allocations (1 for the closure form, its own `Vec`).
+
+| | before | after |
+|---|---|---|
+| the pinned scene, allocations a frame (debug) | 16,494 | ~10,970 |
+| rinchmon overview, allocations a round (release, 300 rounds after 400 of warm-up) | 41,751 | 31,330 |
+| `virtual_list` update, same keys | a key string per row, fresh maps and vectors, the item `Vec` cloned | 0 |
+
+What went, largest first:
+
+- **Glyphs at whole-pixel offsets** (−26% of the scene): tiny-skia's
+  `draw_pixmap` with a translate-only transform still builds a path and fills
+  it (about five allocations a glyph). `glyph_blit::draw_placed` passes a
+  whole-pixel offset as the integer position with an identity transform,
+  which takes tiny-skia's rectangle fill; same pixels (pinned byte for byte by
+  `whole_pixel_blit_3316_tests`).
+- **Signal writes:** `set`/`set_if_changed` boxed the new value and `notify`
+  collected the subscribers into a fresh `Vec`. The value now replaces the
+  old one in its box, and the snapshot comes from a small per-thread pool.
+- **Text paint buffers:** a `PaintLine`'s glyphs and `draw_text`'s per-run
+  stretch buffers come from per-thread pools (`paint/text/reuse.rs`, at most
+  8 buffers of at most 4096 elements each).
+- **Layout read-back and the IFC walk** copied each node's child list; they
+  read it in place now.
+- **`virtual_list`:** keys are `Hash + Eq + Clone` (no `ToString`), the items
+  are read by borrow (`ListItems`: a `Signal<Vec<T>>` directly, or the old
+  closure), and the window's maps and vectors are kept between updates; an
+  update with the same window and keys writes nothing.
+
+**What is left** (the scene, per frame): about 7,000 allocations are
+shaping. Each value's text is shaped several times a frame, because Taffy
+measures a flex item's text more than once (#3313, its own PR), and each
+parley build allocates about 14 times inside the parley fork (the shaper's
+scratch, `shrink_shaped_to_fit` reallocating what it just built, the
+analysis). Then per build about five of rinch's own (the `IfcText` ops, the
+text ranges, the child positions, the font family string). Full repaints of
+the window are #3312/#3314's. The SVG path re-parse and the cascade of the
+changed attributes are a few hundred.
+
+**The rinchmon saw-tooth is not this.** Its live heap still rises by
+300–450 kB a round for a few rounds and drops back (range about 2 MB in 60
+rounds, before and after). All of it is on the main thread and freed in many
+small frees, not a few large ones. Stylo's rule tree GC is not the cause:
+collecting it every frame changed nothing. The scene above shows no
+saw-tooth at all, so it is in what rinchmon has and the scene does not.
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
