@@ -2184,7 +2184,7 @@ impl RinchApp {
         }
     }
 
-    /// Which theme CSS [`Self::effective_theme_css`] would return, as a cheap
+    /// Which theme CSS [`Self::effective_theme`] would return, as a cheap
     /// key: it changes exactly when that CSS does. `resolve_and_repaint` asks
     /// this on every pass — every `ReRender` — and used to clone and compare
     /// the whole stylesheet string instead.
