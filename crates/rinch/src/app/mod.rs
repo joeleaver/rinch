@@ -34,6 +34,7 @@ mod color_input_dismiss_465_tests;
 mod component_backdrop_in_transform_1372_tests;
 #[cfg(test)]
 mod context_menu_viewport_1761_tests;
+mod dblclick;
 #[cfg(test)]
 mod dropdown_viewport_1764_tests;
 mod field_select;
@@ -1637,6 +1638,9 @@ pub struct RinchApp {
     pub(crate) field_select: Option<field_select::FieldSelectGesture>,
     /// A link's click waiting for the release ([`HeldLinkClick`]).
     pub(crate) held_link_click: Option<HeldLinkClick>,
+    /// The element the second press of a double click pressed, whose release
+    /// fires `data-ondblclick` (issue #3341, `dblclick.rs`).
+    pub(crate) dblclick_press: Option<u64>,
     /// Node ID of the current file-drop hover target (for enter/leave during OS drag).
     pub(crate) file_hover_target: Option<u64>,
     /// The OS file drag over the window, with its drop caret (#1649).
@@ -1831,6 +1835,7 @@ impl RinchApp {
             text_selecting: false,
             field_select: None,
             held_link_click: None,
+            dblclick_press: None,
             file_hover_target: None,
             #[cfg(feature = "windowing")]
             file_drag: None,

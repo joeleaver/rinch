@@ -28,6 +28,8 @@ mod component_colors_2200;
 mod component_layers_2208;
 #[cfg(feature = "windowing")]
 mod component_sheet_triggers_3315;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod dblclick_3341;
 #[cfg(feature = "windowing")]
 mod debug_event_latency;
 #[cfg(feature = "windowing")]

@@ -20,6 +20,7 @@ use rinch_core::events;
 use crate::editor_input::{add_capture, add_capture_on};
 
 mod checkable;
+mod dblclick;
 mod keys;
 mod press_focus;
 use crate::web_document::{COMPOSING_PROP, WebDocument, flush_deferred_value};
@@ -3673,6 +3674,9 @@ pub fn setup_event_delegation(doc: &WebDocument) {
         .add_event_listener_with_callback("click", click_closure.as_ref().unchecked_ref())
         .unwrap();
     click_closure.forget();
+
+    // The browser's double click (issue #3341).
+    dblclick::install(&browser_doc);
 
     // A middle click on a claimed link (`data-claim-links`) opens it in a new
     // tab, with no `click` at all: it is cancelled, and handed to the handler

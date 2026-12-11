@@ -195,6 +195,7 @@ use rinch::prelude::*;
 rsx! {
     div {
         onclick: || println!("clicked"),
+        ondblclick: || println!("double-clicked"),
         onmousedown: || {
             let ctx = get_click_context();
             match ctx.button {
@@ -218,6 +219,7 @@ Supported HTML-element event attributes:
 | Attribute | Fires | Closure |
 |---|---|---|
 | `onclick` | Primary press (dispatched on pointerdown — on the web, a touch or pen press that could start a scroll, on a scrolling page or inside a scroller, dispatches on release instead and a scroll drops it; `touch-action: none` keeps it on the press), or Enter/Space on the focused element — see [Keyboard activation](#keyboard-activation). A right or middle press does not run it, on either backend (both did until issue #1093); use `oncontextmenu`, or `onmousedown` with `get_click_context().button`. An overlay backdrop marked `data-backdrop` (`rinch_core::events::BACKDROP_ATTRIBUTE`) is the exception and runs for every button, so a press of any button outside an overlay dismisses it | `Fn()` |
+| `ondblclick` | A left double click (issue #3341): after the second of its two `onclick`s, as the browser fires `dblclick`. On the web it is the browser's own event, with the platform's double-click time and distance. On the desktop the second press counts as one when it comes within 500 ms and 5 px of the first, and the handler runs on that press's release. It runs at the nearest element holding both the pressed and the released element, then walks up to the nearest handler as `onclick` does; when the second click's own handler removed or detached the pressed element, the element under the release stands for it. A press that turns into an element drag or a scrollbar drag is no click, so no double click, and a triple click fires one. A press of another button ends the run (left, right, left is no double click). On the desktop the count runs 1, 2, 3 and starts over, so the fifth press of one fast run fires a second `ondblclick`, where a browser's count keeps rising and fires none. `get_click_context()` gives the release's position and the handler element's box | `Fn()` |
 | `onmousedown` / `onmouseup` | Pointer press / release (any button) | `Fn()` |
 | `onmousemove` | Pointer moves over the element — at most once per event-loop batch on desktop, at the newest position (see [Pointer moves are coalesced](#pointer-moves-are-coalesced)) | `Fn()` |
 | `onmouseenter` / `onmouseleave` | Pointer enters / leaves the element, as the DOM's `mouseenter` / `mouseleave` on desktop and the web: moving into the element's descendants or between its children fires neither, one move leaves the elements it left innermost first and then enters the new ones outermost first, and the mouse leaving the window leaves everything it was over. A layout, a scroll or a removal that moves another element under a mouse at rest leaves and enters as a move there would (and moves `:hover` and the cursor), as in Chrome; a removed element is not told it was left. On desktop an inline element in a paragraph's text (a link, a span) is entered over its text and its padding | `Fn()` |
@@ -235,8 +237,8 @@ Supported HTML-element event attributes:
 | `onfocusin` / `onfocusout` | The element or one inside it gains / loses the focus: `onfocus` / `onblur` that bubble | `Fn()` |
 | `onerror` | An `<img>`'s picture failed to load (issues #2202, #2203): the browser's `error` event on the web; on the desktop, once per failure after the layout in which the load's failure arrived (a malformed `data:` URL fails as its `src` is written). `src=""` fails on both, as in Chrome; an `<img>` with no `src` fires nothing. It does not bubble. On the web a source only the app's image scheme understands, answered "not yet", fires it too, as the desktop's loader miss does. The desktop fires it only for `<img>`; on the web it is the browser's event, so a `<video>`, `<audio>` or `<source>` that fails to load runs an `onerror` on it too | `Fn()` |
 
-That list is closed. Any other `on*` name on an HTML element — `ondblclick`,
-`onkeypress`, a typo such as `onclik` — is a compile error that lists the
+That list is closed. Any other `on*` name on an HTML element — `onkeypress`,
+`onauxclick`, a typo such as `onclik` — is a compile error that lists the
 supported events and suggests the nearest one. (Until issue #1590 such a name
 was silently wired as a **click** handler.) A component's `on*` props are its
 own fields and are not affected.
@@ -2163,6 +2165,29 @@ div { p: {|| if big.get() { "xl" } else { "sm" }}, "Dynamic padding" }
 div { p: "md" }    // becomes: padding: var(--rinch-spacing-md)
 div { p: "20px" }  // becomes: padding: 20px (passed through)
 ```
+
+### A component prop cannot be named like a shorthand
+
+At a call site every shorthand name is a style, on a component as on an
+element: `rsx!` decides from the name alone, because a macro cannot see which
+fields the component's struct has. So a `#[component]` prop named `top`,
+`left`, `w`, `p`, `display`, `pos` or any other shorthand in the table above,
+or `style`, `class`, `ref` or `key` (which `rsx!` also keeps for itself: the
+root's style and class, a binding of the root, the `for` key), could never be set:
+the value written for it went to the root instead, and the prop kept
+its default (issue #3304). Declaring one is a compile error at the prop, which
+asks for another name (`ceiling` for a `top`, `width_px` for a `w`):
+
+```rust
+#[component]
+pub fn Plot(top: Memo<f64>) -> NodeHandle { … }
+// error: component prop `top` cannot be set from `rsx!`: at a call site `top:`
+//        is the style shorthand for `top` on the component's root element, …
+```
+
+A component written by hand (`impl Component`) is not checked, and the same
+holds there: `Paper`'s `p` and `Space`'s `w` and `h` fields are set only from
+Rust, and `Paper { p: "md" }` in `rsx!` pads the root through the shorthand.
 
 ### Application Order
 

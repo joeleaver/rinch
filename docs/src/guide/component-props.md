@@ -30,6 +30,8 @@ Stack { gap: "md", p: "xl", maw: "600px",
 
 See [Style Shorthands](./rsx-syntax.md#style-shorthands) for the full list.
 
+Because every shorthand name is a style at a call site, a `#[component]` of your own cannot declare a prop with one of those names, or `style`, `class`, `ref` or `key`: it is a compile error asking for another name (issue #3304). See [A component prop cannot be named like a shorthand](./rsx-syntax.md#a-component-prop-cannot-be-named-like-a-shorthand).
+
 **Prop auto-wrapping:** The `rsx!` macro automatically wraps prop values. See [RSX Prop Transformation Rules](./rsx-syntax.md#prop-transformation-rules) — do NOT manually wrap in `Some(...)`.
 
 **All props are reactive:** Every component prop accepts a reactive closure `{|| expr}` in addition to a static value. When any prop uses a closure, the component automatically re-renders when the signals inside change:

@@ -519,6 +519,7 @@ mod event_and_fn_prop_tests {
     fn every_supported_event_generates_a_handler() {
         for (name, attr) in [
             ("onclick", "data-rid"),
+            ("ondblclick", "data-ondblclick"),
             ("oninput", "data-oninput"),
             ("onchange", "data-onchange"),
             ("onsubmit", "data-onsubmit"),
@@ -559,7 +560,7 @@ mod event_and_fn_prop_tests {
     /// handler. It is a compile error now, naming the supported events.
     #[test]
     fn an_unsupported_event_is_a_compile_error_not_a_click() {
-        for name in ["ondblclick", "onkeypress", "onresize"] {
+        for name in ["onkeypress", "onresize", "ondoubleclick"] {
             let out = codegen(&format!("div {{ {name}: || {{}} }}"));
             assert!(is_error(&out), "{name}: {out}");
             assert!(!out.contains("\"data-rid\""), "{name}: {out}");

@@ -41,6 +41,19 @@ impl TestApp {
         self.mouse_up(x, y, MouseButton::Left);
     }
 
+    /// A left double click at `(x, y)`: two clicks with no time between
+    /// them, so the second press counts 2 and its release fires
+    /// `ondblclick` after the two `onclick`s (issue #3341).
+    ///
+    /// The count runs on from earlier presses at the same point, as a real
+    /// one does: a click there less than the double-click time before makes
+    /// this a triple click. [`Self::advance_time`] past it first when a test
+    /// clicked there just before.
+    pub fn double_click(&mut self, x: f32, y: f32) {
+        self.click(x, y);
+        self.click(x, y);
+    }
+
     /// A right click at `(x, y)` (the context-menu press).
     pub fn right_click(&mut self, x: f32, y: f32) {
         self.mouse_down(x, y, MouseButton::Right);
@@ -73,6 +86,13 @@ impl TestApp {
     pub fn click_on(&mut self, target: impl Target) {
         let (x, y) = self.center(target);
         self.click(x, y);
+    }
+
+    /// A left double click at the centre of `target`'s box. See
+    /// [`Self::double_click`] and [`Self::press`].
+    pub fn double_click_on(&mut self, target: impl Target) {
+        let (x, y) = self.center(target);
+        self.double_click(x, y);
     }
 
     /// A wheel or trackpad scroll at `(x, y)` of `delta_x`/`delta_y` pixels,
