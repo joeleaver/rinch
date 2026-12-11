@@ -252,6 +252,65 @@ the width they were wrapped at and picked by the box's **unrounded** width) for
 an `inline-flex` / `inline-grid`; before #904 the latter kept none, and paint
 re-shaped every such label on every frame.
 
+**A text write whose box keeps its size lays out nothing above it (#3313;
+`layout_engine/text_cutoff.rs`).** A text write used to mark its box dirty in
+Taffy, and every ancestor with it, so the next resolve ran the root compute:
+each ancestor's algorithm again and every box read back, for a dashboard's
+figures that came out the size they were (72 clocks ticking: 3.4 ms a frame,
+1.6 ms after, release, `perf_text_cutoff_scenarios`' dashboard).
+
+- **The measure log.** A box a text write has armed keeps a `MeasureLog`
+  (`node/layout_tree/measure_log.rs`, beside its Taffy cache in
+  `LayoutBoxes::logs`, a side table: a document whose text never changes keeps
+  none): every uncached measure the **root compute** made of it since its cache
+  was last emptied, `(LayoutInput, LayoutOutput)`, in order. That is every
+  question anything above it has an answer cached from. The log gives up
+  (`valid = false`) on what its input does not describe: a measure beside
+  floats or for an intrinsic block context (`BlockContext`), any other compute
+  measuring the box (`logs_measures` is set only by `run_taffy`), a layout of
+  the box under floats, more than 24 entries, the same input answered twice
+  differently. An input logged again moves to the end, so the log ends with
+  the box's current final layout (Taffy keeps one per box), which the check
+  must replay last. `mark_dirty` and a cache clear empty it with the cache,
+  and an **empty log checks nothing**: a restyle that re-shapes the text
+  (`:hover { color }`) marks the box without laying out, and a write after
+  it was cut off against no answers at all, leaving the box its old size
+  (`a_write_after_a_colour_restyle_lays_out`).
+- **The write** (`write_text_checked`, from `set_text_content`): a box that
+  can be checked (`checkable_text_leaf`: a text leaf, `NodeContext::Text`, or
+  an IFC root whose own box is a childless `InlineRoot` holding only text and
+  box-less inline elements; non-empty, non-white-space old and new text, no
+  table, no `line-clamp`, no atomic-inline or collapsed ancestor, no #466
+  measure leaf) is written with no Taffy mark and no `layout_dirty`. The root's
+  `text_layout` and measured sizes are dropped as before and it joins
+  `dirty_ifc_text_roots`; the leaf goes on `Invalidation::text_checks`. A box
+  with no valid log takes the old path and arms one: its first write lays out.
+- **The check** (`check_text_writes`, before the `layout_dirty` gate in
+  `resolve_layout`): `run_taffy`'s `TaffyJob::Check` replays each leaf's log
+  through the root compute's own measure closure and compares every answer
+  exactly. All equal: nothing is marked, the resolve takes the text-only path
+  (`layout_engine/text_only.rs`), which rebuilds the roots' lines at the sizes
+  they have and clamps scroll offsets (`text_writes_cut_off`). Any different:
+  the leaf is marked dirty, `layout_dirty` set, and the compute runs
+  (`text_writes_relaid_out`). The answers the check took go into the leaf's
+  cache and log (`LayoutTree::seed_measures`), and its root's sizes are kept
+  (`IfcState::measured_since_write`), so a relaid-out write costs what it
+  did before. A pending structural pass sends every checked leaf to the
+  compute.
+- **Exact, so conservative.** A grid's `1fr` track (`minmax(auto, 1fr)`) or
+  a flex column asks an item its min-content width; a figure whose glyphs
+  kern differently ("12.3%" → "21.3%" in Inter, 0.09 px) changes that answer
+  and lays out, sub-pixel as it is. Clocks and fixed-size boxes are cut off.
+- **Oracle.** `text_write_cutoff_3313_tests` rewrites random documents (flex
+  rows and columns, grids, fixed and shrink-to-fit boxes, `nowrap`, spans,
+  inline-blocks, floats) frame after frame and compares every box and every
+  root's lines with a fresh document of the same texts. It found two
+  differences that are not the cut-off's, both present without it: a float
+  that leaves its parent is not re-placed against later blocks when its text
+  changes its height (#3339; the oracle keeps its floats in a `flow-root`),
+  and lines kept by `WidthKeep` (#3243) keep the line box they were built
+  with (the oracle compares where each line's content sits).
+
 **A resize restyles only what the size reaches** (`RinchDocument::restyle_for_viewport_change`).
 `Stylist::set_device` answers which stylesheet origins' media-query results
 flipped; only such a flip rebuilds the cascade data and re-cascades the whole

@@ -50,6 +50,10 @@ pub(super) struct LayoutView<'t, M, P> {
     pub(super) measure: M,
     /// Whether a childless box places the floats right before it.
     pub(super) places_floats: P,
+    /// Whether this compute's measures may be logged (#3313): the root
+    /// compute's, whose measure function a text write's check runs again.
+    /// A measure of an armed box by any other compute spoils its log.
+    pub(super) logs_measures: bool,
 }
 
 /// Box `node`'s stored style.
@@ -98,6 +102,7 @@ where
             .is_some_and(|ctx| ctx.has_active_floats(0.0) || !ctx.pending_floats().is_empty())
         {
             self.state_mut(node).cache.clear_for_uncached_compute();
+            self.spoil_log(node);
             return self.compute_uncached(node, inputs, block_ctx);
         }
         taffy::compute_cached_layout(self, node, inputs, |tree, node, inputs| {
@@ -123,10 +128,39 @@ where
             (Display::Flex, true) => taffy::compute_flexbox_layout(self, node, inputs),
             (Display::Grid, true) => taffy::compute_grid_layout(self, node, inputs),
             (_, false) => {
+                // Whether the measure reads the block context: the floats
+                // beside the box, or its width beside its own (#2326). The
+                // input does not say where they are, so a log cannot hold
+                // such an answer.
+                let reads_ctx = block_ctx.as_deref().is_some_and(|ctx| {
+                    ctx.is_intrinsic()
+                        || ctx.has_active_floats(0.0)
+                        || !ctx.pending_floats().is_empty()
+                });
                 let b = self.boxes.expect(box_of(node));
                 let style = b.style.get(self.boxes.default_style());
-                (self.measure)(inputs, node, b.context.as_ref(), style, block_ctx)
+                let out = (self.measure)(inputs, node, b.context.as_ref(), style, block_ctx);
+                if !self.boxes.logs.is_empty()
+                    && let Some(log) = self.boxes.logs.get_mut(&box_of(node))
+                {
+                    if self.logs_measures && !reads_ctx {
+                        log.record(inputs, out);
+                    } else {
+                        log.give_up();
+                    }
+                }
+                out
             }
+        }
+    }
+
+    /// Box `node` was laid out in a way its log cannot describe.
+    #[inline]
+    fn spoil_log(&mut self, node: NodeId) {
+        if !self.boxes.logs.is_empty()
+            && let Some(log) = self.boxes.logs.get_mut(&box_of(node))
+        {
+            log.give_up();
         }
     }
 }
@@ -250,6 +284,11 @@ impl<M, P> CacheTree for LayoutView<'_, M, P> {
     #[inline(always)]
     fn cache_clear(&mut self, node: NodeId) {
         self.boxes.state_mut(box_of(node)).cache.clear();
+        if !self.boxes.logs.is_empty()
+            && let Some(log) = self.boxes.logs.get_mut(&box_of(node))
+        {
+            log.clear();
+        }
     }
 }
 

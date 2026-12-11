@@ -16,6 +16,7 @@
 use rustc_hash::FxHashMap;
 
 use super::box_id::{LayoutBoxId, LayoutBoxKind};
+use super::measure_log::MeasureLog;
 use super::results::BoxLayoutState;
 use super::stored_style::{StoredStyle, StyleTable};
 use crate::node::{NodeContext, RawNodeId};
@@ -64,6 +65,10 @@ pub(crate) struct LayoutBoxes {
     /// The walk of [`Self::record_rounding_origins`], kept between computes
     /// so that it does not allocate.
     walk: Vec<(LayoutBoxId, taffy::Point<f32>)>,
+    /// The measure logs of the boxes a text write armed (#3313,
+    /// [`super::measure_log`]), dropped with each one's cache. Few: the
+    /// boxes of text an app rewrites.
+    pub(crate) logs: FxHashMap<LayoutBoxId, MeasureLog>,
 }
 
 #[cold]
@@ -172,6 +177,13 @@ impl LayoutBoxes {
     /// already empty stops the walk, as its ancestors were cleared with it.
     #[track_caller]
     pub(crate) fn mark_dirty(&mut self, id: LayoutBoxId) {
+        // Only a leaf keeps a log, and a leaf's cache is emptied only from
+        // itself (the walk goes up): the first box is the one to look at.
+        if !self.logs.is_empty()
+            && let Some(log) = self.logs.get_mut(&id)
+        {
+            log.clear();
+        }
         let mut at = id;
         loop {
             let b = self.expect_mut(at);
@@ -320,6 +332,7 @@ impl LayoutBoxes {
     /// `TaffyTree::remove`: box `id` leaves its parent's list, its children
     /// have no parent, its parent is dirty, and it is gone.
     pub(crate) fn remove(&mut self, id: LayoutBoxId) {
+        self.logs.remove(&id);
         let (parent, children) = {
             let b = self.expect_mut(id);
             (b.parent, std::mem::take(&mut b.children))

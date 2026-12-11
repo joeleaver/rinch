@@ -21,17 +21,28 @@ impl RinchDocument {
         root_taffy: taffy::NodeId,
         available_space: taffy::Size<taffy::AvailableSpace>,
     ) -> HashMap<(RawNodeId, u32), parley::layout::Layout<Brush>> {
-        self.run_taffy(root_taffy, available_space)
+        self.run_taffy(TaffyJob::Compute(root_taffy, available_space))
     }
 
-    fn run_taffy(
+    /// Measure each of `leaves` again, with the measure function of the root
+    /// compute, under every input its log holds (#3313), and push the ones
+    /// whose answer changed, or that cannot be checked, onto `changed`, with
+    /// the answers the check took.
+    /// Returns the text layouts the measures built, as a compute does.
+    pub(crate) fn run_taffy_check(
         &mut self,
-        root_taffy: taffy::NodeId,
-        available_space: taffy::Size<taffy::AvailableSpace>,
+        leaves: &[taffy::NodeId],
+        changed: &mut Vec<(taffy::NodeId, crate::layout_engine::text_cutoff::Answers)>,
     ) -> MeasuredTextLayouts {
+        self.run_taffy(TaffyJob::Check(leaves, changed))
+    }
+
+    fn run_taffy(&mut self, job: TaffyJob<'_>) -> MeasuredTextLayouts {
         use crate::perf::Counter;
-        self.tree.taffy_computes += 1;
-        self.tree.perf.bump(Counter::TaffyRootComputes);
+        if matches!(job, TaffyJob::Compute(..)) {
+            self.tree.taffy_computes += 1;
+            self.tree.perf.bump(Counter::TaffyRootComputes);
+        }
         // The measure closure borrows `self.tree.nodes` while the compute
         // borrows `self.tree.taffy` mutably, so it counts into locals that are
         // folded into `self.tree.perf` after the compute.
@@ -60,7 +71,13 @@ impl RinchDocument {
         // the same thing and lets this compute reuse what it shapes itself.
         // (Most routes into the set already dropped them; the virtualized
         // editor's materialisation is one that does not.)
+        // A root a text write's check measured this resolve (#3313) holds the
+        // new text's sizes only, and keeps them.
+        let fresh = std::mem::take(&mut self.tree.ifc.measured_since_write);
         for root in &self.tree.ifc.dirty_ifc_text_roots {
+            if fresh.contains(root) {
+                continue;
+            }
             if let Some(entry) = self.tree.ifc.ifc_measure_cache.get_mut(root) {
                 entry.sizes.clear();
             }
@@ -578,10 +595,32 @@ impl RinchDocument {
         let places_floats = |leaf: taffy::NodeId, context: Option<&NodeContext>| {
             crate::float_wrap::is_measure_leaf(leaf, context)
         };
-        self.tree
-            .taffy
-            .compute_layout_with_block_measure(root_taffy, available_space, measure, places_floats)
-            .unwrap();
+        match job {
+            TaffyJob::Compute(root_taffy, available_space) => {
+                self.tree.taffy.log_next_compute();
+                self.tree
+                    .taffy
+                    .compute_layout_with_block_measure(
+                        root_taffy,
+                        available_space,
+                        measure,
+                        places_floats,
+                    )
+                    .unwrap();
+            }
+            TaffyJob::Check(leaves, changed) => {
+                let mut measure = measure;
+                for &leaf in leaves {
+                    if let Some(answers) = crate::layout_engine::text_cutoff::changed_answers(
+                        &self.tree.taffy,
+                        leaf,
+                        &mut measure,
+                    ) {
+                        changed.push((leaf, answers));
+                    }
+                }
+            }
+        }
 
         // Restore the persistent IFC measure cache (dirty_ifc_text_roots cleared after build_ifc)
         self.tree.ifc.ifc_measure_cache = ifc_measure_cache.into_inner();
@@ -604,8 +643,20 @@ impl RinchDocument {
     }
 }
 
+/// What [`RinchDocument::run_taffy`] runs its measure function for.
+enum TaffyJob<'a> {
+    /// The root compute, from this box at this available space.
+    Compute(taffy::NodeId, taffy::Size<taffy::AvailableSpace>),
+    /// A text write's check (#3313): these leaves, and where to push the
+    /// ones that changed.
+    Check(
+        &'a [taffy::NodeId],
+        &'a mut Vec<(taffy::NodeId, crate::layout_engine::text_cutoff::Answers)>,
+    ),
+}
+
 /// The text layouts a compute's measures built, by node and wrap width.
-type MeasuredTextLayouts = HashMap<(RawNodeId, u32), parley::layout::Layout<Brush>>;
+pub(crate) type MeasuredTextLayouts = HashMap<(RawNodeId, u32), parley::layout::Layout<Brush>>;
 
 /// Pins a measure closure to the signature Taffy's compute takes, so it can
 /// be built as a `let` (the higher-ranked lifetimes are not inferred for a

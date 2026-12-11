@@ -77,7 +77,7 @@ const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 const BASE_CSS: &str = "body, input, select, button { font-family: PerfInter; }
     body { font-size: 16px; line-height: 20px; }";
 
-fn doc_with(css: &str) -> RinchDocument {
+pub(crate) fn doc_with(css: &str) -> RinchDocument {
     use parley::fontique::{Blob, FontInfoOverride};
     let mut doc = RinchDocument::new();
     doc.set_animation_clock_ms(Some(1_000_000.0)); // pinned: exact samples (#2267)
@@ -95,7 +95,7 @@ fn doc_with(css: &str) -> RinchDocument {
     doc
 }
 
-fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, class: &str) -> NodeId {
+pub(crate) fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, class: &str) -> NodeId {
     let e = doc.create_element(tag);
     if !class.is_empty() {
         doc.set_attribute(e, "class", class);
@@ -104,7 +104,7 @@ fn el(doc: &mut RinchDocument, parent: NodeId, tag: &str, class: &str) -> NodeId
     e
 }
 
-fn text(doc: &mut RinchDocument, parent: NodeId, s: &str) -> NodeId {
+pub(crate) fn text(doc: &mut RinchDocument, parent: NodeId, s: &str) -> NodeId {
     let t = doc.create_text(s);
     doc.append_child(parent, t);
     t
@@ -3203,27 +3203,45 @@ fn probed_card_grid(cards: usize) -> (RinchDocument, Vec<NodeId>) {
 /// `taffy_measure_calls`, 402 ms; the count at 24 and 48 cards here is in the
 /// PR). The taffy fork keeps sixteen now (`dependencies.md`, "Taffy Fork",
 /// item 6): the edit measures that card's text, at either number of cards.
+///
+/// The second edit is a checked write (#3313): the first armed the count's
+/// measure log. Its new text is wider ("89" against "88" in Inter's
+/// proportional figures), so the check finds a changed answer and the
+/// compute runs; the answers the check took are put in the leaf's cache, so
+/// nothing is shaped twice, and the check, which replays the box's final
+/// layout last, stops at the first changed answer: two shapes and two
+/// measure calls fewer than the first edit. It forgets no IFC root's measures:
+/// the count is a text leaf, and the first edit's two invalidations were of
+/// its parent, `.meta`, which holds no IFC.
 #[test]
 fn a_label_edit_in_a_grid_probed_at_four_widths_measures_one_card() {
     for cards in [24, 48] {
         let (mut doc, counts) = probed_card_grid(cards);
         // Twice: the second edit is the steady state, where the thrash was.
-        for (label, hits, calls) in [("88 uses", 17, 114), ("89 uses", 16, 113)] {
+        for (label, shapes, hits, calls, checked) in [
+            ("88 uses", 24, 17, 114, false),
+            ("89 uses", 22, 16, 111, true),
+        ] {
             doc.set_text_content(counts[10], label);
             doc.resolve_layout(1440.0, 900.0);
             let s = doc.tree.perf.end_frame();
+            let mut frame = vec![
+                (ShapeMeasureText, shapes),
+                (IfcMeasureCacheHits, hits),
+                (LayoutResolves, 1),
+                (TaffyRootComputes, 1),
+                (TaffyMeasureCalls, calls),
+                (AbsBoxesVisited, 1),
+            ];
+            frame.push(if checked {
+                (TextWritesRelaidOut, 1)
+            } else {
+                (IfcMeasureInvalidations, 2)
+            });
             expect(
                 &format!("a count edited to {label:?} among {cards}"),
                 &s,
-                &[
-                    (ShapeMeasureText, 24),
-                    (IfcMeasureCacheHits, hits),
-                    (IfcMeasureInvalidations, 2),
-                    (LayoutResolves, 1),
-                    (TaffyRootComputes, 1),
-                    (TaffyMeasureCalls, calls),
-                    (AbsBoxesVisited, 1),
-                ],
+                &frame,
             );
         }
     }
@@ -5456,6 +5474,11 @@ fn a_wrapped_flex_label_is_broken_again_only_when_its_width_changes() {
     );
     assert_eq!(label_geometry(&doc, label), ((0.0, 0.0, 79.0, 20.0), 1));
 
+    // A checked write (#3313; the last one armed the label's log): its
+    // answers change, so the compute runs, served the one the check took
+    // from the label's cache. It forgets the label's measures once, where
+    // the unchecked path forgot them three times over (the text's root, its
+    // parent and the root again, all the label).
     doc.set_text_content(t, "12345678");
     doc.resolve_layout(VP.0, VP.1);
     let s = doc.tree.perf.end_frame();
@@ -5466,7 +5489,8 @@ fn a_wrapped_flex_label_is_broken_again_only_when_its_width_changes() {
             (ShapeMeasureIfc, 3),
             (ShapeIfcBuild, 1),
             (IfcMeasureCacheHits, 1),
-            (IfcMeasureInvalidations, 3),
+            (IfcMeasureInvalidations, 1),
+            (TextWritesRelaidOut, 1),
             (LayoutResolves, 1),
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 4),

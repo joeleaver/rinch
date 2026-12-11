@@ -24,7 +24,7 @@ impl RinchDocument {
     }
 
     /// Push a node to the dirty list with layout+paint flags.
-    pub(super) fn push_dirty(&mut self, node_id: RawNodeId) {
+    pub(crate) fn push_dirty(&mut self, node_id: RawNodeId) {
         self.push_dirty_flags(node_id, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
     }
 
