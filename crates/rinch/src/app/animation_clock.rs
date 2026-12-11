@@ -150,17 +150,19 @@ impl RinchApp {
         let doc = self.doc.as_ref()?.borrow();
         let now_ms = doc.animation_now_ms();
         let transitions = !doc.tree.animations.active_transitions.is_empty();
+        // A turn the cap held did not renew the look-ahead, which knows
+        // nothing of an animation started or resumed since: a running one is
+        // taken to change now, so the next frame allowed ticks it and the
+        // look-ahead is current again. Read in both branches, for a cap
+        // lifted between the held turn and this question (an embedder).
+        let stale = self.animation_clock.held_by_cap && doc.tree.has_running_animations();
         let due_ms = match crate::animation_policy::min_frame_interval_ms() {
             None if drew => return None,
+            None if stale => now_ms,
             None => doc.animation_next_tick_due_ms()?,
             Some(interval) => {
                 // A drawing animation or a transition changes on the next
-                // tick; anything else when the look-ahead said. A turn the
-                // cap held did not renew the look-ahead, which knows nothing
-                // of an animation started or resumed since: a running one
-                // is taken to change now, so the cap's next frame ticks it
-                // and the look-ahead is current again.
-                let stale = self.animation_clock.held_by_cap && doc.tree.has_running_animations();
+                // tick; anything else when the look-ahead said.
                 let change = if drew || transitions || stale {
                     now_ms
                 } else {
