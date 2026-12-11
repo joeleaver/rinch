@@ -8,11 +8,19 @@
 //!
 //! **What it pins.** Ten such frames allocate exactly
 //! [`STEADY_FRAME_ALLOCATIONS`] times each, counted on this thread (about
-//! 10,970); and the live heap they leave does not grow. Before #3316 it allocated 16,494 times
+//! 10,960); and the live heap they leave does not grow. Before #3316 it allocated 16,494 times
 //! (debug build, 2026-12-11); a glyph drawn at a whole-pixel offset built a
 //! path of its own in tiny-skia, a signal write boxed its value and copied its
 //! subscriber list, and text paint and layout read-back copied vectors per
 //! text and per node.
+//!
+//! **Moves so far.** Pinned at 10,983 (first frame) on #3350's own head.
+//! #3345's text-write check (#3313) landed beside it and added 131 a frame:
+//! every value here changes width, so every write is checked and then laid
+//! out anyway, and the check copied each text's child list, built a list of
+//! answers per text, and grew three lists from empty each frame. Those now
+//! read in place or keep their room, and `RINCH_PERF`'s frame line is built
+//! only when it is printed: 11,114 → 10,972 (re-land of #3350, #3354).
 //!
 //! **Most of what is left is shaping.** Every value's text is shaped again
 //! each frame, several times (Taffy measures a flex item's text more than
@@ -45,7 +53,7 @@ use rinch::testing::TestApp;
 /// not the same for every frame: the two states differ by about fifteen, and
 /// hash tables and buffers growing and being reused follow a longer cycle.
 const STEADY_FRAME_ALLOCATIONS: [usize; 10] = [
-    10983, 10968, 10979, 10963, 10983, 10968, 10983, 10964, 10978, 10968,
+    10972, 10957, 10968, 10952, 10972, 10957, 10972, 10953, 10967, 10957,
 ];
 
 /// The system allocator, counting this thread's allocations and live bytes.

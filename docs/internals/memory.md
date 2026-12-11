@@ -889,7 +889,7 @@ the allocator and fragments the heap of an app open all day.
 **Pinned:** `crates/rinch/tests/steady_frame_allocs_3316.rs`, a monitor-shaped
 scene (12 cards of 5 text values, a 60-point SVG graph and a meter each, all
 changed each frame, 1180x1060, software paint, bundled Inter). Ten steady
-frames' allocations are exact there (about 10,970 each; debug build), and the
+frames' allocations are exact there (about 10,960 each; debug build), and the
 live heap they leave does not grow. A change that lowers them updates the
 numbers in the PR. `crates/rinch-core/tests/virtual_list_allocs_3309.rs` pins
 a `virtual_list` update whose visible keys did not change at **0**
@@ -897,7 +897,7 @@ allocations (1 for the closure form, its own `Vec`).
 
 | | before | after |
 |---|---|---|
-| the pinned scene, allocations a frame (debug) | 16,494 | ~10,970 |
+| the pinned scene, allocations a frame (debug) | 16,494 | ~10,960 |
 | rinchmon overview, allocations a round (release, 300 rounds after 400 of warm-up) | 41,751 | 31,330 |
 | `virtual_list` update, same keys | a key string per row, fresh maps and vectors, the item `Vec` cloned | 0 |
 
@@ -921,6 +921,15 @@ What went, largest first:
   are read by borrow (`ListItems`: a `Signal<Vec<T>>` directly, or the old
   closure), and the window's maps and vectors are kept between updates; an
   update with the same window and keys writes nothing.
+- **The text-write check (#3313) and the `RINCH_PERF` line**, on the re-land
+  over #3345: the check copied each written text's child list
+  (`holds_only_text`), built a list of answers per text, and grew its leaf,
+  answer and measured-root lists from empty every frame; in this scene every
+  value changes width, so all sixty writes are checked and then laid out
+  anyway, and that was 131 allocations a frame. The lists are read in place
+  or kept between resolves (`ChangedLeaves`). `PerfCounters::end_frame` built
+  the frame's `[PERF]` line every frame and printed it only with `RINCH_PERF`
+  set; it builds it only to print it now. 11,114 → 10,972.
 
 **What is left** (the scene, per frame): about 7,000 allocations are
 shaping. Each value's text is shaped several times a frame, because Taffy

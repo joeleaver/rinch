@@ -314,25 +314,32 @@ impl PerfCounters {
         }
         self.total.accumulate(&frame);
         self.last_frame = frame;
-        let line = self.count_frame(&frame);
+        let counted = self.count_frame(&frame);
+        // The line is built only to be printed: a frame with `RINCH_PERF`
+        // unset formats nothing (#3316; it was a dozen allocations a frame).
         if perf_env_enabled() {
-            eprintln!("{line}");
+            eprintln!("{}", self.frame_line(&frame, counted));
         }
         frame
     }
 
     /// Count `frame` as a presented frame, or as a prepared one when it
-    /// counts [`Counter::PreparedFrames`] (#2633), and give its `RINCH_PERF`
-    /// line: `[PERF] frame N: …` or `[PERF] prepared N: …`, each numbered in
-    /// its own sequence.
-    fn count_frame(&mut self, frame: &FrameStats) -> String {
-        let (kind, n) = if frame.get(Counter::PreparedFrames) > 0 {
+    /// counts [`Counter::PreparedFrames`] (#2633), each numbered in its own
+    /// sequence; returns which it was and its number, for
+    /// [`frame_line`](Self::frame_line).
+    fn count_frame(&mut self, frame: &FrameStats) -> (&'static str, u64) {
+        if frame.get(Counter::PreparedFrames) > 0 {
             self.prepared += 1;
             ("prepared", self.prepared)
         } else {
             self.frames += 1;
             ("frame", self.frames)
-        };
+        }
+    }
+
+    /// The `RINCH_PERF` line of a frame [`count_frame`](Self::count_frame)
+    /// counted: `[PERF] frame N: …` or `[PERF] prepared N: …`.
+    fn frame_line(&self, frame: &FrameStats, (kind, n): (&'static str, u64)) -> String {
         match &self.label {
             Some(label) => format!("[PERF] {label} {kind} {n}: {}", frame.summary_line()),
             None => format!("[PERF] {kind} {n}: {}", frame.summary_line()),
@@ -378,6 +385,12 @@ pub fn perf_env_enabled() -> bool {
 mod tests {
     use super::*;
 
+    /// Count `frame` on `p` and give its line, as `end_frame` prints it.
+    fn line(p: &mut PerfCounters, frame: &FrameStats) -> String {
+        let counted = p.count_frame(frame);
+        p.frame_line(frame, counted)
+    }
+
     /// Another window's lines name it, and are numbered in its own sequence;
     /// the main window's keep the bare form (#2657).
     #[test]
@@ -385,27 +398,12 @@ mod tests {
         let mut main = PerfCounters::default();
         let mut other = PerfCounters::default();
         other.set_label(Some("window 3".into()));
-        assert!(
-            main.count_frame(&FrameStats::default())
-                .starts_with("[PERF] frame 1: ")
-        );
-        assert!(
-            other
-                .count_frame(&FrameStats::default())
-                .starts_with("[PERF] window 3 frame 1: ")
-        );
-        assert!(
-            other
-                .count_frame(&FrameStats::default())
-                .starts_with("[PERF] window 3 frame 2: ")
-        );
+        assert!(line(&mut main, &FrameStats::default()).starts_with("[PERF] frame 1: "));
+        assert!(line(&mut other, &FrameStats::default()).starts_with("[PERF] window 3 frame 1: "));
+        assert!(line(&mut other, &FrameStats::default()).starts_with("[PERF] window 3 frame 2: "));
         other.bump(Counter::PreparedFrames);
         let prepared = other.frame();
-        assert!(
-            other
-                .count_frame(&prepared)
-                .starts_with("[PERF] window 3 prepared 1: ")
-        );
+        assert!(line(&mut other, &prepared).starts_with("[PERF] window 3 prepared 1: "));
         other.reset();
         assert_eq!(other.label(), Some("window 3"), "kept across a reset");
     }
@@ -418,10 +416,10 @@ mod tests {
         p.bump(Counter::PaintFrames);
         p.bump(Counter::PreparedFrames);
         let frame = p.frame();
-        assert!(p.count_frame(&frame).starts_with("[PERF] prepared 1: "));
+        assert!(line(&mut p, &frame).starts_with("[PERF] prepared 1: "));
         assert_eq!((p.frames(), p.prepared()), (0, 1));
         let presented = FrameStats::default();
-        assert!(p.count_frame(&presented).starts_with("[PERF] frame 1: "));
+        assert!(line(&mut p, &presented).starts_with("[PERF] frame 1: "));
         assert_eq!((p.frames(), p.prepared()), (1, 1));
         p.bump(Counter::PreparedFrames);
         p.end_frame();
