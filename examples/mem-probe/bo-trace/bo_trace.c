@@ -12,7 +12,8 @@
  *   C <fd> <handle> <bytes> <domains> <flags> <frame>... (a GEM_CREATE)
  *   F <fd> <handle>                                     (a GEM_CLOSE)
  *   # mark <name>                                       (written by the probe)
- * A frame is `<object>+0x<offset>`, for addr2line on that object.
+ * A frame is `<object>+0x<offset>`, for addr2line on that object. A line
+ * holds the frames that fit in 4096 bytes, whole, and always ends in a newline.
  *
  * Linux, amdgpu only. It only reads the ioctls' arguments; the calls are
  * passed through unchanged.
@@ -44,28 +45,37 @@ struct gem_create {
 
 static int (*real_ioctl)(int, unsigned long, ...);
 static int log_fd = -1;
+static pthread_once_t init_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static __thread int busy;
 
-static void init(void)
+/* Once per process, however many threads make their first ioctl at the same
+ * time: two of them must not open the log twice (one fd would leak and the
+ * lines would go to whichever won). */
+static void init_now(void)
 {
-	if (!real_ioctl)
-		real_ioctl = (int (*)(int, unsigned long, ...))dlsym(RTLD_NEXT, "ioctl");
-	if (log_fd < 0) {
-		const char *path = getenv("BO_TRACE");
-		if (path)
-			log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
-	}
+	real_ioctl = (int (*)(int, unsigned long, ...))dlsym(RTLD_NEXT, "ioctl");
+	const char *path = getenv("BO_TRACE");
+	if (path)
+		log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 }
 
+static void init(void)
+{
+	pthread_once(&init_once, init_now);
+}
+
+/* Appends to `buf` what `fmt` makes, if all of it fits in `cap` bytes (the
+ * terminating NUL included); otherwise nothing, so a line keeps whole frames
+ * only and always has room left for its newline. */
 static void put(char *buf, size_t *n, size_t cap, const char *fmt, ...)
 {
 	va_list ap;
 	va_start(ap, fmt);
 	int w = vsnprintf(buf + *n, cap - *n, fmt, ap);
 	va_end(ap);
-	if (w > 0)
-		*n = (*n + (size_t)w < cap) ? *n + (size_t)w : cap - 1;
+	if (w > 0 && (size_t)w < cap - *n)
+		*n += (size_t)w;
 }
 
 int ioctl(int fd, unsigned long req, ...)
@@ -98,8 +108,10 @@ int ioctl(int fd, unsigned long req, ...)
 		void *frames[28];
 		int depth = backtrace(frames, 28);
 		char line[4096];
+		/* One byte stays back for the newline, however many frames fit. */
+		const size_t cap = sizeof line - 1;
 		size_t n = 0;
-		put(line, &n, sizeof line, "C %d %u %llu %llu %llu", fd, handle,
+		put(line, &n, cap, "C %d %u %llu %llu %llu", fd, handle,
 		    (unsigned long long)size, (unsigned long long)domains,
 		    (unsigned long long)flags);
 		for (int i = 1; i < depth; i++) {
@@ -107,13 +119,13 @@ int ioctl(int fd, unsigned long req, ...)
 			if (dladdr(frames[i], &info) && info.dli_fname) {
 				const char *name = strrchr(info.dli_fname, '/');
 				name = name ? name + 1 : info.dli_fname;
-				put(line, &n, sizeof line, " %s+0x%lx", name,
+				put(line, &n, cap, " %s+0x%lx", name,
 				    (unsigned long)((char *)frames[i] - (char *)info.dli_fbase));
 			} else {
-				put(line, &n, sizeof line, " ?+%p", frames[i]);
+				put(line, &n, cap, " ?+%p", frames[i]);
 			}
 		}
-		put(line, &n, sizeof line, "\n");
+		line[n++] = '\n';
 		pthread_mutex_lock(&lock);
 		(void)!write(log_fd, line, n);
 		pthread_mutex_unlock(&lock);

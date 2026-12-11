@@ -130,14 +130,29 @@ def drm(pid):
             value = value.strip()
             if key in ("drm-client-id", "drm-pdev", "drm-driver"):
                 client[key] = value
-            elif key.startswith(("drm-total-", "drm-resident-", "drm-memory-", "drm-shared-")):
+            elif is_memory_key(key):
                 client[key] = kib(value)
         clients[(client.get("drm-pdev"), client.get("drm-client-id"))] = client
     return list(clients.values())
 
 
+def is_memory_key(key):
+    """Whether an fdinfo key is memory (as `gpu_mem.rs` reads them): the DRM
+    usage stats' memory keys, not `drm-total-cycles-*` (xe, i915), whose
+    unitless value would read as bytes."""
+    if key.startswith("drm-total-cycles-"):
+        return False
+    return key.startswith(("drm-total-", "drm-resident-", "drm-memory-", "drm-shared-"))
+
+
 def drm_sum(clients, key):
-    return sum(c.get(key, 0) for c in clients)
+    """The sum of `key` over the clients, or None where none reports it."""
+    values = [c[key] for c in clients if key in c]
+    return sum(values) if values else None
+
+
+def first_known(*values):
+    return next((v for v in values if v is not None), None)
 
 
 def sample(pid, points, full, t0):
@@ -147,8 +162,8 @@ def sample(pid, points, full, t0):
     s["status"] = status(pid)
     s["rollup"] = rollup(pid)
     clients = drm(pid)
-    s["vram_kb"] = drm_sum(clients, "drm-resident-vram") or drm_sum(clients, "drm-memory-vram")
-    s["gtt_kb"] = drm_sum(clients, "drm-resident-gtt") or drm_sum(clients, "drm-memory-gtt")
+    s["vram_kb"] = first_known(drm_sum(clients, "drm-resident-vram"), drm_sum(clients, "drm-memory-vram"))
+    s["gtt_kb"] = first_known(drm_sum(clients, "drm-resident-gtt"), drm_sum(clients, "drm-memory-gtt"))
     if full:
         s["drm"] = clients
         s["smaps"] = smaps(pid)

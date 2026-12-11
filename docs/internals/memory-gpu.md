@@ -26,19 +26,33 @@ card has a reading label. `points`/`d` and the labels are reactive closures.
 
 It prints a `series` line every 15 steps and a `detail` line at four points:
 `start` (after settling, before the first step), `filled` (the ring full),
-`end` and `trimmed` (after `malloc_trim`). Beside the usual sample:
+`end` and `trimmed` (after `malloc_trim`). A `detail` shares the sample of the
+`series` line at its step, so its `hwm_kb` covers the 15 steps before it, as
+the series line's does (`trimmed` covers the trim). Beside the usual sample:
 
 - `vram_kb`, `gtt_kb`, `drm`: the process's DRM fdinfo, one entry per client
-  (`gpu_mem.rs`), which says which device it opened.
+  (`gpu_mem.rs`), which says which device it opened. `vram_kb` and `gtt_kb`
+  are `null` where no client reports them (the software renderer, a driver
+  without those keys), as `wgpu_allocated_kb` is without a device. Only
+  memory keys are read as sizes: `drm-engine-*` and `drm-cycles-*` (xe,
+  i915) are time and cycles.
 - `wgpu_allocated_kb`, `wgpu_reserved_kb`, `wgpu_blocks`, `labels`:
   `Device::generate_allocator_report`, by resource label.
-- `maps`: `/proc/self/smaps` by class (`maps.rs`): `heap`, glibc `arena`s
-  (64 MiB-aligned anonymous), `stack`, other `anon`, `dri`, `shmem`, `file`,
-  `reserved` (anonymous `---p` address space: guard pages, arenas' unused
-  tails), and the resident files by name, each with RSS, PSS, private dirty
-  and swap.
+- `maps`: `/proc/self/smaps` by class (`maps.rs`): `heap`, glibc `arena`s,
+  `stack`, other `anon`, `dri`, `shmem`, `file`, `reserved` (anonymous `---p`
+  address space: guard pages, arenas' unused tails), `special` (`[vdso]`,
+  `[vvar]`, named anonymous mappings), and the resident files by name, each
+  with RSS, PSS, private dirty and swap. The classes sum to the process's
+  RSS. An arena is a 64 MiB reservation on a 64 MiB boundary; when the
+  kernel merges its read-write part with an anonymous mapping below it, the
+  part from the boundary up is the arena (its pages counted with `mincore`)
+  and the rest `anon`, once glibc's `heap_info` at the boundary (read
+  through `/proc/self/mem`) says the heap is read-write to the mapping's end:
+  any large `---p` reservation above a boundary has the same layout.
 - `malloc`: each glibc arena from `malloc_info` (`MEM_PROBE_MALLOC_XML=PATH`
-  keeps the XML).
+  keeps the XML). `secondary_mapped_kb` is what glibc says the secondary
+  arenas map read-write, which is what the `arena` class should measure
+  (`maps.rs`'s test checks the two agree).
 
 ```text
 RINCH_RENDERER=gpu MESA_SHADER_CACHE_DIR=$HOME/.cache/mem-probe-mesa \
