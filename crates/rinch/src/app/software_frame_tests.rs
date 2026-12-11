@@ -190,3 +190,67 @@ fn changed_rects_name_the_edge_strips_a_damaged_edge_copies_into() {
     let got = RinchApp::changed_rects(&[], [rect(95.0, 0.0, 100.0, 5.0)].into_iter(), None, buffer);
     assert_eq!(got, vec![px(95, 0, 100, 5)]);
 }
+
+/// End to end, the property presenting by buffer age rests on: a swap chain of
+/// three buffers, each handed out in turn and copied only the rects the log
+/// names since the frame it last showed, holds every frame exactly. Each frame
+/// changes bars no frame before it changed, so a rect left out of the log, or a
+/// buffer copied too little, leaves an old bar behind.
+#[cfg(feature = "windowing")]
+#[test]
+fn a_swap_chain_presented_by_buffer_age_shows_every_frame() {
+    use crate::shell::softbuffer_renderer::damage::{
+        Changes, copy_into, note_presented, rects_to_copy,
+    };
+    use std::collections::VecDeque;
+
+    const BUFFERS: usize = 3;
+    let (w, h) = (SIZE.0 as usize, SIZE.1 as usize);
+    let expected = |px: &[u8]| -> Vec<softbuffer::Pixel> {
+        let mut out = vec![softbuffer::Pixel::default(); w * h];
+        copy_into(&mut out, w, px, SIZE, None, false);
+        out
+    };
+
+    let (mut app, bars) = mount();
+    let (first, _) = frame(&mut app);
+    // Every buffer starts unknown (age 0); `shown[i]` is the present count at
+    // which buffer `i` was last shown, as softbuffer counts its age.
+    let mut buffers = vec![vec![softbuffer::Pixel::default(); w * h]; BUFFERS];
+    let mut shown: [Option<usize>; BUFFERS] = [None; BUFFERS];
+    let mut presented = VecDeque::new();
+    let mut presents = 0usize;
+    let mut partial_copies = 0;
+    let mut present = |app: &RinchApp, px: &[u8], partial_copies: &mut usize| {
+        let i = presents % BUFFERS;
+        let age = shown[i].map_or(0, |at| (presents - at) as u8);
+        let changes = Changes::Frame {
+            generation: app.pixels_generation(),
+            log: &app.pixels_log,
+        };
+        let rects = rects_to_copy(age, &presented, &changes);
+        *partial_copies += usize::from(rects.is_some());
+        copy_into(&mut buffers[i], w, px, SIZE, rects.as_deref(), false);
+        note_presented(&mut presented, &changes);
+        shown[i] = Some(presents);
+        presents += 1;
+        assert!(
+            buffers[i] == expected(px),
+            "buffer {i} (age {age}) differs from frame {presents}"
+        );
+    };
+    present(&app, &first, &mut partial_copies);
+
+    // Seven frames of scattered changes, each to tiles not touched before.
+    for step in 0..7usize {
+        for r in (0..ROWS).filter(|r| (r + step) % 3 == 0) {
+            let i = r * COLS + (r * 7 + step * 3) % COLS;
+            bars[i].set_style("width", &format!("{}px", 20 + step * 9));
+        }
+        let (px, stats) = frame(&mut app);
+        assert_eq!(stats.get(Counter::RepaintPartial), 1, "{stats:?}");
+        present(&app, &px, &mut partial_copies);
+    }
+    // Positive control: past the first lap, buffers were copied in part.
+    assert!(partial_copies >= 5, "only {partial_copies} partial copies");
+}
