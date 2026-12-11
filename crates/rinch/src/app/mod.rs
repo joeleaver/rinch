@@ -295,6 +295,8 @@ mod gpu_list_marker_clip_1356_tests;
 #[cfg(all(test, software_shell, feature = "gpu-renderer"))]
 pub(crate) mod gpu_partial_frame_1718_tests;
 #[cfg(all(test, software_shell, feature = "gpu-renderer"))]
+mod gpu_partial_target_idle_3334_tests;
+#[cfg(all(test, software_shell, feature = "gpu-renderer"))]
 mod gpu_present_pacing_2669_tests;
 #[cfg(all(test, software_shell, feature = "gpu-renderer"))]
 mod gpu_text_aa_2286_tests;

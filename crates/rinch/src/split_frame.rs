@@ -89,7 +89,7 @@ pub struct SplitFrame {
 }
 
 /// The scratch target slices are rendered into grows in steps of this, as
-/// the partial-frame target does (`desktop::PARTIAL_TARGET_STEP`).
+/// the partial-frame target does (`desktop::partial_frame::PARTIAL_TARGET_STEP`).
 const SCRATCH_STEP: u32 = 128;
 
 /// The window's split memory may be this many times its own texture bytes

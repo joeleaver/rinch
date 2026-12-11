@@ -345,12 +345,14 @@ objects), the swap chain (13.7 MiB, 6 objects), RADV's first-submit buffers
 | + learned bump sizes (#3300), interleaved with the row above re-run | 54.1–55.4 MiB | 59.6–59.8 MiB | 14.7 / 32.4 MiB | 0.51–0.54 / 0.69–0.73 ms | 0.50–0.53 / 0.78–0.81 ms |
 | develop at b2f7089d8, interleaved with the row below | 54.1–55.4 MiB | 64.0–64.1 MiB | 19.1 / 36.8 MiB | | |
 | + a read bump download goes back to the pool (#3299) | 54.1–54.2 MiB | 64.0–64.2 MiB | 19.1 / 36.8 MiB | | |
+| develop at 7197b818c, interleaved with the row below | 54.1–55.5 MiB | 64.0–64.2 MiB | 19.1 / 36.8 MiB | | |
+| + the partial-frame target dropped after 120 frames unused (#3334) | 54.2–55.5 MiB | 59.6–59.9 MiB | 14.7 / 32.4 MiB | | |
 
 Timing is `RINCH_PERF=1` over about 2650 frames per configuration.
 The last two rows (#3299) are `--period 20`, three runs each with bo-trace
 on, isolated KWin at 1920x1080 and a warm shader cache; they measure memory,
 not time. By then develop itself settled 4.2–4.5 MiB above #3300's row, with
-4.4 MiB more allocated; what moved it was not looked into here. Vello
+4.4 MiB more allocated, which #3334 found and fixed (below). Vello
 used to make a `download` buffer for the bump counters every frame and drop
 it once read; a read one now goes back to the renderer's pool, so after the
 first frame it makes none while the bump sizes hold
@@ -376,6 +378,24 @@ atlas grows from 256 in its first frames: its VRAM high-water mark from bo-trace
 85.1–93.3 MiB before and 87.4–92.9 MiB after (3 runs each), and its first
 frame painted in 3.0 ms either way. The frame medians over its 21 frames
 were within run-to-run noise.
+
+**The 4.4 MiB after #3300 was a second render texture** (#3334). Bisected
+over develop's merges, three or four runs each as above: the #3310 merge
+(`0d5bf1d26`) settled at 59.6 MiB, 14.7 / 32.4 MiB allocated / reserved; the
+#3311 merge (`88509ef38`), the #3319 merge (`b2f7089d8`) and develop at
+`7197b818c` at 64.0–64.1 MiB, 19.1 / 36.8 MiB, every run alike. The
+allocator report's one difference is two `rinch-dom render texture`s, 8960
+KiB, where there had been one of 4480. #3311 made an SVG shape's damage the
+ink it drew, so the scene's first frames (7 to 96, while the graphs are
+short) became partial frames, 49 of 901 (`RINCH_PERF`'s `repaint_partial`;
+before, every frame was `repaint_full_region_too_large`). A partial frame
+renders into `WgpuRenderer::partial_target`, which reaches from the surface
+origin to the damage's far corner, here the whole window, and was kept for
+the renderer's lifetime though every later frame was full. It is now dropped
+after `PARTIAL_TARGET_IDLE_FRAMES` (120) painted frames that did not use it,
+full or unchanged (a window that stops painting keeps it), and made again by the next partial frame; the last two table rows
+are that fix against develop, interleaved. `gpu_partial_target_is_dropped_once_frames_stop_using_it_3334`
+(`test-gpu`) pins it through the same allocator report.
 
 The render texture stays: Vello writes its output through a storage texture,
 which a swap chain image cannot be, and partial frames (#1718) need the last
