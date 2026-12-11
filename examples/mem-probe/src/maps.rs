@@ -13,8 +13,10 @@
 //!   `---p` above. The kernel can merge the read-write part with an
 //!   anonymous mapping just below it, so one starts unaligned: a mapping
 //!   that holds a boundary and runs, with the `---p` tail after it, to the
-//!   reservation's end is an arena from the boundary up. Its resident pages
-//!   there are counted with `mincore`, and the rest of it is `anon`.
+//!   reservation's end, with glibc's `heap_info` at the boundary saying
+//!   the heap is read-write that far, is an arena from the boundary up.
+//!   Its resident pages there are counted with `mincore`, and the rest of
+//!   it is `anon`.
 //! - `stack`: anonymous memory right above a one-page `---p` guard, which is
 //!   how a thread's stack is mapped; the main stack is `[stack]`.
 //! - `dri`: mappings of a `/dev/dri` device (GPU buffers the CPU maps).
@@ -161,8 +163,19 @@ fn class(m: &Mapping, prev: Option<&Mapping>) -> String {
 /// Where the arena in `m` starts, if `m` holds one (see the module docs):
 /// `m.start` itself when it is on a boundary (one heap, or several merged),
 /// a boundary inside `m` when `m` runs from it to the reservation's end, or
-/// to the `---p` tail that does.
+/// to the `---p` tail that does, and glibc's header at the boundary says
+/// its heap is read-write to `m.end`.
 fn arena_start(m: &Mapping, next: Option<&Mapping>) -> Option<u64> {
+    arena_start_by(m, next, heap_mprotect_size)
+}
+
+/// [`arena_start`] with the header read by `mprotect_size`, which gives the
+/// `mprotect_size` of the heap whose header is at an address, if it can.
+fn arena_start_by(
+    m: &Mapping,
+    next: Option<&Mapping>,
+    mprotect_size: impl Fn(u64) -> Option<u64>,
+) -> Option<u64> {
     if !m.path.is_empty() || m.perms.starts_with("---") {
         return None;
     }
@@ -180,15 +193,37 @@ fn arena_start(m: &Mapping, next: Option<&Mapping>) -> Option<u64> {
             && n.perms.starts_with("---")
             && n.path.is_empty()
     });
-    (m.end == reservation_end || tail_to_end).then_some(boundary)
+    if m.end != reservation_end && !tail_to_end {
+        return None;
+    }
+    // A `---p` mapping above a boundary is not yet an arena: any large
+    // reservation looks the same. glibc's own header says so.
+    (mprotect_size(boundary) == Some(m.end - boundary)).then_some(boundary)
+}
+
+/// Where glibc's `heap_info` keeps `mprotect_size`, how far the heap is
+/// read-write: after `ar_ptr`, `prev` and `size`.
+const MPROTECT_SIZE_OFFSET: u64 = 24;
+
+/// The `mprotect_size` of a heap whose `heap_info` is at `at`, read through
+/// `/proc/self/mem`, so an address that is no longer mapped is an error,
+/// not a fault.
+fn heap_mprotect_size(at: u64) -> Option<u64> {
+    use std::os::unix::fs::FileExt;
+    let mem = std::fs::File::open("/proc/self/mem").ok()?;
+    let mut word = [0u8; 8];
+    mem.read_exact_at(&mut word, at + MPROTECT_SIZE_OFFSET)
+        .ok()?;
+    Some(u64::from_ne_bytes(word))
 }
 
 /// Resident KiB of this process's own pages in `start..end`, by `mincore`.
 fn resident_kib(start: u64, end: u64) -> u64 {
     let pages = (end - start).div_ceil(PAGE) as usize;
     let mut vec = vec![0u8; pages];
-    // SAFETY: `start..end` lies in one of this process's mappings, as
-    // `/proc/self/smaps` just listed it, and `vec` has a byte for each page.
+    // SAFETY: mincore only reads the page tables, never the memory, so any
+    // range is safe: one no longer mapped is an `ENOMEM` error. `vec` has a
+    // byte for each page.
     let ok = unsafe {
         libc::mincore(
             start as *mut libc::c_void,
@@ -197,6 +232,10 @@ fn resident_kib(start: u64, end: u64) -> u64 {
         )
     } == 0;
     if !ok {
+        eprintln!(
+            "mem-probe: mincore({start:#x}..{end:#x}): {}; counting none resident",
+            std::io::Error::last_os_error()
+        );
         return 0;
     }
     vec.iter().filter(|&&b| b & 1 != 0).count() as u64 * PAGE / 1024
@@ -432,37 +471,48 @@ mod tests {
     fn where_an_arena_starts() {
         let b = 5 * ARENA_ALIGN;
         let end = b + ARENA_ALIGN;
+        // glibc's header at `b`, saying the heap is read-write to `m.end`.
+        let start = |m: &Mapping, next: Option<&Mapping>| {
+            arena_start_by(m, next, |at| (at == b).then_some(m.end - b))
+        };
         // On the boundary: the arena is the whole mapping.
-        assert_eq!(arena_start(&anon(b, b + MIB, "rw-p"), None), Some(b));
+        assert_eq!(start(&anon(b, b + MIB, "rw-p"), None), Some(b));
         // Merged with a mapping below, and the `---p` tail after it.
         let tail = anon(b + MIB, end, "---p");
         assert_eq!(
-            arena_start(&anon(b - 2 * MIB, b + MIB, "rw-p"), Some(&tail)),
+            start(&anon(b - 2 * MIB, b + MIB, "rw-p"), Some(&tail)),
             Some(b)
         );
         // A tail merged with what follows the reservation runs past its end.
         let long_tail = anon(b + MIB, end + MIB, "---p");
         assert_eq!(
-            arena_start(&anon(b - 2 * MIB, b + MIB, "rw-p"), Some(&long_tail)),
+            start(&anon(b - 2 * MIB, b + MIB, "rw-p"), Some(&long_tail)),
             Some(b)
         );
+        // The right layout, but a header that disagrees (or none): not an arena.
+        for header in [Some(2 * MIB), None] {
+            assert_eq!(
+                arena_start_by(&anon(b - 2 * MIB, b + MIB, "rw-p"), Some(&tail), |_| header),
+                None
+            );
+        }
         // A full arena, read-write to the reservation's end.
-        assert_eq!(arena_start(&anon(b - MIB, end, "rw-p"), None), Some(b));
+        assert_eq!(start(&anon(b - MIB, end, "rw-p"), None), Some(b));
         // Holding a boundary is not enough: the tail must reach the end.
         let short_tail = anon(b + MIB, end - MIB, "---p");
         assert_eq!(
-            arena_start(&anon(b - MIB, b + MIB, "rw-p"), Some(&short_tail)),
+            start(&anon(b - MIB, b + MIB, "rw-p"), Some(&short_tail)),
             None
         );
-        assert_eq!(arena_start(&anon(b - MIB, b + MIB, "rw-p"), None), None);
+        assert_eq!(start(&anon(b - MIB, b + MIB, "rw-p"), None), None);
         // No boundary inside, a reservation, a file.
-        assert_eq!(arena_start(&anon(b + MIB, b + 2 * MIB, "rw-p"), None), None);
-        assert_eq!(arena_start(&anon(b, end, "---p"), None), None);
+        assert_eq!(start(&anon(b + MIB, b + 2 * MIB, "rw-p"), None), None);
+        assert_eq!(start(&anon(b, end, "---p"), None), None);
         let file = Mapping {
             path: "/usr/lib/libc.so.6".into(),
             ..anon(b, b + MIB, "r--p")
         };
-        assert_eq!(arena_start(&file, None), None);
+        assert_eq!(start(&file, None), None);
     }
 
     /// The arena class against glibc's own count, and an arena-shaped
@@ -515,9 +565,12 @@ mod tests {
             )
         };
         assert_ne!(base, libc::MAP_FAILED);
-        let boundary = (base as u64 + PAGE).next_multiple_of(ARENA_ALIGN);
+        // Two pages in, so the mapping below the boundary does not start
+        // at the reservation's own start.
+        let boundary = (base as u64 + 2 * PAGE).next_multiple_of(ARENA_ALIGN);
         let low = boundary - PAGE;
         let used = MIB;
+        let header = (boundary + MPROTECT_SIZE_OFFSET) as *mut u64;
         // SAFETY: `low..boundary + used` lies inside the reservation.
         unsafe {
             assert_eq!(
@@ -537,6 +590,12 @@ mod tests {
             .expect("the read-write part is one mapping from below the boundary");
         let m = &maps[i];
         assert_eq!(m.end, boundary + used);
+        assert_ne!(low, base as u64);
+        // Without glibc's header it is a reservation, not an arena; with
+        // one, read back through `/proc/self/mem`, it is.
+        assert_eq!(arena_start(m, maps.get(i + 1)), None);
+        // SAFETY: the header lies in the read-write part, written above.
+        unsafe { header.write(used) };
         assert_eq!(arena_start(m, maps.get(i + 1)), Some(boundary));
         let (arena, rest) = split_at(m, boundary);
         assert_eq!((arena.size, arena.rss), (used / 1024, used / 1024));

@@ -46,7 +46,9 @@ the series line's does (`trimmed` covers the trim). Beside the usual sample:
   RSS. An arena is a 64 MiB reservation on a 64 MiB boundary; when the
   kernel merges its read-write part with an anonymous mapping below it, the
   part from the boundary up is the arena (its pages counted with `mincore`)
-  and the rest `anon`.
+  and the rest `anon`, once glibc's `heap_info` at the boundary (read
+  through `/proc/self/mem`) says the heap is read-write to the mapping's end:
+  any large `---p` reservation above a boundary has the same layout.
 - `malloc`: each glibc arena from `malloc_info` (`MEM_PROBE_MALLOC_XML=PATH`
   keeps the XML). `secondary_mapped_kb` is what glibc says the secondary
   arenas map read-write, which is what the `arena` class should measure
