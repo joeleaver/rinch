@@ -498,8 +498,17 @@ describe `TaffyTree`, which only the test oracle builds now.
    of its context are active (`has_active_floats(0.0)`) is computed afresh
    rather than answered from Taffy's layout cache, whose key does not hold
    where the floats are: a paragraph would otherwise keep lines broken around a
-   float that has since moved. A document with no floats takes exactly the old
-   path (the perf counter baselines are unchanged).
+   float that has since moved. So is a box whose last layout placed floats in
+   the context it was handed (`LayoutBoxes::float_placers`, #3339: a block in
+   normal flow holding a float that is not in a formatting context of its
+   own, and its block ancestors up to the context's root): a cached answer
+   carries its size but not the floats, so the blocks after it were placed as
+   if they were not there whenever its parent laid out again with the box
+   itself clean (a later text write, a colour restyle). The record is taken
+   after each uncached compute in a block context, from the context's float
+   extent (`floated_content_height_contribution`); a box that loses its float
+   is cached again. A document with no floats takes exactly the old path (the
+   perf counter baselines are unchanged).
 2. **`ContentSlot::height`.** `FloatContext::find_content_slot` always
    reported `f32::INFINITY`, so a caller could not tell where the room beside
    the floats next changes. It is now the distance to the end of the slot's

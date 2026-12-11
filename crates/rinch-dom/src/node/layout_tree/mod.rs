@@ -377,6 +377,12 @@ impl LayoutTree {
         self.boxes.logs.len()
     }
 
+    /// How many boxes placed floats in their parent's block formatting
+    /// context at their last layout (#3339): for tests.
+    pub fn float_placer_count(&self) -> usize {
+        self.boxes.float_placers.len()
+    }
+
     // ---- Dirtying and laying out -----------------------------------------
 
     /// Mark `node`'s box, and its ancestors, as needing layout

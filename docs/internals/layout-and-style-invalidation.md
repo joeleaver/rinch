@@ -305,11 +305,12 @@ figures that came out the size they were (72 clocks ticking: 3.4 ms a frame,
   rows and columns, grids, fixed and shrink-to-fit boxes, `nowrap`, spans,
   inline-blocks, floats) frame after frame and compares every box and every
   root's lines with a fresh document of the same texts. It found two
-  differences that are not the cut-off's, both present without it: a float
-  that leaves its parent is not re-placed against later blocks when its text
-  changes its height (#3339; the oracle keeps its floats in a `flow-root`),
-  and lines kept by `WidthKeep` (#3243) keep the line box they were built
-  with (the oracle compares where each line's content sits).
+  differences that are not the cut-off's, both present without it: a clean
+  block whose float leaves it was answered from its cache, so the float was
+  not placed again and later blocks were not placed beside it (#3339, fixed:
+  `dependencies.md` "Taffy Fork", item 1; the oracle's floats now leave their
+  parents), and lines kept by `WidthKeep` (#3243) keep the line box they were
+  built with (the oracle compares where each line's content sits).
 
 **A resize restyles only what the size reaches** (`RinchDocument::restyle_for_viewport_change`).
 `Stylist::set_device` answers which stylesheet origins' media-query results
