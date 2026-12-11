@@ -515,6 +515,32 @@ mod tests {
         assert_eq!(start(&file, None), None);
     }
 
+    /// The `heap_info` offset against real glibc: a thread's allocation
+    /// lies in its arena's heap, whose header says how far the heap is
+    /// read-write, which is where smaps says its read-write part ends. The
+    /// heap is grown and freed first, so glibc shrinks its `size` below its
+    /// `mprotect_size` and reading the wrong field fails.
+    #[test]
+    fn heap_info_of_a_real_arena() {
+        std::thread::spawn(|| {
+            let grown: Vec<Vec<u8>> = (0..64).map(|_| vec![1u8; 32 << 10]).collect();
+            drop(grown);
+            let v = vec![1u8; 4096];
+            let at = v.as_ptr() as u64;
+            let boundary = at - at % ARENA_ALIGN;
+            let maps = mappings();
+            let m = maps
+                .iter()
+                .find(|m| m.start <= at && at < m.end)
+                .expect("the allocation is mapped");
+            assert!(m.perms.starts_with("rw"), "{}", m.perms);
+            assert_eq!(heap_mprotect_size(boundary), Some(m.end - boundary));
+            drop(v);
+        })
+        .join()
+        .unwrap();
+    }
+
     /// The arena class against glibc's own count, and an arena-shaped
     /// reservation whose read-write part the kernel merged with a page below
     /// the boundary. One test, so no other test's mappings come and go
