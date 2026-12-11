@@ -1100,6 +1100,14 @@ each one runs inside a tokio runtime that rinch keeps for them, so they work
 whatever else in your app uses zbus or tokio (#1526). The feature builds tokio
 natively for that.
 
+rfd's portal backend (ashpd) is built on **tokio**, the one async runtime
+rinch's crates agree on: rinch-rtc's screen share uses ashpd on tokio too, and
+ashpd does not compile with both its runtimes on (#3322). If your app depends
+on `rfd` or `ashpd` itself, turn their default features off and pick tokio as
+well (`rfd = { version = "0.15", default-features = false, features =
+["xdg-portal", "tokio"] }`); rfd's defaults turn on async-std, and the build
+fails with "You can't enable both async-std & tokio features at once".
+
 ### Without blocking the UI
 
 Each file and folder dialog has two forms. The `_async` ones (and

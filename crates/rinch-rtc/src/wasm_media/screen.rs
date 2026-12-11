@@ -86,6 +86,29 @@ fn get_display_media(
     }
 }
 
+/// [`LocalTrack::can_share_screen`](crate::media::LocalTrack::can_share_screen)
+/// on the web: `navigator.mediaDevices.getDisplayMedia` is a function (or a
+/// test replaced it). It is absent outside a secure context and in most
+/// phones' browsers.
+pub(crate) fn screen_availability() -> Result<(), MediaError> {
+    if FAKE.with(|f| f.borrow().is_some()) {
+        return Ok(());
+    }
+    let devices = window()
+        .ok_or_else(|| MediaError::NotSupported("no window".into()))?
+        .navigator()
+        .media_devices()
+        .map_err(|_| {
+            MediaError::NotSupported("navigator.mediaDevices (needs a secure context)".into())
+        })?;
+    match Reflect::get(&devices, &"getDisplayMedia".into()) {
+        Ok(f) if f.is_function() => Ok(()),
+        _ => Err(MediaError::NotSupported(
+            "this browser has no getDisplayMedia".into(),
+        )),
+    }
+}
+
 /// [`LocalTrack::screen`](crate::media::LocalTrack::screen) on the web.
 pub(crate) fn open_screen(
     key: u64,

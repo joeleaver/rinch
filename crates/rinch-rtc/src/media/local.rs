@@ -126,6 +126,9 @@ impl LocalTrack {
     /// - **Desktop (Linux):** the XDG desktop portal's ScreenCast picker,
     ///   then PipeWire. Needs the `media-screen` feature; without it, and
     ///   on macOS and Windows for now, the result is `NotSupported`.
+    ///   libpipewire is loaded when the first share opens, not linked: on a
+    ///   machine without it the program still starts, and this is
+    ///   `NotSupported` before any picker shows.
     /// - **Web:** `getDisplayMedia`, which a browser allows only from a
     ///   click or key press.
     ///
@@ -135,6 +138,9 @@ impl LocalTrack {
     /// its senders send nothing more. The far side's track does not end by
     /// itself, as in a browser: stop the transceiver in `on_ended` and
     /// renegotiate (see the guide's "Screen share").
+    ///
+    /// [`can_share_screen`](Self::can_share_screen) says beforehand whether
+    /// a picker can open, so an app can leave its "Share screen" button out.
     pub fn screen(options: ScreenOptions) -> impl Future<Output = Result<LocalTrack, MediaError>> {
         let track = new_local(MediaKind::Video);
         let opened = backend::open_screen(track.key(), options);
@@ -142,6 +148,20 @@ impl LocalTrack {
             opened.await?;
             Ok(track)
         }
+    }
+
+    /// Whether [`screen`](Self::screen) can open a picker here, asked
+    /// without opening one: `Ok`, or the `NotSupported` that `screen` would
+    /// return first. Cheap after the first call.
+    ///
+    /// - **Desktop (Linux):** `media-screen` is on and libpipewire loads
+    ///   (the first call loads it, and it is kept). Whether the desktop runs
+    ///   a ScreenCast portal is not asked: a share can still fail there.
+    /// - **Web:** the browser has `getDisplayMedia` (a secure context; most
+    ///   phones' browsers have none).
+    /// - **macOS and Windows:** not yet.
+    pub fn can_share_screen() -> Result<(), MediaError> {
+        backend::screen_availability()
     }
 
     /// The microphone. On the web it asks the user's permission; on desktop

@@ -154,3 +154,28 @@ fn a_share_stopped_before_the_track_is_ready_comes_back_ended() {
     assert!(track.ended(), "it came back ended");
     assert!(fake.dropped(), "the capture was dropped, not kept");
 }
+
+/// #3325: on a machine that cannot share (no libpipewire), the app asks
+/// first and gets `NotSupported`, and a share is refused the same way with
+/// no picker opened. It is asked again each time: a machine can gain it.
+#[test]
+fn an_unavailable_screen_share_is_not_supported_before_any_picker() {
+    let _main = init();
+    let fake = testing::fake_screen();
+    assert!(LocalTrack::can_share_screen().is_ok());
+    fake.set_available(false);
+    let asked = LocalTrack::can_share_screen();
+    assert!(
+        matches!(asked, Err(MediaError::NotSupported(_))),
+        "{asked:?}"
+    );
+    let got = drive(LocalTrack::screen(ScreenOptions::default()), T);
+    assert!(
+        matches!(got, Err(MediaError::NotSupported(_))),
+        "{:?}",
+        got.err()
+    );
+    assert_eq!(fake.opens(), 0, "no picker opened");
+    fake.set_available(true);
+    assert!(LocalTrack::can_share_screen().is_ok());
+}

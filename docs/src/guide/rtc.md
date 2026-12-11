@@ -642,9 +642,25 @@ match LocalTrack::screen(ScreenOptions::default()).await {
   allows only from a click or key press: call it from the handler. On the
   Linux desktop it is the XDG desktop portal's picker (GNOME, KDE and
   wlroots desktops, X11 or Wayland) with a PipeWire stream, behind the
-  **`media-screen`** feature (with `media` or `media-cisco-openh264`; it
-  needs `libpipewire-0.3-dev` and libclang to build). Without the feature,
-  and on macOS and Windows for now (#3265), it is `MediaError::NotSupported`.
+  **`media-screen`** feature (with `media` or `media-cisco-openh264`).
+  Without the feature, and on macOS and Windows for now (#3265), it is
+  `MediaError::NotSupported`. It builds with the file dialogs' feature in one
+  app (#3322).
+- **PipeWire is loaded when it is needed, not linked** (#3325). An app
+  built with `media-screen` needs nothing of PipeWire to build or to start:
+  libpipewire (`libpipewire-0.3.so.0`) is opened when the first share opens.
+  On a machine without it, `LocalTrack::screen` is `NotSupported` before any
+  picker shows. Ask beforehand with `LocalTrack::can_share_screen()`, and
+  leave the Share button out when it is an error:
+
+  ```rust
+  let can_share = LocalTrack::can_share_screen().is_ok();
+  ```
+
+  It is also `NotSupported` on macOS and Windows, without the feature, and in
+  a browser without `getDisplayMedia` (outside a secure context, most
+  phones). It does not ask the desktop whether a ScreenCast portal runs, so a
+  share can still fail there with `MediaError::Backend`.
 - **What is sent.** `ScreenOptions` caps the picture (default 1920×1080, the
   shape kept, never enlarged) and the frame rate (default 15), and says
   whether the pointer is drawn (`cursor`, default on). The encoder is set

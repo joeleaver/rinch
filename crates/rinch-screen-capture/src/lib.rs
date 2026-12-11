@@ -6,7 +6,7 @@
 //!
 //! | Platform | Backend | Notes |
 //! |----------|---------|-------|
-//! | Linux (Wayland/X11) | PipeWire + XDG Portal | User selects source via system dialog |
+//! | Linux (Wayland/X11) | PipeWire + XDG Portal | User selects source via system dialog; libpipewire loaded at run time |
 //! | WASM | `getDisplayMedia()` | Browser-native screen sharing |
 //!
 //! # Example
@@ -28,6 +28,14 @@
 //! // Stop when done
 //! capture.stop();
 //! ```
+//!
+//! # Whether a share can open
+//!
+//! On Linux nothing links libpipewire (#3325): a program built with this
+//! crate starts on a machine without PipeWire, and there
+//! [`ScreenCapture::start`] returns [`CaptureError::Unavailable`] before any
+//! picker opens. [`is_available`] asks beforehand, so an app can hide its
+//! "Share screen" button.
 //!
 //! # Frames as they come, and the end of a share
 //!
@@ -151,6 +159,9 @@ pub enum CaptureError {
     Platform(String),
     /// Screen capture is not supported on this platform.
     Unsupported,
+    /// Supported here, but this machine lacks what it needs: on Linux,
+    /// libpipewire could not be loaded. The text says why.
+    Unavailable(String),
 }
 
 impl std::fmt::Display for CaptureError {
@@ -159,11 +170,41 @@ impl std::fmt::Display for CaptureError {
             CaptureError::Cancelled => write!(f, "screen capture cancelled by user"),
             CaptureError::Platform(msg) => write!(f, "screen capture error: {msg}"),
             CaptureError::Unsupported => write!(f, "screen capture not supported on this platform"),
+            CaptureError::Unavailable(why) => write!(f, "screen capture unavailable: {why}"),
         }
     }
 }
 
 impl std::error::Error for CaptureError {}
+
+/// Whether a screen share can open on this machine, without opening one.
+///
+/// - **Linux:** libpipewire loads (it is loaded now, the first time, and
+///   kept). The desktop's portal is not asked: a share can still fail there
+///   if no ScreenCast portal runs.
+/// - **Web:** the browser has `navigator.mediaDevices.getDisplayMedia`.
+/// - **Elsewhere:** `false`.
+pub fn is_available() -> bool {
+    availability().is_ok()
+}
+
+/// [`is_available`], with the reason when it is not: the
+/// [`CaptureError`] that [`ScreenCapture::start`] would return before
+/// opening a picker.
+pub fn availability() -> Result<(), CaptureError> {
+    #[cfg(target_os = "linux")]
+    {
+        pipewire_capture::loader().get().map(|_| ())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_capture::availability()
+    }
+    #[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
+    {
+        Err(CaptureError::Unsupported)
+    }
+}
 
 /// A running screen capture session.
 ///
@@ -189,6 +230,8 @@ impl ScreenCapture {
     /// # Errors
     ///
     /// - `CaptureError::Cancelled` if the user dismisses the picker
+    /// - `CaptureError::Unavailable` where the machine lacks what capture
+    ///   needs (Linux: libpipewire), before any picker opens
     /// - `CaptureError::Platform` for system-level errors
     /// - `CaptureError::Unsupported` on unsupported platforms
     pub fn start(config: CaptureConfig) -> Result<Self, CaptureError> {

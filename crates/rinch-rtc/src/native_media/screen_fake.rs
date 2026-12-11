@@ -24,6 +24,9 @@ pub struct FakeScreen {
 struct Inner {
     /// The person dismisses the picker.
     refuse: AtomicBool,
+    /// The machine cannot share (as one without libpipewire): every share
+    /// is `NotSupported` before a picker opens.
+    unavailable: AtomicBool,
     /// The screen's size (default 1280×720).
     size: Mutex<Option<(u32, u32)>>,
     opens: AtomicU32,
@@ -55,6 +58,14 @@ impl FakeScreen {
     /// From now on the person dismisses the picker (`PermissionDenied`).
     pub fn refuse(&self, refuse: bool) -> &Self {
         self.inner.refuse.store(refuse, Ordering::Release);
+        self
+    }
+
+    /// From now on the machine cannot share a screen, as one without
+    /// libpipewire: `LocalTrack::can_share_screen` and every share are
+    /// `NotSupported`, and no picker opens.
+    pub fn set_available(&self, available: bool) -> &Self {
+        self.inner.unavailable.store(!available, Ordering::Release);
         self
     }
 
@@ -133,12 +144,23 @@ pub(crate) fn paint(w: u32, h: u32, frame: u64, out: &mut Vec<u8>) {
 }
 
 impl ScreenHost for FakeScreen {
+    fn availability(&self) -> Result<(), MediaError> {
+        if self.inner.unavailable.load(Ordering::Acquire) {
+            return Err(MediaError::NotSupported(
+                "the fake screen is set unavailable".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn open(
         &self,
         options: &ScreenOptions,
         mut on_frame: OnFrame,
         on_ended: OnEnded,
     ) -> Result<Box<dyn Any + Send>, MediaError> {
+        // As the real host: refused before any picker opens.
+        self.availability()?;
         self.inner.opens.fetch_add(1, Ordering::AcqRel);
         if self.inner.refuse.load(Ordering::Acquire) {
             return Err(MediaError::PermissionDenied);

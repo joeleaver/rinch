@@ -48,10 +48,12 @@ media-cisco-openh264 = ["media-core", "openh264?/libloading", "dep:sha2"]
 media-vp8 = ["media-core", "dep:vpx-sys"]
 # Screen share on the Linux desktop (`LocalTrack::screen`, #3207): the XDG
 # desktop portal's picker and a PipeWire stream, through rinch-screen-capture.
-# Add it to `media` or `media-cisco-openh264`. It links the system's
-# libpipewire (`libpipewire-0.3-dev` and libclang at build time). Without it
-# `LocalTrack::screen` is `NotSupported` on the desktop; other desktops have
-# no backend yet. No effect on the web, where `getDisplayMedia` needs nothing.
+# Add it to `media` or `media-cisco-openh264`. libpipewire is loaded when the
+# first share opens, never linked: nothing of PipeWire is needed to build or
+# to start, and without the library a share is `NotSupported` (#3325,
+# `LocalTrack::can_share_screen`). Without the feature `LocalTrack::screen` is
+# `NotSupported` on the desktop; other desktops have no backend yet. No
+# effect on the web, where `getDisplayMedia` needs nothing.
 media-screen = ["media-core", "dep:rinch-screen-capture"]
 # What both share (the cfg gate in the code). Not for direct use.
 media-core = [

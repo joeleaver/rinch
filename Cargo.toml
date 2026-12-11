@@ -188,8 +188,12 @@ muda = "0.15"
 tray-icon = "0.19"
 ksni = { version = "0.3", default-features = false, features = ["blocking", "tokio"] }
 
-# File dialogs
-rfd = "0.15"
+# File dialogs. On Linux rfd's portal backend (ashpd) on tokio, the one
+# ashpd runtime the workspace agrees on: rinch-screen-capture's ashpd is on
+# tokio, and rfd's default `async-std` beside it fails ashpd's build (#3322).
+# rinch runs the dialogs inside a tokio runtime of its own
+# (`dialogs::portal_runtime`).
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 # Clipboard
 arboard = "3"

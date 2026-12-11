@@ -230,7 +230,10 @@ struct empty under libclang 22, which 24.04 (libclang 18) cannot show. The job p
 `LIBCLANG_PATH` to the newest libclang on the image, fails if that is older than 22, and runs
 rinch-rtc's VP8 tests (an exact count, 6): `native_codec/vp8.rs` fails the build when a
 libvpx struct it uses comes out empty, and its tests read libvpx's own defaults back through
-the bindings. It has no cargo cache (its image is not the others').
+the bindings. It also builds rinch-rtc's `media-screen` there, the build `libspa-sys` 0.8's
+bindgen broke under libclang 22 (#3326); screen share now generates no bindings, and the
+per-PR `clippy` job fails if the `pipewire`/`libspa` crates come back. It has no cargo cache
+(its image is not the others').
 
 ## The cargo caches
 
@@ -456,8 +459,11 @@ step stays. `test-wasm` has no such step, and its number is the comparison.
 
 rinch-video's tests need libmpv at run time (nothing needs it to build, #3116): the
 shards install `libmpv2` and set `RINCH_REQUIRE_LIBMPV`, which turns their skip into a
-failure. libmpv-dev used to bring in the ALSA and PipeWire development packages that
-`rinch-av` and `rinch-screen-capture` build against; the jobs now name those themselves.
+failure. libmpv-dev used to bring in the ALSA development package that `rinch-av` builds
+against; the jobs now name it themselves. rinch-screen-capture loads libpipewire at run time
+the same way (#3325) and needs nothing of it to build: the test jobs install the run-time
+`libpipewire-0.3-0t64` and set `RINCH_REQUIRE_LIBPIPEWIRE`, and no job installs
+`libpipewire-0.3-dev`.
 
 ## The GPU pixel tests (`test-gpu (lavapipe)`)
 

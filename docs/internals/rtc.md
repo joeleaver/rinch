@@ -692,6 +692,36 @@ The backends' `open_screen` gives the future.
     `NotSupported` elsewhere), and the tests install `FakeScreen`
     (`screen_fake.rs`, `testing::fake_screen`). **`testing::reset_devices`
     installs a fresh fake too**, so no test can reach the real portal.
+  - `ScreenHost::availability` answers `LocalTrack::can_share_screen`
+    without a picker, and `open` returns the same refusal before one. The
+    system's is `rinch_screen_capture::availability()`: whether libpipewire
+    loads. `FakeScreen::set_available(false)` plays a machine without it.
+  - **libpipewire at run time (#3325, #3326).** rinch-screen-capture links
+    no PipeWire and generates no bindings. `pipewire_capture/`:
+    `ffi.rs` declares by hand the 18 functions and the libspa structs used
+    (`spa_buffer`/`spa_data`/`spa_chunk`, `spa_hook`, the loop's utils
+    interface, `pw_stream_events` version 0), all fixed by the
+    `libpipewire-0.3.so.0` soname's ABI; a test checks their offsets.
+    `loader.rs` opens the library by that soname at the first share (or
+    `availability()`), calls `pw_init` and keeps it for the process, as
+    rinch-video keeps libmpv; a library that fails is closed and the next
+    ask starts over. `pod.rs` writes the `EnumFormat` offer and reads the
+    negotiated `Format` (libspa's pod builder and parser are inline header
+    code), tested against bytes pipewire-rs 0.8 wrote. `stream.rs` runs the
+    loop: the timer (`pw_loop_add_timer` is an inline call through the
+    loop's utils before libpipewire 1.4, so it goes through the interface)
+    and every object are freed in reverse order, before the state the
+    callbacks point to. A panic in a callback ends the share rather than
+    unwinding into C. Before this the `pipewire` crate linked the library
+    (an app without PipeWire did not start) and `libspa-sys` 0.8 ran
+    bindgen 0.69, whose output lost `spa_pod_builder`'s fields under
+    libclang 22.
+  - **One ashpd runtime (#3322).** The portal is ashpd on tokio, and so is
+    rinch's rfd (`default-features = false`, `xdg-portal` and `tokio`);
+    ashpd does not compile with both its runtimes, so rfd's default
+    `async-std` beside screen share broke an app with file dialogs. CI's
+    `clippy` job builds the two features together and fails if ashpd's
+    `async-std` or PipeWire bindings come back.
   - `open` blocks until the person picks, so it runs on its own thread
     (`rinch-rtc-screen-<key>`) and hands the capture to the future through a
     oneshot. The future finishes on the main thread: the track's
@@ -755,8 +785,14 @@ The backends' `open_screen` gives the future.
   `tests/it/web_screen.rs` (browser, a canvas stream as the "screen"):
   the constraints asked for, `contentHint`, frames at the far peer, the
   `ended` event and the far end after renegotiating, and a refusal.
-  rinch-screen-capture's own unit tests cover the stride-aware conversion
-  and which stream states end a share.
+  `an_unavailable_screen_share_is_not_supported_before_any_picker` checks
+  `can_share_screen` and a refused share with no picker opened.
+  rinch-screen-capture's own unit tests cover the stride-aware conversion,
+  which stream states end a share, the pods, the FFI layouts, the loader
+  (a missing library is `Unavailable`; libc is refused for lacking
+  `pw_init`; the installed one loads, required where CI sets
+  `RINCH_REQUIRE_LIBPIPEWIRE`), and that the test binary has no
+  `NEEDED` libpipewire (`readelf -d`).
 
 ## The call demos, and what they replaced (#1916, step 4)
 

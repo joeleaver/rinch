@@ -157,6 +157,7 @@ jobs:
 
       # The landing shards' packages (landing.yml explains each); libvpx is
       # only for rinch-rtc's `media-vp8`, which only a feature-gated shard builds.
+      # libpipewire is the run-time library rinch-screen-capture loads (#3325).
       - name: Install system dependencies
         if: steps.select.outputs.run == 'true'
         uses: ./.github/actions/apt-install
@@ -164,7 +165,7 @@ jobs:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev libpipewire-0.3-dev libmpv2 nasm valgrind
+            libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
 
       - name: Build dependencies at opt-level 1
         if: steps.select.outputs.run == 'true'
@@ -184,6 +185,7 @@ jobs:
         env:
           COMMANDS: ${{ steps.select.outputs.commands }}
           RINCH_REQUIRE_LIBMPV: '1'
+          RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
         run: |
           set -euo pipefail
@@ -218,7 +220,7 @@ jobs:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev libpipewire-0.3-dev libvpx-dev
+            libasound2-dev libvpx-dev
 
       - name: Install Rust toolchain
         id: rust
@@ -314,6 +316,40 @@ jobs:
           cargo clippy -p rinch-rtc --features media,media-vp8 --all-targets -- -D warnings
           cargo clippy -p rinch-rtc --features media-cisco-openh264 --all-targets -- -D warnings
           cargo clippy -p rinch-rtc --features media-cisco-openh264,media-vp8 --all-targets -- -D warnings
+
+      # Screen share's build (#3322, #3325, #3326). An app with rinch's file
+      # dialogs and rinch-rtc's screen share in one build: ashpd failed to
+      # compile when rfd turned on its `async-std` and rinch-screen-capture
+      # its `tokio` (#3322). The workspace agrees on tokio, and the graph is
+      # checked for the other runtime, whatever a later dependency asks.
+      # libpipewire is loaded at run time, never linked (#3325), so no
+      # pipewire or libspa bindings may come back: libspa-sys 0.8's bindgen
+      # broke under libclang 22 (#3326). This job has no libpipewire
+      # installed, which is the point of the build line.
+      - name: Screen share builds beside the file dialogs
+        run: |
+          set -euo pipefail
+          cargo clippy -p rinch -p rinch-rtc --all-targets --features \
+            rinch/desktop,rinch/file-dialogs,rinch-rtc/media,rinch-rtc/media-screen \
+            -- -D warnings
+          features=$(cargo tree --workspace --all-features -e features -i ashpd)
+          grep -q 'ashpd feature "tokio"' <<<"$features" || {
+            echo "::error::no ashpd in the workspace's tree: the check below proves nothing"
+            exit 1
+          }
+          if grep -q 'ashpd feature "async-std"' <<<"$features"; then
+            echo "::error::ashpd's async-std feature is on: the workspace's ashpd runtime is tokio (#3322)"
+            exit 1
+          fi
+          tree=$(cargo tree -p rinch-rtc --features media,media-screen -e normal,build --prefix none)
+          grep -qE '^rinch-screen-capture v' <<<"$tree" || {
+            echo "::error::rinch-rtc's media-screen tree has no rinch-screen-capture: the check below proves nothing"
+            exit 1
+          }
+          if grep -E '^(pipewire|pipewire-sys|libspa|libspa-sys) v' <<<"$tree"; then
+            echo "::error::screen share brings PipeWire bindings back; libpipewire is loaded at run time (#3325, #3326)"
+            exit 1
+          fi
 
       # #2435: a build without the native menus links no GTK 3 and no libxdo
       # on Linux, which is the point of `windowing`. muda is where they come
