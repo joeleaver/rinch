@@ -977,6 +977,15 @@ removed in the turn the mouse leaves, or by a touch tap). And
 until its scope is disposed, its handlers, and heard `onmouseleave`. Pins:
 `rinch/src/app/rehover_2766_tests.rs`.
 
+## Double click (`ondblclick`, #3341)
+
+`rsx!` writes `ondblclick` to `data-ondblclick`, a `Fn()` handler.
+
+- **Web** (`rinch-web/src/event_delegation/dblclick.rs`): a document listener for the browser's own `dblclick`, run through `dispatch_mouse_attr` from the event's deep target (the nearest live `data-ondblclick` up, the click context from the event). The browser does the counting, with the platform's double-click time and distance, and targets the click's target; rinch adds nothing.
+- **Desktop** (`rinch/src/app/dblclick.rs`): winit reports presses with no click count, so the count is rinch's: the left `MouseDown` arm counts a press within 500 ms (rinch's clock, virtual under `TestApp`) and 5 px of the last as the next of a run, cycling 1, 2, 3 (the count that selects a word or a paragraph in text). `arm_dblclick` keeps the second press's target (`move_target`) in `RinchApp::dblclick_press`; any other left press clears it. The left `MouseUp` arm takes it **before** it ends the drags (`take_dblclick_press`: an active element drag or a scrollbar drag means the press was no click) and dispatches **after** the drag-and-drop block, so a draggable whose drag never started, which clicks on the release, has run that click first. The order is Chrome's: `click`, `click`, `dblclick`. The target is the nearest common inclusive ancestor of the pressed and released elements, the DOM's click target; node ids are generation-checked, so a pressed element the second click's handler removed resolves to nothing, and the released element stands for it. From there `dispatch_mouse_attr_at` walks to the nearest live handler. `release_press_gestures` (a pointer cancel, a healed missed release) disarms it. Focus and text-selection requests the handler posts are drained as a click's are.
+
+Not done: the desktop's 500 ms and 5 px are fixed, not read from the platform's double-click settings (winit exposes none). Pins: `rinch/tests/it/dblclick_3341.rs` (order, nearest handler, common ancestor, timeout, triple click, right button, drags, a removed pressed element) and `rinch-web/tests/it/pointer/dblclick_3341.rs`.
+
 ## `title` tooltips (desktop)
 
 An element with a non-empty `title` (the nearest one up the tree; a `title=""`

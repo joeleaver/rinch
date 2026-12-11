@@ -159,7 +159,7 @@ pub fn component(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let name_str = func.sig.ident.to_string();
 
     if name_str.starts_with(|c: char| c.is_uppercase()) {
-        generate_component(func)
+        generate_component(func).into()
     } else {
         // lowercase: just inject __scope
         let mut func = func;
@@ -170,7 +170,7 @@ pub fn component(_attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// Generate a Component struct + impl from a PascalCase `#[component]` function.
-fn generate_component(func: syn::ItemFn) -> TokenStream {
+fn generate_component(func: syn::ItemFn) -> proc_macro2::TokenStream {
     use quote::quote;
 
     let vis = &func.vis;
@@ -205,8 +205,11 @@ fn generate_component(func: syn::ItemFn) -> TokenStream {
                         param_name
                     ),
                 )
-                .to_compile_error()
-                .into();
+                .to_compile_error();
+            }
+
+            if let Some(err) = reserved_prop_name_error(&pat_ident.ident) {
+                return err.to_compile_error();
             }
 
             fields.push((
@@ -277,7 +280,42 @@ fn generate_component(func: syn::ItemFn) -> TokenStream {
             }
         }
     }
-    .into()
+}
+
+/// The error for a prop named like something `rsx!` takes for itself at a
+/// component's call site, or `None` for an ordinary name (issue #3304).
+///
+/// At a call site `rsx!` routes `style:` to the rendered root's style, `key:`
+/// to the enclosing `for`, and a style shorthand (`w`, `p`, `top`, `display`…)
+/// to a `set_style` on the root. It decides from the name's tokens alone: a
+/// procedural macro cannot see which fields the component's struct has. A
+/// prop of one of those names could therefore never be set from `rsx!`, and
+/// the value written for it was silently applied as a style instead. Refused
+/// here, where the prop is declared and can be renamed.
+fn reserved_prop_name_error(ident: &syn::Ident) -> Option<syn::Error> {
+    let name = ident.to_string();
+    let routed_to = if let Some(css) = helpers::expand_style_shorthand(&name) {
+        format!(
+            "the style shorthand for `{}` on the component's root element",
+            css.join("` and `")
+        )
+    } else if name == "style" {
+        "the component's root element's `style`".to_string()
+    } else if name == "key" {
+        "the keyed reconciliation of the enclosing `for` loop".to_string()
+    } else {
+        return None;
+    };
+    Some(syn::Error::new_spanned(
+        ident,
+        format!(
+            "component prop `{name}` cannot be set from `rsx!`: at a call site \
+             `{name}:` is {routed_to}, so a value written for this prop would never \
+             reach it. Rename the prop (for example `{name}_value`); the reserved \
+             names are `style`, `key` and the style shorthands (`w`, `h`, `p`, `m`, \
+             `top`, `left`, `display`, `pos`, …)"
+        ),
+    ))
 }
 
 /// Get a default expression for a type based on token-level analysis.
@@ -292,7 +330,7 @@ fn generate_component(func: syn::ItemFn) -> TokenStream {
 /// - `Callback` → no-op callback
 /// - `InputCallback` → no-op callback
 /// - `Signal<T>` → `Signal::new(T::default())` (requires `T: Default`)
-/// - `Memo<T>` → `Memo::new(|| T::default())` (requires `T: Default`)
+/// - `Memo<T>` → `Memo::new(<T as DefaultProp>::default_prop)` (requires `T: Default`)
 ///
 /// Unrecognized types are defaulted through `rinch_core::DefaultProp` (a blanket
 /// impl over `T: Default`), spanned at the field so a missing `Default` reports a
@@ -327,8 +365,12 @@ fn type_default_expr(ty: &syn::Type) -> proc_macro2::TokenStream {
             }
             "Memo" => {
                 if let Some(inner) = generic_arg(&segment.arguments) {
+                    // The function itself, not `|| f()`: the tokens carry the
+                    // field's span, so clippy reads them as the app's own code
+                    // and a closure that only calls a function trips
+                    // `clippy::redundant_closure` there (issue #3303).
                     return quote_spanned! { inner.span() =>
-                        Memo::new(|| <#inner as rinch::core::DefaultProp>::default_prop())
+                        Memo::new(<#inner as rinch::core::DefaultProp>::default_prop)
                     };
                 }
             }
@@ -355,4 +397,101 @@ fn generic_arg(args: &syn::PathArguments) -> Option<&syn::Type> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod component_tests {
+    use super::{reserved_prop_name_error, type_default_expr};
+
+    fn ident(name: &str) -> syn::Ident {
+        syn::Ident::new(name, proc_macro2::Span::call_site())
+    }
+
+    /// #3304: a prop `rsx!` would route elsewhere at every call site is refused
+    /// where it is declared, naming what the name means there.
+    #[test]
+    fn a_prop_named_like_a_shorthand_style_or_key_is_refused() {
+        for (name, says) in [
+            ("top", "style shorthand for `top`"),
+            ("w", "style shorthand for `width`"),
+            ("p", "style shorthand for `padding`"),
+            ("px", "`padding-left` and `padding-right`"),
+            ("display", "style shorthand for `display`"),
+            ("pos", "style shorthand for `position`"),
+            ("style", "root element's `style`"),
+            ("key", "keyed reconciliation"),
+        ] {
+            let err = reserved_prop_name_error(&ident(name))
+                .unwrap_or_else(|| panic!("`{name}` must be refused"))
+                .to_string();
+            assert!(err.contains(&format!("component prop `{name}`")), "{err}");
+            assert!(err.contains(says), "{name}: {err}");
+            assert!(err.contains("Rename the prop"), "{err}");
+        }
+    }
+
+    /// Every other name is an ordinary prop, the near misses included.
+    #[test]
+    fn an_ordinary_prop_name_is_not_refused() {
+        for name in [
+            "ceiling",
+            "title",
+            "onclick",
+            "value_fn",
+            "padding",
+            "width",
+            "class_name",
+            "keys",
+            "top_value",
+            "children",
+        ] {
+            assert!(reserved_prop_name_error(&ident(name)).is_none(), "{name}");
+        }
+    }
+
+    /// #3303: a `Memo` prop defaults through the function itself, not a
+    /// closure that only calls it (which clippy's `redundant_closure` flags in
+    /// the app, where the tokens are spanned).
+    #[test]
+    fn a_memo_default_is_the_function_not_a_closure() {
+        let ty: syn::Type = syn::parse_quote!(Memo<f64>);
+        let out = type_default_expr(&ty).to_string();
+        assert!(!out.contains('|'), "{out}");
+        assert!(
+            out.contains("Memo :: new (< f64 as rinch :: core :: DefaultProp > :: default_prop)"),
+            "{out}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod component_expansion_tests {
+    /// #3304, through the whole `#[component]` expansion: the declaration
+    /// fails, at the prop, and no struct is generated for a call site to
+    /// silently take the value from.
+    #[test]
+    fn a_pascal_case_component_with_a_shorthand_prop_does_not_expand() {
+        let func: syn::ItemFn = syn::parse_quote! {
+            pub fn Plot(top: Memo<f64>, label: String) -> NodeHandle {
+                rsx! { div {} }
+            }
+        };
+        let out = super::generate_component(func).to_string();
+        assert!(out.contains("compile_error"), "{out}");
+        assert!(out.contains("component prop `top`"), "{out}");
+        assert!(!out.contains("struct Plot"), "{out}");
+    }
+
+    /// A component whose props are all ordinary names expands as before.
+    #[test]
+    fn a_pascal_case_component_with_ordinary_props_expands() {
+        let func: syn::ItemFn = syn::parse_quote! {
+            pub fn Plot(ceiling: Memo<f64>, label: String) -> NodeHandle {
+                rsx! { div {} }
+            }
+        };
+        let out = super::generate_component(func).to_string();
+        assert!(!out.contains("compile_error"), "{out}");
+        assert!(out.contains("struct Plot"), "{out}");
+    }
 }
