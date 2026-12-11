@@ -36,6 +36,7 @@ mod pseudo_animation_keep_1023_tests;
 #[cfg(feature = "software-renderer")]
 mod reinsertion_transition_tests;
 mod transition_tests;
+mod transitionability_3320_tests;
 #[cfg(feature = "software-renderer")]
 mod visibility_transition_tests;
 #[cfg(feature = "software-renderer")]

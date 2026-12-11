@@ -453,7 +453,7 @@ change made outside input, or a short transition.
 | `text(target)` | `textContent` |
 | `attribute(target, name)` | an attribute |
 | `value(target)` | an `<input>`/`<textarea>`/`<select>` value as the user left it |
-| `computed_style(target, name)` | a computed property, in the form the MCP `get_computed_styles` tool reports (`"display"`, `"background-color"`). Unstable: these are rinch's internal names and spellings |
+| `computed_style(target, name)` | a computed property, in the form the MCP `get_computed_styles` tool reports (`"display"`, `"background-color"`; an SVG element's `stroke-dashoffset`, `d`, … in their CSS spelling, `"40px"`). Unstable: these are rinch's internal names and spellings |
 | `bounds(target)`, `center(target)` | the painted border box (`getBoundingClientRect()`), logical pixels |
 | `focused()` | the element with keyboard focus |
 | `take_actions()` | what the app asked the window for (a cursor, a window drag, exit) |

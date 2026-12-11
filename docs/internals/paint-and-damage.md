@@ -1423,7 +1423,10 @@ inherited; a `<rect>`'s `width` and `height` are the CSS `width` and
   `calc()` and `var()` work and a bad value is dropped (initial: `0`, or
   `auto` for `rx`/`ry`, or `none` for `d`). Two exceptions: `d="…"` is the
   `d` property's string, `path("…")` (escaped with
-  `cssparser::serialize_string`, so the data cannot add a declaration); and
+  `cssparser::serialize_string`, so the data cannot add a declaration),
+  and path data with a syntax error is the path up to the error (SVG 2
+  §9.5.4, Chrome's answer, #3321): Stylo's `SVGPathData::parse_bytes` keeps
+  the valid prefix, which is serialized back as the value; and
   an `rx`/`ry` that is no length at all is `0` where a negative one is
   dropped, keeping #1538's Chrome 156 answers.
 - `ComputedStyle::svg_geometry` (`computed_style/svg.rs`'s `SvgGeometry`,
@@ -1453,7 +1456,10 @@ inherited; a `<rect>`'s `width` and `height` are the CSS `width` and
   both paths absolute and pairs their commands; a pair it rejects (a
   different command list) answers `None`, so an animation switches at 50%
   and a transition jumps at once (no `transition-behavior:
-  allow-discrete`). None affects layout, and none inherits, so
+  allow-discrete`): such a pair is not *transitionable*, so
+  `start_transitions` starts none, delay or not, and cancels a running one
+  retargeted to it (#3320; it used to hold the old path through the delay
+  and the duration). None affects layout, and none inherits, so
   `animated_cascade.rs` writes no sample for them: the node's own style is
   the whole effect.
 
@@ -1461,8 +1467,17 @@ Pins: `crates/rinch-dom/tests/it/images_and_svg/svg_geometry_3308_tests.rs`
 (attribute < rule < `style` and a dropped value, a rect from a rule with a
 percentage radius, `r` and `cx` half-way on tiny-skia and Vello, a rect's
 `width` transition running no layout, `@keyframes` on `cx`, `d` between
-paths of the same and of different commands, and a moving circle's damage)
-and `svg_hints.rs`'s unit tests.
+paths of the same and of different commands, and a moving circle's damage),
+`svg_path_errors_discrete_3320_3321_tests.rs` (a path drawn up to its error,
+a delayed or retargeted `d` transition that cannot interpolate) and
+`svg_hints.rs`'s unit tests.
+
+**Reading them (#3333).** `ComputedStyle::svg` and `svg_geometry` are
+flattened into the style's JSON (`computed_style/svg_serde.rs`), one key per
+property in its CSS spelling (`stroke_dashoffset: "40px"`, `fill:
+"#008000"`, `d: "path(\"M 0 5 H 10\")"`), so the MCP
+`get_computed_styles` tool and `TestApp::computed_style` read them, a
+running transition's value included.
 
 **SVG strokes.** Values are SVG's: initial `stroke-width` **1**, butt, miter,
 miter limit 4, no dashes, opacities 1. A stroke follows the shape's computed

@@ -20,6 +20,7 @@ pub(crate) use from_stylo::{
 mod shared;
 pub mod svg;
 pub mod svg_path;
+mod svg_serde;
 pub(crate) mod taffy_conversion;
 mod text_layout;
 pub mod values;
@@ -552,14 +553,16 @@ pub struct ComputedStyle {
     /// SVG's paint properties (#3308): `Some` on SVG elements only (the
     /// `<svg>` and the tags only SVG has), set where the cascade knows the
     /// element (`RinchDocument::adjust_cascaded_style`). Shared: a shape's
-    /// usually equals its parent's.
-    #[serde(skip)]
+    /// usually equals its parent's. Flattened into the style's JSON, one
+    /// key per property in its CSS spelling (#3333, `svg_serde`).
+    #[serde(flatten, serialize_with = "svg_serde::paint")]
     pub svg: Option<std::sync::Arc<svg::SvgStyle>>,
 
     /// SVG's geometry properties (#3308): `Some` on SVG elements only, as
     /// [`Self::svg`]. Every element with the initial geometry (a group, a
-    /// `<line>`, the `<svg>`) shares one allocation.
-    #[serde(skip)]
+    /// `<line>`, the `<svg>`) shares one allocation. Flattened into the
+    /// style's JSON as [`Self::svg`] is.
+    #[serde(flatten, serialize_with = "svg_serde::geometry")]
     pub svg_geometry: Option<std::sync::Arc<svg::SvgGeometry>>,
 
     /// `transform-box` (#3308, part 3): the box an SVG element's `transform`
