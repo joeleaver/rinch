@@ -75,6 +75,10 @@ impl PixelsLog {
     /// The pixels that changed from frame `shown` to frame `current`: `None`
     /// when that is every pixel, or is not known (a frame in between is
     /// past the log, or `shown` is after `current`).
+    ///
+    /// Read only by the softbuffer presenter (`windowing`). Android's shell
+    /// presents whole frames, since its buffers always report age 0.
+    #[cfg(any(test, feature = "windowing"))]
     pub(crate) fn since(&self, shown: u64, current: u64) -> Option<Vec<PixelRect>> {
         if shown > current {
             return None;
