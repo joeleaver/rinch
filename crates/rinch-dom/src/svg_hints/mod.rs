@@ -11,7 +11,9 @@
 //! value that parses becomes a declaration: a bad attribute is ignored, as a
 //! browser ignores it. Two exceptions, both what Chrome does: `d` is path
 //! data, the `d` property's string (`d="M0 0 L5 5"` is `d: path("M0 0 L5
-//! 5")`); and an `rx`/`ry` that is no length at all is `0` (a negative one
+//! 5")`), and one with a syntax error is the path up to the error (SVG 2
+//! §9.5.4, #3321: `d="M0 0 L5 5 L oops"` is `d: path("M 0 0 L 5 5")`);
+//! and an `rx`/`ry` that is no length at all is `0` (a negative one
 //! is still ignored, leaving `auto`). The declarations reach
 //! `Node::presentational_hints` as the block's own serialization, so a value
 //! cannot add a declaration of its own, and equal hints share one parsed
@@ -36,6 +38,7 @@ use style::properties::{
     SourcePropertyDeclaration, parse_one_declaration_into,
 };
 use style::stylesheets::{CssRuleType, Origin};
+use style::values::specified::svg_path::SVGPathData;
 use style_traits::ParsingMode;
 
 /// The paint presentation attributes, mapped on every SVG element: every SVG
@@ -132,8 +135,20 @@ fn parse(id: PropertyId, value: &str) -> Option<SourcePropertyDeclaration> {
 fn parse_attribute(id: PropertyId, name: &str, value: &str) -> Option<SourcePropertyDeclaration> {
     match name {
         "d" => {
+            // SVG 2 §9.5.4 (path data error handling): a path with an error
+            // in it is drawn up to the last command before the error, as
+            // Chrome and Firefox draw it (#3321). Stylo's parser keeps that
+            // prefix, and it is the value then; one with no error is kept as
+            // written.
+            let (prefix, ok) = SVGPathData::parse_bytes(value.as_bytes());
             let mut css = String::from("path(");
-            cssparser::serialize_string(value, &mut css).ok()?;
+            if ok {
+                cssparser::serialize_string(value, &mut css).ok()?;
+            } else {
+                prefix
+                    .to_css(&mut style_traits::CssWriter::new(&mut css), true)
+                    .ok()?;
+            }
             css.push(')');
             parse(id, &css)
         }
@@ -278,9 +293,17 @@ mod tests {
     fn path_data_is_the_d_propertys_string() {
         let css = hints("path", &[("d", "M0 0L10 10z")]).unwrap();
         assert!(css.starts_with("d: path(\"M 0 0 L 10 10 Z\")"), "{css}");
-        // A quote in the data cannot end the string early.
-        assert_eq!(hints("path", &[("d", "M0 0\"); fill: red")]), None);
-        assert_eq!(hints("path", &[("d", "M0 0 L")]), None);
+        // A quote in the data cannot end the string early: it is a syntax
+        // error, and the path is what came before it (#3321).
+        let css = hints("path", &[("d", "M0 0\"); fill: red")]).unwrap();
+        assert!(css.starts_with("d: path(\"M 0 0\")"), "{css}");
+        assert!(!css.contains("fill"), "{css}");
+        // A command cut short is dropped; the commands before it stay.
+        let css = hints("path", &[("d", "M0 0 L5 5 L")]).unwrap();
+        assert!(css.starts_with("d: path(\"M 0 0 L 5 5\")"), "{css}");
+        // An error at the first character leaves an empty path.
+        let css = hints("path", &[("d", "oops")]).unwrap();
+        assert!(css.starts_with("d: path(\"\")"), "{css}");
         assert_eq!(hints("circle", &[("d", "M0 0 L1 1")]), None);
     }
 

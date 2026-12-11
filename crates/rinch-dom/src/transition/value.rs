@@ -278,6 +278,18 @@ impl AnimatableValue {
         }
     }
 
+    /// Whether `self` and `to` are **transitionable** (css-transitions-1
+    /// §3, the precondition of items 1 and 4.2): whether the pair
+    /// interpolates rather than being discrete. A pair that is not starts no
+    /// transition, and cancels a running one, so the value changes at once:
+    /// rinch has no `transition-behavior: allow-discrete`.
+    ///
+    /// Whether [`Self::interpolate`] answers depends on the two values
+    /// alone, never on the progress, so one sample decides it.
+    pub fn transitionable(&self, to: &AnimatableValue) -> bool {
+        self.interpolate(to, 0.5).is_some()
+    }
+
     /// Whether two animatable values denote the **same computed value**.
     ///
     /// css-transitions-1 §3 "Starting of transitions" compares a running

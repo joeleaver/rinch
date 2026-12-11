@@ -59,14 +59,17 @@ pub fn find_matching_spec(
 /// measured on one UI Zoo navigation, the `--lg` checkbox's width transition
 /// restarted nine times and crawled toward its target instead of arriving.
 ///
-/// What is **not** implemented, and is a deliberate scoping rather than an
-/// oversight: §3's *transitionability* precondition, which appears in item 1
-/// and again in item 4.2. A pair of values that cannot be interpolated (`auto`
-/// against a length; a length against a percentage interpolates as a `calc()`
-/// since #767) still gets an `ActiveTransition` that idles for its whole
-/// duration, because `AnimatableValue::interpolate` answers `None` for it and
-/// the tick then writes nothing. That is the pre-existing behaviour and it
-/// snaps either way; cancelling instead would only save the idle ticks.
+/// §3's *transitionability* precondition, in item 1 and again in item 4.2,
+/// is [`AnimatableValue::transitionable`] (#3320): a pair of values that
+/// cannot be interpolated (`auto` against a length, SVG `d` paths of
+/// different commands, `none` against a colour paint) starts no transition
+/// and cancels a running one, so the after-change value stands at once, as
+/// browsers do without `transition-behavior: allow-discrete`. Such a pair used
+/// to get an `ActiveTransition` that held the before-change value through its
+/// whole delay (its fill backwards) and then idled for its duration, writing
+/// nothing; a delayed `d` transition kept the old path on screen until the
+/// delay ran out. (A length against a percentage interpolates as a `calc()`
+/// since #767, and is transitionable.)
 ///
 /// §3 item 3 — cancel a running transition whose property has stopped
 /// matching `transition-property` — is done in two places (#693). Here, a
@@ -115,6 +118,8 @@ pub fn start_transitions(
             // §3 item 1: nothing was transitioning this property, so start from
             // the before-change value over the declared duration.
             None if combined_duration_ms <= 0.0 => continue,
+            // §3 item 1 again: the two values must be transitionable.
+            None if !change.old_value.transitionable(&change.new_value) => continue,
             None => ActiveTransition::starting(
                 change.property,
                 change.old_value.clone(),
@@ -141,8 +146,12 @@ pub fn start_transitions(
                 // value stand — which is the value the box is already at.
                 //
                 // §3 item 4.2 is the other cancel: no combined duration left in
-                // which to reach the new target.
-                if current.same_computed_value(&change.new_value) || combined_duration_ms <= 0.0 {
+                // which to reach the new target, or a current value that is not
+                // transitionable with it (#3320).
+                if current.same_computed_value(&change.new_value)
+                    || combined_duration_ms <= 0.0
+                    || !current.transitionable(&change.new_value)
+                {
                     active_transitions.remove(&change.property);
                     continue;
                 }
