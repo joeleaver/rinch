@@ -2,7 +2,7 @@
 //! what a reactive figure costs when its new text measures as the old one
 //! did, and when it does not, driven the way the desktop loop drives them.
 //!
-//! Same contract and harness as `perf_regression_tests.rs` (`perf_expect`):
+//! Same contract and harness as `perf_regression_tests/` (`perf_expect`):
 //! whole frames, every non-timing counter exact, unlisted counters `0`, each
 //! scenario with a positive control that it did what it names. The
 //! document-level scenarios are

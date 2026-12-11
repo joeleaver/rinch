@@ -18,7 +18,7 @@ fails them. See `docs/src/guide/performance.md#the-baselines-are-the-contract`.
       and explains):
 
 <!--
-e.g. perf_regression_tests::a_wheel_scroll_…: paint_nodes_visited 504 → 24 —
+e.g. perf_regression_tests::scroll::a_wheel_scroll_…: paint_nodes_visited 504 → 24 —
 paint now culls a scroller's rows outside its viewport.
 Regenerate with PERF_BASELINE_PRINT=1 (a failing assertion also prints the
 paste-ready frame).

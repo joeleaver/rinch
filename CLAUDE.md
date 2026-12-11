@@ -529,10 +529,10 @@ Make changes, rebuild, launch again. The full cycle:
 **whole frames** (every non-timing counter exact, every unlisted counter `0`):
 `crates/rinch-dom/tests/it/perf_counter_baselines/` (#877),
 `crates/rinch-dom/tests/it/perf_regression_scenarios.rs` (one document per counter
-increment site, #879), `crates/rinch/src/app/perf_regression_tests.rs` and
+increment site, #879), `crates/rinch/src/app/perf_regression_tests/` and
 `crates/rinch/src/app/perf_regression_editor_tests.rs` (shell scenarios driven
 the way the desktop loop drives them, through `app/perf_expect.rs`).
-`crates/rinch/src/app/perf_stats_tests.rs` is exact on the counters it names,
+`crates/rinch/src/app/perf_stats_tests/` is exact on the counters it names,
 not on the whole frame.
 
 - **A PR that changes a baseline says why in its body**, for each moved

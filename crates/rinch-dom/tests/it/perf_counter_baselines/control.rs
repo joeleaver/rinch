@@ -10,7 +10,7 @@ use super::*;
 ///
 /// The shell-only counters (paint frames, repaint reasons, repainted and
 /// surface pixels, hit tests, the reactive deltas, present time) are pinned
-/// by `crates/rinch/src/app/perf_stats_tests.rs` instead.
+/// by `crates/rinch/src/app/perf_stats_tests/` instead.
 #[test]
 fn every_rinch_dom_counter_fires_somewhere() {
     let mut doc = RinchDocument::new();

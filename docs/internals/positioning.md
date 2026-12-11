@@ -135,7 +135,7 @@ all 500 (about 0.6k instructions each, 0.3M a notch — each really has to be
 written again to stay still). It drops no hit-test extent: an absolute box is
 positioned, so it is in no `flow_extent`, and the stacking sequences that hold
 its offset are the ones a scroll drops anyway
-(`perf_regression_tests::a_second_wheel_notch_with_an_escaping_absolute_recomputes_no_extent`).
+(`perf_regression_tests::scroll::a_second_wheel_notch_with_an_escaping_absolute_recomputes_no_extent`).
 The re-placed box is pushed paint-dirty, so a notch's damage includes a box
 that did not move on screen. **A new scroll-offset writer that
 bypasses `mark_scrolled` lets such a box ride the scroller until the next

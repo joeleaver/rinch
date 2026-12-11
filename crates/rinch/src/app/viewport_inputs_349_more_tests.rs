@@ -6,7 +6,7 @@
 //! same path through shapes the first file does not have (a scrolled, clipped
 //! and translated viewport; a viewport hidden while its surface goes; a node
 //! removed and re-added; a rename; `data-viewport-ready`; a same-name swap).
-//! The idle-turns scenario is `perf_regression_tests::idle_viewports_repaint_nothing`.
+//! The idle-turns scenario is `perf_regression_tests::idle::idle_viewports_repaint_nothing`.
 use super::*;
 use crate::render_surface::{
     RenderSurfaceHandle, ViewportFrames, collect_viewport_frames_by_name,
