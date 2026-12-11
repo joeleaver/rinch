@@ -231,7 +231,8 @@ impl ScreenCapture {
     ///
     /// - `CaptureError::Cancelled` if the user dismisses the picker
     /// - `CaptureError::Unavailable` where the machine lacks what capture
-    ///   needs (Linux: libpipewire), before any picker opens
+    ///   needs (Linux: libpipewire; web: `getDisplayMedia`), before any
+    ///   picker opens
     /// - `CaptureError::Platform` for system-level errors
     /// - `CaptureError::Unsupported` on unsupported platforms
     pub fn start(config: CaptureConfig) -> Result<Self, CaptureError> {

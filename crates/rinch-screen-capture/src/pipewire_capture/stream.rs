@@ -116,7 +116,7 @@ unsafe extern "C" fn on_state_changed(
     let error = (!error.is_null())
         // SAFETY: a NUL-terminated message, valid for the call.
         .then(|| unsafe { CStr::from_ptr(error) }.to_string_lossy());
-    tracing::debug!("PipeWire stream state: {old} -> {new} {error:?}");
+    state.guarded(|_| tracing::debug!("PipeWire stream state: {old} -> {new} {error:?}"));
     if leaves_the_graph(new) {
         state.over = true;
     }
@@ -134,8 +134,10 @@ unsafe extern "C" fn on_param_changed(data: *mut c_void, id: u32, param: *const 
         let size = param.cast::<u32>().read_unaligned() as usize;
         std::slice::from_raw_parts(param.cast::<u8>(), size + 8)
     };
-    state.format = pod::parse_video_format(bytes);
-    tracing::debug!("negotiated format: {:?}", state.format);
+    state.guarded(|st| {
+        st.format = pod::parse_video_format(bytes);
+        tracing::debug!("negotiated format: {:?}", st.format);
+    });
 }
 
 unsafe extern "C" fn on_process(data: *mut c_void) {
@@ -208,6 +210,12 @@ pub(super) fn run(
     handler: &mut dyn Handler,
 ) -> Result<(), String> {
     let s = &lib.symbols;
+    // The listener's hook and the state the callbacks see. Declared before
+    // `objects` so that they are dropped after it on every path, a panic's
+    // unwinding included: destroying the stream calls back into `state` and
+    // unlinks `hook`.
+    let mut state: Box<State>;
+    let mut hook: Box<SpaHook>;
     let mut objects = Objects {
         lib,
         main_loop: std::ptr::null_mut(),
@@ -219,8 +227,8 @@ pub(super) fn run(
     // SAFETY: the calls below follow libpipewire's API: each object is made
     // from the one before, checked for null, and freed by `objects` in
     // reverse order. The listener's hook and the state are boxed, so they
-    // do not move, and every path drops `objects` (the stream, the timer)
-    // before them.
+    // do not move, and are declared first, so `objects` (the stream, the
+    // timer) is dropped before them.
     unsafe {
         objects.main_loop = (s.pw_main_loop_new)(std::ptr::null());
         if objects.main_loop.is_null() {
@@ -231,7 +239,10 @@ pub(super) fn run(
         if objects.context.is_null() {
             return Err("pw_context_new failed".into());
         }
-        // libpipewire owns the fd from here, and closes it with the core.
+        // libpipewire owns the fd from here and closes it with the core. If
+        // it fails before making the core it may leave the fd open, once per
+        // failed share: there is no way to tell, so it is not closed here
+        // (closing a descriptor libpipewire did close could close another).
         objects.core =
             (s.pw_context_connect_fd)(objects.context, fd.into_raw_fd(), std::ptr::null_mut(), 0);
         if objects.core.is_null() {
@@ -245,7 +256,7 @@ pub(super) fn run(
             return Err("pw_stream_new failed".into());
         }
 
-        let mut state = Box::new(State {
+        state = Box::new(State {
             lib,
             stream: objects.stream,
             main_loop: objects.main_loop,
@@ -254,7 +265,7 @@ pub(super) fn run(
             handler,
         });
         let data: *mut c_void = (&raw mut *state).cast();
-        let mut hook = Box::new(SpaHook::zeroed());
+        hook = Box::new(SpaHook::zeroed());
         (s.pw_stream_add_listener)(objects.stream, &raw mut *hook, &EVENTS, data);
 
         let offer = pod::enum_format();
@@ -294,13 +305,11 @@ pub(super) fn run(
 
         tracing::debug!("PipeWire stream connected, starting capture loop");
         (s.pw_main_loop_run)(objects.main_loop);
-        // Everything that can call back into `state` goes first: the timer,
-        // the stream (and with it the listener), then the rest. `state` and
-        // `hook` are dropped after.
-        drop(objects);
-        drop(hook);
-        drop(state);
     }
+    // Everything that can call back into `state` goes first: the timer, the
+    // stream (and with it the listener), then the rest. `hook` and `state`
+    // follow, as they were declared before `objects`.
+    drop(objects);
     Ok(())
 }
 

@@ -181,7 +181,15 @@ pub(super) fn parse_video_format(bytes: &[u8]) -> FormatInfo {
             _ => {}
         }
         // Past the key, flags, the value's header and its padded body.
-        at += 16 + (size as usize).next_multiple_of(8);
+        // A size near `u32::MAX` would overflow on a 32-bit target: stop.
+        let Some(next) = (size as usize)
+            .checked_next_multiple_of(8)
+            .and_then(|body| body.checked_add(16))
+            .and_then(|step| at.checked_add(step))
+        else {
+            break;
+        };
+        at = next;
     }
     info
 }

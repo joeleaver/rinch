@@ -368,6 +368,8 @@ pub(crate) fn availability() -> Result<(), CaptureError> {
     if has {
         Ok(())
     } else {
-        Err(CaptureError::Unsupported)
+        Err(CaptureError::Unavailable(
+            "this browser has no navigator.mediaDevices.getDisplayMedia".into(),
+        ))
     }
 }
