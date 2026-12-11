@@ -14,7 +14,7 @@ pub struct TestAppBuilder {
     scale: f64,
     fonts: Vec<AppFont>,
     #[cfg(feature = "theme")]
-    theme_css: Option<String>,
+    theme_css: Option<rinch_core::ThemeCss>,
     props: WindowProps,
 }
 
@@ -69,7 +69,7 @@ impl TestAppBuilder {
     /// components read.
     #[cfg(feature = "theme")]
     pub fn theme(mut self, theme: crate::ThemeProviderProps) -> Self {
-        self.theme_css = Some(crate::generate_theme_css_string(&theme));
+        self.theme_css = Some(crate::generate_theme(&theme));
         self
     }
 
@@ -98,8 +98,8 @@ impl TestAppBuilder {
         let fonts = registered_fonts::with_queued(fonts);
         app.register_app_fonts(&fonts);
         #[cfg(feature = "theme")]
-        if let Some(css) = theme_css {
-            app.set_owned_theme_css(Some(css));
+        if let Some(theme) = theme_css {
+            app.set_owned_theme(Some(theme));
         }
         let visible = props.visible;
         let non_activating = props.non_activating;

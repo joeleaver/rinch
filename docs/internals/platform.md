@@ -2375,6 +2375,60 @@ cover the chrome, or clicking the title bar leaves the menu open. Do **not**
 "fix" an overlay of your own by insetting the fixed containing block — that
 would break CSS semantics and make desktop diverge from rinch-web.
 
+#### Component sheets on demand (#3315)
+
+A theme is a `rinch_core::ThemeCss`: the **head** (the `:root` custom
+properties, the base styles and, under `ComponentStyles::Layered`, the
+`@layer rinch-theme, rinch-components;` statement with the theme in
+`rinch-theme`) and the **component sheets**, a `ComponentSheets` naming the
+static catalog `rinch_components::styles::CATALOG` (one entry a style module,
+in the order the sheets were always concatenated) and the mode.
+`rinch::generate_theme` builds it, `rinch::update_theme` puts it in the
+thread's slot (`rinch_core::set_current_theme` / `get_current_theme`), and an
+embed context or `TestApp` keeps its own (`RinchApp::set_owned_theme`).
+
+The desktop document installs the head with `set_theme_css` and hands the
+sheets to `RinchDocument::set_component_sheets`
+(`crates/rinch-dom/src/style_resolution/component_sheets.rs`). A sheet is
+parsed only when an element first carries a class of one of its trigger
+**blocks** (`ComponentSheet::triggers`; a class's block is the class up to its
+first `__` or `--`, `ComponentSheet::block_of`): in `set_attribute` for
+`class`, and over the existing elements when the sheets are set. So a hand-
+written `div { class: "rinch-paper" }` brings the Paper sheet in as the
+`Paper` component does. Until then no rule of the sheet can match, so leaving
+it out changes no style. That rests on one invariant, which
+`crates/rinch/tests/it/component_sheet_triggers_3315.rs` holds every catalog
+entry to by parsing it with Stylo (`rinch_dom::css_audit`): every selector
+requires, outside `:not()`/`:is()`/`:where()`/`:has()`, a class of one of the
+sheet's trigger blocks; no sheet holds a rule that applies without matching
+an element (`@font-face`, `@property`…); and a sheet's `@keyframes` are named
+by no other sheet. A new rule whose class is of another block fails it with
+the list to paste.
+
+**Cascade order is unchanged.** An installed sheet is inserted before the
+next installed sheet after it in the catalog, else before the app's first
+sheet (`load_css`, then `<style>`): the head, the installed sheets in catalog
+order, then the app's CSS, however late a sheet comes in. `set_theme_css`
+re-inserts the head before the first installed component sheet. Under
+`Layered` each sheet is wrapped in `@layer rinch-components { … }`, one layer
+across sheets.
+
+**A theme switch replaces only the head.** Component CSS reads the theme
+through custom properties and takes no theme argument, so the same
+`ComponentSheets` again is a no-op and the installed sheets stay parsed;
+another mode (or `None`) removes every installed sheet and installs what the
+existing elements use. A sheet, once in, stays in for the document's life.
+
+**The reduced-motion re-parse** (#2209) keeps a component sheet's source as
+its catalog entry (`SheetSource::Component`), regenerating the text, not a
+copy of it.
+
+**The web backend** installs the whole theme at once: `get_current_theme_css`
+returns `ThemeCss::full_text` (the head and every included sheet), which goes
+into the `<style data-rinch-theme>` element. The browser's style engine keeps
+it outside the wasm heap. `generate_theme_css_string` and
+`compose_theme_and_component_css` build the same text.
+
 ### Cross-target platform calls (#1773)
 
 - **Message dialogs on the web.** `crates/rinch/src/dialogs.rs` is two modules:

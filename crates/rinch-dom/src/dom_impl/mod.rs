@@ -178,6 +178,11 @@ pub struct RinchDocument {
     /// The theme stylesheet, held in a stable slot before every app sheet so app
     /// CSS always cascades over it. Managed by `set_theme_css`.
     pub(crate) theme_stylesheet: Option<style::stylesheets::DocumentStyleSheet>,
+    /// The theme's component sheets and which of them are installed (#3315):
+    /// each sits after the theme sheet and before every app sheet, installed
+    /// when an element first carries one of its classes. Managed by
+    /// `set_component_sheets`.
+    pub(crate) component_sheets: Option<crate::style_resolution::ComponentSheetState>,
     /// App author stylesheets (`load_css`), in insertion (source) order. They
     /// are the web's `<head>` sheets: after the theme slot, before every
     /// `<style>` element's sheet.
@@ -186,9 +191,12 @@ pub struct RinchDocument {
     /// (#2209, `crate::reduced_motion`). Starts as the process's.
     pub(crate) reduced_motion: bool,
     /// Every author sheet whose source names `prefers-reduced-motion`, with
-    /// that source, so a change of preference can re-parse it. Entries for
+    /// where that source comes from, so a change of preference can re-parse it. Entries for
     /// sheets that left the document are dropped when it changes.
-    pub(crate) motion_sheets: Vec<(style::stylesheets::DocumentStyleSheet, String)>,
+    pub(crate) motion_sheets: Vec<(
+        style::stylesheets::DocumentStyleSheet,
+        crate::style_resolution::SheetSource,
+    )>,
     /// Every `<style>` element created in this document (#884), so the sheets
     /// can follow them in and out of it. May hold ids since freed or reused;
     /// [`Self::sync_style_element_sheets`] drops those.

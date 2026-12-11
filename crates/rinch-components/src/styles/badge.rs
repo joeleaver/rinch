@@ -134,3 +134,6 @@ pub fn styles() -> String {
 .rinch-badge--radius-xl { border-radius: var(--rinch-radius-xl); }
 "#.to_string()
 }
+
+/// Classes that make this sheet needed (`super::CATALOG`, #3315).
+pub const TRIGGERS: &[&str] = &["rinch-badge"];

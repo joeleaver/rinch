@@ -24,6 +24,10 @@
 //! `--text-residency text|markup|zoo [--scrolls N]` measures the shaped
 //! text a document holds, by why it is unseen, headless (`residency.rs`).
 //!
+//! `--theme-sheets small|zoo --install whole|on-demand` measures the heap a
+//! theme's stylesheets take, installed whole or as elements use them,
+//! headless (`theme_sheets.rs`, issue #3315).
+//!
 //! `--scene monitor` is a system monitor's window, sampled at fixed points
 //! of its scene with VRAM, GTT, wgpu's allocations, resident memory by
 //! mapping and glibc's arenas (`monitor.rs`, `monitor_probe.rs`); it steps
@@ -60,6 +64,8 @@ mod residency;
 mod sample;
 #[cfg(target_os = "linux")]
 mod scenes;
+#[cfg(target_os = "linux")]
+mod theme_sheets;
 
 #[cfg(target_os = "linux")]
 fn main() {

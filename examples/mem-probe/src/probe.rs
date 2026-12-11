@@ -16,6 +16,8 @@ pub fn main() {
     let mut nodes = None;
     let mut high_water = None;
     let mut residency = None;
+    let mut theme_sheets = None;
+    let mut install = None;
     let mut scrolls = 0usize;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -44,6 +46,8 @@ pub fn main() {
                 )
             }
             "--text-residency" => residency = Some(value),
+            "--theme-sheets" => theme_sheets = Some(value),
+            "--install" => install = Some(value),
             "--scrolls" => {
                 scrolls = value
                     .parse()
@@ -52,13 +56,18 @@ pub fn main() {
             other => usage(&format!("unknown argument {other}")),
         }
     }
-    if [nodes.is_some(), high_water.is_some(), residency.is_some()]
-        .iter()
-        .filter(|&&on| on)
-        .count()
+    if [
+        nodes.is_some(),
+        high_water.is_some(),
+        residency.is_some(),
+        theme_sheets.is_some(),
+    ]
+    .iter()
+    .filter(|&&on| on)
+    .count()
         > 1
     {
-        usage("--nodes, --high-water and --text-residency are separate runs");
+        usage("--nodes, --high-water, --text-residency and --theme-sheets are separate runs");
     }
     if scrolls > 0 && residency.is_none() {
         usage("--scrolls is for --text-residency");
@@ -70,6 +79,14 @@ pub fn main() {
     }
     if let Some(rows) = high_water {
         crate::high_water::run(rows);
+        heap::finish();
+        return;
+    }
+    if install.is_some() != theme_sheets.is_some() {
+        usage("--theme-sheets and --install go together");
+    }
+    if let (Some(scene), Some(install)) = (theme_sheets, install) {
+        crate::theme_sheets::run(&scene, &install).unwrap_or_else(|e| usage(&e));
         heap::finish();
         return;
     }
@@ -156,7 +173,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes|photos|monitor|keyframes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes|photos|monitor|keyframes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]\n       mem-probe --theme-sheets small|zoo --install whole|on-demand"
     );
     std::process::exit(2);
 }

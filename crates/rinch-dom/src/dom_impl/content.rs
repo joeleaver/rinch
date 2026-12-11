@@ -265,6 +265,10 @@ impl DomContent for RinchDocument {
             self.tree.note_src_replaced(node.0, Some(value));
         }
         self.tree.nodes[node.0].write_attribute(name, value);
+        // A class of a component sheet's block installs that sheet (#3315).
+        if name == "class" {
+            self.note_component_classes(value);
+        }
         if let Some(before) = value_before {
             let after =
                 crate::form_control::control_value(&self.tree.nodes, node.0).unwrap_or_default();

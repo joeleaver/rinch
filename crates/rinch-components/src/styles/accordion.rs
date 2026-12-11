@@ -148,3 +148,6 @@ pub fn styles() -> String {
 .rinch-accordion--separated.rinch-accordion--radius-xl .rinch-accordion__item { border-radius: var(--rinch-radius-xl); }
 "#.to_string()
 }
+
+/// Classes that make this sheet needed (`super::CATALOG`, #3315).
+pub const TRIGGERS: &[&str] = &["rinch-accordion"];

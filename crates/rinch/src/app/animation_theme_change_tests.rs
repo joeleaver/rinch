@@ -159,7 +159,7 @@ fn a_loader_spins_in_the_frame_it_is_mounted_in() {
 /// Toggling the theme leaves the spin running **and** leaves its clock alone.
 ///
 /// The two calls here are exactly what `resolve_and_repaint`'s
-/// `#[cfg(feature = "theme")]` branch makes when `effective_theme_css` changes
+/// `#[cfg(feature = "theme")]` branch makes when `effective_theme` changes
 /// (`app/mod.rs`, "Check if theme CSS has changed"); they are made directly so
 /// the fixture runs under a plain `cargo test -p rinch`, where the `theme`
 /// feature is off. `a_real_dark_mode_toggle_keeps_the_loader_spinning` below
