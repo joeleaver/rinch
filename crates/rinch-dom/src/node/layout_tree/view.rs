@@ -104,7 +104,7 @@ where
         if let Some(ctx) = block_ctx.as_deref()
             && (ctx.has_active_floats(0.0)
                 || !ctx.pending_floats().is_empty()
-                || self.state_mut(node).cache.places_floats())
+                || self.boxes.expect(box_of(node)).layout.cache.places_floats())
         {
             self.state_mut(node).cache.clear_for_uncached_compute();
             self.spoil_log(node);
@@ -121,9 +121,10 @@ where
 
     /// After an uncached compute of box `node` in `block_ctx`: record
     /// whether it placed floats there (`Cache::places_floats`, which the
-    /// cache's clear forgets). A cache hit leaves the record alone: only a
-    /// box that placed none is answered from its cache in a block context,
-    /// and the answer places none either.
+    /// cache's clear forgets). A cache hit leaves the record alone: a box is
+    /// answered from its cache in a block context only when its last
+    /// uncached compute there recorded that it placed none (or it has had
+    /// none there yet), and the answer places none either.
     #[inline]
     fn note_float_placer(&mut self, node: NodeId, block_ctx: Option<&BlockContext<'_>>) {
         if let Some(ctx) = block_ctx {
