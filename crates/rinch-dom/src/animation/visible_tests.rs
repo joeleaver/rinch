@@ -20,6 +20,7 @@ fn judge(scale: f64) -> Judge {
         scale,
         tolerance_px: f64::from(DEFAULT_TOLERANCE_PX),
         in_svg: false,
+        svg_units: None,
     }
 }
 
@@ -105,7 +106,7 @@ fn a_transform_inside_an_svg_is_exact() {
 }
 
 #[test]
-fn a_length_inside_an_svg_is_exact_and_an_opacity_keeps_its_eight_bits() {
+fn a_length_inside_an_svg_with_no_known_map_is_exact_and_an_opacity_keeps_its_eight_bits() {
     let mut j = judge(1.0);
     j.in_svg = true;
     let style = ComputedStyle {
@@ -202,4 +203,87 @@ fn max_stretch_is_the_largest_singular_value() {
     assert!((max_stretch(&[c, s, -s, c, 0.0, 0.0]) - 1.0).abs() < 1e-12);
     // A skew stretches by more than either axis' scale.
     assert!(max_stretch(&[1.0, 0.0, 1.0, 1.0, 0.0, 0.0]) > 1.6);
+}
+
+/// A judge for an element inside an `<svg>` whose user unit covers
+/// `stretch` CSS px, with `dash` for `pathLength` (#3344).
+fn svg_judge(stretch: f64, dash: Option<f64>, non_scaling_stroke: bool) -> Judge {
+    let mut j = judge(1.0);
+    j.in_svg = true;
+    j.svg_units = Some(SvgUserUnits {
+        stretch,
+        dash,
+        non_scaling_stroke,
+    });
+    j
+}
+
+/// A style presenting `stroke-dashoffset: offset` and `stroke-width: width`.
+fn stroked(offset: f32, width: f32) -> ComputedStyle {
+    let mut style = ComputedStyle::default();
+    let svg = style.svg.get_or_insert_with(Default::default);
+    let svg = std::sync::Arc::make_mut(svg);
+    svg.stroke_dashoffset = LengthPercentageValue::Length(offset);
+    svg.stroke_width = LengthPercentageValue::Length(width);
+    style
+}
+
+fn px(v: f32) -> AnimatableValue {
+    AnimatableValue::LengthPercentage(LengthPercentageValue::Length(v))
+}
+
+#[test]
+fn a_dash_offset_is_judged_along_the_path_in_device_pixels() {
+    // A path unit is 2.5 user units, a user unit 2 CSS px: 0.04 → 0.2 px.
+    let j = svg_judge(2.0, Some(2.5), false);
+    let style = stroked(58.0, 8.0);
+    assert!(!j.differs(&style, TransitionProperty::StrokeDashoffset, &px(57.96)));
+    // 0.06 → 0.3 px.
+    assert!(j.differs(&style, TransitionProperty::StrokeDashoffset, &px(57.94)));
+}
+
+#[test]
+fn a_dash_offset_with_an_unmeasured_path_length_or_a_non_scaling_stroke_is_exact() {
+    // 0.01 path units: a tenth of the quarter pixel a judged dash would
+    // need, and well over the computed-value epsilon an exact judge uses.
+    let style = stroked(58.0, 8.0);
+    let v = px(57.99);
+    assert!(svg_judge(1.0, None, false).differs(&style, TransitionProperty::StrokeDashoffset, &v));
+    assert!(svg_judge(1.0, Some(1.0), true).differs(
+        &style,
+        TransitionProperty::StrokeDashoffset,
+        &v
+    ));
+}
+
+#[test]
+fn a_stroke_width_counts_its_miter_tips() {
+    // The default miter limit 4 moves a tip by twice the change: 0.1 → 0.2
+    // px is under, 0.13 → 0.26 px is drawn.
+    let j = svg_judge(1.0, Some(1.0), false);
+    let style = stroked(0.0, 8.0);
+    assert!(!j.differs(&style, TransitionProperty::StrokeWidth, &px(8.1)));
+    assert!(j.differs(&style, TransitionProperty::StrokeWidth, &px(8.13)));
+}
+
+#[test]
+fn a_circle_radius_is_judged_through_the_viewbox() {
+    let j = svg_judge(4.0, Some(1.0), false);
+    let mut style = ComputedStyle::default();
+    let geometry = style.svg_geometry.get_or_insert_with(Default::default);
+    std::sync::Arc::make_mut(geometry).r = LengthPercentageValue::Length(10.0);
+    // 0.05 × 4 = 0.2 px; 0.07 × 4 = 0.28 px.
+    assert!(!j.differs(&style, TransitionProperty::R, &px(10.05)));
+    assert!(j.differs(&style, TransitionProperty::R, &px(10.07)));
+}
+
+#[test]
+fn a_changing_svg_percentage_is_exact() {
+    let j = svg_judge(1.0, Some(1.0), false);
+    let style = stroked(0.0, 8.0);
+    let pct = AnimatableValue::LengthPercentage(LengthPercentageValue::Calc {
+        px: 8.0,
+        pct: 0.0001,
+    });
+    assert!(j.differs(&style, TransitionProperty::StrokeWidth, &pct));
 }

@@ -4,7 +4,7 @@
 2026-12-10; it is implemented in PR #3327. (b) is deferred until a real
 app's profile asks for it; the two follow-ups are their own issues.
 **Scope:** how the desktop shell (GPU and software) decides when a running
-CSS animation costs a frame. Transitions, rinch-web (the browser runs its own
+CSS animation costs a frame. Transitions (since #3344), rinch-web (the browser runs its own
 animations) and the embed API's `next_wake` follow from the choice.
 
 ## The problem, measured
@@ -120,6 +120,11 @@ Both follow-ups are built (#3328, #3329): hidden windows tick nothing, with
 the timeline running on as in Chrome rather than rebased on show, and
 `App::max_animation_rate` is the cap. See `docs/internals/reactive-rendering.md`,
 "Hidden windows and the rate cap".
+
+Transitions were left out of (a) at first and drew every frame they ran;
+#3344 put them through the same judge and look-ahead, and gave the judge an
+SVG rule (a shape's lengths through its `viewBox`, transforms and
+`pathLength`), so an eased dial draws only the frames that move its dash.
 
 Do (b) only if a profile of a real app shows fast transform or opacity
 animations costing too much per frame. It is the most expensive option, and

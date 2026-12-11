@@ -41,14 +41,25 @@
 //!   child, a child sized at several hundred percent) can show it a little
 //!   earlier than the tolerance says, and an app that minds sets the tolerance
 //!   to `0`.
+//! - **SVG lengths** (#3344): `stroke-width`, `stroke-dashoffset`, `cx`,
+//!   `cy`, `r`, `rx`, `ry`, `x`, `y`, and a shape's `width` and `height`, on
+//!   an element inside an `<svg>`. They are user units, which the `viewBox`
+//!   and every `transform` from the `<svg>` down to the element magnify
+//!   (`paint::svg::user_units`): a change moves an edge by at most the
+//!   change times that map's largest stretch, times the device scale and
+//!   the `<svg>`'s ancestors' stretch, and is drawn from the same tolerance
+//!   as a box length. A dash offset is in `pathLength` units, which the
+//!   shape's real length rescales; a `stroke-width` change moves a miter's
+//!   tip by up to half the change times `stroke-miterlimit`. A percentage
+//!   that changes, a `non-scaling-stroke`'s lengths, and a map that cannot
+//!   be known (a nested `<svg>`, a `fill-box` or `stroke-box` transform,
+//!   whose origin moves with the geometry) stay exact.
 //! - **Exact** (any change is drawn): `font-size` (it scales every glyph of a
 //!   line, so a tiny change moves the line's end by its length times the
-//!   change), `visibility`, the non-colour SVG paints, and SVG's geometry
-//!   (`stroke-width`, `stroke-dasharray`, `stroke-dashoffset`, `cx`, `cy`,
-//!   `r`, `rx`, `ry`, `x`, `y`, `d`), whose user units the SVG's `viewBox` can
-//!   magnify by any factor. On an element inside an `<svg>`, every length and
-//!   `transform` is exact for the same reason (a shape's `width` and `height`
-//!   are geometry there); only colours and opacities keep their 8-bit rule.
+//!   change), `visibility`, the non-colour SVG paints, `stroke-dasharray`
+//!   (a change of one entry moves the n-th dash by n times it) and `d`. On an
+//!   element inside an `<svg>`, a `transform` and any length not listed above
+//!   are exact too; colours and opacities keep their 8-bit rule.
 
 use peniko::kurbo::{Affine, Point};
 
@@ -57,6 +68,7 @@ use crate::computed_style::{
     LengthPercentageValue, PositionValue,
 };
 use crate::node::{NodeTree, RawNodeId};
+use crate::paint::SvgUserUnits;
 use crate::transition::{AnimatableTransform, AnimatableValue, TransitionProperty};
 
 /// How far, in device pixels, an animated position may drift from the frame
@@ -97,6 +109,9 @@ pub(crate) struct Judge {
     /// The node is inside an `<svg>`, where lengths are user units that the
     /// `viewBox` can magnify by any factor.
     in_svg: bool,
+    /// What a user unit covers, for a node inside an `<svg>` whose map to its
+    /// `<svg>`'s box is known; `None` judges its lengths exactly.
+    svg_units: Option<SvgUserUnits>,
 }
 
 impl Judge {
@@ -109,9 +124,8 @@ impl Judge {
             cs.transform_origin_x.resolve(size.0),
             cs.transform_origin_y.resolve(size.1),
         );
-        let parent = n.parent.and_then(|p| tree.get(p));
         let out_of_flow = matches!(cs.position, PositionValue::Absolute | PositionValue::Fixed);
-        let in_svg = cs.svg.is_some() && parent.is_some_and(|p| p.computed_style.svg.is_some());
+        let in_svg = is_svg_content(tree, n);
         let mut scale = if tree.device_scale > 0.0 {
             tree.device_scale
         } else {
@@ -131,7 +145,9 @@ impl Judge {
         let mut up = n.parent;
         while let Some(id) = up {
             let Some(a) = tree.get(id) else { break };
-            if a.has_applied_transform() {
+            // An SVG ancestor's transform is in `svg_units`' map, with its
+            // origin and reference box resolved as paint resolves them.
+            if a.has_applied_transform() && !is_svg_content(tree, a) {
                 scale *= max_stretch(&a.computed_style.transform.matrix);
             }
             if out_of_flow || (!basis_found && a.computed_style.display != DisplayValue::Contents) {
@@ -153,6 +169,11 @@ impl Judge {
             scale,
             tolerance_px: f64::from(tree.animations.motion_tolerance_px.max(0.0)),
             in_svg,
+            svg_units: if in_svg {
+                crate::paint::svg_user_units(tree, node)
+            } else {
+                None
+            },
         }
     }
 
@@ -176,9 +197,9 @@ impl Judge {
                 alpha8(*a) != alpha8(*b)
             }
             (P::FontSize, ..) | (P::Visibility, ..) => !now.same_computed_value(value),
-            // Inside an `<svg>` a length or a transform is in user units,
-            // which the `viewBox` can magnify by any factor: exact.
-            _ if self.in_svg => !now.same_computed_value(value),
+            // Inside an `<svg>` a length or a transform is in user units:
+            // judged through the map to the `<svg>`'s box where it is known.
+            _ if self.in_svg => self.svg_length_moves(style, prop, &now, value),
             (P::Transform, V::Transform(_), V::Transform(new)) => self.transform_moves(style, new),
             (P::StrokeWidth | P::StrokeDasharray | P::StrokeDashoffset, ..) => {
                 !now.same_computed_value(value)
@@ -210,6 +231,58 @@ impl Judge {
         }
         let css = f64::from((b.0 - a.0).abs()) + f64::from((b.1 - a.1).abs() * self.percent_basis);
         css * self.scale >= self.tolerance_px
+    }
+
+    /// Whether an SVG element's `prop` moving from `now` to `value` (both in
+    /// user units) moves an edge by the tolerance or more (#3344); exact
+    /// where the module docs say so.
+    fn svg_length_moves(
+        &self,
+        style: &ComputedStyle,
+        prop: TransitionProperty,
+        now: &AnimatableValue,
+        value: &AnimatableValue,
+    ) -> bool {
+        use AnimatableValue as V;
+        use TransitionProperty as P;
+        let exact = || !now.same_computed_value(value);
+        let Some(units) = self.svg_units else {
+            return exact();
+        };
+        // How many user units an edge moves per user unit of change.
+        let factor = match prop {
+            P::StrokeWidth if units.non_scaling_stroke => return exact(),
+            // Half the change each side, a miter's tip `miterlimit` times
+            // that (a bevel or a round join moves less).
+            P::StrokeWidth => {
+                let limit = style.svg.as_ref().map_or(4.0, |s| s.stroke_miterlimit);
+                f64::from(limit.max(1.0)) / 2.0
+            }
+            P::StrokeDashoffset if units.non_scaling_stroke => return exact(),
+            P::StrokeDashoffset => match units.dash {
+                Some(d) => d,
+                None => return exact(),
+            },
+            P::Cx | P::Cy | P::R | P::Rx | P::Ry | P::X | P::Y | P::Width | P::Height => 1.0,
+            _ => return exact(),
+        };
+        let pair = match (now, value) {
+            (V::LengthPercentage(a), V::LengthPercentage(b)) => Some((lp(a), lp(b))),
+            (V::LengthPercentageAuto(a), V::LengthPercentageAuto(b)) => lpa(a).zip(lpa(b)),
+            (V::Dimension(a), V::Dimension(b)) => dimension(a).zip(dimension(b)),
+            _ => None,
+        };
+        // A percentage of the viewport that changes is resolved by paint
+        // alone: exact.
+        let Some(((a_px, a_pct), (b_px, b_pct))) = pair.filter(|(a, b)| a.1 == b.1) else {
+            return exact();
+        };
+        debug_assert_eq!(a_pct, b_pct);
+        if self.tolerance_px == 0.0 {
+            return a_px != b_px;
+        }
+        let moved = f64::from((b_px - a_px).abs()) * factor * units.stretch * self.scale;
+        moved >= self.tolerance_px
     }
 
     /// Whether `new` moves any drawn point of the node by the tolerance or
@@ -345,11 +418,15 @@ fn alpha8(a: f32) -> u8 {
 /// The largest factor a 2D matrix stretches any vector by (its largest
 /// singular value).
 fn max_stretch(m: &[f64; 6]) -> f64 {
-    let (a, b, c, d) = (m[0], m[1], m[2], m[3]);
-    let s = a * a + b * b + c * c + d * d;
-    let det = a * d - b * c;
-    let root = (s * s - 4.0 * det * det).max(0.0).sqrt();
-    ((s + root) / 2.0).sqrt()
+    crate::paint::affine_max_stretch(Affine::new(*m))
+}
+
+/// Whether `n` is an element of an `<svg>`'s content, not the `<svg>`'s box.
+fn is_svg_content(tree: &NodeTree, n: &crate::node::Node) -> bool {
+    n.computed_style.svg.is_some()
+        && n.parent
+            .and_then(|p| tree.get(p))
+            .is_some_and(|p| p.computed_style.svg.is_some())
 }
 
 fn lp(v: &LengthPercentageValue) -> (f32, f32) {

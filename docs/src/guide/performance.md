@@ -261,13 +261,19 @@ already. To draw every change however small, set the tolerance to `0`:
 doc.set_animation_motion_tolerance(0.0); // `RinchDocument`, device pixels
 ```
 
-`font-size`, `visibility`, SVG geometry (`stroke-width`, dashes, `cx`, `r`,
-`d` and the rest) and any length or `transform` of an element inside an
-`<svg>` are always drawn on any change: a `viewBox` can magnify them by any
-factor.
-Transitions draw every frame while they run. The internals are in
+Inside an `<svg>`, a shape's `stroke-width`, `stroke-dashoffset`, `cx`,
+`cy`, `r`, `rx`, `ry`, `x`, `y`, `width` and `height` are measured the same
+way, through the `viewBox` and the transforms above the shape, and a dash
+offset along the path through its `pathLength`. `font-size`, `visibility`,
+`stroke-dasharray`, a path's `d`, and a `transform` inside an `<svg>` are
+drawn on any change.
+
+CSS transitions follow the same rules: a transition draws a frame only when it
+moves what is on screen, and its last frame, at its end value, is always
+drawn on time. A dial whose dash eases a few pixels draws those few pixels'
+worth of frames, not one per display refresh. The internals are in
 `docs/internals/reactive-rendering.md`, "An animation draws only what
-changes".
+changes" and "Transitions are paced the same way".
 
 ### Hidden windows
 

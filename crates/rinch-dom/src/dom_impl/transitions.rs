@@ -76,6 +76,9 @@ impl RinchDocument {
 
     /// Advance all active CSS transitions by one frame.
     /// Returns true if any transitions are still active (caller should keep polling).
+    /// A transition whose sample would be drawn as the frame on screen is not
+    /// written (#3344): see [`crate::transition::tick_transitions`] and
+    /// [`Self::animation_next_tick_due_ms`].
     pub fn tick_transitions(&mut self) -> bool {
         let current_time_ms = self.animation_now_ms();
 
@@ -208,6 +211,11 @@ impl RinchDocument {
         }
 
         for node_id in text_measure_nodes {
+            // A node the tick judged unchanged (#3344) kept its samples, so
+            // its text measures nothing new.
+            if !self.tree.animations.transitions_ticked.contains(&node_id) {
+                continue;
+            }
             self.invalidate_text_measure_for_node(node_id);
             // The box has to be measured again, and no Taffy style changed.
             self.tree.invalidation.layout_dirty = true;

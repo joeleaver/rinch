@@ -19,6 +19,12 @@
 //! rate cap (#3329) save. `ANIM_PROBE_MAX_RATE=<hz>` sets
 //! `App::max_animation_rate`, and `ANIM_PROBE_WHILE_HIDDEN=1`
 //! `App::animate_while_hidden(true)`, the behaviour before #3328.
+//!
+//! `ANIM_PROBE_DIAL=1` shows rinchmon's dials instead of the graph (#3344):
+//! four value arcs whose dash eases `stroke-dashoffset` over 250 ms each
+//! second (`dial.rs`).
+
+mod dial;
 
 use rinch::prelude::*;
 use std::fmt::Write as _;
@@ -60,6 +66,14 @@ fn app() -> NodeHandle {
     let fast = std::env::var_os("ANIM_PROBE_FAST").is_some();
     let view_box = format!("0 0 {} 100", 2 * SAMPLES);
     let pts = points();
+    if std::env::var_os("ANIM_PROBE_DIAL").is_some() {
+        return rsx! {
+            div { style: "padding: 24px; font-family: sans-serif; background: #f4f5f7; height: 100vh;",
+                p { "cpu, one value a second" }
+                { dial::dials(__scope) }
+            }
+        };
+    }
     rsx! {
         div { style: "padding: 24px; font-family: sans-serif; background: #f4f5f7; height: 100vh;",
             style { {css} }

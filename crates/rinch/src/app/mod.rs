@@ -434,6 +434,8 @@ mod perf_stats_tests;
 mod popover_dropdown_transform_hit_test_tests;
 #[cfg(test)]
 mod stepper_window_2195_tests;
+#[cfg(all(test, software_shell))]
+mod transition_pacing_tests;
 // Uses `perf_expect` (software shell) and names the pointer (desktop).
 mod animation_clock;
 #[cfg(all(test, feature = "components"))]

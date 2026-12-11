@@ -6,12 +6,14 @@
 mod apply;
 mod diff;
 mod property;
+mod tick;
 pub mod transform;
 pub mod types;
 mod value;
 
 pub use apply::apply_value_to_style;
 pub use diff::diff_animatable;
+pub use tick::tick_transitions;
 pub use transform::{
     Affine, TransformOp, compose, compose_about_origin_z, compose_matrices, interpolate_lists,
 };
@@ -458,137 +460,4 @@ pub fn propagate_inherited_visibility(tree: &mut NodeTree, from: RawNodeId, now:
     if changed {
         tree.hit_cache.invalidate();
     }
-}
-
-/// Advance all active transitions. Returns true if any transitions are still active.
-///
-/// For each active transition:
-/// 1. Compute interpolated value
-/// 2. Write to node's computed_style
-/// 3. Mark node dirty (PAINT, and LAYOUT if layout-affecting)
-/// 4. Remove completed transitions
-pub fn tick_transitions(tree: &mut NodeTree, current_time_ms: f64) -> bool {
-    // A `color` / `font-size` sample goes through the cascade (#777, #787):
-    // its node is cascaded again by the next `resolve_layout`.
-    let cascade_nodes = tree.transition_cascade_nodes();
-    if !cascade_nodes.is_empty() {
-        // A style change is owed: a host that skips a clean frame
-        // (`RinchApp::resolve_and_repaint`) must still run the cascade.
-        tree.invalidation.styles_dirty = true;
-        tree.animations.animated_recascade.extend(cascade_nodes);
-    }
-    let node_ids: Vec<RawNodeId> = tree.animations.active_transitions.keys().copied().collect();
-    let mut any_active = false;
-
-    for node_id in node_ids {
-        if !tree.nodes.contains(node_id) {
-            tree.animations.active_transitions.remove(&node_id);
-            continue;
-        }
-
-        let transitions = match tree.animations.active_transitions.get(&node_id) {
-            Some(t) => t.clone(),
-            None => continue,
-        };
-
-        let visibility_before = transitions
-            .contains_key(&TransitionProperty::Visibility)
-            .then(|| tree.nodes[node_id].computed_style.visibility);
-        let mut completed = Vec::new();
-        let mut needs_layout = false;
-        let mut needs_paint = false;
-        let hit_key = crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style);
-        let region_key = crate::hit_cache::region_paint_key(&tree.nodes[node_id].computed_style);
-        let moves = transitions.contains_key(&TransitionProperty::Transform);
-
-        for (prop, transition) in &transitions {
-            if transition.is_complete(current_time_ms) {
-                // Apply final value
-                apply_value_to_style(
-                    tree.nodes[node_id].computed_style.make_mut(),
-                    *prop,
-                    &transition.to,
-                );
-                // A finished transition leaves the cascaded value, and a
-                // transform transition back to `none` leaves `none` — no
-                // stacking context, no containing block (Chrome 153 reports
-                // `none` once it has finished, #415). `to_style` writes every
-                // other transform value as not `none`, which is right for the
-                // frames of a run and for an animation's fill, so the end of a
-                // transition is the one place to say it.
-                if let AnimatableValue::Transform(t) = &transition.to
-                    && t.functions.is_empty()
-                {
-                    tree.nodes[node_id].computed_style.make_mut().transform =
-                        crate::computed_style::TransformValue::default();
-                }
-                completed.push(*prop);
-                needs_paint = true;
-                if prop.affects_layout_of(&tree.nodes[node_id]) {
-                    needs_layout = true;
-                }
-            } else {
-                // Apply interpolated value
-                if let Some(value) = transition.value_at(current_time_ms) {
-                    apply_value_to_style(
-                        tree.nodes[node_id].computed_style.make_mut(),
-                        *prop,
-                        &value,
-                    );
-                    needs_paint = true;
-                    if prop.affects_layout_of(&tree.nodes[node_id]) {
-                        needs_layout = true;
-                    }
-                }
-                any_active = true;
-            }
-        }
-
-        // A colour or opacity fade leaves every hit-test input alone; only a
-        // write that changes one costs the next pointer move its memo.
-        if hit_key != crate::hit_cache::HitStyleKey::of(&tree.nodes[node_id].computed_style) {
-            tree.hit_cache.invalidate();
-        }
-        // An input region moves with every transform frame (the hit cache
-        // sees only `none` or not) and with a colour fade across alpha 0
-        // (#2741; `NodeTree::region_generation`).
-        if moves
-            || region_key != crate::hit_cache::region_paint_key(&tree.nodes[node_id].computed_style)
-        {
-            tree.region_generation += 1;
-        }
-
-        // Mark dirty
-        if needs_paint {
-            tree.nodes[node_id].dirty.insert(DirtyFlags::PAINT);
-            tree.damage.paint_dirty_nodes.push(node_id);
-        }
-        if needs_layout {
-            tree.nodes[node_id]
-                .dirty
-                .insert(DirtyFlags::LAYOUT | DirtyFlags::PAINT);
-            tree.invalidation.dirty_nodes.insert(node_id);
-        }
-
-        // Remove completed
-        if let Some(map) = tree.animations.active_transitions.get_mut(&node_id) {
-            for prop in completed {
-                map.remove(&prop);
-            }
-            if map.is_empty() {
-                tree.animations.active_transitions.remove(&node_id);
-            }
-        }
-
-        // A `visibility` step reaches the descendants that inherit it (#759) —
-        // after the removal above, so a finished transition no longer shields
-        // its own node from an ancestor's walk.
-        if let Some(before) = visibility_before
-            && tree.nodes[node_id].computed_style.visibility != before
-        {
-            propagate_inherited_visibility(tree, node_id, current_time_ms);
-        }
-    }
-
-    any_active
 }

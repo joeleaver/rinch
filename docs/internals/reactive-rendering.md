@@ -1219,7 +1219,8 @@ What "drawn differently" means, per family (the module doc of
 | `opacity`, `fill-opacity`, `stroke-opacity` | the alpha rounded to 8 bits |
 | `transform` (outside an `<svg>`) | the composed matrix, as paint composes it (`paint::compose_transform_parts`), by how far it moves the box's corners and, when the linear part changes, any point within a viewport's diagonal of the origin, in device px with every ancestor's stretch and the display scale applied; under the tolerance is the same frame |
 | box lengths (width, height, padding, margins, border widths, radii, background position) | the change, a percentage resolved against the larger of the node's and its parent's box, in device px, against the same tolerance |
-| `font-size`, `visibility`, SVG geometry (`stroke-*`, `cx`, `cy`, `r`, `rx`, `ry`, `x`, `y`, `d`), SVG non-colour paints, and every length and `transform` of an element inside an `<svg>` (user units the `viewBox` can magnify) | exactly: any change is drawn |
+| SVG lengths inside an `<svg>`: `stroke-width`, `stroke-dashoffset`, `cx`, `cy`, `r`, `rx`, `ry`, `x`, `y`, a shape's `width`/`height` (#3344) | the change in user units, times the largest stretch of the map from the element's user space to its `<svg>`'s box (`paint::svg::user_units`: the `viewBox` and every `transform` from the `<svg>` down, the element's own included), in device px with the `<svg>`'s ancestors' stretch and the display scale, against the same tolerance. A dash offset is in `pathLength` units, times the shape's real length over `pathLength`; a `stroke-width` change counts its miter tips (`stroke-miterlimit / 2` times the change). Exact when a percentage changes, for a `non-scaling-stroke`'s lengths, and when the map is not known (a nested `<svg>`; a `fill-box`/`stroke-box` transform on the element or a group above it, whose origin moves with the geometry) |
+| `font-size`, `visibility`, `stroke-dasharray` (a change of one entry moves the n-th dash by n times it), `d`, SVG non-colour paints, and a `transform` or any other length of an element inside an `<svg>` | exactly: any change is drawn |
 
 The tolerance is `animation::visible::DEFAULT_TOLERANCE_PX`, a quarter of a
 device pixel: the precision both renderers already place content at (four
@@ -1247,8 +1248,9 @@ A pending animation (#768) answers the next step; paused and settled ones
 answer nothing.
 
 **The shell.** The `AboutToWait` arm dirties the scene and asks for a redraw
-when transitions ran or the tick drew (`RinchApp::animation_tick_drew`), not
-because an animation is running. `RinchApp::animation_deadline` turns the due
+when the tick of animations or transitions drew (`RinchApp::animation_tick_drew`,
+over `Animations::ticked` and `transitions_ticked`), not because one is
+running. `RinchApp::animation_deadline` turns the due
 time into an instant on rinch's clock, and the shells fold it into their timed
 wake: the desktop's `tick_caret_blink` (`ControlFlow::WaitUntil`),
 `RinchContext::next_wake`, and the Android loop's poll timeout. It is `None`
@@ -1256,8 +1258,45 @@ while the last tick drew: the redraw is presented and the turn after it ticks
 again at the display's pace, so a fast animation still draws every frame and
 no timer wakes the loop between vsyncs.
 
-Transitions are unchanged: they still tick and draw every frame while they run
-(they are short, and their every frame usually moves).
+### Transitions are paced the same way (#3344)
+
+Until #3344 transitions ticked and drew every frame while they ran. rinchmon's
+dials ease a `pathLength="100"` dash's `stroke-dashoffset` for 250 ms on each
+new value, once a second, and each ease drew about 35 frames at 144 Hz: 12.8 %
+CPU for a value that moves its dash end a few pixels.
+
+`transition::tick` (`tick_transitions`, moved out of `transition/mod.rs`) now
+judges a node's samples as `animation::tick` does: the node's transitions are
+sampled, and the samples are written only when one would be drawn differently
+(`Judge::differs`) or a transition completed, all of the node's together, so
+what a node shows is always one moment of its transitions. A node written goes
+into `Animations::transitions_ticked`, the twin of `ticked`; the colour and
+`font-size` re-cascade (`animated_recascade`) and the text re-measure are owed
+only for those nodes. A transition that completes always writes its end value
+(and `transform: none` back), so the end is exact.
+
+After the node's tick, `transition::tick::next_change_ms` looks ahead with the
+same sampler (`animation::schedule::first_change_ms`, `SCAN_STEP_MS` steps up
+to `SCAN_HORIZON_MS`), bounded by each remaining transition's begin (the end of
+its delay) and end, into `Animations::transitions_due_ms`.
+`RinchDocument::animation_next_tick_due_ms` answers the sooner of it and the
+animations' due time, so `RinchApp::animation_deadline` sleeps until a
+transition's next visible change or its end, exactly as for an animation, and
+the turn at the end draws it on time. The rate cap and the hidden-window pause
+already held transitions back (`begin_animation_turn` gates both ticks); they
+now also share the look-ahead: under a cap `change` is the look-ahead's answer,
+not "now" for any running transition.
+
+The judge's SVG rule is what makes the dial cheap: before #3344 every SVG
+length was exact, so a dash that moved 0.01 px drew. The `<svg>`'s HTML
+ancestors' stretch is the judge's `scale` as before; an SVG ancestor's
+transform is left out of it (`is_svg_content`), since `user_units` composes it
+with its origin and reference box as paint does.
+
+Measured on the issue's dial (`ANIM_PROBE_DIAL=1 cargo run --release -p
+anim-scroll-probe`), and pinned by
+`crates/rinch/src/app/transition_pacing_tests.rs`: see the PR (#3344's) for
+the numbers.
 
 Tests: `animation/visible_tests.rs` (the judge, per family, on both sides of
 each threshold), `tests/it/animation_and_transition/animation_frame_skip_3318_tests.rs`
@@ -1304,11 +1343,11 @@ tick when `now >= last_frame + 1000 / hz`, or when an end is due
 (`RinchDocument::animation_next_end_ms`: a pending animation, the end of a
 finite run, of an infinite one with no duration, and every transition's end).
 The deadline becomes `min(end, max(change, last_frame + interval))`, where
-`change` is now when the tick drew or a transition runs, otherwise
-`animation_next_tick_due_ms`. A turn the cap held did not tick, so that
-look-ahead may predate an animation started or resumed since
-(`AnimationClockState::held_by_cap`): with a running animation, `change` is
-then now as well, and the cap's next frame ticks it (review of #3328/#3329:
+`change` is now when the tick drew, otherwise `animation_next_tick_due_ms`
+(transitions' look-ahead included since #3344), and `None` once nothing runs.
+A turn the cap held did not tick, so that look-ahead may predate an animation
+or transition started or resumed since (`AnimationClockState::held_by_cap`):
+with one running, `change` is then now as well, and the cap's next frame ticks it (review of #3328/#3329:
 without this an animation started within one interval of a drawn frame had
 no wake). The rate is the app's; `last_frame_ms` is each window's, so each
 window is capped on its own. Without a cap nothing differs from #3318.
@@ -1317,8 +1356,8 @@ window is capped on its own. Without a cap nothing differs from #3318.
 whether any transition is still running, so the tick that completed the last
 one used to dirty the scene and ask for no redraw; a visible window's last
 step hid it, a window shown after its transitions ended showed the start
-value. The arm now asks for a redraw whenever the turn drew
-(`had_transitions` included).
+value. The arm now asks for a redraw whenever the turn drew; since #3344 the
+completing node is in `transitions_ticked`, which `animation_tick_drew` reads.
 
 Tests: `crates/rinch/src/app/animation_policy_tests.rs` (fake clock and fake
 visibility: nothing ticks hidden, the catch-up frame, fills and transition
