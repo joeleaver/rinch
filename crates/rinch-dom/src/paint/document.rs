@@ -43,7 +43,7 @@ pub fn paint_document(
 /// The caller has cleared the rects (they are disjoint, so clearing them all
 /// first is clearing each before its pass). Every pass walks the tree pruned
 /// to its rect ([`set_dirty_rects`]) and draws through
-/// [`TinySkiaPainter::push_damage_clip`] of that rect. The frame's other
+/// [`TinySkiaPainter::push_damage_clip`](crate::paint::skia_painter::TinySkiaPainter::push_damage_clip) of that rect. The frame's other
 /// state is set up once, with the dirty region the whole damage, and the
 /// dirty region is `None` again when this returns.
 ///
