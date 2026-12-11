@@ -441,7 +441,6 @@ impl RinchApp {
             _ => false,
         };
         if drained {
-            self.drain_pending_text_selection();
             actions.push(AppAction::RequestRedraw);
         }
         // Where the pointer is, before anything can take the move: the desktop
@@ -1910,12 +1909,9 @@ impl RinchApp {
                 }
                 // Process any pending input focus request (e.g., from an Effect
                 // triggered by run_on_main_thread that called request_focus).
+                // It applies any set_selection_range()/select() (issue #552)
+                // after the focus request, for the same reason.
                 if self.drain_focus_requests(true) {
-                    actions.push(AppAction::RequestRedraw);
-                }
-                // And any pending set_selection_range()/select() (issue #552),
-                // drained after the focus request above for the same reason.
-                if self.drain_pending_text_selection() {
                     actions.push(AppAction::RequestRedraw);
                 }
             }
@@ -2117,14 +2113,10 @@ impl RinchApp {
                 }
 
                 // Process any pending input focus request from effects
+                // It applies any set_selection_range()/select() (issue #552)
+                // after the focus request. A selection applied here is drawn:
+                // the wake that sent it decided before this turn (#2608 review).
                 if self.drain_focus_requests(true) {
-                    actions.push(AppAction::RequestRedraw);
-                }
-                // And any pending set_selection_range()/select() (issue #552),
-                // drained after the focus request above for the same reason.
-                // A selection applied here is drawn: the wake that sent it
-                // decided before this turn (#2608 review).
-                if self.drain_pending_text_selection() {
                     actions.push(AppAction::RequestRedraw);
                 }
 
