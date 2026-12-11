@@ -532,7 +532,7 @@ pub mod prelude {
     // For for reactive list rendering
     pub use rinch_core::{FineForBuilder, ForItem, KeySource, for_each_dom, to_for_items};
     // Virtual list for large datasets
-    pub use rinch_core::{ListItems, virtual_list};
+    pub use rinch_core::virtual_list;
 
     // Embed API for game engine integration
     #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
