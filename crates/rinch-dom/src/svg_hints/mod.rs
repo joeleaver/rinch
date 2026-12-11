@@ -135,22 +135,26 @@ fn parse(id: PropertyId, value: &str) -> Option<SourcePropertyDeclaration> {
 fn parse_attribute(id: PropertyId, name: &str, value: &str) -> Option<SourcePropertyDeclaration> {
     match name {
         "d" => {
-            // SVG 2 §9.5.4 (path data error handling): a path with an error
-            // in it is drawn up to the last command before the error, as
-            // Chrome and Firefox draw it (#3321). Stylo's parser keeps that
-            // prefix, and it is the value then; one with no error is kept as
-            // written.
-            let (prefix, ok) = SVGPathData::parse_bytes(value.as_bytes());
-            let mut css = String::from("path(");
-            if ok {
-                cssparser::serialize_string(value, &mut css).ok()?;
-            } else {
-                prefix
-                    .to_css(&mut style_traits::CssWriter::new(&mut css), true)
-                    .ok()?;
-            }
-            css.push(')');
-            parse(id, &css)
+            let path = |data: &dyn Fn(&mut String) -> Option<()>| {
+                let mut css = String::from("path(");
+                data(&mut css)?;
+                css.push(')');
+                parse(id.clone(), &css)
+            };
+            path(&|css| cssparser::serialize_string(value, css).ok()).or_else(|| {
+                // SVG 2 §9.5.4 (path data error handling): a path with an
+                // error in it is drawn up to the last command before the
+                // error, as Chrome and Firefox draw it (#3321). Stylo's
+                // parser keeps that prefix, and it is the value then. Read
+                // only once the data as written has failed, so a valid path
+                // (rewritten every frame by a live graph) is parsed once.
+                let (prefix, _) = SVGPathData::parse_bytes(value.as_bytes());
+                path(&|css| {
+                    prefix
+                        .to_css(&mut style_traits::CssWriter::new(css), true)
+                        .ok()
+                })
+            })
         }
         "rx" | "ry" => parse(id.clone(), value).or_else(|| {
             // A negative length (an error, ignored) parses as `x`, which
