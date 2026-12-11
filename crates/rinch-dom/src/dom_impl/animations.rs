@@ -73,6 +73,47 @@ impl RinchDocument {
         self.tree.animations.next_tick_due_ms
     }
 
+    /// The soonest end, on the animation clock, of a running animation's
+    /// active duration or of a transition; `None` when nothing will end on
+    /// its own (#3329).
+    ///
+    /// The tick at an end is the one that writes a fill or hands the
+    /// cascaded values back (#782, #783), or puts a transition at its end
+    /// value, so a host that holds ticks back to cap the animation rate still
+    /// ticks then. An end already passed answers that past time: the tick it
+    /// is owed has not run. A pending animation (#768), which has no start
+    /// yet, answers `now_ms`: the frame that starts it is owed too. Paused,
+    /// infinite and settled animations never end on their own.
+    pub fn animation_next_end_ms(&self, now_ms: f64) -> Option<f64> {
+        use crate::animation::IterationCount;
+        let animations = &self.tree.animations;
+        let ends = animations
+            .active_animations
+            .values()
+            .flatten()
+            .filter(|a| !a.is_paused() && !a.settled)
+            .filter_map(|a| {
+                if a.pending {
+                    return Some(now_ms);
+                }
+                match a.iteration_count {
+                    IterationCount::Finite(n) => {
+                        Some(a.start_time_ms + a.delay_ms + a.duration_ms.max(0.0) * n)
+                    }
+                    IterationCount::Infinite if a.duration_ms <= 0.0 => {
+                        Some(a.start_time_ms + a.delay_ms)
+                    }
+                    IterationCount::Infinite => None,
+                }
+            });
+        let transition_ends = animations
+            .active_transitions
+            .values()
+            .flat_map(|props| props.values())
+            .map(|t| t.start_time_ms + t.delay_ms + t.duration_ms);
+        ends.chain(transition_ends).reduce(f64::min)
+    }
+
     /// How far, in device pixels, an animated position or length may drift
     /// from the frame on screen before a tick draws it (#3318). The default,
     /// [`crate::animation::visible::DEFAULT_TOLERANCE_PX`], is a quarter of a

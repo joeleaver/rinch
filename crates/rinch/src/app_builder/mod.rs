@@ -152,6 +152,10 @@ pub struct App<F, M = NoMenuBar> {
     /// winit (and a bundle's `Info.plist`).
     #[cfg(feature = "windowing")]
     pub(crate) activation_policy: Option<crate::shell::activation::ActivationPolicy>,
+    /// See [`max_animation_rate`](App::max_animation_rate) and
+    /// [`animate_while_hidden`](App::animate_while_hidden).
+    #[cfg(any(feature = "windowing", feature = "android"))]
+    pub(crate) animation: crate::animation_policy::AnimationSettings,
     /// See [`text_rasterization`](App::text_rasterization).
     #[cfg(any(feature = "windowing", feature = "android"))]
     pub(crate) text_rasterization: crate::text_rasterization::TextRasterization,
@@ -245,6 +249,8 @@ where
             vsync: None,
             #[cfg(feature = "windowing")]
             activation_policy: None,
+            #[cfg(any(feature = "windowing", feature = "android"))]
+            animation: Default::default(),
             #[cfg(any(feature = "windowing", feature = "android"))]
             text_rasterization: Default::default(),
             #[cfg(feature = "gpu-renderer")]
@@ -351,6 +357,8 @@ pub(crate) struct Startup<F> {
     pub(crate) vsync: Option<bool>,
     /// See [`App::activation_policy`].
     pub(crate) activation_policy: Option<crate::shell::activation::ActivationPolicy>,
+    /// See [`App::max_animation_rate`] and [`App::animate_while_hidden`].
+    pub(crate) animation: crate::animation_policy::AnimationSettings,
     /// See [`App::text_rasterization`].
     pub(crate) text_rasterization: crate::text_rasterization::TextRasterization,
     /// See [`App::gpu_antialiasing`].

@@ -269,6 +269,57 @@ Transitions draw every frame while they run. The internals are in
 `docs/internals/reactive-rendering.md`, "An animation draws only what
 changes".
 
+### Hidden windows
+
+A window that cannot be seen draws no animation frames and does not wake the
+event loop for its animations: minimized, fully covered, on another workspace
+or output the compositor reports as not shown, or hidden by the app
+(`WindowHandle::hide`, `hide_current_window`). The animation timeline keeps running, as a hidden
+browser tab's does, so when the window is shown again every animation and
+transition is where it would have been, in the first frame: an animation that
+ended while hidden shows its `forwards` fill (or the cascaded value without
+one), and a transition shows its end value. Nothing is replayed.
+
+Which windows count as hidden depends on what the platform reports:
+
+| platform | hidden when |
+|---|---|
+| Wayland | the compositor suspends the window (`xdg_toplevel` `suspended`: minimized, on another workspace, fully covered in compositors that report it) |
+| X11 | it is unmapped (minimized, another workspace) or fully obscured (`VisibilityNotify`, which compositing window managers rarely send) |
+| macOS, iOS | the system reports it occluded |
+| Windows | it is minimized |
+| Android | it has no surface (in the background) |
+| any | the app hid it |
+
+An embedding host tells rinch with `RinchContext::set_occluded`. To keep
+animating anyway, for an app that records its window, say:
+
+```rust
+App::new(app).animate_while_hidden(true).run();
+// or while running:
+rinch::set_animate_while_hidden(true);
+```
+
+### A maximum animation rate
+
+Off by default. An app can cap how often its CSS animations and transitions
+draw, in every window:
+
+```rust
+App::new(app).max_animation_rate(20.0).run(); // at most 20 frames a second
+// or while running, for a battery-saver mode:
+rinch::set_max_animation_rate(Some(20.0));
+rinch::set_max_animation_rate(None);         // off again
+```
+
+Under the cap a turn of the loop ticks animations only once `1 / hz` has
+passed since the last frame they drew, and the loop sleeps until then. The
+end of an animation's run, of its delay and of a transition is never held
+back, so fills land on time. The cap costs smoothness: a spinner capped at 20
+moves in 20 steps a second on any display. It suits apps that sit open in the
+background, such as dashboards and system monitors. Other redraws (typing,
+scrolling, hover) are not capped.
+
 ## The counters
 
 | Group | Counter | What it counts |

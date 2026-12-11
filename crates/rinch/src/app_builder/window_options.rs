@@ -230,6 +230,8 @@ where
             #[cfg(feature = "windowing")]
             activation_policy: self.activation_policy,
             #[cfg(any(feature = "windowing", feature = "android"))]
+            animation: self.animation,
+            #[cfg(any(feature = "windowing", feature = "android"))]
             text_rasterization: self.text_rasterization,
             #[cfg(feature = "gpu-renderer")]
             gpu_antialiasing: self.gpu_antialiasing,

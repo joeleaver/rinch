@@ -2555,11 +2555,11 @@ table are in the stage 2 PR; what they showed:
 ### winit Fork
 
 **winit 0.31.0-beta.4 from `joeleaver/winit-fork`, branch
-`rinch-patch-beta4`, pinned by rev** (`debcf476b05eb00181f8dc23219fdf7d3c96ed53`,
+`rinch-patch-beta4`, pinned by rev** (`f18ecc97926cd1b9280391b4dd74b8bca08cceb8`,
 #1962, moved for #2114, #2413, #2414, #2501, #2552, #2656, #2659/#2658,
 #2652, #2489, #2552's content sizing, #2741's input regions and #2826's
-one-commit layer turn, #2817's activation of an existing window, and #2850's split surrogate
-pairs on Windows). It is a workspace dependency, not a `[patch.crates-io]` entry, so an
+one-commit layer turn, #2817's activation of an existing window, #2850's split surrogate
+pairs on Windows, and #3328's Occluded events). It is a workspace dependency, not a `[patch.crates-io]` entry, so an
 app on rinch copies no patch lines (and should delete any old winit, dpi or
 wgpu ones). rinch does not re-export winit, and no rinch API takes a winit
 type; an app that drives winit itself (`examples/game-embed`, beside the embed
@@ -2597,7 +2597,19 @@ commit on `70dcdc7c`: `43f05ac8`; joeleaver/winit-fork#12) is on the branch.
 An existing window's activation with a token (#2817, branch `rinch-2817`, one
 commit on `43f05ac8`: `19bfe4da`; joeleaver/winit-fork#13) is on the branch.
 The split surrogate pairs (#2850, branch `fix-2850-surrogates`, one commit on
-`19bfe4da`: `debcf476`; joeleaver/winit-fork#14) are the pin:
+`19bfe4da`: `debcf476`; joeleaver/winit-fork#14) are on the branch, merged as
+`d3f881d9`. Occluded for a window that cannot be seen (#3328, branch
+`rinch-3328-occluded`, one commit on `d3f881d9`: `f18ecc97`;
+joeleaver/winit-fork#16) is the pin:
+
+- **Occluded on Wayland, X11 and Windows (#3328, fork PR 16).** Upstream
+  sends `WindowEvent::Occluded` only for X11 `VisibilityNotify`, macOS, iOS
+  and web. winit-wayland sends it when a configure changes the
+  `xdg_toplevel` `suspended` state (popups and layer surfaces never are);
+  winit-x11 on `UnmapNotify`/`MapNotify` of its own windows (iconified or
+  on another workspace); winit-win32 when `WM_SIZE` enters or leaves
+  `SIZE_MINIMIZED`. rinch stops ticking animations in such a window
+  (`docs/internals/reactive-rendering.md`, "Hidden windows and the rate cap").
 
 - **A surrogate pair split across two presses (#2850, fork PR 14).**
   `SendInput` with `KEYEVENTF_UNICODE` sends a character outside the BMP as

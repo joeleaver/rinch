@@ -187,4 +187,34 @@ where
         self.gpu = Some(crate::shell::desktop::GpuInit::External(gpu));
         self
     }
+
+    /// Draw CSS animations and transitions at most `hz` times a second, in
+    /// every window of the app (#3329). Off by default: an animation draws
+    /// every frame its output changes, as in Chrome. A cap suits an app that
+    /// sits open in the background (a dashboard, a system monitor) or a
+    /// battery-saver mode, and costs smoothness: a spinner capped at 20 draws
+    /// 20 frames a second whatever the display's rate. The end of an
+    /// animation's run and of a transition is never held back. `hz` must be
+    /// positive and finite; anything else leaves the cap off. Change it while
+    /// the app runs with [`crate::set_max_animation_rate`], which explains the
+    /// details. Not applied on the web, where the browser runs the
+    /// animations.
+    #[cfg(any(feature = "windowing", feature = "android"))]
+    pub fn max_animation_rate(mut self, hz: f64) -> Self {
+        self.animation.max_rate = Some(hz).filter(|hz| hz.is_finite() && *hz > 0.0);
+        self
+    }
+
+    /// Keep CSS animations and transitions ticking in a window that cannot
+    /// be seen: minimized, fully covered, on another workspace, or hidden by
+    /// the app (#3328). Off by default: such a window ticks nothing and does
+    /// not wake the event loop for its animations, and when it is shown they
+    /// are where they would have been, as a browser tab's are. See
+    /// [`crate::set_animate_while_hidden`], which changes it while the app
+    /// runs.
+    #[cfg(any(feature = "windowing", feature = "android"))]
+    pub fn animate_while_hidden(mut self, on: bool) -> Self {
+        self.animation.while_hidden = on;
+        self
+    }
 }

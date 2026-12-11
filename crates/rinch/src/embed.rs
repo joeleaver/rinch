@@ -783,6 +783,17 @@ impl RinchContext {
         self.app.window_resized(lw, lh);
     }
 
+    /// Tell rinch whether the host's window can be seen: `true` when it is
+    /// minimized, fully covered or otherwise hidden (#3328). While it is,
+    /// CSS animations and transitions do not tick, `update` asks for no
+    /// frame for them and [`next_wake`](RinchContext::next_wake) holds no
+    /// wake for them; the first `update` after `set_occluded(false)` catches
+    /// them up to the time then, as a browser does for a tab shown again.
+    /// `rinch::set_animate_while_hidden(true)` keeps them running instead.
+    pub fn set_occluded(&mut self, occluded: bool) {
+        self.app.set_occluded(occluded);
+    }
+
     /// Update the display scale factor (DPI).
     ///
     /// Pushes the new scale into Stylo's `device_pixel_ratio` (issue #211),

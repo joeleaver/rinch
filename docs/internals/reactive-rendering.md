@@ -1265,3 +1265,56 @@ each threshold), `tests/it/animation_and_transition/animation_frame_skip_3318_te
 `crates/rinch/src/app/animation_clock_tests.rs` (no redraw and a deadline on
 the shell's turns), and `perf_counter_baselines::animation::transform_animation_tick_below_the_tolerance`
 (the skipped tick's whole frame).
+
+### Hidden windows and the rate cap (#3328, #3329)
+
+Both live in `crates/rinch/src/app/animation_clock.rs`, around the
+`AboutToWait` arm's tick. `RinchApp::begin_animation_turn` decides whether this
+turn may tick transitions and animations at all; a turn that may not clears
+`Animations::ticked` so `animation_tick_drew` reads `false`.
+`end_animation_turn` records the animation clock of a turn that drew, the
+cap's last frame.
+
+**Hidden** (`AnimationClockState::occluded` / `withdrawn`). The desktop shell
+sets `occluded` from `WindowEvent::Occluded`, `withdrawn` from
+`hide_window`/`show_window` (a show clears `occluded` too: the window gets a
+new surface, whose state its first events report). Android sets `occluded`
+on `TerminateWindow`/`InitWindow`; an embedder calls
+`RinchContext::set_occluded`. A hidden window does not tick and
+`animation_deadline` is `None`, so it holds no timed wake.
+
+The timeline is **not** paused. Chrome keeps a hidden tab's document
+timeline running and its animations jump forward when it is shown; rinch
+does the same: the first tick after the show samples `animation_now_ms()` as
+any tick does, which writes the current sample, or the fill and the
+`Animations::ticked` entry of an animation that ended meanwhile, and
+completes transitions. Rebasing start times (pausing) was rejected: it would
+make a hidden window's state depend on how long it was hidden, which neither
+the web nor CSS defines, and it would move `animationend`-time logic in apps
+that read the clock. `set_animate_while_hidden(true)` is the escape hatch.
+
+The `Occluded` events come from the winit fork (`rinch-3328-occluded`):
+Wayland's `xdg_toplevel` `suspended` state, X11 `UnmapNotify`/`MapNotify`
+besides `VisibilityNotify`, and Win32 `SIZE_MINIMIZED`. Upstream winit sends
+none of these three.
+
+**The cap** (`animation_policy::set_max_animation_rate`, a UI-thread
+`Cell`, set from `App::max_animation_rate` at start). With a cap, a turn may
+tick when `now >= last_frame + 1000 / hz`, or when an end is due
+(`RinchDocument::animation_next_end_ms`: a pending animation, the end of a
+finite run, of an infinite one with no duration, and every transition's end).
+The deadline becomes `min(end, max(change, last_frame + interval))`, where
+`change` is now when the tick drew or a transition runs, otherwise
+`animation_next_tick_due_ms`. Without a cap nothing differs from #3318.
+
+**The end of a transition asks for its frame.** `tick_transitions` returns
+whether any transition is still running, so the tick that completed the last
+one used to dirty the scene and ask for no redraw; a visible window's last
+step hid it, a window shown after its transitions ended showed the start
+value. The arm now asks for a redraw whenever the turn drew
+(`had_transitions` included).
+
+Tests: `crates/rinch/src/app/animation_policy_tests.rs` (fake clock and fake
+visibility: nothing ticks hidden, the catch-up frame, fills and transition
+ends on show, the escape hatch, withdrawn windows, the cap's frame count, its
+wake, ends on time, capped transitions, invalid rates).

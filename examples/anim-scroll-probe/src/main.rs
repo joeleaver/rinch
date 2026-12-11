@@ -13,6 +13,12 @@
 //! ```text
 //! RINCH_PERF=1 cargo run --release -p anim-scroll-probe 2>&1 | grep -c '^\[PERF\] frame'
 //! ```
+//!
+//! `ANIM_PROBE_FAST=1` adds a spinner that turns once a second, a fast
+//! animation that draws every frame: the case a hidden window (#3328) and the
+//! rate cap (#3329) save. `ANIM_PROBE_MAX_RATE=<hz>` sets
+//! `App::max_animation_rate`, and `ANIM_PROBE_WHILE_HIDDEN=1`
+//! `App::animate_while_hidden(true)`, the behaviour before #3328.
 
 use rinch::prelude::*;
 use std::fmt::Write as _;
@@ -45,9 +51,13 @@ fn app() -> NodeHandle {
          .graph {{ width: {width}px; height: 120px; overflow: hidden; \
                    background: #10141a; border-radius: 6px; }}
          .strip {{ width: {strip}px; height: 120px; \
-                   animation: scroll {SAMPLES}s linear infinite; }}",
+                   animation: scroll {SAMPLES}s linear infinite; }}
+         @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
+         .spinner {{ width: 40px; height: 40px; margin-top: 12px; \
+                     background: #4fc3f7; animation: spin 1s linear infinite; }}",
         strip = 2.0 * width,
     );
+    let fast = std::env::var_os("ANIM_PROBE_FAST").is_some();
     let view_box = format!("0 0 {} 100", 2 * SAMPLES);
     let pts = points();
     rsx! {
@@ -68,13 +78,23 @@ fn app() -> NodeHandle {
                     }
                 }
             }
+            if fast {
+                div { class: "spinner" }
+            }
         }
     }
 }
 
 fn main() {
-    App::new(app)
-        .title("anim-scroll-probe")
-        .size(480, 240)
-        .run();
+    let mut app = App::new(app).title("anim-scroll-probe").size(480, 240);
+    if let Some(hz) = std::env::var("ANIM_PROBE_MAX_RATE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        app = app.max_animation_rate(hz);
+    }
+    if std::env::var_os("ANIM_PROBE_WHILE_HIDDEN").is_some() {
+        app = app.animate_while_hidden(true);
+    }
+    app.run();
 }
