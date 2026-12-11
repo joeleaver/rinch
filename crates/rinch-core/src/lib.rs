@@ -84,7 +84,7 @@ pub use for_loop::{
 };
 pub use match_dom::{match_dom, match_dom_rebinding};
 pub use show::{FineShowBuilder, show_dom, show_dom_rebinding};
-pub use virtual_list::{ListItems, virtual_list};
+pub use virtual_list::virtual_list;
 
 // Re-export reconciliation types
 pub use reconcile::{ListOp, diff_keyed};

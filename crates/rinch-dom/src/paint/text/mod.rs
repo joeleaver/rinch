@@ -38,7 +38,6 @@ mod mask;
 mod outlines;
 mod paint_text;
 mod passes;
-mod reuse;
 
 pub(super) use backgrounds::{inline_border_widths, layered_background_path};
 pub(super) use cull::take_text_lines_culled;
