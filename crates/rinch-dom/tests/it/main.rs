@@ -115,6 +115,7 @@ mod paint_layout_width_keep_3249_tests;
 mod perf_counter_baselines;
 #[cfg(feature = "software-renderer")]
 mod perf_regression_scenarios;
+#[cfg(feature = "software-renderer")]
 mod perf_text_cutoff_scenarios;
 mod reduced_motion_2209_tests;
 #[cfg(feature = "software-renderer")]
@@ -167,6 +168,7 @@ mod text_residency_paint_tests;
 mod text_residency_reuse_tests;
 #[cfg(feature = "software-renderer")]
 mod text_residency_tests;
+#[cfg(feature = "software-renderer")]
 mod text_write_cutoff_3313_tests;
 mod tree_check_hook_tests;
 #[cfg(feature = "software-renderer")]
