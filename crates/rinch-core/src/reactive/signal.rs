@@ -224,8 +224,13 @@ fn take_subscriber_buffer() -> Vec<ObserverId> {
 
 /// Return a buffer [`take_subscriber_buffer`] handed out, emptied. A pool
 /// already as deep as any nesting seen is enough; past 16 the buffer is
-/// dropped, so a one-off deep cascade does not keep its buffers.
+/// dropped, so a one-off deep cascade does not keep its buffers, and so is
+/// one grown past 1024 subscribers, so one huge fan-out does not keep its
+/// capacity on the thread.
 fn give_back_subscriber_buffer(mut buffer: Vec<ObserverId>) {
+    if buffer.capacity() > 1024 {
+        return;
+    }
     buffer.clear();
     let _ = SUBSCRIBER_BUFFERS.try_with(|pool| {
         let mut pool = pool.borrow_mut();

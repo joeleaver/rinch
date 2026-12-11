@@ -113,8 +113,10 @@ pub(super) fn draw_placed(
     }
 }
 
-/// `ts` as a whole-pixel offset, when it is only one (and within the range
-/// tiny-skia's identity path draws without its tiler, 8191 px).
+/// `ts` as a whole-pixel offset, when it is only one. An offset past 8191 px
+/// is left to the transform: it is never on any pixmap rinch draws, and the
+/// bound keeps `as i32` far from saturating. (Whether tiny-skia tiles depends
+/// on the destination's size, not on the offset; both routes handle that.)
 fn whole_pixel_offset(ts: Transform) -> Option<(i32, i32)> {
     const LIMIT: f32 = 8191.0;
     let plain = ts.sx == 1.0 && ts.sy == 1.0 && ts.kx == 0.0 && ts.ky == 0.0;

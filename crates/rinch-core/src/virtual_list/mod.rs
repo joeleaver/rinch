@@ -73,8 +73,9 @@ use pass::{Nodes, Windowing};
 /// which the list reads through a borrow, so a pass copies only the rows it
 /// renders for the first time.
 ///
-/// The list's `key` closure runs while the items are borrowed, so with a
-/// signal it must not touch that same signal.
+/// The list's `key` closure, and `T::clone` for a row rendered for the first
+/// time, run while the items are borrowed, so with a signal neither may read
+/// or write that same signal (the borrow panics).
 pub trait ListItems<T>: 'static {
     /// Run `f` on the current items, subscribing the calling effect to them.
     fn with_items<R>(&self, f: impl FnOnce(&[T]) -> R) -> R;
