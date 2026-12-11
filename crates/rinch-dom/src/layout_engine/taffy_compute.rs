@@ -32,7 +32,7 @@ impl RinchDocument {
     pub(crate) fn run_taffy_check(
         &mut self,
         leaves: &[taffy::NodeId],
-        changed: &mut Vec<(taffy::NodeId, crate::layout_engine::text_cutoff::Answers)>,
+        changed: &mut crate::layout_engine::text_cutoff::ChangedLeaves,
     ) -> MeasuredTextLayouts {
         self.run_taffy(TaffyJob::Check(leaves, changed))
     }
@@ -73,15 +73,18 @@ impl RinchDocument {
         // editor's materialisation is one that does not.)
         // A root a text write's check measured this resolve (#3313) holds the
         // new text's sizes only, and keeps them.
-        let fresh = std::mem::take(&mut self.tree.ifc.measured_since_write);
-        for root in &self.tree.ifc.dirty_ifc_text_roots {
-            if fresh.contains(root) {
+        // Emptied, not taken: the list keeps its room for the next write's
+        // check (#3316, `KEPT_ROOM`).
+        let ifc = &mut self.tree.ifc;
+        for root in &ifc.dirty_ifc_text_roots {
+            if ifc.measured_since_write.contains(root) {
                 continue;
             }
-            if let Some(entry) = self.tree.ifc.ifc_measure_cache.get_mut(root) {
+            if let Some(entry) = ifc.ifc_measure_cache.get_mut(root) {
                 entry.sizes.clear();
             }
         }
+        crate::layout_engine::empty_keeping_room(&mut ifc.measured_since_write);
 
         // Cache for text layouts built during measurement.
         // Key: (node_id, wrap_width as bits) - wrap width is part of key since layout depends on it
@@ -611,13 +614,7 @@ impl RinchDocument {
             TaffyJob::Check(leaves, changed) => {
                 let mut measure = measure;
                 for &leaf in leaves {
-                    if let Some(answers) = crate::layout_engine::text_cutoff::changed_answers(
-                        &self.tree.taffy,
-                        leaf,
-                        &mut measure,
-                    ) {
-                        changed.push((leaf, answers));
-                    }
+                    changed.check(&self.tree.taffy, leaf, &mut measure);
                 }
             }
         }
@@ -651,7 +648,7 @@ enum TaffyJob<'a> {
     /// ones that changed.
     Check(
         &'a [taffy::NodeId],
-        &'a mut Vec<(taffy::NodeId, crate::layout_engine::text_cutoff::Answers)>,
+        &'a mut crate::layout_engine::text_cutoff::ChangedLeaves,
     ),
 }
 

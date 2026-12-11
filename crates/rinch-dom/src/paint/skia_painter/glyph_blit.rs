@@ -88,6 +88,44 @@ pub(super) fn snap_image_placement(ts: Transform, width: u32, height: u32) -> Tr
     )
 }
 
+/// Draw `src` where `ts` places it, as `draw_pixmap` does.
+///
+/// A glyph off any CSS transform is placed by a whole-pixel translation
+/// ([`glyph_placement`] rounds it there). Handed to `draw_pixmap` as a
+/// transform, tiny-skia fills the image's rect as a path, and building that
+/// path allocates (a `PathBuilder` and its points, then the edges): about
+/// five allocations a glyph, so 4,000 a frame on a dashboard repainting a few
+/// hundred glyphs (#3316). The same translation given as `draw_pixmap`'s
+/// integer offset, with the identity transform, takes its rect fill, which
+/// allocates nothing; the pattern's total transform, and so every pixel, is
+/// the same (`a_whole_pixel_placement_draws_what_the_transform_draws` pins
+/// it). Anything else, and a pixmap large enough for tiny-skia's tiler, goes
+/// the general way.
+pub(super) fn draw_placed(
+    pixmap: &mut Pixmap,
+    src: PixmapRef,
+    paint: &PixmapPaint,
+    ts: Transform,
+    clip: Option<&Mask>,
+) {
+    match whole_pixel_offset(ts) {
+        Some((x, y)) => pixmap.draw_pixmap(x, y, src, paint, Transform::identity(), clip),
+        None => pixmap.draw_pixmap(0, 0, src, paint, ts, clip),
+    }
+}
+
+/// `ts` as a whole-pixel offset, when it is only one. An offset past 8191 px
+/// is left to the transform: it is never on any pixmap rinch draws, and the
+/// bound keeps `as i32` far from saturating. (Whether tiny-skia tiles depends
+/// on the destination's size, not on the offset; both routes handle that.)
+fn whole_pixel_offset(ts: Transform) -> Option<(i32, i32)> {
+    const LIMIT: f32 = 8191.0;
+    let plain = ts.sx == 1.0 && ts.sy == 1.0 && ts.kx == 0.0 && ts.ky == 0.0;
+    let whole = ts.tx.fract() == 0.0 && ts.ty.fract() == 0.0;
+    let near = ts.tx.abs() <= LIMIT && ts.ty.abs() <= LIMIT;
+    (plain && whole && near).then_some((ts.tx as i32, ts.ty as i32))
+}
+
 /// The pattern transform of a nearest-sampled repeating tile, with its phase
 /// moved onto the device grid (#2254): under an axis-aligned fill transform,
 /// the tile grid's device origin is rounded to a whole pixel, half up, so no
@@ -288,7 +326,7 @@ pub(super) fn blit_alpha_mask_into(
     };
     // Compose the transform: first translate to glyph position, then apply the node transform
     let ts = glyph_placement(transform, gx, gy, glyph_w, glyph_h);
-    pixmap.draw_pixmap(0, 0, src, &PixmapPaint::default(), ts, clip);
+    draw_placed(pixmap, src, &PixmapPaint::default(), ts, clip);
 }
 
 /// Blit an already premultiplied RGBA glyph (a scaled colour bitmap strike,
@@ -318,7 +356,7 @@ pub(super) fn blit_premultiplied_into(
         ..PixmapPaint::default()
     };
     let ts = glyph_placement(transform, gx, gy, glyph_w, glyph_h);
-    pixmap.draw_pixmap(0, 0, src, &paint, ts, clip);
+    draw_placed(pixmap, src, &paint, ts, clip);
 }
 
 /// Blit a color (RGBA) glyph onto `pixmap`, converting it to premultiplied
@@ -372,7 +410,7 @@ pub(super) fn blit_color_glyph_into(
         return;
     };
     let ts = glyph_placement(transform, gx, gy, glyph_w, glyph_h);
-    pixmap.draw_pixmap(0, 0, src, &PixmapPaint::default(), ts, clip);
+    draw_placed(pixmap, src, &PixmapPaint::default(), ts, clip);
 }
 
 #[cfg(test)]

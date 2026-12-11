@@ -23,6 +23,8 @@ mod taffy_compute;
 mod text_cutoff;
 mod text_only;
 
+pub(crate) use text_cutoff::{ChangedLeaves, empty_keeping_room};
+
 use crate::RinchDocument;
 
 /// How `RINCH_TREE_CHECK` makes the post-layout sweep behave (#584).

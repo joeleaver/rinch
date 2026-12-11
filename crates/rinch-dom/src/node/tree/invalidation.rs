@@ -76,6 +76,10 @@ pub struct Invalidation {
     /// changed (`RinchDocument::check_text_writes`). A write that adds one
     /// sets no `layout_dirty`.
     pub(crate) text_checks: Vec<taffy::NodeId>,
+    /// The lists a check records what changed in: empty between resolves,
+    /// and kept only for their room (`ChangedLeaves`, at most `KEPT_ROOM`
+    /// entries each).
+    pub(crate) text_check_changes: crate::layout_engine::ChangedLeaves,
 }
 
 impl Invalidation {
@@ -96,6 +100,7 @@ impl Invalidation {
             styled_unrendered: Vec::new(),
             textarea_extent_dirty: Vec::new(),
             text_checks: Vec::new(),
+            text_check_changes: Default::default(),
         }
     }
 }

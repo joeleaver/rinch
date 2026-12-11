@@ -29,20 +29,74 @@
 use crate::RinchDocument;
 use crate::node::{DisplayMode, LayoutTree, NodeContext, NodeKind, RawNodeId};
 
-/// The measures a check took of one leaf, from the first logged input up
+/// The measures a check took of leaves, each from the first logged input up
 /// to the first whose answer changed: what the compute that follows would
 /// measure first, for the new text.
 pub(crate) type Answers = Vec<(taffy::LayoutInput, taffy::LayoutOutput)>;
 
+/// The most entries a list the check keeps between resolves keeps room
+/// for: enough for a dashboard's worth of writes a frame, so a steady frame
+/// allocates none of them again (#3316), while one burst of thousands of
+/// writes does not keep its room for the life of the document.
+pub(crate) const KEPT_ROOM: usize = 256;
+
+/// Empty `list`, keeping room for at most [`KEPT_ROOM`] entries.
+pub(crate) fn empty_keeping_room<T>(list: &mut Vec<T>) {
+    list.clear();
+    list.shrink_to(KEPT_ROOM);
+}
+
+/// The leaves a check found changed, or could not check, each with the
+/// answers it took of it ([`changed_answers`]). One buffer holds every
+/// leaf's answers, and both are kept across resolves
+/// (`Invalidation::text_check_changes`): a frame rewriting sixty figures
+/// allocated a list of answers per figure, and grew both lists, every frame
+/// (#3316).
+#[derive(Debug, Default)]
+pub(crate) struct ChangedLeaves {
+    /// Each leaf, with the range of [`answers`](Self::answers) it took.
+    pub(crate) leaves: Vec<(taffy::NodeId, std::ops::Range<usize>)>,
+    /// The answers of every leaf in [`leaves`](Self::leaves), in its order.
+    pub(crate) answers: Answers,
+}
+
+impl ChangedLeaves {
+    /// Empty, keeping room for [`KEPT_ROOM`] entries in each list.
+    pub(crate) fn clear(&mut self) {
+        empty_keeping_room(&mut self.leaves);
+        empty_keeping_room(&mut self.answers);
+    }
+
+    /// Check `leaf` ([`changed_answers`]), and keep it if it changed.
+    pub(crate) fn check<M>(&mut self, taffy: &LayoutTree, leaf: taffy::NodeId, measure: &mut M)
+    where
+        M: FnMut(
+            taffy::LayoutInput,
+            taffy::NodeId,
+            Option<&NodeContext>,
+            &taffy::Style,
+            Option<&mut taffy::BlockContext<'_>>,
+        ) -> taffy::LayoutOutput,
+    {
+        let start = self.answers.len();
+        if changed_answers(taffy, leaf, measure, &mut self.answers) {
+            self.leaves.push((leaf, start..self.answers.len()));
+        }
+    }
+}
+
 /// Measure leaf `leaf` again under every input its log holds, and say
-/// whether each answer is the one logged: `None` if so, or the answers taken
-/// up to the first that changed. A box that keeps no valid log or has gained
-/// children answers `Some` of nothing.
+/// whether any answer differs from the one logged: `false` if none does, or
+/// `true` with the answers taken up to the first that changed pushed onto
+/// `taken`. A box that keeps no valid log or has gained children answers
+/// `true` and pushes nothing. `taken` is as it was when the answer is
+/// `false`.
 pub(crate) fn changed_answers<M>(
     taffy: &LayoutTree,
     leaf: taffy::NodeId,
     measure: &mut M,
-) -> Option<Answers>
+    taken: &mut Answers,
+) -> bool
 where
     M: FnMut(
         taffy::LayoutInput,
@@ -59,28 +113,29 @@ where
         .measure_log(leaf)
         .filter(|l| l.valid && !l.entries.is_empty())
     else {
-        return Some(Vec::new());
+        return true;
     };
     if taffy.child_count(leaf) != 0 {
-        return Some(Vec::new());
+        return true;
     }
     let Ok(style) = taffy.style(leaf) else {
-        return Some(Vec::new());
+        return true;
     };
     let context = taffy.get_node_context(leaf);
     // In the order they were logged, which ends with the box's current final
     // layout (`MeasureLog::record`): what a final layout notes on the way
     // (its containing block's height, `note_containing_block_height`) is
     // that one's.
-    let mut taken = Vec::new();
+    let start = taken.len();
     for &(input, output) in &log.entries {
         let answer = measure(input, leaf, context, style, None);
         taken.push((input, answer));
         if answer != output {
-            return Some(taken);
+            return true;
         }
     }
-    None
+    taken.truncate(start);
+    false
 }
 
 impl RinchDocument {
@@ -191,29 +246,39 @@ impl RinchDocument {
 
     /// Whether everything under `root` is text or a plain inline element:
     /// in flow, not floated, with no box of its own.
+    ///
+    /// Asked on every checked write, so it reads the child lists in place:
+    /// only an inline element allocates, to be walked into after (#3316).
     fn holds_only_text(&self, root: RawNodeId) -> bool {
         let nodes = &self.tree.nodes;
-        let mut stack: Vec<RawNodeId> = nodes[root].children.clone();
-        while let Some(id) = stack.pop() {
-            let Some(m) = nodes.get(id) else {
-                return false;
-            };
-            match &m.kind {
-                NodeKind::Text(_) => {}
-                NodeKind::Element(_) => {
-                    if m.display_mode != DisplayMode::Inline
-                        || m.is_out_of_flow()
-                        || m.computed_style.float != taffy::Float::None
-                        || self.tree.taffy.taffy_of_node(id).is_some()
-                    {
-                        return false;
+        // The inline elements whose children are still to be read.
+        let mut elements: Vec<RawNodeId> = Vec::new();
+        let mut parent = root;
+        loop {
+            for &id in &nodes[parent].children {
+                let Some(m) = nodes.get(id) else {
+                    return false;
+                };
+                match &m.kind {
+                    NodeKind::Text(_) => {}
+                    NodeKind::Element(_) => {
+                        if m.display_mode != DisplayMode::Inline
+                            || m.is_out_of_flow()
+                            || m.computed_style.float != taffy::Float::None
+                            || self.tree.taffy.taffy_of_node(id).is_some()
+                        {
+                            return false;
+                        }
+                        elements.push(id);
                     }
-                    stack.extend(m.children.iter().copied());
+                    _ => return false,
                 }
-                _ => return false,
+            }
+            match elements.pop() {
+                Some(next) => parent = next,
+                None => return true,
             }
         }
-        true
     }
 
     /// Check the boxes text writes left (see the module docs): mark the ones
@@ -228,24 +293,25 @@ impl RinchDocument {
         if self.tree.invalidation.text_checks.is_empty() {
             return false;
         }
+        // Both lists are handed back, emptied, at the end: a steady frame
+        // of text writes allocates neither again (#3316, `KEPT_ROOM`).
         let mut leaves = std::mem::take(&mut self.tree.invalidation.text_checks);
         leaves.sort_unstable_by_key(|&leaf| u64::from(leaf));
         leaves.dedup();
         leaves.retain(|&leaf| self.tree.taffy.box_of(leaf).is_some());
-        let mut changed: Vec<(taffy::NodeId, Answers)> = Vec::new();
+        let mut changed = std::mem::take(&mut self.tree.invalidation.text_check_changes);
         // A structural pass can change what holds the text, and lays out
         // again what it touches anyway: the check is for a tree whose shape
         // stands.
         if self.tree.ifc.ifc_dirty || !self.tree.ifc.ifc_seeds.is_empty() {
-            changed = std::mem::take(&mut leaves)
-                .into_iter()
-                .map(|leaf| (leaf, Vec::new()))
-                .collect();
+            changed
+                .leaves
+                .extend(leaves.drain(..).map(|leaf| (leaf, 0..0)));
         } else if !leaves.is_empty() {
             let layouts = self.run_taffy_check(&leaves, &mut changed);
             // The roots it measured hold the new text's sizes only, for the
             // compute that follows if any answer changed.
-            if !changed.is_empty() {
+            if !changed.leaves.is_empty() {
                 let taffy = &self.tree.taffy;
                 let measured =
                     leaves
@@ -254,29 +320,37 @@ impl RinchDocument {
                             Some(NodeContext::InlineRoot(root)) => Some(*root),
                             _ => None,
                         });
-                self.tree.ifc.measured_since_write = measured.collect();
+                self.tree.ifc.measured_since_write.extend(measured);
             }
             // A text leaf is painted from the layout its measure built.
             self.copy_cached_text_layouts(layouts);
         }
-        let unchanged = leaves.len() - changed.len().min(leaves.len());
+        let unchanged = leaves.len() - changed.leaves.len().min(leaves.len());
         self.tree
             .perf
             .add(Counter::TextWritesCutOff, unchanged as u64);
         self.tree
             .perf
-            .add(Counter::TextWritesRelaidOut, changed.len() as u64);
-        for (leaf, answers) in changed.iter() {
+            .add(Counter::TextWritesRelaidOut, changed.leaves.len() as u64);
+        for (leaf, answers) in &changed.leaves {
             let _ = self.tree.taffy.mark_dirty(*leaf);
             // The answers the check took are the new text's: the compute
             // finds them in the box's cache rather than shaping again, and
             // the log starts again from them, as it would have from the
             // compute's own measures.
-            self.tree.taffy.seed_measures(*leaf, answers);
+            self.tree
+                .taffy
+                .seed_measures(*leaf, &changed.answers[answers.clone()]);
         }
-        if !changed.is_empty() {
+        if !changed.leaves.is_empty() {
             self.tree.invalidation.layout_dirty = true;
         }
+        // Nothing above writes text, so nothing was queued meanwhile.
+        debug_assert!(self.tree.invalidation.text_checks.is_empty());
+        empty_keeping_room(&mut leaves);
+        changed.clear();
+        self.tree.invalidation.text_checks = leaves;
+        self.tree.invalidation.text_check_changes = changed;
         unchanged > 0
     }
 }
