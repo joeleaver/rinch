@@ -2499,7 +2499,9 @@ lives at `examples/collab-editor-demo/src/main.rs`.
 
 **Outbound stalls: an out-of-scope edit, and how it un-sticks.** The local edit that
 was refused is still in *your* document — only the CRDT declined it — so from that
-moment your editor holds content collaboration cannot express. Outbound is
+moment your editor holds content collaboration cannot express: a task list, say, or
+an integer attribute equal to `i64::MAX`, the one integer yrs cannot carry (it writes
+it as the float 2^63, which no integer attribute reads as; #3335). Outbound is
 **stalled**: that edit and every one after it stays local, while inbound keeps
 working normally and the shared document stays healthy.
 
@@ -2623,9 +2625,8 @@ check that `offset.branch` is the `text` of a block still under the `content` ro
 `offset.index` counts UTF-16 code units, like every index of this document, **but only
 if you built your `yrs::Doc` for it.** The offset unit belongs to each `Doc` and is not
 carried in the bytes, and `Doc::new()` defaults to `OffsetKind::Bytes`, under which
-`get_offset` gives a number in neither unit once the text has been edited (7 where the
-UTF-16 answer is 4, after typing `😀ö ` before the position). Build the replica the way
-the adapter builds its own:
+`get_offset` counts UTF-8 bytes instead (7 where the UTF-16 answer is 4, after typing
+`😀ö ` before the position). Build the replica the way the adapter builds its own:
 
 ```rust
 use yrs::{Doc, OffsetKind, Options};

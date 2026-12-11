@@ -609,16 +609,24 @@ fn an_external_resolver_with_yrs_alone_agrees_with_the_editor() {
 
 /// The resolver's `Doc` must be built with `OffsetKind::Utf16`: the offset kind is per
 /// `Doc`, not in the bytes, and a default `Doc::new()` (`OffsetKind::Bytes`) answers
-/// `get_offset` in another unit once there is an edited item to the left. This is the
-/// construction the guide and the rustdoc tell an outside resolver to use.
+/// `get_offset` in UTF-8 bytes. This is the construction the guide and the rustdoc tell
+/// an outside resolver to use, and the byte answer is what they say the default gives.
+///
+/// The index sits inside an item with astral and two-byte chars before it in that same
+/// item, and after an edited item to its left, so both halves of `get_offset`'s sum
+/// are in play: the place inside its own item (which yrs before 0.28 left in UTF-16
+/// units on a byte `Doc`, giving a number in neither unit, #3335) and the items to the
+/// left.
 #[test]
 fn an_external_resolver_needs_a_utf16_doc() {
     let s = schema();
-    let mut peer = Peer::host(&s, vec![para(&s, "hello")]);
-    let h = peer.sticky(1).unwrap();
-    peer.type_at(1, "😀ö ");
-    assert_eq!(peer.resolve(&h), Some(4)); // 1 + three chars
-    assert_eq!(char_at(&peer.state.doc, 4), Some('h'));
+    let mut peer = Peer::host(&s, vec![para(&s, "😀ö-hello")]);
+    // Model position 3 is the `-`: 1 + "😀ö" (two chars).
+    let h = peer.sticky(3).unwrap();
+    assert_eq!(char_at(&peer.state.doc, 3), Some('-'));
+    peer.type_at(1, "é😀 ");
+    assert_eq!(peer.resolve(&h), Some(6)); // 1 + three chars + two chars
+    assert_eq!(char_at(&peer.state.doc, 6), Some('-'));
 
     let offset_in = |doc: &Doc| {
         let txn = doc.transact();
@@ -628,18 +636,23 @@ fn an_external_resolver_needs_a_utf16_doc() {
             .unwrap()
             .index
     };
-    // "😀ö " is 4 UTF-16 code units.
-    assert_eq!(offset_in(&raw_replica(&peer)), 4);
+    let before = "é😀 😀ö";
+    // UTF-16: é 1, 😀 2, space 1, 😀 2, ö 1.
+    let utf16 = before.encode_utf16().count() as u32;
+    assert_eq!(utf16, 7);
+    assert_eq!(offset_in(&raw_replica(&peer)), utf16);
 
     let default_doc = Doc::new();
     default_doc
         .transact_mut()
         .apply_update(Update::decode_v1(&peer.session.snapshot()).unwrap())
         .unwrap();
-    assert_ne!(
+    // UTF-8: é 2, 😀 4, space 1, 😀 4, ö 2.
+    assert_eq!(before.len(), 13);
+    assert_eq!(
         offset_in(&default_doc),
-        4,
-        "a default Doc must not be mistaken for a UTF-16 resolver"
+        before.len() as u32,
+        "a default Doc answers in UTF-8 bytes"
     );
 }
 
