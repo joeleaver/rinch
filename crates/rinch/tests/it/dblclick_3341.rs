@@ -176,3 +176,43 @@ fn a_pressed_element_the_click_removed_leaves_the_release_target() {
     assert!(t.query("#badge").is_none(), "the second click removed it");
     assert_eq!(taken(&log), ["row dblclick"]);
 }
+
+/// The second click's handler **detaches** the element it pressed, keeping the
+/// node alive (a captured handle's branch): it shares no ancestor with the
+/// release any more, and the released element still stands for it.
+#[test]
+fn a_pressed_element_the_click_detached_leaves_the_release_target() {
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let l = log.clone();
+    let mut t = TestApp::mount(move |__scope: &mut RenderScope| {
+        let clicks = Signal::new(0);
+        let l = l.clone();
+        let badge = rsx! {
+            div { id: "badge", style: "height: 40px",
+                onclick: move || clicks.update(|n| *n += 1),
+            }
+        };
+        rsx! {
+            div { id: "row", style: "width: 200px; height: 40px",
+                ondblclick: move || l.borrow_mut().push("row dblclick"),
+                if clicks.get() < 2 {
+                    {badge.clone()}
+                }
+            }
+        }
+    });
+    t.double_click_on("#badge");
+    assert!(t.query("#badge").is_none(), "the second click detached it");
+    assert_eq!(taken(&log), ["row dblclick"]);
+}
+
+/// Another button's press ends a left run, as Chrome counts per button.
+#[test]
+fn a_right_press_between_two_left_clicks_breaks_the_double_click() {
+    let (mut t, log) = mount();
+    let c = t.center("#inner");
+    t.click(c.0, c.1);
+    t.right_click(c.0, c.1);
+    t.click(c.0, c.1);
+    assert_eq!(taken(&log), ["click", "click"]);
+}

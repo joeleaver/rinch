@@ -14,7 +14,9 @@
 //! element containing both the pressed and the released element, then walks up
 //! from there to the nearest live `data-ondblclick`, as `onclick`'s walk does.
 //! If the pressed element has left the tree meanwhile (the first click's
-//! handler re-rendered it), the released element stands for both.
+//! handler discarded it, or detached it and kept the node), the released
+//! element stands for both. A press of another button ends the run, so left,
+//! right, left is no double click.
 //!
 //! A press that turned into a gesture is no click, so no double click either:
 //! an element drag that started, a scrollbar-thumb drag, and a press the shell
@@ -61,8 +63,11 @@ impl RinchApp {
             let d = doc.borrow();
             let released = self.shared_target(&d, x, y);
             match released {
+                // A pressed element the first click detached (`remove`, a
+                // captured handle's branch) is still live but shares no
+                // ancestor with the release: the released element stands in.
                 Some(released) if d.tree.get(pressed).is_some() => {
-                    common_inclusive_ancestor(&d.tree, pressed, released)
+                    common_inclusive_ancestor(&d.tree, pressed, released).or(Some(released))
                 }
                 Some(released) => Some(released),
                 None => d.tree.get(pressed).map(|_| pressed),

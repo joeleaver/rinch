@@ -285,15 +285,16 @@ fn generate_component(func: syn::ItemFn) -> proc_macro2::TokenStream {
 /// The error for a prop named like something `rsx!` takes for itself at a
 /// component's call site, or `None` for an ordinary name (issue #3304).
 ///
-/// At a call site `rsx!` routes `style:` to the rendered root's style, `key:`
-/// to the enclosing `for`, and a style shorthand (`w`, `p`, `top`, `display`…)
+/// At a call site `rsx!` routes `style:` and `class:` to the rendered root,
+/// `ref:` to a binding of the root, `key:` to the enclosing `for`, and a style shorthand (`w`, `p`, `top`, `display`…)
 /// to a `set_style` on the root. It decides from the name's tokens alone: a
 /// procedural macro cannot see which fields the component's struct has. A
 /// prop of one of those names could therefore never be set from `rsx!`, and
 /// the value written for it was silently applied as a style instead. Refused
 /// here, where the prop is declared and can be renamed.
 fn reserved_prop_name_error(ident: &syn::Ident) -> Option<syn::Error> {
-    let name = ident.to_string();
+    // `r#ref` is how a `ref` prop would have to be spelled.
+    let name = syn::ext::IdentExt::unraw(ident).to_string();
     let routed_to = if let Some(css) = helpers::expand_style_shorthand(&name) {
         format!(
             "the style shorthand for `{}` on the component's root element",
@@ -301,6 +302,10 @@ fn reserved_prop_name_error(ident: &syn::Ident) -> Option<syn::Error> {
         )
     } else if name == "style" {
         "the component's root element's `style`".to_string()
+    } else if name == "class" {
+        "the component's root element's `class`".to_string()
+    } else if name == "ref" {
+        "the binding of the component's rendered root".to_string()
     } else if name == "key" {
         "the keyed reconciliation of the enclosing `for` loop".to_string()
     } else {
@@ -312,7 +317,7 @@ fn reserved_prop_name_error(ident: &syn::Ident) -> Option<syn::Error> {
             "component prop `{name}` cannot be set from `rsx!`: at a call site \
              `{name}:` is {routed_to}, so a value written for this prop would never \
              reach it. Rename the prop (for example `{name}_value`); the reserved \
-             names are `style`, `key` and the style shorthands (`w`, `h`, `p`, `m`, \
+             names are `style`, `class`, `ref`, `key` and the style shorthands (`w`, `h`, `p`, `m`, \
              `top`, `left`, `display`, `pos`, …)"
         ),
     ))
@@ -419,6 +424,7 @@ mod component_tests {
             ("display", "style shorthand for `display`"),
             ("pos", "style shorthand for `position`"),
             ("style", "root element's `style`"),
+            ("class", "root element's `class`"),
             ("key", "keyed reconciliation"),
         ] {
             let err = reserved_prop_name_error(&ident(name))
@@ -428,6 +434,16 @@ mod component_tests {
             assert!(err.contains(says), "{name}: {err}");
             assert!(err.contains("Rename the prop"), "{err}");
         }
+        // `ref` is a keyword, so the prop would be spelled `r#ref`.
+        let raw = syn::Ident::new_raw("ref", proc_macro2::Span::call_site());
+        let err = reserved_prop_name_error(&raw)
+            .expect("`r#ref` must be refused")
+            .to_string();
+        assert!(err.contains("component prop `ref`"), "{err}");
+        assert!(
+            err.contains("binding of the component's rendered root"),
+            "{err}"
+        );
     }
 
     /// Every other name is an ordinary prop, the near misses included.
@@ -441,6 +457,8 @@ mod component_tests {
             "padding",
             "width",
             "class_name",
+            "classes",
+            "refs",
             "keys",
             "top_value",
             "children",
