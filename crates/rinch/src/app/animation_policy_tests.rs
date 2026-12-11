@@ -369,6 +369,51 @@ fn a_capped_transition_draws_at_most_the_cap_and_ends_on_time() {
     assert_eq!(opacity(&app, &probe), 0.0);
 }
 
+/// An animation that starts on a turn the cap held back still gets its
+/// wake: that turn did not tick, so the document's look-ahead knows nothing
+/// of it, and the cap's next frame is when it is due.
+#[test]
+fn an_animation_started_on_a_held_turn_wakes_at_the_caps_next_frame() {
+    let (mut app, t0, probe) = mount(Box::leak(
+        format!(
+            "{FADE} .a {{ opacity: 1; transition: opacity 100ms linear; }} \
+             .b {{ opacity: 0; }} .c {{ animation: fade 1s linear infinite; }}"
+        )
+        .into_boxed_str(),
+    ));
+    crate::set_max_animation_rate(Some(5.0));
+    // A transition whose end is the last frame that drew (its 100 ms is an
+    // `f32`, a hair over 100 on the `f64` clock).
+    probe
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .set_attribute("class", "a b");
+    set_clock(&app, t0);
+    about_to_wait(&mut app);
+    paint(&mut app);
+    set_clock(&app, t0 + 101.0);
+    assert!(about_to_wait(&mut app), "the transition's end draws");
+    paint(&mut app);
+    assert_eq!(wait_ms(&app), None, "nothing runs");
+    // 50 ms later, inside the cap's 200 ms, an animation starts.
+    probe
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .set_attribute("class", "a b c");
+    set_clock(&app, t0 + 151.0);
+    about_to_wait(&mut app);
+    paint(&mut app);
+    let w = wait_ms(&app);
+    set_clock(&app, t0 + 301.0);
+    let next = about_to_wait(&mut app);
+    crate::set_max_animation_rate(None);
+    let w = w.expect("a wake for the new animation");
+    assert!((w - 150.0).abs() < 0.01, "at the cap's next frame: {w}ms");
+    assert!(next, "which draws it");
+}
+
 /// Values that are not a rate turn the cap off.
 #[test]
 fn a_rate_that_is_not_positive_and_finite_turns_the_cap_off() {

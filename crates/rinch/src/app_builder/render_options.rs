@@ -189,10 +189,10 @@ where
     }
 
     /// Draw CSS animations and transitions at most `hz` times a second, in
-    /// every window of the app (#3329). Off by default: an animation draws
-    /// every frame its output changes, as in Chrome. A cap suits an app that
-    /// sits open in the background (a dashboard, a system monitor) or a
-    /// battery-saver mode, and costs smoothness: a spinner capped at 20 draws
+    /// every window of the app, each on its own (#3329). Off by default: an
+    /// animation draws every frame its output changes, as in Chrome. A cap
+    /// suits an app that sits open in the background (a dashboard, a system
+    /// monitor) or a battery-saver mode, and costs smoothness: a spinner capped at 20 draws
     /// 20 frames a second whatever the display's rate. The end of an
     /// animation's run and of a transition is never held back. `hz` must be
     /// positive and finite; anything else leaves the cap off. Change it while

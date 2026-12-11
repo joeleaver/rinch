@@ -752,7 +752,10 @@ impl RinchContext {
     /// answers `RequestRedraw` for each of its frames instead. An animation
     /// whose next sample would be drawn unchanged is (#3318): `update` asks
     /// for no redraw for it, and this is when its next visible change, or the
-    /// end of its delay, an iteration or its run, is due.
+    /// end of its delay, an iteration or its run, is due. Under
+    /// `rinch::set_max_animation_rate` (#3329) a running transition or a
+    /// moving animation is a wake too: the end of the cap's interval, or its
+    /// end if that is sooner.
     pub fn next_wake(&self) -> Option<rinch_platform::Instant> {
         let soonest =
             |a: Option<rinch_platform::Instant>, b: Option<rinch_platform::Instant>| match (a, b) {
@@ -789,6 +792,9 @@ impl RinchContext {
     /// frame for them and [`next_wake`](RinchContext::next_wake) holds no
     /// wake for them; the first `update` after `set_occluded(false)` catches
     /// them up to the time then, as a browser does for a tab shown again.
+    /// `set_occluded(false)` itself asks for nothing: call `update` after it
+    /// (the host's next frame), which answers `RequestRedraw` for that
+    /// catch-up frame.
     /// `rinch::set_animate_while_hidden(true)` keeps them running instead.
     pub fn set_occluded(&mut self, occluded: bool) {
         self.app.set_occluded(occluded);

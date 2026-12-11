@@ -38,6 +38,10 @@ pub(crate) struct AnimationClockState {
     /// When, on the animation clock (ms), a tick last drew: the start of the
     /// cap's interval.
     last_frame_ms: Option<f64>,
+    /// The last turn was held back by the cap and did not tick, so the
+    /// document's look-ahead (`animation_next_tick_due_ms`) was not renewed:
+    /// it may predate an animation started or resumed since.
+    held_by_cap: bool,
 }
 
 impl RinchApp {
@@ -101,6 +105,7 @@ impl RinchApp {
         if !may_tick {
             doc.tree.animations.ticked.clear();
         }
+        self.animation_clock.held_by_cap = !may_tick && !self.animations_held_hidden();
         may_tick
     }
 
@@ -150,8 +155,13 @@ impl RinchApp {
             None => doc.animation_next_tick_due_ms()?,
             Some(interval) => {
                 // A drawing animation or a transition changes on the next
-                // tick; anything else when the look-ahead said.
-                let change = if drew || transitions {
+                // tick; anything else when the look-ahead said. A turn the
+                // cap held did not renew the look-ahead, which knows nothing
+                // of an animation started or resumed since: a running one
+                // is taken to change now, so the cap's next frame ticks it
+                // and the look-ahead is current again.
+                let stale = self.animation_clock.held_by_cap && doc.tree.has_running_animations();
+                let change = if drew || transitions || stale {
                     now_ms
                 } else {
                     doc.animation_next_tick_due_ms()?

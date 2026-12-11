@@ -285,11 +285,13 @@ Which windows count as hidden depends on what the platform reports:
 | platform | hidden when |
 |---|---|
 | Wayland | the compositor suspends the window (`xdg_toplevel` `suspended`: minimized, on another workspace, fully covered in compositors that report it) |
-| X11 | it is unmapped (minimized, another workspace) or fully obscured (`VisibilityNotify`, which compositing window managers rarely send) |
+| X11 | it is unmapped (minimized or on another workspace, in window managers that unmap such windows; some compositing ones do not) or fully obscured (`VisibilityNotify`, which compositing window managers rarely send) |
 | macOS, iOS | the system reports it occluded |
 | Windows | it is minimized |
 | Android | it has no surface (in the background) |
 | any | the app hid it |
+
+Wayland layer-shell windows (bars, overlays, wallpapers) and popups are never reported hidden, so they keep animating.
 
 An embedding host tells rinch with `RinchContext::set_occluded`. To keep
 animating anyway, for an app that records its window, say:
@@ -303,7 +305,8 @@ rinch::set_animate_while_hidden(true);
 ### A maximum animation rate
 
 Off by default. An app can cap how often its CSS animations and transitions
-draw, in every window:
+draw. The cap applies to every window, each on its own: a window draws at
+most `hz` animation frames a second.
 
 ```rust
 App::new(app).max_animation_rate(20.0).run(); // at most 20 frames a second

@@ -1305,7 +1305,13 @@ tick when `now >= last_frame + 1000 / hz`, or when an end is due
 finite run, of an infinite one with no duration, and every transition's end).
 The deadline becomes `min(end, max(change, last_frame + interval))`, where
 `change` is now when the tick drew or a transition runs, otherwise
-`animation_next_tick_due_ms`. Without a cap nothing differs from #3318.
+`animation_next_tick_due_ms`. A turn the cap held did not tick, so that
+look-ahead may predate an animation started or resumed since
+(`AnimationClockState::held_by_cap`): with a running animation, `change` is
+then now as well, and the cap's next frame ticks it (review of #3328/#3329:
+without this an animation started within one interval of a drawn frame had
+no wake). The rate is the app's; `last_frame_ms` is each window's, so each
+window is capped on its own. Without a cap nothing differs from #3318.
 
 **The end of a transition asks for its frame.** `tick_transitions` returns
 whether any transition is still running, so the tick that completed the last
@@ -1317,4 +1323,5 @@ value. The arm now asks for a redraw whenever the turn drew
 Tests: `crates/rinch/src/app/animation_policy_tests.rs` (fake clock and fake
 visibility: nothing ticks hidden, the catch-up frame, fills and transition
 ends on show, the escape hatch, withdrawn windows, the cap's frame count, its
-wake, ends on time, capped transitions, invalid rates).
+wake, ends on time, capped transitions, an animation started on a held turn,
+invalid rates).
