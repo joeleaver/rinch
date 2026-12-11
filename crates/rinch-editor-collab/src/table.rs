@@ -184,7 +184,7 @@ use rinch_editor_core::{AttrValue, Attrs, Node};
 
 use rinch_editor_core::tables::GRID_SLOT_FLOOR;
 
-use crate::attr_value::{check_attrs, reconcile_attrs, write_attrs};
+use crate::attr_value::{reconcile_attrs, write_attrs};
 use crate::error::{CollabError, Result};
 use crate::projection::{
     ATTRS, BlockData, CONTENT, CollabDoc, Model, NodeData, TYPE, common_runs, identity_runs,
@@ -426,7 +426,6 @@ pub(crate) fn read_model_table(node: &Node) -> Result<TableData> {
             "its spans declare more slots than it has cells for",
         ));
     }
-    check_attrs(node.attrs(), || format!("a `{TABLE}`"))?;
     let mut rows = Vec::with_capacity(height);
     for i in 0..height {
         let row = node.child(i);
@@ -436,7 +435,6 @@ pub(crate) fn read_model_table(node: &Node) -> Result<TableData> {
                 row.type_name()
             )));
         }
-        check_attrs(row.attrs(), || format!("a `{ROW}`"))?;
         let mut cells = Vec::with_capacity(row.child_count());
         for k in 0..row.child_count() {
             let cell = row.child(k);
@@ -452,7 +450,6 @@ pub(crate) fn read_model_table(node: &Node) -> Result<TableData> {
                     cell.type_name()
                 )));
             }
-            check_attrs(cell.attrs(), || format!("a `{}`", cell.type_name()))?;
             let mut children = Vec::with_capacity(cell.child_count());
             for b in 0..cell.child_count() {
                 children.push(read_node(cell.child(b))?);

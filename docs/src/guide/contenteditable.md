@@ -2499,11 +2499,9 @@ lives at `examples/collab-editor-demo/src/main.rs`.
 
 **Outbound stalls: an out-of-scope edit, and how it un-sticks.** The local edit that
 was refused is still in *your* document — only the CRDT declined it — so from that
-moment your editor holds content collaboration cannot express: a task list, say, or
-an integer attribute equal to `i64::MAX`, the one integer yrs cannot carry (it writes
-it as the float 2^63, which no integer attribute reads as; #3335). Outbound is
-**stalled**: that edit and every one after it stays local, while inbound keeps
-working normally and the shared document stays healthy.
+moment your editor holds content collaboration cannot express (a task list, say).
+Outbound is **stalled**: that edit and every one after it stays local, while
+inbound keeps working normally and the shared document stays healthy.
 
 `collab_outbound_stall()` reports it. Unlike `collab_take_error()`, which is a
 one-shot event you take and clear, this is the *state* — `Some(err)` for as long as
