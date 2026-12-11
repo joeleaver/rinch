@@ -502,6 +502,8 @@ mod select_widget;
 #[cfg(all(test, software_shell))]
 mod selection_highlight_damage_1106_tests;
 #[cfg(test)]
+mod selection_key_order_3347_tests;
+#[cfg(test)]
 mod shared_hit_tests;
 #[cfg(test)]
 mod single_line_insert_824_tests;
@@ -2415,9 +2417,7 @@ impl RinchApp {
         // otherwise be given the keyboard a turn before its field. A request
         // that needs a layout (an overlay open at mount) keeps waiting for the
         // loop's first turn, which lays out with the app's whole stylesheet.
-        if self.drain_focus_requests(false) {
-            self.drain_pending_text_selection();
-        }
+        self.drain_focus_requests(false);
         // `autofocus` (#2731), applied by the first drain with a fresh layout
         // when nothing has the focus by then. Only a document that has one
         // owes it, so every other mount does no more work than before.
@@ -6086,6 +6086,15 @@ impl RinchApp {
     /// `Node` is applied at once either way: it is the pre-#695
     /// `request_focus`, whose target is a node the handler already has in hand,
     /// and deferring it would change behaviour that predates this.
+    ///
+    /// Every pending [`NodeHandle::set_selection_range`]/`select()` is applied
+    /// last ([`Self::drain_pending_text_selection`]), at every drain: a
+    /// selection posted with a `focus()` lands on the field that focus just
+    /// focused, and one posted by a key handler is in place before the next
+    /// key is routed, as a browser's `setSelectionRange` applies at once
+    /// (#3347). Draining focus alone used to leave a handler's selection
+    /// parked until the frame, behind the keys already queued, and the caret
+    /// jumped back once they had been typed.
     pub(crate) fn drain_focus_requests(&mut self, layout_is_fresh: bool) -> bool {
         let steps = rinch_core::take_pending_focus_steps(self.doc_key(), layout_is_fresh);
         let mut any = !steps.is_empty();
@@ -6100,6 +6109,7 @@ impl RinchApp {
         if layout_is_fresh && std::mem::take(&mut self.autofocus_pending) {
             any |= self.apply_autofocus();
         }
+        any |= self.drain_pending_text_selection();
         any
     }
 
@@ -6142,8 +6152,8 @@ impl RinchApp {
     }
 
     /// Drain and apply every pending [`NodeHandle::set_selection_range`]/
-    /// `select()` request (issue #552), at the same points
-    /// [`Self::drain_focus_requests`] runs — including, when both were posted
+    /// `select()` request (issue #552). [`Self::drain_focus_requests`] ends
+    /// with it, so it runs at every focus drain — including, when both were posted
     /// from the same effect (`focus()` then `set_selection_range()`, the "open a rename box,
     /// focused and with its name selected" shape), **after** that drain, so
     /// a request for a node this very turn just focused lands on the live
@@ -6597,10 +6607,9 @@ impl RinchApp {
                 // that focuses an input) — honor it like the pointer path does.
                 // No layout has run since, so an overlay request is re-parked
                 // rather than resolved against the pre-open tree (issue #695).
+                // It applies any set_selection_range()/select() (issue #552)
+                // after the focus request, for the same reason.
                 self.drain_focus_requests(false);
-                // And any pending set_selection_range()/select() (issue #552),
-                // drained after the focus request above for the same reason.
-                self.drain_pending_text_selection();
                 self.scene_dirty = true;
                 return;
             }
