@@ -146,8 +146,11 @@ fn a_change_to_i64_max_reaches_a_peer() {
 
 /// A document saved with an `i64::MAX` attr in every place: an ordered list's `start`,
 /// a heading's `level`, a link mark's `n`, an image's `n` and a table cell's `n`
-/// (`every_place(&s, i64::MAX)`). Each is stored as the float32 2^63 (`5f 00 00 00`).
-/// The write path is the one every build since the move to yrs 0.28 has used, before
+/// (`every_place(&s, i64::MAX)`). The three node attrs (list, heading, cell) are stored
+/// as the float32 2^63 (`7c 5f 00 00 00`); the mark's and the image's `@atom` value are
+/// formatting values, which yrs 0.28 writes as JSON text (`9223372036854775807`), and
+/// read back as `Number::Int(i64::MAX)`. So the float path is pinned here for node
+/// attrs; for a mark's value it is `src/attr_value.rs`'s unit tests. The write path is the one every build since the move to yrs 0.28 has used, before
 /// #3357 refused the value and after this undid that, so these are the bytes such
 /// documents hold.
 const SAVED: &[u8] = include_bytes!("../fixtures/i64_max_attrs_3335.ydoc");

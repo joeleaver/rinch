@@ -149,8 +149,8 @@ pub(crate) fn attr_to_any(v: &AttrValue) -> Option<Any> {
 /// Integers are accepted however they arrive: as an integer, or as a whole float (what
 /// a yrs before 0.28, or another writer, may have stored). Matching only the kind we
 /// write would silently drop attributes that came from elsewhere. The range is
-/// [`number_to_i64`]'s, which refuses the one number at the edge that would read off
-/// by one.
+/// [`number_to_i64`]'s, which reads the float 2⁶³ as `i64::MAX` (yrs's encoding of it)
+/// and refuses every other number outside `i64`.
 pub(crate) fn any_to_attr(v: &Any) -> Option<AttrValue> {
     match v {
         Any::String(s) => Some(AttrValue::from(s.to_string())),
