@@ -2919,8 +2919,10 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`2696f671ddf7399d5d59800702619728a62f6753`, the merge of joeleaver/vello-fork#20,
-learned bump sizes (#3300), into `rinch-patch` over `e85698bd`, the merge of #19,
+(`632339dd12ef1500682e8a9aed613800bb4bd8da`, the merge of joeleaver/vello-fork#23,
+the bump download going back to the pool once read (#3299), into `rinch-patch`
+over `2696f671`, the merge of #20,
+learned bump sizes (#3300), over `e85698bd`, the merge of #19,
 the image atlas starting at 256, over `88a4d4be`, the merge of #18,
 one compute pass for consecutive dispatches (#2688), over
 `0484a19a`, the merge of #17,
@@ -3102,6 +3104,10 @@ about it.
      With a shared device (`gpu_handle`) each window still has its own Vello
      renderer and readback queue; a poll from one maps the others' counters,
      which their own look then reads.
+     The buffer a frame's counters are copied into (`"download"`) goes back
+     to the renderer's pool once read, so later frames reuse it (#3299,
+     joeleaver/vello-fork#23). One dropped unread, pushed out of the queue or
+     failed to map, is freed.
    - `RinchOverlayRenderer::check_frames` sets `fed` to 0, which repaints the
      slices. `render` calls it, which is enough for a host rendering every
      frame; an event-driven host calls it itself (`game-engine.md`). Android's
