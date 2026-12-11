@@ -40,9 +40,12 @@ pub struct DeclarationBlocks {
     prune_above: usize,
     /// Bytes of CSS text parsed into new blocks since the last release.
     parsed_since_release: usize,
+    /// Bytes of CSS text parsed again since the last release whose blocks a
+    /// release had let go: these count against the fixed
+    /// [`Self::RELEASE_BUDGET`], not the scaled one ([`Self::get_or_parse`]).
+    reparsed_since_release: usize,
     /// The hashes of the texts whose blocks releases let go, since the set
-    /// last filled ([`RELEASED_REMEMBERED`]). Parsing one of them again does
-    /// not count toward the next release ([`Self::get_or_parse`]).
+    /// last filled ([`RELEASED_REMEMBERED`]).
     released: FxHashSet<u64>,
     /// Bytes of CSS text parsed into new blocks ever.
     #[cfg(test)]
@@ -99,13 +102,18 @@ impl DeclarationBlocks {
         let block = ServoArc::new(lock.wrap(crate::dom_impl::parse_inline_style(css)));
         self.map.insert(css.into(), block.clone());
         // A text a release let go that comes back (a style toggled between
-        // two values, a chart alternating between series) is not new garbage
-        // for a release to collect: the values it alternates with are a set
-        // the count prune bounds. Counted, its parse paid for the next
-        // release, which let the other value go for it to be parsed in turn:
-        // with the budget scaled to small caches (#3351), a parse and a
-        // release every frame.
-        if !self.released.contains(&text_hash(css)) {
+        // two values, a chart alternating between series) counts against
+        // the fixed budget, not the scaled one. Against the scaled one, its
+        // parse paid for the next release, which let the other value go for
+        // it to be parsed in turn: with the budget scaled to small caches
+        // (#3351), a parse and a release every frame. Not counted at all, a
+        // loop of many large values (a recorded chart replayed) would never
+        // release, and only the counts would bound its bytes, the 11 MiB of
+        // #3343. Against the fixed budget it releases no more often than
+        // before #3351, and its bytes stay bounded.
+        if self.released.contains(&text_hash(css)) {
+            self.reparsed_since_release += css.len();
+        } else {
             self.parsed_since_release += css.len();
         }
         #[cfg(test)]
@@ -135,7 +143,7 @@ impl DeclarationBlocks {
     /// map's kept blocks, they set the next release's budget.
     ///
     /// It records the hashes of the texts it lets go, so that parsing one
-    /// again does not count toward the next ([`Self::get_or_parse`]).
+    /// again counts against the fixed budget ([`Self::get_or_parse`]).
     pub(crate) fn release(&mut self, other_entries: usize) {
         let released = &mut self.released;
         if released.len() > RELEASED_REMEMBERED {
@@ -150,6 +158,7 @@ impl DeclarationBlocks {
         });
         self.prune_above = self.map.len() * 2;
         self.parsed_since_release = 0;
+        self.reparsed_since_release = 0;
         self.release_after = Self::release_budget(self.map.len() + other_entries);
     }
 
@@ -173,6 +182,7 @@ impl DeclarationBlocks {
     /// cascade-sharing cache kept were 11 MiB of path data (#3343).
     pub(crate) fn wants_release(&self) -> bool {
         self.parsed_since_release > self.release_after.max(Self::RELEASE_FLOOR)
+            || self.reparsed_since_release > Self::RELEASE_BUDGET
     }
 
     /// The bytes of new block text parsed since the last release: 0 right
@@ -202,8 +212,8 @@ impl DeclarationBlocks {
 }
 
 /// The hash a release records of a text it let go
-/// ([`DeclarationBlocks::release`]). A collision only leaves one new text's
-/// parse uncounted.
+/// ([`DeclarationBlocks::release`]). A collision only counts one new text's
+/// parse against the fixed budget.
 fn text_hash(css: &str) -> u64 {
     FxBuildHasher.hash_one(css)
 }

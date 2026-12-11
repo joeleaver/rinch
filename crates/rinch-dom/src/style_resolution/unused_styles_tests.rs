@@ -128,10 +128,10 @@ fn replaced_path_data_is_let_go_the_frame_it_is_replaced() {
 
 /// A chart cycling through two or three series finds every series' blocks
 /// again once each has come back after a release, and parses nothing more:
-/// parsing a text a release let go does not count toward the next release.
-/// Counted, the series not drawn was parsed again every frame, and that
-/// parsing paid for the next release, which let another series go: a parse
-/// and a release every frame (#3351).
+/// parsing a text a release let go counts against the fixed 256 KiB budget,
+/// not the scaled one. Counted against the scaled one, the series not drawn
+/// was parsed again every frame, and that parsing paid for the next release,
+/// which let another series go: a parse and a release every frame (#3351).
 #[test]
 fn recurring_path_data_is_parsed_again_once() {
     for series in [2, 3] {
@@ -155,6 +155,36 @@ fn recurring_path_data_is_parsed_again_once() {
             }
         }
     }
+}
+
+/// A chart replaying a recorded loop of eight frames brings back every text
+/// a release let go from its second lap on. Those parses still pay for a
+/// release against the fixed 256 KiB budget, so the map never holds much
+/// more than that of text beyond the frame drawn. Not counted at all, no
+/// release came after the first lap, and the whole loop's path data (about
+/// 900 kB) stayed held, as #3343's counts-only bound let it.
+#[test]
+fn a_replayed_loop_of_path_data_is_still_released() {
+    const LOOP: usize = 8;
+    let (mut doc, paths) = charts();
+    let mut frame_bytes = 0;
+    for frame in 0..4 * LOOP {
+        frame_bytes = 0;
+        for (i, &path) in paths.iter().enumerate() {
+            let d = path_data(frame % LOOP, i);
+            frame_bytes += d.len();
+            doc.set_attribute(path, "d", &d);
+        }
+        doc.resolve_layout(800.0, 1400.0);
+        let held = doc.tree.declaration_blocks.text_bytes();
+        let bound = DeclarationBlocks::RELEASE_BUDGET + 2 * frame_bytes;
+        assert!(
+            held <= bound,
+            "frame {frame}: the map holds {held} bytes of text, more than \
+             the 256 KiB budget and two frames' {frame_bytes} bytes"
+        );
+    }
+    assert!(LOOP * frame_bytes > DeclarationBlocks::RELEASE_BUDGET + 2 * frame_bytes);
 }
 
 /// A small inline style rewritten every frame (an animation driven through

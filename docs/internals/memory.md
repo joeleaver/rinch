@@ -1040,15 +1040,16 @@ they are parsed, putting the release off until the count prunes held them
 down.
 
 A release records the hashes of the texts it let go (up to 4,096, then it
-starts again), and parsing one of them again does not count toward the next
-release. Without that, values that alternate thrash: the release lets the
-value not shown go, it is parsed again when it comes back, and that parse
-pays for the next release, which lets the other value go. With a budget
-scaled to small caches that was a parse and a release every frame: #3316's
+starts again), and parsing one of them again counts against the fixed
+256 KiB budget, not the scaled one. Against the scaled one, values that
+alternate thrash: the release lets the value not shown go, it is parsed
+again when it comes back, and that parse pays for the next release, which
+lets the other value go. That was a parse and a release every frame: #3316's
 steady-frame scene (a dozen cards alternating between two states) allocated
-244 more times a frame. The values a style alternates between are a set
-the count prune bounds, so leaving them to it keeps nothing unbounded; new
-text, a chart's ever-new `d`, still pays for releases.
+244 more times a frame. Not counted at all, a loop of many large values (a
+recorded chart replayed) never released after its first lap, and only the
+counts bounded its bytes, as in #3343. Against the fixed budget it releases
+no more often than before #3351, with its bytes bounded.
 
 rinchmon's window (`TestApp`, a counting allocator, a 20 ms sampler, the live
 heap at each round's end, 300 rounds after 400 of warm-up; rinchmon at
@@ -1068,8 +1069,10 @@ grows.
 `unused_styles_tests.rs` pins it. The 36 paths' map holds exactly their 36
 blocks and the `<svg>`s' shared style after every frame (with the fixed
 budget it held 37, 73, 109 by turns). Paths cycling through two or three
-series parse nothing once each series has come back (counted, the series not
-drawn is parsed every frame). A `style` rewritten each frame is released on
+series parse nothing once each series has come back (counted against the
+scaled budget, the series not drawn is parsed every frame), and a replayed
+loop of eight frames holds at most 256 KiB of text beyond two frames' (not
+counted, 597 kB by frame 11). A `style` rewritten each frame is released on
 the first frame its text passes the budget the path data's release set
 (4,928 bytes), not before (a release every frame fails at its first frame)
 and not later (a budget read from the filling caches fails at frame 179). A
