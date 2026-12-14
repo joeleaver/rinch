@@ -311,3 +311,33 @@ fn an_inset_set_through_set_style_eases() {
         50.0,
     );
 }
+
+/// An inset written through `set_style` while its transition runs, under a
+/// `transition` whose last item for it is `0s`, cancels the running
+/// transition and stands: the fast path declines for any item naming an
+/// inset, so the write takes the cascade, which does the cancelling.
+#[test]
+fn an_inset_set_under_a_zero_item_cancels_the_running_transition() {
+    let mut app = TestApp::mount(move |__scope: &mut RenderScope| {
+        rsx! {
+            div { id: "cb", style: "position:relative;width:200px;height:200px",
+                div { id: "e",
+                      style: "position:absolute;left:0;top:0;width:10px;height:10px;\
+                              transition:left 200ms linear" }
+            }
+        }
+    });
+    app.settle();
+    let e = app.query("#e").unwrap();
+    e.set_style("left", "100px");
+    app.settle();
+    app.advance_time(Duration::from_millis(100));
+    e.set_style("transition", "left 200ms linear, all 0s");
+    app.settle();
+    e.set_style("left", "20px");
+    app.settle();
+    let at = |app: &TestApp| app.bounds("#e").x - app.bounds("#cb").x;
+    assert_near("left 20px, at once", at(&app), 20.0);
+    app.advance_time(Duration::from_millis(200));
+    assert_near("left 20px, after", at(&app), 20.0);
+}

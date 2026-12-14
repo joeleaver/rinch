@@ -2580,11 +2580,10 @@ mod inset_fast_path {
 
     // ── #280: the fast path and `transition` ─────────────────────────────────
 
-    /// A `transition` that gives no inset a transition costs the fast path
-    /// nothing, a last `all 0s` included.
+    /// A `transition` that names no inset costs the fast path nothing.
     #[test]
     fn a_transition_of_no_inset_keeps_the_fast_path() {
-        for transition in ["opacity 1s linear, width 1s", "left 1s, all 0s"] {
+        for transition in ["opacity 1s linear, width 1s", "color 1s, padding 0s"] {
             let child_style = format!("{CHILD}; transition: {transition}");
             let (mut doc, child) = positioned(PARENT, &child_style);
             doc.set_style(child, "left", "120px");
