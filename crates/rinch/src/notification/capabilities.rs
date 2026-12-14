@@ -20,8 +20,11 @@ pub struct Capabilities {
     /// only, and its action callbacks never run.
     pub actions: bool,
     /// The most action buttons the platform shows on one notification, where
-    /// it has a fixed limit (Windows: 5). rinch keeps the first this many and
-    /// drops the rest with a `tracing::warn!`.
+    /// it has a fixed, known limit: `Some(5)` on Windows, where rinch keeps the
+    /// first 5 in call order and drops the rest with a `tracing::warn!`.
+    /// `None` on Linux (the specification gives a server no way to report a
+    /// limit; one that draws fewer chooses which to show, usually the first)
+    /// and on macOS (Apple documents none).
     pub max_actions: Option<usize>,
 }
 
