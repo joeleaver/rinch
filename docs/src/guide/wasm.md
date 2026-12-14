@@ -229,7 +229,24 @@ Then the theme `<style>` declares nothing on an element outside rinch's own
 classes: its `:root` block holds only custom properties, and the theme's
 `color-scheme` goes on the elements with a `rinch-…` class (so the components'
 scrollbars and fields match their colours) rather than on the page. The
-island's content inherits the page's font and colour. The
+island's content inherits the page's font and colour. The components still
+look as designed: the three base rules they rely on, `box-sizing:
+border-box`, the theme's focus ring and the reduced-motion rule, are kept for
+the elements with a `rinch-…` class (in `:where()`, so at the specificity of
+the page-wide rules they replace), and the page's and your own elements get
+none of them.
+
+Your own markup with no `rinch-…` class inherits its `color-scheme` from
+where it sits. Inside an island's host element that is the page's scheme;
+under a full-page `mount`, the `<div id="rinch-root">` wrapper carries the
+theme's scheme, so it is the theme's. Give an element of your own that paints
+with the `--rinch-*` colours `color-scheme: light` or `dark` (or a `rinch-`
+class) if it sits in the host page. The scheme rule on rinch's elements is a
+class-level selector, so with `ComponentStyles::Unlayered` (or `Off`) an
+unlayered `color-scheme` rule of your own on an element with a `rinch-` class
+wins only if it is more specific or comes later in the page; with
+`ComponentStyles::Layered` the theme sheet is in a layer, and any unlayered
+rule of yours wins. The
 theme `<style>` is shared by every island on the page, so give each island the
 same `ThemeProviderProps`.
 
