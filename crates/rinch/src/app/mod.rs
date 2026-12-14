@@ -77,6 +77,7 @@ pub(crate) fn timer_backend_lock() -> std::sync::MutexGuard<'static, ()> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
+mod color_scheme;
 #[cfg(all(test, feature = "windowing"))]
 mod component_attrs_433_tests;
 #[cfg(test)]
@@ -267,6 +268,7 @@ mod focus;
 mod focus_events_2731_tests;
 #[cfg(test)]
 mod focus_lifecycle_tests;
+mod focus_modality;
 #[cfg(test)]
 mod focus_registry_reissued_id_1490_tests;
 #[cfg(test)]
@@ -336,6 +338,7 @@ mod key_order_3062_tests;
 mod keyboard_context_menu;
 #[cfg(all(test, feature = "windowing"))]
 mod keyboard_context_menu_3342_tests;
+mod repeat_press;
 #[cfg(all(test, feature = "windowing"))]
 mod spellcheck_menu_tests;
 // A window's input region (#2741): the desktop shell's alone.
@@ -1356,6 +1359,11 @@ pub struct RinchApp {
     /// Bumped whenever `owned_theme_css` changes; the owned half of [`ThemeKey`].
     #[cfg(feature = "theme")]
     pub(crate) owned_theme_generation: u64,
+    /// The props of the owned theme while it follows the colour scheme
+    /// (#3277), to generate it again when the scheme changes
+    /// (`Self::adopt_color_scheme`). Written by `Self::set_owned_theme_props`.
+    #[cfg(feature = "theme")]
+    pub(crate) owned_theme_following: Option<rinch_core::element::ThemeProviderProps>,
     /// Timestamp of last mouse click (for multi-click detection).
     pub(crate) last_click_time: Instant,
     /// Position of last mouse click.
@@ -1665,6 +1673,10 @@ pub struct RinchApp {
     /// Whether rinch had no use for the last `KeyDown` (#3062): see
     /// [`RinchApp::key_down_unused`].
     pub(crate) key_down_unused: bool,
+    /// Whether the user's last interaction was a key press rather than a
+    /// pointer press (#2170): a script's focus move then shows `:focus-visible`,
+    /// as in Chrome. See `focus_modality.rs`.
+    pub(crate) keyboard_modality: bool,
     /// App-bundled fonts, kept for the life of the app rather than drained.
     ///
     /// `mount_component` builds a *new* document with its own font context and
@@ -1760,6 +1772,8 @@ impl RinchApp {
             owned_theme_css: None,
             #[cfg(feature = "theme")]
             owned_theme_generation: 0,
+            #[cfg(feature = "theme")]
+            owned_theme_following: None,
             last_click_time: rinch_core::timer::now(),
             last_click_pos: (0.0, 0.0),
             keyboard_scroll_anchor: None,
@@ -1848,6 +1862,7 @@ impl RinchApp {
             animation_clock: Default::default(),
             devtools_keys: Default::default(),
             key_down_unused: false,
+            keyboard_modality: false,
             pending_fonts: AppFontList::new(),
             system_fonts_generation,
             scope_context_to_doc: false,
@@ -2477,6 +2492,9 @@ impl RinchApp {
         // The reduced-motion preference changed (#2209): this sets the
         // document's styles dirty, so the frame does not short-circuit.
         self.adopt_reduced_motion();
+        // The colour scheme changed (#3277): the same, for the Device's
+        // `prefers-color-scheme`, and an owned theme that follows it.
+        self.adopt_color_scheme();
         let Some(doc) = self.doc.clone() else {
             return false;
         };
@@ -4106,6 +4124,7 @@ impl RinchApp {
             || self.theme_change_owed()
             || self.system_fonts_owed()
             || self.reduced_motion_owed()
+            || self.color_scheme_owed()
     }
 
     /// Whether a `NodeHandle::scroll_into_view` / `scroll_to_fraction` is
@@ -4167,6 +4186,7 @@ impl RinchApp {
             || self.theme_change_owed()
             || self.system_fonts_owed()
             || self.reduced_motion_owed()
+            || self.color_scheme_owed()
     }
 
     /// Whether a wake of the event loop that ran queued work — main-thread
@@ -6063,6 +6083,7 @@ impl RinchApp {
     /// Consumers go through [`Self::drain_focus_requests`], which also says
     /// what a consumer that *cannot* promise a fresh layout does.
     pub(crate) fn apply_focus_request(&mut self, request: rinch_core::FocusRequest) {
+        let before = self.focused_node();
         match request {
             rinch_core::FocusRequest::Node(node_id) => self.try_focus_input(node_id),
             rinch_core::FocusRequest::Into(root, policy) => self.focus_into_subtree(root, policy),
@@ -6070,6 +6091,7 @@ impl RinchApp {
                 self.apply_focus_restore(opener, root)
             }
         }
+        self.show_ring_after_script_focus(before);
     }
 
     /// Drain and apply the focus work parked for this document — the parked

@@ -467,6 +467,21 @@ where
         self
     }
 
+    /// Force the colour scheme (issue #3277): `Some(ColorScheme::Dark)` makes
+    /// `@media (prefers-color-scheme: dark)` match in every window (and
+    /// `light-dark()` take its dark arm where `color-scheme` allows it), and a
+    /// theme with [`follow_color_scheme`](crate::ThemeProviderProps::follow_color_scheme)
+    /// dark; `None` (the default) follows the desktop's light/dark setting, as
+    /// Chrome does.
+    ///
+    /// The same as [`rinch::set_color_scheme`](crate::color_scheme::set_color_scheme),
+    /// which it calls and which also changes it while the app runs; read it
+    /// reactively with [`rinch::color_scheme`](crate::color_scheme::color_scheme).
+    pub fn color_scheme(self, value: Option<crate::ColorScheme>) -> Self {
+        crate::color_scheme::set_color_scheme(value);
+        self
+    }
+
     /// On Linux, run on X11 — under a Wayland session, through XWayland —
     /// whenever an X server is reachable (`DISPLAY` is set); otherwise on
     /// whatever winit picks, as without this (issue #1519).

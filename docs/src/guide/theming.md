@@ -37,7 +37,8 @@ Omit `.theme(...)` to get the default theme (blue primary, light mode, small rad
 | `default_radius` | `Option<String>` | `"sm"` | Border radius (xs, sm, md, lg, xl) |
 | `font_family` | `Option<String>` | System fonts | Primary font stack |
 | `font_family_monospace` | `Option<String>` | System mono | Monospace font stack |
-| `dark_mode` | `bool` | `false` | Dark mode |
+| `dark_mode` | `bool` | `false` | Dark mode (ignored while `follow_color_scheme` is on) |
+| `follow_color_scheme` | `bool` | `false` | Dark exactly when [`rinch::color_scheme()`](#following-the-desktops-colour-scheme) is, regenerated when it changes |
 | `component_styles` | `ComponentStyles` | `Unlayered` | How the component sheet joins the cascade: `Unlayered`, `Layered` or `Off` ([Layering and unstyled components](#layering-and-unstyled-components)) |
 
 ## CSS Variables
@@ -435,6 +436,37 @@ field follow the spaced text. The UA stylesheet resets both spacings on the
 controls, so a spacing inherited from a parent does not reach them; declare it
 on the control.
 
+#### OpenType features and variations
+
+The font's OpenType features reach the shaper on desktop (issue #3305), as
+in a browser: `font-feature-settings`, `font-variant-numeric`,
+`font-variant-ligatures`, `font-variant-east-asian`, `font-variant-caps:
+small-caps`, `font-variant-position`, `font-variant-alternates:
+historical-forms` and `font-kerning`, and a variable face's axes through
+`font-variation-settings`. All of them inherit.
+
+```rust
+rsx! {
+    // A live readout whose digits do not shift sideways as they change.
+    span { style: "font-variant-numeric: tabular-nums slashed-zero",
+        {|| format!("{:>6.1} MB/s", rate.get())}
+    }
+}
+```
+
+`font-feature-settings` is applied after the `font-variant-*` properties, so
+it wins for a feature both name (`font-variant-numeric: tabular-nums;
+font-feature-settings: "tnum" 0` is proportional again), and an inline
+element at `normal` inside a featured ancestor turns the features off for
+its own text. A feature the face does not have changes nothing; rinch
+synthesizes none (no fake small capitals or superscripts where the face has
+no `smcp`/`sups`). Not supported: the `font-variant-alternates` functions
+(`stylistic()`, `styleset()`, …), which name `@font-feature-values` rules
+this CSS engine does not parse (use `font-feature-settings: "ss01"`
+instead), and `font-optical-sizing`, which is parsed but applies no `opsz`
+axis by itself (set it with `font-variation-settings`). Form controls'
+values and labels are shaped with the features too.
+
 #### Scaling the whole UI with `rem`
 
 `rem` lengths resolve against the computed font-size of the root (`<html>`)
@@ -808,6 +840,59 @@ In dark mode, semantic colors flip:
 - Component backgrounds, borders, and hover states all adjust
 
 For dynamic dark mode toggling (e.g., a switch in your app), use `dark_mode_fn` on WASM or re-create the theme and call `update_theme()` on desktop.
+
+### Following the desktop's colour scheme
+
+rinch reads the system's light/dark setting when the app starts and follows it
+while it runs (#3277): on Linux the desktop portal's `color-scheme` setting
+(GNOME, KDE and every desktop with xdg-desktop-portal), on macOS and Windows
+the system appearance, on Android the configuration's night mode, and in the
+browser `prefers-color-scheme`. To make the theme follow it:
+
+```rust
+App::new(app)
+    .theme(ThemeProviderProps {
+        follow_color_scheme: true,
+        ..Default::default()
+    })
+    .run();
+```
+
+The theme is then dark exactly when the scheme is, and is generated again when
+it changes, with no restart. Following is off by default, so an app that never
+asked for a dark theme does not get one.
+
+The scheme itself is the system's unless the app overrides it:
+
+```rust
+// Force one scheme, or `None` to follow the system again (the default).
+App::new(app).color_scheme(Some(ColorScheme::Dark));
+rinch::set_color_scheme(Some(ColorScheme::Light)); // also while running
+
+// Read it reactively: an effect or `{|| …}` re-runs when it changes.
+p { {|| format!("{:?}", rinch::color_scheme())} }
+```
+
+With no system setting and no override the scheme is light. A
+`ThemeProvider`'s `dark_mode_fn` can read it too: `dark_mode_fn: Rc::new(||
+rinch::color_scheme().is_dark())`.
+
+**Your own CSS follows it whether or not the theme does**, as in Chrome:
+
+- `@media (prefers-color-scheme: dark)` matches when the scheme is dark, and a
+  change restyles every open window on its next frame.
+- `light-dark(a, b)` and the system colours (`Canvas`, `CanvasText`, …) take
+  the dark value where the element's `color-scheme` allows it: `color-scheme:
+  light dark` follows the scheme, `light` or `dark` alone fixes it. Without a
+  `color-scheme` (`normal`) they stay light, as in Chrome. The theme sets
+  `color-scheme` to its own mode on `:root`, so under a theme they follow the
+  theme.
+
+**Embedding and tests.** An embedding host ([`RinchContext`](game-engine.md))
+and the test harness read no system setting: tell rinch the host's with
+`rinch::set_system_color_scheme(Some(ColorScheme::Dark))`, from any thread. A
+context's or `TestApp`'s theme with `follow_color_scheme` follows it like an
+app's.
 
 ## Reduced motion
 

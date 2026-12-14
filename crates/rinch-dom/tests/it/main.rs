@@ -62,6 +62,7 @@ mod background_tiling_tests;
 mod block_in_inline_tests;
 #[cfg(feature = "software-renderer")]
 mod clip_groups_1645_tests;
+mod color_scheme_3277_tests;
 mod complex_scripts_tests;
 #[cfg(feature = "software-renderer")]
 mod conic_gradient_2719_tests;
@@ -182,8 +183,5 @@ mod support;
 /// directory's module file, and every `mod` line names a file that exists.
 #[test]
 fn every_file_is_a_module() {
-    support::program_modules::assert_every_file_is_a_module(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it"),
-        500,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 500);
 }

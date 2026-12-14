@@ -114,19 +114,32 @@ fn a_menu_running_off_the_bottom_is_shifted_up_by_its_overflow() {
     assert_eq!(l, 53.0, "and not moved sideways");
 }
 
-/// A menu wider than the room right of the pointer, where the room is still
-/// enough for its minimum width (so it is anchored by `left`), is shifted left
-/// by its overflow.
+/// A menu wider than the room right of the pointer, with room on the left,
+/// opens to the left: it ends at the pointer, as Chrome's does (#2170; it was
+/// shifted left by its overflow before the flip measured the menu).
 #[test]
-fn a_menu_running_off_the_right_is_shifted_left_by_its_overflow() {
+fn a_menu_running_off_the_right_opens_to_the_left() {
     let (mut app, opened) = mount(3, 300.0);
     right_press(&mut app, (600.0, 70.0));
     assert!(opened.get(), "positive control: the right press opened it");
     let (l, t, r, _b) = menu(&app);
     // 300px of rows plus a 1px border each side.
     assert_eq!(r - l, 302.0, "{l}..{r}");
+    assert_eq!(r, 600.0, "ends at the pointer");
+    assert_eq!(t, 70.0, "and not moved vertically");
+}
+
+/// A menu that fits on neither side opens toward the larger room and is
+/// shifted back by its overflow, `EDGE_MARGIN` from the edge.
+#[test]
+fn a_menu_fitting_neither_side_is_shifted_left_by_its_overflow() {
+    let (mut app, opened) = mount(3, 500.0);
+    right_press(&mut app, (350.0, 70.0));
+    assert!(opened.get(), "positive control: the right press opened it");
+    let (l, t, r, _b) = menu(&app);
+    assert_eq!(r - l, 502.0, "{l}..{r}");
     assert_eq!(r, VP.0 as f32 - EDGE, "ends EDGE_MARGIN left of the edge");
-    assert_eq!(l, 494.0, "shifted left by exactly its 106px overflow");
+    assert_eq!(l, 294.0, "shifted left by exactly its 56px overflow");
     assert_eq!(t, 70.0, "and not moved vertically");
 }
 

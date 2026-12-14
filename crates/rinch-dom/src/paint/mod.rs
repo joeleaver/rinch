@@ -7215,6 +7215,8 @@ fn paint_text_leaf(
     builder.push_default(parley::style::StyleProperty::LetterSpacing(letter_spacing));
     builder.push_default(parley::style::StyleProperty::WordSpacing(word_spacing));
     if let Some(s) = parent_computed {
+        // OpenType features and variations (#3305), as the box was measured.
+        s.font_settings.push_to(&mut builder);
         builder.push_default(parley::style::StyleProperty::WordBreak(
             s.word_break.to_parley(),
         ));

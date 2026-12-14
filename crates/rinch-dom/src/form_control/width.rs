@@ -281,6 +281,7 @@ pub(super) fn cached_label_width(
     (style.font_style as u8).hash(&mut h);
     style.letter_spacing.to_bits().hash(&mut h);
     style.word_spacing.to_bits().hash(&mut h);
+    style.font_settings.hash_into(&mut h);
     let key = h.finish();
     let caches = node.form_caches_or_init();
     if let Some((k, w)) = caches.form_label_width.get()
@@ -327,6 +328,8 @@ pub(super) fn label_text_width(
     builder.push_default(parley::style::StyleProperty::WordSpacing(
         style.word_spacing,
     ));
+    // OpenType features and variations (#3305): `tnum` on a button's digits.
+    style.font_settings.push_to(&mut builder);
     let mut layout: parley::Layout<peniko::Brush> = builder.build(label);
     layout.break_all_lines(None);
     layout.full_width()

@@ -174,3 +174,15 @@ fn every_test_runs_in_ci_in_both_browsers() {
          needs, to the browser's step): {missing:#?}"
     );
 }
+
+/// Every file of this program (`tests/rinch_web_programs/`) is reached by a
+/// `mod` line: cargo builds only those, so a check added in a file without one
+/// would silently never run.
+#[test]
+fn every_file_is_a_module() {
+    rinch_core::test_program::assert_every_file_is_a_module_in(
+        env!("CARGO_MANIFEST_DIR"),
+        "tests/rinch_web_programs",
+        3,
+    );
+}

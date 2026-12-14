@@ -3979,14 +3979,46 @@ pub fn setup_event_delegation(doc: &WebDocument) {
         }
 
         if let Some((menu_el, id)) = handler {
+            let point = mouse.map(|m| (m.client_x() as f32, m.client_y() as f32));
+            let modifiers = mouse.map(modifiers_from_event).unwrap_or_default();
             set_click_context_for(
                 &menu_el,
-                mouse.map(|m| (m.client_x() as f32, m.client_y() as f32)),
+                point,
                 Default::default(),
                 events::MouseButton::Right,
-                mouse.map(modifiers_from_event).unwrap_or_default(),
+                modifiers,
             );
+            // The menu key and Shift+F10 send a `contextmenu` whose pointer
+            // type is empty (#2170: a menu opened so selects its first item).
+            let from_keyboard = event
+                .dyn_ref::<web_sys::PointerEvent>()
+                .is_some_and(|p| p.pointer_type().is_empty());
+            events::take_repeat_press();
+            events::set_context_menu_from_keyboard(from_keyboard);
             events::dispatch_event(id);
+            events::set_context_menu_from_keyboard(false);
+            // A handler that took its overlay down asked for the press again
+            // (`events::repeat_press`: a right press outside an open
+            // `ContextMenu` re-opens one on what is under the point). The
+            // browser lays out on demand, so the point already hits what the
+            // overlay covered; that element's own handler runs here, once.
+            if events::take_repeat_press()
+                && !from_keyboard
+                && let Some((x, y)) = point
+                && let Some(under) = element_from_point(x, y)
+                && let Some((under_el, under_id)) = nearest_handler(&under, "data-oncontextmenu")
+                    .filter(|(_, id)| events::has_click_handler(*id))
+            {
+                set_click_context_for(
+                    &under_el,
+                    Some((x, y)),
+                    Default::default(),
+                    events::MouseButton::Right,
+                    modifiers,
+                );
+                events::dispatch_event(under_id);
+                events::take_repeat_press();
+            }
         }
     }) as Box<dyn FnMut(_)>);
     browser_doc

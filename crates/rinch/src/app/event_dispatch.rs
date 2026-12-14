@@ -196,7 +196,32 @@ impl RinchApp {
         if matches!(event, PlatformEvent::KeyDown { .. }) {
             self.key_down_unused = false;
         }
+        self.note_input_modality(&event);
+        // Only a secondary press repeats: a primary press delivered twice
+        // would count as a double click.
+        let press = matches!(
+            event,
+            PlatformEvent::MouseDown { button, .. } if button != rinch_platform::MouseButton::Left
+        )
+        .then(|| event.clone());
+        if press.is_some() {
+            // A request left by anything but this press's own handlers is
+            // not this press's.
+            events::take_repeat_press();
+        }
         let mut actions = self.handle_event_inner(event, window_size, scale_factor);
+        // A handler that took an overlay down asked for its press again
+        // (`events::repeat_press`, #2170: a right press outside an open
+        // context menu re-opens it on what is under the point). Laid out
+        // first, so the hit test no longer finds the overlay; once only.
+        if let Some(press) = press
+            && events::take_repeat_press()
+        {
+            let (w, h) = Self::layout_viewport(window_size, scale_factor);
+            self.lay_out_for_repeated_press(w, h);
+            actions.extend(self.handle_event_inner(press, window_size, scale_factor));
+            events::take_repeat_press();
+        }
         // A window leave owed since a press held the pointer (#2672 review):
         // forgotten when the pointer comes back, applied once nothing holds
         // it (its release, or the heal of a missed one).

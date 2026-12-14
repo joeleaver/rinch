@@ -11,6 +11,7 @@
 //! with the nodes whose style is equal and copied on write.
 
 mod anonymous;
+pub mod font_settings;
 mod from_stylo;
 mod initial;
 mod queries;
@@ -25,6 +26,7 @@ pub(crate) mod taffy_conversion;
 mod text_layout;
 pub mod values;
 
+pub use font_settings::FontSettings;
 pub(crate) use from_stylo::color::{
     absolute_from_peniko, color_from_computed, color_from_specified, color_from_stylo,
 };
@@ -448,6 +450,11 @@ pub struct ComputedStyle {
     /// longhand: `font-synthesis-style` and the `font-synthesis` shorthand
     /// are Gecko-only there (#2345).
     pub font_synthesis_weight: bool,
+    /// The OpenType features and variation-axis values the text is shaped
+    /// with (#3305): `font-feature-settings`, the `font-variant-*`
+    /// longhands, `font-kerning` and `font-variation-settings`, folded into
+    /// the lists parley takes. Inherited.
+    pub font_settings: FontSettings,
     pub line_height: LineHeightValue,
     pub letter_spacing: f32, // in pixels, 0.0 means normal
     pub word_spacing: f32,   // in pixels, 0.0 means normal

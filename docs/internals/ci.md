@@ -9,7 +9,7 @@ full suite. Three tiers of checks:
 
 | Tier | Runs on | Checks (exact names) |
 |---|---|---|
-| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` (and into `main`) | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `docs (rustdoc)` |
+| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` (and into `main`) | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)` |
 | **Landing** (`landing.yml`, `docs.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)` |
 | **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` and `vp8-bindings` also on a pull request into `main` | `test-gpu (lavapipe)`, `vp8-bindings (newest libclang)`, `instruction-counts` (and its `comment`) |
 
@@ -22,7 +22,8 @@ visual tests (`visual-tests.yml`) are dispatch-only. The docs deploy runs on a p
 
 - **`develop`** requires the per-PR tier: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`,
   `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`,
-  `test-changed (integration-2)`, `docs (rustdoc)`.
+  `test-changed (integration-2)`, `test-changed (feature-gated)`,
+  `test-changed (feature-gated-2)`, `docs (rustdoc)`.
 - **`main`** requires the landing tier and the lints: `test (unit)`, `test (integration-1)`,
   `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`,
   `docs (full)`, `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
@@ -133,8 +134,9 @@ the landing run of its merge tests it with everything before it.
 ## Tests of what changed
 
 `test-changed (…)` runs, on a pull request, the tests of the packages its diff touches, in the
-landing tier's first three shards (`unit`: lib, bin and doc tests and the examples' build;
-`integration-1` and `integration-2`: integration tests by package, "The `test` shards" below).
+landing tier's five shards (`unit`: lib, bin and doc tests and the examples' build;
+`integration-1` and `integration-2`: integration tests by package; `feature-gated` and
+`feature-gated-2`: the landing shards' own feature-set lines; "The `test` shards" below).
 `.github/scripts/changed_crates.py` selects them from GitHub's merge commit against its
 first parent (`HEAD^1`, the base tip):
 
@@ -185,13 +187,39 @@ Each shard turns the selection into cargo commands: `test -p … --lib --bins` a
 naming the selected packages with integration tests that belong to that shard plus every
 selected package without any (for their features, as the landing shards keep them), each only
 when some selected package has such a target (cargo fails a `--lib` or `--test` that matches
-nothing). A selection of the whole workspace runs the landing shards' own commands. With nothing to run, the job says so in its summary
+nothing). A selection of the whole workspace runs the landing shards' own commands.
+
+**The feature-gated shards run `landing.yml`'s own lines** (#3402). The target shards build each
+package with its default features, so a test behind a feature the defaults leave off never ran
+per PR: #3396 changed only rinch-editor-core's Markdown code, `serialize::markdown` is
+`#[cfg(feature = "markdown")]`, and its tests (unit and `it`'s `markdown_*`) ran nowhere until
+the landing's `cargo test -p rinch-editor-core --features serde,markdown`. Now
+`test-changed (feature-gated)` and `test-changed (feature-gated-2)` read the `cargo test` lines of
+the landing shard of the same name (`feature_gated_lints.landing_commands`, which the `clippy`
+job's lint check reads too) and run, unchanged and in order, each line whose `-p` package is
+selected, plus each line the PR adds or changes there (against the base's `landing.yml`), even
+for a package it does not otherwise select. There is no second list to keep in step: a new
+feature set goes in `landing.yml` and runs per PR from then on. The packages this covers today
+are every one the landing gives non-default features: `rinch` (its `--no-default-features`
+sets), `rinch-editor-core` (`serde,markdown`), `rinch-editor-view` (`collaboration`),
+`rinch-rtc` (`media,media-vp8,media-screen`; libvpx is installed for `feature-gated-2` only, as
+on the landing) and `rinch-dom` (`--no-default-features --test it`). `test-wasm`'s feature sets
+are browser runs and stay landing-only. The script refuses a feature-gated shard holding
+anything but comments and `cargo test` lines (an `export`, a `cd`, a `|| true` would be lost
+to the copy), a `VAR=value` prefix that is not plain, a word the shell would expand or treat
+as syntax (`$`, a glob, a quote, a redirect, a pipe: the copy re-quotes each word, so it would
+reach cargo as a character), a package that is not a member, and a
+feature-gated shard other than the two `FEATURE_GATED_SHARDS` (a third needs its job in
+`ci.yml`'s matrix, which the self-test checks names every shard). A change to a package that
+rinch depends on selects rinch, so its six lines (about a quarter of an hour, as the landing
+shard) run beside the other shards, not after them. With nothing to run, the job says so in its summary
 and passes, and its setup steps are skipped (steps, never the job). The script's self-test
 (`test_changed_crates.py`) runs first, so a PR that breaks the selection is red.
 
-**What it does not catch**, and the landing run does: the `feature-gated` shards' test runs, `test-wasm` and
-the GPU tests (each feature set those shards test is *compiled* per PR, tests included, by the
-`clippy` job's "Lint the landing tier's feature-gated sets" step; see "The `test` shards"); a test alive only because an unrelated package turns its feature on (with `-p`,
+**What it does not catch**, and the landing run does: `test-wasm` and the GPU tests; a
+feature-gated line of a package the PR does not select (it is still *compiled* per PR, tests
+included, by the `clippy` job's "Lint the landing tier's feature-gated sets" step; see "The
+`test` shards"); a test alive only because an unrelated package turns its feature on (with `-p`,
 cargo unifies features over the selected packages only); and a read outside the package that
 none of the audited shapes shows, such as a path assembled by `format!` from pieces that do not
 climb, or taken from an environment variable, or a file that climbs from a directory handed to
@@ -201,7 +229,11 @@ is the landing run, which tests everything. To run a shard's selection (and the 
 
 ```bash
 python3 .github/scripts/changed_crates.py --base origin/develop --head HEAD --shard unit
+python3 .github/scripts/changed_crates.py --base origin/develop --head HEAD --shard feature-gated-2
 ```
+
+Each output line is a whole shell command (`cargo …`, or a feature-gated line with its
+`VAR=value` prefix), which the job `eval`s.
 
 ## Perf
 
@@ -411,7 +443,8 @@ feature a test needs, or keep the packages in one shard as the rinch-editor crat
 needs).
 
 The `test-changed` jobs use the same assignment: each runs the selected packages of its shard,
-with `-p` (see "Tests of what changed").
+with `-p`, and the per-PR feature-gated shards run the landing ones' lines for the selected
+packages (see "Tests of what changed").
 
 The explicit feature sets are split in two:
 `feature-gated` runs `rinch`'s own sets, which share most of their build, and
@@ -419,14 +452,14 @@ The explicit feature sets are split in two:
 `rinch-rtc` with VP8, `rinch-dom`'s embed build). Until 2026-12-01 they were one
 job, the longest at about 36 minutes. Balanced on batch run 46773916939's
 per-command times, each now has about 15 minutes of commands. A new
-feature-gated combination goes in the shard of its crate. `landing.yml` has the full
-reasoning.
+feature-gated combination goes in the shard of its crate, as a plain `cargo test -p <crate>`
+line (the per-PR copy runs only those). `landing.yml` has the full reasoning.
 
 **Each of those feature sets is linted per PR** (#3189), in `ci.yml`'s `clippy` job: `cargo
 clippy -p <crate> <features> --all-targets -- -D warnings`, which type-checks the tests as the
 shard will build them (doctests aside: `--all-targets` does not compile them), about 15 s a line against a shard's quarter of an hour. Until then the
 per-PR tier never compiled them (`--workspace` unifies the default features on, and
-`test-changed` builds each package with its defaults), so code that compiled only with the
+`test-changed` built each package with its defaults), so code that compiled only with the
 defaults passed every PR check and failed the landing: twice on 2026-12-09 (#3243, #3245), each
 time a new `mod x;` inserted between rinch-dom's `#[cfg(feature = "software-renderer")]` and the
 `mod` it gated ("One integration-test program per crate"). `.github/scripts/feature_gated_lints.py`
@@ -435,8 +468,9 @@ has a `cargo clippy ... --all-targets` line in `ci.yml` with the same package an
 new feature-gated line needs its lint in the same PR. A target filter on the test line does not
 matter (the lint checks every target). Only lines of the `clippy` job count, outside any step
 with an `if:`, and not a lint of another `--target`; a cargo command other than `cargo test` in
-those shards fails the script until it learns to read it. The lint compiles; it does not run the tests, which only
-the shard does.
+those shards fails the script until it learns to read it, and so does any line there that is
+not a `cargo test` command. The lint compiles every set on every PR; `test-changed
+(feature-gated…)` runs the sets of the packages a PR selects (#3402, "Tests of what changed").
 
 That split also dropped a line, `cargo test -p rinch --no-default-features
 --features desktop --lib text_context_menu`. It was there for the text context
@@ -507,6 +541,14 @@ machine's CPU.
 - **A new test goes in as a module of `tests/it/`**, with a `mod` line in `main.rs` (or in the
   area's `mod.rs`), never as a new top-level file under `tests/`. A file no `mod` line reaches is
   skipped by cargo without a word; the crate's `every_file_is_a_module` guard fails on it.
+  Every program's guard is the one walk, `rinch_core::test_program` (rinch-core's `test-util`
+  feature, a dev-dependency only, so no build that ships has it):
+  `assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), <at least>)` for `tests/it`, and
+  `assert_every_file_is_a_module_in(env!("CARGO_MANIFEST_DIR"), "tests/<dir>", <at least>)` for
+  another program directory (rinch's `tests/main_thread`, rinch-web-test-macro's
+  `tests/rinch_web_programs`). `<at least>` is the positive control: the walk must see that many
+  `.rs` files. A crate does not keep a copy of its own; until #3196 a dozen did, and they had
+  drifted apart.
 - **A separate program only when a test truly needs its own process** (process-wide state it
   cannot scope to a document or a test, environment variables it sets, `std::process::exit`, a
   custom `#[global_allocator]`, a single-instance event loop or GPU singleton,
@@ -675,7 +717,7 @@ tests on the default test threads rather than program after program, which short
 part of the run.
 
 **Support files.** `tests/it/support/` holds what only this program uses (`perf_expect`,
-`text_residency`, `style_twin`, `locks`, `child`, `program_modules`), declared once in `main.rs`
+`text_residency`, `style_twin`, `locks`, `child`, `gated_loader`), declared once in `main.rs`
 and named with `use crate::support::<it>;`. The support files other crates also include stay in
 `tests/support/` (rinch's GPU twins and rinch-web's tests reach them by `#[path]`), and a module
 here reaches one with `#[path = "../support/…"]` from `main.rs`'s level (one more `../` from an
@@ -729,7 +771,7 @@ before fontconfig first loads, once per process; and `font_warmup_2552` asserts 
 made no font scan before its first font context.
 
 **No file can be forgotten.** `every_file_is_a_module` in `main.rs`
-(`tests/it/support/program_modules.rs`) walks `tests/it/` and every directory under it, and fails
+(`rinch_core::test_program`, shared by every crate) walks `tests/it/` and every directory under it, and fails
 for a `.rs` file no `mod` line of its directory's owner (`main.rs`, `mod.rs`, or the `<dir>.rs`
 beside it) reaches, which cargo would otherwise skip without a word, and for a `mod` line naming
 no file. A `mod` line under a `#[path]` names a file elsewhere (`tests/support/`), so it is not
@@ -768,10 +810,10 @@ same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` p
 Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`
 and named from a module with `use crate::support::<it> as <name>;`, as one file loaded as two
 modules is clippy's `duplicate_mod`), and `main_thread/ui_thread.rs`. `tests/support/` keeps the
-files a merged program and a program of its own both use (`font_variants.rs`, `parallel_send.rs`,
-`program_modules.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
+files a merged program and a program of its own both use (`font_variants.rs`,
+`parallel_send.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
 a module's `include_bytes!("../…")` became `"../../…"`. `every_file_is_a_module` in each
-`main.rs` (`tests/support/program_modules.rs`) fails for a file under the program's directory
+`main.rs` (`rinch_core::test_program`) fails for a file under the program's directory
 that no `mod` line reaches, which cargo would otherwise skip without a word.
 
 ## `test-wasm`'s echo ports

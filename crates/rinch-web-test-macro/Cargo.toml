@@ -15,6 +15,9 @@ quote = "1"
 syn = { version = "2", features = ["full"] }
 
 [dev-dependencies]
+# `rinch_core::test_program`: the `every_file_is_a_module` guard of
+# `tests/rinch_web_programs` (#3196).
+rinch-core = { workspace = true, features = ["test-util"] }
 # `tests/rinch_web_programs` reads rinch-web's `[features]`.
 toml = "1"
 

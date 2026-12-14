@@ -12,8 +12,15 @@ pub struct ThemeProviderProps {
     pub font_family: Option<String>,
     /// The monospace font family.
     pub font_family_monospace: Option<String>,
-    /// Whether to enable dark mode.
+    /// Whether to enable dark mode. Ignored while
+    /// [`follow_color_scheme`](Self::follow_color_scheme) is on.
     pub dark_mode: bool,
+    /// Follow the preferred colour scheme instead of `dark_mode` (#3277): the
+    /// theme is dark while `rinch::color_scheme()` is dark — the desktop's
+    /// light/dark setting unless the app overrides it with
+    /// `rinch::set_color_scheme` — and is generated again when that changes.
+    /// Off by default: a theme stays as `dark_mode` sets it.
+    pub follow_color_scheme: bool,
     /// The primary shade index (0-9).
     pub primary_shade: Option<u8>,
     /// How the component stylesheet joins the cascade (#2208): unlayered as
@@ -76,12 +83,15 @@ pub enum BaseStyles {
     /// properties, which change no computed style until a rule reads them,
     /// and the theme's `color-scheme`, which `Global` declares on `:root` (so
     /// on the whole page, its form controls and scrollbars included), is
-    /// declared only on elements with a `rinch-…` class. So mounting leaves
-    /// the page's own elements as its stylesheet styles them, and the app's
-    /// content inherits the page's font and colour. The variables are still
-    /// defined, for the component sheet and the app's own CSS. An app that
-    /// uses the components with this keeps their look, their native parts in
-    /// the theme's scheme, but loses what the base styles gave them:
-    /// `border-box` sizing, the focus ring and the reduced-motion rule.
+    /// declared only on elements with a `rinch-…` class and on the full-page
+    /// root `<div id="rinch-root">` a web `mount` creates (#3195). So mounting
+    /// leaves the page's own elements as its stylesheet styles them, and the
+    /// app's content inherits the page's font and colour. The variables are
+    /// still defined, for the component sheet and the app's own CSS. The
+    /// components keep their look and their native parts in the theme's
+    /// scheme, and keep the three base rules they are designed against,
+    /// declared on the elements with a `rinch-…` class only (#3194):
+    /// `border-box` sizing, the focus ring and the reduced-motion rule. The
+    /// app's own elements get none of the three.
     Off,
 }

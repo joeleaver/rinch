@@ -17,9 +17,6 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod common;
-#[cfg(not(target_arch = "wasm32"))]
-mod support;
-
 #[cfg(target_arch = "wasm32")]
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
@@ -107,8 +104,5 @@ mod web_voice_processing;
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_file_is_a_module() {
-    support::program_modules::assert_every_file_is_a_module(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it"),
-        35,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 35);
 }

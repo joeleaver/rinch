@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 /// line under a `#[path]` attribute names a file elsewhere and is not counted;
 /// one under a `#[cfg]` attribute (on its own line or the same one) is.
 /// Inline modules (`mod name { … }`) are part of their file and not counted.
+/// A directory holding no `.rs` file (fixtures) is not a module.
 ///
 /// Pass `env!("CARGO_MANIFEST_DIR")`. The `CARGO_MANIFEST_DIR` that `cargo
 /// test` sets for the test process is preferred to it: a shared target dir can
@@ -33,11 +34,26 @@ use std::path::{Path, PathBuf};
 /// On any file no `mod` line reaches, any `mod` line without its file, or a
 /// walk that saw fewer than `at_least` files.
 pub fn assert_every_file_is_a_module(manifest_dir: &str, at_least: usize) {
+    assert_every_file_is_a_module_in(manifest_dir, "tests/it", at_least);
+}
+
+/// [`assert_every_file_is_a_module`] for a test program in another directory
+/// than `tests/it`: `program` is its directory relative to the manifest
+/// directory, the one holding its `main.rs` (`"tests/main_thread"`).
+///
+/// # Panics
+///
+/// As [`assert_every_file_is_a_module`].
+pub fn assert_every_file_is_a_module_in(manifest_dir: &str, program: &str, at_least: usize) {
     let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(manifest_dir));
-    let program = manifest_dir.join("tests").join("it");
-    let report = check_program(&program);
+    assert_program(&manifest_dir.join(program), at_least);
+}
+
+/// The assertion both entry points make, on the program directory itself.
+fn assert_program(program: &Path, at_least: usize) {
+    let report = check_program(program);
     assert!(
         report.files >= at_least,
         "found only {} `.rs` files under {}, expected at least {at_least}",
@@ -294,6 +310,72 @@ mod tests {
             report.problems[0].contains("main.rs"),
             "{:?}",
             report.problems
+        );
+    }
+
+    /// The panic message of `assert_program(dir, at_least)`, or `None` if it
+    /// passed.
+    fn assert_program_panic(dir: &Path, at_least: usize) -> Option<String> {
+        let result = std::panic::catch_unwind(|| assert_program(dir, at_least));
+        result.err().map(|payload| {
+            payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                .unwrap_or_default()
+        })
+    }
+
+    /// What every crate's guard calls fails on an orphan file and passes once
+    /// the orphan is gone: the same tree, with and without it.
+    #[test]
+    fn the_assertion_fails_on_an_orphan_and_passes_without_it() {
+        let files = [
+            ("main.rs", "mod support;\nmod area;\n"),
+            ("support/mod.rs", "pub mod helper;\n"),
+            ("support/helper.rs", ""),
+            ("area.rs", ""),
+            ("fixtures/data.txt", ""),
+        ];
+        let tree = Tree::new("assert-orphan", &files);
+        assert_eq!(assert_program_panic(&tree.0, 4), None);
+
+        // ci-reads: not a read (the scratch tree under the temp dir, not the package's).
+        std::fs::write(tree.0.join("forgotten.rs"), "#[test] fn never_runs() {}").unwrap();
+        let message = assert_program_panic(&tree.0, 4).expect("an orphan at the top fails");
+        assert!(message.contains("forgotten"), "{message}");
+
+        std::fs::remove_file(tree.0.join("forgotten.rs")).unwrap();
+        // ci-reads: not a read (the scratch tree under the temp dir, not the package's).
+        std::fs::write(tree.0.join("support/stray.rs"), "").unwrap();
+        let message = assert_program_panic(&tree.0, 4).expect("an orphan in a module fails");
+        assert!(message.contains("stray"), "{message}");
+
+        std::fs::remove_file(tree.0.join("support/stray.rs")).unwrap();
+        assert_eq!(assert_program_panic(&tree.0, 4), None);
+    }
+
+    /// The positive control: a tree with fewer files than `at_least` fails,
+    /// even with nothing orphaned.
+    #[test]
+    fn the_assertion_fails_below_its_positive_control() {
+        let tree = Tree::new("assert-few", &[("main.rs", "mod a;\n"), ("a.rs", "")]);
+        assert_eq!(assert_program_panic(&tree.0, 2), None);
+        let message = assert_program_panic(&tree.0, 3).expect("too few files fails");
+        assert!(message.contains("found only 2"), "{message}");
+    }
+
+    /// `assert_every_file_is_a_module_in` walks the directory it names under
+    /// the manifest directory: this crate's own `tests/it` passes through it.
+    #[test]
+    fn a_named_program_directory_is_walked() {
+        assert_every_file_is_a_module_in(env!("CARGO_MANIFEST_DIR"), "tests/it", 2);
+        let missing = std::panic::catch_unwind(|| {
+            assert_every_file_is_a_module_in(env!("CARGO_MANIFEST_DIR"), "tests/no_such_program", 0)
+        });
+        assert!(
+            missing.is_err(),
+            "a program directory with no main.rs fails"
         );
     }
 }

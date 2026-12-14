@@ -102,6 +102,8 @@ pub(crate) fn shape_text_leaf(
     // CSS pixels either way.
     builder.push_default(P::LetterSpacing(text.letter_spacing));
     builder.push_default(P::WordSpacing(text.word_spacing));
+    // OpenType features and variations (#3305).
+    text.font_settings.push_to(&mut builder);
     builder.push_default(P::WhiteSpaceCollapse(white_space_hanging(text.white_space)));
     let mut layout = builder.build(&leaf.text);
     // A flex or grid container's own text is an anonymous item, whose first

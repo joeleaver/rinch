@@ -66,6 +66,11 @@ pub(crate) struct DeviceParams {
     /// every Device's provider answers from. Shared, not copied: a rebuild
     /// keeps what earlier cascades resolved. See `crate::font_metrics`.
     pub font_metrics: std::sync::Arc<crate::font_metrics::FontMetricsCache>,
+    /// Whether the preferred colour scheme is dark (#3277): what
+    /// `@media (prefers-color-scheme)` answers, and the scheme `light-dark()`
+    /// and the system colours take where `color-scheme` allows both. Starts
+    /// as the process's (`crate::color_scheme`).
+    pub prefers_dark: bool,
 }
 
 impl Default for DeviceParams {
@@ -75,6 +80,7 @@ impl Default for DeviceParams {
             device_pixel_ratio: 1.0,
             root_style: None,
             font_metrics: Default::default(),
+            prefers_dark: crate::color_scheme::prefers_dark_color_scheme(),
         }
     }
 }
@@ -107,7 +113,11 @@ pub(crate) fn build_device(width: f32, height: f32, params: &DeviceParams) -> De
         device_pixel_ratio,
         font_metrics_provider,
         default_computed_values,
-        PrefersColorScheme::Light,
+        if params.prefers_dark {
+            PrefersColorScheme::Dark
+        } else {
+            PrefersColorScheme::Light
+        },
         Default::default(),
         Default::default(),
     );
@@ -287,6 +297,11 @@ impl Drop for RinchDocument {
 ///
 /// - `layout.grid.enabled` and `layout.unimplemented` turn on CSS Grid and the
 ///   longhands Servo marks unimplemented (`text-overflow` among them).
+/// - `layout.variable_fonts.enabled` parses `font-variation-settings` and
+///   `font-optical-sizing` (#3305). The first reaches the shaper as
+///   variation-axis values (`ComputedStyle::font_settings`); the second is
+///   parsed and not read: parley applies no `opsz` axis of its own, so `auto`
+///   (the initial value) and `none` shape alike.
 /// - The rest hold every preference at the value stylo 0.11 answered, so the
 ///   0.11 → 0.22 upgrade changes no stylesheet's meaning (see
 ///   `docs/internals/dependencies.md`, "Stylo"). 0.11 read `layout.threads`
@@ -300,6 +315,7 @@ pub(crate) fn set_stylo_prefs() {
     set_pref!("layout.grid.enabled", true);
     set_pref!("layout.unimplemented", true);
     set_pref!("layout.threads", 0);
+    set_pref!("layout.variable_fonts.enabled", true);
     set_pref!("layout.css.properties-and-values.enabled", false);
     set_pref!("layout.css.alpha-color-function.enabled", false);
     set_pref!("layout.css.calc-typed-arithmetic.enabled", false);

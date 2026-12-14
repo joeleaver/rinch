@@ -5,6 +5,7 @@
 
 mod app_key;
 mod configuration;
+mod context_menu;
 mod dismiss;
 mod display;
 mod drag;
@@ -19,6 +20,7 @@ mod selection;
 // Re-export all public items so external code continues to work.
 pub use app_key::*;
 pub use configuration::*;
+pub use context_menu::*;
 pub use dismiss::*;
 pub use display::*;
 pub use drag::*;

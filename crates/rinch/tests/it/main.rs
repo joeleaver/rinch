@@ -20,6 +20,8 @@ wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod activation_token_2501;
+#[cfg(all(feature = "testing", feature = "windowing", feature = "components"))]
+mod base_styles_off_3194;
 #[cfg(feature = "clipboard")]
 mod clipboard_copy_then;
 #[cfg(feature = "windowing")]
@@ -28,6 +30,8 @@ mod component_colors_2200;
 mod component_layers_2208;
 #[cfg(feature = "windowing")]
 mod component_sheet_triggers_3315;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod context_menu_2170;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod dblclick_3341;
 #[cfg(feature = "windowing")]
@@ -145,16 +149,11 @@ mod tree_row_states_2871;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod ui_clock_2842;
 
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-#[path = "../support/program_modules.rs"]
-mod program_modules;
-
 /// Every file under `tests/it/` is reached by a `mod` line: cargo builds
 /// only those, so a file without one would silently never run. On the host
 /// only: the browser run has no file system.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn every_file_is_a_module() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it");
-    program_modules::assert_every_file_is_a_module(&root, 60);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 60);
 }

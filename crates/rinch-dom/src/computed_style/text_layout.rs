@@ -134,6 +134,9 @@ impl ComputedStyle {
             builder.push_default(StyleProperty::WordSpacing(self.word_spacing * scale));
         }
 
+        // OpenType features and variations (#3305).
+        self.font_settings.push_to(&mut builder);
+
         // Set overflow-wrap for emergency line-breaking
         if self.overflow_wrap != OverflowWrapValue::Normal {
             builder.push_default(StyleProperty::OverflowWrap(self.overflow_wrap.to_parley()));
@@ -179,7 +182,7 @@ impl ComputedStyle {
 
     /// Feed `h` every input [`Self::build_parley_layout`] reads — the font
     /// size, family, weight and style, the line height, the letter and word
-    /// spacing, `overflow-wrap`, `word-break` and `line-break` — so a cache of a layout it built (a form
+    /// spacing, the OpenType features and variations, `overflow-wrap`, `word-break` and `line-break` — so a cache of a layout it built (a form
     /// control's caret and extent, a select's widest label, an alt text) is
     /// keyed on exactly what shaped it. A property the builder starts reading
     /// goes here in the same change, or a restyle of it alone keeps the old
@@ -197,6 +200,7 @@ impl ComputedStyle {
         }
         self.letter_spacing.to_bits().hash(h);
         self.word_spacing.to_bits().hash(h);
+        self.font_settings.hash_into(h);
         (self.overflow_wrap as u8).hash(h);
         self.word_break.hash(h);
         self.line_break.hash(h);
@@ -241,11 +245,11 @@ impl ComputedStyle {
     ///
     /// | producer | what it reads |
     /// |---|---|
-    /// | [`Self::build_parley_layout`] | `font_size`, `font_family`, `font_weight`, `font_style`, `line_height`, `letter_spacing`, `word_spacing`, `overflow_wrap`, `word_break`, `line_break`, `direction` and `unicode-bidi: plaintext` ([`Self::base_direction`], #2940) |
+    /// | [`Self::build_parley_layout`] | `font_size`, `font_family`, `font_weight`, `font_style`, `line_height`, `letter_spacing`, `word_spacing`, `font_settings` (#3305), `overflow_wrap`, `word_break`, `line_break`, `direction` and `unicode-bidi: plaintext` ([`Self::base_direction`], #2940) |
     /// | `RinchDocument::build_inline_layout`'s `root_text_style` | the above plus `color`, `text_decoration`, `text_underline_offset`, `white_space` (both the collapse mode and whether `max_width` applies at all), `text_align` and `text_indent` (#2628) |
-    /// | `RinchDocument::inline_style_props`, the per-span properties | `font_size`, `font_family` (#677), `font_weight`, `font_style`, `color`, `text_decoration`, `text_underline_offset`, `line_height`, `letter_spacing`, `word_spacing`, `word_break`, `line_break` (#2388) |
+    /// | `RinchDocument::inline_style_props`, the per-span properties | `font_size`, `font_family` (#677), `font_weight`, `font_style`, `color`, `text_decoration`, `text_underline_offset`, `line_height`, `letter_spacing`, `word_spacing`, `font_settings`, `word_break`, `line_break` (#2388) |
     /// | `RinchDocument::push_inline_spans`, which builds `InlineLayout::background_spans` and `::decoration_spans`, and the edge boxes `walk_inline_children` pushes (#1426) | `background_color()`, the four paddings, the border widths and styles, the horizontal margins, `border_radius_top_left`, `text_decoration` |
-    /// | `crate::node::TextMeasure::of`, what a text leaf is measured with | `font_size`, `font_weight`, `font_family`, `line_height`, `color`, `white_space`, `letter_spacing`, `word_spacing`, `overflow_wrap`, `word_break`, `line_break`, `text_indent`, `text_overflow`, `overflow_x`, the base direction (#2940) |
+    /// | `crate::node::TextMeasure::of`, what a text leaf is measured with | `font_size`, `font_weight`, `font_family`, `line_height`, `color`, `white_space`, `letter_spacing`, `word_spacing`, `font_settings`, `overflow_wrap`, `word_break`, `line_break`, `text_indent`, `text_overflow`, `overflow_x`, the base direction (#2940) |
     ///
     /// `letter_spacing` and `word_spacing` reached only the first of those rows
     /// until #698, whose one caller pair is the MCP debug tools — so both
@@ -331,6 +335,7 @@ impl ComputedStyle {
             && same_line_height
             && self.letter_spacing == other.letter_spacing
             && self.word_spacing == other.word_spacing
+            && self.font_settings == other.font_settings
             && self.color == other.color
             && self.text_align == other.text_align
             && self.text_decoration == other.text_decoration
@@ -487,6 +492,8 @@ impl ComputedStyle {
             && same_line_height
             && self.letter_spacing == other.letter_spacing
             && self.word_spacing == other.word_spacing
+            // A feature or axis changes advances (`tnum`, `wght`, #3305).
+            && self.font_settings == other.font_settings
             && self.text_transform == other.text_transform
             && self.white_space == other.white_space
             && self.overflow_wrap == other.overflow_wrap

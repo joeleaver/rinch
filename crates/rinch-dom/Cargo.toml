@@ -205,6 +205,9 @@ glyph-atlas = ["swash", "tiny-skia"]
 libc = "0.2"
 
 [dev-dependencies]
+# `rinch_core::test_program`: the `every_file_is_a_module` guard of the test
+# program (`tests/it/main.rs`), shared by every crate (#3196).
+rinch-core = { workspace = true, features = ["test-util"] }
 # The `#[ignore]`d GPU probes of `background_tiling_embed_tests.rs` (#1158)
 # block on wgpu's adapter request. Already in the lock through `rinch`.
 pollster = "0.4"

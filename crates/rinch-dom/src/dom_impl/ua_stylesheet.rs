@@ -20,6 +20,16 @@ impl RinchDocument {
                 border-width: 0;
             }
 
+            /* #3277: Chrome takes `color-scheme: normal` as light only, but
+               servo's Device answers the preferred scheme for an element
+               whose `color-scheme` names neither. Light here keeps a page
+               that never names a scheme light under a dark preference
+               (`light-dark()`, `Canvas`…); `color-scheme: light dark` on the
+               page follows it (`crate::color_scheme`). */
+            :root {
+                color-scheme: light;
+            }
+
             html, body, div, section, article, aside, header, footer, main, nav,
             h1, h2, h3, h4, h5, h6, p, blockquote, pre, figure, figcaption,
             ul, ol, menu, dir, dl, dt, dd, form, fieldset, legend, hr,

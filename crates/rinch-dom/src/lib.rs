@@ -13,6 +13,7 @@
 pub mod animation;
 pub mod attr_name;
 mod calc_layout;
+pub mod color_scheme;
 pub mod computed_style;
 #[doc(hidden)]
 pub mod css_audit;

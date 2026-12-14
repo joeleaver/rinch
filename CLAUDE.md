@@ -574,9 +574,10 @@ Branch from `develop` and open every PR into it (`git switch -c <branch>
 origin/develop`, `gh pr create --base develop`). A PR runs the **per-PR tier**:
 `fmt`, the `clippy` jobs, `check-android`, `check-macos`, `docs (rustdoc)` and
 `test-changed (…)`, the tests of the packages its diff touches and their
-dependents. Merged (merge commit) once reviewed and green, it lands on
-`develop`, whose push runs the **landing tier**: every `test (…)` shard,
-`test-wasm` and `docs (full)`. **Promotion** fast-forwards `main` to a `develop`
+dependents, in the landing's five shards (the feature-gated ones run
+`landing.yml`'s own lines for those packages). Merged (merge commit) once
+reviewed and green, it lands on `develop`, whose push runs the **landing
+tier**: every `test (…)` shard, `test-wasm` and `docs (full)`. **Promotion** fast-forwards `main` to a `develop`
 commit whose landing run passed (`git push origin <sha>:main`, at least daily);
 `main` requires those checks, so an untested commit cannot get there. The
 **release tier** (`test-gpu (lavapipe)`, Perf) runs on each promotion and

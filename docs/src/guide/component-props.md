@@ -1274,22 +1274,37 @@ Sub-components: **PopoverTarget** (no props), **PopoverDropdown** (no props).
 
 ### ContextMenu
 
-A right-click context menu. Its open state is managed internally; its props are
-the keyboard options below (#2170).
+A context menu that behaves as Chrome's native one does (#2170). Its open state
+is its own unless `opened_fn` gives it the app's.
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
+| `opened_fn` | `Option<ReactiveBool>` | `None` | Controlled mode: the app's own state says whether it is open. An open request then only calls `on_open` (which sets that state), and a close calls `on_close` |
+| `on_open` | `Option<ContextMenuOpenHook>` | `None` | Called with the point `(x, y)` before the menu opens, from a right press, the menu key or the handle; returning `false` cancels the open, as `preventDefault()` does. `rsx!` takes a `move \|x: f32, y: f32\| -> bool` closure |
+| `on_close` | `Option<Callback>` | `None` | Called on every close: Escape, an item, a press outside, the handle |
+| `disabled` | `bool` | `false` | The target gets no handler: its `contextmenu` goes on to an outer menu, or the text menu in a field. The handle opens nothing either |
+| `handle` | `Option<ContextMenuHandle>` | `None` | Open from code: `handle.open_at(x, y)` (viewport px; `false` when refused), `close()`, `is_open()`. A menu whose only child is its `ContextMenuDropdown` has no target and opens only this way, so one menu can serve many rows |
+| `open_on_menu_key` | `bool` | **`true`** | The menu key and Shift+F10 open it when the target, or something inside it, holds the focus; the first item is focused, as Chrome selects it. A right-press-opened menu focuses nothing. `false` still takes the key's `contextmenu`, so nothing else (an outer menu, a field's text menu) opens either |
+| `reopen_on_context_click` | `bool` | **`true`** | A right press elsewhere while open closes the menu and delivers the press again to what is under it: the same target re-opens at the new point, another target opens its own menu. `false`: the press only closes. A left press outside always only closes, and reaches nothing |
+| `z_index` | `Option<i32>` | `None` | The menu's stacking level; `None` uses `--rinch-context-menu-z-index` (default **400**, above `Modal` 200 and `Notification` 300) |
+| `collision_padding` | `Option<f32>` | `None` (4px) | The distance kept from the window edges; `None` uses `--rinch-context-menu-collision-padding` (default 4px) |
+| `min_width` | `Option<f32>` | `None` (180px) | The panel's minimum width; `None` uses `--rinch-context-menu-min-width` (default 180px) |
 | `close_on_escape` | `bool` | **`true`** | Escape closes the menu and returns the focus to the element that held it when the menu opened. An open `DropdownMenuSub` takes Escape first and closes only itself |
 | `keyboard_nav` | `bool` | **`true`** | ArrowUp/ArrowDown/Home/End and type-ahead while open (see [Menus › Keyboard](menus.md#keyboard-in-rendered-menus)) |
 | `loop_focus` | `bool` | **`true`** | The arrows wrap at the ends (Chrome's menus: `arrow_key_selection_wraps`) |
 | `typeahead` | `bool` | **`true`** | A letter or digit moves to the next item whose label starts with it; a single match is activated (Chrome's `SelectByChar`) |
 | `on_key` | `Option<MenuKeyHook>` | `None` | Escape hatch: `Rc<dyn Fn(&KeyEventData) -> bool>` offered every key the open menu would see, first; `true` consumes it |
 
-The dropdown opens at the pointer and is kept inside the viewport: if it would
-run past the bottom or right edge it is shifted back by the overflow, 4px from
-the edge, and a menu taller than the viewport scrolls. The placement is CSS (a
-viewport-sized flex frame with spacers around the dropdown), so it is the same
-on the desktop and in a browser and costs no extra layout.
+The dropdown opens at the pointer and is placed by its **measured** size: it
+starts at the pointer when it fits to the right and ends there when it fits only
+to the left, and hangs from the pointer when it fits below and stands on it when
+it fits only above. A menu that fits on neither side opens toward the larger
+room and is shifted back by its overflow, `collision_padding` from the edge; a
+menu taller than the viewport scrolls. The placement is CSS (a viewport-sized
+flex frame with spacers around the dropdown) written from the measured size, so
+it is the same on the desktop and in a browser. The stacking level, minimum
+width and padding are stylesheet variables, settable from any ancestor or
+`:root` as well as through the props.
 
 Sub-components: **ContextMenuTarget** (no props), **ContextMenuDropdown** (no props).
 

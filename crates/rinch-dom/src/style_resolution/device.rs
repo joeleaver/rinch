@@ -253,6 +253,43 @@ impl RinchDocument {
         self.tree.invalidation.layout_dirty = true;
     }
 
+    /// Whether this document's preferred colour scheme is dark (#3277).
+    pub fn prefers_dark_color_scheme(&self) -> bool {
+        self.device_params.prefers_dark
+    }
+
+    /// Set the preferred colour scheme (`true` for dark) the Stylo Device
+    /// answers with (#3277): `@media (prefers-color-scheme: …)`, and the arm of
+    /// `light-dark()` and the palette of the system colours wherever an
+    /// element's `color-scheme` allows both schemes (`crate::color_scheme`).
+    ///
+    /// A no-op when nothing changes. A change rebuilds the Device and restyles
+    /// the whole document, as a device-pixel-ratio change does: a
+    /// `light-dark()` or a system colour depends on the scheme without any
+    /// media query to tell Stylo so. It counts as `full_restyle_theme`, a
+    /// whole-document style input.
+    pub fn set_prefers_dark_color_scheme(&mut self, dark: bool) {
+        if dark == self.device_params.prefers_dark {
+            return;
+        }
+        self.device_params.prefers_dark = dark;
+        let viewport = self.tree.viewport;
+        self.set_stylist_viewport(viewport.width, viewport.height);
+        // A `prefers-color-scheme` media flip can reorder the cascade layers;
+        // the full restyle below covers it (#2694).
+        self.refresh_author_layer_order();
+        self.tree
+            .note_full_restyle(crate::perf::FullRestyleReason::Theme);
+        for (node_id, _) in self.tree.nodes.iter() {
+            self.tree.nodes[node_id].stylo_element_data.clear();
+        }
+        self.tree.invalidation.style_roots.clear();
+        crate::node::invalidate_sibling_marks();
+        self.tree.invalidation.full_style_walk = true;
+        self.tree.invalidation.styles_dirty = true;
+        self.tree.invalidation.layout_dirty = true;
+    }
+
     /// Tell the document that faces were registered on its `font_cx` after it
     /// was laid out (#1177, widened by #1297). A text control is sized from
     /// its primary font's metrics, cached on the node against its font

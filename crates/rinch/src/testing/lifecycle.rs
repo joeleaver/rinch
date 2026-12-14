@@ -14,7 +14,7 @@ pub struct TestAppBuilder {
     scale: f64,
     fonts: Vec<AppFont>,
     #[cfg(feature = "theme")]
-    theme_css: Option<rinch_core::ThemeCss>,
+    theme: Option<crate::ThemeProviderProps>,
     props: WindowProps,
 }
 
@@ -66,10 +66,13 @@ impl TestAppBuilder {
     }
 
     /// The theme, as [`crate::App::theme`] sets it: the CSS variables the
-    /// components read.
+    /// components read. One that follows the colour scheme
+    /// ([`follow_color_scheme`](crate::ThemeProviderProps::follow_color_scheme))
+    /// is generated again when [`rinch::color_scheme`](crate::color_scheme())
+    /// changes, on the next frame.
     #[cfg(feature = "theme")]
     pub fn theme(mut self, theme: crate::ThemeProviderProps) -> Self {
-        self.theme_css = Some(crate::generate_theme(&theme));
+        self.theme = Some(theme);
         self
     }
 
@@ -88,7 +91,7 @@ impl TestAppBuilder {
             scale,
             fonts,
             #[cfg(feature = "theme")]
-            theme_css,
+            theme,
             props,
         } = self;
         let size = size.unwrap_or((props.width.max(1), props.height.max(1)));
@@ -98,8 +101,8 @@ impl TestAppBuilder {
         let fonts = registered_fonts::with_queued(fonts);
         app.register_app_fonts(&fonts);
         #[cfg(feature = "theme")]
-        if let Some(theme) = theme_css {
-            app.set_owned_theme(Some(theme));
+        if let Some(theme) = &theme {
+            app.set_owned_theme_props(theme);
         }
         let visible = props.visible;
         let non_activating = props.non_activating;
@@ -204,7 +207,7 @@ impl TestApp {
             scale: 1.0,
             fonts: Vec::new(),
             #[cfg(feature = "theme")]
-            theme_css: None,
+            theme: None,
             props: WindowProps {
                 width: DEFAULT_SIZE.0,
                 height: DEFAULT_SIZE.1,
