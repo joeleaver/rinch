@@ -414,7 +414,7 @@ impl TransitionProperty {
 
     /// Whether this is one of the layout properties of #3399 (`min-*`,
     /// `max-*`, the insets, the gaps and `flex-basis`), which
-    /// [`super::layout_props`] reads from and writes to a style.
+    /// `transition::layout_props` reads from and writes to a style.
     pub fn is_layout_sizing(&self) -> bool {
         matches!(
             self,
