@@ -9,7 +9,6 @@ pub mod child;
 pub mod gated_loader;
 pub mod locks;
 pub mod perf_expect;
-pub mod program_modules;
 pub mod style_twin;
 #[cfg(feature = "software-renderer")]
 pub mod text_residency;

@@ -95,6 +95,11 @@ camera = ["dep:nokhwa", "dep:v4l"]
 # app ships has the switch; turn it on from a dev-dependency.
 test-util = []
 
+[dev-dependencies]
+# `rinch_core::test_program`: the `every_file_is_a_module` guard of the test
+# program (`tests/it/main.rs`), shared by every crate (#3196).
+rinch-core = { workspace = true, features = ["test-util"] }
+
 # Browser tests, synthetic sources only (an OscillatorNode, a canvas
 # stream): no camera, no microphone, no permission prompt. Run with
 #     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \

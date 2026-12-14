@@ -49,6 +49,9 @@ required-features = ["html-compare"]
 name = "gen_browser_screenshot"
 
 [dev-dependencies]
+# `rinch_core::test_program`: the `every_file_is_a_module` guard of the test
+# program (`tests/it/main.rs`), shared by every crate (#3196).
+rinch-core = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 # `css_export`'s gradient test serializes a real `ComputedStyle` (#1798).
 rinch-dom = { workspace = true }

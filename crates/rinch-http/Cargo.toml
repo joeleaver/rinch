@@ -18,3 +18,8 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
     "Request", "RequestInit", "RequestCredentials", "Response", "Headers", "Window",
 ] }
+
+[dev-dependencies]
+# `rinch_core::test_program`: the `every_file_is_a_module` guard of the test
+# program (`tests/it/main.rs`), shared by every crate (#3196).
+rinch-core = { workspace = true, features = ["test-util"] }

@@ -5701,6 +5701,7 @@ version = "0.1.0"
 name = "rinch-editable"
 version = "0.1.0"
 dependencies = [
+ "rinch-core",
  "rinch-words",
 ]
 
@@ -5709,6 +5710,7 @@ name = "rinch-editor-collab"
 version = "0.1.0"
 dependencies = [
  "pretty_assertions",
+ "rinch-core",
  "rinch-editor-collab",
  "rinch-editor-core",
  "thiserror 1.0.69",
@@ -5892,6 +5894,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "rinch-core",
  "spellbook",
  "unicode-segmentation",
  "windows",
@@ -6008,6 +6011,7 @@ version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
+ "rinch-core",
  "syn 2.0.114",
  "toml 1.1.8+spec-1.1.0",
 ]
@@ -6018,6 +6022,7 @@ version = "0.1.0"
 dependencies = [
  "icu_segmenter",
  "regex",
+ "rinch-core",
  "unicode-segmentation",
 ]
 

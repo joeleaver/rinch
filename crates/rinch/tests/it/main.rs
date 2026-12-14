@@ -143,16 +143,11 @@ mod tree_row_states_2871;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod ui_clock_2842;
 
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-#[path = "../support/program_modules.rs"]
-mod program_modules;
-
 /// Every file under `tests/it/` is reached by a `mod` line: cargo builds
 /// only those, so a file without one would silently never run. On the host
 /// only: the browser run has no file system.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn every_file_is_a_module() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it");
-    program_modules::assert_every_file_is_a_module(&root, 60);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 60);
 }

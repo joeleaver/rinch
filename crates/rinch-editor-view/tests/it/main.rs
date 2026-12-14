@@ -5,15 +5,12 @@
 //! module with `cargo test -p rinch-editor-view --test it -- <module>::`.
 //!
 //! The tests run in parallel threads of this one process: a module may not
-//! assume it is alone in it (process-wide state such as the panic hook goes
-//! through `support`). A file under `tests/it/` that no `mod` line reaches is
-//! never compiled; `every_file_is_a_module` below fails on one.
+//! assume it is alone in it. A file under `tests/it/` that no `mod` line
+//! reaches is never compiled; `every_file_is_a_module` below fails on one.
 //!
 //! The `collaboration` modules run on `landing.yml`'s `feature-gated-2` line.
 //! `node_decorations_alloc` installs this program's `#[global_allocator]`; it
 //! counts each thread's allocations apart, so a test sees only its own.
-
-mod support;
 
 mod add_plugin;
 mod can_run_dry_run_834;
@@ -66,8 +63,5 @@ mod task_list_paste_1365;
 
 #[test]
 fn every_file_is_a_module() {
-    support::program_modules::assert_every_file_is_a_module(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it"),
-        40,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 38);
 }

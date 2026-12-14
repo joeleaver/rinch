@@ -182,8 +182,5 @@ mod support;
 /// directory's module file, and every `mod` line names a file that exists.
 #[test]
 fn every_file_is_a_module() {
-    support::program_modules::assert_every_file_is_a_module(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it"),
-        500,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 500);
 }
