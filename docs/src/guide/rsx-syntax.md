@@ -1234,11 +1234,12 @@ rsx! {
 ```
 
 A reactive closure (text, an attribute, `style:`, `class:` or a style
-shorthand) may return any `Display` type, not only a `String`. The effect
-formats it into a buffer it keeps, so returning a number, a `&'static str` or
-a type of your own whose `Display` writes the value directly allocates
-nothing on an update; `format!` and `to_string()` in the closure build a
-`String` each time. A value that formats straight from a signal:
+shorthand) may return any `Display` type, not only a `String`. rinch formats
+it into a reused buffer, so returning a number, a `&'static str` or a type of
+your own whose `Display` writes the value directly costs no allocation to
+format; `format!` and `to_string()` in the closure build a `String` each time.
+(Storing a changed value can still allocate inside the document.) A value
+that formats straight from a signal:
 
 ```rust
 struct Points(u32);

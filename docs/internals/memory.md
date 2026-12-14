@@ -967,9 +967,15 @@ child, a `style:` / `class:` binding and a style shorthand used to render
 their value with `ToString::to_string` on every run: a fresh `String`, grown
 several times for a long value (a 100-point polyline's `points` reallocated
 eight times) and dropped at the end of the run, whatever the closure returned.
-The generated effect now owns a `rinch_core::dom::ValueBuf` and formats into
-it (`Display` with the default formatter, the text `to_string` gave); it is
-cleared, not freed. The buffer does not skip an unchanged write itself: the
+The generated effect now formats it into one scratch buffer per thread
+(`rinch_core::dom::with_formatted`; `Display` with the default formatter, the
+text `to_string` gave), lent to the write and taken back, cleared rather than
+freed. Per thread and not per binding: a buffer kept by each effect would hold
+a second copy of every binding's text beside the node's, as large as the
+longest value it ever rendered. The scratch keeps at most 64 KiB; a longer
+value gets a buffer of its own, freed after the write. A binding that runs
+while the scratch is lent out (a `Display` impl or a write that flushes
+effects) formats into a fresh `String`. Nothing skips an unchanged write: the
 backends already make an identical attribute or text write a no-op against
 what the node holds, and a skip against what the binding last wrote would
 stop re-asserting a value another author changed. Pinned in

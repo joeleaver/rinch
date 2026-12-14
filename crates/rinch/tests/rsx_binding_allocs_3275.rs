@@ -6,8 +6,8 @@
 //! and write it to one node. Each run used to build that text with
 //! `ToString::to_string`, a fresh heap `String` dropped at the end of the run
 //! (and grown several times on the way for a long value), whatever the closure
-//! returned. The effect now formats into a buffer it keeps
-//! (`rinch_core::dom::ValueBuf`).
+//! returned. The value is now formatted into a scratch buffer per thread
+//! (`rinch_core::dom::with_formatted`).
 //!
 //! Each binding here reads its own signal and renders the same text on every
 //! run, so the run is all a write costs: the document makes an identical
