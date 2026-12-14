@@ -1051,6 +1051,20 @@ recorded chart replayed) never released after its first lap, and only the
 counts bounded its bytes, as in #3343. Against the fixed budget it releases
 no more often than before #3351, with its bytes bounded.
 
+The fixed budget bounds new and reparsed text **together** (#3366): a release
+is due once new text passes the scaled budget, or new and reparsed text
+together pass 256 KiB. Each kind against its own bound let mixed traffic, half
+a chart's paths replaying a recorded loop while the other half draw new data,
+parse up to twice the fixed budget between releases. In a document whose
+caches put the scaled budget at its cap, that test
+(`mixed_new_and_replayed_path_data_shares_one_budget`) held up to 553,851 bytes
+of path text with separate bounds and holds at most 381,312 with the sum,
+under its 491,620 bound (256 KiB, two frames of 113,586 bytes and the hints'
+overhead). Wherever only one kind is parsed between two releases (alternating
+values, or a replay past its first lap, are only reparsed text), the sum is
+that kind's count and releases come exactly as before; new text alone passes
+the scaled budget first, which is at most 256 KiB.
+
 rinchmon's window (`TestApp`, a counting allocator, a 20 ms sampler, the live
 heap at each round's end, 300 rounds after 400 of warm-up; rinchmon at
 `63005d8`, rinch by path):
