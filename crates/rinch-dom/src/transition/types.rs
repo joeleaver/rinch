@@ -197,58 +197,32 @@ impl TransitionSpec {
         for i in 0..prop_count {
             let stylo_prop = ui.transition_property_at(i);
 
-            // Map Stylo's TransitionProperty to our enum. A shorthand we
-            // carry every longhand of expands to them (#468: without this,
-            // `transition: background-position` — the spelling everyone
-            // writes — started nothing).
-            let mut expanded: &[TransitionProperty] = &[];
-            let property = match &stylo_prop {
-                StyloTransitionProperty::NonCustom(id) => {
-                    match id.longhand_or_shorthand() {
-                        Ok(longhand_id) => {
-                            let name = longhand_id.name();
-                            TransitionProperty::from_css_name(name)
-                        }
-                        Err(shorthand_id) => {
-                            // Check for "all" or other shorthands
-                            let name = shorthand_id.name();
-                            if name == "all" {
-                                Some(TransitionProperty::All)
-                            } else if name == "background-position" {
-                                expanded = &[
-                                    TransitionProperty::BackgroundPositionX,
-                                    TransitionProperty::BackgroundPositionY,
-                                ];
-                                None
-                            } else if name == "border-radius" {
-                                // #977: like `background-position`, the
-                                // spelling everyone writes started nothing.
-                                expanded = &[
-                                    TransitionProperty::BorderRadiusTopLeft,
-                                    TransitionProperty::BorderRadiusTopRight,
-                                    TransitionProperty::BorderRadiusBottomRight,
-                                    TransitionProperty::BorderRadiusBottomLeft,
-                                ];
-                                None
-                            } else {
-                                // For shorthands like "border-color", "padding", etc.
-                                // we skip them — individual longhands will be listed
-                                // or "all" handles them
-                                None
-                            }
-                        }
+            // Map Stylo's TransitionProperty to our enum. A shorthand
+            // expands to every longhand of it we carry: `background-position`
+            // (#468), `border-radius` (#977), `inset` and `gap` (#3399), and
+            // `padding`, `margin`, `border-width`, `border-color` and the rest
+            // alike — each spelling started nothing until it was listed here
+            // by name.
+            let mut properties: Vec<TransitionProperty> = Vec::new();
+            match &stylo_prop {
+                StyloTransitionProperty::NonCustom(id) => match id.longhand_or_shorthand() {
+                    Ok(longhand_id) => {
+                        properties.extend(TransitionProperty::from_css_name(longhand_id.name()));
                     }
-                }
-                StyloTransitionProperty::Custom(_) | StyloTransitionProperty::Unsupported(_) => {
-                    None
-                }
-            };
-
-            let properties: &[TransitionProperty] = match &property {
-                Some(p) => std::slice::from_ref(p),
-                None if !expanded.is_empty() => expanded,
-                None => continue,
-            };
+                    Err(shorthand_id) if shorthand_id.name() == "all" => {
+                        properties.push(TransitionProperty::All);
+                    }
+                    Err(shorthand_id) => properties.extend(
+                        shorthand_id
+                            .longhands()
+                            .filter_map(|l| TransitionProperty::from_css_name(l.name())),
+                    ),
+                },
+                StyloTransitionProperty::Custom(_) | StyloTransitionProperty::Unsupported(_) => {}
+            }
+            if properties.is_empty() {
+                continue;
+            }
 
             // Duration (modular indexing per CSS spec)
             let duration_s = ui.transition_duration_at(i % dur_count).seconds() as f64;
@@ -262,18 +236,27 @@ impl TransitionSpec {
             let stylo_tf = ui.transition_timing_function_at(i % tf_count);
             let timing = convert_timing_function(&stylo_tf);
 
-            if duration_ms > 0.0 || delay_ms > 0.0 {
-                for &property in properties {
-                    specs.push(TransitionSpec {
-                        property,
-                        duration_ms,
-                        delay_ms,
-                        timing: timing.clone(),
-                    });
-                }
+            for property in properties {
+                specs.push(TransitionSpec {
+                    property,
+                    duration_ms,
+                    delay_ms,
+                    timing: timing.clone(),
+                });
             }
         }
 
+        // An item of no duration and no delay is kept while another item
+        // transitions: being the last to name a property, it is what says
+        // that property does not transition (`transition: width 1s, all 0s`
+        // moves nothing; `find_matching_spec`). A list of nothing but such
+        // items transitions nothing, and is carried as no list at all.
+        if !specs
+            .iter()
+            .any(|spec| spec.duration_ms > 0.0 || spec.delay_ms > 0.0)
+        {
+            specs.clear();
+        }
         specs
     }
 }

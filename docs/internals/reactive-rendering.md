@@ -1068,6 +1068,30 @@ linearization (`from_stylo/calc.rs`), so a change between two of them eases
 between those, the same approximation static layout uses. Pins:
 `crates/rinch/tests/it/transition_percentages_2051.rs`.
 
+**`min-*`/`max-*`, the insets, the gaps and `flex-basis` transition**
+(#3399). `transition::layout_props` reads each from a `ComputedStyle` and
+writes it back, for the differ, `apply_value_to_style`, an implicit keyframe
+stop (`keyframes::base_style_value`) and the presented value
+(`visible::presented`); `stop_values` reads them from an authored stop. Each
+keyword travels as a keyword, so it never interpolates with a length and the
+change applies at once (as for `width: auto`, #2051): `auto`, `max-*: none`
+(held as `DimensionValue::Auto`), `flex-basis: content` and the sizing
+keywords, and a gap's `normal`. `ComputedStyle::gap_row` holds `normal` as the
+`0` it lays out as, so `gap_row_normal`/`gap_column_normal` keep the keyword,
+and `layout_props` carries a gap as a `LengthPercentageAuto` whose `Auto` is
+`normal`. Written back, a size or gap below zero (an overshooting easing) is
+clamped to `0`; an inset is not. The insets make `covers_inset` true, so a
+node whose `transition` covers one (`all` included) declines the `set_style`
+inset fast path and takes the cascade, where the transition starts.
+`TransitionSpec::extract_from_stylo` now expands **every** shorthand in
+`transition-property` to the longhands it carries (`inset`, `gap`, `padding`,
+`margin`, `border-width`, …; only `background-position` and `border-radius`
+were expanded, by name), and `find_matching_spec` takes the **last** item
+naming a property, itself, by a shorthand or by `all` (css-transitions-1
+§2.1): it took the first exact match, then `all`. So a `0s` item is kept in a
+list that has another transitioning item, since being last it turns that
+property off. Pins: `crates/rinch/tests/it/transition_layout_props_3399.rs`.
+
 **A `transform` transitions and animates by function list, not matrix entry by
 entry** (#414). `TransformValue` keeps the list it was composed from
 (`functions`; paint, hit testing and layout still read only the composed

@@ -249,10 +249,9 @@ impl RinchDocument {
     ///   declaration above a normal inline one, so writing the inline value
     ///   would move the box until the next restyle snapped it back;
     /// - a node whose `transition` covers an inset
-    ///   ([`crate::transition::TransitionProperty::covers_inset`], #280). No
-    ///   inset is animatable today, so this declines nothing yet; it is here
-    ///   so the day one is, the move reaches the cascade's transition hooks
-    ///   instead of jumping.
+    ///   ([`crate::transition::TransitionProperty::covers_inset`], #280): the
+    ///   insets transition (#3399), and the move has to reach the cascade's
+    ///   transition hooks to start one rather than jump.
     pub(super) fn inset_fast_path_values(
         &self,
         node_id: RawNodeId,

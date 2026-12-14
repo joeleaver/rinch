@@ -73,6 +73,8 @@ impl Default for ComputedStyle {
 
             gap_row: LengthPercentageValue::Zero,
             gap_column: LengthPercentageValue::Zero,
+            gap_row_normal: true,
+            gap_column_normal: true,
 
             top: LengthPercentageAutoValue::Auto,
             right: LengthPercentageAutoValue::Auto,

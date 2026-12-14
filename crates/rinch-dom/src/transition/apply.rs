@@ -105,6 +105,9 @@ pub fn apply_value_to_style(
         (TransitionProperty::BackgroundPositionY, AnimatableValue::LengthPercentage(lp)) => {
             style.background_position_y = *lp;
         }
+        (prop, value) if prop.is_layout_sizing() => {
+            super::layout_props::write(style, prop, value);
+        }
         (prop, value) if prop.is_svg() => apply_svg(style, prop, value),
         (prop, value) if prop.is_svg_geometry() => apply_svg_geometry(style, prop, value),
         _ => {}

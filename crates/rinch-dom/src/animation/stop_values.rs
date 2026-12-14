@@ -73,6 +73,39 @@ pub(super) fn convert_declaration(
             AnimatableValue::Dimension(size(h, basis)?),
         )),
 
+        // `min-*`, `max-*`, `flex-basis`, the insets and the gaps (#3399),
+        // each keyword (`auto`, `none`, `content`, `normal`) carried as a
+        // keyword, as `layout_props` carries the base style's.
+        PropertyDeclaration::MinWidth(w) => Some((
+            TransitionProperty::MinWidth,
+            AnimatableValue::Dimension(size(w, basis)?),
+        )),
+        PropertyDeclaration::MinHeight(h) => Some((
+            TransitionProperty::MinHeight,
+            AnimatableValue::Dimension(size(h, basis)?),
+        )),
+        PropertyDeclaration::MaxWidth(w) => Some((
+            TransitionProperty::MaxWidth,
+            AnimatableValue::Dimension(max_size(w, basis)?),
+        )),
+        PropertyDeclaration::MaxHeight(h) => Some((
+            TransitionProperty::MaxHeight,
+            AnimatableValue::Dimension(max_size(h, basis)?),
+        )),
+        PropertyDeclaration::FlexBasis(b) => Some((
+            TransitionProperty::FlexBasis,
+            AnimatableValue::Dimension(match &**b {
+                style::values::generics::flex::GenericFlexBasis::Content => DimensionValue::Auto,
+                style::values::generics::flex::GenericFlexBasis::Size(s) => size(s, basis)?,
+            }),
+        )),
+        PropertyDeclaration::Top(i) => Some((TransitionProperty::Top, inset(i, basis)?)),
+        PropertyDeclaration::Right(i) => Some((TransitionProperty::Right, inset(i, basis)?)),
+        PropertyDeclaration::Bottom(i) => Some((TransitionProperty::Bottom, inset(i, basis)?)),
+        PropertyDeclaration::Left(i) => Some((TransitionProperty::Left, inset(i, basis)?)),
+        PropertyDeclaration::RowGap(g) => Some((TransitionProperty::RowGap, gap(g, basis)?)),
+        PropertyDeclaration::ColumnGap(g) => Some((TransitionProperty::ColumnGap, gap(g, basis)?)),
+
         PropertyDeclaration::PaddingTop(p) => Some((
             TransitionProperty::PaddingTop,
             AnimatableValue::LengthPercentage(len(&p.0)?.length_percentage()),
@@ -201,6 +234,48 @@ fn size(s: &style::values::specified::Size, basis: &StopBasis) -> Option<Dimensi
         GenericSize::LengthPercentage(lp) => Some(StopLength::resolve(&lp.0, basis)?.dimension()),
         _ => None,
     }
+}
+
+/// `max-width`/`max-height`: `none` (held as `auto`, as `ComputedStyle`
+/// holds it), a length or a percentage. The sizing keywords are declined, as
+/// in [`size`].
+fn max_size(s: &style::values::specified::MaxSize, basis: &StopBasis) -> Option<DimensionValue> {
+    use style::values::generics::length::GenericMaxSize;
+    match s {
+        GenericMaxSize::None => Some(DimensionValue::Auto),
+        GenericMaxSize::LengthPercentage(lp) => {
+            Some(StopLength::resolve(&lp.0, basis)?.dimension())
+        }
+        _ => None,
+    }
+}
+
+/// `top`/`right`/`bottom`/`left`: `auto`, a length or a percentage. The
+/// anchor functions need an anchor element and are declined.
+fn inset(i: &style::values::specified::Inset, basis: &StopBasis) -> Option<AnimatableValue> {
+    use style::values::generics::position::GenericInset;
+    Some(AnimatableValue::LengthPercentageAuto(match i {
+        GenericInset::Auto => LengthPercentageAutoValue::Auto,
+        GenericInset::LengthPercentage(lp) => {
+            StopLength::resolve(lp, basis)?.length_percentage_auto()
+        }
+        _ => return None,
+    }))
+}
+
+/// `row-gap`/`column-gap`: `normal` (carried as `auto`, as
+/// `transition::layout_props` carries it), a length or a percentage.
+fn gap(
+    g: &style::values::specified::length::NonNegativeLengthPercentageOrNormal,
+    basis: &StopBasis,
+) -> Option<AnimatableValue> {
+    use style::values::generics::length::GenericLengthPercentageOrNormal;
+    Some(AnimatableValue::LengthPercentageAuto(match g {
+        GenericLengthPercentageOrNormal::Normal => LengthPercentageAutoValue::Auto,
+        GenericLengthPercentageOrNormal::LengthPercentage(lp) => {
+            StopLength::resolve(&lp.0, basis)?.length_percentage_auto()
+        }
+    }))
 }
 
 /// `margin-*`: `auto`, a length or a percentage. The two anchor-positioning

@@ -5,6 +5,7 @@
 
 mod apply;
 mod diff;
+pub(crate) mod layout_props;
 mod property;
 mod tick;
 pub mod transform;
@@ -24,20 +25,22 @@ use std::collections::HashMap;
 use crate::node::{DirtyFlags, NodeTree, RawNodeId};
 
 /// Find a matching TransitionSpec for a property change.
+///
+/// The **last** item of `transition-property` that names the property —
+/// itself, through a shorthand that contains it, or through `all` — decides
+/// its duration, delay and easing (css-transitions-1 §2.1). This used to take
+/// the first exact match and fall back to `all`, so `transition: width 1s,
+/// all 2s` gave `width` 1s where Chrome gives it 2s, and, once shorthands
+/// expanded (#3399), `transition: padding 1s, padding-left 2s` would have
+/// given `padding-left` 1s.
 pub fn find_matching_spec(
     specs: &[TransitionSpec],
     property: TransitionProperty,
 ) -> Option<&TransitionSpec> {
-    // First try exact match
     specs
         .iter()
-        .find(|spec| spec.property == property)
-        // Then try "all"
-        .or_else(|| {
-            specs
-                .iter()
-                .find(|spec| spec.property == TransitionProperty::All)
-        })
+        .rev()
+        .find(|spec| spec.property == property || spec.property == TransitionProperty::All)
 }
 
 /// Start, retarget, reverse or leave alone a transition for each changed

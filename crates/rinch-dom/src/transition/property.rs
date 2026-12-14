@@ -78,6 +78,29 @@ pub enum TransitionProperty {
     /// same commands once made absolute, else discrete
     /// ([`SvgPath::interpolate`](crate::computed_style::svg_path::SvgPath::interpolate)).
     D,
+    /// `min-width` (#3399): `auto` against a length is discrete.
+    MinWidth,
+    /// `min-height`, as [`Self::MinWidth`].
+    MinHeight,
+    /// `max-width`: `none` against a length is discrete.
+    MaxWidth,
+    /// `max-height`, as [`Self::MaxWidth`].
+    MaxHeight,
+    /// `top` (#3399): `auto` against a length is discrete.
+    Top,
+    /// `right`, as [`Self::Top`].
+    Right,
+    /// `bottom`, as [`Self::Top`].
+    Bottom,
+    /// `left`, as [`Self::Top`].
+    Left,
+    /// `row-gap` (#3399): `normal` against a length is discrete.
+    RowGap,
+    /// `column-gap`, as [`Self::RowGap`].
+    ColumnGap,
+    /// `flex-basis` (#3399): `auto`, `content` and the sizing keywords
+    /// against a length are discrete.
+    FlexBasis,
 }
 
 /// All individual animatable properties (excluding All).
@@ -127,6 +150,17 @@ const _ALL_ANIMATABLE: &[TransitionProperty] = &[
     TransitionProperty::X,
     TransitionProperty::Y,
     TransitionProperty::D,
+    TransitionProperty::MinWidth,
+    TransitionProperty::MinHeight,
+    TransitionProperty::MaxWidth,
+    TransitionProperty::MaxHeight,
+    TransitionProperty::Top,
+    TransitionProperty::Right,
+    TransitionProperty::Bottom,
+    TransitionProperty::Left,
+    TransitionProperty::RowGap,
+    TransitionProperty::ColumnGap,
+    TransitionProperty::FlexBasis,
 ];
 
 impl TransitionProperty {
@@ -179,6 +213,17 @@ impl TransitionProperty {
             "x" => Self::X,
             "y" => Self::Y,
             "d" => Self::D,
+            "min-width" => Self::MinWidth,
+            "min-height" => Self::MinHeight,
+            "max-width" => Self::MaxWidth,
+            "max-height" => Self::MaxHeight,
+            "top" => Self::Top,
+            "right" => Self::Right,
+            "bottom" => Self::Bottom,
+            "left" => Self::Left,
+            "row-gap" => Self::RowGap,
+            "column-gap" => Self::ColumnGap,
+            "flex-basis" => Self::FlexBasis,
             _ => return None,
         })
     }
@@ -234,13 +279,14 @@ impl TransitionProperty {
     /// covers an inset, so such a move takes the cascade and its transition
     /// hooks.
     ///
-    /// No variant answers `true` today — no inset is animatable — and the
-    /// match is exhaustive on purpose, so adding `Left`/`Top`/… here forces
-    /// the question. `All` answers for whatever `_ALL_ANIMATABLE` holds, so
-    /// it follows along without an edit.
+    /// The four insets answer `true` (#3399). The match is exhaustive on
+    /// purpose, so a new variant has to answer the question. `All` answers
+    /// for whatever `_ALL_ANIMATABLE` holds, so it follows along without an
+    /// edit.
     pub fn covers_inset(&self) -> bool {
         match self {
             Self::All => _ALL_ANIMATABLE.iter().any(|p| p.covers_inset()),
+            Self::Top | Self::Right | Self::Bottom | Self::Left => true,
             Self::Opacity
             | Self::BackgroundColor
             | Self::Color
@@ -285,7 +331,14 @@ impl TransitionProperty {
             | Self::Ry
             | Self::X
             | Self::Y
-            | Self::D => false,
+            | Self::D
+            | Self::MinWidth
+            | Self::MinHeight
+            | Self::MaxWidth
+            | Self::MaxHeight
+            | Self::RowGap
+            | Self::ColumnGap
+            | Self::FlexBasis => false,
         }
     }
 
@@ -356,6 +409,26 @@ impl TransitionProperty {
         matches!(
             self,
             Self::Cx | Self::Cy | Self::R | Self::Rx | Self::Ry | Self::X | Self::Y | Self::D
+        )
+    }
+
+    /// Whether this is one of the layout properties of #3399 (`min-*`,
+    /// `max-*`, the insets, the gaps and `flex-basis`), which
+    /// [`super::layout_props`] reads from and writes to a style.
+    pub fn is_layout_sizing(&self) -> bool {
+        matches!(
+            self,
+            Self::MinWidth
+                | Self::MinHeight
+                | Self::MaxWidth
+                | Self::MaxHeight
+                | Self::Top
+                | Self::Right
+                | Self::Bottom
+                | Self::Left
+                | Self::RowGap
+                | Self::ColumnGap
+                | Self::FlexBasis
         )
     }
 }
