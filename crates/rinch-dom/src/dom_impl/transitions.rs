@@ -163,7 +163,35 @@ impl RinchDocument {
         let bare_inlines =
             self.inlines_without_background(self.tree.animations.active_transitions.keys());
 
+        // Relative `display: inline` elements with an inset transitioning
+        // (#3399), read before the tick: their Taffy style carries no inset,
+        // so the re-sync below sees nothing, and the cascade's move of their
+        // lines (`move_relative_inline`) has to be made here.
+        let relative_inline_insets: Vec<RawNodeId> = self
+            .tree
+            .animations
+            .active_transitions
+            .iter()
+            .filter(|(id, props)| {
+                props.keys().any(|p| p.covers_inset())
+                    && self.tree.get(**id).is_some_and(|n| {
+                        n.display_mode == crate::node::DisplayMode::Inline
+                            && n.computed_style.position
+                                == crate::computed_style::PositionValue::Relative
+                    })
+            })
+            .map(|(id, _)| *id)
+            .collect();
+
         let any_active = crate::transition::tick_transitions(&mut self.tree, current_time_ms);
+
+        for node_id in relative_inline_insets {
+            if self.tree.contains(node_id)
+                && self.tree.animations.transitions_ticked.contains(&node_id)
+            {
+                self.move_relative_inline(node_id);
+            }
+        }
 
         let colour_done: Vec<RawNodeId> = colour_nodes
             .into_iter()

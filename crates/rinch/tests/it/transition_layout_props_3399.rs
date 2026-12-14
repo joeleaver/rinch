@@ -129,6 +129,44 @@ fn a_relative_inset_eases() {
     );
 }
 
+/// A relative `display: inline` span is moved on its lines, not by Taffy
+/// (#2412), and each frame of its inset transition and animation moves it.
+#[test]
+fn a_relative_inline_inset_eases() {
+    let on = Signal::new(false);
+    let mut app = TestApp::mount(move |__scope: &mut RenderScope| {
+        rsx! {
+            div { style { "@keyframes nudge{from{top:0}to{top:40px}}" }
+                div { id: "cb", style: "width:200px",
+                    span { id: "t",
+                           style: {move || format!(
+                               "position:relative;transition:left 200ms linear;left:{}",
+                               if on.get() { "60px" } else { "0" }
+                           )},
+                        "moving" }
+                    " "
+                    span { id: "k", style: "position:relative;animation:nudge 200ms linear",
+                        "nudged" }
+                }
+            }
+        }
+    });
+    app.settle();
+    let x0 = app.bounds("#t").x;
+    let y0 = app.bounds("#k").y;
+    on.set(true);
+    app.settle();
+    app.advance_time(Duration::from_millis(100));
+    assert_near("span left 0 → 60px", app.bounds("#t").x - x0, 30.0);
+    assert_near(
+        "span top 0 → 40px (keyframes)",
+        app.bounds("#k").y - y0,
+        20.0,
+    );
+    app.advance_time(Duration::from_millis(200));
+    assert_near("span left at the end", app.bounds("#t").x - x0, 60.0);
+}
+
 /// The second child's offset from the first is 10px plus the gap.
 fn gap_of(app: &TestApp, axis_x: bool) -> f32 {
     let c = app.query_all(".c");

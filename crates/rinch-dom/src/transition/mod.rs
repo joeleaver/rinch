@@ -43,6 +43,25 @@ pub fn find_matching_spec(
         .find(|spec| spec.property == property || spec.property == TransitionProperty::All)
 }
 
+/// Whether `specs` give any inset a transition: its matching item
+/// ([`find_matching_spec`]) has a positive combined duration. Asked by the
+/// `set_style` inset fast path (#280), which declines for such a node so the
+/// move reaches the cascade and its transition starts (#3399). A `0s` item
+/// that is last to name the insets (`transition: opacity 1s, all 0s`) gives
+/// them none, and costs the fast path nothing.
+pub fn transitions_an_inset(specs: &[TransitionSpec]) -> bool {
+    [
+        TransitionProperty::Top,
+        TransitionProperty::Right,
+        TransitionProperty::Bottom,
+        TransitionProperty::Left,
+    ]
+    .into_iter()
+    .any(|p| {
+        find_matching_spec(specs, p).is_some_and(|spec| spec.duration_ms + spec.delay_ms > 0.0)
+    })
+}
+
 /// Start, retarget, reverse or leave alone a transition for each changed
 /// property — css-transitions-1 §3, "Starting of transitions".
 ///

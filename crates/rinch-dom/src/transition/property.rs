@@ -273,16 +273,12 @@ impl TransitionProperty {
     /// Whether a transition on this property animates an inset (`left`,
     /// `top`, `right`, `bottom`).
     ///
-    /// Asked by the `set_style` inset fast path, which writes an inset
-    /// straight to `ComputedStyle` and Taffy without running the cascade's
-    /// transition hooks (#280): it declines for a node whose `transition`
-    /// covers an inset, so such a move takes the cascade and its transition
-    /// hooks.
+    /// Asked by a transition tick, which moves a relative `display: inline`
+    /// element's lines itself when one of its insets ticks (#3399). The
+    /// `set_style` inset fast path asks [`super::transitions_an_inset`].
     ///
-    /// The four insets answer `true` (#3399). The match is exhaustive on
-    /// purpose, so a new variant has to answer the question. `All` answers
-    /// for whatever `_ALL_ANIMATABLE` holds, so it follows along without an
-    /// edit.
+    /// The match is exhaustive on purpose, so a new variant has to answer the
+    /// question. `All` answers for whatever `_ALL_ANIMATABLE` holds.
     pub fn covers_inset(&self) -> bool {
         match self {
             Self::All => _ALL_ANIMATABLE.iter().any(|p| p.covers_inset()),

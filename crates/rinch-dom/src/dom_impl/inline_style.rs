@@ -249,7 +249,7 @@ impl RinchDocument {
     ///   declaration above a normal inline one, so writing the inline value
     ///   would move the box until the next restyle snapped it back;
     /// - a node whose `transition` covers an inset
-    ///   ([`crate::transition::TransitionProperty::covers_inset`], #280): the
+    ///   ([`crate::transition::transitions_an_inset`], #280): the
     ///   insets transition (#3399), and the move has to reach the cascade's
     ///   transition hooks to start one rather than jump.
     pub(super) fn inset_fast_path_values(
@@ -279,11 +279,7 @@ impl RinchDocument {
             batch[slot] = Some(plain_inset(pdb, INSET_SIDES[slot].1)?);
         }
         let node = &self.tree.nodes[node_id];
-        if node
-            .transition_specs()
-            .iter()
-            .any(|spec| spec.property.covers_inset())
-        {
+        if crate::transition::transitions_an_inset(node.transition_specs()) {
             return None;
         }
         let sides = INSET_SIDES
