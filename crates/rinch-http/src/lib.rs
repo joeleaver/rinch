@@ -9,9 +9,9 @@
 //!
 //! On **both** platforms the `on_done` callback is invoked on the main (UI)
 //! thread, so consumers can update rinch [`Signal`](rinch_core::Signal)s directly
-//! with `.set()` from inside the callback. On native this is arranged via
-//! [`rinch_core::run_on_main_thread`]; on web the callback already runs on the UI
-//! thread.
+//! with `.set()` from inside the callback. On native the result is sent back to
+//! the thread that called `fetch` with a [`rinch_core::HostThread`]; on web the
+//! callback already runs on the UI thread.
 //!
 //! # Example
 //!

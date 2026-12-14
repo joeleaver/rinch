@@ -17,7 +17,7 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use rinch_core::{park_main_callback, resume_main_callback, run_on_main_thread};
+use rinch_core::{HostThread, park_main_callback, resume_main_callback};
 
 use crate::{Credentials, HttpCallback, HttpError, Method, Request, Response};
 
@@ -27,14 +27,17 @@ use crate::{Credentials, HttpCallback, HttpError, Method, Request, Response};
 /// Call from the main thread (the one the rinch runtime registered via
 /// `register_main_thread`): `on_done` is parked main-thread-side and resumed there,
 /// so it is invoked on the main thread and need not be `Send`. The result is hopped
-/// back via the runtime's cross-thread dispatcher, which must be registered.
+/// back to the thread that called `fetch` ([`HostThread`]: the main thread in an
+/// app, the test's own thread under `rinch::testing::TestApp`, #3201), through
+/// the runtime's cross-thread dispatcher where one is registered.
 pub fn fetch(request: Request, on_done: impl HttpCallback) {
     // Park the (!Send) callback on the main thread; only the id + Send result
-    // travel to the worker and back.
+    // travel to the worker and back, to the thread whose registry holds it.
     let id = park_main_callback::<Result<Response, HttpError>>(on_done);
+    let home = HostThread::current();
     std::thread::spawn(move || {
         let result = fetch_blocking(request);
-        run_on_main_thread(move || resume_main_callback(id, result));
+        home.run(move || resume_main_callback(id, result));
     });
 }
 

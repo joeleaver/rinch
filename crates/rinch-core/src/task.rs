@@ -24,8 +24,9 @@
 //!
 //! - where a backend installed a scheduler ([`set_task_scheduler`]), that is
 //!   called — `rinch-web` queues a microtask;
-//! - otherwise the poll is queued with
-//!   [`dispatch_main_callback`](crate::dispatch_main_callback), the queue every
+//! - otherwise the poll is queued for the thread that spawned the task (a
+//!   [`HostThread`](crate::HostThread), #3201) on the queue
+//!   [`dispatch_main_callback`](crate::dispatch_main_callback) feeds, which every
 //!   host already drains: the desktop shell and the Android loop wake for it, an
 //!   embedded `RinchContext` drains it at the top of `update()`. No thread is
 //!   started.
@@ -168,6 +169,10 @@ thread_local! {
 /// The [`Waker`] of one task: `Send + Sync`, holding nothing but the id.
 struct TaskWaker {
     id: u64,
+    /// The thread the task lives on, where its polls are queued (#3201): its
+    /// table is that thread's, and a poll another host thread ran (a test
+    /// binary's other `TestApp`) would find no task there.
+    home: crate::HostThread,
     /// A poll is scheduled and has not started yet. Cleared just before each
     /// poll, so a wake during the poll schedules the next one.
     scheduled: AtomicBool,
@@ -180,16 +185,16 @@ impl Wake for TaskWaker {
 
     fn wake_by_ref(self: &Arc<Self>) {
         if !self.scheduled.swap(true, Ordering::AcqRel) {
-            schedule(self.id);
+            schedule(self.id, self.home);
         }
     }
 }
 
-fn schedule(id: u64) {
+fn schedule(id: u64, home: crate::HostThread) {
     let scheduler = *SCHEDULER.lock().unwrap_or_else(|e| e.into_inner());
     match scheduler {
         Some(scheduler) => scheduler(id),
-        None => crate::reactive::dispatch_main_callback(Box::new(move || poll_task(id))),
+        None => home.run(move || poll_task(id)),
     }
 }
 
@@ -234,8 +239,10 @@ pub fn spawn_local(future: impl Future<Output = ()> + 'static) -> TaskHandle {
     refuse_in_worker("spawn_local");
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let owner = current_owner();
+    let home = crate::HostThread::current();
     let waker = Arc::new(TaskWaker {
         id,
+        home,
         scheduled: AtomicBool::new(true),
     });
     let task = Task {
@@ -248,7 +255,7 @@ pub fn spawn_local(future: impl Future<Output = ()> + 'static) -> TaskHandle {
     if let Some(owner) = owner {
         adopt(owner, id);
     }
-    schedule(id);
+    schedule(id, home);
     TaskHandle(id)
 }
 
@@ -383,7 +390,7 @@ pub fn poll_task(id: u64) {
             if woken {
                 // The poll a nested drain asked for found this one running.
                 waker.scheduled.store(true, Ordering::Release);
-                schedule(id);
+                schedule(id, waker.home);
             }
         }
         _ => finish(id, task),

@@ -12,6 +12,16 @@ use super::pixels_log::{PixelRect, PixelsChange};
 use super::{FrameDamage, RinchApp};
 
 impl RinchApp {
+    /// The pixels the software painter holds and their size: the last frame
+    /// [`Self::build_pixels`] built, RGBA8 with premultiplied alpha, read
+    /// without painting. `None` before the first. For `rinch::testing`'s
+    /// [`TestApp::frame`](crate::testing::TestApp::frame) (#3200).
+    #[cfg(feature = "testing")]
+    pub(crate) fn software_pixels(&self) -> Option<(&[u8], u32, u32)> {
+        let painter = self.skia_painter.as_ref()?;
+        Some((painter.pixels(), painter.width(), painter.height()))
+    }
+
     /// Build pixels via TinySkiaPainter for software rendering.
     ///
     /// Surface pixels are painted inline during paint traversal (like `<img>`),

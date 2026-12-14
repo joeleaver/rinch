@@ -4,8 +4,9 @@
 //! `cargo test -p rinch-http --test it -- <module>::`.
 //!
 //! The tests run in parallel threads of this one process: a module may not
-//! assume it is alone in it. The runtime stand-in (`support::main_thread`) is
-//! process-wide, so a test that pumps it holds its turn for its whole body. A
+//! assume it is alone in it. The runtime stand-in (`support::main_thread`)
+//! makes each test thread a host of its own, which drains only its own
+//! callbacks, so the tests that pump it run beside each other. A
 //! file under `tests/it/` that no `mod` line reaches is never compiled;
 //! `every_file_is_a_module` below fails on one.
 #![cfg(not(target_arch = "wasm32"))]

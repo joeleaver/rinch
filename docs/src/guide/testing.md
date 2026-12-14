@@ -294,6 +294,29 @@ app.settle(); // the worker's write is applied at the app's next turn
 assert_eq!(app.text("#status"), "done");
 ```
 
+A worker that answers with a closure, not a value, sends it back through a
+`HostThread` taken on the thread that started the work (#3201): in an app that
+is the main thread, under `TestApp` the test's own thread, so the closure runs
+in that test's turn and in no other test's. Where an app writes
+`run_on_main_thread(move || done(answer))`, write:
+
+```rust
+let home = rinch::HostThread::current(); // where the work starts
+std::thread::spawn(move || {
+    let answer = slow_work();
+    home.run(move || done(answer)); // `done` may read and write signals
+});
+```
+
+It is the same for a callback parked with `park_main_callback`: resume it with
+`home.run(move || resume_main_callback(id, answer))`. `home.run` always queues,
+even when called on that thread, and needs no running event loop: the closure
+runs at the app's next turn (`settle()` runs one). In an app with one main
+thread it does what `rinch::run_on_main_thread` does. A `HostThread` whose
+thread has ended (its test finished) drops what is sent to it, with a warning.
+rinch's own workers answer this way: `rinch_http::fetch` and the wake of a
+`spawn_local` task.
+
 No `--test-threads=1` is needed. The one exception is in [Limits](#limits).
 
 ## Time
@@ -465,12 +488,43 @@ change made outside input, or a short transition.
 `app.app()` hands out the underlying `RinchApp` for anything the harness does
 not wrap.
 
+## Reading the frame
+
+`frame()` is the frame the window last presented, read back without painting
+again: a `Frame` of RGBA8 pixels, rows top to bottom, at the window's physical
+size (its logical size times the scale factor). It is `None` while the window
+is hidden, and before it has presented. `frame_region(target)` is the part an
+element is painted in: its `bounds` in physical pixels, rounded outwards (#3200).
+
+```rust
+let mut app = TestApp::mount(|__scope: &mut RenderScope| {
+    rsx! { p { id: "badge", style: "color: black; width: max-content", "3 new" } }
+});
+let badge = app.frame_region("#badge").unwrap();
+let ink = badge.pixels().as_chunks::<4>().0.iter().filter(|p| p[0] < 128).count();
+assert!(ink > 0, "the badge's text is visible");
+assert_eq!(app.frame().unwrap().pixel(0, 0), [255, 255, 255, 255]);
+```
+
+`Frame` has `width()`, `height()`, `pixels()`, `pixel(x, y)` and
+`crop(x, y, w, h)`. Alpha is premultiplied, as the renderer paints it; a
+window that is not `transparent` is opaque, so its pixels are plain RGBA.
+
+**Golden images.** The software renderer is deterministic: the same build,
+given the same document, fonts, size and scale, paints the same bytes. Across
+machines that holds only when the fonts are the same, so bundle the app's fonts
+with `.fonts(..)` and name them in its CSS (a generic family such as
+`sans-serif` is the host's own font: DejaVu on CI), and when the build target
+is the same (architecture and CPU features). Where those can differ, check
+coarse facts instead: a box has pixels unlike its background, two states paint
+different colours.
+
 ## Limits
 
 - **No OS windows.** The main window and the windows a component opens are
   driven without one; the native menu bar, the tray and the operating system
   are not there. Menu *shortcuts* are matched. A window a component opens is
-  not painted.
+  not painted, so it has no `frame()`.
 - **Outputs only as played.** With no `set_outputs` there are none, and a
   window bound to an output is never refused; what the compositor does to a
   window when its output goes is the test's to play (see
@@ -486,12 +540,13 @@ not wrap.
 - **A worker's `run_on_main_thread` names no app.** Tests run in parallel, a
   `TestApp` on each test thread, and each app drains only its own main-thread
   work: a `Signal::send` or `update_send` reaches the app whose thread created
-  the signal, from any thread (see [Threads](#threads)). A closure a worker
-  thread queues with `run_on_main_thread` (or `rinch_core::dispatch_main_callback`)
-  is the exception: it belongs to no thread, and whichever test's turn drains
-  first runs it. A signal it writes (`run_on_main_thread(move || s.set(..))`)
-  is then another thread's, and the write is dropped with a warning; write
-  from a worker with `s.send(..)`.
+  the signal, from any thread, and so does a closure sent through a
+  `HostThread` (see [Threads](#threads)). A closure a worker thread queues
+  with `run_on_main_thread` (or `rinch_core::dispatch_main_callback`) belongs
+  to no thread, and whichever test's turn drains first runs it, on its own
+  thread: a signal it reads there panics as a freed signal, a write is
+  dropped with a warning, and a callback it resumes is not found. Send it
+  through a `HostThread` taken where the work starts.
 - **A signal written with `send` lives on an app's thread.** Make it inside the
   `TestApp` (or on any thread that hosts one). A signal made on a bare test
   thread with no `TestApp` has nothing to apply writes to it: a worker's
