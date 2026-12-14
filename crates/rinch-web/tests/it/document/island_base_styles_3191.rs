@@ -54,8 +54,8 @@ fn page_look() -> Look {
 
 /// Mount one island with `base` into a page styled by [`PAGE_CSS`], and
 /// answer the page's look before and after, and the computed `color-scheme`
-/// of an element of the island that carries a rinch class.
-fn mount_island(base: BaseStyles) -> (Look, Look, String) {
+/// and `box-sizing` of an element of the island that carries a rinch class.
+fn mount_island(base: BaseStyles) -> (Look, Look, (String, String)) {
     let doc = document();
     // A clean head: no theme sheet from an earlier test of this page.
     while let Ok(Some(el)) = doc.query_selector("[data-rinch-theme]") {
@@ -88,13 +88,15 @@ fn mount_island(base: BaseStyles) -> (Look, Look, String) {
     );
     let after = page_look();
     let probe = doc.query_selector(".rinch-island-probe").unwrap().unwrap();
-    let island_scheme = web_sys::window()
+    let probe_style = web_sys::window()
         .unwrap()
         .get_computed_style(&probe)
         .unwrap()
-        .unwrap()
-        .get_property_value("color-scheme")
         .unwrap();
+    let island = (
+        probe_style.get_property_value("color-scheme").unwrap(),
+        probe_style.get_property_value("box-sizing").unwrap(),
+    );
 
     root.unmount();
     host.remove();
@@ -104,12 +106,12 @@ fn mount_island(base: BaseStyles) -> (Look, Look, String) {
         el.remove();
     }
     rinch::update_theme(&ThemeProviderProps::default());
-    (before, after, island_scheme)
+    (before, after, island)
 }
 
 #[page_test]
 fn an_island_without_base_styles_leaves_the_page_alone() {
-    let (before, after, island_scheme) = mount_island(BaseStyles::Off);
+    let (before, after, (island_scheme, island_sizing)) = mount_island(BaseStyles::Off);
     assert!(
         before.contains(&("html", "color-scheme", "dark".to_string())),
         "the page's own scheme applies: {before:?}"
@@ -117,6 +119,10 @@ fn an_island_without_base_styles_leaves_the_page_alone() {
     assert_eq!(before, after, "mounting the island restyled the page");
     // The theme's (default, light) scheme still reaches rinch's own markup.
     assert_eq!(island_scheme, "light");
+    // #3194: the page's `* { box-sizing: content-box }` comes first, and the
+    // island's scoped border-box rule, of the same specificity, wins on
+    // rinch's own markup.
+    assert_eq!(island_sizing, "border-box");
 }
 
 /// The control: the same page and island with the default base styles is
