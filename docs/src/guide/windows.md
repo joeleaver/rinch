@@ -1499,6 +1499,17 @@ differ (a binary run through a symlink has `argv[0]` naming the link), so a
 `.desktop` file whose `StartupWMClass` must match on both should set
 `WindowProps::app_id`.
 
+A Wayland compositor finds a window's taskbar icon through the desktop entry
+named like its `app_id`. When the app has a `WindowProps::icon` and no entry is
+installed, rinch writes a hidden one (`NoDisplay=true`, marked
+`X-Rinch-Stub=true`) to `$XDG_DATA_HOME/applications/<app_id>.desktop` (by
+default `~/.local/share/applications`), with the icon under
+`$XDG_DATA_HOME/rinch/icons`. Once the app is installed from a package that
+ships `<app_id>.desktop` in a system directory (`$XDG_DATA_DIRS`, by default
+`/usr/local/share` and `/usr/share`), rinch writes nothing and removes the stub
+and icon it wrote earlier as the app starts, so the packaged entry is the one
+the menu and `gtk-launch` see. It never removes an entry it did not write.
+
 ### Wayland layer-shell overlays
 
 A plain xdg-toplevel cannot refuse keyboard focus or a taskbar entry: the
