@@ -281,12 +281,36 @@ fn mount_long_list_beside_animation(property: &str) -> RinchApp {
     app
 }
 
+/// Pin the document's animation clock at `ms`.
+fn set_clock(app: &RinchApp, ms: f64) {
+    app.doc
+        .as_ref()
+        .unwrap()
+        .borrow_mut()
+        .set_animation_clock_ms(Some(ms));
+}
+
 /// Move, `AboutToWait` (which ticks the animation), move; returns the second
 /// move's frame. The pointer is over the list, well away from the animated box.
+///
+/// The animation clock is pinned: the first frame draws the animation's
+/// start, and the tick samples it a quarter of the way through its 1 s run,
+/// a quarter of the way from red to blue, or 75 px along. On the wall clock
+/// the tick sampled however long the thread had run since, and under load
+/// that once left no visible change to tick (#3414).
 fn move_tick_move(app: &mut RinchApp) -> FrameStats {
+    let start = {
+        let doc = app.doc.as_ref().unwrap().borrow();
+        let anims = &doc.tree.animations.active_animations;
+        assert_eq!(anims.len(), 1, "precondition: one animated node");
+        let a = &anims.values().next().unwrap()[0];
+        assert!(!a.pending, "precondition: started at the mount");
+        a.start_time_ms
+    };
+    set_clock(app, start);
     frame(app);
     pointer_move(app, 50.0, 205.0);
-    std::thread::sleep(std::time::Duration::from_millis(5));
+    set_clock(app, start + 250.0);
     app.handle_event(PlatformEvent::AboutToWait, SIZE, 1.0);
     let ticked = app.end_perf_frame().unwrap();
     assert!(

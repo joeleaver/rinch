@@ -6,7 +6,9 @@
 //! The document's animation clock is pinned (`set_animation_clock_ms`), so
 //! every turn samples a known time; nothing here sleeps.
 
-use super::perf_expect::{about_to_wait, expect_frame, idle_turns, mount_settled, paint};
+use super::perf_expect::{
+    about_to_wait, animation_wait as wait, expect_frame, idle_turns, mount_settled, paint,
+};
 use super::*;
 
 /// A 20px box running `animation` (with `@keyframes` named in `keyframes`),
@@ -65,12 +67,6 @@ fn set_clock(app: &RinchApp, ms: f64) {
         .unwrap()
         .borrow_mut()
         .set_animation_clock_ms(Some(ms));
-}
-
-/// How long from now until the animation's deadline.
-fn wait(app: &RinchApp) -> Option<std::time::Duration> {
-    app.animation_deadline()
-        .map(|at| at.saturating_duration_since(rinch_core::timer::now()))
 }
 
 const CRAWL: &str = "@keyframes crawl { from { transform: translateX(0px); } to { transform: translateX(-120px); } }";

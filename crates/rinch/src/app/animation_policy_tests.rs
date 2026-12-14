@@ -8,7 +8,7 @@
 //! thread's, and each test runs on its own thread, so a test that sets it
 //! sets it for itself alone.
 
-use super::perf_expect::{about_to_wait, mount_settled, paint};
+use super::perf_expect::{about_to_wait, animation_wait_ms as wait_ms, mount_settled, paint};
 use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -71,15 +71,6 @@ fn opacity(app: &RinchApp, probe: &Probe) -> f32 {
     let id = probe.borrow().as_ref().unwrap().node_id().0;
     let doc = app.doc.as_ref().unwrap().borrow();
     doc.tree.get(id).unwrap().computed_style.opacity
-}
-
-/// How long from now until the animation's deadline, in ms.
-fn wait_ms(app: &RinchApp) -> Option<f64> {
-    app.animation_deadline().map(|at| {
-        at.saturating_duration_since(rinch_core::timer::now())
-            .as_secs_f64()
-            * 1000.0
-    })
 }
 
 /// Turns of a 144 Hz display over `from_ms..to_ms` after `t0`: the clock set

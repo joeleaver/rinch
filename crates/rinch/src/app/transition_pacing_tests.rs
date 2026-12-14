@@ -8,7 +8,7 @@
 //! 250ms ease-out`, and a new value steps it. The clock is pinned and
 //! stepped at 144 Hz, the display the issue measured on.
 
-use super::perf_expect::{about_to_wait, mount_settled, paint};
+use super::perf_expect::{about_to_wait, animation_wait_ms, mount_settled, paint};
 use super::*;
 use rinch_dom::animation::schedule::SCAN_STEP_MS;
 use rinch_dom::computed_style::LengthPercentageValue;
@@ -207,13 +207,7 @@ fn a_turn_that_draws_nothing_sleeps_until_the_next_change() {
             paint(&mut app);
             continue;
         }
-        let deadline = app
-            .animation_deadline()
-            .expect("a running transition has a deadline");
-        let wait = deadline
-            .saturating_duration_since(rinch_core::timer::now())
-            .as_secs_f64()
-            * 1000.0;
+        let wait = animation_wait_ms(&app).expect("a running transition has a deadline");
         assert!(wait > 0.0, "a skipped turn at {i} sleeps");
         assert!(
             at + wait <= t0 + 250.0 + 1e-6,
@@ -261,16 +255,11 @@ fn a_skipped_turn_s_deadline_is_the_next_visible_change() {
             at += step;
             continue;
         }
-        // The deadline is an `Instant` on the wall clock, `wait` after the
-        // moment it was asked for; read from before asking, it is at most a
-        // few microseconds long, never short.
-        let asked = rinch_core::timer::now();
-        let wait = app
-            .animation_deadline()
-            .expect("a running transition has a deadline")
-            .saturating_duration_since(asked)
-            .as_secs_f64()
-            * 1000.0;
+        // Exactly the wait, read with rinch's clock held still: the wall
+        // clock moving between the question and the answer once made it a
+        // few ms long under load, and the probe below then reached past the
+        // real deadline into a turn that rightly drew (#3414).
+        let wait = animation_wait_ms(&app).expect("a running transition has a deadline");
         assert!(wait > 0.0, "a skipped turn at {}ms sleeps", at - t0);
         let due = at + wait;
         // Every display turn it sleeps through would have drawn nothing,

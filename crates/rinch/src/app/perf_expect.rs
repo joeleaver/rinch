@@ -106,6 +106,33 @@ pub(crate) fn about_to_wait(app: &mut RinchApp) -> bool {
         .contains(&AppAction::RequestRedraw)
 }
 
+/// How long the loop would sleep for the running animations and
+/// transitions: [`RinchApp::animation_deadline`] less the moment it was
+/// asked, measured with rinch's clock held still.
+///
+/// The deadline is an instant, `rinch_core::timer::now()` plus the wait the
+/// pinned animation clock gives. Read against a second `now()` on the wall
+/// clock, the wait would come out short by however long the thread was
+/// descheduled between the two reads: 2 ms under load once failed an exact
+/// 50 ms (#3414). A virtual clock installed for the question alone stops
+/// `now()` for its span, so the answer is exactly the wait. The question arms
+/// no timer, so nothing is left on that clock when it goes.
+pub(crate) fn animation_wait(app: &RinchApp) -> Option<std::time::Duration> {
+    use rinch_core::timer::{now, virtual_time};
+    virtual_time::install();
+    let asked = now();
+    let wait = app
+        .animation_deadline()
+        .map(|at| at.saturating_duration_since(asked));
+    virtual_time::uninstall();
+    wait
+}
+
+/// [`animation_wait`] in milliseconds.
+pub(crate) fn animation_wait_ms(app: &RinchApp) -> Option<f64> {
+    animation_wait(app).map(|w| w.as_secs_f64() * 1000.0)
+}
+
 /// One redraw, as `ShellWindow::paint_software` performs it: resolve what is
 /// pending, paint, end the performance frame.
 pub(crate) fn paint(app: &mut RinchApp) -> FrameStats {
