@@ -164,6 +164,8 @@ pub mod reduced_motion;
 pub mod render_surface;
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod shell;
+#[cfg(feature = "windowing")]
+pub(crate) mod size_limits;
 /// The split-layer compositor and a window's split surfaces (#1865), shared
 /// by the desktop GPU window and the embed overlay (#1866).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
@@ -510,9 +512,10 @@ pub mod prelude {
         current_window_restore, current_window_size, current_window_surface_kind,
         focus_current_window, hide_current_window, minimize_current_window, prepare_current_window,
         prepare_current_window_at_scale, request_activation_token,
-        set_click_through_current_window, set_current_window_layer, set_current_window_output,
-        set_current_window_position, set_current_window_size, set_input_region_current_window,
-        show_current_window, start_window_drag, start_window_resize, take_launch_activation_token,
+        set_click_through_current_window, set_current_window_layer, set_current_window_max_size,
+        set_current_window_min_size, set_current_window_output, set_current_window_position,
+        set_current_window_size, set_input_region_current_window, show_current_window,
+        start_window_drag, start_window_resize, take_launch_activation_token,
         toggle_maximize_current_window,
     };
     #[cfg(all(feature = "android", not(feature = "windowing")))]
@@ -522,9 +525,10 @@ pub mod prelude {
         current_window_restore, current_window_size, current_window_surface_kind,
         focus_current_window, hide_current_window, minimize_current_window, prepare_current_window,
         prepare_current_window_at_scale, request_activation_token,
-        set_click_through_current_window, set_current_window_layer, set_current_window_output,
-        set_current_window_position, set_current_window_size, set_input_region_current_window,
-        show_current_window, start_window_drag, start_window_resize, take_launch_activation_token,
+        set_click_through_current_window, set_current_window_layer, set_current_window_max_size,
+        set_current_window_min_size, set_current_window_output, set_current_window_position,
+        set_current_window_size, set_input_region_current_window, show_current_window,
+        start_window_drag, start_window_resize, take_launch_activation_token,
         toggle_maximize_current_window,
     };
     // Fine-grained rendering types

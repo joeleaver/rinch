@@ -378,6 +378,18 @@ impl WindowHandle {
     pub fn set_size(self, width: f64, height: f64) {
         self.send(RinchNativeEvent::SetWindowSize(width, height));
     }
+    /// Set the window's smallest inner size in CSS pixels (`None`: none), as
+    /// [`set_current_window_min_size`](crate::windows::set_current_window_min_size)
+    /// does for the current one.
+    pub fn set_min_size(self, size: Option<(f64, f64)>) {
+        self.send(RinchNativeEvent::SetWindowMinSize(size));
+    }
+    /// Set the window's largest inner size in CSS pixels (`None`: none), as
+    /// [`set_current_window_max_size`](crate::windows::set_current_window_max_size)
+    /// does for the current one.
+    pub fn set_max_size(self, size: Option<(f64, f64)>) {
+        self.send(RinchNativeEvent::SetWindowMaxSize(size));
+    }
     /// Show a layer-shell window on this output, as
     /// [`set_current_window_output`](crate::windows::set_current_window_output)
     /// does for the current one.

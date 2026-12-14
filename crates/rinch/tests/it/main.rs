@@ -127,6 +127,8 @@ mod test_app_outputs_2836;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod test_app_svg_styles_3333;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod test_app_window_size_limits_3296;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod testing_harness;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod testing_parallel_send_2778;

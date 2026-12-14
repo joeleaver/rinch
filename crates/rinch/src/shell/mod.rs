@@ -28,6 +28,8 @@ pub mod html_parser;
 #[cfg(feature = "windowing")]
 pub(crate) mod content_sizing;
 #[cfg(feature = "windowing")]
+pub(crate) mod layer_gesture;
+#[cfg(feature = "windowing")]
 pub(crate) mod layer_shell;
 pub mod memory_profile;
 #[cfg(feature = "windowing")]

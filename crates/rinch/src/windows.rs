@@ -347,6 +347,38 @@ pub fn set_current_window_size(width: f64, height: f64) {
     send_native_event(RinchNativeEvent::SetWindowSize(width, height));
 }
 
+/// Set the current window's smallest inner (content) size, `(width, height)`
+/// in **CSS pixels**, or `None` for none (issue #3296): what
+/// [`WindowProps::min_size`](rinch_core::element::WindowProps::min_size)
+/// sets at creation, changed while the window is open — for a window whose
+/// smallest sensible size depends on what it shows. Applied on the event
+/// loop's next turn, like [`set_current_window_size`].
+///
+/// The minimum follows the app's zoom ([`set_zoom`](crate::window::set_zoom))
+/// and the display's scale, unlike [`set_current_window_size`], which is in
+/// the display's logical pixels: at zoom 0.9 a minimum of 1180 x 1060 is
+/// 1062 x 954 of the display's logical pixels, and it changes with the
+/// zoom. A window smaller than its new minimum is resized to it (unless it
+/// is maximized or fullscreen); a hidden window takes it when it is shown.
+/// The window manager holds it for its own resize, and rinch for a
+/// borderless window's resize edges, [`set_current_window_size`] and a
+/// window shown again. On Wayland it is a hint to the compositor. Where it
+/// and the maximum disagree on an axis, the minimum wins. Ignored by a
+/// window sized by its content (`WindowProps::size_to_content`).
+pub fn set_current_window_min_size(size: Option<(f64, f64)>) {
+    send_native_event(RinchNativeEvent::SetWindowMinSize(size));
+}
+
+/// Set the current window's largest inner (content) size, CSS pixels, or
+/// `None` for none (issue #3296):
+/// [`set_current_window_min_size`]'s counterpart
+/// ([`WindowProps::max_size`](rinch_core::element::WindowProps::max_size)),
+/// with the same units, zoom and places it is held. A window larger than its
+/// new maximum is resized to it, unless it is maximized or fullscreen.
+pub fn set_current_window_max_size(size: Option<(f64, f64)>) {
+    send_native_event(RinchNativeEvent::SetWindowMaxSize(size));
+}
+
 /// What kind of surface the current window got (issue #1523): on native
 /// Wayland a [`WindowProps::non_activating`](rinch_core::element::WindowProps::non_activating)
 /// window (or one with `wayland_layer_shell: Some(true)`) is a

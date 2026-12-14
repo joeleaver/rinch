@@ -84,12 +84,15 @@ mod open_windows;
 mod paint;
 mod popups;
 mod registered_fonts;
+mod size_limits;
 mod wake;
 mod window_events;
 mod winit_input;
 
 #[cfg(test)]
 mod bundled_font_tests;
+#[cfg(test)]
+mod fake_os_window;
 #[cfg(test)]
 mod layer_drain_2829_tests;
 #[cfg(test)]

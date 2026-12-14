@@ -48,6 +48,14 @@ pub enum WindowRequest {
     /// [`set_current_window_size`](crate::windows::set_current_window_size),
     /// logical pixels.
     SetSize(f64, f64),
+    /// [`set_current_window_min_size`](crate::windows::set_current_window_min_size)
+    /// or [`WindowHandle::set_min_size`](crate::WindowHandle::set_min_size),
+    /// CSS pixels; `None` for none.
+    SetMinSize(Option<(f64, f64)>),
+    /// [`set_current_window_max_size`](crate::windows::set_current_window_max_size)
+    /// or [`WindowHandle::set_max_size`](crate::WindowHandle::set_max_size),
+    /// CSS pixels; `None` for none.
+    SetMaxSize(Option<(f64, f64)>),
     /// [`WindowHandle::set_title`](crate::WindowHandle::set_title).
     SetTitle(String),
     /// A layer surface's output (by name; `None` for the compositor's choice).
@@ -92,6 +100,8 @@ impl WindowRequest {
             E::SetClickThrough(on) => Self::SetClickThrough(on),
             E::SetWindowPosition(x, y) => Self::SetPosition(x, y),
             E::SetWindowSize(w, h) => Self::SetSize(w, h),
+            E::SetWindowMinSize(size) => Self::SetMinSize(size),
+            E::SetWindowMaxSize(size) => Self::SetMaxSize(size),
             E::SetWindowTitle(title) => Self::SetTitle(title),
             E::SetWindowOutput(output) => Self::SetOutput(output),
             E::SetWindowLayer(layer) => Self::SetLayer(layer),

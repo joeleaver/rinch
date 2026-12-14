@@ -14,7 +14,7 @@ fn distinctive_props() -> WindowProps {
 
 #[test]
 fn window_props_survive_when_no_override_is_set() {
-    let resolved = resolve_window_props(distinctive_props(), None, None);
+    let resolved = resolve_window_props(distinctive_props(), WindowOverrides::default());
     assert_eq!(resolved.title, "From props");
     assert_eq!((resolved.width, resolved.height), (1024, 768));
 }
@@ -24,7 +24,13 @@ fn title_override_beats_the_window_props_title() {
     // Both titles are non-empty and different, so the assertion
     // distinguishes "override applied" from "override dropped" — a fixture
     // where they matched could not.
-    let resolved = resolve_window_props(distinctive_props(), Some("From title()".into()), None);
+    let resolved = resolve_window_props(
+        distinctive_props(),
+        WindowOverrides {
+            title: Some("From title()".into()),
+            ..Default::default()
+        },
+    );
     assert_eq!(resolved.title, "From title()");
     // The override touches nothing else.
     assert_eq!((resolved.width, resolved.height), (1024, 768));
@@ -32,7 +38,13 @@ fn title_override_beats_the_window_props_title() {
 
 #[test]
 fn size_override_beats_the_window_props_size() {
-    let resolved = resolve_window_props(distinctive_props(), None, Some((640, 480)));
+    let resolved = resolve_window_props(
+        distinctive_props(),
+        WindowOverrides {
+            size: Some((640, 480)),
+            ..Default::default()
+        },
+    );
     assert_eq!((resolved.width, resolved.height), (640, 480));
     assert_eq!(resolved.title, "From props");
 }
@@ -504,8 +516,7 @@ fn borderless_resizable_arms_the_default_resize_inset() {
             resize_inset: None,
             ..Default::default()
         },
-        None,
-        None,
+        WindowOverrides::default(),
     );
     assert_eq!(resolved.resize_inset, Some(8.0));
 }
@@ -521,8 +532,7 @@ fn an_explicit_resize_inset_is_never_overwritten() {
             resize_inset: Some(12.0),
             ..Default::default()
         },
-        None,
-        None,
+        WindowOverrides::default(),
     );
     assert_eq!(resolved.resize_inset, Some(12.0));
 }
@@ -536,8 +546,7 @@ fn a_decorated_window_gets_no_resize_inset() {
             resize_inset: None,
             ..Default::default()
         },
-        None,
-        None,
+        WindowOverrides::default(),
     );
     assert_eq!(resolved.resize_inset, None);
 }
@@ -551,8 +560,39 @@ fn a_fixed_size_borderless_window_gets_no_resize_inset() {
             resize_inset: None,
             ..Default::default()
         },
-        None,
-        None,
+        WindowOverrides::default(),
     );
     assert_eq!(resolved.resize_inset, None);
+}
+
+/// #3296: `.min_size()` / `.max_size()` reach the window's props, over what
+/// `window_props` carried, in either call order; unset, the props' own
+/// limits stay.
+#[test]
+fn min_and_max_size_reach_the_props_in_either_order() {
+    let carried = WindowProps {
+        min_size: Some((10.0, 20.0)),
+        max_size: Some((3000.0, 4000.0)),
+        ..distinctive_props()
+    };
+    let before = App::new(component)
+        .min_size(1180.0, 1060.0)
+        .max_size(2400.0, 1600.0)
+        .window_props(carried.clone())
+        .into_startup();
+    let after = App::new(component)
+        .window_props(carried.clone())
+        .min_size(1180.0, 1060.0)
+        .max_size(2400.0, 1600.0)
+        .into_startup();
+    for startup in [&before, &after] {
+        assert_eq!(startup.props.min_size, Some((1180.0, 1060.0)));
+        assert_eq!(startup.props.max_size, Some((2400.0, 1600.0)));
+        assert_eq!(startup.props.title, "From props", "nothing else moves");
+    }
+    let kept = App::new(component).window_props(carried).into_startup();
+    assert_eq!(kept.props.min_size, Some((10.0, 20.0)));
+    assert_eq!(kept.props.max_size, Some((3000.0, 4000.0)));
+    let none = App::new(component).into_startup();
+    assert_eq!((none.props.min_size, none.props.max_size), (None, None));
 }
