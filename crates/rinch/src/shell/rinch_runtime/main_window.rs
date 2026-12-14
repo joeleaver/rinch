@@ -110,6 +110,18 @@ impl ShellWindow {
             requested_maximized,
             first_appearance,
         );
+        // The size limits (#3296), at the zoom now, and the size given or
+        // saved kept inside them: a window shown again after its limits or
+        // the zoom changed comes back at a size they allow.
+        if first {
+            self.warn_ignored_size_limits();
+        }
+        let limits = self.size_limits();
+        let window_attrs = if self.resizable() {
+            limits.apply_to_attributes(window_attrs)
+        } else {
+            limits.clamp_attributes_size(window_attrs)
+        };
         // A Wayland layer surface: the app's own (#2413), or an overlay
         // (#1523) placed by its margins: the saved position, or the
         // requested one on a first appearance.
@@ -439,8 +451,9 @@ impl ShellWindow {
         let (cx, cy) = self.app.cursor_pos.unwrap_or((0.0, 0.0));
         let zoom = crate::zoom::current();
         let cursor = (cx as f64 * zoom, cy as f64 * zoom);
+        let limits = self.size_limits();
         if let Some(layer) = self.layer.as_mut() {
-            layer.gesture = Some(Gesture::start(kind, cursor, position, size));
+            layer.gesture = Some(Gesture::start(kind, cursor, position, size).within(limits));
         }
         true
     }
@@ -1317,10 +1330,14 @@ impl ShellWindow {
     /// which the zoom lays out smaller.
     pub(super) fn hidden_size(&self, scale: f64) -> (u32, u32) {
         let zoom = crate::zoom::current();
+        // Inside the window's size limits (#3296), as `main_window_attributes`
+        // makes it at its show.
+        let limits = self.css_size_limits();
         let css = |width: f64, height: f64| {
+            let (width, height) = limits.clamp((width / zoom, height / zoom));
             (
-                ((width / zoom).round() as u32).max(1),
-                ((height / zoom).round() as u32).max(1),
+                (width.round() as u32).max(1),
+                (height.round() as u32).max(1),
             )
         };
         if !self.saved_geometry.maximized
@@ -1329,8 +1346,17 @@ impl ShellWindow {
             let size: LogicalSize<f64> = size.to_logical(scale / zoom);
             return css(size.width, size.height);
         }
-        self.laid_out_size()
-            .unwrap_or_else(|| css(self.width as f64, self.height as f64))
+        match self.laid_out_size() {
+            // Already CSS px.
+            Some((width, height)) => {
+                let (width, height) = limits.clamp((width as f64, height as f64));
+                (
+                    (width.round() as u32).max(1),
+                    (height.round() as u32).max(1),
+                )
+            }
+            None => css(self.width as f64, self.height as f64),
+        }
     }
 
     /// The logical size the document was last laid out at, if it has been.

@@ -101,6 +101,10 @@ pub struct App<F, M = NoMenuBar> {
     pub(crate) props: WindowProps,
     pub(crate) title: Option<String>,
     pub(crate) size: Option<(u32, u32)>,
+    /// [`min_size`](App::min_size) / [`max_size`](App::max_size), held
+    /// apart and applied over [`props`](Self::props) as `size` is.
+    pub(crate) min_size: Option<(f32, f32)>,
+    pub(crate) max_size: Option<(f32, f32)>,
     pub(crate) theme: Option<ThemeProviderProps>,
     /// Faces the build carries, in the order they were added. Not an `Option`:
     /// "no bundled fonts" and "an empty list of them" are the same startup.
@@ -216,6 +220,8 @@ where
             props: WindowProps::default(),
             title: None,
             size: None,
+            min_size: None,
+            max_size: None,
             theme: None,
             fonts: Vec::new(),
             font_defaults: None,
@@ -316,8 +322,8 @@ pub struct WebParts<F> {
 #[cfg(feature = "windowing")]
 pub(crate) struct Startup<F> {
     pub(crate) component: F,
-    /// Window props with `title` / `size` folded in and the borderless resize
-    /// inset armed.
+    /// Window props with `title` / `size` / `min_size` / `max_size` folded in
+    /// and the borderless resize inset armed.
     pub(crate) props: WindowProps,
     /// The theme to install — the default when none was configured, which is
     /// what makes components visible out of the box.
@@ -368,28 +374,46 @@ pub(crate) struct Startup<F> {
     pub(crate) gpu: Option<crate::shell::desktop::GpuInit>,
 }
 
-/// Fold the builder's `title` / `size` overrides into the window props, and
-/// arm the borderless resize handles.
+/// The builder's window settings held apart from [`App::window_props`]:
+/// [`App::title`], [`App::size`], [`App::min_size`] and [`App::max_size`].
+/// `None` leaves the props' own value.
+#[cfg(feature = "windowing")]
+#[derive(Debug, Default)]
+pub(crate) struct WindowOverrides {
+    pub(crate) title: Option<String>,
+    pub(crate) size: Option<(u32, u32)>,
+    pub(crate) min_size: Option<(f32, f32)>,
+    pub(crate) max_size: Option<(f32, f32)>,
+}
+
+/// Fold the builder's overrides ([`WindowOverrides`]) into the window props,
+/// and arm the borderless resize handles.
 ///
 /// Pure, and the only place the precedence rule lives: an explicit
-/// [`App::title`] / [`App::size`] beats whatever [`App::window_props`] carried,
-/// in either call order. Losing a title to a later `window_props` would be
-/// silent — the window would just open named "Rinch Window".
+/// [`App::title`] / [`App::size`] / [`App::min_size`] / [`App::max_size`]
+/// beats whatever [`App::window_props`] carried, in either call order.
+/// Losing a title to a later `window_props` would be silent — the window
+/// would just open named "Rinch Window".
 ///
 /// Desktop-only: Android draws into the Activity's surface, so it has no window
 /// props to resolve.
 #[cfg(feature = "windowing")]
 pub(crate) fn resolve_window_props(
     mut props: WindowProps,
-    title: Option<String>,
-    size: Option<(u32, u32)>,
+    overrides: WindowOverrides,
 ) -> WindowProps {
-    if let Some(title) = title {
+    if let Some(title) = overrides.title {
         props.title = title;
     }
-    if let Some((width, height)) = size {
+    if let Some((width, height)) = overrides.size {
         props.width = width;
         props.height = height;
+    }
+    if let Some(min) = overrides.min_size {
+        props.min_size = Some(min);
+    }
+    if let Some(max) = overrides.max_size {
+        props.max_size = Some(max);
     }
     // Borderless windows have no native resize handles, so arm the custom ones
     // unless the app opted out by setting an inset itself.

@@ -68,6 +68,8 @@ fn main() {
 | `monitor` | `Option<String>` | `None` | The monitor `x`/`y` is on, by the platform's name for it (from `current_window_restore`); settles a position on a desktop whose monitors have different scales |
 | `borderless` | `bool` | `false` | Remove native window decorations |
 | `resizable` | `bool` | `true` | Allow window resizing |
+| `min_size` | `Option<(f32, f32)>` | `None` | Smallest inner size, in CSS pixels (follows the zoom); see [Minimum and maximum size](#minimum-and-maximum-size) |
+| `max_size` | `Option<(f32, f32)>` | `None` | Largest inner size, in CSS pixels, as `min_size` |
 | `transparent` | `bool` | `false` | Enable window transparency |
 | `always_on_top` | `bool` | `false` | Keep window above others |
 | `maximized` | `bool` | `false` | Open the first appearance maximized, `width` x `height` at `x`/`y` being what an un-maximize returns to (see [Bringing the window back as it was](#bringing-the-window-back-as-it-was)) |
@@ -296,6 +298,63 @@ These functions work from onclick handlers and affect the window containing the 
 `set_click_through_current_window(bool)` and
 `set_input_region_current_window(region)` belong to the same family; see
 [Overlay Windows](#overlay-windows) and [Input regions](#input-regions).
+
+### Minimum and maximum size
+
+A window can refuse to be resized smaller (or larger) than its layout can draw
+(issue #3296). Give the limits when the app starts, on the builder or in
+`WindowProps`:
+
+```rust
+App::new(app)
+    .title("Monitor")
+    .size(1280, 1100)
+    .min_size(1180.0, 1060.0)   // the smallest layout that makes sense
+    .max_size(2400.0, 1600.0)
+    .run();
+
+// or, for a window opened with `open_window` / `Window { }`:
+WindowProps { min_size: Some((400.0, 300.0)), ..Default::default() }
+```
+
+and change them while the window is open, when the smallest sensible size
+depends on what it shows:
+
+```rust
+rinch::windows::set_current_window_min_size(Some((900.0, 700.0)));
+rinch::windows::set_current_window_max_size(None); // no maximum
+// or through a window's handle:
+handle.set_min_size(Some((400.0, 300.0)));
+```
+
+- **The units are CSS pixels**, the ones the layout is written in, so the
+  limits follow the [zoom](#zoom) and the display's scale. At zoom 0.9, a
+  1180 x 1060 minimum keeps the window at least 1062 x 954 of the display's
+  logical pixels, and it changes when the zoom does. The window's size itself
+  (`width`/`height`, `set_current_window_size`) stays in the display's logical
+  pixels, as before.
+- **Where they hold:** the window manager keeps them for its own frame and
+  resizing, and rinch keeps them for everything it sizes itself: a
+  [borderless window's resize edges](#custom-resize-handles), including a
+  Wayland layer surface's, `set_current_window_size`, a window shown again
+  after a hide (it comes back inside limits that changed while it was hidden),
+  and a window opened smaller than its minimum. A limit set while the window is
+  open resizes a window that is outside it, unless it is maximized or
+  fullscreen.
+- Where a minimum and a maximum disagree on an axis, the minimum wins, as
+  CSS's `min-width` wins over `max-width`. A value that is not finite, or is
+  negative, is ignored with a warning.
+- **On Wayland** the limits are hints to the compositor
+  (`xdg_toplevel.set_min_size`), as every window size there is.
+- A window [sized by its content](#a-window-sized-by-its-content) ignores
+  them: its `ContentSizing` has its own maximum.
+- **On the web** the browser owns the window, so the builder's `min_size` /
+  `max_size` do nothing there (the page's own CSS, `min-width` on its root,
+  is the tool). On Android they do nothing either.
+
+To start at a zoom that fits the screen, read the monitor's size from
+[Outputs](#outputs-monitors). That is the whole output: rinch does not report
+its work area (the part panels and docks leave free) yet.
 
 ### Hiding, showing, and where the window comes back
 

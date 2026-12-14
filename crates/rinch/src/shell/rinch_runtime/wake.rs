@@ -349,6 +349,10 @@ pub enum RinchNativeEvent {
     SetWindowPosition(f64, f64),
     /// Resize the window's inner area to this logical size (#1546).
     SetWindowSize(f64, f64),
+    /// The window's smallest inner size, CSS px; `None` for none (#3296).
+    SetWindowMinSize(Option<(f64, f64)>),
+    /// The window's largest inner size, CSS px; `None` for none (#3296).
+    SetWindowMaxSize(Option<(f64, f64)>),
     /// Apply the title `rinch::window::set_window_title` stored (#1770).
     ApplyWindowTitle,
     /// Apply the vsync setting `rinch::window::set_vsync` stored (#2095).

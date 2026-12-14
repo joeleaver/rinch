@@ -19,6 +19,7 @@ use crate::WindowHandle;
 use crate::shell::overlay_window::Backend;
 use crate::shell::rinch_runtime::ChildWindow;
 use crate::shell::rinch_runtime::RinchNativeEvent;
+use crate::size_limits::{SizeLimit, SizeLimits};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -300,11 +301,15 @@ impl Child {
             // answers the new size, and the shell feeds it back as a
             // `SurfaceResized`); a layer surface's size is the compositor's
             // to give, which the test plays with `resize`.
+            // Inside the window's size limits (#3296), as the shell keeps it.
             WindowRequest::SetSize(width, height) if self.kind == WindowSurfaceKind::Toplevel => {
+                let (width, height) = self.size_limits().clamp((width, height));
                 let scale = self.scale;
                 self.configure((width.round() as u32, height.round() as u32), scale);
                 false
             }
+            WindowRequest::SetMinSize(size) => self.set_size_limit(SizeLimit::Min, size),
+            WindowRequest::SetMaxSize(size) => self.set_size_limit(SizeLimit::Max, size),
             // `close_current_window`: the window's close control, which its
             // app may refuse (`on_close_requested`).
             WindowRequest::Close if control => self.dispatch(PlatformEvent::UserEvent(
@@ -314,6 +319,34 @@ impl Child {
             WindowRequest::Close => true,
             _ => false,
         }
+    }
+
+    /// The window's size limits, CSS px (its props', as the shell reads them).
+    fn size_limits(&self) -> SizeLimits {
+        self.window
+            .app()
+            .window_props
+            .as_ref()
+            .map_or_else(SizeLimits::default, SizeLimits::of)
+    }
+
+    /// A limit changed at run time: stored in the props, and a toplevel
+    /// outside the limits resized into them, as the shell's
+    /// `set_window_size_limit` does. Never closes the window.
+    fn set_size_limit(&mut self, which: SizeLimit, size: Option<(f64, f64)>) -> bool {
+        let props = self
+            .window
+            .app_mut()
+            .window_props
+            .get_or_insert_with(Default::default);
+        which.store(props, size);
+        let now = (f64::from(self.size.0), f64::from(self.size.1));
+        let (width, height) = self.size_limits().clamp(now);
+        if self.kind == WindowSurfaceKind::Toplevel && (width, height) != now {
+            let scale = self.scale;
+            self.configure((width.round() as u32, height.round() as u32), scale);
+        }
+        false
     }
 
     /// The system's close: a layer surface's `closed` closes it with no

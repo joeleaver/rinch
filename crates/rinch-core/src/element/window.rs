@@ -131,6 +131,36 @@ pub struct WindowProps {
     /// measured again there, and its size asked for once if the logical size
     /// moved.
     pub size_to_content: Option<ContentSizing>,
+    /// The smallest inner (content) size the window may be resized to,
+    /// `(width, height)` in **CSS pixels** (issue #3296): the size the
+    /// app's layout needs, so it follows the app's zoom
+    /// (`rinch::window::set_zoom`) as well as the display's scale. At zoom
+    /// 0.9 a minimum of 1180 x 1060 keeps the window at least 1062 x 954 of
+    /// the display's logical pixels. `None` (the default) sets none.
+    ///
+    /// Held by the window manager for the window's own frame and by rinch
+    /// for its own resize paths: the resize edges of a borderless window
+    /// (`resize_inset`, `start_window_resize`), `set_current_window_size`,
+    /// the size the window comes back at after a hide, and a window made
+    /// smaller than it (`width`/`height` are raised to it). Change it while
+    /// the window is open with `rinch::windows::set_current_window_min_size`
+    /// or `WindowHandle::set_min_size`.
+    ///
+    /// Where it and [`max_size`](Self::max_size) disagree on an axis, the
+    /// minimum wins, as CSS's `min-width` wins over `max-width`. A limit
+    /// with a value that is not finite or is negative is ignored (with a
+    /// warning). On Wayland it is a hint to the compositor
+    /// (`xdg_toplevel.set_min_size`), as every size there is. Ignored by a
+    /// window [sized by its content](Self::size_to_content), whose
+    /// [`ContentSizing`] has its own maximum, and on the web (the browser
+    /// owns the window) and Android.
+    pub min_size: Option<(f32, f32)>,
+    /// The largest inner (content) size the window may be resized to, CSS
+    /// pixels: [`min_size`](Self::min_size)'s counterpart, with the same
+    /// units, zoom, places it is held and exceptions. Change it while the
+    /// window is open with `rinch::windows::set_current_window_max_size` or
+    /// `WindowHandle::set_max_size`.
+    pub max_size: Option<(f32, f32)>,
     pub borderless: bool,
     pub resizable: bool,
     pub transparent: bool,
@@ -409,6 +439,8 @@ impl Default for WindowProps {
             wayland_layer: None,
             output: None,
             size_to_content: None,
+            min_size: None,
+            max_size: None,
             borderless: false,
             resizable: true,
             transparent: false,
@@ -444,6 +476,8 @@ impl std::fmt::Debug for WindowProps {
             .field("wayland_layer", &self.wayland_layer)
             .field("output", &self.output)
             .field("size_to_content", &self.size_to_content)
+            .field("min_size", &self.min_size)
+            .field("max_size", &self.max_size)
             .field("borderless", &self.borderless)
             .field("transparent", &self.transparent)
             .field("non_activating", &self.non_activating)

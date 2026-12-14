@@ -330,6 +330,65 @@ and the visible target is the one the user is aiming at.
 - `WS_EX_NOREDIRECTIONBITMAP` window style
 - Rgba8Unorm storage textures for Vello: no longer a patched wgpu (see "wgpu Fork" below, removed in #1955); Vello writes rinch's Rgba8Unorm intermediate, never the surface
 
+### Window size limits (`min_size` / `max_size`, #3296)
+
+`WindowProps::min_size` / `max_size` (`App::min_size` / `max_size`,
+`rinch::windows::set_current_window_min_size` / `_max_size`,
+`WindowHandle::set_min_size` / `set_max_size`) are **CSS px**: the size the
+app's layout needs, so they follow the zoom (at zoom 0.9 a 1180 x 1060 minimum
+is 1062 x 954 of the display's logical px). That is unlike `width`/`height` and
+`set_current_window_size`, which are the display's logical px whatever the zoom.
+
+- `src/size_limits.rs`: `SizeLimits::of(props)` reads them once (CSS px; a
+  value not finite or negative drops that limit, `invalid_in` names it for the
+  warning; a content-sized window has none, `ContentSizing` having its own
+  maximum). Where min and max disagree on an axis the minimum wins, as in CSS.
+  `zoomed(zoom)` turns them into the display's logical px, the minimum rounded
+  up and the maximum down (winit's Wayland backend keeps whole logical px, and
+  the window must fit what rinch clamps to). `apply_to_attributes` /
+  `apply_to_window` are the winit half. `SizeLimit::store` writes a run-time
+  change into the props.
+- **The window manager** gets them through winit: the attributes in
+  `main_window_attributes` (every main and `open_window` window, at creation
+  and at each re-creation by a show), and `set_min_surface_size` /
+  `set_max_surface_size` when a limit changes or the zoom does
+  (`shell/rinch_runtime/size_limits.rs`: `set_window_size_limit`,
+  `enforce_size_limits`, called from `apply_zoom`). winit keeps them logical,
+  so a display-scale change needs nothing. A borderless toplevel's resize
+  edges call `drag_resize_window`, the compositor's interactive resize, which
+  holds them. On Wayland they are `xdg_toplevel.set_min_size` hints (winit adds
+  the CSD borders).
+- **rinch holds them itself** wherever it sizes the window, since a window
+  manager need not apply its own hints to a client's request:
+  `main_window_attributes` clamps the size it creates with (the props' size,
+  or the size saved at a hide: a window whose limits or zoom changed while
+  hidden comes back inside them); `hidden_size` clamps the size a hidden
+  window is prepared at, in CSS px; `ShellWindow::ask_window_size`
+  (`set_current_window_size`, live, layer or hidden) clamps the request; a
+  limit set while the window is open asks for the nearest size inside it
+  when the window is outside (`apply_size_limits`; not while maximized or
+  fullscreen, and to half a pixel, a fractional scale's rounding).
+- **A layer surface's resize gesture** (`shell/layer_gesture.rs`, moved out
+  of `layer_shell.rs` for #3296) is rinch's own resize path: the compositor
+  has none for a layer surface. `Gesture::within(limits)` (the zoomed limits,
+  given at `start_layer_gesture`) bounds the size each pointer move gives,
+  never below `MIN_SIZE`, the edge opposite the dragged one staying put.
+- `rinch::testing`'s `TestApp` (and its child windows) records
+  `WindowRequest::SetMinSize` / `SetMaxSize`, stores them in the props and
+  clamps `SetSize` and a window outside a new limit the same way (no zoom
+  there).
+- Not applied on the web (the browser owns the window; the builder methods
+  are accepted and do nothing) or on Android (`windows_stub`).
+
+Pins: `size_limits::tests` (clamping, min over max, zoom rounding, invalid
+values, attributes), `shell::layer_gesture::tests` (the gesture at the
+limits), `shell/rinch_runtime/size_limits_tests.rs` (attributes at zoom 0.9,
+a hidden window's show and prepare size, `ask_window_size`, a live window's
+limits and resize through a zoom change, a layer surface's resize gesture,
+with the shared `fake_os_window::FakeOsWindow`), `app_builder::tests`
+(`min_and_max_size_reach_the_props_in_either_order`) and
+`tests/it/test_app_window_size_limits_3296.rs` (the public API in `TestApp`).
+
 ### BorderlessWindow Component
 
 The `BorderlessWindow` component provides a complete container for borderless/transparent windows with:
@@ -1006,8 +1065,10 @@ it everywhere a winit scale becomes a document's:
   (`follow_content_size`), the Wayland input region (`set_input_region`; X11
   gets the zoomed scale and makes device px), a layer surface's move or
   resize gesture (the pointer, and the surface's size from
-  `os_scale_factor`), and a content-sized window's creation size
-  (`with_content_size`, its first buffer at the content's size).
+  `os_scale_factor`), a content-sized window's creation size
+  (`with_content_size`, its first buffer at the content's size), and a
+  window's size limits (`SizeLimits::zoomed`, applied again by `apply_zoom`,
+  #3296).
 - Display logical px read as CSS px are divided by it: a content-sized
   window's largest size (`ShellWindow::content_max`, so a zoomed window asks
   for no more of the output), a hidden window's saved or requested size

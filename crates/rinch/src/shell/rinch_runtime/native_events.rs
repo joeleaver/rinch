@@ -1,6 +1,7 @@
 //! Draining and handling the queued native events.
 
 use super::*;
+use crate::size_limits::SizeLimit;
 
 impl RinchRuntime {
     /// Drain queued native events (debug commands, window controls, injected
@@ -356,34 +357,15 @@ impl RinchRuntime {
                 return;
             }
             RinchNativeEvent::SetWindowSize(width, height) => {
-                let size = Size::Logical(LogicalSize::new(width, height));
-                // A live layer surface's size goes with the turn's other
-                // layer changes, in one commit (#2464).
-                if self.w(role).window.is_some() && self.w(role).stage_layer_size(size) {
-                    return;
-                }
-                match &self.w(role).window {
-                    Some(w) => {
-                        if let Some(physical) = w.raw().request_surface_size(size) {
-                            // Resized at once: winit sends no
-                            // `SurfaceResized` for it, so hand one to the
-                            // window's own path (renderer, layout, publish).
-                            self.window_event_for(
-                                role,
-                                event_loop,
-                                WindowEvent::SurfaceResized(physical),
-                            );
-                        }
-                    }
-                    None => {
-                        self.w(role).saved_geometry.size = Some(size);
-                        window_geometry::publish_hidden(
-                            self.w(role).facts_key,
-                            None,
-                            Some((width, height)),
-                        );
-                    }
-                }
+                self.request_window_size(role, width, height, event_loop);
+                return;
+            }
+            RinchNativeEvent::SetWindowMinSize(size) => {
+                self.set_window_size_limit(role, SizeLimit::Min, size, event_loop);
+                return;
+            }
+            RinchNativeEvent::SetWindowMaxSize(size) => {
+                self.set_window_size_limit(role, SizeLimit::Max, size, event_loop);
                 return;
             }
             RinchNativeEvent::ApplyWindowTitle => {
@@ -504,6 +486,8 @@ impl RinchRuntime {
             }
             let actions = self.w(role).rezoom();
             self.process_actions(role, actions, event_loop);
+            // A size limit is CSS px: more of the display at a larger zoom.
+            self.enforce_size_limits(role, event_loop);
         }
     }
 
