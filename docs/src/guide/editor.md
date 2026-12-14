@@ -543,10 +543,11 @@ follows another is written with `*` instead of `-` (and back), because CommonMar
 continues a list across blank lines when the bullet is the same, which would turn a
 bullet list and the task list after it into one list.
 
-**Bullet and ordered lists.** An empty item is its marker alone, `-` or `1.`, with no
-trailing space; without it the items after it would close up, and a list that starts
-with one would be numbered from the next. A blank line inside an item (between two of
-its paragraphs) is written empty, with no indent. An ordered list is numbered from its
+**Bullet and ordered lists.** An empty item is its marker alone (`-`, or its number and
+`.`), with no trailing space; without it the items after it would close up, and a list
+that starts with one would be numbered from the next. A blank line inside an item
+(between two of its paragraphs) gets no indent from the item (inside a quote it still
+starts with the quote's `>`). An ordered list is numbered from its
 `start`, within the nine digits CommonMark reads as a marker: a `start` below 0 is
 written from `0`, one above `999999999` (a document built in code, or read from an
 HTML `<ol start>`) from `999999999`, and an item numbered past `999999999` repeats it,
