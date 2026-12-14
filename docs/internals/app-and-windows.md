@@ -260,13 +260,16 @@ stub's icon at `$XDG_DATA_HOME/rinch/icons/{app_id}.png`. That directory comes
 first in the XDG search order, so once the app is installed from a package a
 stub left there hid the packaged entry: the app left the menu and `gtk-launch`
 failed (#3412). So a **packaged entry** of the same name — a file in an
-`$XDG_DATA_DIRS` directory that is not the user's own file seen through it
-(same device and inode) and carries no marker — makes rinch write nothing, and
+`$XDG_DATA_DIRS` directory (flat, or in a vendor subdirectory: by the desktop
+entry specification `applications/acme/notes.desktop` is `acme-notes`) that is
+not the user's own file seen through it (same device and inode) and carries no
+rinch key — makes rinch write nothing, and
 remove a stub it wrote with its icon: `retire_shadowing_stub`, run as the app
 starts (`try_run_rinch_with_window_props_and_menu`, so the hotkey stub of an app
 with no icon goes too), and again by both writers. Only a file rinch wrote is
-removed: one with the marker, or byte for byte the icon stub from before the
-marker (#1641); a launcher of the app's own installer or one the user hid stays,
+removed: one with the marker, the hotkey stub from before it (only
+`X-Rinch-Generated=`, #1530), or byte for byte the icon stub from before it
+(#1641); a launcher of the app's own installer or one the user hid stays,
 with the icon it may name. The directories follow the XDG Base Directory rules
 (`DataDirs::from_values`): an unset or empty variable takes its default, a
 relative path is ignored. Tests use temporary directories passed in, never the

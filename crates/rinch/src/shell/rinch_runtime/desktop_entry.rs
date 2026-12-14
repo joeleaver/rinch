@@ -78,15 +78,40 @@ impl DataDirs {
     /// system directory that names the user's (`XDG_DATA_DIRS` may list
     /// `XDG_DATA_HOME`, or a link to it), and not a stub rinch wrote.
     fn packaged_entry(&self, app_id: &str) -> Option<PathBuf> {
-        let rel = format!("applications/{app_id}.desktop");
+        let rels = entry_paths_for(app_id);
         let user = self.user_entry(app_id);
         self.system
             .iter()
-            .map(|dir| dir.join(&rel))
+            .flat_map(|dir| rels.iter().map(move |rel| dir.join(rel)))
             .filter(|p| p.is_file())
             .filter(|p| !user.as_deref().is_some_and(|u| same_file(p, u)))
-            .find(|p| !std::fs::read_to_string(p).is_ok_and(|t| has_line(&t, RINCH_STUB_MARKER)))
+            .find(|p| !std::fs::read_to_string(p).is_ok_and(|t| carries_rinch_key(&t)))
     }
+}
+
+/// The paths, relative to a data directory, an entry with desktop file id
+/// `app_id` may have. The desktop entry specification makes the id of
+/// `applications/vendor/app.desktop` `vendor-app`, so each `-` of the id may
+/// stand for a directory separator: `applications/{app_id}.desktop` first,
+/// then every such spelling. Past 8 dashes only the flat path is tried (2^n
+/// spellings), which no real id reaches.
+fn entry_paths_for(app_id: &str) -> Vec<String> {
+    let dashes: Vec<usize> = app_id.match_indices('-').map(|(i, _)| i).collect();
+    if dashes.len() > 8 {
+        return vec![format!("applications/{app_id}.desktop")];
+    }
+    (0u32..1 << dashes.len())
+        .map(|mask| {
+            let mut id = app_id.as_bytes().to_vec();
+            for (bit, &at) in dashes.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    id[at] = b'/';
+                }
+            }
+            // Only ASCII '-' bytes were replaced, by ASCII '/'.
+            format!("applications/{}.desktop", String::from_utf8_lossy(&id))
+        })
+        .collect()
 }
 
 /// `{data_home}/applications/{app_id}.desktop`.
@@ -162,12 +187,23 @@ fn retire_stub(data_home: &Path, app_id: &str, packaged: &Path) {
     let _ = std::fs::remove_file(&icon);
 }
 
-/// Whether `text`, the user's entry for `app_id`, is a stub rinch wrote: it
-/// carries [`RINCH_STUB_MARKER`], or it is byte for byte the icon stub rinch
-/// wrote before the marker existed (#1641). A looser test would take a
-/// launcher the user hid through a menu editor (`NoDisplay=true`) for ours.
-fn written_by_rinch(text: &str, app_id: &str, icon: &Path) -> bool {
+/// Whether an entry carries a key only rinch writes: [`RINCH_STUB_MARKER`],
+/// or `X-Rinch-Generated=`, which the global-hotkeys stub carried alone
+/// before the marker existed (#1530, until #1641).
+fn carries_rinch_key(text: &str) -> bool {
     has_line(text, RINCH_STUB_MARKER)
+        || text
+            .lines()
+            .any(|l| l.trim_start().starts_with("X-Rinch-Generated="))
+}
+
+/// Whether `text`, the user's entry for `app_id`, is a stub rinch wrote: it
+/// carries a key only rinch writes ([`carries_rinch_key`]), or it is byte for
+/// byte the icon stub rinch wrote before the marker existed (#1641). A
+/// looser test would take a launcher the user hid through a menu editor
+/// (`NoDisplay=true`) for ours.
+fn written_by_rinch(text: &str, app_id: &str, icon: &Path) -> bool {
+    carries_rinch_key(text)
         || text
             == format!(
                 "[Desktop Entry]\nType=Application\nName={app_id}\nIcon={}\nNoDisplay=true\n",
@@ -182,8 +218,12 @@ fn written_by_rinch(text: &str, app_id: &str, icon: &Path) -> bool {
 /// supplies the taskbar icon (by `app_id` / `StartupWMClass`), and a stub of
 /// the same name would shadow it; one written earlier is removed instead.
 pub(crate) fn install_wayland_icon(app_id: &str, png_data: &[u8]) {
-    let dirs = DataDirs::from_env();
-    if retire_shadowing_stub_in(&dirs, app_id) {
+    install_wayland_icon_with(&DataDirs::from_env(), app_id, png_data);
+}
+
+/// [`install_wayland_icon`] against explicit directories.
+fn install_wayland_icon_with(dirs: &DataDirs, app_id: &str, png_data: &[u8]) {
+    if retire_shadowing_stub_in(dirs, app_id) {
         return;
     }
     if let Some(home) = &dirs.home {

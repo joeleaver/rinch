@@ -4,8 +4,8 @@
 //! `~/.local/share`.
 
 use super::{
-    DataDirs, ensure_desktop_entry_in, icon_stub_carries, install_wayland_icon_in,
-    retire_shadowing_stub_in, write_desktop_entry_stub,
+    DataDirs, ensure_desktop_entry_in, entry_paths_for, icon_stub_carries, install_wayland_icon_in,
+    install_wayland_icon_with, retire_shadowing_stub_in, write_desktop_entry_stub,
 };
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -24,9 +24,7 @@ fn scratch(name: &str) -> PathBuf {
 /// Nothing there, or an earlier stub, may be written.
 #[test]
 fn the_icon_stub_never_replaces_a_users_launcher() {
-    let root = std::env::temp_dir().join(format!("rinch-icon-stub-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let root = scratch("icon-stub");
     let launcher = root.join("notes.desktop");
     std::fs::write(
         &launcher,
@@ -74,8 +72,7 @@ fn tiny_png() -> Vec<u8> {
 /// a user-hidden one alike — and writes its stub where there is none.
 #[test]
 fn installing_the_icon_keeps_a_launcher_it_does_not_own() {
-    let root = std::env::temp_dir().join(format!("rinch-icon-install-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch("icon-install");
     let apps = root.join("applications");
     std::fs::create_dir_all(&apps).unwrap();
     let png = tiny_png();
@@ -220,7 +217,7 @@ fn a_packaged_entry_retires_the_stub_rinch_wrote() {
     assert!(retire_shadowing_stub_in(&dirs, "com.example.paint"));
     assert!(!icon_stub.exists() && !icon.exists());
     // Installing the icon again writes nothing while the package is there.
-    install_wayland_icon(&dirs, "com.example.paint");
+    install_wayland_icon_with(&dirs, "com.example.paint", &tiny_png());
     assert!(!icon_stub.exists() && !icon.exists());
 
     // Positive control: an id no system directory has keeps its stub, and
@@ -231,13 +228,6 @@ fn a_packaged_entry_retires_the_stub_rinch_wrote() {
     assert!(!retire_shadowing_stub_in(&dirs, "com.example.other"));
     assert!(other.exists());
     let _ = std::fs::remove_dir_all(&root);
-}
-
-/// `install_wayland_icon`, against explicit directories.
-fn install_wayland_icon(dirs: &DataDirs, app_id: &str) {
-    if !retire_shadowing_stub_in(dirs, app_id) {
-        install_wayland_icon_in(dirs.home.as_deref().unwrap(), app_id, &tiny_png());
-    }
 }
 
 /// The icon stub rinch wrote before the marker existed is retired too, but
@@ -358,4 +348,57 @@ fn the_data_directories_follow_the_xdg_specification() {
         d.system,
         vec![PathBuf::from("/opt/a"), PathBuf::from("/usr/share")]
     );
+}
+
+/// The global-hotkeys stub from before the marker (#1530 until #1641)
+/// carried only `X-Rinch-Generated=global-hotkeys`: it is rinch's, and goes.
+#[test]
+fn a_packaged_entry_retires_a_hotkey_stub_from_before_the_marker() {
+    let root = scratch("retire-old-keys");
+    let dirs = dirs_with_packaged(&root, &["keys"]);
+    let entry = dirs
+        .home
+        .as_deref()
+        .unwrap()
+        .join("applications/keys.desktop");
+    std::fs::write(
+        &entry,
+        "[Desktop Entry]\nType=Application\nName=keys\nExec=\"/opt/keys\"\nNoDisplay=true\n\
+         X-Rinch-Generated=global-hotkeys\n",
+    )
+    .unwrap();
+    assert!(retire_shadowing_stub_in(&dirs, "keys"));
+    assert!(!entry.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A packaged entry in a vendor subdirectory counts: by the desktop entry
+/// specification `applications/acme/notes.desktop` has the id `acme-notes`.
+#[test]
+fn a_packaged_entry_in_a_subdirectory_counts() {
+    assert_eq!(
+        entry_paths_for("acme-notes"),
+        [
+            "applications/acme-notes.desktop",
+            "applications/acme/notes.desktop"
+        ]
+    );
+    assert_eq!(entry_paths_for("a-b-c").len(), 4);
+    assert_eq!(entry_paths_for("x-x-x-x-x-x-x-x-x").len(), 256);
+    assert_eq!(entry_paths_for("x-x-x-x-x-x-x-x-x-x").len(), 1);
+    let root = scratch("vendor");
+    let dirs = dirs_with_packaged(&root, &[]);
+    let vendor = dirs.system[1].join("applications/acme");
+    std::fs::create_dir_all(&vendor).unwrap();
+    std::fs::write(vendor.join("notes.desktop"), "[Desktop Entry]\nExec=/x\n").unwrap();
+    let unpackaged = DataDirs {
+        system: vec![],
+        ..dirs.clone()
+    };
+    let stub = ensure_desktop_entry_in(&unpackaged, "acme-notes", Path::new("/x"))
+        .unwrap()
+        .unwrap();
+    assert!(retire_shadowing_stub_in(&dirs, "acme-notes"));
+    assert!(!stub.exists());
+    let _ = std::fs::remove_dir_all(&root);
 }
