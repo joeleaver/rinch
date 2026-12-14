@@ -31,8 +31,24 @@ impl RinchDocument {
         pass: &mut TaffySyncPass,
     ) {
         let current_time_ms = pass.current_time_ms;
-        // Extract transition specs from Stylo
-        let transition_specs = TransitionSpec::extract_from_stylo(computed_values);
+        // The node's `transition` list. One that can start nothing is still
+        // read in full while the node has a transition running: its items
+        // decide which of them go on (§3 item 3 cancels only an unmatched
+        // property, #3416) and which a new target cancels (item 4.2). Any
+        // other node with such a list — the initial `all 0s` of every node
+        // that declares no `transition` — carries none.
+        let transition_specs = if TransitionSpec::list_can_start(computed_values)
+            || (!self.tree.animations.active_transitions.is_empty()
+                && self
+                    .tree
+                    .animations
+                    .active_transitions
+                    .contains_key(&node_id))
+        {
+            TransitionSpec::extract_from_stylo(computed_values)
+        } else {
+            Vec::new()
+        };
         self.tree.nodes[node_id].set_transition_specs(transition_specs);
 
         // An inheriting node that declares its own `visibility` transition
@@ -72,8 +88,10 @@ impl RinchDocument {
 
         // css-transitions-1 §3 item 3 (#693): a running transition whose
         // property the new specs no longer match is cancelled — before the
-        // gate below, which a node that stopped declaring any `transition`
-        // at all does not pass. A node touching a `visibility` transition
+        // gate below, which a node whose list names nothing we transition
+        // (`transition: none`) does not pass. A list of `0s` items, or no
+        // declared list (the initial `all 0s`), still matches, and cancels
+        // nothing (#3416). A node touching a `visibility` transition
         // either way is recorded for the inheritance hand-down after the
         // loop (#759). Both skipped outright while nothing runs anywhere.
         if !self.tree.animations.active_transitions.is_empty() {

@@ -179,13 +179,38 @@ pub struct TransitionSpec {
 }
 
 impl TransitionSpec {
-    /// Extract transition specs from Stylo's ComputedValues.
+    /// Whether `cv`'s `transition` list can start a transition: some item
+    /// has a positive *combined duration* (`max(duration, 0) + delay`,
+    /// css-transitions-1 §3), as Stylo's `specifies_transitions` asks.
+    ///
+    /// A list that cannot still decides which running transitions go on
+    /// (§3 item 3 cancels only on a property no longer *matching*), so a node
+    /// with transitions running needs [`Self::extract_from_stylo`] whatever
+    /// this answers (#3416); every other node needs no specs when it is
+    /// false.
+    pub fn list_can_start(cv: &style::properties::ComputedValues) -> bool {
+        cv.get_ui().specifies_transitions()
+    }
+
+    /// Extract transition specs from Stylo's ComputedValues: one per
+    /// longhand each item names, **every item included** — one with no
+    /// duration and no delay as much as any other.
+    ///
+    /// Such an item starts nothing, but it still *matches* its property, and
+    /// css-transitions-1 §3 item 3 cancels a running transition only when its
+    /// property stops matching `transition-property`. So `transition: width
+    /// 0s`, `opacity 0s, width 0s`, and the initial `all 0s` of a node that
+    /// declares no `transition` at all, each leave a running `width`
+    /// transition running, as Chrome does (#3416); `transition: none` and
+    /// `opacity 0s` cancel it. Being the last to name a property, such an
+    /// item is also what says that property does not transition
+    /// (`transition: width 1s, all 0s` moves nothing; `find_matching_spec`).
+    ///
+    /// The initial value yields `[all 0s]`, which is why the cascade asks
+    /// [`Self::list_can_start`] first and calls this only for a node that can
+    /// start a transition or has one running.
     pub fn extract_from_stylo(cv: &style::properties::ComputedValues) -> Vec<TransitionSpec> {
         let ui = cv.get_ui();
-
-        if !ui.specifies_transitions() {
-            return Vec::new();
-        }
 
         let prop_count = ui.transition_property_count();
         let dur_count = ui.transition_duration_count();
@@ -246,17 +271,6 @@ impl TransitionSpec {
             }
         }
 
-        // An item of no duration and no delay is kept while another item
-        // transitions: being the last to name a property, it is what says
-        // that property does not transition (`transition: width 1s, all 0s`
-        // moves nothing; `find_matching_spec`). A list of nothing but such
-        // items transitions nothing, and is carried as no list at all.
-        if !specs
-            .iter()
-            .any(|spec| spec.duration_ms > 0.0 || spec.delay_ms > 0.0)
-        {
-            specs.clear();
-        }
         specs
     }
 }

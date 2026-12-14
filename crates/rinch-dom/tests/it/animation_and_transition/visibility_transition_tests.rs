@@ -59,6 +59,7 @@ const CSS: &str = "
     .box { width: 10px; height: 10px; }
     .box.anim { transition: width 150ms linear; }
     .box.wide { width: 40px; }
+    .box.off { transition: none; }
     .cb { transition: all 150ms linear; }
     #imp.imp-a { visibility: inherit; color: red !important; }
     .imp-b { visibility: hidden !important; }
@@ -306,11 +307,15 @@ fn reopening_during_a_delayed_close_cancels_it() {
     assert_eq!(vis(&doc, child), VisibilityValue::Visible);
 }
 
-/// #693's own measurement: a width transition whose `transition-property` is
-/// removed part way through lands on its target and stays there.
+/// #693's own measurement: a width transition whose `transition-property`
+/// stops naming `width` part way through (`transition: none`) lands on its
+/// target and stays there.
 ///
 /// At HEAD this read 40px on the restyle and jumped back to an interpolated
-/// width on the next tick.
+/// width on the next tick. It used to drop the `transition` declaration
+/// instead; that leaves the initial `all 0s`, which still matches `width`, so
+/// the transition runs on, as in Chrome (#3416,
+/// `crates/rinch/tests/it/transition_zero_list_3416.rs`).
 #[test]
 fn a_transition_whose_property_stops_matching_is_cancelled() {
     let mut doc = RinchDocument::new();
@@ -333,7 +338,7 @@ fn a_transition_whose_property_stops_matching_is_cancelled() {
     let start = start_of(&doc, boxed, TransitionProperty::Width);
     tick(&mut doc, start + 50.0);
 
-    doc.set_attribute(boxed, "class", "box wide");
+    doc.set_attribute(boxed, "class", "box wide off");
     doc.resolve_layout(802.0, 600.0);
     assert_eq!(running(&doc, boxed), 0, "the transition is cancelled");
 
