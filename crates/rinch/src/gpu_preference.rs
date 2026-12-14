@@ -15,8 +15,9 @@
 //!   GPU the compositor (Wayland) or X server uses first, and honours
 //!   `DRI_PRIME` (`DRI_PRIME=1` puts the other GPU first). An explicit power
 //!   preference re-sorts by device type and so overrides both.
-//! - **Windows.** The Vulkan loader and DXGI list adapters in the order of
-//!   Windows' own per-app GPU preference (Settings › Display › Graphics).
+//! - **Windows.** DXGI, and recent Vulkan loaders, usually list adapters in
+//!   the order of Windows' per-app GPU preference (Settings › Display ›
+//!   Graphics); older loaders may not.
 //! - **macOS.** Metal's device list has no such meaning, so `System` prefers
 //!   the integrated GPU there, as browsers on a dual-GPU Mac do.
 //!

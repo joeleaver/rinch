@@ -2397,7 +2397,7 @@ Everywhere else, `gpu_handle()` returns `None` for the whole session while the s
 
 ### Which GPU
 
-On a machine with more than one GPU, the GPU renderer uses **the system's GPU**, the one the desktop itself is drawn with, as a browser does. On a hybrid laptop that is the integrated GPU, so a rinch window doesn't wake the discrete GPU or keep it awake while the window is open. On a desktop whose discrete GPU drives the display, it is the discrete GPU. On Linux the choice follows Mesa (the compositor's GPU, or the one `DRI_PRIME` names), and on Windows it follows the GPU setting under Settings › Display › Graphics. On macOS it is the integrated GPU. A software driver such as lavapipe is used only when there is no hardware GPU.
+On a machine with more than one GPU, the GPU renderer uses **the system's GPU**, the one the desktop itself is drawn with, as a browser does. On a hybrid laptop that is the integrated GPU, so a rinch window doesn't wake the discrete GPU or keep it awake while the window is open. On a desktop whose discrete GPU drives the display, it is the discrete GPU. On Linux the choice follows Mesa (the compositor's GPU, or the one `DRI_PRIME` names), and on Windows it usually follows the GPU setting under Settings › Display › Graphics. On macOS it is the integrated GPU. A software driver such as lavapipe is used only when there is no hardware GPU.
 
 An app that wants a particular kind of GPU asks for it:
 

@@ -122,3 +122,21 @@ fn the_browser_is_told_no_preference_by_default() {
         wgpu::PowerPreference::HighPerformance
     );
 }
+
+/// `App::run`'s call reaches the adapter choice: [`resolved`] reads what
+/// [`set_requested`] stored (under whatever `RINCH_GPU_PREFERENCE` the test
+/// process has). `HighPerformance`, so a GPU test later in this process at
+/// worst gets the discrete GPU, which every preference allows.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+fn the_apps_choice_reaches_the_adapter_request() {
+    set_requested(GpuPreference::HighPerformance);
+    let env = std::env::var("RINCH_GPU_PREFERENCE").ok();
+    assert_eq!(
+        resolved(),
+        resolve(Some(GpuPreference::HighPerformance), env.as_deref())
+    );
+    if env.is_none() {
+        assert_eq!(resolved(), GpuPreference::HighPerformance);
+    }
+}

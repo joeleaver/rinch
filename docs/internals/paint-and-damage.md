@@ -94,7 +94,10 @@ instance enumerates that can present to the window (all of them for a hidden win
 `System` keeps the platform's order and takes the first hardware GPU (integrated or
 discrete), then `Other`, `VirtualGpu`, `Cpu`. The order is the policy: Mesa's
 `VK_LAYER_MESA_device_select` lists the compositor's (or X server's) GPU first and
-honours `DRI_PRIME`; Windows' Vulkan loader and DXGI follow the per-app GPU setting.
+honours `DRI_PRIME` (a headless or nested compositor can change that order: the
+headless KWin of `memory-gpu.md` lists the iGPU first on a desktop whose session uses
+the discrete GPU); DXGI, and recent Vulkan loaders, usually follow Windows' per-app
+GPU setting.
 On macOS `System` is `LowPower`, because Metal's list has no such order. Before #3364
 rinch asked wgpu for `HighPerformance`, whose sort by device type put the discrete GPU
 first and overrode both: on a hybrid laptop every window woke the discrete GPU, held it
