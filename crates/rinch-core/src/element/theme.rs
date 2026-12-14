@@ -12,8 +12,15 @@ pub struct ThemeProviderProps {
     pub font_family: Option<String>,
     /// The monospace font family.
     pub font_family_monospace: Option<String>,
-    /// Whether to enable dark mode.
+    /// Whether to enable dark mode. Ignored while
+    /// [`follow_color_scheme`](Self::follow_color_scheme) is on.
     pub dark_mode: bool,
+    /// Follow the preferred colour scheme instead of `dark_mode` (#3277): the
+    /// theme is dark while `rinch::color_scheme()` is dark — the desktop's
+    /// light/dark setting unless the app overrides it with
+    /// `rinch::set_color_scheme` — and is generated again when that changes.
+    /// Off by default: a theme stays as `dark_mode` sets it.
+    pub follow_color_scheme: bool,
     /// The primary shade index (0-9).
     pub primary_shade: Option<u8>,
     /// How the component stylesheet joins the cascade (#2208): unlayered as

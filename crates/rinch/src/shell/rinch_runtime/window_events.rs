@@ -556,6 +556,16 @@ impl RinchRuntime {
                 self.run_file_drag_steps(role, steps, event_loop);
                 return;
             }
+            // The system's colour scheme changed (#3277). rinch sets no
+            // window theme, so a window's theme is the system's. Linux reads
+            // the desktop portal instead (`color_scheme::portal`).
+            #[cfg(not(target_os = "linux"))]
+            WindowEvent::ThemeChanged(theme) => {
+                crate::color_scheme::set_system_color_scheme_here(Some(
+                    crate::color_scheme::from_winit(theme),
+                ));
+                return;
+            }
             _ => return,
         };
         self.dispatch_event(role, platform_event, event_loop);

@@ -66,7 +66,7 @@ define_counters! {
     /// (`viewport_unit_restyles`).
     FullRestyleViewport = "full_restyle_viewport",
     /// ...because the theme or another whole-document style input changed
-    /// (`recompute_all_styles_full`).
+    /// (`recompute_all_styles_full`, a change of the preferred colour scheme).
     FullRestyleTheme = "full_restyle_theme",
     /// ...because a stylesheet was added, replaced or removed (`load_css`, a
     /// `<style>` element) with a rule Stylo's stylesheet invalidation cannot
