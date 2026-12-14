@@ -73,7 +73,11 @@ impl HostThread {
     /// it is what queues `f`, and it wakes the event loop.
     ///
     /// When this thread has ended, `f` is dropped unrun (see the type's
-    /// docs).
+    /// docs). Queued, and not yet run when the thread ends, it is dropped
+    /// then, on that thread, during its thread-local teardown (#3394), as
+    /// the values of the thread's own signals are: a capture whose `Drop`
+    /// reads or makes a signal there finds the thread's reactive state gone
+    /// and panics, which aborts.
     pub fn run(self, f: impl FnOnce() + Send + 'static) {
         self.dispatch(Box::new(f));
     }
