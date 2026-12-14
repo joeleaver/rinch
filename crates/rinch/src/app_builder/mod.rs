@@ -163,6 +163,10 @@ pub struct App<F, M = NoMenuBar> {
     /// `RINCH_GPU_AA` and the default.
     #[cfg(feature = "gpu-renderer")]
     pub(crate) gpu_antialiasing: Option<crate::gpu_antialiasing::GpuAntialiasing>,
+    /// See [`gpu_preference`](App::gpu_preference); `None` leaves it to
+    /// `RINCH_GPU_PREFERENCE` and the default.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) gpu_preference: Option<crate::GpuPreference>,
     #[cfg(feature = "gpu-renderer")]
     pub(crate) gpu: Option<crate::shell::desktop::GpuInit>,
     /// Whether a web build was given a menu bar — see [`NoMenuBar`].
@@ -255,6 +259,8 @@ where
             text_rasterization: Default::default(),
             #[cfg(feature = "gpu-renderer")]
             gpu_antialiasing: None,
+            #[cfg(feature = "gpu-renderer")]
+            gpu_preference: None,
             #[cfg(feature = "gpu-renderer")]
             gpu: None,
             menu_bar: PhantomData,
@@ -364,6 +370,10 @@ pub(crate) struct Startup<F> {
     /// See [`App::gpu_antialiasing`].
     #[cfg(feature = "gpu-renderer")]
     pub(crate) gpu_antialiasing: Option<crate::gpu_antialiasing::GpuAntialiasing>,
+    /// See [`gpu_preference`](App::gpu_preference); `None` leaves it to
+    /// `RINCH_GPU_PREFERENCE` and the default.
+    #[cfg(feature = "gpu-renderer")]
+    pub(crate) gpu_preference: Option<crate::GpuPreference>,
     #[cfg(feature = "gpu-renderer")]
     pub(crate) gpu: Option<crate::shell::desktop::GpuInit>,
 }

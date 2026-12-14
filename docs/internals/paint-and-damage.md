@@ -76,8 +76,8 @@ right after `request_adapter`, before the device, the surface configuration or V
 pipelines, and returns `GpuStartError::DeclinedCpuAdapter`; `start_gpu_renderer`
 presents with software and warns with `renderer::declined_adapter_warning`, which names
 the adapter, says that GPU frames will not run and `gpu_handle()` is `None`, and names
-`RINCH_RENDERER=gpu` / `Renderer::Gpu`. wgpu ranks `Cpu` adapters last, so being offered
-one means no hardware adapter can present to the surface. `examples/wayland-bar`
+`RINCH_RENDERER=gpu` / `Renderer::Gpu`. rinch's adapter choice ranks `Cpu` adapters last
+(below), so being offered one means no hardware adapter can present to the surface. `examples/wayland-bar`
 under headless sway (pixman), start to exit of a short scripted run: 33.6 G instructions
 on lavapipe before, 2.0 G after (1.9 G with `RINCH_RENDERER=software`). The `test-gpu (lavapipe)` fixtures
 build their own device and set `gpu_presenting` themselves, so they never pass through
@@ -85,6 +85,30 @@ this decision. `WgpuRenderer::try_new` / `try_new_transparent` (public) use any 
 as `Renderer::Gpu` does. **Android is excluded on purpose**: the rule needs a way to insist on
 the GPU, and Android has no renderer choice (`shell::renderer` is desktop-only), so its
 shell keeps any Vulkan adapter it gets, a `Cpu` one (an emulator's SwiftShader) included.
+
+**Which GPU: the system's, not the discrete one (#3364).** rinch's own desktop device
+goes on the adapter `gpu_preference::request_adapter` picks: every adapter the
+instance enumerates that can present to the window (all of them for a hidden window's
+`try_new_offscreen`), ranked by `gpu_preference::choose` under the resolved
+`GpuPreference` (`RINCH_GPU_PREFERENCE`, else `App::gpu_preference`, else `System`).
+`System` keeps the platform's order and takes the first hardware GPU (integrated or
+discrete), then `Other`, `VirtualGpu`, `Cpu`. The order is the policy: Mesa's
+`VK_LAYER_MESA_device_select` lists the compositor's (or X server's) GPU first and
+honours `DRI_PRIME`; Windows' Vulkan loader and DXGI follow the per-app GPU setting.
+On macOS `System` is `LowPower`, because Metal's list has no such order. Before #3364
+rinch asked wgpu for `HighPerformance`, whose sort by device type put the discrete GPU
+first and overrode both: on a hybrid laptop every window woke the discrete GPU, held it
+awake, and drew each frame there to be copied to the integrated GPU that presents. On a
+desktop whose discrete GPU drives the display (RX 9070 XT + 9950X3D iGPU, Mesa 26.2)
+device-select lists it first, so `System` still picks it, where `LowPower` would have
+picked the iGPU. rinch does not use `request_adapter(PowerPreference::None)`, which
+also keeps the order, because without device-select Vulkan lists ICDs alphabetically
+and lavapipe (`lvp`) can come first. Neither the preference nor the variable counts as
+configuring the device (`GPU_INIT` stays unset), so `Auto`'s software fallback and
+`RINCH_RENDERER` still apply. An `external_gpu` device ignores it (the app chose the
+adapter). On the web, `web_gpu::set_gpu_preference` maps it to WebGPU's
+`powerPreference` (`System` sends none and the browser chooses); Android, with one GPU,
+keeps `HighPerformance`.
 
 **Present mode and vsync (#2095).** `WgpuRenderer` resolves its present mode
 itself (`choose_present_mode`, `shell/desktop.rs`) rather than passing wgpu's

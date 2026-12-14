@@ -45,6 +45,8 @@ where
             text_rasterization: self.text_rasterization,
             #[cfg(feature = "gpu-renderer")]
             gpu_antialiasing: self.gpu_antialiasing,
+            #[cfg(feature = "gpu-renderer")]
+            gpu_preference: self.gpu_preference,
             activation_policy: self.activation_policy,
             #[cfg(feature = "gpu-renderer")]
             gpu: self.gpu,
@@ -193,6 +195,8 @@ where
             text_rasterization,
             #[cfg(feature = "gpu-renderer")]
             gpu_antialiasing,
+            #[cfg(feature = "gpu-renderer")]
+            gpu_preference,
             activation_policy,
             #[cfg(feature = "gpu-renderer")]
             gpu,
@@ -212,6 +216,11 @@ where
         #[cfg(feature = "gpu-renderer")]
         if let Some(mode) = gpu_antialiasing {
             crate::gpu_antialiasing::set_gpu_antialiasing(mode);
+        }
+        // Before the window exists: its renderer picks the adapter (#3364).
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(preference) = gpu_preference {
+            crate::gpu_preference::set_requested(preference);
         }
         // Before any font context exists: the documents' contexts take the
         // generic families from it (#2255).

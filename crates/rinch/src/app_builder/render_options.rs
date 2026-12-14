@@ -107,6 +107,28 @@ where
         self
     }
 
+    /// Choose which GPU the GPU renderer uses on a machine with more than one
+    /// (issue #3364). The default,
+    /// [`GpuPreference::System`](crate::GpuPreference::System), is the GPU the
+    /// desktop is drawn with, as a browser chooses: on a hybrid laptop the
+    /// integrated one, so a rinch window does not wake the discrete GPU and
+    /// keep it awake. [`LowPower`](crate::GpuPreference::LowPower) and
+    /// [`HighPerformance`](crate::GpuPreference::HighPerformance) pick by kind
+    /// of GPU instead. The `RINCH_GPU_PREFERENCE` environment variable
+    /// (`system`, `low-power`, `high-performance`) overrides it.
+    ///
+    /// Unlike [`gpu_config`](App::gpu_config), this does not count as
+    /// configuring the device: [`Renderer::Auto`](crate::Renderer::Auto) still
+    /// falls back to software when the GPU cannot start, and
+    /// `RINCH_RENDERER=software` is still honoured. It has no effect on a
+    /// device the app supplies ([`external_gpu`](App::external_gpu)), whose
+    /// adapter the app chose.
+    #[cfg(feature = "gpu-renderer")]
+    pub fn gpu_preference(mut self, preference: crate::GpuPreference) -> Self {
+        self.gpu_preference = Some(preference);
+        self
+    }
+
     /// Choose the antialiasing the GPU renderer draws every window with
     /// (issue #2286): [`GpuAntialiasing::Area`](crate::GpuAntialiasing::Area),
     /// the default, or MSAA, for paths that overlap themselves (self-crossing

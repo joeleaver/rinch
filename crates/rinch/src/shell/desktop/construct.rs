@@ -118,13 +118,8 @@ impl WgpuRenderer {
                 adapter.clone()
             }
             None => Arc::new(
-                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                    power_preference: wgpu::PowerPreference::HighPerformance,
-                    compatible_surface: Some(&surface),
-                    force_fallback_adapter: false,
-                    apply_limit_buckets: false,
-                }))
-                .map_err(|e| format!("Failed to find adapter: {e}"))?,
+                crate::gpu_preference::request_adapter(&instance, Some(&surface))
+                    .map_err(|e| format!("Failed to find adapter: {e}"))?,
             ),
         };
 
@@ -325,8 +320,9 @@ impl WgpuRenderer {
     /// rendered before then go into the UI texture and are never presented
     /// ([`Self::present`] has no surface to present to).
     ///
-    /// With no window to ask, the adapter is the one wgpu prefers for high
-    /// performance with no surface named (`compatible_surface: None`), and
+    /// With no window to ask, the adapter is the one the app's
+    /// [`GpuPreference`](crate::GpuPreference) picks among all adapters
+    /// (no surface to check them against), and
     /// the device is requested as for a `Bgra8Unorm` surface
     /// (`BGRA8UNORM_STORAGE` where the adapter has it), since the surface
     /// format is not known yet. Should that adapter not present to the
@@ -345,13 +341,8 @@ impl WgpuRenderer {
             None => {
                 let instance = new_instance();
                 let adapter = Arc::new(
-                    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                        power_preference: wgpu::PowerPreference::HighPerformance,
-                        compatible_surface: None,
-                        force_fallback_adapter: false,
-                        apply_limit_buckets: false,
-                    }))
-                    .map_err(|e| format!("Failed to find adapter: {e}"))?,
+                    crate::gpu_preference::request_adapter(&instance, None)
+                        .map_err(|e| format!("Failed to find adapter: {e}"))?,
                 );
                 let info = adapter.get_info();
                 if renderer::adapter_use(choice, gpu_init.is_some(), &info) == AdapterUse::Decline {
