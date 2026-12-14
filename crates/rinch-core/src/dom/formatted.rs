@@ -1,4 +1,4 @@
-//! [`with_formatted`], how a reactive `rsx!` binding renders its value to
+//! `with_formatted`, how a reactive `rsx!` binding renders its value to
 //! text (issue #3275).
 //!
 //! `rsx!` turns `attr: {|| expr}`, a reactive text child, a `style:` or
@@ -19,7 +19,7 @@
 //! a second copy of every binding's text beside the node's own for as long as
 //! the binding lives, and as much as the longest value it ever rendered (a
 //! 5 MB preview, then an empty one). The scratch is one buffer, bounded by
-//! [`SCRATCH_KEEP`]: a longer value is formatted into a buffer of its own and
+//! `SCRATCH_KEEP`: a longer value is formatted into a buffer of its own and
 //! freed after the write, as before.
 //!
 //! **Re-entrancy.** The buffer is *taken* out of its slot for the length of
@@ -61,7 +61,7 @@ pub fn with_formatted<T: Display + ?Sized, R>(value: &T, write: impl FnOnce(&str
     })
 }
 
-/// [`with_formatted`], with a spacing-scale keyword resolved the way
+/// `with_formatted`, with a spacing-scale keyword resolved the way
 /// [`crate::resolve_spacing`] does (`"md"` → `var(--rinch-spacing-md)`): what
 /// a reactive style shorthand (`p: {|| …}`) writes.
 #[doc(hidden)]
@@ -87,7 +87,7 @@ fn format_into<T: Display + ?Sized>(buf: &mut String, value: &T) {
 
 /// Run `f` with the thread's scratch buffer, or a fresh one while it is lent
 /// out (or the thread is being torn down), and put it back afterwards if it
-/// is within [`SCRATCH_KEEP`].
+/// is within `SCRATCH_KEEP`.
 fn lend<R>(f: impl FnOnce(&mut String) -> R) -> R {
     let mut buf = SCRATCH.try_with(Cell::take).unwrap_or_default();
     let out = f(&mut buf);
