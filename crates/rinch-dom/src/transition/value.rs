@@ -417,6 +417,10 @@ fn dimension_eq(a: &DimensionValue, b: &DimensionValue) -> bool {
     use super::diff::approx_eq;
     match (a, b) {
         (DimensionValue::Auto, DimensionValue::Auto) => true,
+        // The same sizing keyword is the same value (#2051: the differ now
+        // asks this of every size, and `max-content` against itself must not
+        // read as a change on each restyle).
+        (DimensionValue::Intrinsic(x), DimensionValue::Intrinsic(y)) => x == y,
         (DimensionValue::Length(x), DimensionValue::Length(y)) => approx_eq(*x, *y),
         (DimensionValue::Percent(x), DimensionValue::Percent(y)) => approx_eq(*x, *y),
         (

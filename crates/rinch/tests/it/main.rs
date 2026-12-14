@@ -115,13 +115,15 @@ mod layer_one_commit_2464;
 #[cfg(feature = "windowing")]
 mod light_variants_dark_scheme_2879;
 mod menu_dom_bar_frame_1032;
-#[cfg(feature = "windowing")]
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod option_hover_selected_2727;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod smooth_scroll_2291;
 mod support;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod test_app_children_2793;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod test_app_frame_3200;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod test_app_outputs_2836;
 #[cfg(all(feature = "testing", feature = "windowing"))]
@@ -131,9 +133,13 @@ mod test_app_window_size_limits_3296;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod testing_harness;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod testing_host_thread_3201;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod testing_parallel_send_2778;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod textarea_field_sizing_typing_3256;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod transition_percentages_2051;
 #[cfg(feature = "windowing")]
 mod tree_row_states_2871;
 #[cfg(all(feature = "testing", feature = "windowing"))]

@@ -243,7 +243,9 @@ pub fn generate_attr_code(
                         #site
                         __scope.create_effect(move || {
                             #fire
-                            #handle_var.write_attribute(#name, &::std::string::ToString::to_string(&(#closure)()));
+                            rinch::core::dom::with_formatted(&(#closure)(), |__v| {
+                                #handle_var.write_attribute(#name, __v)
+                            });
                         });
                     }
                 }
@@ -256,7 +258,9 @@ pub fn generate_attr_code(
                         let #handle_var = #elem_var.clone();
                         #site
                         __scope.create_effect(move || {
-                            #handle_var.write_attribute(#name, &::std::string::ToString::to_string(&#value));
+                            rinch::core::dom::with_formatted(&#value, |__v| {
+                                #handle_var.write_attribute(#name, __v)
+                            });
                         });
                     }
                 }
@@ -302,9 +306,10 @@ pub fn generate_shorthand_code(
                                 #site
                                 __scope.create_effect(move || {
                                     #fire
-                                    let __val = ::std::string::ToString::to_string(&(#closure)());
-                                    let __resolved = rinch::core::resolve_spacing(&__val);
-                                    #handle_var.set_style(#css_prop, &__resolved);
+                                    rinch::core::dom::with_formatted_spacing(
+                                        &(#closure)(),
+                                        |__v| #handle_var.set_style(#css_prop, __v),
+                                    );
                                 });
                             }
                         }
@@ -364,7 +369,9 @@ pub fn generate_style_code(
                 #site
                 __scope.create_effect(move || {
                     #fire
-                    #binding_var.apply(&#handle_var, &::std::string::ToString::to_string(&(#closure)()));
+                    rinch::core::dom::with_formatted(&(#closure)(), |__v| {
+                        #binding_var.apply(&#handle_var, __v)
+                    });
                 });
             }
         }
@@ -378,7 +385,9 @@ pub fn generate_style_code(
                 let mut #binding_var = rinch::core::StyleProp::default();
                 #site
                 __scope.create_effect(move || {
-                    #binding_var.apply(&#handle_var, &::std::string::ToString::to_string(&#value));
+                    rinch::core::dom::with_formatted(&#value, |__v| {
+                        #binding_var.apply(&#handle_var, __v)
+                    });
                 });
             }
         }
@@ -407,23 +416,21 @@ pub fn generate_class_code(
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let #prev_var = ::std::cell::RefCell::new(String::new());
+                let mut #prev_var = ::std::string::String::new();
                 #site
                 __scope.create_effect(move || {
                     #fire
-                    let __old = #prev_var.borrow().clone();
-                    if !__old.is_empty() {
-                        for __c in __old.split_whitespace() {
-                            #handle_var.remove_class(__c);
-                        }
+                    for __c in #prev_var.split_whitespace() {
+                        #handle_var.remove_class(__c);
                     }
-                    let __new_class = ::std::string::ToString::to_string(&(#closure)());
-                    if !__new_class.is_empty() {
-                        for __c in __new_class.split_whitespace() {
+                    rinch::core::dom::with_formatted(&(#closure)(), |__new| {
+                        for __c in __new.split_whitespace() {
                             #handle_var.add_class(__c);
                         }
-                    }
-                    *#prev_var.borrow_mut() = __new_class;
+                        // What this run added is what the next one takes off.
+                        #prev_var.clear();
+                        #prev_var.push_str(__new);
+                    });
                 });
             }
         }
@@ -434,22 +441,20 @@ pub fn generate_class_code(
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let #prev_var = ::std::cell::RefCell::new(String::new());
+                let mut #prev_var = ::std::string::String::new();
                 #site
                 __scope.create_effect(move || {
-                    let __old = #prev_var.borrow().clone();
-                    if !__old.is_empty() {
-                        for __c in __old.split_whitespace() {
-                            #handle_var.remove_class(__c);
-                        }
+                    for __c in #prev_var.split_whitespace() {
+                        #handle_var.remove_class(__c);
                     }
-                    let __new_class = ::std::string::ToString::to_string(&#value);
-                    if !__new_class.is_empty() {
-                        for __c in __new_class.split_whitespace() {
+                    rinch::core::dom::with_formatted(&#value, |__new| {
+                        for __c in __new.split_whitespace() {
                             #handle_var.add_class(__c);
                         }
-                    }
-                    *#prev_var.borrow_mut() = __new_class;
+                        // What this run added is what the next one takes off.
+                        #prev_var.clear();
+                        #prev_var.push_str(__new);
+                    });
                 });
             }
         }

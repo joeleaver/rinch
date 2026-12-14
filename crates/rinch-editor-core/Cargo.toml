@@ -28,7 +28,7 @@ rinch-words.workspace = true
 default = []
 # The durable, schema-derived DocNode wire shape (serialize/doc_json.rs).
 serde = ["dep:serde"]
-# Markdown I/O via pulldown-cmark (serialize/markdown.rs); benign, wasm-clean.
+# Markdown I/O via pulldown-cmark (serialize/markdown/); benign, wasm-clean.
 markdown = ["dep:pulldown-cmark"]
 # Accessibility tree derivation (a11y.rs): EditorState -> accesskit::TreeUpdate.
 a11y = ["dep:accesskit"]

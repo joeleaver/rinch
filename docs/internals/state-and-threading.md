@@ -529,6 +529,34 @@ outside A's `tracing` subscriber. Now:
   test's signal of the same slot. Entries for a host tag whose thread ended
   wait until a host takes the tag and drains them; their signals are gone and
   the counter continued, so the writes find nothing.
+- **A worker's closure for a named host: `HostThread`** (#3146, #3201). A
+  worker has no tag of its own to give a closure, so the untargeted rule above
+  let another test's turn run it: a signal read there panics as freed, a write
+  is dropped, a `resume_main_callback` finds nothing parked. `HostThread::current()`
+  (`reactive/host_thread.rs`, re-exported as `rinch::HostThread`), taken on the
+  thread that starts the work, is `Copy + Send`; its `run(f)` queues `f` for
+  that thread through `dispatch_main_callback_to(tag, serial, f)`, which sets
+  `QueueThread::route` to `(tag, serial)` around the registered dispatcher. On
+  a thread that is not a host (an app's main thread) it is `{0, 0}` and `run`
+  is `dispatch_main_callback`. rinch's own workers answer this way:
+  `rinch_http::fetch` resumes its parked callback through one, and a
+  `spawn_local` task's waker (`task::TaskWaker::home`) polls the task through
+  one when no scheduler is installed. rinch-http's own integration tests used
+  a private turn mutex and queue to keep tests from running each other's
+  resumes; they now just mark their thread a host.
+- **A host's serial keeps a reused tag from inheriting its closures.** A tag
+  is given back when its thread ends and the next thread to tag takes it, so a
+  `HostThread` holding the tag alone would hand an ended test's closures to a
+  later test. Each host therefore takes a serial at `mark_host_thread`
+  (`claim_host_serial`, from a process-wide counter, kept in `HOST_SERIALS[tag]`
+  and `QueueThread::serial`), released with the tag's host bit. An entry
+  carries the serial it was sent for (`QueuedCallback::serial`, `0` for every
+  other entry): `queue_main_callback` drops a closure whose serial is no longer
+  its tag's (warning), and a drain on the tag runs the entries of its own
+  serial and drops, unrun, those of an earlier one (`is_stale`). Pins:
+  `host_thread::tests` (a closure for an ended host, a later thread on its
+  tag), `rinch-core/tests/task_wake_host_thread_3201.rs`,
+  `rinch/tests/it/testing_host_thread_3201.rs`.
 
 What an app pays: a `send` on the main thread does one relaxed atomic load
 more (`HOST_TAGS`); a signal lookup masks the id and compares its tag; a

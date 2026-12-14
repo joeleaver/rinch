@@ -39,6 +39,9 @@ pub use rinch_core::{
     IntervalHandle, TimeoutHandle, clear_interval, clear_timeout, run_on_main_thread, set_interval,
     set_timeout,
 };
+// Where a worker's answer must run: the thread that started the work
+// (the main thread, or a `TestApp`'s test thread; #3201).
+pub use rinch_core::HostThread;
 // Futures on the UI thread (issue #1767): `spawn_local(async { … })` and
 // `sleep(duration).await`.
 pub use rinch_core::{TaskHandle, sleep, spawn_local};

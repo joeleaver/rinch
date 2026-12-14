@@ -77,12 +77,11 @@
 //! - A closure a worker thread queues with
 //!   [`run_on_main_thread`](crate::run_on_main_thread) (or
 //!   `rinch_core::dispatch_main_callback`) names no app, and is run by
-//!   whichever `TestApp`'s turn drains first, on that test's thread. A signal
-//!   written there (`run_on_main_thread(move || status.set(..))`) is then
-//!   another thread's: the write finds nothing and is dropped with a warning
-//!   (it used to land in that test's signal of the same slot). Send the value
-//!   with `Signal::send` instead, which is not such a closure: see
-//!   [Threads](#threads).
+//!   whichever `TestApp`'s turn drains first, on that test's thread, where
+//!   the starting test's signals are another thread's: a read panics as a
+//!   freed signal, a write is dropped with a warning. Send it back through a
+//!   [`HostThread`](crate::HostThread) taken where the work starts, or send a
+//!   value with `Signal::send`: see [Threads](#threads).
 //! - Render surfaces (`RenderSurface`, `GameViewport`) are laid out but not
 //!   driven: no per-frame render callback runs.
 //! - A chord on a punctuation key (`Ctrl+/`, `Ctrl+=`) does not reach a menu
@@ -105,7 +104,12 @@
 //! from a worker thread the test spawned, or from another test's thread —
 //! whatever other `TestApp`s are alive and whichever thread is the process's
 //! registered main thread, if any (issue #2778). A closure the test's own
-//! thread queues is for its own app too.
+//! thread queues is for its own app too, and so is one a worker sends through
+//! a [`HostThread`](crate::HostThread) taken on the test's thread (#3201):
+//! `home.run(move || done(answer))` where an app would write
+//! `run_on_main_thread(move || done(answer))`, with `done` reading and writing
+//! the test's signals, or resuming a callback parked there. rinch's own
+//! workers answer that way (`rinch_http::fetch`, a `spawn_local` task's wake).
 //!
 //! ```
 //! use rinch::prelude::*;
@@ -333,6 +337,18 @@
 //! assert_eq!(app.windows(), [bars[0]]);
 //! ```
 //!
+//! # Frames
+//!
+//! [`TestApp::frame`] is the frame the window last presented, RGBA8 at its
+//! physical size; [`TestApp::frame_region`] cuts it to an element's box
+//! (#3200). The software renderer is deterministic: the same build, given
+//! the same document, fonts and size, paints the same bytes. Across hosts
+//! that holds only with the same fonts, so a golden image needs the app's
+//! fonts bundled ([`TestAppBuilder::fonts`]) and named in its CSS (a generic
+//! family is the host's: DejaVu on CI), and the same target (architecture
+//! and CPU features); elsewhere, check coarse facts ("this box has pixels
+//! unlike its background").
+//!
 //! # Time
 //!
 //! `set_timeout` and `set_interval` run on a virtual clock that starts at
@@ -383,7 +399,6 @@ use std::time::Duration;
 use rinch_core::dom::{DomDocument, DomFocus, NodeHandle, NodeId, RenderScope};
 use rinch_core::element::WindowProps;
 use rinch_core::events::{ModifierState, MouseButton};
-use rinch_core::reactive::ElementBounds;
 use rinch_dom::RinchDocument;
 use rinch_platform::{AppAction, ImeEvent, Modifiers, PlatformEvent};
 
@@ -412,19 +427,26 @@ mod event_loop;
 /// The file dialogs the app opens, for the test to answer (#3146).
 #[cfg(feature = "file-dialogs")]
 mod file_dialogs;
+/// The frame the main window presented, as pixels (#3200).
+mod frame;
 mod input;
 mod lifecycle;
 mod played_outputs;
 /// Reading a document, the main window's or a child's.
 mod read;
 mod registered_fonts;
+/// Where the window requests arrive.
+mod sink;
 mod target;
 mod test_window;
 mod window_state;
 
 #[cfg(feature = "file-dialogs")]
 pub use file_dialogs::FileDialog;
+pub use frame::Frame;
 pub use lifecycle::TestAppBuilder;
+/// The box [`TestApp::bounds`] answers, for a test's own helpers.
+pub use rinch_core::reactive::ElementBounds;
 pub use target::Target;
 pub use test_window::TestWindow;
 
@@ -455,126 +477,8 @@ const MAX_TIMERS_PER_ADVANCE: usize = 100_000;
 const MAX_REQUEST_ROUNDS: usize = 64;
 
 pub use crate::window_request::WindowRequest;
-
-/// Where a [`TestApp`] takes the native events its app's code sends: the
-/// requests for its window.
-struct Sink {
-    /// The key of the app's document, once it is mounted (`0` before).
-    doc: Cell<u64>,
-    /// Each event with the window it is for.
-    events: RefCell<Vec<(EventFor, RinchNativeEvent)>>,
-    /// Every window this app's component opened, open or closed: its id and
-    /// its document's key (`0` until it is made), so a request for one, or
-    /// from its document's code, reaches this app and not another on the
-    /// thread. A closed one's stays: a request for it is still this app's to
-    /// record, and what its document's cleanups send as it closes is this
-    /// app's (for its main window, as the shell takes a sender it no longer
-    /// knows).
-    opened: RefCell<Vec<(u64, u64)>>,
-    /// Mounting a child now: what the child's mount sends from its document
-    /// (whose key `opened` has not got yet) is this app's.
-    opening: Cell<bool>,
-    /// The file dialogs its code opened, open, since the test last took
-    /// them.
-    #[cfg(feature = "file-dialogs")]
-    dialogs: RefCell<Vec<file_dialogs::FileDialog>>,
-}
-
-impl Sink {
-    /// Whether `doc` is this app's document or one of its children's.
-    fn has_doc(&self, doc: u64) -> bool {
-        self.doc.get() == doc || self.opened.borrow().iter().any(|&(_, d)| d == doc)
-    }
-
-    /// Whether this app opened window `id`.
-    fn opened(&self, id: u64) -> bool {
-        self.opened.borrow().iter().any(|&(i, _)| i == id)
-    }
-}
-
-/// Whether a [`TestApp`] on this thread takes the window requests, for the
-/// ones the desktop sends only while its event loop runs (a stored title's
-/// `ApplyWindowTitle`).
-pub(crate) fn captures() -> bool {
-    SINKS
-        .try_with(|sinks| !sinks.borrow().is_empty())
-        .unwrap_or(false)
-}
-
-/// Whether a [`TestApp`] on this thread drives the windows, standing in a
-/// Wayland compositor with layer shell (see
-/// [Windows a component opens](self#windows-a-component-opens)): the shell's
-/// own decisions that ask whether the layer shell is offered (a child's
-/// largest size, from its layer surface and the output that names) take it
-/// as offered here (#2836).
-pub(crate) fn stands_in_layer_shell() -> bool {
-    captures()
-}
-
-thread_local! {
-    /// The live `TestApp`s of this thread, newest last.
-    static SINKS: RefCell<Vec<Rc<Sink>>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Whether a [`TestApp`] is live on this thread: it then takes every native
-/// event sent here ([`capture_native_event`]).
-pub(crate) fn has_test_app() -> bool {
-    SINKS
-        .try_with(|sinks| !sinks.borrow().is_empty())
-        .unwrap_or(false)
-}
-
-/// Take `event` for a [`TestApp`] on this thread, if one is live: the one
-/// whose window it is for, else the newest. Answers the event back when there
-/// is none, for the shell's queue. Called by `send_native_event_for`.
-///
-/// Whose window it is for: a sender's document is an app's own or one of its
-/// children's (open or closed); a window named by id is one an app opened
-/// (open or closed). Failing that, the app whose code is running: the
-/// opener, for a window not made yet (its `OpenWindow`, or a request through
-/// its handle before it is made), and the app whose code sent an event that
-/// names no window (`rinch::exit`). Then the app mounting a child now (what
-/// the child's mount sends before its document's key is known).
-pub(crate) fn capture_native_event(
-    to: EventFor,
-    event: RinchNativeEvent,
-) -> Option<RinchNativeEvent> {
-    let running = rinch_core::current_dispatching_doc();
-    let sink = SINKS
-        .try_with(|sinks| {
-            let sinks = sinks.borrow();
-            let by_doc = |doc: u64| sinks.iter().rev().find(|s| s.has_doc(doc));
-            let owner = match to {
-                EventFor::Sender(Some(doc)) => by_doc(doc),
-                EventFor::Window(id) => sinks.iter().rev().find(|s| s.opened(id)),
-                EventFor::Sender(None) => None,
-            };
-            owner
-                .or_else(|| running.and_then(by_doc))
-                .or_else(|| sinks.iter().rev().find(|s| s.opening.get()))
-                .or(sinks.last())
-                .cloned()
-        })
-        .ok()
-        .flatten();
-    let Some(sink) = sink else {
-        return Some(event);
-    };
-    match event {
-        // A file dialog is the test's to answer, at once: it is never
-        // shown.
-        #[cfg(feature = "file-dialogs")]
-        RinchNativeEvent::ShowFileDialog(ticket) => {
-            let doc = match to {
-                EventFor::Sender(doc) => doc,
-                EventFor::Window(_) => None,
-            };
-            file_dialogs::capture(&sink, doc, ticket);
-        }
-        event => sink.events.borrow_mut().push((to, event)),
-    }
-    None
-}
+use sink::{SINKS, Sink};
+pub(crate) use sink::{capture_native_event, captures, has_test_app, stands_in_layer_shell};
 
 /// A component mounted into a headless app, for a test to drive.
 ///

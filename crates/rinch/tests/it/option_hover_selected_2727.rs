@@ -8,24 +8,23 @@
 //! hovered default control looked like a selected option.
 //!
 //! This reads what a real cascade **paints**: the real theme sheet and the real
-//! component sheet, a `Select`'s option classes, a real `:hover` (through
-//! `update_hover`), the software painter. A token-string comparison would miss
-//! a component rule that stops using the tokens, or two different `var()`s that
-//! resolve to one colour.
+//! component sheet, a `Select`'s option classes, a real `:hover` (the pointer
+//! moved onto the option), the frame the window presented
+//! (`TestApp::frame`). A token-string comparison would miss a component rule
+//! that stops using the tokens, or two different `var()`s that resolve to one
+//! colour.
+//!
+//! Until `TestApp::frame` (#3200) this built its document by hand, drove
+//! `update_hover` itself, changed the viewport so the second layout could not
+//! return early, and painted with its own `TinySkiaPainter`.
 //!
 //! Set `RINCH_2727_PPM=<dir>` to also write each scheme's render as a PPM.
 
-// The software painter, parley and peniko come with `windowing` (the theme and
-// component crates are dev-dependencies).
-
-use peniko::Brush;
-use rinch_core::dom::{DomContent, DomTree, NodeId};
-use rinch_dom::RinchDocument;
-use rinch_dom::paint::skia_painter::TinySkiaPainter;
+use rinch::prelude::*;
+use rinch::testing::{Frame, TestApp};
 
 const ROW: f32 = 30.0;
 const WIDTH: f32 = 200.0;
-const VIEWPORT: (f32, f32) = (240.0, 200.0);
 
 /// The rows, top to bottom. Each is one option of a Select's list (inside its
 /// panel background), except the last, a box painted `default-hover`.
@@ -43,72 +42,57 @@ const ROWS: [(&str, &str); 5] = [
     ("default-hover", "default-hover"),
 ];
 
-fn render(dark: bool) -> (TinySkiaPainter, (f32, f32)) {
+/// The rows painted in `dark`'s scheme, the pointer on the `hovered` one.
+fn render(dark: bool) -> (TestApp, Frame) {
     let theme = rinch_theme::Theme {
         dark_mode: dark,
         ..Default::default()
     };
-    let mut doc = RinchDocument::new();
-    doc.load_css(&rinch_theme::generate_theme_css(&theme));
-    doc.load_css(&rinch_components::generate_component_css());
-    // Options without text, one fixed-height row each, so the sample point is
-    // the option's own background and nothing else.
-    doc.load_css(&format!(
-        "html, body {{ margin: 0; }}
+    let css = format!(
+        "{}\n{}\n
+         html, body {{ margin: 0; }}
          .panel {{ position: absolute; left: 0; top: 0; width: {WIDTH}px;
                    background-color: var(--rinch-color-body); }}
          .panel > div {{ height: {ROW}px; padding: 0; margin: 0; }}
-         .default-hover {{ background-color: var(--rinch-color-default-hover); }}"
-    ));
-    let body = doc.body();
-    let panel = doc.create_element("div");
-    doc.set_attribute(panel, "class", "panel");
-    doc.append_child(body, panel);
-    let mut hovered: Option<NodeId> = None;
-    for (name, class) in ROWS {
-        let row = doc.create_element("div");
-        doc.set_attribute(row, "class", class);
-        doc.append_child(panel, row);
-        if name == "hovered" {
-            hovered = Some(row);
-        }
-    }
-    doc.resolve_layout(VIEWPORT.0, VIEWPORT.1);
-    let mut changed = false;
-    doc.update_hover(hovered.map(|n| n.0), &mut changed);
-    assert!(changed, "the hover reached the option");
-    // A different viewport, so the resolve cannot early-return.
-    let vp = (VIEWPORT.0 + 1.0, VIEWPORT.1);
-    doc.resolve_layout(vp.0, vp.1);
-
-    let mut painter = TinySkiaPainter::new(vp.0 as u32, vp.1 as u32);
-    let mut layout_cx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
-    rinch_dom::paint::paint_document(
-        &doc.tree,
-        &mut painter,
-        1.0,
-        vp,
-        &mut doc.font_cx,
-        &mut layout_cx,
+         .default-hover {{ background-color: var(--rinch-color-default-hover); }}",
+        rinch_theme::generate_theme_css(&theme),
+        rinch_components::generate_component_css(),
     );
-    (painter, vp)
+    // Options without text, one fixed-height row each, so the sample point is
+    // the option's own background and nothing else.
+    let mut app = TestApp::builder(move |__scope: &mut RenderScope| {
+        rsx! {
+            div {
+                style { {css} }
+                div { class: "panel",
+                    for (name, class) in ROWS {
+                        div { key: name, id: name, class: class }
+                    }
+                }
+            }
+        }
+    })
+    .size(240, 200)
+    .mount();
+    app.hover("#hovered");
+    let frame = app.frame().expect("the window is shown");
+    (app, frame)
 }
 
-fn pixel(p: &TinySkiaPainter, x: u32, y: u32) -> [u8; 3] {
-    let i = ((y * p.width() + x) * 4) as usize;
-    let d = p.pixels();
-    [d[i], d[i + 1], d[i + 2]]
+fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 3] {
+    let [r, g, b, _] = frame.pixel(x, y);
+    [r, g, b]
 }
 
-fn dump(p: &TinySkiaPainter, vp: (f32, f32), scheme: &str) {
+fn dump(frame: &Frame, scheme: &str) {
     let Ok(dir) = std::env::var("RINCH_2727_PPM") else {
         return;
     };
-    let (w, h) = (vp.0 as u32, (ROW * ROWS.len() as f32) as u32);
+    let (w, h) = (frame.width(), (ROW * ROWS.len() as f32) as u32);
     let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
     for y in 0..h {
         for x in 0..w {
-            out.extend_from_slice(&pixel(p, x, y));
+            out.extend_from_slice(&pixel(frame, x, y));
         }
     }
     std::fs::write(format!("{dir}/option-states-{scheme}.ppm"), out).unwrap();
@@ -116,16 +100,20 @@ fn dump(p: &TinySkiaPainter, vp: (f32, f32), scheme: &str) {
 
 fn check(dark: bool) {
     let scheme = if dark { "dark" } else { "light" };
-    let (p, vp) = render(dark);
-    dump(&p, vp, scheme);
+    let (app, frame) = render(dark);
+    dump(&frame, scheme);
     let colours: Vec<(&str, [u8; 3])> = ROWS
         .iter()
-        .enumerate()
-        .map(|(i, (name, _))| {
-            let y = (ROW * i as f32 + ROW / 2.0) as u32;
-            (*name, pixel(&p, (WIDTH / 2.0) as u32, y))
+        .map(|(name, _)| {
+            let (x, y) = app.center(format!("#{name}"));
+            (*name, pixel(&frame, x as u32, y as u32))
         })
         .collect();
+    assert_eq!(
+        app.bounds("#selected").y,
+        ROW * 3.0,
+        "the rows are where the fixture puts them"
+    );
     let of = |name: &str| colours.iter().find(|(n, _)| *n == name).unwrap().1;
     let report = format!("{scheme} scheme, painted: {colours:?}");
 

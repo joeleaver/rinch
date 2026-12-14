@@ -13,6 +13,7 @@ mod animation_restyle_refresh_tests;
 mod animation_start_gating_tests;
 #[cfg(feature = "software-renderer")]
 mod branch_helper_transition_tests;
+mod diff_value_kinds_2051_tests;
 #[cfg(feature = "software-renderer")]
 mod display_none_animation_tests;
 #[cfg(feature = "software-renderer")]

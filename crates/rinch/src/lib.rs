@@ -416,7 +416,8 @@ pub use rinch_core::element::{
 ))]
 pub use app_builder::App;
 pub use rinch_core::{
-    Effect, Memo, Owner, Scope, Signal, batch, current_owner, derived, unowned, untracked,
+    Effect, HostThread, Memo, Owner, Scope, Signal, batch, current_owner, derived, unowned,
+    untracked,
 };
 pub use rinch_macros::{component, rsx};
 #[cfg(feature = "windowing")]

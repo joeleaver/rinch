@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use super::host_thread::{current_host_serial, host_serial};
 use super::{SIGNAL_STORE, batch};
 
 // ============================================================================
@@ -50,7 +51,16 @@ pub fn register_main_thread() {
 pub fn mark_host_thread() {
     QUEUE_THREAD.with(|q| q.host.set(true));
     SIGNAL_STORE.with(|store| store.borrow_mut().claim_tag());
-    set_host_tag(current_thread_tag(), true);
+    let tag = current_thread_tag();
+    set_host_tag(tag, true);
+    // This thread's host serial, once: a closure routed here by a
+    // `HostThread` taken now is told from one for a later host that
+    // reuses the tag (#3201).
+    QUEUE_THREAD.with(|q| {
+        if q.serial.get() == 0 && tag != 0 {
+            q.serial.set(super::host_thread::claim_host_serial(tag));
+        }
+    });
 }
 
 /// The thread tags of live [host threads](mark_host_thread), one bit each:
@@ -67,6 +77,7 @@ fn set_host_tag(tag: u32, host: bool) {
         HOST_TAGS[word].fetch_or(bit, Ordering::Relaxed);
     } else {
         HOST_TAGS[word].fetch_and(!bit, Ordering::Relaxed);
+        super::host_thread::release_host_serial(tag);
     }
 }
 
@@ -125,14 +136,26 @@ struct QueuedCallback {
     /// The thread it is for, by [thread tag](QueueThread::tag); `0` for any
     /// thread that drains the queue.
     target: u32,
+    /// The [host serial](QueueThread::serial) of the thread it is for, when
+    /// it is for one host thread and no other (`0`: whichever thread holds
+    /// `target`). A thread that takes `target` after that host ended drops
+    /// it unrun (#3201).
+    serial: u64,
     frame: crate::context::CallbackFrame,
     callback: Box<dyn FnOnce() + Send>,
 }
 
 impl QueuedCallback {
-    /// Whether a drain on the thread tagged `here` runs this.
-    fn is_for(&self, here: u32) -> bool {
-        self.target == 0 || self.target == here
+    /// Whether a drain on the thread tagged `here`, with host serial
+    /// `serial`, runs this.
+    fn is_for(&self, here: u32, serial: u64) -> bool {
+        self.target == 0 || (self.target == here && (self.serial == 0 || self.serial == serial))
+    }
+
+    /// Whether this was for an earlier host on the thread tagged `here`,
+    /// which has ended: the thread now holding the tag drops it unrun.
+    fn is_stale(&self, here: u32, serial: u64) -> bool {
+        self.target == here && self.serial != 0 && self.serial != serial
     }
 }
 
@@ -145,9 +168,14 @@ pub(super) struct QueueThread {
     pub(super) tag: Cell<u32>,
     /// Made a host of its own by [`mark_host_thread`].
     host: Cell<bool>,
+    /// This host thread's serial, unique in the process for its life (`0`
+    /// when it is no host): what tells it from a later thread that takes its
+    /// tag (#3201).
+    pub(super) serial: Cell<u64>,
     /// The thread the next [`queue_main_callback`] here is for, set by
-    /// [`dispatch_routed`] around the dispatcher it calls (`0`: none).
-    route: Cell<u32>,
+    /// [`dispatch_routed`] around the dispatcher it calls: its tag (`0`:
+    /// none) and its host serial (`0`: whichever thread holds the tag).
+    route: Cell<(u32, u64)>,
 }
 
 thread_local! {
@@ -155,7 +183,8 @@ thread_local! {
         QueueThread {
             tag: Cell::new(0),
             host: Cell::new(false),
-            route: Cell::new(0),
+            serial: Cell::new(0),
+            route: Cell::new((0, 0)),
         }
     };
 }
@@ -175,7 +204,7 @@ pub(super) const TAG_SHIFT: u32 = 24;
 /// one thread.
 pub(super) const SLOT_MASK: u32 = (1 << TAG_SHIFT) - 1;
 /// The most thread tags alive at once (tag `0` is "none").
-const MAX_THREAD_TAG: u32 = u32::MAX >> TAG_SHIFT;
+pub(super) const MAX_THREAD_TAG: u32 = u32::MAX >> TAG_SHIFT;
 
 /// The tag of the thread whose store holds the signal with this id, `0` for
 /// none known.
@@ -230,7 +259,9 @@ impl TagPool {
 
 /// Give a thread's tag back when its signal store is dropped (the thread is
 /// ending). Entries still queued for it are drained by the next thread that
-/// takes the tag; their signals are gone, so their writes find nothing.
+/// takes the tag; their signals are gone, so their writes find nothing. One a
+/// [`HostThread`](crate::HostThread) sent carries this host's serial, which
+/// the next thread's is not: that thread drops it unrun (#3201).
 pub(super) fn release_thread_tag(tag: u32, counter: u32) {
     set_host_tag(tag, false);
     TAG_POOL
@@ -240,11 +271,13 @@ pub(super) fn release_thread_tag(tag: u32, counter: u32) {
 }
 
 /// Dispatch `f` through `dispatch`, for the thread tagged `owner` (`0`: as
-/// unrouted). The tag reaches [`queue_main_callback`] through a thread-local
-/// set around the call, so a dispatcher keeps its one-argument shape: every
-/// host's dispatcher queues on the thread that calls it.
+/// unrouted) while it is the host with serial `serial` (`0`: whichever thread
+/// holds the tag). The route reaches [`queue_main_callback`] through a
+/// thread-local set around the call, so a dispatcher keeps its one-argument
+/// shape: every host's dispatcher queues on the thread that calls it.
 fn dispatch_routed(
     owner: u32,
+    serial: u64,
     f: Box<dyn FnOnce() + Send>,
     dispatch: fn(Box<dyn FnOnce() + Send>),
 ) {
@@ -252,7 +285,9 @@ fn dispatch_routed(
         dispatch(f);
         return;
     }
-    let previous = QUEUE_THREAD.try_with(|q| q.route.replace(owner)).ok();
+    let previous = QUEUE_THREAD
+        .try_with(|q| q.route.replace((owner, serial)))
+        .ok();
     dispatch(f);
     if let Some(previous) = previous {
         let _ = QUEUE_THREAD.try_with(|q| q.route.set(previous));
@@ -281,19 +316,32 @@ fn dispatch_routed(
 /// write to a signal a [host thread](mark_host_thread) created is for that
 /// thread; any other closure queued on a host thread is for that thread; the rest (a
 /// worker's [`run_on_main_thread`], everything in an app with one main thread)
-/// are for whichever thread drains first, as before.
+/// are for whichever thread drains first, as before. A closure sent through a
+/// [`HostThread`](crate::HostThread) is for that host thread; when that
+/// thread has ended it is dropped here unrun, with a warning (#3201).
 pub fn queue_main_callback(f: Box<dyn FnOnce() + Send>) -> bool {
     let frame = crate::context::CallbackFrame::current();
-    let target = QUEUE_THREAD
-        .try_with(|q| match q.route.replace(0) {
-            0 if q.host.get() => q.tag.get(),
+    let (target, serial) = QUEUE_THREAD
+        .try_with(|q| match q.route.replace((0, 0)) {
+            (0, _) if q.host.get() => (q.tag.get(), q.serial.get()),
             routed => routed,
         })
-        .unwrap_or(0);
+        .unwrap_or((0, 0));
+    if serial != 0 && host_serial(target) != serial {
+        // The host it was for has ended: its signals and parked callbacks
+        // are gone, and another thread may hold its tag now.
+        tracing::warn!(
+            "rinch: a closure sent to a host thread that has ended (a TestApp's test \
+             thread?) was dropped unrun (#3201)"
+        );
+        drop((frame, f));
+        return false;
+    }
     let mut queue = MAIN_QUEUE.lock().unwrap();
     let was_empty = queue.is_empty();
     queue.push(QueuedCallback {
         target,
+        serial,
         frame,
         callback: f,
     });
@@ -334,12 +382,17 @@ pub fn drain_main_callbacks() {
         }
         return;
     }
-    let here = current_thread_tag();
-    let callbacks: Vec<QueuedCallback> = MAIN_QUEUE
+    let (here, serial) = (current_thread_tag(), current_host_serial());
+    let (callbacks, stale): (Vec<QueuedCallback>, Vec<QueuedCallback>) = MAIN_QUEUE
         .lock()
         .unwrap()
-        .extract_if(.., |entry| entry.is_for(here))
-        .collect();
+        .extract_if(.., |entry| {
+            entry.is_for(here, serial) || entry.is_stale(here, serial)
+        })
+        .partition(|entry| entry.is_for(here, serial));
+    // An earlier host's, on the tag this thread took after it ended (#3201):
+    // dropped unrun, outside the lock (a capture's drop may queue).
+    drop(stale);
     // One transaction per callback, not one for the whole drain: callbacks are
     // queued independently (a `Signal::send`, a timer, a parked continuation),
     // and a later one may rely on an earlier one's effects having run. Each runs
@@ -362,12 +415,12 @@ pub fn drain_main_callbacks() {
 /// its wake folded into the one being served (issue #988), so the host asks
 /// this after re-arming and wakes itself again.
 pub fn main_callbacks_pending() -> bool {
-    let here = current_thread_tag();
+    let (here, serial) = (current_thread_tag(), current_host_serial());
     MAIN_QUEUE
         .lock()
         .unwrap()
         .iter()
-        .any(|entry| entry.is_for(here))
+        .any(|entry| entry.is_for(here, serial))
 }
 
 /// Drop every queued main-thread callback [`drain_main_callbacks`] would run
@@ -388,11 +441,13 @@ pub fn clear_main_callbacks() {
     const MAX_CLEAR_ROUNDS: usize = 16;
     for _ in 0..MAX_CLEAR_ROUNDS {
         // The guard is a temporary of this statement, released before the drop.
-        let here = current_thread_tag();
+        let (here, serial) = (current_thread_tag(), current_host_serial());
         let dropped: Vec<QueuedCallback> = MAIN_QUEUE
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .extract_if(.., |entry| entry.is_for(here))
+            .extract_if(.., |entry| {
+                entry.is_for(here, serial) || entry.is_stale(here, serial)
+            })
             .collect();
         if dropped.is_empty() {
             return;
@@ -523,7 +578,7 @@ pub(crate) fn dispatch_to_main_thread_for(owner: u32, f: Box<dyn FnOnce() + Send
     // same thread (issue #1061), as in `dispatch_main_callback`.
     let dispatcher = *CROSS_THREAD_DISPATCHER.lock().unwrap();
     if let Some(dispatch) = dispatcher {
-        dispatch_routed(owner, f, dispatch);
+        dispatch_routed(owner, 0, f, dispatch);
     } else {
         panic!(
             "Signal::send() called but no cross-thread dispatcher is registered. \
@@ -562,13 +617,22 @@ pub fn dispatch_main_callback(f: Box<dyn FnOnce() + Send>) {
 /// [`dispatch_main_callback`], with the closure queued for the thread tagged
 /// `owner` (issue #2778; `0` as unrouted).
 pub(crate) fn dispatch_main_callback_for(owner: u32, f: Box<dyn FnOnce() + Send>) {
+    dispatch_main_callback_to(owner, 0, f);
+}
+
+/// [`dispatch_main_callback_for`], for the host thread tagged `owner` while
+/// it is the host with serial `serial` (`0`: whichever thread holds the tag):
+/// the route a [`HostThread`](crate::HostThread) sends by (#3201).
+pub(crate) fn dispatch_main_callback_to(owner: u32, serial: u64, f: Box<dyn FnOnce() + Send>) {
     let dispatcher = *CROSS_THREAD_DISPATCHER
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     match dispatcher {
-        Some(dispatch) => dispatch_routed(owner, f, dispatch),
+        Some(dispatch) => dispatch_routed(owner, serial, f, dispatch),
         None => {
-            let previous = QUEUE_THREAD.try_with(|q| q.route.replace(owner)).ok();
+            let previous = QUEUE_THREAD
+                .try_with(|q| q.route.replace((owner, serial)))
+                .ok();
             queue_main_callback(f);
             if let Some(previous) = previous {
                 let _ = QUEUE_THREAD.try_with(|q| q.route.set(previous));
