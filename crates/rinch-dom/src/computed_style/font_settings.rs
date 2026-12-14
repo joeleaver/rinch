@@ -23,43 +23,63 @@ use parley::setting::{FontFeature, FontVariation, Tag};
 /// the common style holds no allocation and pushes parley's own empty
 /// default.
 ///
+/// One thin pointer, `None` for `normal`: a `ComputedStyle` is cloned and
+/// compared whole on every restyle (`StyleSharingCache::share`), so the
+/// common case costs one word to copy and one null test to compare, and two
+/// styles that inherited the same lists compare by pointer.
+///
 /// An `Rc` and not an `Arc`: a `ComputedStyle` is neither `Send` nor `Sync`
 /// (see `SharedComputedStyle`), and a clone of the style shares the lists.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct FontSettings {
-    features: Option<Rc<[FontFeature]>>,
-    variations: Option<Rc<[FontVariation]>>,
+#[derive(Debug, Clone, Default)]
+pub struct FontSettings(Option<Rc<Lists>>);
+
+/// The two lists of a [`FontSettings`] that is not `normal`; at least one is
+/// non-empty.
+#[derive(Debug, PartialEq)]
+struct Lists {
+    features: Box<[FontFeature]>,
+    variations: Box<[FontVariation]>,
+}
+
+impl PartialEq for FontSettings {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a == b,
+            _ => false,
+        }
+    }
 }
 
 impl FontSettings {
     /// `normal` for every property: no feature, no variation.
-    pub const NORMAL: FontSettings = FontSettings {
-        features: None,
-        variations: None,
-    };
+    pub const NORMAL: FontSettings = FontSettings(None);
 
     /// The settings for these features and variations, each list in the
     /// order parley applies it (a later tag wins).
     pub fn new(features: Vec<FontFeature>, variations: Vec<FontVariation>) -> Self {
-        Self {
-            features: (!features.is_empty()).then(|| features.into()),
-            variations: (!variations.is_empty()).then(|| variations.into()),
+        if features.is_empty() && variations.is_empty() {
+            return Self::NORMAL;
         }
+        Self(Some(Rc::new(Lists {
+            features: features.into(),
+            variations: variations.into(),
+        })))
     }
 
     /// The OpenType features, in the order they are applied.
     pub fn features(&self) -> &[FontFeature] {
-        self.features.as_deref().unwrap_or(&[])
+        self.0.as_deref().map_or(&[], |l| &l.features)
     }
 
     /// The variation-axis values, in the order they are applied.
     pub fn variations(&self) -> &[FontVariation] {
-        self.variations.as_deref().unwrap_or(&[])
+        self.0.as_deref().map_or(&[], |l| &l.variations)
     }
 
     /// Whether every property is `normal`.
     pub fn is_normal(&self) -> bool {
-        self.features.is_none() && self.variations.is_none()
+        self.0.is_none()
     }
 
     /// The features as parley's style value, borrowing this list.

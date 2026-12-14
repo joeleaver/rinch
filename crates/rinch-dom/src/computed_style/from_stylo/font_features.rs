@@ -24,6 +24,9 @@ use style::values::specified::font::VariantAlternates;
 pub(super) fn font_settings_from_stylo(
     font: &style::properties::style_structs::Font,
 ) -> FontSettings {
+    if is_all_normal(font) {
+        return FontSettings::NORMAL;
+    }
     let mut features = Vec::new();
     push_ligatures(&mut features, font.font_variant_ligatures);
     push_numeric(&mut features, font.font_variant_numeric);
@@ -51,6 +54,22 @@ pub(super) fn font_settings_from_stylo(
 }
 
 /// A Stylo tag (four bytes packed big-endian into a `u32`) as parley's.
+/// Whether every property this file reads is at its initial value, so the
+/// settings are `normal` without building anything. Every style resolution
+/// asks, and almost every element answers yes.
+fn is_all_normal(font: &style::properties::style_structs::Font) -> bool {
+    use style::properties::longhands::{font_kerning, font_variant_caps, font_variant_position};
+    font.font_variant_ligatures.is_empty()
+        && font.font_variant_numeric.is_empty()
+        && font.font_variant_east_asian.is_empty()
+        && font.font_variant_caps == font_variant_caps::computed_value::T::Normal
+        && font.font_variant_position == font_variant_position::computed_value::T::Normal
+        && font.font_kerning == font_kerning::computed_value::T::Auto
+        && font.font_variant_alternates.is_empty()
+        && font.font_feature_settings.0.is_empty()
+        && font.font_variation_settings.0.is_empty()
+}
+
 fn tag(packed: u32) -> Tag {
     Tag::from_bytes(packed.to_be_bytes())
 }
