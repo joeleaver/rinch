@@ -66,6 +66,11 @@ pub(crate) struct DeviceParams {
     /// every Device's provider answers from. Shared, not copied: a rebuild
     /// keeps what earlier cascades resolved. See `crate::font_metrics`.
     pub font_metrics: std::sync::Arc<crate::font_metrics::FontMetricsCache>,
+    /// Whether the preferred colour scheme is dark (#3277): what
+    /// `@media (prefers-color-scheme)` answers, and the scheme `light-dark()`
+    /// and the system colours take where `color-scheme` allows both. Starts
+    /// as the process's (`crate::color_scheme`).
+    pub prefers_dark: bool,
 }
 
 impl Default for DeviceParams {
@@ -75,6 +80,7 @@ impl Default for DeviceParams {
             device_pixel_ratio: 1.0,
             root_style: None,
             font_metrics: Default::default(),
+            prefers_dark: crate::color_scheme::prefers_dark_color_scheme(),
         }
     }
 }
@@ -107,7 +113,11 @@ pub(crate) fn build_device(width: f32, height: f32, params: &DeviceParams) -> De
         device_pixel_ratio,
         font_metrics_provider,
         default_computed_values,
-        PrefersColorScheme::Light,
+        if params.prefers_dark {
+            PrefersColorScheme::Dark
+        } else {
+            PrefersColorScheme::Light
+        },
         Default::default(),
         Default::default(),
     );

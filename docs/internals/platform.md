@@ -1654,6 +1654,82 @@ theme rule's 0.01ms transitions), the rewrite's unit tests,
 and waking the getter; its own binary because the preference is
 process-wide), and the parsers' unit tests in `rinch/src/reduced_motion.rs`.
 
+### Colour scheme (#3277)
+
+The preferred colour scheme reaches three places: the Stylo `Device` (which
+answers `prefers-color-scheme` and picks `light-dark()`'s arm and the system
+colours where an element's `color-scheme` names both schemes or none), the
+theme (`ThemeProviderProps::follow_color_scheme`) and the reactive getter
+`rinch::color_scheme()`.
+
+- **The state** (`crates/rinch/src/color_scheme.rs`): two process atomics, the
+  app's override and the system's scheme, each unset/light/dark;
+  `effective_of(override, system)` gives the override, else the system's,
+  else light. A change (`set_color_scheme`, `set_system_color_scheme`) stores
+  the effective value in `rinch_dom::color_scheme` (the atomic a new
+  document's `DeviceParams::default` starts from, and what every window
+  compares its document against) and then, through `dispatch_main_callback`,
+  bumps the `CHANGED` signal behind the getter and regenerates the theme slot
+  if the last `update_theme` props follow the scheme
+  (`theme_css::follow_color_scheme`). `set_system_color_scheme_here` does the
+  same synchronously, for the main thread at the event loop's start.
+- **The window** (`app/color_scheme.rs`): `App::color_scheme_owed` compares
+  `RinchDocument::prefers_dark_color_scheme` against the effective scheme, in
+  both "anything to do?" predicates; `App::adopt_color_scheme` runs at the top
+  of `resolve_and_repaint` beside `adopt_reduced_motion`. It sets the
+  document's Device (`set_prefers_dark_color_scheme`: a new Device through
+  `set_stylist_viewport`, then a full restyle counted as
+  `FullRestyleReason::Theme`; the same scheme again does nothing) and, for an
+  owned theme (embed contexts, `TestApp`) whose props follow the scheme
+  (`owned_theme_following`, written by `set_owned_theme_props`), regenerates
+  it.
+- **`color-scheme: normal` is light.** Stylo's `is_dark_color_scheme` uses the
+  Device's preference when an element names both schemes *or none*, so with
+  no rule a dark Device would turn `Canvas` and `light-dark()` dark for every
+  page. Chrome keeps `normal` light; the UA sheet's `:root { color-scheme:
+  light }` does the same (inherited, so a page's own `color-scheme` wins).
+- **The system's scheme** (`start_following_os`, from `App::run` before the
+  theme is set up):
+  - Linux: `color_scheme::portal`, a thread with a current-thread tokio
+    runtime and zbus. It subscribes to the portal's
+    `org.freedesktop.portal.Settings.SettingChanged` *before* reading (so no
+    change between the two is lost), reads `org.freedesktop.appearance`
+    `color-scheme` with `ReadOne` (portal version 2), falling back to `Read`
+    (version 1, whose value comes wrapped in one more variant), and maps 1 to
+    dark, 2 to light and 0 ("no preference") or anything else to no system
+    scheme. `App::run` waits up to 500 ms for that first read so the first
+    window opens in the right scheme. No session bus ends the thread at once;
+    a bus without the portal service answers the read with an error, which
+    counts as no system scheme and releases the start; the thread stays
+    subscribed, so a portal that starts later is followed from its first
+    `SettingChanged`.
+  - macOS, Windows: `ActiveEventLoop::system_theme()` in `can_create_surfaces`,
+    before the first window, and `WindowEvent::ThemeChanged` after (rinch sets
+    no per-window theme, so a window's theme is the system's). winit's
+    Wayland and X11 backends answer `None` and send no such event, hence the
+    portal. The portal reader is built for Linux only, so on the BSDs no
+    system scheme is read (light, unless the app sets one).
+  - Android: `Configuration::ui_mode_night` at `InitWindow` and on every
+    `ConfigChanged`.
+  - Web (`color_scheme/web.rs`): `matchMedia("(prefers-color-scheme: dark)")`,
+    read on first use and followed through its `change` event. The browser
+    evaluates the media query and `light-dark()` itself; this feeds only the
+    getter and the theme.
+  - Embedding hosts and tests: nothing is read; `set_system_color_scheme` is
+    the seam.
+- **Theme following is opt-in.** `follow_color_scheme` is off by default, so a
+  theme stays as `dark_mode` says; the media query and `light-dark()` follow
+  the system by default, as in Chrome.
+
+Tests: `rinch-dom/tests/it/color_scheme_3277_tests.rs` (the media query,
+`light-dark()` under each `color-scheme`, system colours, every kind of sheet
+restyling, the same scheme again restyling nothing),
+`rinch/tests/color_scheme_3277.rs` (the system scheme and the override
+reaching a running window, the getter, an owned and the slot theme following;
+its own binary, as the scheme is process-wide), the portal reader against a
+fake portal on a private bus (`color_scheme/portal/tests.rs`: version 2,
+version 1, no portal) and `color_scheme.rs`'s unit tests.
+
 ### Theme System (optional)
 
 Enable with `features = ["theme"]` for the theme system inspired by Mantine.
@@ -1756,7 +1832,23 @@ after it (it matches `*`). A `color-scheme` on `:root` is the page's: a
 light island turned a dark host's form controls, scrollbars and canvas light.
 Scoped to rinch's markup, the components' native parts (scrollbars, a field's
 caret and selection) still follow the theme's scheme, as their
-`--rinch-*` colours do. It is for an
+`--rinch-*` colours do. The same rule names the full-page root
+`WebDocument::new` creates, `RINCH_ROOT_SELECTOR` (`[id="rinch-root"]`, an
+attribute selector so it stays at (0,1,0) like the class form), so app markup
+with no `rinch-` class of its own under a full-page `mount` takes the theme's
+scheme (#3195); an island adopted with `mount_into` sets no id on its host,
+whose scheme stays the page's. Three base rules the components are designed
+against are kept on rinch's markup (#3194): the border-box reset (with
+`::before`/`::after`), the focus rules `Theme::focus_ring` asks for, and the
+reduced-motion rule when `respect_reduced_motion` is set, each with the
+selector `:where(RINCH_MARKUP_SELECTOR)`, so it has the specificity of its
+page-wide form (`*` is (0,0,0), `:focus-visible` (0,1,0)) and a component
+rule beats it as before. `generate_base_styles` and the island share their
+writers (`push_border_box`, `push_focus_rules`, `push_reduced_motion`), the
+page-wide form passing `*, *::before, *::after` and an empty focus scope, so
+`Global`'s output is byte for byte what it was. The bare-focus scan counts
+`:where(…):focus-visible` as bare (its anchor is inside `:where()`), so the
+ring restyles on a focus change. It is for an
 island in a page with its own stylesheet (`docs/src/guide/wasm.md`, "An island
 on a page you did not style"): the theme `<style>` is appended to `<head>` after
 the page's sheets, so a base rule replaced the page's rule of the same
@@ -1765,12 +1857,26 @@ With `Off` the sheet declares nothing on the page: its one page-level rule is
 `:root` with custom properties only, and every other rule is rinch-scoped.
 Pinned by `crates/rinch/src/theme_css/tests.rs` (every declaration of a rule
 that is not rinch-scoped is a `--*` property, under `ComponentStyles::Off`
-and `Layered`, both schemes; the scheme rule is rinch-scoped),
-`crates/rinch-theme/src/css.rs`'s `island_css_moves_the_color_scheme_off_root`,
-and `crates/rinch-web/tests/it/document/island_base_styles_3191.rs` (a dark page's
-computed root `color-scheme` and `font-size`, `input` scheme and sizing, body,
-`h1` and link styles are unchanged by an `Off` island and changed by a
-`Global` one; the island's `rinch-` element gets the theme's scheme).
+and `Layered`, both schemes; the scheme rule is rinch-scoped; the border-box,
+outline and transition rules are there and scoped). Its reader
+(`theme_css/tests/reader.rs`) splits a selector into compounds and
+combinators and asks whether the subject is a rinch element or inside one: a
+marker under `:not()`/`:has()`, in an `:is()`/`:where()` list with a
+page-level argument, or on a sibling (`.rinch-a + p`) scopes nothing; it reads
+into every group rule (`@media`, `@supports`, `@layer`, `@container`,
+`@scope`, `@starting-style`, `@document`), and a rule inside `@scope (…)` is
+judged by its own selector, erring towards flagging (#3195).
+Also pinned by `crates/rinch-theme/src/css.rs`'s `island_css_*` tests (the
+exact island text; the focus rules follow `focus_ring`),
+`crates/rinch/tests/it/base_styles_off_3194.rs` (a `TestApp`: the text
+input's field is border-box and the same size under `Off` as under `Global`,
+an app `div` with no rinch class stays content-box, and Tab draws the 2px ring
+on a `Button`), and `crates/rinch-web/tests/it/document/island_base_styles_3191.rs`
+(a dark page's computed root `color-scheme` and `font-size`, `input` scheme
+and sizing, body, `h1` and link styles are unchanged by an `Off` island and
+changed by a `Global` one; the island's `rinch-` element gets the theme's
+scheme; a plain element in `#rinch-body` under `WebDocument::new` gets the
+theme's scheme while the page's stays dark).
 
 **Generic font families are repaired on Android** (`crates/rinch-dom/src/fonts/repair.rs`,
 issue #322). fontique maps the `monospace` slot to the literal name `"monospace"`,

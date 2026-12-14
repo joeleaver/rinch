@@ -20,6 +20,8 @@ wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod activation_token_2501;
+#[cfg(all(feature = "testing", feature = "windowing", feature = "components"))]
+mod base_styles_off_3194;
 #[cfg(feature = "clipboard")]
 mod clipboard_copy_then;
 #[cfg(feature = "windowing")]

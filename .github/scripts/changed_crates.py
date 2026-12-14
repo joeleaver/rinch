@@ -25,16 +25,28 @@ Markdown) selects nothing, and the job says so and passes: the full suite still 
 Usage:
   changed_crates.py --base REV --head REV --shard SHARD [--metadata FILE]
 
-SHARD is `unit`, `integration-1` or `integration-2`, the targets the
-matching `test-changed` job runs (the landing tier's `test (…)` shards split
-the same way; the integration shards split by package, `integration_shards.py`).
+SHARD is one of the landing tier's five `test (…)` shards, and the matching
+`test-changed` job runs that shard's tests of the selection:
+
+  unit, integration-1, integration-2   the selected packages' targets of that
+      kind (the integration shards split by package, `integration_shards.py`);
+  feature-gated, feature-gated-2       the landing shard's own `cargo test`
+      lines, read from `landing.yml`, for each selected package (each line
+      names one), and every line this PR adds or changes there. One list for
+      both tiers, so a feature set the landing tests (rinch-editor-core's
+      `serde,markdown`, rinch's `--no-default-features` sets) is the one a PR
+      touching that package runs.
+
 It writes, to `$GITHUB_OUTPUT` when set and to stdout:
 
   run=true|false        whether there is anything to run
-  commands<<EOF ...     one cargo command per line (arguments only), each
-                        naming only target kinds that some selected package
-                        has: cargo fails a `--lib`, `--doc` or `--test '*'`
-                        that matches no target of any selected package
+  commands<<EOF ...     one shell command per line, each a `cargo` command
+                        (a feature-gated line may start with the `VAR=value`
+                        assignments it has in `landing.yml`). The target
+                        shards name only target kinds that some selected
+                        package has: cargo fails a `--lib`, `--doc` or
+                        `--test '*'` that matches no target of any selected
+                        package
 
 and explains the selection in `$GITHUB_STEP_SUMMARY` when set.
 
@@ -48,10 +60,14 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import subprocess
 import sys
 
+import yaml
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import feature_gated_lints  # noqa: E402
 import integration_shards  # noqa: E402
 
 # A change here changes what every package is built with or tested against:
@@ -82,11 +98,25 @@ CANARY_PATHS = (
     ".github/scripts/changed_crates.py",
     ".github/scripts/test_changed_crates.py",
     ".github/scripts/integration_shards.py",
+    ".github/scripts/feature_gated_lints.py",
     ".github/actions/",
 )
 CANARIES = ("rinch-core", "rinch-words")
 
-SHARDS = ("unit",) + integration_shards.SHARDS
+# The landing shards whose `cargo test` lines `test-changed` runs as they are
+# (`feature_gated_commands`). `feature_gated_lines` fails when landing.yml's
+# feature-gated shards are not exactly these, so a new one needs its per-PR
+# job in ci.yml's matrix (the self-test checks the matrix names every shard).
+FEATURE_GATED_SHARDS = ("feature-gated", "feature-gated-2")
+SHARDS = ("unit",) + integration_shards.SHARDS + FEATURE_GATED_SHARDS
+
+LANDING = ".github/workflows/landing.yml"
+# What a feature-gated line may set before `cargo`: `RINCH_1526_ZBUS_MODE=tokio`.
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.,:/+-]*$")
+# A word of a feature-gated line that the shell would expand or treat as
+# syntax (a `$VAR`, a glob, a redirect, a pipe): the per-PR copy re-quotes the
+# words, so it would hand the character to cargo instead. Refused.
+SHELL_SYNTAX = re.compile(r"""[$`*?\[\]{}<>|&;()!~"'\\]""")
 
 LIB_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -424,8 +454,82 @@ def select(paths, ws, readers):
     return selected, reasons
 
 
+def feature_gated_lines(landing):
+    """{shard: [(package, command)]}: each `cargo test` line of landing.yml's
+    feature-gated shards (a parsed `landing`), as one shell command.
+
+    Refuses a shard list other than `FEATURE_GATED_SHARDS`, a shard with no
+    line, and a line whose package name or `VAR=value` prefix is not the
+    plain shape the job may `eval`."""
+    lines = {}
+    for shard, env, args, (package, _, _) in feature_gated_lints.landing_commands(landing):
+        if shard not in FEATURE_GATED_SHARDS:
+            raise ValueError(f"{LANDING} has a feature-gated shard {shard!r} that "
+                             f"changed_crates.FEATURE_GATED_SHARDS and ci.yml's test-changed "
+                             f"matrix do not name")
+        if not PACKAGE_NAME.match(package):
+            raise ValueError(f"unexpected package name {package!r} in {LANDING}'s `{shard}`")
+        for word in env:
+            if not ASSIGNMENT.match(word):
+                raise ValueError(f"{LANDING}'s `{shard}` sets {word!r} before cargo; "
+                                 f"write a plain VAR=value")
+        for word in args:
+            if SHELL_SYNTAX.search(word):
+                raise ValueError(f"{LANDING}'s `{shard}` passes {word!r}, which the shell "
+                                 f"would expand or quote differently in the per-PR copy; "
+                                 f"write plain words")
+        command = " ".join(env + ["cargo", "test", shlex.join(args)])
+        lines.setdefault(shard, []).append((package, command))
+    for shard in FEATURE_GATED_SHARDS:
+        if not lines.get(shard):
+            raise ValueError(f"{LANDING} has no `cargo test` line in a `{shard}` shard")
+    return lines
+
+
+def landing_at(rev):
+    """landing.yml as committed at `rev`, parsed, or None where it is absent."""
+    found = subprocess.run(["git", "show", f"{rev}:{LANDING}"], capture_output=True, text=True)
+    if found.returncode != 0:
+        return None
+    return yaml.safe_load(found.stdout)
+
+
+def changed_lines(head, base):
+    """The feature-gated commands of `head` (`feature_gated_lines`) that the
+    parsed landing.yml `base` does not run in the same shard: the lines a PR
+    adds or changes. `base` None (no landing.yml) makes every line new. A base
+    the parser refuses counts as having none of them, so the PR that fixes
+    such a base runs every line rather than none."""
+    if base is None:
+        old = {}
+    else:
+        try:
+            old = feature_gated_lines(base)
+        except (ValueError, SystemExit, KeyError, TypeError):
+            old = {}
+    return {(shard, cmd) for shard, entries in head.items() for _, cmd in entries
+            if cmd not in {c for _, c in old.get(shard, [])}}
+
+
+def feature_gated_commands(selected, lines, shard, changed=frozenset()):
+    """The commands of feature-gated `shard` (`feature_gated_lines`) that run:
+    each line whose package is selected, and each line in `changed`
+    (`changed_lines`), in landing.yml's order. Returns (commands, reasons)."""
+    out, reasons = [], []
+    for package, command in lines[shard]:
+        if package in selected:
+            out.append(command)
+        elif (shard, command) in changed:
+            out.append(command)
+            reasons.append(f"`{command}`: {LANDING} adds or changes this line")
+    return out, reasons
+
+
 def commands(selected, ws, shard):
-    """The cargo argument lines for `shard`, naming only targets that exist."""
+    """The cargo commands for target shard `shard` (`unit` or an integration
+    shard), naming only targets that exist."""
+    if shard not in ("unit",) + integration_shards.SHARDS:
+        raise ValueError(f"{shard!r} is not a target shard; see feature_gated_commands")
     if not selected:
         return []
     names = sorted(selected)
@@ -448,15 +552,15 @@ def commands(selected, ws, shard):
         if has(lambda t: "bin" in t["kind"]):
             kinds.append("--bins")
         if kinds:
-            lines.append(f"test {pkgs} {' '.join(kinds)}")
+            lines.append(f"cargo test {pkgs} {' '.join(kinds)}")
         if has(lambda t: LIB_KINDS & set(t["kind"]) and t.get("doctest")):
-            lines.append(f"test {pkgs} --doc")
+            lines.append(f"cargo test {pkgs} --doc")
         if has(lambda t: "example" in t["kind"]):
-            lines.append(f"build {pkgs} --examples")
+            lines.append(f"cargo build {pkgs} --examples")
         return lines
     # By package, not by target name (`integration_shards.py`).
     line = integration_shards.command(ws.packages, shard, selected)
-    return [line] if line else []
+    return [f"cargo {line}"] if line else []
 
 
 def write_outputs(lines, run):
@@ -474,6 +578,8 @@ def main(argv=None):
     ap.add_argument("--head", required=True)
     ap.add_argument("--shard", required=True, choices=SHARDS)
     ap.add_argument("--metadata")
+    ap.add_argument("--landing", default=LANDING,
+                    help="the head's landing.yml (the base's is read with git show)")
     args = ap.parse_args(argv)
 
     paths = changed_paths(args.base, args.head)
@@ -487,14 +593,28 @@ def main(argv=None):
             + "".join(f"  {p}\n" for p in problems))
         sys.exit(1)
     selected, reasons = select(paths, ws, ws.reads())
-    lines = commands(selected, ws, args.shard)
+    if args.shard in FEATURE_GATED_SHARDS:
+        with open(args.landing, encoding="utf-8") as f:
+            head = feature_gated_lines(yaml.safe_load(f))
+        for shard, entries in head.items():
+            for package, command in entries:
+                if package not in ws.packages:
+                    raise ValueError(f"{LANDING}'s `{shard}` runs `{command}`, and "
+                                     f"{package!r} is not a workspace member")
+        changed = changed_lines(head, landing_at(args.base))
+        lines, more = feature_gated_commands(selected, head, args.shard, changed)
+        reasons += more
+    else:
+        lines = commands(selected, ws, args.shard)
 
     summary = [f"### test-changed ({args.shard})", "",
                f"{len(paths)} changed path(s) between `{args.base}` and `{args.head}`.", ""]
     summary += [f"- {r}" for r in reasons] or ["- no workspace package is changed or names a changed path"]
     summary += ["", "Commands:" if lines else
-                "**Nothing to run in this shard**: no selected package has its targets. Passing."]
-    summary += [f"    cargo {l}" for l in lines]
+                "**Nothing to run in this shard**: no selected package has its targets"
+                + (" or a line in it" if args.shard in FEATURE_GATED_SHARDS else "")
+                + ". Passing."]
+    summary += [f"    {l}" for l in lines]
     text = "\n".join(summary) + "\n"
     sys.stderr.write(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

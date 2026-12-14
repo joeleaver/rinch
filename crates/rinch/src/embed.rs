@@ -220,11 +220,8 @@ impl RinchContext {
         // restyle a concurrent one (or a mounted shell/web root).
         #[cfg(feature = "theme")]
         {
-            let theme = match config.theme {
-                Some(ref theme) => crate::generate_theme(theme),
-                None => crate::generate_theme(&ThemeProviderProps::default()),
-            };
-            app.set_owned_theme(Some(theme));
+            let default = ThemeProviderProps::default();
+            app.set_owned_theme_props(config.theme.as_ref().unwrap_or(&default));
         }
         let _ = &config.theme; // suppress unused warning when theme feature is off
 
@@ -825,13 +822,18 @@ impl RinchContext {
     /// concurrent contexts — and a mounted shell/web root following the
     /// thread-global theme — are untouched (issue #138).
     ///
+    /// A theme with `follow_color_scheme` on is generated again when
+    /// [`rinch::color_scheme`](crate::color_scheme()) changes, on the
+    /// `update` after (#3277). rinch reads no system scheme for an embedding
+    /// host: tell it with [`rinch::set_system_color_scheme`](crate::set_system_color_scheme).
+    ///
     /// **Caveat:** an embedded `ThemeProvider` component with a reactive
     /// `dark_mode_fn`/`primary_color_fn` writes the *thread-global* theme slot,
     /// which embed contexts deliberately ignore — this method is the supported
     /// path for changing an embedded context's theme.
     #[cfg(feature = "theme")]
     pub fn set_theme(&mut self, theme: &ThemeProviderProps) {
-        self.app.set_owned_theme(Some(crate::generate_theme(theme)));
+        self.app.set_owned_theme_props(theme);
         // Wake the next update() — resolve_and_repaint detects the owned-CSS
         // change against its cached last_theme_key and does the full restyle,
         // exactly like the shell's thread-slot comparison path.

@@ -77,6 +77,7 @@ pub(crate) fn timer_backend_lock() -> std::sync::MutexGuard<'static, ()> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
+mod color_scheme;
 #[cfg(all(test, feature = "windowing"))]
 mod component_attrs_433_tests;
 #[cfg(test)]
@@ -1358,6 +1359,11 @@ pub struct RinchApp {
     /// Bumped whenever `owned_theme_css` changes; the owned half of [`ThemeKey`].
     #[cfg(feature = "theme")]
     pub(crate) owned_theme_generation: u64,
+    /// The props of the owned theme while it follows the colour scheme
+    /// (#3277), to generate it again when the scheme changes
+    /// (`Self::adopt_color_scheme`). Written by `Self::set_owned_theme_props`.
+    #[cfg(feature = "theme")]
+    pub(crate) owned_theme_following: Option<rinch_core::element::ThemeProviderProps>,
     /// Timestamp of last mouse click (for multi-click detection).
     pub(crate) last_click_time: Instant,
     /// Position of last mouse click.
@@ -1766,6 +1772,8 @@ impl RinchApp {
             owned_theme_css: None,
             #[cfg(feature = "theme")]
             owned_theme_generation: 0,
+            #[cfg(feature = "theme")]
+            owned_theme_following: None,
             last_click_time: rinch_core::timer::now(),
             last_click_pos: (0.0, 0.0),
             keyboard_scroll_anchor: None,
@@ -2484,6 +2492,9 @@ impl RinchApp {
         // The reduced-motion preference changed (#2209): this sets the
         // document's styles dirty, so the frame does not short-circuit.
         self.adopt_reduced_motion();
+        // The colour scheme changed (#3277): the same, for the Device's
+        // `prefers-color-scheme`, and an owned theme that follows it.
+        self.adopt_color_scheme();
         let Some(doc) = self.doc.clone() else {
             return false;
         };
@@ -4113,6 +4124,7 @@ impl RinchApp {
             || self.theme_change_owed()
             || self.system_fonts_owed()
             || self.reduced_motion_owed()
+            || self.color_scheme_owed()
     }
 
     /// Whether a `NodeHandle::scroll_into_view` / `scroll_to_fraction` is
@@ -4174,6 +4186,7 @@ impl RinchApp {
             || self.theme_change_owed()
             || self.system_fonts_owed()
             || self.reduced_motion_owed()
+            || self.color_scheme_owed()
     }
 
     /// Whether a wake of the event loop that ran queued work — main-thread

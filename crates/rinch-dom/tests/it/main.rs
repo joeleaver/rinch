@@ -62,6 +62,7 @@ mod background_tiling_tests;
 mod block_in_inline_tests;
 #[cfg(feature = "software-renderer")]
 mod clip_groups_1645_tests;
+mod color_scheme_3277_tests;
 mod complex_scripts_tests;
 #[cfg(feature = "software-renderer")]
 mod conic_gradient_2719_tests;

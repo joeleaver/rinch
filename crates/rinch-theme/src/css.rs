@@ -14,6 +14,12 @@ use crate::typography::{FontSize, HeadingLevel};
 /// scopes the theme's `color-scheme` to it.
 pub const RINCH_MARKUP_SELECTOR: &str = "[class^=\"rinch-\"], [class*=\" rinch-\"]";
 
+/// The full-page root `WebDocument::new` wraps a mounted app in (`<div
+/// id="rinch-root">`). An attribute selector, not `#rinch-root`, so it has
+/// the specificity of [`RINCH_MARKUP_SELECTOR`]'s (0,1,0). [`generate_island_css`]
+/// declares the theme's `color-scheme` on it beside rinch's markup.
+pub const RINCH_ROOT_SELECTOR: &str = "[id=\"rinch-root\"]";
+
 /// Generate CSS variables from a theme.
 ///
 /// The `:root` block of `--rinch-*` custom properties, with the theme's
@@ -24,15 +30,54 @@ pub const RINCH_MARKUP_SELECTOR: &str = "[class^=\"rinch-\"], [class*=\" rinch-\
 pub fn generate_css_variables(theme: &Theme) -> String {
     let mut css = write_custom_properties(theme, true);
     if theme.respect_reduced_motion {
-        css.push_str("@media (prefers-reduced-motion: reduce) {\n");
-        css.push_str("  *, *::before, *::after {\n");
-        css.push_str("    animation-duration: 0.01ms !important;\n");
-        css.push_str("    animation-iteration-count: 1 !important;\n");
-        css.push_str("    transition-duration: 0.01ms !important;\n");
-        css.push_str("  }\n");
-        css.push_str("}\n\n");
+        push_reduced_motion(&mut css, "*, *::before, *::after");
     }
     css
+}
+
+/// The `prefers-reduced-motion` rule over `selectors`: every animation and
+/// transition shortened to (nearly) nothing.
+fn push_reduced_motion(css: &mut String, selectors: &str) {
+    css.push_str("@media (prefers-reduced-motion: reduce) {\n");
+    css.push_str(&format!("  {selectors} {{\n"));
+    css.push_str("    animation-duration: 0.01ms !important;\n");
+    css.push_str("    animation-iteration-count: 1 !important;\n");
+    css.push_str("    transition-duration: 0.01ms !important;\n");
+    css.push_str("  }\n");
+    css.push_str("}\n\n");
+}
+
+/// The `box-sizing: border-box` reset over `selectors`.
+fn push_border_box(css: &mut String, selectors: &str) {
+    css.push_str(&format!("{selectors} {{\n"));
+    css.push_str("  box-sizing: border-box;\n");
+    css.push_str("}\n\n");
+}
+
+/// The focus-ring rules [`Theme::focus_ring`] asks for, each focus
+/// pseudo-class written after `scope`: empty for the page-wide base styles,
+/// `:where(…)` to keep them on rinch's own markup at the same specificity.
+fn push_focus_rules(css: &mut String, theme: &Theme, scope: &str) {
+    let ring = |css: &mut String| {
+        css.push_str(&format!("{scope}:focus-visible {{\n"));
+        css.push_str("  outline: 2px solid var(--rinch-primary-color);\n");
+        css.push_str("  outline-offset: 2px;\n");
+        css.push_str("}\n\n");
+    };
+    match theme.focus_ring {
+        crate::theme::FocusRing::Always => ring(css),
+        crate::theme::FocusRing::Auto => {
+            css.push_str(&format!("{scope}:focus:not(:focus-visible) {{\n"));
+            css.push_str("  outline: none;\n");
+            css.push_str("}\n\n");
+            ring(css);
+        }
+        crate::theme::FocusRing::Never => {
+            css.push_str(&format!("{scope}:focus {{\n"));
+            css.push_str("  outline: none;\n");
+            css.push_str("}\n\n");
+        }
+    }
 }
 
 /// Generate the theme CSS for an island in a page someone else styles
@@ -45,14 +90,33 @@ pub fn generate_css_variables(theme: &Theme) -> String {
 /// [`RINCH_MARKUP_SELECTOR`] instead: rinch's elements, and what they contain,
 /// draw their native parts (scrollbars, a field's caret and selection, a date
 /// picker) in the theme's scheme, as the components paint in the theme's
-/// colours, and the page keeps its own. There is no `prefers-reduced-motion`
-/// rule (it matches every element) and no base styles.
+/// colours, and the page keeps its own. The same rule matches the full-page
+/// root `WebDocument::new` creates (`<div id="rinch-root">`, by
+/// [`RINCH_ROOT_SELECTOR`]), so app markup inside it with no `rinch-` class
+/// of its own inherits the theme's scheme too (#3195); an island mounted into
+/// a host element of the page leaves that host's scheme alone.
+///
+/// Of the base styles, the three rules the components are designed against
+/// are kept, on [`RINCH_MARKUP_SELECTOR`] alone (#3194): `box-sizing:
+/// border-box` on rinch's elements and their `::before`/`::after`, the focus
+/// ring [`Theme::focus_ring`] asks for, and the `prefers-reduced-motion` rule
+/// when [`Theme::respect_reduced_motion`] is set. Each wraps the selector in
+/// `:where()`, so it has the specificity of its page-wide form in
+/// [`generate_theme_css`] and loses to a component rule the same way. The
+/// element rules (`html`, `body`, headings, links, code, form controls) are
+/// not written: they style the page's markup, not rinch's.
 pub fn generate_island_css(theme: &Theme) -> String {
     let mut css = write_custom_properties(theme, false);
     let scheme = if theme.dark_mode { "dark" } else { "light" };
     css.push_str(&format!(
-        "{RINCH_MARKUP_SELECTOR} {{\n  color-scheme: {scheme};\n}}\n\n"
+        "{RINCH_MARKUP_SELECTOR}, {RINCH_ROOT_SELECTOR} {{\n  color-scheme: {scheme};\n}}\n\n"
     ));
+    let own = format!(":where({RINCH_MARKUP_SELECTOR})");
+    push_border_box(&mut css, &format!("{own}, {own}::before, {own}::after"));
+    push_focus_rules(&mut css, theme, &own);
+    if theme.respect_reduced_motion {
+        push_reduced_motion(&mut css, &format!("{own}, {own}::before, {own}::after"));
+    }
     css
 }
 
@@ -345,9 +409,7 @@ pub fn generate_base_styles(theme: &Theme) -> String {
     let mut css = String::with_capacity(2048);
 
     // CSS reset and base styles
-    css.push_str("*, *::before, *::after {\n");
-    css.push_str("  box-sizing: border-box;\n");
-    css.push_str("}\n\n");
+    push_border_box(&mut css, "*, *::before, *::after");
 
     css.push_str("html {\n");
     css.push_str("  font-size: 16px;\n");
@@ -407,28 +469,7 @@ pub fn generate_base_styles(theme: &Theme) -> String {
     css.push_str("}\n\n");
 
     // Focus styles based on theme setting
-    match theme.focus_ring {
-        crate::theme::FocusRing::Always => {
-            css.push_str(":focus-visible {\n");
-            css.push_str("  outline: 2px solid var(--rinch-primary-color);\n");
-            css.push_str("  outline-offset: 2px;\n");
-            css.push_str("}\n\n");
-        }
-        crate::theme::FocusRing::Auto => {
-            css.push_str(":focus:not(:focus-visible) {\n");
-            css.push_str("  outline: none;\n");
-            css.push_str("}\n\n");
-            css.push_str(":focus-visible {\n");
-            css.push_str("  outline: 2px solid var(--rinch-primary-color);\n");
-            css.push_str("  outline-offset: 2px;\n");
-            css.push_str("}\n\n");
-        }
-        crate::theme::FocusRing::Never => {
-            css.push_str(":focus {\n");
-            css.push_str("  outline: none;\n");
-            css.push_str("}\n\n");
-        }
-    }
+    push_focus_rules(&mut css, theme, "");
 
     css
 }
@@ -499,7 +540,9 @@ mod tests {
 
     /// #3191: the island sheet is the page sheet's `:root` block less its one
     /// non-custom property, `color-scheme`, which moves to a rule on rinch's
-    /// own markup; the reduced-motion rule is not written.
+    /// own markup and the full-page root (#3195); #3194: then the border-box
+    /// reset, the focus ring and the reduced-motion rule, each on rinch's
+    /// markup alone through `:where()`.
     #[test]
     fn island_css_moves_the_color_scheme_off_root() {
         for (dark, scheme) in [(false, "light"), (true, "dark")] {
@@ -511,14 +554,50 @@ mod tests {
             let root_end = page.find("}\n\n").expect("the :root block") + 3;
             let root_without_scheme = page[..root_end].replacen(&line, "", 1);
 
+            let own = format!(":where({RINCH_MARKUP_SELECTOR})");
             let island = generate_island_css(&theme);
             assert_eq!(
                 island,
                 format!(
-                    "{root_without_scheme}{RINCH_MARKUP_SELECTOR} {{\n  color-scheme: {scheme};\n}}\n\n"
+                    "{root_without_scheme}\
+                     {RINCH_MARKUP_SELECTOR}, {RINCH_ROOT_SELECTOR} {{\n  color-scheme: {scheme};\n}}\n\n\
+                     {own}, {own}::before, {own}::after {{\n  box-sizing: border-box;\n}}\n\n\
+                     {own}:focus:not(:focus-visible) {{\n  outline: none;\n}}\n\n\
+                     {own}:focus-visible {{\n  outline: 2px solid var(--rinch-primary-color);\n  \
+                     outline-offset: 2px;\n}}\n\n\
+                     @media (prefers-reduced-motion: reduce) {{\n  \
+                     {own}, {own}::before, {own}::after {{\n    \
+                     animation-duration: 0.01ms !important;\n    \
+                     animation-iteration-count: 1 !important;\n    \
+                     transition-duration: 0.01ms !important;\n  }}\n}}\n\n"
                 )
             );
-            assert!(!island.contains("prefers-reduced-motion"));
+        }
+    }
+
+    /// #3194: the island's focus rules follow [`Theme::focus_ring`] as the
+    /// page-wide ones do, scoped; with reduced motion not respected there is
+    /// no motion rule.
+    #[test]
+    fn island_css_follows_the_focus_ring_and_motion_settings() {
+        use crate::theme::FocusRing;
+        let own = format!(":where({RINCH_MARKUP_SELECTOR})");
+        for ring in [FocusRing::Always, FocusRing::Auto, FocusRing::Never] {
+            let mut theme = Theme::builder().focus_ring(ring).build();
+            theme.respect_reduced_motion = false;
+            let island = generate_island_css(&theme);
+            let base = generate_base_styles(&theme);
+            let page_focus: Vec<&str> = base
+                .split("}\n\n")
+                .filter(|r| r.contains(":focus"))
+                .collect();
+            let island_focus: Vec<String> = island
+                .split("}\n\n")
+                .filter(|r| r.contains(":focus"))
+                .map(|r| r.replacen(&own, "", 1))
+                .collect();
+            assert_eq!(island_focus, page_focus, "{ring:?}");
+            assert!(!island.contains("prefers-reduced-motion"), "{ring:?}");
         }
     }
 }
