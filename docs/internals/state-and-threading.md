@@ -537,10 +537,17 @@ outside A's `tracing` subscriber. Now:
   lock, so a closure for that host is either queued before and taken, or
   refused (dropped unrun, with the #3201 warning). Entries used to wait until
   a later thread took the tag and drained, holding what they captured until
-  then, or for the rest of the process when none did. No thread taking a
-  freed tag ever finds an earlier host's entry, so a drain needs no
-  stale-entry check. Pins: `host_thread::tests::a_closure_queued_for_a_host_is_dropped_when_the_host_ends`,
-  `host_threads_2778::a_write_queued_for_an_ended_host_is_dropped_when_it_ends`.
+  then, or for the rest of the process when none did. A `send` that picked
+  its route while the host was live and pushes after `end_host` meets the
+  cleared bit and is refused (#3421). No thread taking a freed tag ever finds
+  an earlier host's entry, so a drain skips none; in debug builds it asserts
+  that no entry names its tag with another serial (`is_stale_for`, with the
+  lock released so the panic poisons nothing), which catches a future path
+  that queues one past both. Pins: `host_thread::tests::a_closure_queued_for_a_host_is_dropped_when_the_host_ends`,
+  `host_threads_2778::a_write_queued_for_an_ended_host_is_dropped_when_it_ends`,
+  `main_thread::ended_host_tests` (the race, made deterministic by pushing
+  from inside `end_host`'s drop of the host's own entry, while the tag is
+  neither a host's nor back in the pool; and the drain's assertion).
 - **A worker's closure for a named host: `HostThread`** (#3146, #3201). A
   worker has no tag of its own to give a closure, so the untargeted rule above
   let another test's turn run it: a signal read there panics as freed, a write

@@ -1,12 +1,14 @@
 //! Cross-thread signal dispatch: the main thread, thread tags, and the main-callback queue.
 
 use std::cell::Cell;
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use super::host_thread::{current_host_serial, host_serial};
 use super::{SIGNAL_STORE, batch};
+
+mod tag_pool;
+pub(super) use tag_pool::claim_thread_tag;
 
 // ============================================================================
 // Cross-Thread Signal Dispatch
@@ -169,6 +171,13 @@ impl QueuedCallback {
     fn is_for(&self, here: u32, serial: u64) -> bool {
         self.target == 0 || (self.target == here && (self.serial == 0 || self.serial == serial))
     }
+
+    /// Whether this is for an earlier host on the tag `here`, which ended:
+    /// it names `here` and a serial other than this thread's, `serial`.
+    /// None should ever be queued (#3394, #3421).
+    fn is_stale_for(&self, here: u32, serial: u64) -> bool {
+        here != 0 && self.target == here && self.serial != 0 && self.serial != serial
+    }
 }
 
 /// How many queued entries are for the host thread with serial `serial`.
@@ -231,51 +240,6 @@ pub(crate) fn signal_owner(id: u32) -> u32 {
     id >> TAG_SHIFT
 }
 
-/// Thread tags not in use, each with the generation counter to resume from.
-pub(super) struct TagPool {
-    /// The next never-used tag.
-    fresh: u32,
-    /// Tags released by threads that ended, oldest first, with where their
-    /// generation counter stopped: the next thread to take one continues
-    /// from there, so a handle to an ended thread's signal never names a
-    /// signal of the new one.
-    free: VecDeque<(u32, u32)>,
-}
-
-static TAG_POOL: Mutex<TagPool> = Mutex::new(TagPool {
-    fresh: 1,
-    free: VecDeque::new(),
-});
-
-/// Take a thread tag and the counter to start from: `(0, 1)` when every tag is
-/// in use (that thread's signals then name no thread, and are written as
-/// before #2778).
-pub(super) fn claim_thread_tag() -> (u32, u32) {
-    TAG_POOL.lock().unwrap_or_else(|e| e.into_inner()).claim()
-}
-
-impl TagPool {
-    /// See [`claim_thread_tag`].
-    fn claim(&mut self) -> (u32, u32) {
-        if let Some(reused) = self.free.pop_front() {
-            return reused;
-        }
-        if self.fresh <= MAX_THREAD_TAG {
-            let tag = self.fresh;
-            self.fresh += 1;
-            return (tag, 1);
-        }
-        (0, 1)
-    }
-
-    /// See [`release_thread_tag`].
-    fn release(&mut self, tag: u32, counter: u32) {
-        if tag != 0 {
-            self.free.push_back((tag, counter));
-        }
-    }
-}
-
 /// Give a thread's tag back when its signal store is dropped (the thread is
 /// ending). Entries still queued for it, when it was a host, are dropped here
 /// unrun (#3394, [`end_host`]), before the tag goes back to the pool, so no
@@ -287,10 +251,7 @@ impl TagPool {
 /// such values.
 pub(super) fn release_thread_tag(tag: u32, counter: u32) {
     drop(end_host(tag));
-    TAG_POOL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .release(tag, counter);
+    tag_pool::give_back(tag, counter);
 }
 
 /// Dispatch `f` through `dispatch`, for the thread tagged `owner` (`0`: as
@@ -409,13 +370,22 @@ pub fn drain_main_callbacks() {
         return;
     }
     let (here, serial) = (current_thread_tag(), current_host_serial());
+    let (callbacks, stale) = {
+        let mut queue = MAIN_QUEUE.lock().unwrap();
+        let callbacks: Vec<QueuedCallback> = queue
+            .extract_if(.., |entry| entry.is_for(here, serial))
+            .collect();
+        let stale = cfg!(debug_assertions) && queue.iter().any(|e| e.is_stale_for(here, serial));
+        (callbacks, stale)
+    };
     // An ended host's entries never reach a later thread on its tag: they
-    // left the queue when it ended (#3394).
-    let callbacks: Vec<QueuedCallback> = MAIN_QUEUE
-        .lock()
-        .unwrap()
-        .extract_if(.., |entry| entry.is_for(here, serial))
-        .collect();
+    // left the queue when it ended (#3394), and `queue_main_callback` refuses
+    // one for a host that has ended. One here means a path that bypassed both;
+    // asserted with the lock released, so the panic poisons nothing (#3421).
+    debug_assert!(
+        !stale,
+        "the main queue holds an entry for an ended host on this thread's tag {here} (#3421)"
+    );
     // One transaction per callback, not one for the whole drain: callbacks are
     // queued independently (a `Signal::send`, a timer, a parked continuation),
     // and a later one may rely on an earlier one's effects having run. Each runs
@@ -679,5 +649,7 @@ pub fn run_on_main_thread(f: impl FnOnce() + Send + 'static) {
     }
 }
 
+#[cfg(test)]
+mod ended_host_tests;
 #[cfg(test)]
 mod thread_tag_tests;
