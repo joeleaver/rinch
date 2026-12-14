@@ -1685,6 +1685,16 @@ theme (`ThemeProviderProps::follow_color_scheme`) and the reactive getter
   owned theme (embed contexts, `TestApp`) whose props follow the scheme
   (`owned_theme_following`, written by `set_owned_theme_props`), regenerates
   it.
+- **One restyle per change (#3430).** Under a following theme, owned or the
+  slot, a change asks for two whole-document restyles in one frame: the
+  Device's, then the regenerated theme's (`recompute_all_styles_full`), both
+  for `FullRestyleReason::Theme`. One walk always served both, but each was
+  counted. `NodeTree::note_full_restyle` now counts a reason once per owed
+  walk (`Invalidation::full_restyles_owed`, cleared when a request finds no
+  walk owed), so the frame counts one full restyle. Pinned by
+  `app/perf_regression_tests/color_scheme.rs`, which changes the scheme for
+  its own thread alone (`color_scheme::this_thread`, `cfg(test)`): the
+  process's scheme would restyle the windows of every test beside it.
 - **`color-scheme: normal` is light.** Stylo's `is_dark_color_scheme` uses the
   Device's preference when an element names both schemes *or none*, so with
   no rule a dark Device would turn `Canvas` and `light-dark()` dark for every
