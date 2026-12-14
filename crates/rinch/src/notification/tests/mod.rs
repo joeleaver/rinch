@@ -447,6 +447,7 @@ pub(super) fn request(title: &str, body: &str, icon: Option<&str>) -> Request {
 }
 
 mod actions;
+mod apple_registry;
 #[cfg(target_os = "linux")]
 mod freedesktop_bus;
 mod toast_xml;

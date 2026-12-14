@@ -20,9 +20,13 @@
 //! `rinch-action-<index>`, [`super::apple_actions`]) in a
 //! `UNNotificationCategory` named for the set of labels. The center keeps one
 //! process-wide set of categories, and `setNotificationCategories` replaces
-//! all of it, so rinch reads the set first and writes back the categories
-//! that are not its own together with every `rinch-` category it has made
-//! (kept in [`CATEGORIES`], so two shows racing still both survive).
+//! all of it, asynchronously, so rinch reads the set first and writes back the
+//! categories that are not its own together with every `rinch-` category it
+//! has made. Writes go one at a time ([`Registry`]): a notification whose
+//! category is not confirmed in the center waits, and a write asked for while
+//! one is in flight goes after it, carrying everything wanted by then. At most
+//! [`super::apple_actions::MAX_CATEGORIES`] are kept (least recently used
+//! dropped).
 //!
 //! The delegate is installed on the first `show`. So a click that launches
 //! (or relaunches) the app reaches no callback, and an app or crate that
@@ -38,7 +42,9 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{ClassType, class, define_class, msg_send};
 
-use super::apple_actions::{CATEGORY_PREFIX, action_event, action_identifier, category_id};
+use super::apple_actions::{
+    CATEGORY_PREFIX, Category, Registry, Step, action_event, action_identifier, category_id,
+};
 use crate::notification::{
     Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
 };
@@ -59,9 +65,6 @@ const DISMISS_ACTION: &str = "com.apple.UNNotificationDismissActionIdentifier";
 const ACTION_FOREGROUND: usize = 1 << 2;
 
 static SINK: OnceLock<Sink> = OnceLock::new();
-
-/// Every category rinch has made: its identifier and its button labels.
-static CATEGORIES: Mutex<Vec<(String, Vec<String>)>> = Mutex::new(Vec::new());
 
 pub(crate) struct UserNotificationsBackend;
 
@@ -266,7 +269,7 @@ impl Backend for UserNotificationsBackend {
     }
 
     fn capabilities(&self, reply: Reply) {
-        reply(Ok(Capabilities::with_actions(None)));
+        reply.send(Ok(Capabilities::with_actions(None)));
     }
 }
 
@@ -297,47 +300,73 @@ unsafe fn make_category(ident: &str, labels: &[String]) -> *mut AnyObject {
     }
 }
 
-/// Make sure the category for `req`'s buttons is registered, then add `req`
-/// under it.
+/// Add `req` under the category for its buttons, registering the category
+/// first if the center does not have it ([`Registry`] serializes the writes).
 fn register_category_then_add(req: Request) {
-    let ident = category_id(&req.actions);
-    {
-        let mut cats = CATEGORIES.lock().unwrap_or_else(|p| p.into_inner());
-        if cats.iter().any(|(c, _)| *c == ident) {
-            drop(cats);
-            add_request(&req, Some(&ident));
-            return;
-        }
-        cats.push((ident.clone(), req.actions.clone()));
+    let labels = req.actions.clone();
+    let step = registry().request(req, &labels);
+    match step {
+        Step::AddNow(req) => add_request(&req, Some(&category_id(&req.actions))),
+        Step::Queued => {}
+        Step::Write(set) => write_categories(set),
     }
+}
+
+fn registry() -> std::sync::MutexGuard<'static, Registry<Request>> {
+    static REGISTRY: OnceLock<Mutex<Registry<Request>>> = OnceLock::new();
+    REGISTRY
+        .get_or_init(|| Mutex::new(Registry::default()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+
+/// Write rinch's categories `set` beside the categories that are not rinch's,
+/// confirm the center has them (`setNotificationCategories` applies
+/// asynchronously; the read after it is answered once it has), then add the
+/// notifications that were waiting, and write again if more was asked for.
+fn write_categories(set: Vec<Category>) {
     let block = RcBlock::new(move |existing: *mut AnyObject| {
         autoreleasepool(|_| {
             // SAFETY: `existing` is the center's NSSet of categories (or nil);
             // every object made here is autoreleased.
             unsafe {
-                let set: *mut AnyObject = msg_send![class!(NSMutableSet), set];
+                let all: *mut AnyObject = msg_send![class!(NSMutableSet), set];
                 if !existing.is_null() {
-                    let all: *mut AnyObject = msg_send![existing, allObjects];
-                    let n: usize = msg_send![all, count];
+                    let list: *mut AnyObject = msg_send![existing, allObjects];
+                    let n: usize = msg_send![list, count];
                     for i in 0..n {
-                        let cat: *mut AnyObject = msg_send![all, objectAtIndex: i];
+                        let cat: *mut AnyObject = msg_send![list, objectAtIndex: i];
                         let cid: *mut AnyObject = msg_send![cat, identifier];
                         if !to_string(cid).is_some_and(|c| c.starts_with(CATEGORY_PREFIX)) {
-                            let _: () = msg_send![set, addObject: cat];
+                            let _: () = msg_send![all, addObject: cat];
                         }
                     }
                 }
-                // Every category rinch has made, read again now: a show that
-                // raced this one may have added its own since.
-                let ours = CATEGORIES.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                for (cid, labels) in &ours {
-                    let _: () = msg_send![set, addObject: make_category(cid, labels)];
+                for (cid, labels) in &set {
+                    let _: () = msg_send![all, addObject: make_category(cid, labels)];
                 }
                 let center = center();
-                let _: () = msg_send![center, setNotificationCategories: set];
+                let _: () = msg_send![center, setNotificationCategories: all];
             }
-            add_request(&req, Some(&ident));
         });
+        let set = set.clone();
+        let confirmed = RcBlock::new(move |_now: *mut AnyObject| {
+            let (ready, next) = registry().written(&set);
+            autoreleasepool(|_| {
+                for req in &ready {
+                    add_request(req, Some(&category_id(&req.actions)));
+                }
+            });
+            if let Some(next) = next {
+                write_categories(next);
+            }
+        });
+        // SAFETY: the center is live; the block is copied by the framework.
+        unsafe {
+            let center = center();
+            let _: () =
+                msg_send![center, getNotificationCategoriesWithCompletionHandler: &*confirmed];
+        }
     });
     // SAFETY: the center is live; the block is copied by the framework.
     unsafe {

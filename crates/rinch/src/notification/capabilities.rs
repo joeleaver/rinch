@@ -49,8 +49,38 @@ impl Capabilities {
     }
 }
 
-/// How a backend answers a capability query: callable from any thread, once.
-pub(crate) type Reply = Box<dyn FnOnce(Result<Capabilities, NotificationError>) + Send>;
+/// How a backend answers a capability query: from any thread, once. A reply
+/// dropped unanswered (a worker that died with it queued) answers an error,
+/// so the query is never left waiting and its callback never leaks.
+pub(crate) struct Reply(Option<ReplyFn>);
+
+/// The query's continuation, called once with the backend's answer.
+type ReplyFn = Box<dyn FnOnce(Result<Capabilities, NotificationError>) + Send>;
+
+impl Reply {
+    pub(crate) fn new(
+        f: impl FnOnce(Result<Capabilities, NotificationError>) + Send + 'static,
+    ) -> Self {
+        Reply(Some(Box::new(f)))
+    }
+
+    /// Answer the query.
+    pub(crate) fn send(mut self, caps: Result<Capabilities, NotificationError>) {
+        if let Some(f) = self.0.take() {
+            f(caps);
+        }
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f(Err(NotificationError::Platform(
+                "the notification backend stopped before answering".into(),
+            )));
+        }
+    }
+}
 
 /// How an answer gets to the main thread: [`rinch_core::dispatch_main_callback`]
 /// in production, inline in tests.
@@ -65,7 +95,10 @@ pub(crate) type Hop = fn(Box<dyn FnOnce() + Send>);
 ///   may have changed: the answer is the server's at the time of the query.
 /// - **Windows:** `actions: true`, `max_actions: Some(5)`.
 /// - **macOS:** `actions: true` (inside an `.app` bundle; outside one the
-///   answer is the [`NotificationError::Unsupported`] that `show` gives).
+///   answer is the [`NotificationError::Unsupported`] that `show` gives). It
+///   says what the platform can show, not whether the user has allowed this
+///   app notifications: a refusal arrives through
+///   [`on_error`](super::Notification::on_error) when one is shown.
 /// - **Elsewhere:** the `Err` [`Notification::show`](super::Notification::show)
 ///   would return.
 ///
@@ -106,10 +139,10 @@ pub(crate) fn query_with(
         p.retain(|_, a| !a.is_dead());
         p.insert(qid, Owned::new(cb));
     });
-    let reply: Reply = Box::new(move |caps| hop(Box::new(move || answer(qid, caps))));
+    let reply = Reply::new(move |caps| hop(Box::new(move || answer(qid, caps))));
     match backend {
         Ok(b) => b.capabilities(reply),
-        Err(e) => reply(Err(e)),
+        Err(e) => reply.send(Err(e)),
     }
 }
 

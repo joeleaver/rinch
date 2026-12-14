@@ -128,14 +128,9 @@ impl Backend for FreedesktopBackend {
     }
 
     fn capabilities(&self, reply: Reply) {
-        if let Err(e) = self.tx.send(Cmd::Capabilities(reply)) {
-            let Cmd::Capabilities(reply) = e.0 else {
-                unreachable!("sent a Capabilities")
-            };
-            reply(Err(NotificationError::Platform(
-                "the notification thread has stopped".into(),
-            )));
-        }
+        // A worker that has stopped drops the command, and the reply's drop
+        // answers the query with an error.
+        let _ = self.tx.send(Cmd::Capabilities(reply));
     }
 }
 
@@ -441,17 +436,17 @@ async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>, sink: Sink
                 let l = match ensure_live(&mut live, address.as_deref(), &ids, &sink).await {
                     Ok(l) => l,
                     Err(e) => {
-                        reply(Err(e));
+                        reply.send(Err(e));
                         continue;
                     }
                 };
                 match get_capabilities(l).await {
-                    Ok(caps) => reply(Ok(caps)),
+                    Ok(caps) => reply.send(Ok(caps)),
                     Err(e) => {
                         if matches!(e, zbus::Error::InputOutput(_)) {
                             live = None;
                         }
-                        reply(Err(method_error(e)));
+                        reply.send(Err(method_error(e)));
                     }
                 }
             }

@@ -68,7 +68,7 @@ impl Backend for ToastBackend {
     }
 
     fn capabilities(&self, reply: Reply) {
-        reply(Ok(Capabilities::with_actions(Some(MAX_TOAST_ACTIONS))));
+        reply.send(Ok(Capabilities::with_actions(Some(MAX_TOAST_ACTIONS))));
     }
 }
 

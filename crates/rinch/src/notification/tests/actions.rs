@@ -227,7 +227,7 @@ fn a_capability_answer_reaches_the_callback_through_the_main_thread_hop() {
         .expect("the backend was asked");
     // `Reply` is `Send`, so a worker can answer; the hop is what brings the
     // answer back to this thread (the test hop queues on this thread).
-    reply(Ok(Capabilities::with_actions(Some(5))));
+    reply.send(Ok(Capabilities::with_actions(Some(5))));
     assert!(
         got.borrow().is_empty(),
         "nothing runs until the main thread drains"
@@ -264,13 +264,43 @@ fn a_query_asked_during_a_render_stops_with_its_component() {
     let before = pending_queries();
     scope.dispose();
     let reply = backend.queries.lock().unwrap().pop().unwrap();
-    reply(Ok(Capabilities::NO_ACTIONS));
+    reply.send(Ok(Capabilities::NO_ACTIONS));
     drain();
     assert!(
         got.borrow().is_empty(),
         "a disposed component's query is not answered"
     );
     assert_eq!(pending_queries(), before - 1, "and it is forgotten");
+}
+
+#[test]
+fn a_reply_the_backend_drops_answers_an_error() {
+    let backend = fake();
+    let (got, f) = recorder();
+    let before = pending_queries();
+    query_with(Ok(backend), test_hop, f);
+    // The worker died with the query queued.
+    drop(backend.queries.lock().unwrap().pop().unwrap());
+    drain();
+    assert!(matches!(
+        got.borrow()[..],
+        [Err(NotificationError::Platform(_))]
+    ));
+    assert_eq!(pending_queries(), before, "nothing is left waiting");
+}
+
+#[test]
+fn an_empty_label_shows_the_id() {
+    let backend = fake();
+    show_with(
+        Ok(backend),
+        Notification::new("t").action("join", "", || {}),
+    )
+    .unwrap();
+    assert_eq!(
+        backend.shown.lock().unwrap()[0].actions,
+        vec!["join".to_string()]
+    );
 }
 
 #[test]
@@ -284,8 +314,8 @@ fn queries_are_answered_each_to_its_own_callback() {
     let r2 = replies.pop().unwrap();
     let r1 = replies.pop().unwrap();
     // Answered out of order.
-    r2(Ok(Capabilities::NO_ACTIONS));
-    r1(Ok(Capabilities::with_actions(None)));
+    r2.send(Ok(Capabilities::NO_ACTIONS));
+    r1.send(Ok(Capabilities::with_actions(None)));
     drain();
     assert_eq!(*first.borrow(), vec![Ok(Capabilities::with_actions(None))]);
     assert_eq!(*second.borrow(), vec![Ok(Capabilities::NO_ACTIONS)]);
@@ -329,6 +359,7 @@ fn macos_names_buttons_and_categories_without_collisions() {
     assert_eq!(action_event("rinch-action-2"), Some(Event::Action(2)));
     assert_eq!(action_event("rinch-action-"), None);
     assert_eq!(action_event("rinch-action--1"), None);
+    assert_eq!(action_event("rinch-action-01"), None);
     assert_eq!(action_event("join"), None);
     let one = category_id(&["a;1:b".into()]);
     let two = category_id(&["a".into(), "b".into()]);

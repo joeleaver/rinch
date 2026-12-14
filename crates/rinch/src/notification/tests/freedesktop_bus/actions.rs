@@ -57,7 +57,7 @@ fn an_action_round_trips_and_ends_the_notification() {
 
 fn ask(backend: &FreedesktopBackend) -> Result<Capabilities, NotificationError> {
     let (tx, rx) = mpsc::channel();
-    backend.capabilities(Box::new(move |caps| {
+    backend.capabilities(crate::notification::Reply::new(move |caps| {
         let _ = tx.send(caps);
     }));
     rx.recv_timeout(WAIT).expect("the query was answered")

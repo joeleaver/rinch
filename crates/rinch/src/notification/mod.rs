@@ -320,7 +320,8 @@ impl Notification {
     /// adding an `id` again replaces that button (label and callback) in
     /// place. `id` is the app's own name for the action (it shows in
     /// `Debug`); rinch names the buttons to the platform itself, so no id can
-    /// collide with a platform's reserved names.
+    /// collide with a platform's reserved names. An empty `label` shows the
+    /// `id` instead.
     ///
     /// `f` follows [`on_click`](Self::on_click)'s rules: one batch, and the
     /// #183 lifetime rule (set during a render, it stops with its component).
@@ -339,9 +340,15 @@ impl Notification {
         label: impl Into<String>,
         f: impl Fn() + 'static,
     ) -> Self {
+        let id = id.into();
+        let mut label = label.into();
+        // A button needs text: Windows refuses a toast with an empty one.
+        if label.is_empty() {
+            label = id.clone();
+        }
         let action = Action {
-            id: id.into(),
-            label: label.into(),
+            id,
+            label,
             cb: Owned::new(Rc::new(f)),
         };
         match self.actions.iter_mut().find(|a| a.id == action.id) {
