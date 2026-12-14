@@ -594,7 +594,8 @@ mod tests {
             let island_focus: Vec<String> = island
                 .split("}\n\n")
                 .filter(|r| r.contains(":focus"))
-                .map(|r| r.replacen(&own, "", 1))
+                // Every selector of a rule carries the scope, so strip each.
+                .map(|r| r.replace(&own, ""))
                 .collect();
             assert_eq!(island_focus, page_focus, "{ring:?}");
             assert!(!island.contains("prefers-reduced-motion"), "{ring:?}");
