@@ -268,6 +268,7 @@ pub(super) fn page_level_declarations(css: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+#[cfg(test)]
 mod tests {
     use super::*;
 
