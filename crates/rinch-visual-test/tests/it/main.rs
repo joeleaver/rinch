@@ -8,16 +8,11 @@
 //! reaches is never compiled; `every_file_is_a_module` below fails on one.
 //! The scenario files stay in `tests/visual/`.
 
-mod support;
-
 mod capture_test;
 mod protocol_roundtrip;
 mod scenario_navigation;
 
 #[test]
 fn every_file_is_a_module() {
-    support::program_modules::assert_every_file_is_a_module(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it"),
-        6,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 4);
 }

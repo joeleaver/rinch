@@ -11,9 +11,6 @@
 //! `every_file_is_a_module` below (on the host) fails on one. The fixtures
 //! stay in `tests/fixtures/`.
 
-#[cfg(not(target_arch = "wasm32"))]
-mod support;
-
 #[cfg(target_arch = "wasm32")]
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
@@ -27,8 +24,5 @@ mod web_capture_lifetimes;
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_file_is_a_module() {
-    support::program_modules::assert_every_file_is_a_module(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it"),
-        6,
-    );
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 4);
 }

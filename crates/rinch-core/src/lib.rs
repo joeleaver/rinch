@@ -45,8 +45,10 @@ pub mod reactive;
 pub mod reconcile;
 pub mod show;
 pub mod task;
-/// The check a crate's one integration-test program runs on itself: every
-/// file under `tests/it/` is reached by a `mod` line (`test-util`).
+/// The check every integration-test program runs on itself: every file under
+/// its directory (`tests/it/`, or another through
+/// `assert_every_file_is_a_module_in`) is reached by a `mod` line
+/// (`test-util`). The one copy every crate's guard calls (#3196).
 #[cfg(feature = "test-util")]
 pub mod test_program;
 pub mod timer;

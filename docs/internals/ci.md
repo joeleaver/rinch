@@ -507,6 +507,14 @@ machine's CPU.
 - **A new test goes in as a module of `tests/it/`**, with a `mod` line in `main.rs` (or in the
   area's `mod.rs`), never as a new top-level file under `tests/`. A file no `mod` line reaches is
   skipped by cargo without a word; the crate's `every_file_is_a_module` guard fails on it.
+  Every program's guard is the one walk, `rinch_core::test_program` (rinch-core's `test-util`
+  feature, a dev-dependency only, so no build that ships has it):
+  `assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), <at least>)` for `tests/it`, and
+  `assert_every_file_is_a_module_in(env!("CARGO_MANIFEST_DIR"), "tests/<dir>", <at least>)` for
+  another program directory (rinch's `tests/main_thread`, rinch-web-test-macro's
+  `tests/rinch_web_programs`). `<at least>` is the positive control: the walk must see that many
+  `.rs` files. A crate does not keep a copy of its own; until #3196 a dozen did, and they had
+  drifted apart.
 - **A separate program only when a test truly needs its own process** (process-wide state it
   cannot scope to a document or a test, environment variables it sets, `std::process::exit`, a
   custom `#[global_allocator]`, a single-instance event loop or GPU singleton,
@@ -668,7 +676,7 @@ tests on the default test threads rather than program after program, which short
 part of the run.
 
 **Support files.** `tests/it/support/` holds what only this program uses (`perf_expect`,
-`text_residency`, `style_twin`, `locks`, `child`, `program_modules`), declared once in `main.rs`
+`text_residency`, `style_twin`, `locks`, `child`, `gated_loader`), declared once in `main.rs`
 and named with `use crate::support::<it>;`. The support files other crates also include stay in
 `tests/support/` (rinch's GPU twins and rinch-web's tests reach them by `#[path]`), and a module
 here reaches one with `#[path = "../support/…"]` from `main.rs`'s level (one more `../` from an
@@ -722,7 +730,7 @@ before fontconfig first loads, once per process; and `font_warmup_2552` asserts 
 made no font scan before its first font context.
 
 **No file can be forgotten.** `every_file_is_a_module` in `main.rs`
-(`tests/it/support/program_modules.rs`) walks `tests/it/` and every directory under it, and fails
+(`rinch_core::test_program`, shared by every crate) walks `tests/it/` and every directory under it, and fails
 for a `.rs` file no `mod` line of its directory's owner (`main.rs`, `mod.rs`, or the `<dir>.rs`
 beside it) reaches, which cargo would otherwise skip without a word, and for a `mod` line naming
 no file. A `mod` line under a `#[path]` names a file elsewhere (`tests/support/`), so it is not
@@ -761,10 +769,10 @@ same before and after (as `<file>::<test>`), plus one `every_file_is_a_module` p
 Shared helpers are modules of the program: `it/support/` (declared once in `it/support/mod.rs`
 and named from a module with `use crate::support::<it> as <name>;`, as one file loaded as two
 modules is clippy's `duplicate_mod`), and `main_thread/ui_thread.rs`. `tests/support/` keeps the
-files a merged program and a program of its own both use (`font_variants.rs`, `parallel_send.rs`,
-`program_modules.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
+files a merged program and a program of its own both use (`font_variants.rs`,
+`parallel_send.rs`), reached with `#[path = "../support/…"]`; `fixtures/` stays where it was, so
 a module's `include_bytes!("../…")` became `"../../…"`. `every_file_is_a_module` in each
-`main.rs` (`tests/support/program_modules.rs`) fails for a file under the program's directory
+`main.rs` (`rinch_core::test_program`) fails for a file under the program's directory
 that no `mod` line reaches, which cargo would otherwise skip without a word.
 
 ## `test-wasm`'s echo ports

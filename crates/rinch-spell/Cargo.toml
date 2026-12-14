@@ -50,3 +50,8 @@ platform = [
 # (`$DICPATH`, `/usr/share/hunspell`, …). Reads the filesystem, so it is
 # compiled out on wasm32 whatever the feature says.
 system-dictionaries = []
+
+[dev-dependencies]
+# `rinch_core::test_program`: the `every_file_is_a_module` guard of the test
+# program (`tests/it/main.rs`), shared by every crate (#3196).
+rinch-core = { workspace = true, features = ["test-util"] }
