@@ -16,6 +16,18 @@
 //! registers none, so `on_dismiss` runs on macOS only for
 //! [`NotificationHandle::close`](crate::notification::NotificationHandle::close).
 //!
+//! Action buttons (#3307) are `UNNotificationAction`s (identifiers
+//! `rinch-action-<index>`, [`super::apple_actions`]) in a
+//! `UNNotificationCategory` named for the set of labels. The center keeps one
+//! process-wide set of categories, and `setNotificationCategories` replaces
+//! all of it, asynchronously, so rinch reads the set first and writes back the
+//! categories that are not its own together with every `rinch-` category it
+//! has made. Writes go one at a time ([`Registry`]): a notification whose
+//! category is not confirmed in the center waits, and a write asked for while
+//! one is in flight goes after it, carrying everything wanted by then. At most
+//! [`super::apple_actions::MAX_CATEGORIES`] are kept (least recently used
+//! dropped).
+//!
 //! The delegate is installed on the first `show`. So a click that launches
 //! (or relaunches) the app reaches no callback, and an app or crate that
 //! sets its own `UNUserNotificationCenter` delegate replaces rinch's (or is
@@ -23,14 +35,19 @@
 //! for, as on the other platforms.
 
 use std::ffi::{CStr, CString, c_char};
-use std::sync::{Once, OnceLock};
+use std::sync::{Mutex, Once, OnceLock};
 
 use block2::{Block, RcBlock};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{ClassType, class, define_class, msg_send};
 
-use crate::notification::{Backend, DismissReason, Event, NotificationError, Request, Sink};
+use super::apple_actions::{
+    CATEGORY_PREFIX, Category, Registry, Step, action_event, action_identifier, category_id,
+};
+use crate::notification::{
+    Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
+};
 
 #[link(name = "UserNotifications", kind = "framework")]
 unsafe extern "C" {}
@@ -42,6 +59,10 @@ const AUTH_OPTIONS: usize = (1 << 1) | (1 << 2);
 const PRESENT_OPTIONS: usize = (1 << 1) | (1 << 3) | (1 << 4);
 const DEFAULT_ACTION: &str = "com.apple.UNNotificationDefaultActionIdentifier";
 const DISMISS_ACTION: &str = "com.apple.UNNotificationDismissActionIdentifier";
+
+/// `UNNotificationActionOptionForeground`: a press brings the app forward,
+/// as a click does.
+const ACTION_FOREGROUND: usize = 1 << 2;
 
 static SINK: OnceLock<Sink> = OnceLock::new();
 
@@ -153,6 +174,8 @@ define_class!(
                         sink(id, Event::Clicked);
                     } else if action == DISMISS_ACTION {
                         sink(id, Event::Dismissed(DismissReason::Dismissed));
+                    } else if let Some(ev) = action_event(&action) {
+                        sink(id, ev);
                     }
                 }
             }
@@ -211,7 +234,11 @@ impl Backend for UserNotificationsBackend {
                     sink(id, Event::Failed(err));
                     return;
                 }
-                autoreleasepool(|_| add_request(&req));
+                if req.actions.is_empty() {
+                    autoreleasepool(|_| add_request(&req, None));
+                } else {
+                    autoreleasepool(|_| register_category_then_add(req.clone()));
+                }
             });
             // SAFETY: the center is live; the block is copied by the
             // framework before this returns.
@@ -240,9 +267,117 @@ impl Backend for UserNotificationsBackend {
         });
         sink(id, Event::Dismissed(DismissReason::Closed));
     }
+
+    fn capabilities(&self, reply: Reply) {
+        reply.send(Ok(Capabilities::with_actions(None)));
+    }
 }
 
-fn add_request(req: &Request) {
+/// An autoreleased `UNNotificationCategory` named `ident` with a button per
+/// label.
+unsafe fn make_category(ident: &str, labels: &[String]) -> *mut AnyObject {
+    // SAFETY: plain UserNotifications / Foundation class constructors with
+    // live NSString and NSArray arguments.
+    unsafe {
+        let actions: *mut AnyObject = msg_send![class!(NSMutableArray), array];
+        for (i, label) in labels.iter().enumerate() {
+            let action: *mut AnyObject = msg_send![
+                class!(UNNotificationAction),
+                actionWithIdentifier: ns_string(&action_identifier(i)),
+                title: ns_string(label),
+                options: ACTION_FOREGROUND
+            ];
+            let _: () = msg_send![actions, addObject: action];
+        }
+        let intents: *mut AnyObject = msg_send![class!(NSArray), array];
+        msg_send![
+            class!(UNNotificationCategory),
+            categoryWithIdentifier: ns_string(ident),
+            actions: actions,
+            intentIdentifiers: intents,
+            options: 0usize
+        ]
+    }
+}
+
+/// Add `req` under the category for its buttons, registering the category
+/// first if the center does not have it ([`Registry`] serializes the writes).
+fn register_category_then_add(req: Request) {
+    let labels = req.actions.clone();
+    let step = registry().request(req, &labels);
+    match step {
+        Step::AddNow(req) => add_request(&req, Some(&category_id(&req.actions))),
+        Step::Queued => {}
+        Step::Write(set) => write_categories(set),
+    }
+}
+
+fn registry() -> std::sync::MutexGuard<'static, Registry<Request>> {
+    static REGISTRY: OnceLock<Mutex<Registry<Request>>> = OnceLock::new();
+    REGISTRY
+        .get_or_init(|| Mutex::new(Registry::default()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+
+/// Write rinch's categories `set` beside the categories that are not rinch's,
+/// confirm the center has them (`setNotificationCategories` applies
+/// asynchronously; the read after it is answered once it has: Apple does not
+/// document that ordering, but the center serializes its category calls on
+/// one queue and apps rely on it), then add the
+/// notifications that were waiting, and write again if more was asked for.
+fn write_categories(set: Vec<Category>) {
+    let block = RcBlock::new(move |existing: *mut AnyObject| {
+        autoreleasepool(|_| {
+            // SAFETY: `existing` is the center's NSSet of categories (or nil);
+            // every object made here is autoreleased.
+            unsafe {
+                let all: *mut AnyObject = msg_send![class!(NSMutableSet), set];
+                if !existing.is_null() {
+                    let list: *mut AnyObject = msg_send![existing, allObjects];
+                    let n: usize = msg_send![list, count];
+                    for i in 0..n {
+                        let cat: *mut AnyObject = msg_send![list, objectAtIndex: i];
+                        let cid: *mut AnyObject = msg_send![cat, identifier];
+                        if !to_string(cid).is_some_and(|c| c.starts_with(CATEGORY_PREFIX)) {
+                            let _: () = msg_send![all, addObject: cat];
+                        }
+                    }
+                }
+                for (cid, labels) in &set {
+                    let _: () = msg_send![all, addObject: make_category(cid, labels)];
+                }
+                let center = center();
+                let _: () = msg_send![center, setNotificationCategories: all];
+            }
+        });
+        let set = set.clone();
+        let confirmed = RcBlock::new(move |_now: *mut AnyObject| {
+            let (ready, next) = registry().written(&set);
+            autoreleasepool(|_| {
+                for req in &ready {
+                    add_request(req, Some(&category_id(&req.actions)));
+                }
+            });
+            if let Some(next) = next {
+                write_categories(next);
+            }
+        });
+        // SAFETY: the center is live; the block is copied by the framework.
+        unsafe {
+            let center = center();
+            let _: () =
+                msg_send![center, getNotificationCategoriesWithCompletionHandler: &*confirmed];
+        }
+    });
+    // SAFETY: the center is live; the block is copied by the framework.
+    unsafe {
+        let center = center();
+        let _: () = msg_send![center, getNotificationCategoriesWithCompletionHandler: &*block];
+    }
+}
+
+fn add_request(req: &Request, category: Option<&str>) {
     let id = req.id;
     // SAFETY: plain UserNotifications / Foundation calls with live objects;
     // objects made with `new` are released through `Retained`.
@@ -251,6 +386,9 @@ fn add_request(req: &Request) {
         let _: () = msg_send![&*content, setTitle: ns_string(&req.title)];
         if !req.body.is_empty() {
             let _: () = msg_send![&*content, setBody: ns_string(&req.body)];
+        }
+        if let Some(category) = category {
+            let _: () = msg_send![&*content, setCategoryIdentifier: ns_string(category)];
         }
         if let Some(icon) = &req.icon {
             // The system moves an attachment's file into its own store, so
