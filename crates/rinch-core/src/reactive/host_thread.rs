@@ -226,50 +226,34 @@ mod tests {
     }
 
     /// A closure queued for a host that then ended without draining it is
-    /// dropped unrun by the next thread that takes the host's tag, whose
-    /// signals of the same ids are its own (#3201): run there, a read of one
-    /// panicked as a freed signal.
+    /// dropped when the host ends (#3394), unrun: it used to stay queued,
+    /// with what it captured, until a later thread took the host's tag and
+    /// drained, which may never happen. Nor does that later thread see it
+    /// (#3201): run there, a read of one of the ended host's signals panicked
+    /// as a freed signal.
     #[test]
-    fn a_later_thread_on_an_ended_hosts_tag_drops_its_closures_unrun() {
+    fn a_closure_queued_for_a_host_is_dropped_when_the_host_ends() {
         let (f, ran, dropped) = probe();
-        let tag = std::thread::spawn(move || {
+        let serial = std::thread::spawn(move || {
             crate::mark_host_thread();
             let home = HostThread::current();
             std::thread::spawn(move || home.run(f)).join().unwrap();
-            assert!(crate::main_callbacks_pending());
-            home.tag
+            assert_eq!(super::super::main_thread::queued_for_host(home.serial), 1);
+            home.serial
         })
         .join()
         .unwrap();
-        assert_eq!(dropped.load(Ordering::SeqCst), 0, "still queued");
-        // Freed tags are reused oldest first; other tests' threads take some
-        // too, so try until a thread gets this one.
-        let mut reused = false;
-        for _ in 0..10_000 {
-            reused = std::thread::spawn(move || {
-                crate::mark_host_thread();
-                if current_thread_tag() != tag {
-                    return false;
-                }
-                assert!(
-                    !crate::main_callbacks_pending(),
-                    "the ended host's closure is not this thread's"
-                );
-                crate::drain_main_callbacks();
-                true
-            })
-            .join()
-            .unwrap();
-            if reused {
-                break;
-            }
-        }
-        assert!(reused, "no thread took the ended host's tag");
-        assert!(
-            !ran.load(Ordering::SeqCst),
-            "not run on the tag's new thread"
+        assert_eq!(
+            dropped.load(Ordering::SeqCst),
+            1,
+            "dropped as the host ended"
         );
-        assert_eq!(dropped.load(Ordering::SeqCst), 1, "dropped by its drain");
+        assert!(!ran.load(Ordering::SeqCst), "never run");
+        assert_eq!(
+            super::super::main_thread::queued_for_host(serial),
+            0,
+            "nothing is left queued for the ended host"
+        );
     }
 
     #[test]

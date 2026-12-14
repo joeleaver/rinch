@@ -81,6 +81,24 @@ fn set_host_tag(tag: u32, host: bool) {
     }
 }
 
+/// The host thread tagged `tag` is ending: it is no host any more, and every
+/// closure still queued for it is taken off the queue, for the caller to drop
+/// (#3394). Its signals are gone with it, so none of them could do anything,
+/// and no thread would drain them until a later host took the tag: what they
+/// captured stayed queued that long, or for the rest of the process.
+///
+/// The host bit and serial are cleared under the queue's lock, where
+/// [`queue_main_callback`] checks them, so a closure for this host is either
+/// queued before and taken here, or refused after.
+fn end_host(tag: u32) -> Vec<QueuedCallback> {
+    if !is_host_tag(tag) {
+        return Vec::new();
+    }
+    let mut queue = MAIN_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    set_host_tag(tag, false);
+    queue.extract_if(.., |entry| entry.target == tag).collect()
+}
+
 pub(super) fn is_host_tag(tag: u32) -> bool {
     tag != 0 && HOST_TAGS[(tag / 64) as usize].load(Ordering::Relaxed) & (1u64 << (tag % 64)) != 0
 }
@@ -151,12 +169,13 @@ impl QueuedCallback {
     fn is_for(&self, here: u32, serial: u64) -> bool {
         self.target == 0 || (self.target == here && (self.serial == 0 || self.serial == serial))
     }
+}
 
-    /// Whether this was for an earlier host on the thread tagged `here`,
-    /// which has ended: the thread now holding the tag drops it unrun.
-    fn is_stale(&self, here: u32, serial: u64) -> bool {
-        self.target == here && self.serial != 0 && self.serial != serial
-    }
+/// How many queued entries are for the host thread with serial `serial`.
+#[cfg(test)]
+pub(super) fn queued_for_host(serial: u64) -> usize {
+    let queue = MAIN_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    queue.iter().filter(|entry| entry.serial == serial).count()
 }
 
 /// What the main-thread queue knows about the current thread.
@@ -258,12 +277,16 @@ impl TagPool {
 }
 
 /// Give a thread's tag back when its signal store is dropped (the thread is
-/// ending). Entries still queued for it are drained by the next thread that
-/// takes the tag; their signals are gone, so their writes find nothing. One a
-/// [`HostThread`](crate::HostThread) sent carries this host's serial, which
-/// the next thread's is not: that thread drops it unrun (#3201).
+/// ending). Entries still queued for it, when it was a host, are dropped here
+/// unrun (#3394, [`end_host`]), before the tag goes back to the pool, so no
+/// later thread that takes the tag ever sees one.
+///
+/// They are dropped on this thread, during its thread-local teardown, outside
+/// the queue's lock (a capture's `Drop` may queue): where the values of this
+/// thread's own signals are dropped too, and a write closure's captures are
+/// such values.
 pub(super) fn release_thread_tag(tag: u32, counter: u32) {
-    set_host_tag(tag, false);
+    drop(end_host(tag));
     TAG_POOL
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -327,7 +350,11 @@ pub fn queue_main_callback(f: Box<dyn FnOnce() + Send>) -> bool {
             routed => routed,
         })
         .unwrap_or((0, 0));
-    if serial != 0 && host_serial(target) != serial {
+    let mut queue = MAIN_QUEUE.lock().unwrap();
+    // Checked under the lock `end_host` clears them under (#3394).
+    // (A host's own closure queued in its teardown names tag `0` and its serial.)
+    if (target != 0 && !is_host_tag(target)) || (serial != 0 && host_serial(target) != serial) {
+        drop(queue);
         // The host it was for has ended: its signals and parked callbacks
         // are gone, and another thread may hold its tag now.
         tracing::warn!(
@@ -337,7 +364,6 @@ pub fn queue_main_callback(f: Box<dyn FnOnce() + Send>) -> bool {
         drop((frame, f));
         return false;
     }
-    let mut queue = MAIN_QUEUE.lock().unwrap();
     let was_empty = queue.is_empty();
     queue.push(QueuedCallback {
         target,
@@ -383,16 +409,13 @@ pub fn drain_main_callbacks() {
         return;
     }
     let (here, serial) = (current_thread_tag(), current_host_serial());
-    let (callbacks, stale): (Vec<QueuedCallback>, Vec<QueuedCallback>) = MAIN_QUEUE
+    // An ended host's entries never reach a later thread on its tag: they
+    // left the queue when it ended (#3394).
+    let callbacks: Vec<QueuedCallback> = MAIN_QUEUE
         .lock()
         .unwrap()
-        .extract_if(.., |entry| {
-            entry.is_for(here, serial) || entry.is_stale(here, serial)
-        })
-        .partition(|entry| entry.is_for(here, serial));
-    // An earlier host's, on the tag this thread took after it ended (#3201):
-    // dropped unrun, outside the lock (a capture's drop may queue).
-    drop(stale);
+        .extract_if(.., |entry| entry.is_for(here, serial))
+        .collect();
     // One transaction per callback, not one for the whole drain: callbacks are
     // queued independently (a `Signal::send`, a timer, a parked continuation),
     // and a later one may rely on an earlier one's effects having run. Each runs
@@ -445,9 +468,7 @@ pub fn clear_main_callbacks() {
         let dropped: Vec<QueuedCallback> = MAIN_QUEUE
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .extract_if(.., |entry| {
-                entry.is_for(here, serial) || entry.is_stale(here, serial)
-            })
+            .extract_if(.., |entry| entry.is_for(here, serial))
             .collect();
         if dropped.is_empty() {
             return;
