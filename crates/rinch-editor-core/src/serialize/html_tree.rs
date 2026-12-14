@@ -61,11 +61,12 @@ use super::html_entities::{decode_attribute, decode_entities};
 /// (`kMaximumHTMLParserDOMTreeDepth`) is 512, past which it too keeps every
 /// element and stops nesting them. This one is lower because of what a level
 /// costs here: the reader, the fitter and everything else that walks a
-/// document recurse once or more per level, an unoptimized build spends
-/// about 6.4 KB of stack a level reading nested quotes or lists (1.1 KB
-/// optimized; measured on x86-64), so this depth reads in 1.25 MB where a
-/// spawned thread has 2 MB, and 512 would not. Pinned by
-/// `the_depth_limit_reads_on_a_small_stack`.
+/// document recurse once or more per level. Reading `<ul><ul>…`, the
+/// costliest shape, an unoptimized build with debug info spends about 3.5 KB
+/// of stack a level, 2.3 KB for nested quotes (1.5 KB and 1.3 KB optimized;
+/// measured on x86-64, #3397), so this depth reads in 680 KB, inside the
+/// 1 MiB a Windows main thread has, and 512 would not.
+/// Pinned by `the_depth_limit_reads_on_a_small_stack`.
 pub(super) const MAX_DEPTH: usize = 192;
 
 /// The most open elements a tag looks through one by one for the one it

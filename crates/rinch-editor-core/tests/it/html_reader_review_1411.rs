@@ -204,21 +204,35 @@ fn defect_a_document_nested_deeper_than_the_cap_reads_back_the_same() {
 }
 
 /// The limit is what a small stack reads: every shape, nested without end,
-/// on 1.5 MB (an unoptimized build needs 1.25 MB at 192 levels).
+/// on 1 MiB, the stack a Windows main thread has, the smallest a reader is on
+/// by default. At 192 levels an unoptimized x86-64 build with debug info needs
+/// 679 KB for the costliest shape, `<ul><ul>` (#3397; 2.5 MB before), and
+/// 439 KB for nested quotes (1.5 MB before); an optimized one 279 KB and
+/// 255 KB. Read, written and read again.
 #[test]
 fn the_depth_limit_reads_on_a_small_stack() {
     std::thread::Builder::new()
-        .stack_size(1536 * 1024)
+        .stack_size(1024 * 1024)
         .spawn(|| {
             for tag in [
                 "div",
                 "blockquote",
                 "ul><li",
                 "ol><li><p",
+                "ul><ul",
+                "ul><li><ul",
                 "table><tr><td",
+                "ul><table><tr><td",
+                "h2><div",
+                "a href=\"x\"><div",
+                "span style=\"color: red\"><div",
                 "b",
             ] {
-                let close: String = tag.split('>').rev().map(|t| format!("</{t}>")).collect();
+                let close: String = tag
+                    .split('>')
+                    .rev()
+                    .map(|t| format!("</{}>", t.split(' ').next().unwrap()))
+                    .collect();
                 let src = format!(
                     "{}deep{}<p>after</p>",
                     format!("<{tag}>").repeat(5000),

@@ -376,7 +376,8 @@ still open, so its end tag is its own, but it is flattened into the element at t
 limit — a block as a child of it, split around the blocks inside it, an inline
 element as its content alone — so past the limit no text is lost and every block
 is still a line of its own. Chrome's limit is 512 and it too keeps every element; 192 is what an
-unoptimized build reads on a 2 MB stack (about 6.4 KB a level). A tag scans the
+unoptimized build reads on a 1 MiB stack, what a Windows main thread has (about
+3.5 KB a level for the costliest shape, nested lists; measured on x86-64). A tag scans the
 innermost 192 open elements for the one it closes and past those asks an index of
 where each name is open (`open_at`), so it closes what an unbounded scan would at a
 fixed cost: reading stays linear with thousands of elements open, and a block's end

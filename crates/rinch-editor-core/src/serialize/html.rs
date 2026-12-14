@@ -731,6 +731,15 @@ pub(super) struct HtmlParser<'a> {
     pub(super) data_attrs: DataAttrSource,
 }
 
+/// The reader's error: an [`EditorError`] (a schema that cannot hold what is
+/// read), boxed. The reader recurses once or more per level of nesting, and
+/// an unoptimized build keeps a slot for every `Result` and every `?` of a
+/// function on the stack for as long as the function runs: a bare
+/// `EditorError` (72 bytes) made each of those 72 bytes, a box makes them 8,
+/// which halves what a level of nesting costs (#3397). An error is rare and
+/// ends the read, so where it lives costs nothing that matters.
+type ReadError = Box<EditorError>;
+
 /// The textblock that inline content between blocks becomes: a paragraph
 /// (`None`), or the heading (say) whose element holds the blocks.
 type LooseAs<'w> = Option<(&'w NodeType, &'w Attrs)>;
@@ -764,6 +773,95 @@ struct Parsed {
     /// which is the content of the line they are when a browser shows it
     /// (`<div>&nbsp;</div>`; see [`HtmlParser::end_line`]).
     blank: Vec<Node>,
+}
+
+impl Building {
+    /// Nothing built yet, inside the marks `active`.
+    fn inside(active: &[Mark]) -> Self {
+        Building {
+            active: active.to_vec(),
+            ..Building::default()
+        }
+    }
+}
+
+impl Parsed {
+    fn into_blocks(self) -> Vec<Node> {
+        self.blocks
+    }
+}
+
+/// How [`HtmlParser::read_element`] reads an element.
+enum ElementRead<'p> {
+    /// A block atom written as a `<div>`.
+    Atom(&'p NodeType),
+    /// A `<table>`, in a schema that has tables.
+    Table(&'p TableTypes<'p>),
+    /// A textblock element that holds blocks.
+    AroundBlocks(&'p NodeType),
+    /// Any other element the schema has a block for.
+    Block(&'p NodeType),
+    /// A preformatted container, read as a code block.
+    Code(&'p NodeType),
+    /// Inline content.
+    Inline,
+    /// An inline element around blocks: the marks inside it.
+    Marked(Vec<Mark>),
+    /// A container, or an element the reader has nothing for, around blocks.
+    Container,
+}
+
+/// How [`HtmlParser::parse_inline_node`] reads an element.
+enum InlineRead {
+    /// Read whole: dropped, or an atom.
+    Done,
+    /// Its content, with these marks.
+    Inside(Vec<Mark>),
+    /// Its content, with the marks around it.
+    Through,
+}
+
+/// What a child of a list is to [`HtmlParser::list_item_contents`].
+enum ListChild<'n> {
+    /// An `<li>`: its attributes and children.
+    Item(&'n [(String, String)], &'n [ParsedNode]),
+    /// Whitespace.
+    Blank,
+    /// A `<ul>` or `<ol>`.
+    List,
+    /// A run of other children, which ends before the index given.
+    Run(usize),
+}
+
+impl<'n> ListChild<'n> {
+    /// What `children[i]` starts.
+    fn of(children: &[&'n ParsedNode], i: usize) -> Self {
+        match children[i] {
+            ParsedNode::Element {
+                tag,
+                attributes,
+                children,
+                ..
+            } if tag == "li" => ListChild::Item(attributes, children),
+            ParsedNode::Text(t) if t.trim().is_empty() => ListChild::Blank,
+            ParsedNode::Element { tag, .. } if tag == "ul" || tag == "ol" => ListChild::List,
+            _ => {
+                let mut end = i + 1;
+                while children.get(end).is_some_and(|next| {
+                    !matches!(next, ParsedNode::Element { tag, .. }
+                        if tag == "li" || tag == "ul" || tag == "ol")
+                }) {
+                    end += 1;
+                }
+                ListChild::Run(end)
+            }
+        }
+    }
+}
+
+/// `nodes` as the references the block readers take.
+fn refs(nodes: &[ParsedNode]) -> Vec<&ParsedNode> {
+    nodes.iter().collect()
 }
 
 impl<'a> HtmlParser<'a> {
@@ -928,9 +1026,9 @@ impl<'a> HtmlParser<'a> {
         any
     }
 
-    fn parse_blocks(&self, nodes: &[ParsedNode]) -> Result<Vec<Node>, EditorError> {
-        let refs: Vec<&ParsedNode> = nodes.iter().collect();
-        Ok(self.parse_block_refs(&refs, None, &[])?.blocks)
+    fn parse_blocks(&self, nodes: &[ParsedNode]) -> Result<Vec<Node>, ReadError> {
+        self.parse_block_refs(&refs(nodes), None, &[], LineEnd::Closed)
+            .map(Parsed::into_blocks)
     }
 
     /// [`Self::parse_blocks`] for the whole markup read: the inline content
@@ -941,8 +1039,9 @@ impl<'a> HtmlParser<'a> {
         nodes: &[ParsedNode],
         end: LineEnd,
     ) -> Result<Vec<Node>, EditorError> {
-        let refs: Vec<&ParsedNode> = nodes.iter().collect();
-        Ok(self.parse_block_refs_ending(&refs, None, &[], end)?.blocks)
+        self.parse_block_refs(&refs(nodes), None, &[], end)
+            .map(Parsed::into_blocks)
+            .map_err(|e| *e)
     }
 
     /// Read sibling nodes as blocks. Inline content between blocks is a
@@ -951,39 +1050,44 @@ impl<'a> HtmlParser<'a> {
     ///
     /// This and the functions it calls back through are kept small on
     /// purpose: they recurse once per level of nesting, and an unoptimized
-    /// build gives every temporary of a function its own stack slot.
+    /// build gives every local and temporary of a function its own stack
+    /// slot for as long as the function runs. So a function on the way down
+    /// does only what has to happen around the call that reads the level
+    /// below, and hands the rest to a function that returns before it (as
+    /// [`Self::element_read`] decides for [`Self::read_element`]). The
+    /// stack a level costs is pinned by `the_depth_limit_reads_on_a_small_stack`
+    /// ([`super::html_tree::MAX_DEPTH`]).
     ///
     /// `active` are the marks of the inline elements around the nodes
     /// ([`Building::active`]): the blocks returned carry them already, so
     /// marks around nested blocks are put on once, at the innermost level
     /// (#1417), not once for each level.
+    ///
+    /// The inline content after the last block is a line that ends as `end`
+    /// says.
     fn parse_block_refs(
         &self,
         nodes: &[&ParsedNode],
         loose_as: LooseAs<'_>,
         active: &[Mark],
-    ) -> Result<Parsed, EditorError> {
-        self.parse_block_refs_ending(nodes, loose_as, active, LineEnd::Closed)
-    }
-
-    /// [`Self::parse_block_refs`], the inline content after the last block
-    /// ending as `end` says.
-    fn parse_block_refs_ending(
-        &self,
-        nodes: &[&ParsedNode],
-        loose_as: LooseAs<'_>,
-        active: &[Mark],
         end: LineEnd,
-    ) -> Result<Parsed, EditorError> {
-        let mut b = Building {
-            active: active.to_vec(),
-            ..Building::default()
-        };
+    ) -> Result<Parsed, ReadError> {
+        let mut b = Building::inside(active);
         let mut i = 0;
         while i < nodes.len() {
             step();
             i = self.read_block(nodes, i, loose_as, &mut b)?;
         }
+        self.finish_building(b, loose_as, end)
+    }
+
+    /// What `b` made, the line it ends with ending as `end` says.
+    fn finish_building(
+        &self,
+        mut b: Building,
+        loose_as: LooseAs<'_>,
+        end: LineEnd,
+    ) -> Result<Parsed, ReadError> {
         self.flush_line(&mut b.loose, &mut b.blocks, loose_as, end)?;
         if !b.blocks.is_empty() {
             b.blank.clear();
@@ -1002,7 +1106,7 @@ impl<'a> HtmlParser<'a> {
         i: usize,
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<usize, EditorError> {
+    ) -> Result<usize, ReadError> {
         let n = nodes[i];
         match n {
             ParsedNode::Text(t) => self.read_loose_text(n, t, b)?,
@@ -1025,12 +1129,7 @@ impl<'a> HtmlParser<'a> {
     }
 
     /// Text between blocks.
-    fn read_loose_text(
-        &self,
-        n: &ParsedNode,
-        t: &str,
-        b: &mut Building,
-    ) -> Result<(), EditorError> {
+    fn read_loose_text(&self, n: &ParsedNode, t: &str, b: &mut Building) -> Result<(), ReadError> {
         if !t.trim().is_empty() {
             self.parse_inline(std::slice::from_ref(n), &b.active, &mut b.loose)?;
         } else if !b.loose.nodes.is_empty() {
@@ -1057,7 +1156,7 @@ impl<'a> HtmlParser<'a> {
         tasks: bool,
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<usize, EditorError> {
+    ) -> Result<usize, ReadError> {
         let mut end = start + 1;
         while nodes.get(end).is_some_and(|next| match next {
             ParsedNode::Text(t) => t.trim().is_empty(),
@@ -1093,7 +1192,7 @@ impl<'a> HtmlParser<'a> {
         start: usize,
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<usize, EditorError> {
+    ) -> Result<usize, ReadError> {
         let mut end = start + 1;
         while nodes.get(end).is_some_and(|next| match next {
             ParsedNode::Text(t) => t.trim().is_empty(),
@@ -1110,84 +1209,159 @@ impl<'a> HtmlParser<'a> {
     }
 
     /// Read one element that is neither dropped, an `<li>` nor a table part.
+    ///
+    /// What to do with it is decided first ([`Self::element_read`]), so that
+    /// this frame, which stays on the stack while the element's content is
+    /// read, holds nothing but the choice.
     fn read_element(
         &self,
         n: &ParsedNode,
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         let ParsedNode::Element {
             tag,
             attributes,
             children,
-            holds_block,
+            ..
         } = n
         else {
             return Ok(());
         };
+        match self.element_read(n, &b.active)? {
+            ElementRead::Atom(nt) => self.read_atom(nt, attributes, loose_as, b),
+            ElementRead::Table(tables) => self.read_table(tables, children, loose_as, b),
+            ElementRead::AroundBlocks(nt) => {
+                self.read_textblock_around_blocks(nt, tag, attributes, children, loose_as, b)
+            }
+            ElementRead::Block(nt) => {
+                self.read_block_element(nt, tag, attributes, children, loose_as, b)
+            }
+            ElementRead::Code(code) => self.read_code_element(code, children, loose_as, b),
+            ElementRead::Inline => {
+                self.parse_inline(std::slice::from_ref(n), &b.active, &mut b.loose)
+            }
+            ElementRead::Marked(inside) => self.read_marked_blocks(inside, children, loose_as, b),
+            ElementRead::Container => self.read_container(tag, children, loose_as, b),
+        }
+    }
+
+    /// How [`Self::read_element`] reads the element `n`, inside the marks
+    /// `active`.
+    fn element_read(&self, n: &ParsedNode, active: &[Mark]) -> Result<ElementRead<'_>, ReadError> {
+        let ParsedNode::Element {
+            tag,
+            attributes,
+            holds_block,
+            ..
+        } = n
+        else {
+            return Ok(ElementRead::Inline);
+        };
         if let Some(nt) = self.div_atom(tag, attributes) {
-            // A block atom the writer wrote as a `<div>` (`embed`). What is
-            // inside it is an app's export fallback, not content.
-            self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
-            let attrs = Attrs::from_iter(self.data_attr_pairs(nt, attributes));
-            let atom = self.make_node(nt, attrs, Fragment::empty())?;
-            self.push_blocks(b, [atom]);
-            return Ok(());
+            return Ok(ElementRead::Atom(nt));
         }
         match self.block.get(tag.as_str()) {
             Some(nt) if nt.name() == "table" => {
                 if let Some(tables) = &self.tables {
-                    self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
-                    let parts: Vec<&ParsedNode> = children.iter().collect();
-                    let table = self.build_table(tables, &parts, true)?;
-                    self.push_blocks(b, table);
-                    return Ok(());
+                    return Ok(ElementRead::Table(tables));
                 }
             }
             Some(nt) if *holds_block && nt.is_textblock() && Some(*nt) != self.code_block => {
-                return self
-                    .read_textblock_around_blocks(nt, tag, attributes, children, loose_as, b);
+                return Ok(ElementRead::AroundBlocks(nt));
             }
-            Some(nt) if !is_table_part(tag) => {
-                self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
-                let block = self.build_block(nt, tag, attributes, children)?;
-                self.push_blocks(b, [block]);
-                return Ok(());
-            }
+            Some(nt) if !is_table_part(tag) => return Ok(ElementRead::Block(nt)),
             _ => {}
         }
         if let Some(code) = self.code_block
             && is_preformatted(tag, attributes)
         {
-            // What VS Code copies: a `<div style="white-space: pre">` of
-            // one `<div>` per line. A code block keeps its lines and
-            // their indentation, which paragraphs would not.
-            self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
-            // A container taken as code: its attributes are not the block's.
-            let block = self.build_code_block(code, Attrs::new(), children)?;
-            self.push_blocks(b, [block]);
-            Ok(())
-        } else if !holds_block && !is_block_level(tag) {
+            return Ok(ElementRead::Code(code));
+        }
+        if !holds_block && !is_block_level(tag) {
             // Inline as far as anyone can tell: a known inline element,
             // or one the reader does not know (`<o:p>`, `<st1:place>`,
             // a custom element) that holds no block.
-            self.parse_inline(std::slice::from_ref(n), &b.active, &mut b.loose)
-        } else if *holds_block
+            return Ok(ElementRead::Inline);
+        }
+        if *holds_block
             && self.marks.contains_key(tag.as_str())
             && let Some(mark) = self.mark_for(tag, attributes)?
         {
-            let inside = with_mark(&b.active, mark);
-            self.read_marked_blocks(inside, children, loose_as, b)
-        } else if *holds_block
+            return Ok(ElementRead::Marked(with_mark(active, mark)));
+        }
+        if *holds_block
             && tag == "span"
-            && let Some(inside) = self.span_marks(attributes, &b.active)?
+            && let Some(inside) = self.span_marks(attributes, active)?
         {
             // A styled `<span>` around blocks colours them as it colours
             // text (#1462).
-            self.read_marked_blocks(inside, children, loose_as, b)
-        } else {
-            self.read_container(tag, children, loose_as, b)
+            return Ok(ElementRead::Marked(inside));
         }
+        Ok(ElementRead::Container)
+    }
+
+    /// A block atom the writer wrote as a `<div>` (`embed`). What is inside
+    /// it is an app's export fallback, not content.
+    fn read_atom(
+        &self,
+        nt: &NodeType,
+        attributes: &[(String, String)],
+        loose_as: LooseAs<'_>,
+        b: &mut Building,
+    ) -> Result<(), ReadError> {
+        self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
+        let attrs = Attrs::from_iter(self.data_attr_pairs(nt, attributes));
+        let atom = self.make_node(nt, attrs, Fragment::empty())?;
+        self.push_blocks(b, [atom]);
+        Ok(())
+    }
+
+    /// A `<table>`.
+    fn read_table(
+        &self,
+        tables: &TableTypes<'a>,
+        children: &[ParsedNode],
+        loose_as: LooseAs<'_>,
+        b: &mut Building,
+    ) -> Result<(), ReadError> {
+        self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
+        let table = self.build_table(tables, &refs(children), true)?;
+        self.push_blocks(b, table);
+        Ok(())
+    }
+
+    /// An element the schema has a block for.
+    fn read_block_element(
+        &self,
+        nt: &NodeType,
+        tag: &str,
+        attributes: &[(String, String)],
+        children: &[ParsedNode],
+        loose_as: LooseAs<'_>,
+        b: &mut Building,
+    ) -> Result<(), ReadError> {
+        self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
+        let block = self.build_block(nt, tag, attributes, children)?;
+        self.push_blocks(b, [block]);
+        Ok(())
+    }
+
+    /// What VS Code copies: a `<div style="white-space: pre">` of one
+    /// `<div>` per line. A code block keeps its lines and their indentation,
+    /// which paragraphs would not.
+    fn read_code_element(
+        &self,
+        code: &NodeType,
+        children: &[ParsedNode],
+        loose_as: LooseAs<'_>,
+        b: &mut Building,
+    ) -> Result<(), ReadError> {
+        self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
+        // A container taken as code: its attributes are not the block's.
+        let block = self.build_code_block(code, Attrs::new(), children)?;
+        self.push_blocks(b, [block]);
+        Ok(())
     }
 
     /// A heading (say) around blocks. Its blocks stay blocks, in the order
@@ -1200,14 +1374,30 @@ impl<'a> HtmlParser<'a> {
         children: &[ParsedNode],
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
         let attrs = self.textblock_attrs(nt, tag, attributes);
-        let refs: Vec<&ParsedNode> = children.iter().collect();
         // The element's data attributes are one block's: where it holds blocks,
         // none of what comes apart takes them (they would be on several).
         let apart = without_data_attrs(&attrs);
-        let inner = self.parse_block_refs(&refs, Some((nt, &apart)), &b.active)?;
+        let inner = self.parse_block_refs(
+            &refs(children),
+            Some((nt, &apart)),
+            &b.active,
+            LineEnd::Closed,
+        )?;
+        self.add_textblock_around_blocks(nt, attrs, inner, b)
+    }
+
+    /// Add what [`Self::read_textblock_around_blocks`] read: the blocks, or
+    /// the textblock itself when it held none after all.
+    fn add_textblock_around_blocks(
+        &self,
+        nt: &NodeType,
+        attrs: Attrs,
+        inner: Parsed,
+        b: &mut Building,
+    ) -> Result<(), ReadError> {
         if inner.blocks.is_empty() {
             let block = self.make_node(nt, attrs, inline_fragment(inner.blank))?;
             self.push_blocks(b, [block]);
@@ -1239,8 +1429,8 @@ impl<'a> HtmlParser<'a> {
         children: &[ParsedNode],
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<(), EditorError> {
-        let refs: Vec<&ParsedNode> = children.iter().collect();
+    ) -> Result<(), ReadError> {
+        let refs = refs(children);
         let mut i = 0;
         while i < refs.len() {
             step();
@@ -1259,7 +1449,7 @@ impl<'a> HtmlParser<'a> {
         children: &[ParsedNode],
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         let outside = std::mem::replace(&mut b.active, inside);
         let read = self.read_children(children, loose_as, b);
         b.active = outside;
@@ -1279,7 +1469,7 @@ impl<'a> HtmlParser<'a> {
         blank: Vec<Node>,
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         self.flush_loose(&mut b.loose, &mut b.blocks, loose_as)?;
         let shown = blank.iter().any(|node| {
             node.text()
@@ -1303,12 +1493,21 @@ impl<'a> HtmlParser<'a> {
         children: &[ParsedNode],
         loose_as: LooseAs<'_>,
         b: &mut Building,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         if !is_block_level(tag) {
             return self.read_children(children, loose_as, b);
         }
-        let refs: Vec<&ParsedNode> = children.iter().collect();
-        let inner = self.parse_block_refs(&refs, loose_as, &b.active)?;
+        let inner = self.parse_block_refs(&refs(children), loose_as, &b.active, LineEnd::Closed)?;
+        self.add_container(inner, loose_as, b)
+    }
+
+    /// Add what [`Self::read_container`] read of a block-level container.
+    fn add_container(
+        &self,
+        inner: Parsed,
+        loose_as: LooseAs<'_>,
+        b: &mut Building,
+    ) -> Result<(), ReadError> {
         if inner.blocks.is_empty() {
             return self.end_line(inner.blank, loose_as, b);
         }
@@ -1326,7 +1525,7 @@ impl<'a> HtmlParser<'a> {
         loose: &mut Inline,
         blocks: &mut Vec<Node>,
         loose_as: LooseAs<'_>,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         self.flush_line(loose, blocks, loose_as, LineEnd::Closed)
     }
 
@@ -1337,7 +1536,7 @@ impl<'a> HtmlParser<'a> {
         blocks: &mut Vec<Node>,
         loose_as: LooseAs<'_>,
         end: LineEnd,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         let mut loose = std::mem::take(loose);
         if loose.nodes.is_empty() {
             return Ok(());
@@ -1358,32 +1557,63 @@ impl<'a> HtmlParser<'a> {
         tag: &str,
         attributes: &[(String, String)],
         children: &[ParsedNode],
-    ) -> Result<Node, EditorError> {
+    ) -> Result<Node, ReadError> {
         match nt.name() {
-            "code_block" => self.build_code_block(
-                nt,
-                Attrs::from_iter(self.data_attr_pairs(nt, attributes)),
-                children,
-            ),
-            "bullet_list" | "ordered_list" => {
-                let items: Vec<&ParsedNode> = children.iter().collect();
-                self.build_list(nt, attributes, is_task_list(attributes), &items)
-            }
-            "horizontal_rule" => self.make_node(
-                nt,
-                Attrs::from_iter(self.data_attr_pairs(nt, attributes)),
-                Fragment::empty(),
-            ),
-            _ if nt.is_textblock() => {
-                let content = self.parse_inline_children(children)?;
-                self.make_node(nt, self.textblock_attrs(nt, tag, attributes), content)
-            }
+            "code_block" | "horizontal_rule" => self.build_leaf_block(nt, attributes, children),
+            "bullet_list" | "ordered_list" => self.build_list_element(nt, attributes, children),
+            _ if nt.is_textblock() => self.build_textblock(nt, tag, attributes, children),
             // A blockquote, a list item, any other block of blocks.
             _ => {
-                let inner = self.ensure_block_plus(self.parse_blocks(children)?)?;
-                self.make_node(nt, Attrs::new(), Fragment::from_children(inner))
+                let inner = self.parse_blocks(children)?;
+                self.block_of_blocks(nt, inner)
             }
         }
+    }
+
+    /// A code block or a horizontal rule: a block that holds no blocks and
+    /// no inline elements.
+    fn build_leaf_block(
+        &self,
+        nt: &NodeType,
+        attributes: &[(String, String)],
+        children: &[ParsedNode],
+    ) -> Result<Node, ReadError> {
+        let attrs = Attrs::from_iter(self.data_attr_pairs(nt, attributes));
+        if nt.name() == "code_block" {
+            self.build_code_block(nt, attrs, children)
+        } else {
+            self.make_node(nt, attrs, Fragment::empty())
+        }
+    }
+
+    /// A `<ul>` or `<ol>`.
+    fn build_list_element(
+        &self,
+        nt: &NodeType,
+        attributes: &[(String, String)],
+        children: &[ParsedNode],
+    ) -> Result<Node, ReadError> {
+        let items = self.list_item_contents(&refs(children))?;
+        self.list_of(nt, attributes, is_task_list(attributes), items)
+    }
+
+    /// A textblock of the inline content `children`.
+    fn build_textblock(
+        &self,
+        nt: &NodeType,
+        tag: &str,
+        attributes: &[(String, String)],
+        children: &[ParsedNode],
+    ) -> Result<Node, ReadError> {
+        let content = self.parse_inline_children(children)?;
+        self.make_node(nt, self.textblock_attrs(nt, tag, attributes), content)
+    }
+
+    /// A block of type `nt` holding `inner`, or an empty paragraph when that
+    /// is empty.
+    fn block_of_blocks(&self, nt: &NodeType, inner: Vec<Node>) -> Result<Node, ReadError> {
+        let inner = self.ensure_block_plus(inner)?;
+        self.make_node(nt, Attrs::new(), Fragment::from_children(inner))
     }
 
     /// A code block of the text under `children`, one line per block-level
@@ -1393,7 +1623,7 @@ impl<'a> HtmlParser<'a> {
         nt: &NodeType,
         attrs: Attrs,
         children: &[ParsedNode],
-    ) -> Result<Node, EditorError> {
+    ) -> Result<Node, ReadError> {
         let mut text = String::new();
         let mut line_break = false;
         self.collect_text(children, &mut text, &mut line_break);
@@ -1451,7 +1681,19 @@ impl<'a> HtmlParser<'a> {
         attributes: &[(String, String)],
         tasks: bool,
         children: &[&ParsedNode],
-    ) -> Result<Node, EditorError> {
+    ) -> Result<Node, ReadError> {
+        let items = self.list_item_contents(children)?;
+        self.list_of(nt, attributes, tasks, items)
+    }
+
+    /// The list [`Self::build_list`] makes of the items read.
+    fn list_of(
+        &self,
+        nt: &NodeType,
+        attributes: &[(String, String)],
+        tasks: bool,
+        contents: Vec<(Vec<Node>, bool)>,
+    ) -> Result<Node, ReadError> {
         if tasks
             && nt.name() == "bullet_list"
             && let (Some(list), Some(item)) = (
@@ -1460,7 +1702,7 @@ impl<'a> HtmlParser<'a> {
             )
         {
             let mut items = Vec::new();
-            for (inner, checked) in self.list_item_contents(children)? {
+            for (inner, checked) in contents {
                 let attrs = Attrs::from_iter([("checked", AttrValue::Bool(checked))]);
                 items.push(self.make_node(item, attrs, Fragment::from_children(inner))?);
             }
@@ -1474,7 +1716,7 @@ impl<'a> HtmlParser<'a> {
             return self.make_node(list, Attrs::new(), Fragment::from_children(items));
         }
         let mut items = Vec::new();
-        for (inner, _) in self.list_item_contents(children)? {
+        for (inner, _) in contents {
             items.push(self.make_node(
                 self.list_item,
                 Attrs::new(),
@@ -1511,69 +1753,85 @@ impl<'a> HtmlParser<'a> {
     fn list_item_contents(
         &self,
         children: &[&ParsedNode],
-    ) -> Result<Vec<(Vec<Node>, bool)>, EditorError> {
+    ) -> Result<Vec<(Vec<Node>, bool)>, ReadError> {
         let mut items: Vec<(Vec<Node>, bool)> = Vec::new();
         let mut i = 0;
         while i < children.len() {
             step();
-            let child = children[i];
-            i += 1;
-            match child {
-                ParsedNode::Element {
-                    tag,
-                    attributes,
-                    children,
-                    ..
-                } if tag == "li" => {
-                    let checked =
-                        attr(attributes, TASK_CHECKED).is_some_and(|v| v.trim() == "true");
-                    items.push((
-                        self.ensure_block_plus(self.parse_blocks(children)?)?,
-                        checked,
-                    ));
+            i = match ListChild::of(children, i) {
+                ListChild::Item(attributes, inner) => {
+                    self.read_list_item(attributes, inner, &mut items)?;
+                    i + 1
                 }
-                ParsedNode::Text(t) if t.trim().is_empty() => {}
-                ParsedNode::Element { tag, .. } if tag == "ul" || tag == "ol" => {
-                    let blocks = self
-                        .parse_block_refs(&children[i - 1..i], None, &[])?
-                        .blocks;
-                    match items.last_mut() {
-                        Some((last, _)) => last.extend(blocks),
-                        None if !blocks.is_empty() => items.push((blocks, false)),
-                        None => {}
-                    }
+                ListChild::Blank => i + 1,
+                ListChild::List => {
+                    self.read_nested_list(&children[i..=i], &mut items)?;
+                    i + 1
                 }
-                _ => {
-                    // A run of children that are neither items nor lists is
-                    // read as the content it is, and each of its lines is an
-                    // item (#1446): `a<b>b<p>c</p></b>` is the lines `ab` and
-                    // `c`, as a browser lays them out.
-                    let start = i - 1;
-                    while children.get(i).is_some_and(|next| {
-                        !matches!(next, ParsedNode::Element { tag, .. }
-                            if tag == "li" || tag == "ul" || tag == "ol")
-                    }) {
-                        i += 1;
-                    }
-                    let blocks = self
-                        .parse_block_refs(&children[start..i], None, &[])?
-                        .blocks;
-                    items.extend(blocks.into_iter().map(|block| (vec![block], false)));
+                ListChild::Run(end) => {
+                    self.read_list_run(&children[i..end], &mut items)?;
+                    end
                 }
-            }
+            };
         }
         Ok(items)
     }
 
+    /// An `<li>`.
+    fn read_list_item(
+        &self,
+        attributes: &[(String, String)],
+        children: &[ParsedNode],
+        items: &mut Vec<(Vec<Node>, bool)>,
+    ) -> Result<(), ReadError> {
+        let checked = attr(attributes, TASK_CHECKED).is_some_and(|v| v.trim() == "true");
+        let blocks = self.parse_blocks(children)?;
+        items.push((self.ensure_block_plus(blocks)?, checked));
+        Ok(())
+    }
+
+    /// A list directly inside the list: under the item before it.
+    fn read_nested_list(
+        &self,
+        list: &[&ParsedNode],
+        items: &mut Vec<(Vec<Node>, bool)>,
+    ) -> Result<(), ReadError> {
+        let blocks = self
+            .parse_block_refs(list, None, &[], LineEnd::Closed)?
+            .blocks;
+        match items.last_mut() {
+            Some((last, _)) => last.extend(blocks),
+            None if !blocks.is_empty() => items.push((blocks, false)),
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// A run of children that are neither items nor lists is read as the
+    /// content it is, and each of its lines is an item (#1446):
+    /// `a<b>b<p>c</p></b>` is the lines `ab` and `c`, as a browser lays them
+    /// out.
+    fn read_list_run(
+        &self,
+        run: &[&ParsedNode],
+        items: &mut Vec<(Vec<Node>, bool)>,
+    ) -> Result<(), ReadError> {
+        let blocks = self
+            .parse_block_refs(run, None, &[], LineEnd::Closed)?
+            .blocks;
+        items.extend(blocks.into_iter().map(|block| (vec![block], false)));
+        Ok(())
+    }
+
     /// Ensure a `block+` content list is non-empty (insert an empty paragraph).
-    fn ensure_block_plus(&self, mut blocks: Vec<Node>) -> Result<Vec<Node>, EditorError> {
+    fn ensure_block_plus(&self, mut blocks: Vec<Node>) -> Result<Vec<Node>, ReadError> {
         if blocks.is_empty() {
             blocks.push(self.make_node(self.paragraph, Attrs::new(), Fragment::empty())?);
         }
         Ok(blocks)
     }
 
-    fn empty_list_item(&self) -> Result<Node, EditorError> {
+    fn empty_list_item(&self) -> Result<Node, ReadError> {
         let para = self.make_node(self.paragraph, Attrs::new(), Fragment::empty())?;
         self.make_node(self.list_item, Attrs::new(), Fragment::from_node(para))
     }
@@ -1597,16 +1855,41 @@ impl<'a> HtmlParser<'a> {
         types: &TableTypes<'a>,
         parts: &[&ParsedNode],
         whole: bool,
-    ) -> Result<Vec<Node>, EditorError> {
+    ) -> Result<Vec<Node>, ReadError> {
         let mut outside: Vec<&ParsedNode> = Vec::new();
         let mut captions: Vec<&ParsedNode> = Vec::new();
-        let mut rows = self.parse_table_rows(types, parts, &mut outside, &mut captions)?;
-        let mut blocks = self.parse_block_refs(&outside, None, &[])?.blocks;
+        let rows = self.parse_table_rows(types, parts, &mut outside, &mut captions)?;
+        let blocks = self.table_outside_blocks(&outside, &captions)?;
+        self.table_after(types, rows, blocks, whole)
+    }
+
+    /// The blocks a table's parts hold that have no place in it: what is
+    /// `outside` its cells, then its `captions`.
+    fn table_outside_blocks(
+        &self,
+        outside: &[&ParsedNode],
+        captions: &[&ParsedNode],
+    ) -> Result<Vec<Node>, ReadError> {
+        let mut blocks = self
+            .parse_block_refs(outside, None, &[], LineEnd::Closed)?
+            .blocks;
         for caption in captions {
             if let ParsedNode::Element { children, .. } = caption {
                 blocks.extend(self.parse_blocks(children)?);
             }
         }
+        Ok(blocks)
+    }
+
+    /// What [`Self::build_table`] gives for the `rows` read, after the
+    /// `blocks` read beside them.
+    fn table_after(
+        &self,
+        types: &TableTypes<'a>,
+        mut rows: Vec<Node>,
+        mut blocks: Vec<Node>,
+        whole: bool,
+    ) -> Result<Vec<Node>, ReadError> {
         if rows.is_empty() {
             if !whole || !blocks.is_empty() {
                 return Ok(blocks);
@@ -1632,7 +1915,7 @@ impl<'a> HtmlParser<'a> {
     /// size, and what a paste costs must stay in proportion to the paste.
     /// Past that the rows are left as written. The grid is not laid out at
     /// all when the spans cannot cover enough of it.
-    fn pad_rows(&self, types: &TableTypes<'a>, table: Node) -> Result<Node, EditorError> {
+    fn pad_rows(&self, types: &TableTypes<'a>, table: Node) -> Result<Node, ReadError> {
         let rows = table.content().children();
         let (mut cells, mut covered) = (0usize, 0usize);
         for row in rows {
@@ -1694,7 +1977,7 @@ impl<'a> HtmlParser<'a> {
         parts: &[&'n ParsedNode],
         outside: &mut Vec<&'n ParsedNode>,
         captions: &mut Vec<&'n ParsedNode>,
-    ) -> Result<Vec<Node>, EditorError> {
+    ) -> Result<Vec<Node>, ReadError> {
         let mut rows = Vec::new();
         let mut group: Vec<Vec<PendingCell<'a>>> = Vec::new();
         // Cells directly in the table: a row with no `<tr>`.
@@ -1718,17 +2001,10 @@ impl<'a> HtmlParser<'a> {
                     !matches!(c, ParsedNode::Element { tag, .. } if tag == "col")
                         && !matches!(c, ParsedNode::Text(t) if t.trim().is_empty())
                 })),
-                "tr" => {
-                    let cell_parts: Vec<&ParsedNode> = children.iter().collect();
-                    let cells = self.parse_table_cells(types, &cell_parts, outside)?;
-                    if !cells.is_empty() {
-                        group.push(cells);
-                    }
-                }
+                "tr" => self.read_table_row(types, children, outside, &mut group)?,
                 "thead" | "tbody" | "tfoot" => {
                     rows.extend(self.build_row_group(types, std::mem::take(&mut group))?);
-                    let group_parts: Vec<&ParsedNode> = children.iter().collect();
-                    rows.extend(self.parse_table_rows(types, &group_parts, outside, captions)?);
+                    self.read_row_group(types, children, outside, captions, &mut rows)?;
                 }
                 _ => outside.push(part),
             }
@@ -1741,15 +2017,52 @@ impl<'a> HtmlParser<'a> {
                         |next| matches!(next, ParsedNode::Element { tag, .. } if tag == "td" || tag == "th"),
                     );
             if !loose_cells.is_empty() && !run_goes_on {
-                let cells = self.parse_table_cells(types, &loose_cells, outside)?;
+                self.read_cells(types, &loose_cells, outside, &mut group)?;
                 loose_cells.clear();
-                if !cells.is_empty() {
-                    group.push(cells);
-                }
             }
         }
         rows.extend(self.build_row_group(types, group)?);
         Ok(rows)
+    }
+
+    /// A `<tr>`: a row of `group` when it has a cell.
+    fn read_table_row<'n>(
+        &self,
+        types: &TableTypes<'a>,
+        children: &'n [ParsedNode],
+        outside: &mut Vec<&'n ParsedNode>,
+        group: &mut Vec<Vec<PendingCell<'a>>>,
+    ) -> Result<(), ReadError> {
+        self.read_cells(types, &refs(children), outside, group)
+    }
+
+    /// A row of `cells`, added to `group` when it has a cell.
+    fn read_cells<'n>(
+        &self,
+        types: &TableTypes<'a>,
+        cells: &[&'n ParsedNode],
+        outside: &mut Vec<&'n ParsedNode>,
+        group: &mut Vec<Vec<PendingCell<'a>>>,
+    ) -> Result<(), ReadError> {
+        let cells = self.parse_table_cells(types, cells, outside)?;
+        if !cells.is_empty() {
+            group.push(cells);
+        }
+        Ok(())
+    }
+
+    /// A `<thead>`, `<tbody>` or `<tfoot>`: its rows, added to `rows`.
+    fn read_row_group<'n>(
+        &self,
+        types: &TableTypes<'a>,
+        children: &'n [ParsedNode],
+        outside: &mut Vec<&'n ParsedNode>,
+        captions: &mut Vec<&'n ParsedNode>,
+        rows: &mut Vec<Node>,
+    ) -> Result<(), ReadError> {
+        let group = self.parse_table_rows(types, &refs(children), outside, captions)?;
+        rows.extend(group);
+        Ok(())
     }
 
     /// Build one row group's `table_row`s, cutting each cell to the grid
@@ -1769,7 +2082,7 @@ impl<'a> HtmlParser<'a> {
         &self,
         types: &TableTypes<'a>,
         group: Vec<Vec<PendingCell<'a>>>,
-    ) -> Result<Vec<Node>, EditorError> {
+    ) -> Result<Vec<Node>, ReadError> {
         let len = group.len();
         let mut rows = Vec::with_capacity(len);
         for (r, cells) in group.into_iter().enumerate() {
@@ -1801,7 +2114,7 @@ impl<'a> HtmlParser<'a> {
         types: &TableTypes<'a>,
         children: &[&'n ParsedNode],
         outside: &mut Vec<&'n ParsedNode>,
-    ) -> Result<Vec<PendingCell<'a>>, EditorError> {
+    ) -> Result<Vec<PendingCell<'a>>, ReadError> {
         let mut cells = Vec::new();
         for child in children.iter().copied() {
             step();
@@ -1827,29 +2140,40 @@ impl<'a> HtmlParser<'a> {
                     continue;
                 }
             };
-            let inner = self.ensure_block_plus(self.parse_blocks(cell_children)?)?;
-            // `colspan`/`rowspan` — the only table attributes that survive
-            // paste — read as Chrome 153's `td.colSpan` / `td.rowSpan` read
-            // them: clamped to 1..=1000 and 0..=65534, an overflow the maximum,
-            // an error or a negative value the default 1 (#1164).
-            let span = |name: &str, min: u32, max: u32| {
-                attr(attributes, name)
-                    .and_then(|v| parse_html_clamped_non_negative_integer(v, min, max))
-                    .unwrap_or(1)
-            };
-            cells.push(PendingCell {
-                node_type: nt,
-                colspan: span("colspan", 1, 1000),
-                rowspan: span("rowspan", 0, 65534),
-                content: Fragment::from_children(inner),
-            });
+            let inner = self.parse_blocks(cell_children)?;
+            cells.push(self.pending_cell(nt, attributes, inner)?);
         }
         Ok(cells)
     }
 
+    /// A cell of type `nt` holding `inner`, its spans read from `attributes`.
+    fn pending_cell(
+        &self,
+        nt: &'a NodeType,
+        attributes: &[(String, String)],
+        inner: Vec<Node>,
+    ) -> Result<PendingCell<'a>, ReadError> {
+        let inner = self.ensure_block_plus(inner)?;
+        // `colspan`/`rowspan` — the only table attributes that survive
+        // paste — read as Chrome 153's `td.colSpan` / `td.rowSpan` read
+        // them: clamped to 1..=1000 and 0..=65534, an overflow the maximum,
+        // an error or a negative value the default 1 (#1164).
+        let span = |name: &str, min: u32, max: u32| {
+            attr(attributes, name)
+                .and_then(|v| parse_html_clamped_non_negative_integer(v, min, max))
+                .unwrap_or(1)
+        };
+        Ok(PendingCell {
+            node_type: nt,
+            colspan: span("colspan", 1, 1000),
+            rowspan: span("rowspan", 0, 65534),
+            content: Fragment::from_children(inner),
+        })
+    }
+
     /// A `table_row` holding one empty (single-paragraph) `table_cell` — the
     /// fallback for a `<table>` with nothing in it.
-    fn empty_table_row(&self, types: &TableTypes<'a>) -> Result<Node, EditorError> {
+    fn empty_table_row(&self, types: &TableTypes<'a>) -> Result<Node, ReadError> {
         let para = self.make_node(self.paragraph, Attrs::new(), Fragment::empty())?;
         let cell = self.make_node(
             types.cell,
@@ -1868,7 +2192,7 @@ impl<'a> HtmlParser<'a> {
     /// browser draws no line for, so it is no `hard_break` (#3096):
     /// `<p><br></p>` is an empty paragraph, `<p>a<br><br></p>` (how the
     /// writer writes a paragraph ending in a hard break) `a` and one break.
-    fn parse_inline_children(&self, children: &[ParsedNode]) -> Result<Fragment, EditorError> {
+    fn parse_inline_children(&self, children: &[ParsedNode]) -> Result<Fragment, ReadError> {
         let mut out = Inline::default();
         self.parse_inline(children, &[], &mut out)?;
         drop_line_end_break(&mut out.nodes, self.hard_break, LineEnd::Closed);
@@ -1876,7 +2200,7 @@ impl<'a> HtmlParser<'a> {
     }
 
     /// Add `node` to `out`, after the space owed before it.
-    fn push_inline(&self, out: &mut Inline, node: Node) -> Result<(), EditorError> {
+    fn push_inline(&self, out: &mut Inline, node: Node) -> Result<(), ReadError> {
         if let Some(space) = out.space.take()
             && !out.nodes.is_empty()
         {
@@ -1894,45 +2218,70 @@ impl<'a> HtmlParser<'a> {
         nodes: &[ParsedNode],
         active: &[Mark],
         out: &mut Inline,
-    ) -> Result<(), EditorError> {
+    ) -> Result<(), ReadError> {
         for n in nodes {
             step();
-            match n {
-                ParsedNode::Text(t) => self.push_text(t, active, out)?,
-                ParsedNode::Element {
-                    tag,
-                    attributes,
-                    children,
-                    ..
-                } => {
-                    if is_dropped(tag) {
-                        continue;
-                    }
-                    // An inline atom the writer wrote as a `<span>` (a claimed
-                    // image's export fallback): the atom; what is inside it is
-                    // the app's markup, not content. A span that names the atom
-                    // but makes none (an image with no usable `src` — what a live
-                    // editor's own DOM holds for a claimed image, whose `src` is
-                    // in the model, not on the host) is read as the inline
-                    // element it is, so its text is kept: the reader is total
-                    // about text (#1397), and an image with no source is none.
-                    if let Some(nt) = self.span_atom(tag, attributes)
-                        && let Some(leaf) = self.build_inline_leaf(nt, attributes, active)?
-                    {
-                        self.push_inline(out, leaf)?;
-                        continue;
-                    }
-                    match self.inline_marks(tag, attributes, active, out)? {
-                        Some(next) => self.parse_inline(children, &next, out)?,
-                        None => self.parse_inline(children, active, out)?,
-                    }
-                }
-            }
+            self.parse_inline_node(n, active, out)?;
         }
         Ok(())
     }
 
-    fn push_text(&self, t: &str, active: &[Mark], out: &mut Inline) -> Result<(), EditorError> {
+    /// One node of [`Self::parse_inline`].
+    fn parse_inline_node(
+        &self,
+        n: &ParsedNode,
+        active: &[Mark],
+        out: &mut Inline,
+    ) -> Result<(), ReadError> {
+        let children = match n {
+            ParsedNode::Text(t) => return self.push_text(t, active, out),
+            ParsedNode::Element { children, .. } => children,
+        };
+        match self.inline_read(n, active, out)? {
+            InlineRead::Done => Ok(()),
+            InlineRead::Inside(next) => self.parse_inline(children, &next, out),
+            InlineRead::Through => self.parse_inline(children, active, out),
+        }
+    }
+
+    /// How [`Self::parse_inline_node`] reads the element `n`, inside the
+    /// marks `active`. A leaf, or an atom, is added to `out` here.
+    fn inline_read(
+        &self,
+        n: &ParsedNode,
+        active: &[Mark],
+        out: &mut Inline,
+    ) -> Result<InlineRead, ReadError> {
+        let ParsedNode::Element {
+            tag, attributes, ..
+        } = n
+        else {
+            return Ok(InlineRead::Done);
+        };
+        if is_dropped(tag) {
+            return Ok(InlineRead::Done);
+        }
+        // An inline atom the writer wrote as a `<span>` (a claimed
+        // image's export fallback): the atom; what is inside it is
+        // the app's markup, not content. A span that names the atom
+        // but makes none (an image with no usable `src` — what a live
+        // editor's own DOM holds for a claimed image, whose `src` is
+        // in the model, not on the host) is read as the inline
+        // element it is, so its text is kept: the reader is total
+        // about text (#1397), and an image with no source is none.
+        if let Some(nt) = self.span_atom(tag, attributes)
+            && let Some(leaf) = self.build_inline_leaf(nt, attributes, active)?
+        {
+            self.push_inline(out, leaf)?;
+            return Ok(InlineRead::Done);
+        }
+        Ok(match self.inline_marks(tag, attributes, active, out)? {
+            Some(next) => InlineRead::Inside(next),
+            None => InlineRead::Through,
+        })
+    }
+
+    fn push_text(&self, t: &str, active: &[Mark], out: &mut Inline) -> Result<(), ReadError> {
         if t.is_empty() {
             return Ok(());
         }
@@ -1948,7 +2297,7 @@ impl<'a> HtmlParser<'a> {
         attributes: &[(String, String)],
         active: &[Mark],
         out: &mut Inline,
-    ) -> Result<Option<Vec<Mark>>, EditorError> {
+    ) -> Result<Option<Vec<Mark>>, ReadError> {
         // Inline leaves (br, img).
         if let Some(nt) = self.inline_leaf.get(tag) {
             if let Some(leaf) = self.build_inline_leaf(nt, attributes, active)? {
@@ -1976,7 +2325,7 @@ impl<'a> HtmlParser<'a> {
         nt: &NodeType,
         attributes: &[(String, String)],
         active: &[Mark],
-    ) -> Result<Option<Node>, EditorError> {
+    ) -> Result<Option<Node>, ReadError> {
         match nt.name() {
             "hard_break" => Ok(Some(self.make_node(
                 nt,
@@ -2022,7 +2371,7 @@ impl<'a> HtmlParser<'a> {
         &self,
         tag: &str,
         attributes: &[(String, String)],
-    ) -> Result<Option<Mark>, EditorError> {
+    ) -> Result<Option<Mark>, ReadError> {
         let Some(mt) = self.marks.get(tag).copied() else {
             return Ok(None);
         };
@@ -2082,7 +2431,7 @@ impl<'a> HtmlParser<'a> {
         &self,
         attributes: &[(String, String)],
         active: &[Mark],
-    ) -> Result<Option<Vec<Mark>>, EditorError> {
+    ) -> Result<Option<Vec<Mark>>, ReadError> {
         let Some(style) = attr(attributes, "style") else {
             return Ok(None);
         };
@@ -2152,7 +2501,7 @@ impl<'a> HtmlParser<'a> {
         active: Vec<Mark>,
         tag: &str,
         on: Option<bool>,
-    ) -> Result<Vec<Mark>, EditorError> {
+    ) -> Result<Vec<Mark>, ReadError> {
         let (Some(on), Some(mt)) = (on, self.marks.get(tag)) else {
             return Ok(active);
         };
@@ -2167,12 +2516,7 @@ impl<'a> HtmlParser<'a> {
         }
     }
 
-    fn make_node(
-        &self,
-        nt: &NodeType,
-        attrs: Attrs,
-        content: Fragment,
-    ) -> Result<Node, EditorError> {
+    fn make_node(&self, nt: &NodeType, attrs: Attrs, content: Fragment) -> Result<Node, ReadError> {
         let attrs = nt.compute_attrs(&attrs)?;
         Ok(Node::new_branch(nt.clone(), attrs, content))
     }
