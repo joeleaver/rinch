@@ -38,11 +38,12 @@ impl RinchDocument {
         // other node with such a list — the initial `all 0s` of every node
         // that declares no `transition` — carries none.
         let transition_specs = if TransitionSpec::list_can_start(computed_values)
-            || self
-                .tree
-                .animations
-                .active_transitions
-                .contains_key(&node_id)
+            || (!self.tree.animations.active_transitions.is_empty()
+                && self
+                    .tree
+                    .animations
+                    .active_transitions
+                    .contains_key(&node_id))
         {
             TransitionSpec::extract_from_stylo(computed_values)
         } else {
