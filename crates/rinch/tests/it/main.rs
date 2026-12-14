@@ -142,6 +142,8 @@ mod testing_host_thread_3201;
 mod testing_parallel_send_2778;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod textarea_field_sizing_typing_3256;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+mod tokio_targets_3395;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod transition_layout_props_3399;
 #[cfg(all(feature = "testing", feature = "windowing"))]

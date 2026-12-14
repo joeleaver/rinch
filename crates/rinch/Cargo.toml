@@ -183,10 +183,8 @@ x11rb = { version = "0.13", default-features = false, features = ["xfixes", "sha
 # (`notifications`, #1522, see notification/backend/freedesktop.rs), each run
 # inside a current-thread tokio runtime on its own thread (right whether zbus
 # ends up in async-io or tokio mode), and the colour-scheme portal reader
-# (`windowing`, #3277). None adds a package to Cargo.lock. (tokio is the native optional
-# dependency beside rfd, so the feature builds it on every native platform; a Linux-only rename
-# of it does not survive a build that also has `gpu`: "depends on crate tokio
-# multiple times with different names".)
+# (`windowing`, #3277). None adds a package to Cargo.lock. (tokio is declared in
+# the Linux-and-BSD table below, so these features build it nowhere else, #3395.)
 zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
 futures-lite = { version = "2", optional = true }
 
@@ -195,10 +193,17 @@ futures-lite = { version = "2", optional = true }
 # path (#1773).
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 rfd = { workspace = true, optional = true }
-# The GPU renderer, the notification and hotkey backends, and the runtime rfd's
-# portal dialogs run inside (`dialogs::portal_runtime`, #1526). Native only:
-# the workspace's tokio has `rt-multi-thread`, which tokio refuses on wasm, and
-# nothing in the browser build uses it, so `file-dialogs` still builds there.
+
+# tokio, only where rinch's code runs a runtime: the freedesktop D-Bus clients
+# on Linux (the colour-scheme portal reader of `windowing` #3277, the
+# notification, hotkey and tray-availability backends), and the runtime rfd's
+# portal dialogs run inside on Linux and the BSDs (`dialogs::portal_runtime`,
+# #1526). A feature's `dep:tokio` cannot be limited to a target, so the
+# dependency itself is: on macOS, Windows, Android and the browser no feature
+# builds tokio for rinch (#3395). Keep this cfg the union of the cfgs of the
+# code that names `tokio`, and declare tokio in no other table; a second
+# optional declaration would be enabled by the same `dep:tokio` everywhere.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 tokio = { workspace = true, optional = true }
 
 # The browser: `wasm32-unknown-unknown`, not every `wasm32`. A WASI guest
@@ -394,7 +399,7 @@ gpu-renderer = [
     "windowing",
     "dep:vello", "dep:wgpu", "dep:libc",
     "dep:rinch-renderer",
-    "dep:tokio", "dep:pollster", "dep:futures-util",
+    "dep:pollster", "dep:futures-util",
 ]
 # The GPU renderer on the full `desktop` build: the default.
 gpu = ["desktop", "gpu-renderer"]
