@@ -1498,9 +1498,10 @@ Chromium's rule (#3388, `counts_as_keyboard`): Blink's `KeyboardEventManager`
 sets `HadKeyboardEvent` on every keydown with no Ctrl, Alt or Meta held, with
 no list of ignored keys. So Shift, CapsLock, NumLock, ScrollLock, AltGraph, Fn
 and Hyper alone count, and Control, Alt and Meta (Super) alone, or a chord with
-one, do not; measured in Chrome 159 on Linux. Blink's modifier-and-lock list
-(`IsDomKeyForModifier`) gates user activation, not the ring. Tab (`focus_element`) and the
-pointer path set the ring their own way, as before. rinch-web leaves it to the
+one, do not. Measured in Chrome 159 on Linux for all of these but Fn and Hyper,
+which follow from the source. Blink's modifier-and-lock list
+(`IsDomKeyForModifier`) gates user activation, not the ring. Tab
+(`focus_element`) and the pointer path set the ring their own way, as before. rinch-web leaves it to the
 browser. Pinned by `tests/it/context_menu_2170.rs`
 (`a_script_focus_shows_the_ring_only_after_a_key`).
 

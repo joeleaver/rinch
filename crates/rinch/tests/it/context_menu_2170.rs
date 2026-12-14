@@ -557,7 +557,7 @@ fn a_script_focus_shows_the_ring_only_after_a_key() {
 /// holds the focus changes nothing. (Which keys alone count, which `TestApp`
 /// cannot press, is pinned in `app::focus_modality`'s unit tests, #3388.)
 #[test]
-fn chords_modifiers_and_refocus_light_no_ring() {
+fn chords_and_refocus_light_no_ring() {
     let nodes: Rc<RefCell<Vec<NodeHandle>>> = Rc::new(RefCell::new(Vec::new()));
     let nodes_in = nodes.clone();
     let mut t = TestApp::builder(move |scope: &mut RenderScope| {
