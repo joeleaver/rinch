@@ -1055,7 +1055,10 @@ eased. The differ decides only that the value changed; whether that starts a
 transition is `start_transitions`' question (`AnimatableValue::transitionable`,
 #3320). So `auto` against a length is a change too: it starts nothing, and
 cancels a running transition so the new value stands (before, a transition
-retargeted to `auto` went on writing its lengths until it finished). Pins:
+retargeted to `auto` went on writing its lengths until it finished). A size
+written with `min()`/`max()`/`clamp()` is held as its large-basis
+linearization (`from_stylo/calc.rs`), so a change between two of them eases
+between those, the same approximation static layout uses. Pins:
 `crates/rinch/tests/it/transition_percentages_2051.rs`.
 
 **A `transform` transitions and animates by function list, not matrix entry by
