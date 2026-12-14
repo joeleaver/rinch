@@ -1866,13 +1866,48 @@ let shown = Notification::new("Hotkey unavailable")
 
 `examples/tray-only`'s "Test notification" item raises one; clicking it opens the settings window.
 
+### Action buttons
+
+`action(id, label, callback)` adds a button. Buttons appear in the order you add them, and adding the same `id` again replaces that button. The body click is still `on_click`.
+
+```rust
+use rinch::notification::{Notification, query_capabilities};
+
+Notification::new("Bob started a call")
+    .body("standup · Rust Audio")
+    .action("not-now", "Not now", || dismiss())
+    .action("join", "Join", || join())
+    .on_click(|| join())
+    .show()?;
+```
+
+An action's callback follows the same rules as `on_click` (main thread, one batch, the component lifetime rule below). Pressing an action ends the notification, so neither `on_click` nor `on_dismiss` runs after it.
+
+Not every platform shows buttons. A notification with actions still shows everywhere, but where buttons aren't supported it has only its body click, and the action callbacks never run. `query_capabilities` tells you which case you're in, so you can keep an in-window fallback:
+
+```rust
+query_capabilities(|caps| {
+    let buttons = caps.is_ok_and(|c| c.actions);
+    use_in_window_card.set(!buttons);
+});
+```
+
+The answer arrives later, on the main thread. On Linux it has to ask the server. A query made while a component renders is not answered once that component has unmounted.
+
+| Platform | Buttons |
+|---|---|
+| Linux / BSD | Only where the notification server lists the `actions` capability. KDE and GNOME do; dunst puts them in its context menu. A server without it shows the notification without buttons. `query_capabilities` asks the server running at the time, so ask again if the server may have changed. |
+| Windows | Toast buttons, at most 5 (`max_actions: Some(5)`). rinch keeps the first 5 and logs the rest with `tracing::warn!`. A press is reported only while the app is running, like a click. |
+| macOS | `UNNotificationAction`s in a category rinch registers. They show when the user expands or hovers the banner, and pressing one brings the app forward. rinch owns the categories whose names start with `rinch-category-` and leaves other categories alone. |
+| Android, web | `show()` is `Unsupported` (see below), and so is `query_capabilities`. |
+
 ### Threads and callbacks
 
 `show()` makes no IPC call on the calling thread. The D-Bus calls (Linux) and the WinRT calls (Windows) run on a worker thread started by the first `show()`, and macOS's calls answer through completion handlers. The only work done in place is writing an `icon_png` image to a file, once per distinct image, in a directory only the user can write (`$XDG_RUNTIME_DIR` on Linux, else the user's cache directory; the per-user temporary directory on macOS and Windows). Call `show()` on the main thread: the callbacks are `!Send` and stay there.
 
-`on_click`, `on_dismiss` and `on_error` run on the main thread, each in one batch, like a menu callback. They follow the same lifetime rule: a callback set while a component renders belongs to that component, and does not run once it has unmounted; one set outside any render (from `main`, a timer) keeps app lifetime.
+`on_click`, the action callbacks, `on_dismiss` and `on_error` run on the main thread, each in one batch, like a menu callback. They follow the same lifetime rule: a callback set while a component renders belongs to that component, and does not run once it has unmounted; one set outside any render (from `main`, a timer) keeps app lifetime.
 
-A click ends the notification: `on_dismiss` does not run after `on_click`. `on_dismiss` gets a `DismissReason`: `Expired`, `Dismissed` (by the user), `Closed` (by `NotificationHandle::close`) or `Unknown`.
+A click or an action ends the notification: `on_dismiss` does not run after it. `on_dismiss` gets a `DismissReason`: `Expired`, `Dismissed` (by the user), `Closed` (by `NotificationHandle::close`) or `Unknown`.
 
 ### Errors
 
@@ -1896,7 +1931,8 @@ The desktop files notifications under the app that sent them. rinch uses the ide
 
 - The web: the feature brings in tokio's multi-threaded runtime (the workspace's tokio), which does not build for `wasm32`. A web app can use the browser's `Notification` API through `web-sys`.
 - Android.
-- Buttons other than the click itself, replies, sounds, urgency and timeouts.
+- The xdg-desktop-portal `Notification` interface (Flatpak); rinch speaks `org.freedesktop.Notifications` directly.
+- Replies (inline text input), sounds, urgency and timeouts.
 
 ---
 

@@ -10,6 +10,28 @@
 //!     .show()?;
 //! ```
 //!
+//! A notification can carry action buttons, each with its own callback
+//! (issue #3307); the body click stays [`on_click`](Notification::on_click):
+//!
+//! ```ignore
+//! Notification::new("Bob started a call")
+//!     .body("standup · Rust Audio")
+//!     .action("not-now", "Not now", || dismiss())
+//!     .action("join", "Join", || join())
+//!     .on_click(|| join())
+//!     .show()?;
+//! ```
+//!
+//! | Platform | Action buttons |
+//! |---|---|
+//! | Linux / BSD desktops | where the server lists the `actions` capability (KDE, GNOME; dunst in its context menu); others show the notification without them |
+//! | Windows | toast buttons, at most 5 |
+//! | macOS | `UNNotificationAction`s in a category rinch registers; shown when the user expands or hovers the banner |
+//!
+//! [`query_capabilities`] says, on the main thread, whether the platform (on
+//! Linux, the server running now) shows them, so an app can keep an in-window
+//! fallback where it does not.
+//!
 //! | Platform | Mechanism |
 //! |---|---|
 //! | Linux / BSD desktops | `org.freedesktop.Notifications` over D-Bus (KDE, GNOME, dunst, mako, …) |
@@ -29,7 +51,8 @@
 //! file, once per distinct image. Call `show` on the main (UI) thread — the
 //! callbacks are `!Send` and are kept there.
 //!
-//! [`on_click`](Notification::on_click), [`on_dismiss`](Notification::on_dismiss)
+//! [`on_click`](Notification::on_click), the [`action`](Notification::action)
+//! callbacks, [`on_dismiss`](Notification::on_dismiss)
 //! and [`on_error`](Notification::on_error) run on the main thread, each in one
 //! [`batch`](rinch_core::reactive::batch), delivered through
 //! [`rinch_core::dispatch_main_callback`]. They follow the menu and tray
@@ -77,11 +100,29 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Mutex;
 
 use rinch_core::reactive::{Owner, current_owner, unowned};
 
 mod backend;
+mod capabilities;
+mod icon;
+mod identity;
+
+pub use capabilities::{Capabilities, query_capabilities};
+pub use identity::{set_app_id, set_app_name, set_register_app};
+
+pub(crate) use capabilities::Reply;
+#[cfg(test)]
+pub(crate) use capabilities::{pending_queries, query_with};
+use icon::write_icon;
+#[cfg(all(test, unix))]
+pub(crate) use icon::write_icon_in;
+pub(crate) use identity::app_id;
+#[cfg(test)]
+pub(crate) use identity::app_id_from_exe_path;
+use identity::app_name;
+#[cfg(windows)]
+pub(crate) use identity::may_register_app;
 
 #[cfg(test)]
 mod tests;
@@ -138,8 +179,16 @@ pub struct Notification {
     body: String,
     icon_png: Option<Vec<u8>>,
     on_click: Option<Owned<dyn Fn()>>,
+    actions: Vec<Action>,
     on_dismiss: Option<Owned<dyn Fn(DismissReason)>>,
     on_error: Option<OnError>,
+}
+
+/// One action button: the app's id for it, its label, its callback.
+struct Action {
+    id: String,
+    label: String,
+    cb: Owned<dyn Fn()>,
 }
 
 impl std::fmt::Debug for Notification {
@@ -149,6 +198,14 @@ impl std::fmt::Debug for Notification {
             .field("body", &self.body)
             .field("icon_png", &self.icon_png.as_ref().map(Vec::len))
             .field("on_click", &self.on_click.is_some())
+            .field(
+                "actions",
+                &self
+                    .actions
+                    .iter()
+                    .map(|a| (a.id.as_str(), a.label.as_str()))
+                    .collect::<Vec<_>>(),
+            )
             .field("on_dismiss", &self.on_dismiss.is_some())
             .field("on_error", &self.on_error.is_some())
             .finish()
@@ -222,6 +279,7 @@ impl Notification {
             body: String::new(),
             icon_png: None,
             on_click: None,
+            actions: Vec::new(),
             on_dismiss: None,
             on_error: None,
         }
@@ -254,6 +312,42 @@ impl Notification {
     /// the app is not reported.
     pub fn on_click(mut self, f: impl Fn() + 'static) -> Self {
         self.on_click = Some(Owned::new(Rc::new(f)));
+        self
+    }
+
+    /// Add an action button labelled `label` that runs `f` on the main thread
+    /// when the user presses it. Buttons appear in the order they are added;
+    /// adding an `id` again replaces that button (label and callback) in
+    /// place. `id` is the app's own name for the action (it shows in
+    /// `Debug`); rinch names the buttons to the platform itself, so no id can
+    /// collide with a platform's reserved names.
+    ///
+    /// `f` follows [`on_click`](Self::on_click)'s rules: one batch, and the
+    /// #183 lifetime rule (set during a render, it stops with its component).
+    /// Pressing an action ends the notification: neither `on_click` nor
+    /// `on_dismiss` runs after it.
+    ///
+    /// Where the platform shows no buttons (a freedesktop server without the
+    /// `actions` capability) the notification still shows, with the body
+    /// click only, and `f` never runs: ask [`query_capabilities`] to keep an
+    /// in-window fallback there. Windows shows at most 5; rinch keeps the
+    /// first 5 and logs the rest with `tracing::warn!`. See the module docs
+    /// for what each platform does.
+    pub fn action(
+        mut self,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        f: impl Fn() + 'static,
+    ) -> Self {
+        let action = Action {
+            id: id.into(),
+            label: label.into(),
+            cb: Owned::new(Rc::new(f)),
+        };
+        match self.actions.iter_mut().find(|a| a.id == action.id) {
+            Some(slot) => *slot = action,
+            None => self.actions.push(action),
+        }
         self
     }
 
@@ -323,6 +417,9 @@ pub(crate) struct Request {
     /// only then).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) wants_click: bool,
+    /// The action buttons' labels, in order. A backend reports a press as
+    /// [`Event::Action`] with the button's index here.
+    pub(crate) actions: Vec<String>,
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(crate) app_id: String,
     #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -333,6 +430,8 @@ pub(crate) struct Request {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Event {
     Clicked,
+    /// The action button at this index of [`Request::actions`] was pressed.
+    Action(usize),
     Dismissed(DismissReason),
     Failed(NotificationError),
 }
@@ -343,6 +442,8 @@ pub(crate) trait Backend: Send + Sync {
     /// Queue `req`. `Err` only for what is known without asking the platform.
     fn show(&self, req: Request) -> Result<(), NotificationError>;
     fn close(&self, id: u64);
+    /// Answer what it can do, through `reply`, from any thread.
+    fn capabilities(&self, reply: Reply);
 }
 
 /// Where a backend reports: the production sink hops to the main thread.
@@ -358,6 +459,7 @@ pub(crate) fn main_thread_sink() -> Sink {
 
 struct Entry {
     on_click: Option<Owned<dyn Fn()>>,
+    actions: Vec<Owned<dyn Fn()>>,
     on_dismiss: Option<Owned<dyn Fn(DismissReason)>>,
     on_error: Option<OnError>,
 }
@@ -371,6 +473,7 @@ impl Entry {
         ]
         .into_iter()
         .flatten()
+        .chain(self.actions.iter().map(Owned::is_dead))
         .all(|dead| dead)
     }
 }
@@ -397,24 +500,29 @@ pub(crate) fn show_with(
         Some(png) => Some(write_icon(png).map_err(NotificationError::Platform)?),
         None => None,
     };
+    let labels: Vec<String> = n.actions.iter().map(|a| a.label.clone()).collect();
+    let actions: Vec<Owned<dyn Fn()>> = n.actions.into_iter().map(|a| a.cb).collect();
     let req = Request {
         id,
         title: n.title,
         body: n.body,
         icon,
         wants_click: n.on_click.is_some(),
+        actions: labels,
         app_id: app_id(),
         app_name: app_name(),
     };
     // Prune entries whose components are gone (a server that never reports
     // a close would otherwise keep them for good).
     CALLBACKS.with(|c| c.borrow_mut().retain(|_, e| !e.is_dead()));
-    if n.on_click.is_some() || n.on_dismiss.is_some() || n.on_error.is_some() {
+    if n.on_click.is_some() || !actions.is_empty() || n.on_dismiss.is_some() || n.on_error.is_some()
+    {
         CALLBACKS.with(|c| {
             c.borrow_mut().insert(
                 id,
                 Entry {
                     on_click: n.on_click,
+                    actions,
                     on_dismiss: n.on_dismiss,
                     on_error: n.on_error,
                 },
@@ -429,7 +537,7 @@ pub(crate) fn show_with(
 }
 
 /// Run what `ev` calls for, on the main thread. Every event ends the entry:
-/// a click is not followed by a dismissal (the close a Linux server reports
+/// a click or an action is not followed by a dismissal (the close a Linux server reports
 /// after an action finds nothing), and nothing follows a failure.
 pub(crate) fn deliver(id: u64, ev: Event) {
     // Clone the callback out before calling it: it may show another
@@ -444,6 +552,9 @@ pub(crate) fn deliver(id: u64, ev: Event) {
         let mut map = c.borrow_mut();
         match ev {
             Event::Clicked => map.remove(&id)?.on_click.map(Call::Click),
+            // An index past the buttons (a platform bug) ends the entry too:
+            // a press means the notification is gone either way.
+            Event::Action(i) => map.remove(&id)?.actions.into_iter().nth(i).map(Call::Click),
             Event::Dismissed(reason) => map
                 .remove(&id)?
                 .on_dismiss
@@ -489,180 +600,4 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn registered_count() -> usize {
     CALLBACKS.with(|c| c.borrow().len())
-}
-
-// ── App identity ────────────────────────────────────────────────────────────
-
-static APP_ID: Mutex<Option<String>> = Mutex::new(None);
-static APP_NAME: Mutex<Option<String>> = Mutex::new(None);
-static REGISTER_APP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-/// Name the application to the notification system: the freedesktop
-/// `desktop-entry` hint, the Windows AppUserModelID. It defaults to the id
-/// the window carries (`WindowProps::app_id`, else the executable's name), so
-/// set it only when a notification can be shown before the window exists
-/// and the window gets an explicit id, or to match an installer's AUMID.
-/// Ignored on macOS, where the bundle identifier is the identity.
-pub fn set_app_id(id: impl Into<String>) {
-    *APP_ID.lock().unwrap_or_else(|p| p.into_inner()) = Some(id.into());
-}
-
-/// The name shown as the notification's source: the freedesktop `app_name`,
-/// the `DisplayName` rinch registers for the Windows AUMID. Defaults to the
-/// app id.
-pub fn set_app_name(name: impl Into<String>) {
-    *APP_NAME.lock().unwrap_or_else(|p| p.into_inner()) = Some(name.into());
-}
-
-/// Whether rinch may register the app's AppUserModelID under
-/// `HKCU\Software\Classes\AppUserModelId` on Windows (on by default). It is
-/// written once, on the first notification, and never over a key that
-/// exists. Turn it off when an installer registers the AUMID (or a Start-menu
-/// shortcut carries it); Windows may then show no toast for an unregistered
-/// id. No effect elsewhere.
-pub fn set_register_app(allowed: bool) {
-    REGISTER_APP.store(allowed, std::sync::atomic::Ordering::Relaxed);
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn may_register_app() -> bool {
-    REGISTER_APP.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub(crate) fn app_id() -> String {
-    if let Some(id) = APP_ID.lock().unwrap_or_else(|p| p.into_inner()).clone() {
-        return id;
-    }
-    #[cfg(all(target_os = "linux", feature = "windowing"))]
-    {
-        crate::shell::rinch_runtime::current_app_id()
-    }
-    #[cfg(not(all(target_os = "linux", feature = "windowing")))]
-    {
-        std::env::current_exe()
-            .ok()
-            .as_deref()
-            .and_then(app_id_from_exe_path)
-            .unwrap_or_else(|| "rinch-app".to_string())
-    }
-}
-
-fn app_name() -> String {
-    APP_NAME
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
-        .unwrap_or_else(app_id)
-}
-
-/// The id an executable path implies: its whole file name (a reverse-DNS
-/// name keeps its dots, as `resolved_app_id` keeps them), less a Windows
-/// `.exe`.
-#[cfg_attr(all(target_os = "linux", feature = "windowing"), allow(dead_code))]
-pub(crate) fn app_id_from_exe_path(path: &std::path::Path) -> Option<String> {
-    let name = path.file_name()?.to_string_lossy().into_owned();
-    let name = match name.len().checked_sub(4) {
-        Some(cut) if name[cut..].eq_ignore_ascii_case(".exe") => name[..cut].to_string(),
-        _ => name,
-    };
-    (!name.is_empty()).then_some(name)
-}
-
-/// Write `png` to a directory only this user can write, and answer its path.
-/// One file per distinct image (named by a hash of its bytes), written once;
-/// macOS gets a fresh copy per notification, since the system moves an
-/// attachment into its own store.
-fn write_icon(png: &[u8]) -> Result<std::path::PathBuf, String> {
-    write_icon_in(&icon_dir(), png)
-}
-
-/// Where icons go. Not a shared `/tmp` directory: another local user could
-/// predict the names there and plant a file or a symlink. On Unix it is
-/// `$XDG_RUNTIME_DIR` (per user, 0700 by specification), else the user's
-/// cache directory; macOS's and Windows's temporary directories are per user
-/// already. [`write_icon_in`] checks the directory either way.
-fn icon_dir() -> std::path::PathBuf {
-    const NAME: &str = "rinch-notifications";
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let nonempty = |v: Option<std::ffi::OsString>| v.filter(|v| !v.is_empty());
-        if let Some(run) = nonempty(std::env::var_os("XDG_RUNTIME_DIR")) {
-            return std::path::PathBuf::from(run).join(NAME);
-        }
-        if let Some(cache) = nonempty(std::env::var_os("XDG_CACHE_HOME")) {
-            return std::path::PathBuf::from(cache).join(NAME);
-        }
-        if let Some(home) = nonempty(std::env::var_os("HOME")) {
-            return std::path::PathBuf::from(home).join(".cache").join(NAME);
-        }
-    }
-    std::env::temp_dir().join(NAME)
-}
-
-/// [`write_icon`] into `dir`, which is made private (0700 on Unix) and
-/// refused unless it is a real directory with no group or other access —
-/// one this process could then not write into unless it owns it. The file is
-/// written under a fresh name opened with `create_new` (which neither follows
-/// a symlink nor reuses a file) and renamed into place.
-pub(crate) fn write_icon_in(
-    dir: &std::path::Path,
-    png: &[u8],
-) -> Result<std::path::PathBuf, String> {
-    use std::hash::{Hash, Hasher};
-    use std::io::Write;
-    let err = |p: &std::path::Path, e: std::io::Error| format!("{}: {e}", p.display());
-
-    if let Some(parent) = dir.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| err(parent, e))?;
-    }
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    match builder.create(dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(err(dir, e)),
-    }
-    let meta = std::fs::symlink_metadata(dir).map_err(|e| err(dir, e))?;
-    if !meta.file_type().is_dir() {
-        return Err(format!("{} is not a directory", dir.display()));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o077 != 0 {
-            return Err(format!(
-                "{} is open to other users (mode {:o}); refusing to write the icon there",
-                dir.display(),
-                meta.permissions().mode() & 0o777
-            ));
-        }
-    }
-
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    png.hash(&mut h);
-    let hash = h.finish();
-    let path = dir.join(format!("{hash:016x}.png"));
-    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
-        return Ok(path);
-    }
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tmp = dir.join(format!(
-        "{hash:016x}.{}.{}.tmp",
-        std::process::id(),
-        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&tmp).map_err(|e| err(&tmp, e))?;
-    let written = file.write_all(png).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, &path)) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err(&path, e));
-    }
-    Ok(path)
 }

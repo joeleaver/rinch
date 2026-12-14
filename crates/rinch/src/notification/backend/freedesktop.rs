@@ -7,6 +7,14 @@
 //! `ActionInvoked` and `NotificationClosed` signals name that id, and are
 //! translated back to rinch's.
 //!
+//! Action buttons (#3307) go out under keys of rinch's own,
+//! `rinch-action-<index>` ([`action_key`]), so an app's action id can never be
+//! the reserved `default`; `ActionInvoked` with one of them is
+//! [`Event::Action`]. A server without the `actions` capability ignores the
+//! list (the specification allows it), so the notification shows without
+//! buttons; `GetCapabilities` ([`crate::notification::query_capabilities`])
+//! tells the app.
+//!
 //! **Why a current-thread tokio runtime** (the reasoning #1521's portal
 //! backend gives): `zbus` runs its internal tasks on its own executor in
 //! `async-io` mode and on `tokio::spawn` in tokio mode, and another crate in
@@ -22,17 +30,61 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zbus::zvariant::Value;
 use zbus::{Connection, Proxy};
 
-use crate::notification::{Backend, DismissReason, Event, NotificationError, Request, Sink};
+use crate::notification::{
+    Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
+};
 
 const DEST: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 const IFACE: &str = "org.freedesktop.Notifications";
 /// The action key the specification reserves for a click on the body.
 const DEFAULT_ACTION: &str = "default";
+/// The prefix of the keys rinch gives action buttons.
+const ACTION_PREFIX: &str = "rinch-action-";
+
+/// The key of the action button at `index`.
+pub(crate) fn action_key(index: usize) -> String {
+    format!("{ACTION_PREFIX}{index}")
+}
+
+/// What an `ActionInvoked` key means for one of rinch's notifications:
+/// `None` for a key rinch never sent.
+pub(crate) fn action_event(key: &str) -> Option<Event> {
+    if key == DEFAULT_ACTION {
+        return Some(Event::Clicked);
+    }
+    let index = key.strip_prefix(ACTION_PREFIX)?;
+    // Only the form `action_key` writes: no sign, no leading zero.
+    if index.is_empty() || (index.len() > 1 && index.starts_with('0')) {
+        return None;
+    }
+    if !index.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    index.parse().ok().map(Event::Action)
+}
+
+/// The action list `Notify` is sent: the default action when anyone listens
+/// for a click, then each button under its [`action_key`].
+pub(crate) fn notify_actions(req: &Request) -> Vec<String> {
+    let mut actions = Vec::with_capacity(2 + 2 * req.actions.len());
+    if req.wants_click {
+        // The label is what a server that draws buttons shows; the default
+        // action is usually a click on the body and its label is not drawn.
+        actions.push(DEFAULT_ACTION.to_string());
+        actions.push("Open".to_string());
+    }
+    for (i, label) in req.actions.iter().enumerate() {
+        actions.push(action_key(i));
+        actions.push(label.clone());
+    }
+    actions
+}
 
 enum Cmd {
     Show(Request),
     Close(u64),
+    Capabilities(Reply),
 }
 
 pub(crate) struct FreedesktopBackend {
@@ -73,6 +125,17 @@ impl Backend for FreedesktopBackend {
 
     fn close(&self, id: u64) {
         let _ = self.tx.send(Cmd::Close(id));
+    }
+
+    fn capabilities(&self, reply: Reply) {
+        if let Err(e) = self.tx.send(Cmd::Capabilities(reply)) {
+            let Cmd::Capabilities(reply) = e.0 else {
+                unreachable!("sent a Capabilities")
+            };
+            reply(Err(NotificationError::Platform(
+                "the notification thread has stopped".into(),
+            )));
+        }
     }
 }
 
@@ -200,16 +263,15 @@ async fn open(
                 let Some(sender) = sender_of(&msg) else {
                     continue;
                 };
-                if key != DEFAULT_ACTION {
+                let Some(ev) = action_event(&key) else {
                     continue;
-                }
-                let local = ids.lock().unwrap_or_else(|p| p.into_inner()).take(
-                    &sender,
-                    server,
-                    Event::Clicked,
-                );
+                };
+                let local =
+                    ids.lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .take(&sender, server, ev.clone());
                 if let Some(local) = local {
-                    sink(local, Event::Clicked);
+                    sink(local, ev);
                 }
             }
         });
@@ -313,13 +375,7 @@ fn method_error(e: zbus::Error) -> NotificationError {
 
 /// `Notify`: the server's id, and the unique name of the server that issued it.
 async fn notify(live: &Live, req: &Request) -> zbus::Result<(String, u32)> {
-    let actions: Vec<&str> = if req.wants_click {
-        // The label is what a server that draws buttons shows; the default
-        // action is usually a click on the body and its label is not drawn.
-        vec![DEFAULT_ACTION, "Open"]
-    } else {
-        Vec::new()
-    };
+    let actions = notify_actions(req);
     let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
     hints.insert("desktop-entry", Value::from(req.app_id.as_str()));
     let image = req.icon.as_deref().map(file_uri);
@@ -336,7 +392,7 @@ async fn notify(live: &Live, req: &Request) -> zbus::Result<(String, u32)> {
                 "",
                 req.title.as_str(),
                 req.body.as_str(),
-                actions,
+                &actions,
                 hints,
                 -1i32,
             ),
@@ -347,22 +403,66 @@ async fn notify(live: &Live, req: &Request) -> zbus::Result<(String, u32)> {
     Ok((sender, id))
 }
 
+/// The connection, made now if there is none.
+async fn ensure_live<'a>(
+    live: &'a mut Option<Live>,
+    address: Option<&str>,
+    ids: &Arc<Mutex<Ids>>,
+    sink: &Sink,
+) -> Result<&'a Live, NotificationError> {
+    if live.is_none() {
+        *live = Some(open(address, ids, sink).await?);
+    }
+    Ok(live.as_ref().expect("set above"))
+}
+
+/// `GetCapabilities`, read for what rinch uses.
+async fn get_capabilities(live: &Live) -> zbus::Result<Capabilities> {
+    let reply = live.proxy.call_method("GetCapabilities", &()).await?;
+    let caps: Vec<String> = reply.body().deserialize()?;
+    Ok(capabilities_from(&caps))
+}
+
+/// What a server's capability list means to rinch.
+pub(crate) fn capabilities_from(caps: &[String]) -> Capabilities {
+    if caps.iter().any(|c| c == "actions") {
+        Capabilities::with_actions(None)
+    } else {
+        Capabilities::NO_ACTIONS
+    }
+}
+
 async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>, sink: Sink) {
     let ids = Arc::new(Mutex::new(Ids::default()));
     let mut live: Option<Live> = None;
     while let Some(cmd) = rx.recv().await {
         match cmd {
-            Cmd::Show(req) => {
-                if live.is_none() {
-                    match open(address.as_deref(), &ids, &sink).await {
-                        Ok(l) => live = Some(l),
-                        Err(e) => {
-                            sink(req.id, Event::Failed(e));
-                            continue;
+            Cmd::Capabilities(reply) => {
+                let l = match ensure_live(&mut live, address.as_deref(), &ids, &sink).await {
+                    Ok(l) => l,
+                    Err(e) => {
+                        reply(Err(e));
+                        continue;
+                    }
+                };
+                match get_capabilities(l).await {
+                    Ok(caps) => reply(Ok(caps)),
+                    Err(e) => {
+                        if matches!(e, zbus::Error::InputOutput(_)) {
+                            live = None;
                         }
+                        reply(Err(method_error(e)));
                     }
                 }
-                let Some(l) = &live else { continue };
+            }
+            Cmd::Show(req) => {
+                let l = match ensure_live(&mut live, address.as_deref(), &ids, &sink).await {
+                    Ok(l) => l,
+                    Err(e) => {
+                        sink(req.id, Event::Failed(e));
+                        continue;
+                    }
+                };
                 match notify(l, &req).await {
                     Ok((sender, server)) => {
                         let mut stale = Vec::new();
