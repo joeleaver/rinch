@@ -384,6 +384,14 @@ fn a_packaged_entry_in_a_subdirectory_counts() {
         ]
     );
     assert_eq!(entry_paths_for("a-b-c").len(), 4);
+    assert_eq!(
+        entry_paths_for("-a--b-"),
+        [
+            "applications/-a--b-.desktop",
+            "applications/-a/-b-.desktop",
+            "applications/-a-/b-.desktop"
+        ]
+    );
     assert_eq!(entry_paths_for("x-x-x-x-x-x-x-x-x").len(), 256);
     assert_eq!(entry_paths_for("x-x-x-x-x-x-x-x-x-x").len(), 1);
     let root = scratch("vendor");

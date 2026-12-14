@@ -109,8 +109,11 @@ fn entry_paths_for(app_id: &str) -> Vec<String> {
                 }
             }
             // Only ASCII '-' bytes were replaced, by ASCII '/'.
-            format!("applications/{}.desktop", String::from_utf8_lossy(&id))
+            String::from_utf8_lossy(&id).into_owned()
         })
+        // A directory name is never empty: `a--b` is not `a/b`.
+        .filter(|id| !id.starts_with('/') && !id.ends_with('/') && !id.contains("//"))
+        .map(|id| format!("applications/{id}.desktop"))
         .collect()
 }
 
