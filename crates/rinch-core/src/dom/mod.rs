@@ -91,6 +91,8 @@ pub mod line_bounds;
 /// (#3148).
 mod node_font;
 
+/// How a reactive `rsx!` binding renders its value to text (#3275).
+mod formatted;
 /// A headless [`DomDocument`](traits::DomDocument) implementation for tests.
 /// Available to downstream test code via the `test-util` feature.
 #[cfg(any(test, feature = "test-util"))]
@@ -106,6 +108,8 @@ pub use bool_attr::{
     attr_is_truthy, data_attr_is_on, is_boolean_attribute, is_presence_reflected_attribute,
 };
 pub use contents_wrapper::{DestinationGuard, build_into, create_contents_wrapper, is_svg_content};
+#[doc(hidden)]
+pub use formatted::{with_formatted, with_formatted_spacing};
 #[doc(hidden)]
 pub use freed_nodes::{FreedNodesListener, on_nodes_freed};
 pub use html_dimension::{HtmlDimension, parse_html_dimension};

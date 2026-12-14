@@ -1233,6 +1233,32 @@ rsx! {
 }
 ```
 
+A reactive closure (text, an attribute, `style:`, `class:` or a style
+shorthand) may return any `Display` type, not only a `String`. rinch formats
+it into a reused buffer, so returning a number, a `&'static str` or a type of
+your own whose `Display` writes the value directly costs no allocation to
+format; `format!` and `to_string()` in the closure build a `String` each time.
+(Storing a changed value can still allocate inside the document.) A value
+that formats straight from a signal:
+
+```rust
+struct Points(u32);
+impl std::fmt::Display for Points {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for x in 0..100u32 {
+            write!(f, "{x},{} ", 50 + (x + self.0) % 20)?;
+        }
+        Ok(())
+    }
+}
+
+rsx! {
+    svg { viewBox: "0 0 100 100",
+        polyline { fill: "none", stroke: "red", points: {move || Points(t.get())} }
+    }
+}
+```
+
 ### Reactive Styles
 
 Style attributes can also be reactive:

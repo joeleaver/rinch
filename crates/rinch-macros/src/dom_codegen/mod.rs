@@ -438,9 +438,10 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                         #site_shadows
                         __scope.create_effect(move || {
                             #fire_shadows
-                            __text_clone.set_text(
-                                &::std::string::ToString::to_string(&(#closure)())
-                            );
+                            // Formatted without a `String` of its own (#3275).
+                            rinch::core::dom::with_formatted(&(#closure)(), |__v| {
+                                __text_clone.set_text(__v)
+                            });
                         });
                         #text_var
                     }
