@@ -105,20 +105,24 @@ fn check_module(dir: &Path, root: &Path, report: &mut Report) {
     let root_name = root.file_name();
 
     // The children on disk: `<name>.rs` files (not the root itself) and
-    // directories holding any `.rs` file.
+    // directories holding any `.rs` file. A file's module name is its stem; a
+    // directory's is its whole name, so a `v1.2/` is never taken for `v1` (and
+    // its files for that module's, #3408).
     let mut on_disk = BTreeSet::new();
     if let Ok(entries) = std::fs::read_dir(dir) {
         for path in entries.flatten().map(|e| e.path()) {
-            let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
-                continue;
-            };
             if path.is_dir() {
-                if holds_rust(&path) {
-                    on_disk.insert(stem);
+                if holds_rust(&path)
+                    && let Some(name) = path.file_name()
+                {
+                    on_disk.insert(name.to_string_lossy().into_owned());
                 }
-            } else if path.extension().is_some_and(|x| x == "rs") && path.file_name() != root_name {
+            } else if path.extension().is_some_and(|x| x == "rs")
+                && path.file_name() != root_name
+                && let Some(stem) = path.file_stem()
+            {
                 report.files += 1;
-                on_disk.insert(stem);
+                on_disk.insert(stem.to_string_lossy().into_owned());
             }
         }
     }
@@ -292,6 +296,19 @@ mod tests {
                 report.problems
             );
         }
+    }
+
+    /// A directory's module name is its whole name: `v1.2/` is not module
+    /// `v1`, so the file in it is reported, not hidden behind `v1.rs` (#3408).
+    #[test]
+    fn a_directory_named_with_a_dot_is_not_its_stem() {
+        let tree = Tree::new(
+            "dotted-dir",
+            &[("main.rs", "mod v1;\n"), ("v1.rs", ""), ("v1.2/x.rs", "")],
+        );
+        let report = check_program(&tree.0);
+        assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+        assert!(report.problems[0].contains("v1.2"), "{:?}", report.problems);
     }
 
     #[test]
