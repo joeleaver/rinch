@@ -551,3 +551,61 @@ fn a_script_focus_shows_the_ring_only_after_a_key() {
     assert_eq!(focused_id(&t).as_deref(), Some("field"));
     assert_eq!(ring_id(&t), None, "a pointer press after a key: no ring");
 }
+
+/// What counts as the keyboard for a script's focus ring, as in Chromium: a
+/// Ctrl/Alt/Meta chord does not, and a `focus()` on the element that already
+/// holds the focus changes nothing. (A modifier key alone, which `TestApp`
+/// cannot press, is pinned in `app::focus_modality`'s unit tests.)
+#[test]
+fn chords_modifiers_and_refocus_light_no_ring() {
+    let nodes: Rc<RefCell<Vec<NodeHandle>>> = Rc::new(RefCell::new(Vec::new()));
+    let nodes_in = nodes.clone();
+    let mut t = TestApp::builder(move |scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        for id in ["one", "two"] {
+            let node = scope.create_element("div");
+            node.set_attribute("id", id);
+            node.set_attribute("tabindex", "0");
+            node.set_attribute("style", "width: 100px; height: 30px;");
+            root.append_child(&node);
+            nodes_in.borrow_mut().push(node);
+        }
+        root
+    })
+    .size(VP.0, VP.1)
+    .mount();
+    let (one, two) = {
+        let n = nodes.borrow();
+        (n[0].clone(), n[1].clone())
+    };
+    t.click_on("#one");
+    assert_eq!(focused_id(&t).as_deref(), Some("one"));
+
+    t.set_modifiers(ModifierState {
+        ctrl: true,
+        ..ModifierState::default()
+    });
+    t.press_key("x");
+    t.set_modifiers(ModifierState::default());
+    two.focus();
+    t.settle();
+    assert_eq!(focused_id(&t).as_deref(), Some("two"), "positive control");
+    assert_eq!(ring_id(&t), None, "a Ctrl chord is not the keyboard");
+    t.click_on("#one");
+
+    t.press_key("x");
+    one.focus();
+    t.settle();
+    assert_eq!(
+        ring_id(&t),
+        None,
+        "a focus() where the focus is changes nothing"
+    );
+    two.focus();
+    t.settle();
+    assert_eq!(
+        ring_id(&t).as_deref(),
+        Some("two"),
+        "a key, then a move: the ring"
+    );
+}

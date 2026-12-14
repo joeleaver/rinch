@@ -65,3 +65,70 @@ impl RinchApp {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rinch_core::dom::RenderScope;
+    use rinch_platform::{KeyCode, KeyRepeat, Modifiers, MouseButton};
+
+    fn key(key: KeyCode, logical: &str, modifiers: Modifiers) -> PlatformEvent {
+        PlatformEvent::KeyDown {
+            key,
+            logical_key: Some(logical.to_string()),
+            text: None,
+            modifiers,
+            repeat: KeyRepeat::Fresh,
+        }
+    }
+
+    /// A key press is the keyboard; a modifier alone or a Ctrl/Alt/Meta chord
+    /// is not; a button press is the pointer.
+    #[test]
+    fn which_presses_count_as_the_keyboard() {
+        let mut app = RinchApp::new(|scope: &mut RenderScope| scope.create_element("div"));
+        let none = Modifiers::default();
+        for (event, after) in [
+            (key(KeyCode::ShiftLeft, "Shift", none), false),
+            (key(KeyCode::ControlLeft, "Control", none), false),
+            (
+                key(KeyCode::KeyC, "c", Modifiers { ctrl: true, ..none }),
+                false,
+            ),
+            (
+                key(KeyCode::KeyC, "c", Modifiers { alt: true, ..none }),
+                false,
+            ),
+            (key(KeyCode::KeyC, "c", none), true),
+            // Shift with a key is still the keyboard.
+            (
+                key(
+                    KeyCode::KeyC,
+                    "C",
+                    Modifiers {
+                        shift: true,
+                        ..none
+                    },
+                ),
+                true,
+            ),
+            (
+                PlatformEvent::MouseDown {
+                    x: 1.0,
+                    y: 1.0,
+                    button: MouseButton::Left,
+                },
+                false,
+            ),
+        ] {
+            app.keyboard_modality = false;
+            let before = format!("{event:?}");
+            app.note_input_modality(&event);
+            assert_eq!(app.keyboard_modality, after, "{before}");
+        }
+        // A modifier alone leaves a keyboard interaction standing.
+        app.keyboard_modality = true;
+        app.note_input_modality(&key(KeyCode::ShiftLeft, "Shift", none));
+        assert!(app.keyboard_modality);
+    }
+}
