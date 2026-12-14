@@ -121,11 +121,13 @@ pub(crate) struct LocalSource {
     kind: MediaKind,
     id: String,
     enabled: AtomicBool,
-    /// Set by [`stop`](Self::stop). The pump holds this lock across each
-    /// tick's take, encode and send ([`tick`](Self::tick)), and `stop` sets
-    /// it under the same lock: once `stop` returns, the pump takes, encodes
-    /// and sends nothing more (#3288).
-    stopped: Mutex<bool>,
+    /// Set by [`stop`](Self::stop), before it waits for `pump_turn`.
+    stopped: AtomicBool,
+    /// Held by the pump across each tick's take, encode and send
+    /// ([`tick`](Self::tick)), and taken by `stop` after setting `stopped`:
+    /// once `stop` returns, the pump takes, encodes and sends nothing more
+    /// (#3288).
+    pump_turn: Mutex<()>,
     /// Video: the latest RGBA frame (a writer's, or the camera's).
     video: Option<Arc<VideoSlot>>,
     fps: u32,
@@ -170,7 +172,8 @@ impl LocalSource {
             kind,
             id: media::local_id(key),
             enabled: AtomicBool::new(true),
-            stopped: Mutex::new(false),
+            stopped: AtomicBool::new(false),
+            pump_turn: Mutex::new(()),
             video,
             fps: fps.clamp(1, 60),
             audio,
@@ -191,26 +194,30 @@ impl LocalSource {
     /// The pump's turn for one tick: held while it takes a frame (or
     /// samples) from the source, encodes them and hands them to the senders
     /// and views. `None` once the source is stopped: the pump ends.
-    fn tick(&self) -> Option<std::sync::MutexGuard<'_, bool>> {
-        // A pump that panicked mid-tick poisons the lock; the flag is
-        // still right, and `stop` must still reach it.
-        let stopped = self
-            .stopped
+    fn tick(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        // A pump that panicked mid-tick poisons the lock; `stop` must
+        // still get through.
+        let turn = self
+            .pump_turn
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (!*stopped).then_some(stopped)
+        // Read under the lock. `stop` sets the flag before it waits for
+        // the lock, so a pump that wins the lock back (a std mutex is not
+        // fair, and an overloaded pump does not sleep between ticks) still
+        // sees the stop and ends: `stop` waits for one tick at most.
+        (!self.stopped.load(Ordering::Acquire)).then_some(turn)
     }
 
-    /// End the source. Waits for a tick the pump is in the middle of (at
-    /// most one encode), then closes the senders' queues and drops the
-    /// self-views: after this returns, no frame or sample is taken from
-    /// the source, encoded, sent or shown (#3288).
+    /// End the source. Waits for a tick the pump is in the middle of (one
+    /// encode, or making an encoder), then closes the senders' queues and
+    /// drops the self-views: after this returns, no frame or sample is
+    /// taken from the source, encoded, sent or shown (#3288).
     fn stop(&self) {
-        let mut stopped = self
-            .stopped
+        self.stopped.store(true, Ordering::Release);
+        let _turn = self
+            .pump_turn
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *stopped = true;
         // The senders' queues close: they send nothing more.
         if let Ok(mut subs) = self.subscribers.lock() {
             subs.clear();
