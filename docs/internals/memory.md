@@ -962,6 +962,26 @@ text ranges, the child positions, the font family string). Full repaints of
 the window are #3312/#3314's. The SVG path re-parse and the cascade of the
 changed attributes are a few hundred.
 
+**`rsx!` reactive bindings (#3275).** An `attr: {|| expr}`, a reactive text
+child, a `style:` / `class:` binding and a style shorthand used to render
+their value with `ToString::to_string` on every run: a fresh `String`, grown
+several times for a long value (a 100-point polyline's `points` reallocated
+eight times) and dropped at the end of the run, whatever the closure returned.
+The generated effect now owns a `rinch_core::dom::ValueBuf` and formats into
+it (`Display` with the default formatter, the text `to_string` gave); it is
+cleared, not freed. The buffer does not skip an unchanged write itself: the
+backends already make an identical attribute or text write a no-op against
+what the node holds, and a skip against what the binding last wrote would
+stop re-asserting a value another author changed. Pinned in
+`crates/rinch/tests/rsx_binding_allocs_3275.rs`, one run of each binding
+with unchanged text: attribute 8 → 0 (a `&'static str` 1 → 0), text child
+8 → 0, `style:` 12 → 11, shorthand 13 → 11, component `class:` 16 → 14.
+What is left there is below the macro (`StyleProp::apply`, `set_styles`,
+`add_class`/`remove_class`), and a **changed** attribute value longer than
+seven bytes still interns a new atom each write (`Attributes::set`): #3389.
+A re-rendering component's root bindings still return a `String` through
+`SiteCall::Binding`.
+
 **The rinchmon saw-tooth is not this.** Its live heap still rose by
 300–450 kB a round for a few rounds and dropped back, on the main thread and
 in many small frees, and the scene above shows none. It was the replaced

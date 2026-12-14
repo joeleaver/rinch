@@ -236,27 +236,31 @@ pub fn generate_attr_code(
             } else if let Some(closure) = get_closure_expr(value) {
                 // Closure expression - call it and use result
                 let handle_var = ctx.next_var("attr_handle");
+                let buf_var = ctx.next_var("attr_buf");
                 let (site, fire) = reactive_shadows(value, Some(closure), ctx);
                 quote! {
                     {
                         let #handle_var = #elem_var.clone();
+                        let mut #buf_var = rinch::core::dom::ValueBuf::new();
                         #site
                         __scope.create_effect(move || {
                             #fire
-                            #handle_var.write_attribute(#name, &::std::string::ToString::to_string(&(#closure)()));
+                            #handle_var.write_attribute(#name, #buf_var.format(&(#closure)()));
                         });
                     }
                 }
             } else {
                 // Dynamic expression (not a closure) - wrap in effect
                 let handle_var = ctx.next_var("attr_handle");
+                let buf_var = ctx.next_var("attr_buf");
                 let (site, _) = reactive_shadows(value, None, ctx);
                 quote! {
                     {
                         let #handle_var = #elem_var.clone();
+                        let mut #buf_var = rinch::core::dom::ValueBuf::new();
                         #site
                         __scope.create_effect(move || {
-                            #handle_var.write_attribute(#name, &::std::string::ToString::to_string(&#value));
+                            #handle_var.write_attribute(#name, #buf_var.format(&#value));
                         });
                     }
                 }
@@ -295,16 +299,19 @@ pub fn generate_shorthand_code(
                     } else if let Some(closure) = get_closure_expr(value) {
                         // Reactive closure - use runtime resolve_spacing
                         let handle_var = ctx.next_var("sh_handle");
+                        let buf_var = ctx.next_var("sh_buf");
                         let (site, fire) = reactive_shadows(value, Some(closure), ctx);
                         quote! {
                             {
                                 let #handle_var = #result_var.clone();
+                                let mut #buf_var = rinch::core::dom::ValueBuf::new();
                                 #site
                                 __scope.create_effect(move || {
                                     #fire
-                                    let __val = ::std::string::ToString::to_string(&(#closure)());
-                                    let __resolved = rinch::core::resolve_spacing(&__val);
-                                    #handle_var.set_style(#css_prop, &__resolved);
+                                    #handle_var.set_style(
+                                        #css_prop,
+                                        #buf_var.format_spacing(&(#closure)()),
+                                    );
                                 });
                             }
                         }
@@ -356,29 +363,33 @@ pub fn generate_style_code(
     } else if let Some(closure) = get_closure_expr(value) {
         let handle_var = ctx.next_var("style_handle");
         let binding_var = ctx.next_var("style_prop");
+        let buf_var = ctx.next_var("style_buf");
         let (site, fire) = reactive_shadows(value, Some(closure), ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();
                 let mut #binding_var = rinch::core::StyleProp::default();
+                let mut #buf_var = rinch::core::dom::ValueBuf::new();
                 #site
                 __scope.create_effect(move || {
                     #fire
-                    #binding_var.apply(&#handle_var, &::std::string::ToString::to_string(&(#closure)()));
+                    #binding_var.apply(&#handle_var, #buf_var.format(&(#closure)()));
                 });
             }
         }
     } else {
         let handle_var = ctx.next_var("style_handle");
         let binding_var = ctx.next_var("style_prop");
+        let buf_var = ctx.next_var("style_buf");
         let (site, _) = reactive_shadows(value, None, ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();
                 let mut #binding_var = rinch::core::StyleProp::default();
+                let mut #buf_var = rinch::core::dom::ValueBuf::new();
                 #site
                 __scope.create_effect(move || {
-                    #binding_var.apply(&#handle_var, &::std::string::ToString::to_string(&#value));
+                    #binding_var.apply(&#handle_var, #buf_var.format(&#value));
                 });
             }
         }
@@ -403,53 +414,47 @@ pub fn generate_class_code(
     } else if let Some(closure) = get_closure_expr(value) {
         let handle_var = ctx.next_var("class_handle");
         let prev_var = ctx.next_var("prev_class");
+        let next_var = ctx.next_var("next_class");
         let (site, fire) = reactive_shadows(value, Some(closure), ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let #prev_var = ::std::cell::RefCell::new(String::new());
+                let mut #prev_var = rinch::core::dom::ValueBuf::new();
+                let mut #next_var = rinch::core::dom::ValueBuf::new();
                 #site
                 __scope.create_effect(move || {
                     #fire
-                    let __old = #prev_var.borrow().clone();
-                    if !__old.is_empty() {
-                        for __c in __old.split_whitespace() {
-                            #handle_var.remove_class(__c);
-                        }
+                    for __c in #prev_var.as_str().split_whitespace() {
+                        #handle_var.remove_class(__c);
                     }
-                    let __new_class = ::std::string::ToString::to_string(&(#closure)());
-                    if !__new_class.is_empty() {
-                        for __c in __new_class.split_whitespace() {
-                            #handle_var.add_class(__c);
-                        }
+                    for __c in #next_var.format(&(#closure)()).split_whitespace() {
+                        #handle_var.add_class(__c);
                     }
-                    *#prev_var.borrow_mut() = __new_class;
+                    // What this run added is what the next one takes off.
+                    ::std::mem::swap(&mut #prev_var, &mut #next_var);
                 });
             }
         }
     } else {
         let handle_var = ctx.next_var("class_handle");
         let prev_var = ctx.next_var("prev_class");
+        let next_var = ctx.next_var("next_class");
         let (site, _) = reactive_shadows(value, None, ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();
-                let #prev_var = ::std::cell::RefCell::new(String::new());
+                let mut #prev_var = rinch::core::dom::ValueBuf::new();
+                let mut #next_var = rinch::core::dom::ValueBuf::new();
                 #site
                 __scope.create_effect(move || {
-                    let __old = #prev_var.borrow().clone();
-                    if !__old.is_empty() {
-                        for __c in __old.split_whitespace() {
-                            #handle_var.remove_class(__c);
-                        }
+                    for __c in #prev_var.as_str().split_whitespace() {
+                        #handle_var.remove_class(__c);
                     }
-                    let __new_class = ::std::string::ToString::to_string(&#value);
-                    if !__new_class.is_empty() {
-                        for __c in __new_class.split_whitespace() {
-                            #handle_var.add_class(__c);
-                        }
+                    for __c in #next_var.format(&#value).split_whitespace() {
+                        #handle_var.add_class(__c);
                     }
-                    *#prev_var.borrow_mut() = __new_class;
+                    // What this run added is what the next one takes off.
+                    ::std::mem::swap(&mut #prev_var, &mut #next_var);
                 });
             }
         }

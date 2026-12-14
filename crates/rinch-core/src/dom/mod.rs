@@ -101,6 +101,8 @@ mod site;
 /// Which tag names are SVG content (#688, #3274).
 mod svg_content;
 pub mod traits;
+/// The buffer a reactive `rsx!` binding formats its value into (#3275).
+mod value_buf;
 
 pub use bool_attr::{
     attr_is_truthy, data_attr_is_on, is_boolean_attribute, is_presence_reflected_attribute,
@@ -119,6 +121,8 @@ pub use render_scope::*;
 pub use site::*;
 pub use svg_content::{SVG_CONTENT_TAGS, is_svg_content_tag};
 pub use traits::*;
+#[doc(hidden)]
+pub use value_buf::ValueBuf;
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};

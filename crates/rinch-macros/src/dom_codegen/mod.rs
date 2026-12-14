@@ -417,6 +417,7 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                 // effects) and keeps reactive text consistent with reactive
                 // attributes (issue #102).
                 let text_var = ctx.next_var("text");
+                let buf_var = ctx.next_var("text_buf");
                 // The effect is a `move` closure that rebuilds `#closure` on
                 // every fire, so it competes twice for what that closure names:
                 // once with the body it is built in (the site shadow), and once
@@ -435,12 +436,12 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                     {
                         let #text_var = __scope.create_text("");
                         let __text_clone = #text_var.clone();
+                        // Formatted into a buffer the effect keeps (#3275).
+                        let mut #buf_var = rinch::core::dom::ValueBuf::new();
                         #site_shadows
                         __scope.create_effect(move || {
                             #fire_shadows
-                            __text_clone.set_text(
-                                &::std::string::ToString::to_string(&(#closure)())
-                            );
+                            __text_clone.set_text(#buf_var.format(&(#closure)()));
                         });
                         #text_var
                     }

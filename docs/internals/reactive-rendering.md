@@ -569,6 +569,13 @@ The closure syntax `{|| expr}` tells the macro to create an Effect that:
 2. Tracks which signals are read inside the closure
 3. Re-runs and updates only that DOM node when those signals change
 
+The value may be any `Display` type. The effect formats it into a buffer it
+keeps (`rinch_core::dom::ValueBuf`, #3275), so a run allocates nothing of its
+own once the buffer has room: return a `&'static str`, a value the app owns,
+or a type whose `Display` formats straight from the signal, rather than
+building a `String` in the closure. An identical write is a no-op in the
+document; see `docs/internals/memory.md` ("`rsx!` reactive bindings").
+
 Without the closure, expressions like `{count.get()}` are captured once at initial render and never update.
 
 ### How It Works

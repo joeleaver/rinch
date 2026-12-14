@@ -175,10 +175,21 @@ use std::cell::RefCell;
 ///
 /// Used by macro-generated code for style shorthand props (e.g., `p: "md"`, `m: "xl"`).
 pub fn resolve_spacing(value: &str) -> String {
-    match value {
-        "xs" | "sm" | "md" | "lg" | "xl" => format!("var(--rinch-spacing-{})", value),
-        _ => value.to_string(),
-    }
+    spacing_var(value).unwrap_or(value).to_string()
+}
+
+/// The CSS custom property a spacing-scale keyword (`xs`, `sm`, `md`, `lg`,
+/// `xl`) stands for, or `None` for any other value: [`resolve_spacing`]
+/// without the allocation.
+pub fn spacing_var(value: &str) -> Option<&'static str> {
+    Some(match value {
+        "xs" => "var(--rinch-spacing-xs)",
+        "sm" => "var(--rinch-spacing-sm)",
+        "md" => "var(--rinch-spacing-md)",
+        "lg" => "var(--rinch-spacing-lg)",
+        "xl" => "var(--rinch-spacing-xl)",
+        _ => return None,
+    })
 }
 
 // ============================================================================
