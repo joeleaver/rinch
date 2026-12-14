@@ -45,6 +45,20 @@ pub mod reactive;
 pub mod reconcile;
 pub mod show;
 pub mod task;
+/// A private `dbus-daemon` for tests of D-Bus clients (`test-util`, Linux and
+/// the BSDs). The one copy every crate's tests use; a missing daemon fails the
+/// test rather than skipping it (#3393).
+#[cfg(all(
+    feature = "test-util",
+    any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "dragonfly",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    )
+))]
+pub mod test_dbus;
 /// The check every integration-test program runs on itself: every file under
 /// its directory (`tests/it/`, or another through
 /// `assert_every_file_is_a_module_in`) is reached by a `mod` line

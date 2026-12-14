@@ -6,11 +6,9 @@ use crate::notification::Capabilities;
 
 #[test]
 fn an_action_round_trips_and_ends_the_notification() {
-    let Some(bus) = private_bus("actions") else {
-        return;
-    };
-    let (seen, server) = fake_server(bus.address.clone());
-    let (backend, events) = backend(&bus.address);
+    let bus = PrivateBus::start("actions");
+    let (seen, server) = fake_server(bus.address().to_string());
+    let (backend, events) = backend(bus.address());
 
     let mut req = request("Bob started a call", "standup", None);
     req.id = 12;
@@ -65,28 +63,22 @@ fn ask(backend: &FreedesktopBackend) -> Result<Capabilities, NotificationError> 
 
 #[test]
 fn get_capabilities_says_whether_the_server_draws_actions() {
-    let Some(bus) = private_bus("caps") else {
-        return;
-    };
-    let _server = fake_server(bus.address.clone());
-    let (with_actions, _events) = backend(&bus.address);
+    let bus = PrivateBus::start("caps");
+    let _server = fake_server(bus.address().to_string());
+    let (with_actions, _events) = backend(bus.address());
     assert_eq!(ask(&with_actions), Ok(Capabilities::with_actions(None)));
     drop(bus);
 
-    let Some(bus) = private_bus("caps-none") else {
-        return;
-    };
-    let _server = fake_server_with_caps(bus.address.clone(), &["body", "body-markup"]);
-    let (without, _events) = backend(&bus.address);
+    let bus = PrivateBus::start("caps-none");
+    let _server = fake_server_with_caps(bus.address().to_string(), &["body", "body-markup"]);
+    let (without, _events) = backend(bus.address());
     assert_eq!(ask(&without), Ok(Capabilities::NO_ACTIONS));
 }
 
 #[test]
 fn get_capabilities_without_a_server_is_no_service() {
-    let Some(bus) = private_bus("caps-noserver") else {
-        return;
-    };
-    let (backend, _events) = backend(&bus.address);
+    let bus = PrivateBus::start("caps-noserver");
+    let (backend, _events) = backend(bus.address());
     match ask(&backend) {
         Err(NotificationError::NoService(m)) => {
             assert!(m.contains("org.freedesktop.Notifications"), "{m}")

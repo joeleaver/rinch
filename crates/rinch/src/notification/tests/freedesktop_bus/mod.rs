@@ -2,77 +2,17 @@
 //! notification server.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use futures_lite::StreamExt;
+use rinch_core::test_dbus::PrivateBus;
 use zbus::zvariant::OwnedValue;
 use zbus::{MessageStream, message::Type};
 
 use super::request;
 use crate::notification::backend::freedesktop::FreedesktopBackend;
 use crate::notification::{Backend, DismissReason, Event, NotificationError, Sink};
-
-/// A `dbus-daemon` of its own, killed on drop.
-struct Bus {
-    child: Child,
-    address: String,
-    _dir: std::path::PathBuf,
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self._dir);
-    }
-}
-
-/// `None` when the host has no `dbus-daemon` (said loudly on stderr).
-fn private_bus(tag: &str) -> Option<Bus> {
-    let dir = std::env::temp_dir().join(format!("rinch-notif-bus-{}-{tag}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let config = dir.join("bus.conf");
-    std::fs::write(
-        &config,
-        format!(
-            "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN\" \
-             \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\
-             <busconfig><type>session</type>\
-             <listen>unix:path={}/bus</listen>\
-             <auth>EXTERNAL</auth>\
-             <policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>\
-             <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>",
-            dir.display()
-        ),
-    )
-    .ok()?;
-    let mut child = match Command::new("dbus-daemon")
-        .arg(format!("--config-file={}", config.display()))
-        .arg("--nofork")
-        .arg("--print-address")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("SKIPPED: no dbus-daemon on this host ({e})");
-            return None;
-        }
-    };
-    let mut line = String::new();
-    BufReader::new(child.stdout.take()?)
-        .read_line(&mut line)
-        .ok()?;
-    Some(Bus {
-        child,
-        address: line.trim().to_string(),
-        _dir: dir,
-    })
-}
 
 /// What the fake server was sent.
 #[derive(Debug, Clone)]
@@ -225,11 +165,9 @@ fn notified(
 
 #[test]
 fn notify_click_expiry_and_close_round_trip_through_a_server() {
-    let Some(bus) = private_bus("roundtrip") else {
-        return;
-    };
-    let (seen, server) = fake_server(bus.address.clone());
-    let (backend, events) = backend(&bus.address);
+    let bus = PrivateBus::start("roundtrip");
+    let (seen, server) = fake_server(bus.address().to_string());
+    let (backend, events) = backend(bus.address());
 
     // A click.
     let mut req = request(
@@ -324,10 +262,8 @@ fn notify_click_expiry_and_close_round_trip_through_a_server() {
 
 #[test]
 fn no_server_on_the_bus_is_a_no_service_error() {
-    let Some(bus) = private_bus("noserver") else {
-        return;
-    };
-    let (backend, events) = backend(&bus.address);
+    let bus = PrivateBus::start("noserver");
+    let (backend, events) = backend(bus.address());
     let mut req = request("t", "", None);
     req.id = 3;
     backend.show(req).unwrap();

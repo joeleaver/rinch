@@ -83,70 +83,9 @@ pub(crate) fn run<R>(dialog: impl FnOnce() -> R) -> R {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::run;
-    use std::io::{BufRead, BufReader};
-    use std::process::{Child, Command, Stdio};
-
-    /// A `dbus-daemon` of its own, killed on drop. The test connects to it by
-    /// address, so no process-wide `DBUS_SESSION_BUS_ADDRESS` changes.
-    struct PrivateBus {
-        child: Child,
-        address: String,
-        dir: std::path::PathBuf,
-    }
-
-    impl Drop for PrivateBus {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    impl PrivateBus {
-        /// `None` when the host has no `dbus-daemon` (said on stderr).
-        fn start() -> Option<Self> {
-            let dir = std::env::temp_dir().join(format!("rinch-1526-bus-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).ok()?;
-            let config = dir.join("bus.conf");
-            std::fs::write(
-                &config,
-                format!(
-                    "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN\" \
-                     \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\
-                     <busconfig><type>session</type>\
-                     <listen>unix:path={}/bus</listen>\
-                     <auth>EXTERNAL</auth>\
-                     <policy context=\"default\"><allow send_destination=\"*\"/>\
-                     <allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>",
-                    dir.display()
-                ),
-            )
-            .ok()?;
-            let mut child = match Command::new("dbus-daemon")
-                .arg(format!("--config-file={}", config.display()))
-                .args(["--nofork", "--print-address"])
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("SKIPPED: no dbus-daemon on this host ({e})");
-                    let _ = std::fs::remove_dir_all(&dir);
-                    return None;
-                }
-            };
-            let mut line = String::new();
-            BufReader::new(child.stdout.take()?)
-                .read_line(&mut line)
-                .ok()?;
-            Some(Self {
-                child,
-                address: line.trim().to_string(),
-                dir,
-            })
-        }
-    }
+    // A private bus: the test connects to it by address, so no process-wide
+    // `DBUS_SESSION_BUS_ADDRESS` changes.
+    use rinch_core::test_dbus::PrivateBus;
 
     /// What rfd does for every portal dialog: a zbus call on the caller's
     /// thread, blocked on with pollster, no tokio runtime of the caller's.
@@ -216,16 +155,8 @@ mod tests {
     #[test]
     fn a_portal_call_works_in_either_zbus_mode() {
         let expected = std::env::var("RINCH_1526_ZBUS_MODE").ok();
-        let Some(bus) = PrivateBus::start() else {
-            // CI names the mode it means to test; there a skip would pass
-            // without testing anything.
-            assert!(
-                expected.is_none(),
-                "RINCH_1526_ZBUS_MODE is set but there is no dbus-daemon"
-            );
-            return;
-        };
-        let address = bus.address.clone();
+        let bus = PrivateBus::start("1526");
+        let address = bus.address().to_string();
         let mode = match on_a_thread(move || portal_shaped_call(&address)) {
             Ended::Panicked => "tokio",
             Ended::Answered(Ok(_)) => "async-io",
@@ -242,10 +173,10 @@ mod tests {
             Ended::Answered(answer) => answer.expect("the call inside the portal runtime"),
             Ended::Panicked => panic!("a dialog's zbus call panicked inside the portal runtime"),
         };
-        let first = dialog(bus.address.clone());
+        let first = dialog(bus.address().to_string());
         assert!(!first.is_empty(), "the bus answered with an id");
         // A second dialog, on the connection the first one made: it answers
         // only while the runtime that connection's tasks run on is alive.
-        assert_eq!(dialog(bus.address.clone()), first, "the same bus");
+        assert_eq!(dialog(bus.address().to_string()), first, "the same bus");
     }
 }

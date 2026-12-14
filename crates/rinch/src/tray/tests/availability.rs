@@ -45,18 +45,16 @@ fn settles(tray: &TrayIcon, want: bool) {
 
 #[test]
 fn a_tray_follows_the_watcher() {
-    if let Some(bus) = bus::PrivateBus::start("availability") {
-        let out = bus::run_child("availability::child", "watcher", "GNOME", &bus);
-        assert!(out.contains("CHILD-DONE"), "{out}");
-    }
+    let bus = bus::PrivateBus::start("availability");
+    let out = bus::run_child("availability::child", "watcher", "GNOME", &bus);
+    assert!(out.contains("CHILD-DONE"), "{out}");
 }
 
 #[test]
 fn on_plasma_a_tray_follows_the_panel_too() {
-    if let Some(bus) = bus::PrivateBus::start("availability-plasma") {
-        let out = bus::run_child("availability::child", "plasma", "KDE", &bus);
-        assert!(out.contains("CHILD-DONE"), "{out}");
-    }
+    let bus = bus::PrivateBus::start("availability-plasma");
+    let out = bus::run_child("availability::child", "plasma", "KDE", &bus);
+    assert!(out.contains("CHILD-DONE"), "{out}");
 }
 
 /// Runs only as the child of the tests above.

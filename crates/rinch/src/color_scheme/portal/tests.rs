@@ -3,12 +3,11 @@
 //! None of it touches the desktop's own bus or the process's scheme: the
 //! reader is given the private bus's address and a channel for its readings.
 
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use futures_lite::StreamExt;
+use rinch_core::test_dbus::PrivateBus;
 use zbus::message::Type;
 use zbus::zvariant::{OwnedValue, Value};
 
@@ -29,64 +28,6 @@ fn a_value_is_read_through_its_variant_wrapping() {
     let wrapped = Value::Value(Box::new(Value::U32(1)));
     assert_eq!(scheme_of_value(&wrapped), Some(ColorScheme::Dark));
     assert_eq!(scheme_of_value(&Value::from("prefer-dark")), None);
-}
-
-/// A `dbus-daemon` of its own, killed on drop.
-struct Bus {
-    child: Child,
-    address: String,
-    dir: std::path::PathBuf,
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-/// `None` when the host has no `dbus-daemon` (said loudly on stderr).
-fn private_bus(tag: &str) -> Option<Bus> {
-    let dir = std::env::temp_dir().join(format!("rinch-3277-bus-{}-{tag}", std::process::id()));
-    std::fs::create_dir_all(&dir).ok()?;
-    let config = dir.join("bus.conf");
-    std::fs::write(
-        &config,
-        format!(
-            "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN\" \
-             \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\
-             <busconfig><type>session</type>\
-             <listen>unix:path={}/bus</listen>\
-             <auth>EXTERNAL</auth>\
-             <policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>\
-             <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>",
-            dir.display()
-        ),
-    )
-    .ok()?;
-    let mut child = match Command::new("dbus-daemon")
-        .arg(format!("--config-file={}", config.display()))
-        .args(["--nofork", "--print-address"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("SKIPPED: no dbus-daemon on this host ({e})");
-            return None;
-        }
-    };
-    let mut line = String::new();
-    BufReader::new(child.stdout.take()?)
-        .read_line(&mut line)
-        .ok()?;
-    Some(Bus {
-        child,
-        address: line.trim().to_string(),
-        dir,
-    })
 }
 
 /// A setting change the fake portal is told to announce.
@@ -173,11 +114,11 @@ const WAIT: Duration = Duration::from_secs(10);
 
 /// Start the reader on `bus`, its readings on the returned channel, after its
 /// first reading is announced.
-fn reader(bus: &Bus) -> mpsc::Receiver<Option<ColorScheme>> {
+fn reader(bus: &PrivateBus) -> mpsc::Receiver<Option<ColorScheme>> {
     let (tx, rx) = mpsc::channel();
     let tx = std::sync::Mutex::new(tx);
     let ready = spawn(
-        Some(bus.address.clone()),
+        Some(bus.address().to_string()),
         Box::new(move |v| {
             let _ = tx.lock().unwrap().send(v);
         }),
@@ -191,10 +132,8 @@ fn reader(bus: &Bus) -> mpsc::Receiver<Option<ColorScheme>> {
 
 #[test]
 fn the_reader_reads_readone_and_follows_setting_changed() {
-    let Some(bus) = private_bus("v2") else {
-        return;
-    };
-    let portal = fake_portal(bus.address.clone(), 2, 1);
+    let bus = PrivateBus::start("v2");
+    let portal = fake_portal(bus.address().to_string(), 2, 1);
     let readings = reader(&bus);
     assert_eq!(
         readings.recv_timeout(WAIT).unwrap(),
@@ -229,10 +168,8 @@ fn the_reader_reads_readone_and_follows_setting_changed() {
 
 #[test]
 fn a_version_1_portal_is_read_through_read() {
-    let Some(bus) = private_bus("v1") else {
-        return;
-    };
-    let _portal = fake_portal(bus.address.clone(), 1, 2);
+    let bus = PrivateBus::start("v1");
+    let _portal = fake_portal(bus.address().to_string(), 1, 2);
     let readings = reader(&bus);
     assert_eq!(
         readings.recv_timeout(WAIT).unwrap(),
@@ -243,9 +180,7 @@ fn a_version_1_portal_is_read_through_read() {
 
 #[test]
 fn no_portal_reads_no_preference_and_does_not_hold_the_start() {
-    let Some(bus) = private_bus("none") else {
-        return;
-    };
+    let bus = PrivateBus::start("none");
     let readings = reader(&bus);
     assert_eq!(readings.recv_timeout(WAIT).unwrap(), None);
 }
