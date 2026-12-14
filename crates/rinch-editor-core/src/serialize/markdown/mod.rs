@@ -1,4 +1,5 @@
 //! Markdown I/O via `pulldown-cmark` — feature `markdown`.
+//! (Demo commit for #3402: a Markdown-only change, never merged.)
 //!
 //! Salvaged from the old `rinch-editor` `document/fragment.rs`, but rebound to the
 //! real [`Node`] model and producing **properly nested** structure (a markdown
