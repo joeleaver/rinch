@@ -555,6 +555,13 @@ machine's CPU.
   `harness = false`). Such a file stays top-level and starts with a header line saying why:
   `//! **A program of its own**: <the reason>`. "CI names it with `--test`" is not a reason: CI
   runs a module with `--test it -- <module path>::`.
+- **A test that only needs to be alone in its process** (it measures the whole process, such as
+  its resident set, which the other tests' threads move) starts its own test binary again
+  instead: `current_exe()` with `<its path> --exact --test-threads=1` and an environment
+  variable that tells the child to measure, and asserts the child printed
+  `test result: ok. 1 passed` (a filter that matches nothing exits 0 too). No new program is
+  linked. `rinch`'s `startup_pages::tests::linux::the_programs_code_is_released_and_still_runs`
+  does this (#3401).
 - A feature-gated test module is gated on its `mod` line (`#[cfg(feature = "…")] mod x;`).
   **Add a new `mod` line on a line of its own, never between a `#[cfg]` and the `mod` below it**:
   the `#[cfg]` then gates the new module, and the one it belonged to builds ungated, which
