@@ -1,7 +1,7 @@
 //! `fetch_async` (issue #1767): sequential requests awaited in one task, which
 //! resumes on the main thread after each. The test plays the runtime as
-//! `native_roundtrip` does (`support::main_thread`: this thread the main
-//! thread, a queueing dispatcher pumped by hand, in its turn).
+//! `native_roundtrip` does (`support::main_thread`: this thread a host
+//! thread, a queueing dispatcher, its callbacks pumped by hand).
 
 use std::cell::RefCell;
 use std::io::{Read, Write};
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use rinch_core::spawn_local;
 use rinch_http::{Request, fetch_async};
 
-use crate::support::main_thread::{Job, init, queue};
+use crate::support::main_thread::{init, pump};
 
 /// Serve `bodies` in order, one connection each (`Connection: close`).
 fn serve(bodies: &'static [&'static str]) -> String {
@@ -37,7 +37,7 @@ fn serve(bodies: &'static [&'static str]) -> String {
 
 #[test]
 fn awaited_requests_resume_the_task_on_the_main_thread() {
-    let _main = init();
+    init();
     let main = std::thread::current().id();
 
     let url = serve(&["first", "second"]);
@@ -59,10 +59,7 @@ fn awaited_requests_resume_the_task_on_the_main_thread() {
             "task did not finish: {:?}",
             log.borrow()
         );
-        let jobs: Vec<Job> = queue().lock().unwrap().drain(..).collect();
-        for job in jobs {
-            job();
-        }
+        pump();
         std::thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(*log.borrow(), ["first", "second"]);
