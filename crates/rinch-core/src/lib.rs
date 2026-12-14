@@ -181,7 +181,7 @@ pub fn resolve_spacing(value: &str) -> String {
 /// The CSS custom property a spacing-scale keyword (`xs`, `sm`, `md`, `lg`,
 /// `xl`) stands for, or `None` for any other value: [`resolve_spacing`]
 /// without the allocation.
-pub fn spacing_var(value: &str) -> Option<&'static str> {
+pub(crate) fn spacing_var(value: &str) -> Option<&'static str> {
     Some(match value {
         "xs" => "var(--rinch-spacing-xs)",
         "sm" => "var(--rinch-spacing-sm)",
