@@ -526,9 +526,21 @@ outside A's `tracing` subscriber. Now:
   drains everything it did. Among parallel tests, a worker's
   `run_on_main_thread(move || sig.set(..))` run by another test's drain now
   writes nothing (the id names another thread), where it used to write that
-  test's signal of the same slot. Entries for a host tag whose thread ended
-  wait until a host takes the tag and drains them; their signals are gone and
-  the counter continued, so the writes find nothing.
+  test's signal of the same slot.
+- **A host that ends takes its entries with it** (#3394). When a host
+  thread's signal store is dropped (the thread is ending), `end_host` clears
+  its `HOST_TAGS` bit and host serial and takes every entry targeted at its
+  tag off the queue, all under the queue's lock, before the tag goes back to
+  `TAG_POOL`; the entries are dropped right after, outside the lock, on the
+  ending thread during its thread-local teardown, beside the values of its
+  own signals. `queue_main_callback` checks the bit and serial under the same
+  lock, so a closure for that host is either queued before and taken, or
+  refused (dropped unrun, with the #3201 warning). Entries used to wait until
+  a later thread took the tag and drained, holding what they captured until
+  then, or for the rest of the process when none did. No thread taking a
+  freed tag ever finds an earlier host's entry, so a drain needs no
+  stale-entry check. Pins: `host_thread::tests::a_closure_queued_for_a_host_is_dropped_when_the_host_ends`,
+  `host_threads_2778::a_write_queued_for_an_ended_host_is_dropped_when_it_ends`.
 - **A worker's closure for a named host: `HostThread`** (#3146, #3201). A
   worker has no tag of its own to give a closure, so the untargeted rule above
   let another test's turn run it: a signal read there panics as freed, a write
@@ -552,10 +564,11 @@ outside A's `tracing` subscriber. Now:
   and `QueueThread::serial`), released with the tag's host bit. An entry
   carries the serial it was sent for (`QueuedCallback::serial`, `0` for every
   other entry): `queue_main_callback` drops a closure whose serial is no longer
-  its tag's (warning), and a drain on the tag runs the entries of its own
-  serial and drops, unrun, those of an earlier one (`is_stale`). Pins:
-  `host_thread::tests` (a closure for an ended host, a later thread on its
-  tag), `rinch-core/tests/task_wake_host_thread_3201.rs`,
+  its tag's (warning), checked under the queue's lock, and the host's own
+  entries leave the queue when it ends (#3394, above), so a later thread on
+  the tag never sees one (a drain used to drop them, `is_stale`). Pins:
+  `host_thread::tests` (a closure for an ended host, one queued for a host
+  that then ends), `rinch-core/tests/task_wake_host_thread_3201.rs`,
   `rinch/tests/it/testing_host_thread_3201.rs`.
 
 What an app pays: a `send` on the main thread does one relaxed atomic load

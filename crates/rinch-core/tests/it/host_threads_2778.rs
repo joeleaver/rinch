@@ -14,7 +14,7 @@
 use rinch_core::{
     Signal, drain_main_callbacks, main_callbacks_pending, mark_host_thread, queue_main_callback,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 
 /// Run `f` on a new thread named `name` and return what it returns.
@@ -170,6 +170,42 @@ fn a_write_to_an_ended_threads_signal_reaches_no_later_threads_signal() {
         mine.get()
     });
     assert_eq!(after, 0);
+}
+
+/// A worker's write to a host thread's signal, queued when the host ended
+/// without draining it, is dropped as the host ends (#3394), with what it
+/// captured: it used to wait for a later host on the same tag to drain it,
+/// which may never come.
+#[test]
+fn a_write_queued_for_an_ended_host_is_dropped_when_it_ends() {
+    let _queue = crate::support::main_queue::exclusive();
+    struct Counted(Arc<AtomicUsize>);
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let captured = Counted(dropped.clone());
+    let probe = dropped.clone();
+    on_thread("host", move || {
+        mark_host_thread();
+        let items: Signal<Vec<u32>> = Signal::new(Vec::new());
+        worker(move || {
+            items.update_send(move |v| {
+                let _captured = captured;
+                v.push(1);
+            });
+        });
+        assert!(main_callbacks_pending(), "the write waits for this host");
+        assert_eq!(probe.load(Ordering::SeqCst), 0, "queued, not dropped");
+        // The host ends here without draining.
+    });
+    assert_eq!(
+        dropped.load(Ordering::SeqCst),
+        1,
+        "the write's captures were dropped as its host ended"
+    );
 }
 
 /// A closure a worker queues names no thread: whichever host thread drains
