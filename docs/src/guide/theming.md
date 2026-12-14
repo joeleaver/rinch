@@ -894,6 +894,36 @@ and the test harness read no system setting: tell rinch the host's with
 context's or `TestApp`'s theme with `follow_color_scheme` follows it like an
 app's.
 
+## Transitionable properties (desktop)
+
+rinch runs CSS transitions and `@keyframes` animations itself on the desktop
+(the web backend leaves them to the browser). These properties move:
+
+- `opacity`, `visibility`
+- `color`, `background-color`, the four `border-*-color`s
+- `width`, `height`, `min-width`, `min-height`, `max-width`, `max-height`,
+  `flex-basis`
+- `top`, `right`, `bottom`, `left`
+- `row-gap`, `column-gap`
+- the four `padding-*`s, `margin-*`s and `border-*-width`s, the four corner
+  radii
+- `font-size`, `transform`, `background-position-x` / `-y`
+- SVG: `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, `stroke-width`,
+  `stroke-dasharray`, `stroke-dashoffset`, `cx`, `cy`, `r`, `rx`, `ry`, `x`,
+  `y`, `d`
+
+A shorthand in `transition-property` covers the longhands above that it sets
+(`transition: inset 200ms`, `gap`, `padding`, `border-radius`, …), and when a
+property is named more than once, the last item that names it sets its timing
+(`transition: padding 1s, padding-left 200ms`; `width 1s, all 0s` does not
+transition `width`).
+
+A length and a percentage interpolate with each other (as a `calc()`). A
+keyword against a length does not: `auto`, `max-width: none`, a gap's `normal`
+or a sizing keyword such as `min-content` changes at once, with no transition,
+as in Chrome. To ease from "no limit", start from a length (`max-height: 0` →
+`max-height: 400px`).
+
 ## Reduced motion
 
 `@media (prefers-reduced-motion: reduce)` and `(prefers-reduced-motion:

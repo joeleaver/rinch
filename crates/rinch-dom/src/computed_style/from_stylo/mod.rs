@@ -169,6 +169,14 @@ impl ComputedStyle {
             // Gap
             gap_row: gap_from_stylo(&position_style.row_gap),
             gap_column: gap_from_stylo(&position_style.column_gap),
+            gap_row_normal: matches!(
+                position_style.row_gap,
+                style::values::computed::length::NonNegativeLengthPercentageOrNormal::Normal
+            ),
+            gap_column_normal: matches!(
+                position_style.column_gap,
+                style::values::computed::length::NonNegativeLengthPercentageOrNormal::Normal
+            ),
 
             // Inset
             top: inset_from_stylo_generic(&position_style.top),

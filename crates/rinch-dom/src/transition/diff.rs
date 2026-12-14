@@ -226,6 +226,16 @@ pub fn diff_animatable(old: &ComputedStyle, new: &ComputedStyle) -> Vec<Property
         diff_corner_radius(&mut changes, prop, (ox, oy), (nx, ny));
     }
 
+    // `min-*`, `max-*`, the insets, the gaps and `flex-basis` (#3399).
+    for property in LAYOUT_SIZING {
+        if let (Some(old_value), Some(new_value)) = (
+            super::layout_props::read(old, property),
+            super::layout_props::read(new, property),
+        ) {
+            diff_exact(&mut changes, property, old_value, new_value);
+        }
+    }
+
     // Font size
     if !approx_eq(old.font_size, new.font_size) {
         changes.push(PropertyChange {
@@ -258,6 +268,22 @@ pub fn diff_animatable(old: &ComputedStyle, new: &ComputedStyle) -> Vec<Property
 
     changes
 }
+
+/// The properties [`super::layout_props`] reads, in the order the differ
+/// reports them.
+const LAYOUT_SIZING: [TransitionProperty; 11] = [
+    TransitionProperty::MinWidth,
+    TransitionProperty::MinHeight,
+    TransitionProperty::MaxWidth,
+    TransitionProperty::MaxHeight,
+    TransitionProperty::FlexBasis,
+    TransitionProperty::Top,
+    TransitionProperty::Right,
+    TransitionProperty::Bottom,
+    TransitionProperty::Left,
+    TransitionProperty::RowGap,
+    TransitionProperty::ColumnGap,
+];
 
 /// [`diff_animatable`] for SVG's paint properties.
 fn diff_svg(old: &SvgStyle, new: &SvgStyle, changes: &mut Vec<PropertyChange>) {

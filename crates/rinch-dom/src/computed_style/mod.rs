@@ -257,9 +257,17 @@ pub struct ComputedStyle {
     pub margin_bottom: LengthPercentageAutoValue,
     pub margin_left: LengthPercentageAutoValue,
 
-    // Spacing - gap
+    // Spacing - gap. `normal` is laid out as `0`, which is what these hold
+    // for it; the two flags below keep the keyword itself.
     pub gap_row: LengthPercentageValue,
     pub gap_column: LengthPercentageValue,
+    /// Whether `row-gap` computed to `normal` (and [`Self::gap_row`] holds
+    /// the `0` it lays out as). Layout never reads it: it is how a
+    /// transition tells `normal` from a length, which it does not
+    /// interpolate with, as in Chrome (#3399).
+    pub gap_row_normal: bool,
+    /// [`Self::gap_row_normal`] for `column-gap`.
+    pub gap_column_normal: bool,
 
     // Positioning (inset)
     pub top: LengthPercentageAutoValue,

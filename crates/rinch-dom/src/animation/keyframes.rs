@@ -340,6 +340,9 @@ fn base_style_value(
         TransitionProperty::Transform => {
             AnimatableValue::Transform(AnimatableTransform::from_style(&style.transform))
         }
+        // `min-*`, `max-*`, the insets, the gaps and `flex-basis` (#3399),
+        // each keyword (`auto`, `none`, `normal`) carried as a keyword.
+        p if p.is_layout_sizing() => crate::transition::layout_props::read(style, p)?,
         // SVG's paint properties, on an SVG element only (#3308).
         p if p.is_svg() => {
             let svg = style.svg.as_deref()?;

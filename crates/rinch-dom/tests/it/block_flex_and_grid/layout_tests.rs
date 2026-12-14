@@ -2580,20 +2580,30 @@ mod inset_fast_path {
 
     // ── #280: the fast path and `transition` ─────────────────────────────────
 
+    /// A `transition` that names no inset costs the fast path nothing.
+    #[test]
+    fn a_transition_of_no_inset_keeps_the_fast_path() {
+        for transition in ["opacity 1s linear, width 1s", "color 1s, padding 0s"] {
+            let child_style = format!("{CHILD}; transition: {transition}");
+            let (mut doc, child) = positioned(PARENT, &child_style);
+            doc.set_style(child, "left", "120px");
+            assert_path(&doc, child, Path::Fast);
+        }
+    }
+
     /// A `transition` naming an inset must leave the fast path agreeing with
-    /// the cascade. Today `TransitionProperty` has no inset variant, so the
-    /// cascade moves the box at once and so must the fast path; the day one
-    /// is added, `TransitionProperty::covers_inset` makes the fast path
-    /// decline for such a node and this fixture keeps asking the two to agree.
+    /// the cascade. The insets transition (#3399), so
+    /// `TransitionProperty::covers_inset` makes the fast path decline for
+    /// such a node, `all` and the `inset` shorthand included, and the write
+    /// takes the cascade, which starts the transition. This fixture keeps
+    /// asking the two to agree.
     #[test]
     fn an_inset_transition_moves_the_box_as_the_cascade_does() {
         for transition in ["left 1s linear", "all 1s linear", "inset 1s linear"] {
             let child_style = format!("{CHILD}; transition: {transition}");
             let (mut doc, child) = positioned(PARENT, &child_style);
             doc.set_style(child, "left", "120px");
-            // No inset is animatable today, so nothing about the transition
-            // may cost the fast path (a `transition: all` is common).
-            assert_path(&doc, child, Path::Fast);
+            assert_path(&doc, child, Path::Stylo);
             doc.resolve_layout(800.0, 600.0);
             // The cascade twin: the same write through a value only the
             // cascade takes (`calc`), on a fresh tree.

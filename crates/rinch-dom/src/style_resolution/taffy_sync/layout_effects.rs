@@ -69,26 +69,7 @@ impl RinchDocument {
             );
         }
         if relative_insets_moved && !text_layout_stale {
-            // The IFC holding the span's lines; one that holds none yet
-            // builds them anyway.
-            match self.tree.nodes[node_id].ifc_root {
-                // A split inline's offset also moves the boxes inside it
-                // (#2408), which their read-back places: a compute.
-                _ if self.tree.nodes[node_id].is_split_inline() => {
-                    self.invalidate_text_layout_for_node(node_id, false);
-                    self.tree.invalidation.layout_dirty = true;
-                }
-                Some(root)
-                    if self
-                        .tree
-                        .nodes
-                        .get_live(root)
-                        .is_some_and(|r| r.text_layout.is_some()) =>
-                {
-                    self.tree.invalidation.relative_offset_roots.insert(root);
-                }
-                _ => self.invalidate_text_layout_for_node(node_id, false),
-            }
+            self.move_relative_inline(node_id);
         }
 
         // A typography change that re-wraps the text has to re-run Taffy,
@@ -115,6 +96,35 @@ impl RinchDocument {
         // `resolve_layout` exists for.
         if measured_size_stale || animated_text_measure {
             self.tree.invalidation.layout_dirty = true;
+        }
+    }
+
+    /// Moves a relative `display: inline` element whose insets changed and
+    /// whose lines did not (#2412): its offsets are resolved on its lines
+    /// again (`refresh_relative_spans`), with no reshape and no compute, since
+    /// its Taffy style carries no inset. Called by the cascade and by a
+    /// transition tick of an inset (#3399), which writes `computed_style`
+    /// with no cascade.
+    pub(crate) fn move_relative_inline(&mut self, node_id: RawNodeId) {
+        // The IFC holding the span's lines; one that holds none yet
+        // builds them anyway.
+        match self.tree.nodes[node_id].ifc_root {
+            // A split inline's offset also moves the boxes inside it
+            // (#2408), which their read-back places: a compute.
+            _ if self.tree.nodes[node_id].is_split_inline() => {
+                self.invalidate_text_layout_for_node(node_id, false);
+                self.tree.invalidation.layout_dirty = true;
+            }
+            Some(root)
+                if self
+                    .tree
+                    .nodes
+                    .get_live(root)
+                    .is_some_and(|r| r.text_layout.is_some()) =>
+            {
+                self.tree.invalidation.relative_offset_roots.insert(root);
+            }
+            _ => self.invalidate_text_layout_for_node(node_id, false),
         }
     }
 

@@ -31,8 +31,9 @@
 //!   ancestor's scale and the display scale applied. Below
 //!   the judge's tolerance it is the same frame. See [`DEFAULT_TOLERANCE_PX`]
 //!   for why a quarter of a device pixel.
-//! - **Box lengths** (`width`, `height`, padding, margins, border widths,
-//!   corner radii, `background-position`): the same device-pixel tolerance, a
+//! - **Box lengths** (`width`, `height`, `min-*`/`max-*`, `flex-basis`,
+//!   the insets and gaps, padding, margins, border widths, corner radii,
+//!   `background-position`): the same device-pixel tolerance, a
 //!   percentage resolved against the largest box it may resolve against (the
 //!   node's own and its nearest boxed ancestor's; for an absolute or fixed
 //!   node, every ancestor's and the viewport's, since its containing block can
@@ -407,6 +408,17 @@ pub(crate) fn presented(
         P::X => V::LengthPercentage(style.svg_geometry.as_ref()?.x),
         P::Y => V::LengthPercentage(style.svg_geometry.as_ref()?.y),
         P::D => V::Path(style.svg_geometry.as_ref()?.d.clone()),
+        P::MinWidth
+        | P::MinHeight
+        | P::MaxWidth
+        | P::MaxHeight
+        | P::Top
+        | P::Right
+        | P::Bottom
+        | P::Left
+        | P::RowGap
+        | P::ColumnGap
+        | P::FlexBasis => return crate::transition::layout_props::read(style, prop),
     })
 }
 
