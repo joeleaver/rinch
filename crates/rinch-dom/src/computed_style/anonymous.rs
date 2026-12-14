@@ -64,6 +64,7 @@ impl ComputedStyle {
             font_style: parent.font_style,
             font_synthesis_weight: parent.font_synthesis_weight,
             line_height: parent.line_height,
+            font_settings: parent.font_settings.clone(),
             letter_spacing: parent.letter_spacing,
             word_spacing: parent.word_spacing,
             text_align: parent.text_align,

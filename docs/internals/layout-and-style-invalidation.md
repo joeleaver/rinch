@@ -64,6 +64,27 @@ box:
   one of the fields `same_text_layout_inputs`/`same_measured_text_inputs`
   compare, so a later `font-size` change still re-shapes this text with no
   change needed there.
+  **OpenType features and variation axes follow the same list (#3305).**
+  `ComputedStyle::font_settings` (`computed_style/font_settings.rs`) folds
+  the `font-variant-*` longhands and `font-kerning`, then
+  `font-feature-settings` (CSS Fonts 4 §7.2: a later tag wins; Stylo
+  computes that property sorted by tag), into parley's feature list, and
+  `font-variation-settings` into its variation list
+  (`from_stylo/font_features.rs`; the variation property is parsed because
+  `set_stylo_prefs` turns on `layout.variable_fonts.enabled`). It is on every
+  row the spacings are: `build_parley_layout` and `hash_text_layout_inputs`,
+  the IFC root's `TextStyle`, `inline_style_props` (pushed unconditionally,
+  so a span at `normal` resets), `same_inline_text_style`, the `TextMeasure`
+  context and `shape_text_leaf`, the ellipsis rebuild (`EllipsisStyle`),
+  `cached_label_width`/`label_text_width` and paint's on-demand fallback, and
+  in both `same_text_layout_inputs` and `same_measured_text_inputs` (a
+  feature such as `tnum` changes advances). `normal` is `None` and pushes
+  parley's static empty list, so the common style allocates nothing. Pinned
+  by `text_and_fonts/font_features_3305_tests.rs`, each fixture against the
+  bundled Inter's `tnum`/`zero`/`ss01` or Space Grotesk's `wght` axis. Not
+  read by the font metric probes (`char_metrics`, `font_box`): they read the
+  face's own ascent, descent and unshaped `0` advance, as Chrome's font
+  metrics do.
 - **An atomic inline is sized by its own passes and no compute (#661).**
   `inline-block`, `inline-flex` and `inline-grid` boxes are detached from their
   parent's Taffy child list so the enclosing IFC can measure them as Parley

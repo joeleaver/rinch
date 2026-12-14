@@ -6,6 +6,7 @@ mod box_model;
 mod calc;
 pub(crate) mod color;
 mod custom_props;
+mod font_features;
 mod grid;
 mod layout;
 mod svg;
@@ -321,6 +322,7 @@ impl ComputedStyle {
                 font.font_synthesis_weight,
                 style::values::computed::FontSynthesis::None
             ),
+            font_settings: font_features::font_settings_from_stylo(font),
             line_height: line_height_from_stylo(&font.line_height),
             letter_spacing: letter_spacing_from_stylo(&text.letter_spacing, font_size_px),
             word_spacing: word_spacing_from_stylo(&text.word_spacing, font_size_px),

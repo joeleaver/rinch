@@ -15,6 +15,9 @@ mod emoji_presentation_family_tests;
 mod faux_bold_2296_tests;
 mod faux_bold_threshold_2343;
 mod font_family_serialization_tests;
+#[cfg(feature = "software-renderer")]
+mod font_features_3305_paint_tests;
+mod font_features_3305_tests;
 mod font_metric_units_2422_tests;
 mod font_weight_normal_tests;
 #[cfg(feature = "glyph-atlas")]

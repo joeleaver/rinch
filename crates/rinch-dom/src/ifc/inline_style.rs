@@ -108,6 +108,7 @@ impl RinchDocument {
             && same_line_height
             && a.letter_spacing == b.letter_spacing
             && a.word_spacing == b.word_spacing
+            && a.font_settings == b.font_settings
     }
 
     /// `id`, or its nearest ancestor that is not `display: contents`: the
@@ -283,6 +284,9 @@ impl RinchDocument {
         props.push(parley::style::StyleProperty::WordSpacing(
             computed.word_spacing,
         ));
+        // OpenType features and variations (#3305), unconditional for the
+        // spacings' reason: a span's `normal` must reset an inherited list.
+        props.extend(computed.font_settings.span_props());
         props.push(parley::style::StyleProperty::TextWrapMode(
             Self::text_wrap_mode(computed),
         ));
