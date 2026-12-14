@@ -203,12 +203,8 @@ pub(crate) fn stop_local(key: u64) {
         .ok()
         .flatten();
     if let Some(s) = gone {
-        s.stopped.store(true, Ordering::Release);
-        // The senders' queues close: they send nothing more.
-        if let Ok(mut subs) = s.subscribers.lock() {
-            subs.clear();
-        }
-        s.views.clear();
+        // Synchronous with the pump: it takes and sends nothing after this.
+        s.stop();
     }
     let capture = CAPTURES
         .try_with(|c| c.borrow_mut().remove(&key))
