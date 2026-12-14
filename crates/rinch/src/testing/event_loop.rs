@@ -302,10 +302,22 @@ impl TestApp {
         }
     }
 
-    /// Keep `actions`; answer whether they ask for a frame.
+    /// Keep `actions` for [`TestApp::take_actions`], all but the frame
+    /// requests; answer whether they ask for a frame.
+    ///
+    /// A frame request is served by the turn that asked for it, as the shell
+    /// serves it, so it is not kept: a test playing an animation asks for one
+    /// every frame, and keeping them grew its heap without bound until the
+    /// test took them (#3375).
     pub(super) fn note(&mut self, actions: Vec<AppAction>) -> bool {
-        let redraw = actions.contains(&AppAction::RequestRedraw);
-        self.actions.extend(actions);
+        let mut redraw = false;
+        for action in actions {
+            if action == AppAction::RequestRedraw {
+                redraw = true;
+            } else {
+                self.actions.push(action);
+            }
+        }
         redraw
     }
 

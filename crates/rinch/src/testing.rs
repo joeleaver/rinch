@@ -420,6 +420,8 @@ mod idle_trim_perf_2852_tests;
 mod perf_tests;
 #[cfg(test)]
 mod popup_tests;
+#[cfg(test)]
+mod redraws_3375_tests;
 
 mod children;
 mod document;
