@@ -267,6 +267,7 @@ mod focus;
 mod focus_events_2731_tests;
 #[cfg(test)]
 mod focus_lifecycle_tests;
+mod focus_modality;
 #[cfg(test)]
 mod focus_registry_reissued_id_1490_tests;
 #[cfg(test)]
@@ -336,6 +337,7 @@ mod key_order_3062_tests;
 mod keyboard_context_menu;
 #[cfg(all(test, feature = "windowing"))]
 mod keyboard_context_menu_3342_tests;
+mod repeat_press;
 #[cfg(all(test, feature = "windowing"))]
 mod spellcheck_menu_tests;
 // A window's input region (#2741): the desktop shell's alone.
@@ -1665,6 +1667,10 @@ pub struct RinchApp {
     /// Whether rinch had no use for the last `KeyDown` (#3062): see
     /// [`RinchApp::key_down_unused`].
     pub(crate) key_down_unused: bool,
+    /// Whether the user's last interaction was a key press rather than a
+    /// pointer press (#2170): a script's focus move then shows `:focus-visible`,
+    /// as in Chrome. See `focus_modality.rs`.
+    pub(crate) keyboard_modality: bool,
     /// App-bundled fonts, kept for the life of the app rather than drained.
     ///
     /// `mount_component` builds a *new* document with its own font context and
@@ -1848,6 +1854,7 @@ impl RinchApp {
             animation_clock: Default::default(),
             devtools_keys: Default::default(),
             key_down_unused: false,
+            keyboard_modality: false,
             pending_fonts: AppFontList::new(),
             system_fonts_generation,
             scope_context_to_doc: false,
@@ -6070,6 +6077,7 @@ impl RinchApp {
                 self.apply_focus_restore(opener, root)
             }
         }
+        self.show_ring_after_script_focus();
     }
 
     /// Drain and apply the focus work parked for this document — the parked

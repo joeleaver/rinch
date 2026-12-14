@@ -77,7 +77,11 @@ impl RinchApp {
         if let Some(claim) = Self::oncontextmenu_handler_at(&doc, target) {
             // No modifiers, even for Shift+F10: Chrome's keyboard-sourced
             // event has `shiftKey` false (measured, Chrome 159).
+            // The handler can tell the keyboard sent it (a menu selects its
+            // first item then, #2170).
+            events::set_context_menu_from_keyboard(true);
             Self::fire_oncontextmenu(claim, x, y, vp_w, vp_h, events::ModifierState::default());
+            events::set_context_menu_from_keyboard(false);
             // A focus move the handler made (a menu that focuses its first
             // item) is applied now, as after a press's handler.
             self.drain_focus_requests(false);
