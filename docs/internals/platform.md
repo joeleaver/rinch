@@ -1698,13 +1698,17 @@ theme (`ThemeProviderProps::follow_color_scheme`) and the reactive getter
     (version 1, whose value comes wrapped in one more variant), and maps 1 to
     dark, 2 to light and 0 ("no preference") or anything else to no system
     scheme. `App::run` waits up to 500 ms for that first read so the first
-    window opens in the right scheme; no portal (no session bus, no service)
-    ends the thread at once and does not hold the start.
+    window opens in the right scheme. No session bus ends the thread at once;
+    a bus without the portal service answers the read with an error, which
+    counts as no system scheme and releases the start; the thread stays
+    subscribed, so a portal that starts later is followed from its first
+    `SettingChanged`.
   - macOS, Windows: `ActiveEventLoop::system_theme()` in `can_create_surfaces`,
     before the first window, and `WindowEvent::ThemeChanged` after (rinch sets
     no per-window theme, so a window's theme is the system's). winit's
     Wayland and X11 backends answer `None` and send no such event, hence the
-    portal.
+    portal. The portal reader is built for Linux only, so on the BSDs no
+    system scheme is read (light, unless the app sets one).
   - Android: `Configuration::ui_mode_night` at `InitWindow` and on every
     `ConfigChanged`.
   - Web (`color_scheme/web.rs`): `matchMedia("(prefers-color-scheme: dark)")`,

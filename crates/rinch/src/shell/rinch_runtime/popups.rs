@@ -263,9 +263,16 @@ impl RinchRuntime {
         // The parent's theme (a document of the shell follows the process's
         // theme; one with its own CSS passes it on).
         #[cfg(feature = "theme")]
-        window
-            .app
-            .set_owned_theme(self.w(parent_role).app.owned_theme_css.clone());
+        {
+            let parent = &self.w(parent_role).app;
+            let (css, following) = (
+                parent.owned_theme_css.clone(),
+                parent.owned_theme_following.clone(),
+            );
+            window.app.set_owned_theme(css);
+            // And keeps following the colour scheme with it, if it does (#3277).
+            window.app.owned_theme_following = following;
+        }
         // At the parent's scale from the first frame, fractional included.
         let scale = self.w(parent_role).app.device_pixel_ratio;
         window_handle::mounting(id, || window.mount_before_window(scale));

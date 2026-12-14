@@ -2,6 +2,8 @@
 // The one entry point that composes every startup option (issue #493).
 #[cfg(surface_gpu)]
 pub use crate::GpuPreference;
+// The colour scheme `App::color_scheme` and `rinch::color_scheme()` speak in (#3277).
+pub use crate::ColorScheme;
 #[cfg(any(
     feature = "windowing",
     all(feature = "android", target_os = "android"),
