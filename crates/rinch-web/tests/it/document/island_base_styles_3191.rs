@@ -146,3 +146,52 @@ fn control_an_island_with_base_styles_restyles_the_page() {
         );
     }
 }
+
+/// #3195: under `Off`, app markup with no `rinch-` class of its own inside
+/// the full-page root `WebDocument::new` creates (`#rinch-root`) takes the
+/// theme's `color-scheme`, as rinch's own elements do, while the page's
+/// elements outside it keep the page's dark scheme.
+#[page_test]
+fn off_gives_the_full_page_roots_content_the_themes_scheme() {
+    let doc = document();
+    while let Ok(Some(el)) = doc.query_selector("[data-rinch-theme]") {
+        el.remove();
+    }
+    let page_style = doc.create_element("style").unwrap();
+    page_style.set_text_content(Some(":root { color-scheme: dark; }"));
+    doc.head().unwrap().append_child(&page_style).unwrap();
+    let page_p = doc.create_element("p").unwrap();
+    doc.body().unwrap().append_child(&page_p).unwrap();
+
+    let web_doc = rinch_web::WebDocument::new(doc.clone());
+    let app_p = doc.create_element("p").unwrap();
+    let body = doc.query_selector("#rinch-body").unwrap().unwrap();
+    body.append_child(&app_p).unwrap();
+    web_doc.update_theme_style(&rinch::generate_theme_css_string(&ThemeProviderProps {
+        base_styles: BaseStyles::Off,
+        component_styles: ComponentStyles::Off,
+        ..Default::default()
+    }));
+    let scheme = |el: &web_sys::Element| {
+        web_sys::window()
+            .unwrap()
+            .get_computed_style(el)
+            .unwrap()
+            .unwrap()
+            .get_property_value("color-scheme")
+            .unwrap()
+    };
+    let (app_scheme, page_scheme) = (scheme(&app_p), scheme(&page_p));
+
+    doc.query_selector("#rinch-root").unwrap().unwrap().remove();
+    page_p.remove();
+    page_style.remove();
+    while let Ok(Some(el)) = doc.query_selector("[data-rinch-theme]") {
+        el.remove();
+    }
+    assert_eq!(
+        app_scheme, "light",
+        "the app's markup has the page's scheme"
+    );
+    assert_eq!(page_scheme, "dark", "the island restyled the page");
+}
