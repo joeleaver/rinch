@@ -322,7 +322,9 @@ fn registry() -> std::sync::MutexGuard<'static, Registry<Request>> {
 
 /// Write rinch's categories `set` beside the categories that are not rinch's,
 /// confirm the center has them (`setNotificationCategories` applies
-/// asynchronously; the read after it is answered once it has), then add the
+/// asynchronously; the read after it is answered once it has: Apple does not
+/// document that ordering, but the center serializes its category calls on
+/// one queue and apps rely on it), then add the
 /// notifications that were waiting, and write again if more was asked for.
 fn write_categories(set: Vec<Category>) {
     let block = RcBlock::new(move |existing: *mut AnyObject| {
