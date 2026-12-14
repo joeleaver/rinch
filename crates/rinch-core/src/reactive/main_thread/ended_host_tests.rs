@@ -59,8 +59,11 @@ fn a_write_routed_to_a_host_before_it_ended_and_queued_after_is_refused() {
     impl Drop for Interleave {
         fn drop(&mut self) {
             if let Some((to_worker, sent, tag)) = self.0.take() {
-                to_worker.send(tag).unwrap();
-                sent.recv().unwrap();
+                // No unwrap: a panic in a thread-local destructor aborts the
+                // whole test binary; a worker that died fails its `join`.
+                if to_worker.send(tag).is_ok() {
+                    let _ = sent.recv();
+                }
             }
         }
     }
@@ -98,8 +101,6 @@ fn a_drain_asserts_no_entry_for_an_ended_host_is_queued() {
         crate::mark_host_thread();
         let (tag, serial) = (current_thread_tag(), current_host_serial());
         assert!(tag != 0 && serial != 0, "a host has a tag and a serial");
-        // The control: a drain with nothing stale passes.
-        drain_main_callbacks();
         let guard = Dropped(d);
         MAIN_QUEUE.lock().unwrap().push(QueuedCallback {
             target: tag,
@@ -111,6 +112,8 @@ fn a_drain_asserts_no_entry_for_an_ended_host_is_queued() {
                 r.store(true, Ordering::SeqCst);
             }),
         });
+        // Checked before the drain takes anything: an untargeted entry
+        // another test queued meanwhile stays queued for that test.
         let panicked = std::panic::catch_unwind(drain_main_callbacks).is_err();
         assert!(
             !MAIN_QUEUE.is_poisoned(),

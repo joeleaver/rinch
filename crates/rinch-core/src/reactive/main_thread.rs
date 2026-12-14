@@ -370,22 +370,25 @@ pub fn drain_main_callbacks() {
         return;
     }
     let (here, serial) = (current_thread_tag(), current_host_serial());
-    let (callbacks, stale) = {
+    let callbacks: Vec<QueuedCallback> = {
         let mut queue = MAIN_QUEUE.lock().unwrap();
-        let callbacks: Vec<QueuedCallback> = queue
+        // An ended host's entries never reach a later thread on its tag: they
+        // left the queue when it ended (#3394), and `queue_main_callback`
+        // refuses one for a host that has ended. One here means a path that
+        // bypassed both (#3421). Checked before anything is taken, so the
+        // panic leaves every entry queued, and with the lock released, so it
+        // poisons nothing.
+        if cfg!(debug_assertions) && queue.iter().any(|e| e.is_stale_for(here, serial)) {
+            drop(queue);
+            panic!(
+                "the main queue holds an entry for an ended host on this thread's tag \
+                 {here} (#3421)"
+            );
+        }
+        queue
             .extract_if(.., |entry| entry.is_for(here, serial))
-            .collect();
-        let stale = cfg!(debug_assertions) && queue.iter().any(|e| e.is_stale_for(here, serial));
-        (callbacks, stale)
+            .collect()
     };
-    // An ended host's entries never reach a later thread on its tag: they
-    // left the queue when it ended (#3394), and `queue_main_callback` refuses
-    // one for a host that has ended. One here means a path that bypassed both;
-    // asserted with the lock released, so the panic poisons nothing (#3421).
-    debug_assert!(
-        !stale,
-        "the main queue holds an entry for an ended host on this thread's tag {here} (#3421)"
-    );
     // One transaction per callback, not one for the whole drain: callbacks are
     // queued independently (a `Signal::send`, a timer, a parked continuation),
     // and a later one may rely on an earlier one's effects having run. Each runs

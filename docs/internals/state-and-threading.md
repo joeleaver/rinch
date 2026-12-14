@@ -541,8 +541,9 @@ outside A's `tracing` subscriber. Now:
   its route while the host was live and pushes after `end_host` meets the
   cleared bit and is refused (#3421). No thread taking a freed tag ever finds
   an earlier host's entry, so a drain skips none; in debug builds it asserts
-  that no entry names its tag with another serial (`is_stale_for`, with the
-  lock released so the panic poisons nothing), which catches a future path
+  that no entry names its tag with another serial (`is_stale_for`, checked
+  before it takes anything and panicking with the lock released, so every
+  entry stays queued and nothing is poisoned), which catches a future path
   that queues one past both. Pins: `host_thread::tests::a_closure_queued_for_a_host_is_dropped_when_the_host_ends`,
   `host_threads_2778::a_write_queued_for_an_ended_host_is_dropped_when_it_ends`,
   `main_thread::ended_host_tests` (the race, made deterministic by pushing
