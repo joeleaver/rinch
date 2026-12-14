@@ -373,6 +373,17 @@ is 1062 x 954 of the display's logical px). That is unlike `width`/`height` and
   has none for a layer surface. `Gesture::within(limits)` (the zoomed limits,
   given at `start_layer_gesture`) bounds the size each pointer move gives,
   never below `MIN_SIZE`, the edge opposite the dragged one staying put.
+  The limits are read when the gesture starts; a change during the drag
+  applies to the next one. A layer surface anchored to both edges of an axis
+  is sized by the compositor on that axis: a limit on it asks for a size
+  (`stage_layer_size`) only when the surface is outside it, which fixes that
+  axis, so such a surface should not be given limits.
+- **A window that is not resizable** is never given the limits by the window
+  manager (winit's min = max hold stays). rinch still asks for a size inside
+  them; on Wayland the compositor may keep it at winit's held size, as for
+  any `set_current_window_size` on such a window.
+- `apply_zoom` re-sends the limits only for a window that has some; a limit
+  cleared by a setter is sent as `None` there.
 - `rinch::testing`'s `TestApp` (and its child windows) records
   `WindowRequest::SetMinSize` / `SetMaxSize`, stores them in the props and
   clamps `SetSize` and a window outside a new limit the same way (no zoom

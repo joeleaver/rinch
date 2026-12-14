@@ -487,7 +487,10 @@ impl RinchRuntime {
             let actions = self.w(role).rezoom();
             self.process_actions(role, actions, event_loop);
             // A size limit is CSS px: more of the display at a larger zoom.
-            self.enforce_size_limits(role, event_loop);
+            // A window without limits has nothing to re-send.
+            if !self.w(role).css_size_limits().is_none() {
+                self.enforce_size_limits(role, event_loop);
+            }
         }
     }
 
