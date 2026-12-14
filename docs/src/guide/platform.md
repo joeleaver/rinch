@@ -1929,7 +1929,7 @@ The desktop files notifications under the app that sent them. rinch uses the ide
 
 ### Not covered
 
-- The web ([#3372](https://github.com/joeleaver/rinch/issues/3372)): the feature brings in tokio's multi-threaded runtime (the workspace's tokio), which does not build for `wasm32`. A web app can use the browser's `Notification` API through `web-sys`.
+- The web ([#3372](https://github.com/joeleaver/rinch/issues/3372)): the feature builds for `wasm32`, but there is no browser backend, so `show()` returns `Unsupported`. A web app can use the browser's `Notification` API through `web-sys`.
 - Android.
 - The xdg-desktop-portal `Notification` interface ([#3373](https://github.com/joeleaver/rinch/issues/3373)). rinch speaks `org.freedesktop.Notifications` directly, so a Flatpak app needs `--talk-name=org.freedesktop.Notifications` in its manifest. Without it, every notification fails with `NoService`. With it, notifications and action buttons work as they do unsandboxed.
 - Replies (inline text input), sounds, urgency and timeouts.
@@ -2023,7 +2023,7 @@ The portal files shortcuts under an **app id**, and it accepts only an app id th
 
 In an X11 session (no `WAYLAND_DISPLAY`) rinch uses X11. `RINCH_HOTKEY_BACKEND=x11` or `=portal` overrides the choice; X11 in a Wayland session sees only keys typed into XWayland windows.
 
-The feature adds no crate to `Cargo.lock`. On Windows and macOS it adds tokio to the build (two crates; only the Linux portal uses it). On Linux it builds the D-Bus stack (zbus) and tokio, which the portal thread runs in; with `file-dialogs` already on it adds no more, since that feature builds tokio too (#1526).
+The feature adds no crate to `Cargo.lock`. On Windows and macOS it builds no tokio: rinch declares tokio for Linux and the BSDs only (#3395). On Linux it builds the D-Bus stack (zbus) and tokio, which the portal thread runs in; with `file-dialogs` already on it adds no more, since that feature builds tokio too (#1526).
 
 ---
 
