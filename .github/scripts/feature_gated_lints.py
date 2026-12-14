@@ -79,12 +79,23 @@ def configuration(args):
 def shell_pieces(script):
     """The commands of a shell `run:` block, one string each: backslash
     continuations joined, `&&`, `||` and `;` split, blank lines and comment
-    lines dropped (before the split: a comment may hold a `;`)."""
-    code = "\n".join(line for line in script.splitlines() if not line.strip().startswith("#"))
-    joined = re.sub(r"\\\n\s*", " ", code)
+    lines dropped. As in bash, a comment line ends at its newline (a trailing
+    `\\` does not continue it), and is dropped before the split, since it may
+    hold a `;`; a `#` line inside a continuation stays, as the shell reads it."""
+    lines, current = [], ""
+    for raw in script.splitlines():
+        if not current and raw.strip().startswith("#"):
+            continue
+        if raw.endswith("\\"):
+            current += raw[:-1] + " "
+            continue
+        lines.append(current + raw)
+        current = ""
+    if current:
+        lines.append(current)
     # One command per piece: `a && cargo test ...` is two.
-    joined = re.sub(r"\s*(?:&&|\|\||;)\s*", "\n", joined)
-    return [line.strip() for line in joined.splitlines() if line.strip()]
+    joined = re.sub(r"\s*(?:&&|\|\||;)\s*", "\n", "\n".join(lines))
+    return [" ".join(line.split()) for line in joined.splitlines() if line.strip()]
 
 
 def cargo_commands(script, subcommand):
@@ -207,10 +218,12 @@ def self_test():
         "test",
     )
     assert lines == [["-p", "a", "--features", "b", "--lib"]], lines
-    assert shell_pieces("# a; b && c\n\ncargo test -p a\\\n  --lib; cargo test -p b\n") == [
+    assert shell_pieces("# a; b && c \\\n\ncargo test -p a \\\n  --lib; cargo test -p b\n") == [
         "cargo test -p a --lib",
         "cargo test -p b",
     ]
+    # A `#` line inside a continuation ends the command there, as in bash.
+    assert shell_pieces("cargo test -p a \\\n# x\n--lib\n") == ["cargo test -p a # x", "--lib"]
     assert cargo_commands("RINCH_X=1 Y=a,b cargo test -p a -- x::", "test") == [
         (["RINCH_X=1", "Y=a,b"], ["-p", "a", "--", "x::"])
     ]

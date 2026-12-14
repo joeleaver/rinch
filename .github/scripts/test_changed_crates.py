@@ -397,7 +397,7 @@ def landing(gated=None, gated_2=None, extra=()):
     gated = gated if gated is not None else (
         "# rinch's sets; a comment may hold a `;` or an `&&`\n"
         "cargo test -p view --no-default-features --features a,b\n"
-        "X_MODE=tokio cargo test -p view --features c --lib -- dialogs:: 'a b'\n")
+        "X_MODE=tokio cargo test -p view --features c --lib -- dialogs:: file_dialog\n")
     gated_2 = gated_2 if gated_2 is not None else (
         "cargo test -p core --features serde,markdown\n"
         "cargo test -p dom --no-default-features \\\n  --test it\n")
@@ -408,7 +408,7 @@ def landing(gated=None, gated_2=None, extra=()):
 
 
 VIEW_A = "cargo test -p view --no-default-features --features a,b"
-VIEW_C = "X_MODE=tokio cargo test -p view --features c --lib -- dialogs:: 'a b'"
+VIEW_C = "X_MODE=tokio cargo test -p view --features c --lib -- dialogs:: file_dialog"
 CORE = "cargo test -p core --features serde,markdown"
 DOM = "cargo test -p dom --no-default-features --test it"
 
@@ -452,11 +452,10 @@ class FeatureGated(Fixture):
                              [c for _, c in self.lines[shard]], shard)
 
     def test_the_commands_run_as_landing_yml_wrote_them(self):
-        # The prefix stays in front of `cargo`, and the quoted filter is
-        # quoted again: the shell sees the words landing.yml gave it.
+        # The prefix stays in front of `cargo`, and the filters after `--`.
         env, *rest = cc.shlex.split(VIEW_C)
         self.assertEqual(env, "X_MODE=tokio")
-        self.assertEqual(rest[-1], "a b")
+        self.assertEqual(rest[-3:], ["--", "dialogs::", "file_dialog"])
 
     def test_a_line_the_pr_adds_or_changes_runs_unselected(self):
         base = landing(gated_2="cargo test -p core --features serde\n" + DOM + "\n")
@@ -489,7 +488,9 @@ class FeatureGated(Fixture):
             with self.assertRaises(SystemExit, msg=run):
                 cc.feature_gated_lines(landing(gated=run + "\n"))
         for run in ("X=$(true) cargo test -p view", "cargo test -p 'view$x'",
-                    "cargo test --workspace"):
+                    "cargo test --workspace",
+                    "cargo test -p view -- 'x*'", "cargo test -p view -- $FILTER",
+                    "cargo test -p view | tee log", "cargo test -p view > log"):
             with self.assertRaises((ValueError, SystemExit), msg=run):
                 cc.feature_gated_lines(landing(gated=run + "\n"))
 
