@@ -159,6 +159,7 @@ impl Default for ComputedStyle {
             font_style: FontStyleValue::default(),
             font_synthesis_weight: true,
             line_height: LineHeightValue::default(),
+            font_settings: FontSettings::NORMAL,
             letter_spacing: 0.0,
             word_spacing: 0.0,
             text_align: TextAlignValue::default(),

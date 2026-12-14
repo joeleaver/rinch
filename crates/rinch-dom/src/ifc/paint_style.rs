@@ -14,6 +14,7 @@ pub(crate) struct EllipsisStyle {
     line_height: Option<parley::style::LineHeight>,
     letter_spacing: f32,
     word_spacing: f32,
+    font_settings: crate::computed_style::FontSettings,
     pub(super) underline: bool,
     pub(super) strikethrough: bool,
     decoration_color: Option<peniko::Color>,
@@ -151,6 +152,7 @@ impl EllipsisStyle {
             line_height: cs.line_height.to_parley(),
             letter_spacing: cs.letter_spacing,
             word_spacing: cs.word_spacing,
+            font_settings: cs.font_settings.clone(),
             underline: cs.text_decoration.underline && !cs.text_decoration.is_wavy_underline(),
             strikethrough: cs.text_decoration.strikethrough,
             decoration_color: cs.text_decoration.color,
@@ -176,6 +178,8 @@ impl EllipsisStyle {
         b.push_default(P::FontStyle(self.font_style));
         font_family.push_to(&mut b);
         push_spacing(&mut b, self.letter_spacing, self.word_spacing);
+        // Shaped with the root's features, as its untruncated lines were.
+        self.font_settings.push_to(&mut b);
         if paint {
             b.push_default(P::Brush(Brush::Solid(self.color)));
             if let Some(lh) = self.line_height {

@@ -435,6 +435,37 @@ field follow the spaced text. The UA stylesheet resets both spacings on the
 controls, so a spacing inherited from a parent does not reach them; declare it
 on the control.
 
+#### OpenType features and variations
+
+The font's OpenType features reach the shaper on desktop (issue #3305), as
+in a browser: `font-feature-settings`, `font-variant-numeric`,
+`font-variant-ligatures`, `font-variant-east-asian`, `font-variant-caps:
+small-caps`, `font-variant-position`, `font-variant-alternates:
+historical-forms` and `font-kerning`, and a variable face's axes through
+`font-variation-settings`. All of them inherit.
+
+```rust
+rsx! {
+    // A live readout whose digits do not shift sideways as they change.
+    span { style: "font-variant-numeric: tabular-nums slashed-zero",
+        {|| format!("{:>6.1} MB/s", rate.get())}
+    }
+}
+```
+
+`font-feature-settings` is applied after the `font-variant-*` properties, so
+it wins for a feature both name (`font-variant-numeric: tabular-nums;
+font-feature-settings: "tnum" 0` is proportional again), and an inline
+element at `normal` inside a featured ancestor turns the features off for
+its own text. A feature the face does not have changes nothing; rinch
+synthesizes none (no fake small capitals or superscripts where the face has
+no `smcp`/`sups`). Not supported: the `font-variant-alternates` functions
+(`stylistic()`, `styleset()`, …), which name `@font-feature-values` rules
+this CSS engine does not parse (use `font-feature-settings: "ss01"`
+instead), and `font-optical-sizing`, which is parsed but applies no `opsz`
+axis by itself (set it with `font-variation-settings`). Form controls'
+values and labels are shaped with the features too.
+
 #### Scaling the whole UI with `rem`
 
 `rem` lengths resolve against the computed font-size of the root (`<html>`)

@@ -248,6 +248,8 @@ pub struct TextMeasure<'a> {
     /// Extra advance after every space and no-break space, in CSS pixels
     /// (0 is `normal`).
     pub word_spacing: f32,
+    /// The parent's OpenType features and variations (#3305).
+    pub font_settings: &'a crate::computed_style::FontSettings,
     /// Overflow wrap mode (controls emergency line-breaking).
     pub overflow_wrap: crate::computed_style::OverflowWrapValue,
     /// The parent's `word-break` (#2388).
@@ -299,6 +301,7 @@ impl<'a> TextMeasure<'a> {
                 white_space: WhiteSpaceValue::Normal,
                 letter_spacing: 0.0,
                 word_spacing: 0.0,
+                font_settings: &crate::computed_style::FontSettings::NORMAL,
                 overflow_wrap: OverflowWrapValue::default(),
                 word_break: WordBreakValue::default(),
                 line_break: LineBreakValue::default(),
@@ -329,6 +332,7 @@ impl<'a> TextMeasure<'a> {
             white_space: cs.white_space,
             letter_spacing: cs.letter_spacing,
             word_spacing: cs.word_spacing,
+            font_settings: &cs.font_settings,
             overflow_wrap: cs.overflow_wrap,
             word_break: cs.word_break,
             line_break: cs.line_break,
