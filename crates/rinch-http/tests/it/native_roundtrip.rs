@@ -2,12 +2,11 @@
 //! responses, and `rinch_http::fetch` must deliver them to the callback on the
 //! **main** thread.
 //!
-//! Native `fetch` parks the callback main-thread-side and dispatches only the
-//! result back via `rinch_core`'s cross-thread dispatcher, so the test simulates
-//! the rinch runtime (`support::main_thread`): this thread is the main thread, a
-//! queueing dispatcher is installed, and the test pumps that queue to drive
-//! completion, in its turn: the pending registry is per thread, the queue is
-//! not.
+//! Native `fetch` parks the callback main-thread-side and sends only the result
+//! back, to the thread that called it, so the test simulates the rinch runtime
+//! (`support::main_thread`): this thread is a host thread, a queueing dispatcher
+//! is installed, and the test pumps this thread's main-thread callbacks to drive
+//! completion, beside any other test doing the same.
 //!
 //! The key assertion is that a 404-with-body comes back as
 //! `Ok(Response { status: 404, .. })` — non-2xx is NOT an error.
@@ -19,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use rinch_http::{HttpError, Request, Response, fetch};
 
-use crate::support::main_thread::{init, queue};
+use crate::support::main_thread::{init, pump};
 
 /// Spawn a one-shot server on 127.0.0.1:0 that writes `response` to the first
 /// connection, and return the URL to hit it.
@@ -105,9 +104,7 @@ fn pump_recv(
 ) -> Result<Response, HttpError> {
     let start = Instant::now();
     loop {
-        while let Some(job) = queue().lock().unwrap().pop_front() {
-            job();
-        }
+        pump();
         if let Ok(v) = rx.try_recv() {
             return v;
         }
@@ -162,8 +159,7 @@ fn serve_cookie_pair(set_cookie: &'static str) -> String {
 /// The shared agent must carry ureq's cookie jar across requests — without this a
 /// cookie-session login can never authenticate a later request on native.
 ///
-/// Not a separate `#[test]`: it shares the test fn (and its turn at the
-/// main-thread queue, `support::main_thread`) of the roundtrip below.
+/// Not a separate `#[test]`: it shares the test fn of the roundtrip below.
 fn cookie_jar_persists_across_requests() {
     let base = serve_cookie_pair("sid=abc123; Path=/");
 
@@ -194,7 +190,7 @@ fn cookie_jar_persists_across_requests() {
 fn native_roundtrip_delivers_on_main_thread() {
     // Simulate the rinch runtime: this thread is "main"; cross-thread dispatch
     // queues closures for us to pump.
-    let _main = init();
+    init();
 
     // 200 with a JSON body.
     {

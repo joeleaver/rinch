@@ -524,6 +524,21 @@ The software renderer includes **dirty region caching**: when only a few nodes c
 
 **A software frame paints each damage rect in a pass of its own, and presents only them** (#3312, `app/software_frame.rs`, `paint::paint_document_damage`). A dashboard's steady frame changes a few small things far apart: a clock, a counter, a sparkline. Under the GPU's cap of 8 rects (`MAX_DAMAGE_RECTS`) they merged into boxes spanning the gaps, the merged area passed `FULL_REPAINT_FRACTION`, and every steady frame was a full repaint; painting them through one clip, their union, also gave that clip the bounds of the whole surface, so no clipped box inside a rect could take `push_clip`'s skip (#907) and each made a mask. The software frame now keeps up to `MAX_SOFTWARE_DAMAGE_RECTS` (32; `compute_damage_with_max_rects`, `DamageRegion::with_max_rects`), clears each, and paints the document once per rect, clipped to that rect alone (`DamageRegion::rect_region`), with `set_dirty_rects` naming only that rect so the prune drops everything else. The per-frame clocks (the raster cache's invalidate and sweep, the background tiles', SVG and image-minify frames, text residency) run once around the passes (`begin_frame` / `end_frame` in `paint/document.rs`), not per pass. A partial frame equals a full repaint pixel for pixel; the pin paints ten bars scattered across a grid of clipped rounded tiles (`app/software_frame_tests.rs`). The GPU keeps 8: Vello renders one target for all the rects, so more rects buy it nothing. `build_pixels` then logs what the frame changed (`app/pixels_log.rs`, `PixelsLog`, one entry per `pixels_generation`): the damage rects, the overlays' rects, and the strip past the document's edge when a damaged rect reaches the last covered column or row (`cover_surface_edges` copies those out), or `Full`. The present reads softbuffer's buffer age (0 is a new buffer, 1 the frame on screen, 2 the one before), looks up which generation that buffer was given (`SoftSurface::presented`), and copies only what changed since (`shell/softbuffer_damage.rs`, `rects_to_copy`); a new buffer, one past the history, a resize, or a `Full` entry copies the whole frame. On a surface that keeps its contents (Wayland) only those rects are damaged (`present_with_damage`); elsewhere the whole surface is, since a present there also repairs an expose. `present_pixels` (DevTools) has no generation and always copies everything.
 
+**A test reads the presented frame from the painter's own pixmap** (#3200,
+`rinch/src/testing/frame.rs`). `TestApp` paints through `build_pixels` into the
+persistent `TinySkiaPainter` and presents to a `NoSurface` presenter, so the
+pixmap after a turn's paint *is* the presented frame: `TestApp::frame()` copies
+it (`RinchApp::software_pixels`, testing only) into a `Frame` without painting
+again, so reading it changes no counter, damage or cache. It is `None` while the
+window is hidden or before the first present (`TestApp::presentation` is unset
+then, and a hide resets it), because a hidden window's pixmap holds the frame
+from before it was hidden. After a partial frame the pixmap still holds the whole
+frame (damage passes repaint into it in place). The bytes are premultiplied RGBA8,
+as painted; an opaque window's are plain. `frame_region` crops to the target's
+`bounds` times the scale, rounded outwards. Child windows a component opens are
+not painted by the harness, so there is no `TestWindow::frame`. Pins:
+`rinch/tests/it/test_app_frame_3200.rs`, `option_hover_selected_2727.rs`.
+
 **A software redraw that changed no pixel presents nothing on Wayland**
 (#2698). `RinchApp::pixels_generation` moves with every `build_pixels` that
 painted, drew an overlay or resized the pixmap, and `SoftbufferRenderer`'s

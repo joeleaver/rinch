@@ -4,6 +4,7 @@
 //! [`TestApp::advance_time`] drive.
 
 use super::*;
+use crate::size_limits::{SizeLimit, SizeLimits};
 
 impl TestApp {
     // ── The event loop ──────────────────────────────────────────────────
@@ -159,10 +160,42 @@ impl TestApp {
                 }
                 self.paint_now();
             }
+            // Inside the window's size limits (#3296), as the shell keeps
+            // it; no zoom here (`TestApp` applies none).
             WindowRequest::SetSize(width, height) if !self.app.is_content_sized() => {
+                let (width, height) = self.size_limits().clamp((width, height));
                 self.resize(width.round() as u32, height.round() as u32);
             }
+            WindowRequest::SetMinSize(size) => self.set_size_limit(SizeLimit::Min, size),
+            WindowRequest::SetMaxSize(size) => self.set_size_limit(SizeLimit::Max, size),
             _ => {}
+        }
+    }
+
+    /// The window's size limits, CSS px (the props', as the shell reads
+    /// them).
+    fn size_limits(&self) -> SizeLimits {
+        self.app
+            .window_props
+            .as_ref()
+            .map_or_else(SizeLimits::default, SizeLimits::of)
+    }
+
+    /// A limit changed at run time: stored in the props, and a window
+    /// outside the limits resized into them, as the shell's
+    /// `set_window_size_limit` does.
+    fn set_size_limit(&mut self, which: SizeLimit, size: Option<(f64, f64)>) {
+        which.store(
+            self.app.window_props.get_or_insert_with(Default::default),
+            size,
+        );
+        if self.app.is_content_sized() {
+            return;
+        }
+        let now = (f64::from(self.size.0), f64::from(self.size.1));
+        let (width, height) = self.size_limits().clamp(now);
+        if (width, height) != now {
+            self.resize(width.round() as u32, height.round() as u32);
         }
     }
 

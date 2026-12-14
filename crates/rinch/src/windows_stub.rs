@@ -45,6 +45,10 @@ pub fn current_window_restore() -> Option<WindowRestore> {
 }
 pub fn set_current_window_position(_x: f64, _y: f64) {}
 pub fn set_current_window_size(_width: f64, _height: f64) {}
+/// Android's one window is the Activity's: no size limits to set.
+pub fn set_current_window_min_size(_size: Option<(f64, f64)>) {}
+/// Android's one window is the Activity's: no size limits to set.
+pub fn set_current_window_max_size(_size: Option<(f64, f64)>) {}
 pub fn close_current_window() {
     std::process::exit(0);
 }
