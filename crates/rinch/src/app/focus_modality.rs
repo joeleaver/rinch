@@ -10,13 +10,11 @@
 //! `apply_focus_request`.
 
 use super::RinchApp;
-use rinch_platform::PlatformEvent;
+use rinch_platform::{Modifiers, PlatformEvent};
 
 impl RinchApp {
     /// Record whether the user last interacted through the keyboard (a key
-    /// press) or the pointer (a button press). As in Chromium, a chord with
-    /// Ctrl, Alt or Meta, and a modifier key alone, are not keyboard
-    /// interaction. Other events change nothing.
+    /// press) or the pointer (a button press). Other events change nothing.
     pub(super) fn note_input_modality(&mut self, event: &PlatformEvent) {
         match event {
             PlatformEvent::KeyDown {
@@ -24,12 +22,7 @@ impl RinchApp {
                 modifiers,
                 ..
             } => {
-                let chord = modifiers.ctrl || modifiers.alt || modifiers.meta;
-                let modifier_alone = matches!(
-                    logical_key.as_deref(),
-                    Some("Shift" | "Control" | "Alt" | "Meta" | "AltGraph" | "CapsLock")
-                );
-                if !chord && !modifier_alone {
+                if counts_as_keyboard(logical_key.as_deref(), *modifiers) {
                     self.keyboard_modality = true;
                 }
             }
@@ -66,11 +59,39 @@ impl RinchApp {
     }
 }
 
+/// Whether a key press counts as keyboard interaction for a script focus's
+/// ring: Chromium's rule (#3388).
+///
+/// Blink's `KeyboardEventManager::KeyEvent`
+/// (`third_party/blink/renderer/core/input/keyboard_event_manager.cc`) calls
+/// `Node::UpdateHadKeyboardEvent` for every keydown with no Ctrl, Alt or Meta
+/// held, and `:focus-visible` matches a script's focus after a pointer focus
+/// when `Document::HadKeyboardEvent` is set (`SelectorChecker::
+/// MatchesFocusVisiblePseudoClass`). There is no list of ignored keys: Shift,
+/// CapsLock, NumLock, ScrollLock, AltGraph, Fn and Hyper alone all count.
+/// (The modifier-and-lock list there, `IsDomKeyForModifier`, gates user
+/// activation, not this.) Control, Alt and Meta alone do not, because Chrome's
+/// keydown of a modifier carries its own flag; they are named here as well, so
+/// the rule does not depend on whether a backend reports a modifier's own
+/// press with its flag set. `Super` (and the old `OS`) is the key Chrome
+/// reports as Meta. Measured in Chrome 159 on Linux: after a click focus, a
+/// script `focus()` matches `:focus-visible` after Shift, CapsLock, NumLock,
+/// ScrollLock, AltGraph, Escape, Tab, F1, an arrow, ContextMenu or a letter
+/// alone, and not after Control, Alt or Meta alone.
+fn counts_as_keyboard(logical_key: Option<&str>, modifiers: Modifiers) -> bool {
+    let chord = modifiers.ctrl || modifiers.alt || modifiers.meta;
+    let chord_modifier = matches!(
+        logical_key,
+        Some("Control" | "Alt" | "Meta" | "Super" | "OS")
+    );
+    !chord && !chord_modifier
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rinch_core::dom::RenderScope;
-    use rinch_platform::{KeyCode, KeyRepeat, Modifiers, MouseButton};
+    use rinch_platform::{KeyCode, KeyRepeat, MouseButton};
 
     fn key(key: KeyCode, logical: &str, modifiers: Modifiers) -> PlatformEvent {
         PlatformEvent::KeyDown {
@@ -82,15 +103,32 @@ mod tests {
         }
     }
 
-    /// A key press is the keyboard; a modifier alone or a Ctrl/Alt/Meta chord
-    /// is not; a button press is the pointer.
+    /// A key press is the keyboard, Shift and the lock keys alone included;
+    /// Control, Alt or Meta alone, or a chord with one, is not; a button
+    /// press is the pointer. The single keys are Chrome 159's measured
+    /// answers (see `counts_as_keyboard`).
     #[test]
     fn which_presses_count_as_the_keyboard() {
         let mut app = RinchApp::new(|scope: &mut RenderScope| scope.create_element("div"));
         let none = Modifiers::default();
-        for (event, after) in [
-            (key(KeyCode::ShiftLeft, "Shift", none), false),
+        let shift = Modifiers {
+            shift: true,
+            ..none
+        };
+        let mut cases = vec![
             (key(KeyCode::ControlLeft, "Control", none), false),
+            (key(KeyCode::AltLeft, "Alt", none), false),
+            (key(KeyCode::Other, "Meta", none), false),
+            (key(KeyCode::Other, "Super", none), false),
+            // A modifier's own press reported with its flag set.
+            (
+                key(
+                    KeyCode::ControlLeft,
+                    "Control",
+                    Modifiers { ctrl: true, ..none },
+                ),
+                false,
+            ),
             (
                 key(KeyCode::KeyC, "c", Modifiers { ctrl: true, ..none }),
                 false,
@@ -99,19 +137,15 @@ mod tests {
                 key(KeyCode::KeyC, "c", Modifiers { alt: true, ..none }),
                 false,
             ),
-            (key(KeyCode::KeyC, "c", none), true),
-            // Shift with a key is still the keyboard.
             (
-                key(
-                    KeyCode::KeyC,
-                    "C",
-                    Modifiers {
-                        shift: true,
-                        ..none
-                    },
-                ),
-                true,
+                key(KeyCode::KeyC, "c", Modifiers { meta: true, ..none }),
+                false,
             ),
+            (key(KeyCode::KeyC, "c", none), true),
+            (key(KeyCode::KeyC, "C", shift), true),
+            (key(KeyCode::ShiftLeft, "Shift", none), true),
+            (key(KeyCode::ShiftLeft, "Shift", shift), true),
+            (key(KeyCode::Escape, "Escape", none), true),
             (
                 PlatformEvent::MouseDown {
                     x: 1.0,
@@ -120,15 +154,27 @@ mod tests {
                 },
                 false,
             ),
+        ];
+        for lock in [
+            "CapsLock",
+            "NumLock",
+            "ScrollLock",
+            "AltGraph",
+            "Fn",
+            "FnLock",
+            "Hyper",
         ] {
+            cases.push((key(KeyCode::Other, lock, none), true));
+        }
+        for (event, after) in cases {
             app.keyboard_modality = false;
             let before = format!("{event:?}");
             app.note_input_modality(&event);
             assert_eq!(app.keyboard_modality, after, "{before}");
         }
-        // A modifier alone leaves a keyboard interaction standing.
+        // A chord leaves a keyboard interaction standing: it clears nothing.
         app.keyboard_modality = true;
-        app.note_input_modality(&key(KeyCode::ShiftLeft, "Shift", none));
+        app.note_input_modality(&key(KeyCode::ControlLeft, "Control", none));
         assert!(app.keyboard_modality);
     }
 }
