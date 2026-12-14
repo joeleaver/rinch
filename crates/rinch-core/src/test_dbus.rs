@@ -48,6 +48,15 @@ impl PrivateBus {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("rinch-bus-{}-{n}-{tag}", std::process::id()));
+        // `sockaddr_un` holds 108 bytes, the terminating NUL included; a longer
+        // path would surface as a daemon that fails to listen.
+        let socket_len = dir.join("bus").as_os_str().len();
+        assert!(
+            socket_len < 108,
+            "the bus socket path under {} is {socket_len} bytes, past the 107 a Unix \
+             socket allows; set TMPDIR to a shorter directory",
+            dir.display()
+        );
         // A directory left by an earlier process with the same id.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)
