@@ -543,6 +543,17 @@ follows another is written with `*` instead of `-` (and back), because CommonMar
 continues a list across blank lines when the bullet is the same, which would turn a
 bullet list and the task list after it into one list.
 
+**Bullet and ordered lists.** An empty item is its marker alone (`-`, or its number and
+`.`), with no trailing space; without it the items after it would close up, and a list
+that starts with one would be numbered from the next. A blank line inside an item
+(between two of its paragraphs) gets no indent from the item (inside a quote it still
+starts with the quote's `>`). An ordered list is numbered from its
+`start`, within the nine digits CommonMark reads as a marker: a `start` below 0 is
+written from `0`, one above `999999999` (a document built in code, or read from an
+HTML `<ol start>`) from `999999999`, and an item numbered past `999999999` repeats it,
+since CommonMark takes a list's start from its first item alone. Written beyond that
+range, the list would read back as text.
+
 On reading, a bullet list whose items all start with a marker is a `task_list`. The
 reader finds a marker in the item's source rather than trusting pulldown-cmark's event
 for it, which arrives inside whatever paragraph comes first or, before a heading (`- [ ]
