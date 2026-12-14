@@ -252,6 +252,29 @@ they grouped together as a single application. The whole name is used, not the
 like `com.example.notes` would register as `com.example` and collide with its
 own siblings.
 
+**The stub entry, and when it goes** (`shell/rinch_runtime/desktop_entry.rs`).
+`install_wayland_icon` (an app with `WindowProps::icon`) and the global-hotkeys
+`ensure_desktop_entry` write a hidden stub, `NoDisplay=true` and marked
+`X-Rinch-Stub=true`, at `$XDG_DATA_HOME/applications/{app_id}.desktop`, the icon
+stub's icon at `$XDG_DATA_HOME/rinch/icons/{app_id}.png`. That directory comes
+first in the XDG search order, so once the app is installed from a package a
+stub left there hid the packaged entry: the app left the menu and `gtk-launch`
+failed (#3412). So a **packaged entry** of the same name — a file in an
+`$XDG_DATA_DIRS` directory (flat, or in a vendor subdirectory: by the desktop
+entry specification `applications/acme/notes.desktop` is `acme-notes`) that is
+not the user's own file seen through it (same device and inode) and carries no
+rinch key — makes rinch write nothing, and
+remove a stub it wrote with its icon: `retire_shadowing_stub`, run as the app
+starts (`try_run_rinch_with_window_props_and_menu`, so the hotkey stub of an app
+with no icon goes too), and again by both writers. Only a file rinch wrote is
+removed: one with the marker, the hotkey stub from before it (only
+`X-Rinch-Generated=`, #1530), or byte for byte the icon stub from before it
+(#1641); a launcher of the app's own installer or one the user hid stays,
+with the icon it may name. The directories follow the XDG Base Directory rules
+(`DataDirs::from_values`): an unset or empty variable takes its default, a
+relative path is ignored. Tests use temporary directories passed in, never the
+environment (`desktop_entry/tests.rs`).
+
 The `#[component]` macro auto-injects `__scope: &mut RenderScope` as the first parameter, which is required by the `rsx!` macro. Components return a `NodeHandle`. You can also write `fn app(__scope: &mut RenderScope) -> NodeHandle` manually if preferred.
 
 
