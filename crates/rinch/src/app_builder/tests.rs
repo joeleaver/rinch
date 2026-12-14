@@ -99,6 +99,24 @@ fn web_parts_carry_the_theme_and_the_menus() {
     );
 }
 
+/// The GPU preference (#3364) reaches `run` as set, and is left unset (to
+/// `RINCH_GPU_PREFERENCE` and the default) otherwise. It sits beside, not in,
+/// the device choice: setting it leaves `gpu` empty, so the app keeps the
+/// software fallback.
+#[cfg(feature = "gpu-renderer")]
+#[test]
+fn the_gpu_preference_reaches_run_without_configuring_the_device() {
+    assert_eq!(App::new(component).into_startup().gpu_preference, None);
+    let startup = App::new(component)
+        .gpu_preference(crate::GpuPreference::HighPerformance)
+        .into_startup();
+    assert_eq!(
+        startup.gpu_preference,
+        Some(crate::GpuPreference::HighPerformance)
+    );
+    assert!(startup.gpu.is_none());
+}
+
 /// The GPU choice is one field, so the last of
 /// [`App::gpu_config`] / [`App::external_gpu`] set on a builder is the one
 /// that reaches `run`.

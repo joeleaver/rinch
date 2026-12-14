@@ -216,3 +216,81 @@ fn a_right_press_between_two_left_clicks_breaks_the_double_click() {
     t.click(c.0, c.1);
     assert_eq!(taken(&log), ["click", "click"]);
 }
+
+// #3362: another button pressed while the second left press is still held
+// disarms the double click, as in Chrome 159 (measured: no `dblclick` on the
+// left release for a right or middle press, released before the left one or
+// still held, over the same element or another). Firefox 162 fires it, as it
+// counts each button apart; rinch's desktop follows Chrome, whose per-button
+// run it already keeps. The left press's own `click` ran on the press.
+
+/// Left click, then a left press on `#inner` with `between` done while it is
+/// held, then the left release; returns what was heard after the first click.
+fn second_press_with(between: impl FnOnce(&mut TestApp)) -> Vec<&'static str> {
+    let (mut t, log) = mount();
+    t.click_on("#inner");
+    t.press("#inner", MouseButton::Left);
+    assert_eq!(
+        taken(&log),
+        ["click", "click"],
+        "both clicks run on the presses"
+    );
+    between(&mut t);
+    t.release("#inner", MouseButton::Left);
+    taken(&log)
+}
+
+#[test]
+fn a_right_press_during_the_second_left_press_cancels_the_dblclick() {
+    let heard = second_press_with(|t| {
+        t.press("#inner", MouseButton::Right);
+        t.release("#inner", MouseButton::Right);
+    });
+    assert_eq!(heard, Vec::<&str>::new());
+}
+
+#[test]
+fn a_right_press_still_held_at_the_left_release_cancels_the_dblclick() {
+    let (mut t, log) = mount();
+    t.click_on("#inner");
+    t.press("#inner", MouseButton::Left);
+    t.press("#inner", MouseButton::Right);
+    t.release("#inner", MouseButton::Left);
+    t.release("#inner", MouseButton::Right);
+    assert_eq!(taken(&log), ["click", "click"]);
+}
+
+#[test]
+fn a_middle_press_during_the_second_left_press_cancels_the_dblclick() {
+    let heard = second_press_with(|t| {
+        t.press("#inner", MouseButton::Middle);
+        t.release("#inner", MouseButton::Middle);
+    });
+    assert_eq!(heard, Vec::<&str>::new());
+}
+
+#[test]
+fn a_right_press_on_another_element_cancels_the_dblclick() {
+    let heard = second_press_with(|t| {
+        t.press("#other", MouseButton::Right);
+        t.release("#other", MouseButton::Right);
+    });
+    assert_eq!(heard, Vec::<&str>::new());
+}
+
+/// The cancelled run is over: the next two left clicks are a double click of
+/// their own, with nothing carried over from it.
+#[test]
+fn after_a_cancelled_double_click_a_new_one_starts_fresh() {
+    let (mut t, log) = mount();
+    t.click_on("#inner");
+    t.press("#inner", MouseButton::Left);
+    t.press("#inner", MouseButton::Right);
+    t.release("#inner", MouseButton::Right);
+    t.release("#inner", MouseButton::Left);
+    taken(&log);
+    t.click_on("#inner");
+    assert_eq!(taken(&log), ["click"], "a lone click, not the run's third");
+    t.click_on("#inner");
+    assert_eq!(taken(&log), ["click", "dblclick"]);
+}

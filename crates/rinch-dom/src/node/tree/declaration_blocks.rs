@@ -41,8 +41,9 @@ pub struct DeclarationBlocks {
     /// Bytes of CSS text parsed into new blocks since the last release.
     parsed_since_release: usize,
     /// Bytes of CSS text parsed again since the last release whose blocks a
-    /// release had let go: these count against the fixed
-    /// [`Self::RELEASE_BUDGET`], not the scaled one ([`Self::get_or_parse`]).
+    /// release had let go: these count only against the fixed
+    /// [`Self::RELEASE_BUDGET`], with the new text, not against the scaled
+    /// one ([`Self::get_or_parse`], [`Self::wants_release`]).
     reparsed_since_release: usize,
     /// The hashes of the texts whose blocks releases let go, since the set
     /// last filled ([`RELEASED_REMEMBERED`]).
@@ -103,10 +104,10 @@ impl DeclarationBlocks {
         self.map.insert(css.into(), block.clone());
         // A text a release let go that comes back (a style toggled between
         // two values, a chart alternating between series) counts against
-        // the fixed budget, not the scaled one. Against the scaled one, its
-        // parse paid for the next release, which let the other value go for
-        // it to be parsed in turn: with the budget scaled to small caches
-        // (#3351), a parse and a release every frame. Not counted at all, a
+        // the fixed budget only, not the scaled one. Against the scaled
+        // one, its parse paid for the next release, which let the other
+        // value go for it to be parsed in turn: with the budget scaled to
+        // small caches (#3351), a parse and a release every frame. Not counted at all, a
         // loop of many large values (a recorded chart replayed) would never
         // release, and only the counts would bound its bytes, the 11 MiB of
         // #3343. Against the fixed budget it releases no more often than
@@ -164,9 +165,18 @@ impl DeclarationBlocks {
 
     /// Whether the blocks parsed since the last release hold enough text that
     /// the ones they replaced should be let go now, not when the map's count
-    /// or the rule tree's free nodes next reach their thresholds: more than
-    /// the [`Self::release_budget`] of what the last release left in this
-    /// map and the cascade-sharing cache ([`Self::release`]).
+    /// or the rule tree's free nodes next reach their thresholds: new text
+    /// past the [`Self::release_budget`] of what the last release left in
+    /// this map and the cascade-sharing cache ([`Self::release`]), or new
+    /// and reparsed text together past the fixed [`Self::RELEASE_BUDGET`].
+    ///
+    /// The fixed bound is on the sum (#3366). Each kind against its own
+    /// bound let a chart half of whose paths replay a recorded loop while
+    /// the other half draw new data parse up to twice the fixed budget
+    /// between releases, each count staying under its own. On the sum, any
+    /// mix releases at least as often as everything did before #3351, when
+    /// all parsing counted against the one 256 KiB; values that alternate
+    /// still release only once per 256 KiB of their parsing.
     ///
     /// The budget is fixed at the last release, not read from the caches
     /// now: the replaced blocks waiting in them would raise it, and blocks
@@ -182,7 +192,7 @@ impl DeclarationBlocks {
     /// cascade-sharing cache kept were 11 MiB of path data (#3343).
     pub(crate) fn wants_release(&self) -> bool {
         self.parsed_since_release > self.release_after.max(Self::RELEASE_FLOOR)
-            || self.reparsed_since_release > Self::RELEASE_BUDGET
+            || self.parsed_since_release + self.reparsed_since_release > Self::RELEASE_BUDGET
     }
 
     /// The bytes of new block text parsed since the last release: 0 right
@@ -190,6 +200,13 @@ impl DeclarationBlocks {
     #[cfg(test)]
     pub(crate) fn parsed_since_release(&self) -> usize {
         self.parsed_since_release
+    }
+
+    /// The budget of new block text the last release set
+    /// ([`Self::release_budget`] of what it kept; 0 before the first).
+    #[cfg(test)]
+    pub(crate) fn release_after(&self) -> usize {
+        self.release_after
     }
 
     /// The bytes of CSS text ever parsed into new blocks.

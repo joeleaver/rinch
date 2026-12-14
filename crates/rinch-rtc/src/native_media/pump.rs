@@ -3,9 +3,6 @@
 
 use super::*;
 
-/// Video: at the track's fps, the latest frame to the self-views and, when
-/// a sender carries the track, encoded once per codec the senders
-/// negotiated (H.264, VP8) to every sender of that codec.
 /// One codec's encoder in a video pump.
 struct PumpEncoder {
     enc: Box<dyn VideoEncoder>,
@@ -24,6 +21,9 @@ struct PumpEncoder {
     last_sent: Option<Instant>,
 }
 
+/// Video: at the track's fps, the latest frame to the self-views and, when
+/// a sender carries the track, encoded once per codec the senders
+/// negotiated (H.264, VP8) to every sender of that codec.
 pub(super) fn video_pump(src: Arc<LocalSource>) {
     let Some(slot) = src.video.clone() else {
         return;
@@ -43,7 +43,7 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
     let mut failing: HashMap<VideoCodec, HashSet<u64>> = HashMap::new();
     let mut was_enabled = true;
     let started = Instant::now();
-    while !src.stopped.load(Ordering::Acquire) {
+    loop {
         next += period;
         let now = Instant::now();
         if next > now {
@@ -51,6 +51,12 @@ pub(super) fn video_pump(src: Arc<LocalSource>) {
         } else {
             next = now;
         }
+        // Held to the end of this tick: a `stop` that came during the
+        // sleep is seen here, and one that comes now waits until this
+        // tick's frame is taken, encoded and sent (#3288).
+        let Some(_tick) = src.tick() else {
+            break;
+        };
         let enabled = src.enabled.load(Ordering::Acquire);
         if enabled && !was_enabled {
             // Re-read the source on enable: a still source pushes no new
@@ -365,7 +371,7 @@ pub(super) fn audio_pump(src: Arc<LocalSource>) {
     let mut out = vec![0u8; 4000];
     let period = Duration::from_millis(20);
     let mut next = Instant::now();
-    while !src.stopped.load(Ordering::Acquire) {
+    loop {
         next += period;
         let now = Instant::now();
         if next > now {
@@ -373,6 +379,10 @@ pub(super) fn audio_pump(src: Arc<LocalSource>) {
         } else {
             next = now;
         }
+        // As in `video_pump`: no samples are taken or sent once stopped.
+        let Some(_tick) = src.tick() else {
+            break;
+        };
         ticks += 1;
         let due = rate * ticks / 50;
         let per_tick = (due - taken_frames) as usize * in_ch;
@@ -438,6 +448,74 @@ pub(super) fn audio_pump(src: Arc<LocalSource>) {
 #[cfg(test)]
 mod tests {
     use super::Resampler;
+    use crate::media::{AudioSourceOptions, LocalTrack, VideoSourceOptions};
+    use crate::native_media::testing;
+    use std::time::{Duration, Instant};
+
+    fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < until, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// #3288: a pump asleep between ticks when the track stops took the
+    /// frame pushed meanwhile on waking. At 1 fps the pump sleeps a whole
+    /// second after its first take, so the stop lands in that sleep every
+    /// time.
+    #[test]
+    fn a_stopped_video_track_takes_no_frame_after_the_stop() {
+        let (track, writer) = LocalTrack::video_source(VideoSourceOptions {
+            width: 16,
+            height: 16,
+            fps: 1,
+        })
+        .unwrap();
+        writer.push_rgba(&[9; 16 * 16 * 4], 16, 16);
+        wait_for("the first frame", || {
+            testing::video_frames_taken(&writer) >= 1
+        });
+        // Well inside the pump's one-second sleep, past its loop check.
+        std::thread::sleep(Duration::from_millis(200));
+        writer.push_rgba(&[7; 16 * 16 * 4], 16, 16);
+        track.stop();
+        assert!(writer.is_ended());
+        let taken = testing::video_frames_taken(&writer);
+        assert_eq!(taken, 1);
+        // Past the pump's next wake-up.
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(
+            testing::video_frames_taken(&writer),
+            taken,
+            "a frame was taken after the track stopped"
+        );
+    }
+
+    /// The audio pump likewise: samples queued before the stop stay queued.
+    #[test]
+    fn a_stopped_audio_track_takes_no_samples_after_the_stop() {
+        let (track, writer) = LocalTrack::audio_source(AudioSourceOptions {
+            sample_rate: 48_000,
+            channels: 1,
+        })
+        .unwrap();
+        writer.push(&[0.25; 4800]);
+        wait_for("the first samples", || {
+            testing::audio_samples_taken(&writer) > 0
+        });
+        // Half a second queued: far more than one 20 ms tick takes.
+        writer.push(&[0.25; 24_000]);
+        track.stop();
+        assert!(writer.is_ended());
+        let taken = testing::audio_samples_taken(&writer);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            testing::audio_samples_taken(&writer),
+            taken,
+            "samples were taken after the track stopped"
+        );
+    }
 
     #[test]
     fn the_resampler_keeps_length_and_phase_across_chunks() {

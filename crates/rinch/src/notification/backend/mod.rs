@@ -4,6 +4,8 @@ use std::sync::OnceLock;
 
 use super::{Backend, NotificationError};
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod apple_actions;
 #[cfg(target_os = "linux")]
 pub(crate) mod freedesktop;
 #[cfg(target_os = "macos")]

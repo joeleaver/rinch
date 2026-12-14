@@ -12,6 +12,9 @@
 //!   [`RinchGpuConfig`] the desktop's `App::gpu_config` takes. An app that
 //!   must make the device itself hands it over with [`set_external_gpu`],
 //!   the desktop's [`ExternalGpu`].
+//! - **Which GPU.** rinch states no power preference and lets the browser
+//!   choose (#3364), as a page that says nothing does;
+//!   [`set_gpu_preference`] asks for the low-power or the discrete GPU.
 //! - **WebGPU only.** No WebGL: where the browser has no WebGPU adapter the
 //!   surface reports no GPU frames
 //!   ([`gpu_frames_available`](RenderSurfaceHandle::gpu_frames_available) stays
@@ -43,18 +46,19 @@ use wgpu::{Backend, Backends, DeviceLostReason, Features, Limits};
 
 pub use crate::gpu_device::{ExternalGpu, RinchGpuConfig};
 use crate::gpu_device::{device_features, device_limits};
+pub use crate::gpu_preference::GpuPreference;
 use crate::render_surface::{GpuSurfaceFrame, RenderSurfaceHandle};
 
-/// [`set_gpu_config`] was called after rinch had begun requesting its device,
-/// so the config would not apply to it.
+/// [`set_gpu_config`] or [`set_gpu_preference`] was called after rinch had
+/// begun requesting its device, so it would not apply to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WebGpuAlreadyStarted;
 
 impl std::fmt::Display for WebGpuAlreadyStarted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(
-            "rinch has already requested its WebGPU device; call set_gpu_config before the first \
-             surface with a GPU render callback mounts",
+            "rinch has already requested its WebGPU device; call set_gpu_config and \
+             set_gpu_preference before the first surface with a GPU render callback mounts",
         )
     }
 }
@@ -79,6 +83,27 @@ pub fn set_gpu_config(config: RinchGpuConfig) -> Result<(), WebGpuAlreadyStarted
             return Err(WebGpuAlreadyStarted);
         }
         s.config = Some(Box::new(config));
+        Ok(())
+    })
+}
+
+/// Which GPU to ask the browser for (#3364): the web's
+/// `App::gpu_preference`. By default ([`GpuPreference::System`]) rinch states
+/// no preference and the browser chooses, which on a dual-GPU machine is
+/// usually the low-power GPU; `HighPerformance` asks for the discrete one.
+/// The browser may ignore the hint.
+///
+/// Like [`set_gpu_config`], call it before the first surface with a GPU
+/// render callback mounts; after that, or once an app device was handed over,
+/// it returns [`WebGpuAlreadyStarted`]. A device rinch requests again after a
+/// loss uses it too.
+pub fn set_gpu_preference(preference: GpuPreference) -> Result<(), WebGpuAlreadyStarted> {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if !matches!(s.phase, Phase::Idle) {
+            return Err(WebGpuAlreadyStarted);
+        }
+        s.preference = preference;
         Ok(())
     })
 }
@@ -167,6 +192,8 @@ struct State {
     phase: Phase,
     /// What [`set_gpu_config`] asked for.
     config: Option<Box<RinchGpuConfig>>,
+    /// What [`set_gpu_preference`] asked for.
+    preference: GpuPreference,
     /// The app handed its own device over: rinch requests none.
     external: bool,
     /// The current device's generation: 1 for the first, one more for each
@@ -190,6 +217,7 @@ thread_local! {
         RefCell::new(State {
             phase: Phase::Idle,
             config: None,
+            preference: GpuPreference::System,
             external: false,
             generation: 0,
         })
@@ -240,7 +268,7 @@ async fn acquire(config: Option<&RinchGpuConfig>) -> Result<ExternalGpu, String>
     });
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
+            power_preference: STATE.with(|s| s.borrow().preference).power_preference(),
             force_fallback_adapter: false,
             compatible_surface: None,
             apply_limit_buckets: false,

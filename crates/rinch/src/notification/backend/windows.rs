@@ -10,8 +10,9 @@
 //! only — on the first notification, unless the key exists already or the app
 //! said not to ([`crate::notification::set_register_app`]).
 //!
-//! Click and dismissal come from the toast's own `Activated` / `Dismissed` /
-//! `Failed` events, which Windows raises while the process is running. A
+//! Click, action buttons (#3307) and dismissal come from the toast's own
+//! `Activated` / `Dismissed` / `Failed` events (a button press is an
+//! `Activated` whose arguments name the button, [`activation_event`]), which Windows raises while the process is running. A
 //! toast clicked in the Action Center after the app exited would need a COM
 //! activator (`CustomActivator`) to relaunch it; rinch registers none.
 
@@ -21,14 +22,16 @@ use std::sync::mpsc;
 use ::windows::Data::Xml::Dom::XmlDocument;
 use ::windows::Foundation::TypedEventHandler;
 use ::windows::UI::Notifications::{
-    ToastDismissalReason, ToastDismissedEventArgs, ToastFailedEventArgs, ToastNotification,
-    ToastNotificationManager, ToastNotifier,
+    ToastActivatedEventArgs, ToastDismissalReason, ToastDismissedEventArgs, ToastFailedEventArgs,
+    ToastNotification, ToastNotificationManager, ToastNotifier,
 };
 use ::windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
-use ::windows::core::{HSTRING, IInspectable};
+use ::windows::core::{HSTRING, IInspectable, Interface};
 
-use super::toast_xml::toast_xml;
-use crate::notification::{Backend, DismissReason, Event, NotificationError, Request, Sink};
+use super::toast_xml::{MAX_TOAST_ACTIONS, activation_event, toast_xml};
+use crate::notification::{
+    Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
+};
 
 enum Cmd {
     Show(Request),
@@ -62,6 +65,10 @@ impl Backend for ToastBackend {
 
     fn close(&self, id: u64) {
         let _ = self.tx.send(Cmd::Close(id));
+    }
+
+    fn capabilities(&self, reply: Reply) {
+        reply.send(Ok(Capabilities::with_actions(Some(MAX_TOAST_ACTIONS))));
     }
 }
 
@@ -129,6 +136,13 @@ fn show(
         unreachable!("set above")
     };
 
+    if req.actions.len() > MAX_TOAST_ACTIONS {
+        tracing::warn!(
+            "notification {}: a toast shows at most {MAX_TOAST_ACTIONS} buttons; {} dropped",
+            req.id,
+            req.actions.len() - MAX_TOAST_ACTIONS
+        );
+    }
     let doc = XmlDocument::new().map_err(platform)?;
     doc.LoadXml(&HSTRING::from(toast_xml(req)))
         .map_err(platform)?;
@@ -139,8 +153,14 @@ fn show(
         let (sink, done) = (sink.clone(), done.clone());
         toast
             .Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
-                move |_, _| {
-                    sink(id, Event::Clicked);
+                move |_, args| {
+                    let arguments = args
+                        .as_ref()
+                        .and_then(|a| a.cast::<ToastActivatedEventArgs>().ok())
+                        .and_then(|a| a.Arguments().ok())
+                        .map(|a| a.to_string_lossy())
+                        .unwrap_or_default();
+                    sink(id, activation_event(&arguments));
                     let _ = done.send(Cmd::Done(id));
                     Ok(())
                 },

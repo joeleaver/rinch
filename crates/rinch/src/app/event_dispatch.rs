@@ -1234,8 +1234,11 @@ impl RinchApp {
             PlatformEvent::MouseDown { x, y, button } => {
                 // Another button's press ends a left run, as Chrome counts
                 // clicks per button: left, right, left is no double click
-                // (#3341) and selects no word.
+                // (#3341) and selects no word. It also disarms a double
+                // click whose second left press is still held (#3362): in
+                // Chrome that press's release then fires no `dblclick`.
                 self.click_count = 0;
+                self.dblclick_press = None;
                 self.dispatch_mouse_attr(
                     "data-onmousedown",
                     x,

@@ -187,6 +187,69 @@ fn a_replayed_loop_of_path_data_is_still_released() {
     assert!(LOOP * frame_bytes > DeclarationBlocks::RELEASE_BUDGET + 2 * frame_bytes);
 }
 
+/// Half the paths replay a recorded loop and half draw new data, in a
+/// document whose caches are large enough that the scaled budget is the
+/// whole 256 KiB. New and reparsed text together count against the fixed
+/// budget, so the map never holds much more than 256 KiB of text beyond the
+/// frames drawn, as with either kind alone. Each against its own budget,
+/// they built up to about twice that between releases (#3366).
+#[test]
+fn mixed_new_and_replayed_path_data_shares_one_budget() {
+    const LOOP: usize = 4;
+    let (mut doc, paths) = charts();
+    // Inline styles that elements hold, each its own block, so the releases
+    // keep them and set the scaled budget at its cap.
+    let body = doc.body();
+    let held_styles =
+        DeclarationBlocks::RELEASE_BUDGET / DeclarationBlocks::RELEASE_BYTES_PER_ENTRY;
+    for n in 0..held_styles {
+        let div = doc.create_element("div");
+        doc.set_attribute(div, "style", &format!("width: {n}px"));
+        doc.append_child(body, div);
+    }
+    let held_text = |doc: &RinchDocument| doc.tree.declaration_blocks.text_bytes();
+    let mut frame_bytes = 0;
+    let mut most = 0;
+    let mut base = 0;
+    for frame in 0..8 * LOOP {
+        frame_bytes = 0;
+        for (i, &path) in paths.iter().enumerate() {
+            // Even paths replay the loop; odd ones draw a frame never seen
+            // (`path_data`'s fractions are distinct below 100 frames).
+            let at = if i % 2 == 0 {
+                frame % LOOP
+            } else {
+                LOOP + frame
+            };
+            let d = path_data(at, i);
+            frame_bytes += d.len();
+            doc.set_attribute(path, "d", &d);
+        }
+        doc.resolve_layout(800.0, 1400.0);
+        if frame == 0 {
+            // Frame 0 released, so the map holds the held styles and this
+            // frame's paths: `base` is the held styles' text. The budget
+            // that release set is the cap.
+            let blocks = &doc.tree.declaration_blocks;
+            assert_eq!(blocks.parsed_since_release(), 0, "frame 0 did not release");
+            assert_eq!(
+                blocks.release_after(),
+                DeclarationBlocks::RELEASE_BUDGET,
+                "the scaled budget is not at its cap"
+            );
+            base = held_text(&doc) - frame_bytes;
+        }
+        most = most.max(held_text(&doc) - base);
+    }
+    let hint_overhead = paths.len() * 64;
+    let bound = DeclarationBlocks::RELEASE_BUDGET + 2 * frame_bytes + hint_overhead;
+    assert!(
+        most <= bound,
+        "the path blocks held {most} bytes of text at most, more than the \
+         256 KiB budget and two frames' {frame_bytes} bytes"
+    );
+}
+
 /// A small inline style rewritten every frame (an animation driven through
 /// `style:`) does not pay for a release every frame, and is still released:
 /// its replaced blocks are kept until the budget the last release set, and

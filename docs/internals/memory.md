@@ -880,6 +880,25 @@ dispatch, fixed by one pass: 89 → 75 MiB), why the software renderer
 settles lower than it starts, and the release of the pages only the start
 touched (#3295: GPU start 137 → 46 MB RSS).
 
+**A known cost: naga IR for the life of the process (#3368).** About 2 MB
+of a GPU app's live heap is Vello's shaders' naga IR and validation info
+(`Module` arenas from the build-time IR, and `ModuleInfo`'s per-expression
+`ExpressionInfo`): 2.05 MB of rinchmon's 25.3 MB peak. wgpu-hal's Vulkan
+backend turns on `Workarounds::SEPARATE_ENTRY_POINTS` for every device, so
+each shader module is kept as `ShaderModule::Intermediate` (the module and
+its info) and compiled to SPIR-V only when a pipeline is built. Each wgpu-core
+pipeline holds an `Arc` to its module, so the IR lives as long as Vello's
+pipelines. wgpu 31.0.1 is the same, and Metal and DX12 keep the IR too.
+Vello alone cannot free it. The fix waits for the next wgpu fork rinch
+carries: in wgpu-hal, compile a module with one entry point and no overrides
+(every Vello shader) to SPIR-V when it is created. That is route A on #3368.
+A fork for this alone was ruled out (2026-12-14), because downstream apps
+that name `wgpu` directly would get a second copy of its types. Vello writing
+SPIR-V itself and passing it through unsafely was rejected: it means unsafe
+passthrough shaders, and a copy of wgpu's device-specific naga options with
+more conservative bounds checks (`Restrict` where RADV gets `Unchecked`), so
+slower GPU frames.
+
 ## Allocations on a steady frame (#3316, #3309, 2026-12-11)
 
 Not memory held but memory churned: a frame that changes a dashboard's
@@ -1051,6 +1070,20 @@ recorded chart replayed) never released after its first lap, and only the
 counts bounded its bytes, as in #3343. Against the fixed budget it releases
 no more often than before #3351, with its bytes bounded.
 
+The fixed budget bounds new and reparsed text **together** (#3366): a release
+is due once new text passes the scaled budget, or new and reparsed text
+together pass 256 KiB. Each kind against its own bound let mixed traffic, half
+a chart's paths replaying a recorded loop while the other half draw new data,
+parse up to twice the fixed budget between releases. In a document whose
+caches put the scaled budget at its cap, that test
+(`mixed_new_and_replayed_path_data_shares_one_budget`) held up to 553,851 bytes
+of path text with separate bounds and holds at most 381,312 with the sum,
+under its 491,620 bound (256 KiB, two frames of 113,586 bytes and the hints'
+overhead). Wherever only one kind is parsed between two releases (alternating
+values, or a replay past its first lap, are only reparsed text), the sum is
+that kind's count and releases come exactly as before; new text alone passes
+the scaled budget first, which is at most 256 KiB.
+
 rinchmon's window (`TestApp`, a counting allocator, a 20 ms sampler, the live
 heap at each round's end, 300 rounds after 400 of warm-up; rinchmon at
 `63005d8`, rinch by path):
@@ -1128,3 +1161,4 @@ is reached only by eight surface-sized clips open at once.
 | 12c | an app that knows a view has gone asks for every unused picture to go now (`rinch::image::release_unused_images`) | the budget 12b keeps (16 MiB, more under the release floor) after a view is left for one with no pictures | low: the same sweep, without its grace period and budget | #3273 |
 | 13 | a component's sheet is parsed when an element first carries one of its classes, not with the theme (see "Component sheets on demand") | 1,746 KB on a small app (7 of 59 sheets in use); 719 KB with ui-zoo's 49 | low: a test parses every sheet and holds its trigger classes to its selectors; cascade order and theme switches compared node by node against the whole sheet | #3315 |
 | 14 | replaced declaration blocks, the dead rule nodes and cascade-sharing styles that hold them are let go once enough new block text has been parsed: 64 bytes per entry kept at the last release, within 4–256 KiB since #3351 (see "Replaced declaration blocks, within a budget") | rinchmon (charts whose `d` changes every sample): peak 24.3–26.9 → 17.4–17.8 MiB | low: only frees what no element holds; below the budget nothing changes | #3343 |
+| 15 | free Vello's shader naga IR once the pipelines are built (see "The GPU renderer in an app open all day") | ~2 MB of a GPU app's live heap (2.05 MB of rinchmon's 25.3 MB peak) | low in itself, but needs a wgpu fork (wgpu-hal) | waits on the next wgpu fork (#3368, route A) |
