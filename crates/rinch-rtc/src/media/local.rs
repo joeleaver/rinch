@@ -254,7 +254,9 @@ impl LocalTrack {
     }
 
     /// End the track: the device is released, and every sender carrying it
-    /// sends nothing more. `on_ended` fires.
+    /// sends nothing more. `on_ended` fires. Once this returns, no frame or
+    /// sample is taken from the track's source any more, nor encoded or
+    /// sent; an app-fed source's writer already reports `is_ended()`.
     pub fn stop(&self) {
         backend::stop_local(self.key());
         local_ended(self.key());

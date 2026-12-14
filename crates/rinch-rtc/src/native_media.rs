@@ -121,7 +121,11 @@ pub(crate) struct LocalSource {
     kind: MediaKind,
     id: String,
     enabled: AtomicBool,
-    stopped: AtomicBool,
+    /// Set by [`stop`](Self::stop). The pump holds this lock across each
+    /// tick's take, encode and send ([`tick`](Self::tick)), and `stop` sets
+    /// it under the same lock: once `stop` returns, the pump takes, encodes
+    /// and sends nothing more (#3288).
+    stopped: Mutex<bool>,
     /// Video: the latest RGBA frame (a writer's, or the camera's).
     video: Option<Arc<VideoSlot>>,
     fps: u32,
@@ -166,7 +170,7 @@ impl LocalSource {
             kind,
             id: media::local_id(key),
             enabled: AtomicBool::new(true),
-            stopped: AtomicBool::new(false),
+            stopped: Mutex::new(false),
             video,
             fps: fps.clamp(1, 60),
             audio,
@@ -182,6 +186,36 @@ impl LocalSource {
             processing: std::sync::OnceLock::new(),
             hint: std::sync::OnceLock::new(),
         })
+    }
+
+    /// The pump's turn for one tick: held while it takes a frame (or
+    /// samples) from the source, encodes them and hands them to the senders
+    /// and views. `None` once the source is stopped: the pump ends.
+    fn tick(&self) -> Option<std::sync::MutexGuard<'_, bool>> {
+        // A pump that panicked mid-tick poisons the lock; the flag is
+        // still right, and `stop` must still reach it.
+        let stopped = self
+            .stopped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (!*stopped).then_some(stopped)
+    }
+
+    /// End the source. Waits for a tick the pump is in the middle of (at
+    /// most one encode), then closes the senders' queues and drops the
+    /// self-views: after this returns, no frame or sample is taken from
+    /// the source, encoded, sent or shown (#3288).
+    fn stop(&self) {
+        let mut stopped = self
+            .stopped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *stopped = true;
+        // The senders' queues close: they send nothing more.
+        if let Ok(mut subs) = self.subscribers.lock() {
+            subs.clear();
+        }
+        self.views.clear();
     }
 
     pub(crate) fn kind(&self) -> MediaKind {

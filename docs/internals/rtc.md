@@ -413,6 +413,24 @@ valid combinations (without that, `media-core` alone fails with E0599 on
       change, whose rejection is the error. `MICS` remembers what was asked
       per microphone.
   Things that are not obvious:
+  - **Stopping a local track is synchronous with its pump** (#3288). The
+    pump thread is never joined. Instead `LocalSource::stopped` is a
+    `Mutex<bool>`, and each tick, after its sleep, the pump takes it
+    (`LocalSource::tick`) and holds it across the take from the source
+    (`VideoSlot` / `AudioQueue`), the encode, the self-views and the
+    hand-off to the senders. `LocalSource::stop` (from `stop_local`, so
+    `stop` and drop) sets the flag under that lock, then clears the
+    subscribers and views before it lets go. So once `stop_local` returns,
+    and so before the writer's `is_ended()` is true, nothing more is taken,
+    encoded, sent or shown. The price is that `stop` can wait for one tick's
+    encode on the main thread. Before, the pump read an `AtomicBool` only
+    at the top of its loop, then slept up to a period: a pump asleep at the
+    stop took the next frame or 20 ms of samples on waking, and one that
+    took a frame before the stop could still encode and queue it to the
+    senders. On the web, `stop_local` clears the canvas timer and
+    the audio pump's interval, which a browser never runs again after
+    that, so nothing more is taken there either (`web_media.rs`'s
+    `source_writers_keep_up_and_see_the_end` checks this).
   - **One webrtc-rs track per sender, for life.** webrtc-rs 0.21's
     `RtpSender::replace_track` swaps the track in its core but never binds
     the new handle, so its writes fail ("bind failed"). `replace_track` here
