@@ -24,6 +24,12 @@ fn tables_declaring_tokio(manifest: &str) -> Vec<String> {
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
             table = line.to_string();
+            // A table of its own: `[target.'cfg(unix)'.dependencies.tokio]`.
+            if let Some(parent) = line.strip_suffix(".tokio]")
+                && (parent.ends_with(".dependencies") || parent == "[dependencies")
+            {
+                found.push(format!("{parent}]"));
+            }
         } else if (line.starts_with("tokio =") || line.starts_with("tokio."))
             && !table.ends_with("dev-dependencies]")
         {
@@ -58,4 +64,11 @@ tokio = { workspace = true, features = [\"sync\"] }
     let found = tables_declaring_tokio(before);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_ne!(found, vec![TOKIO_TABLE.to_string()]);
+
+    // And tokio as a table of its own, outside the Linux-and-BSD cfg.
+    let own_table = "[target.'cfg(unix)'.dependencies.tokio]\nworkspace = true\n";
+    assert_eq!(
+        tables_declaring_tokio(own_table),
+        vec!["[target.'cfg(unix)'.dependencies]".to_string()]
+    );
 }

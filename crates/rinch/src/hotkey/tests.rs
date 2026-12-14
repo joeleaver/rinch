@@ -150,8 +150,8 @@ fn backend_choice_on_linux() {
 /// and ashpd; futures-lite through zbus; x11rb through winit and
 /// softbuffer; windows-sys 0.59 through winit and muda). Measured with `cargo tree
 /// -e normal`: on Windows and macOS the feature adds no tokio (rinch declares
-/// tokio for Linux and the BSDs only, #3395); on Linux the zbus stack and tokio, two crates more than
-/// `file-dialogs` alone. If this fails, a backend started depending on a
+/// tokio for Linux and the BSDs only, #3395); on Linux it adds the zbus stack
+/// and tokio, two crates more than `file-dialogs` alone. If this fails, a backend started depending on a
 /// crate only rinch pulls in: that is a new package
 /// for every consumer, which is a decision, not a refactor.
 #[test]
