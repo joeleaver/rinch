@@ -258,7 +258,9 @@ pub use tree::{
 };
 
 // Tier 4: Overlays
-pub use context_menu::{ContextMenu, ContextMenuDropdown, ContextMenuTarget};
+pub use context_menu::{
+    ContextMenu, ContextMenuDropdown, ContextMenuHandle, ContextMenuOpenHook, ContextMenuTarget,
+};
 pub use drawer::Drawer;
 pub use dropdown_menu::{
     DropdownMenu, DropdownMenuDivider, DropdownMenuDropdown, DropdownMenuItem, DropdownMenuLabel,

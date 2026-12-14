@@ -1480,6 +1480,24 @@ moved it; under `TextContextMenuPresentation::Shell` the key emits
 `AppAction::ShowTextContextMenu` instead. Anything else leaves the key unused.
 `TestApp` sends the key as `press_key("ContextMenu")`.
 
+While the handler runs, `rinch_core::events::context_menu_from_keyboard()` is
+true (#2170): a `ContextMenu` opened so focuses its first item, as Chrome
+selects it, and one with `open_on_menu_key: false` ignores the key.
+
+## `:focus-visible` on a script's focus move (#2170)
+
+`app/focus_modality.rs`. Chrome shows the keyboard ring on a script's
+`focus()` when the user's last interaction was the keyboard, and not after a
+pointer press. `RinchApp::keyboard_modality` records it (`KeyDown` sets it,
+`MouseDown` clears it, in `handle_event`), and `apply_focus_request` (every
+parked `focus()`, `focus_into`, restore) sets the ring on the focused node when
+it is set. So the rendered menus' arrow keys and a keyboard-opened
+`ContextMenu` show their selection (`.rinch-dropdown-menu__item:focus-visible`),
+and a click handler's `focus()` draws no ring. Tab (`focus_element`) and the
+pointer path set the ring their own way, as before. rinch-web leaves it to the
+browser. Pinned by `tests/it/context_menu_2170.rs`
+(`a_script_focus_shows_the_ring_only_after_a_key`).
+
 Not mapped yet: Android's `KEYCODE_MENU`.
 
 ## Keyboard scrolling (#2977)

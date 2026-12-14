@@ -422,7 +422,7 @@ themselves (`arm_menu_keys`) push their Escape entry at open too (the
 `arm_close_on_escape_while_open` policy, since `opened_fn` has an edge), and hold
 an **app key listener** (`on_app_key`) while open for Up/Down/Home/End and
 type-ahead — an app listener because a right-click-opened `ContextMenu` has no
-focused element inside it, so a focus-scoped `push_key_handler` entry would
+focused element inside it (a keyboard-opened one focuses its first item, #2170), so a focus-scoped `push_key_handler` entry would
 never be offered a key. `OPEN_MENUS` makes the most recently opened menu's
 listener the only one that answers. Keys are declined while a text-taking
 field holds the focus, and with Ctrl/Alt/Meta. The arrows walk the panel the
@@ -434,6 +434,48 @@ whose `on_focus_leave` closes, `MenuKeyOptions::close_on_focus_leave`), so Tab
 past its last item closes it and goes on, as the WAI-ARIA menu button does;
 `ContextMenu` does not ask. Item rows are recognised by `tag_name()`, not
 `node_type()`, which rinch-web does not implement.
+
+**`ContextMenu` (#2170)** is a directory module,
+`rinch-components/src/context_menu/`: `mod.rs` (props), `render.rs` (the DOM,
+open/close requests), `placement.rs`, `handle.rs` (`ContextMenuHandle`).
+
+- *Open and close requests.* Every open (the target's `data-oncontextmenu`, the
+  handle, the overlay re-delivering a press) goes through `request_open(x, y,
+  vw, vh)`: refused when `disabled`, then `on_open` (untracked, `false` cancels),
+  then the point is recorded and, uncontrolled, `opened` set. Every close goes
+  through `request_close`, a no-op when closed, which sets `opened` false
+  (uncontrolled) and calls `on_close`. Items close the menu through a
+  `close_req` signal registered in the menu-close registry, which a watcher
+  turns into a `request_close`, so controlled menus hear item closes too.
+- *Keyboard source.* `rinch_core::events::context_menu_from_keyboard()` is true
+  while the runtime dispatches a `contextmenu` from the menu key or Shift+F10
+  (desktop: `keyboard_context_menu.rs`; web: a `PointerEvent` with an empty
+  `pointerType`, best effort). The menu then focuses its first item;
+  `open_on_menu_key: false` makes the target's handler ignore it (the key is
+  still consumed: the handler exists).
+- *Re-open on a right press outside.* The overlay's own `data-oncontextmenu`
+  closes the menu and calls `rinch_core::events::repeat_press()`. The desktop
+  runtime (`RinchApp::handle_event`) then lays the document out without the
+  overlay (`lay_out_for_repeated_press`, dropping the hit memo) and delivers the
+  whole press again, once, so it reaches what was under it; rinch-web runs the
+  `data-oncontextmenu` under `elementFromPoint` directly, the browser laying out
+  on demand. A left press on the overlay is the backdrop `data-rid` and is
+  consumed (#1093).
+- *Placement* (`arm_placement`, `dropdown_placement`). On open it writes the
+  forward placement (start at the point), then measures the dropdown — at once
+  when layout is clean, else through its `bounds_signal` — and writes the
+  measured flip: right/below when it fits, left/above when only that fits, else
+  toward the larger room, where the flex frame's spacers shift it back inside.
+  It writes only on a change, so the open settles in one more layout at most.
+- *Stylesheet variables.* `--rinch-context-menu-z-index` (400),
+  `--rinch-context-menu-min-width` (180px) and
+  `--rinch-context-menu-collision-padding` (4px) are read by the component
+  sheet; the props write them inline on the portal. `display: none` stays
+  inline, so an app without the component sheet gets no viewport overlay.
+
+Pins: `rinch/tests/it/context_menu_2170.rs` (each behaviour, `TestApp`),
+`rinch/src/app/context_menu_viewport_1761_tests.rs`, `context_menu::placement`
+unit tests.
 
 Pins: `rinch/src/app/menu_sub_2214_tests.rs` (desktop, real layout, manual timer
 backend), `rinch-web/tests/it/components/menu_sub_2214.rs` (Chrome and Firefox),
