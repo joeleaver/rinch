@@ -103,11 +103,11 @@ pub fn start_transitions(
             }
         };
 
-        // §3 calls `duration + delay` the *combined duration*. A negative
-        // `transition-delay` can drive it to zero or below — `transition: width
-        // 150ms linear -200ms` is emitted by `extract_from_stylo`, which gates
-        // on `duration > 0 || delay > 0` — and the spec then wants no
-        // transition at all: item 1 declines to start one, item 4.2 cancels a
+        // §3 calls `duration + delay` the *combined duration*. An item of `0s`
+        // has none, and a negative `transition-delay` can drive it below zero
+        // (`transition: width 150ms linear -200ms`); `extract_from_stylo` keeps
+        // both kinds of item, since they still match their property (#3416).
+        // The spec then wants no transition at all: item 1 declines to start one, item 4.2 cancels a
         // running one. Both leave the after-change value standing, which is
         // what the property snaps to.
         let combined_duration_ms = spec.duration_ms + spec.delay_ms;

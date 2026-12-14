@@ -739,7 +739,20 @@ Three things it deliberately does not do.
   mid-close works because §3 item 3 is implemented now (#693,
   `transition::cancel_unmatched_transitions`): a running transition whose
   property no longer matches `transition-property` is cancelled on the next
-  cascade of its node. The #912 pause applies from the close, so a spinner
+  cascade of its node. *Matches*, not *transitions*: an item of `0s` still
+  matches its property, and so does the initial `all 0s` of a node that
+  declares no `transition`. So `transition: width 0s`, a list of only `0s`
+  items, or no declaration leaves a running `width` transition running, as in
+  Chrome, while `none` or `opacity 0s` cancels it (#3416;
+  `crates/rinch/tests/it/transition_zero_list_3416.rs`). Before, a list of only
+  `0s` items was dropped as no list at all, which cancelled, while
+  `opacity 1s, width 0s` did not. The cascade reads the full list
+  (`TransitionSpec::extract_from_stylo`) only for a node whose list can start a
+  transition (`TransitionSpec::list_can_start`) or that has one running; every
+  other node carries none, so the initial `all 0s` costs nothing. A new target
+  under such a list cancels by §3 item 4.2 (no combined duration). The reopen
+  still cancels a pending `visibility` hide when the shown state declares no
+  `transition`: its current value is already `visible`, which is §3 item 4.1. The #912 pause applies from the close, so a spinner
   slides out frozen — what a browser does with the same CSS.
 - **A `@keyframes` animation on a hidden element does not run either**
   (**#747**), and that one is not only a paint question: the desktop frame clock

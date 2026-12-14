@@ -167,6 +167,40 @@ fn a_relative_inline_inset_eases() {
     assert_near("span left at the end", app.bounds("#t").x - x0, 60.0);
 }
 
+/// A relative `display: inline` span holding a block is split around it
+/// (#513), and its inset also moves the block inside it (#2408), which the
+/// layout read-back places. Each tick of its inset transition has to ask for
+/// that compute (`move_relative_inline`'s split arm, #3416): moving only its
+/// lines left the block where the restyle had put it.
+#[test]
+fn a_split_relative_inline_inset_eases() {
+    let on = Signal::new(false);
+    let mut app = TestApp::mount(move |__scope: &mut RenderScope| {
+        rsx! {
+            div { id: "cb", style: "width:200px",
+                span { id: "t",
+                       style: {move || format!(
+                           "position:relative;transition:left 200ms linear;left:{}",
+                           if on.get() { "60px" } else { "0" }
+                       )},
+                    "before"
+                    div { id: "blk", style: "width:20px;height:10px", }
+                    "after" }
+            }
+        }
+    });
+    app.settle();
+    let x0 = app.bounds("#blk").x;
+    on.set(true);
+    app.settle();
+    app.advance_time(Duration::from_millis(50));
+    assert_near("block at a quarter", app.bounds("#blk").x - x0, 15.0);
+    app.advance_time(Duration::from_millis(50));
+    assert_near("block halfway", app.bounds("#blk").x - x0, 30.0);
+    app.advance_time(Duration::from_millis(200));
+    assert_near("block at the end", app.bounds("#blk").x - x0, 60.0);
+}
+
 /// The second child's offset from the first is 10px plus the gap.
 fn gap_of(app: &TestApp, axis_x: bool) -> f32 {
     let c = app.query_all(".c");

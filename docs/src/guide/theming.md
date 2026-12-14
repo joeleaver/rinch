@@ -918,6 +918,14 @@ property is named more than once, the last item that names it sets its timing
 (`transition: padding 1s, padding-left 200ms`; `width 1s, all 0s` does not
 transition `width`).
 
+A transition that has started keeps its own duration and delay. Changing the
+`transition` list part way through cancels it only if the list no longer names
+its property (css-transitions-1 §3): `transition: none` or `opacity 1s` cancels
+a running `width` transition, and `width` jumps to its new value. `width 0s`,
+`all 0s`, or no `transition` declaration at all (its initial value is `all 0s`)
+lets it run to the end, as in Chrome. Set a new `width` under one of those and
+the transition is cancelled, so the new value applies at once.
+
 A length and a percentage interpolate with each other (as a `calc()`). A
 keyword against a length does not: `auto`, `max-width: none`, a gap's `normal`
 or a sizing keyword such as `min-content` changes at once, with no transition,
