@@ -6,6 +6,14 @@ use super::*;
 impl ApplicationHandler for RinchRuntime {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         event_loop.set_control_flow(ControlFlow::Wait);
+        // The system's colour scheme where winit reads it (macOS, Windows;
+        // `None` on Linux, which reads the desktop portal), before the first
+        // window is made, so it opens in it (#3277).
+        if let Some(theme) = event_loop.system_theme() {
+            crate::color_scheme::set_system_color_scheme_here(Some(
+                crate::color_scheme::from_winit(theme),
+            ));
+        }
         // The outputs, before the window's first render reads them (#2414).
         crate::shell::outputs::publish(event_loop);
         // Popup windows: on Wayland (#2552).

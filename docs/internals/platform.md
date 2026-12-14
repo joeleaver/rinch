@@ -1654,6 +1654,78 @@ theme rule's 0.01ms transitions), the rewrite's unit tests,
 and waking the getter; its own binary because the preference is
 process-wide), and the parsers' unit tests in `rinch/src/reduced_motion.rs`.
 
+### Colour scheme (#3277)
+
+The preferred colour scheme reaches three places: the Stylo `Device` (which
+answers `prefers-color-scheme` and picks `light-dark()`'s arm and the system
+colours where an element's `color-scheme` names both schemes or none), the
+theme (`ThemeProviderProps::follow_color_scheme`) and the reactive getter
+`rinch::color_scheme()`.
+
+- **The state** (`crates/rinch/src/color_scheme.rs`): two process atomics, the
+  app's override and the system's scheme, each unset/light/dark;
+  `effective_of(override, system)` gives the override, else the system's,
+  else light. A change (`set_color_scheme`, `set_system_color_scheme`) stores
+  the effective value in `rinch_dom::color_scheme` (the atomic a new
+  document's `DeviceParams::default` starts from, and what every window
+  compares its document against) and then, through `dispatch_main_callback`,
+  bumps the `CHANGED` signal behind the getter and regenerates the theme slot
+  if the last `update_theme` props follow the scheme
+  (`theme_css::follow_color_scheme`). `set_system_color_scheme_here` does the
+  same synchronously, for the main thread at the event loop's start.
+- **The window** (`app/color_scheme.rs`): `App::color_scheme_owed` compares
+  `RinchDocument::prefers_dark_color_scheme` against the effective scheme, in
+  both "anything to do?" predicates; `App::adopt_color_scheme` runs at the top
+  of `resolve_and_repaint` beside `adopt_reduced_motion`. It sets the
+  document's Device (`set_prefers_dark_color_scheme`: a new Device through
+  `set_stylist_viewport`, then a full restyle counted as
+  `FullRestyleReason::Theme`; the same scheme again does nothing) and, for an
+  owned theme (embed contexts, `TestApp`) whose props follow the scheme
+  (`owned_theme_following`, written by `set_owned_theme_props`), regenerates
+  it.
+- **`color-scheme: normal` is light.** Stylo's `is_dark_color_scheme` uses the
+  Device's preference when an element names both schemes *or none*, so with
+  no rule a dark Device would turn `Canvas` and `light-dark()` dark for every
+  page. Chrome keeps `normal` light; the UA sheet's `:root { color-scheme:
+  light }` does the same (inherited, so a page's own `color-scheme` wins).
+- **The system's scheme** (`start_following_os`, from `App::run` before the
+  theme is set up):
+  - Linux: `color_scheme::portal`, a thread with a current-thread tokio
+    runtime and zbus. It subscribes to the portal's
+    `org.freedesktop.portal.Settings.SettingChanged` *before* reading (so no
+    change between the two is lost), reads `org.freedesktop.appearance`
+    `color-scheme` with `ReadOne` (portal version 2), falling back to `Read`
+    (version 1, whose value comes wrapped in one more variant), and maps 1 to
+    dark, 2 to light and 0 ("no preference") or anything else to no system
+    scheme. `App::run` waits up to 500 ms for that first read so the first
+    window opens in the right scheme; no portal (no session bus, no service)
+    ends the thread at once and does not hold the start.
+  - macOS, Windows: `ActiveEventLoop::system_theme()` in `can_create_surfaces`,
+    before the first window, and `WindowEvent::ThemeChanged` after (rinch sets
+    no per-window theme, so a window's theme is the system's). winit's
+    Wayland and X11 backends answer `None` and send no such event, hence the
+    portal.
+  - Android: `Configuration::ui_mode_night` at `InitWindow` and on every
+    `ConfigChanged`.
+  - Web (`color_scheme/web.rs`): `matchMedia("(prefers-color-scheme: dark)")`,
+    read on first use and followed through its `change` event. The browser
+    evaluates the media query and `light-dark()` itself; this feeds only the
+    getter and the theme.
+  - Embedding hosts and tests: nothing is read; `set_system_color_scheme` is
+    the seam.
+- **Theme following is opt-in.** `follow_color_scheme` is off by default, so a
+  theme stays as `dark_mode` says; the media query and `light-dark()` follow
+  the system by default, as in Chrome.
+
+Tests: `rinch-dom/tests/it/color_scheme_3277_tests.rs` (the media query,
+`light-dark()` under each `color-scheme`, system colours, every kind of sheet
+restyling, the same scheme again restyling nothing),
+`rinch/tests/color_scheme_3277.rs` (the system scheme and the override
+reaching a running window, the getter, an owned and the slot theme following;
+its own binary, as the scheme is process-wide), the portal reader against a
+fake portal on a private bus (`color_scheme/portal/tests.rs`: version 2,
+version 1, no portal) and `color_scheme.rs`'s unit tests.
+
 ### Theme System (optional)
 
 Enable with `features = ["theme"]` for the theme system inspired by Mantine.

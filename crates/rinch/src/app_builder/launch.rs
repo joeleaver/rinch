@@ -209,6 +209,9 @@ where
         // The OS's reduced-motion setting (#2209), read again whenever a
         // window gains focus.
         crate::reduced_motion::refresh_from_os();
+        // The desktop's colour scheme (#3277), read before the theme is made
+        // and followed while the app runs.
+        crate::color_scheme::start_following_os();
         // The app's spellcheck settings, for its text fields and editors
         // (#2862). Installing them loads nothing: the dictionaries are read
         // on the checking thread when the user first edits or focuses a field.
