@@ -22,7 +22,15 @@ where
     #[cfg(feature = "windowing")]
     pub(crate) fn into_startup(self) -> Startup<F> {
         Startup {
-            props: resolve_window_props(self.props, self.title, self.size),
+            props: resolve_window_props(
+                self.props,
+                WindowOverrides {
+                    title: self.title,
+                    size: self.size,
+                    min_size: self.min_size,
+                    max_size: self.max_size,
+                },
+            ),
             theme: self.theme.unwrap_or_default(),
             fonts: self.fonts,
             font_defaults: self.font_defaults,

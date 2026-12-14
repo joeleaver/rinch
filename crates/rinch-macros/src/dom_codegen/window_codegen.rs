@@ -26,6 +26,8 @@ fn changed_by(field: &str) -> &'static str {
         "title" => "`WindowHandle::set_title`",
         "width" | "height" => "`WindowHandle::set_size`",
         "x" | "y" => "`WindowHandle::set_position`",
+        "min_size" => "`WindowHandle::set_min_size`",
+        "max_size" => "`WindowHandle::set_max_size`",
         "output" => "`WindowHandle::set_output`",
         "wayland_layer" => "`WindowHandle::set_layer`",
         "click_through" => "`WindowHandle::set_click_through`",

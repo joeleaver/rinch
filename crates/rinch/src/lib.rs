@@ -167,6 +167,8 @@ pub mod reduced_motion;
 pub mod render_surface;
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod shell;
+#[cfg(feature = "windowing")]
+pub(crate) mod size_limits;
 /// The split-layer compositor and a window's split surfaces (#1865), shared
 /// by the desktop GPU window and the embed overlay (#1866).
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]

@@ -27,6 +27,34 @@ where
         self
     }
 
+    /// Set the smallest size the window may be resized to, in CSS pixels
+    /// (`WindowProps::min_size`, issue #3296): the size the app's layout
+    /// needs. It follows the app's zoom (`rinch::window::set_zoom`), so at
+    /// zoom 0.9 `.min_size(1180.0, 1060.0)` keeps the window at least
+    /// 1062 x 954 of the display's logical pixels. Held for the window
+    /// manager's resize, a borderless window's own resize edges,
+    /// `set_current_window_size` and a window shown again after a hide;
+    /// change it while the window is open with
+    /// `rinch::windows::set_current_window_min_size`.
+    ///
+    /// Wins over the minimum carried by [`window_props`](App::window_props)
+    /// regardless of which is called first. Where it and
+    /// [`max_size`](App::max_size) disagree on an axis, the minimum wins.
+    /// Nothing on the web, where the browser owns the window, or on Android.
+    pub fn min_size(mut self, width: f32, height: f32) -> Self {
+        self.min_size = Some((width, height));
+        self
+    }
+
+    /// Set the largest size the window may be resized to, in CSS pixels
+    /// (`WindowProps::max_size`): [`min_size`](App::min_size)'s counterpart,
+    /// with the same units, zoom and precedence. Change it while the window
+    /// is open with `rinch::windows::set_current_window_max_size`.
+    pub fn max_size(mut self, width: f32, height: f32) -> Self {
+        self.max_size = Some((width, height));
+        self
+    }
+
     /// Configure the theme (colors, radius, dark mode).
     ///
     /// Without this, the default theme CSS is loaded — which is what makes
@@ -161,8 +189,9 @@ where
 
     /// Set the full window configuration.
     ///
-    /// [`title`](App::title) and [`size`](App::size) are applied *over* this,
-    /// so `.title("X").window_props(p)` still gets the title `"X"` rather than
+    /// [`title`](App::title), [`size`](App::size), [`min_size`](App::min_size)
+    /// and [`max_size`](App::max_size) are applied *over* this, so
+    /// `.title("X").window_props(p)` still gets the title `"X"` rather than
     /// `p`'s. Every other field comes from `props`.
     pub fn window_props(mut self, props: WindowProps) -> Self {
         self.props = props;
@@ -196,6 +225,8 @@ where
             props: self.props,
             title: self.title,
             size: self.size,
+            min_size: self.min_size,
+            max_size: self.max_size,
             theme: self.theme,
             fonts: self.fonts,
             font_defaults: self.font_defaults,
