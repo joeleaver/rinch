@@ -16,7 +16,10 @@
 //! If the pressed element has left the tree meanwhile (the first click's
 //! handler discarded it, or detached it and kept the node), the released
 //! element stands for both. A press of another button ends the run, so left,
-//! right, left is no double click.
+//! right, left is no double click, and disarms an armed press: a right or
+//! middle press made while the second left press is held means its release
+//! fires nothing (#3362), as in Chrome (Firefox fires it; it counts each
+//! button apart).
 //!
 //! A press that turned into a gesture is no click, so no double click either:
 //! an element drag that started, a scrollbar-thumb drag, and a press the shell
