@@ -77,6 +77,18 @@ whose run passed. A landing run that has started always finishes, but one still 
 replaced by a newer push's, so a commit merged while a run was in progress may never get checks;
 promote the later one, which contains it.
 
+Every check `main` requires comes from a push run of `landing.yml`, `ci.yml` or `docs.yml`
+(`docs (full)`), so all three must let a push run on `develop` finish (#3410). Until #3411
+`docs.yml` cancelled its `develop` push runs too, and on 2026-12-14 706dc5f6b could not be
+promoted: its Landing and CI runs passed, but its `docs (full)` was only ever cancelled.
+
+**Recovering a missing check.** If the commit to promote is `develop`'s tip and one of its
+required checks is missing or cancelled, dispatch that workflow on `develop`:
+`gh workflow run landing.yml --ref develop`, `ci.yml`, or `docs.yml` for `docs (full)`. A
+dispatch runs on the branch's tip, is grouped by its own run id (never cancelled, never
+replacing a push's run), and its check runs attach to that commit. A `docs.yml` dispatch never
+deploys. For an older commit, promote the newest one whose checks all passed instead.
+
 **Why the base cannot move between test and merge on `main`** (audit hole 2). A pull request's
 run tests GitHub's merge of its head into the base *of that moment*; if the base moves before
 the merge, the merged tree is one no run tested. On `develop` that remains possible, and the

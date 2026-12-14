@@ -8,6 +8,10 @@ on:
   # Called by `base-changed.yml` when a PR's base branch becomes `develop` or
   # `main` (#448): a base change fires only `edited`, not listed above on purpose.
   workflow_call:
+  # By hand, to recover a missing `docs (full)` on a `develop` commit so it can
+  # be promoted (`gh workflow run docs.yml --ref develop`; it runs on the
+  # branch's tip). It never deploys: `deploy` runs on a push to `main` alone.
+  workflow_dispatch:
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
@@ -36,10 +40,14 @@ permissions:
 # the PR's `refs/pull/N/merge`, the same as the PR's own runs) has a group of
 # its own, `pages-retarget-…`, as ci.yml's does: in the PR's group the two
 # would cancel each other, and whichever lost left its checks cancelled.
+#
+# A dispatch is grouped by its own run id, as landing.yml's is, so it is never
+# cancelled and never replaces (or waits behind) a push's run.
 concurrency:
   group: >-
-    pages-${{ github.event_name == 'pull_request' && github.event.action == 'edited'
-    && 'retarget-' || '' }}${{ github.ref }}
+    pages-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id)
+    || format('{0}{1}', github.event_name == 'pull_request' && github.event.action == 'edited'
+    && 'retarget-' || '', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The tiers (docs/internals/ci.md):
