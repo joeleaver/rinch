@@ -6070,6 +6070,7 @@ impl RinchApp {
     /// Consumers go through [`Self::drain_focus_requests`], which also says
     /// what a consumer that *cannot* promise a fresh layout does.
     pub(crate) fn apply_focus_request(&mut self, request: rinch_core::FocusRequest) {
+        let before = self.focused_node();
         match request {
             rinch_core::FocusRequest::Node(node_id) => self.try_focus_input(node_id),
             rinch_core::FocusRequest::Into(root, policy) => self.focus_into_subtree(root, policy),
@@ -6077,7 +6078,7 @@ impl RinchApp {
                 self.apply_focus_restore(opener, root)
             }
         }
-        self.show_ring_after_script_focus();
+        self.show_ring_after_script_focus(before);
     }
 
     /// Drain and apply the focus work parked for this document — the parked

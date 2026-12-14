@@ -335,6 +335,21 @@ fn controlled_mode_and_its_hooks() {
     assert_eq!(asked.borrow().len(), 2);
     assert!(!shown(&t, "a"), "on_open returning false cancels the open");
 
+    // An app that keeps the menu open hears every item's close request.
+    let heard = Rc::new(Cell::new(0));
+    let heard_in = heard.clone();
+    let Fixture { mut t, .. } = mount(
+        move || ContextMenu {
+            opened_fn: Some(Rc::new(|| true)),
+            on_close: Some(Callback::new(move || heard_in.set(heard_in.get() + 1))),
+            ..wide()
+        },
+        None,
+    );
+    t.click_on("#a-alpha");
+    t.click_on("#a-beta");
+    assert_eq!(heard.get(), 2, "each item asks on_close");
+
     // Uncontrolled, the answer alone decides.
     let allow = Rc::new(Cell::new(false));
     let allow_in = allow.clone();

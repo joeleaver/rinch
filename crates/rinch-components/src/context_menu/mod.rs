@@ -66,7 +66,9 @@ pub struct ContextMenu {
     pub handle: Option<ContextMenuHandle>,
     /// The menu key and Shift+F10 open the menu, with its first item
     /// selected, when the target or something in it holds the focus (Chrome:
-    /// they fire `contextmenu` on the focused element).
+    /// they fire `contextmenu` on the focused element). `false` still takes
+    /// the key's `contextmenu` (the target keeps its handler for the right
+    /// press), so it opens nothing: no outer menu, no text field's menu.
     pub open_on_menu_key: bool,
     /// A right press elsewhere while the menu is open closes it and goes on
     /// to what is under the point, which opens a menu there — this one, at

@@ -197,7 +197,13 @@ impl RinchApp {
             self.key_down_unused = false;
         }
         self.note_input_modality(&event);
-        let press = matches!(event, PlatformEvent::MouseDown { .. }).then(|| event.clone());
+        // Only a secondary press repeats: a primary press delivered twice
+        // would count as a double click.
+        let press = matches!(
+            event,
+            PlatformEvent::MouseDown { button, .. } if button != rinch_platform::MouseButton::Left
+        )
+        .then(|| event.clone());
         if press.is_some() {
             // A request left by anything but this press's own handlers is
             // not this press's.

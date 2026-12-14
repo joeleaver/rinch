@@ -197,6 +197,12 @@ impl ContextMenu {
                 let now = close_req.get();
                 if last.replace(now) && !now {
                     untracked(|| request_close());
+                    // Armed again, so the next item close is a new edge
+                    // even when a controlled app kept the menu open.
+                    if close_req.is_alive() {
+                        close_req.set(true);
+                        last.set(true);
+                    }
                 }
             });
         }

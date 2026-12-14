@@ -80,11 +80,19 @@ pub fn set_context_menu_from_keyboard(on: bool) {
 /// Ask for the pointer press being handled to be delivered again once its
 /// handlers have run and the document has been laid out again.
 ///
-/// For a handler on an overlay that the press itself took away: the repeated
-/// press reaches whatever the overlay covered, with everything a press does
-/// there (focus, `onmousedown`, `contextmenu`, the built-in text menu). The
-/// runtime repeats a press once at most, and only a press (a key, a move or a
-/// release asks nothing). Outside a press it does nothing.
+/// For a handler on an overlay that the press itself took away (a
+/// `ContextMenu`'s, on a right press outside it). The runtime repeats a press
+/// once at most, and only a **secondary** (right or middle) press: a primary
+/// press delivered twice would count as a double click. A key, a move, a
+/// release or a primary press asks nothing.
+///
+/// - **Desktop:** the whole press is delivered again after a layout, with
+///   everything a press does where it lands (focus, `onmousedown`,
+///   `contextmenu`, the built-in text menu).
+/// - **Web:** only the nearest live `data-oncontextmenu` under the point runs
+///   (the browser's own `contextmenu` was already taken by the overlay); no
+///   focus moves and no `onmousedown` fires, and where no handler is under
+///   the point nothing opens.
 pub fn repeat_press() {
     REPEAT_PRESS.with(|c| c.set(true));
 }

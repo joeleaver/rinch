@@ -14,26 +14,53 @@ use rinch_platform::PlatformEvent;
 
 impl RinchApp {
     /// Record whether the user last interacted through the keyboard (a key
-    /// press) or the pointer (a button press). Other events change nothing.
+    /// press) or the pointer (a button press). As in Chromium, a chord with
+    /// Ctrl, Alt or Meta, and a modifier key alone, are not keyboard
+    /// interaction. Other events change nothing.
     pub(super) fn note_input_modality(&mut self, event: &PlatformEvent) {
         match event {
-            PlatformEvent::KeyDown { .. } => self.keyboard_modality = true,
+            PlatformEvent::KeyDown {
+                logical_key,
+                modifiers,
+                ..
+            } => {
+                let chord = modifiers.ctrl || modifiers.alt || modifiers.meta;
+                let modifier_alone = matches!(
+                    logical_key.as_deref(),
+                    Some("Shift" | "Control" | "Alt" | "Meta" | "AltGraph" | "CapsLock")
+                );
+                if !chord && !modifier_alone {
+                    self.keyboard_modality = true;
+                }
+            }
             PlatformEvent::MouseDown { .. } => self.keyboard_modality = false,
             _ => {}
         }
     }
 
-    /// After a script's focus move: the focused node shows the keyboard ring
-    /// when the last interaction was the keyboard.
-    pub(super) fn show_ring_after_script_focus(&mut self) {
+    /// The focused node, before a script's focus request is applied.
+    pub(super) fn focused_node(&self) -> Option<u64> {
+        let doc = self.doc.as_ref()?;
+        doc.borrow().tree.interaction.focused_node
+    }
+
+    /// After a script's focus request: a node it moved the focus to shows
+    /// the keyboard ring when the last interaction was the keyboard. A
+    /// request that left the focus where it was changes nothing (Chrome: a
+    /// `focus()` on the focused element does nothing).
+    pub(super) fn show_ring_after_script_focus(&mut self, before: Option<u64>) {
         if !self.keyboard_modality {
             return;
         }
         let Some(doc) = &self.doc else { return };
         let mut d = doc.borrow_mut();
-        if let Some(id) = d.tree.interaction.focused_node
-            && d.set_focus_visible(id, true)
-        {
+        let Some(id) = d.tree.interaction.focused_node else {
+            return;
+        };
+        if before == Some(id) {
+            return;
+        }
+        if d.set_focus_visible(id, true) {
             self.scene_dirty = true;
         }
     }
