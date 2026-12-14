@@ -269,9 +269,13 @@ impl RinchRuntime {
                 parent.owned_theme_css.clone(),
                 parent.owned_theme_following.clone(),
             );
-            window.app.set_owned_theme(css);
-            // And keeps following the colour scheme with it, if it does (#3277).
-            window.app.owned_theme_following = following;
+            // A theme that follows the colour scheme is generated afresh, in
+            // the scheme as it is now, and keeps following it (#3277): the
+            // parent's CSS may predate a change its next frame will adopt.
+            match following {
+                Some(props) => window.app.set_owned_theme_props(&props),
+                None => window.app.set_owned_theme(css),
+            }
         }
         // At the parent's scale from the first frame, fractional included.
         let scale = self.w(parent_role).app.device_pixel_ratio;
