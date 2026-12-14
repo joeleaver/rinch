@@ -24,11 +24,13 @@ permissions:
 # and it runs on `main` pushes alone, so per-ref groups cannot produce concurrent
 # deploys.
 #
-# A run in progress is cancelled on a pull request and on `develop` (a newer
-# push's run covers it). A `main` run (the one that deploys) is never cancelled
-# mid-way. A `main` run still WAITING behind another one is replaced by a newer
-# `main` push, as any concurrency group does, and that newer run deploys the
-# newer docs.
+# A run in progress is cancelled on a pull request only (a newer push's run
+# covers it). A push's run is never cancelled mid-way: on `main` it is the one
+# that deploys, and on `develop` it produces `docs (full)`, which `main`
+# requires, so cancelling it for every next merge left no commit promotable
+# (#3410). A push run still WAITING behind another one is replaced by a newer
+# push to the same branch, as any concurrency group does; on `main` that newer
+# run deploys the newer docs.
 #
 # A retarget's call from `base-changed.yml` (`action == 'edited'`; the ref is
 # the PR's `refs/pull/N/merge`, the same as the PR's own runs) has a group of
@@ -38,7 +40,7 @@ concurrency:
   group: >-
     pages-${{ github.event_name == 'pull_request' && github.event.action == 'edited'
     && 'retarget-' || '' }}${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The tiers (docs/internals/ci.md):
 #
