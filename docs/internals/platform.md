@@ -1554,8 +1554,10 @@ let tray = TrayIconBuilder::new()
   the `ServiceUnknown` to `TrayError::NoHost`. Pinned on a private `dbus-daemon` by
   child processes (ksni reads `DBUS_SESSION_BUS_ADDRESS`):
   `a_tray_builds_without_a_watcher_and_registers_when_one_appears` (the late
-  watcher is `hung_sni_watcher.py` without `--hang-first`; skipped, said on
-  stderr, without python3-gi) and `without_waiting_a_missing_host_is_no_host`.
+  watcher is a zbus `StatusNotifierWatcher` the child serves itself, so the
+  half needs only the daemon and always runs; until #3418 it was
+  `hung_sni_watcher.py`, skipped and passing without python3-gi) and
+  `without_waiting_a_missing_host_is_no_host`.
   A setup that finishes after the give-up goes to `on_late`, which shuts the
   late service down, because the callbacks were released with the error
   (`spawn_bounded`). Each timed-out build leaves its setup thread and D-Bus
