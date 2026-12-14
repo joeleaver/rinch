@@ -13,7 +13,8 @@ theme = []
 # `test_program::assert_every_file_is_a_module` (and `_in`), the check every
 # integration-test program (`tests/it/`, `tests/main_thread/`, …) runs on
 # itself, the one copy every crate's guard calls (#3196), to downstream
-# crates' tests (e.g. the editor view in `rinch`). Test-only — enabled via
+# crates' tests (e.g. the editor view in `rinch`), and `test_dbus::PrivateBus`,
+# a private `dbus-daemon` for D-Bus client tests (Linux/BSD, #3393). Test-only — enabled via
 # dev-dependencies, never in a production build. `ctor` sets the capture's
 # subscriber before `main` (`rinch_core::install_log_capture!`).
 test-util = ["dep:ctor"]

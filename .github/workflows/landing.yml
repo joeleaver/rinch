@@ -266,13 +266,16 @@ jobs:
 
       - name: Install system dependencies
         # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792).
+        # (.github/actions/apt-install explains both, #1792). dbus-daemon:
+        # the D-Bus client tests' private bus, which fails them when it is
+        # missing rather than skipping them (#3393; the image ships it, and
+        # naming it keeps an image that does not from going red).
         uses: ./.github/actions/apt-install
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev
+            libasound2-dev dbus-daemon
 
       # rinch-video loads libmpv at run time and needs nothing of it to build
       # (#3116). Its tests play real files with it, so every shard that can run

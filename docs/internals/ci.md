@@ -499,6 +499,17 @@ the same way (#3325) and needs nothing of it to build: the test jobs install the
 `libpipewire-0.3-0t64` and set `RINCH_REQUIRE_LIBPIPEWIRE`, and no job installs
 `libpipewire-0.3-dev`.
 
+The D-Bus client tests (notifications, the system tray, the colour-scheme portal, the
+file-dialog portal runtime) each start a private `dbus-daemon` through the one shared helper,
+`rinch_core::test_dbus::PrivateBus` (`test-util`, #3393). A missing daemon **fails** them,
+with no opt-out variable: each crate used to carry its own copy of the helper, every copy
+printed `SKIPPED` and passed without the daemon, and an image without it would have run none
+of those tests while reporting them green. The runner image ships `dbus-daemon`, and every
+job that runs the tests (`test-changed`, the `test` shards) also names the `dbus-daemon`
+package in its apt list, so a future image that drops it installs it rather than going red.
+`rinch-core`'s own `test_dbus` tests start one too, so the `unit` shard fails first if the
+daemon is ever missing.
+
 ## The GPU pixel tests (`test-gpu (lavapipe)`)
 
 The `#[ignore]`d fixtures that need a GPU adapter (they render Vello scenes and

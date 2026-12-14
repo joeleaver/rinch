@@ -88,15 +88,15 @@ fn rq(id: u64) -> crate::notification::Request {
 /// notification of the NEW server reaches us?
 #[test]
 fn r1_a_restarted_server_still_reaches_us() {
-    let Some(bus) = private_bus("r1") else { return };
-    let (seen_a, ctl_a, ha) = server(bus.address.clone(), 41);
-    let (backend, events) = backend(&bus.address);
+    let bus = PrivateBus::start("r1");
+    let (seen_a, ctl_a, ha) = server(bus.address().to_string(), 41);
+    let (backend, events) = backend(bus.address());
     backend.show(rq(7)).unwrap();
     notified(&seen_a);
     ctl_a.send(Ctl::Stop).ok();
     ha.join().unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    let (seen_b, ctl_b, _hb) = server(bus.address.clone(), 100);
+    let (seen_b, ctl_b, _hb) = server(bus.address().to_string(), 100);
     backend.show(rq(8)).unwrap();
     let (_, _, _, _, _, sid) = notified(&seen_b);
     assert_eq!(sid, 100);
@@ -123,15 +123,15 @@ fn r1_a_restarted_server_still_reaches_us() {
 /// our dead notification had must not be delivered to ours.
 #[test]
 fn r2_a_reused_server_id_after_restart_is_not_ours() {
-    let Some(bus) = private_bus("r2") else { return };
-    let (seen_a, ctl_a, ha) = server(bus.address.clone(), 41);
-    let (backend, events) = backend(&bus.address);
+    let bus = PrivateBus::start("r2");
+    let (seen_a, ctl_a, ha) = server(bus.address().to_string(), 41);
+    let (backend, events) = backend(bus.address());
     backend.show(rq(7)).unwrap();
     let (_, _, _, _, _, sid) = notified(&seen_a);
     ctl_a.send(Ctl::Stop).ok();
     ha.join().unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    let (_seen_b, ctl_b, _hb) = server(bus.address.clone(), 41);
+    let (_seen_b, ctl_b, _hb) = server(bus.address().to_string(), 41);
     std::thread::sleep(Duration::from_millis(300));
     // Ours ended with the old server ...
     assert_eq!(
@@ -157,17 +157,15 @@ fn r2_a_reused_server_id_after_restart_is_not_ours() {
 /// must not close the NEW one the server gave the same id.
 #[test]
 fn r2b_closing_a_pre_restart_notification_does_not_close_a_new_one() {
-    let Some(bus) = private_bus("r2b") else {
-        return;
-    };
-    let (seen_a, ctl_a, ha) = server(bus.address.clone(), 41);
-    let (backend, events) = backend(&bus.address);
+    let bus = PrivateBus::start("r2b");
+    let (seen_a, ctl_a, ha) = server(bus.address().to_string(), 41);
+    let (backend, events) = backend(bus.address());
     backend.show(rq(7)).unwrap();
     notified(&seen_a);
     ctl_a.send(Ctl::Stop).ok();
     ha.join().unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    let (seen_b, _ctl_b, _hb) = server(bus.address.clone(), 41);
+    let (seen_b, _ctl_b, _hb) = server(bus.address().to_string(), 41);
     backend.show(rq(8)).unwrap();
     let (_, _, _, _, _, sid) = notified(&seen_b);
     assert_eq!(sid, 41);
@@ -189,9 +187,9 @@ fn r2b_closing_a_pre_restart_notification_does_not_close_a_new_one() {
 /// R3: many notifications in flight, closed out of order.
 #[test]
 fn r3_many_concurrent_notifications_map_one_to_one() {
-    let Some(bus) = private_bus("r3") else { return };
-    let (seen, ctl, _h) = server(bus.address.clone(), 41);
-    let (backend, events) = backend(&bus.address);
+    let bus = PrivateBus::start("r3");
+    let (seen, ctl, _h) = server(bus.address().to_string(), 41);
+    let (backend, events) = backend(bus.address());
     let n = 64u64;
     for i in 0..n {
         backend.show(rq(1000 + i)).unwrap();
@@ -228,17 +226,15 @@ fn r3_many_concurrent_notifications_map_one_to_one() {
 /// after the bus is back at the same address a show works again.
 #[test]
 fn r4_the_bus_dying_is_reported_and_recovered_from() {
-    let Some(mut bus) = private_bus("r4") else {
-        return;
-    };
-    bus.address = bus.address.split(",guid=").next().unwrap().to_string();
-    let (seen, _ctl, _h) = server(bus.address.clone(), 41);
-    let (backend, events) = backend(&bus.address);
+    let mut bus = PrivateBus::start("r4");
+    // No guid: the daemon that comes back has a new one.
+    let address = bus.socket_address();
+    let (seen, _ctl, _h) = server(address.clone(), 41);
+    let (backend, events) = backend(&address);
     backend.show(rq(1)).unwrap();
     notified(&seen);
     std::thread::sleep(Duration::from_millis(500));
-    let _ = bus.child.kill();
-    let _ = bus.child.wait();
+    bus.stop();
     std::thread::sleep(Duration::from_millis(300));
     backend.show(rq(2)).unwrap();
     let got = events.recv_timeout(Duration::from_secs(5));
@@ -248,22 +244,8 @@ fn r4_the_bus_dying_is_reported_and_recovered_from() {
         "{got:?}"
     );
     // bring the bus back at the same socket
-    let _ = std::fs::remove_file(bus._dir.join("bus"));
-    let config = bus._dir.join("bus.conf");
-    let mut child = Command::new("dbus-daemon")
-        .arg(format!("--config-file={}", config.display()))
-        .arg("--nofork")
-        .arg("--print-address")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    bus.child = child;
-    let (seen2, _ctl2, _h2) = server(bus.address.clone(), 200);
+    bus.restart();
+    let (seen2, _ctl2, _h2) = server(address.clone(), 200);
     backend.show(rq(3)).unwrap();
     let got3 = events.recv_timeout(Duration::from_secs(5));
     eprintln!("R4 show after bus came back: {got3:?}");
@@ -281,14 +263,14 @@ fn r4_the_bus_dying_is_reported_and_recovered_from() {
 /// R5: dropping a backend ends its thread.
 #[test]
 fn r5_dropping_the_backend_ends_its_thread() {
-    let Some(bus) = private_bus("r5") else { return };
-    let (seen, _ctl, _h) = server(bus.address.clone(), 41);
+    let bus = PrivateBus::start("r5");
+    let (seen, _ctl, _h) = server(bus.address().to_string(), 41);
     let before: Vec<String> = std::fs::read_dir("/proc/self/task")
         .unwrap()
         .filter_map(|e| std::fs::read_to_string(e.ok()?.path().join("comm")).ok())
         .collect();
     {
-        let (backend, _events) = backend(&bus.address);
+        let (backend, _events) = backend(bus.address());
         backend.show(rq(1)).unwrap();
         notified(&seen);
     }

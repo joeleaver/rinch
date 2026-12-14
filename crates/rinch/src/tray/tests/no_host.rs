@@ -13,9 +13,7 @@ use super::*;
 /// python3-gi that part is skipped, said on stderr.
 #[test]
 fn a_tray_builds_without_a_watcher_and_registers_when_one_appears() {
-    let Some(bus) = bus::PrivateBus::start("default") else {
-        return;
-    };
+    let bus = bus::PrivateBus::start("default");
     let out = bus::run_child("no_host::no_host_child", "default", "", &bus);
     assert!(out.contains("CHILD-BUILT-OK"), "{out}");
     if out.contains("SKIPPED-WATCHER") {
@@ -29,9 +27,7 @@ fn a_tray_builds_without_a_watcher_and_registers_when_one_appears() {
 /// error, `TrayError::NoHost`, not `CreateFailed`.
 #[test]
 fn without_waiting_a_missing_host_is_no_host() {
-    let Some(bus) = bus::PrivateBus::start("strict") else {
-        return;
-    };
+    let bus = bus::PrivateBus::start("strict");
     let out = bus::run_child("no_host::no_host_child", "strict", "", &bus);
     assert!(out.contains("CHILD-NO-HOST"), "{out}");
 }

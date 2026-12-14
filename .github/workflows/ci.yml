@@ -161,6 +161,7 @@ jobs:
 
       # The landing shards' packages (landing.yml explains each).
       # libpipewire is the run-time library rinch-screen-capture loads (#3325).
+      # dbus-daemon is the D-Bus client tests' private bus (#3393).
       - name: Install system dependencies
         if: steps.select.outputs.run == 'true'
         uses: ./.github/actions/apt-install
@@ -169,6 +170,7 @@ jobs:
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
             libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
+            dbus-daemon
 
       # libvpx is only for rinch-rtc's `media-vp8`, which only the
       # feature-gated-2 shard's rinch-rtc line builds (as on the landing).
