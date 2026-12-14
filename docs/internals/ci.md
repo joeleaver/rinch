@@ -206,7 +206,9 @@ sets), `rinch-editor-core` (`serde,markdown`), `rinch-editor-view` (`collaborati
 on the landing) and `rinch-dom` (`--no-default-features --test it`). `test-wasm`'s feature sets
 are browser runs and stay landing-only. The script refuses a feature-gated shard holding
 anything but comments and `cargo test` lines (an `export`, a `cd`, a `|| true` would be lost
-to the copy), a `VAR=value` prefix that is not plain, a package that is not a member, and a
+to the copy), a `VAR=value` prefix that is not plain, a word the shell would expand or treat
+as syntax (`$`, a glob, a quote, a redirect, a pipe: the copy re-quotes each word, so it would
+reach cargo as a character), a package that is not a member, and a
 feature-gated shard other than the two `FEATURE_GATED_SHARDS` (a third needs its job in
 `ci.yml`'s matrix, which the self-test checks names every shard). A change to a package that
 rinch depends on selects rinch, so its six lines (about a quarter of an hour, as the landing

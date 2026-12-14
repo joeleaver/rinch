@@ -207,7 +207,8 @@ jobs:
           while IFS= read -r line; do
             [ -n "$line" ] || continue
             echo "::group::$line"
-            eval "$line"
+            # No stdin: a test that read it would swallow the lines after it.
+            eval "$line" < /dev/null
             echo "::endgroup::"
           done <<< "$COMMANDS"
 

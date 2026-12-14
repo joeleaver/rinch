@@ -113,6 +113,10 @@ SHARDS = ("unit",) + integration_shards.SHARDS + FEATURE_GATED_SHARDS
 LANDING = ".github/workflows/landing.yml"
 # What a feature-gated line may set before `cargo`: `RINCH_1526_ZBUS_MODE=tokio`.
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.,:/+-]*$")
+# A word of a feature-gated line that the shell would expand or treat as
+# syntax (a `$VAR`, a glob, a redirect, a pipe): the per-PR copy re-quotes the
+# words, so it would hand the character to cargo instead. Refused.
+SHELL_SYNTAX = re.compile(r"""[$`*?\[\]{}<>|&;()!~"'\\]""")
 
 LIB_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -469,6 +473,11 @@ def feature_gated_lines(landing):
             if not ASSIGNMENT.match(word):
                 raise ValueError(f"{LANDING}'s `{shard}` sets {word!r} before cargo; "
                                  f"write a plain VAR=value")
+        for word in args:
+            if SHELL_SYNTAX.search(word):
+                raise ValueError(f"{LANDING}'s `{shard}` passes {word!r}, which the shell "
+                                 f"would expand or quote differently in the per-PR copy; "
+                                 f"write plain words")
         command = " ".join(env + ["cargo", "test", shlex.join(args)])
         lines.setdefault(shard, []).append((package, command))
     for shard in FEATURE_GATED_SHARDS:
