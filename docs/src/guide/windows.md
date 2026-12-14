@@ -2395,6 +2395,20 @@ It accepts `auto`, `gpu`, `software`, and `cpu` (an alias of `software`), trimme
 
 Everywhere else, `gpu_handle()` returns `None` for the whole session while the software renderer presents, so code that reads it should handle `None`.
 
+### Which GPU
+
+On a machine with more than one GPU, the GPU renderer uses **the system's GPU**, the one the desktop itself is drawn with, as a browser does. On a hybrid laptop that is the integrated GPU, so a rinch window doesn't wake the discrete GPU or keep it awake while the window is open. On a desktop whose discrete GPU drives the display, it is the discrete GPU. On Linux the choice follows Mesa (the compositor's GPU, or the one `DRI_PRIME` names), and on Windows it usually follows the GPU setting under Settings › Display › Graphics. On macOS it is the integrated GPU. A software driver such as lavapipe is used only when there is no hardware GPU.
+
+An app that wants a particular kind of GPU asks for it:
+
+```rust
+App::new(app)
+    .gpu_preference(GpuPreference::HighPerformance) // the discrete GPU
+    .run();
+```
+
+`GpuPreference::LowPower` asks for the integrated GPU, and `GpuPreference::System` is the default. The `RINCH_GPU_PREFERENCE` environment variable (`system`, `low-power`, `high-performance`; also `low`/`integrated` and `high`/`discrete`) overrides the app's choice. Unlike `App::gpu_config`, this doesn't count as configuring the device: `Renderer::Auto` still falls back to software, and `RINCH_RENDERER` still applies. A device the app supplies with `App::external_gpu` is used as it is. In the browser, `rinch::web_gpu::set_gpu_preference` passes the choice to WebGPU as a hint, and by default rinch passes none.
+
 ### GPU antialiasing
 
 The GPU renderer antialiases every shape, image edge and glyph with **area coverage** (`GpuAntialiasing::Area`, Vello's `AaConfig::Area`), which gives an edge any of about 240 levels and is the cheapest mode Vello has. Until issue #2286 the desktop window and the embed overlay drew with 16-sample MSAA, which gives an edge at most 15 levels between ground and ink; on lavapipe a full page of 13px text took 37.7 ms with it and 24.8 ms with area coverage, and on a phone GPU MSAA cost 3.5 times as much for the whole frame (Android always drew with area coverage).

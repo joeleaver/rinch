@@ -129,6 +129,11 @@ mod font_warmup;
 /// (`shell::desktop`) and the web (`web_gpu`) halves (#1768).
 #[cfg(surface_gpu)]
 mod gpu_device;
+/// Which GPU rinch draws with when there is more than one (#3364).
+#[cfg(surface_gpu)]
+mod gpu_preference;
+#[cfg(surface_gpu)]
+pub use gpu_preference::GpuPreference;
 /// Host-owned GPU textures shown by embedded elements (#2082); the API is
 /// re-exported through [`embed`].
 #[cfg(any(feature = "gpu-renderer", feature = "embed"))]
@@ -388,6 +393,8 @@ pub mod spellcheck {
 pub mod prelude {
     //! Common imports for rinch applications.
     // The one entry point that composes every startup option (issue #493).
+    #[cfg(surface_gpu)]
+    pub use crate::GpuPreference;
     #[cfg(any(
         feature = "windowing",
         all(feature = "android", target_os = "android"),
