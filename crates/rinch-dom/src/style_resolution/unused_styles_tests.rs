@@ -227,16 +227,17 @@ fn mixed_new_and_replayed_path_data_shares_one_budget() {
         }
         doc.resolve_layout(800.0, 1400.0);
         if frame == 0 {
-            // The held styles' text, and the budget their release set.
-            base = held_text(&doc) - frame_bytes;
+            // Frame 0 released, so the map holds the held styles and this
+            // frame's paths: `base` is the held styles' text. The budget
+            // that release set is the cap.
             let blocks = &doc.tree.declaration_blocks;
-            let budget =
-                DeclarationBlocks::release_budget(blocks.len() + doc.tree.cascade_sharing.len());
+            assert_eq!(blocks.parsed_since_release(), 0, "frame 0 did not release");
             assert_eq!(
-                budget,
+                blocks.release_after(),
                 DeclarationBlocks::RELEASE_BUDGET,
                 "the scaled budget is not at its cap"
             );
+            base = held_text(&doc) - frame_bytes;
         }
         most = most.max(held_text(&doc) - base);
     }

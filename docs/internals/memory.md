@@ -1060,9 +1060,10 @@ caches put the scaled budget at its cap, that test
 (`mixed_new_and_replayed_path_data_shares_one_budget`) held up to 553,851 bytes
 of path text with separate bounds and holds at most 381,312 with the sum,
 under its 491,620 bound (256 KiB, two frames of 113,586 bytes and the hints'
-overhead). Pure replay and alternating values count only reparsed text, so
-they release exactly as before; pure new text passes the scaled budget first,
-which is at most 256 KiB.
+overhead). Wherever only one kind is parsed between two releases (alternating
+values, or a replay past its first lap, are only reparsed text), the sum is
+that kind's count and releases come exactly as before; new text alone passes
+the scaled budget first, which is at most 256 KiB.
 
 rinchmon's window (`TestApp`, a counting allocator, a 20 ms sampler, the live
 heap at each round's end, 300 rounds after 400 of warm-up; rinchmon at

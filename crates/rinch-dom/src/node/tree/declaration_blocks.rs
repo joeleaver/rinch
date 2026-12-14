@@ -104,10 +104,10 @@ impl DeclarationBlocks {
         self.map.insert(css.into(), block.clone());
         // A text a release let go that comes back (a style toggled between
         // two values, a chart alternating between series) counts against
-        // the fixed budget only, not the scaled one. Against the scaled one, its
-        // parse paid for the next release, which let the other value go for
-        // it to be parsed in turn: with the budget scaled to small caches
-        // (#3351), a parse and a release every frame. Not counted at all, a
+        // the fixed budget only, not the scaled one. Against the scaled
+        // one, its parse paid for the next release, which let the other
+        // value go for it to be parsed in turn: with the budget scaled to
+        // small caches (#3351), a parse and a release every frame. Not counted at all, a
         // loop of many large values (a recorded chart replayed) would never
         // release, and only the counts would bound its bytes, the 11 MiB of
         // #3343. Against the fixed budget it releases no more often than
@@ -200,6 +200,13 @@ impl DeclarationBlocks {
     #[cfg(test)]
     pub(crate) fn parsed_since_release(&self) -> usize {
         self.parsed_since_release
+    }
+
+    /// The budget of new block text the last release set
+    /// ([`Self::release_budget`] of what it kept; 0 before the first).
+    #[cfg(test)]
+    pub(crate) fn release_after(&self) -> usize {
+        self.release_after
     }
 
     /// The bytes of CSS text ever parsed into new blocks.
