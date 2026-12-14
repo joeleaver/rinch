@@ -159,7 +159,6 @@ pub mod reduced_motion;
 pub mod render_surface;
 #[cfg(any(feature = "windowing", feature = "android"))]
 pub mod shell;
-/// A window's minimum and maximum size (#3296), read from its props.
 #[cfg(feature = "windowing")]
 pub(crate) mod size_limits;
 /// The split-layer compositor and a window's split surfaces (#1865), shared
