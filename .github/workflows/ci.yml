@@ -27,18 +27,21 @@ on:
   workflow_call:
   workflow_dispatch:
 
-# One run per pull request: a push supersedes the run of the push before it,
-# and a push to `develop` supersedes the previous push's run. A retarget's call
-# from `base-changed.yml` (`action == 'edited'`) has a group of its own, so it
-# does not cancel the PR's own run in progress. A dispatch is grouped by its
-# own run id and never cancelled.
+# One run per pull request: a push supersedes the run of the push before it.
+# A push to `develop` never cancels the run in progress (#3410): its lints are
+# checks `main` requires, so a run cancelled by every next merge left no
+# commit promotable. The group lets the running run finish and holds one
+# pending run, which a newer push's run replaces (landing.yml explains it). A
+# retarget's call from `base-changed.yml` (`action == 'edited'`) has a group
+# of its own, so it does not cancel the PR's own run in progress. A dispatch
+# is grouped by its own run id and never cancelled.
 concurrency:
   group: >-
     ci-${{ github.event_name == 'pull_request'
        && format('{0}pr-{1}', github.event.action == 'edited' && 'retarget-' || '', github.event.pull_request.number)
     || github.event_name == 'push' && github.ref
     || github.run_id }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The same as landing.yml's, which explains each.
 env:

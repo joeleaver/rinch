@@ -8,6 +8,10 @@ on:
   # Called by `base-changed.yml` when a PR's base branch becomes `develop` or
   # `main` (#448): a base change fires only `edited`, not listed above on purpose.
   workflow_call:
+  # By hand, to recover a missing `docs (full)` on a `develop` commit so it can
+  # be promoted (`gh workflow run docs.yml --ref develop`; it runs on the
+  # branch's tip). It never deploys: `deploy` runs on a push to `main` alone.
+  workflow_dispatch:
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
@@ -19,26 +23,32 @@ permissions:
 # every docs run cancel every other one regardless of branch — merging to main would
 # kill an in-flight PR's build, and PRs opened close together cancelled each other,
 # so a green-looking queue was really a queue of cancellations. Keying on the ref
-# still supersedes older runs of the *same* branch (the useful behaviour) while
-# letting each branch and each PR build independently. Only `deploy` touches Pages,
+# still lets a newer run of the *same* branch or PR supersede an older one (as
+# below) while letting each branch and each PR build independently. Only `deploy` touches Pages,
 # and it runs on `main` pushes alone, so per-ref groups cannot produce concurrent
 # deploys.
 #
-# A run in progress is cancelled on a pull request and on `develop` (a newer
-# push's run covers it). A `main` run (the one that deploys) is never cancelled
-# mid-way. A `main` run still WAITING behind another one is replaced by a newer
-# `main` push, as any concurrency group does, and that newer run deploys the
-# newer docs.
+# A run in progress is cancelled on a pull request only (a newer push's run
+# covers it). A push's run is never cancelled mid-way: on `main` it is the one
+# that deploys, and on `develop` it produces `docs (full)`, which `main`
+# requires, so cancelling it for every next merge left no commit promotable
+# (#3410). A push run still WAITING behind another one is replaced by a newer
+# push to the same branch, as any concurrency group does; on `main` that newer
+# run deploys the newer docs.
 #
 # A retarget's call from `base-changed.yml` (`action == 'edited'`; the ref is
 # the PR's `refs/pull/N/merge`, the same as the PR's own runs) has a group of
 # its own, `pages-retarget-…`, as ci.yml's does: in the PR's group the two
 # would cancel each other, and whichever lost left its checks cancelled.
+#
+# A dispatch is grouped by its own run id, as landing.yml's is, so it is never
+# cancelled and never replaces (or waits behind) a push's run.
 concurrency:
   group: >-
-    pages-${{ github.event_name == 'pull_request' && github.event.action == 'edited'
-    && 'retarget-' || '' }}${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
+    pages-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id)
+    || format('{0}{1}', github.event_name == 'pull_request' && github.event.action == 'edited'
+    && 'retarget-' || '', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The tiers (docs/internals/ci.md):
 #

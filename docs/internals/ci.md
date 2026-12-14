@@ -45,11 +45,16 @@ job what to test and, when a PR changes no Rust, says so and passes. The `test (
 `test-wasm` have no `if` at all, and `docs (full)` skips only a pull request into `develop`
 (an `if` on `github.base_ref`, which a PR cannot change from its own commits).
 
-Every workflow cancels its own superseded run: a PR's push replaces its previous run, and a push
-to `develop` replaces the run of the push before it (the newer commit contains the older one).
-A run of a push to `main` that has started is never cancelled. A `main` run of `docs.yml` still *waiting*
-for the one before it is replaced by the next push's, as GitHub does in any concurrency group;
-the newer run builds and deploys the newer docs. (`docs (full)` on `main` is not what promotion
+A PR's push cancels its own previous run, in progress or not. A push's run that has started is
+never cancelled, on `develop` or on `main` (#3410). On `develop` it used to be: a landing run
+takes 25–30 minutes and merges land every 5–15, so each run was cancelled by the next merge, and
+on 2026-12-14 twelve in a row never finished and nothing could be promoted. Now each push
+workflow's concurrency group (`landing.yml`, `ci.yml`, `docs.yml`, the ones whose `develop` runs
+produce `main`'s required checks) lets the running run finish and holds one pending run; a newer
+push replaces the pending one, as GitHub does in any concurrency group (the newer commit contains
+the older one). So while merges come in quickly each finished run covers several merges, and one
+always completes. On `main`, a `docs.yml` run waiting behind the one before it is replaced the
+same way, and the newer run builds and deploys the newer docs. (`docs (full)` on `main` is not what promotion
 checks: the promoted commit already passed it on its push to `develop`.) The release tier keys
 its `main` runs by commit, so none replaces another.
 
@@ -68,8 +73,21 @@ git push origin "$sha:main"
 It is a fast-forward of a tested commit: no merge, no new commit, no `--force`. Branch
 protection checks the required checks on `$sha` and refuses the push unless all of them passed.
 If the newest `develop` commit's landing run is red or still running, promote the newest one
-whose run passed. A superseded landing run is cancelled, so a commit merged within minutes of the
-next one may never get checks; promote the later one, which contains it.
+whose run passed. A landing run that has started always finishes, but one still waiting is
+replaced by a newer push's, so a commit merged while a run was in progress may never get checks;
+promote the later one, which contains it.
+
+Every check `main` requires comes from a push run of `landing.yml`, `ci.yml` or `docs.yml`
+(`docs (full)`), so all three must let a push run on `develop` finish (#3410). Until #3411
+`docs.yml` cancelled its `develop` push runs too, and on 2026-12-14 706dc5f6b could not be
+promoted: its Landing and CI runs passed, but its `docs (full)` was only ever cancelled.
+
+**Recovering a missing check.** If the commit to promote is `develop`'s tip and one of its
+required checks is missing or cancelled, dispatch that workflow on `develop`:
+`gh workflow run landing.yml --ref develop`, `ci.yml`, or `docs.yml` for `docs (full)`. A
+dispatch runs on the branch's tip, is grouped by its own run id (never cancelled, never
+replacing a push's run), and its check runs attach to that commit. A `docs.yml` dispatch never
+deploys. For an older commit, promote the newest one whose checks all passed instead.
 
 **Why the base cannot move between test and merge on `main`** (audit hole 2). A pull request's
 run tests GitHub's merge of its head into the base *of that moment*; if the base moves before

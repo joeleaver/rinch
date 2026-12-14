@@ -22,19 +22,24 @@ on:
   workflow_call:
   workflow_dispatch:
 
-# A push to `develop` supersedes the run of the push before it: while merges
-# come in quickly, the newest commit's run covers all of them, and the commits
-# in between are never promoted. A pull request's push supersedes its own
-# previous run; a retarget's call from `base-changed.yml` (`action ==
-# 'edited'`) has a group of its own, so it does not cancel the PR's own run.
-# A dispatch is grouped by its own run id and is never cancelled.
+# A push's run in progress is never cancelled (#3410): a run takes 25–30
+# minutes and merges land every 5–15, so cancelling it for the next push
+# meant no run ever finished and nothing could be promoted (12 cancelled in a
+# row on 2026-12-14). With `cancel-in-progress` off, the group lets the running
+# run finish and holds one pending run; a newer push's run replaces a pending
+# one. So while merges come in quickly, each finished run covers several
+# merges, one always completes, and the commits in between are never promoted.
+# A pull request's push supersedes its own previous run, in progress or not; a
+# retarget's call from `base-changed.yml` (`action == 'edited'`) has a group of
+# its own, so it does not cancel the PR's own run. A dispatch is grouped by its
+# own run id and is never cancelled.
 concurrency:
   group: >-
     landing-${{ github.event_name == 'push' && github.ref
     || github.event_name == 'pull_request'
        && format('{0}pr-{1}', github.event.action == 'edited' && 'retarget-' || '', github.event.pull_request.number)
     || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 
 env:
