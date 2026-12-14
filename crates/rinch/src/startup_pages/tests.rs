@@ -147,10 +147,49 @@ Rss:                   4 kB
         }
     }
 
+    /// Set in the child process [`the_programs_code_is_released_and_still_runs`]
+    /// starts, where the measurement itself runs.
+    const ALONE: &str = "RINCH_STARTUP_PAGES_TEST_ALONE";
+
     /// The test program's own code: resident before, its pages fewer after,
     /// and the code and its data still right afterwards.
+    ///
+    /// The count is the whole process's `RssFile`, so it runs in a process
+    /// of its own: this test binary started again with only this test and
+    /// one test thread (#3401). In the parallel harness the other tests'
+    /// threads run code, and fault its pages back in, between the two reads,
+    /// and the count grew across the release on CI.
     #[test]
     fn the_programs_code_is_released_and_still_runs() {
+        if std::env::var_os(ALONE).is_some() {
+            released_alone();
+            return;
+        }
+        let name = concat!(
+            module_path!(),
+            "::the_programs_code_is_released_and_still_runs"
+        );
+        // The harness filters on the path inside the crate.
+        let name = name.split_once("::").map_or(name, |(_, rest)| rest);
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--test-threads=1", "--nocapture"])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // A filter that matched nothing also exits successfully: the child
+        // must say it ran this one test.
+        assert!(
+            out.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "{}\n--- stdout\n{stdout}\n--- stderr\n{stderr}",
+            out.status
+        );
+    }
+
+    /// [`the_programs_code_is_released_and_still_runs`]'s measurement, in a
+    /// process where nothing else runs.
+    fn released_alone() {
         use std::hint::black_box;
         static DATA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         DATA.store(0x5eed, std::sync::atomic::Ordering::SeqCst);
@@ -163,6 +202,8 @@ Rss:                   4 kB
             return;
         }
         let released = release_startup_pages();
+        // Shown in the parent's failure message.
+        eprintln!("{released:?}");
         assert!(released.advised > 0, "{released:?}");
         assert!(
             released.file_resident_after < released.file_resident_before,
