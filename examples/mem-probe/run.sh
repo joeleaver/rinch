@@ -4,7 +4,14 @@
 # per run to OUT (default: target/mem-probe), then the summary table.
 #
 #   examples/mem-probe/run.sh [OUT] [SCENE...]
+#
+# The GPU runs use the discrete GPU unless RINCH_GPU_PREFERENCE says otherwise.
+# rinch's default (#3364) is the GPU Mesa's device-select layer lists first,
+# which under the headless KWin can be an iGPU (it is on the RX 9070 XT +
+# Ryzen machine the recorded numbers in docs/internals/memory-gpu.md come
+# from).
 set -eu
+export RINCH_GPU_PREFERENCE=${RINCH_GPU_PREFERENCE:-high-performance}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$root/target/mem-probe}
 shift || true

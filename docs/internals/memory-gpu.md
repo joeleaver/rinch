@@ -55,10 +55,19 @@ the series line's does (`trimmed` covers the trim). Beside the usual sample:
   (`maps.rs`'s test checks the two agree).
 
 ```text
-RINCH_RENDERER=gpu MESA_SHADER_CACHE_DIR=$HOME/.cache/mem-probe-mesa \
+RINCH_RENDERER=gpu RINCH_GPU_PREFERENCE=high-performance \
+    MESA_SHADER_CACHE_DIR=$HOME/.cache/mem-probe-mesa \
     scripts/isolated-session.sh --kwin --width 1920 --height 1080 -- \
     target/release/mem-probe --scene monitor --period 20 > gpu.jsonl
 ```
+
+**Name the GPU.** The numbers on this page are the discrete RX 9070 XT's.
+Since #3364 rinch uses the GPU Mesa's device-select layer lists first, and
+under the headless KWin that is the Ryzen's iGPU on that machine (measured
+2026-12-14; in the desktop session it is the 9070 XT, which drives the
+display). `RINCH_GPU_PREFERENCE=high-performance` keeps a run on the
+discrete GPU (`run.sh` sets it unless the variable is already set). Check the
+`adapter=` line in the log.
 
 **Warm the driver's shader cache first.** `isolated-session.sh` gives each
 run a fresh `XDG_CACHE_HOME`, and Mesa keeps its shader cache there, so
