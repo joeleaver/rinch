@@ -1049,6 +1049,25 @@ in its module doc). The implicit stop is re-read on every cascade of the node
 (#781, above), so a base width changed mid-animation is followed
 (`a_base_width_changed_mid_animation_is_re_read`).
 
+**A transition starts between any two length-like values, whatever their
+kinds** (#2051). `transition::diff::diff_animatable` compares `width`,
+`height`, `padding-*`, `margin-*`, `border-*-width`, the corner radii and
+`background-position` by `AnimatableValue::same_computed_value`, the test a
+running transition's end value is compared with, so percentage → percentage,
+length ↔ percentage (a `calc()`, as above) and `0` → a percentage all start
+one, as in Chrome. It used to start `width`/`height`/`margin` only between two
+lengths and to compare padding, border widths and radii by `to_px()`, which
+reads a percentage as 0: a meter whose fill is a percentage of its track never
+eased. The differ decides only that the value changed; whether that starts a
+transition is `start_transitions`' question (`AnimatableValue::transitionable`,
+#3320). So `auto` against a length is a change too: it starts nothing, and
+cancels a running transition so the new value stands (before, a transition
+retargeted to `auto` went on writing its lengths until it finished). A size
+written with `min()`/`max()`/`clamp()` is held as its large-basis
+linearization (`from_stylo/calc.rs`), so a change between two of them eases
+between those, the same approximation static layout uses. Pins:
+`crates/rinch/tests/it/transition_percentages_2051.rs`.
+
 **A `transform` transitions and animates by function list, not matrix entry by
 entry** (#414). `TransformValue` keeps the list it was composed from
 (`functions`; paint, hit testing and layout still read only the composed

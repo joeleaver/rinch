@@ -138,6 +138,8 @@ mod testing_host_thread_3201;
 mod testing_parallel_send_2778;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod textarea_field_sizing_typing_3256;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod transition_percentages_2051;
 #[cfg(feature = "windowing")]
 mod tree_row_states_2871;
 #[cfg(all(feature = "testing", feature = "windowing"))]
