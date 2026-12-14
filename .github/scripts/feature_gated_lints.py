@@ -2,11 +2,12 @@
 """Every feature set the landing tier tests is type-checked on every PR.
 
 The landing tier's `test (feature-gated)` and `test (feature-gated-2)` shards
-(`landing.yml`) run `cargo test` under explicit feature sets that nothing in
-the per-PR tier builds otherwise: `--workspace` unifies the default features
-on, and `test-changed` builds each package with its defaults. A test module
-that fails to compile in one of those sets therefore passed every PR check and
-turned `develop` red on landing. It happened twice on 2026-12-09 (#3243,
+(`landing.yml`) run `cargo test` under explicit feature sets that, until
+#3402, nothing in the per-PR tier built: `--workspace` unifies the default
+features on, and `test-changed` built each package with its defaults (its
+feature-gated shards now run these lines, but only for the packages a PR
+selects). A test module that failed to compile in one of those sets therefore
+passed every PR check and turned `develop` red on landing. It happened twice on 2026-12-09 (#3243,
 #3245): a new `mod x;` line was inserted directly under the
 `#[cfg(feature = "software-renderer")]` of the module above it in rinch-dom's
 `tests/it/main.rs`, so that module built ungated and failed to compile under
@@ -75,31 +76,52 @@ def configuration(args):
     return (package, no_default, frozenset(features))
 
 
-def cargo_lines(script, subcommand):
-    """The argument lists after `cargo <subcommand>` in a shell `run:` block
-    (`subcommand` is a regular expression).
-
-    Joins backslash continuations, drops comments, and skips leading
-    `VAR=value` assignments.
-    """
-    joined = re.sub(r"\\\n\s*", " ", script)
+def shell_pieces(script):
+    """The commands of a shell `run:` block, one string each: backslash
+    continuations joined, `&&`, `||` and `;` split, blank lines and comment
+    lines dropped (before the split: a comment may hold a `;`)."""
+    code = "\n".join(line for line in script.splitlines() if not line.strip().startswith("#"))
+    joined = re.sub(r"\\\n\s*", " ", code)
     # One command per piece: `a && cargo test ...` is two.
     joined = re.sub(r"\s*(?:&&|\|\||;)\s*", "\n", joined)
+    return [line.strip() for line in joined.splitlines() if line.strip()]
+
+
+def cargo_commands(script, subcommand):
+    """(assignments, arguments) of each `cargo <subcommand>` in a shell `run:`
+    block (`subcommand` is a regular expression): the leading `VAR=value`
+    words, and the argument list after the subcommand.
+
+    Joins backslash continuations, drops comments.
+    """
     command = re.compile(
-        r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*cargo\s+(?:" + subcommand + r")(?:\s+(.*))?$"
+        r"^((?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*)cargo\s+(?:" + subcommand + r")(?:\s+(.*))?$"
     )
     out = []
-    for line in joined.splitlines():
+    for line in shell_pieces(script):
         # Only the cargo lines are split as shell words: other lines of a
         # `run:` block (an `echo` with an apostrophe) need not be.
-        found = command.match(line.strip())
+        found = command.match(line)
         if found:
-            out.append(shlex.split(found.group(1) or "", comments=True))
+            out.append((found.group(1).split(), shlex.split(found.group(2) or "", comments=True)))
     return out
 
 
-def landing_configurations(landing):
-    """Each feature-gated shard's `cargo test` configurations, with its line."""
+def cargo_lines(script, subcommand):
+    """The argument lists after `cargo <subcommand>` in a shell `run:` block,
+    without the leading `VAR=value` assignments (`cargo_commands`)."""
+    return [args for _, args in cargo_commands(script, subcommand)]
+
+
+def landing_commands(landing):
+    """(shard, assignments, arguments, configuration) of each `cargo test`
+    line of the landing tier's feature-gated shards, in order.
+
+    `changed_crates.py` runs these same lines per PR for the packages a PR
+    selects (`test-changed (feature-gated…)`), and this script's `main`
+    checks that each has its lint. So a shard may hold nothing but comments
+    and `cargo test` lines: anything else (an `export`, a `cd`) would be
+    lost to the per-PR copy, and is refused."""
     found = []
     test = landing["jobs"]["test"]
     for entry in test["strategy"]["matrix"]["include"]:
@@ -107,20 +129,33 @@ def landing_configurations(landing):
             continue
         # A cargo command this script does not read (`cargo nextest`, ...)
         # would go unchecked: refuse it rather than pass it by.
-        for args in cargo_lines(entry["run"], r"(?!test\b)\S+"):
+        for _, args in cargo_commands(entry["run"], r"(?!test\b)\S+"):
             raise SystemExit(
                 f"feature_gated_lints: `{entry['shard']}` runs a cargo command other than "
                 f"`cargo test` (cargo ... {' '.join(args)}); teach this script to read it"
             )
-        for args in cargo_lines(entry["run"], "test"):
+        for piece in shell_pieces(entry["run"]):
+            if not cargo_commands(piece, r"\S+"):
+                raise SystemExit(
+                    f"feature_gated_lints: `{entry['shard']}` runs `{piece}`, which is not a "
+                    f"`cargo test` line; the per-PR copy of the shard (changed_crates.py) "
+                    f"runs only those"
+                )
+        for env, args in cargo_commands(entry["run"], "test"):
             config = configuration(args)
             if config is None:
                 raise SystemExit(
                     f"feature_gated_lints: a `{entry['shard']}` line names no package: "
                     f"cargo test {' '.join(args)}"
                 )
-            found.append((entry["shard"], "cargo test " + " ".join(args), config))
+            found.append((entry["shard"], env, args, config))
     return found
+
+
+def landing_configurations(landing):
+    """Each feature-gated shard's `cargo test` configurations, with its line."""
+    return [(shard, "cargo test " + " ".join(args), config)
+            for shard, _, args, config in landing_commands(landing)]
 
 
 def ci_lint_configurations(ci):
@@ -172,6 +207,13 @@ def self_test():
         "test",
     )
     assert lines == [["-p", "a", "--features", "b", "--lib"]], lines
+    assert shell_pieces("# a; b && c\n\ncargo test -p a\\\n  --lib; cargo test -p b\n") == [
+        "cargo test -p a --lib",
+        "cargo test -p b",
+    ]
+    assert cargo_commands("RINCH_X=1 Y=a,b cargo test -p a -- x::", "test") == [
+        (["RINCH_X=1", "Y=a,b"], ["-p", "a", "--", "x::"])
+    ]
     assert cargo_lines("cargo build -p a && cargo test -p b; X=1 cargo test -p c", "test") == [
         ["-p", "b"],
         ["-p", "c"],

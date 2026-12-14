@@ -48,9 +48,11 @@ env:
   RINCH_TREE_CHECK: "1"
 
 jobs:
-  # The tests of what the PR changed, split into the landing tier's first three
-  # shards (lib/bin/doc tests and the examples; integration tests by package,
-  # as `.github/scripts/integration_shards.py` assigns them).
+  # The tests of what the PR changed, split into the landing tier's five
+  # shards: lib/bin/doc tests and the examples; integration tests by package,
+  # as `.github/scripts/integration_shards.py` assigns them; and the two
+  # feature-gated shards' own `cargo test` lines, read from landing.yml, for
+  # the selected packages (#3402).
   # `.github/scripts/changed_crates.py` reads the PR's diff (GitHub's merge
   # commit against its first parent, the `develop` it merges onto) and selects
   # the workspace packages it changes, every package that depends on one of
@@ -67,11 +69,11 @@ jobs:
   # the job). The selection self-tests first, so a PR that breaks the script
   # is red rather than quietly testing nothing.
   #
-  # Not here: the `feature-gated` shards, `test-wasm` and the GPU tests. They
-  # run on the landing (and the GPU tests on release). With `-p` rather than
-  # `--workspace`, cargo unifies features over the selected packages only, so
-  # a test alive only because an unrelated example turns its feature on may not
-  # run here; it runs on the landing.
+  # Not here: `test-wasm` and the GPU tests. They run on the landing (and the
+  # GPU tests on release). With `-p` rather than `--workspace`, cargo unifies
+  # features over the selected packages only, so a test alive only because an
+  # unrelated example turns its feature on may not run here; it runs on the
+  # landing (or, named in a feature-gated line, here too).
   test-changed:
     name: test-changed (${{ matrix.shard }})
     if: github.event_name == 'pull_request'
@@ -84,6 +86,8 @@ jobs:
           - unit
           - integration-1
           - integration-2
+          - feature-gated
+          - feature-gated-2
     steps:
       - uses: actions/checkout@v4
         with:
@@ -155,8 +159,7 @@ jobs:
                       /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
           df -h /
 
-      # The landing shards' packages (landing.yml explains each); libvpx is
-      # only for rinch-rtc's `media-vp8`, which only a feature-gated shard builds.
+      # The landing shards' packages (landing.yml explains each).
       # libpipewire is the run-time library rinch-screen-capture loads (#3325).
       - name: Install system dependencies
         if: steps.select.outputs.run == 'true'
@@ -166,6 +169,14 @@ jobs:
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
             libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
+
+      # libvpx is only for rinch-rtc's `media-vp8`, which only the
+      # feature-gated-2 shard's rinch-rtc line builds (as on the landing).
+      - name: Install libvpx (rinch-rtc media-vp8)
+        if: steps.select.outputs.run == 'true' && matrix.shard == 'feature-gated-2'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: libvpx-dev
 
       - name: Build dependencies at opt-level 1
         if: steps.select.outputs.run == 'true'
@@ -190,11 +201,13 @@ jobs:
         run: |
           set -euo pipefail
           # One cargo command per line, made by changed_crates.py from package
-          # names it checked against `^[A-Za-z0-9_-]+$` and fixed flags.
+          # names it checked against `^[A-Za-z0-9_-]+$` and fixed flags, or,
+          # in a feature-gated shard, a landing.yml line it re-quoted (with
+          # any plain `VAR=value` prefix it has there).
           while IFS= read -r line; do
             [ -n "$line" ] || continue
-            echo "::group::cargo $line"
-            eval "cargo $line"
+            echo "::group::$line"
+            eval "$line"
             echo "::endgroup::"
           done <<< "$COMMANDS"
 
