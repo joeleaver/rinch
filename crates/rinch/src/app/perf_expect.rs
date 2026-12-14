@@ -116,16 +116,22 @@ pub(crate) fn about_to_wait(app: &mut RinchApp) -> bool {
 /// descheduled between the two reads: 2 ms under load once failed an exact
 /// 50 ms (#3414). A virtual clock installed for the question alone stops
 /// `now()` for its span, so the answer is exactly the wait. The question arms
-/// no timer, so nothing is left on that clock when it goes.
+/// no timer, so nothing is left on that clock when it goes. Asked under a
+/// virtual clock already installed, it nests in that one and moves nothing.
 pub(crate) fn animation_wait(app: &RinchApp) -> Option<std::time::Duration> {
     use rinch_core::timer::{now, virtual_time};
+    /// Undoes the install on the way out, a panic's unwinding included.
+    struct Held;
+    impl Drop for Held {
+        fn drop(&mut self) {
+            virtual_time::uninstall();
+        }
+    }
     virtual_time::install();
+    let _held = Held;
     let asked = now();
-    let wait = app
-        .animation_deadline()
-        .map(|at| at.saturating_duration_since(asked));
-    virtual_time::uninstall();
-    wait
+    app.animation_deadline()
+        .map(|at| at.saturating_duration_since(asked))
 }
 
 /// [`animation_wait`] in milliseconds.
