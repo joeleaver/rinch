@@ -110,8 +110,8 @@ pub use colors::{
     contrast_text, with_alpha,
 };
 pub use css::{
-    RINCH_MARKUP_SELECTOR, generate_base_styles, generate_css_variables, generate_island_css,
-    generate_theme_css,
+    RINCH_MARKUP_SELECTOR, RINCH_ROOT_SELECTOR, generate_base_styles, generate_css_variables,
+    generate_island_css, generate_theme_css,
 };
 pub use radius::{DEFAULT_RADIUS, RadiusScale, RadiusSize};
 pub use shadows::{DEFAULT_SHADOWS, ShadowScale, ShadowSize};

@@ -52,6 +52,8 @@ REQUIRED = {
         "test-changed (unit)": "ci",
         "test-changed (integration-1)": "ci",
         "test-changed (integration-2)": "ci",
+        "test-changed (feature-gated)": "ci",
+        "test-changed (feature-gated-2)": "ci",
         "docs (rustdoc)": "docs",
     },
     "main": {
