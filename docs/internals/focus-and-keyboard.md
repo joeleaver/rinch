@@ -446,8 +446,7 @@ gone (`press_lands_on`) and either refocuses the control or clears its `:focus`.
 The primary press's `claim_press_focus` is skipped while the list is open, as the
 other buttons' already was: it put `:focus` on the backdrop, which the close
 then removed from the tree. Pins: `app/native_select_button_1111_tests.rs`.
-It is never handed
-to the text engine, whatever handlers it carries: branching on `data-oninput`
+A `<select>` is never handed to the text engine, whatever handlers it carries: branching on `data-oninput`
 without a tag guard used to install an `EditableState` over a select's `value`
 and make it a typable text field (issue #424). `Select`'s trigger `<div>`
 carries `tabindex="0"` + combobox ARIA (issue #251), and its **open** option

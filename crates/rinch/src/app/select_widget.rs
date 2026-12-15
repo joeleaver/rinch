@@ -426,11 +426,9 @@ impl RinchApp {
     ///
     /// Separate from [`Self::close_select_popup`] because only two of the four
     /// close paths want it: committing an option and Escape return to the
-    /// control, while opening *another* popup and clicking **outside**
-    /// deliberately do not — an outside click belongs to whatever it landed on.
-    /// (A press outside the list that lands on the control itself is the
-    /// control's, so it keeps the focus there: `handle_open_select_click`,
-    /// #3444.)
+    /// control, while opening *another* popup and a press **outside** do not:
+    /// an outside press blurs the select, unless it lands on the select itself,
+    /// which keeps the focus (`handle_open_select_click`, #3444).
     ///
     /// Without this the keyboard route stranded Tab (issue #437, and a
     /// regression that route introduced). `focus_element` sets both
@@ -540,7 +538,8 @@ impl RinchApp {
                 self.close_select_popup();
                 self.resolve_and_repaint(vp_w, vp_h);
                 // A press on the control itself keeps it focused; one
-                // anywhere else blurs it, `:focus` included (#3444).
+                // anywhere else blurs it, `:focus` included (#3444). Only
+                // styles change from here, which the next frame paints.
                 if self.press_lands_on(select_id, x, y) {
                     self.focus_select_control(select_id);
                 } else if let Some(doc) = &self.doc {
@@ -550,7 +549,6 @@ impl RinchApp {
                     }
                 }
                 self.scene_dirty = true;
-                self.resolve_and_repaint(vp_w, vp_h);
             }
         }
         true
