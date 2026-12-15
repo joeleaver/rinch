@@ -59,7 +59,7 @@ use objc2::{ClassType, class, define_class, msg_send};
 use super::apple_actions::{
     CATEGORY_PREFIX, Category, Registry, Step, action_event, action_identifier, category_for,
 };
-use super::apple_pending::Pending;
+use super::apple_pending::{Pending, add_unless_closed};
 use crate::notification::{
     Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
 };
@@ -365,12 +365,13 @@ fn register_category_then_add(req: Request, category: Category) {
 }
 
 /// The ids shown and not yet added ([`Pending`], #3377).
-fn pending() -> std::sync::MutexGuard<'static, Pending> {
+fn pending_lock() -> &'static Mutex<Pending> {
     static PENDING: OnceLock<Mutex<Pending>> = OnceLock::new();
-    PENDING
-        .get_or_init(|| Mutex::new(Pending::default()))
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
+    PENDING.get_or_init(|| Mutex::new(Pending::default()))
+}
+
+fn pending() -> std::sync::MutexGuard<'static, Pending> {
+    pending_lock().lock().unwrap_or_else(|p| p.into_inner())
 }
 
 fn registry() -> std::sync::MutexGuard<'static, Registry<Request>> {
@@ -439,17 +440,61 @@ fn write_categories(set: Vec<Category>) {
     }
 }
 
-/// Add `req` to the center, unless the app closed it meanwhile (#3377). The
-/// [`Pending`] lock is held until the add is sent, so a `close` either finds
-/// it pending (and it is not added) or sends its removal after the add.
+/// Add `req` to the center, unless the app closed it meanwhile (#3377).
+///
+/// The request is built, and its icon copied, before the [`Pending`] lock is
+/// taken, so a `close` on the main thread never waits for the copy (#3495).
+/// The lock is then held from the last check until the add is sent
+/// ([`add_unless_closed`]), so a `close` either finds it pending (and it is
+/// not added; the copy is deleted) or sends its removal after the add.
 fn add_request(req: &Request, category: Option<&str>) {
     let id = req.id;
-    let mut pending = pending();
-    if !pending.take(id) {
-        return;
-    }
-    // SAFETY: plain UserNotifications / Foundation calls with live objects;
-    // objects made with `new` are released through `Retained`.
+    add_unless_closed(
+        pending_lock(),
+        id,
+        // SAFETY (each block): plain UserNotifications / Foundation calls with
+        // live objects; objects made with `new` are released through
+        // `Retained`.
+        || unsafe { build_request(req, category) },
+        |(request, _copy)| unsafe {
+            let done = RcBlock::new(move |error: *mut AnyObject| {
+                if !error.is_null() {
+                    let msg = error_description(error);
+                    sink(id, Event::Failed(NotificationError::Platform(msg)));
+                }
+            });
+            let center = center();
+            let _: () = msg_send![
+                center,
+                addNotificationRequest: &*request,
+                withCompletionHandler: &*done
+            ];
+        },
+        |(_request, copy)| {
+            // Closed while it was being built: it is never added, so the
+            // system never takes the icon copy into its store.
+            if let Some(copy) = copy {
+                let _ = std::fs::remove_file(copy);
+            }
+        },
+    );
+}
+
+/// The `UNNotificationRequest` for `req`, and the path of the icon copy it
+/// attaches (if any).
+///
+/// # Safety
+///
+/// Call inside an autorelease pool, with the framework loaded (a bundled
+/// process).
+unsafe fn build_request(
+    req: &Request,
+    category: Option<&str>,
+) -> (Retained<AnyObject>, Option<std::path::PathBuf>) {
+    let id = req.id;
+    let mut attached = None;
+    // SAFETY: the caller's contract; objects made with `new` are released
+    // through `Retained`, the rest are autoreleased.
     unsafe {
         let content: Retained<AnyObject> = msg_send![class!(UNMutableNotificationContent), new];
         let _: () = msg_send![&*content, setTitle: ns_string(&req.title)];
@@ -484,23 +529,15 @@ fn add_request(req: &Request, category: Option<&str>) {
                         error_description(error)
                     );
                 }
+                attached = Some(copy);
             }
         }
-        let request: *mut AnyObject = msg_send![
+        let request: Retained<AnyObject> = msg_send![
             class!(UNNotificationRequest),
             requestWithIdentifier: ns_string(&identifier(id)),
             content: &*content,
             trigger: std::ptr::null_mut::<AnyObject>()
         ];
-        let done = RcBlock::new(move |error: *mut AnyObject| {
-            if !error.is_null() {
-                let msg = error_description(error);
-                sink(id, Event::Failed(NotificationError::Platform(msg)));
-            }
-        });
-        let center = center();
-        let _: () =
-            msg_send![center, addNotificationRequest: request, withCompletionHandler: &*done];
+        (request, attached)
     }
-    drop(pending);
 }
