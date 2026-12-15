@@ -2,12 +2,16 @@
 //! variable from a path (issue #3585).
 //!
 //! An item written inside a block (`static counter: AtomicU32 = …;`, `const
-//! limit: usize = 3;`, `fn helper() {}`, `use crate::state::counter;`) names
-//! something that is not a variable: a `move` closure does not capture it, and
+//! limit: usize = 3;`, `fn helper() {}`) names something that is not a
+//! variable: a `move` closure does not capture it, and
 //! a `let counter = Clone::clone(&counter);` shadow of a static is E0530 ("let
 //! bindings cannot shadow statics") whatever its type. Such a name is in scope
 //! in the **whole** block, before its declaration too, and it hides a variable
 //! of the same name from outside the block.
+//!
+//! A `use` is left out: what it imports may live only in the type or macro
+//! namespace (`use crate::theme;` of a module), which does not hide a variable
+//! `theme`, and syntax cannot tell which.
 //!
 //! A `macro_rules!` written in a block is different: it is in scope only from
 //! its definition on, so the walks record it as they reach it
@@ -16,8 +20,7 @@
 use std::collections::HashSet;
 
 /// The names `block`'s own items put in the value namespace: statics,
-/// constants, functions, unit and tuple structs, and whatever a `use` imports
-/// by name. None of them is a variable.
+/// constants, functions, unit and tuple structs. None of them is a variable.
 pub(crate) fn value_item_names(block: &syn::Block) -> HashSet<String> {
     let mut names = HashSet::new();
     for stmt in &block.stmts {
@@ -37,31 +40,10 @@ pub(crate) fn value_item_names(block: &syn::Block) -> HashSet<String> {
             syn::Item::Struct(item) if !matches!(item.fields, syn::Fields::Named(_)) => {
                 names.insert(item.ident.to_string());
             }
-            syn::Item::Use(item) => use_tree_names(&item.tree, &mut names),
             _ => {}
         }
     }
     names
-}
-
-/// The names a `use` tree brings into scope (`a::b`, `a::b as c`, `a::{b,
-/// c}`); a glob brings in nothing the walk could name.
-fn use_tree_names(tree: &syn::UseTree, out: &mut HashSet<String>) {
-    match tree {
-        syn::UseTree::Path(path) => use_tree_names(&path.tree, out),
-        syn::UseTree::Name(name) if name.ident != "self" => {
-            out.insert(name.ident.to_string());
-        }
-        syn::UseTree::Rename(rename) => {
-            out.insert(rename.rename.to_string());
-        }
-        syn::UseTree::Group(group) => {
-            for tree in &group.items {
-                use_tree_names(tree, out);
-            }
-        }
-        syn::UseTree::Name(_) | syn::UseTree::Glob(_) => {}
-    }
 }
 
 /// The name of the macro `stmt` defines, if it is a `macro_rules!`.
@@ -88,14 +70,11 @@ mod tests {
         let names = value_item_names(&block(
             "{ static counter: u32 = 0; const limit: u32 = 1; fn helper() {} \
                struct unit; struct pair(u8); struct named { a: u8 } \
-               use crate::{a::b, c as d, e::*, f::{self}}; let local = 1; }",
+               use crate::{a::b, c as d}; let local = 1; }",
         ));
         let mut names: Vec<_> = names.into_iter().collect();
         names.sort();
-        assert_eq!(
-            names,
-            ["b", "counter", "d", "helper", "limit", "pair", "unit"]
-        );
+        assert_eq!(names, ["counter", "helper", "limit", "pair", "unit"]);
     }
 
     #[test]

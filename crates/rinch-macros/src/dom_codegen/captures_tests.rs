@@ -321,8 +321,8 @@ fn bindings_inside_a_macro_argument_are_not_captures() {
 // Names that are not variables (issue #3585)
 // ============================================================
 
-/// A block's `static`, `const`, `fn` and `use` name no variable, before
-/// their declaration too, and hide an outer variable of the same name.
+/// A block's `static`, `const` and `fn` name no variable, before their
+/// declaration too, and hide an outer variable of the same name.
 #[test]
 fn a_block_item_is_not_a_capture() {
     assert!(
@@ -333,7 +333,11 @@ fn a_block_item_is_not_a_capture() {
         .is_empty()
     );
     assert!(caps("move || { let n = limit; const limit: u32 = 3; n }").is_empty());
-    assert!(caps("move || { use crate::state::counter; counter.get() }").is_empty());
+    // A `use` may import a module or a trait, which hides no variable.
+    assert_eq!(
+        caps("move || { use crate::label; label.clone() }"),
+        ["label"]
+    );
     assert!(caps("move || { fn helper() -> u32 { 1 } let f = helper; f() }").is_empty());
     // Only inside its block: the same name outside it is still the variable.
     assert_eq!(

@@ -271,10 +271,11 @@ only clones an item already known to be `Clone`.
 shadow of something that is not a variable is a new error: E0530 for a static
 (whatever its type), E0425 for a name the shadow's scope cannot see. Two rules
 cut what the scan can see is not one. (1) A block's own items (`static`,
-`const`, `fn`, unit and tuple `struct`, a `use` import) are in scope in the
-whole block, before their declaration too, and hide an outer variable of the
-same name, so `visit_block` pushes their names as bound (the item-place walk
-does the same). (2) A bare `format!`/`vec!`/… is read as std's only when no
+`const`, `fn`, unit and tuple `struct`) are in scope in the whole block,
+before their declaration too, and hide an outer variable of the same name, so
+`visit_block` pushes their names as bound (the item-place walk does the same).
+A `use` is not counted: it may import a module or trait, which hides no
+variable, and syntax cannot tell which. (2) A bare `format!`/`vec!`/… is read as std's only when no
 `macro_rules!` of that name precedes it in an enclosing block of the
 expression, and only when its body is one std's macro accepts
 (`macro_args::fits_std_format`: a string literal, a macro or a `$fmt:expr`

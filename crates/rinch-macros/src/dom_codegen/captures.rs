@@ -72,7 +72,7 @@ use super::macro_args::{KnownMacro, format_string_names, known_macro, known_macr
 /// - Excludes anything inside a nested item (`fn`, `struct`, `impl`): an item
 ///   cannot capture, and its parameters are not names of the enclosing scope.
 /// - Excludes the names a block's own items declare (`static`, `const`, `fn`,
-///   a `use` import) throughout that block (issue #3585): a `let` shadow of a
+///   a unit or tuple `struct`) throughout that block (issue #3585): a `let` shadow of a
 ///   static is E0530 whatever its type. A static declared outside the
 ///   expression is out of the macro's sight, so a **lowercase** one is still
 ///   taken for a variable (it already trips `non_upper_case_globals`).

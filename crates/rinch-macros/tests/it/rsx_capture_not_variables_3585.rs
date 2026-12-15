@@ -4,8 +4,8 @@
 //! binding that is not in scope where it is made); the `#[test]`s run them.
 //!
 //! The third section compiled before and must keep compiling: what a
-//! user's macro passes on is still std's format string, so the outer value it
-//! formats keeps its per-fire shadow.
+//! user's macro passes on is still std's format string, and a `use` of a
+//! module hides no variable, so the outer value keeps its per-fire shadow.
 
 #![allow(dead_code, non_upper_case_globals)]
 
@@ -17,8 +17,8 @@ use crate::support::task_owner::mount;
 
 use rinch::prelude::*;
 
-/// A static the closures below import by name.
-static visits: AtomicU32 = AtomicU32::new(40);
+/// A module named like a variable, which a `use` imports beside it.
+mod label {}
 
 // ============================================================
 // 1. A block's own items are not variables
@@ -44,17 +44,6 @@ fn a_block_const_beside_the_item(cards: Vec<Card>) -> NodeHandle {
             format!("{}{sep}{card:?}", card.id)
         }} }
     } } }
-}
-
-/// A `use` of a static, outside a macro too.
-#[component]
-fn a_used_static_in_reactive_text() -> NodeHandle {
-    rsx! { div {
-        p { {move || {
-            use crate::rsx_capture_not_variables_3585::visits;
-            visits.load(Relaxed).to_string() + &format!("/{}", visits.load(Relaxed))
-        }} }
-    } }
 }
 
 // ============================================================
@@ -114,6 +103,20 @@ fn a_concat_format_string(label: String, count: Signal<u32>) -> NodeHandle {
     rsx! { div { p { {move || format!(concat!("{}", ": {}"), label, count.get())} } } }
 }
 
+/// The `use` imports the module, not a value: `label` is still the
+/// parameter, which the effect's rebuilt closure takes on every fire.
+#[component]
+fn a_use_of_a_module_beside_a_variable(label: String, count: Signal<u32>) -> NodeHandle {
+    rsx! { div {
+        p { {label.clone()} }
+        p { {move || {
+            #[allow(unused_imports)]
+            use self::label;
+            format!("{}{}", label.clone(), count.get())
+        }} }
+    } }
+}
+
 #[test]
 fn block_items_render() {
     let count = Signal::new(1);
@@ -137,9 +140,6 @@ fn block_items_render() {
             r#"2/Card { id: 2, name: "two" }"#
         ]
     );
-
-    let mounted = mount(a_used_static_in_reactive_text);
-    assert_eq!(paragraphs(&mounted.root), ["40/40"]);
 }
 
 #[test]
@@ -162,4 +162,8 @@ fn std_format_strings_through_macros_follow_their_signal() {
     count.set(6);
     assert_eq!(paragraphs(&mounted.root), ["a 6"]);
     assert_eq!(paragraphs(&concat.root), ["b: 6"]);
+    let module = mount(|scope| a_use_of_a_module_beside_a_variable(scope, "c".into(), count));
+    assert_eq!(paragraphs(&module.root), ["c", "c6"]);
+    count.set(7);
+    assert_eq!(paragraphs(&module.root), ["c", "c7"]);
 }

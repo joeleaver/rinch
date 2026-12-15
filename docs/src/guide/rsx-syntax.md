@@ -1768,7 +1768,7 @@ does fall on one it is a copy, not an allocation.
 
 **Names that are not variables** (#3585). The macro sees only syntax, so it
 takes a lowercase name for a variable unless it can see otherwise. It can see a
-`static`, `const`, `fn` or `use` written in a block of the closure itself, and
+`static`, `const` or `fn` written in a block of the closure itself, and
 a `macro_rules!` there that reuses a std macro's name (`format!`, `vec!`, …);
 a std-named macro whose arguments std's own macro would reject (`format!(a,
 b)`, with no format string first) is not read either. A **lowercase `static`

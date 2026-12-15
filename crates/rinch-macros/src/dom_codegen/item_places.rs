@@ -206,11 +206,16 @@ impl<'ast> Visit<'ast> for PlaceWalk<'_> {
             .last()
             .and_then(|seg| format_string_position(&seg.ident.to_string()));
         for (i, arg) in args.iter().enumerate() {
+            // A `$fmt:expr` fragment arrives in an invisible group.
+            let mut format = arg;
+            while let syn::Expr::Group(group) = format {
+                format = &group.expr;
+            }
             if Some(i) == format_at
                 && let syn::Expr::Lit(syn::ExprLit {
                     lit: syn::Lit::Str(lit),
                     ..
-                }) = arg
+                }) = format
             {
                 self.scan_format_string(lit);
             }
@@ -227,8 +232,8 @@ impl<'ast> Visit<'ast> for PlaceWalk<'_> {
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
-        // An item of the block (`static chip`, `use a::chip`) hides the item
-        // binding in all of it (issue #3585).
+        // A value item of the block (`static chip`) hides the item binding in
+        // all of it (issue #3585).
         self.with_frame(value_item_names(block), |walk| {
             for stmt in &block.stmts {
                 walk.visit_stmt(stmt);
