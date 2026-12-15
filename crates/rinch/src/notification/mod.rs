@@ -83,6 +83,22 @@
 //!   [`set_app_name`] display name, else the app id). No file is written.
 //!   Through the portal neither is sent: the portal names the app by its
 //!   Flatpak id.
+//! - **Windows:** the AppUserModelID the toasts are created with. An unpackaged
+//!   app's AUMID must be registered for Windows to show its toasts with a name;
+//!   on the first `show` rinch writes
+//!   `HKCU\Software\Classes\AppUserModelId\<AUMID>` with a `DisplayName`
+//!   (never replacing a key that already exists — an installer's own
+//!   registration wins). [`set_register_app`]`(false)` turns that off. No
+//!   Start-menu shortcut is needed or created. A toast clicked in the Action
+//!   Center **after the app has exited** does nothing: relaunching the app on
+//!   click needs a COM activator, which rinch does not register.
+//!   An AUMID may not contain spaces, so an executable named `My App.exe`
+//!   needs [`set_app_id`] (`"com.example.MyApp"` is the usual shape); that
+//!   also keeps two unpackaged apps with the same file name apart, since
+//!   rinch never rewrites the other one's registration.
+//! - **macOS:** the bundle identifier. An executable run outside an `.app`
+//!   bundle has none, and the UserNotifications framework refuses it, so
+//!   `show` answers [`NotificationError::Unsupported`] there.
 //!
 //! # Flatpak: the notification portal
 //!
@@ -101,22 +117,8 @@
 //!   [`query_capabilities`] answers `actions: true` there.
 //! - The [`icon_png`](Notification::icon_png) image is sent as bytes, since
 //!   the host cannot read the sandbox's files.
-//! - **Windows:** the AppUserModelID the toasts are created with. An unpackaged
-//!   app's AUMID must be registered for Windows to show its toasts with a name;
-//!   on the first `show` rinch writes
-//!   `HKCU\Software\Classes\AppUserModelId\<AUMID>` with a `DisplayName`
-//!   (never replacing a key that already exists — an installer's own
-//!   registration wins). [`set_register_app`]`(false)` turns that off. No
-//!   Start-menu shortcut is needed or created. A toast clicked in the Action
-//!   Center **after the app has exited** does nothing: relaunching the app on
-//!   click needs a COM activator, which rinch does not register.
-//!   An AUMID may not contain spaces, so an executable named `My App.exe`
-//!   needs [`set_app_id`] (`"com.example.MyApp"` is the usual shape); that
-//!   also keeps two unpackaged apps with the same file name apart, since
-//!   rinch never rewrites the other one's registration.
-//! - **macOS:** the bundle identifier. An executable run outside an `.app`
-//!   bundle has none, and the UserNotifications framework refuses it, so
-//!   `show` answers [`NotificationError::Unsupported`] there.
+//! - The portal keeps a notification after the app exits; a click on it then
+//!   reaches no callback (rinch's actions do not activate the app).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
