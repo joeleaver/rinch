@@ -13,7 +13,8 @@
 //! What a container used to do to its content, it still does, in the stream:
 //!
 //! - **Trailing whitespace is trimmed** at the end of every container and of
-//!   the document. Whitespace is held back ([`MdOut::write`] keeps it pending)
+//!   the document: spaces, tabs and line endings, not a no-break space or
+//!   other white space CommonMark keeps as text. Whitespace is held back ([`MdOut::write`] keeps it pending)
 //!   until something that is not whitespace follows it, and dropped when the
 //!   container it was written in closes first. The one space a trim kept, the
 //!   one after an empty task item's `[ ]` (without it the marker is the text
@@ -38,6 +39,10 @@
 //!
 //! Every container begins on a line of its own: each block ends in a newline,
 //! so the whitespace before a container's first line always ends one.
+
+/// The white space a block's end strips, and the only white space a trim
+/// drops: CommonMark's spaces, tabs and line endings.
+const MD_WHITESPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
 /// Spaces to write an indent from.
 const SPACES: &str = "                                                                ";
@@ -122,8 +127,12 @@ impl MdOut {
 
     /// Write `s` at the current depth: what it ends with that is whitespace is
     /// held back until something else follows it.
+    ///
+    /// Whitespace here is CommonMark's: spaces, tabs and line endings, which a
+    /// block's end strips. Other white space, such as a no-break space, is text
+    /// it keeps, so it is written (#3523).
     pub(super) fn write(&mut self, s: &str) {
-        let solid = s.trim_end();
+        let solid = s.trim_end_matches(MD_WHITESPACE);
         if !solid.is_empty() {
             self.write_solid(solid);
         }

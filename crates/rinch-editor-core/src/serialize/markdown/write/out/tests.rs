@@ -8,10 +8,12 @@
 use super::MdOut;
 
 /// The old writer: a container's Markdown is its content's, trimmed and
-/// prefixed line by line.
+/// prefixed line by line. Its trim is CommonMark's white space only, as
+/// [`MdOut`]'s is since #3523; it used to trim any Unicode white space, which
+/// dropped a no-break space the reader keeps as text.
 mod reference {
     pub fn trim_md_end(md: &str) -> String {
-        let trimmed = md.trim_end();
+        let trimmed = md.trim_end_matches([' ', '\t', '\n', '\r']);
         let marker = ["- [ ]", "- [x]", "* [ ]", "* [x]"]
             .iter()
             .any(|m| trimmed.ends_with(m));
