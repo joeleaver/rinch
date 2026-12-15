@@ -2,7 +2,9 @@
 //! roots of a document in order ([`RootsCache`]), which of them have text
 //! ([`has_content`]), and the parts of each a selection keeps
 //! ([`kept_ranges`]: not hidden text, not `user-select: none` text, not a
-//! list marker). What a copy writes is `text_selection_copy`.
+//! list marker), and the part of that a root's lines draw
+//! ([`rendered_ranges`], [`rendered_span`]: without the white space a line
+//! drops at its start and end). What a copy writes is `text_selection_copy`.
 
 use std::collections::HashMap;
 

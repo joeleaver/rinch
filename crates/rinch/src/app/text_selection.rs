@@ -20,7 +20,7 @@
 //!   less what a selection leaves out (`text_selection_text::kept_ranges`),
 //!   and a move writes only the roots whose part changed.
 //! - **Copy** gives what Chrome's `getSelection().toString()` gives
-//!   (`text_selection_text`).
+//!   (`text_selection_copy`).
 //! - **Gestures**: double and triple click, Shift+click, Select All, a
 //!   `user-select: all` element taken whole, and a link in selectable text
 //!   followed on release (a drag across it selects it).
