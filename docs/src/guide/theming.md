@@ -372,8 +372,10 @@ not in that list, such as `text-decoration` or `cursor`, does still reach it.
 There is no `::marker` selector to style it with. On desktop the marker is a
 node in the tree, so `text_content` of an `<li>` includes its glyph or number,
 as it includes any generated box (#1629); `query_selector`, structural selectors
-(`:first-child`, `:nth-child`) and copying a selection skip it. Still not Chrome's: a number is drawn without Chrome's
-tabular digits (its far edge is up to 3px in); an `inside` disc's glyph sits
+(`:first-child`, `:nth-child`) and copying a selection skip it. A number is
+drawn with tabular digits, whatever the item's own `font-variant-numeric`, as
+Chrome's UA `::marker { font-variant-numeric: tabular-nums }` draws it
+(#3379). Still not Chrome's: an `inside` disc's glyph sits
 about 0.12em right of Chrome's shape; a marker whose own line is taller
 than the first line it sits on does not push the item's content down. A later
 block's background pulled up over the item (a negative margin) is painted

@@ -192,18 +192,21 @@ impl RinchDocument {
     // as a `vec![]` candidate in isolation, but the conditional pushes further
     // down mean the whole function cannot be one literal.
     #[allow(clippy::vec_init_then_push)]
-    pub(super) fn inline_style_props(
-        computed: &crate::computed_style::ComputedStyle,
+    pub(super) fn inline_style_props<'a>(
+        computed: &'a crate::computed_style::ComputedStyle,
         parent_family: &str,
         vertical_align: parley::style::VerticalAlign,
         scale: f32,
         font_cx: &mut parley::FontContext,
         font_family_resolves: &std::cell::Cell<u64>,
-    ) -> Vec<parley::style::StyleProperty<'static, Brush>> {
-        let mut props: Vec<parley::style::StyleProperty<'static, Brush>> = Vec::new();
+    ) -> Vec<parley::style::StyleProperty<'a, Brush>> {
+        let mut props: Vec<parley::style::StyleProperty<'a, Brush>> = Vec::new();
         if computed.font_family != parent_family {
             props.push(parley::style::StyleProperty::FontFamily(
-                crate::fonts::parley_font_family(font_cx, &computed.font_family),
+                crate::fonts::shorten_family(crate::fonts::parley_font_family(
+                    font_cx,
+                    &computed.font_family,
+                )),
             ));
             font_family_resolves.set(font_family_resolves.get() + 1);
         }
@@ -286,6 +289,7 @@ impl RinchDocument {
         ));
         // OpenType features and variations (#3305), unconditional for the
         // spacings' reason: a span's `normal` must reset an inherited list.
+        // Borrowed from `computed`, not copied (#3382).
         props.extend(computed.font_settings.span_props());
         props.push(parley::style::StyleProperty::TextWrapMode(
             Self::text_wrap_mode(computed),

@@ -364,7 +364,9 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     off their stops, 3.8–5px from Chrome's, from about its fifth line on (Refs
     #1593; `review_1587_tests.rs` pins a paragraph that needs all four). The rule is Chrome 155's: stops every `tab-size`
     — a number of spaces of the **block's** font, its letter- and word-spacing
-    included, or a length as it is — taking the `tab-size` of the element the
+    and its OpenType features and variation axes included (a
+    `font-variation-settings` that widens the space moves the stops, #3381:
+    `tab_stop_font_settings_3381_tests.rs`), or a length as it is — taking the `tab-size` of the element the
     tab's text is in (#1584: `IfcText::set_tab_size` records it per tab, and
     `TabStops::width_at` takes it), from the line's start edge in logical
     order before `text-align`; the first stop strictly past the tab's start,

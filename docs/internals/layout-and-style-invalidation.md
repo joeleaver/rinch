@@ -74,7 +74,10 @@ box:
   `set_stylo_prefs` turns on `layout.variable_fonts.enabled`). It is on every
   row the spacings are: `build_parley_layout` and `hash_text_layout_inputs`,
   the IFC root's `TextStyle`, `inline_style_props` (pushed unconditionally,
-  so a span at `normal` resets), `same_inline_text_style`, the `TextMeasure`
+  so a span at `normal` resets; borrowed from the computed style, since an
+  `IfcText` span lives no longer than the node slab, so no span copies its
+  lists on a build, #3382: `tests/span_feature_lists_3382_tests.rs` counts
+  the allocations), `same_inline_text_style`, the `TextMeasure`
   context and `shape_text_leaf`, the ellipsis rebuild (`EllipsisStyle`),
   `cached_label_width`/`label_text_width` and paint's on-demand fallback, and
   in both `same_text_layout_inputs` and `same_measured_text_inputs` (a

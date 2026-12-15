@@ -388,3 +388,26 @@ pub(crate) fn quote_family(name: &str) -> Option<String> {
     let quote = ['"', '\''].into_iter().find(|q| !name.contains(*q))?;
     Some(format!("{quote}{name}{quote}"))
 }
+
+/// A `'static` family as one of any shorter lifetime, moving it as it is.
+///
+/// `FontFamily::List` holds a `Cow<'a, [FontFamilyName<'a>]>`, whose
+/// lifetime is invariant (it is in the `ToOwned::Owned` projection), so a
+/// `FontFamily<'static>` is no `FontFamily<'a>` by subtyping. Each variant's
+/// own value is covariant, so taking it apart and putting it back together
+/// shortens it without a copy. A span's properties carry `'a` since they
+/// borrow the element's feature lists (#3382).
+// Not a needless match: returning `family` itself does not compile (E0521).
+#[allow(clippy::needless_match)]
+pub(crate) fn shorten_family<'a>(
+    family: parley::style::FontFamily<'static>,
+) -> parley::style::FontFamily<'a> {
+    use parley::style::FontFamily;
+    use std::borrow::Cow;
+    match family {
+        FontFamily::Source(source) => FontFamily::Source(source),
+        FontFamily::Single(name) => FontFamily::Single(name),
+        FontFamily::List(Cow::Borrowed(list)) => FontFamily::List(Cow::Borrowed(list)),
+        FontFamily::List(Cow::Owned(list)) => FontFamily::List(Cow::Owned(list)),
+    }
+}
