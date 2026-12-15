@@ -1939,7 +1939,7 @@ The API is the same either way. Through the portal:
 
 - **Action buttons and the body click work as usual.** rinch always sends the buttons, and the desktop decides how to show them. The portal has no way to ask whether the desktop draws buttons, so `query_capabilities` answers `actions: true` (and `max_actions: None`) once the portal answers. If the portal is missing, it answers `NoService`.
 - **`on_dismiss` runs only for `NotificationHandle::close`,** with `DismissReason::Closed`. The portal reports neither an expiry nor a user's dismissal.
-- **The image goes as bytes,** because the host cannot read a file inside the sandbox.
+- **The image goes as bytes,** because the host cannot read a file inside the sandbox. The portal checks it first and keeps only a **square** PNG of at most **512x512 pixels** (and, from xdg-desktop-portal 1.19, at most **4 MiB**). Any other image is dropped without an error: the notification shows without it, and rinch logs a `tracing::warn!` saying why. Scale and pad your `icon_png` to fit if it must show in a Flatpak. If the portal refuses the notification as an invalid argument while it carries an image, rinch sends it once more without the image, so a bad image never costs you the notification.
 - **Notifications are filed under the Flatpak's app id.** The portal decides this, not rinch. A notification from an earlier run, or from another running instance of the same app, never reaches this process's callbacks. The portal keeps a notification after the app exits, and clicking it then does nothing: rinch's actions do not start the app.
 
 ### In the browser
