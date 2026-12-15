@@ -1,7 +1,7 @@
 //! What kind of box a [`Node`] is: element, text, comment or generated box,
 //! its tag, and how it takes part in inline flow and the box tree.
 
-use super::{DisplayMode, InlineFlowRole, Node, NodeKind, RawNodeId};
+use super::{DisplayMode, GeneratedBox, InlineFlowRole, Node, NodeKind, RawNodeId};
 
 impl Node {
     /// Whether this is a generated `::before` / `::after` box, as opposed to
@@ -9,7 +9,7 @@ impl Node {
     /// a cascade of its originator while its pseudo still generates (#1023).
     ///
     /// This reads a flag set when the box is minted
-    /// ([`Node::generated_pseudo`](super::Node)), not the box's cached
+    /// ([`Node::generated`](super::Node)), not the box's cached
     /// pseudo style: a full restyle (theme, colour scheme, device pixel
     /// ratio, a media flip, a stylesheet) and a subtree invalidation drop
     /// every node's cached style, and a box recognised by its style was
@@ -18,7 +18,13 @@ impl Node {
     /// style is refilled by the originator's cascade, which those same
     /// passes always run.
     pub fn is_generated_box(&self) -> bool {
-        self.is_pseudo_element && self.generated_pseudo
+        self.is_pseudo_element && self.generated != GeneratedBox::None
+    }
+
+    /// Whether this is a generated `::after` box — its element's **last**
+    /// child box (see [`GeneratedBox::After`]).
+    pub(crate) fn is_generated_after(&self) -> bool {
+        self.is_pseudo_element && self.generated == GeneratedBox::After
     }
 
     /// Whether this is an element node.

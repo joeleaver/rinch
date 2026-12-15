@@ -90,7 +90,7 @@ pub use tree_scroll::SmoothScrollRequest;
 pub(crate) use ifc_measure::LineBaselines;
 pub(crate) use inline_measure::{measured_width_of, unbroken_min_content};
 pub(crate) use inline_spans::OutOfFlowMark;
-pub(crate) use node_struct::InputLineMetrics;
+pub(crate) use node_struct::{GeneratedBox, InputLineMetrics};
 pub(crate) use painted::unrounded_rect;
 pub(crate) use taffy_style::{
     anonymous_box_taffy_style, body_taffy_overrides, display_contents_taffy_style,

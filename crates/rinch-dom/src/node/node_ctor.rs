@@ -15,8 +15,8 @@ use crate::computed_style::SharedComputedStyle;
 
 use super::display::default_display_for_tag;
 use super::{
-    Attributes, DirtyFlags, DisplayMode, ElementData, LayoutResult, Node, NodeKind, RawNodeId,
-    StyloData, TextData,
+    Attributes, DirtyFlags, DisplayMode, ElementData, GeneratedBox, LayoutResult, Node, NodeKind,
+    RawNodeId, StyloData, TextData,
 };
 
 impl Node {
@@ -124,8 +124,7 @@ impl Node {
             abs_ancestor_recorded: false,
             abs_ancestor_baked: false,
             is_pseudo_element: false,
-            is_generated_after: false,
-            generated_pseudo: false,
+            generated: GeneratedBox::None,
             outside_marker: None,
             marker_walk: 0,
             computed_style: SharedComputedStyle::default(),
@@ -217,8 +216,7 @@ impl Node {
             abs_ancestor_recorded: false,
             abs_ancestor_baked: false,
             is_pseudo_element: false,
-            is_generated_after: false,
-            generated_pseudo: false,
+            generated: GeneratedBox::None,
             outside_marker: None,
             marker_walk: 0,
             computed_style: SharedComputedStyle::default(),
@@ -309,8 +307,7 @@ impl Node {
             abs_ancestor_recorded: false,
             abs_ancestor_baked: false,
             is_pseudo_element: false,
-            is_generated_after: false,
-            generated_pseudo: false,
+            generated: GeneratedBox::None,
             outside_marker: None,
             marker_walk: 0,
             computed_style: SharedComputedStyle::default(),
@@ -399,8 +396,7 @@ impl Node {
             abs_ancestor_recorded: false,
             abs_ancestor_baked: false,
             is_pseudo_element: false,
-            is_generated_after: false,
-            generated_pseudo: false,
+            generated: GeneratedBox::None,
             outside_marker: None,
             marker_walk: 0,
             computed_style: SharedComputedStyle::default(),

@@ -520,7 +520,7 @@ impl RinchDocument {
                     if !n.is_pseudo_element {
                         continue;
                     }
-                    match (n.is_generated_box(), n.is_generated_after) {
+                    match (n.is_generated_box(), n.is_generated_after()) {
                         (true, false) if kept_before.is_none() => kept_before = Some(cid),
                         (true, true) if kept_after.is_none() => kept_after = Some(cid),
                         _ => markers.push(cid),

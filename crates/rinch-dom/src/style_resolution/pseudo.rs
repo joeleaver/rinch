@@ -245,7 +245,7 @@ impl RinchDocument {
         // Set computed style and mark as pseudo-element. The pseudo cascade's
         // result is also the box's *Stylo* style: `apply_stylo_styles_to_taffy`
         // reads a node's `computed_style` back from there. The box is marked
-        // a generated box (`generated_pseudo`, which no restyle clears,
+        // a generated box (`Node::generated`, which no restyle clears,
         // #3433), so `resolve_styles_recursive` does not re-cascade it as the
         // plain `<span>` it is in the tree (#1004), and each cascade of its
         // originator finds it and gives it a fresh pseudo cascade, in place
@@ -258,8 +258,11 @@ impl RinchDocument {
             let filter_creates_stacking_context = pseudo_style.has_filter();
             self.tree.nodes[span_raw].computed_style = pseudo_style.into();
             self.tree.nodes[span_raw].is_pseudo_element = true;
-            self.tree.nodes[span_raw].is_generated_after = !is_before;
-            self.tree.nodes[span_raw].generated_pseudo = true;
+            self.tree.nodes[span_raw].generated = if is_before {
+                crate::node::GeneratedBox::Before
+            } else {
+                crate::node::GeneratedBox::After
+            };
             // #542: the same layout parent that blockified this generated box
             // decides whether it is a flex/grid item for
             // `Node::creates_stacking_context`'s flex/grid z-index creator.
