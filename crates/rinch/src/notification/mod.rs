@@ -144,7 +144,7 @@
 //!   `tracing::warn!`. Buttons past the browser's limit are dropped, also
 //!   with a warning.
 //! - **Clicks.** A body click with [`on_click`](Notification::on_click) set
-//!   focuses the tab that showed the notification, then runs the callback.
+//!   also focuses the tab that showed the notification.
 //! - **Dismissal.** Through the worker the user's dismissal is
 //!   [`DismissReason::Dismissed`]; a page notification the browser takes down
 //!   reports [`DismissReason::Unknown`], since the browser does not say why.
@@ -153,8 +153,10 @@
 //!   `data:` URL; nothing is written anywhere.
 //! - A notification still shown after its tab closes reaches no callback.
 //!
-//! Callbacks run on the page's one thread, each in one batch, from a
-//! microtask after the event; nothing goes through
+//! Callbacks run on the page's one thread, each in one batch: a click, a
+//! button press or a dismissal from the browser's event itself, and what
+//! rinch reports on its own (a `close`, a refused permission) from a
+//! microtask, never inside `show` or `close`. Nothing goes through
 //! [`rinch_core::dispatch_main_callback`] there.
 
 use std::rc::Rc;

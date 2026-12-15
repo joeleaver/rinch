@@ -15,8 +15,8 @@ pub(super) type OnError = Owned<dyn Fn(&NotificationError)>;
 
 /// A callback with the owner that was rendering when it was set, and the
 /// document and context root current there (issue #1032): the platform's
-/// report arrives through the main-thread queue from a worker, under no
-/// document.
+/// report arrives under no document (natively through the main-thread queue
+/// from a worker; in the browser from the browser's event or a microtask).
 pub(super) struct Owned<F: ?Sized> {
     cb: Rc<F>,
     owner: Option<Owner>,

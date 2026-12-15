@@ -45,8 +45,9 @@ enum Live {
     Pending,
     /// Shown by the page.
     Page(PageNote),
-    /// Shown by the service worker; found again by its tag.
-    Worker,
+    /// Shown by this service worker registration; found again there by its
+    /// tag, even after `set_service_worker` names another.
+    Worker(web_sys::ServiceWorkerRegistration),
 }
 
 /// A page notification and the handlers it calls.
@@ -109,14 +110,9 @@ pub(super) fn action_event(action: &str) -> Option<Event> {
 }
 
 /// Run `f` in a microtask: soon, but never inside the caller's borrows.
+/// (`spawn_local` polls a new task from its microtask queue, never in place.)
 pub(crate) fn hop(f: Box<dyn FnOnce() + Send>) {
-    let run = Closure::once_into_js(f);
-    let global = js_sys::global();
-    if let Ok(queue) = js_sys::Reflect::get(&global, &"queueMicrotask".into())
-        && let Some(queue) = queue.dyn_ref::<js_sys::Function>()
-    {
-        let _ = queue.call1(&global, &run);
-    }
+    wasm_bindgen_futures::spawn_local(async move { f() });
 }
 
 fn deliver_later(id: u64, ev: Event) {
@@ -208,7 +204,7 @@ pub(super) fn worker_event(id: u64, ev: Event) {
     let known = LIVE.with(|l| {
         let mut l = l.borrow_mut();
         match l.get(&id) {
-            Some(Live::Worker | Live::Pending) => l.remove(&id).is_some(),
+            Some(Live::Worker(_) | Live::Pending) => l.remove(&id).is_some(),
             _ => false,
         }
     });
@@ -245,7 +241,9 @@ impl Backend for WebBackend {
             // Its show finds it gone and shows nothing.
             Live::Pending => {}
             Live::Page(p) => p.retire(),
-            Live::Worker => wasm_bindgen_futures::spawn_local(web_worker::close_tag(tag(id))),
+            Live::Worker(reg) => {
+                wasm_bindgen_futures::spawn_local(web_worker::close_tag(reg, tag(id)))
+            }
         }
         deliver_later(id, Event::Dismissed(DismissReason::Closed));
     }
@@ -333,9 +331,9 @@ async fn show_in_worker(
     };
     match shown {
         Ok(()) => {
-            if settle(id, Live::Worker).is_err() {
+            if settle(id, Live::Worker(reg.clone())).is_err() {
                 // Closed while the browser showed it: close it there too.
-                web_worker::close_tag(tag).await;
+                web_worker::close_tag(reg.clone(), tag).await;
             }
         }
         Err(e) => {

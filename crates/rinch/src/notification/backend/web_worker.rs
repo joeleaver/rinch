@@ -70,11 +70,23 @@ async fn register(url: &str) -> Result<ServiceWorkerRegistration, String> {
             .unchecked_into(),
     };
     wait_active(&reg).await?;
+    // A worker of the same scope that runs another script (the app's own)
+    // stays active, and the browser hands it the notification events; it has
+    // no rinch handlers, so no report would ever come.
+    // A worker of another script that took the scope meanwhile stays
+    // active, and the browser hands it the notification events; it has no
+    // rinch handlers, so no report would ever come.
+    let active = reg.active().map(|w| w.script_url()).unwrap_or_default();
+    if active != script {
+        return Err(other_worker(&script, &active));
+    }
     REGISTRATION.with(|r| *r.borrow_mut() = Some((script, reg.clone())));
     Ok(reg)
 }
 
 /// A registration of the origin that already runs (or installs) `script`.
+/// `Err` when the scope `script` would get (its folder) already belongs to
+/// another script: registering would replace that worker, the app's own.
 async fn existing(
     container: &ServiceWorkerContainer,
     script: &str,
@@ -82,16 +94,43 @@ async fn existing(
     let all = JsFuture::from(container.get_registrations())
         .await
         .map_err(|e| js_message(&e))?;
-    let all: js_sys::Array = all.unchecked_into();
-    Ok(all
+    let all: Vec<ServiceWorkerRegistration> = js_sys::Array::from(&all)
         .iter()
-        .map(JsCast::unchecked_into::<ServiceWorkerRegistration>)
-        .find(|reg| {
-            [reg.active(), reg.waiting(), reg.installing()]
-                .into_iter()
-                .flatten()
-                .any(|w| w.script_url() == script)
-        }))
+        .map(JsCast::unchecked_into)
+        .collect();
+    let scripts = |reg: &ServiceWorkerRegistration| {
+        [reg.active(), reg.waiting(), reg.installing()]
+            .into_iter()
+            .flatten()
+            .map(|w| w.script_url())
+            .collect::<Vec<_>>()
+    };
+    if let Some(reg) = all
+        .iter()
+        .find(|reg| scripts(reg).iter().any(|s| s == script))
+    {
+        return Ok(Some(reg.clone()));
+    }
+    let scope = web_sys::Url::new_with_base("./", script)
+        .map_err(|e| js_message(&e))?
+        .href();
+    if let Some(other) = all
+        .iter()
+        .find(|reg| reg.scope() == scope)
+        .and_then(|reg| scripts(reg).into_iter().next())
+    {
+        return Err(other_worker(script, &other));
+    }
+    Ok(None)
+}
+
+/// Why rinch will not use `script`: `other` holds its scope.
+fn other_worker(script: &str, other: &str) -> String {
+    format!(
+        "the service worker {other} already holds the scope of {script}; add \
+         importScripts(\"{script}\") to that worker and pass its URL to \
+         set_service_worker instead"
+    )
 }
 
 /// Wait until `reg`'s active worker has finished activating.
@@ -179,10 +218,7 @@ fn report(data: &JsValue) -> Option<(u64, Event)> {
 
 /// Close the worker's notification tagged `tag`, if the browser still shows
 /// it.
-pub(super) async fn close_tag(tag: String) {
-    let Some(reg) = REGISTRATION.with(|r| r.borrow().as_ref().map(|(_, reg)| reg.clone())) else {
-        return;
-    };
+pub(super) async fn close_tag(reg: ServiceWorkerRegistration, tag: String) {
     let Ok(listed) = reg.get_notifications() else {
         return;
     };

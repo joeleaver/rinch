@@ -191,8 +191,10 @@ async fn a_body_click_runs_on_click() {
     show_in_worker(n, "worker click", &log).await;
     worker_command(SW, &json("click", "worker click", "")).await;
     assert!(wait_for(|| log.len() == 1).await);
-    assert_eq!(log.get(), ["click"]);
     assert!(gone("worker click").await);
+    // Taken down by the click, it reports nothing more: no dismissal follows.
+    wait(300).await;
+    assert_eq!(log.get(), ["click"]);
 }
 
 #[wasm_bindgen_test]
@@ -259,7 +261,8 @@ async fn reports_for_another_page_or_key_are_ignored() {
 #[wasm_bindgen_test]
 async fn a_worker_that_cannot_be_registered_falls_back_to_the_page() {
     watch_page(None, None);
-    set_service_worker("/tests/support/no-such-worker.js");
+    // In a folder no worker holds, so the registration itself fails.
+    set_service_worker("/tests/no-such-worker.js");
     let log = Log::default();
     let handle = log
         .notification("worker fallback")
@@ -269,6 +272,34 @@ async fn a_worker_that_cannot_be_registered_falls_back_to_the_page() {
     assert!(wait_for(|| seen_count() == 1).await, "the page showed it");
     assert_eq!(seen_at(0).title(), "worker fallback");
     assert!(log.get().is_empty(), "{:?}", log.get());
+    handle.close();
+    assert!(wait_for(|| log.len() == 1).await);
+    assert_eq!(log.get(), ["dismiss Closed"]);
+    restore_page();
+    set_service_worker(SW);
+}
+
+#[wasm_bindgen_test]
+async fn a_scope_another_worker_holds_is_left_to_it() {
+    // The app's own worker holds `/assets/`; rinch's script in that folder
+    // would replace it, so rinch shows from the page and leaves it alone.
+    let app = app_worker("/assets/rinch-notifications-sw.js?app").await;
+    assert!(app.ends_with("?app"), "{app}");
+    watch_page(None, None);
+    set_service_worker("/assets/rinch-notifications-sw.js");
+    let log = Log::default();
+    let handle = log
+        .notification("scope taken")
+        .action("a", "A", log.action("a"))
+        .show()
+        .unwrap();
+    assert!(wait_for(|| seen_count() == 1).await, "the page showed it");
+    assert_eq!(seen_at(0).title(), "scope taken");
+    assert_eq!(
+        active_script("/assets/").await,
+        app,
+        "the app's worker stays"
+    );
     handle.close();
     assert!(wait_for(|| log.len() == 1).await);
     assert_eq!(log.get(), ["dismiss Closed"]);
