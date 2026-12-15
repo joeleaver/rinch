@@ -1117,7 +1117,13 @@ impl RinchApp {
                 // Update :active and :focus pseudo-class state, and move the
                 // keyboard claim. Don't request redraw here — AboutToWait will
                 // pick up the dirty styles and batch them into a single repaint.
-                self.claim_press_focus(x, y, true);
+                // Not on a press that reaches here with a `<select>` popup
+                // still open, which is one on the list's own scrollbar
+                // (`handle_open_select_press`): the list keeps the keyboard,
+                // and the claim would put `:focus` on its panel.
+                if !self.is_select_open() {
+                    self.claim_press_focus(x, y, true);
+                }
 
                 // Check for draggable element — enter pending drag instead of
                 // immediate click handling. An IFC's text is hit as its root,

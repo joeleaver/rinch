@@ -138,7 +138,10 @@ impl RinchApp {
         // (the right one's `contextmenu` was offered before this path runs),
         // and the press that closed this control's open list (#3457) —
         // Chrome cancels a popup that its dismissing press re-opened. A
-        // disabled control takes neither (`focus_select_control`).
+        // disabled control takes neither (`focus_select_control`). Returning
+        // skips nothing these presses need: the focus move below has already
+        // blurred an editor or committed a field, as phase 2 and 3 would,
+        // and a right or middle press dispatches no `data-rid` (#1093).
         {
             let select_hit = {
                 let d = doc.borrow();

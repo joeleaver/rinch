@@ -477,6 +477,10 @@ impl RinchApp {
     /// an option (issue #1111): a right or middle press on the list is
     /// consumed and leaves it open, as a browser's list ignores them.
     ///
+    /// A primary press on the list's scrollbar is not consumed either, and
+    /// leaves the list open: it goes on to the `MouseDown` arm's scrollbar
+    /// branch, which grabs the thumb or jumps the list.
+    ///
     /// A press **outside** the list, whatever the button, closes it and is
     /// *not* consumed: it goes on down the ordinary press path, so it focuses,
     /// presses and clicks what it lands on (#3457). That is Chrome's order
@@ -511,11 +515,20 @@ impl RinchApp {
         enum Hit {
             Option(usize),
             InsidePanel,
+            /// The list's own scrollbar, under a primary press.
+            PanelScrollbar,
             Outside,
         }
         let hit = {
             let d = doc.borrow();
+            // A long list scrolls (#474), and a primary press on its bar is
+            // the bar's — a grab or a jump, which the `MouseDown` arm's
+            // scrollbar branch runs — not a pick of the option under it.
+            let on_panel_bar = button == MouseButton::Left
+                && super::hit_testing::find_scrollbar_hit(&d.tree, x, y)
+                    .is_some_and(|bar| bar.node_id == panel_id);
             match self.shared_hit(&d, x, y) {
+                Some(_) if on_panel_bar => Hit::PanelScrollbar,
                 Some(hid) => {
                     let mut cur = Some(hid);
                     let mut result = Hit::Outside;
@@ -549,6 +562,9 @@ impl RinchApp {
                 true
             }
             Hit::InsidePanel => true, // the panel's own padding — keep open
+            // Not consumed, and the list stays open: the press goes on to the
+            // scrollbar branch.
+            Hit::PanelScrollbar => false,
             Hit::Outside => {
                 self.close_select_popup();
                 self.resolve_and_repaint(vp_w, vp_h);

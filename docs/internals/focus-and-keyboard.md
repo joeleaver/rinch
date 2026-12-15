@@ -443,7 +443,10 @@ again if the press re-opened the same one. So the dismissing press focuses,
 presses and clicks what it lands on (a button outside is clicked; a `<label>`
 focuses its select), exactly as the same press with no list open.
 `handle_open_select_press` runs first in `handle_event` for every `MouseDown`:
-a press on the list is consumed there; one elsewhere closes the popup, lays the
+a press on the list is consumed there, except a primary press on the list's own
+scrollbar, which goes on to the `MouseDown` arm's scrollbar branch with the list
+still open (and skips the focus claim, which would put `:focus` on the panel);
+one elsewhere closes the popup, lays the
 document out again (so the rest of the press hits what was under the backdrop)
 and records the control in `select_closed_by_press`. That is Chrome's second
 cancel: `handle_click`'s phase 0.5 opens no list for that control on that press

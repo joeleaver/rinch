@@ -196,3 +196,110 @@ fn only_the_dismissing_press_is_kept_from_reopening_the_list_3457() {
     press(&mut f.app, at, MouseButton::Left);
     assert!(f.app.is_select_open(), "the next press opens it again");
 }
+
+// ── The list's own scrollbar ─────────────────────────────────────────────────
+
+/// A `<select>` with 40 options, whose open list scrolls, and how many times
+/// its `oninput` ran.
+fn mount_long() -> (RinchApp, u64, Rc<Cell<u32>>) {
+    let sel: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let sel_in = sel.clone();
+    let picks = Rc::new(Cell::new(0u32));
+    let picks_in = picks.clone();
+    let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        root.set_attribute("style", "padding: 20px; font-size: 16px; line-height: 20px");
+        let select = scope.create_element("select");
+        select.set_attribute("style", "width: 200px; height: 30px");
+        for i in 0..40 {
+            let opt = scope.create_element("option");
+            opt.set_attribute("value", &i.to_string());
+            let t = scope.create_text(&format!("option {i}"));
+            opt.append_child(&t);
+            select.append_child(&opt);
+        }
+        let picks_in = picks_in.clone();
+        let hid = scope.register_input_handler(move |_| picks_in.set(picks_in.get() + 1));
+        select.set_attribute("data-oninput", &hid.0.to_string());
+        sel_in.set(select.node_id().0);
+        root.append_child(&select);
+        root
+    });
+    app.mount_component(VIEWPORT.0, VIEWPORT.1);
+    app.resolve_and_repaint(VIEWPORT.0, VIEWPORT.1);
+    (app, sel.get(), picks)
+}
+
+fn scroll_top(app: &RinchApp, id: u64) -> f64 {
+    app.doc.as_ref().unwrap().borrow().tree.nodes[id]
+        .scroll_offset
+        .1
+}
+
+/// A primary press on the open list's scrollbar is the bar's: a press on the
+/// track jumps the list, and a drag on the thumb scrolls it. Neither picks
+/// the option under the bar or closes the list, and the list keeps the
+/// keyboard. The press handling that took every press in the list first
+/// (#3457) must let this one through to the scrollbar branch.
+#[test]
+fn a_press_on_the_open_lists_scrollbar_scrolls_it() {
+    for drag in [false, true] {
+        let (mut app, select, picks) = mount_long();
+        let at = centre(&app, select);
+        press(&mut app, at, MouseButton::Left);
+        assert!(app.is_select_open(), "precondition: the list is open");
+        let panel = app.open_select.as_ref().unwrap().panel_id;
+        let (px, py, pw, ph) = {
+            let d = app.doc.as_ref().unwrap().borrow();
+            painted_element_box(&d.tree, panel)
+        };
+        let bar_x = px + pw - 3.0;
+        {
+            let d = app.doc.as_ref().unwrap().borrow();
+            let hit = super::hit_testing::find_scrollbar_hit(&d.tree, bar_x, py + ph / 2.0)
+                .expect("precondition: the list has a bar to press");
+            assert_eq!(hit.node_id, panel);
+        }
+        assert_eq!(scroll_top(&app, panel), 0.0, "precondition: at the top");
+        let focus_before = focus_of(&app);
+
+        if drag {
+            // The thumb starts at the top of the track.
+            let from = (bar_x, py + 12.0);
+            let to = (bar_x, py + ph / 2.0);
+            let ev = |app: &mut RinchApp, e| app.handle_event(e, (800, 600), 1.0);
+            ev(
+                &mut app,
+                PlatformEvent::MouseDown {
+                    x: from.0,
+                    y: from.1,
+                    button: MouseButton::Left,
+                },
+            );
+            ev(&mut app, PlatformEvent::MouseMove { x: to.0, y: to.1 });
+            ev(
+                &mut app,
+                PlatformEvent::MouseUp {
+                    x: to.0,
+                    y: to.1,
+                    button: MouseButton::Left,
+                },
+            );
+        } else {
+            press(&mut app, (bar_x, py + ph - 8.0), MouseButton::Left);
+        }
+
+        assert!(
+            scroll_top(&app, panel) > 0.0,
+            "drag={drag}: the list scrolled"
+        );
+        assert!(app.is_select_open(), "drag={drag}: the list stays open");
+        assert_eq!(picks.get(), 0, "drag={drag}: nothing is picked");
+        assert_eq!(app.focus_target, FocusTarget::Select(select));
+        assert_eq!(
+            focus_of(&app),
+            focus_before,
+            "drag={drag}: no `:focus` moves into the list"
+        );
+    }
+}
