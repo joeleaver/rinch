@@ -38,6 +38,8 @@ mod context_menu_escape_hook_3442;
 mod dblclick_3341;
 #[cfg(feature = "windowing")]
 mod debug_event_latency;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod dropdown_menu_escape_hook_3458;
 #[cfg(feature = "windowing")]
 mod editor_html_roundtrip;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "embed"))]
