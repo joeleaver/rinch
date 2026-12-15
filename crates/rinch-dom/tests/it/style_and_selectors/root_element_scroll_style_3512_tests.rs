@@ -231,3 +231,66 @@ fn htmls_scrollbar_style_paints_the_pages_bar() {
     assert_eq!(pixels_of(&mut doc, lime), 0, "no bar");
     assert_eq!(pixels_of(&mut doc, [0, 0, 255, 255]), 0, "no track");
 }
+
+/// The page's vertical track, as the painter draws it from `<body>`'s style
+/// now: (x0, y0, x1, y1) in CSS px at scale 1.
+#[cfg(feature = "software-renderer")]
+fn page_track(doc: &RinchDocument) -> (f64, f64, f64, f64) {
+    let bars = rinch_dom::paint::scrollbar::scrollbars(&doc.tree, doc.tree.body_id, 1.0);
+    let track = bars.vertical.expect("the page overflows, so its bar is up");
+    let x1 = bars.box_width - bars.margin;
+    (
+        x1 - bars.thickness,
+        track.track_start,
+        x1,
+        track.track_start + track.track_len,
+    )
+}
+
+/// A restyle of `<html>` alone repaints the page's bar (#3529): the frame's
+/// damage covers the whole track, when its colour changes, when
+/// `scrollbar-width: none` takes it away (where it was) and when it comes
+/// back. `<body>`'s own style does not change, and `<html>` paints nothing of
+/// its own, so nothing but this test holds the damage to the bar.
+#[test]
+#[cfg(feature = "software-renderer")]
+fn a_restyle_of_html_alone_damages_the_pages_bar() {
+    let mut doc =
+        doc_with("html.x { scrollbar-color: red blue } html.none { scrollbar-width: none }");
+    pixels_of(&mut doc, [0, 0, 0, 0]);
+    // What the painted frame drew, recorded as a frame records it.
+    doc.tree.consume_paint_dirty();
+    let mut painted_track = page_track(&doc);
+    for class in ["x", "none", ""] {
+        set_html_class(&mut doc, class);
+        let shown = body(&doc).scrollbar_width != ScrollbarWidthValue::None;
+        // Where the bar is drawn now, or was drawn when it went away.
+        let (x0, y0, x1, y1) = if shown {
+            page_track(&doc)
+        } else {
+            painted_track
+        };
+        let region = rinch_dom::paint::compute_dirty_region(&doc.tree, 1.0, W as f64, H as f64)
+            .unwrap_or_else(|| panic!("class {class:?}: no damage"));
+        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+            let p =
+                peniko::kurbo::Point::new(x.clamp(x0 + 0.5, x1 - 0.5), y.clamp(y0 + 0.5, y1 - 0.5));
+            assert!(
+                region.contains(p),
+                "class {class:?}: the damage {region:?} misses the bar at {p:?}"
+            );
+        }
+        pixels_of(&mut doc, [0, 0, 0, 0]);
+        doc.tree.consume_paint_dirty();
+        if shown {
+            painted_track = page_track(&doc);
+        }
+    }
+    // The last frame drew the bar in `<html>`'s colours again (none: the
+    // built-in thumb), and the coloured one is gone.
+    assert_eq!(
+        pixels_of(&mut doc, [0, 0, 255, 255]),
+        0,
+        "no blue track left"
+    );
+}
