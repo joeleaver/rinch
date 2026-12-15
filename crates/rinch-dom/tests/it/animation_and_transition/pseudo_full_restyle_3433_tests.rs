@@ -78,13 +78,15 @@ fn width(doc: &RinchDocument, node: u64) -> f32 {
 /// Lay the document out once, backdate the `::before`'s clock, run `change`,
 /// lay out again at `vw`, and check the box, its clock and its new `width`.
 /// `counter` is the change's positive control: the pass it must have run.
+/// Returns the document, its counters still holding the change's frame, for
+/// a case's own controls.
 fn assert_kept_across(
     p_class: &str,
     vw: f32,
     counter: Counter,
     want_width: f32,
     change: impl FnOnce(&mut RinchDocument),
-) {
+) -> RinchDocument {
     let (mut doc, w) = doc_with(p_class);
     let b = before(&doc, w);
     assert_eq!(width(&doc, b), 13.0, "the ::before's base width");
@@ -128,23 +130,45 @@ fn assert_kept_across(
         2,
         "one ::before and the text: no second box"
     );
+    doc
 }
 
 #[test]
 fn a_colour_scheme_change_keeps_the_before_and_its_clock() {
-    assert_kept_across("p", VW, Counter::FullRestyleTheme, 21.0, |doc| {
+    let doc = assert_kept_across("p", VW, Counter::FullRestyleTheme, 21.0, |doc| {
         doc.set_prefers_dark_color_scheme(true);
     });
+    // The scheme change alone leaves the whole-document IFC pass alone, so
+    // the next case's control below tells the theme restyle apart from it.
+    assert_eq!(
+        doc.tree.perf.get(Counter::IfcFullTheme),
+        0,
+        "a scheme change alone runs no theme IFC pass"
+    );
 }
 
 /// A following theme: the scheme flips and the theme sheet is re-cascaded in
 /// the same frame, the shape #3430 counts once.
 #[test]
 fn a_colour_scheme_change_with_a_theme_restyle_keeps_the_before() {
-    assert_kept_across("p", VW, Counter::FullRestyleTheme, 21.0, |doc| {
+    let doc = assert_kept_across("p", VW, Counter::FullRestyleTheme, 21.0, |doc| {
         doc.set_prefers_dark_color_scheme(true);
         doc.recompute_all_styles_full();
     });
+    // `FullRestyleTheme` cannot show that the theme restyle ran: the scheme
+    // change already counts it, and #3430 counts the pair once (#3480). Only
+    // `recompute_all_styles_full` asks for the whole-document IFC pass with
+    // the theme reason, so this is its own positive control.
+    assert_eq!(
+        doc.tree.perf.get(Counter::FullRestyleTheme),
+        1,
+        "the scheme change and the theme restyle count one full restyle"
+    );
+    assert_eq!(
+        doc.tree.perf.get(Counter::IfcFullTheme),
+        1,
+        "positive control: the theme restyle ran (its whole-document IFC pass)"
+    );
 }
 
 #[test]
