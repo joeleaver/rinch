@@ -1511,14 +1511,19 @@ let tray = TrayIconBuilder::new()
   names the item (#3119): an entry's bus part (before the first `/`) is the
   item's well-known name (KDE) or the unique name of the connection that owns
   it (GNOME's extension). The well-known name is ksni's
-  `org.kde.StatusNotifierItem-<pid>-<n>`, learned as the first such name of this
-  process to get an owner after the watch listens that no other live tray has
-  claimed (`CLAIMS`, released when the `Watch` drops); `Watch::start` returns
-  once it listens (up to 1 s), before ksni spawns. A bus slower than that can
-  let ksni take the name unseen, so the build's read first looks among the
-  names the bus has (`find_item`: the newest unclaimed one of this process).
-  ksni 0.3 takes its name once per service and keeps it, which this relies on. Reads are numbered and an older one never undoes a
-  newer one. **Not a `Peer.Ping`, and not ksni's `watcher_online`** (#3119):
+  `org.kde.StatusNotifierItem-<pid>-<n>`; ksni says neither it nor its
+  connection, so `Watch::around_spawn` learns it: holding the process-wide
+  `SPAWNING` lock (one tray's spawn at a time), it lists this process's item
+  names (with owners) on the watch's connection, spawns, lists again, and takes
+  the one name gained. ksni's spawn returns only after `RequestName`'s reply,
+  and the daemon answers the later `ListNames` in order, so the name is there;
+  no other tray's can be, so no timing matters. None or several gained (another
+  ksni service of the process meanwhile, such as a late one from a build that
+  gave up), or a list not answered within 1 s, is no item: logged, and
+  `available()` stays false. (Review of #3119 found that learning the name
+  from `NameOwnerChanged` swapped two trays' answers on a slow bus.) The item
+  losing its name is its service going. Reads are numbered and an older one
+  never undoes a newer one. **Not a `Peer.Ping`, and not ksni's `watcher_online`** (#3119):
   GDBus and Qt answer a ping off their main thread, so a watcher that hung just
   after appearing read as available, and ksni calls `watcher_online` before it
   registers. A `Get` is answered from the watcher's main loop, and the list
@@ -1534,7 +1539,8 @@ let tray = TrayIconBuilder::new()
   it holds; `tray-icon` adds it once and does not look. Pinned on a private bus
   by `tray::tests::availability` (fake watchers served by the child: one that
   takes items, a hung one that answers only `Ping`, one that never takes the
-  item, one that lists by unique name) and `availability::linux_tests`; the
+  item, one that lists by unique name, one that takes only a process's first
+  tray) and `availability::linux_tests`; the
   Windows half has no test and has never run on Windows (#3119).
 - **Calls into `tray-icon` go one at a time** (#3119, `tray::reentry`, every
   platform but Linux). `tray-icon` holds its icon's `RefCell` borrowed across

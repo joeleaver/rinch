@@ -21,10 +21,12 @@ enum Listing {
     Unique,
 }
 
-/// A StatusNotifierWatcher that takes every item, lists it, and says so.
+/// A StatusNotifierWatcher that takes items, lists them, and says so.
 struct Watcher {
     listing: Listing,
     items: Vec<String>,
+    /// How many it takes; the rest it answers and ignores.
+    room: usize,
 }
 
 impl Watcher {
@@ -32,6 +34,7 @@ impl Watcher {
         Self {
             listing,
             items: Vec::new(),
+            room: usize::MAX,
         }
     }
 }
@@ -45,6 +48,9 @@ impl Watcher {
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) {
+        if self.items.len() >= self.room {
+            return;
+        }
         let bus = match self.listing {
             Listing::Given => service.to_owned(),
             Listing::Unique => {
@@ -189,11 +195,21 @@ fn an_item_listed_by_its_connection_counts() {
     assert!(out.contains("CHILD-DONE"), "{out}");
 }
 
+/// Each tray answers for its own item: with a watcher that took only the
+/// first, the second tray of the process is not available, and the first
+/// still is.
+#[test]
+fn each_tray_answers_for_its_own_item() {
+    let bus = bus::PrivateBus::start("availability-two");
+    let out = bus::run_child("availability::child", "two", "GNOME", &bus);
+    assert!(out.contains("CHILD-DONE"), "{out}");
+}
+
 /// Runs only as the child of the tests above.
 #[test]
 fn child() {
     let mode = match std::env::var("RINCH_2474_CHILD") {
-        Ok(mode) if ["watcher", "plasma", "hung", "unique"].contains(&mode.as_str()) => mode,
+        Ok(mode) if ["watcher", "plasma", "hung", "unique", "two"].contains(&mode.as_str()) => mode,
         _ => return,
     };
     rinch_core::mark_host_thread();
@@ -317,6 +333,22 @@ fn child() {
             becomes(&tray, false);
             own(&conn, WATCHER);
             becomes(&tray, true);
+        }
+        "two" => {
+            let watcher = Watcher {
+                room: 1,
+                ..Watcher::new(Listing::Given)
+            };
+            rt.block_on(server.at(WATCHER_PATH, watcher)).unwrap();
+            own(&conn, WATCHER);
+            let first = TrayIconBuilder::new().build().expect("the tray builds");
+            assert!(first.available(), "the watcher took the first");
+            let second = TrayIconBuilder::new().build().expect("the tray builds");
+            assert!(!second.available(), "the watcher took only the first");
+            settles(&second, false);
+            assert!(first.available());
+            drop(first);
+            settles(&second, false);
         }
         _ => unreachable!(),
     }
