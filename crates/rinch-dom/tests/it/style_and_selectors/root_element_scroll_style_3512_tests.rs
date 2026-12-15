@@ -280,17 +280,16 @@ fn a_restyle_of_html_alone_damages_the_pages_bar() {
                 "class {class:?}: the damage {region:?} misses the bar at {p:?}"
             );
         }
-        pixels_of(&mut doc, [0, 0, 0, 0]);
+        // The frame draws the blue track only while `html.x` holds.
+        let blue = pixels_of(&mut doc, [0, 0, 255, 255]);
+        assert_eq!(
+            blue > 0,
+            class == "x",
+            "class {class:?}: {blue} blue pixels"
+        );
         doc.tree.consume_paint_dirty();
         if shown {
             painted_track = page_track(&doc);
         }
     }
-    // The last frame drew the bar in `<html>`'s colours again (none: the
-    // built-in thumb), and the coloured one is gone.
-    assert_eq!(
-        pixels_of(&mut doc, [0, 0, 255, 255]),
-        0,
-        "no blue track left"
-    );
 }
