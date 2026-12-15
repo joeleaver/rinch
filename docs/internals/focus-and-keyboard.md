@@ -1520,8 +1520,9 @@ signals is enough:
 - **The key's press just before it.** Safari, and a page script, send a plain
   `MouseEvent`, which says nothing about its source. So `window` capture
   listeners keep a mark: a `keydown` of the menu key or of F10 with Shift, or a
-  `keyup` of the menu key (Windows sends the menu on the release), marks the
-  next `contextmenu` as the keyboard's. Other modifiers are not read: if a
+  `keyup` of the menu key (Windows sends the menu on the release) when no
+  `contextmenu` came since the last `keydown` (Linux and macOS sent it on the
+  press), marks the next `contextmenu` as the keyboard's. Other modifiers are not read: if a
   `contextmenu` follows the press, the press sent it. The mark is spent by that
   `contextmenu`, handled or not. It is dropped by any `pointerdown` or
   `mousedown`, and by a `keydown` of any other key. A press whose

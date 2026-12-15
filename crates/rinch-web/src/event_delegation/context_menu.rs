@@ -12,8 +12,8 @@
 //! - **The press of the key just before it**, for a browser that sends a plain
 //!   `MouseEvent` (Safari; any page script that dispatches one). A `keydown` of
 //!   the menu key or of F10 with Shift, or a `keyup` of the menu key (where
-//!   Windows sends the menu, on the release), marks the next `contextmenu` as
-//!   the keyboard's. The mark is spent by that `contextmenu`, and dropped by any
+//!   Windows sends the menu, on the release) when its press sent none, marks
+//!   the next `contextmenu` as the keyboard's. The mark is spent by that `contextmenu`, and dropped by any
 //!   pointer press (`pointerdown`, `mousedown`) and by the press of any other
 //!   key: after either the user has moved on, and a `contextmenu` that follows
 //!   is not that key's. A press whose default was prevented counts for
@@ -53,6 +53,10 @@ thread_local! {
     static KEY_MARK: RefCell<Option<web_sys::KeyboardEvent>> = const { RefCell::new(None) };
     /// The `window` listeners that keep [`KEY_MARK`] are page-global.
     static KEY_TRACKING_INSTALLED: Cell<bool> = const { Cell::new(false) };
+    /// Whether a `contextmenu` came since the last `keydown`: the menu key's
+    /// press already sent its menu (Linux, macOS), so its release marks
+    /// nothing.
+    static MENU_SINCE_KEYDOWN: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Suppress the browser's native context menu on every right-click outside an
@@ -122,11 +126,12 @@ fn ensure_key_tracking() {
     };
     let window: web_sys::EventTarget = window.into();
     add_capture_on(&window, "keydown", |event: web_sys::KeyboardEvent| {
+        MENU_SINCE_KEYDOWN.with(|c| c.set(false));
         let mark = is_menu_key_press(&event).then_some(event);
         KEY_MARK.with(|m| *m.borrow_mut() = mark);
     });
     add_capture_on(&window, "keyup", |event: web_sys::KeyboardEvent| {
-        if event.key() == "ContextMenu" {
+        if event.key() == "ContextMenu" && !MENU_SINCE_KEYDOWN.with(Cell::get) {
             KEY_MARK.with(|m| *m.borrow_mut() = Some(event));
         }
     });
@@ -140,6 +145,7 @@ fn ensure_key_tracking() {
 /// Spend the key mark: whether a menu-key press, not prevented, came since the
 /// last pointer press, other key or `contextmenu`.
 fn take_key_mark() -> bool {
+    MENU_SINCE_KEYDOWN.with(|c| c.set(true));
     KEY_MARK
         .with(|m| m.borrow_mut().take())
         .is_some_and(|press| !press.default_prevented())

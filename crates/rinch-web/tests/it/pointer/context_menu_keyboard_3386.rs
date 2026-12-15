@@ -216,8 +216,10 @@ fn right_click_at(point: (i32, i32)) -> web_sys::Element {
 /// The menu key or Shift+F10, then the browser's plain `MouseEvent`
 /// `contextmenu` for it, on the focused target: the menu opens with its first
 /// item focused. Before #3386 only a `PointerEvent` with an empty
-/// `pointerType` was the keyboard's, so here the target kept the focus. Kills:
-/// not marking on the key; marking only one of the two chords.
+/// `pointerType` was the keyboard's, so here the target kept the focus. On
+/// Windows the menu key's menu comes after its release instead, which marks it
+/// too. Kills: not marking on the key; marking only one of the two chords; not
+/// marking on the release.
 #[page_test]
 fn a_plain_mouse_event_after_the_menu_key_is_the_keyboards() {
     let f = Fixture::mount(true);
@@ -236,6 +238,21 @@ fn a_plain_mouse_event_after_the_menu_key_is_the_keyboards() {
             "{k}: a menu the keyboard opened focuses its first item"
         );
     }
+    // Windows: press, release, then the menu. A pointer press in between drops
+    // the press's mark, so only the release can make it the keyboard's.
+    f.close_all();
+    target.focus().unwrap();
+    key(&target, "keydown", "ContextMenu", false);
+    right_press_down(&target, centre(&target));
+    target.focus().unwrap();
+    key(&target, "keyup", "ContextMenu", false);
+    plain_contextmenu(&target);
+    assert!(f.a.get(), "release: the menu opened");
+    assert_eq!(
+        active_id(),
+        "a-1",
+        "release: the menu key's release marks the menu that follows it"
+    );
     f.teardown();
 }
 
@@ -265,9 +282,10 @@ fn a_pointer_event_with_no_pointer_type_is_the_keyboards() {
 /// after the key (the user moved on to the mouse, and the `contextmenu` is that
 /// press's); another key after it; a key whose `keydown` the page prevented
 /// (the browser sends no menu for it); and a `contextmenu` after one that
-/// already spent the key. A pointer's menu focuses nothing. Kills: a mark that
-/// survives a pointer press, another key, a prevented press, or its own
-/// `contextmenu`.
+/// already spent the key, or after the release of a press that sent its menu.
+/// A pointer's menu focuses nothing. Kills: a mark that survives a pointer
+/// press, another key, a prevented press, or its own `contextmenu`; a release
+/// that marks after its press's menu.
 #[page_test]
 fn a_pointer_press_another_key_or_a_prevented_key_leaves_it_the_pointers() {
     let f = Fixture::mount(true);
@@ -318,6 +336,16 @@ fn a_pointer_press_another_key_or_a_prevented_key_leaves_it_the_pointers() {
     target.focus().unwrap();
     plain_contextmenu(&target);
     opened_by_pointer("a second contextmenu after the key's");
+
+    // Linux and macOS: the press sends the menu, so its release marks nothing.
+    key(&target, "keydown", "ContextMenu", false);
+    plain_contextmenu(&target);
+    assert_eq!(active_id(), "a-1", "positive control: the press's menu");
+    f.close_all();
+    target.focus().unwrap();
+    key(&target, "keyup", "ContextMenu", false);
+    plain_contextmenu(&target);
+    opened_by_pointer("a contextmenu after the release of a press that sent one");
     f.teardown();
 }
 
