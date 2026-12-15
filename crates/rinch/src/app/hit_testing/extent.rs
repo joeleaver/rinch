@@ -87,8 +87,36 @@ pub(super) fn flow_extent(tree: &rinch_dom::NodeTree, id: u64) -> rinch_dom::hit
     let Some(node) = tree.get_live(id) else {
         return [0.0; 4];
     };
-    let mut e = [0.0, 0.0, node.layout.width, node.layout.height];
     let (clip_x, clip_y) = node.clip_axes();
+    let mut e = own_extent(tree, node, clip_x, clip_y);
+    if !clip_x || !clip_y {
+        let kids = rinch_dom::RinchDocument::box_tree_children(&tree.nodes, id);
+        for &child_id in kids.iter() {
+            if let Some((cx, cy)) = child_place(tree, node, child_id) {
+                let c = flow_extent(tree, child_id);
+                grow(&mut e, clip_x, clip_y, cx, cy, c);
+            }
+        }
+    }
+    tree.hit_cache.store_extent(id, e);
+    e
+}
+
+/// `node`'s own part of its [`flow_extent`]: its box, and — on an axis it does
+/// not clip — its inline elements' boxes and its lines.
+///
+/// A function of its own (#3554): `flow_extent` recurses once per level of the
+/// tree, and in a debug build, which never inlines, this part's locals would
+/// otherwise be held on every level. `#[inline]` for a release build: out of
+/// line it cost `shell::pointer_move_cold` 0.9% more instructions.
+#[inline]
+fn own_extent(
+    tree: &rinch_dom::NodeTree,
+    node: &rinch_dom::Node,
+    clip_x: bool,
+    clip_y: bool,
+) -> rinch_dom::hit_cache::Extent {
+    let mut e = [0.0, 0.0, node.layout.width, node.layout.height];
     // An IFC root's inline elements' padding and border, which can reach
     // past its box and are hit there (#2647; `inline_box_outside`). Not a
     // hidden root's, which `hit_test_node` does not grow.
@@ -140,32 +168,49 @@ pub(super) fn flow_extent(tree: &rinch_dom::NodeTree, id: u64) -> rinch_dom::hit
             }
         }
     }
-    if !clip_x || !clip_y {
-        let sx = node.scroll_offset.0 as f32;
-        let sy = node.scroll_offset.1 as f32;
-        for &child_id in rinch_dom::RinchDocument::box_tree_children(&tree.nodes, id).iter() {
-            let Some(child) = tree.get_live(child_id) else {
-                continue;
-            };
-            if paints_at_stacking_root(child) || (child.is_text() && child.ifc_root.is_some()) {
-                continue;
-            }
-            let (dx, dy) = rinch_dom::paint::ifc_content_box_offset(tree, child);
-            let cx = child.layout.x + dx - sx;
-            let cy = child.layout.y + dy - sy;
-            let [c0, c1, c2, c3] = flow_extent(tree, child_id);
-            if !clip_x {
-                e[0] = e[0].min(cx + c0);
-                e[2] = e[2].max(cx + c2);
-            }
-            if !clip_y {
-                e[1] = e[1].min(cy + c1);
-                e[3] = e[3].max(cy + c3);
-            }
-        }
-    }
-    tree.hit_cache.store_extent(id, e);
     e
+}
+
+/// Where `child_id` is placed in `node`'s [`flow_extent`], relative to
+/// `node`'s border-box origin and after its scroll offset: `None` for a child
+/// the walk does not recurse into (hoisted to a stacking root, or an IFC's
+/// stretched text).
+#[inline]
+fn child_place(
+    tree: &rinch_dom::NodeTree,
+    node: &rinch_dom::Node,
+    child_id: u64,
+) -> Option<(f32, f32)> {
+    let child = tree.get_live(child_id)?;
+    if paints_at_stacking_root(child) || (child.is_text() && child.ifc_root.is_some()) {
+        return None;
+    }
+    let (dx, dy) = rinch_dom::paint::ifc_content_box_offset(tree, child);
+    Some((
+        child.layout.x + dx - node.scroll_offset.0 as f32,
+        child.layout.y + dy - node.scroll_offset.1 as f32,
+    ))
+}
+
+/// Grows `e` by a child's extent `[c0, c1, c2, c3]` placed at `(cx, cy)`, on
+/// the axes the node does not clip.
+#[inline]
+fn grow(
+    e: &mut rinch_dom::hit_cache::Extent,
+    clip_x: bool,
+    clip_y: bool,
+    cx: f32,
+    cy: f32,
+    [c0, c1, c2, c3]: rinch_dom::hit_cache::Extent,
+) {
+    if !clip_x {
+        e[0] = e[0].min(cx + c0);
+        e[2] = e[2].max(cx + c2);
+    }
+    if !clip_y {
+        e[1] = e[1].min(cy + c1);
+        e[3] = e[3].max(cy + c3);
+    }
 }
 
 /// Whether `node` is a stacking context (not the body) whose subtree hoists
