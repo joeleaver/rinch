@@ -34,6 +34,7 @@
 //! The scenarios are grouped by what they exercise:
 //!
 //! - `helpers` — the row page, input helpers, the idle turn count, a wheel notch
+//! - `color_scheme` — a change of the colour scheme under a following theme
 //! - `idle` — an idle app, a focused input, a paused animation, idle viewports
 //! - `loaders_and_drawers` — a running `Loader`, a closed `Drawer` full of content
 //! - `keyed_for` — a keyed `for` of 200 rows
@@ -44,6 +45,7 @@
 //! - `stacking_contexts` — paint-order changes and identity transforms
 //! - `wakes` — a wake whose work changed nothing
 
+mod color_scheme;
 mod helpers;
 mod idle;
 mod keyed_for;

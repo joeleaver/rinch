@@ -37,6 +37,12 @@ pub struct Invalidation {
     /// after appending one row visited every node in the document to cascade
     /// none of them.
     pub full_style_walk: bool,
+    /// The reasons whole-document restyles were asked for since
+    /// [`Self::full_style_walk`] was last set from clear, one bit per
+    /// [`FullRestyleReason`](crate::perf::FullRestyleReason): a second request
+    /// for a reason the owed walk already serves is the same restyle, and is
+    /// not counted again (`NodeTree::note_full_restyle`, #3430).
+    pub full_restyles_owed: u8,
     /// True if any style-affecting change occurred since last resolve.
     pub styles_dirty: bool,
     /// True if any layout-affecting Taffy style changed since last compute.
@@ -92,8 +98,9 @@ impl Invalidation {
             free_prune_steps: 0,
             sibling_mark_steps: 0,
             full_style_walk: true, // The first resolve styles everything
-            styles_dirty: true,    // Initial render needs styles
-            layout_dirty: true,    // Initial render needs layout
+            full_restyles_owed: 0,
+            styles_dirty: true, // Initial render needs styles
+            layout_dirty: true, // Initial render needs layout
             suppress_inline_restyle: false,
             layout_epoch: 0,
             relative_offset_roots: Default::default(),

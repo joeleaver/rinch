@@ -98,6 +98,10 @@ pub(crate) fn effective_of(
 
 /// The effective scheme, untracked.
 pub(crate) fn current() -> ColorScheme {
+    #[cfg(test)]
+    if let Some(scheme) = this_thread::get() {
+        return scheme;
+    }
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     web::ensure_watching();
     effective_of(
@@ -217,6 +221,46 @@ pub(crate) fn from_winit(theme: winit::window::Theme) -> ColorScheme {
     match theme {
         winit::window::Theme::Light => ColorScheme::Light,
         winit::window::Theme::Dark => ColorScheme::Dark,
+    }
+}
+
+/// A scheme for the windows of one test thread alone, ahead of the
+/// process-wide one: the process's scheme is shared by every test in the
+/// binary, and a change of it would restyle the windows of the tests running
+/// beside the one that made it. A unit test that needs a change of scheme
+/// (the frame counters of #3430) sets this instead.
+#[cfg(test)]
+pub(crate) mod this_thread {
+    use super::ColorScheme;
+    use std::cell::Cell;
+
+    thread_local! {
+        static SCHEME: Cell<Option<ColorScheme>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn get() -> Option<ColorScheme> {
+        SCHEME.with(Cell::get)
+    }
+
+    /// Answer `scheme` on this thread until the guard goes. Its one user,
+    /// the following-theme frame test, needs the `theme` feature and the
+    /// software shell.
+    #[cfg(all(feature = "theme", software_shell))]
+    pub(crate) fn set(scheme: ColorScheme) -> Guard {
+        SCHEME.with(|s| s.set(Some(scheme)));
+        Guard
+    }
+
+    /// Back to the process's scheme when dropped, a panic's unwinding
+    /// included.
+    #[cfg(all(feature = "theme", software_shell))]
+    pub(crate) struct Guard;
+
+    #[cfg(all(feature = "theme", software_shell))]
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            SCHEME.with(|s| s.set(None));
+        }
     }
 }
 

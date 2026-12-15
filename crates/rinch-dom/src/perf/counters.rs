@@ -56,9 +56,12 @@ define_counters! {
     /// `::before` / `::after` resolution attempts (two per cascaded element).
     PseudoElementPasses = "pseudo_element_passes",
     /// Full-document restyle *requests*, any reason. Each is also counted
-    /// under one of the `full_restyle_*` reasons below. Two requests can land
-    /// in one walk (a theme restyle that also changes the root font-size counts
-    /// twice), so this can exceed the number of full walks actually made.
+    /// under one of the `full_restyle_*` reasons below. Requests for
+    /// different reasons can land in one walk (a theme restyle that also
+    /// changes the root font-size counts twice), so this can exceed the number
+    /// of full walks actually made. A second request for a reason the owed
+    /// walk was already asked for is the same restyle and is not counted
+    /// again (#3430).
     FullRestyles = "full_restyles",
     /// ...because the viewport size changed (`resolve_layout`).
     /// Only when the resize flipped a media query's result; a resize that
