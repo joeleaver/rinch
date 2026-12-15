@@ -57,9 +57,13 @@ mod menu;
 #[cfg(any(not(target_os = "linux"), test))]
 mod reentry;
 #[cfg(target_os = "linux")]
+mod runtime;
+#[cfg(target_os = "linux")]
 mod service;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+#[cfg(target_os = "linux")]
+mod token;
 #[cfg(target_os = "linux")]
 mod update;
 

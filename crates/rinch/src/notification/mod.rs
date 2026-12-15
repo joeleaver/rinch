@@ -177,6 +177,10 @@ pub use service_worker::{SERVICE_WORKER_SCRIPT, set_service_worker};
 
 pub use capabilities::{Capabilities, query_capabilities};
 pub use identity::{set_app_id, set_app_name, set_register_app};
+// The xdg-activation token of the click an `on_click` or action callback
+// answers (#3115); also `rinch::windows::input_activation_token` in a windowed
+// build.
+pub use crate::input_token::input_activation_token;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use backend::web::write_icon;
@@ -493,6 +497,14 @@ pub(crate) enum Event {
     Action(usize),
     Dismissed(DismissReason),
     Failed(NotificationError),
+    /// `event` (a click or an action) came with the xdg-activation token of
+    /// the click (Linux, #3115): the main thread runs its callback with the
+    /// token as the input's (`input_activation_token`).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Activated {
+        token: String,
+        event: Box<Event>,
+    },
 }
 
 /// A backend: shows and closes, and reports [`Event`]s through the sink it

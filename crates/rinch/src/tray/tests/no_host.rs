@@ -23,8 +23,8 @@ fn a_tray_builds_without_a_watcher_and_registers_when_one_appears() {
 /// A StatusNotifierWatcher that tells the child of each item registered
 /// with it: the service name given, and the unique name of the connection
 /// that called.
-struct LateWatcher {
-    registered: std::sync::mpsc::Sender<(String, Option<String>)>,
+pub(super) struct LateWatcher {
+    pub(super) registered: std::sync::mpsc::Sender<(String, Option<String>)>,
 }
 
 #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]

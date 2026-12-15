@@ -11,7 +11,7 @@ use super::{
     bounded::{BUILD_WAIT, BoundedError, spawn_bounded},
     item::{RinchKsniTray, ksni_spawn_error, tray_item_id},
     menu::{convert_menu_to_ksni_entries, watch_ksni_toggles},
-    service::{TrayService, release_closed_parked},
+    service::{KsniService, TrayService, release_closed_parked},
     update::{KsniPending, KsniUpdater},
 };
 use crate::menu::Menu;
@@ -266,7 +266,7 @@ impl TrayIconBuilder {
     /// Linux: use ksni (StatusNotifierItem) with a background thread.
     #[cfg(target_os = "linux")]
     pub(super) fn build_ksni(self) -> TrayResult<TrayIcon> {
-        use ksni::blocking::TrayMethods;
+        use ksni::TrayMethods;
 
         release_closed_parked();
         let id = self.item_id();
@@ -302,9 +302,9 @@ impl TrayIconBuilder {
             activate_id,
         };
 
-        // `spawn` runs ksni's service on a thread ksni starts itself, but it
-        // first `block_on`s the D-Bus setup on ksni's runtime — which panics on
-        // a thread that is already inside a tokio runtime. Doing the spawn on a
+        // ksni's service runs on the tray's runtime (`runtime`, #3115), and
+        // its D-Bus setup is a `block_on` there — which panics on a thread
+        // that is already inside a tokio runtime. Doing the spawn on a
         // short-lived thread keeps the caller's runtime context out of it.
         //
         // That setup ends in `RegisterStatusNotifierItem` on the watcher, a
@@ -323,6 +323,9 @@ impl TrayIconBuilder {
         // `BUILD_WAIT` covers the wait for another thread's tray to finish
         // spawning too (`around_spawn`, #3586), so the spawn gets what is
         // left of it; a time-out is reported as the whole wait's.
+        let runtime = super::runtime::runtime().map_err(|e| {
+            TrayError::CreateFailed(format!("failed to start the tray's runtime: {e}"))
+        })?;
         let wait_for_host = self.wait_for_host;
         let timed_out = |e: BoundedError| {
             let e = match e {
@@ -334,7 +337,9 @@ impl TrayIconBuilder {
         let handle = watch
             .around_spawn(BUILD_WAIT, |left| {
                 spawn_bounded(left, move || {
-                    tray.assume_sni_available(wait_for_host).spawn()
+                    runtime
+                        .block_on(tray.assume_sni_available(wait_for_host).spawn())
+                        .map(|handle| KsniService { handle, runtime })
                 })
                 .map_err(timed_out)?
                 .map_err(ksni_spawn_error)

@@ -13,6 +13,7 @@ pub use crate::activation::{
     ActivationToken, ActivationTokenError, ActivationTokenResult, request_activation_token,
     take_launch_activation_token,
 };
+pub use crate::input_token::input_activation_token;
 
 // =============================================================================
 // Window Control Functions (for the current window)
@@ -76,8 +77,25 @@ pub fn hide_current_window() {
 /// // In a tray menu callback:
 /// MenuItem::new("Show").on_click(|| show_current_window())
 /// ```
+///
+/// Inside a callback for input that came with an xdg-activation token (a
+/// tray click, a tray menu item, a notification's click on a Wayland desktop
+/// that sends one: [`input_activation_token`]), it raises the window with
+/// that token, as [`activate_current_window_with_token`] does (#3115): a
+/// hidden window is shown with the focus, and one that is open but covered
+/// or minimized is brought to the front. Without a token, a window that is
+/// already shown is left as it is.
 pub fn show_current_window() {
-    send_native_event(RinchNativeEvent::ShowWindow);
+    send_native_event(show_request(input_activation_token()));
+}
+
+/// What a show asks of the shell: a plain show, or, with the token of the
+/// input that asked, an activation (#3115).
+pub(crate) fn show_request(token: Option<String>) -> RinchNativeEvent {
+    match token {
+        Some(token) => RinchNativeEvent::FocusWindow(Some(token)),
+        None => RinchNativeEvent::ShowWindow,
+    }
 }
 
 /// Bring the current window to the front and ask for keyboard focus: shown if
@@ -90,9 +108,12 @@ pub fn show_current_window() {
 /// The operating system has the last word: a system that prevents focus
 /// stealing may only mark the window as wanting attention. On Wayland an app
 /// cannot raise its own window at all without an xdg-activation token from
-/// the input that asked; this has none to give, so a shown window is only
-/// marked as wanting attention (the compositor may still raise it). When the
-/// request comes with a token (a second launch's `XDG_ACTIVATION_TOKEN`),
+/// the input that asked. Inside a callback for input that came with one (a
+/// tray click, a tray menu item, a notification's click:
+/// [`input_activation_token`], #3115) this uses it, and the window is raised;
+/// elsewhere it has none to give, so a shown window is only marked as wanting
+/// attention (the compositor may still raise it). When the request comes
+/// with a token from elsewhere (a second launch's `XDG_ACTIVATION_TOKEN`),
 /// use [`activate_current_window_with_token`] instead. A
 /// [`WindowProps::non_activating`](rinch_core::element::WindowProps::non_activating)
 /// window is restored but never takes focus.
@@ -103,7 +124,7 @@ pub fn show_current_window() {
 /// on_link_from_outside(|link| { focus_current_window(); open(link) })
 /// ```
 pub fn focus_current_window() {
-    send_native_event(RinchNativeEvent::FocusWindow(None));
+    send_native_event(RinchNativeEvent::FocusWindow(input_activation_token()));
 }
 
 /// [`focus_current_window`] with an xdg-activation `token`, which lets a

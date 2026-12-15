@@ -29,20 +29,37 @@ pub(super) enum Shutdown {
 /// wait froze the dropping thread — the main thread, on quit or on a tray
 /// rebuild — for good.
 pub(super) const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
-impl TrayService for ksni::blocking::Handle<RinchKsniTray> {
+/// A running ksni service and the runtime it runs on ([`super::runtime`]).
+#[derive(Clone)]
+pub(super) struct KsniService {
+    pub(super) handle: ksni::Handle<RinchKsniTray>,
+    pub(super) runtime: &'static tokio::runtime::Runtime,
+}
+
+impl KsniService {
+    /// Apply `f` to the tray and wait until the service has emitted its
+    /// change signals. Blocks the calling thread, which must be inside no
+    /// runtime: the update thread's.
+    pub(super) fn update(&self, f: impl FnOnce(&mut RinchKsniTray)) {
+        self.runtime.block_on(self.handle.update(f));
+    }
+}
+
+impl TrayService for KsniService {
     fn shutdown(&self) -> Shutdown {
-        // Sending the request never blocks. Waiting for it does: ksni's
-        // `wait` is a `block_on` on ksni's own runtime, which panics when the
-        // calling thread is already inside a tokio runtime — and an app may well
-        // have entered one on its main thread. So the wait runs on a thread of
-        // its own, which is inside no runtime whatever the caller is, and is
-        // left detached if it outlasts the bound: it ends when ksni's loop does.
-        let awaiter = ksni::blocking::Handle::shutdown(self);
+        // Sending the request never blocks. Waiting for it does: it is a
+        // `block_on` on the tray's runtime, which panics when the calling
+        // thread is already inside a tokio runtime — and an app may well have
+        // entered one on its main thread. So the wait runs on a thread of its
+        // own, which is inside no runtime whatever the caller is, and is left
+        // detached if it outlasts the bound: it ends when ksni's loop does.
+        let awaiter = self.handle.shutdown();
+        let runtime = self.runtime;
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let spawned = std::thread::Builder::new()
             .name("rinch-tray-shutdown".into())
             .spawn(move || {
-                awaiter.wait();
+                runtime.block_on(awaiter);
                 let _ = done_tx.send(());
             });
         if spawned.is_err() {

@@ -117,6 +117,16 @@ pub(super) fn forget(id: u64) {
 /// a click or an action is not followed by a dismissal (the close a Linux server reports
 /// after an action finds nothing), and nothing follows a failure.
 pub(crate) fn deliver(id: u64, ev: Event) {
+    // A click that came with an activation token runs as that input's
+    // (#3115): `show_current_window` and `focus_current_window` inside it
+    // raise the window with the token.
+    let ev = match ev {
+        Event::Activated { token, event } => {
+            crate::input_token::with_input_token(Some(token), || deliver(id, *event));
+            return;
+        }
+        ev => ev,
+    };
     // Clone the callback out before calling it: it may show another
     // notification, which borrows the map.
     enum Call {
@@ -142,6 +152,8 @@ pub(crate) fn deliver(id: u64, ev: Event) {
                 }) => Some(Call::Error(cb, err)),
                 _ => Some(Call::Warn(err)),
             },
+            // Unwrapped above.
+            Event::Activated { .. } => None,
         }
     });
     match call {

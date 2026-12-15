@@ -197,7 +197,10 @@ muda = "0.15"
 
 # System tray
 tray-icon = "0.19"
-ksni = { version = "0.3", default-features = false, features = ["blocking", "tokio"] }
+# 0.3.7 is the first with `current_xdg_activation_token` (#3115). The async
+# API, on a runtime of rinch's own (`tray::runtime`), not `blocking`: a click
+# waiting for its token must leave a thread free to read it.
+ksni = { version = "0.3.8", default-features = false, features = ["tokio"] }
 
 # File dialogs. On Linux rfd's portal backend (ashpd) on tokio, the one
 # ashpd runtime the workspace agrees on: rinch-screen-capture's ashpd is on

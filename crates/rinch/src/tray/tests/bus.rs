@@ -9,6 +9,17 @@ pub(super) use rinch_core::test_dbus::PrivateBus;
 /// in `RINCH_2474_CHILD` and `desktop` in `XDG_CURRENT_DESKTOP`; returns its
 /// stderr, after asserting it succeeded.
 pub(super) fn run_child(test: &str, mode: &str, desktop: &str, bus: &PrivateBus) -> String {
+    run_child_with(test, mode, desktop, bus, &[])
+}
+
+/// [`run_child`], with `env` set in the child as well.
+pub(super) fn run_child_with(
+    test: &str,
+    mode: &str,
+    desktop: &str,
+    bus: &PrivateBus,
+    env: &[(&str, &str)],
+) -> String {
     let out = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -19,6 +30,7 @@ pub(super) fn run_child(test: &str, mode: &str, desktop: &str, bus: &PrivateBus)
         .env("RINCH_2474_CHILD", mode)
         .env("XDG_CURRENT_DESKTOP", desktop)
         .env("DBUS_SESSION_BUS_ADDRESS", bus.address())
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .output()
         .expect("the test binary re-runs itself");

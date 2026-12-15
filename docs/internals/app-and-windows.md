@@ -560,7 +560,10 @@ set_current_window_size(700.0, 200.0);
 These functions are available in the prelude and work from onclick handlers.
 
 **Focus** (#2310, #2817). `focus_current_window()` and `WindowHandle::focus()` send
-`RinchNativeEvent::FocusWindow(None)`; `activate_current_window_with_token(t)`
+`RinchNativeEvent::FocusWindow(None)` (`FocusWindow(Some(t))` inside a tray or
+notification callback whose click brought a token, and `show_current_window` /
+`WindowHandle::show` then send that too instead of `ShowWindow`, so a covered
+window is raised: `input_token.rs`, #3115, `platform.md` "System Tray"); `activate_current_window_with_token(t)`
 and `WindowHandle::activate_with_token(t)` send `FocusWindow(Some(t))`. Handled in
 `shell/rinch_runtime/native_events.rs`: a window with no OS window (hidden)
 gets the app's `ShowWindow`, as `show_current_window` does; a shown one is

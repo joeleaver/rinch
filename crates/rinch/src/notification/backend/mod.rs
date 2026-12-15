@@ -15,6 +15,8 @@ pub(crate) mod apple_actions;
 ))]
 pub(crate) mod apple_pending;
 #[cfg(target_os = "linux")]
+pub(crate) mod click_tokens;
+#[cfg(target_os = "linux")]
 pub(crate) mod freedesktop;
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;

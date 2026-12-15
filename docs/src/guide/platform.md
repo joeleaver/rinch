@@ -1779,6 +1779,27 @@ Windows and macOS it is a left-button release on the icon. The callback runs on
 the main thread and follows a menu callback's lifetime rule. Pass `|| {}` for a
 click that does nothing.
 
+### Raising the window from a click (Wayland)
+
+On Wayland an app can raise its window only with an xdg-activation token from
+the input that asked for it. A tray host on Wayland (KDE's) asks the
+compositor for one for each click and hands it to the item, and rinch gives it
+to the callback the click runs: `on_activate`, or the menu item's. Inside that
+callback `show_current_window()` and `focus_current_window()` (and a
+`WindowHandle`'s `show()` and `focus()`) use it, so the window is shown, or
+raised and given the keyboard if it was already shown behind others, as
+`activate_current_window_with_token` does. The default click (no
+`on_activate`) does this too. `rinch::windows::input_activation_token()`
+returns the token inside the callback, to pass on yourself (for example to a
+program you start); it is `None` anywhere else, and for a click that came
+without one.
+
+KDE sends the click first and the token a few milliseconds later, so on Wayland
+a click waits up to 20 ms for its token before its callback is queued. A token
+that comes later than that is not this click's (ksni keeps it for the next
+one). Off Wayland a click does not wait, and a token, if any, is not needed:
+X11 lets the app raise its window.
+
 ### Tray-Only Apps
 
 An app whose whole UI is the tray starts with `WindowProps { visible: false, .. }`
@@ -1947,7 +1968,17 @@ The answer arrives later, on the main thread. On Linux it has to ask the server.
 
 `on_click`, the action callbacks, `on_dismiss` and `on_error` run on the main thread, each in one batch, like a menu callback. They follow the same lifetime rule: a callback set while a component renders belongs to that component, and does not run once it has unmounted; one set outside any render (from `main`, a timer) keeps app lifetime.
 
-A click or an action ends the notification: `on_dismiss` does not run after it. `on_dismiss` gets a `DismissReason`: `Expired`, `Dismissed` (by the user), `Closed` (by `NotificationHandle::close`) or `Unknown`.
+A click or an action ends the notification: `on_dismiss` does not run after it.
+
+On Wayland, a click or an action that came with an xdg-activation token runs its
+callback with it, as a tray click does (see
+[Raising the window from a click](#raising-the-window-from-a-click-wayland)):
+`show_current_window()` and `focus_current_window()` inside `on_click` raise the
+window, and `rinch::notification::input_activation_token()` returns the token.
+The notification server sends it (`ActivationToken`, Desktop Notifications 1.2;
+KDE and GNOME do), or the notification portal in a Flatpak (its interface
+version 2 on). Elsewhere, and on a server that sends none, the callback runs
+with no token. `on_dismiss` gets a `DismissReason`: `Expired`, `Dismissed` (by the user), `Closed` (by `NotificationHandle::close`) or `Unknown`.
 
 ### Errors
 
