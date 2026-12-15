@@ -134,6 +134,9 @@ pub struct App<F, M = NoMenuBar> {
     /// See [`title_tooltips`](App::title_tooltips).
     #[cfg(feature = "windowing")]
     pub(crate) title_tooltips: bool,
+    /// See [`startup_focus_ring`](App::startup_focus_ring).
+    #[cfg(feature = "windowing")]
+    pub(crate) startup_focus_ring: bool,
     /// See [`font_warmup`](App::font_warmup).
     #[cfg(feature = "windowing")]
     pub(crate) font_warmup: crate::font::FontWarmup,
@@ -246,6 +249,8 @@ where
             #[cfg(feature = "windowing")]
             title_tooltips: true,
             #[cfg(feature = "windowing")]
+            startup_focus_ring: true,
+            #[cfg(feature = "windowing")]
             font_warmup: crate::font::FontWarmup::AfterFirstFrame,
             #[cfg(feature = "windowing")]
             release_startup_pages: true,
@@ -355,6 +360,8 @@ pub(crate) struct Startup<F> {
     pub(crate) windowless: bool,
     /// See [`App::title_tooltips`].
     pub(crate) title_tooltips: bool,
+    /// See [`App::startup_focus_ring`].
+    pub(crate) startup_focus_ring: bool,
     /// See [`App::font_warmup`].
     pub(crate) font_warmup: crate::font::FontWarmup,
     /// See [`App::release_startup_pages`].

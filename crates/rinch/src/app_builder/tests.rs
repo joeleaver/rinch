@@ -272,6 +272,18 @@ fn title_tooltips_is_on_unless_turned_off() {
     );
 }
 
+/// `startup_focus_ring` reaches the startup (#3440): on unless turned off.
+#[test]
+fn startup_focus_ring_is_on_unless_turned_off() {
+    assert!(App::new(component).into_startup().startup_focus_ring);
+    assert!(
+        !App::new(component)
+            .startup_focus_ring(false)
+            .into_startup()
+            .startup_focus_ring
+    );
+}
+
 /// `release_startup_pages` reaches the startup (#3295): on unless turned off.
 #[test]
 fn release_startup_pages_is_on_unless_turned_off() {
