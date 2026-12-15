@@ -120,6 +120,8 @@ mod layer_one_commit_2464;
 mod light_variants_dark_scheme_2879;
 mod menu_dom_bar_frame_1032;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod menu_key_hook_rsx_3387;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod option_hover_selected_2727;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod smooth_scroll_2291;
@@ -161,5 +163,5 @@ mod ui_clock_2842;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 60);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 61);
 }
