@@ -23,6 +23,7 @@ use proc_macro2::{TokenStream as TokenStream2, TokenTree};
 use syn::punctuated::Punctuated;
 use syn::visit::Visit;
 
+use super::block_items::value_item_names;
 use super::captures::collect_pat_idents;
 use super::macro_args::{format_string_names, format_string_position};
 
@@ -226,7 +227,9 @@ impl<'ast> Visit<'ast> for PlaceWalk<'_> {
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
-        self.with_frame(HashSet::new(), |walk| {
+        // An item of the block (`static chip`, `use a::chip`) hides the item
+        // binding in all of it (issue #3585).
+        self.with_frame(value_item_names(block), |walk| {
             for stmt in &block.stmts {
                 walk.visit_stmt(stmt);
             }

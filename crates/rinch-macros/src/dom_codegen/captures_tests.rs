@@ -316,3 +316,92 @@ fn bindings_inside_a_macro_argument_are_not_captures() {
         ["items", "step"]
     );
 }
+
+// ============================================================
+// Names that are not variables (issue #3585)
+// ============================================================
+
+/// A block's `static`, `const`, `fn` and `use` name no variable, before
+/// their declaration too, and hide an outer variable of the same name.
+#[test]
+fn a_block_item_is_not_a_capture() {
+    assert!(
+        caps(
+            r#"move || { static counter: AtomicU32 = AtomicU32::new(0);
+                         format!("{}", counter.load(Relaxed)) }"#
+        )
+        .is_empty()
+    );
+    assert!(caps("move || { let n = limit; const limit: u32 = 3; n }").is_empty());
+    assert!(caps("move || { use crate::state::counter; counter.get() }").is_empty());
+    assert!(caps("move || { fn helper() -> u32 { 1 } let f = helper; f() }").is_empty());
+    // Only inside its block: the same name outside it is still the variable.
+    assert_eq!(
+        caps("move || { let a = label.len(); { static label: u8 = 0; label } }"),
+        ["label"]
+    );
+}
+
+/// A `macro_rules!` of a std macro's name, from its definition on, is the
+/// user's macro and is not read; before it, and outside its block, std's is.
+#[test]
+fn a_macro_rules_of_a_known_name_is_not_read() {
+    let src = r#"move || {
+        let s = format!("{}", before);
+        macro_rules! format { ($l:literal, $w:ident) => { stringify!($w) } }
+        { format!("{}", word); }
+        format!("{}", other)
+    }"#;
+    assert_eq!(caps(src), ["before"]);
+    let src = r#"{ { macro_rules! vec { ($($w:ident),*) => { 0 } } vec![a]; } vec![b] }"#;
+    assert_eq!(caps(src), ["b"]);
+    // A qualified path is std's whatever the block defines.
+    let src = r#"{ macro_rules! format { () => {} } std::format!("{}", c) }"#;
+    assert_eq!(caps(src), ["c"]);
+}
+
+/// A body std's macro rejects is not std's macro, so it is not read.
+#[test]
+fn a_body_std_rejects_is_not_read() {
+    // The format string must be a literal or a macro.
+    assert!(caps("format!(chip, other)").is_empty());
+    assert!(caps("write!(out, sep)").is_empty());
+    assert!(caps("assert_eq!(a, b, message)").is_empty());
+    assert!(caps("println!((\"{}\"), x)").is_empty());
+    assert_eq!(caps(r#"format!(concat!("{}", "!"), x)"#), ["x"]);
+    // No positional argument after a named one.
+    assert!(caps(r#"format!("{a}", a = x, y)"#).is_empty());
+    // `matches!` takes a pattern after the scrutinee.
+    assert!(caps("matches!(v, => w)").is_empty());
+    assert_eq!(caps("matches!(v, Some(_) | None,)"), ["v"]);
+    // An optional format string may be missing.
+    assert_eq!(caps("assert!(ok)"), ["ok"]);
+    assert_eq!(caps("debug_assert_ne!(a, b)"), ["a", "b"]);
+}
+
+/// Editions 2015 and 2018 take one non-literal message in `panic!`,
+/// `assert!`, `debug_assert!` and `unreachable!`; it is still read.
+#[test]
+fn a_bare_panic_message_is_read() {
+    assert_eq!(caps("panic!(msg)"), ["msg"]);
+    assert_eq!(caps("assert!(ok, msg)"), ["ok", "msg"]);
+    assert_eq!(caps("unreachable!(msg)"), ["msg"]);
+    // With arguments after it, it must be a format string.
+    assert!(caps("panic!(msg, x)").is_empty());
+    assert!(caps("format!(msg)").is_empty());
+}
+
+/// A `$fmt:expr` fragment reaches the body in an invisible group, which std
+/// takes as the literal inside.
+#[test]
+fn a_format_string_in_an_invisible_group_is_a_literal() {
+    use proc_macro2::{Delimiter, Group, TokenStream};
+    let fmt = Group::new(Delimiter::None, quote! { "{}" });
+    let body: TokenStream = quote! { format!(#fmt, label) };
+    let expr: syn::Expr = syn::parse2(body).expect("parse");
+    let names: Vec<String> = collect_capture_idents(&expr)
+        .iter()
+        .map(|i| i.to_string())
+        .collect();
+    assert_eq!(names, ["label"]);
+}

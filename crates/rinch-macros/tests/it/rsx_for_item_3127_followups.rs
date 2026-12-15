@@ -25,7 +25,7 @@ use rinch::prelude::*;
 use rinch_core::events::dispatch_event;
 
 /// The text of every `<p>` under `node`, in tree order.
-fn paragraphs(node: &NodeHandle) -> Vec<String> {
+pub(crate) fn paragraphs(node: &NodeHandle) -> Vec<String> {
     let mut out = Vec::new();
     if node.tag_name().as_deref() == Some("p") {
         out.push(node.text_content().unwrap_or_default());

@@ -46,6 +46,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::visit::Visit;
 
+use super::block_items::{macro_rules_name, value_item_names};
 use super::macro_args::{KnownMacro, format_string_names, known_macro, known_macro_args};
 
 /// Collect simple identifier references in `expr` that look like captures of
@@ -70,6 +71,11 @@ use super::macro_args::{KnownMacro, format_string_names, known_macro, known_macr
 ///   the #32 fix.
 /// - Excludes anything inside a nested item (`fn`, `struct`, `impl`): an item
 ///   cannot capture, and its parameters are not names of the enclosing scope.
+/// - Excludes the names a block's own items declare (`static`, `const`, `fn`,
+///   a `use` import) throughout that block (issue #3585): a `let` shadow of a
+///   static is E0530 whatever its type. A static declared outside the
+///   expression is out of the macro's sight, so a **lowercase** one is still
+///   taken for a variable (it already trips `non_upper_case_globals`).
 ///
 /// The collected list is used to emit `let #id = #id.clone();` shadow bindings
 /// before the inner `move ||` closure is constructed. Cloning Copy types via
@@ -81,7 +87,9 @@ use super::macro_args::{KnownMacro, format_string_names, known_macro, known_macr
 /// only the std macros [`super::macro_args::known_macro`] lists are read (issue
 /// #3574): their expression arguments, a format string's inline `{name}`s, and
 /// the value (not the name) of a `name = value` argument. A field chain there
-/// (`cfg.step`) does not collect its root. Any other macro is skipped. Both
+/// (`cfg.step`) does not collect its root. Any other macro is skipped, and so
+/// is a known name whose body std's macro would reject or that a
+/// `macro_rules!` in the expression redefines (issue #3585). Both
 /// are the safe direction to err — a missed capture leaves today's error in
 /// place rather than inventing a binding that doesn't exist, or cloning a
 /// value that is not `Clone` whose `Copy` field was all the closure took.
@@ -101,6 +109,7 @@ fn collect(expr: &syn::Expr, read_macros: bool) -> Vec<syn::Ident> {
         idents: Vec::new(),
         seen: HashSet::new(),
         locals: Vec::new(),
+        macros: Vec::new(),
         in_macro: 0,
         read_macros,
     };
@@ -190,6 +199,9 @@ struct Collector {
     /// `is_locally_bound` checks every frame; frames pop in LIFO order on
     /// scope exit.
     locals: Vec<HashSet<String>>,
+    /// The `macro_rules!` each enclosing block has defined so far, innermost
+    /// last: an invocation by that bare name is the user's macro, not std's.
+    macros: Vec<HashSet<String>>,
     /// How many known macros' arguments the walk is inside (see
     /// `visit_macro`).
     in_macro: usize,
@@ -206,6 +218,15 @@ impl Collector {
 
     fn is_locally_bound(&self, name: &str) -> bool {
         self.locals.iter().any(|frame| frame.contains(name))
+    }
+
+    /// Whether `mac` invokes, by its bare name, a `macro_rules!` defined
+    /// earlier in the expression (issue #3585).
+    fn is_user_macro(&self, mac: &syn::Macro) -> bool {
+        mac.path.get_ident().is_some_and(|id| {
+            let name = id.to_string();
+            self.macros.iter().any(|frame| frame.contains(&name))
+        })
     }
 
     /// Scan an `if`/`while` condition that may introduce `let` bindings
@@ -310,11 +331,19 @@ impl<'ast> Visit<'ast> for Collector {
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
-        // Each block introduces a scope for any `let` bindings within it.
-        self.locals.push(HashSet::new());
+        // Each block introduces a scope for any `let` bindings within it, and
+        // its items' names are not variables anywhere in it (issue #3585).
+        self.locals.push(value_item_names(block));
+        self.macros.push(HashSet::new());
         for stmt in &block.stmts {
+            if let Some(name) = macro_rules_name(stmt)
+                && let Some(frame) = self.macros.last_mut()
+            {
+                frame.insert(name);
+            }
             self.visit_stmt(stmt);
         }
+        self.macros.pop();
         self.locals.pop();
     }
 
@@ -395,7 +424,7 @@ impl<'ast> Visit<'ast> for Collector {
         // (`cfg.step`) captures only that place, which compiles today when
         // the field is `Copy` even if `cfg` is not `Clone`, so its root is
         // never shadow-cloned from inside a macro.
-        if !self.read_macros {
+        if !self.read_macros || self.is_user_macro(mac) {
             return;
         }
         let Some(kind) = known_macro(mac) else {
@@ -405,7 +434,7 @@ impl<'ast> Visit<'ast> for Collector {
             return;
         };
         let format_at = match kind {
-            KnownMacro::Args { format_at } => format_at,
+            KnownMacro::Args { format_at, .. } => format_at,
             KnownMacro::Vec | KnownMacro::Matches => None,
         };
         let mut named = HashSet::new();

@@ -35,6 +35,7 @@
 //! This module is enabled when the `fine-grained` feature is active.
 //! Components must accept a `&mut RenderScope` parameter and return a `NodeHandle`.
 
+mod block_items;
 pub(crate) mod captures;
 mod component;
 pub mod component_codegen;

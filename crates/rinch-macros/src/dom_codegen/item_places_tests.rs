@@ -105,3 +105,18 @@ fn overlap_is_a_shared_prefix() {
     assert!(!name.overlaps(&place("chip", &["id"])));
     assert!(!name.overlaps(&place("other", &["name"])));
 }
+
+/// A block's item of the item's name hides the item in the whole block,
+/// before its declaration too (issue #3585).
+#[test]
+fn a_block_item_hides_the_item() {
+    let site = quote! { move || { let n = chip.len(); const chip: &str = "x"; n } };
+    assert!(item_places(&site, &items(&["chip"])).is_empty());
+    let site = quote! { move || { use crate::rows::chip; chip.id } };
+    assert!(item_places(&site, &items(&["chip"])).is_empty());
+    let site = quote! { move || (chip.id, { static chip: u8 = 0; chip }) };
+    assert_eq!(
+        item_places(&site, &items(&["chip"])),
+        [place("chip", &["id"])]
+    );
+}

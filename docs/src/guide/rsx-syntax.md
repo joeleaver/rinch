@@ -1766,6 +1766,17 @@ so a type that isn't `Clone` keeps working where it always did. A value bound
 every run and is never cloned. `Signal` and `Memo` are `Copy`, so where a shadow
 does fall on one it is a copy, not an allocation.
 
+**Names that are not variables** (#3585). The macro sees only syntax, so it
+takes a lowercase name for a variable unless it can see otherwise. It can see a
+`static`, `const`, `fn` or `use` written in a block of the closure itself, and
+a `macro_rules!` there that reuses a std macro's name (`format!`, `vec!`, …);
+a std-named macro whose arguments std's own macro would reject (`format!(a,
+b)`, with no format string first) is not read either. A **lowercase `static`
+declared outside the `rsx!`** is out of its sight: named by a `move` closure the
+macro shadows, it is taken for a variable and the shadow fails (E0530, "let
+bindings cannot shadow statics"). Name statics in `UPPER_CASE`, as the
+`non_upper_case_globals` lint already asks, and the macro leaves them alone.
+
 **The `for` item, named by two sites of one row** (#3127). Within one run of a
 `for` body, a reactive attribute's effect and a `move` handler (or a nested
 `if`, or a component's `move` handler prop) that name overlapping parts of the
