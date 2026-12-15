@@ -1,7 +1,7 @@
 //! Review of PR #1433: file drops the PR's own fixtures do not sample. Each
 //! asserts what an app would expect; the review report says which are red.
 
-use super::event_dispatch::read_dropped_image;
+use super::editor_file_drop::read_dropped_image;
 use super::*;
 use rinch_editor_core::serialize::node_to_html;
 use rinch_editor_core::{Pos, Selection};
@@ -181,7 +181,7 @@ fn d5_probe_a_fake_picture_is_read_whole_before_it_is_refused() {
 /// occupies no disk, and only its length and first bytes are looked at.)
 #[test]
 fn d6_a_picture_over_the_size_limit_is_left_to_the_apps_handler() {
-    use super::event_dispatch::{MAX_DROPPED_IMAGE_BYTES, dropped_file_is_a_picture};
+    use super::editor_file_drop::{MAX_DROPPED_IMAGE_BYTES, dropped_file_is_a_picture};
     use std::io::Write;
     let d = dir("huge");
     let huge = d.join("film.png");
@@ -218,7 +218,7 @@ fn d6_a_picture_over_the_size_limit_is_left_to_the_apps_handler() {
 /// picture) is not opened and not claimed.
 #[test]
 fn d7_a_directory_named_like_a_picture_is_not_a_picture() {
-    use super::event_dispatch::dropped_file_is_a_picture;
+    use super::editor_file_drop::dropped_file_is_a_picture;
     let d = dir("dir");
     let folder = d.join("album.png");
     std::fs::create_dir_all(&folder).unwrap();

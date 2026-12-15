@@ -2,7 +2,7 @@
 //! handlers in the order `docs/internals/focus-and-keyboard.md` "The key
 //! handler order" sets out (issue #3062).
 
-use super::event_dispatch::hook_key_str;
+use super::key_naming::hook_key_str;
 use super::*;
 
 impl RinchApp {

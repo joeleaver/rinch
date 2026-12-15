@@ -7,7 +7,7 @@
 //! Otherwise, and for a drop that holds no image file, the app's own
 //! `onfiledrop` handler gets it, exactly as before.
 
-use super::event_dispatch::{offer_dropped_images, read_dropped_image};
+use super::editor_file_drop::{offer_dropped_images, read_dropped_image};
 use super::hit_testing::painted_element_box;
 use super::*;
 use rinch_editor_core::serialize::node_to_html;
