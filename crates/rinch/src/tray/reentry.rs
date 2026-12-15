@@ -6,8 +6,17 @@
 //! (winit runs its handler from its window procedure) that changes the same
 //! tray: a second borrow, and a panic. So every call rinch makes goes through
 //! [`call`] or [`try_call`]: one made while another is under way on the
-//! thread, further down the stack, waits until that one has returned. (If
-//! the call under way panics, what waited for it runs after the next call.)
+//! thread, further down the stack, waits until that one has returned.
+//!
+//! If the call under way panics, what waited for it is left waiting: running
+//! it as the panic unwinds would call into `tray-icon` from a drop, where a
+//! second panic aborts. It runs at the start of the thread's next call,
+//! *before* that call (#3586): a waiting call was made first, so running it
+//! after would put back the state the next call replaced (an older tooltip
+//! over a newer one). On Windows the availability window's next look is such
+//! a call, so the wait is a tick at most while the icon lives. If one of those
+//! panics in turn, the panic is the next call's, and that call is not made
+//! (what waits is left for the call after, as before).
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -40,19 +49,25 @@ fn busy() -> bool {
     DEPTH.with(Cell::get) > 0
 }
 
-/// Run `f` and, when it was the outermost call, every call that waited for
-/// it, in turn (a call one of them makes in its turn waits too).
+/// Run every waiting call, in turn (a call one of them makes in its turn
+/// waits too). Only between calls: none is under way.
+fn run_waiting() {
+    debug_assert!(!busy());
+    while let Some(next) = WAITING.with(|w| w.borrow_mut().pop_front()) {
+        let _under_way = UnderWay::begin();
+        next();
+    }
+}
+
+/// Run `f` as the outermost call: after any calls still waiting from a call
+/// that panicked, and before every call that waits for `f`.
 fn run<R>(f: impl FnOnce() -> R) -> R {
+    run_waiting();
     let result = {
         let _under_way = UnderWay::begin();
         f()
     };
-    if !busy() {
-        while let Some(next) = WAITING.with(|w| w.borrow_mut().pop_front()) {
-            let _under_way = UnderWay::begin();
-            next();
-        }
-    }
+    run_waiting();
     result
 }
 
@@ -175,5 +190,61 @@ mod tests {
         assert!(panicked.is_err());
         assert!(!busy());
         assert_eq!(try_call(|| 3), Some(3));
+    }
+
+    /// #3586: a call made during a call that panics still runs, and before
+    /// the next call, which was made after it. At `e252278f` it ran after the
+    /// next call and put the older tooltip back.
+    #[test]
+    fn what_waited_for_a_panicking_call_runs_before_the_next() {
+        let icon = Icon::default();
+        let (inner, outer) = (icon.clone(), icon.clone());
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = call("set_tooltip", move || -> Result<(), Infallible> {
+                let _ = outer.set_tooltip("outer", || {
+                    let _ = call("set_tooltip", move || inner.set_tooltip("app", || {}));
+                });
+                panic!("the Shell call fails")
+            });
+        }));
+        assert!(panicked.is_err());
+        assert!(!busy());
+        assert_eq!(*icon.tooltip.borrow(), "outer", "the app's call waits");
+
+        let next = icon.clone();
+        assert!(call("set_tooltip", move || next.set_tooltip("next", || {})).is_ok());
+        assert_eq!(
+            *icon.log.borrow(),
+            [
+                "begin outer",
+                "end outer",
+                "begin app",
+                "end app",
+                "begin next",
+                "end next"
+            ]
+        );
+        assert_eq!(*icon.tooltip.borrow(), "next", "the newest call wins");
+    }
+
+    /// #3586: the same for a call that can wait for a later turn.
+    #[test]
+    fn try_call_runs_what_a_panicking_call_left_first() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let left = Rc::clone(&log);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = call("boom", move || -> Result<(), Infallible> {
+                let _ = call("left", move || {
+                    left.borrow_mut().push("left");
+                    Ok::<_, Infallible>(())
+                });
+                panic!("boom")
+            });
+        }));
+        assert!(panicked.is_err());
+        assert!(log.borrow().is_empty());
+        let mine = Rc::clone(&log);
+        assert_eq!(try_call(move || mine.borrow_mut().push("try")), Some(()));
+        assert_eq!(*log.borrow(), ["left", "try"]);
     }
 }

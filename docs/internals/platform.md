@@ -1513,15 +1513,20 @@ let tray = TrayIconBuilder::new()
   it (GNOME's extension). The well-known name is ksni's
   `org.kde.StatusNotifierItem-<pid>-<n>`; ksni says neither it nor its
   connection, so `Watch::around_spawn` learns it: holding the process-wide
-  `SPAWNING` lock (one tray's spawn at a time), it lists this process's item
+  `SPAWNING` turn (one tray's spawn at a time), it lists this process's item
   names (with owners) on the watch's connection, spawns, lists again, and takes
-  the one name gained. ksni's spawn returns only after `RequestName`'s reply,
+  the one name gained. The turn is waited for until the build's deadline, not
+  for ever, and the spawn gets what is left of `BUILD_WAIT` (#3586): two trays
+  built at once on a watcher that never answers used to take 5 s and 10 s.
+  The watch thread's own setup is waited for before the turn, so another build
+  does not wait it out too. ksni's spawn returns only after `RequestName`'s reply,
   and the daemon answers the later `ListNames` in order, so the name is there;
   no other tray's can be, so no timing matters. None or several gained (another
   ksni service of the process meanwhile, such as a late one from a build that
-  gave up), or a list not answered within `BUILD_WAIT` (5 s; the first waits
-  for the watch thread's own setup too), is no item: logged, and
-  `available()` stays false. (Review of #3119 found that learning the name
+  gave up, or one the app spawns itself with ksni during the build), or a list
+  not answered in time, is no item: logged, and `available()` stays false.
+  (A foreign ksni service cannot be told apart from rinch's: ksni says neither
+  the name it takes nor its connection, #3586.) (Review of #3119 found that learning the name
   from `NameOwnerChanged` swapped two trays' answers on a slow bus.) The item
   losing its name is its service going. Reads are numbered and an older one
   never undoes a newer one. **Not a `Peer.Ping`, and not ksni's `watcher_online`** (#3119):
@@ -1550,6 +1555,10 @@ let tray = TrayIconBuilder::new()
   `set_tooltip` borrowed it again and panicked. `TrayIcon`'s setters go
   through `reentry::call`: made while another call is under way on the
   thread, it runs right after that one (an error is logged, `Ok` returned).
+  If that call panics, the waiting ones run at the start of the thread's next
+  call, before it, not after (#3586: after, an older tooltip replaced the
+  newer); running them as the panic unwinds would call `tray-icon` from a
+  drop, where a second panic aborts.
   The availability window's look goes through `reentry::try_call` and waits
   for its next tick instead. Pinned by `tray::reentry::tests` on a stand-in
   `RefCell`.

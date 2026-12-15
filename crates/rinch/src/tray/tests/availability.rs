@@ -205,11 +205,23 @@ fn each_tray_answers_for_its_own_item() {
     assert!(out.contains("CHILD-DONE"), "{out}");
 }
 
+/// #3586: two trays built at once on a watcher that never takes an item
+/// each give up within `BUILD_WAIT`. Spawns go one at a time, and at
+/// `e252278f` the second build waited out the first's spawn before its own
+/// began: about twice the wait the user guide promises.
+#[test]
+fn trays_built_at_once_share_the_wait() {
+    let bus = bus::PrivateBus::start("availability-contended");
+    let out = bus::run_child("availability::child", "contended", "GNOME", &bus);
+    assert!(out.contains("CHILD-DONE"), "{out}");
+}
+
 /// Runs only as the child of the tests above.
 #[test]
 fn child() {
+    const MODES: [&str; 6] = ["watcher", "plasma", "hung", "unique", "two", "contended"];
     let mode = match std::env::var("RINCH_2474_CHILD") {
-        Ok(mode) if ["watcher", "plasma", "hung", "unique", "two"].contains(&mode.as_str()) => mode,
+        Ok(mode) if MODES.contains(&mode.as_str()) => mode,
         _ => return,
     };
     rinch_core::mark_host_thread();
@@ -349,6 +361,28 @@ fn child() {
             assert!(first.available());
             drop(first);
             settles(&second, false);
+        }
+        "contended" => {
+            rt.block_on(server.at(WATCHER_PATH, DeafWatcher)).unwrap();
+            own(&conn, WATCHER);
+            let start = Instant::now();
+            let builds: Vec<_> = (0..2)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        let built = TrayIconBuilder::new().build().map(drop);
+                        (built.err().map(|e| e.to_string()), start.elapsed())
+                    })
+                })
+                .collect();
+            for build in builds {
+                let (error, took) = build.join().unwrap();
+                let error = error.expect("a watcher that never takes the item");
+                assert!(error.contains("within 5.0 s"), "{error}");
+                assert!(
+                    took < BUILD_WAIT + Duration::from_millis(1500),
+                    "a build took {took:?}: {error}"
+                );
+            }
         }
         _ => unreachable!(),
     }

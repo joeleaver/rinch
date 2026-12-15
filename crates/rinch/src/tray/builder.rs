@@ -8,7 +8,7 @@ use super::{TrayError, TrayIcon, TrayIconImage, TrayResult};
 #[cfg(target_os = "linux")]
 use super::{
     availability::linux::Watch,
-    bounded::{BUILD_WAIT, spawn_bounded},
+    bounded::{BUILD_WAIT, BoundedError, spawn_bounded},
     item::{RinchKsniTray, ksni_spawn_error, tray_item_id},
     menu::{convert_menu_to_ksni_entries, watch_ksni_toggles},
     service::{TrayService, release_closed_parked},
@@ -319,14 +319,27 @@ impl TrayIconBuilder {
         // not running as "offline", not as an error: the service keeps
         // running and registers when the watcher's name gets an owner
         // (`RinchKsniTray::watcher_offline` / `watcher_online`, #2474).
+        //
+        // `BUILD_WAIT` covers the wait for another thread's tray to finish
+        // spawning too (`around_spawn`, #3586), so the spawn gets what is
+        // left of it; a time-out is reported as the whole wait's.
         let wait_for_host = self.wait_for_host;
-        let handle = watch.around_spawn(|| {
-            spawn_bounded(BUILD_WAIT, move || {
-                tray.assume_sni_available(wait_for_host).spawn()
+        let timed_out = |e: BoundedError| {
+            let e = match e {
+                BoundedError::TimedOut(_) => BoundedError::TimedOut(BUILD_WAIT),
+                e => e,
+            };
+            TrayError::CreateFailed(e.to_string())
+        };
+        let handle = watch
+            .around_spawn(BUILD_WAIT, |left| {
+                spawn_bounded(left, move || {
+                    tray.assume_sni_available(wait_for_host).spawn()
+                })
+                .map_err(timed_out)?
+                .map_err(ksni_spawn_error)
             })
-            .map_err(|e| TrayError::CreateFailed(e.to_string()))?
-            .map_err(ksni_spawn_error)
-        })?;
+            .map_err(timed_out)??;
 
         // Runtime changes go through a thread of their own: `Handle::update`
         // blocks until the service has emitted its change signal, which a hung
