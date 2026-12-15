@@ -188,6 +188,10 @@ x11rb = { version = "0.13", default-features = false, features = ["xfixes", "sha
 # the Linux-and-BSD table below, so these features build it nowhere else, #3395.)
 zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
 futures-lite = { version = "2", optional = true }
+# The freedesktop notification backend joins the server's signals and its
+# owner changes into one stream in the bus's order (#3635), as zbus does inside
+# its own signal streams. zbus's own dependency: adds nothing to Cargo.lock.
+ordered-stream = { version = "0.2", optional = true }
 
 # Native file and message dialogs. The browser's message dialogs need no crate
 # and no feature (`dialogs::web`, #1821), and a browser file picker gives no
@@ -493,7 +497,7 @@ collaboration = ["windowing", "rinch-editor-view/collaboration"]
 # freedesktop D-Bus service on Linux, WinRT toasts on Windows,
 # UserNotifications on macOS. Off by default; implies no windowing.
 notifications = [
-    "dep:zbus", "dep:futures-lite",
+    "dep:zbus", "dep:futures-lite", "dep:ordered-stream",
     "dep:tokio", "tokio/rt", "tokio/sync",
     "dep:windows",
     "dep:objc2", "dep:block2",

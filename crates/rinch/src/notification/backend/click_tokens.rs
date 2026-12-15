@@ -51,11 +51,12 @@ impl ServerTokens {
         let _ = self.take(sender, server);
     }
 
-    /// The service's name now belongs to `owner` (`None`: nobody): drop
-    /// every token another server sent (#3626). Signals are matched on their
-    /// sender, so no click can take those any more.
-    pub(crate) fn owner_changed(&mut self, owner: Option<&str>) {
-        self.tokens.retain(|((s, _), _)| Some(s.as_str()) == owner);
+    /// The server `old` lost the service's name: drop every token it sent
+    /// (#3626). Signals are matched on their sender, so no click can take
+    /// those any more. Another server's tokens stay, even a server that took
+    /// the name before this departure was handled (#3635).
+    pub(crate) fn owner_left(&mut self, old: &str) {
+        self.tokens.retain(|((s, _), _)| s != old);
     }
 
     /// How many tokens are kept.

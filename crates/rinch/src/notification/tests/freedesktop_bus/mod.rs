@@ -306,4 +306,5 @@ mod click_tokens;
 mod portal;
 mod portal_fake;
 mod portal_icon;
+mod restart_order;
 mod review_1535;

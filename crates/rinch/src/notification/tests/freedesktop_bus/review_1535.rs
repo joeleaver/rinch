@@ -2,13 +2,13 @@
 
 use super::*;
 
-enum Ctl {
+pub(super) enum Ctl {
     Signal(&'static str, u32, Option<String>, u32),
     Stop,
 }
 
 /// A stoppable fake server answering ids from `first`.
-fn server(
+pub(super) fn server(
     address: String,
     first: u32,
 ) -> (
@@ -84,7 +84,7 @@ fn server(
     (seen_rx, do_tx, h)
 }
 
-fn rq(id: u64) -> crate::notification::Request {
+pub(super) fn rq(id: u64) -> crate::notification::Request {
     let mut r = request(&format!("n{id}"), "", None);
     r.id = id;
     r
