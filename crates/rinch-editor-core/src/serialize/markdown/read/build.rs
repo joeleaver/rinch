@@ -240,6 +240,9 @@ impl<'a> MdBuilder<'a> {
     /// Append an inline node, merging it into the previous text node when both
     /// carry the same marks (pulldown splits text at escapes and entities).
     pub(super) fn push_inline_node(&mut self, node: Node) {
+        if self.link_carried.is_some() && node.marks().iter().any(|m| m.type_name() == "link") {
+            self.link_carried = Some(true);
+        }
         self.ensure_inline();
         let tb = self.inline.as_mut().expect("inline open");
         if node.is_text() {

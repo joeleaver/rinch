@@ -75,6 +75,8 @@ mod markdown_round_trip;
 #[cfg(feature = "markdown")]
 mod markdown_round_trip_fuzz;
 #[cfg(feature = "markdown")]
+mod markdown_strict_quirks_3507;
+#[cfg(feature = "markdown")]
 mod markdown_task_lists;
 #[cfg(feature = "markdown")]
 mod markdown_task_lists_review;

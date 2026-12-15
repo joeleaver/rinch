@@ -81,14 +81,15 @@ fn the_lines_read_as_html() {
             )],
         ),
     );
-    // A block element under the break: the break is a line of its own.
+    // A block element under the break: the break is a line of its own, as
+    // `<br>` alone on a line is (#3507).
     reads_as(
         &s,
         "<br>\n<p>x</p>\n\nafter\n",
         &doc(
             &s,
             vec![
-                p(&s, vec![]),
+                p(&s, vec![br(&s)]),
                 p(&s, vec![t(&s, "x", &[])]),
                 p(&s, vec![t(&s, "after", &[])]),
             ],

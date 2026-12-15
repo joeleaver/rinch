@@ -117,6 +117,9 @@ struct MdBuilder<'a> {
     html_marks: Vec<HtmlMark>,
     /// In-progress image: `(src, title, alt-accumulator)`.
     image: Option<(String, String, String)>,
+    /// Inside a Markdown link whose mark was added: whether a node carrying
+    /// it has arrived. `[](url)` keeps nothing to carry it (#3507).
+    link_carried: Option<bool>,
     /// Column alignments of the open tables, innermost last.
     table_aligns: Vec<Vec<Alignment>>,
     /// Inside a table's header row.
@@ -147,6 +150,7 @@ impl<'a> MdBuilder<'a> {
             marks: Vec::new(),
             html_marks: Vec::new(),
             image: None,
+            link_carried: None,
             table_aligns: Vec::new(),
             in_table_head: false,
             cell_index: 0,
@@ -331,6 +335,7 @@ impl<'a> MdBuilder<'a> {
                         pairs.push(("title", AttrValue::from(title.to_string())));
                     }
                     self.add_md_mark("link", Attrs::from_iter(pairs))?;
+                    self.link_carried = Some(false);
                 } else {
                     self.refuse(Construct::UnsafeLink)?;
                 }
@@ -424,7 +429,13 @@ impl<'a> MdBuilder<'a> {
             TagEnd::Emphasis => self.remove_mark("italic"),
             TagEnd::Strikethrough => self.remove_mark("strike"),
             // A link inside an image's alt text never opened.
-            TagEnd::Link if self.image.is_none() => self.remove_mark("link"),
+            TagEnd::Link if self.image.is_none() => {
+                self.remove_mark("link");
+                // A link with nothing in it is dropped, `href` and all.
+                if self.link_carried.take() == Some(false) {
+                    self.refuse(Construct::Other)?;
+                }
+            }
             _ => {}
         }
         Ok(())

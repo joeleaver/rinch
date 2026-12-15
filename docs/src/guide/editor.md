@@ -650,7 +650,13 @@ next blank line, so `<br>` with lines under it (`<br>\ntext`) is one block too: 
 readers read it with the HTML reader, as a browser shows it — the break, then those
 lines as HTML (entities and mark tags read, Markdown syntax kept as text), white space
 collapsed — and strict refuses one the HTML reader would lose anything of, as for a
-table (#3497; the lenient reader used to drop it, text and all). Inside an HTML `<table>`
+table (#3497; the lenient reader used to drop it, text and all). `<br>`s before a block
+element in it read as the textblock of breaks they would be alone on a line, as `<br>`s
+after one do (`<br>\n<p>x</p>` is a paragraph of one break, then `x`; #3507). In either
+block strict refuses table parts outside a `<table>` (the reader makes them a table, a
+browser shows their text) and a link with nothing in it (`HtmlBlock`); in Markdown,
+`[](url)`, or a link of only code (which excludes the link mark), is refused as `Other`.
+Inside an HTML `<table>`
 block strict refuses another tag, stray text, an unsafe `href` or `src` (`UnsafeLink` /
 `UnsafeImage`), and any attribute the import does not keep — a `style` other than a safe
 colour or `text-align`, a `colspan` above 1000, a `class`, an event handler, a

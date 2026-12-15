@@ -112,7 +112,9 @@ pub enum Construct {
     /// Lists, quotes or tables nested deeper than the reader keeps (192
     /// levels), whose nesting past that is flattened.
     Nesting,
-    /// Anything else the parser produced that has no place in the document.
+    /// Anything else the parser produced that has no place in the document,
+    /// such as a link with nothing in it (`[](https://x)`), whose mark has no
+    /// text to stay on.
     Other,
 }
 

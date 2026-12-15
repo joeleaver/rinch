@@ -21,7 +21,8 @@ fn keeps_data_attrs(schema: &Schema, name: &str) -> bool {
 }
 
 /// The first attribute in `html` that [`slice_from_html`] would not carry into
-/// the document, for the tags a table block may hold: `href`/`title`/`target`
+/// the document (or an element it keeps other than as a browser shows it,
+/// [`dropped_element`]), for the tags a table block may hold: `href`/`title`/`target`
 /// (`rel` is the writer's own) on `<a>`, `src`/`alt`/`title`, a `width` the
 /// import keeps (`image_width`) and, when `img_data_attrs` (the schema's
 /// `image` keeps them), every app data attribute on `<img>`,
@@ -127,13 +128,15 @@ pub(crate) fn dropped_table_attr(html: &str, schema: &Schema) -> Option<DroppedA
             _ => None,
         }
     }
-    /// `in_task_list`: `nodes` are the children of a task list's `<ul>`.
-    fn walk(
-        nodes: &[ParsedNode],
+    /// Where a walk is: `in_task_list`, `nodes` are the children of a task
+    /// list's `<ul>`; `in_table`, they are inside a `<table>`.
+    #[derive(Clone, Copy)]
+    struct At {
         in_task_list: bool,
+        in_table: bool,
         img_data: bool,
-        schema: &Schema,
-    ) -> Option<DroppedAttr> {
+    }
+    fn walk(nodes: &[ParsedNode], at: At, schema: &Schema) -> Option<DroppedAttr> {
         nodes.iter().find_map(|n| match n {
             ParsedNode::Text(_) => None,
             ParsedNode::Element {
@@ -143,13 +146,54 @@ pub(crate) fn dropped_table_attr(html: &str, schema: &Schema) -> Option<DroppedA
                 ..
             } => {
                 let tag = tag.to_ascii_lowercase();
-                let task_list = tag == "ul" && is_task_list(attributes);
-                element(&tag, attributes, in_task_list, img_data, schema)
-                    .or_else(|| walk(children, task_list, img_data, schema))
+                if dropped_element(&tag, children, at.in_table) {
+                    return Some(DroppedAttr::Other);
+                }
+                let inner = At {
+                    in_task_list: tag == "ul" && is_task_list(attributes),
+                    in_table: at.in_table || tag == "table",
+                    ..at
+                };
+                element(&tag, attributes, at.in_task_list, at.img_data, schema)
+                    .or_else(|| walk(children, inner, schema))
             }
         })
     }
     let mut parser = crate::serialize::html_tree::HtmlFragmentParser::new(html);
     parser.all_attributes = true;
-    walk(&parser.parse(), false, img_data_attrs, schema)
+    let at = At {
+        in_task_list: false,
+        in_table: false,
+        img_data: img_data_attrs,
+    };
+    walk(&parser.parse(), at, schema)
+}
+
+/// Whether the import keeps element `tag` (holding `children`) other than as
+/// the browser shows it (#3507), which strict reading treats as a dropped
+/// attribute:
+///
+/// - A table part (`<tr>`, `<td>`, `<th>`, `<thead>`, `<tbody>`, `<tfoot>`)
+///   outside any `<table>`. The import makes such parts a table of their
+///   own; a browser drops the stray tags and shows their content as text.
+/// - An `<a>` with nothing to carry its link: no text but HTML white space,
+///   and no `<img>`. The link is a mark, so it goes, `href` and all.
+fn dropped_element(tag: &str, children: &[ParsedNode], in_table: bool) -> bool {
+    match tag {
+        "tr" | "td" | "th" | "thead" | "tbody" | "tfoot" => !in_table,
+        "a" => !carries_mark(children),
+        _ => false,
+    }
+}
+
+/// Whether `nodes` hold something a mark stays on: text other than white
+/// space, or an image.
+fn carries_mark(nodes: &[ParsedNode]) -> bool {
+    nodes.iter().any(|n| match n {
+        // HTML white space: a no-break space is text the import keeps.
+        ParsedNode::Text(t) => !t.trim_matches([' ', '\t', '\n', '\r', '\x0c']).is_empty(),
+        ParsedNode::Element { tag, children, .. } => {
+            tag.eq_ignore_ascii_case("img") || carries_mark(children)
+        }
+    })
 }
