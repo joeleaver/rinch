@@ -15,6 +15,8 @@ description: >-
 # (no tray, no GPU renderer: `gpu` is a default, so it says
 # `--no-default-features`), where a tray-only or GPU-only helper goes unused,
 # and one without the native menus (#2435), whose window wears the DOM bar.
+# The full set also turns on `notifications`, the only build of
+# `notification/backend/macos.rs` (the UserNotifications backend, #3377/#3374).
 # Runs on every PR, like the lints.
 
 runs:
@@ -41,7 +43,7 @@ runs:
         for target in aarch64-apple-darwin x86_64-apple-darwin; do
           echo "::group::$target"
           cargo clippy -p rinch --target "$target" \
-            --features desktop,gpu,components,theme,file-dialogs,clipboard,system-tray \
+            --features desktop,gpu,components,theme,file-dialogs,clipboard,system-tray,notifications \
             -- -D warnings
           cargo clippy -p rinch --target "$target" --no-default-features \
             --features desktop,components,theme -- -D warnings

@@ -91,6 +91,8 @@ fn a_dismissal_carries_its_reason() {
     )
     .unwrap();
     assert!(!backend.shown.lock().unwrap()[0].wants_click);
+    // macOS asks for a category with the dismiss action only then (#3374).
+    assert!(backend.shown.lock().unwrap()[0].wants_dismiss);
     deliver(h.id(), Event::Dismissed(DismissReason::Expired));
     assert_eq!(reason.get(), Some(DismissReason::Expired));
 }
@@ -440,6 +442,7 @@ pub(super) fn request(title: &str, body: &str, icon: Option<&str>) -> Request {
         body: body.into(),
         icon: icon.map(PathBuf::from),
         wants_click: true,
+        wants_dismiss: false,
         actions: Vec::new(),
         app_id: "bear".into(),
         app_name: "Bear".into(),
@@ -447,6 +450,7 @@ pub(super) fn request(title: &str, body: &str, icon: Option<&str>) -> Request {
 }
 
 mod actions;
+mod apple_pending;
 mod apple_registry;
 #[cfg(target_os = "linux")]
 mod freedesktop_bus;
