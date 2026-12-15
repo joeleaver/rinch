@@ -19,8 +19,8 @@ use style::values::computed::font::{
 };
 use style::values::specified::font::VariantAlternates;
 
-/// `font`'s feature and variation properties as the settings text is shaped
-/// with.
+/// `font`'s feature, variation and optical-sizing properties as the
+/// settings text is shaped with.
 pub(super) fn font_settings_from_stylo(
     font: &style::properties::style_structs::Font,
 ) -> FontSettings {
@@ -50,15 +50,28 @@ pub(super) fn font_settings_from_stylo(
         .iter()
         .map(|v| FontVariation::new(tag(v.tag.0), v.value))
         .collect();
-    FontSettings::new(features, variations)
+    FontSettings::with_optical_sizing(features, variations, optical_sizing(font))
 }
 
-/// A Stylo tag (four bytes packed big-endian into a `u32`) as parley's.
+/// `font-optical-sizing` (#3380): parley sets a face's `opsz` axis to the font
+/// size under `auto`, as Chrome does.
+fn optical_sizing(
+    font: &style::properties::style_structs::Font,
+) -> parley::style::FontOpticalSizing {
+    use style::properties::longhands::font_optical_sizing::computed_value::T;
+    match font.font_optical_sizing {
+        T::Auto => parley::style::FontOpticalSizing::Auto,
+        T::None => parley::style::FontOpticalSizing::None,
+    }
+}
+
 /// Whether every property this file reads is at its initial value, so the
 /// settings are `normal` without building anything. Every style resolution
 /// asks, and almost every element answers yes.
 fn is_all_normal(font: &style::properties::style_structs::Font) -> bool {
-    use style::properties::longhands::{font_kerning, font_variant_caps, font_variant_position};
+    use style::properties::longhands::{
+        font_kerning, font_optical_sizing, font_variant_caps, font_variant_position,
+    };
     font.font_variant_ligatures.is_empty()
         && font.font_variant_numeric.is_empty()
         && font.font_variant_east_asian.is_empty()
@@ -68,8 +81,10 @@ fn is_all_normal(font: &style::properties::style_structs::Font) -> bool {
         && font.font_variant_alternates.is_empty()
         && font.font_feature_settings.0.is_empty()
         && font.font_variation_settings.0.is_empty()
+        && font.font_optical_sizing == font_optical_sizing::computed_value::T::Auto
 }
 
+/// A Stylo tag (four bytes packed big-endian into a `u32`) as parley's.
 fn tag(packed: u32) -> Tag {
     Tag::from_bytes(packed.to_be_bytes())
 }

@@ -465,9 +465,14 @@ synthesizes none (no fake small capitals or superscripts where the face has
 no `smcp`/`sups`). Not supported: the `font-variant-alternates` functions
 (`stylistic()`, `styleset()`, …), which name `@font-feature-values` rules
 this CSS engine does not parse (use `font-feature-settings: "ss01"`
-instead), and `font-optical-sizing`, which is parsed but applies no `opsz`
-axis by itself (set it with `font-variation-settings`). Form controls'
-values and labels are shaped with the features too.
+instead). Form controls' values and labels are shaped with the features
+too.
+
+`font-optical-sizing: auto`, the initial value, sets the `opsz` axis of a
+face that has one to the font size in CSS pixels, as Chrome does, so a
+variable face draws its caption or display cut at the size it is used at;
+`font-optical-sizing: none` keeps the face's default optical size. A
+`font-variation-settings` naming `"opsz"` wins over either.
 
 #### Scaling the whole UI with `rem`
 

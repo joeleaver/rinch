@@ -1144,12 +1144,12 @@ all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37).
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`0ee57a320af18ba018616871a8653186688c98dd`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#20, item 24).
+(`724d6e11cb45db39b760be2b4bf2482a178b3a7a`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#21, item 25).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
-rinch #2962), #18 (item 21, rinch #2944), #19 (item 23) and #20 (item 24, rinch #3249) merged. All of them are commits on parley's
+rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249) and #21 (item 25, rinch #3380) merged. All of them are commits on parley's
 `v0.12.0` tag. Like the Taffy and Vello forks it is a dependency, not a `[patch]` entry. The git
 dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1670,6 +1670,24 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     `layout-and-style-invalidation.md`). Pinned by the fork's `test_break_fit_range.rs` (ten
     styles, 60 widths, five widths inside each range commit the same lines; a width below `lo`
     breaks otherwise) and rinch's `paint_layout_width_keep_3249_tests.rs`.
+25. **`font-optical-sizing`** (`427881e8`, `5136d2a8`; fork PR joeleaver/parley-fork#21, rinch
+    #3380). `StyleProperty::FontOpticalSizing` (`TextStyle::font_optical_sizing`), `Auto` by
+    default as CSS's initial value: a face with an `opsz` axis is shaped, measured and drawn at
+    an optical size equal to the font size in unscaled pixels (`ResolvedStyle::optical_size`,
+    the font size over the layout's scale), clamped to the axis, as Chrome does; `None` leaves
+    the face's default. The size rides on the font's synthesis
+    (`fontique::Synthesis::with_optical_size`, set only where `FontInfo::has_optical_size_axis`;
+    `vars` grew from three slots to four), so the shaper, a run's normalized coordinates, the
+    style metrics and every cache keyed on the synthesis take it, and a face without the axis is
+    untouched. The author's `font-variation-settings` are applied after the synthesis, so an
+    `opsz` there wins. `FontInstanceRef::synthesis` is owned so the selector can hand out the
+    adjusted value. The fork's `parley_tests` snapshots push `None`, which they were drawn with.
+    rinch pushes the computed value with `ComputedStyle::font_settings` (`FontSettings::
+    optical_sizing`). Pinned by the fork's `test_optical_sizing.rs` and rinch's
+    `font_optical_sizing_3380_tests.rs`, on the generated "Rinch Axis Test" face, against
+    Chrome 159. Not yet followed: `font_metrics::face_metrics`, which reads a face's metrics at
+    the synthesis location for `ex`/`ch` and has no font size in its key, reads them at the
+    default optical size.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has
