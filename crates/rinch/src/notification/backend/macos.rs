@@ -523,13 +523,15 @@ unsafe fn build_request(
                     let list: *mut AnyObject =
                         msg_send![class!(NSArray), arrayWithObject: attachment];
                     let _: () = msg_send![&*content, setAttachments: list];
+                    attached = Some(copy);
                 } else {
                     tracing::warn!(
                         "notification {id}: the icon was not attached: {}",
                         error_description(error)
                     );
+                    // Nothing will take it into the system's store.
+                    let _ = std::fs::remove_file(&copy);
                 }
-                attached = Some(copy);
             }
         }
         let request: Retained<AnyObject> = msg_send![
