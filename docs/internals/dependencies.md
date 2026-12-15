@@ -427,7 +427,8 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     `revert-rule`, `@supports at-rule()`). Turning any on is its own change. **`:has()`,
     `:nth-child(… of S)` and `@scope`** are on since #3551 (`layout.css.has-selector.enabled`,
     `layout.css.nth-child-of.enabled`, `layout.css.at-scope.enabled`, all off by default): 0.22
-    parses and matches them with no fork; the restyles need the host's half of Gecko's
+    parses and matches them (the fork's one change, #3604, is to the `:has()` invalidation
+    dependencies, **Stylo Fork** below); the restyles need the host's half of Gecko's
     invalidation (`docs/internals/layout-and-style-invalidation.md`, "Style invalidation").
   - **Every computed `font-size` is rounded to 11 significant bits**
     (`specified::FontSize::quantize_font_size`, Gecko's rule, no pref): the form controls' and
@@ -1809,8 +1810,9 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 
 ## Stylo Fork
 
-**Carried since 2026-12-15** (for #3604 and #3611). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev in the root `Cargo.toml`'s
+**Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
+https://github.com/joeleaver/stylo-fork, pinned by rev (`f116313b29be7c1dded72a2a13d9fb9d820a3e95`,
+the merge of fork PR joeleaver/stylo-fork#1 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1822,7 +1824,7 @@ Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
 from crates.io was published from (each crate's `.cargo_vcs_info.json` names it), and the published
 sources of all eleven crates are byte-identical to the tag's directories, apart from the
 workspace `README.md` that `cargo publish` copies into six of them. So pinning the tag itself
-changed nothing: no perf counter baseline moved. Fork PRs merge into `rinch-patch`; nothing is
+changed nothing: no perf counter baseline moved (#3617). Fork PRs merge into `rinch-patch`; nothing is
 filed or pushed upstream to servo/stylo. A Stylo bump rebases the fork's commits onto the new tag.
 
 **One `[patch.crates-io]` entry, for `selectors`.** `css-inline` (a dependency of `rinch-html`)
@@ -1841,7 +1843,17 @@ moves with this one.
 
 The fork's commits on top of the tag:
 
-(none yet)
+1. **`:has()` dependencies for every compound** (fork PR #1, `df2c3cda`, rinch #3604): upstream's
+   a971ee945 (Bug 2090823, landed after 0.26), cherry-picked unchanged with `-x`.
+   `RelativeSelectorDependencyCollector::visit_whole_selector` reset the per-compound state but not
+   `compound_state_attributes`, and it visits compounds right to left, so once one compound had
+   filed a dependency every compound to its left skipped `add_non_unique_info`. A compound holding
+   only a type, `*` or `:not()` (the `p` of `div:has(> p + .y)`, `*`, `:not(.y)`) got no
+   `type_to_selector` / `any_to_selector` entry, and a child arriving or leaving before the `.y`
+   never restyled the anchor, in Stylo's mutation invalidator and in rinch's own passes
+   (`relative_own_dependencies.rs`) alike. Test: `tests/it/style_and_selectors/has_3604_3611_tests.rs`
+   and the patterns added to `has_child_list_twin_3598_tests.rs`'s random oracle. A bump to a
+   Stylo that has the commit drops it.
 
 ## tiny-skia Fork
 
