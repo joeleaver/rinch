@@ -1,8 +1,12 @@
 //! The `cargo test -p rinch-web --target wasm32-unknown-unknown` lines of
-//! `.github/workflows/landing.yml`: which programs, features and test names each
-//! one runs, and in which browser.
+//! `test-wasm`'s steps ([`STEPS_FILE`]): which programs, features and test names
+//! each one runs, and in which browser.
 
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The composite action holding the steps of landing.yml's `test-wasm` job
+/// (#3448), relative to the repository root.
+pub const STEPS_FILE: &str = ".github/actions/test-wasm/action.yml";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Browser {
@@ -14,7 +18,7 @@ pub const BROWSERS: [Browser; 2] = [Browser::Chrome, Browser::Firefox];
 
 #[derive(Debug)]
 pub struct Step {
-    /// 1-based line of `landing.yml` the command starts on.
+    /// 1-based line of [`STEPS_FILE`] the command starts on.
     pub line: usize,
     pub browser: Browser,
     /// `--test` programs; empty is every program.
@@ -137,7 +141,7 @@ fn parse(command: &str, line: usize, step_name: &str, features: &Features) -> Op
         Browser::Chrome
     } else {
         panic!(
-            "landing.yml:{line}: a rinch-web wasm step whose name names no browser: `{step_name}`"
+            "{STEPS_FILE}:{line}: a rinch-web wasm step whose name names no browser: `{step_name}`"
         )
     };
     let mut step = Step {
@@ -156,11 +160,11 @@ fn parse(command: &str, line: usize, step_name: &str, features: &Features) -> Op
     while let Some(arg) = args.next() {
         let mut value = || {
             args.next()
-                .unwrap_or_else(|| panic!("landing.yml:{line}: `{arg}` with no value"))
+                .unwrap_or_else(|| panic!("{STEPS_FILE}:{line}: `{arg}` with no value"))
         };
         assert!(
             !arg.contains('$'),
-            "landing.yml:{line}: `{arg}` is not known until the step runs"
+            "{STEPS_FILE}:{line}: `{arg}` is not known until the step runs"
         );
         match (harness, arg) {
             (false, "--") => harness = true,
@@ -184,7 +188,7 @@ fn parse(command: &str, line: usize, step_name: &str, features: &Features) -> Op
             (_, filter) if !filter.starts_with('-') && step.filter.is_none() => {
                 step.filter = Some(filter.to_owned());
             }
-            _ => panic!("landing.yml:{line}: `{arg}` is not understood here: teach ci_steps.rs"),
+            _ => panic!("{STEPS_FILE}:{line}: `{arg}` is not understood here: teach ci_steps.rs"),
         }
     }
     step.features = features.resolve(requested);

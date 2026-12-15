@@ -5,8 +5,8 @@
 //! need the top-level document. A file no `mod` line names is compiled by nothing,
 //! and a test behind a feature no CI step turns on is compiled by nothing CI
 //! runs: its tests do not run, and that looks exactly like passing. This reads
-//! the sources the way cargo and rustc find them, and `landing.yml`'s commands, on
-//! the host, where the `test` shards run it.
+//! the sources the way cargo and rustc find them, and `test-wasm`'s commands
+//! (`.github/actions/test-wasm/action.yml`), on the host, where the `test` shards run it.
 
 mod ci_steps;
 mod sources;
@@ -14,7 +14,7 @@ mod sources;
 use std::collections::BTreeSet;
 use std::fs;
 
-use ci_steps::{BROWSERS, Features, Step};
+use ci_steps::{BROWSERS, Features, STEPS_FILE, Step};
 use sources::{Program, programs, read, rust_files, tests_dir};
 
 #[test]
@@ -99,11 +99,11 @@ fn a_program_of_its_own_says_why() {
 fn ci_steps() -> Vec<Step> {
     let tests = tests_dir();
     let manifest = fs::read_to_string(tests.join("../Cargo.toml")).unwrap();
-    let ci = fs::read_to_string(tests.join("../../../.github/workflows/landing.yml")).unwrap();
+    let ci = fs::read_to_string(tests.join("../../..").join(STEPS_FILE)).unwrap();
     ci_steps::rinch_web_steps(&ci, &Features::from_manifest(&manifest))
 }
 
-/// Every test that is not `#[ignore]`d is compiled and run by some `landing.yml`
+/// Every test that is not `#[ignore]`d is compiled and run by some `test-wasm`
 /// command, in Chrome and in Firefox: the program is one the command runs,
 /// its name passes the command's filters, and every `cfg` it sits under holds
 /// with the command's features. A test behind `#[cfg(feature = "x")]` that no
@@ -117,7 +117,7 @@ fn every_test_runs_in_ci_in_both_browsers() {
         for name in &step.programs {
             assert!(
                 programs.iter().any(|p| &p.name == name),
-                "landing.yml:{}: `--test {name}` names no program",
+                "{STEPS_FILE}:{}: `--test {name}` names no program",
                 step.line
             );
         }
@@ -159,7 +159,7 @@ fn every_test_runs_in_ci_in_both_browsers() {
     for (step, count) in steps.iter().zip(&runs) {
         assert!(
             *count > 0,
-            "landing.yml:{}: runs no test that is not `#[ignore]`d",
+            "{STEPS_FILE}:{}: runs no test that is not `#[ignore]`d",
             step.line
         );
     }
@@ -170,7 +170,7 @@ fn every_test_runs_in_ci_in_both_browsers() {
     assert!(
         missing.is_empty(),
         "run by no `cargo test -p rinch-web --target wasm32-unknown-unknown` in \
-         landing.yml (add the program, or a command with the feature its `cfg` \
+         {STEPS_FILE} (add the program, or a command with the feature its `cfg` \
          needs, to the browser's step): {missing:#?}"
     );
 }
