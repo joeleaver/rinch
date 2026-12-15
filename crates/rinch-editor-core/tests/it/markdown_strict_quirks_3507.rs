@@ -6,8 +6,9 @@
 //!   `<br>` alone on a line reads as, the same as `<br>`s after one. They read
 //!   as an empty paragraph, which the writer writes as nothing.
 //! - Strict refuses table parts outside a `<table>`, which the reader makes a
-//!   table and a browser shows as text, and a link with nothing in it, which
-//!   the reader drops with its `href`, in HTML and in Markdown (`[](url)`).
+//!   table and a browser shows as text, and a link that does not arrive
+//!   whole (nothing in it, or text of it in code or a code block), in HTML
+//!   and in Markdown (`[](url)`).
 
 use rinch_editor_core::serialize::{
     Construct, MarkdownError, doc_from_markdown, doc_from_markdown_strict, doc_to_markdown,
@@ -141,22 +142,33 @@ fn strict_refuses_a_link_with_nothing_in_it() {
     );
     strict_refuses(&s, "[](https://x)\n", Construct::Other);
     strict_refuses(&s, "a [<u></u>](https://x) b\n", Construct::Other);
-    // Code excludes the link mark, so a link of only code keeps nothing, and
-    // a code block takes no marks.
+    // Code excludes the link mark, and a code block takes no marks, so a
+    // link's text inside either (whichever is nested in which) loses it.
     strict_refuses(&s, "[`c`](https://x)\n", Construct::Other);
     for md in [
         "<br>\n<a href=\"https://x\"><code>c</code></a>\n",
         "<table><tr><td><a href=\"https://x\"><code>c</code></a></td></tr></table>\n",
+        // The other nesting: the link inside the code, or inside a code block.
+        "<br>\n<code><a href=\"https://x\">c</a></code>\n",
+        "<table><tr><td><code><a href=\"https://x\">c</a></code></td></tr></table>\n",
+        "<br>\n<pre><a href=\"https://x\">c</a></pre>\n",
+        "<table><tr><td><pre><a href=\"https://x\">c</a></pre></td></tr></table>\n",
+        // Part of a link lost, or a second link with the same `href` lost
+        // beside one that arrives.
+        "<br>\n<a href=\"https://x\">a</a> <code><a href=\"https://x\">c</a></code>\n",
+        "<br>\n<a href=\"https://x\">a<pre>c</pre></a>\n",
+        "<br>\n<a href=\"https://x\">a<code>c</code></a>\n",
     ] {
         strict_refuses(&s, md, Construct::HtmlBlock);
     }
-    // A link that holds text or an image keeps it.
+    // A link whose text and images all take the link mark arrives whole.
     for md in [
         "<br>\n<a href=\"https://x\">y</a>\n",
         "<br>\n<a href=\"https://x\">&nbsp;</a>\n",
         "<br>\n<a href=\"https://x\"><img src=\"https://y/i.png\"></a>\n",
         "<table><tr><td><a href=\"https://x\">a</a></td></tr></table>\n",
-        "<br>\n<a href=\"https://x\">a<code>c</code></a>\n",
+        "<br>\n<a href=\"https://x\">a</a> <a href=\"https://y\">b<b>c</b></a>\n",
+        "<br>\n<a href=\"https://x\">a<br>b</a>\n",
         "[a](https://x)\n",
         "[![](https://y/i.png)](https://x)\n",
     ] {

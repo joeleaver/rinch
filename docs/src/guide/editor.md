@@ -654,7 +654,9 @@ table (#3497; the lenient reader used to drop it, text and all). `<br>`s before 
 element in it read as the textblock of breaks they would be alone on a line, as `<br>`s
 after one do (`<br>\n<p>x</p>` is a paragraph of one break, then `x`; #3507). In either
 block strict refuses table parts outside a `<table>` (the reader makes them a table, a
-browser shows their text) and a link with nothing in it, or only code (`HtmlBlock`); in Markdown,
+browser shows their text) and a link that does not arrive whole — one with nothing in
+it, or text of it inside code, `<code><a …>c</a></code>` or `<a …><code>c</code></a>`
+alike, or in a code block, since code excludes the link mark (`HtmlBlock`); in Markdown,
 `[](url)`, or a link of only code (which excludes the link mark), is refused as `Other`.
 Inside an HTML `<table>`
 block strict refuses another tag, stray text, an unsafe `href` or `src` (`UnsafeLink` /

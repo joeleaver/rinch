@@ -1,6 +1,8 @@
 //! What the HTML import drops from a table, for strict Markdown reading to
 //! report.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 /// An attribute the HTML import would drop or degrade, as strict Markdown
@@ -146,7 +148,7 @@ pub(crate) fn dropped_table_attr(html: &str, schema: &Schema) -> Option<DroppedA
                 ..
             } => {
                 let tag = tag.to_ascii_lowercase();
-                if dropped_element(&tag, children, at.in_table, schema) {
+                if dropped_element(&tag, at.in_table) {
                     return Some(DroppedAttr::Other);
                 }
                 let inner = At {
@@ -169,36 +171,85 @@ pub(crate) fn dropped_table_attr(html: &str, schema: &Schema) -> Option<DroppedA
     walk(&parser.parse(), at, schema)
 }
 
-/// Whether the import keeps element `tag` (holding `children`) other than as
-/// the browser shows it (#3507), which strict reading treats as a dropped
-/// attribute:
-///
-/// - A table part (`<tr>`, `<td>`, `<th>`, `<thead>`, `<tbody>`, `<tfoot>`)
-///   outside any `<table>`. The import makes such parts a table of their
-///   own; a browser drops the stray tags and shows their content as text.
-/// - An `<a>` with nothing to carry its link: no text but HTML white space,
-///   and no `<img>`, outside what takes no link (`<code>`, whose mark
-///   excludes it, and `<pre>`, a code block, which takes no marks). The link
-///   is a mark, so it goes, `href` and all.
-fn dropped_element(tag: &str, children: &[ParsedNode], in_table: bool, schema: &Schema) -> bool {
-    match tag {
-        "tr" | "td" | "th" | "thead" | "tbody" | "tfoot" => !in_table,
-        "a" => !carries_link(children, schema),
-        _ => false,
-    }
+/// Whether the import keeps element `tag` other than as the browser shows it
+/// (#3507), which strict reading treats as a dropped attribute: a table part
+/// (`<tr>`, `<td>`, `<th>`, `<thead>`, `<tbody>`, `<tfoot>`) outside any
+/// `<table>`. The import makes such parts a table of their own; a browser
+/// drops the stray tags and shows their content as text.
+fn dropped_element(tag: &str, in_table: bool) -> bool {
+    matches!(tag, "tr" | "td" | "th" | "thead" | "tbody" | "tfoot") && !in_table
 }
 
-/// Whether `nodes` hold something a link mark stays on: text other than
-/// white space, or an image, that is not in an element that drops the mark.
-fn carries_link(nodes: &[ParsedNode], schema: &Schema) -> bool {
-    nodes.iter().any(|n| match n {
-        // HTML white space: a no-break space is text the import keeps.
-        ParsedNode::Text(t) => !t.trim_matches([' ', '\t', '\n', '\r', '\x0c']).is_empty(),
-        ParsedNode::Element { tag, children, .. } => match tag.to_ascii_lowercase().as_str() {
-            "img" => true,
-            "code" if schema.mark("code").is_some_and(|m| m.excludes_mark("link")) => false,
-            "pre" if !schema.allows_mark("code_block", "link") => false,
-            _ => carries_link(children, schema),
-        },
-    })
+/// The content of `html`'s links, for strict Markdown reading to check
+/// that each arrived (#3507): for each `href` a safe `<a>` carries, what it
+/// holds, in order — its text without HTML white space, and
+/// [`LINKED_IMAGE`] for each `<img>` — as [`slice_from_html`] would put the
+/// link mark on it, an inner link's `href` winning over an outer one's.
+/// `None` when an `<a>` holds nothing a link mark could stay on (no text but
+/// HTML white space, no image): its link would go, `href` and all.
+///
+/// What the schema then does with that content (a mark that excludes the
+/// link, a code block that takes no marks) is not judged here: the caller
+/// compares this with the link marks in what was read.
+pub(crate) fn link_content(html: &str) -> Option<BTreeMap<String, String>> {
+    fn walk(
+        nodes: &[ParsedNode],
+        href: Option<&str>,
+        out: &mut BTreeMap<String, String>,
+    ) -> Option<()> {
+        for n in nodes {
+            match n {
+                ParsedNode::Text(t) => {
+                    if let Some(h) = href {
+                        let kept = t.chars().filter(|c| !is_html_white_space(*c));
+                        out.entry(h.to_string()).or_default().extend(kept);
+                    }
+                }
+                ParsedNode::Element {
+                    tag,
+                    attributes,
+                    children,
+                    ..
+                } => {
+                    let tag = tag.to_ascii_lowercase();
+                    if tag == "img" {
+                        if let Some(h) = href {
+                            out.entry(h.to_string()).or_default().push(LINKED_IMAGE);
+                        }
+                        continue;
+                    }
+                    let own = (tag == "a")
+                        .then(|| attr(attributes, "href"))
+                        .flatten()
+                        .filter(|h| is_safe_url(h, false));
+                    if let Some(h) = own {
+                        let mut inner = BTreeMap::new();
+                        walk(children, Some(h), &mut inner)?;
+                        if inner.get(h).is_none_or(String::is_empty) {
+                            return None;
+                        }
+                        for (k, v) in inner {
+                            out.entry(k).or_default().push_str(&v);
+                        }
+                    } else {
+                        walk(children, href, out)?;
+                    }
+                }
+            }
+        }
+        Some(())
+    }
+    let mut parser = crate::serialize::html_tree::HtmlFragmentParser::new(html);
+    parser.all_attributes = true;
+    let mut out = BTreeMap::new();
+    walk(&parser.parse(), None, &mut out)?;
+    Some(out)
+}
+
+/// What [`link_content`] writes for an image a link holds.
+pub(crate) const LINKED_IMAGE: char = '\u{FFFC}';
+
+/// HTML's white space (a no-break space is text the import keeps).
+pub(crate) fn is_html_white_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')
 }

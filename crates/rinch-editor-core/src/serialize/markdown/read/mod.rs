@@ -10,8 +10,8 @@ use crate::EditorError;
 use crate::model::{AttrValue, Attrs, Fragment, Mark, Node};
 use crate::schema::Schema;
 use crate::serialize::html::{
-    DroppedAttr, dropped_table_attr, is_safe_css_color, is_safe_url, node_to_html_bare,
-    slice_from_html, writes_as_div,
+    DroppedAttr, LINKED_IMAGE, dropped_table_attr, is_html_white_space, is_safe_css_color,
+    is_safe_url, link_content, node_to_html_bare, slice_from_html, writes_as_div,
 };
 use html::br_only_block;
 use pulldown_cmark::{

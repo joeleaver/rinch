@@ -1,5 +1,7 @@
 //! The reader's inline HTML: the mark tags, `<br>`, and HTML table blocks.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 impl<'a> MdBuilder<'a> {
@@ -132,7 +134,7 @@ impl<'a> MdBuilder<'a> {
         if !tables.iter().any(is_table) || (self.strict && !tables.iter().all(is_table)) {
             return Ok(None);
         }
-        if self.strict && !text_arrived(&decoded, &tables) {
+        if self.strict && !(text_arrived(&decoded, &tables) && links_arrived(&decoded, &tables)) {
             return Ok(None);
         }
         Ok(Some(tables))
@@ -169,7 +171,7 @@ impl<'a> MdBuilder<'a> {
             .map(collapse_white_space)
             .collect::<Result<Vec<_>, _>>()?;
         self.keep_leading_breaks(&mut blocks)?;
-        if self.strict && !text_arrived(trimmed, &blocks) {
+        if self.strict && !(text_arrived(trimmed, &blocks) && links_arrived(trimmed, &blocks)) {
             return Ok(None);
         }
         Ok(Some(blocks))
@@ -240,6 +242,48 @@ fn text_arrived(html: &str, blocks: &[Node]) -> bool {
         collect_text(b, &mut got);
     }
     let got: String = got.chars().filter(|c| !c.is_whitespace()).collect();
+    want == got
+}
+
+/// Whether every link in `html` arrived in `blocks`, what the HTML reader
+/// read from it (#3507): for each `href`, the link marks with it carry
+/// exactly what the source's links with it hold ([`link_content`]). A link
+/// the schema takes off its content (inside `<code>`, whose mark excludes
+/// it, or a code block, which takes no marks) or one with nothing in it
+/// does not arrive.
+fn links_arrived(html: &str, blocks: &[Node]) -> bool {
+    fn collect(node: &Node, out: &mut BTreeMap<String, String>) {
+        if node.is_inline() {
+            let Some(href) = node
+                .marks()
+                .iter()
+                .find(|m| m.type_name() == "link")
+                .and_then(|m| m.attrs.get_str("href"))
+            else {
+                return;
+            };
+            let got = out.entry(href.to_string()).or_default();
+            match node.text() {
+                Some(t) => got.extend(t.chars().filter(|c| !is_html_white_space(*c))),
+                // The only other inline leaves these blocks read are `<img>`
+                // and `<br>` (the reader's `hard_break`, by that name).
+                None if node.type_name() != "hard_break" => got.push(LINKED_IMAGE),
+                None => {}
+            }
+            return;
+        }
+        for child in node.content().children() {
+            collect(child, out);
+        }
+    }
+    let Some(want) = link_content(html) else {
+        return false;
+    };
+    let mut got = BTreeMap::new();
+    for b in blocks {
+        collect(b, &mut got);
+    }
+    got.retain(|_, v: &mut String| !v.is_empty());
     want == got
 }
 
