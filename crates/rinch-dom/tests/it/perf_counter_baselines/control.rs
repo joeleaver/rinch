@@ -30,6 +30,7 @@ fn every_rinch_dom_counter_fires_somewhere() {
         .hang { width: 1px; }
         .sized { width: 80px; height: 20px; }
         @media (min-width: 801px) { .mq { color: rgb(0, 0, 255); } }
+        body:has(> .late) { --has: 1; }
         ",
     );
     let body = doc.body();
@@ -126,8 +127,9 @@ fn every_rinch_dom_counter_fires_somewhere() {
     doc.resolve_layout(VP.0, VP.1);
     doc.resolve_layout(VP.0, VP.1);
     // A class write: an invalidation snapshot, which Stylo's invalidator
-    // processes. (A `style` write takes none since #3527: no rule names the
-    // attribute, and the inline block restyles the element on its own.)
+    // processes, and the `:has()` one too (`body:has(> .late)` searched `p`).
+    // (A `style` write takes none since #3527: no rule names the attribute,
+    // and the inline block restyles the element on its own.)
     doc.set_attribute(p, "class", "late");
     doc.resolve_layout(VP.0, VP.1);
     // Whole-document restyles by each reason rinch-dom can be asked for.
@@ -177,6 +179,7 @@ fn every_rinch_dom_counter_fires_somewhere() {
         FullRestyleDpr,
         FullRestyleRootFontSize,
         StyleInvalidations,
+        RelativeInvalidations,
         ViewportUnitRestyles,
         FullStyleWalks,
         TaffyStyleSyncs,

@@ -522,7 +522,7 @@ fn decorations(&self, state: &EditorState) -> DecorationSet {
   paragraph made a heading), and change with no document change when a
   transaction changes only what the plugin answers.
 - **Sibling selectors** (`p.folded + p`, `~`) work on the desktop and on the
-  web. `:has()` does not work on the desktop.
+  web, and so does `:has()` (on the desktop since #3551).
 
 A class that hides a block does not move the caret out of it or stop an edit
 reaching it; a plugin that hides content keeps the selection out itself.

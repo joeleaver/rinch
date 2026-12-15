@@ -83,6 +83,14 @@ define_counters! {
     /// Elements whose attribute or state change Stylo's invalidator examined
     /// (one per snapshotted element per resolve).
     StyleInvalidations = "style_invalidations",
+    /// Elements the `:has()` invalidation examined (#3551): one per run of
+    /// Stylo's relative-selector invalidator (a changed, inserted or removed
+    /// element, a sibling an insertion or removal moved, a child whose
+    /// position or emptiness a `:has()` reads), plus each child a child-list
+    /// change looked at for such a `:has()`. 0 in a document with no `:has()`
+    /// rule, and with no `:has()` reading a position or `:empty`, 0 for a
+    /// list built under one.
+    RelativeInvalidations = "relative_invalidations",
     /// Elements a media-neutral viewport resize restyled because their last
     /// cascade resolved a viewport unit (each with its subtree).
     ViewportUnitRestyles = "viewport_unit_restyles",

@@ -523,9 +523,9 @@ impl RinchDocument {
 
                `:is()` rather than the sixteen pairs written out. Verified to
                match in this Stylo build before it was used here — rinch's
-               selector surface has real gaps (`:has()` is silently dropped, see
-               `docs/src/guide/theming.md`), so a selector functional
-               pseudo-class is not something to assume. */
+               selector surface has real gaps (see `docs/src/guide/theming.md`),
+               so a selector functional pseudo-class is not something to
+               assume. */
             :is(ul, ol, menu, dir) :is(ul, ol, menu, dir) {
                 margin-block: 0;
             }

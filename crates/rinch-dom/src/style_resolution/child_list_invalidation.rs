@@ -46,6 +46,9 @@ impl RinchDocument {
     /// `parent` never matched against anything — being built, or detached —
     /// carries no flags and costs nothing.
     pub(crate) fn note_child_list_changed(&mut self, parent: RawNodeId, at: usize) {
+        // The `:has()` anchors reading a position the change moved (`relative_invalidation.rs`); an insertion notes this in
+        // `note_child_inserted`, a removal its own anchors before it happened.
+        self.note_relative_child_list_changed(parent);
         self.note_child_list_changed_with(parent, at, true);
     }
 
@@ -194,6 +197,8 @@ impl RinchDocument {
     /// paragraph restyles that paragraph, not every one after it.
     fn note_empty_flipped(&mut self, parent: RawNodeId) {
         self.mark_restyle(parent, true);
+        // And the `:has(:empty)` anchors above it (`relative_invalidation.rs`).
+        self.note_relative_empty_flipped(parent);
         let siblings_selected = self.tree.nodes[parent].parent.is_some_and(|g| {
             self.tree.nodes[g]
                 .selector_flags
@@ -252,7 +257,16 @@ impl RinchDocument {
     /// held (the list's length if it was not there), for
     /// [`Self::note_child_list_changed`]. One scan, where finding the index
     /// and then `retain`ing the rest was two.
+    ///
+    /// The `:has()` anchors `child` can be completing are restyled first,
+    /// while it is still in the list (`relative_invalidation.rs`): every
+    /// removal and move-out goes through here, except the bulk clears of
+    /// `set_inner_html` and `set_text_content` and `replace_node`'s swap,
+    /// which note it themselves.
     pub(crate) fn remove_from_children(&mut self, parent: RawNodeId, child: RawNodeId) -> usize {
+        if self.tree.nodes[child].parent == Some(parent) {
+            self.note_relative_removal(child);
+        }
         let children = &mut self.tree.nodes[parent].children;
         match children.iter().position(|&c| c == child) {
             Some(i) => {
@@ -289,6 +303,10 @@ impl RinchDocument {
         self.note_table_children_changed(parent);
         self.note_style_subtree_inserted(parent, child);
         self.note_dir_auto_content(parent);
+        // The `:has()` anchors the new child can complete, and those reading
+        // a position its arrival moved (`relative_invalidation.rs`).
+        self.note_relative_insertion(child);
+        self.note_relative_child_list_changed(parent);
         let Some(p) = self.tree.nodes.get_live(parent) else {
             return;
         };

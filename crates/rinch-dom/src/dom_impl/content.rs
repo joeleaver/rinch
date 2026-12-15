@@ -139,6 +139,9 @@ impl DomContent for RinchDocument {
                 let (lo, hi) = self.own_children_range(n);
                 let old_children: Vec<_> = self.tree.nodes[n].children[lo..hi].to_vec();
                 for child in old_children {
+                    // While it is still in the list: the `:has()` anchors it
+                    // can be completing (`relative_invalidation.rs`).
+                    self.note_relative_removal(child);
                     // Its pixels are recorded and its painted state forgotten
                     // while it is still under the parent it was painted under,
                     // as `remove_node` does (#966).

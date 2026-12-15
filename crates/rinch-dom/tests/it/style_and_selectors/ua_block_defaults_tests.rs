@@ -876,8 +876,8 @@ fn an_undefined_var_inherits_rather_than_falling_through_to_the_ua_rule() {
 ///
 /// The nesting half is also the fixture that proves the `:is()` in the UA
 /// sheet's nested-list rule actually *matches* in this Stylo build. rinch's
-/// selector surface has real, silent gaps (`:has()` parses and matches
-/// nothing), so that is verified rather than assumed: a `:is()` Stylo dropped
+/// selector surface has had real, silent gaps (`:has()` parsed and matched
+/// nothing until #3551), so that is verified rather than assumed: a `:is()` Stylo dropped
 /// would leave every nested list at 1em and turn the four assertions below red.
 #[test]
 fn menu_and_dir_are_lists_like_ul() {
