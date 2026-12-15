@@ -115,6 +115,27 @@ fn a_middle_press_does_not_open_a_closed_select() {
     );
 }
 
+/// A right or middle press opens nothing but still focuses the control, as a
+/// browser's mousedown focuses whatever the button (#452; measured in Chrome
+/// 159 with Playwright: a right or middle press on a `<select>` makes it
+/// `document.activeElement`). It used to leave the DOM `:focus` on the select
+/// with the keyboard on nothing; #3457 made the dismissing press take this
+/// path, so its right and middle presses on the select depend on it.
+#[test]
+fn a_secondary_press_focuses_a_closed_select() {
+    for button in [MouseButton::Right, MouseButton::Middle] {
+        let mut f = mount();
+        let (x, y) = centre(&f.app, f.select);
+        press(&mut f.app, x, y, button);
+        assert!(!f.app.is_select_open());
+        assert_eq!(
+            focus_of(&f.app),
+            (FocusTarget::Node(f.select), Some(f.select)),
+            "{button:?} press focuses the select"
+        );
+    }
+}
+
 // ── An open select ───────────────────────────────────────────────────────────
 
 /// Open the list with a primary press, as a user would.
@@ -245,17 +266,24 @@ fn a_press_on_the_open_select_closes_it_and_keeps_it_focused_3444() {
 /// select, as Chrome's press on the page body does (`activeElement` is
 /// `<body>`): no keyboard claim, and no `:focus` left on the select — or on
 /// the popup's backdrop, which a primary press used to focus just before the
-/// close removed it from the tree.
+/// close removed it from the tree. The press then does what it does with no
+/// list open (#3457), so the DOM `:focus` lands where that press puts it.
 #[test]
 fn a_press_outside_on_nothing_focusable_blurs_the_select_3444() {
     for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        let mut closed = mount();
+        press(&mut closed.app, OUTSIDE.0, OUTSIDE.1, button);
+        let unopened = focus_of(&closed.app);
+        assert_eq!(unopened.0, FocusTarget::None, "precondition: {button:?}");
+        assert_ne!(unopened.1, Some(closed.select), "precondition: {button:?}");
+
         let mut f = mount();
         open(&mut f);
         press(&mut f.app, OUTSIDE.0, OUTSIDE.1, button);
         assert!(!f.app.is_select_open());
         assert_eq!(
             focus_of(&f.app),
-            (FocusTarget::None, None),
+            unopened,
             "{button:?} press outside blurs the select"
         );
     }

@@ -388,8 +388,9 @@ under the pointer in a paragraph's text, #2648), browser-style, so a clicked
 (`RinchApp::claim_press_focus`, issue #452): a right or middle press focuses
 before `data-oncontextmenu` or the text menu runs, as a browser's `mousedown`
 does, and only `:active` is left to the primary button. A press on an editor
-(any button) is the editor's to place and an open `<select>` popup is modal,
-so the claim stays out of both. The right/middle path
+(any button) is the editor's to place, so the claim stays out of it; a press
+while a `<select>` popup is open reaches the claim only once it has closed the
+popup (below). The right/middle path
 used to run no claim, so a right press on a nested focusable released the
 outer claim and nothing took the keyboard.
 
@@ -433,19 +434,22 @@ pins: `rinch-web/tests/it/focus/press_focus_1146.rs`, `press_focus_1580_review.r
 A focused **`<select>` is closed**, like a browser's — Enter/Space/Alt+Down
 opens its popup, which then owns the keyboard (issue #314). A pointer opens and
 picks with the primary button only (issue #1111): a right or middle press on the
-closed control falls through to the ordinary click phases, one on an open list's
-option is consumed and picks nothing, and a press of any button outside the list
-still dismisses it. Where the focus goes then is Chrome's (#3444): Chrome closes
-the list and delivers the press to the page (`WebFrameWidgetImpl::HandleMouseDown`
-cancels the page popup, passes the press on, and closes the popup again if the
-press re-opened the same one), so a press on the `<select>` itself leaves it
-focused and one on a non-focusable area blurs it. rinch's popup is modal and the
-press activates nothing, so only that focus outcome is reproduced:
-`handle_open_select_click` hit-tests the press again once the popup's nodes are
-gone (`press_lands_on`) and either refocuses the control or clears its `:focus`.
-The primary press's `claim_press_focus` is skipped while the list is open, as the
-other buttons' already was: it put `:focus` on the backdrop, which the close
-then removed from the tree. Pins: `app/native_select_button_1111_tests.rs`.
+closed control opens nothing and focuses it, as a browser's mousedown focuses
+whatever the button (#452), and one on an open list's option is consumed and
+picks nothing. A press of any button outside the list dismisses it, and then
+goes on to the page (#3444, #3457), as in Chrome: `WebFrameWidgetImpl::HandleMouseDown`
+cancels the page popup, delivers the press to the page, and cancels the popup
+again if the press re-opened the same one. So the dismissing press focuses,
+presses and clicks what it lands on (a button outside is clicked; a `<label>`
+focuses its select), exactly as the same press with no list open.
+`handle_open_select_press` runs first in `handle_event` for every `MouseDown`:
+a press on the list is consumed there; one elsewhere closes the popup, lays the
+document out again (so the rest of the press hits what was under the backdrop)
+and records the control in `select_closed_by_press`. That is Chrome's second
+cancel: `handle_click`'s phase 0.5 opens no list for that control on that press
+and focuses it instead, so a press on the open `<select>` itself closes it and
+leaves it focused. The field is cleared at every press. Pins:
+`app/native_select_button_1111_tests.rs`, `app/select_dismiss_press_3457_tests.rs`.
 A `<select>` is never handed to the text engine, whatever handlers it carries: branching on `data-oninput`
 without a tag guard used to install an `EditableState` over a select's `value`
 and make it a typable text field (issue #424). `Select`'s trigger `<div>`

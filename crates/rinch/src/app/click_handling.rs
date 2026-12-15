@@ -56,15 +56,9 @@ impl RinchApp {
         };
         let doc = &doc;
 
-        // ── Phase -1: open native <select> popup is modal ────────────
-        // While a popup is open its backdrop covers the window: the click either
-        // commits an option, no-ops on the panel, or dismisses. Handled here so it
-        // pre-empts every other phase.
-        if self.is_select_open() {
-            self.handle_open_select_click(x, y, button, viewport_width, viewport_height);
-            actions.push(AppAction::RequestRedraw);
-            return actions;
-        }
+        // An open native `<select>` popup took the press first, in
+        // `handle_event` (`handle_open_select_press`): a press on the list
+        // never gets here, and one elsewhere closed it before coming on.
 
         // ── Phase 0: render surface detection ────────────────────────
         // Check if the click lands on a render surface. If so, dispatch
@@ -133,20 +127,30 @@ impl RinchApp {
             }
         }
 
-        // ── Phase 0.5: open a native <select> popup ──────────────────
-        // A click on a closed `<select>` (its options are display:none, so the hit
-        // lands on the control itself) opens the combobox popup and consumes the
-        // click. The primary button only (issue #1111), as in a browser: a right
-        // press is the context menu's gesture and a middle press is not an
-        // activation, so either falls through to the ordinary phases below.
-        if button == MouseButton::Left {
+        // ── Phase 0.5: a press on a native <select> ──────────────────
+        // A press on a closed `<select>` (its options are display:none, so the
+        // hit lands on the control itself) is the control's, and consumed.
+        //
+        // The primary button opens the combobox popup (issue #1111), which
+        // then holds the keyboard. Two presses open nothing and focus the
+        // control instead, as a browser's mousedown does whatever the button
+        // (#452): a right or middle press, which a browser's list ignores
+        // (the right one's `contextmenu` was offered before this path runs),
+        // and the press that closed this control's open list (#3457) —
+        // Chrome cancels a popup that its dismissing press re-opened. A
+        // disabled control takes neither (`focus_select_control`).
+        {
             let select_hit = {
                 let d = doc.borrow();
                 self.shared_hit(&d, x, y)
                     .and_then(|hid| Self::select_ancestor(&d.tree, hid))
             };
             if let Some(select_id) = select_hit {
-                self.open_select_popup(select_id, viewport_width, viewport_height);
+                if button == MouseButton::Left && self.select_closed_by_press != Some(select_id) {
+                    self.open_select_popup(select_id, viewport_width, viewport_height);
+                } else {
+                    self.focus_select_control(select_id);
+                }
                 actions.push(AppAction::RequestRedraw);
                 return actions;
             }
