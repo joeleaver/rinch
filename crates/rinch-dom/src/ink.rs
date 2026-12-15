@@ -120,11 +120,11 @@
 //! - a **COLR** glyph, v0 or v1: a pixel the software painter's COLR painter
 //!   draws at that alpha (`paint::colr`; a layer's palette alpha times its
 //!   paint's). Vello's COLR drawing is not modelled in general (it follows
-//!   the spec since #3153; extending the model is #3565); it counts only
-//!   for a paint graph Vello can be held to the
-//!   software painter's pixels for (`ink/colr.rs`, where every brush that
-//!   can reach a pixel must itself reach that alpha), and any other COLR
-//!   glyph is inkless;
+//!   the spec since #3153, and Chrome's pixels since #3592); it counts only
+//!   for a paint graph Vello can be held to the software painter's pixels
+//!   for (`ink/colr.rs`, #3565: fills whose every brush reaches that alpha
+//!   or none, clips, and composites in modes that keep ink, not too deeply
+//!   nested), and any other COLR glyph is inkless;
 //! - any **mask** the software painter rasterises: a pixel whose coverage or
 //!   alpha reaches it.
 //!
