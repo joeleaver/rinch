@@ -40,7 +40,7 @@ pub(crate) struct FileDrag {
     /// The pointer, logical px.
     pub(crate) cursor: (f32, f32),
     /// Whether a hovered path is named like a picture
-    /// ([`event_dispatch::path_looks_like_an_image`]). The bytes cannot be read
+    /// ([`editor_file_drop::path_looks_like_an_image`]). The bytes cannot be read
     /// until the drop.
     pub(crate) picture: bool,
     /// Whether the hovered paths have been named (a `FileHoverEnter` per

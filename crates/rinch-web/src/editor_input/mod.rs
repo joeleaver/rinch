@@ -4,8 +4,9 @@
 //! projects the model onto the page's real DOM via [`WebDocument`](crate::WebDocument);
 //! the container is deliberately **not** `contenteditable`. This module is the platform
 //! half the desktop runtime provides on its side: it turns browser keyboard / pointer /
-//! clipboard events into [`EditorHandle`] calls, mirroring `dispatch_new_editor_key` and
-//! `try_new_editor_click` in the desktop `app::event_dispatch`. The renderer-agnostic
+//! clipboard events into [`EditorHandle`] calls, mirroring the desktop's
+//! `dispatch_new_editor_key` (`app::editor_keys`) and `try_new_editor_click`
+//! (`app::editor_pointer`). The renderer-agnostic
 //! model logic (caret motion, word/block selection) is shared via the handle; only this
 //! event plumbing and the pointer→`Pos` geometry are web-specific.
 //!

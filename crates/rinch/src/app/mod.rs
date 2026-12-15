@@ -38,14 +38,37 @@ mod text_keymap;
 pub(crate) use text_keymap::{TextKeyAction, TextKeymap, TextMotion, text_key_action};
 mod animation_clock;
 mod content_size;
+mod dom_drag;
+mod dom_file_drop;
+mod drag_auto_scroll;
+#[cfg(feature = "windowing")]
+mod editor_file_drop;
+#[cfg(feature = "windowing")]
+mod editor_hit;
+#[cfg(feature = "windowing")]
+mod editor_keys;
+#[cfg(feature = "windowing")]
+mod editor_paste;
+#[cfg(feature = "windowing")]
+mod editor_pointer;
 mod editor_tab_stop;
+#[cfg(feature = "windowing")]
+mod editor_vertical_motion;
 mod event_dispatch;
 mod focus;
 mod focus_modality;
 pub(crate) mod hit_testing;
+mod hover;
+mod ime_dispatch;
 mod key_events;
+mod key_fallback;
+mod key_naming;
 mod keyboard_context_menu;
+mod mouse_attr_dispatch;
+mod press_targets;
 mod repeat_press;
+mod scroll_by;
+mod surface_capture;
 // A window's input region (#2741): the desktop shell's alone.
 #[cfg(feature = "windowing")]
 pub(crate) mod input_region;

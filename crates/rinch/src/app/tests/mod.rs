@@ -110,6 +110,8 @@ mod editor_image_drop_review_tests;
 mod editor_image_drop_tests;
 #[cfg(feature = "windowing")]
 mod editor_image_hover_tests;
+#[cfg(all(feature = "windowing", feature = "clipboard"))]
+mod editor_image_input_tests;
 #[cfg(feature = "windowing")]
 mod editor_inline_leaf_tests;
 #[cfg(feature = "windowing")]

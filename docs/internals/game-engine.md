@@ -745,7 +745,7 @@ pattern):
   button/link: `true` — matching a browser's `:focus-visible` split, read
   from [`Node::is_focus_visible`](rinch_dom::node::Node::is_focus_visible):
   Tab/`request_focus` set it, a mouse press claiming `FocusTarget::Node`
-  never does (`claim_press_focus` in `event_dispatch.rs` only clears the
+  never does (`claim_press_focus` in `app/press_targets.rs` only clears the
   *previous* node's ring on a press).
 - A **registered** custom widget
   ([`FocusEntry::on_key`](crate::focus_registry::FocusEntry::on_key) via
