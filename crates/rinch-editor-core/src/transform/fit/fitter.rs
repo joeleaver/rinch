@@ -487,9 +487,9 @@ impl<'a> Fitter<'a> {
 }
 
 /// How the textblock a range ends in joins the textblock the placed content
-/// ends in (#3102). ProseMirror joins them as the placed one, so the text
-/// after the range takes the pasted block's type: `<hr><p>X</p>` pasted at
-/// the start of `<h2>ab</h2>` made `<p>Xab</p>`. A *defining* textblock (a
+/// ends in (#3102, #3100). ProseMirror joins them as the placed one, so the
+/// text after the range takes the pasted block's type: `<hr><p>X</p>` pasted
+/// at the start of `<h2>ab</h2>` made `<p>Xab</p>`. A *defining* textblock (a
 /// heading, a code block) keeps its own markup instead, as Chrome keeps it:
 /// a plain block the slice brought joins it and takes its markup
 /// (`<h2>Xab</h2>`), and another defining one (a `<h3>`) does not join it at
@@ -541,14 +541,15 @@ impl Fitter<'_> {
     }
 
     /// How the textblock `to` is in joins the frontier node at `depth`
-    /// ([`Join`]). Only when the fit starts right before that textblock
-    /// (`range_candidates` replaces from before a defining textblock the
-    /// range starts at the start of): nothing of the textblock is left
-    /// before the pasted content then, so the text after `to` is what
-    /// remains of it. Where the range starts inside the textblock, its
-    /// first part keeps its markup and the rest joins the placed node as
-    /// ProseMirror joins it (a heading's tail made a paragraph). And where
-    /// nothing follows `to`, the placed node is joined as it is.
+    /// ([`Join`]), when that node is a textblock the slice brought. The text
+    /// after `to` keeps its defining textblock's markup wherever the range
+    /// starts (#3100): at the textblock's start, in its middle (Chrome:
+    /// `<p>1</p><p>2</p>` pasted in `<h2>ab|cd</h2>` is `<h2>ab1</h2>`,
+    /// `<h2>2cd</h2>`; ProseMirror made the tail a paragraph) or in an
+    /// earlier block. Where nothing follows `to`, the placed node is joined
+    /// as it is, unless the fit starts right before the textblock: then the
+    /// paste replaces all of it (an empty heading, or one selected whole),
+    /// and its last textblock takes the heading's place (#3639).
     fn join_into(&self, depth: usize, to: &ResolvedPos) -> Join {
         let frame = &self.frontier[depth];
         let target = to.parent();
@@ -557,8 +558,8 @@ impl Fitter<'_> {
             || !frame.typ.is_textblock()
             || !target.is_textblock()
             || !target.node_type().spec().defining
-            || to.before(to.depth()) != Some(self.from.pos().0)
-            || to.parent_offset() >= target.content_size()
+            || (to.parent_offset() >= target.content_size()
+                && to.before(to.depth()) != Some(self.from.pos().0))
         {
             return Join::AsPlaced;
         }

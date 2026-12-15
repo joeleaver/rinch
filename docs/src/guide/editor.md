@@ -185,6 +185,8 @@ where the table says otherwise:
 | A paste of several blocks at a block's start, or over all its text | the first takes the pasted block's if that is its element (none, when it has none); if it is another, it keeps what it had, unless that went on with the text after the paste |
 | A paste that leaves a block only a later block's text, where the two are different elements | the pasted block's if that is its element, else none |
 | A paste at a block's start that turns it into another element (a pasted heading) | it has the pasted block's |
+| A paste in a heading's middle that ends in paragraphs (the heading's text after it stays a heading) | the heading's tail follows the split choice, as at Enter |
+| A closed slice (whole list items or table rows from `replace_selection`) that leaves an empty block at the paste point | the empty block has none; the block's text keeps them |
 | Pasting lines of plain text into one block | new blocks as that many Enters would make them, the app's choice included |
 | Pasting lines over two blocks | the lines follow the first block's Enter rules; the text left of the second keeps the second's |
 | Copying all of one block's text | the copy carries the block and its attributes (a part of it copies as text) |

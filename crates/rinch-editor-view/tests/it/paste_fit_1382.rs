@@ -227,10 +227,11 @@ fn defining_blocks_replace_an_empty_line() {
         paste("<p></p>", 1, 1, "<pre>let x;</pre>"),
         "<pre>let x;</pre>"
     );
-    // Two paragraphs are not defining: they merge as before.
+    // Two paragraphs are not defining: they merge, and the heading's tail
+    // stays a heading (#3100; Chrome: the same).
     assert_eq!(
         paste("<h2>ab</h2>", 2, 2, "<p>1</p><p>2</p>"),
-        "<h2>a1</h2><p>2b</p>"
+        "<h2>a1</h2><h2>2b</h2>"
     );
 }
 

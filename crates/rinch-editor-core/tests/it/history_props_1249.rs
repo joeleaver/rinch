@@ -812,7 +812,16 @@ const COMMANDS_HASH: u64 = 9266202348521479181;
 /// heading or a code block stays apart from it). The other 2 pasted `<p><strong>b</strong></p>` at
 /// the start of `<pre>xyz</pre>`: the bold paragraph used to go into the
 /// code block's start, its mark stripped, and now goes before it.
-const PASTE_HASH: u64 = 3459762136886933394;
+/// Since #3639/#3100, the text after a range that ends in a heading or code
+/// block stays in a block of its type wherever the range starts: 104 of the
+/// 2556 lines changed, each in the heading or code block's own text. The
+/// paste's last plain paragraph joins it as that type (`<p>3yz</p>` is
+/// `<pre>3yz</pre>`, from the middle of `<h2>` `<p>3ead</p>` is
+/// `<h2>3ead</h2>`), a pasted heading the text used to join leaves it a
+/// block of its own (`<h1>hz</h1>` is `<h1>h</h1><pre>z</pre>`), and at the
+/// block's start the slice's first paragraph no longer continues it (`<h2>1</h2>`
+/// then `<p>3head</p>` is `<p>1</p>` then `<h2>3head</h2>`).
+const PASTE_HASH: u64 = 11464819326720601141;
 
 fn rss_kb() -> usize {
     std::fs::read_to_string("/proc/self/statm")

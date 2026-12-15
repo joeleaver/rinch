@@ -365,6 +365,12 @@ impl Transform<'_> {
         if let Some((pos, block)) = &head
             && !ends.before
         {
+            // The text after the range went on to a block of its own element.
+            let followed = ends.same
+                && ends.after
+                && tail
+                    .as_ref()
+                    .is_some_and(|(_, t)| same_element(&ends.to_block, t));
             match edit {
                 Edit::Lines => {
                     let want = if same_element(&ends.from_block, block) {
@@ -378,16 +384,25 @@ impl Transform<'_> {
                 // block's, where that is its element. Where it is not, it
                 // keeps its own, unless those went on with its text.
                 Edit::Paste(slice) if open_textblock(slice).is_some() => {
-                    let followed = ends.same
-                        && ends.after
-                        && tail
-                            .as_ref()
-                            .is_some_and(|(_, t)| same_element(&ends.to_block, t));
                     match pasted_pairs(slice, block) {
                         Some(want) => self.set_app_data(*pos, &want)?,
                         None if followed => self.set_app_data(*pos, &[])?,
                         None => {}
                     }
+                }
+                // An empty block a paste closed at its start left at the
+                // paste point, its text gone on with its attributes: it holds
+                // none of them (#3101). It was the textblock's first part,
+                // emptied, holding the copy a split gave it, not a block the
+                // paste brought (whose own stay), so an id is not on two
+                // blocks.
+                Edit::Paste(slice)
+                    if followed
+                        && block.content_size() == 0
+                        && !brings_whole_textblock(slice)
+                        && pairs(block) == from_data =>
+                {
+                    self.set_app_data(*pos, &[])?;
                 }
                 Edit::Paste(_) | Edit::Join => {}
             }
@@ -523,4 +538,15 @@ impl Transform<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether `slice` starts with a whole textblock, which arrives with its own
+/// attributes.
+fn brings_whole_textblock(slice: &Slice) -> bool {
+    slice.open_start == 0
+        && slice
+            .content
+            .children()
+            .first()
+            .is_some_and(Node::is_textblock)
 }

@@ -461,11 +461,13 @@ fn code_lines_are_paragraphs_at_the_start_middle_and_end_of_a_line() {
             3,
             "<ul><li><p>l1</p><p>l2</p><p>l3abcd</p></li></ul>".to_string(),
         ),
+        // At a heading's start the lines go before it and the last joins
+        // it, as Chrome 159's `insertHTML` of the same paragraphs (#3639).
         (
             "<h2>abcd</h2>",
             1,
             1,
-            "<h2>l1</h2><p>l2</p><p>l3abcd</p>".to_string(),
+            "<p>l1</p><p>l2</p><h2>l3abcd</h2>".to_string(),
         ),
         (
             &format!("<p>{img}</p>"),

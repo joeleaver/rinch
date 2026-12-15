@@ -299,13 +299,18 @@ fn lines_over_two_blocks_leave_each_texts_own() {
     );
 }
 
-/// The paragraph a paste makes of a heading's tail gets none, as at Enter.
+/// A heading's tail stays a heading, as at Enter (#3100), its attributes
+/// going by the split choice; the paragraph after a heading's end gets none.
 #[test]
-fn a_headings_tail_made_a_paragraph_is_plain() {
+fn a_headings_tail_stays_a_heading_as_at_enter() {
     let h = r#"<h2 data-role="h">abcd</h2>"#;
     assert_eq!(
         lines(DataAttrSplit::Copy, h, 3, 3, "1\n2"),
-        r#"<h2 data-role="h">ab1</h2><p>2cd</p>"#
+        r#"<h2 data-role="h">ab1</h2><h2 data-role="h">2cd</h2>"#
+    );
+    assert_eq!(
+        lines(DataAttrSplit::Keep, h, 3, 3, "1\n2"),
+        r#"<h2 data-role="h">ab1</h2><h2>2cd</h2>"#
     );
     assert_eq!(
         lines(DataAttrSplit::Copy, h, 5, 5, "1\n2"),
