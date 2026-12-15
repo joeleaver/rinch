@@ -1,0 +1,68 @@
+name: Prune superseded cargo caches
+description: >-
+  Deletes this ref's older `Swatinem/rust-cache` entries for one shared key,
+  just before rust-cache saves the new one (#3607). Run it as a job's last
+  step, on the condition under which rust-cache saves.
+
+# Why this exists (#3607). rust-cache's key hashes every `Cargo.toml` and
+# `Cargo.lock`, so each merge that touches a manifest (about 7 a day on
+# `develop` in December 2026) makes every job save a fresh entry under a new
+# key, about 8 GB in all, while the old entries stay. The repository has 10 GB
+# of cache, and GitHub evicts the least recently used entries once it is over.
+# That was always the entry read least often: `test-gpu (lavapipe)`'s, which
+# only the release tier reads, so most release runs built from cold.
+#
+# Deleting the superseded entries before the save keeps one entry per job per
+# ref, so a manifest change replaces the cache in place instead of doubling
+# it. Only this ref's entries of this one key family go: the default branch's
+# entries, which pull requests fall back to, are never touched from another
+# ref. It runs as the job's last step because rust-cache saves in its post
+# step, after every step, and only when the job succeeded
+# (`post-if: success()`), so a failed job keeps its old entry.
+#
+# It needs `actions: write` (the job's `permissions:`; the repository's default
+# token is read-only). A failed delete warns and never fails the job: the cost
+# is a cache that is too big until the next save, not a wrong build.
+# `test_ci_caches.py` holds every saving job to this step and that permission.
+
+inputs:
+  shared-key:
+    description: The rust-cache `shared-key` whose older entries to delete.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Delete this ref's superseded entries
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        REF: ${{ github.ref }}
+        # rust-cache's key: `v0-rust-<shared-key>-<OS>-<arch>-<env hash>-<lock hash>`.
+        PREFIX: v0-rust-${{ inputs.shared-key }}-${{ runner.os }}-
+      run: |
+        set -uo pipefail
+        # The list's `key` is a prefix match: keep only keys whose rest is
+        # exactly `<arch>-<hash>-<hash>`, so no other shared key that happens
+        # to start with this one's prefix is ever deleted.
+        if ! entries=$(gh api -X GET "repos/$REPO/actions/caches" --paginate \
+            -f ref="$REF" -f key="$PREFIX" -F per_page=100 \
+            --jq '.actions_caches[]
+                  | select(.ref == $ENV.REF)
+                  | select(.key | ltrimstr($ENV.PREFIX) | test("^[A-Za-z0-9_]+-[0-9a-f]+-[0-9a-f]+$"))
+                  | "\(.id) \(.size_in_bytes) \(.key)"'); then
+          echo "::warning::could not list the cargo caches under $PREFIX on $REF; none deleted"
+          exit 0
+        fi
+        if [ -z "$entries" ]; then
+          echo "no earlier entry under $PREFIX on $REF"
+          exit 0
+        fi
+        while read -r id size key; do
+          if gh api -X DELETE "repos/$REPO/actions/caches/$id" --silent; then
+            echo "deleted $key on $REF ($((size / 1000000)) MB)"
+          else
+            echo "::warning::could not delete the cargo cache $key on $REF"
+          fi
+        done <<< "$entries"

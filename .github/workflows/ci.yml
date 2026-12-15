@@ -234,30 +234,55 @@ jobs:
   # landing run").
   clippy:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/clippy
 
   clippy-wasm:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/clippy-wasm
 
   clippy-android:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/clippy-android
 
   check-android:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/check-android
 
   check-macos:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/check-macos

@@ -79,10 +79,18 @@ jobs:
   # Its own cache key: `-p rinch --features gpu,video` and `-p rinch-dom
   # --no-default-features` resolve features differently from the `test`
   # shards' `--workspace`, so their dependency artifacts would not match.
+  # Only a run on `develop` (the nightly, or a dispatch there) saves it, beside
+  # every other cargo entry, and a push to `main` reads it from there (#3607).
+  # Saved from `main` too, a second copy took another 888 MB of the 10 GB.
+  # `actions: write` is for the last step, which deletes the entry this
+  # run's save supersedes (docs/internals/ci.md "The cargo caches").
   test-gpu:
     name: test-gpu (lavapipe)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
     env:
       WGPU_BACKEND: vulkan
     steps:
@@ -126,10 +134,11 @@ jobs:
         uses: ./.github/actions/deps-opt-level
 
       - name: Cache cargo (dependencies)
+        id: cargo-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test-gpu-${{ steps.deps-opt.outputs.cache-key }}
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - name: Run the GPU tests
         run: |
@@ -292,6 +301,15 @@ jobs:
           # painter being off (the `embed` build).
           run 3 -p rinch-dom --no-default-features --test it -- \
             --ignored background_tiling_embed_tests::gpu:: --test-threads=1
+
+      # Last but the report below: this ref's older entry goes just before
+      # rust-cache's post step saves the new one (#3607,
+      # .github/actions/cargo-cache-prune).
+      - name: Prune superseded cargo caches
+        if: github.ref == 'refs/heads/develop' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/cargo-cache-prune
+        with:
+          shared-key: test-gpu-${{ steps.deps-opt.outputs.cache-key }}
 
       # How much of the disk the job used, so we can learn whether "Free disk
       # space" (99-196 s) is still needed (docs/internals/ci.md).

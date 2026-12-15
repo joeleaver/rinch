@@ -411,6 +411,17 @@ correctness resting on mtimes again.
   1.3 GB per job per PR into the repository's 10 GB budget and evict the base's.
   `test-changed` reads the landing shards' `test-deps-opt1` entry and `docs (rustdoc)` reads
   `docs (full)`'s `docs`.
+- **`test-gpu (lavapipe)`'s entry is saved on `develop` only** (the nightly run, or a dispatch
+  there), and a push to `main` reads it from there (#3607). Saved from `main` as well, it was a
+  second 888 MB copy that only promotions read.
+- **A saving job deletes the entry it supersedes** (#3607). Its last step,
+  `.github/actions/cargo-cache-prune`, runs under the same condition as the save (and only when
+  the restore was not an exact hit) and deletes this ref's other entries of its `shared-key`;
+  rust-cache's post step then saves the new one. That job needs `actions: write` (the
+  repository's default token is read-only), and so does each `base-changed.yml` call of a
+  workflow with such a job. A failed delete only warns. `test_ci_caches.py` (in the `fmt`
+  check) fails if a saving cache has no prune step, if the step is not the job's last, or if
+  the job or its caller lacks the permission. Next section: why.
 - Each job has its own `shared-key` (`clippy`, `clippy-wasm`, `clippy-android`,
   `test-wasm-deps-opt1`, `android`, `macos`, `test-deps-opt1`, `test-gpu-deps-opt1`, `docs`,
   `perf`, `visual`). The key also hashes the toolchain, every `Cargo.toml`/`Cargo.lock` and the
@@ -423,6 +434,22 @@ job after this change is cold (no rust-cache entry exists yet), and so is a PR r
 `develop` has not yet saved for the current lockfile. Measured on `main` (2026-11-24): the two
 `clippy` steps took about 4.5 minutes cold (run 45311422899, a cache miss) and 1.4–2.2 minutes
 warm.
+
+**The 10 GB budget (#3607).** GitHub keeps 10 GB of cache per repository and, once over,
+evicts the entries read longest ago. rust-cache's key hashes every `Cargo.toml` and
+`Cargo.lock`, so each merge that touches a manifest (47 of 202 `develop` merges in the week to
+2026-12-15) gives every job a new key. Before the prune step the old entries stayed beside the
+new ones: one set of `develop` entries is about 7.8 GB, so every manifest change pushed the total
+past 10 GB, and what went first was what was read least often, `test-gpu (lavapipe)`'s entry,
+read only by the release tier. Of the release runs on 2026-12-15, one restored it; the others
+found nothing and built from cold (15–17.5 minutes against 8 warm). With the prune a manifest
+change replaces each entry in place. The rest of the budget in that state: the ten rust-cache
+entries (clippy 1.74 GB, `test-deps-opt1` 1.33, `test-wasm-deps-opt1` 1.01, `test-gpu-deps-opt1`
+0.89, `perf` 0.83, `clippy-wasm` 0.68, `macos` 0.66, `docs` 0.64, `android` 0.61,
+`clippy-android` 0.30; 8.7 GB), and the `.deb` entries of `.github/actions/apt-install`, which
+save only from a push or the nightly (never from a pull request, whose scope no other run
+reads: seven open PRs held 116 MB each) and hold only their own step's packages. A new cargo
+cache, or a bigger one, comes out of that margin: check `gh cache list` when adding one.
 
 After this landed, the old `Linux-cargo-*` / `macOS-cargo-*` entries (about 6.7 GB) were deleted
 with `gh cache delete`: until they expired they used the 10 GB budget and could evict `main`'s
@@ -609,7 +636,8 @@ The `#[ignore]`d fixtures that need a GPU adapter (they render Vello scenes and
 the compositor's passes through wgpu and read the pixels back) run in the
 `test-gpu (lavapipe)` job, on Mesa's software Vulkan driver, so a runner with no
 GPU has an adapter (#1865 D9). It is in the release tier (`release.yml`): after each promotion, nightly, and on
-a pull request into `main`. Its check
+a pull request into `main`. Its cargo cache is saved by the nightly run on `develop` and read by
+the promotions ("The cargo caches", #3607). Its check
 step finds lavapipe's ICD file, puts it in `VK_ICD_FILENAMES` and fails if
 `vulkaninfo` shows no `llvmpipe` device; `WGPU_BACKEND=vulkan` keeps wgpu off
 Mesa's GL, which the fixtures honour because they build their instance with
