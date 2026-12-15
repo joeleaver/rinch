@@ -55,8 +55,8 @@ concurrency group (the one workflow whose `develop` runs produce `main`'s requir
 landing run") lets the running run finish and holds one pending run; a newer
 push replaces the pending one, as GitHub does in any concurrency group (the newer commit contains
 the older one). So while merges come in quickly each finished run covers several merges, and one
-always completes. A re-run of a push's run (`gh run rerun`) is not in that group but in one of
-its own ("Recovering a missing check"). On `main`, a `docs.yml` run waiting behind the one before it is replaced the
+always completes. A re-run of a push's run (`gh run rerun`) is not in that group but in
+one of its own ("Recovering a missing check"). On `main`, a `docs.yml` run waiting behind the one before it is replaced the
 same way, and the newer run builds and deploys the newer docs. (`docs (full)` on `main` is not what promotion
 checks: the promoted commit already passed it on its push to `develop`.) The release tier keys
 its `main` runs by commit, so none replaces another.
@@ -120,8 +120,11 @@ replaced while it waited (cancelled, 0 jobs) or failed on a flake, re-run that p
 run=$(gh run list --workflow landing.yml --event push --commit "$sha" \
   --json databaseId --jq '.[0].databaseId')
 gh run rerun "$run"                 # `--failed` re-runs only a red run's failed jobs
+gh run view "$run" --json attempt,status   # wait for the new attempt to show, then:
 gh run watch "$run" --exit-status
 ```
+
+(Watched at once, `gh run watch` can still see the previous attempt's result and exit with it.)
 
 A re-run is a new attempt of the same push run, in the same check suite, and branch protection
 counts its checks. It runs that commit's workflow file on that commit, whatever `develop` is now.
