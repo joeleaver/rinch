@@ -3026,7 +3026,8 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`d5a3fd6d722d76117f83bc8fa9b89ccdbffb1787`, joeleaver/vello-fork#28,
+(`865e6072d888b0e30deb2afc0ae550d311cf312a`, the merge of joeleaver/vello-fork#29,
+hard stops in gradients drawn where they are (#3613), over `d5a3fd6d`, #28,
 sweeps with coinciding angles drawn as Skia draws them (#3593), blurred rects
 at pixel centres (#3594) and the COLR Porter-Duff composites held to Chrome
 (#3600), over `4f123b4f`, the merge of #27,
@@ -3521,6 +3522,34 @@ a hard stop never drew its last colour). `ink/colr.rs` dropped its minimum
 sweep span with it: such a glyph is vouched for and inked. Pins: the fork's
 `degenerate_sweep.rs` and `colr_spec_coverage.rs` (`sweep_flat`, U+E12F,
 against Chrome), and `sweep_flat` in rinch's `gpu_colr_glyphs_3153`.
+
+**Hard stops where they are (#3613, joeleaver/vello-fork#29).** The fine
+shader read a gradient's colour from the ramp sample nearest the pixel's place
+on the colour line, `round(t * 511)`, so a hard stop changed colour halfway
+between two samples. That is up to half a sample (1/1022 of the line) from
+where it is. A hard stop at 1 took the last colour 0.1% early: at 89.91° for
+a 90° sweep. On a 1024px `linear-gradient(to right, red 0%, red 100%, blue
+100%)` the last pixel was blue where Chrome draws it red.
+
+- **The fix.** Each ramp row is now 1024 texels: the 512 samples, then one
+  hard-stop texel per sample. `make_ramp` marks a hard stop (stops sharing an
+  offset) in the sample whose reach holds it: RGB says where, as a 24-bit
+  fraction, and alpha says which side the sample's colour is on.
+- **The shader.** Its `ramp_texel` serves all three gradient arms. A pixel on
+  the other side of the mark reads the neighbouring sample on that side.
+- **The flag.** Bit 2 of the draw's index word says whether a ramp has a
+  mark, so a ramp without one still costs one texture load.
+- **The colour at a stop.** A sample's colour at a hard stop's own offset is
+  the colour after it, as Skia's is.
+- **The limit.** A mark is skipped if another hard stop lies between it and
+  that neighbour (review of #29: two marks either side of a half sample drew
+  red, blue, red, blue). So a band narrower than a sample between two hard
+  stops can be drawn narrower than it is, or dropped, but never out of order.
+- **Pins.** The fork's `gradient_hard_stops.rs` (linear, radial and sweep, and
+  close hard stops) and `ramp_cache`'s unit tests. In rinch,
+  `gpu_gradient_hard_stops_3613` holds three 1024px boxes (a linear gradient
+  ending on a hard stop, one with a hard stop at 30%, and a conic with one at
+  25%) to Chrome 159's pixels on both painters, exactly.
 
 **Porter-Duff composites held to Chrome (#3600).** `ink/colr.rs` vouches for
 `src`, `dest`, `src_atop`, `dest_atop`, `plus`, `dest_over` and `clear`

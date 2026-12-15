@@ -87,6 +87,8 @@ mod gpu_fixed_escape_549;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_glyph_atlas_2286;
 #[cfg(feature = "gpu-renderer")]
+mod gpu_gradient_hard_stops_3613;
+#[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_mask_1798;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_highlight_owner_2666;
