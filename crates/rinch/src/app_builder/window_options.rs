@@ -336,9 +336,9 @@ where
     /// focus shows the `:focus-visible` ring (issue #3440). On by default, as
     /// in Chrome: a `focus()` or `autofocus` with no interaction yet, like a
     /// field focused as the window opens, is ringed. `false` is the escape hatch for an app
-    /// that wants its startup focus unringed: until the user first clicks or
-    /// tabs to something, a script focus then shows the ring only after a key
-    /// press. Tab and other keyboard moves ring the focus either way. (An
+    /// that wants its startup focus unringed: until the user first gives an
+    /// element the focus (a click on something focusable, or Tab), a script
+    /// focus then shows the ring only after a key press. Tab and other keyboard moves ring the focus either way. (An
     /// embedded `RinchContext` uses
     /// [`RinchApp::set_startup_focus_ring`](crate::app::RinchApp::set_startup_focus_ring)
     /// through `app_mut()`; on the web, the browser decides.)

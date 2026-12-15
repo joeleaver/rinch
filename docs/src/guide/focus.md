@@ -183,9 +183,9 @@ Focus arrives three ways, and all three go through the same arbiter:
   (`focus_into`), the one it gives back on close, and `autofocus`. A field
   focused as the window opens is therefore ringed, as a page's `focus()` or
   `autofocus` on load is in Chrome. An app that does not want that calls
-  `App::startup_focus_ring(false)`: until the user first clicks
-  or tabs to something, a programmatic focus then shows the ring only after a
-  key press. (An embedder calls `RinchApp::set_startup_focus_ring(false)`
+  `App::startup_focus_ring(false)`: until the user first gives an element the
+  focus (a click on something focusable, or Tab), a programmatic focus then
+  shows the ring only after a key press. (An embedder calls `RinchApp::set_startup_focus_ring(false)`
   through `app_mut()`; on `rinch-web` the browser decides.)
 
 ### Selecting a text control's text programmatically

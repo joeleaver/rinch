@@ -84,8 +84,8 @@ fn script_focus(t: &mut TestApp) {
     assert_eq!(focused_id(t).as_deref(), Some("two"), "positive control");
 }
 
-/// Turns the startup ring off for apps made on this thread, and back on when
-/// dropped, so a failing test leaves the default as it found it.
+/// Turns the startup ring off for apps made on this thread, and back on (the
+/// default) when dropped, so a failing test leaves it on for the next.
 struct StartupRingOff;
 
 impl StartupRingOff {
@@ -126,18 +126,24 @@ fn a_click_that_focuses_nothing_leaves_the_ring() {
     assert_eq!(ring_id(&t).as_deref(), Some("two"), "Chrome: the ring");
 }
 
-/// Tab, then a click on a plain area that blurs the tabbed-to button: the
-/// click ends the keyboard modality, but a blur records no focus type, so
-/// the last user focus is still Tab's.
+/// A click that focuses `#two`, Tab, then a click on a plain area that
+/// blurs the tabbed-to button: the click ends the keyboard modality, but a
+/// blur records no focus type, so the last user focus is still Tab's (not
+/// the first click's).
 #[test]
 fn tab_then_a_blurring_click_leaves_the_ring() {
     let mut t = mount(Startup::Nothing);
+    t.click_on("#two");
     t.press_key("Tab");
-    assert_eq!(focused_id(&t).as_deref(), Some("one"), "positive control");
+    assert_eq!(
+        focused_id(&t).as_deref(),
+        Some("inside"),
+        "positive control"
+    );
     t.click_on("#plain");
     assert_ne!(
         focused_id(&t).as_deref(),
-        Some("one"),
+        Some("inside"),
         "the click blurred it"
     );
     script_focus(&mut t);

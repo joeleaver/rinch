@@ -156,11 +156,17 @@ impl RinchApp {
     }
 
     /// Tab gave `node` the keyboard focus (`handle_tab`): the last focus the
-    /// user moved is the keyboard's. A Tab that put the focus nowhere
-    /// changes nothing.
+    /// user moved is the keyboard's. A Tab the arbiter refused changes
+    /// nothing. Read from the arbiter, not the DOM's focused node, which an
+    /// editor's claim does not set.
     pub(super) fn note_keyboard_focus(&mut self, node: u64) {
-        let Some(doc) = &self.doc else { return };
-        if doc.borrow().tree.interaction.focused_node == Some(node) {
+        let holds = match self.focus_target {
+            FocusTarget::Input(id) | FocusTarget::Node(id) | FocusTarget::Select(id) => id == node,
+            #[cfg(feature = "windowing")]
+            FocusTarget::Editor(id) => id == node,
+            FocusTarget::None | FocusTarget::Surface(_) => false,
+        };
+        if holds {
             self.last_user_focus = LastUserFocus::Keyboard;
         }
     }
@@ -431,5 +437,32 @@ mod tests {
             LastUserFocus::Keyboard,
             "a script's move"
         );
+    }
+
+    /// Tab records the keyboard's focus when the arbiter holds its target,
+    /// whatever kind of claim it is: an editor's sets no DOM focus.
+    #[test]
+    fn tab_records_its_focus_when_the_arbiter_holds_it() {
+        let mut app = RinchApp::new(|scope: &mut RenderScope| scope.create_element("div"));
+        #[allow(unused_mut)]
+        let mut targets = vec![
+            FocusTarget::Node(5),
+            FocusTarget::Input(5),
+            FocusTarget::Select(5),
+        ];
+        #[cfg(feature = "windowing")]
+        targets.push(FocusTarget::Editor(5));
+        for target in targets {
+            app.last_user_focus = LastUserFocus::Pointer;
+            app.focus_target = target;
+            app.note_keyboard_focus(5);
+            assert_eq!(app.last_user_focus, LastUserFocus::Keyboard, "{target:?}");
+        }
+        for target in [FocusTarget::None, FocusTarget::Node(6)] {
+            app.last_user_focus = LastUserFocus::Pointer;
+            app.focus_target = target;
+            app.note_keyboard_focus(5);
+            assert_eq!(app.last_user_focus, LastUserFocus::Pointer, "{target:?}");
+        }
     }
 }
