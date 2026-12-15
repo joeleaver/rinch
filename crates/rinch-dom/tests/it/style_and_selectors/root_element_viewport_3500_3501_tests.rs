@@ -9,10 +9,12 @@
 //!   first layout, it laid nothing out again (`<html>`'s Taffy style never
 //!   changes), so every box kept its place and was painted and hit.
 
+#[cfg(feature = "software-renderer")]
 use peniko::Brush;
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::computed_style::OverflowValue;
+#[cfg(feature = "software-renderer")]
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
 const W: u32 = 200;
@@ -47,7 +49,8 @@ fn set_html_class(doc: &mut RinchDocument, class: &str) {
     doc.resolve_layout(W as f32, H as f32);
 }
 
-/// The red pixels a full paint of `doc` draws.
+/// The red pixels a full paint of `doc` draws (the software painter).
+#[cfg(feature = "software-renderer")]
 fn red_pixels(doc: &mut RinchDocument) -> usize {
     let mut painter = TinySkiaPainter::new(W, H);
     let mut lcx: parley::LayoutContext<Brush> = parley::LayoutContext::new();
@@ -164,6 +167,7 @@ fn a_restyle_of_html_alone_moves_the_page_scrollers_overflow() {
 /// `html { display: none }` from the start paints nothing (positive control
 /// for the restyle below).
 #[test]
+#[cfg(feature = "software-renderer")]
 fn a_hidden_html_paints_nothing() {
     let mut doc = doc_with("");
     assert_eq!(red_pixels(&mut doc), 100 * 50, "positive control");
@@ -174,6 +178,7 @@ fn a_hidden_html_paints_nothing() {
 /// `<html>` hidden by a restyle after the first layout: every box is laid
 /// out `0x0` and nothing is painted; shown again, the page comes back.
 #[test]
+#[cfg(feature = "software-renderer")]
 fn html_hidden_by_a_restyle_hides_the_document_and_comes_back() {
     let (mut doc, boxed) = doc_and_box("html.gone { display: none }");
     assert_eq!(red_pixels(&mut doc), 100 * 50, "positive control");
