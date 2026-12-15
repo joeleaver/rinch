@@ -32,6 +32,7 @@
 
 use std::cell::Cell;
 
+mod attr_value;
 mod attributes;
 mod cold;
 mod display;

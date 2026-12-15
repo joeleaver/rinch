@@ -76,6 +76,17 @@ impl DomContent for MockDomDocument {
         self.nodes.get(&node)?.attributes.get(name).cloned()
     }
 
+    /// Lent, and counted as a read like `get_attribute`.
+    fn with_attribute(&self, node: NodeId, name: &str, read: &mut dyn FnMut(Option<&str>)) {
+        self.count(|ops| ops.attribute_reads += 1);
+        read(
+            self.nodes
+                .get(&node)
+                .and_then(|n| n.attributes.get(name))
+                .map(String::as_str),
+        );
+    }
+
     /// `rinch-web`'s answer, not the default's: a form control reads its live
     /// text, which [`__type_into`](MockDomDocument::__type_into) can move away
     /// from the attribute, and always answers `Some` — `""` when empty.

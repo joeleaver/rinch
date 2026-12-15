@@ -81,7 +81,7 @@ pub struct MockDomDocument {
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MockOpCounts {
-    /// `get_attribute` calls.
+    /// `get_attribute` and `with_attribute` calls.
     pub attribute_reads: usize,
     /// `set_attribute`, `remove_attribute` and `set_style` calls, whether or
     /// not the value changed — the mock, like `rinch-dom`'s `set_attribute`,

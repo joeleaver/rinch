@@ -30,6 +30,19 @@ pub trait DomContent {
     /// Get an attribute value.
     fn get_attribute(&self, node: NodeId, name: &str) -> Option<String>;
 
+    /// Hand `read` the value of attribute `name` (`None` when the element
+    /// does not carry it): [`get_attribute`](Self::get_attribute)'s answer,
+    /// lent rather than copied where the host stores it as text (#3389).
+    ///
+    /// For a caller that only looks at the value — "does it still read as
+    /// what I wrote?", "is this class on it?" — on a path that runs every
+    /// time a reactive binding does. The default copies it through
+    /// `get_attribute`, which is what a host whose attributes live elsewhere
+    /// (the browser's, on the web) pays anyway.
+    fn with_attribute(&self, node: NodeId, name: &str, read: &mut dyn FnMut(Option<&str>)) {
+        read(self.get_attribute(node, name).as_deref());
+    }
+
     /// Every attribute of `node`, as (name, value) pairs in no promised order
     /// (#2154: a component's copy of an element). Empty for a text node, a
     /// node that is gone, and a host that cannot list them (the default).
