@@ -10,11 +10,21 @@
 //! A container is a node that is neither a textblock nor a leaf, as in the
 //! readers' limit; the root is not counted, so a document's top-level blocks
 //! are at depth 0 and a paragraph in 192 quotes loads, in 193 does not. The
-//! load checks no node's content against the schema, so a level is also
-//! counted for what no valid document has: a textblock inside a textblock, and
-//! a leaf type that holds children. Only a textblock in a container (or the
-//! root) and a leaf with no children are free, so no shape nests past the
-//! limit without paying for each level.
+//! load checks no node's content against the schema, so the count must also
+//! bound shapes no valid document has. Below the root a node is free only if
+//! it is
+//!
+//! - a leaf with no children, or
+//! - a textblock with no textblock above it (below the root).
+//!
+//! Every other node pays a level: a container, a leaf that holds children, and
+//! anything at all inside a textblock but a text node or a childless leaf. A
+//! free node either has no children or is the first textblock on its path, so
+//! a loaded node is never more than [`MAX_DEPTH`] counted levels plus three
+//! (the root, that textblock and a childless node in it) deep, whatever the
+//! shape: what the walkers after the load are known to handle. A valid
+//! document holds only text and childless leaves in a textblock, so it counts
+//! as the readers do.
 
 use super::{DocMark, DocNode, JsonAttr};
 use crate::EditorError;
@@ -38,8 +48,9 @@ struct Open<'a> {
 struct Place {
     /// The levels counted down to the node, itself included (the root is 0).
     depth: usize,
-    /// Whether the node is a textblock, inside which a textblock is not free.
-    textblock: bool,
+    /// Whether the node is a textblock or inside one, where only a text node
+    /// and a childless leaf are free.
+    in_textblock: bool,
 }
 
 /// What [`start`] made of a `DocNode`.
@@ -104,11 +115,8 @@ fn start<'a>(
     let depth = match parent {
         None => 0,
         Some(parent) => {
-            let free = if nt.is_textblock() {
-                !parent.textblock
-            } else {
-                nt.is_leaf() && doc.content.is_empty()
-            };
+            let free = (nt.is_leaf() && doc.content.is_empty())
+                || (nt.is_textblock() && !parent.in_textblock);
             parent.depth + usize::from(!free)
         }
     };
@@ -119,13 +127,16 @@ fn start<'a>(
         )));
     }
     let attrs = nt.compute_attrs(&wire_to_attrs(&doc.attrs))?;
-    let textblock = nt.is_textblock();
+    let in_textblock = nt.is_textblock() || parent.is_some_and(|p| p.in_textblock);
     Ok(Started::Open(Open {
         doc,
         nt,
         attrs,
         children: Vec::with_capacity(doc.content.len()),
-        at: Place { depth, textblock },
+        at: Place {
+            depth,
+            in_textblock,
+        },
     }))
 }
 

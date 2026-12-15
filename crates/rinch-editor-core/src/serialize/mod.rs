@@ -44,8 +44,8 @@ pub use html_tree::{html_reader_max_depth, html_reader_steps};
 /// all fit in a 1 MiB stack, a browser's wasm stack and a Windows main thread.
 ///
 /// The HTML and Markdown readers keep this many and flatten what is nested
-/// deeper; [`Schema::node_from_doc`](crate::Schema::node_from_doc) refuses a
-/// deeper [`DocNode`], and the collaboration projection a deeper shared
+/// deeper; `Schema::node_from_doc` (with the `serde` feature) refuses a
+/// deeper `DocNode`, and the collaboration projection a deeper shared
 /// document (#3475).
 pub const MAX_DEPTH: usize = html_tree::MAX_DEPTH;
 #[cfg(feature = "markdown")]

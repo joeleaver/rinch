@@ -130,25 +130,55 @@ fn the_limit_counts_containers_below_the_root() {
     assert!(schema.node_from_doc(&quote).is_err());
 }
 
+/// Shapes no valid document has, as `nested` builds them: each entry is one
+/// level of the shape and how many levels it costs. Below the root, only a
+/// childless leaf and a textblock with no textblock above it are free, so
+/// once inside a textblock everything but text pays, and a level of a shape
+/// that alternates a container (or a leaf holding children) with a textblock
+/// costs two, as its real nesting does.
+const INVALID_SHAPES: [(&[&str], usize); 5] = [
+    (&["paragraph"], 1),
+    (&["horizontal_rule"], 1),
+    (&["blockquote", "paragraph"], 2),
+    (&["paragraph", "blockquote"], 2),
+    (&["paragraph", "hard_break"], 2),
+];
+
 /// The load checks no node's content against the schema, so a level counts
-/// for shapes no valid document has too: textblocks nested in textblocks, and
-/// leaves that hold children. Neither nests past the limit for free.
+/// for shapes no valid document has too: textblocks nested in textblocks or
+/// in what a textblock holds, and leaves that hold children. None nests past
+/// the limit for free, and one at the limit is no deeper than the walkers
+/// after the load handle: it writes back to a `DocNode` and to HTML, and
+/// drops, on the small stack.
 #[test]
 fn invalid_shapes_pay_for_their_levels_too() {
     on_small_stack(|| {
         let schema = Schema::starter_kit();
-        for wrap in ["paragraph", "horizontal_rule"] {
-            for (levels, ok) in [(MAX_DEPTH, true), (MAX_DEPTH + 1, false), (DEEP, false)] {
-                // `levels` of `wrap` inside the document's first paragraph
-                // (or around a paragraph, for the leaf).
-                let mut inner = paragraph("deep");
-                for _ in 0..levels {
-                    inner = node(wrap, vec![inner]);
-                }
-                let doc = node("doc", vec![inner]);
-                assert_eq!(schema.node_from_doc(&doc).is_ok(), ok, "{wrap} x{levels}");
+        for (wrap, cost) in INVALID_SHAPES {
+            let limit = MAX_DEPTH / cost;
+            for levels in [limit + 1, DEEP / cost] {
+                let doc = nested(wrap, levels);
+                let err = schema.node_from_doc(&doc).unwrap_err();
+                assert!(
+                    matches!(&err, EditorError::SchemaValidation(m)
+                        if m.contains(&format!("nested more than {MAX_DEPTH} containers deep"))),
+                    "{wrap:?} x{levels}: {err}"
+                );
                 dismantle(doc);
             }
+            let doc = nested(wrap, limit);
+            let loaded = schema
+                .node_from_doc(&doc)
+                .unwrap_or_else(|e| panic!("{wrap:?} x{limit}: {e}"));
+            dismantle(doc);
+            let written = loaded.to_doc().unwrap();
+            let again = schema.node_from_doc(&written).unwrap();
+            dismantle(written);
+            assert_eq!(again, loaded, "{wrap:?}");
+            // The HTML writer writes a leaf without its children, so only the
+            // paragraph after the deep one is in every shape's HTML.
+            let html = node_to_html(&loaded);
+            assert!(html.contains("after"), "{wrap:?}");
         }
     });
 }
