@@ -254,7 +254,10 @@ let player = try_use_video_player_with(path, &options)?;
   `Isolation::executable` names another program instead, which must make the
   same call.
 - **One process per source.** `set_source` ends the last one and starts
-  another; so does a player that failed, when given a new source.
+  another; so does a player that failed, when given a new source. It does not
+  wait for the new process: the player is `Loading` until the process is
+  ready, and is in `Error` if it never is. Creating the player does wait, so
+  that a process that cannot start is creation's error.
 - **The cap is `RLIMIT_DATA`**, the process's heap and private mappings. A
   decoder process playing a small file counts about 150 MB against it (mpv
   0.41, FFmpeg 8.0), most of it threads' stacks reserved, not used. Pictures

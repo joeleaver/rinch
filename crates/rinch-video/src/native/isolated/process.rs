@@ -6,12 +6,12 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{FdFlags, fcntl_dupfd_cloexec, fcntl_setfd};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use rustix::process::{
-    Pid, PidfdFlags, Resource, Rlimit, getrlimit, pidfd_open, set_parent_process_death_signal,
-    setrlimit,
+    Pid, PidfdFlags, Resource, Rlimit, getrlimit, pidfd_open, pidfd_send_signal,
+    set_parent_process_death_signal, setrlimit,
 };
 
 use crate::error::VideoError;
@@ -125,54 +125,97 @@ impl Process {
     /// (whoever reaps it), or not at all if the system cannot say (Linux
     /// before 5.3).
     pub fn on_exit(&self, exited: impl FnOnce() + Send + 'static) {
-        // The child is not reaped while `self` holds it: its id is its own.
-        let Some(pid) = Pid::from_raw(self.child.id() as i32) else {
+        let Some(pidfd) = pidfd(&self.child) else {
             return;
         };
-        let pidfd = match pidfd_open(pid, PidfdFlags::empty()) {
-            Ok(fd) => fd,
-            Err(e) => {
-                tracing::warn!("rinch-video: cannot watch a decoder process: {e}");
-                return;
-            }
-        };
-        let watched = std::thread::Builder::new()
-            .name("rinch-video-watch".into())
-            .spawn(move || {
-                // Readable once it has exited.
-                let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
-                while let Err(rustix::io::Errno::INTR) = poll(&mut fds, None) {}
-                exited();
-            });
-        if let Err(e) = watched {
-            tracing::warn!("rinch-video: no thread to watch a decoder process: {e}");
-        }
+        on_thread("rinch-video-watch", pidfd, None, move |_, _| exited());
     }
 
-    /// The child closed its socket or broke the protocol: how it ended. It is
-    /// given a moment to exit, then killed, and reaped either way.
-    pub fn finish(mut self) -> ExitStatus {
-        drop(self.socket);
-        let deadline = Instant::now() + EXIT_GRACE;
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(status)) => return status,
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                _ => break,
-            }
+    /// Done with it: close the app's end of its socket, which a child still
+    /// reading takes as the end, and give it [`EXIT_GRACE`] from now to exit.
+    /// It is killed then, by a thread of its own, whether or not anything
+    /// still polls its player; its exit wakes the player ([`on_exit`](Self::on_exit)),
+    /// which reaps it.
+    pub fn end(self) -> Ending {
+        let ending = self.into_ending();
+        if let Some(pidfd) = pidfd(&ending.child) {
+            on_thread(
+                "rinch-video-grace",
+                pidfd,
+                Some(EXIT_GRACE),
+                |pidfd, exited| {
+                    if !exited {
+                        // A pidfd names this process alone, reaped or not:
+                        // never another that took its id.
+                        let _ = pidfd_send_signal(pidfd, rustix::process::Signal::KILL);
+                    }
+                },
+            );
         }
-        let _ = self.child.kill();
-        self.child
-            .wait()
-            .unwrap_or_else(|_| ExitStatus::from_raw(0))
+        ending
+    }
+
+    fn into_ending(self) -> Ending {
+        drop(self.socket);
+        Ending {
+            child: self.child,
+            deadline: Instant::now() + EXIT_GRACE,
+            killed: false,
+        }
     }
 
     /// End it now: kill it, and reap it on a thread of its own so that the
     /// caller never waits.
+    pub fn kill(self) {
+        self.into_ending().kill();
+    }
+}
+
+/// A decoder process the app is done with, which has its grace to exit and
+/// must still be reaped: by [`status`](Self::status) until it answers, by
+/// [`wait`](Self::wait), or by [`kill`](Self::kill). Never dropped otherwise,
+/// which would leave a zombie.
+pub(super) struct Ending {
+    child: std::process::Child,
+    /// When it is killed if it has not exited.
+    deadline: Instant,
+    killed: bool,
+}
+
+impl Ending {
+    /// Whether it has ended, and if so how, when the system says (`None`
+    /// if it was reaped elsewhere): reaped then. Never waits: past its grace
+    /// it is sent `SIGKILL` (if the thread of [`Process::end`] has not), and
+    /// a later call reaps it.
+    pub fn status(&mut self) -> Option<Option<ExitStatus>> {
+        match self.child.try_wait() {
+            Ok(Some(status)) => Some(Some(status)),
+            Ok(None) => {
+                if !self.killed && Instant::now() >= self.deadline {
+                    let _ = self.child.kill();
+                    self.killed = true;
+                }
+                None
+            }
+            // Not a child of this process any more: nothing to reap, and
+            // nothing to say of how it ended.
+            Err(_) => Some(None),
+        }
+    }
+
+    /// How it ended, waiting for its grace and then for its kill.
+    pub fn wait(mut self) -> Option<ExitStatus> {
+        loop {
+            if let Some(status) = self.status() {
+                return status;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Kill it now, and reap it on a thread of its own so that the caller
+    /// never waits.
     pub fn kill(mut self) {
-        drop(self.socket);
         let _ = self.child.kill();
         let child = Arc::new(Mutex::new(self.child));
         let reaper = Arc::clone(&child);
@@ -185,14 +228,56 @@ impl Process {
             reap(&child);
         }
     }
+}
 
-    /// Kill it and wait until it is reaped.
-    pub fn kill_and_wait(mut self) -> ExitStatus {
-        drop(self.socket);
-        let _ = self.child.kill();
-        self.child
-            .wait()
-            .unwrap_or_else(|_| ExitStatus::from_raw(0))
+/// A pidfd for `child`, which has not been reaped (its id is its own), or
+/// none if the system cannot make one (Linux before 5.3).
+fn pidfd(child: &std::process::Child) -> Option<OwnedFd> {
+    let pid = Pid::from_raw(child.id() as i32)?;
+    match pidfd_open(pid, PidfdFlags::empty()) {
+        Ok(fd) => Some(fd),
+        Err(e) => {
+            tracing::warn!("rinch-video: cannot watch a decoder process: {e}");
+            None
+        }
+    }
+}
+
+/// On a thread named `name`: wait for the process of `pidfd` to exit, for at
+/// most `limit` (`None`: as long as it takes), then call `then` with the
+/// pidfd and whether it has exited.
+fn on_thread(
+    name: &str,
+    pidfd: OwnedFd,
+    limit: Option<Duration>,
+    then: impl FnOnce(&OwnedFd, bool) + Send + 'static,
+) {
+    let deadline = limit.map(|limit| Instant::now() + limit);
+    let spawned = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            // Readable once it has exited.
+            let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
+            let exited = loop {
+                let left = deadline
+                    .map(|d| Timespec::try_from(d.saturating_duration_since(Instant::now())));
+                let timeout = match left {
+                    Some(Ok(left)) => Some(left),
+                    // Too long to say: as long as it takes.
+                    Some(Err(_)) | None => None,
+                };
+                match poll(&mut fds, timeout.as_ref()) {
+                    Ok(0) => break false,
+                    Ok(_) => break true,
+                    Err(rustix::io::Errno::INTR) => continue,
+                    // Cannot wait: as if it had, which ends no process.
+                    Err(_) => break true,
+                }
+            };
+            then(&pidfd, exited);
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("rinch-video: no thread to watch a decoder process: {e}");
     }
 }
 
@@ -234,8 +319,11 @@ fn reap(child: &Mutex<std::process::Child>) {
     let _ = child.lock().unwrap_or_else(PoisonError::into_inner).wait();
 }
 
-/// How a child ended, in words.
-pub(super) fn describe(status: ExitStatus) -> String {
+/// How a child ended, in words; `None`: the system did not say.
+pub(super) fn describe(status: Option<ExitStatus>) -> String {
+    let Some(status) = status else {
+        return "ended".into();
+    };
     if let Some(signal) = status.signal() {
         let name = match signal {
             libc::SIGABRT => "SIGABRT",

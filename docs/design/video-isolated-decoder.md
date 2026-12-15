@@ -172,9 +172,17 @@ Considered and not chosen for now:
   creating the player is an error (`VideoError::DecoderProcess`, or
   `RequiredOption` as now). For `set_source` it is the state `Error`.
 
-A child that has ended is reaped at once, never left a zombie: one that
-closed its socket gets 200 ms to exit and is then killed. A player that is
-cleaned up or dropped kills its child and reaps it on a short-lived thread.
+Creating a player waits for its child's `Ready`, as creating an in-process
+player waits for mpv: that is how what the child refuses is creation's error.
+Nothing else waits on the main thread (#3620). `set_source` starts the new
+child and returns; the player is `Loading` until a poll reads `Ready`, and the
+timeout for it is checked by polls.
+
+A child that has ended is reaped, never left a zombie: one that closed its
+socket gets 200 ms to exit and is then killed, by a thread waiting on its
+pidfd. Its exit wakes the player, whose poll reaps it without waiting and
+says how it ended. A player that is cleaned up or dropped kills its child and reaps it
+on a short-lived thread.
 
 ## 6. Platform scope
 

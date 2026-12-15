@@ -1,17 +1,19 @@
 //! Isolated players against a real libmpv. The decoder process is this test
 //! binary started again, running [`decoder_process`]; a lying one runs
-//! [`lying_decoder`]. Every decoder has `ao=null`: no test makes a sound.
+//! [`lying_decoder`], and `lifecycle_tests` has more fakes. Every decoder has
+//! `ao=null`: no test makes a sound.
 
+mod lifecycle_tests;
 mod wire_tests;
 
 use std::ffi::OsString;
+use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::process::{Process, tests_spawned};
-use super::watch::tests_woken;
-use super::wire::{self, Command, FrameReady, Received, Report};
+use super::wire::{self, Command, FrameReady, Init, Received, Report};
 use crate::error::VideoError;
 use crate::isolation::Isolation;
 use crate::native::tests::{libmpv, media};
@@ -25,24 +27,35 @@ fn decoder_process() {
     crate::run_isolated_decoder_if_asked();
 }
 
-/// Not a test either: a decoder that sends a frame larger than the player's
-/// limits, as a compromised one could.
-#[test]
-fn lying_decoder() {
+/// Be a decoder that is not one: take the `Init` the app sends, then do
+/// `then` with the socket, and exit. Without the variable, which only the
+/// tests set, return at once.
+fn fake_decoder(then: impl FnOnce(OwnedFd, Init, &mut [u8])) {
     let Some(fd) = std::env::var(super::process::VARIABLE).ok() else {
         return;
     };
-    use std::os::fd::{AsFd, FromRawFd, OwnedFd};
     // SAFETY: the descriptor the test passed to this process alone.
     let socket = unsafe { OwnedFd::from_raw_fd(fd.parse().unwrap()) };
-    let socket = socket.as_fd();
     let mut buffer = vec![0; wire::MAX_MESSAGE];
-    let Ok(Received::Message(len, _)) = wire::recv(socket, &mut buffer, true) else {
+    let Ok(Received::Message(len, _)) = wire::recv(socket.as_fd(), &mut buffer, true) else {
         std::process::exit(2);
     };
     let Ok(Command::Init(init)) = Command::decode(&buffer[..len]) else {
         std::process::exit(2);
     };
+    then(socket, init, &mut buffer);
+    std::process::exit(0);
+}
+
+/// Not a test either: a decoder that sends a frame larger than the player's
+/// limits, as a compromised one could.
+#[test]
+fn lying_decoder() {
+    fake_decoder(lie);
+}
+
+fn lie(socket: OwnedFd, init: Init, buffer: &mut [u8]) {
+    let socket = socket.as_fd();
     let side = init.max_side + 1;
     let slot_bytes = side as usize * side as usize * 4;
     let shared = super::frames::Shared::create(slot_bytes).unwrap();
@@ -67,8 +80,7 @@ fn lying_decoder() {
         })
         .and_then(|()| wire::send(socket, &frame.encode(), None, true));
     // Then wait to be ended.
-    let _ = sent.map(|()| wire::recv(socket, &mut buffer, true));
-    std::process::exit(0);
+    let _ = sent.map(|()| wire::recv(socket, buffer, true));
 }
 
 fn decoder(test: &str) -> Isolation {
@@ -93,6 +105,9 @@ struct Player {
 
 impl Player {
     fn new(file: &Path, options: &PlayerOptions) -> Result<Self, VideoError> {
+        // A host of its own, as under `TestApp`: a decoder's exit is sent
+        // here, by the queue the app's loop drains.
+        rinch_core::mark_host_thread();
         let player = super::create(file.to_str().unwrap(), options, isolation_of(options))?;
         let frames = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&frames);
@@ -113,16 +128,15 @@ impl Player {
     /// largest sample, in bytes; false if it took too long.
     ///
     /// As the app does: through `poll_active_players`, which polls a player
-    /// only while it asks to be, and by the wake of `pid`'s exit.
+    /// only while it asks to be, and by the wake of a decoder's exit, which
+    /// reaches this thread through the main-thread queue.
     fn until(&self, pid: u32, mut done: impl FnMut(&Self) -> bool) -> (bool, u64) {
         let deadline = Instant::now() + Duration::from_secs(60);
         let mut peak = 0;
         while Instant::now() < deadline {
             peak = peak.max(private_memory(pid).unwrap_or(0));
             crate::poll_active_players();
-            if let Some(key) = tests_woken::take(pid) {
-                super::watch::wake(key);
-            }
+            rinch_core::drain_main_callbacks();
             if done(self) {
                 return (true, peak);
             }
