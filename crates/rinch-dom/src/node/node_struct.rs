@@ -393,6 +393,14 @@ pub struct Node {
     /// is the first. The insertion verbs read it to keep a child they insert
     /// between the two (#1629, `RinchDocument::clamp_between_generated`).
     pub(crate) is_generated_after: bool,
+    /// Whether this pseudo-element node is a generated `::before` /
+    /// `::after` box (`resolve_pseudo_element` mints it), as opposed to a
+    /// list marker. Set once, when the box is minted, and never cleared: it
+    /// is what [`Node::is_generated_box`] answers, so the box is recognised
+    /// — kept across its originator's cascade (#1023), and left alone by the
+    /// style walk (#1004) — whatever has happened to its cached Stylo data.
+    /// Every full restyle drops that data on every node (#3433).
+    pub(crate) generated_pseudo: bool,
     /// This node is the `outside` list marker `resolve_list_marker` generated
     /// for its parent `<li>` (#1356): a box out of flow that
     /// [`crate::list_marker`] places beside the item's first line box,

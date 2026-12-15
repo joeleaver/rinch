@@ -477,10 +477,10 @@ impl RinchDocument {
         // Descendants cached before this change resolved `rem` against the
         // old basis — clear them so the walk we're inside recascades them.
         let html_id = self.tree.html_id;
+        // A generated box's style goes too: its originator, cleared here,
+        // refills it in place (`Node::is_generated_box`, #1023, #3433).
         for (node_id, _) in self.tree.nodes.iter() {
-            // A generated box keeps its pseudo style (see
-            // `recompute_all_styles_full`, #1023).
-            if node_id == html_id || self.tree.nodes[node_id].is_generated_box() {
+            if node_id == html_id {
                 continue;
             }
             self.tree.nodes[node_id].stylo_element_data.clear();
