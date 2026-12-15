@@ -114,7 +114,7 @@ fn inherited_search_direction(
 
 impl RinchDocument {
     /// The invalidator for a change of `element`.
-    fn relative_invalidator<'a, 'b>(
+    pub(super) fn relative_invalidator<'a, 'b>(
         &'a self,
         element: RinchNode<'a>,
         snapshots: bool,
@@ -263,6 +263,11 @@ impl RinchDocument {
                 inherited,
                 DomMutationOperation::Insert,
             );
+        // Arriving first, Stylo may take the next sibling as its stand-in
+        // and skip a match it made (`relative_own_dependencies.rs`, #3598).
+        if prev.is_none() {
+            self.invalidate_relative_first_child(element, next, SiblingTraversalMap::default());
+        }
         self.take_relative_anchors();
     }
 
@@ -296,6 +301,16 @@ impl RinchDocument {
             ElementSelectorFlags::empty(),
             DomMutationOperation::Remove,
         );
+        // Leaving from the front, Stylo may take the next sibling as its
+        // stand-in and skip a match it took away (`relative_own_dependencies.rs`,
+        // #3598).
+        if prev.is_none() {
+            self.invalidate_relative_first_child(
+                element,
+                next,
+                SiblingTraversalMap::new(element, prev, next),
+            );
+        }
         self.take_relative_anchors();
     }
 

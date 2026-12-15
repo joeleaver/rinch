@@ -35,6 +35,7 @@
 //! dependencies alone (a handful in any real sheet), so nothing is cached
 //! that a sheet change would have to clear.
 
+use selectors::matching::ElementSelectorFlags;
 use selectors::parser::{Component, NthType, RelativeSelector};
 use selectors::visitor::SelectorVisitor;
 use style::dom::TElement;
@@ -53,6 +54,10 @@ use crate::stylo_impl::RinchNode;
 pub(crate) enum ChildListChange {
     /// A child was just inserted at this index.
     Inserted(usize),
+    /// `replace_node` swapped the element at this index for one of the same
+    /// name: no index or type index moved, but an `of S` index can have
+    /// (#3598).
+    SameNameSwap(usize),
     /// The child at this index was removed (or, from a bulk clear, the run
     /// of children starting there).
     Removed(usize),
@@ -154,8 +159,9 @@ impl RinchDocument {
     /// that reads a position (`:nth-child()`, `:nth-last-child()`,
     /// `:first-child`, `:last-child`, their `-of-type` forms, `:only-*`) on
     /// a child whose position the change moved (the module doc says which).
-    /// A parent with no such `:has()` applying costs one look at the
-    /// stylist's maps.
+    /// The same for `:nth-child(… of S)`, which the maps do not file, on a
+    /// parent matching flagged for one. A parent with no such `:has()`
+    /// applying costs one look at the stylist's maps.
     pub(crate) fn note_relative_child_list_changed(
         &mut self,
         parent: RawNodeId,
@@ -168,25 +174,45 @@ impl RinchDocument {
             return;
         }
         let mut reads = PositionReads::default();
-        self.stylist
-            .any_applicable_rule_data(RinchNode::new(parent, &self.tree), |data| {
-                reads.add_map(
-                    &data
-                        .relative_invalidation_map_attributes()
-                        .ts_state_to_selector,
-                );
-                false
-            });
-        if reads.is_empty() {
+        let swap = matches!(change, ChildListChange::SameNameSwap(_));
+        if !swap {
+            self.stylist
+                .any_applicable_rule_data(RinchNode::new(parent, &self.tree), |data| {
+                    reads.add_map(
+                        &data
+                            .relative_invalidation_map_attributes()
+                            .ts_state_to_selector,
+                    );
+                    false
+                });
+        }
+        // `:nth-child(… of S)` is filed under no state, so the maps cannot
+        // say a `:has()` reads it; matching one flags the parent (#3598).
+        let flags = *p.selector_flags.borrow();
+        let nth_of = flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF);
+        if reads.is_empty() && !nth_of {
             return;
         }
         let (before_end, after_start) = match change {
-            ChildListChange::Inserted(at) => (at, at + 1),
+            ChildListChange::Inserted(at) | ChildListChange::SameNameSwap(at) => (at, at + 1),
             ChildListChange::Removed(at) => (at, at),
         };
         let targets = self.moved_positions(parent, before_end, after_start, reads);
         for (id, state) in targets {
             self.invalidate_relative_tree_structural(id, state);
+        }
+        if nth_of {
+            // Every element after the change can have moved in an `S`, and
+            // with an `nth-last` form (`HAS_SLOW_SELECTOR`) every one before.
+            let reads = PositionReads {
+                from_start: true,
+                from_end: flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR),
+                ..PositionReads::default()
+            };
+            let targets = self.moved_positions(parent, before_end, after_start, reads);
+            for (id, _) in targets {
+                self.invalidate_relative_nth_of(RinchNode::new(id, &self.tree));
+            }
         }
         self.take_relative_anchors();
     }
