@@ -236,7 +236,8 @@ fn the_latch_holds_one_key_at_a_time() {
 /// (`key_press` is one discrete press per call, `type_text` one per character),
 /// so nothing here can repeat where a real keyboard would not.
 ///
-/// Kills either `debug_commands.rs` site reverting to `KeyRepeat::Unknown` —
+/// Kills either synthesizing site (`type_text` in `debug_keyboard.rs`, the
+/// named press in `key_names.rs`) reverting to `KeyRepeat::Unknown` —
 /// both of which survived the whole 602-test suite when the review of PR #796
 /// measured them, because every other fixture supplies its own `KeyRepeat`.
 #[cfg(feature = "debug")]
