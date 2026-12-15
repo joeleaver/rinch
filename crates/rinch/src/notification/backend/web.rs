@@ -347,7 +347,8 @@ async fn show_in_worker(
     }
 }
 
-/// The `data` of a worker notification: what the worker script reads back.
+/// The `data` of a worker notification: what the worker script reads back,
+/// `{rinch: {v: 1, page, id, focus, url, client?}}`.
 fn worker_data(id: u64, focus: bool) -> JsValue {
     let r = js_sys::Object::new();
     let set = |k: &str, v: JsValue| {
@@ -359,6 +360,10 @@ fn worker_data(id: u64, focus: bool) -> JsValue {
     set("focus", focus.into());
     let url = web_sys::window().and_then(|w| w.location().href().ok());
     set("url", url.unwrap_or_default().into());
+    // The worker focuses this tab by it (#3521); the URL is the fallback.
+    if let Some(client) = web_worker::client_id() {
+        set("client", client.into());
+    }
     let data = js_sys::Object::new();
     let _ = js_sys::Reflect::set(&data, &"rinch".into(), &r);
     data.into()

@@ -10,6 +10,16 @@
 // to every window of the origin. The page whose `page` token matches runs the
 // callback.
 //
+// It also answers rinch's ping: a message `{ rinchPing: 1 }` with a
+// `MessagePort` gets `{ rinchPong: 1, client }` back on that port, where
+// `client` is the asking page's client id. rinch uses the answer twice: it
+// tells a worker that is rinch's (or imports rinch's) from an app's own worker
+// (#3522), and the client id goes in each notification's data, so a body
+// click focuses the very tab that showed it (#3521). Every later version of
+// this script must keep answering the ping: rinch refuses to register over a
+// worker that does not answer, so a version without it could never be
+// updated past.
+//
 // There are two ways to ship it (the guide's "Notifications in the browser"
 // section says more):
 //
@@ -48,6 +58,33 @@
     return windows;
   }
 
+  // The window that showed the notification: the client whose id the page
+  // learned from the ping, else (a page whose ping went unanswered, or a tab
+  // that has since closed or reloaded) the first window still at the URL the
+  // page had when it showed it. The id is exact where the URL is not: two
+  // tabs can share a URL, and `history.pushState` changes it.
+  async function showingTab(r, windows) {
+    if (typeof r.client === "string" && r.client !== "") {
+      const client = await self.clients.get(r.client).catch(() => undefined);
+      if (client && client.type === "window") {
+        return client;
+      }
+    }
+    return windows.find((w) => w.url === r.url);
+  }
+
+  // rinch's ping. Only a message that is a ping and brings a port is
+  // answered; the app's own listeners see every message as before.
+  self.addEventListener("message", (event) => {
+    const msg = event.data;
+    const port = event.ports && event.ports[0];
+    if (!msg || typeof msg !== "object" || msg.rinchPing !== PROTOCOL || !port) {
+      return;
+    }
+    const client = event.source && typeof event.source.id === "string" ? event.source.id : "";
+    port.postMessage({ rinchPong: PROTOCOL, client });
+  });
+
   self.addEventListener("notificationclick", (event) => {
     const r = rinchData(event.notification);
     if (!r) {
@@ -69,7 +106,7 @@
         // forward the tab that showed it. Only a service worker may do this,
         // and only while it handles the click.
         if (action === "" && r.focus) {
-          const page = windows.find((w) => w.url === r.url);
+          const page = await showingTab(r, windows);
           if (page && "focus" in page) {
             await page.focus().catch(() => {});
           }

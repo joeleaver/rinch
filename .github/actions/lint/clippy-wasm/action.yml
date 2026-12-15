@@ -60,7 +60,7 @@ runs:
           --target wasm32-unknown-unknown -- -D warnings
         echo "::endgroup::"
         # `rinch::notification` in the browser (#3372), with its browser
-        # tests (tests/notification_web_*_3372.rs).
+        # tests (tests/notification_web_*.rs).
         echo "::group::clippy rinch notifications (wasm32)"
         cargo clippy -p rinch --no-default-features --features notifications \
           --target wasm32-unknown-unknown --all-targets -- -D warnings

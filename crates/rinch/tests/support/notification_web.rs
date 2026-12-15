@@ -148,6 +148,82 @@ export async function shown(script, title) {
   const a = await command(script, JSON.stringify({ cmd: "list" }));
   return a.shown.find((n) => n.title === title) || null;
 }
+
+// Move this page to `url` the way an app's router does (#3521).
+export function push_url(url) {
+  history.pushState(null, "", url);
+}
+
+export function replace_url(url) {
+  history.replaceState(null, "", url);
+}
+
+export function page_url() {
+  return location.href;
+}
+
+// A second window (#3521): an iframe of `url`, a page of the origin.
+// Answers the iframe, for `remove()`.
+export async function twin_frame(url) {
+  const frame = document.createElement("iframe");
+  const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+  frame.src = url;
+  document.body.appendChild(frame);
+  await loaded;
+  return frame;
+}
+
+// Register `script` in its folder and wait until it is active (#3522).
+export async function register_active(script) {
+  const reg = await navigator.serviceWorker.register(script);
+  const worker = reg.installing || reg.waiting || reg.active;
+  while (!reg.active || reg.active.state !== "activated") {
+    await new Promise((resolve) => worker.addEventListener("statechange", resolve, { once: true }));
+    if (worker.state === "redundant" && !reg.active) {
+      throw new Error(`${script} failed to install`);
+    }
+  }
+  return reg;
+}
+
+// Unregister every registration whose scope ends with `scope`.
+export async function unregister_scope(scope) {
+  for (const reg of await navigator.serviceWorker.getRegistrations()) {
+    if (reg.scope.endsWith(scope)) {
+      await reg.unregister();
+    }
+  }
+}
+
+// The script URLs of the registration whose scope ends with `scope`, newest
+// first (installing, waiting, active), or [] if there is none.
+export async function scope_scripts(scope) {
+  const regs = await navigator.serviceWorker.getRegistrations();
+  const reg = regs.find((r) => r.scope.endsWith(scope));
+  if (!reg) {
+    return [];
+  }
+  return [reg.installing, reg.waiting, reg.active].filter((w) => w).map((w) => w.scriptURL);
+}
+
+// The titles of the notifications the registration of `scope` shows.
+export async function scope_titles(scope) {
+  const regs = await navigator.serviceWorker.getRegistrations();
+  const reg = regs.find((r) => r.scope.endsWith(scope));
+  if (!reg) {
+    return [];
+  }
+  return (await reg.getNotifications()).map((n) => n.title);
+}
+
+// Close the notifications the registration of `scope` shows.
+export async function scope_clear(scope) {
+  const regs = await navigator.serviceWorker.getRegistrations();
+  const reg = regs.find((r) => r.scope.endsWith(scope));
+  for (const n of reg ? await reg.getNotifications() : []) {
+    n.close();
+  }
+}
 "#)]
 extern "C" {
     pub fn watch_page(permission: Option<String>, answer: Option<String>);
@@ -167,6 +243,49 @@ extern "C" {
     async fn shown(script: &str, title: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
     async fn titles(script: &str) -> Result<JsValue, JsValue>;
+    pub fn push_url(url: &str);
+    pub fn replace_url(url: &str);
+    pub fn page_url() -> String;
+    pub async fn twin_frame(url: &str) -> web_sys::Element;
+    #[wasm_bindgen(catch)]
+    async fn register_active(script: &str) -> Result<JsValue, JsValue>;
+    pub async fn unregister_scope(scope: &str);
+    async fn scope_scripts(scope: &str) -> JsValue;
+    async fn scope_titles(scope: &str) -> JsValue;
+    pub async fn scope_clear(scope: &str);
+}
+
+fn strings(a: &JsValue) -> Vec<String> {
+    js_sys::Array::from(a)
+        .iter()
+        .map(|s| s.as_string().unwrap_or_default())
+        .collect()
+}
+
+/// Register `script` in its own folder, outside rinch, and wait until it is
+/// active; panics if it fails.
+pub async fn register_outside_rinch(script: &str) {
+    if let Err(e) = register_active(script).await {
+        panic!("registering {script}: {e:?}");
+    }
+}
+
+/// The script URLs of the registration of `scope` (installing, waiting,
+/// active).
+pub async fn scripts_in(scope: &str) -> Vec<String> {
+    strings(&scope_scripts(scope).await)
+}
+
+/// The titles the registration of `scope` shows.
+pub async fn titles_in(scope: &str) -> Vec<String> {
+    strings(&scope_titles(scope).await)
+}
+
+/// Post the test worker `json` and answer its reply; panics with its error.
+pub async fn worker_answer(script: &str, json: &str) -> JsValue {
+    command(script, json)
+        .await
+        .unwrap_or_else(|e| panic!("worker command {json}: {e:?}"))
 }
 
 /// The titles of every notification the test worker shows.

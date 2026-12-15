@@ -13,6 +13,20 @@
 //! worker (not `navigator.serviceWorker.ready`, which waits for a worker that
 //! controls *this* page, and one whose scope does not cover the page never
 //! does).
+//!
+//! **The ping** ([`ping`]): rinch's script answers `{ rinchPing: 1 }` on a
+//! `MessagePort` with `{ rinchPong: 1, client }`. rinch asks twice:
+//!
+//! - **Before registering over another worker** (#3522). A scope holds one
+//!   worker, so registering the script where a different script already
+//!   holds the scope replaces that worker. rinch does it only if the worker
+//!   there answers: an earlier release of rinch's script (`sw.js?v=1` before
+//!   `sw.js?v=2`), or an app worker that imports it. A worker that does not
+//!   answer is the app's own, and rinch leaves it, refusing the URL with a
+//!   warning; notifications then show from the page, without buttons.
+//! - **Once the worker is active**, for this page's client id (#3521), which
+//!   goes in each notification's data so the worker focuses the very tab
+//!   that showed it.
 
 use std::cell::{Cell, RefCell};
 
@@ -30,6 +44,26 @@ thread_local! {
         const { RefCell::new(None) };
     /// Whether the page's message listener is installed.
     static LISTENING: Cell<bool> = const { Cell::new(false) };
+    /// A script URL (absolute) refused because its scope belongs to a worker
+    /// that is not rinch's, and why: asked once per page, not on every show.
+    static REFUSED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    /// This page's client id, as a worker's answer to the ping named it.
+    static CLIENT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// How long rinch waits for a worker to answer its ping. An idle worker is
+/// started by the message, so the wait covers its start-up (script fetch,
+/// evaluation, any `importScripts`), which a slow device can stretch to
+/// seconds. Waiting too little would refuse rinch's own worker and take the
+/// buttons away; waiting long only delays the first notification of a page
+/// whose app registered rinch's script over its own worker, which then shows
+/// without buttons anyway.
+const PING_TIMEOUT_MS: i32 = 10_000;
+
+/// This page's client id, once a worker has answered the ping: the id the
+/// worker's `clients.get` finds this tab by.
+pub(super) fn client_id() -> Option<String> {
+    CLIENT.with(|c| c.borrow().clone())
 }
 
 /// The active registration of the configured worker: `None` when the app
@@ -55,6 +89,15 @@ async fn register(url: &str) -> Result<ServiceWorkerRegistration, String> {
     if let Some(reg) = cached {
         return Ok(reg);
     }
+    let refused = REFUSED.with(|r| {
+        r.borrow()
+            .as_ref()
+            .filter(|(u, _)| *u == script)
+            .map(|(_, why)| why.clone())
+    });
+    if let Some(why) = refused {
+        return Err(why);
+    }
     let navigator = window.navigator();
     // Absent in an insecure context, and in some private windows.
     if !js_sys::Reflect::has(&navigator, &"serviceWorker".into()).unwrap_or(false) {
@@ -64,14 +107,130 @@ async fn register(url: &str) -> Result<ServiceWorkerRegistration, String> {
     listen(&container);
     let reg = match existing(&container, &script).await? {
         Some(reg) => reg,
-        None => JsFuture::from(container.register(url))
-            .await
-            .map_err(|e| format!("registering {script}: {}", js_message(&e)))?
-            .unchecked_into(),
+        None => {
+            if let Err(why) = scope_is_free(&container, &script).await? {
+                REFUSED.with(|r| *r.borrow_mut() = Some((script, why.clone())));
+                return Err(why);
+            }
+            JsFuture::from(container.register(url))
+                .await
+                .map_err(|e| format!("registering {script}: {}", js_message(&e)))?
+                .unchecked_into()
+        }
     };
     wait_active(&reg).await?;
+    if client_id().is_none()
+        && let Some(active) = reg.active()
+        && !ping(&active).await
+    {
+        tracing::warn!(
+            "the service worker {} did not answer rinch's ping: unless it imports \
+             rinch-notifications-sw.js, it will not report clicks or button presses",
+            active.script_url()
+        );
+    }
     REGISTRATION.with(|r| *r.borrow_mut() = Some((script, reg.clone())));
     Ok(reg)
+}
+
+/// Whether `script` may be registered: `Ok(Err(why))` when the scope it
+/// would get (its folder) is held by a worker of another script that does
+/// not answer rinch's ping, so registering would replace the app's own
+/// worker (#3522). A worker that answers is rinch's, or imports it: then the
+/// registration is an update, as when `sw.js?v=2` follows `sw.js?v=1`.
+async fn scope_is_free(
+    container: &ServiceWorkerContainer,
+    script: &str,
+) -> Result<Result<(), String>, String> {
+    let scope = web_sys::Url::new_with_base("./", script)
+        .map_err(|e| format!("{script}: {}", js_message(&e)))?
+        .href();
+    let all = JsFuture::from(container.get_registrations())
+        .await
+        .map_err(|e| js_message(&e))?;
+    let all: js_sys::Array = all.unchecked_into();
+    let holder = all
+        .iter()
+        .map(JsCast::unchecked_into::<ServiceWorkerRegistration>)
+        .find(|reg| reg.scope() == scope)
+        .and_then(|reg| {
+            reg.active()
+                .or_else(|| reg.waiting())
+                .or_else(|| reg.installing())
+        });
+    let Some(holder) = holder else {
+        return Ok(Ok(()));
+    };
+    if ping(&holder).await {
+        return Ok(Ok(()));
+    }
+    Ok(Err(format!(
+        "the scope {scope} belongs to the service worker {}, which did not answer as \
+         rinch's, and registering {script} there would replace it; add \
+         importScripts(\"rinch-notifications-sw.js\") to that worker and pass its URL \
+         to set_service_worker instead",
+        holder.script_url()
+    )))
+}
+
+/// Ping `worker` (see the module's docs): `true` if it answered as rinch's
+/// within [`PING_TIMEOUT_MS`], noting the client id it named. Other messages
+/// on the port (an app listener that answers every port) are not an answer:
+/// the wait goes on for a pong.
+async fn ping(worker: &ServiceWorker) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let Ok(channel) = web_sys::MessageChannel::new() else {
+        return false;
+    };
+    let port = channel.port1();
+    let mut on_message = None;
+    let mut timer = None;
+    let answered = js_sys::Promise::new(&mut |resolve, _| {
+        let pong = resolve.clone();
+        let handler =
+            Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |m: web_sys::MessageEvent| {
+                let data = m.data();
+                let marker = js_sys::Reflect::get(&data, &"rinchPong".into()).ok();
+                if data.is_object() && marker.and_then(|v| v.as_f64()).is_some() {
+                    let _ = pong.call1(&JsValue::NULL, &data);
+                }
+            });
+        port.set_onmessage(Some(handler.as_ref().unchecked_ref()));
+        on_message = Some(handler);
+        // Resolved with `undefined`: no answer.
+        timer = window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, PING_TIMEOUT_MS)
+            .ok();
+    });
+    let msg = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&msg, &"rinchPing".into(), &1.into());
+    let sent = worker
+        .post_message_with_transferable(&msg, &js_sys::Array::of1(&channel.port2()))
+        .is_ok();
+    let answer = if sent {
+        JsFuture::from(answered).await.ok()
+    } else {
+        None
+    };
+    if let Some(t) = timer {
+        window.clear_timeout_with_handle(t);
+    }
+    port.set_onmessage(None);
+    port.close();
+    drop(on_message);
+    let Some(answer) = answer.filter(JsValue::is_object) else {
+        return false;
+    };
+    let client = js_sys::Reflect::get(&answer, &"client".into())
+        .ok()
+        .and_then(|c| c.as_string())
+        .filter(|c| !c.is_empty());
+    if let Some(client) = client {
+        CLIENT.with(|c| *c.borrow_mut() = Some(client));
+    }
+    true
 }
 
 /// A registration of the origin that already runs (or installs) `script`.
