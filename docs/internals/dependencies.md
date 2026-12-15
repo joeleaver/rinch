@@ -1827,13 +1827,15 @@ filed or pushed upstream to servo/stylo. A Stylo bump rebases the fork's commits
 
 **One `[patch.crates-io]` entry, for `selectors`.** `css-inline` (a dependency of `rinch-html`)
 depends on crates.io's `selectors` 0.41. Without the patch the build would compile a second
-`selectors` beside the fork's, and `rinch-html`'s user-sheet matching, which shares the engine with
-css-inline, would cross between the two. The patch names the same repository and rev as the
+`selectors` (and through it a second `servo_arc`) beside the fork's. Nothing would break, since no
+`selectors` type crosses between css-inline and rinch (`rinch-html`'s `user_sheet.rs` has its own
+`selectors` implementation, and `clean.rs` only calls `CSSInliner`), but each copy is compiled
+and linked. The patch names the same repository and rev as the
 workspace line, so cargo resolves both to the one package. No other crate outside the Stylo family
 names a Stylo-family crate (`cargo tree -i servo_arc`, `-i stylo_atoms`, `-i to_shmem`). Move the
 patch's rev with the workspace lines; a mismatch shows as two `selectors` in `Cargo.lock`.
 A `[patch]` applies only to the workspace that declares it, so an app on rinch builds a second
-`selectors` (crates.io's, for css-inline) unless it copies the line; no type crosses between the two
+`selectors` and `servo_arc` (crates.io's, for css-inline) unless it copies the line; no type crosses between the two
 copies, and `docs/src/guide/getting-started.md` gives the line as optional. The rev in that guide
 moves with this one.
 

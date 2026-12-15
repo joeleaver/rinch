@@ -64,16 +64,17 @@ A GPU build can also be kept off the GPU at run time, with
 `joeleaver/winit-fork` and on Stylo 0.22.0 from `joeleaver/stylo-fork`, each
 fork at a pinned rev, as ordinary dependencies, so an app copies no patch for
 any of them. One line is optional: `rinch-html`'s `css-inline` depends on
-crates.io's `selectors` 0.41, so without it your build compiles that crate
-twice (no type crosses between the two copies, so nothing breaks). To build it
-once, copy rinch's own entry, with the rev from rinch's root `Cargo.toml`:
+crates.io's `selectors` 0.41, so without it your build compiles `selectors`
+and `servo_arc` twice (no type crosses between the two copies, so nothing
+breaks). To build them once, copy rinch's own entry, with the rev from
+rinch's root `Cargo.toml`:
 
 ```toml
 [patch.crates-io]
 selectors = { git = "https://github.com/joeleaver/stylo-fork", rev = "34d25f741765a0bdb894f8271852e633299352d8" }
 ```
- Delete any old `[patch.crates-io]`
-lines for winit (`winit`, `winit-core`, `winit-common`, `winit-wayland`,
+
+Delete any other old `[patch.crates-io]` lines: those for winit (`winit`, `winit-core`, `winit-common`, `winit-wayland`,
 `winit-x11`, `dpi`) and for wgpu (`wgpu`, `wgpu-core`, `wgpu-hal`,
 `wgpu-types`, `naga`): the winit ones now point Cargo at a branch rinch no
 longer uses. Use `rinch::wgpu` and `rinch::vello` rather than a `wgpu`/`vello`
