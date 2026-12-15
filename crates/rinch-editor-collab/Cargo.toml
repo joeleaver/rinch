@@ -21,7 +21,10 @@ rinch-editor-core = { workspace = true }
 # observer closures to match. We need that: `CollabDoc`'s document holds the update
 # observer that feeds the broadcast outbox, and `CollabSession` must stay `Send` because a
 # server holds one across an `.await`. The `Send` bound is pinned by a static assertion in `lib.rs`.
-yrs = { version = "0.28", features = ["sync"] }
+#
+# From the workspace: the yrs fork, pinned by rev (root `Cargo.toml`, and
+# docs/internals/dependencies.md "yrs Fork").
+yrs = { workspace = true, features = ["sync"] }
 thiserror.workspace = true
 
 [features]

@@ -494,9 +494,9 @@ moves a node's map, so a node is as deep in the shared document as it was in the
 replica that wrote it: two peers' concurrent wraps can end up side by side, or one
 can be lost with a deleted copy, but neither is deeper than its author made it. Only a peer that writes
 past the limit itself (a hand-built document, or a build without this check) puts the
-shared document past it, which the collaboration read then refuses. yrs itself deletes a shared
-type's items recursively (about 1.3 KB of stack a level in a debug build), so removing
-thousands of nested levels overflows yrs on a small stack, in rinch's read or not.
+shared document past it, which the collaboration read then refuses until a peer deletes
+the block. Deleting it works however deep it is: rinch's yrs deletes a shared type's nested
+items without recursing, so even thousands of levels delete on a small stack.
 
 Whatever route a table takes into the model — paste, `load_doc`, an app's own
 transaction, the table commands — the grid `TableMap` builds over it is bounded:

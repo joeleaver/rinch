@@ -1,6 +1,6 @@
-# Dependencies: Taffy, Parley, skrifa, Stylo, webrtc-rs (pins and their traps)
+# Dependencies: Taffy, Parley, skrifa, Stylo, webrtc-rs, yrs (pins and their traps)
 
-Read this page when your task touches: a Taffy, Parley, skrifa, Stylo, wgpu or Vello bump, text shaping/line breaking, white space, tabs, NBSP, justify.
+Read this page when your task touches: a Taffy, Parley, skrifa, Stylo, wgpu, Vello or yrs bump, text shaping/line breaking, white space, tabs, NBSP, justify.
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
@@ -1938,3 +1938,56 @@ new upstream revs: rtc-fork first, then webrtc-fork with the gitlink moved. The 
 `tests/it/media_screen.rs` (`a_shared_screen_reaches_the_far_peer_fitted_and_ends_when_the_person_stops`)
 pins the port-0 behaviour end to end, offer and answer, and
 `media_loopback::native_media_end_to_end` an inactive section coming back to sendrecv.
+
+## yrs Fork
+
+**Carried since 2026-12-15** (for #3485). `rinch-editor-collab` depends on yrs 0.28.2 (the
+CRDT under collaborative editing) from https://github.com/joeleaver/yrs-fork, pinned by rev
+(`2bc252ef918f9b198868df7d04f4f17598d47af0`, on `rinch-patch`, its merge of fork PR joeleaver/yrs-fork#1: `26fd9c12` and `6668d76e`) in the root `Cargo.toml`'s
+`[workspace.dependencies]`. `rinch-editor-collab` and `rinch-editor-view`'s tests (which forge raw
+CRDT bytes) both name it from there, so `Cargo.lock` holds one yrs. Like the other forks it is a
+dependency, not a `[patch]` entry. Nothing is filed or pushed upstream to y-crdt/y-crdt. The fork
+was an older fork named `joeleaver/y-crdt`, renamed; its other branches are upstream's old ones
+and mean nothing to rinch.
+
+**Branch `rinch-patch`** starts at upstream's `v0.28.2` tag, `1c77e8b456828535ed7e71284cd43a14c5d9c237`
+("release v0.28.2"). The published crate's `.cargo_vcs_info.json` names that commit, and its
+sources are byte-identical to the tag's `yrs/` directory (its `Cargo.toml.orig` matches the tag's
+`Cargo.toml`). Fork PRs merge into `rinch-patch`.
+
+The fork's commits on top of the tag:
+
+1. **Deleting and collecting nested shared types without recursing** (rinch #3485).
+   `TransactionMut::delete` deleted a shared type's items by recursing into each nested type,
+   and `ItemContent::gc` collected them the same way through `Item::gc`, so both used stack in
+   proportion to how deep the types nest, about 1.3 KB a level for the delete in a debug build.
+   A peer can nest them as deep as it likes, one level a transaction, so deleting a block 5,000
+   quotes deep overflowed a 1 MiB stack in the peer that deleted and in every replica that
+   integrated the delete (`apply_update` reaches the same delete, then GC on commit), before
+   rinch's read ran. A session poisoned by such a block (#3475) could not be healed. Both now
+   keep an explicit work list, visited in the order the recursion visited, so the delete set,
+   the changed types, the merge queue, the GC marks and so every encoded update are unchanged:
+   a differential run of random three-peer edits (nested maps, arrays and text, deletes, syncs,
+   explicit GC, GC on and off; 3,000 seeds at 60, 200 and 600 steps) against crates.io's 0.28.2
+   produced identical v1 and v2 updates, delete sets and final states (compared decoded, with
+   adjacent GC ranges merged: upstream squashes those in hash-map order, so two runs of the same
+   code can split one differently). Visit order is not observable in encoded output (a delete
+   set is sorted), so it is kept by construction, not shown by that run. Tests: the fork's `tests::deep_nesting`, and rinch's
+   `depth_3475.rs` (`a_poison_from_depth_heals_when_a_peer_deletes_the_block`, 5,000 levels on a
+   1 MiB stack), which overflows on crates.io's yrs.
+
+**What still recurses.** The other walks over nested shared types are loops already (integrating
+an item, an event's `path`, `is_parent_of`, observers walking up to the root), and updates are
+encoded and decoded block by block, flat. `call_type_observers` recurses only through weak links
+(the `weak` feature, off in rinch). `ItemPtr::redo` redoes a deleted parent by recursing, once
+a level, so an `UndoManager` undoing the delete of a deep tree overflows; rinch does not use
+yrs's undo manager. `ToJson` on a shared type recurses, which is why rinch's read does not use
+it (`depth.rs`). Nested `Any` values (an attribute's value, say) are a different
+matter: `Any::decode`, its encoding and its drop recurse a level of nesting at a time, and about 600
+levels (a 1.2 KB update) overflow a 1 MiB stack in a debug build (#3640).
+
+**Moving it.** yrs's maintainer is rewriting the API (y-crdt#795, rinch #3346). The patch is two
+functions (`TransactionMut::delete` with its `delete_one`, `ItemContent::gc` with its
+`push_gc_children`) and one test module, kept self-contained so it is easy to redo on the
+rewrite: a bump rebases the fork's commits onto the new tag and runs `tests::deep_nesting`. A
+release that has made both walks iterative drops the commit.
