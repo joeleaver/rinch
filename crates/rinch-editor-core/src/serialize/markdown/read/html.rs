@@ -1,5 +1,7 @@
 //! The reader's inline HTML: the mark tags, `<br>`, and HTML table blocks.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 impl<'a> MdBuilder<'a> {
@@ -132,7 +134,7 @@ impl<'a> MdBuilder<'a> {
         if !tables.iter().any(is_table) || (self.strict && !tables.iter().all(is_table)) {
             return Ok(None);
         }
-        if self.strict && !text_arrived(&decoded, &tables) {
+        if self.strict && !(text_arrived(&decoded, &tables) && links_arrived(&decoded, &tables)) {
             return Ok(None);
         }
         Ok(Some(tables))
@@ -155,23 +157,52 @@ impl<'a> MdBuilder<'a> {
         range: &Range<usize>,
     ) -> Result<Option<Vec<Node>>, MarkdownError> {
         let trimmed = html.trim();
-        if !starts_with_br(trimmed) {
+        if leading_breaks(trimmed).0 == 0 {
             return Ok(None);
         }
         if self.strict && !self.strict_html_kept(trimmed, trimmed, range)? {
             return Ok(None);
         }
         let slice = slice_from_html(self.schema, trimmed)?;
-        let blocks = slice
+        let mut blocks = slice
             .content
             .children()
             .iter()
             .map(collapse_white_space)
             .collect::<Result<Vec<_>, _>>()?;
-        if self.strict && !text_arrived(trimmed, &blocks) {
+        self.keep_leading_breaks(&mut blocks)?;
+        if self.strict && !(text_arrived(trimmed, &blocks) && links_arrived(trimmed, &blocks)) {
             return Ok(None);
         }
         Ok(Some(blocks))
+    }
+
+    /// The `<br>`s a block element follows, as the textblock of hard breaks
+    /// that a block of only those `<br>`s reads as (#3507). The HTML reader
+    /// takes the last `<br>` before a block for the end of its line, as
+    /// Chrome does (#3096, `drop_line_end_break`), so `<br>\n<p>x</p>` read
+    /// as an empty paragraph, which the writer writes as nothing, while
+    /// `<p>x</p>\n<br>` read as a paragraph of one break, which it writes as
+    /// `<br>`. That break is given back, so each reads as the paragraph of
+    /// one break, as `<br>` alone on a line does, and a write keeps it.
+    fn keep_leading_breaks(&self, blocks: &mut [Node]) -> Result<(), MarkdownError> {
+        let only_breaks = |b: &Node| {
+            b.type_name() == "paragraph"
+                && b.content()
+                    .children()
+                    .iter()
+                    .all(|n| n.type_name() == "hard_break")
+        };
+        // With a block after it, a first paragraph of only breaks is the
+        // leading `<br>`s, the line the reader ended at that block: text
+        // after them would have joined it.
+        if blocks.len() > 1 && only_breaks(&blocks[0]) {
+            let br = self.make_node("hard_break", Attrs::new(), Fragment::empty())?;
+            let mut inline = blocks[0].content().children().to_vec();
+            inline.push(br);
+            blocks[0] = blocks[0].copy_with_content(Fragment::from_children(inline));
+        }
+        Ok(())
     }
 
     /// Strict: whether the HTML reader keeps every tag and attribute of
@@ -214,9 +245,45 @@ fn text_arrived(html: &str, blocks: &[Node]) -> bool {
     want == got
 }
 
-/// Whether `html` starts with a `<br>` tag.
-fn starts_with_br(html: &str) -> bool {
-    html.starts_with('<') && html.find('>').is_some_and(|end| is_br_tag(&html[..=end]))
+/// Whether every link in `html` arrived in `blocks`, what the HTML reader
+/// read from it (#3507): for each `href`, the link marks with it carry
+/// exactly what the source's links with it hold ([`link_content`]), white
+/// space aside, and a link with only white space in it arrived if a mark
+/// with its `href` did. A link the schema takes off its content (inside
+/// `<code>`, whose mark excludes it, or a code block, which takes no marks),
+/// one with nothing in it, and one on white space the reader collapsed away
+/// do not arrive, the last unless another link with its `href` did (the
+/// comparison is per `href`; nothing visible goes then).
+fn links_arrived(html: &str, blocks: &[Node]) -> bool {
+    fn collect(node: &Node, out: &mut BTreeMap<String, String>) {
+        if node.is_inline() {
+            let Some(href) = node
+                .marks()
+                .iter()
+                .find(|m| m.type_name() == "link")
+                .and_then(|m| m.attrs.get_str("href"))
+            else {
+                return;
+            };
+            let got = out.entry(href.to_string()).or_default();
+            match node.text() {
+                Some(t) => got.extend(t.chars().filter(|c| !is_html_white_space(*c))),
+                // The only other inline leaves these blocks read are `<img>`
+                // and `<br>` (the reader's `hard_break`, by that name).
+                None if node.type_name() != "hard_break" => got.push(LINKED_IMAGE),
+                None => {}
+            }
+            return;
+        }
+        for child in node.content().children() {
+            collect(child, out);
+        }
+    }
+    let mut got = BTreeMap::new();
+    for b in blocks {
+        collect(b, &mut got);
+    }
+    link_content(html) == got
 }
 
 /// `block` with the white space in its text collapsed as a browser shows an
@@ -321,17 +388,22 @@ pub(super) const MARK_TAGS: [(&str, &str); 11] = [
 
 /// The number of `<br>` tags an HTML block consists of, if that is all it holds.
 pub(super) fn br_only_block(html: &str) -> Option<usize> {
-    let mut rest = html.trim();
+    let (n, rest) = leading_breaks(html.trim());
+    (n > 0 && rest.is_empty()).then_some(n)
+}
+
+/// The number of `<br>` tags `html` starts with (white space between them
+/// aside), and what follows them, its leading white space trimmed.
+fn leading_breaks(html: &str) -> (usize, &str) {
+    let mut rest = html;
     let mut n = 0;
-    while !rest.is_empty() {
-        let end = rest.find('>')? + 1;
-        if !is_br_tag(&rest[..end]) {
-            return None;
-        }
+    while let Some(end) = rest.find('>').map(|i| i + 1)
+        && is_br_tag(&rest[..end])
+    {
         n += 1;
         rest = rest[end..].trim_start();
     }
-    (n > 0).then_some(n)
+    (n, rest)
 }
 
 /// `<br>`, `<br/>` or `<br />`, in any case: a hard break.
