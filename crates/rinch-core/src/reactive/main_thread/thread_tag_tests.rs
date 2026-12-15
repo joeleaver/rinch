@@ -1,3 +1,6 @@
+use std::collections::VecDeque;
+
+use super::tag_pool::TagPool;
 use super::*;
 use crate::reactive::Signal;
 

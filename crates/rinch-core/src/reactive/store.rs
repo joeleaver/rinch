@@ -189,7 +189,7 @@ impl SignalStore {
 
 impl Drop for SignalStore {
     /// The thread is ending: its tag is free for another thread, which
-    /// continues its generation counter (see [`TagPool`](super::main_thread::TagPool)).
+    /// continues its generation counter (see [`claim_thread_tag`]).
     fn drop(&mut self) {
         if self.tag_bits != 0 {
             let _ = QUEUE_THREAD.try_with(|q| q.tag.set(0));
