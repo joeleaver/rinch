@@ -11,8 +11,8 @@
 //! reply) inset each level about 1px less than Chrome at 13px Inter (12.7px
 //! against 13.77px), so text quoted ten deep was about 10px wider. Every query now carries the
 //! face's ascent too, so a face without a cap height falls back to it as the
-//! spec says (and as Chrome does: a face whose `USE_TYPO_METRICS` ascent is
-//! 750 units has a `10cap` of 7.5em there).
+//! spec says (and as Chrome 159 does: a scratch variant of the axis face
+//! with a `USE_TYPO_METRICS` ascent of 750 units measured a `10cap` of 7.5em).
 //!
 //! # The face, and the numbers
 //!
@@ -49,8 +49,9 @@
 //! delta) whichever ascender the face uses, as FreeType applies it: the axis
 //! face's hhea ascender is 800 units and its `hasc` delta 34.375 at `opsz` 30,
 //! and Chrome's `10cap` at 30px is 250.2px (834 units), not 250.3 (#3466).
-//! skrifa's `Metrics` does both as FreeType does: read-fonts rounds every
-//! item-variation delta to whole units, half up (`compute_delta`), and skrifa
+//! skrifa's `Metrics` does both as FreeType does: read-fonts'
+//! `ItemVariationStore::compute_delta`, which it reads `MVAR` through, rounds
+//! the delta to whole units, half up, and skrifa
 //! adds `hasc` to whichever ascender it chose. rinch adds no rounding of its
 //! own; the axis face's tests against Chrome fail if either stops.
 //!
@@ -195,6 +196,7 @@ impl ResolvedFace {
     /// The face's metrics at `settings`, the synthesis' first
     /// ([`ResolvedFace::location`]).
     fn metrics_at(&self, settings: &[(Tag, f32)]) -> EmMetrics {
+        debug_assert!(settings.starts_with(&self.synthesis));
         let key: Vec<(u32, u32)> = settings[self.synthesis.len()..]
             .iter()
             .map(|(tag, value)| (u32::from_be_bytes(tag.to_be_bytes()), value.to_bits()))

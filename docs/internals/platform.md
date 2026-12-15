@@ -2456,8 +2456,8 @@ up, as FreeType rounds the delta (Chrome 159's `10ex` on the axis test face at
 20px is 107.6px, 538 units, where the exact value is 537.5). The ascent, which
 `cap` falls back to, is moved by `hasc` whichever ascender the face uses,
 rounded the same way (the axis face's `10cap` at 30px is 250.2px, 834 units,
-exact 834.375; #3466). skrifa's `Metrics` does both (read-fonts'
-`compute_delta` rounds every item-variation delta), so rinch adds no rounding;
+exact 834.375; #3466). skrifa's `Metrics` does both (it reads `MVAR` through
+read-fonts' `compute_delta`, which rounds), so rinch adds no rounding;
 the axis face's Chrome tests fail if skrifa stops. A table without them (version < 2, or 0;
 DejaVu's is version 1) is measured from the top of the `x`/`H` outline hinted
 at the used size in device pixels by skrifa's autohinter in light mode
