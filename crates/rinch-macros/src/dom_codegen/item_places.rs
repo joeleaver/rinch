@@ -23,6 +23,7 @@ use proc_macro2::{TokenStream as TokenStream2, TokenTree};
 use syn::punctuated::Punctuated;
 use syn::visit::Visit;
 
+use super::block_items::value_item_names;
 use super::captures::collect_pat_idents;
 use super::macro_args::{format_string_names, format_string_position};
 
@@ -205,11 +206,16 @@ impl<'ast> Visit<'ast> for PlaceWalk<'_> {
             .last()
             .and_then(|seg| format_string_position(&seg.ident.to_string()));
         for (i, arg) in args.iter().enumerate() {
+            // A `$fmt:expr` fragment arrives in an invisible group.
+            let mut format = arg;
+            while let syn::Expr::Group(group) = format {
+                format = &group.expr;
+            }
             if Some(i) == format_at
                 && let syn::Expr::Lit(syn::ExprLit {
                     lit: syn::Lit::Str(lit),
                     ..
-                }) = arg
+                }) = format
             {
                 self.scan_format_string(lit);
             }
@@ -226,7 +232,9 @@ impl<'ast> Visit<'ast> for PlaceWalk<'_> {
     }
 
     fn visit_block(&mut self, block: &'ast syn::Block) {
-        self.with_frame(HashSet::new(), |walk| {
+        // A value item of the block (`static chip`) hides the item binding in
+        // all of it (issue #3585).
+        self.with_frame(value_item_names(block), |walk| {
             for stmt in &block.stmts {
                 walk.visit_stmt(stmt);
             }

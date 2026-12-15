@@ -9,6 +9,7 @@ mod component_memo_prop_lint_3303;
 mod rsx_boolean_attrs;
 mod rsx_braced_control_flow;
 mod rsx_capture_clone;
+mod rsx_capture_not_variables_3585;
 mod rsx_captured_handle_branch;
 mod rsx_compile;
 mod rsx_component_attrs;
@@ -42,5 +43,5 @@ mod text_over_handed_children_1487;
 /// one that is not, without a word.
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 34);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 35);
 }

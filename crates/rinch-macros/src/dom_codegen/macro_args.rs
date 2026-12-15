@@ -11,7 +11,9 @@
 //!   Clone::clone(&x);` of something that is not a variable is a new compile
 //!   error), so it reads only the std macros in [`known_macro`], whose
 //!   arguments are known to be expressions, format strings and named format
-//!   arguments (issue #3574).
+//!   arguments (issue #3574). A bare `format!` may be a user's `macro_rules!`
+//!   of that name, which the macro cannot see, so a body std's macro would
+//!   reject is not read either (issue #3585): it is not std's.
 
 use syn::parse::{ParseStream, Parser};
 use syn::punctuated::Punctuated;
@@ -90,11 +92,21 @@ fn push_name(word: &str, names: &mut Vec<String>) {
     }
 }
 
+/// The std macros that, in edition 2015 and 2018, also take one message that
+/// is not a string literal (`panic!(msg)`), which later editions only warn
+/// about.
+const BARE_MESSAGE_MACROS: &[&str] = &["panic", "assert", "debug_assert", "unreachable"];
+
 /// How [`super::captures`] reads a known std macro's body.
 pub(crate) enum KnownMacro {
     /// Comma-separated expressions, a format string at the given position
-    /// (if any), and `name = value` arguments after it.
-    Args { format_at: Option<usize> },
+    /// (if any), and `name = value` arguments after it. `bare_message`: the
+    /// format string may be a lone expression instead
+    /// ([`BARE_MESSAGE_MACROS`]).
+    Args {
+        format_at: Option<usize>,
+        bare_message: bool,
+    },
     /// `vec![a, b]` or `vec![elem; n]`.
     Vec,
     /// `matches!(scrutinee, pattern)`: only the scrutinee is an expression.
@@ -114,10 +126,14 @@ pub(crate) fn known_macro(mac: &syn::Macro) -> Option<KnownMacro> {
     if let Some(at) = format_string_position(&name) {
         return Some(KnownMacro::Args {
             format_at: Some(at),
+            bare_message: BARE_MESSAGE_MACROS.contains(&name.as_str()),
         });
     }
     match name.as_str() {
-        "dbg" => Some(KnownMacro::Args { format_at: None }),
+        "dbg" => Some(KnownMacro::Args {
+            format_at: None,
+            bare_message: false,
+        }),
         "vec" => Some(KnownMacro::Vec),
         "matches" => Some(KnownMacro::Matches),
         _ => None,
@@ -125,14 +141,19 @@ pub(crate) fn known_macro(mac: &syn::Macro) -> Option<KnownMacro> {
 }
 
 /// The arguments of a known macro that are expressions, in order; `None` when
-/// the body does not parse as its kind's arguments.
+/// the body is not one std's macro of that kind accepts (issue #3585).
 pub(crate) fn known_macro_args(mac: &syn::Macro, kind: &KnownMacro) -> Option<Vec<syn::Expr>> {
     match kind {
-        KnownMacro::Args { .. } => {
+        KnownMacro::Args {
+            format_at,
+            bare_message,
+        } => {
             let parser = Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-            mac.parse_body_with(parser)
-                .ok()
-                .map(|args| args.into_iter().collect())
+            let args: Vec<syn::Expr> = mac.parse_body_with(parser).ok()?.into_iter().collect();
+            match format_at {
+                Some(at) if !fits_std_format(&args, *at, *bare_message) => None,
+                _ => Some(args),
+            }
         }
         KnownMacro::Vec => {
             let parser = |input: ParseStream| {
@@ -153,16 +174,59 @@ pub(crate) fn known_macro_args(mac: &syn::Macro, kind: &KnownMacro) -> Option<Ve
             parser.parse2(mac.tokens.clone()).ok()
         }
         KnownMacro::Matches => {
+            // `matches!(scrutinee, pattern $(if guard)? $(,)?)`, as std reads it.
             let parser = |input: ParseStream| {
                 let scrutinee: syn::Expr = input.parse()?;
                 input.parse::<syn::Token![,]>()?;
                 // The pattern (and guard) bind their own names.
-                input.parse::<proc_macro2::TokenStream>()?;
+                syn::Pat::parse_multi_with_leading_vert(input)?;
+                if input.parse::<Option<syn::Token![if]>>()?.is_some() {
+                    input.parse::<syn::Expr>()?;
+                }
+                input.parse::<Option<syn::Token![,]>>()?;
                 Ok(vec![scrutinee])
             };
             parser.parse2(mac.tokens.clone()).ok()
         }
     }
+}
+
+/// Whether `args` are arguments std's format macros accept with the format
+/// string at `at`: a string literal there (or a macro, such as `concat!`,
+/// that expands to one), and no positional argument after a named one.
+///
+/// Only what std rejects outright is refused, so a body this turns away never
+/// compiled against std's macro: skipping it cannot drop a shadow that code
+/// compiling today needs. A body with no argument at `at` is left to std.
+fn fits_std_format(args: &[syn::Expr], at: usize, bare_message: bool) -> bool {
+    let Some(format) = args.get(at) else {
+        return true;
+    };
+    // A `$fmt:expr` fragment reaches the body wrapped in an invisible group.
+    let mut format = format;
+    while let syn::Expr::Group(group) = format {
+        format = &group.expr;
+    }
+    let literal = matches!(
+        format,
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(_),
+            ..
+        }) | syn::Expr::Macro(_)
+    );
+    if !literal && !(bare_message && args.len() == at + 1) {
+        return false;
+    }
+    let mut named = false;
+    for arg in &args[at + 1..] {
+        let is_named = matches!(arg, syn::Expr::Assign(assign)
+            if matches!(&*assign.left, syn::Expr::Path(path) if path.path.get_ident().is_some()));
+        if named && !is_named {
+            return false;
+        }
+        named |= is_named;
+    }
+    true
 }
 
 #[cfg(test)]
