@@ -21,6 +21,12 @@ pub(crate) mod tests;
 mod color_scheme;
 #[cfg(feature = "debug")]
 mod debug_commands;
+#[cfg(feature = "debug")]
+mod debug_keyboard;
+#[cfg(feature = "debug")]
+mod debug_pointer;
+#[cfg(feature = "debug")]
+mod debug_text_geometry;
 mod deferred_work;
 mod devtools_keys;
 #[cfg(software_shell)]
