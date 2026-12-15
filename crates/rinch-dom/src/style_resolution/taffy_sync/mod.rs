@@ -17,6 +17,9 @@
 //! 6. `layout_effects` — the shaped text it made stale, and its display mode;
 //! 7. `taffy_write` — its Taffy style, written when it changed.
 //!
+//! `<html>` takes none of these steps: its style is stored, and what of it
+//! belongs to the viewport is handed to `<body>` (`root_element`).
+//!
 //! What the steps gather across nodes is carried in a [`TaffySyncPass`] and
 //! acted on once the loop is done.
 //!
@@ -36,6 +39,7 @@ mod animations;
 mod cascade;
 mod document_notes;
 mod layout_effects;
+mod root_element;
 mod taffy_write;
 mod transitions;
 
@@ -70,6 +74,10 @@ pub(super) struct TaffySyncPass {
     /// pass: each hands its value down to the descendants that inherit it
     /// once the loop is done (#759). Empty unless one is involved.
     visibility_roots: Vec<RawNodeId>,
+    /// Whether `<html>`'s restyle changed what `<body>` takes from it or
+    /// what the layout read-back hides (`store_root_element_style`):
+    /// `<body>` is synced again, and the document laid out, after this pass.
+    resync_body: bool,
 }
 
 /// What a node's cascade gave it, as [`RinchDocument::cascade_inputs`] reads
@@ -138,6 +146,7 @@ impl RinchDocument {
             resync_absolutes: Vec::new(),
             resync_cells: Vec::new(),
             visibility_roots: Vec::new(),
+            resync_body: false,
         };
 
         for node_id in dirty_node_ids {
@@ -149,6 +158,7 @@ impl RinchDocument {
             mut visibility_roots,
             resync_cells,
             resync_absolutes,
+            resync_body,
             ..
         } = pass;
         // Children restyled on this pass carry their new table part now.
@@ -209,6 +219,18 @@ impl RinchDocument {
                 .extend(resync_cells);
             self.apply_stylo_styles_to_taffy();
         }
+        if resync_body {
+            // `<body>` takes the viewport's overflow from `<html>`, and a
+            // `<html>` that stopped or started being `display: none` hides
+            // or shows the document through the layout read-back, which
+            // nothing else asks for: `<html>`'s Taffy style never changes.
+            self.tree.invalidation.layout_dirty = true;
+            self.tree
+                .invalidation
+                .style_dirty_nodes
+                .push(self.tree.body_id);
+            self.apply_stylo_styles_to_taffy();
+        }
         if !resync_absolutes.is_empty() {
             // Their containing block changed, so they move — whether or not
             // the re-sync below changes a Taffy style. A box whose size does
@@ -228,6 +250,12 @@ impl RinchDocument {
     /// documentation, in order. Each reads what the ones before it wrote.
     #[inline(always)] // One call site: see the module doc.
     fn sync_node_to_taffy(&mut self, node_id: RawNodeId, pass: &mut TaffySyncPass) {
+        // `<html>`'s style is stored, and none of the steps below applies to
+        // it: its Taffy style is set by hand (`fixed_root_taffy_style`).
+        if node_id == self.tree.html_id {
+            pass.resync_body |= self.store_root_element_style();
+            return;
+        }
         let Some(CascadeInputs {
             taffy_id,
             computed_values,
