@@ -24,11 +24,12 @@ pub(in crate::serialize::markdown) enum Ctx {
 /// closed where they start and end; but they nest with a link, as an `<a>`
 /// must: a tag that does not run over the whole link is closed before its `[`
 /// and reopened inside, and one opened inside is closed before its `](url)`
-/// and reopened after (`[a <u>b</u>](u)<u>c</u>`, #3534). Whitespace at the edge of a bold, italic or strike
-/// run is moved outside its delimiters (CommonMark does not read `**a **` as
-/// bold), but stays inside a link, whose brackets flank nothing (`[a ](u)`,
-/// and `[ ](u)` for a link on white space alone). Where a delimiter still would
-/// not flank, [`InlineWriter::finish`] writes its run as tags.
+/// and reopened after (`[a <u>b</u>](u)<u>c</u>`, #3534). Whitespace at the
+/// edge of a bold, italic or strike run is moved outside its delimiters
+/// (CommonMark does not read `**a **` as bold), but stays inside a link, whose
+/// brackets flank nothing (`[a ](u)`, and `[ ](u)` for a link on white space
+/// alone). Where a delimiter still would not flank, [`InlineWriter::finish`]
+/// writes its run as tags.
 pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
     let nodes = block.content().children();
     let mut w = InlineWriter {
@@ -205,7 +206,8 @@ pub(super) struct InlineWriter {
     /// Pairs opened so far (the next pair's id).
     pairs: usize,
     /// How many of `html` were open when the open link's `[` was written: the
-    /// ones above it are closed before its `](url)`.
+    /// ones above it are closed before its `](url)`. Set by each
+    /// [`Self::open_link`]; meaningful only while a link is open.
     link_floor: usize,
 }
 
