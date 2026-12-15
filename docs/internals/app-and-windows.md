@@ -526,7 +526,7 @@ boxes, scaled by any transform on the window or above it, and are read only to
 re-run the effect. No shell builds the inline layout on `rinch-web`, so this is
 a desktop path; a web one could not reuse
 `get_layout_bounds`, which is `getBoundingClientRect`-based (painted) on that
-backend. Pins: `app/inline_menu_spacer_529_tests.rs`.
+backend. Pins: `app/tests/inline_menu_spacer_529_tests.rs`.
 
 ### Window Control Functions
 
@@ -1021,7 +1021,7 @@ document (#2789), from its mount to its close:
   (`create_window`'s `Resized` publishes it): a window mounted before its
   OS window has no surface to report.
 
-Pins: `app/window_facts_1770_tests.rs`
+Pins: `app/tests/window_facts_1770_tests.rs`
 (`an_effect_made_in_a_windows_mount_reads_and_follows_its_own_facts`),
 `open_windows_tests.rs` (`two_windows_readers_each_follow_their_own_window`,
 `a_closing_windows_cleanup_reads_its_own_facts`,
@@ -1069,7 +1069,7 @@ included: `C:\…` would be run by `ShellExecuteW`) and
 reaps it on a thread; Windows `ShellExecuteW` (`Win32_UI_Shell`); web
 `window.open(url, "_blank")` then `opener = null` (`noopener` would make it
 answer null and hide a block). Pins: `window::tests`,
-`app/window_facts_1770_tests.rs`, `rinch-web/tests/it/document/window_facts_1770.rs`
+`app/tests/window_facts_1770_tests.rs`, `rinch-web/tests/it/document/window_facts_1770.rs`
 (Chrome 155, Firefox). The browser's `resize` and resolution listeners have
 no fixture (a test cannot resize the page or change its scale).
 
@@ -1439,7 +1439,7 @@ reads as connected there.
 Pins: `pointer_lock::tests` (incl. an unowned subscription dropped, a grant
 with no request), `shell::pointer_lock::tests` (lock vs confine, unfocused
 refused, cursor), `shell::rinch_runtime::actions::pointer_lock_2092_tests` (device motion summed
-and gated, hide), `app/pointer_lock_2092_tests.rs` (motion to the surface and
+and gated, hide), `app/tests/pointer_lock_2092_tests.rs` (motion to the surface and
 the handlers, focus loss, Escape consumed ahead of the dismiss stack and an app
 key listener, its repeats, another app's blur and Escape, a surface's and an
 element's unmount, confine reported), the runtime's held move restored,
@@ -1713,7 +1713,7 @@ winit cannot make at creation is created hidden, adjusted, and then shown:
   scrollbars outside its content's boxes; text with a transparent colour is
   counted (lines, not pixels).
 
-Tests: `app/input_region_tests.rs` (painted/marked/nested/transformed/
+Tests: `app/tests/input_region_tests.rs` (painted/marked/nested/transformed/
 scrolled/hidden/rounded/recompute/press filter) and the live
 `tests/it/input_region_2741/` on headless sway with a virtual pointer (a gap click
 reaches the window below with `Painted` and not with `All`; the region goes in
@@ -3264,9 +3264,9 @@ about it.
    fixed rules held it, and is redrawn at once.
    The system-monitor scene settles 10 MiB of VRAM lower (`memory-gpu.md`).
 
-Pins: `app::gpu_bump_overflow_2071_tests` (overflow found, repaired, never
+Pins: `app::tests::gpu_bump_overflow_2071_tests` (overflow found, repaired, never
 forgotten; eight full-window layers at 4K draw first time) and
-`app::gpu_bump_sizes_2466_tests` (a 1280x40 window holds under 4 MiB of Vello
+`app::tests::gpu_bump_sizes_2466_tests` (a 1280x40 window holds under 4 MiB of Vello
 buffers; the eight-layer page, the calibration's curve scene and a page of
 cards draw first time on a new renderer at 1080p and 4K; four full-target
 layers nested at 4K fit the blend floor, five are lost once and then draw).
@@ -3405,7 +3405,7 @@ A lost device is not reported by any of this. wgpu's `Device::poll` panics on
 one rather than returning an error (`handle_error_fatal`; a `DeviceError::Lost`
 is no `PollError`), and the check polls, as the desktop's present always has.
 
-Pins: `app::gpu_bump_overflow_2071_tests` (full frame, frames in flight, partial
+Pins: `app::tests::gpu_bump_overflow_2071_tests` (full frame, frames in flight, partial
 frame, a frame pushed out of the queue, 8 layers at 4K drawing first time) and
 `gpu_split_runtime_an_overflowed_slice_is_painted_again`, all without a blocking
 poll before the decision; `shell::desktop` and `a_lost_vello_frame_makes_the_next_frame_full`
@@ -3488,8 +3488,8 @@ before it. So a placement written
 from a measurement (a dropdown kept inside the viewport, the #529 spacer) is
 never painted at its old geometry. The cost is a layout per pass, only in a
 frame where a subscriber wrote. Pins:
-`rinch/src/app/dropdown_viewport_1764_tests.rs`,
-`app/inline_menu_spacer_529_tests.rs`.
+`rinch/src/app/tests/dropdown_viewport_1764_tests.rs`,
+`app/tests/inline_menu_spacer_529_tests.rs`.
 
 The registry is a `BTreeMap` keyed by `(doc_key, node_id)` (one document is
 a range); the web state and both refreshes look rects up in hash maps, so no
@@ -3499,4 +3499,4 @@ for app lifetime): a repeated call from one owner returns the same signal and
 registers nothing; another owner gets its own, because the signal belongs to
 the scope that made it and is freed with it. `registered_bounds_nodes` lists
 each node once. Pins: `rinch-core` `reactive::bounds::dedupe_tests_1781`,
-`rinch` `app::layout_notification_tests::repeated_bounds_signal_calls_share_one_signal`.
+`rinch` `app::tests::layout_notification_tests::repeated_bounds_signal_calls_share_one_signal`.

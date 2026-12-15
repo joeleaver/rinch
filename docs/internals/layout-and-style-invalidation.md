@@ -770,7 +770,7 @@ input a shaped layout is built from:
   (#626, #691), meant for a shrink-to-fit box floored from its text, which
   let a stretched block's paint fit a word its measure had wrapped: the line
   ran up to a pixel past the box, and an `overflow-x: auto` ancestor showed a
-  scrollbar (`rinch/src/app/html_view_overflow_3202_tests.rs`). **A paint
+  scrollbar (`rinch/src/app/tests/html_view_overflow_3202_tests.rs`). **A paint
   layout is kept across a width change that moves none of its lines**
   (#3243, `ifc::WidthKeep`): the unrounded width moves by a fraction of a
   pixel far more often than the box (an edit in one cell of an auto-layout

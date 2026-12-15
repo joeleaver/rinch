@@ -14,7 +14,7 @@
 //! different route.
 //!
 //! This file pins the rinch-dom half: what `tick_animations` answers and what
-//! it leaves dirty. `crates/rinch/src/app/paused_animation_frames_tests.rs`
+//! it leaves dirty. `crates/rinch/src/app/tests/paused_animation_frames_tests.rs`
 //! pins the frame clock itself, both of its readers (the redraw request and
 //! K23's "was there anything to tick").
 //!
@@ -36,7 +36,7 @@
 //! Measured: each mutant applied to the committed source, `cargo test -p
 //! rinch-dom -p rinch --no-fail-fast` run against it (86 result lines, the
 //! unmutated control green), the source restored from the commit. "shell" names
-//! fixtures in `crates/rinch/src/app/paused_animation_frames_tests.rs`; "filled"
+//! fixtures in `crates/rinch/src/app/tests/paused_animation_frames_tests.rs`; "filled"
 //! names fixtures in `filled_animation_frame_tests.rs`. Round 1 is PR #779 as
 //! first opened; round 2 is its review.
 //!

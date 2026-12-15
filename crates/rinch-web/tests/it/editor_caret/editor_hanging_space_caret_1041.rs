@@ -7,7 +7,7 @@
 //! 155 draws its own caret at the block's border-box edge less the caret's
 //! width, whatever the block's `overflow` (measured with headless
 //! screenshots, see the desktop twin
-//! `rinch/src/app/editor_hanging_space_caret_1041_tests.rs`). Only the
+//! `rinch/src/app/tests/editor_hanging_space_caret_1041_tests.rs`). Only the
 //! overlay is kept in: `caret_rect` keeps the Range's x.
 //!
 //! The spaces hanging past the paragraph is the positive control, measured

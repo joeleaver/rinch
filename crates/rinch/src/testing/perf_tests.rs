@@ -21,7 +21,7 @@ use rinch_core::dom::RenderScope;
 use rinch_dom::perf::{Counter, FrameStats};
 
 use super::{HarnessWork, TestApp};
-use crate::app::perf_expect::expect_frame;
+use crate::app::tests::perf_expect::expect_frame;
 
 /// A window with a button and a box whose width a signal sets. No text, so
 /// no number depends on the host's fonts.

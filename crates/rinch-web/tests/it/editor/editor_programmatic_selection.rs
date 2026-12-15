@@ -2,7 +2,7 @@
 //! `command("selectAll")` from a timer, an effect, a toolbar button — draws the
 //! caret and the selection highlight in a browser, with no editor input event
 //! to refresh them (#1001). Desktop's twin is
-//! `rinch/src/app/editor_programmatic_selection_tests.rs`.
+//! `rinch/src/app/tests/editor_programmatic_selection_tests.rs`.
 //!
 //! Run with a chromedriver matching the installed Chrome:
 //!

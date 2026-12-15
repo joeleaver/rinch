@@ -786,7 +786,7 @@ The blast radius is wider than "a control restyled in an inactive tab":
 **any component that un-hides an ancestor and retargets a transitioned property
 in the same style pass** loses its animation. `Modal`, `Notification`,
 `Tooltip`, `Select`, `DropdownMenu`, `Tabs` and `Stepper` are audited one
-fixture each in `crates/rinch/src/app/overlay_animation_audit_tests.rs`, against
+fixture each in `crates/rinch/src/app/tests/overlay_animation_audit_tests.rs`, against
 the rule "a transitioned property that changes on the reveal pass must have a
 transition running" — which is the only form of the assertion that
 discriminates, since "zero transitions ran" is what the *bug* looks like.

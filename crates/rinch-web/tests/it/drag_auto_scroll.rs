@@ -3,7 +3,7 @@
 //! it scrolls that container from `requestAnimationFrame` until the pointer
 //! leaves the band or the drag ends, and the row scrolled under the still
 //! pointer hears `data-ondragenter` and `data-ondragover`. Desktop's
-//! counterpart is `crates/rinch/src/app/drag_auto_scroll_tests.rs`.
+//! counterpart is `crates/rinch/src/app/tests/drag_auto_scroll_tests.rs`.
 //!
 //! ```text
 //! CHROMEDRIVER=/path/to/chromedriver \
