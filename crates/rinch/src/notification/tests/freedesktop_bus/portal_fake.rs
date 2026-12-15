@@ -33,6 +33,17 @@ pub(super) enum PortalDo {
     Action(String, &'static str),
 }
 
+/// Which `AddNotification` calls the fake portal refuses, after recording
+/// them (#3505).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Refuse {
+    Nothing,
+    /// One that carries an `icon`, with the portal's `InvalidArgument`.
+    Icons,
+    /// Every one, with D-Bus's `InvalidArgs`.
+    All,
+}
+
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const IFACE: &str = "org.freedesktop.portal.Notification";
 
@@ -73,6 +84,18 @@ fn icon(v: Option<&OwnedValue>) -> Option<(String, Vec<u8>)> {
 pub(super) fn fake_portal(
     address: String,
     version: Option<u32>,
+) -> (
+    mpsc::Receiver<PortalSeen>,
+    tokio::sync::mpsc::UnboundedSender<PortalDo>,
+) {
+    fake_portal_refusing(address, version, Refuse::Nothing)
+}
+
+/// [`fake_portal`], refusing the `AddNotification` calls `refuse` names.
+pub(super) fn fake_portal_refusing(
+    address: String,
+    version: Option<u32>,
+    refuse: Refuse,
 ) -> (
     mpsc::Receiver<PortalSeen>,
     tokio::sync::mpsc::UnboundedSender<PortalDo>,
@@ -137,6 +160,18 @@ pub(super) fn fake_portal(
                                     msg.body().deserialize().unwrap();
                                 let mut keys: Vec<String> = n.keys().cloned().collect();
                                 keys.sort();
+                                let refused = match refuse {
+                                    Refuse::Nothing => None,
+                                    Refuse::Icons if n.contains_key("icon") => Some((
+                                        "org.freedesktop.portal.Error.InvalidArgument",
+                                        "invalid icon: refused by the fake",
+                                    )),
+                                    Refuse::Icons => None,
+                                    Refuse::All => Some((
+                                        "org.freedesktop.DBus.Error.InvalidArgs",
+                                        "refused by the fake",
+                                    )),
+                                };
                                 seen_tx
                                     .send(PortalSeen::Add {
                                         id,
@@ -148,7 +183,14 @@ pub(super) fn fake_portal(
                                         keys,
                                     })
                                     .unwrap();
-                                conn.reply(&header, &()).await.unwrap();
+                                match refused {
+                                    Some((name, why)) => {
+                                        conn.reply_error(&header, name, &(why,)).await.unwrap();
+                                    }
+                                    None => {
+                                        conn.reply(&header, &()).await.unwrap();
+                                    }
+                                }
                             }
                             (IFACE, Some("RemoveNotification")) if version.is_some() => {
                                 let (id,): (String,) = msg.body().deserialize().unwrap();
