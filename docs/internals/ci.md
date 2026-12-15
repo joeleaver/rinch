@@ -496,8 +496,9 @@ entry turned on by the package's default features (`cargo metadata`'s `test`,
 `required-features` and `features`; #3537). Cargo skips any other target without a word, so
 counting it let a shard, or a `changed_crates.py` canary, pass running nothing. A target that
 needs a feature only another package unifies onto it does not count either; such a package is
-in neither shard's `--exclude`, so that test runs in both shards rather than in none. Each landing command is `cargo test --workspace
---exclude <the other shard's test packages> --test '*'`, printed by the script
+in neither shard's `--exclude`, so that test runs in both shards rather than in none. Each
+landing command is `cargo test --workspace --exclude <the other shard's test packages> --test
+'*'`, printed by the script
 (`integration_shards.py integration-1`).
 
 *Balance.* Summed per package over landing runs 47182099864, 47190331161 and 47197790609 (the

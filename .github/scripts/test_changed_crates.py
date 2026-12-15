@@ -452,7 +452,12 @@ class Canaries(unittest.TestCase):
             "windowing": ["dep:winit"], "net": []}}
         self.assertTrue(ish.has_integration_tests(packages["rinch-words"]))
         cc.check_canaries(packages)
-        for missing in (["windowing", "net"], ["muda/x"]):
+        # `muda/x` turns on the optional `muda`'s implicit feature.
+        packages["rinch-words"]["features"]["desktop"].append("muda/x")
+        packages["rinch-words"]["features"]["muda"] = ["dep:muda"]
+        packages["rinch-words"]["targets"][1]["required-features"] = ["muda"]
+        self.assertTrue(ish.has_integration_tests(packages["rinch-words"]))
+        for missing in (["windowing", "net"], ["muda/y"]):
             words = packages["rinch-words"]
             words["targets"][1]["required-features"] = missing
             self.assertFalse(ish.has_integration_tests(words), missing)

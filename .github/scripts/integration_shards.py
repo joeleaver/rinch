@@ -28,9 +28,9 @@ Usage (the landing jobs):
 
 prints the shard's cargo arguments on one line (`test --workspace --exclude
 ... --test '*'`) and fails when the list names a package that is not a
-workspace member with integration tests (a `[[test]]` target that is not
-`test = false` and whose `required-features` its default features turn on) (a rename or a merge of crates must
-update it, not silently move every test to one shard).
+workspace member with integration tests (`has_integration_tests`). A rename
+or a merge of crates must update it, not silently move every test to one
+shard.
 
 Self-test: `.github/scripts/test_changed_crates.py`.
 """
@@ -76,6 +76,11 @@ def default_features(pkg):
         seen.add(entry)
         if entry in features:
             todo.extend(features[entry])
+        # `foo/bar` turns on the optional dependency `foo`, and with it the
+        # implicit feature `foo` (`foo = ["dep:foo"]` in the metadata).
+        dep = entry.split("/")[0]
+        if "/" in entry and "?" not in dep and features.get(dep) == [f"dep:{dep}"]:
+            todo.append(dep)
     return seen
 
 
