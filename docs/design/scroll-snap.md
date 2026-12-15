@@ -71,14 +71,16 @@ diagonal, `scrollTo(250, 0)` lands at `(150, 150)`, because the cell at
 `x = 250`. All nine measured points of that grid follow this rule.
 
 If the intended position lies in a covering area's range, it stands: no
-snap on that axis. Otherwise the strategy decides:
+snap on that axis. Otherwise the strategy decides. A covering area offers its
+range's nearest edge as a candidate where the table says so (from `500`, End
+picks the tall block's edge `430`, 70 px off, over `630`):
 
 | Strategy | Used for | Candidates | Pick | `proximity` snaps when |
 |---|---|---|---|---|
-| **End** | a programmatic scroll, a scroll into view, the end of a pixel-wheel, scrollbar-drag or drag-auto-scroll gesture, Home/End, a re-snap whose area is gone | all positions | nearest to intended | `|pick - intended| <= range` |
+| **End** | a programmatic scroll, a scroll into view, the end of a pixel-wheel, scrollbar-drag or drag-auto-scroll gesture, Home/End, a re-snap whose area is gone | all positions, and covering ranges' edges | nearest to intended | `|pick - intended| <= range` |
 | **Wheel** | one notch of a line wheel | positions strictly ahead of current, in the scroll's direction | nearest to intended | `|pick - intended| <= range` |
-| **Line key** | an arrow key | positions ahead of current, and covering ranges' edges ahead | nearest to current (the next one) | `|pick - current| <= range` |
-| **Page key** | Page Up/Down, Space | positions ahead of current, and covering ranges' edges ahead | nearest to intended (ties: nearer current); then the first `scroll-snap-stop: always` area it would pass | `|pick - intended| <= range` |
+| **Line key** | an arrow key | positions strictly ahead of current, and covering ranges' edges ahead | nearest to current (the next one) | `|pick - current| <= range` |
+| **Page key** | Page Up/Down, Space | positions strictly ahead of current, and covering ranges' edges ahead | nearest to intended (ties: nearer current); then the first `scroll-snap-stop: always` area it would pass | `|pick - intended| <= range` |
 
 `range` is a third of the snapport's size on that axis (`scroll-padding-top:
 100px` on a 200 px scroller: 33 px snaps, 34 does not). With `mandatory` the
@@ -97,7 +99,11 @@ The measurements behind the table:
   `418`, inside the tall block, the next notch leaves it for `630`, not for
   its edge at `430`. 15 px blocks, one 40 px notch from 0: `45` (nearest to
   `40`, not the first ahead at `15`, and past an `always` area at `30`).
-  `proximity`: `0, 100, 140, 180, 250, 330, 374, 418, 458`.
+  `proximity`: `0, 100, 140, 180, 250, 330, 374, 418, 458`. The notches inside
+  the tall block are 44 px where the others are 40: Chrome's notch there is
+  not snapped and keeps its own distance. rinch's notch is `WHEEL_LINE_PX`
+  (40), so rinch's sequence is `330, 370, 410, 630`; every snap decision is the
+  same, and the tests pin rinch's sequence.
 - **Line key**: `ArrowDown` from 0 goes `0, 100, 250, 330, 370, 410, 430, 630`
   (inside the tall block it scrolls by lines and stops at its end edge);
   `ArrowUp` from 750 goes `750, 630, 430, 390, 350, 330, 250, 100`. 15 px blocks:
@@ -122,14 +128,18 @@ snapped with **End** from the written offsets, in `RinchDocument::scroll_to_with
 before the offset is stored (an instant write) or the request is queued (a
 smooth one, which then animates straight to the snapped position, as Chrome's
 does). So `scroll_top()` read right after the write answers the snapped
-offset, as `scrollTop` does in a browser.
+offset, as `scrollTop` does in a browser, whenever the layout is current.
 
 That needs the layout to be current. When the document owes a layout (dirty
 nodes or styles), the write stores the offset it was given and marks the
 container **owed an End snap**; the re-snap after the next layout (below)
 makes the choice from the written offset, with the boxes where they now are.
 A smooth write while a layout is owed is queued as given and the snap is
-owed to the end of its animation (the settle below).
+owed to the end of its animation (the settle below). **This differs from a
+browser**, which lays out on demand inside `scrollTop`: here `scroll_top()`
+read between such a write and the next layout answers the written offset, and
+`onscroll` fires twice (the write, then the snap). rinch-dom has no
+synchronous layout to run there.
 
 ### A scroll into view (rinch app)
 
@@ -152,16 +162,28 @@ snapped by the browser.
   **scrollbar drag**, a **drag's auto-scroll** and the **editor's paging**
   move the offset as they do now, and the container is **owed a settle**: an
   **End** snap from where the gesture left it, once it has ended. A scrollbar
-  drag ends at the release. A pixel wheel has no end event (winit's phases do
-  not reach `PlatformEvent::MouseWheel`), so its gesture is taken to have ended
-  `WHEEL_SETTLE_MS` = 150 ms after its last event: a trackpad sends its events
-  8 to 16 ms apart while the fingers move. A drag's auto-scroll is treated the
-  same way.
+  drag ends at the release. A drag's auto-scroll ends when it stops scrolling
+  (the drag ends, or the pointer leaves the edge zone).
+- **The end of a pixel-wheel gesture** comes from the platform where it says
+  so: winit's `TouchPhase::Ended` on a pixel delta (Wayland's `axis_stop` for
+  a touchpad, macOS's phases) becomes a new
+  `PlatformEvent::ScrollGestureEnd { x, y }` (the enum is `#[non_exhaustive]`,
+  so the variant is additive), and the container settles then. Once a window
+  has had one, its pixel wheels wait for it, so fingers resting on a trackpad
+  mid-gesture are never snapped under. A host that never reports an end (X11,
+  whose XInput2 smooth scrolling has no phases) falls back to an idle timer:
+  the gesture is taken to have ended `WHEEL_SETTLE_MS` = 150 ms after its last
+  event (a trackpad sends one every 8 to 16 ms while the fingers move). There, a
+  pause of over 150 ms mid-gesture snaps, and the next movement continues from
+  the snapped offset.
 - **The settle** runs on the frame clock (`tick_wheel_scroll`), once no glide
   runs on the container and its scrollbar is not held, and animates to the
   chosen position on the wheel's curve (Chrome's snap after a 40 px pixel
   scroll takes 200 ms, the wheel curve's duration for that distance). The shell
-  wakes for a due settle through `RinchApp::animation_deadline`.
+  wakes for a due settle through `RinchApp::animation_deadline`, which answers
+  the settle's due time before its early return for "no CSS animation running"
+  and while animations are held for a hidden window; the embed redraw gate
+  (`wheel_scroll_animating`) counts a settle glide as a scroll animation.
 
 With smooth wheel scrolling off (`set_smooth_wheel_scroll(false)`) a gesture's
 snap lands in one frame, as its scroll does. `scroll-snap-stop: always` is
@@ -170,17 +192,32 @@ honoured where Chrome honours it, by the **Page key** strategy only.
 ### After a layout: re-snapping (rinch-dom)
 
 Each snap container keeps a **snap record**: the areas it was last snapped
-to on each axis, and the offset that snap left it at. After every layout
-(`clamp_scroll_offsets`, the full and the text-only path), a container still
-at that offset (or at it clamped into a range that shrank) is **at rest**,
-and is moved to where its areas now are: an area that is still a valid snap
-area keeps it (a covering area keeps the offset while it still covers the
-snapport), and one that is gone, or no longer aligned, is replaced by an
-**End** choice from the current offset. A `proximity` container that was not
-snapped is left alone. A container owed an End snap (a programmatic write
-during a dirty layout) makes that choice now. A container not at rest is in
-the middle of a gesture or a glide, which snaps it when it ends; the
-re-snap leaves it alone.
+to on each axis, the offset that snap left it at (after `mark_scrolled` put it
+on the device grid, so a fractional scale still compares equal), and a
+**busy** mark. The app sets busy when a gesture or glide starts on the
+container (a wheel, a key, a scrollbar press, a drag's auto-scroll, a smooth
+scroll) and clears it when that gesture's snap is made, so rinch-dom knows
+without seeing the app's animations.
+
+After every layout (`clamp_scroll_offsets`, the full and the text-only path),
+each snap container that is not busy is re-snapped:
+
+- **At its recorded offset** (or at it clamped into a range that shrank: the
+  re-snap clamps both axes itself, as `clamp_scroll_offsets` clamps only `y`),
+  it follows its areas: an area that is still a valid snap area keeps it (a
+  covering area keeps the offset while it still covers the snapport), and one
+  that is gone, or no longer aligned, is replaced by an **End** choice from the
+  current offset.
+- **Anywhere else** (something moved the offset outside a gesture: layout's
+  reset of a box shown again after `display: none`,
+  `taffy_sync/animations.rs`; a host with no animator flushing a smooth
+  request, `flush_smooth_scroll_requests`; a programmatic write while a layout
+  was owed) it makes an **End** choice from where it is.
+- A `proximity` container whose choice finds nothing in range is recorded as
+  unsnapped at that offset, and left alone until it moves.
+
+A busy container is in the middle of a gesture or a glide, which snaps it
+when it ends; the re-snap leaves it alone.
 
 A container seen for the first time (just laid out, or its
 `scroll-snap-type` just set) has no record and is at rest: it snaps with
@@ -202,7 +239,10 @@ Nothing for a document with no snap container:
 - `ComputedStyle` gains three small fields, converted from Stylo only where
   they are not their initial value.
 - The snap containers are listed in `ScrollState::snap` as their style is
-  assigned (`assign_shared_style`, one field test per assignment). The re-snap
+  assigned (`assign_shared_style`, one field test per assignment), scroll
+  containers only: `<html>`'s value goes to the page scroller through
+  `RootScrollStyle`, which gains the snap type so that a change to it resyncs
+  `<body>` (`BodyResync::Style`). The re-snap
   after layout returns at once when the list is empty. Entries whose node is
   gone or no longer snaps are dropped on the next pass.
 - Gestures test the container's `scroll_snap_type`, a field read, before
