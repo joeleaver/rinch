@@ -9,9 +9,10 @@
 //!
 //! 1. **`pointerdown`** (a `window` capture listener, ahead of rinch's
 //!    `document` ones), or the `pointermove` of a press made while another
-//!    button was held (#3509): a context press of a mouse or a pen (the right
-//!    button, a pen's barrel button, or a macOS Control-click, which is a
-//!    `button` 0 press in Chrome; `editor_input::is_context_press`) whose nearest live
+//!    button was held (#3509; its button's bit newly set in `buttons`, #3516):
+//!    a context press of a mouse or a pen (the right button, a pen's barrel
+//!    button, or a macOS Control-click, which is a `button` 0 press in Chrome;
+//!    `editor_input::is_context_press`) whose nearest live
 //!    `data-oncontextmenu` is a backdrop's (`events::BACKDROP_ATTRIBUTE`) runs
 //!    that handler here, on the press, as the desktop takes a right press's
 //!    `contextmenu` first. If it asked for a repeat, the overlay is already
@@ -57,6 +58,7 @@
 //! Mac.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 use wasm_bindgen::JsCast;
 
@@ -74,6 +76,9 @@ thread_local! {
     static PRESS_ANSWERED: Cell<bool> = const { Cell::new(false) };
     /// A copy is being dispatched: these listeners leave it alone.
     static REDELIVERING: Cell<bool> = const { Cell::new(false) };
+    /// Each pointer's `buttons` at its last pointer event, for the pointers
+    /// holding a button ([`record_buttons`]).
+    static HELD_BUTTONS: RefCell<HashMap<i32, u16>> = RefCell::new(HashMap::new());
 }
 
 /// A press delivered again on its `pointerdown`, waiting for its `mousedown`.
@@ -96,21 +101,29 @@ pub(super) fn take_press_answered() -> bool {
 /// Install the `window` capture listeners, once. Called with the
 /// `contextmenu` delegation.
 pub(super) fn install(window: &web_sys::EventTarget) {
-    add_capture_on(window, "pointerdown", on_press);
+    add_capture_on(window, "pointerdown", |event: web_sys::PointerEvent| {
+        record_buttons(&event);
+        on_press(event);
+    });
     // A press of a second button while one is held sends no `pointerdown`:
     // the Pointer Events spec makes it a `pointermove` whose `button` names
     // the button that changed (-1 on a plain move), and `mousedown` follows.
     add_capture_on(window, "pointermove", |event: web_sys::PointerEvent| {
+        let before = record_buttons(&event);
         // Only a context press: another button's chorded press must not
         // spend the marks a right press left (its `contextmenu` may still
         // follow, on the release).
-        if event.button() >= 0
-            && pressed_now(&event)
+        if chorded_press(event.button(), event.buttons(), before)
             && crate::editor_input::is_context_press(&event)
         {
             on_press(event);
         }
     });
+    for release in ["pointerup", "pointercancel"] {
+        add_capture_on(window, release, |event: web_sys::PointerEvent| {
+            record_buttons(&event);
+        });
+    }
     add_capture_on(window, "mousedown", on_mousedown);
     add_capture_on(window, "keydown", |_: web_sys::KeyboardEvent| {
         PRESS_ANSWERED.with(|c| c.set(false));
@@ -118,17 +131,53 @@ pub(super) fn install(window: &web_sys::EventTarget) {
     });
 }
 
-/// Whether the button a chorded `pointermove` names went down, not up: its
-/// bit is set in `buttons` (`button` 1 is bit 4 and 2 is bit 2, the spec's
-/// one swap).
-fn pressed_now(event: &web_sys::PointerEvent) -> bool {
-    let bit = match event.button() {
+/// Keep `event`'s `buttons` as its pointer's held buttons, and answer the
+/// ones held before it (0 for a pointer seen with none held). Only a mouse or
+/// a pen, the pointers with a context press, and only while they hold a
+/// button, so the map holds a few entries at most (a touch's ids are not
+/// reused, and one whose release the page never saw would stay).
+///
+/// A pointer whose press the page never saw (a drag that began outside the
+/// window) has no entry, so on an engine that names a button on a plain move
+/// its first move in still reads as a press; every later one is right.
+fn record_buttons(event: &web_sys::PointerEvent) -> u16 {
+    let pointer = event.pointer_type();
+    if !(pointer == "mouse" || pointer == "pen") {
+        return 0;
+    }
+    let (id, now) = (event.pointer_id(), event.buttons());
+    HELD_BUTTONS.with(|held| {
+        let mut held = held.borrow_mut();
+        let before = held.get(&id).copied().unwrap_or(0);
+        if now == 0 {
+            held.remove(&id);
+        } else {
+            held.insert(id, now);
+        }
+        before
+    })
+}
+
+/// Whether a `pointermove` whose `button` and `buttons` are `button` and
+/// `buttons` is a press made while another button was held: it names a
+/// button (-1 on a plain move), and that button's bit is set in `buttons`
+/// (`button` 1 is bit 4 and 2 is bit 2, the spec's one swap) and was not in
+/// `before`, the pointer's buttons at its previous event. That last test is
+/// the one Chrome and Firefox need none of, since they name a button on a
+/// move only when it changed. WebKit before its September 2023 change
+/// (commit 18348e5, "PointerEvent.button should be -1 when mouse buttons are
+/// in released state"; read, not measured) did not send -1 on every plain
+/// move, and a plain move naming `button` 0 with the left held and Control
+/// down would have read, on a Mac, as a Control-click on every move of a
+/// left drag (#3516).
+fn chorded_press(button: i16, buttons: u16, before: u16) -> bool {
+    let bit = match button {
         1 => 4,
         2 => 2,
         b @ (0 | 3 | 4) => 1 << b,
         _ => 0,
     };
-    event.buttons() & bit != 0
+    buttons & bit != 0 && before & bit == 0
 }
 
 /// A press: a `pointerdown`, or the `pointermove` of a press made while
