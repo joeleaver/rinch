@@ -1849,7 +1849,7 @@ let window_props = WindowProps {
 
 Enable with: `features = ["notifications"]` (off by default; it needs no windowing feature).
 
-`rinch::notification` shows an operating-system notification: a freedesktop notification on Linux (KDE, GNOME, dunst, mako; through the notification portal in a Flatpak), a toast on Windows, a UserNotifications banner on macOS.
+`rinch::notification` shows an operating-system notification: a freedesktop notification on Linux (KDE, GNOME, dunst, mako; through the notification portal in a Flatpak), a toast on Windows, a UserNotifications banner on macOS, and the browser's own notification on the web (see [Notifications in the browser](#notifications-in-the-browser)).
 
 ```rust
 use rinch::notification::{Notification, NotificationError};
@@ -1899,7 +1899,8 @@ The answer arrives later, on the main thread. On Linux it has to ask the server.
 | Linux / BSD | Only where the notification server lists the `actions` capability. KDE and GNOME do; dunst puts them in its context menu. A server without it shows the notification without buttons. `query_capabilities` asks the server running at the time, so ask again if the server may have changed. The specification gives a server no way to report how many buttons it draws, so `max_actions` is `None`. rinch sends every action in call order, and a server that draws fewer chooses which to show (GNOME Shell shows the first three). |
 | Windows | Toast buttons, at most 5 (`max_actions: Some(5)`). rinch keeps the first 5 in call order and logs the rest with `tracing::warn!`. A press is reported only while the app is running, like a click. |
 | macOS | `UNNotificationAction`s in a category rinch registers. They show when the user expands or hovers the banner, and pressing one brings the app forward. rinch owns the categories whose names start with `rinch-category-` and leaves other categories alone. Apple documents no fixed number of buttons, so `max_actions` is `None`. |
-| Android, web | `show()` is `Unsupported` (see below), and so is `query_capabilities`. |
+| Browser | Only through a service worker: call `set_service_worker` (see [Notifications in the browser](#notifications-in-the-browser)). Then `max_actions` is the browser's `Notification.maxActions` (2 in Chrome), and rinch keeps that many in call order and logs the rest with `tracing::warn!`. Without a worker, or in a browser that reports no `maxActions`, `actions` is `false`. |
+| Android | `show()` is `Unsupported` (see below), and so is `query_capabilities`. |
 
 ### Threads and callbacks
 
@@ -1911,11 +1912,11 @@ A click or an action ends the notification: `on_dismiss` does not run after it. 
 
 ### Errors
 
-`show()` returns `Err` for what is known at once: `Unsupported` on a platform with no backend (Android; the feature does not build for the web, see below) and on an unbundled macOS executable. What only the platform can answer arrives later through `on_error`, on the main thread:
+`show()` returns `Err` for what is known at once: `Unsupported` on a platform with no backend (Android), on an unbundled macOS executable, and in a browser page with no Notifications API or that is not a secure context. What only the platform can answer arrives later through `on_error`, on the main thread:
 
 - `NoService`: no D-Bus session bus (or it went away), or no `org.freedesktop.Notifications` server on it (or, for a Flatpak sent to the portal, no notification portal).
-- `PermissionDenied`: the user refused the app notifications (macOS).
-- `Platform`: anything else (Windows would not show the toast, D-Bus failed).
+- `PermissionDenied`: the user refused the app notifications (macOS, the browser).
+- `Platform`: anything else (Windows would not show the toast, D-Bus failed, the browser could not show it).
 
 A notification with no `on_error` logs the error with `tracing::warn!`.
 
@@ -1941,9 +1942,35 @@ The API is the same either way. Through the portal:
 - **The image goes as bytes,** because the host cannot read a file inside the sandbox. The portal checks it first and keeps only a **square** PNG of at most **512x512 pixels** (and, from xdg-desktop-portal 1.19, at most **4 MiB**). Any other image is dropped without an error: the notification shows without it, and rinch logs a `tracing::warn!` saying why. Scale and pad your `icon_png` to fit if it must show in a Flatpak. If the portal refuses the notification as an invalid argument while it carries an image, rinch sends it once more without the image, so a bad image never costs you the notification.
 - **Notifications are filed under the Flatpak's app id.** The portal decides this, not rinch. A notification from an earlier run, or from another running instance of the same app, never reaches this process's callbacks. The portal keeps a notification after the app exits, and clicking it then does nothing: rinch's actions do not start the app.
 
+### Notifications in the browser
+
+On `wasm32` the same code shows the browser's notifications ([#3372](https://github.com/joeleaver/rinch/issues/3372)). The page must be a secure context (HTTPS, or `localhost` while developing).
+
+**Permission.** The first `show()` on an origin that has not answered yet asks the user, and the notification shows once they allow it. If they refuse, or the browser ignores the request, `on_error` gets `PermissionDenied`, as it does on an origin that refused before. Most browsers ignore a request made without a user gesture, so show the first notification from a click handler. `NotificationHandle::close` while the question is open means the notification never shows.
+
+**Action buttons need a service worker.** A page cannot put buttons on its own notifications; only a service worker can, and only it hears their presses. rinch ships one, and you serve it from your site:
+
+1. Put `rinch-notifications-sw.js` in the folder your `index.html` is served from. Copy it from the `assets` folder of the `rinch` crate's source, or have a build step write `rinch::notification::SERVICE_WORKER_SCRIPT`, which is the same file. With Trunk, `<link data-trunk rel="copy-file" href="path/to/rinch-notifications-sw.js"/>` in `index.html` does it.
+2. Before the first `show()`, name its URL (relative to the page):
+
+```rust
+rinch::notification::set_service_worker("rinch-notifications-sw.js");
+```
+
+If your app already has a service worker, add `importScripts("rinch-notifications-sw.js");` at its top and pass your worker's URL instead. Don't register rinch's file as a second worker in the same folder: a folder has one service worker, and registering rinch's would replace yours. rinch's part handles only the notifications rinch showed, keeps no state and never calls `skipWaiting`, so it leaves the rest of your worker alone. `set_service_worker` compiles on every target and does nothing off the browser, so it needs no `cfg`.
+
+rinch registers the worker on the first `show()` (or `query_capabilities`), reusing a registration that already runs that script, and waits for it to be active. The worker posts each click, button press and dismissal back to the page that showed the notification, which runs the callback. If the worker can't be registered (a 404, a script error), rinch logs a warning and shows the notification from the page without its buttons. Without `set_service_worker` the notifications are shown from the page, without buttons, with a warning when one has actions.
+
+**What differs from the desktop:**
+
+- A body click with `on_click` set also focuses the tab that showed the notification.
+- Through the worker, the user's dismissal is `on_dismiss(DismissReason::Dismissed)`. A notification shown from the page that the browser takes down reports `Unknown`, since the page is not told why. Neither reports an expiry.
+- The `icon_png` image becomes a `data:` URL; nothing is written to disk.
+- Callbacks run on the page's thread, each in one batch: a click, a button press or a dismissal from the browser's event itself, and what rinch reports on its own (`Closed` after `close`, a refused permission) from a microtask, never inside `show()` or `close()`.
+- A notification still on screen after its tab has closed or reloaded reaches no callback: the worker sends its report to the page that showed it, and that page is gone.
+
 ### Not covered
 
-- The web ([#3372](https://github.com/joeleaver/rinch/issues/3372)): the feature builds for `wasm32`, but there is no browser backend, so `show()` returns `Unsupported`. A web app can use the browser's `Notification` API through `web-sys`.
 - Android.
 - Replies (inline text input), sounds, urgency and timeouts.
 

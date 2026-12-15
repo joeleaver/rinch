@@ -27,6 +27,7 @@
 //! | Linux / BSD desktops | where the server lists the `actions` capability (KDE, GNOME; dunst in its context menu); others show the notification without them. Through the portal (a Flatpak), always sent; the desktop decides |
 //! | Windows | toast buttons, at most 5 |
 //! | macOS | `UNNotificationAction`s in a category rinch registers; shown when the user expands or hovers the banner |
+//! | Browser (`wasm32`) | only through a service worker ([`set_service_worker`]), as many as the browser shows (2 in Chrome); without one the notification shows without them |
 //!
 //! [`query_capabilities`] says, on the main thread, whether the platform (on
 //! Linux, the server running now) shows them, so an app can keep an in-window
@@ -38,10 +39,8 @@
 //! | Linux, sandboxed (Flatpak) | the xdg-desktop-portal `org.freedesktop.portal.Notification` interface, when it answers (see below) |
 //! | Windows | WinRT toast notifications (`Windows.UI.Notifications`) |
 //! | macOS | `UNUserNotificationCenter` (UserNotifications); needs an app bundle |
+//! | Browser (`wasm32`) | the Notifications API; `ServiceWorkerRegistration.showNotification` when a worker is set (see below) |
 //! | anything else (Android) | [`NotificationError::Unsupported`] from [`Notification::show`] |
-//!
-//! The feature does not build for `wasm32`: it brings in the workspace's
-//! tokio, whose multi-threaded runtime has no wasm support.
 //!
 //! # Threads and callbacks
 //!
@@ -123,35 +122,81 @@
 //!   (#3505).
 //! - The portal keeps a notification after the app exits; a click on it then
 //!   reaches no callback (rinch's actions do not activate the app).
+//!
+//! # In the browser
+//!
+//! On `wasm32-unknown-unknown` the same API shows the browser's notifications
+//! (#3372). The page must be a secure context (HTTPS or `localhost`) with the
+//! Notifications API, else `show` answers [`NotificationError::Unsupported`].
+//!
+//! - **Permission.** The first `show` on an origin that has not answered asks
+//!   for it, and shows the notification once it is granted. A refusal, or a
+//!   request the browser ignores (most do without a user gesture, so show the
+//!   first one from a click), arrives as [`NotificationError::PermissionDenied`]
+//!   through [`on_error`](Notification::on_error), as does an origin that
+//!   refused before.
+//! - **Action buttons need a service worker.** A page's own `Notification`
+//!   cannot carry them. Name rinch's worker with [`set_service_worker`]
+//!   ([`SERVICE_WORKER_SCRIPT`] says how to ship the file) and rinch shows
+//!   notifications through it; the worker reports a click, a button press or
+//!   the user's dismissal back to the page. Without a worker, or if it cannot
+//!   be registered, the notification shows without its buttons, with a
+//!   `tracing::warn!`. Buttons past the browser's limit are dropped, also
+//!   with a warning.
+//! - **Clicks.** A body click with [`on_click`](Notification::on_click) set
+//!   also focuses the tab that showed the notification.
+//! - **Dismissal.** Through the worker the user's dismissal is
+//!   [`DismissReason::Dismissed`]; a page notification the browser takes down
+//!   reports [`DismissReason::Unknown`], since the browser does not say why.
+//!   Neither reports an expiry.
+//! - **Icons.** An [`icon_png`](Notification::icon_png) image becomes a
+//!   `data:` URL; nothing is written anywhere.
+//! - A notification still shown after its tab closes reaches no callback.
+//!
+//! Callbacks run on the page's one thread, each in one batch: a click, a
+//! button press or a dismissal from the browser's event itself, and what
+//! rinch reports on its own (a `close`, a refused permission) from a
+//! microtask, never inside `show` or `close`. Nothing goes through
+//! [`rinch_core::dispatch_main_callback`] there.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use rinch_core::reactive::{Owner, current_owner, unowned};
-
 mod backend;
+mod callbacks;
 mod capabilities;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 mod icon;
 mod identity;
+mod service_worker;
+
+pub(crate) use callbacks::deliver;
+use callbacks::{Entry, OnError, Owned};
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+pub(crate) use callbacks::{UNHANDLED, registered_count};
+pub use service_worker::{SERVICE_WORKER_SCRIPT, set_service_worker};
 
 pub use capabilities::{Capabilities, query_capabilities};
 pub use identity::{set_app_id, set_app_name, set_register_app};
 
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+use backend::web::write_icon;
 pub(crate) use capabilities::Reply;
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
 pub(crate) use capabilities::{pending_queries, query_with};
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use icon::write_icon;
 #[cfg(all(test, unix))]
 pub(crate) use icon::write_icon_in;
 pub(crate) use identity::app_id;
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
 pub(crate) use identity::app_id_from_exe_path;
 use identity::app_name;
 #[cfg(windows)]
 pub(crate) use identity::may_register_app;
 
-#[cfg(test)]
+// The backends' unit tests are native: the browser's are the browser tests
+// `tests/notification_web_*_3372.rs`.
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
 mod tests;
 
 /// Why a notification went away without being clicked
@@ -237,65 +282,6 @@ impl std::fmt::Debug for Notification {
             .field("on_dismiss", &self.on_dismiss.is_some())
             .field("on_error", &self.on_error.is_some())
             .finish()
-    }
-}
-
-/// An `on_error` callback.
-type OnError = Owned<dyn Fn(&NotificationError)>;
-
-/// A callback with the owner that was rendering when it was set, and the
-/// document and context root current there (issue #1032): the platform's
-/// report arrives through the main-thread queue from a worker, under no
-/// document.
-struct Owned<F: ?Sized> {
-    cb: Rc<F>,
-    owner: Option<Owner>,
-    frame: rinch_core::CallbackFrame,
-}
-
-impl<F: ?Sized> Clone for Owned<F> {
-    fn clone(&self) -> Self {
-        Owned {
-            cb: self.cb.clone(),
-            owner: self.owner.clone(),
-            frame: self.frame,
-        }
-    }
-}
-
-impl<F: ?Sized> Owned<F> {
-    fn new(cb: Rc<F>) -> Self {
-        Owned {
-            cb,
-            owner: current_owner(),
-            frame: rinch_core::CallbackFrame::current(),
-        }
-    }
-
-    fn is_dead(&self) -> bool {
-        self.owner.as_ref().is_some_and(|o| !o.is_alive())
-    }
-
-    /// Run `call` with the callback inside its owner, in one batch, as a menu
-    /// callback runs (`menu::invoke_menu_callback`). A dead owner runs
-    /// nothing. A live one runs under the document and in the context root it
-    /// was set in.
-    fn invoke(&self, call: impl FnOnce(&F)) -> bool {
-        if self.is_dead() {
-            return false;
-        }
-        let _frame = self.frame.enter();
-        match &self.owner {
-            Some(owner) if !owner.is_alive() => false,
-            Some(owner) => {
-                rinch_core::reactive::batch(|| owner.run(|| call(&self.cb)));
-                true
-            }
-            None => {
-                rinch_core::reactive::batch(|| unowned(|| call(&self.cb)));
-                true
-            }
-        }
     }
 }
 
@@ -450,16 +436,29 @@ impl NotificationHandle {
 
 // ── What a backend is handed ────────────────────────────────────────────────
 
+/// Where a backend finds the icon: a file it wrote, or in the browser a
+/// `data:` URL.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub(crate) type IconRef = std::path::PathBuf;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub(crate) type IconRef = String;
+
 /// A notification as a backend sees it: everything `Send`.
 #[derive(Debug, Clone)]
 pub(crate) struct Request {
     pub(crate) id: u64,
     pub(crate) title: String,
     pub(crate) body: String,
-    pub(crate) icon: Option<std::path::PathBuf>,
+    pub(crate) icon: Option<IconRef>,
     /// Whether anyone listens for a click (Linux asks for the default action
-    /// only then).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    /// only then; the browser then brings the page's tab forward on a click).
+    #[cfg_attr(
+        not(any(
+            target_os = "linux",
+            all(target_arch = "wasm32", target_os = "unknown")
+        )),
+        allow(dead_code)
+    )]
     pub(crate) wants_click: bool,
     /// Whether anyone listens for a dismissal (macOS reports one only under a
     /// category with the custom dismiss action, which it then asks for).
@@ -468,9 +467,21 @@ pub(crate) struct Request {
     /// The action buttons' labels, in order. A backend reports a press as
     /// [`Event::Action`] with the button's index here.
     pub(crate) actions: Vec<String>,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(
+        any(
+            target_os = "macos",
+            all(target_arch = "wasm32", target_os = "unknown")
+        ),
+        allow(dead_code)
+    )]
     pub(crate) app_id: String,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(
+        any(
+            target_os = "macos",
+            all(target_arch = "wasm32", target_os = "unknown")
+        ),
+        allow(dead_code)
+    )]
     pub(crate) app_name: String,
 }
 
@@ -495,39 +506,15 @@ pub(crate) trait Backend: Send + Sync {
 }
 
 /// Where a backend reports: the production sink hops to the main thread.
+/// (The browser backend delivers in place: no queue is drained there.)
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
 pub(crate) type Sink = std::sync::Arc<dyn Fn(u64, Event) + Send + Sync>;
 
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
 pub(crate) fn main_thread_sink() -> Sink {
     std::sync::Arc::new(|id, ev| {
         rinch_core::dispatch_main_callback(Box::new(move || deliver(id, ev)));
     })
-}
-
-// ── The main-thread half: callbacks by id ───────────────────────────────────
-
-struct Entry {
-    on_click: Option<Owned<dyn Fn()>>,
-    actions: Vec<Owned<dyn Fn()>>,
-    on_dismiss: Option<Owned<dyn Fn(DismissReason)>>,
-    on_error: Option<OnError>,
-}
-
-impl Entry {
-    fn is_dead(&self) -> bool {
-        [
-            self.on_click.as_ref().map(Owned::is_dead),
-            self.on_dismiss.as_ref().map(Owned::is_dead),
-            self.on_error.as_ref().map(Owned::is_dead),
-        ]
-        .into_iter()
-        .flatten()
-        .chain(self.actions.iter().map(Owned::is_dead))
-        .all(|dead| dead)
-    }
-}
-
-thread_local! {
-    static CALLBACKS: RefCell<HashMap<u64, Entry>> = RefCell::new(HashMap::new());
 }
 
 /// Process-wide, so an id names one notification whichever thread showed it
@@ -561,92 +548,22 @@ pub(crate) fn show_with(
         app_id: app_id(),
         app_name: app_name(),
     };
-    // Prune entries whose components are gone (a server that never reports
-    // a close would otherwise keep them for good).
-    CALLBACKS.with(|c| c.borrow_mut().retain(|_, e| !e.is_dead()));
-    if n.on_click.is_some() || !actions.is_empty() || n.on_dismiss.is_some() || n.on_error.is_some()
-    {
-        CALLBACKS.with(|c| {
-            c.borrow_mut().insert(
-                id,
-                Entry {
-                    on_click: n.on_click,
-                    actions,
-                    on_dismiss: n.on_dismiss,
-                    on_error: n.on_error,
-                },
-            )
-        });
-    }
+    let wanted = n.on_click.is_some()
+        || !actions.is_empty()
+        || n.on_dismiss.is_some()
+        || n.on_error.is_some();
+    callbacks::register(
+        id,
+        wanted.then_some(Entry {
+            on_click: n.on_click,
+            actions,
+            on_dismiss: n.on_dismiss,
+            on_error: n.on_error,
+        }),
+    );
     if let Err(e) = backend.show(req) {
-        CALLBACKS.with(|c| c.borrow_mut().remove(&id));
+        callbacks::forget(id);
         return Err(e);
     }
     Ok(NotificationHandle { id })
-}
-
-/// Run what `ev` calls for, on the main thread. Every event ends the entry:
-/// a click or an action is not followed by a dismissal (the close a Linux server reports
-/// after an action finds nothing), and nothing follows a failure.
-pub(crate) fn deliver(id: u64, ev: Event) {
-    // Clone the callback out before calling it: it may show another
-    // notification, which borrows the map.
-    enum Call {
-        Click(Owned<dyn Fn()>),
-        Dismiss(Owned<dyn Fn(DismissReason)>, DismissReason),
-        Error(OnError, NotificationError),
-        Warn(NotificationError),
-    }
-    let call = CALLBACKS.with(|c| {
-        let mut map = c.borrow_mut();
-        match ev {
-            Event::Clicked => map.remove(&id)?.on_click.map(Call::Click),
-            // An index past the buttons (a platform bug) ends the entry too:
-            // a press means the notification is gone either way.
-            Event::Action(i) => map.remove(&id)?.actions.into_iter().nth(i).map(Call::Click),
-            Event::Dismissed(reason) => map
-                .remove(&id)?
-                .on_dismiss
-                .map(|cb| Call::Dismiss(cb, reason)),
-            Event::Failed(err) => match map.remove(&id) {
-                Some(Entry {
-                    on_error: Some(cb), ..
-                }) => Some(Call::Error(cb, err)),
-                _ => Some(Call::Warn(err)),
-            },
-        }
-    });
-    match call {
-        Some(Call::Click(cb)) => {
-            cb.invoke(|f| f());
-        }
-        Some(Call::Dismiss(cb, reason)) => {
-            cb.invoke(|f| f(reason));
-        }
-        Some(Call::Error(cb, err)) => {
-            if !cb.invoke(|f| f(&err)) {
-                warn_unhandled(id, &err);
-            }
-        }
-        Some(Call::Warn(err)) => warn_unhandled(id, &err),
-        None => {}
-    }
-}
-
-/// An error nobody handles is logged, never dropped.
-fn warn_unhandled(id: u64, err: &NotificationError) {
-    tracing::warn!("notification {id}: {err}");
-    #[cfg(test)]
-    UNHANDLED.with(|u| u.set(u.get() + 1));
-}
-
-#[cfg(test)]
-thread_local! {
-    /// How many errors [`warn_unhandled`] logged on this thread.
-    pub(crate) static UNHANDLED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(crate) fn registered_count() -> usize {
-    CALLBACKS.with(|c| c.borrow().len())
 }
