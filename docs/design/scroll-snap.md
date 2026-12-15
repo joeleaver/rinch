@@ -153,10 +153,16 @@ snapped by the browser.
 
 - **A line wheel** (`MouseWheelLines`, which glides) over a snap container
   is counted in whole lines. The container keeps the lines it has been sent
-  on each axis; each time the count reaches a whole line, that line is a
-  **notch**: the target is chosen with **Wheel** from where the running glide
-  is headed (or the offset) plus one line's distance, and the glide is
-  retargeted there; the remainder waits for the next event. A notch in a
+  on each axis; an event that brings the count to one whole line or more is
+  a **notch**: one target is chosen with **Wheel** from where the running
+  glide is headed (or the offset) plus the whole lines counted (`floor(count)
+  * WHEEL_LINE_PX`), the glide is retargeted there, and the fraction left
+  waits for the next event. One event is one choice, however many lines it
+  carries: a Windows detent arrives as `LineDelta(0, 3.0)` (the system's
+  three lines a notch), and a macOS accelerated wheel as several lines, and
+  each moves one position, as Chrome's one choice for the event's whole
+  delta does (a far intended position can still pick a far position, being
+  the nearest to it). A notch in a
   scroller whose glide is already headed for a snap position moves on from
   that position, so quick notches step through the positions as Chrome's do.
   The fork reports a high-resolution wheel's detent as fractions of a line
