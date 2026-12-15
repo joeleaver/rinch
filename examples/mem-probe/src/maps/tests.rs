@@ -168,24 +168,29 @@ fn arenas_alone() {
     for t in threads {
         t.join().unwrap();
     }
-    // Nothing else allocates in this process, so glibc's arenas are the
-    // same on both sides of the smaps read.
-    let before = malloc_arenas();
-    let classed = breakdown().sum("arena").size;
-    let after = malloc_arenas();
-    let mapped = secondary_mapped_kib(&after);
-    assert_eq!(
-        (before.len(), secondary_mapped_kib(&before)),
-        (after.len(), mapped),
-        "glibc's arenas changed across the smaps read"
-    );
+    // Nothing else allocates in this process, but the reads do, in this
+    // thread's own arena: the smaps text can pass glibc's dynamic mmap
+    // threshold once one read has freed it, and grow the heap during the
+    // next. Take a pair that the same arenas bracket; once the heap has
+    // room for a read, the next pair is one.
+    let (classed, mapped) = (0..5)
+        .find_map(|_| {
+            let before = malloc_arenas();
+            let classed = breakdown().sum("arena").size;
+            let after = malloc_arenas();
+            let mapped = secondary_mapped_kib(&after);
+            (before.len() == after.len() && secondary_mapped_kib(&before) == mapped)
+                .then_some((classed, mapped))
+        })
+        .expect("glibc's arenas changed across every smaps read");
     assert!(mapped > 0, "no secondary arena to compare");
     assert_eq!(classed, mapped, "arena KiB: smaps against malloc_info");
 
     // A reservation laid out as glibc lays out an arena, with one page
     // below the boundary made read-write as well: mprotect leaves the
     // two parts of one mapping with the same flags, so they merge.
-    let reserve = 3 * ARENA_ALIGN;
+    // Room for two boundaries with a full reservation above the second.
+    let reserve = 4 * ARENA_ALIGN;
     // SAFETY: a fresh anonymous reservation of this process, unmapped
     // below; only the parts made read-write are touched.
     let base = unsafe {
@@ -258,6 +263,11 @@ fn arenas_alone() {
         .expect("the page on the next boundary is a mapping of its own");
     assert_eq!(maps[i].end, next + PAGE);
     assert_eq!(arena_start(&maps[i], maps.get(i + 1)), None);
+    // With a header saying so, the same page is an arena: the header is
+    // what decided it.
+    // SAFETY: the header lies in the read-write page, written above.
+    unsafe { ((next + MPROTECT_SIZE_OFFSET) as *mut u64).write(PAGE) };
+    assert_eq!(arena_start(&maps[i], maps.get(i + 1)), Some(next));
     // SAFETY: the reservation mapped above, no longer used.
     unsafe { libc::munmap(base, reserve as libc::size_t) };
 }
