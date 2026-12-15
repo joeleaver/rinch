@@ -51,8 +51,8 @@ use crate::stylo_impl::RinchNode;
 /// [`RinchDocument::note_relative_child_list_changed`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ChildListChange {
-    /// This child was just inserted.
-    Inserted(RawNodeId),
+    /// A child was just inserted at this index.
+    Inserted(usize),
     /// The child at this index was removed (or, from a bulk clear, the run
     /// of children starting there).
     Removed(usize),
@@ -181,10 +181,7 @@ impl RinchDocument {
             return;
         }
         let (before_end, after_start) = match change {
-            ChildListChange::Inserted(child) => {
-                let at = self.child_index(parent, child);
-                (at, at + 1)
-            }
+            ChildListChange::Inserted(at) => (at, at + 1),
             ChildListChange::Removed(at) => (at, at),
         };
         let targets = self.moved_positions(parent, before_end, after_start, reads);

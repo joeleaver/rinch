@@ -241,19 +241,20 @@ impl RinchDocument {
 
     /// `child` was just inserted: restyle the anchors whose `:has()` it can
     /// complete, and those its arrival between two siblings can change
-    /// (`:has(+ .a)` on the one before it). Gecko's
+    /// (`:has(+ .a)` on the one before it). `at` is its index in its
+    /// parent's child list. Gecko's
     /// `MaybeInvalidateRelativeSelectorForInsertion`.
-    pub(crate) fn note_relative_insertion(&mut self, child: RawNodeId) {
+    pub(crate) fn note_relative_insertion(&mut self, child: RawNodeId, at: usize) {
         if !self.tree.nodes.get(child).is_some_and(|n| n.is_element()) {
             return;
         }
         let element = RinchNode::new(child, &self.tree);
-        let prev = selectors::Element::prev_sibling_element(&element);
-        let next = selectors::Element::next_sibling_element(&element);
+        let prev = element.prev_sibling_element_at(at);
         let inherited = inherited_search_direction(element.traversal_parent(), prev);
         if inherited.is_empty() {
             return;
         }
+        let next = element.next_sibling_element_at(at);
         self.sibling_side_effects(element, prev, next);
         self.relative_invalidator(element, false, SiblingTraversalMap::default())
             .invalidate_relative_selectors_for_dom_mutation(

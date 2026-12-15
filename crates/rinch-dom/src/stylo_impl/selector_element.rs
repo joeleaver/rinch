@@ -51,22 +51,11 @@ impl<'a> Element for RinchNode<'a> {
     /// whether its parent's generated content existed yet — and change,
     /// unrestyled, when it appeared.
     fn prev_sibling_element(&self) -> Option<Self> {
-        let parent = &self.tree.nodes[self.node().parent?];
-        let pos = parent.children.iter().position(|&c| c == self.id)?;
-        parent.children[..pos]
-            .iter()
-            .rev()
-            .find(|&&c| is_matchable_element(&self.tree.nodes[c]))
-            .map(|&c| self.with(c))
+        self.prev_sibling_element_at(self.index_in_parent()?)
     }
 
     fn next_sibling_element(&self) -> Option<Self> {
-        let parent = &self.tree.nodes[self.node().parent?];
-        let pos = parent.children.iter().position(|&c| c == self.id)?;
-        parent.children[pos + 1..]
-            .iter()
-            .find(|&&c| is_matchable_element(&self.tree.nodes[c]))
-            .map(|&c| self.with(c))
+        self.next_sibling_element_at(self.index_in_parent()?)
     }
 
     fn first_element_child(&self) -> Option<Self> {

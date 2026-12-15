@@ -51,6 +51,7 @@ mod unused_styles;
 
 pub(crate) use author_sheets::SheetSource;
 pub(crate) use cascade_sharing::CascadeSharingCache;
+pub(crate) use child_list_invalidation::Insertion;
 pub(crate) use component_sheets::ComponentSheetState;
 pub(crate) use relative_position::ChildListChange;
 pub(crate) use sheets::{LayerPath, StyleElementSheet};

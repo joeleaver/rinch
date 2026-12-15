@@ -246,3 +246,68 @@ fn a_list_built_under_a_first_child_has_examines_a_constant_per_row() {
     // Each append: the new row and the side effect on the row before it.
     assert_eq!(doc.tree.perf.get(RelativeInvalidations), 100);
 }
+
+/// A bulk clear takes each old child out of the list before it frees it
+/// (#3590). It used to free each child while it was still listed, so the
+/// next child's removal hook looked for its previous sibling element in a
+/// freed slot and panicked, once the children were on a `:has()` search path.
+#[test]
+fn set_inner_html_over_children_on_a_has_search_path() {
+    let (mut doc, wrap, _) = rows("div:has(> p.x) { color: red; }", &["", "x"]);
+    assert_eq!(color(&mut doc, wrap), RED);
+    doc.set_inner_html(wrap, "<p></p>");
+    assert_eq!(color(&mut doc, wrap), BLACK, "the p.x was cleared");
+    doc.set_inner_html(wrap, "<p></p><p class=x></p><p></p>");
+    assert_eq!(color(&mut doc, wrap), RED, "a p.x parsed in");
+    doc.set_inner_html(wrap, "");
+    assert_eq!(color(&mut doc, wrap), BLACK, "cleared to empty");
+}
+
+/// `set_text_content`'s clear takes each child out of the list before the
+/// next one's hook runs, as `set_inner_html`'s does (#3590): the next child's
+/// removal sees the siblings as they are, not an orphan before it.
+#[test]
+fn set_text_content_over_children_on_a_has_search_path() {
+    let css = "div:has(> p.x + p) { color: red; }";
+    let (mut doc, wrap, _) = rows(css, &["", "x", ""]);
+    assert_eq!(color(&mut doc, wrap), RED);
+    doc.set_text_content(wrap, "plain");
+    assert_eq!(color(&mut doc, wrap), BLACK, "the children were cleared");
+    for class in ["x", ""] {
+        row(&mut doc, wrap, "p", class);
+    }
+    assert_eq!(
+        color(&mut doc, wrap),
+        RED,
+        "a p.x + p appended after the text"
+    );
+}
+
+/// Swapping an element for one of the same name moves no other child's
+/// position (#3591): the position hook looks at no sibling. The anchor still
+/// follows the swapped-in child.
+#[test]
+fn a_same_name_swap_moves_no_position() {
+    use rinch_dom::perf::Counter::RelativeInvalidations;
+    let css = "div:has(> p:nth-child(2).x) { color: red; }";
+    let (mut doc, wrap, ps) = rows(css, &["", "", "", "", ""]);
+    assert_eq!(color(&mut doc, wrap), BLACK);
+    let p = detached(&mut doc, "p");
+    doc.set_attribute(p, "class", "x");
+    doc.tree.perf.reset();
+    doc.replace_node(ps[1], p);
+    // The removal of the old row and the insertion of the new one, each
+    // with its side effect on the row before and the row after: six, and
+    // none for the three later rows, whose `:nth-child` index did not move.
+    assert_eq!(doc.tree.perf.get(RelativeInvalidations), 6);
+    assert_eq!(color(&mut doc, wrap), RED, "the p.x swapped in is second");
+
+    // A swap to another name moves a type index: the later rows are looked
+    // at, and `:nth-of-type` follows.
+    let css = "div:has(> p:nth-of-type(2).x) { color: red; }";
+    let (mut doc, wrap, ps) = rows(css, &["", "", "x"]);
+    assert_eq!(color(&mut doc, wrap), BLACK);
+    let span = detached(&mut doc, "span");
+    doc.replace_node(ps[1], span);
+    assert_eq!(color(&mut doc, wrap), RED, "p.x is now the second p");
+}
