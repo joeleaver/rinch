@@ -30,10 +30,14 @@ fn server(
                 .build()
                 .await
                 .unwrap();
+            // The stream before the name: a connection hands an incoming
+            // message only to the streams that exist when it arrives, so a
+            // call sent once the test is told the name is owned would be
+            // lost if the stream came after (#3477).
+            let mut stream = MessageStream::from(&conn);
             conn.request_name("org.freedesktop.Notifications").await.unwrap();
             ready_tx.send(()).unwrap();
             let mut next_id = first;
-            let mut stream = MessageStream::from(&conn);
             let path = "/org/freedesktop/Notifications";
             let iface = "org.freedesktop.Notifications";
             loop {
@@ -69,6 +73,8 @@ fn server(
                             _ => {}
                         }
                     }
+                    // The test is over (its sender dropped) or the bus is gone.
+                    else => break,
                 }
             }
             let _ = conn.release_name("org.freedesktop.Notifications").await;

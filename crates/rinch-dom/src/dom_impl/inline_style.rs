@@ -13,6 +13,7 @@ use crate::computed_style::{LengthPercentageAutoValue, PositionValue};
 use crate::node::DirtyFlags;
 use crate::node::RawNodeId;
 
+use super::longhands::{Longhands, declarations_overlap, declared_longhands};
 use super::{RinchDocument, parse_inline_style};
 
 /// The four inset longhands, in the order an [`InsetBatch`] stores them.
@@ -181,10 +182,10 @@ impl RinchDocument {
                     let slot = slot - positions.len();
 
                     let covered_later = slot + 1 < decls.len() && {
-                        let written = declared_longhands(&property);
+                        let written = Longhands::of(&property);
                         decls[slot + 1..]
                             .iter()
-                            .any(|(k, _)| declarations_overlap(&written, &declared_longhands(k)))
+                            .any(|(k, _)| declarations_overlap(written, Longhands::of(k)))
                     };
                     if covered_later {
                         let (name, _) = decls.remove(slot);
@@ -419,21 +420,6 @@ impl RinchDocument {
     }
 }
 
-/// The longhands a declaration of `name` sets: itself for a longhand, its
-/// sub-properties for a shorthand, none for a custom or unknown property (a
-/// custom property is one name, and two declarations of it never coexist in a
-/// split attribute).
-fn declared_longhands(name: &str) -> Vec<LonghandId> {
-    match PropertyId::parse_enabled_for_all_content(name) {
-        Ok(id) => match id.as_shorthand() {
-            Ok(shorthand) => shorthand.longhands().collect(),
-            Err(PropertyDeclarationId::Longhand(longhand)) => vec![longhand],
-            Err(PropertyDeclarationId::Custom(_)) => Vec::new(),
-        },
-        Err(()) => Vec::new(),
-    }
-}
-
 /// Collapse every property declared more than once to the one declaration a
 /// CSSOM parse keeps (#1353): Stylo judges each, an invalid one drops out, and
 /// the winner — the last important valid declaration, else the last valid one
@@ -582,20 +568,4 @@ fn important_longhands(name: &str, value: &str) -> Option<Vec<(LonghandId, Strin
         out.push((id, id.name().to_string(), serialized));
     }
     (!out.is_empty()).then_some(out)
-}
-
-/// Whether a declaration setting `later` decides any longhand of one setting
-/// `earlier` when it comes after it (#470): they share a longhand, or — CSSOM's
-/// logical-property-group step, which Stylo's `prepare_for_update` implements —
-/// one is the logical twin of the other (`left` and `inset-inline-start`), a
-/// different longhand that maps onto the same physical side.
-fn declarations_overlap(earlier: &[LonghandId], later: &[LonghandId]) -> bool {
-    earlier.iter().any(|&a| {
-        later.iter().any(|&b| {
-            a == b
-                || (a.is_logical() != b.is_logical()
-                    && a.logical_group().is_some()
-                    && a.logical_group() == b.logical_group())
-        })
-    })
 }

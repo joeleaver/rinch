@@ -11,7 +11,8 @@
 //! reply) inset each level about 1px less than Chrome at 13px Inter (12.7px
 //! against 13.77px), so text quoted ten deep was about 10px wider. Every query now carries the
 //! face's ascent too, so a face without a cap height falls back to it as the
-//! spec says.
+//! spec says (and as Chrome 159 does: a scratch variant of the axis face
+//! with a `USE_TYPO_METRICS` ascent of 750 units measured a `10cap` of 7.5em).
 //!
 //! # The face, and the numbers
 //!
@@ -43,7 +44,16 @@
 //! Chrome 159 reads its metrics there too. An OS/2 height moved by the face's
 //! `MVAR` is rounded to whole font units, as FreeType rounds the delta: the
 //! generated axis face's x-height is 537.5 units at `opsz` 20, and Chrome's
-//! `10ex` at 20px is 107.6px (538 units), not 107.5.
+//! `10ex` at 20px is 107.6px (538 units), not 107.5. So is the **ascent**,
+//! which `cap` falls back to, moved by `MVAR`'s `hasc` (the typo ascender's
+//! delta) whichever ascender the face uses, as FreeType applies it: the axis
+//! face's hhea ascender is 800 units and its `hasc` delta 34.375 at `opsz` 30,
+//! and Chrome's `10cap` at 30px is 250.2px (834 units), not 250.3 (#3466).
+//! skrifa's `Metrics` does both as FreeType does: read-fonts'
+//! `ItemVariationStore::compute_delta`, which it reads `MVAR` through, rounds
+//! the delta to whole units, half up, and skrifa
+//! adds `hasc` to whichever ascender it chose. rinch adds no rounding of its
+//! own; the axis face's tests against Chrome fail if either stops.
 //!
 //! # Where the face comes from, and the cache
 //!
@@ -86,6 +96,9 @@ use style::values::specified::font::QueryFontMetricsFlags;
 
 use skrifa::raw::types::Tag;
 
+mod lru;
+use lru::Lru;
+
 /// What a face's metrics depend on in a computed style: the family list, the
 /// weight and the style (rinch hands parley no `font-width`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -118,12 +131,16 @@ struct ResolvedFace {
     axes: Vec<(Tag, f32, f32)>,
     /// The metrics at the synthesis' location.
     default: EmMetrics,
-    /// The metrics at the other locations asked for, keyed by
-    /// [`ResolvedFace::location`]'s settings as bits.
-    at: Mutex<HashMap<Vec<(u32, u32)>, EmMetrics>>,
+    /// The metrics at the other locations asked for, keyed by the settings
+    /// [`ResolvedFace::location`] adds to the synthesis', as bits (the
+    /// synthesis is the face's own, the same in every key). The least
+    /// recently used goes first once [`LOCATIONS_PER_FACE`] are kept, so a
+    /// page using more sizes of an `opsz` face than that keeps those it uses
+    /// most rather than rebuilding all of them in turn (#3466).
+    at: Mutex<Lru<Vec<(u32, u32)>, EmMetrics>>,
 }
 
-/// Locations one face keeps before it starts over.
+/// Locations one face keeps.
 const LOCATIONS_PER_FACE: usize = 64;
 
 impl ResolvedFace {
@@ -170,23 +187,29 @@ impl ResolvedFace {
 
     /// The face's metrics for `font` at `size` CSS px.
     fn metrics(&self, font: &StyloFont, size: f32) -> EmMetrics {
-        let Some(settings) = self.location(font, size) else {
-            return self.default.clone();
-        };
-        let key: Vec<(u32, u32)> = settings
+        match self.location(font, size) {
+            Some(settings) => self.metrics_at(&settings),
+            None => self.default.clone(),
+        }
+    }
+
+    /// The face's metrics at `settings`, the synthesis' first
+    /// ([`ResolvedFace::location`]).
+    fn metrics_at(&self, settings: &[(Tag, f32)]) -> EmMetrics {
+        debug_assert!(settings.starts_with(&self.synthesis));
+        let key: Vec<(u32, u32)> = settings[self.synthesis.len()..]
             .iter()
             .map(|(tag, value)| (u32::from_be_bytes(tag.to_be_bytes()), value.to_bits()))
             .collect();
         if let Some(found) = self.at.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-            return found.clone();
+            return found;
         }
         let found =
-            face_metrics(&self.blob, self.index, &settings).unwrap_or_else(|| self.default.clone());
-        let mut at = self.at.lock().unwrap_or_else(|e| e.into_inner());
-        if at.len() >= LOCATIONS_PER_FACE {
-            at.clear();
-        }
-        at.insert(key, found.clone());
+            face_metrics(&self.blob, self.index, settings).unwrap_or_else(|| self.default.clone());
+        self.at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, found.clone());
         found
     }
 }
@@ -385,7 +408,7 @@ fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<Arc<Re
         synthesis,
         axes,
         default,
-        at: Mutex::default(),
+        at: Mutex::new(Lru::new(LOCATIONS_PER_FACE)),
     }))
 }
 
@@ -413,20 +436,16 @@ pub(crate) fn face_metrics(
             .map(|w| w / upem)
     };
     // A zero (or absent) OS/2 height is measured from the glyph, as Skia does.
-    // One `MVAR` moved is rounded to whole units, half up, as FreeType rounds
-    // the delta (module docs); the table's own value is whole already.
-    let os2 = |h: Option<f32>| {
-        h.map(|h| (h + 0.5).floor())
-            .filter(|h| *h > 0.0)
-            .map(|h| h / upem)
-    };
+    // One `MVAR` moved is whole units already, as are the ascent's: skrifa
+    // rounds the delta as FreeType does (module docs).
+    let os2 = |h: Option<f32>| h.filter(|h| *h > 0.0).map(|h| h / upem);
     let (x_height, cap_height) = (os2(metrics.x_height), os2(metrics.cap_height));
     let measured = (x_height.is_none() || cap_height.is_none()).then(|| {
         Arc::new(MeasuredFace {
             blob: blob.clone(),
             index,
             variations: variations.to_vec(),
-            tops: Mutex::default(),
+            tops: Mutex::new(Lru::new(TOPS_PER_FACE)),
         })
     });
     Some(EmMetrics {
@@ -435,8 +454,7 @@ pub(crate) fn face_metrics(
         measured,
         zero_advance: advance('0'),
         ic_width: advance('\u{6C34}'),
-        // An `MVAR` `hasc` delta is rounded the same way.
-        ascent: (metrics.ascent + 0.5).floor() / upem,
+        ascent: metrics.ascent / upem,
     })
 }
 
@@ -457,8 +475,9 @@ pub(crate) struct MeasuredFace {
     blob: parley::fontique::Blob<u8>,
     index: u32,
     variations: Vec<(Tag, f32)>,
-    /// `(x top, H top)` in device pixels, per ppem (its bits).
-    tops: Mutex<HashMap<u32, Tops>>,
+    /// `(x top, H top)` in device pixels, per ppem (its bits); the least
+    /// recently used goes first once [`TOPS_PER_FACE`] are kept (#3466).
+    tops: Mutex<Lru<u32, Tops>>,
 }
 
 impl std::fmt::Debug for MeasuredFace {
@@ -469,7 +488,7 @@ impl std::fmt::Debug for MeasuredFace {
     }
 }
 
-/// Sizes one measured face keeps before it starts over.
+/// Sizes one measured face keeps.
 const TOPS_PER_FACE: usize = 64;
 
 impl MeasuredFace {
@@ -485,14 +504,13 @@ impl MeasuredFace {
             .unwrap_or_else(|e| e.into_inner())
             .get(&key)
         {
-            return *found;
+            return found;
         }
         let found = self.measure(ppem);
-        let mut tops = self.tops.lock().unwrap_or_else(|e| e.into_inner());
-        if tops.len() >= TOPS_PER_FACE {
-            tops.clear();
-        }
-        tops.insert(key, found);
+        self.tops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, found);
         found
     }
 
@@ -569,39 +587,4 @@ impl skrifa::outline::OutlinePen for TopPen {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const INTER: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
-
-    /// Inter's OS/2 table: `sxHeight` 1118, `sCapHeight` 1490, `0` advance
-    /// 1292, 2048 units per em, no `水`; nothing to measure.
-    #[test]
-    fn inter_reads_its_os2_heights_and_zero_advance() {
-        let blob = parley::fontique::Blob::new(Arc::new(INTER));
-        let m = face_metrics(&blob, 0, &[]).unwrap();
-        assert_eq!(m.x_height, Some(1118.0 / 2048.0));
-        assert_eq!(m.cap_height, Some(1490.0 / 2048.0));
-        assert!(m.measured.is_none());
-        assert_eq!(m.zero_advance, Some(1292.0 / 2048.0));
-        assert_eq!(m.ic_width, None);
-    }
-
-    /// An OS/2 height is scaled as it is. A vertical query has no horizontal
-    /// advances.
-    #[test]
-    fn scaling_keeps_os2_heights_unrounded() {
-        let m = EmMetrics {
-            x_height: Some(0.546),
-            cap_height: Some(0.7275),
-            measured: None,
-            zero_advance: Some(0.6309),
-            ic_width: None,
-            ascent: 0.96,
-        };
-        let f = scale(&m, 16.0, 1.0, false);
-        assert_eq!(f.x_height, Some(Length::new(0.546 * 16.0)));
-        assert_eq!(f.cap_height, Some(Length::new(0.7275 * 16.0)));
-        assert_eq!(scale(&m, 16.0, 1.0, true).zero_advance_measure, None);
-    }
-}
+mod tests;

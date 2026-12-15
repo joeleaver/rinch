@@ -473,6 +473,15 @@ impl DomContent for RinchDocument {
         n.attributes().get(folded.as_ref()).map(str::to_owned)
     }
 
+    /// `get_attribute`'s answer, folded the same way, lent from the node.
+    fn with_attribute(&self, node: NodeId, name: &str, read: &mut dyn FnMut(Option<&str>)) {
+        let value = self.tree.nodes.get(node.0).and_then(|n| {
+            let folded = crate::attr_name::fold_attribute_name(n.tag(), name);
+            n.attributes().get(folded.as_ref())
+        });
+        read(value);
+    }
+
     /// The `value` attribute, as the trait's default answers — except that a
     /// `<textarea>` with none answers its text children, its default value
     /// (#1159), and an `<input>` answers it sanitized for its type (line
@@ -515,6 +524,15 @@ impl DomContent for RinchDocument {
         }
         // Anything this can move invalidates the hit tester's memo.
         self.tree.hit_cache.invalidate();
+        // The no-op skip below, decided before the merge allocates where the
+        // attribute already holds every value written (#3389).
+        if self.tree.nodes[node.0]
+            .attributes()
+            .get("style")
+            .is_some_and(|style| super::style_no_op::write_leaves_style_as_is(style, properties))
+        {
+            return;
+        }
         // Merge into the inline style attribute and parse it once; both paths
         // below store exactly this string and this declaration block.
         let style_str = self.merged_inline_style(node.0, properties);

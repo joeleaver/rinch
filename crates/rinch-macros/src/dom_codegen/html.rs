@@ -420,13 +420,10 @@ pub fn generate_class_code(
                 #site
                 __scope.create_effect(move || {
                     #fire
-                    for __c in #prev_var.split_whitespace() {
-                        #handle_var.remove_class(__c);
-                    }
                     rinch::core::dom::with_formatted(&(#closure)(), |__new| {
-                        for __c in __new.split_whitespace() {
-                            #handle_var.add_class(__c);
-                        }
+                        // Last run's classes off, this run's on, in one write
+                        // and none when that changes nothing.
+                        #handle_var.replace_classes(&#prev_var, __new);
                         // What this run added is what the next one takes off.
                         #prev_var.clear();
                         #prev_var.push_str(__new);
@@ -444,13 +441,10 @@ pub fn generate_class_code(
                 let mut #prev_var = ::std::string::String::new();
                 #site
                 __scope.create_effect(move || {
-                    for __c in #prev_var.split_whitespace() {
-                        #handle_var.remove_class(__c);
-                    }
                     rinch::core::dom::with_formatted(&#value, |__new| {
-                        for __c in __new.split_whitespace() {
-                            #handle_var.add_class(__c);
-                        }
+                        // Last run's classes off, this run's on, in one write
+                        // and none when that changes nothing.
+                        #handle_var.replace_classes(&#prev_var, __new);
                         // What this run added is what the next one takes off.
                         #prev_var.clear();
                         #prev_var.push_str(__new);

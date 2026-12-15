@@ -1,6 +1,19 @@
 //! `NodeHandle`: Inline style and classes.
 
+use std::cell::Cell;
+
 use crate::dom::*;
+
+/// A class list longer than this is not kept for the next
+/// [`NodeHandle::replace_classes`]: an outlier should not pin its buffers.
+const CLASS_SCRATCH_KEEP: usize = 4 * 1024;
+
+thread_local! {
+    /// [`NodeHandle::replace_classes`]'s two buffers, lent out for one call
+    /// (a nested call finds them taken and uses fresh ones). Its own, not
+    /// `with_formatted`'s scratch: the class binding runs inside that one.
+    static CLASS_SCRATCH: Cell<[String; 2]> = const { Cell::new([String::new(), String::new()]) };
+}
 
 impl NodeHandle {
     /// Set a CSS style property.
@@ -149,6 +162,80 @@ impl NodeHandle {
                 doc.borrow_mut()
                     .set_attribute(self.node_id, "class", &new_class);
             }
+        }
+    }
+
+    /// Take the classes in `old` off and put the ones in `new` on: exactly
+    /// what [`remove_class`](Self::remove_class) for each class of `old`, then
+    /// [`add_class`](Self::add_class) for each class of `new`, leave behind,
+    /// written at most once, and not at all when the attribute would read as
+    /// it does now (#3389).
+    ///
+    /// This is a reactive `class:` binding on a component's root: `old` is
+    /// what its last run added, `new` what this run renders. Its re-runs
+    /// mostly render the same list, and the one-by-one calls rewrote the
+    /// attribute for every class (each removed, then added back) and copied it
+    /// out for each look. The result is worked out in buffers kept per thread
+    /// and compared with what the node holds, never with what the binding
+    /// last wrote, so another author's write in between is respected.
+    #[doc(hidden)]
+    pub fn replace_classes(&self, old: &str, new: &str) {
+        let Some(doc) = self.accessed_doc() else {
+            return;
+        };
+        let [mut list, mut spare] = CLASS_SCRATCH.try_with(Cell::take).unwrap_or_default();
+        list.clear();
+        let mut present = false;
+        doc.borrow()
+            .with_attribute(self.node_id, "class", &mut |value| {
+                if let Some(value) = value {
+                    present = true;
+                    list.push_str(value);
+                }
+            });
+        // `remove_class`: nothing to take off an absent attribute or a class
+        // it does not hold; otherwise the other classes, single-spaced.
+        for class in old.split_whitespace() {
+            if !present || !list.split_whitespace().any(|c| c == class) {
+                continue;
+            }
+            spare.clear();
+            for kept in list.split_whitespace().filter(|c| *c != class) {
+                if !spare.is_empty() {
+                    spare.push(' ');
+                }
+                spare.push_str(kept);
+            }
+            std::mem::swap(&mut list, &mut spare);
+        }
+        // `add_class`: a class already held stays where it is; a new one is
+        // appended after a space, or is the whole list when there is none.
+        for class in new.split_whitespace() {
+            if present && list.split_whitespace().any(|c| c == class) {
+                continue;
+            }
+            if present && !list.is_empty() {
+                list.push(' ');
+            }
+            list.push_str(class);
+            present = true;
+        }
+        // Still absent: nothing was added to an element with no `class`.
+        if present {
+            let unchanged = {
+                let mut same = false;
+                doc.borrow()
+                    .with_attribute(self.node_id, "class", &mut |now| {
+                        same = now == Some(list.as_str());
+                    });
+                same
+            };
+            if !unchanged {
+                doc.borrow_mut().set_attribute(self.node_id, "class", &list);
+            }
+        }
+        if list.capacity() <= CLASS_SCRATCH_KEEP && spare.capacity() <= CLASS_SCRATCH_KEEP {
+            let _ = CLASS_SCRATCH.try_with(|slot| slot.set([list, spare]));
         }
     }
 

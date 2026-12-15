@@ -29,6 +29,7 @@ mod editor_read_only_tab_833;
 mod editor_scroll_into_view;
 mod editor_selection_before_install;
 mod editor_spellcheck_2862;
+mod editor_tab_stop_3474;
 mod editor_table_keys_1847;
 mod editor_touch_tap_compat;
 mod editor_unmount_capture;

@@ -1,5 +1,5 @@
-//! [`Attributes`], an element's attributes: interned names and values in one
-//! exact-sized boxed slice.
+//! [`Attributes`], an element's attributes: interned names and (mostly
+//! interned) values in one exact-sized boxed slice.
 //!
 //! Every element carries its attributes, so their representation is paid tens
 //! of thousands of times in a long list or tree. They used to be a
@@ -24,10 +24,14 @@
 //!   itself; a longer one lives once in string_cache's process-wide set,
 //!   reference-counted and freed with its last user, so a thousand icons share
 //!   one copy of their path data and a thousand rows one copy of their class
-//!   list.
+//!   list. A value longer than that which **changes** moves to a buffer of
+//!   the attribute's own, overwritten in place by each later change, so a
+//!   reactive attribute's every write does not intern a new string
+//!   ([`AttrValue`], #3389).
 //!
 //! The pairs sit in a `Box<[_]>` sized exactly to the attributes held (16
-//! bytes inline, 16 bytes a pair), in insertion order. Lookups compare the
+//! bytes inline, 24 bytes a pair: the name, the value's tag and its word), in
+//! insertion order. Lookups compare the
 //! names in turn: with a handful of attributes that is cheaper than hashing
 //! the name, and an element with many attributes (an icon's `<svg>` has ten)
 //! is still a short scan. Writing an attribute that is not there yet
@@ -41,13 +45,14 @@
 use std::fmt;
 use std::ops::Index;
 
-use style::Atom;
 use web_atoms::LocalName;
+
+use super::attr_value::AttrValue;
 
 /// An element's attributes (see the module docs). Iteration is in insertion
 /// order; a replaced value keeps its attribute's place.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Attributes(Box<[(LocalName, Atom)]>);
+pub struct Attributes(Box<[(LocalName, AttrValue)]>);
 
 impl Attributes {
     /// The value of attribute `name`, or `None` if the element has none.
@@ -56,11 +61,11 @@ impl Attributes {
         self.0.iter().find(|(n, _)| &**n == name).map(|(_, v)| &**v)
     }
 
-    /// The value of attribute `name` as its atom, looked up by an interned
-    /// name: what Stylo's attribute selectors ask, a word comparison a pair.
+    /// The value of attribute `name`, looked up by an interned name: what
+    /// Stylo's attribute selectors ask, a word comparison a pair.
     #[inline]
-    pub fn get_by_local_name(&self, name: &LocalName) -> Option<&Atom> {
-        self.0.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+    pub fn get_by_local_name(&self, name: &LocalName) -> Option<&str> {
+        self.0.iter().find(|(n, _)| n == name).map(|(_, v)| &**v)
     }
 
     /// Whether the element carries attribute `name`.
@@ -101,7 +106,7 @@ impl Attributes {
     pub(super) fn set(&mut self, name: &str, value: &str) {
         if let Some((_, v)) = self.0.iter_mut().find(|(n, _)| &**n == name) {
             if &**v != value {
-                *v = Atom::from(value);
+                v.replace(value);
             }
             return;
         }
@@ -109,7 +114,7 @@ impl Attributes {
         // Exactly one more: `into_boxed_slice` then keeps the allocation
         // rather than shrinking the doubled capacity `push` would leave.
         pairs.reserve_exact(1);
-        pairs.push((LocalName::from(name), Atom::from(value)));
+        pairs.push((LocalName::from(name), AttrValue::new(value)));
         self.0 = pairs.into_boxed_slice();
     }
 
@@ -215,7 +220,7 @@ mod tests {
     fn interned_name_lookup_matches_string_lookup() {
         let a = attrs(&[("data-row", "7"), ("stroke-width", "2")]);
         let name = LocalName::from("stroke-width");
-        assert_eq!(a.get_by_local_name(&name).map(|v| &**v), Some("2"));
+        assert_eq!(a.get_by_local_name(&name), Some("2"));
         assert_eq!(a.get_by_local_name(&LocalName::from("stroke")), None);
         let names: Vec<&str> = a.local_names().map(|n| &**n).collect();
         assert_eq!(names, ["data-row", "stroke-width"]);
@@ -238,9 +243,9 @@ mod tests {
             "a boxed slice: pointer and length"
         );
         assert_eq!(
-            std::mem::size_of::<(LocalName, Atom)>(),
-            16,
-            "an attribute is two atoms"
+            std::mem::size_of::<(LocalName, AttrValue)>(),
+            24,
+            "an attribute is a name atom and a tagged value word (#3389)"
         );
         let a = attrs(&[("a", "1"), ("b", "2"), ("c", "3")]);
         // Exactness is the type's: a boxed slice carries no spare capacity.

@@ -307,14 +307,21 @@ pub(crate) fn install(browser_doc: &web_sys::Document) {
         handle_contextmenu(&e);
     });
     // Focus moving to any other element ends a menu cycle: whatever the menu was, it
-    // is gone, and the field must not keep the sentinels.
+    // is gone, and the field must not keep the sentinels. A focus that lands on an
+    // editor's container (a Tab stop while it is editable, #3474) is handed on to the
+    // editor, whose keyboard is the capture textarea.
     add_capture(browser_doc, "focusin", |e: web_sys::FocusEvent| {
-        let to_capture = e
+        let target = e
             .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+        let to_capture = target
+            .as_ref()
             .is_some_and(|el| el.has_attribute("data-pm-capture"));
         if !to_capture {
             end_context_menu_cycle();
+        }
+        if let Some(el) = target {
+            super::tab_stop::hand_container_focus_to_editor(&el);
         }
     });
     // Undo / Redo chosen from the browser's own menu while the editor holds focus.
