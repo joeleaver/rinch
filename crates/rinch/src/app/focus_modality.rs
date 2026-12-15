@@ -1,34 +1,94 @@
 //! `:focus-visible` on a focus a script moves (#2170).
 //!
-//! Chrome's rule: a script's `focus()` matches `:focus-visible` when the last
-//! user interaction was the keyboard, and not after a pointer press. So a
-//! menu whose arrow keys move the focus from item to item shows the
-//! selection, and a button's click handler that focuses something shows no
-//! ring. Tab and the other focus moves rinch makes itself set the ring their
-//! own way (`focus_element`, the pointer path); this covers the requests a
-//! handler parks (`NodeHandle::focus`, `focus_into`, a restore), applied by
+//! Chrome's rule: a script's `focus()` matches `:focus-visible` when the user
+//! has pressed a key since the pointer last moved the focus. So a menu whose
+//! arrow keys move the focus from item to item shows the selection, and a
+//! button's click handler that focuses something shows no ring. Tab and the
+//! other focus moves rinch makes itself set the ring their own way
+//! (`focus_element`, the pointer path); this covers the requests a handler
+//! parks (`NodeHandle::focus`, `focus_into`, a restore), applied by
 //! `apply_focus_request`.
+//!
+//! **Only a press that moves the focus ends the keyboard modality** (#3429).
+//! Blink clears `Document::HadKeyboardEvent` in `Element::SetFocused` when an
+//! element's focus changes with `FocusType::kMouse`
+//! (`third_party/blink/renderer/core/dom/element.cc`): a mouse press that
+//! focuses an element, or blurs the focused one by landing on something that
+//! takes no focus (`MouseEventManager::HandleMouseFocus` then sets the focus
+//! to nothing, with `kMouse`). A press on the element that already has the
+//! focus, on a non-focusable area while nothing is focused, or one whose
+//! `mousedown` is prevented (`data-nofocus` here) changes no focus, and the
+//! keyboard modality stands. Measured in Chrome 159 on Linux, a script
+//! `focus()` on a button afterwards: a key, then a click on a plain `<div>`
+//! with nothing focused, shows the ring; a click on a button, a key, then a
+//! click on that button again, shows it; a click on a button, a key, then a
+//! click on the `<div>` (which blurs the button) does not.
+//!
+//! The keyboard focus here is [`FocusTarget`], the element it puts the focus
+//! on (a `<select>` whose popup is open or not is the same one), the arbiter's one owner of the
+//! keyboard. A press or a release marks it as the dispatch begins
+//! (`begin_pointer_press`); a script focus applied inside that dispatch (a
+//! click handler's `focus()`) first settles what the pointer moved, then
+//! marks the focus it set itself, so a handler's own move is never taken for
+//! the pointer's; the dispatch settles once more as it ends.
+//!
+//! Not modelled: Chrome also shows the ring for a script focus when the last
+//! focus the user moved was not the pointer's (`Document::LastFocusType`),
+//! such as before any interaction or after Tab and a click that only blurred
+//! (#3440). Nor a focus that leaves inside a press's dispatch by neither the
+//! pointer nor a parked script focus (a handler removing the focused node,
+//! which Chrome blurs with `kNone`): it is taken for the pointer's.
 
-use super::RinchApp;
+use super::{FocusTarget, RinchApp};
 use rinch_platform::{Modifiers, PlatformEvent};
 
 impl RinchApp {
-    /// Record whether the user last interacted through the keyboard (a key
-    /// press) or the pointer (a button press). Other events change nothing.
+    /// Record a key press that counts as the keyboard. The pointer ends the
+    /// keyboard modality only by moving the focus, which the press's
+    /// dispatch settles (`begin_pointer_press` and the rest below).
     pub(super) fn note_input_modality(&mut self, event: &PlatformEvent) {
-        match event {
-            PlatformEvent::KeyDown {
-                logical_key,
-                modifiers,
-                ..
-            } => {
-                if counts_as_keyboard(logical_key.as_deref(), *modifiers) {
-                    self.keyboard_modality = true;
-                }
-            }
-            PlatformEvent::MouseDown { .. } => self.keyboard_modality = false,
-            _ => {}
+        if let PlatformEvent::KeyDown {
+            logical_key,
+            modifiers,
+            ..
+        } = event
+            && counts_as_keyboard(logical_key.as_deref(), *modifiers)
+        {
+            self.keyboard_modality = true;
         }
+    }
+
+    /// A pointer press or release is about to be dispatched: mark the
+    /// keyboard focus it starts from.
+    pub(super) fn begin_pointer_press(&mut self) {
+        self.pointer_focus_mark = Some(focused_element(self.focus_target));
+    }
+
+    /// If the pointer moved the keyboard focus since the mark, the keyboard
+    /// modality ends (Blink's `SetFocused` with `kMouse`). Outside a press's
+    /// dispatch there is no mark, and nothing happens.
+    pub(super) fn settle_pointer_focus(&mut self) {
+        if let Some(mark) = self.pointer_focus_mark {
+            let now = focused_element(self.focus_target);
+            if mark != now {
+                self.keyboard_modality = false;
+            }
+            self.pointer_focus_mark = Some(now);
+        }
+    }
+
+    /// After a script focus inside a press's dispatch: the focus it set is
+    /// the script's, so the mark moves to it.
+    pub(super) fn remark_pointer_focus(&mut self) {
+        if self.pointer_focus_mark.is_some() {
+            self.pointer_focus_mark = Some(focused_element(self.focus_target));
+        }
+    }
+
+    /// The press's dispatch is over: settle it, and drop the mark.
+    pub(super) fn end_pointer_press(&mut self) {
+        self.settle_pointer_focus();
+        self.pointer_focus_mark = None;
     }
 
     /// The focused node, before a script's focus request is applied.
@@ -56,6 +116,16 @@ impl RinchApp {
         if d.set_focus_visible(id, true) {
             self.scene_dirty = true;
         }
+    }
+}
+
+/// The element a focus target puts the focus on: a `<select>` keeps it
+/// whether its popup is open (`Select`) or not (`Node`), so opening or
+/// closing the popup with the pointer moves no focus.
+fn focused_element(target: FocusTarget) -> FocusTarget {
+    match target {
+        FocusTarget::Select(id) => FocusTarget::Node(id),
+        other => other,
     }
 }
 
@@ -91,7 +161,7 @@ fn counts_as_keyboard(logical_key: Option<&str>, modifiers: Modifiers) -> bool {
 mod tests {
     use super::*;
     use rinch_core::dom::RenderScope;
-    use rinch_platform::{KeyCode, KeyRepeat, MouseButton};
+    use rinch_platform::{KeyCode, KeyRepeat};
 
     fn key(key: KeyCode, logical: &str, modifiers: Modifiers) -> PlatformEvent {
         PlatformEvent::KeyDown {
@@ -104,8 +174,8 @@ mod tests {
     }
 
     /// A key press is the keyboard, Shift and the lock keys alone included;
-    /// Control, Alt or Meta alone, or a chord with one, is not; a button
-    /// press is the pointer. The single keys are Chrome 159's measured
+    /// Control, Alt or Meta alone, or a chord with one, is not. The single
+    /// keys are Chrome 159's measured
     /// answers (see `counts_as_keyboard`).
     #[test]
     fn which_presses_count_as_the_keyboard() {
@@ -146,14 +216,6 @@ mod tests {
             (key(KeyCode::ShiftLeft, "Shift", none), true),
             (key(KeyCode::ShiftLeft, "Shift", shift), true),
             (key(KeyCode::Escape, "Escape", none), true),
-            (
-                PlatformEvent::MouseDown {
-                    x: 1.0,
-                    y: 1.0,
-                    button: MouseButton::Left,
-                },
-                false,
-            ),
         ];
         for lock in [
             "CapsLock",
@@ -176,5 +238,56 @@ mod tests {
         app.keyboard_modality = true;
         app.note_input_modality(&key(KeyCode::ControlLeft, "Control", none));
         assert!(app.keyboard_modality);
+    }
+
+    /// A press's dispatch ends the keyboard modality only when the focus
+    /// moved and the pointer moved it (#3429): opening or closing a
+    /// focused `<select>`'s popup moves none, and a script focus inside
+    /// the dispatch is the script's.
+    #[test]
+    fn what_a_press_dispatch_counts_as_the_pointer_moving_the_focus() {
+        let mut app = RinchApp::new(|scope: &mut RenderScope| scope.create_element("div"));
+        let press = |app: &mut RinchApp, from: FocusTarget, to: FocusTarget| {
+            app.keyboard_modality = true;
+            app.focus_target = from;
+            app.begin_pointer_press();
+            app.focus_target = to;
+            app.end_pointer_press();
+            assert_eq!(app.pointer_focus_mark, None);
+            app.keyboard_modality
+        };
+        assert!(press(&mut app, FocusTarget::None, FocusTarget::None));
+        assert!(press(&mut app, FocusTarget::Node(5), FocusTarget::Node(5)));
+        assert!(press(
+            &mut app,
+            FocusTarget::Node(5),
+            FocusTarget::Select(5)
+        ));
+        assert!(press(
+            &mut app,
+            FocusTarget::Select(5),
+            FocusTarget::Node(5)
+        ));
+        assert!(!press(&mut app, FocusTarget::None, FocusTarget::Select(5)));
+        assert!(!press(&mut app, FocusTarget::Node(5), FocusTarget::Node(6)));
+        assert!(!press(&mut app, FocusTarget::Node(5), FocusTarget::None));
+
+        // A script focus inside the dispatch (`apply_focus_request`'s
+        // settle and re-mark around it) is not the pointer's.
+        app.keyboard_modality = true;
+        app.focus_target = FocusTarget::None;
+        app.begin_pointer_press();
+        app.settle_pointer_focus();
+        app.focus_target = FocusTarget::Node(2);
+        app.remark_pointer_focus();
+        app.end_pointer_press();
+        assert!(app.keyboard_modality, "a script's own move");
+        // Outside a dispatch there is no mark, and a script focus is never
+        // the pointer's.
+        app.focus_target = FocusTarget::Node(3);
+        app.settle_pointer_focus();
+        app.remark_pointer_focus();
+        assert!(app.keyboard_modality);
+        assert_eq!(app.pointer_focus_mark, None);
     }
 }

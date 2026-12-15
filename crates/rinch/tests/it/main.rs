@@ -46,6 +46,8 @@ mod embed_web_images_2100;
 mod filled_contrast_2208;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod first_frame_scale_2652;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod focus_modality_click_3429;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod focus_race_2731;
 #[cfg(feature = "gpu-renderer")]

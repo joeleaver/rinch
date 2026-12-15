@@ -1677,6 +1677,11 @@ pub struct RinchApp {
     /// pointer press (#2170): a script's focus move then shows `:focus-visible`,
     /// as in Chrome. See `focus_modality.rs`.
     pub(crate) keyboard_modality: bool,
+    /// The keyboard focus when the pointer press or release being dispatched
+    /// began, or after the last script focus inside it (#3429): a change
+    /// from it is the pointer moving the focus, which ends the keyboard
+    /// modality. `None` outside a press. See `focus_modality.rs`.
+    pub(crate) pointer_focus_mark: Option<FocusTarget>,
     /// App-bundled fonts, kept for the life of the app rather than drained.
     ///
     /// `mount_component` builds a *new* document with its own font context and
@@ -1863,6 +1868,7 @@ impl RinchApp {
             devtools_keys: Default::default(),
             key_down_unused: false,
             keyboard_modality: false,
+            pointer_focus_mark: None,
             pending_fonts: AppFontList::new(),
             system_fonts_generation,
             scope_context_to_doc: false,
@@ -6083,6 +6089,9 @@ impl RinchApp {
     /// Consumers go through [`Self::drain_focus_requests`], which also says
     /// what a consumer that *cannot* promise a fresh layout does.
     pub(crate) fn apply_focus_request(&mut self, request: rinch_core::FocusRequest) {
+        // What the pointer moved before this request is the pointer's; what
+        // the request moves is not (#3429).
+        self.settle_pointer_focus();
         let before = self.focused_node();
         match request {
             rinch_core::FocusRequest::Node(node_id) => self.try_focus_input(node_id),
@@ -6092,6 +6101,7 @@ impl RinchApp {
             }
         }
         self.show_ring_after_script_focus(before);
+        self.remark_pointer_focus();
     }
 
     /// Drain and apply the focus work parked for this document — the parked

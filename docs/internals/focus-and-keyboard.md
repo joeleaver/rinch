@@ -1487,9 +1487,22 @@ selects it, and one with `open_on_menu_key: false` ignores the key.
 ## `:focus-visible` on a script's focus move (#2170)
 
 `app/focus_modality.rs`. Chrome shows the keyboard ring on a script's
-`focus()` when the user's last interaction was the keyboard, and not after a
-pointer press. `RinchApp::keyboard_modality` records it (`KeyDown` sets it,
-`MouseDown` clears it, in `handle_event`), and `apply_focus_request` (every
+`focus()` when the user has pressed a key since the pointer last moved the
+focus. `RinchApp::keyboard_modality` records it: a `KeyDown` sets it, and a
+pointer press or release clears it only when it moves the keyboard focus
+(#3429). Blink clears `HadKeyboardEvent` in `Element::SetFocused` for a focus
+change of type `kMouse`: a press that focuses an element, or blurs the focused
+one by landing on something that takes no focus. A press on the focused
+element, on a plain area with nothing focused, or a prevented `mousedown`
+(`data-nofocus` here) leaves it set; measured in Chrome 159. `handle_event`
+marks the `FocusTarget` as a `MouseDown`/`MouseUp` dispatch begins
+(`pointer_focus_mark`; a `<select>` is one element whether its popup is open,
+`Select`, or not, `Node`); a change from it is the pointer's, settled before each
+script focus applied inside the dispatch (which then re-marks, so a click
+handler's own `focus()` is never taken for the pointer's) and once more as the
+dispatch ends. Not modelled: Chrome also shows the ring when the last focus
+the user moved was not the pointer's (`Document::LastFocusType`), such as
+before any interaction (#3440). `apply_focus_request` (every
 parked `focus()`, `focus_into`, restore) sets the ring on the focused node when
 it is set. So the rendered menus' arrow keys and a keyboard-opened
 `ContextMenu` show their selection (`.rinch-dropdown-menu__item:focus-visible`),
@@ -1503,7 +1516,8 @@ which follow from the source. Blink's modifier-and-lock list
 (`IsDomKeyForModifier`) gates user activation, not the ring. Tab
 (`focus_element`) and the pointer path set the ring their own way, as before. rinch-web leaves it to the
 browser. Pinned by `tests/it/context_menu_2170.rs`
-(`a_script_focus_shows_the_ring_only_after_a_key`).
+(`a_script_focus_shows_the_ring_only_after_a_key`) and
+`tests/it/focus_modality_click_3429.rs`.
 
 Not mapped yet: Android's `KEYCODE_MENU`.
 
