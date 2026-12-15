@@ -1043,6 +1043,16 @@ and a cloned element interns it again. The steady-frame scene
 styles change every frame, went from 10,972 to 10,924 allocations a frame, and
 to 10,900 with #3461.
 
+An `<input>`'s `value` write still allocated per write after that (#3492):
+`has_text_selection` and the type sanitizing (`input_value`) each matched
+`type` on a lowercased copy, and a text field's caret-to-end check copied the
+old value to compare it with the new one after the write. `type` is now
+matched in place (`eq_ignore_ascii_case`), and the check runs before the
+write, comparing the old value in place with the new one sanitized from the
+written text (`form_control::control_value_with`). 100 changed writes went
+from 104 (checkbox), 404 (text) and 103 (submit) to 4, 4 and 3, pinned in the
+same test.
+
 **The rinchmon saw-tooth is not this.** Its live heap still rose by
 300–450 kB a round for a few rounds and dropped back, on the main thread and
 in many small frees, and the scene above shows none. It was the replaced

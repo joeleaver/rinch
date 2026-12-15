@@ -63,21 +63,61 @@ pub fn control_value(
 /// folds an inner line break into a space (`rinch_editable::single_line_insert`,
 /// #824).
 pub fn input_value(node: &Node) -> Option<std::borrow::Cow<'_, str>> {
-    use std::borrow::Cow;
     let raw = node.attributes().get("value")?;
-    let ty = node
-        .attributes()
-        .get("type")
-        .map(|t| t.to_ascii_lowercase());
-    let trims = match ty.as_deref() {
-        Some("url" | "email") => true,
-        None | Some("text" | "search" | "tel" | "password") => false,
-        Some(
-            "hidden" | "checkbox" | "radio" | "file" | "submit" | "image" | "reset" | "button"
-            | "number" | "range" | "color" | "date" | "month" | "week" | "time" | "datetime-local",
-        ) => return Some(Cow::Borrowed(raw)),
-        // An unknown type is the Text state.
-        Some(_) => false,
+    Some(sanitize_input_value(node, raw))
+}
+
+/// The value `node` would hold with `raw` as its `value` attribute, the
+/// node's other attributes as they are: [`input_value`]'s sanitizing for an
+/// `<input>`, `raw` itself for any other element ([`control_value`] answers a
+/// present attribute as written). `set_attribute` compares a text field's
+/// value before and after a `value` write with this, before the write, so it
+/// copies neither (#3492).
+pub(crate) fn control_value_with<'a>(node: &Node, raw: &'a str) -> std::borrow::Cow<'a, str> {
+    if node.tag() == Some("input") {
+        sanitize_input_value(node, raw)
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    }
+}
+
+/// Whether `ty` is one of `names`, ASCII case-insensitively, untrimmed — how
+/// a browser matches an `<input>`'s `type`. In place: a lowercased copy was an
+/// allocation on every `value` write (#3492).
+fn type_is(ty: &str, names: &[&str]) -> bool {
+    names.iter().any(|n| ty.eq_ignore_ascii_case(n))
+}
+
+/// The types whose value [`input_value`] answers as written.
+const UNSANITIZED_TYPES: &[&str] = &[
+    "hidden",
+    "checkbox",
+    "radio",
+    "file",
+    "submit",
+    "image",
+    "reset",
+    "button",
+    "number",
+    "range",
+    "color",
+    "date",
+    "month",
+    "week",
+    "time",
+    "datetime-local",
+];
+
+/// [`input_value`]'s value sanitization of `raw` for `node`'s `type`.
+fn sanitize_input_value<'a>(node: &Node, raw: &'a str) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    let ty = node.attributes().get("type");
+    // An absent or unknown type is the Text state, which strips and does
+    // not trim.
+    let trims = match ty {
+        Some(t) if type_is(t, &["url", "email"]) => true,
+        Some(t) if type_is(t, UNSANITIZED_TYPES) => return Cow::Borrowed(raw),
+        _ => false,
     };
     let is_ascii_ws = |c: char| matches!(c, '\t' | '\n' | '\u{c}' | '\r' | ' ');
     let stripped: Cow<'_, str> = if raw.contains(['\r', '\n']) {
@@ -86,24 +126,26 @@ pub fn input_value(node: &Node) -> Option<std::borrow::Cow<'_, str>> {
         Cow::Borrowed(raw)
     };
     if !trims {
-        return Some(stripped);
+        return stripped;
     }
-    if ty.as_deref() == Some("email") && node.attributes().contains_key("multiple") {
+    if ty.is_some_and(|t| t.eq_ignore_ascii_case("email"))
+        && node.attributes().contains_key("multiple")
+    {
         let joined = stripped
             .split(',')
             .map(|a| a.trim_matches(is_ascii_ws))
             .collect::<Vec<_>>()
             .join(",");
-        return Some(if joined == stripped {
+        return if joined == stripped {
             stripped
         } else {
             Cow::Owned(joined)
-        });
+        };
     }
-    Some(match stripped {
+    match stripped {
         Cow::Borrowed(s) => Cow::Borrowed(s.trim_matches(is_ascii_ws)),
         Cow::Owned(s) => Cow::Owned(s.trim_matches(is_ascii_ws).to_owned()),
-    })
+    }
 }
 
 /// The attribute the desktop runtime writes beside `data-cursor-pos` when the
@@ -157,6 +199,27 @@ pub(super) fn textarea_child_text<'a>(
     }
 }
 
+/// The `<input>` types whose `selectionStart` is `null` in a browser.
+const NO_SELECTION_TYPES: &[&str] = &[
+    "email",
+    "number",
+    "hidden",
+    "checkbox",
+    "radio",
+    "file",
+    "submit",
+    "image",
+    "reset",
+    "button",
+    "range",
+    "color",
+    "date",
+    "month",
+    "week",
+    "time",
+    "datetime-local",
+];
+
 /// Whether `node` has a text selection a script can read — an `<input>` of a
 /// type whose `selectionStart` is not `null` in a browser (the Text state,
 /// `search`, `url`, `tel`, `password`) or a `<textarea>` (issue #1678).
@@ -164,34 +227,10 @@ pub(super) fn textarea_child_text<'a>(
 pub fn has_text_selection(node: &Node) -> bool {
     match node.tag() {
         Some("textarea") => true,
-        Some("input") => {
-            let ty = node
-                .attributes()
-                .get("type")
-                .map(|t| t.to_ascii_lowercase());
-            !matches!(
-                ty.as_deref(),
-                Some(
-                    "email"
-                        | "number"
-                        | "hidden"
-                        | "checkbox"
-                        | "radio"
-                        | "file"
-                        | "submit"
-                        | "image"
-                        | "reset"
-                        | "button"
-                        | "range"
-                        | "color"
-                        | "date"
-                        | "month"
-                        | "week"
-                        | "time"
-                        | "datetime-local"
-                )
-            )
-        }
+        Some("input") => !node
+            .attributes()
+            .get("type")
+            .is_some_and(|t| type_is(t, NO_SELECTION_TYPES)),
         _ => false,
     }
 }
