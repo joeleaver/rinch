@@ -23,8 +23,9 @@ pub(in crate::serialize::markdown) enum Ctx {
 /// time, so they need not nest with the Markdown runs and are opened and closed
 /// where they start and end. Whitespace at the edge of a bold, italic or strike
 /// run is moved outside its delimiters (CommonMark does not read `**a **` as
-/// bold). Where a delimiter still would not flank, [`InlineWriter::finish`]
-/// writes its run as tags.
+/// bold), but stays inside a link, whose brackets flank nothing (`[a ](u)`,
+/// and `[ ](u)` for a link on white space alone). Where a delimiter still would
+/// not flank, [`InlineWriter::finish`] writes its run as tags.
 pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
     let nodes = block.content().children();
     let mut w = InlineWriter {
@@ -70,12 +71,20 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
             && !is_code_text
             && text.chars().all(char::is_whitespace)
         {
-            // A whitespace-only run opens no delimiters (`** **` is not bold).
+            // A whitespace-only run opens no delimiters (`** **` is not bold),
+            // but it does open its link: `[ ](url)` reads back as a link on the
+            // space, and the `href` would otherwise be lost (#3523).
             let keep = w.common_prefix(&md_marks);
             w.close_md_to(keep);
             // Whitespace still pending belongs to the run before, as below.
             w.flush_ws();
             w.set_html(&html_marks);
+            for m in &md_marks {
+                if m.type_name() == "link" && !w.active.contains(m) {
+                    w.escape_trailing_bang();
+                    w.open_md(m);
+                }
+            }
             w.pending_ws.push_str(text);
             continue;
         }
@@ -100,13 +109,18 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
             Some(t) if !is_code_text => split_ws(t),
             _ => ("", node.text().unwrap_or(""), ""),
         };
-        // Leading whitespace goes before the first delimiter opened here.
-        let first_delim = to_open
-            .iter()
-            .position(|(_, _, m)| is_delimiter(m))
-            .unwrap_or(to_open.len());
+        // Leading whitespace goes inside the first link opened here (`**[ a](u)`
+        // and `[ **a**](u)` both flank, and the space keeps its link), and
+        // with none, before the first delimiter opened here.
+        let ws_at = match to_open.iter().position(|(_, _, m)| m.type_name() == "link") {
+            Some(link) => link + 1,
+            None => to_open
+                .iter()
+                .position(|(_, _, m)| is_delimiter(m))
+                .unwrap_or(to_open.len()),
+        };
         for (k, (_, _, m)) in to_open.iter().enumerate() {
-            if k == first_delim {
+            if k == ws_at {
                 w.write_ws(lead);
             }
             if m.type_name() == "link" {
@@ -114,7 +128,7 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
             }
             w.open_md(m);
         }
-        if first_delim == to_open.len() {
+        if ws_at == to_open.len() {
             w.write_ws(lead);
         }
         if is_code_text {
@@ -392,21 +406,23 @@ impl InlineWriter {
     }
 
     /// Close open Markdown marks down to `keep`, innermost first. Pending
-    /// whitespace is written once the last delimiter mark is closed, so it lands
-    /// outside it.
+    /// whitespace lands outside every delimiter mark that closes and inside
+    /// every link: before the innermost link that closes (`[**a** ](u)`,
+    /// `**[a ](u)**`, whose `**` follows the `)`), and with no link closing,
+    /// once the last delimiter is closed.
     fn close_md_to(&mut self, keep: usize) {
         if self.active.len() <= keep {
             return;
         }
         let closing: Vec<Mark> = self.active.drain(keep..).rev().collect();
+        let first_link = closing.iter().position(|m| m.type_name() == "link");
         let last_delim = closing.iter().rposition(is_delimiter);
-        if last_delim.is_none() {
-            // Only a link closes: its text may end in whitespace.
-            self.flush_ws();
-        }
         for (k, m) in closing.iter().enumerate() {
+            if Some(k) == first_link {
+                self.flush_ws();
+            }
             self.close_md(m);
-            if Some(k) == last_delim {
+            if first_link.is_none() && Some(k) == last_delim {
                 self.flush_ws();
             }
         }

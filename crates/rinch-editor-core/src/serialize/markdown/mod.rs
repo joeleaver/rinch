@@ -114,7 +114,8 @@ pub enum Construct {
     Nesting,
     /// Anything else the parser produced that has no place in the document,
     /// such as a link with nothing in it (`[](https://x)`), whose mark has no
-    /// text to stay on.
+    /// text to stay on, or a link over code (`[a `c`](https://x)`), whose
+    /// code the link mark cannot be on.
     Other,
 }
 
