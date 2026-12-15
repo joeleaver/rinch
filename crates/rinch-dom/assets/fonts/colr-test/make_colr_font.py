@@ -14,6 +14,8 @@ tenth of a pixel. The outlines the paints use (none is mapped to a character):
 - `box`: (100, 0)-(900, 800), an 80px square on the baseline.
 - `left`: (100, 0)-(400, 800). `right`: (600, 0)-(900, 800).
 - `small`: (0, 0)-(200, 200).
+- `west`: (100, 0)-(600, 800). `east`: (400, 0)-(900, 800). They overlap
+  over (400, 0)-(600, 800).
 
 Palette 0: 0 red, 1 blue, 2 green, 3 grey (128, 128, 128), 4 steel
 (51, 128, 204), 5 rose (153, 102, 102).
@@ -116,6 +118,15 @@ Clip boxes under transforms (#3592):
 - U+E12E `clip_unboxed`: `clip_fill` with no ClipBox: a composite of bare
   fills whose extent is the default one (red over `box`).
 
+Porter-Duff composites (#3600), each a blue `east` source at alpha 0.6
+over a red `west` backdrop at alpha 0.8, so that the backdrop alone, the
+two together and the source alone each show (x 10..40, 40..60 and 60..90
+at 100px), and the alphas tell the modes' arithmetic apart:
+
+- U+E131 `pd_src`, U+E132 `pd_dest`, U+E133 `pd_src_atop`, U+E134
+  `pd_dest_atop`, U+E135 `pd_plus`, U+E136 `pd_dest_over`, U+E137
+  `pd_clear`.
+
 A COLRv0 glyph (a base glyph record and its layers):
 
 - U+E110 `v0`: `box` in blue, then `small` in the foreground.
@@ -146,6 +157,8 @@ OUTLINES = {
     "left": rect(100, 0, 400, 800),
     "right": rect(600, 0, 900, 800),
     "small": rect(0, 0, 200, 200),
+    "west": rect(100, 0, 600, 800),
+    "east": rect(400, 0, 900, 800),
 }
 
 CHARS = {
@@ -197,6 +210,13 @@ CHARS = {
     0xE12E: "clip_unboxed",
     0xE12F: "sweep_flat",
     0xE130: "clip_inner",
+    0xE131: "pd_src",
+    0xE132: "pd_dest",
+    0xE133: "pd_src_atop",
+    0xE134: "pd_dest_atop",
+    0xE135: "pd_plus",
+    0xE136: "pd_dest_over",
+    0xE137: "pd_clear",
 }
 
 # The blend glyphs and the composite mode each is named for.
@@ -214,6 +234,17 @@ BLENDS = {
     "saturation": "hsl_saturation",
     "color": "hsl_color",
     "luminosity": "hsl_luminosity",
+}
+
+# The Porter-Duff glyphs and the composite mode each is named for.
+PORTER_DUFF = {
+    "pd_src": "src",
+    "pd_dest": "dest",
+    "pd_src_atop": "src_atop",
+    "pd_dest_atop": "dest_atop",
+    "pd_plus": "plus",
+    "pd_dest_over": "dest_over",
+    "pd_clear": "clear",
 }
 
 # The colour glyphs with an outline of their own.
@@ -366,6 +397,11 @@ def main():
     steel_box = fill("box", solid(4))
     rose_box = fill("box", solid(5))
     blends = {name: composite(mode, steel_box, rose_box) for name, mode in BLENDS.items()}
+    east_blue = fill("east", solid(1, 0.6))
+    west_red = fill("west", solid(0, 0.8))
+    porter_duff = {
+        name: composite(mode, east_blue, west_red) for name, mode in PORTER_DUFF.items()
+    }
     fb.setupCOLR(
         {
             "solid": red_box,
@@ -405,6 +441,7 @@ def main():
             "clip_nested_boxed": half_of("clip_inner"),
             "clip_unboxed": fill("box", composite("src_over", solid(0), solid(1))),
             **blends,
+            **porter_duff,
         },
         clipBoxes={
             "clipped": (100, 0, 400, 800),

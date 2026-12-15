@@ -5,8 +5,8 @@
 //! it be (`ink/colr.rs`). These pin the safe direction: every glyph below
 //! that the table alone would call inked (a fill under a zero-area clip, a
 //! `clear` or `dest_out` composite, a collapsed transform), or that Vello
-//! does not draw as the software painter does (a sweep with no span, a graph
-//! too deep for Vello's blend stack), is inkless, and a glyph a painter could
+//! does not draw as the software painter does (a graph too deep for
+//! Vello's blend stack), is inkless, and a glyph a painter could
 //! not rasterise is never inked. And the graphs Vello is held to (#3565:
 //! sweeps, every blend mode, clip glyphs and clip boxes) are inked.
 
@@ -42,7 +42,8 @@ fn software(bytes: &'static [u8], ch: char, size: f32) -> bool {
 }
 
 /// Glyphs whose table holds a visible fill inside clips that each have
-/// area, yet that draw nothing: a `clear` composite, a `PaintScale(0, 0)`, a
+/// area, yet that draw nothing: a `clear` composite (of a box over a box,
+/// and of two boxes that overlap in part), a `PaintScale(0, 0)`, a
 /// clip box that misses the clip glyph, and a brush under a collapsed
 /// transform; and a `dest_out` of a box with itself, which leaves only its
 /// anti-aliased edge (`a * (1 - a)`) in the software painter. A model reading
@@ -53,7 +54,7 @@ fn software(bytes: &'static [u8], ch: char, size: f32) -> bool {
 fn a_colr_glyph_that_draws_nothing_is_inkless() {
     let blank = [
         '\u{E101}', '\u{E103}', '\u{E104}', '\u{E111}', '\u{E112}', '\u{E113}', '\u{E114}',
-        '\u{E115}',
+        '\u{E115}', '\u{E137}',
     ];
     for &ch in &blank {
         assert!(
@@ -71,16 +72,13 @@ fn a_colr_glyph_that_draws_nothing_is_inkless() {
     }
 }
 
-/// Glyphs the software painter inks but whose graph the ink model does not
+/// A glyph the software painter inks but whose graph the ink model does not
 /// hold Vello to: `nested`, 61 clips and layers deep, past what Vello's
-/// blend stack holds (the frame is not drawn), and `sweep_flat`, a sweep
-/// whose start and end angles coincide, which Vello draws as nothing and
-/// the software painter as its end colours (#3593). Inkless: not inked
-/// unless both painters agree.
+/// blend stack holds (the frame is not drawn). Inkless: not inked unless
+/// both painters agree.
 #[test]
 fn a_colr_glyph_vello_cannot_be_held_to_is_inkless() {
-    let apart = ['\u{E116}', '\u{E12F}'];
-    for (ch, inked, vello) in verdicts(COLR, &apart) {
+    for (ch, inked, vello) in verdicts(COLR, &['\u{E116}']) {
         assert!(
             software(COLR, ch, 16.0),
             "{ch:?}: the software painter inks it"
@@ -106,23 +104,30 @@ fn a_colr_glyph_of_plain_fills_is_inked_where_the_software_painter_inks_it() {
 /// The graphs #3565 vouches for, which `gpu_colr_glyphs_3153` holds the GPU
 /// to the software painter on: sweeps (through `fill_glyph` and a bare
 /// `fill`, under a brush transform, from a start angle, repeated and
-/// reflected), composites in every blend mode, and clip glyphs and clip
-/// boxes (`clip_fill`, a box inside its clip glyph, nested with and without
-/// a box of the outer glyph's own, a composite with no box). Before #3565
-/// every one was inkless.
+/// reflected, and with coinciding angles, which Vello drew as nothing until
+/// #3593), composites in every blend mode and in the Porter-Duff modes that
+/// keep ink (#3600), and clip glyphs and clip boxes (`clip_fill`, a box
+/// inside its clip glyph, nested with and without a box of the outer
+/// glyph's own, a composite with no box). Before #3565 every one was
+/// inkless, and `sweep_flat` was until #3593.
 #[test]
 fn a_colr_glyph_of_sweeps_blends_and_clips_is_inked_where_the_software_painter_inks_it() {
     let sweeps = [
-        '\u{E107}', '\u{E11A}', '\u{E11B}', '\u{E11C}', '\u{E11D}', '\u{E11E}',
+        '\u{E107}', '\u{E11A}', '\u{E11B}', '\u{E11C}', '\u{E11D}', '\u{E11E}', '\u{E12F}',
     ];
     let blends: Vec<char> = ['\u{E10D}', '\u{E10E}']
         .into_iter()
         .chain('\u{E120}'..='\u{E12C}')
         .collect();
     let clips = ['\u{E119}', '\u{E130}', '\u{E11F}', '\u{E12D}', '\u{E12E}'];
+    // `src`, `dest`, `src_atop`, `dest_atop`, `plus` and `dest_over` over a
+    // backdrop that overlaps the source in part (`pd_clear`, U+E137, is
+    // blank).
+    let porter_duff: Vec<char> = ('\u{E131}'..='\u{E136}').collect();
     assert_vouched_and_inked(&sweeps);
     assert_eq!(blends.len(), 15, "every blend mode");
     assert_vouched_and_inked(&blends);
+    assert_vouched_and_inked(&porter_duff);
     assert_vouched_and_inked(&clips);
 }
 
@@ -333,9 +338,11 @@ fn composites_and_clips_are_vouched_for_only_as_deep_as_vellos_blend_stack_holds
 }
 
 /// A clip glyph is vouched for only with an outline both painters draw; a
-/// sweep only with a span (either way round), not with coinciding angles.
+/// sweep with finite angles, either way round or coinciding (both painters
+/// draw that as Skia does since #3593), and not with an angle that is not
+/// a number.
 #[test]
-fn a_clip_glyph_needs_an_outline_and_a_sweep_a_span() {
+fn a_clip_glyph_needs_an_outline_and_a_sweep_finite_angles() {
     use super::super::colr::vouches_for_calls;
     use skrifa::color::{ColorPainter, ColorStop, Extend};
     use skrifa::raw::types::Point;
@@ -388,7 +395,14 @@ fn a_clip_glyph_needs_an_outline_and_a_sweep_a_span() {
         vouches_for_calls(&face, sweep(360.0, 0.0)),
         "a turn the other way"
     );
-    assert!(!vouches_for_calls(&face, sweep(90.0, 90.0)), "no span");
+    assert!(
+        vouches_for_calls(&face, sweep(90.0, 90.0)),
+        "coinciding angles"
+    );
+    assert!(
+        !vouches_for_calls(&face, sweep(90.0, f32::NAN)),
+        "an angle that is not a number"
+    );
 }
 
 /// The glyph `glyph`'s paint clips to: the first `push_clip_glyph` skrifa

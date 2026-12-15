@@ -32,10 +32,10 @@
 //!   `MIN_INK_ALPHA`), or invisible to both painters (every stop's alpha
 //!   zero as each resolves it). A visible gradient must also be defined at
 //!   every point by its own geometry: a linear one with distinct ends, a
-//!   radial one whose circles nest, a sweep whose start and end angles are
-//!   apart (Vello draws a sweep with coinciding angles as nothing, #3593,
-//!   where the software painter draws its end colours), and a brush
-//!   transform that can be inverted;
+//!   radial one whose circles nest, a sweep with finite angles (one whose
+//!   start and end coincide included: both painters draw it as Skia does,
+//!   its end colours either side of the angle, since joeleaver/vello-fork#28,
+//!   #3593), and a brush transform that can be inverted;
 //! - `push_layer`/`pop_layer` (a `PaintComposite`) in a mode that **keeps
 //!   ink**: one whose result is inked wherever its source or its backdrop is,
 //!   or that keeps only one of them whole, or that clears both (below);
@@ -341,18 +341,14 @@ fn finite_transform(t: &Transform) -> bool {
         .all(|e| e.is_finite())
 }
 
-/// The least span, in degrees, between a sweep's start and end angles for
-/// Vello to draw it: it draws a sweep whose angles are under 1/32768 of a
-/// turn apart as nothing (`encode_sweep_gradient`, #3593), where the
-/// software painter draws its end colours. Twice that, clear of rounding.
-const SWEEP_MIN_SPAN_DEGREES: f32 = 360.0 / 16384.0;
-
 /// Whether a gradient's own geometry gives every point a colour: a linear
 /// gradient with distinct ends; a radial one whose circles nest, one strictly
 /// inside the other, so every point lies on some circle of the cone; a sweep
-/// (every direction from its centre has an angle, and both painters give its
-/// centre one) whose start and end angles are at least
-/// [`SWEEP_MIN_SPAN_DEGREES`] apart.
+/// with finite angles (every direction from its centre has an angle, and
+/// both painters give its centre one). A sweep whose start and end angles
+/// coincide is defined too: skrifa passes one on for `pad` only, and both
+/// painters draw its first colour before the angle and its last from it on,
+/// as Skia does (#3593).
 fn gradient_defined_everywhere(brush: &Brush<'_>) -> bool {
     match brush {
         Brush::Solid { .. } => true,
@@ -371,12 +367,9 @@ fn gradient_defined_everywhere(brush: &Brush<'_>) -> bool {
             start_angle,
             end_angle,
             ..
-        } => {
-            [c0.x, c0.y, *start_angle, *end_angle]
-                .iter()
-                .all(|v| v.is_finite())
-                && (end_angle - start_angle).abs() >= SWEEP_MIN_SPAN_DEGREES
-        }
+        } => [c0.x, c0.y, *start_angle, *end_angle]
+            .iter()
+            .all(|v| v.is_finite()),
     }
 }
 

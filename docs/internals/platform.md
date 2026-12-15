@@ -2178,7 +2178,7 @@ transforms, finite clip boxes, clip glyphs with a drawable outline,
 at least 32/255 as Vello resolves the palette, the entry's alpha times the
 paint's; a fainter brush could only reach ink together with others, which is
 not modelled; a linear gradient with distinct ends, a radial one whose
-circles nest, a sweep whose angles are apart, an invertible brush transform)
+circles nest, a sweep with finite angles, an invertible brush transform)
 or invisible to both, and composites in a mode whose result has ink wherever
 its source or backdrop has (`src_over`, `dest_over`, `plus`, every blend
 mode), keeps one of them (`src`, `dest`, `src_atop`, `dest_atop`) or clears
@@ -2187,8 +2187,7 @@ both, nested no more than two composites (4 layers, Vello's
 for a glyph with no clip box is the whole window) and 8 clips and layers
 deep: every COLRv0 glyph and
 the usual COLRv1 emoji shapes. `src_in`, `dest_in`, `src_out`, `dest_out`
-and `xor` (which multiply or subtract alphas), a sweep whose angles
-coincide (#3593), a deeper graph (Vello's blend stack outgrows its buffer
+and `xor` (which multiply or subtract alphas), a deeper graph (Vello's blend stack outgrows its buffer
 and the frame is not drawn) or a mixed brush is not
 vouched for, and the glyph is inkless; a glyph skrifa cannot paint (a cycle, a
 paint that does not read) is no colour glyph to either painter, which both
