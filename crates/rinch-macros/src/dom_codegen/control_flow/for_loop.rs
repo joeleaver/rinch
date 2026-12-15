@@ -58,7 +58,7 @@ pub fn generate_for_loop(
             };
             quote! { #stmt #acked }
         });
-        quote! { { #(#stmts)* ::std::string::ToString::to_string(&#key_fn) } }
+        quote! { { #(#stmts)* ::std::string::ToString::to_string(&(#key_fn)) } }
     };
     let key_body = key_body_acking(&HashSet::new());
 
@@ -122,17 +122,34 @@ pub fn generate_for_loop(
     let shared = contested_names(&[&iter_caps, &key_caps, &view_caps]);
 
     let collection = wrap_site(&shadow_clones(iter_caps.iter()), collection);
-    let key_closure = wrap_site(&ctx.site_shadows(&key_caps, &shared), key_closure);
-    let view_closure = wrap_site(&ctx.site_shadows(&view_caps, &shared), view_closure);
+
+    // The key and view closures are each passed through a pin that takes the
+    // collection first (issue #3126). A shadow-clone prologue makes a closure
+    // the tail of a block, and rustc type-checks a block argument before the
+    // closure arguments that would have told it the item type, so `item.0` in
+    // the view failed with E0282. The collection is bound to a local first, so
+    // its type is known when the pin is checked, and inside the pin the closure
+    // is a direct argument whose parameter takes the collection's item type.
+    let key_closure = wrap_site(
+        &ctx.site_shadows(&key_caps, &shared),
+        quote! { rinch::core::for_key_of(&__rinch_for_items, #key_closure) },
+    );
+    let view_closure = wrap_site(
+        &ctx.site_shadows(&view_caps, &shared),
+        quote! { rinch::core::for_view_of(&__rinch_for_items, #view_closure) },
+    );
 
     quote! {
         {
+            let __rinch_for_items = #collection;
+            let __rinch_for_key = #key_closure;
+            let __rinch_for_view = #view_closure;
             rinch::core::for_each_dom_typed_with_key_source(
                 __scope,
                 &#parent_var,
-                #collection,
-                #key_closure,
-                #view_closure,
+                __rinch_for_items,
+                __rinch_for_key,
+                __rinch_for_view,
                 #key_source
             );
         }
