@@ -151,11 +151,19 @@ fn random_child_list_changes_match_a_fresh_document() {
         "div:has(> p:nth-child(2).x)",
         "div:has(> .x:first-child)",
         "div:has(> .x:last-child)",
+        // An `of S` index of 1, which `is_simple_edge` mistakes for an edge
+        // (#3611), and compounds left of a sibling combinator with no class,
+        // id or attribute to key them by (#3604).
+        "div:has(> p:nth-last-child(1 of .x))",
+        "div:has(> p.y:nth-child(1 of .x))",
+        "div:has(> p + .y)",
+        "div:has(> * + .y)",
+        "div:has(> :not(.y) + .y)",
     ];
     const TAGS: [&str; 2] = ["p", "span"];
     const CLASSES: [&str; 4] = ["", "x", "y", "x y"];
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    for round in 0..600 {
+    for round in 0..1000 {
         let has = HAS[rng.below(HAS.len())];
         let n = 1 + rng.below(5);
         let mut items: Vec<Item> = (0..n)

@@ -222,16 +222,16 @@ impl SelectorVisitor for NthDirections {
 
     fn visit_simple_selector(&mut self, c: &Component<SelectorImpl>) -> bool {
         let data = match c {
-            Component::Nth(data) if !self.of_s_only => data,
+            // `:first-child` / `:last-child` are filed under their own edge
+            // states, which `PositionReads::add` reads directly.
+            Component::Nth(data) if !self.of_s_only && !data.is_simple_edge() => data,
+            // An `of S` form counts whatever its An+B. `NthSelectorData::
+            // is_simple_edge` reads only An+B, so `:nth-last-child(1 of .x)`
+            // answers true, yet it is no edge: Stylo files it under no state
+            // and matches it by its index among `S` (#3611).
             Component::NthOf(data) => data.nth_data(),
             _ => return true,
         };
-        // `:first-child` / `:last-child` are filed under their own edge
-        // states, which `PositionReads::add` reads directly. (An `of S`
-        // form is never a simple edge.)
-        if data.is_simple_edge() {
-            return true;
-        }
         match data.ty {
             NthType::Child | NthType::OfType => self.from_start = true,
             NthType::LastChild | NthType::LastOfType => self.from_end = true,
