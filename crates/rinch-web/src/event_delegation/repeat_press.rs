@@ -10,9 +10,9 @@
 //! 1. **`pointerdown`** (a `window` capture listener, ahead of rinch's
 //!    `document` ones), or the `pointermove` of a press made while another
 //!    button was held (#3509; its button's bit newly set in `buttons`, #3516):
-//!    a context press of a mouse or a pen (the right
-//!    button, a pen's barrel button, or a macOS Control-click, which is a
-//!    `button` 0 press in Chrome; `editor_input::is_context_press`) whose nearest live
+//!    a context press of a mouse or a pen (the right button, a pen's barrel
+//!    button, or a macOS Control-click, which is a `button` 0 press in Chrome;
+//!    `editor_input::is_context_press`) whose nearest live
 //!    `data-oncontextmenu` is a backdrop's (`events::BACKDROP_ATTRIBUTE`) runs
 //!    that handler here, on the press, as the desktop takes a right press's
 //!    `contextmenu` first. If it asked for a repeat, the overlay is already
@@ -132,9 +132,19 @@ pub(super) fn install(window: &web_sys::EventTarget) {
 }
 
 /// Keep `event`'s `buttons` as its pointer's held buttons, and answer the
-/// ones held before it (0 for a pointer seen with none held). Only pointers
-/// holding a button are kept, so the map holds a few entries at most.
+/// ones held before it (0 for a pointer seen with none held). Only a mouse or
+/// a pen, the pointers with a context press, and only while they hold a
+/// button, so the map holds a few entries at most (a touch's ids are not
+/// reused, and one whose release the page never saw would stay).
+///
+/// A pointer whose press the page never saw (a drag that began outside the
+/// window) has no entry, so on an engine that names a button on a plain move
+/// its first move in still reads as a press; every later one is right.
 fn record_buttons(event: &web_sys::PointerEvent) -> u16 {
+    let pointer = event.pointer_type();
+    if !(pointer == "mouse" || pointer == "pen") {
+        return 0;
+    }
     let (id, now) = (event.pointer_id(), event.buttons());
     HELD_BUTTONS.with(|held| {
         let mut held = held.borrow_mut();

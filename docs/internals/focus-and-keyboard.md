@@ -1671,15 +1671,16 @@ by reading their sources, not measured on a Mac or with a pen):
   change ("PointerEvent.button should be -1 when mouse buttons are in released
   state", read, not measured) did not send -1 on every plain move, and a left
   drag with Control held over the overlay on a Mac would have read as a
-  Control-click on each move.
+  Control-click on each move. A drag that came in from outside the window
+  has no record, so there its first move in still would.
 
 A touch has no context press: its menu is a long press, a `contextmenu` with
 no press behind it, which the older fallback repeats.
 
 Pins: `rinch-web/tests/it/pointer/context_menu_keyboard_3386.rs`,
 `context_menu_repeat_press_3488.rs`, `context_menu_press_kinds_3509.rs`,
-`context_menu_chorded_move_3516.rs` (the fixture is `repeat_press_fixture.rs`) and the editor's `menu_key.rs` (Chrome
-and Firefox).
+`context_menu_chorded_move_3516.rs` (the fixture is `repeat_press_fixture.rs`)
+and the editor's `menu_key.rs` (Chrome and Firefox).
 
 ## `:focus-visible` on a script's focus move (#2170)
 

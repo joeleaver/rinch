@@ -85,7 +85,8 @@ fn mousedown((x, y): (i32, i32), button: i16, buttons: u16, ctrl: bool) {
 /// chorded Control-click (the left pressed while the middle is held) over the
 /// same overlay closes it, through the same listener. Kills: a chorded press
 /// read from `button` and `buttons` alone, without the bit having been clear
-/// at the pointer's previous event.
+/// at the pointer's previous event; and the `pointerdown` left unrecorded (the
+/// first move, Control already down, is then the one that closes `a`).
 #[page_test]
 fn a_control_drag_on_the_mac_is_no_control_click_on_each_move() {
     let _mac = Mac::new();
@@ -104,7 +105,7 @@ fn a_control_drag_on_the_mac_is_no_control_click_on_each_move() {
         f.a.get(),
         "positive control: a press on the item leaves a open"
     );
-    for (step, ctrl) in [(0, false), (1, true), (2, true)] {
+    for (step, ctrl) in [(0, true), (1, true), (2, false), (3, true)] {
         let at = (off.0 + step * 5, off.1);
         let over = pointer("pointermove", at, 0, 1, ctrl);
         assert!(
