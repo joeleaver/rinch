@@ -38,6 +38,12 @@ pub(crate) fn serve_if_asked() {
     // SAFETY: the descriptor is open, by the check, and the app passed it to
     // this process alone: nothing else here uses it.
     let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    // Nothing this process starts may hold it: the app learns of the end of
+    // this process by the socket's end.
+    if let Err(e) = rustix::io::fcntl_setfd(&socket, rustix::io::FdFlags::CLOEXEC) {
+        tracing::error!("rinch-video: decoder socket: {e}");
+        std::process::exit(1);
+    }
     child::serve(socket)
 }
 

@@ -171,7 +171,9 @@ memfd of two slots, `frames.rs`) cross by `SCM_RIGHTS`.
 - **A player not polled must still learn that its child died.** A paused or
   ended player answers `Polling::Done` and leaves `ACTIVE_PLAYERS`, so nothing
   reads its socket. `watch.rs` waits on each child's pidfd on a thread, and
-  has the player polled on the main thread when it exits. The tests poll only
+  has the player polled, on the host thread that made it (`HostThread`), when
+  it exits. The child sets close-on-exec on its socket, so nothing it starts
+  keeps the socket open past its end. The tests poll only
   through `poll_active_players` and that wake, as the app does; polling the
   player directly hid this.
 - **A child heartbeats** every 500 ms while its player needs polling, and is

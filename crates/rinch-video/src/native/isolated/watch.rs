@@ -44,11 +44,15 @@ pub(super) fn unregister(key: u64) {
 
 /// Poll the player under `key` when `process` exits, on the main thread.
 pub(super) fn watch(process: &Process, key: u64) {
+    // The thread whose registry holds the player: under `TestApp` there are
+    // several, and the wake must reach this one.
+    #[cfg(not(test))]
+    let home = rinch_core::HostThread::current();
     #[cfg(test)]
     let pid = process.id();
     process.on_exit(move || {
         #[cfg(not(test))]
-        rinch_core::dispatch_main_callback(Box::new(move || wake(key)));
+        home.run(move || wake(key));
         #[cfg(test)]
         tests_woken::record(pid, key);
     });

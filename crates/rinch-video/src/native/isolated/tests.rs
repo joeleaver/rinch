@@ -342,6 +342,35 @@ fn a_decoder_that_stops_answering_is_ended() {
     assert!(gone(pid), "the hung process must be killed and reaped");
 }
 
+/// A decoder left idle for longer than its timeout is not taken for hung,
+/// though the app polls it by hand, and plays when asked; a seek before the
+/// start does not end it either.
+#[test]
+fn an_idle_decoder_is_not_hung() {
+    let Some(_) = libmpv() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let small = write(&dir, "small.avi", &media::small_avi());
+    let timeout = Duration::from_millis(600);
+    let options = isolated(decoder(DECODER).timeout(timeout)).paused(true);
+    tests_spawned::take();
+    let p = Player::new(&small, &options).unwrap();
+    let pid = spawned();
+    let idle = |p: &Player| p.player.inner.borrow().polling() == Polling::Done;
+    let (settled, _) = p.until(pid, |p| p.player.has_frame.get() && idle(p));
+    assert!(settled, "the first picture never came: {:?}", p.state());
+
+    let quiet = Instant::now();
+    while quiet.elapsed() < timeout * 2 {
+        p.player.poll();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(p.state(), PlaybackState::Paused);
+    p.player.seek(-1.0);
+    p.player.play();
+    let (state, _) = p.run(pid);
+    assert_eq!(state, PlaybackState::Ended);
+}
+
 /// A decoder that sends a frame over the player's limits, as a compromised
 /// one could, is ended before the app reads a byte of it.
 #[test]

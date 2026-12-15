@@ -201,6 +201,11 @@ impl Process {
 fn close_on_exec_all_but(keep: RawFd) -> std::io::Result<()> {
     let keep = keep as libc::c_uint;
     let all = |first: libc::c_uint, last: libc::c_uint| {
+        if first > last {
+            // An empty range (the socket is descriptor 3), which the call
+            // refuses.
+            return 0;
+        }
         // SAFETY: close_range takes any range; with CLOSE_RANGE_CLOEXEC it
         // closes nothing, only sets a flag.
         unsafe {

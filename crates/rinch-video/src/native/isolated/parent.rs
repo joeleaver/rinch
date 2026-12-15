@@ -302,9 +302,13 @@ impl IsolatedPlayer {
                 Err(_) => return Err(End::Closed(snapshot)),
             }
         }
+        // An idle child is silent: only one that owes an answer, or whose
+        // player needs polling, can be late. (`VideoPlayer::poll` is public,
+        // and polls an idle player too.)
+        let owes = decoder.acked < decoder.sent || decoder.polling != Polling::Done;
         if heard {
             decoder.last_heard = Instant::now();
-        } else if decoder.last_heard.elapsed() > self.isolation.timeout {
+        } else if owes && decoder.last_heard.elapsed() > self.isolation.timeout {
             return Err(End::Hung);
         }
         decoder.flush();
@@ -505,12 +509,13 @@ impl IsolatedPlayer {
     }
 }
 
-/// A snapshot's numbers are what a player's could be: finite, and not
-/// negative. A NaN, never equal to itself, would rewrite its signal and wake
-/// its effects at every poll.
+/// A snapshot's numbers are finite. A NaN, never equal to itself, would
+/// rewrite its signal and wake its effects at every poll. (Not "not
+/// negative": `seek(-6.0)` sets the position to -6 until mpv answers, in a
+/// player of either kind.)
 fn check_numbers(s: &Snapshot) -> Result<(), String> {
     let numbers = [s.position, s.duration, s.buffered, f64::from(s.volume)];
-    match numbers.iter().all(|n| n.is_finite() && *n >= 0.0) {
+    match numbers.iter().all(|n| n.is_finite()) {
         true => Ok(()),
         false => Err(format!(
             "a position, duration, buffer or volume no player has: {numbers:?}"
