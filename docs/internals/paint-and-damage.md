@@ -666,10 +666,17 @@ axes, `<body>` takes `<html>`'s values (`visible` read as `auto`, `clip` as
 `hidden`, as on any viewport), and `<html>` stores `visible` as its own used
 value, so no ancestor walk (the wheel's chain, scroll into view, the scroll
 offset sums) meets it as a scroller or a clip; the computed values are kept in
-`ScrollState::root_overflow`. A body the **author** makes a scroll container
-keeps its own (`html { overflow: hidden } body { overflow: auto; height: 100% }`
-scrolls the body in Chrome too); the UA sheet's value is not the author's, so
-`html { overflow: hidden }` alone stops the page scrolling. A restyle of
+`ScrollState::root_overflow`. A body that is a scroll container of its own in
+Chrome keeps its own: one the **author** gives a non-`visible` overflow (the UA
+sheet's value is not the author's) keeps its horizontal overflow, being as
+wide as the viewport, and its vertical one only under an author `height` or
+`max-height`, since otherwise it grows to its content and cuts nothing. So
+`html { overflow: hidden }` stops the page scrolling whatever the body says
+(`body { overflow-x: hidden }` or `overflow-y: auto` included), and `html {
+overflow: hidden } body { overflow: auto; height: 100% }` scrolls the body, as
+in Chrome. Known difference: `html { overflow: auto } body { overflow: hidden }`
+scrolls the page in Chrome, whose body grows to its content, and not in rinch,
+whose body is the viewport's box and clips. A restyle of
 `<html>` that moves these values syncs `<body>` again after the pass
 (`style_resolution/taffy_sync/root_element.rs`). With `<html>` `visible`,
 `<body>`'s own overflow applies, as before. It used to be that `<html>`'s stored

@@ -97,17 +97,37 @@ fn the_viewport_reads_clip_as_hidden_and_visible_as_auto() {
     assert_eq!(overflow(&doc, doc.tree.body_id), (Hidden, Auto));
 }
 
-/// A body whose author makes it a scroll container keeps it: in Chrome it
-/// scrolls inside a `hidden` viewport, and rinch's body is both boxes.
+/// A body whose author makes it a scroll container with a bounded height
+/// keeps its overflow: in Chrome it scrolls inside a `hidden` viewport, and
+/// rinch's body is both boxes.
 #[test]
-fn an_authors_scrolling_body_keeps_its_overflow() {
+fn an_authors_scrolling_body_with_a_height_keeps_its_overflow() {
     let doc = doc_with("html { overflow: hidden } body { overflow: auto; height: 100% }");
     assert_eq!(overflow(&doc, doc.tree.body_id), (Auto, Auto));
-    let doc = doc_with("html { overflow: hidden } #x, body { overflow-y: scroll }");
+    let doc =
+        doc_with("html { overflow: hidden } #x, body { overflow-y: scroll; max-height: 90px }");
     assert_eq!(
         overflow(&doc, doc.tree.body_id),
         (Auto, OverflowValue::Scroll)
     );
+}
+
+/// A body the author makes a scroll container with no height grows to its
+/// content in Chrome, so only its horizontal overflow acts; its vertical one
+/// is the viewport's, `<html>`'s. So a page locked with `html { overflow:
+/// hidden }` does not scroll whatever the body says (Chrome: nothing
+/// scrolls), and the UA sheet's `overflow-y` is not the author's.
+#[test]
+fn an_authors_scrolling_body_with_no_height_keeps_only_its_horizontal_overflow() {
+    let doc = doc_with("html { overflow: hidden } body { overflow-x: hidden }");
+    assert_eq!(overflow(&doc, doc.tree.body_id), (Hidden, Hidden));
+    let doc = doc_with("html { overflow: hidden } body { overflow-x: scroll }");
+    assert_eq!(
+        overflow(&doc, doc.tree.body_id),
+        (OverflowValue::Scroll, Hidden)
+    );
+    let doc = doc_with("html { overflow: hidden } body { overflow-y: auto }");
+    assert_eq!(overflow(&doc, doc.tree.body_id), (Auto, Hidden));
 }
 
 /// With `<html>` visible, `<body>` keeps its own overflow, as before.

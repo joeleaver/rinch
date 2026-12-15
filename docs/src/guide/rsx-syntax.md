@@ -512,8 +512,9 @@ div {
 does in a browser: `html { overflow: hidden }` stops the page scrolling, and
 `html { overflow-y: auto }` scrolls it whatever `<body>` says. With `<html>` at
 `visible` (its default), `<body>`'s overflow decides, and rinch's default is
-`auto`. A `<body>` you make a scroll container yourself (`body { overflow:
-auto }`) keeps scrolling under a `hidden` `<html>`, as it does in Chrome.
+`auto`. A `<body>` you make a scroll container with a height of its own
+(`body { overflow: auto; height: 100% }`) keeps scrolling under a `hidden`
+`<html>`, as it does in Chrome.
 
 **`scroll-behavior: smooth`** (issue #2291) animates a *programmatic* scroll of
 the box it is on, as a browser does: a `set_scroll_top`/`set_scroll_left`, a

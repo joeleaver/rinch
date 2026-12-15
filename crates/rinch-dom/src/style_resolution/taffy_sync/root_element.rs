@@ -22,7 +22,7 @@
 use style::properties::ComputedValues;
 
 use crate::RinchDocument;
-use crate::computed_style::{ComputedStyle, DisplayValue, OverflowValue};
+use crate::computed_style::{ComputedStyle, DimensionValue, DisplayValue, OverflowValue};
 
 impl RinchDocument {
     /// Store `<html>`'s style in its `computed_style`, as every other
@@ -89,13 +89,26 @@ impl RinchDocument {
     /// Otherwise `<body>`'s own overflow is the viewport's, as before: the UA
     /// sheet's `overflow-y: auto` stands for the viewport's default.
     ///
-    /// `<body>` keeps an overflow the **author** declares on it that is not
-    /// `visible`: in a browser `<body>` is then a scroll container of its own
-    /// inside the viewport, and rinch's `<body>` is that box as well as the
-    /// viewport's (`html { overflow: hidden } body { overflow: auto; height:
-    /// 100% }` scrolls the body in Chrome, and here). The UA sheet's value is
-    /// not the author's, so `html { overflow: hidden }` alone stops the page
-    /// scrolling, as it does in Chrome.
+    /// `<body>` keeps its own overflow where it is, in Chrome, a scroll
+    /// container of its own inside the viewport that can scroll: rinch's
+    /// `<body>` is that box as well as the viewport's. It is one when the
+    /// **author** declares a non-`visible` overflow on either axis (the UA
+    /// sheet's `overflow-y: auto` stands for the viewport's and is not the
+    /// author's; Stylo turns the other axis's `visible` into `auto`). It is as
+    /// wide as the viewport, so it keeps its horizontal overflow; but its
+    /// height is its content's unless the author sets `height` or
+    /// `max-height`, so only then does it keep its vertical one. So:
+    ///
+    /// - `html { overflow: hidden }` stops the page scrolling, as in Chrome,
+    ///   and so does it with `body { overflow-x: hidden }` or `body {
+    ///   overflow-y: auto }`: the body grows to its content there, and cuts
+    ///   nothing vertically.
+    /// - `html { overflow: hidden } body { overflow: auto; height: 100% }`
+    ///   scrolls the body, in Chrome and here.
+    ///
+    /// Known difference: `html { overflow: auto } body { overflow: hidden }`
+    /// scrolls the page in Chrome, whose body grows to its content so its
+    /// clip cuts nothing; rinch's body clips.
     pub(super) fn apply_viewport_overflow(
         &self,
         computed_values: &ComputedValues,
@@ -113,14 +126,17 @@ impl RinchDocument {
         if !html_rendered {
             return;
         }
-        let own_scroller = (style.overflow_x != OverflowValue::Visible
-            || style.overflow_y != OverflowValue::Visible)
-            && author_declares_overflow(computed_values, &self.tree.guard.read());
-        if own_scroller {
-            return;
+        let (author_x, author_y) = author_declared_axes(computed_values, &self.tree.guard.read());
+        let own_scroller = (author_x && style.overflow_x != OverflowValue::Visible)
+            || (author_y && style.overflow_y != OverflowValue::Visible);
+        let height_bounded =
+            style.height != DimensionValue::Auto || style.max_height != DimensionValue::Auto;
+        if !own_scroller {
+            style.overflow_x = on_viewport(x);
         }
-        style.overflow_x = on_viewport(x);
-        style.overflow_y = on_viewport(y);
+        if !(own_scroller && height_bounded) {
+            style.overflow_y = on_viewport(y);
+        }
     }
 }
 
@@ -134,36 +150,41 @@ fn on_viewport(value: OverflowValue) -> OverflowValue {
     }
 }
 
-/// Whether the declaration of `overflow-x` or `overflow-y` that wins the
-/// cascade on the element itself is an author's (an author style sheet, an
-/// inline style, an animation), not the UA sheet's. Stylo's own order, as
-/// [`crate::own_declaration::own_winner`] walks it.
-fn author_declares_overflow(
+/// Whether the declaration of `overflow-x`, and of `overflow-y`, that wins
+/// the cascade on the element itself is an author's (an author style sheet,
+/// an inline style, an animation), not the UA sheet's. Each axis's winner is
+/// found in Stylo's own order, as [`crate::own_declaration::own_winner`]
+/// walks it: the rule nodes from the most to the least important, and in a
+/// block the later declaration first.
+fn author_declared_axes(
     computed_values: &ComputedValues,
     guard: &style::shared_lock::SharedRwLockReadGuard,
-) -> bool {
+) -> (bool, bool) {
     use style::properties::{LonghandId, PropertyDeclarationId};
+    let (mut x, mut y) = (None, None);
     for node in computed_values.rules().self_and_ancestors() {
         let Some(source) = node.style_source() else {
             continue;
         };
         let important = node.importance().important();
-        let declares =
-            source
-                .read(guard)
-                .declaration_importance_iter()
-                .any(|(decl, importance)| {
-                    importance.important() == important
-                        && matches!(
-                            decl.id(),
-                            PropertyDeclarationId::Longhand(
-                                LonghandId::OverflowX | LonghandId::OverflowY
-                            )
-                        )
-                });
-        if declares {
-            return node.cascade_level().origin().is_author_origin();
+        let author = node.cascade_level().origin().is_author_origin();
+        for (decl, importance) in source.read(guard).declaration_importance_iter() {
+            if importance.important() != important {
+                continue;
+            }
+            match decl.id() {
+                PropertyDeclarationId::Longhand(LonghandId::OverflowX) => {
+                    x.get_or_insert(author);
+                }
+                PropertyDeclarationId::Longhand(LonghandId::OverflowY) => {
+                    y.get_or_insert(author);
+                }
+                _ => {}
+            }
+        }
+        if x.is_some() && y.is_some() {
+            break;
         }
     }
-    false
+    (x.unwrap_or(false), y.unwrap_or(false))
 }
