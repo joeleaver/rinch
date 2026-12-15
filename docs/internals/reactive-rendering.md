@@ -574,7 +574,11 @@ buffer per thread (`rinch_core::dom::with_formatted`, #3275), so formatting
 allocates nothing once the buffer has room: return a `&'static str`, a value
 the app owns, or a type whose `Display` formats straight from the signal,
 rather than building a `String` in the closure. An identical write is a no-op in the
-document; see `docs/internals/memory.md` ("`rsx!` reactive bindings").
+document, and a `style:`, `class:` or style shorthand binding that re-runs with
+the value the node already holds writes nothing at all (#3389): each compares
+with the node, never with what the binding last wrote. See
+`docs/internals/memory.md` ("`rsx!` reactive bindings", "Unchanged runs below
+the macro").
 
 Without the closure, expressions like `{count.get()}` are captured once at initial render and never update.
 

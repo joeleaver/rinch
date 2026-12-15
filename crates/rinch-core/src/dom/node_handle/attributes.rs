@@ -125,6 +125,33 @@ impl NodeHandle {
         doc.borrow().get_attribute(self.node_id, name)
     }
 
+    /// Look at attribute `name` without copying it out: `read` gets what
+    /// [`get_attribute`](Self::get_attribute) would answer, borrowed where
+    /// the backend can lend it ([`DomContent::with_attribute`], #3389).
+    /// `None` when the element does not carry it or the document is gone.
+    ///
+    /// The document stays borrowed while `read` runs, so `read` must not
+    /// write to it.
+    pub fn with_attribute<R>(&self, name: &str, read: impl FnOnce(Option<&str>) -> R) -> R {
+        let Some(doc) = self.accessed_doc() else {
+            return read(None);
+        };
+        let mut read = Some(read);
+        let mut out = None;
+        doc.borrow()
+            .with_attribute(self.node_id, name, &mut |value| {
+                if let Some(read) = read.take() {
+                    out = Some(read(value));
+                }
+            });
+        match (out, read) {
+            (Some(out), _) => out,
+            // A backend that never called back answered nothing.
+            (None, Some(read)) => read(None),
+            (None, None) => unreachable!("`read` ran without an answer"),
+        }
+    }
+
     /// Give this element a fresh backing element under the same handle
     /// ([`DomTree::renew_element`]): on the web, a new `<canvas>` for one
     /// whose context kind is spent (#1768). Whether the backend did.

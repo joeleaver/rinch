@@ -22,18 +22,22 @@ pub enum SiteCall<'a> {
     /// Render into the per-render child scope. The second field is the bundle
     /// itself, so a binding effect created during the render can hold it.
     Render(&'a mut RenderScope, &'a Rc<SiteFn>),
-    /// Evaluate the root binding with this index.
-    Binding(u32),
+    /// Evaluate the root binding with this index and hand its value, as
+    /// text, to the sink. The text is formatted into a buffer kept across
+    /// runs ([`with_formatted`](crate::dom::with_formatted)) and only lent, so
+    /// a run allocates no `String` of its own (#3389).
+    Binding(u32, &'a mut dyn FnMut(&str)),
 }
 
 /// What a [`SiteFn`] answers: a [`SiteCall::Render`] a node, a
-/// [`SiteCall::Binding`] a string. Generated code only.
+/// [`SiteCall::Binding`] nothing (its value went to the sink). Generated code
+/// only.
 #[doc(hidden)]
 pub enum SiteOut {
     /// The rendered component root.
     Node(NodeHandle),
-    /// A binding's value.
-    Str(String),
+    /// A binding handed its value to the sink.
+    Written,
 }
 
 impl SiteOut {
@@ -41,15 +45,7 @@ impl SiteOut {
     pub fn into_node(self) -> NodeHandle {
         match self {
             SiteOut::Node(node) => node,
-            SiteOut::Str(_) => unreachable!("a site render answered a string"),
-        }
-    }
-
-    /// The string of a [`SiteCall::Binding`].
-    pub fn into_string(self) -> String {
-        match self {
-            SiteOut::Str(s) => s,
-            SiteOut::Node(_) => unreachable!("a site binding answered a node"),
+            SiteOut::Written => unreachable!("a site render answered a binding's value"),
         }
     }
 }

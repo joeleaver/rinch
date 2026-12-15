@@ -191,7 +191,15 @@ use std::cell::RefCell;
 ///
 /// Used by macro-generated code for style shorthand props (e.g., `p: "md"`, `m: "xl"`).
 pub fn resolve_spacing(value: &str) -> String {
-    spacing_var(value).unwrap_or(value).to_string()
+    resolve_spacing_str(value).to_string()
+}
+
+/// [`resolve_spacing`] without the copy: the custom property a spacing-scale
+/// keyword stands for, else `value` itself. What a re-rendering component's
+/// reactive style shorthand writes (#3389). Generated code only.
+#[doc(hidden)]
+pub fn resolve_spacing_str(value: &str) -> &str {
+    spacing_var(value).unwrap_or(value)
 }
 
 /// The CSS custom property a spacing-scale keyword (`xs`, `sm`, `md`, `lg`,

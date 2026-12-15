@@ -975,18 +975,65 @@ a second copy of every binding's text beside the node's, as large as the
 longest value it ever rendered. The scratch keeps at most 64 KiB; a longer
 value gets a buffer of its own, freed after the write. A binding that runs
 while the scratch is lent out (a `Display` impl or a write that flushes
-effects) formats into a fresh `String`. Nothing skips an unchanged write: the
+effects) formats into a fresh `String`. The macro skips no unchanged write: the
 backends already make an identical attribute or text write a no-op against
 what the node holds, and a skip against what the binding last wrote would
 stop re-asserting a value another author changed. Pinned in
 `crates/rinch/tests/rsx_binding_allocs_3275.rs`, one run of each binding
 with unchanged text: attribute 8 → 0 (a `&'static str` 1 → 0), text child
 8 → 0, `style:` 12 → 11, shorthand 13 → 11, component `class:` 16 → 14.
-What is left there is below the macro (`StyleProp::apply`, `set_styles`,
-`add_class`/`remove_class`), and a **changed** attribute value longer than
-seven bytes still interns a new atom each write (`Attributes::set`): #3389.
-A re-rendering component's root bindings still return a `String` through
-`SiteCall::Binding`.
+
+**Unchanged runs below the macro (#3389).** What was left was in the writes
+themselves, each re-deriving an attribute only to find it unchanged. Now each
+asks the node first, through `DomContent::with_attribute` (the value lent, not
+copied; `NodeHandle::with_attribute`):
+
+- `StyleProp::apply` keeps the text it last wrote beside the declarations it
+  was given, and returns when it is given the same declarations and the node
+  still holds that text. Over another author's later write it composes again,
+  as before.
+- `set_styles` (a shorthand, `set_style`) returns before the merge when the
+  attribute is in the serialiser's own form
+  (`rinch_core::dom::canonical_declarations`), no property repeats or is
+  `!important`, and each written property is already there with that value
+  and nothing later covers it (`dom_impl/style_no_op.rs`). Otherwise it
+  merges as before; that test is sufficient, not exact.
+- a `class:` binding and a component's `class:` swap their list in one step,
+  `NodeHandle::replace_classes`: the result of removing the old tokens and
+  adding the new ones, built in two scratch buffers per thread and written
+  once, or not at all when the node already holds it.
+- a re-rendering component's root bindings (`SiteCall::Binding`) lend their
+  text to the write through a sink rather than returning a `String`.
+
+Each skip compares with what the node holds, never with what the binding last
+wrote, so a value another author changed is still re-asserted. Pinned in the
+same test, one unchanged run each: `style:` 11 → 0, shorthand 11 → 0, `class:`
+0, component `class:` 12 → 0, a component's merged `style:` 35 → 0, and a
+re-rendering root's attribute 1 → 0, `style:` 31 → 0, `class:` 14 → 0 and
+shorthand 21 → 0.
+
+**A changed attribute value (#3389).** `Attributes` interned every value, so
+each changed value longer than seven bytes went through string_cache's
+process-wide set: a lock, a hash, a new entry allocated, the old one freed.
+Now only an attribute's first value, and any value of up to seven bytes
+(stored inside the atom), is interned; a longer replacing value moves to a
+`String` of the attribute's own, which each later change overwrites in place
+(`node/attr_value.rs`). That costs the enum's tag: a pair grows from 16 to 24
+bytes. Measured before choosing it (release `mem-probe`):
+
+| | 16-byte pairs (atoms) | 24-byte pairs |
+|---|---|---|
+| `--nodes 5000`, built heap a node | 1582 B | 1600 B (+1.1%) |
+| `--nodes 5000`, laid out a node | 2500 B | 2518 B (+0.7%) |
+| `--text-residency zoo`, 18 scenes' heap | 186,096.8 kB | 186,243.2 kB (+0.08%) |
+| allocations, 100 changed writes of 14–20 bytes | 304 | 104 |
+
+The other 104 are the write path's, the same for a value that fits in the atom:
+`note_attribute_change` copies the element's tag on each write (#3461). Pinned
+in `crates/rinch-dom/tests/attribute_write_allocs_3389_tests.rs`. The values a
+document is built with are shared as before; an owned buffer gives its memory
+back when it holds more than four times its value (and over 256 bytes), and a
+cloned element interns it again.
 
 **The rinchmon saw-tooth is not this.** Its live heap still rose by
 300–450 kB a round for a few rounds and dropped back, on the main thread and

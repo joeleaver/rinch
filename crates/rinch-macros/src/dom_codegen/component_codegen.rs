@@ -465,7 +465,7 @@ pub fn element_to_dom_component_reactive(
 /// an analysis that cannot see inside `format!` could not even tell. Instead the
 /// whole site is **one** `move` closure, a site bundle
 /// (`rinch::core::dom::SiteFn`), that renders the component on
-/// `SiteCall::Render` and evaluates binding `N` on `SiteCall::Binding(N)`; the
+/// `SiteCall::Render` and evaluates binding `N` on `SiteCall::Binding(N, sink)`; the
 /// render closure handed to `reactive_component_dom` and every binding effect
 /// hold it by `Rc`. So everything the caller's tokens name is captured exactly
 /// once, as when the bindings were evaluated inside the render closure: a borrow
@@ -474,7 +474,8 @@ pub fn element_to_dom_component_reactive(
 /// clones (`#fire`), since the bundle is an `Fn` that rebuilds it on every call.
 /// A site with no reactive binding keeps the plain render closure.
 struct RootBindings {
-    /// Binding `N`'s user expression, evaluated to a `String`.
+    /// Binding `N`'s user expression, formatted and handed to the call's sink
+    /// (`__sink`).
     evals: Vec<TokenStream2>,
     /// The name the render arm binds the bundle to (`&Rc<SiteFn>`).
     site_self: syn::Ident,
@@ -507,17 +508,20 @@ impl RootBindings {
                 } else {
                     quote! {}
                 };
-                quote! { { #fire ::std::string::ToString::to_string(&(#closure)()) } }
+                quote! { { #fire rinch::core::dom::with_formatted(&(#closure)(), __sink) } }
             } else {
-                quote! { ::std::string::ToString::to_string(&(#value)) }
+                quote! { rinch::core::dom::with_formatted(&(#value), __sink) }
             };
             let index = proc_macro2::Literal::u32_unsuffixed(evals.len() as u32);
             evals.push(eval);
-            // A closure over the bundle that evaluates this binding.
+            // A closure over the bundle that evaluates this binding and lends
+            // its text to the sink it is given.
             Some(quote! {
                 {
                     let __s = ::std::rc::Rc::clone(#site_self);
-                    move || (__s)(rinch::core::dom::SiteCall::Binding(#index)).into_string()
+                    move |__sink: &mut dyn ::std::ops::FnMut(&str)| {
+                        (__s)(rinch::core::dom::SiteCall::Binding(#index, __sink));
+                    }
                 }
             })
         };
@@ -534,7 +538,7 @@ impl RootBindings {
                         let __h = #result_var.clone();
                         let __f = #f;
                         __scope.create_effect(move || {
-                            __h.write_attribute(#name, &__f());
+                            __f(&mut |__v| __h.write_attribute(#name, __v));
                         });
                     }
                 }),
@@ -553,7 +557,7 @@ impl RootBindings {
                         let __f = #f;
                         let mut __sp = rinch::core::StyleProp::default();
                         __scope.create_effect(move || {
-                            __sp.apply(&__h, &__f());
+                            __f(&mut |__v| __sp.apply(&__h, __v));
                         });
                     }
                 }),
@@ -570,17 +574,15 @@ impl RootBindings {
                     {
                         let __h = #result_var.clone();
                         let __f = #f;
-                        let __prev = ::std::cell::RefCell::new(String::new());
+                        let mut __prev = ::std::string::String::new();
                         __scope.create_effect(move || {
-                            let __old = __prev.borrow().clone();
-                            for __c in __old.split_whitespace() {
-                                __h.remove_class(__c);
-                            }
-                            let __new_class = __f();
-                            for __c in __new_class.split_whitespace() {
-                                __h.add_class(__c);
-                            }
-                            *__prev.borrow_mut() = __new_class;
+                            __f(&mut |__new| {
+                                __h.replace_classes(&__prev, __new);
+                                // What this run added is what the next one
+                                // takes off.
+                                __prev.clear();
+                                __prev.push_str(__new);
+                            });
                         });
                     }
                 }),
@@ -606,8 +608,9 @@ impl RootBindings {
                         let __h = #result_var.clone();
                         let __f = #f;
                         __scope.create_effect(move || {
-                            let __resolved = rinch::core::resolve_spacing(&__f());
-                            __h.set_style(#css_prop, &__resolved);
+                            __f(&mut |__v| {
+                                __h.set_style(#css_prop, rinch::core::resolve_spacing_str(__v));
+                            });
                         });
                     }
                 });
@@ -635,7 +638,10 @@ impl RootBindings {
         let arms = self.evals.iter().enumerate().map(|(i, eval)| {
             let index = proc_macro2::Literal::u32_unsuffixed(i as u32);
             quote! {
-                rinch::core::dom::SiteCall::Binding(#index) => rinch::core::dom::SiteOut::Str(#eval),
+                rinch::core::dom::SiteCall::Binding(#index, __sink) => {
+                    #eval;
+                    rinch::core::dom::SiteOut::Written
+                }
             }
         });
         let site_body = quote! {
@@ -644,7 +650,7 @@ impl RootBindings {
                     rinch::core::dom::SiteOut::Node({ #body })
                 }
                 #(#arms)*
-                rinch::core::dom::SiteCall::Binding(_) => {
+                rinch::core::dom::SiteCall::Binding(..) => {
                     ::std::unreachable!("no such root binding")
                 }
             }
