@@ -470,12 +470,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`c8dc26f6dc998764a05fd9de0a0212ef9263dac6`, the head of fork PR joeleaver/taffy-fork#37 (item 40) on branch `rinch-patch`, with fork PRs #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): seventy-two commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`11068d33e5b63a9232e5c38cad3c5147b1b9fd3b`, the head of fork PR joeleaver/taffy-fork#38 (item 41) on branch `rinch-patch`, with fork PRs #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): seventy-five commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the seventy-two commits onto the new tag. All are upstream
+and a Taffy bump rebases the seventy-five commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1171,6 +1171,24 @@ describe `TaffyTree`, which only the test oracle builds now.
    relayout benchmarks, no level's frame larger. Fork PR #36 fixes the fork's "Generated Test
    Freshness" check, red since item 23: the generator still rounded a location parent-relative,
    so regenerating wrote item 23's eight hand-updated expectations back.
+41. **Grid's and float layout's long files split, and the grid and float per-item helpers that
+   measured better inlined** (fork PR #38, rinch #3595). The code in `grid/placement.rs`,
+   `grid/explicit_grid.rs`, `grid/types/named.rs` and `float.rs` moves unchanged into modules,
+   so every file under `compute/{grid,block}` and `float` is under 700 lines. The unit tests go to
+   their own files, `GridLineNames` goes to `named/line_names.rs`, and the float slots and the
+   floats' intrinsic width go to `float/{slots,intrinsic}.rs`. The split alone moved no frame
+   and no benchmark. Grid's `measure_item_size_both`, `measure_item_size`, `lay_out_item` and
+   `place_grid_item`, and block's `float_item_input` and `place_float_item`, are `#[inline]`.
+   Against develop `4e0d9d70`: the 430-card grid runs 0.34% fewer instructions and the table
+   edits 0.10% fewer, a level of nested grids takes 1,803 → 1,747 bytes, and a level of floats
+   2,336 → 2,272. Each other per-item helper was measured and left `#[inline(never)]`, because it
+   grows a level's frame and gains nothing:
+   - `resolve_grid_item`: grid +13.6%.
+   - `float_avoiding_placement`: block +8%.
+   - The four absolutely positioned helpers: absolutely positioned +5%.
+
+   The fork's `compute/mod.rs` keeps the rule. The table is in `paint-and-damage.md` ("Stack depth
+   of layout and paint").
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1180,7 +1198,7 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
 frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
 all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37), and with 38 and 39 (6,408
-passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none).
+passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 (6,403 and 6,407, unchanged).
 
 
 ## Parley Fork
