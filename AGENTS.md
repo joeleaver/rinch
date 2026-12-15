@@ -331,7 +331,8 @@ packages a PR changes and their dependents), `clippy`, `clippy-wasm` (per-crate 
 for `rinch-core`, `rinch-editor-core`, `rinch-editor-collab`, `rinch-editor-view`,
 `rinch-http`, `rinch-ws`, `rinch-web`) and `fmt`; on landing on `develop`
 (`.github/workflows/landing.yml`), `test` (workspace tests **plus** explicit feature-gated
-sets) and `test-wasm` (headless Chrome and Firefox, for `rinch-storage` and `rinch-web`).
+sets), `test-wasm` (headless Chrome and Firefox, for `rinch-storage` and `rinch-web`), and
+the lints and `docs (full)` again, so that one run holds every check `main` requires (#3446).
 
 **Live tests that need a compositor or a D-Bus bus run in an isolated session,
 always** (issue #2429): `scripts/isolated-session.sh [--kwin [KWIN_OPTION...]] --

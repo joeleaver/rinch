@@ -12,34 +12,35 @@ name: CI
 # decides INSIDE the job what to run, and a PR that changes no Rust (the book,
 # the other tiers' workflows) reports an explicit pass that says so.
 #
-# A push to `develop` runs the lints again, on the merged commit, and is what
-# writes their caches (`save-if` below): pull requests only read them.
-# `test-changed` is a pull-request job (its `if` is on the event, never on the
-# PR), since the landing run tests everything on that push.
+# Not on a push to `develop`, and not on a pull request into `main`: there the
+# lints are landing.yml's jobs of the same names, so that ONE run produces
+# every check `main` requires, all on the same commit. As three workflows with
+# three concurrency groups (this one, Landing, Documentation), each replaced
+# its own pending run independently and they finished on different commits:
+# few `develop` commits ever had all three, so few could be promoted (#3446).
+# A push to `develop` still writes the lint caches, from landing.yml's jobs
+# (`save-if` in the actions); pull requests only read them.
 
 on:
-  push:
-    branches: [develop]
   pull_request:
-    branches: [develop, main]
-  # Called by `base-changed.yml` when a PR's base branch becomes `develop` or
-  # `main` (#448): a base change fires only `edited`, not listed above on purpose.
+    branches: [develop]
+  # Called by `base-changed.yml` when a PR's base branch becomes `develop`
+  # (#448): a base change fires only `edited`, not listed above on purpose.
   workflow_call:
+  # By hand, to re-run the lints on a branch's tip (`gh workflow run ci.yml
+  # --ref <branch>`; `test-changed` is a pull-request job and skips). To
+  # recover a `develop` commit's checks for promotion, dispatch landing.yml,
+  # which produces all of them.
   workflow_dispatch:
 
 # One run per pull request: a push supersedes the run of the push before it.
-# A push to `develop` never cancels the run in progress (#3410): its lints are
-# checks `main` requires, so a run cancelled by every next merge left no
-# commit promotable. The group lets the running run finish and holds one
-# pending run, which a newer push's run replaces (landing.yml explains it). A
-# retarget's call from `base-changed.yml` (`action == 'edited'`) has a group
+# A retarget's call from `base-changed.yml` (`action == 'edited'`) has a group
 # of its own, so it does not cancel the PR's own run in progress. A dispatch
 # is grouped by its own run id and never cancelled.
 concurrency:
   group: >-
     ci-${{ github.event_name == 'pull_request'
        && format('{0}pr-{1}', github.event.action == 'edited' && 'retarget-' || '', github.event.pull_request.number)
-    || github.event_name == 'push' && github.ref
     || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -225,545 +226,44 @@ jobs:
         if: always()
         run: df -h /
 
+  # The lints, `main`'s required checks as well as `develop`'s. Each job's
+  # steps are a composite action under `.github/actions/lint/`, which
+  # landing.yml's job of the same name runs too: one definition, two tiers. The
+  # job bodies here and in landing.yml are identical, and
+  # test_retarget_checks.py fails if they drift (docs/internals/ci.md, "One
+  # landing run").
   clippy:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/clippy
 
-      - name: Install system dependencies
-        # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792).
-        uses: ./.github/actions/apt-install
-        with:
-          # libvpx-dev: the rinch-rtc `media-vp8` lines below (VP8, #1916).
-          packages: >-
-            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev libvpx-dev
-
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          components: clippy
-
-      # Dependency artifacts only, never the workspace crates' (#3017; the
-      # mechanism is in docs/internals/ci.md, "The cargo caches"). This was an
-      # `actions/cache` of the whole `target/`, keyed by Cargo.lock alone. Cargo
-      # trusts a workspace crate's artifacts when they are newer than its
-      # sources, and a checkout writes the sources at checkout time: an entry
-      # that a `main` run built and saved AFTER this job's checkout (here, while
-      # this job spent 35 minutes in apt) made rinch-core from an older `main`
-      # look fresh. Clippy never printed `Checking rinch-core`, and
-      # rinch-components failed with E0599 on a method the PR had added; a
-      # crate the PR changed could as easily have passed unchecked.
-      # `Swatinem/rust-cache` deletes the workspace members' artifacts before
-      # it saves, so they are always built from this checkout. Every cargo
-      # cache in the workflows is one; only a push to `develop` writes it, so
-      # PR runs read `develop`'s entry and cannot evict it with their own.
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: clippy
-          save-if: ${{ github.event_name == 'push' }}
-
-      - name: Run clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      # `cargo clippy --workspace` above unifies `rinch/gpu` on (pulled in by the
-      # GPU examples), and `gpu` is a default feature of `rinch` too, so the
-      # software-only shell (`cfg(not(feature = "gpu-renderer"))`) is linted
-      # with the native menus only by the `--no-default-features --features
-      # desktop` line here (#629). The bare line is `rinch`'s defaults, the
-      # configuration an app gets: `desktop` and `gpu`.
-      - name: Run clippy (rinch, crate-scoped)
-        run: |
-          cargo clippy -p rinch --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features desktop --all-targets -- -D warnings
-
-      # Feature combinations the workspace-wide default build never exercises.
-      # desktop + embed carries BOTH painters since #140 (the winit shell drives
-      # TinySkia while embed RinchContexts drive Vello) and broke silently before
-      # anything checked it. `clippy -D warnings`, not `check` (#372): a
-      # combination that leaves an item unused is a warning, and
-      # `--no-default-features --features embed` carried four (the IME bridge
-      # only the desktop shell reads) that `check` printed and passed.
-      #
-      # `components,theme` with no defaults is the configuration `rinch-web`
-      # resolves `rinch` to: no muda, no winit, no rinch-dom. `rinch::menu` and
-      # its DOM menu bar build there — that is what lets a web app mount the same
-      # menus as its desktop twin — and nothing else in this file would notice a
-      # `use muda::…` creeping back above the `#[cfg(feature = "native-menus")]` line.
-      # `clippy-wasm` below lints rinch-web itself, but warnings from a
-      # *dependency* are not denied there, so a broken `rinch` would surface as a
-      # confusing rinch-web failure rather than here.
-      # #1088: the three `embed` combinations above ran `--lib` only, so a
-      # `#[cfg(test)]` module that assumed a desktop-only item (`crate::shell`,
-      # `crate::editor`) went unchecked — `--features embed --all-targets`
-      # failed to compile with three E0432/E0433 errors, unnoticed because
-      # nothing in CI built the `embed` test target. Cheap to widen (this only
-      # builds `rinch`, ~15s each here), so all three now run `--all-targets`.
-      - name: Check rinch feature combinations
-        run: |
-          cargo clippy -p rinch --no-default-features --features desktop,embed --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features embed --all-targets -- -D warnings
-          cargo clippy -p rinch --features gpu,embed --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features components,theme --all-targets -- -D warnings
-          # `windowing` is `desktop` without the native menus (#2435): no muda,
-          # so the `not(feature = "native-menus")` paths (the DOM bar's chords
-          # armed at mount, the uninhabited `NativeMenuBar`) are linted only here.
-          cargo clippy -p rinch --no-default-features --features windowing --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features windowing,gpu-renderer --all-targets -- -D warnings
-          # `a11y`, `collaboration` and `global-hotkeys` imply `windowing`, not
-          # `desktop`: linted together without the native menus.
-          cargo clippy -p rinch --no-default-features --features a11y,collaboration,global-hotkeys --all-targets -- -D warnings
-          # ui-zoo's `gpu` feature (its render-surface section) is turned on by
-          # nothing under `--workspace`: `ui-zoo-desktop` enables `rinch/gpu`,
-          # not `ui-zoo/gpu`. It went uncompiled through the wgpu 30 bump (#2485).
-          cargo clippy -p ui-zoo --features gpu --all-targets -- -D warnings
-          # rinch-rtc's `media` feature (#1916) is off by default. ui-zoo and
-          # video-call turn it on under `--workspace` above; named here so
-          # that its lint does not depend on them. The Cisco-binary variant
-          # and `media-vp8` (VP8 on libvpx, opt-in; nothing in the workspace
-          # turns it on) are linted only here. `media-vp8` goes with either
-          # H.264 choice (alone it is a compile_error!), so both pairs.
-          # `media-screen` (Linux screen share through the portal, #3207) is
-          # opt-in too and linted here with the landing tier's exact set
-          # (`test (feature-gated-2)`), which the clippy job checks it has.
-          cargo clippy -p rinch-rtc --features media --all-targets -- -D warnings
-          cargo clippy -p rinch-rtc --features media,media-screen,media-vp8 --all-targets -- -D warnings
-          cargo clippy -p rinch-rtc --features media,media-vp8 --all-targets -- -D warnings
-          cargo clippy -p rinch-rtc --features media-cisco-openh264 --all-targets -- -D warnings
-          cargo clippy -p rinch-rtc --features media-cisco-openh264,media-vp8 --all-targets -- -D warnings
-
-      # Screen share's build (#3322, #3325, #3326). An app with rinch's file
-      # dialogs and rinch-rtc's screen share in one build: ashpd failed to
-      # compile when rfd turned on its `async-std` and rinch-screen-capture
-      # its `tokio` (#3322). The workspace agrees on tokio, and the graph is
-      # checked for the other runtime, whatever a later dependency asks.
-      # libpipewire is loaded at run time, never linked (#3325), so no
-      # pipewire or libspa bindings may come back: libspa-sys 0.8's bindgen
-      # broke under libclang 22 (#3326). This job has no libpipewire
-      # installed, which is the point of the build line.
-      - name: Screen share builds beside the file dialogs
-        run: |
-          set -euo pipefail
-          cargo clippy -p rinch -p rinch-rtc --all-targets --features \
-            rinch/desktop,rinch/file-dialogs,rinch-rtc/media,rinch-rtc/media-screen \
-            -- -D warnings
-          features=$(cargo tree --workspace --all-features -e features -i ashpd)
-          grep -q 'ashpd feature "tokio"' <<<"$features" || {
-            echo "::error::no ashpd in the workspace's tree: the check below proves nothing"
-            exit 1
-          }
-          if grep -q 'ashpd feature "async-std"' <<<"$features"; then
-            echo "::error::ashpd's async-std feature is on: the workspace's ashpd runtime is tokio (#3322)"
-            exit 1
-          fi
-          tree=$(cargo tree -p rinch-rtc --features media,media-screen -e normal,build --prefix none)
-          grep -qE '^rinch-screen-capture v' <<<"$tree" || {
-            echo "::error::rinch-rtc's media-screen tree has no rinch-screen-capture: the check below proves nothing"
-            exit 1
-          }
-          if grep -E '^(pipewire|pipewire-sys|libspa|libspa-sys) v' <<<"$tree"; then
-            echo "::error::screen share brings PipeWire bindings back; libpipewire is loaded at run time (#3325, #3326)"
-            exit 1
-          fi
-
-      # #2435: a build without the native menus links no GTK 3 and no libxdo
-      # on Linux, which is the point of `windowing`. muda is where they come
-      # from, and with them the rest of the gtk-rs stack: GLib, GIO, GObject,
-      # ATK, Cairo, Pango, gdk-pixbuf. `stack` names every crate of it the
-      # `desktop` tree lists (read from `cargo tree`, not from memory). Fails if
-      # a `windowing` tree lists one, and so do the trees of `a11y`,
-      # `collaboration` and `global-hotkeys`, which imply `windowing`, not
-      # `desktop`. The `desktop` tree must list every one of them, so a
-      # `cargo tree` that printed nothing (a renamed feature, a failed resolve)
-      # fails too instead of passing, and so does a name that went stale.
-      - name: A build without native menus links no GTK and no libxdo
-        run: |
-          set -o pipefail
-          stack='muda gtk gtk-sys gtk3-macros gdk gdk-sys gdk-pixbuf gdk-pixbuf-sys
-                 glib glib-sys glib-macros gio gio-sys gobject-sys atk atk-sys
-                 cairo-rs cairo-sys-rs pango pango-sys libxdo libxdo-sys'
-          banned="^($(echo $stack | tr ' ' '|')) v"
-          for features in windowing windowing,gpu-renderer a11y collaboration global-hotkeys; do
-            tree=$(cargo tree -e normal -p rinch --no-default-features --features "$features" \
-              --target x86_64-unknown-linux-gnu --prefix none)
-            if grep -E "$banned" <<<"$tree" | sed 's/ (\*)$//' | sort -u; then
-              echo "::error::rinch with --features $features links the native-menu stack (#2435)"
-              exit 1
-            fi
-          done
-          tree=$(cargo tree -e normal -p rinch --no-default-features --features desktop \
-            --target x86_64-unknown-linux-gnu --prefix none)
-          for crate in $stack; do
-            grep -qE "^$crate v" <<<"$tree" || {
-              echo "::error::the desktop tree has no $crate: the check above proves nothing"
-              exit 1
-            }
-          done
-
-      # Every optional feature of `rinch` that builds on this host, in one
-      # build (#1786). Nothing else in the workspace turns `file-dialogs` on,
-      # and `system-tray`, `notifications`, `global-hotkeys`, `image-network`,
-      # `memory-profile`, `a11y`, `video`, `serde` and `worker` are linted only if
-      # some example happens to enable them, so a break there reached an
-      # app first. One combined build rather than one per feature: each line
-      # here rebuilds `rinch` and whatever the feature pulls in.
-      #
-      # Excluded, and why:
-      #   * `android`, `android-gpu`: Android-target features, linted for
-      #     `aarch64-linux-android` / `x86_64-linux-android` by `check-android`.
-      #     On this host their shell is cfg'd out and they only add the
-      #     Android crates' host stubs.
-      # An explicit list rather than `--all-features` (which, scoped to
-      # `-p rinch`, does build on 1.99.0 today; the `feature-gated` shard's
-      # ashpd note is about the workspace-wide set) so that leaving a feature
-      # out is a decision written here. A new optional feature of `rinch` goes
-      # on this line.
-      #
-      # `gpu` is in the list, so the software-only shell
-      # (`cfg(not(feature = "gpu-renderer"))`) is not linted here; the
-      # crate-scoped `--no-default-features` runs above are the ones that lint it.
-      - name: Check every optional rinch feature
-        run: |
-          cargo clippy -p rinch --all-targets --features \
-            windowing,native-menus,desktop,gpu-renderer,gpu,embed,file-dialogs,clipboard,system-tray,memory-profile,theme,components,debug,video,image-network,a11y,serde,collaboration,notifications,global-hotkeys,worker,testing \
-            -- -D warnings
-
-      # Every feature set the landing tier's `test (feature-gated*)` shards
-      # test, type-checked here with its tests (`--all-targets`), so that code
-      # which compiles only under the default features fails the PR, not the
-      # landing (#3189). It turned `develop` red twice on 2026-12-09 (#3243,
-      # #3245): a new `mod x;` line was inserted directly under the
-      # `#[cfg(feature = "software-renderer")]` of the module above it in
-      # rinch-dom's `tests/it/main.rs`, which then built ungated, and only
-      # `test (feature-gated-2)`'s `--no-default-features` line compiled it.
-      # The script fails unless each of those shards' `cargo test` lines has
-      # a `cargo clippy` line here (or in a step above) with the same package
-      # and features: a new feature-gated line in landing.yml needs its lint.
-      # About 15 s a line; the `test` shards take a quarter of an hour each.
-      - name: Lint the landing tier's feature-gated sets
-        run: |
-          python3 .github/scripts/feature_gated_lints.py
-          cargo clippy -p rinch --no-default-features --features desktop,embed,theme,clipboard,debug --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features worker --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features file-dialogs,system-tray --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features file-dialogs --all-targets -- -D warnings
-          cargo clippy -p rinch --no-default-features --features windowing,file-dialogs,testing --all-targets -- -D warnings
-          cargo clippy -p rinch-editor-core --features serde,markdown --all-targets -- -D warnings
-          cargo clippy -p rinch-editor-view --features collaboration --all-targets -- -D warnings
-          # rinch-dom without the software painter: rinch-html's and
-          # rinch-macros' build of it, and the shard's `--no-default-features`
-          # line, which compiles all of `tests/it`.
-          cargo clippy -p rinch-dom --no-default-features --all-targets -- -D warnings
-
-  # Lint the wasm target too. `clippy --workspace` above only ever sees the native
-  # cfg, so anything behind `cfg(target_arch = "wasm32")` — the whole rinch-web
-  # backend, the render-surface canvas path, the wasm halves of rinch-ws/http —
-  # was never linted. Two real lints and a batch of `unexpected_cfgs` warnings hid
-  # there; a green clippy meant less than it looked.
-  #
-  # Per-crate, not `--workspace`: the workspace still contains crates that only make
-  # sense natively (rinch-dom, the shell, the debug server), so the crates that are
-  # meant to stand alone on wasm are listed explicitly. rinch-editor-collab is one of
-  # them since #190 — under automerge it could not be listed here at all, because
-  # automerge -> uuid -> getrandom refused to build for wasm32 unless a *consuming app*
-  # turned on a randomness feature. yrs needs no such shim.
   clippy-wasm:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/clippy-wasm
 
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          components: clippy
-          targets: wasm32-unknown-unknown,wasm32-wasip1
-
-      # Dependency artifacts only (see the `clippy` job, and
-      # docs/internals/ci.md "The cargo caches").
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: clippy-wasm
-          save-if: ${{ github.event_name == 'push' }}
-
-      - name: Run clippy (wasm32)
-        run: |
-          for crate in rinch-core rinch-words rinch-editor-core rinch-editor-collab \
-                       rinch-editor-view rinch-http rinch-ws rinch-rtc rinch-spell rinch-web; do
-            echo "::group::clippy $crate (wasm32)"
-            cargo clippy -p "$crate" --target wasm32-unknown-unknown \
-              --all-targets -- -D warnings
-            echo "::endgroup::"
-          done
-          # `rinch` itself in the configurations a wasm app builds it in:
-          # `rinch-web`'s (components, theme) is covered through rinch-web
-          # above, but `embed` on wasm32 is reached by no crate in the
-          # workspace and broke unnoticed (an OS file-drop path calling a
-          # native-only `LocalFile::from_path`).
-          # rinch-av's web capture, with the features that compile it.
-          echo "::group::clippy rinch-av audio,camera (wasm32)"
-          cargo clippy -p rinch-av --features audio,camera --target wasm32-unknown-unknown \
-            --all-targets -- -D warnings
-          echo "::endgroup::"
-          echo "::group::clippy rinch embed (wasm32)"
-          cargo clippy -p rinch --no-default-features --features components,theme,embed \
-            --target wasm32-unknown-unknown -- -D warnings
-          echo "::endgroup::"
-          # The GPU render callback on the web (#1768), off by default.
-          echo "::group::clippy rinch-web web-gpu (wasm32)"
-          cargo clippy -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
-            --all-targets -- -D warnings
-          echo "::endgroup::"
-          # rinch-rtc's `media` feature (#1916), off by default.
-          echo "::group::clippy rinch-rtc media (wasm32)"
-          cargo clippy -p rinch-rtc --features media --target wasm32-unknown-unknown \
-            --all-targets -- -D warnings
-          echo "::endgroup::"
-
-      # A WASI guest (`wasm32-wasip1`) that embeds rinch's components runs in a
-      # host that is not a browser. The browser halves of the facade are gated
-      # on `target_os = "unknown"`, so such a build links no wasm-bindgen, whose
-      # imports are stubs that panic outside a browser. Lint that configuration
-      # and fail if a browser crate comes back into its tree.
-      - name: Run clippy (wasm32-wasip1 guest)
-        run: |
-          cargo clippy -p rinch --no-default-features --features components,theme \
-            --target wasm32-wasip1 -- -D warnings
-          if cargo tree -p rinch --no-default-features --features components,theme \
-               --target wasm32-wasip1 -e normal | grep -E 'wasm-bindgen|js-sys|web-sys'; then
-            echo "a wasm32-wasip1 build of rinch links a browser crate" >&2
-            exit 1
-          fi
-
-      # The web examples are excluded from the workspace (they pin their own
-      # `Cargo.lock` and must build for wasm32 alone), so nothing above reaches
-      # them and they can rot silently. `menu-bar-web` is built here because it
-      # is the only thing in the repo that calls `mount_with_menu_bar` and names
-      # `rinch_web::{Menu, MenuItem}` — the web menu bar's whole public surface
-      # has no other consumer, in CI or out of it. `--manifest-path` rather than
-      # `cd`, so it is one step. It builds into the workspace's `target/`
-      # (cargo keys each unit by package, version and features, so the two
-      # lockfiles' builds sit side by side and share what they have in common):
-      # rust-cache's pruning keeps only packages whose manifest lies outside
-      # the workspace root it is given, so a separate
-      # `examples/menu-bar-web/target` registered with it would keep the
-      # path-dependency rinch crates, which are outside THAT root, and cache
-      # them stale again. The other excluded `*-web` examples are still unbuilt
-      # here, deliberately: `ui-zoo-web` is covered by the docs workflow, and
-      # the rest exercise APIs the workspace crates already test.
-      - name: Check the web menu-bar example (wasm32)
-        run: |
-          cargo check --manifest-path examples/menu-bar-web/Cargo.toml \
-            --target wasm32-unknown-unknown --target-dir target
-
-  # Lint the Android target too (#598). `clippy --workspace` above only ever
-  # sees the native host cfg — this was the first gate that ever ran clippy
-  # against `cfg(target_os = "android")` code at all, and it was red the whole
-  # time: `rinch-core` alone carried up to 22 `missing_const_for_thread_local`
-  # errors depending on target/feature scope, and `rinch-android` carried a
-  # handful more (below).
-  #
-  # Root cause of the `rinch-core` errors (see `#![cfg_attr(...)]` at the top
-  # of `rinch-core/src/lib.rs` and `rinch-android/src/lib.rs` for the full
-  # writeup): Android's target spec has no native ELF thread-local support
-  # (`tls-model: emulated`, not `has-thread-local`), so `std::sys::thread_local`
-  # routes every `thread_local!` through the OS-key `os` module instead of the
-  # host's `native` module — the only one of the two with a real
-  # `EagerStorage`/`LazyStorage` split keyed on whether the user wrote
-  # `const { .. }`. On `os` that distinction is erased before clippy's lint
-  # ever sees it, so the lint fires unconditionally: on statics that are
-  # already `const` (confirmed via raw compiler JSON), and even on ones that
-  # cannot compile as const at all (a `HashMap::new()` initializer, whose
-  # `RandomState` is not const-evaluable — the suggested fix produces E0015 if
-  # actually applied). It carries zero signal on this target, by construction,
-  # so both crates suppress it there specifically and leave it enabled
-  # everywhere else clippy runs, including each crate's own host and wasm32
-  # gates.
-  #
-  # `rinch-android` also had `forget_non_drop` (`bridge.rs` — a genuine no-op
-  # today since `jni::JavaVM` 0.21.1 has no `Drop` impl, kept and explained at
-  # the site rather than removed, as insurance against a future `jni` upgrade)
-  # and four `collapsible_if`s (`camera.rs`, `display.rs`) — both fixed
-  # outright, not suppressed.
-  #
-  # Scoped to `rinch-core` (`--all-targets --all-features`, the crate's full
-  # surface) and `rinch-android` (`--all-targets`, no `--all-features`: the
-  # crate has none): `muda` (native menus) fails to even compile for
-  # `aarch64-linux-android` (`unresolved import self::platform`), which takes
-  # the whole workspace graph down under cargo's feature unification, so this
-  # cannot be `--workspace`.
-  #
-  # `rinch-android --all-targets` used to hit a further, pre-existing compile
-  # break in its *test* code (`location.rs`, `sensors.rs`): a host-only mock
-  # module (`disarm_log`, itself correctly gated `cfg(not(target_os =
-  # "android"))`) was called from `#[test]` fns gated only `cfg(test)`, so
-  # those tests didn't exist on this target's test binary but still referenced
-  # a module that didn't — E0433, not a lint. Fixed by #604: those five tests
-  # assert only against the host mock's own recording, which has no on-device
-  # equivalent, so they're now gated `cfg(not(target_os = "android"))` too,
-  # matching `disarm_log` itself — and this job runs `--all-targets` for real.
   clippy-android:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/clippy-android
 
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          components: clippy
-          targets: aarch64-linux-android
-
-      # Dependency artifacts only (see the `clippy` job, and
-      # docs/internals/ci.md "The cargo caches").
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: clippy-android
-          save-if: ${{ github.event_name == 'push' }}
-
-      # clippy does not link, so no NDK / cargo-ndk linker setup is needed here
-      # (unlike `cargo test --target aarch64-linux-android`, which does).
-      - name: Run clippy (aarch64-linux-android)
-        run: |
-          echo "::group::clippy rinch-core (aarch64-linux-android)"
-          cargo clippy -p rinch-core --target aarch64-linux-android \
-            --all-targets --all-features -- -D warnings
-          echo "::endgroup::"
-
-          echo "::group::clippy rinch-android (aarch64-linux-android)"
-          cargo clippy -p rinch-android --target aarch64-linux-android \
-            --all-targets -- -D warnings
-          echo "::endgroup::"
-
-  # Type-check and lint the Android target. Nothing else in this pipeline compiles it.
-  #
-  # Almost every module in `crates/rinch-android` is `#[cfg(target_os =
-  # "android")]` — the exceptions are the callback registries (`callback`,
-  # `lifecycle`, `location`, `sensors`, `scoped`), which are host-compiled and
-  # host-tested on purpose — and `shell/android_runtime.rs` is
-  # `#[cfg(all(feature = "android", target_os = "android"))]`. So on the Linux
-  # runner the JNI half of the crate, and the whole Android shell, compile to
-  # nothing at all. `test`, `clippy` and `build` above have all been green while
-  # Android code did not compile, and the only thing that has ever caught it is
-  # someone running `examples/hello-android/build-apk.sh` on a machine with the
-  # NDK.
-  #
-  # `cargo clippy` needs no NDK: it type-checks without linking, so this job is a
-  # toolchain target and nothing more.
-  #
-  # `--no-default-features` is required. The `android` feature does not turn the
-  # desktop defaults off, so a bare `--features android` drags in `muda` (GTK
-  # menus) and fails to build for Android — a trap worth not re-discovering.
-  #
-  # Warnings are denied (#372): an orphaned `use` or a helper only one platform
-  # calls is a *warning*, not an error, and the Android defect that motivated
-  # this job (a `use std::sync::Mutex;` left behind by PR #370) was exactly
-  # that. So this is `clippy -D warnings`, not `check`.
-  # `missing_const_for_thread_local` is suppressed on this target only, at the top of each crate that trips it,
-  # because it cannot see `const { .. }` there (see `rinch-core/src/lib.rs`).
-  #
-  # Library targets only: `--all-targets` does not compile rinch's lib-test for
-  # Android yet (#793).
   check-android:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/check-android
 
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          components: clippy
-          targets: aarch64-linux-android, x86_64-linux-android
-
-      # Dependency artifacts only (see the `clippy` job, and
-      # docs/internals/ci.md "The cargo caches").
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: android
-          save-if: ${{ github.event_name == 'push' }}
-
-      - name: Lint the Android shell and platform crate
-        run: |
-          for target in aarch64-linux-android x86_64-linux-android; do
-            echo "::group::$target"
-            cargo clippy -p rinch-android --target "$target" -- -D warnings
-            cargo clippy -p rinch --target "$target" \
-              --no-default-features --features android -- -D warnings
-            cargo clippy -p rinch --target "$target" \
-              --no-default-features --features android-gpu -- -D warnings
-            echo "::endgroup::"
-          done
-
-  # Lint the macOS desktop shell from Linux (#1962). Nothing else builds the
-  # `cfg(target_os = "macos")` code (the panel, the native menu bar, the tray),
-  # so a winit API it calls can go away unseen: winit 0.31.0-beta.3 removed
-  # `WindowAttributesMacOS::with_accepts_first_mouse` and only a macOS build
-  # would have said so. `cargo clippy` type-checks without linking, so no
-  # Apple SDK is needed; the targets are the toolchain's. Warnings are denied,
-  # as in `check-android`, for the same reason (a helper only one platform
-  # calls). Three feature sets: the full desktop one, a bare software-only one
-  # (no tray, no GPU renderer: `gpu` is a default, so it says
-  # `--no-default-features`), where a tray-only or GPU-only helper goes unused,
-  # and one without the native menus (#2435), whose window wears the DOM bar.
-  # Runs on every PR, like the lints.
   check-macos:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          components: clippy
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
-
-      # Dependency artifacts only (see the `clippy` job, and
-      # docs/internals/ci.md "The cargo caches").
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: macos
-          save-if: ${{ github.event_name == 'push' }}
-
-      - name: Lint the macOS desktop shell
-        run: |
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            echo "::group::$target"
-            cargo clippy -p rinch --target "$target" \
-              --features desktop,gpu,components,theme,file-dialogs,clipboard,system-tray \
-              -- -D warnings
-            cargo clippy -p rinch --target "$target" --no-default-features \
-              --features desktop,components,theme -- -D warnings
-            # No native menus (#2435): the window's menu is the DOM bar.
-            cargo clippy -p rinch --target "$target" --no-default-features \
-              --features windowing,gpu-renderer,components,theme -- -D warnings
-            echo "::endgroup::"
-          done
+      - uses: ./.github/actions/lint/check-macos
 
   fmt:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        id: rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          components: rustfmt
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      # base-changed.yml's script: its lists of required checks must match
-      # docs/internals/ci.md and the workflows' job names (seconds).
-      - name: Self-test the retarget checks
-        run: python3 .github/scripts/test_retarget_checks.py
+      - uses: ./.github/actions/lint/fmt

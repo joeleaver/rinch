@@ -9,12 +9,12 @@ full suite. Three tiers of checks:
 
 | Tier | Runs on | Checks (exact names) |
 |---|---|---|
-| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` (and into `main`) | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)` |
-| **Landing** (`landing.yml`, `docs.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)` |
+| **Per-PR** (`ci.yml`, `docs.yml`) | every pull request into `develop` | `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`, `test-changed (unit)`, `test-changed (integration-1)`, `test-changed (integration-2)`, `test-changed (feature-gated)`, `test-changed (feature-gated-2)`, `docs (rustdoc)` |
+| **Landing** (`landing.yml`) | every push to `develop` (a merged PR); a pull request into `main` | `test (unit)`, `test (integration-1)`, `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`, `docs (full)`, and the lints again: `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos` |
 | **Release** (`release.yml`, `perf.yml`) | every push to `main` (a promotion), nightly on `develop`, by hand; `test-gpu` and `vp8-bindings` also on a pull request into `main` | `test-gpu (lavapipe)`, `vp8-bindings (newest libclang)`, `instruction-counts` (and its `comment`) |
 
-A push to `develop` also runs the per-PR lints again, on the merged commit; that run is what
-writes their caches. Perf's `instruction-counts` is an opt-in on a pull request into
+The landing run also runs the per-PR lints again, on the merged commit, so that one run holds
+every check `main` requires ("One landing run" below); it is what writes their caches. Perf's `instruction-counts` is an opt-in on a pull request into
 `develop`: the `perf` label runs it against the current `develop` tip ("Perf" below). The
 visual tests (`visual-tests.yml`) are dispatch-only. The docs deploy runs on a push to `main`.
 
@@ -27,8 +27,9 @@ visual tests (`visual-tests.yml`) are dispatch-only. The docs deploy runs on a p
 - **`main`** requires the landing tier and the lints: `test (unit)`, `test (integration-1)`,
   `test (integration-2)`, `test (feature-gated)`, `test (feature-gated-2)`, `test-wasm`,
   `docs (full)`, `fmt`, `clippy`, `clippy-wasm`, `clippy-android`, `check-android`,
-  `check-macos`. All of them run on the push to `develop` and attach to that commit, so the
-  promotion push of that commit satisfies them (next section). `main` must not require a pull
+  `check-macos`. All of them are jobs of the one `landing.yml` run on the push to `develop`
+  and attach to that commit, so the promotion push of that commit satisfies them (next
+  section). `main` must not require a pull
   request, or the promotion push is refused.
 - The release tier is not required: it runs *after* promotion. A release is cut only from a
   `main` commit whose Release checks and Perf run passed.
@@ -42,15 +43,16 @@ as passing, and a check that a trigger's path or branch filter kept from running
 so a branch requiring it waits for ever. So every per-PR job runs on every pull request, with
 no job-level `if` but one on the event or the base branch. `test-changed` decides *inside* the
 job what to test and, when a PR changes no Rust, says so and passes. The `test (…)` shards and
-`test-wasm` have no `if` at all, and `docs (full)` skips only a pull request into `develop`
-(an `if` on `github.base_ref`, which a PR cannot change from its own commits).
+`test-wasm` have no `if` at all, nor has any other job of `landing.yml`; `docs.yml`'s
+`docs (full)` skips a pull request (an `if` on the event; `docs.yml` runs only for pull
+requests into `develop`, which does not require it).
 
 A PR's push cancels its own previous run, in progress or not. A push's run that has started is
 never cancelled, on `develop` or on `main` (#3410). On `develop` it used to be: a landing run
 takes 25–30 minutes and merges land every 5–15, so each run was cancelled by the next merge, and
-on 2026-12-14 twelve in a row never finished and nothing could be promoted. Now each push
-workflow's concurrency group (`landing.yml`, `ci.yml`, `docs.yml`, the ones whose `develop` runs
-produce `main`'s required checks) lets the running run finish and holds one pending run; a newer
+on 2026-12-14 twelve in a row never finished and nothing could be promoted. Now `landing.yml`'s
+concurrency group (the one workflow whose `develop` runs produce `main`'s required checks, "One
+landing run") lets the running run finish and holds one pending run; a newer
 push replaces the pending one, as GitHub does in any concurrency group (the newer commit contains
 the older one). So while merges come in quickly each finished run covers several merges, and one
 always completes. On `main`, a `docs.yml` run waiting behind the one before it is replaced the
@@ -77,17 +79,45 @@ whose run passed. A landing run that has started always finishes, but one still 
 replaced by a newer push's, so a commit merged while a run was in progress may never get checks;
 promote the later one, which contains it.
 
-Every check `main` requires comes from a push run of `landing.yml`, `ci.yml` or `docs.yml`
-(`docs (full)`), so all three must let a push run on `develop` finish (#3410). Until #3411
-`docs.yml` cancelled its `develop` push runs too, and on 2026-12-14 706dc5f6b could not be
-promoted: its Landing and CI runs passed, but its `docs (full)` was only ever cancelled.
+### One landing run
 
-**Recovering a missing check.** If the commit to promote is `develop`'s tip and one of its
-required checks is missing or cancelled, dispatch that workflow on `develop`:
-`gh workflow run landing.yml --ref develop`, `ci.yml`, or `docs.yml` for `docs (full)`. A
-dispatch runs on the branch's tip, is grouped by its own run id (never cancelled, never
-replacing a push's run), and its check runs attach to that commit. A `docs.yml` dispatch never
-deploys. For an older commit, promote the newest one whose checks all passed instead.
+Every check `main` requires is a job of the push run of `landing.yml` (#3446): the `test (…)`
+shards, `test-wasm`, the six lints and `docs (full)`. They used to come from three push
+workflows, `landing.yml`, `ci.yml` (the lints) and `docs.yml` (`docs (full)`), each with its
+own concurrency group. After #3411 each group let its running run finish and replaced its own
+pending run, but the three queued independently and finished on different commits: on
+0c89adce0 Landing and Documentation passed while its CI run was replaced before it started (0
+jobs), so it could not be promoted, and with merges every few minutes few commits ever had all
+three. (Before #3411 `docs.yml` cancelled its `develop` runs, and 706dc5f6b could not be promoted
+for want of `docs (full)`.) In one workflow the jobs of a run share its commit, so the run that
+completes leaves that commit with every required check.
+
+The check names stay exactly what branch protection lists, so the jobs are `landing.yml`'s own,
+not called workflows (a called workflow's check is named `caller / job`). Their steps are
+composite actions shared with the per-PR workflows: `.github/actions/lint/<job>` for each lint
+(run by `ci.yml`'s job of the same name) and `.github/actions/docs-full` (run by `docs.yml`'s
+`docs (full)`, which deploys on a push to `main`). Each job body is a checkout and the action,
+identical in both files; `test_retarget_checks.py` (in the `fmt` check) fails if one drifts.
+The three workflows' `CARGO*` variables are equal too, and checked by the same test:
+`Swatinem/rust-cache` hashes them into its key, so a twin with other values would read a cache
+entry that only the landing run (on a push to `develop`) writes, under another key.
+`feature_gated_lints.py` reads `ci.yml`'s `clippy` job through to the action's steps.
+
+So `ci.yml` runs only for pull requests into `develop` (and a retarget's call, and a dispatch),
+and `docs.yml` for pull requests into `develop`, pushes to `main` and a dispatch. The per-PR
+tier is unchanged: `docs (rustdoc)` and the `test-changed (…)` jobs run on every pull request
+into `develop` as before, and a pull request into `main` (the urgent-fix path) gets `main`'s
+checks from `landing.yml` alone.
+
+**Recovering a missing check.** If the commit to promote is `develop`'s tip and its required
+checks are missing or cancelled, dispatch the landing tier on `develop`:
+`gh workflow run landing.yml --ref develop`, which produces all of them. A dispatch runs on the
+branch's tip, is grouped by its own run id (never cancelled, never replacing a push's run), and
+its check runs attach to that commit. For an older commit, promote the newest one whose
+checks all passed instead. Recover with `landing.yml` only: `ci.yml` and `docs.yml` can still
+be dispatched (for the lints or `docs (full)` alone; a `docs.yml` dispatch never deploys), but
+their check runs carry names `main` requires, and branch protection reads the newest run of a
+name, so on a `develop` commit they would replace a red landing result.
 
 **Why the base cannot move between test and merge on `main`** (audit hole 2). A pull request's
 run tests GitHub's merge of its head into the base *of that moment*; if the base moves before
@@ -128,8 +158,9 @@ git switch -c fix/<what> origin/main
 gh pr create --base main
 ```
 
-A pull request into `main` runs all three tiers before it merges (per-PR, landing and
-`test-gpu`). Merge it with a merge commit, then bring `main` back into `develop` at once with a
+A pull request into `main` runs the landing tier, which holds every check `main` requires, and
+the release tier's `test-gpu` before it merges (not `test-changed` or `docs (rustdoc)`, which
+the full suite and `docs (full)` cover). Merge it with a merge commit, then bring `main` back into `develop` at once with a
 pull request from a branch of `main` into `develop`. Until that lands, `main` has a commit
 `develop` lacks, and a promotion push is not a fast-forward and is refused.
 
@@ -473,7 +504,7 @@ per-command times, each now has about 15 minutes of commands. A new
 feature-gated combination goes in the shard of its crate, as a plain `cargo test -p <crate>`
 line (the per-PR copy runs only those). `landing.yml` has the full reasoning.
 
-**Each of those feature sets is linted per PR** (#3189), in `ci.yml`'s `clippy` job: `cargo
+**Each of those feature sets is linted per PR** (#3189), in `ci.yml`'s `clippy` job (its steps are `.github/actions/lint/clippy`): `cargo
 clippy -p <crate> <features> --all-targets -- -D warnings`, which type-checks the tests as the
 shard will build them (doctests aside: `--all-targets` does not compile them), about 15 s a line against a shard's quarter of an hour. Until then the
 per-PR tier never compiled them (`--workspace` unifies the default features on, and
@@ -888,14 +919,14 @@ as test programs merge, since more tests then share a process.
 
 ## Retargets and other trigger traps
 
-`ci.yml`, `docs.yml` and `perf.yml` run on `pull_request` events into `develop` (`ci.yml` and
-`docs.yml` into `main` too, with `landing.yml` and `release.yml`): opened, `synchronize`,
+`ci.yml`, `docs.yml` and `perf.yml` run on `pull_request` events into `develop` (`landing.yml`
+and `release.yml` into `main`): opened, `synchronize`,
 reopened (and Perf on its `perf` and `perf-regression-accepted` labels).
 
 - **A base change** fires only `edited`, which none of them lists. `base-changed.yml` listens
   for `edited` and, when `github.event.changes.base` is present, calls the new base's tiers as
-  reusable workflows: onto `develop`, `ci.yml`, `docs.yml` and `perf.yml`; onto `main`, `ci.yml`,
-  `docs.yml`, `landing.yml` and `release.yml`. Those checks are named `ci / test-changed (unit)`,
+  reusable workflows: onto `develop`, `ci.yml`, `docs.yml` and `perf.yml`; onto `main`,
+  `landing.yml` (every check `main` requires) and `release.yml`. Those checks are named `ci / test-changed (unit)`,
   `docs / docs (rustdoc)`, …, which are not the names a branch requires, so the same run carries
   the results over (`.github/scripts/retarget_checks.py`):
   - `hold`, at once, cancels the head commit's unfinished pull-request runs (they test the old

@@ -1,17 +1,32 @@
 name: Documentation
 
+# Not on a push to `develop`, and not on a pull request into `main`: there
+# `docs (full)` is landing.yml's job of that name, so that one run produces
+# every check `main` requires, all on the same commit (#3446). The steps are
+# one composite action, `.github/actions/docs-full`, that both jobs run.
 on:
   push:
-    branches: [develop, main]
+    branches: [main]
   pull_request:
-    branches: [develop, main]
-  # Called by `base-changed.yml` when a PR's base branch becomes `develop` or
-  # `main` (#448): a base change fires only `edited`, not listed above on purpose.
+    branches: [develop]
+  # Called by `base-changed.yml` when a PR's base branch becomes `develop`
+  # (#448): a base change fires only `edited`, not listed above on purpose.
   workflow_call:
-  # By hand, to recover a missing `docs (full)` on a `develop` commit so it can
-  # be promoted (`gh workflow run docs.yml --ref develop`; it runs on the
-  # branch's tip). It never deploys: `deploy` runs on a push to `main` alone.
+  # By hand, to build `docs (full)` on a branch's tip (`gh workflow run
+  # docs.yml --ref <branch>`). It never deploys: `deploy` runs on a push to
+  # `main` alone. To recover a `develop` commit's checks for promotion,
+  # dispatch landing.yml, which produces all of them.
   workflow_dispatch:
+
+# landing.yml's cargo variables, so that its `docs (full)` and this file's
+# jobs share one cargo cache: `Swatinem/rust-cache` hashes every `CARGO*`
+# variable into its key, and the entry is written by landing.yml's job on a
+# push to `develop` (and by this file's on a push to `main`).
+# test_retarget_checks.py holds the three workflows' `CARGO*` lines equal.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
@@ -29,12 +44,10 @@ permissions:
 # deploys.
 #
 # A run in progress is cancelled on a pull request only (a newer push's run
-# covers it). A push's run is never cancelled mid-way: on `main` it is the one
-# that deploys, and on `develop` it produces `docs (full)`, which `main`
-# requires, so cancelling it for every next merge left no commit promotable
-# (#3410). A push run still WAITING behind another one is replaced by a newer
-# push to the same branch, as any concurrency group does; on `main` that newer
-# run deploys the newer docs.
+# covers it). A push's run (on `main`) is never cancelled mid-way: it is the
+# one that deploys (#3410). A push run still WAITING behind another one is
+# replaced by a newer push, as any concurrency group does, and that newer run
+# deploys the newer docs.
 #
 # A retarget's call from `base-changed.yml` (`action == 'edited'`; the ref is
 # the PR's `refs/pull/N/merge`, the same as the PR's own runs) has a group of
@@ -55,15 +68,14 @@ concurrency:
 #   * `docs (rustdoc)`, on every pull request: rustdoc for the whole workspace
 #     with warnings denied, and the mdBook. The per-PR docs check; it has
 #     caught real breaks (a broken intra-doc link, a link to a private item).
-#   * `docs (full)`, on every push to `develop` (the landing tier, required on
-#     `main`), on every push to `main` (whose run deploys), and on a pull
-#     request into `main` (the urgent-fix path): rustdoc, the mdBook, the UI
-#     Zoo wasm build and the Pages artifact.
+#   * `docs (full)`, here on every push to `main` (whose run deploys) and on a
+#     dispatch: rustdoc, the mdBook, the UI Zoo wasm build and the Pages
+#     artifact. On a push to `develop` and a pull request into `main` (the
+#     landing tier, required on `main`) it is landing.yml's job.
 #
-# `docs (full)` skips a pull request into `develop` by a job-level `if` on the
-# BASE branch, which no PR can change from its own commits; `develop` does not
-# require it. `github.base_ref` is the caller's inside a call from
-# `base-changed.yml`, so a retargeted PR is treated like its own runs.
+# `docs (full)` skips a pull request (into `develop`, the only base this
+# workflow runs for, a retarget's call included) by a job-level `if` on the
+# event; `develop` does not require it.
 
 jobs:
   rustdoc:
@@ -78,7 +90,7 @@ jobs:
           persist-credentials: false
 
       - name: Install system dependencies
-        # The same packages as `docs (full)`, which explains them.
+        # The same packages as `docs (full)` (.github/actions/docs-full), which explains them.
         uses: ./.github/actions/apt-install
         with:
           packages: >-
@@ -112,95 +124,11 @@ jobs:
 
   build:
     name: docs (full)
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install system dependencies
-        # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792).
-        uses: ./.github/actions/apt-install
-        with:
-          packages: >-
-            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libasound2-dev libxdo-dev
-
-      - name: Install Rust toolchain
-        uses: ./.github/actions/rust-toolchain
-        with:
-          targets: wasm32-unknown-unknown
-
-      # `--locked` builds these tools from their own published lockfiles. Without it
-      # cargo re-resolves their transitive deps to latest-semver-compatible, which is
-      # what broke this job: trunk pulled cssparser 0.33 and 0.37 into one graph and
-      # lightningcss failed to compile against the mismatched types.
-      - name: Install mdbook
-        run: cargo install mdbook --locked --no-default-features
-
-      - name: Install trunk
-        run: cargo install trunk --locked
-
-      # Dependency artifacts only, never the workspace crates' (#1836). This
-      # was an `actions/cache` of the whole `target/`, and cargo decides a
-      # workspace crate is fresh by comparing its source mtimes (the checkout
-      # time) with its fingerprint's mtimes (the time they were built, kept by
-      # tar). When another run built and saved the cache AFTER this job's
-      # checkout (a main push finishing while a PR's run was installing trunk),
-      # every restored fingerprint was newer than the sources: cargo printed
-      # no `Checking rinch-core`, documented `rinch` against the cached
-      # rinch-core metadata from an older main, and failed with E0432 on any
-      # item the PR had just added. A re-run, checked out after that save,
-      # rebuilt and passed. `Swatinem/rust-cache` prunes the workspace crates'
-      # artifacts before saving, so they are always built from this checkout;
-      # it is what every cargo cache in the workflows uses (#3017 found the
-      # same failure in ci.yml's `clippy`; docs/internals/ci.md, "The cargo
-      # caches"). Only a push writes the entry
-      # (to `develop`, which its PRs read, or to `main`), so a PR cannot evict it.
-      - name: Cache cargo (dependencies)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: docs
-          save-if: ${{ github.event_name == 'push' }}
-
-      # Rustdoc warnings are errors (#2551): a broken intra-doc link, a link
-      # from public docs to a private item, or a stray HTML tag fails here
-      # rather than shipping as a warning nobody reads.
-      - name: Build API documentation
-        env:
-          RUSTDOCFLAGS: -D warnings
-        run: |
-          cargo doc --no-deps --workspace --document-private-items
-
-      - name: Build mdbook
-        run: |
-          cd docs && mdbook build
-
-      - name: Build UI Zoo (WASM)
-        run: |
-          cd examples/ui-zoo-web && trunk build --release --public-url /rinch/ui-zoo/
-
-      - name: Combine documentation
-        run: |
-          # Create output directory
-          mkdir -p _site
-
-          # Copy mdbook as the main site
-          cp -r docs/book/* _site/
-
-          # Copy API docs under /api
-          cp -r target/doc _site/api
-
-          # Create redirect for API docs root
-          echo '<meta http-equiv="refresh" content="0; url=rinch/index.html">' > _site/api/index.html
-
-          # Copy UI Zoo WASM build under /ui-zoo
-          cp -r examples/ui-zoo-web/dist _site/ui-zoo
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
+      - uses: ./.github/actions/docs-full
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

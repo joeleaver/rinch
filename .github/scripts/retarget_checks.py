@@ -63,8 +63,10 @@ REQUIRED = {
         "test (feature-gated)": "landing",
         "test (feature-gated-2)": "landing",
         "test-wasm": "landing",
-        "docs (full)": "docs",
-        **{name: "ci" for name in LINTS},
+        # landing.yml owns the lints and `docs (full)` too (#3446): one run
+        # produces every check `main` requires.
+        "docs (full)": "landing",
+        **{name: "landing" for name in LINTS},
     },
 }
 
