@@ -17,9 +17,12 @@ So the per-PR `clippy` job lints each of those configurations with
 `--all-targets`, which type-checks the test code as the landing shard will
 build it (a lint, not a test run: minutes, where the shards take a quarter of
 an hour each). This script keeps the two lists in step: it reads every
-`cargo test` line of the feature-gated shards and fails unless `ci.yml` has a
-`cargo clippy ... --all-targets` line for the same package and the same
-features (`--no-default-features` and the `--features` set, in any order).
+`cargo test` line of the feature-gated shards and fails unless `ci.yml`'s
+`clippy` job has a `cargo clippy ... --all-targets` line for the same package
+and the same features (`--no-default-features` and the `--features` set, in
+any order). The job's steps are a local composite action
+(`.github/actions/lint/clippy`, which landing.yml's `clippy` runs too, #3446);
+a step that uses one is read through to the action's own steps.
 Adding a feature set to a landing shard without its lint fails the PR that
 adds it.
 
@@ -34,6 +37,7 @@ Run with no arguments from the repository root (the `clippy` job does).
 """
 
 import argparse
+import os
 import re
 import shlex
 import sys
@@ -169,7 +173,30 @@ def landing_configurations(landing):
             for shard, _, args, config in landing_commands(landing)]
 
 
-def ci_lint_configurations(ci):
+def run_steps(steps, load_action):
+    """The steps of a job, each local composite action (`uses: ./…`) replaced
+    by its own steps, recursively. A step with an `if:` or
+    `continue-on-error` is dropped with everything under it."""
+    for step in steps:
+        if step.get("if") or step.get("continue-on-error"):
+            continue
+        uses = step.get("uses", "")
+        if uses.startswith("./"):
+            action = load_action(uses)
+            if action.get("runs", {}).get("using") != "composite":
+                raise SystemExit(f"feature_gated_lints: {uses} is not a composite action")
+            yield from run_steps(action["runs"].get("steps", []), load_action)
+        else:
+            yield step
+
+
+def load_local_action(uses, root="."):
+    """The parsed `action.yml` of a local action (`./path`), from `root`."""
+    with open(os.path.join(root, uses, "action.yml")) as f:
+        return yaml.safe_load(f)
+
+
+def ci_lint_configurations(ci, load_action=load_local_action):
     """Every native `cargo clippy ... --all-targets` configuration of the
     `clippy` job: a job every pull request runs, and a required check. A step
     with an `if:` or `continue-on-error`, or a lint of another `--target`
@@ -178,9 +205,9 @@ def ci_lint_configurations(ci):
     job = ci["jobs"][CLIPPY_JOB]
     if job.get("if") or job.get("continue-on-error"):
         raise SystemExit(f"feature_gated_lints: ci.yml's `{CLIPPY_JOB}` job must run on every PR")
-    for step in job.get("steps", []):
+    for step in run_steps(job.get("steps", []), load_action):
         run = step.get("run")
-        if not run or step.get("if") or step.get("continue-on-error"):
+        if not run:
             continue
         for args in cargo_lines(run, "clippy"):
             cargo_args = args[: args.index("--")] if "--" in args else args
@@ -231,6 +258,24 @@ def self_test():
         ["-p", "b"],
         ["-p", "c"],
     ]
+    # A local composite action is read through, recursively; a gated step,
+    # and everything under it, is not.
+    actions = {
+        "./a": {"runs": {"using": "composite", "steps": [
+            {"run": "cargo clippy -p x --features f --all-targets"},
+            {"uses": "./b"},
+            {"if": "false", "run": "cargo clippy -p gated --all-targets"},
+        ]}},
+        "./b": {"runs": {"using": "composite", "steps": [
+            {"run": "cargo clippy -p y --no-default-features --all-targets"}]}},
+    }
+    ci = {"jobs": {CLIPPY_JOB: {"steps": [
+        {"uses": "actions/checkout@v4"}, {"uses": "./a"},
+        {"if": "x", "uses": "./b"}]}}}
+    assert ci_lint_configurations(ci, actions.__getitem__) == {
+        ("x", False, frozenset({"f"})),
+        ("y", True, frozenset()),
+    }, ci_lint_configurations(ci, actions.__getitem__)
 
 
 def main():
@@ -261,7 +306,7 @@ def main():
             print(
                 f"::error::`test ({shard})` runs `{line}`, but ci.yml has no "
                 f"`cargo clippy {describe(config)} --all-targets` line: add one to the "
-                "clippy job's \"Lint the landing tier's feature-gated sets\" step"
+                "\"Lint the landing tier's feature-gated sets\" step of .github/actions/lint/clippy"
             )
         return 1
     print(f"all {len(tested)} feature-gated configurations are linted per PR")

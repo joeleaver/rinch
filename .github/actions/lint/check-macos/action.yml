@@ -1,0 +1,52 @@
+name: Lint (check-macos)
+description: >-
+  The steps of the `check-macos` check, after the checkout. ci.yml (per PR)
+  and landing.yml (per landing) each run them in a job of that name
+  (docs/internals/ci.md, "One landing run").
+
+# Lint the macOS desktop shell from Linux (#1962). Nothing else builds the
+# `cfg(target_os = "macos")` code (the panel, the native menu bar, the tray),
+# so a winit API it calls can go away unseen: winit 0.31.0-beta.3 removed
+# `WindowAttributesMacOS::with_accepts_first_mouse` and only a macOS build
+# would have said so. `cargo clippy` type-checks without linking, so no
+# Apple SDK is needed; the targets are the toolchain's. Warnings are denied,
+# as in `check-android`, for the same reason (a helper only one platform
+# calls). Three feature sets: the full desktop one, a bare software-only one
+# (no tray, no GPU renderer: `gpu` is a default, so it says
+# `--no-default-features`), where a tray-only or GPU-only helper goes unused,
+# and one without the native menus (#2435), whose window wears the DOM bar.
+# Runs on every PR, like the lints.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      id: rust
+      uses: ./.github/actions/rust-toolchain
+      with:
+        components: clippy
+        targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+    # Dependency artifacts only (see `.github/actions/lint/clippy`, and
+    # docs/internals/ci.md "The cargo caches").
+    - name: Cache cargo (dependencies)
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: macos
+        save-if: ${{ github.event_name == 'push' }}
+
+    - name: Lint the macOS desktop shell
+      shell: bash
+      run: |
+        for target in aarch64-apple-darwin x86_64-apple-darwin; do
+          echo "::group::$target"
+          cargo clippy -p rinch --target "$target" \
+            --features desktop,gpu,components,theme,file-dialogs,clipboard,system-tray \
+            -- -D warnings
+          cargo clippy -p rinch --target "$target" --no-default-features \
+            --features desktop,components,theme -- -D warnings
+          # No native menus (#2435): the window's menu is the DOM bar.
+          cargo clippy -p rinch --target "$target" --no-default-features \
+            --features windowing,gpu-renderer,components,theme -- -D warnings
+          echo "::endgroup::"
+        done

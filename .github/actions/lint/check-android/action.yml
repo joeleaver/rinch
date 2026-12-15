@@ -1,0 +1,66 @@
+name: Lint (check-android)
+description: >-
+  The steps of the `check-android` check, after the checkout. ci.yml (per PR)
+  and landing.yml (per landing) each run them in a job of that name
+  (docs/internals/ci.md, "One landing run").
+
+# Type-check and lint the Android target. Nothing else in this pipeline compiles it.
+#
+# Almost every module in `crates/rinch-android` is `#[cfg(target_os =
+# "android")]` — the exceptions are the callback registries (`callback`,
+# `lifecycle`, `location`, `sensors`, `scoped`), which are host-compiled and
+# host-tested on purpose — and `shell/android_runtime.rs` is
+# `#[cfg(all(feature = "android", target_os = "android"))]`. So on the Linux
+# runner the JNI half of the crate, and the whole Android shell, compile to
+# nothing at all. the `test`, `clippy` and build checks have all been green while
+# Android code did not compile, and the only thing that has ever caught it is
+# someone running `examples/hello-android/build-apk.sh` on a machine with the
+# NDK.
+#
+# `cargo clippy` needs no NDK: it type-checks without linking, so this job is a
+# toolchain target and nothing more.
+#
+# `--no-default-features` is required. The `android` feature does not turn the
+# desktop defaults off, so a bare `--features android` drags in `muda` (GTK
+# menus) and fails to build for Android — a trap worth not re-discovering.
+#
+# Warnings are denied (#372): an orphaned `use` or a helper only one platform
+# calls is a *warning*, not an error, and the Android defect that motivated
+# this job (a `use std::sync::Mutex;` left behind by PR #370) was exactly
+# that. So this is `clippy -D warnings`, not `check`.
+# `missing_const_for_thread_local` is suppressed on this target only, at the top of each crate that trips it,
+# because it cannot see `const { .. }` there (see `rinch-core/src/lib.rs`).
+#
+# Library targets only: `--all-targets` does not compile rinch's lib-test for
+# Android yet (#793).
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      id: rust
+      uses: ./.github/actions/rust-toolchain
+      with:
+        components: clippy
+        targets: aarch64-linux-android, x86_64-linux-android
+
+    # Dependency artifacts only (see `.github/actions/lint/clippy`, and
+    # docs/internals/ci.md "The cargo caches").
+    - name: Cache cargo (dependencies)
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: android
+        save-if: ${{ github.event_name == 'push' }}
+
+    - name: Lint the Android shell and platform crate
+      shell: bash
+      run: |
+        for target in aarch64-linux-android x86_64-linux-android; do
+          echo "::group::$target"
+          cargo clippy -p rinch-android --target "$target" -- -D warnings
+          cargo clippy -p rinch --target "$target" \
+            --no-default-features --features android -- -D warnings
+          cargo clippy -p rinch --target "$target" \
+            --no-default-features --features android-gpu -- -D warnings
+          echo "::endgroup::"
+        done

@@ -28,8 +28,10 @@ name: Base changed
 #
 #   * onto `develop`: the per-PR tier, `ci.yml` and `docs.yml`, and Perf's
 #     opt-in (`perf.yml`, label-gated inside).
-#   * onto `main` (the urgent-fix path): `ci.yml` and `docs.yml`, the landing
-#     tier (`landing.yml`) and the release tier (`release.yml`).
+#   * onto `main` (the urgent-fix path): the landing tier (`landing.yml`),
+#     which produces every check `main` requires, lints and `docs (full)`
+#     included (#3446), and the release tier (`release.yml`). Not `ci.yml` or
+#     `docs.yml`, which do not run on a pull request into `main` either.
 #
 # Their checks are named `ci / test-changed (unit)`, `docs / docs (rustdoc)`
 # and so on, which are not the names a branch requires. So `hold` and
@@ -121,11 +123,15 @@ jobs:
           --base "$BASE" --sha "$SHA" --details "$DETAILS" --run "$RUN"
 
   ci:
-    if: github.event.action == 'edited' && github.event.changes.base != null
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base != null
+      && github.event.pull_request.base.ref == 'develop'
     uses: ./.github/workflows/ci.yml
 
   docs:
-    if: github.event.action == 'edited' && github.event.changes.base != null
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base != null
+      && github.event.pull_request.base.ref == 'develop'
     permissions:
       contents: read
       pages: write

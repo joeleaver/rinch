@@ -2,16 +2,25 @@ name: Landing
 
 # The per-landing tier (docs/internals/ci.md): the full suite on the primary
 # platform, on every push to `develop`, which is every merged pull request.
-# The `test (…)` shards and `test-wasm` here, with Documentation's
-# `docs (full)` (docs.yml), are the checks `main` requires: their check runs
-# attach to the pushed `develop` commit, and promotion
-# (`git push origin <sha>:main`) is refused for a commit that has not passed
-# them. So these job names are stable, and no job here has an `if`: on every
-# event this workflow runs, every job runs.
+#
+# This workflow produces EVERY check `main` requires (#3446): the `test (…)`
+# shards and `test-wasm`, and, at the end of this file, the lints (`fmt`,
+# `clippy`, `clippy-wasm`, `clippy-android`, `check-android`, `check-macos`)
+# and `docs (full)`. Their check runs attach to the pushed `develop` commit,
+# and promotion (`git push origin <sha>:main`) is refused for a commit that
+# has not passed them all. They used to come from three workflows (ci.yml and
+# docs.yml as well), whose concurrency groups each replaced their own pending
+# run: the three finished on different commits, and a commit with all of them
+# was rare. One workflow is one group, so a finished run leaves its commit
+# promotable. The job names are the branch protection's, so they are stable,
+# and no job here has an `if`: on every event this workflow runs, every job
+# runs.
 #
 # Also on a pull request into `main`, which is the urgent-fix path only (a fix
 # for what is live when `develop` cannot be promoted in time): that PR runs
-# this tier itself before it merges. Ordinary work goes to `develop`.
+# this tier itself before it merges, and gets `main`'s checks from this
+# workflow alone (ci.yml and docs.yml do not run on it). Ordinary work goes
+# to `develop`.
 
 on:
   push:
@@ -20,6 +29,9 @@ on:
     branches: [main]
   # Called by `base-changed.yml` when a PR's base branch becomes `main` (#448).
   workflow_call:
+  # By hand, to recover a `develop` commit's checks so it can be promoted
+  # (`gh workflow run landing.yml --ref develop`; it runs on the branch's tip
+  # and produces every check `main` requires).
   workflow_dispatch:
 
 # A push's run in progress is never cancelled (#3410): a run takes 25–30
@@ -29,6 +41,8 @@ on:
 # run finish and holds one pending run; a newer push's run replaces a pending
 # one. So while merges come in quickly, each finished run covers several
 # merges, one always completes, and the commits in between are never promoted.
+# Every check `main` requires is a job of this run, so the run that completes
+# leaves its commit with all of them.
 # A pull request's push supersedes its own previous run, in progress or not; a
 # retarget's call from `base-changed.yml` (`action == 'edited'`) has a group of
 # its own, so it does not cancel the PR's own run. A dispatch is grouped by its
@@ -752,3 +766,52 @@ jobs:
       - name: Disk space at the end
         if: always()
         run: df -h /
+
+  # The lints and `docs (full)`, `main`'s other required checks, in this run
+  # so that they land on the same commit as the tests (#3446). Each job's
+  # steps are a composite action that the per-PR workflow's job of the same
+  # name runs too (`.github/actions/lint/*` with ci.yml,
+  # `.github/actions/docs-full` with docs.yml), and test_retarget_checks.py
+  # fails if a job body here differs from its twin there.
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/clippy
+
+  clippy-wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/clippy-wasm
+
+  clippy-android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/clippy-android
+
+  check-android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/check-android
+
+  check-macos:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/check-macos
+
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lint/fmt
+
+  docs:
+    name: docs (full)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/docs-full

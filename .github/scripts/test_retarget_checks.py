@@ -65,6 +65,20 @@ def unchecked_out_inputs(job):
     return [d for d in INPUTS if not any(d == p or d.startswith(p + "/") for p in listed)]
 
 
+def job_body(job):
+    """A job's text without its comments, blank lines and job-level `if:`."""
+    return "\n".join(line for line in job.split("\n")
+                     if line.strip() and not line.lstrip().startswith("#")
+                     and not line.startswith("    if:"))
+
+
+# The jobs landing.yml runs on a push to `develop` so that one run produces
+# every check `main` requires (#3446), each with its per-PR twin: (landing.yml
+# job id, workflow, that workflow's job id). Their bodies must be identical (a
+# checkout and the shared composite action), apart from the twin's `if:`.
+TWINS = tuple((name, "ci", name) for name in rc.LINTS) + (("docs", "docs", "build"),)
+
+
 class FakeApi:
     def __init__(self, runs=()):
         self.calls = []
@@ -157,6 +171,27 @@ class TheRealFiles(unittest.TestCase):
                                  rf"workflows/{workflow}\.yml$")
             self.assertIn(f'"{workflow}": "${{{{ needs.{workflow}.result }}}}"', wf)
 
+    def test_landing_runs_the_same_jobs_as_their_per_pr_twins(self):
+        landing = jobs(read(".github/workflows/landing.yml"))
+        for job, workflow, twin in TWINS:
+            other = jobs(read(f".github/workflows/{workflow}.yml"))
+            self.assertIn("uses: ./.github/actions/", landing[job], job)
+            self.assertEqual(job_body(landing[job]), job_body(other[twin]),
+                             f"landing.yml's `{job}` and {workflow}.yml's `{twin}`")
+
+    def test_the_twins_share_their_cargo_caches(self):
+        # rust-cache keys on every CARGO* variable: a twin with other values
+        # would read a cache entry that nothing writes.
+        def cargo_env(wf):
+            env = re.search(r"(?ms)^env:\n(.*?)^\S", wf)
+            self.assertTrue(env, "no workflow-level env")
+            return sorted(re.findall(r"(?m)^  (CARGO\w*: .*)$", env.group(1)))
+        landing = cargo_env(read(".github/workflows/landing.yml"))
+        self.assertTrue(landing)
+        for workflow in {w for _, w, _ in TWINS}:
+            self.assertEqual(cargo_env(read(f".github/workflows/{workflow}.yml")), landing,
+                             workflow)
+
     def test_base_changed_checks_out_every_input(self):
         wf = read(".github/workflows/base-changed.yml")
         running = {name: job for name, job in jobs(wf).items()
@@ -183,6 +218,13 @@ class TheInputGuard(unittest.TestCase):
         job = ("        with:\n          sparse-checkout: .github docs/internals\n"
                "          sparse-checkout-cone-mode: false\n")
         self.assertEqual(unchecked_out_inputs(job), list(INPUTS))
+
+    def test_twins_that_differ_are_caught(self):
+        a = ("    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v4\n"
+             "      - uses: ./.github/actions/lint/fmt\n")
+        self.assertEqual(job_body("  # x\n" + a + "\n"), job_body("    if: y\n" + a))
+        self.assertNotEqual(job_body(a), job_body(a.replace("lint/fmt", "lint/clippy")))
+        self.assertNotEqual(job_body(a), job_body(a + "      - run: extra\n"))
 
     def test_a_read_outside_the_inputs_or_of_a_missing_file_fails(self):
         with self.assertRaisesRegex(AssertionError, "not under INPUTS"):

@@ -1,0 +1,24 @@
+name: Lint (fmt)
+description: >-
+  The steps of the `fmt` check, after the checkout. ci.yml (per PR)
+  and landing.yml (per landing) each run them in a job of that name
+  (docs/internals/ci.md, "One landing run").
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      id: rust
+      uses: ./.github/actions/rust-toolchain
+      with:
+        components: rustfmt
+
+    - name: Check formatting
+      shell: bash
+      run: cargo fmt --all -- --check
+
+    # base-changed.yml's script: its lists of required checks must match
+    # docs/internals/ci.md and the workflows' job names (seconds).
+    - name: Self-test the retarget checks
+      shell: bash
+      run: python3 .github/scripts/test_retarget_checks.py
