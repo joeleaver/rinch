@@ -76,6 +76,23 @@ fn breaks_before_a_block_read_as_breaks_after_one_do() {
         "<br>\n<BR/>\n<p>x</p>\n",
         &doc(&s, vec![p(&s, vec![br(&s), br(&s)]), x(&s)]),
     );
+    // Breaks in a wrapper count too: the reader ends the line at the last.
+    for md in [
+        "<br>\n<b><br><br></b>\n<p>x</p>\n",
+        "<br>\n<br><b><br></b>\n<p>x</p>\n",
+    ] {
+        let read = doc_from_markdown_strict(&s, md).unwrap();
+        let first = read.child(0);
+        assert_eq!(first.child_count(), 3, "{md:?}: {read:?}");
+        assert!(
+            first
+                .content()
+                .children()
+                .iter()
+                .all(|n| n.type_name() == "hard_break")
+        );
+        assert_eq!(read.child(1), &x(&s), "{md:?}");
+    }
     // The same as each `<br>` line standing alone.
     assert_eq!(
         doc_from_markdown(&s, "<br>\n<p>x</p>\n<br>\n").unwrap(),
@@ -124,14 +141,22 @@ fn strict_refuses_a_link_with_nothing_in_it() {
     );
     strict_refuses(&s, "[](https://x)\n", Construct::Other);
     strict_refuses(&s, "a [<u></u>](https://x) b\n", Construct::Other);
-    // Code excludes the link mark, so a link of only code keeps nothing.
+    // Code excludes the link mark, so a link of only code keeps nothing, and
+    // a code block takes no marks.
     strict_refuses(&s, "[`c`](https://x)\n", Construct::Other);
+    for md in [
+        "<br>\n<a href=\"https://x\"><code>c</code></a>\n",
+        "<table><tr><td><a href=\"https://x\"><code>c</code></a></td></tr></table>\n",
+    ] {
+        strict_refuses(&s, md, Construct::HtmlBlock);
+    }
     // A link that holds text or an image keeps it.
     for md in [
         "<br>\n<a href=\"https://x\">y</a>\n",
         "<br>\n<a href=\"https://x\">&nbsp;</a>\n",
         "<br>\n<a href=\"https://x\"><img src=\"https://y/i.png\"></a>\n",
         "<table><tr><td><a href=\"https://x\">a</a></td></tr></table>\n",
+        "<br>\n<a href=\"https://x\">a<code>c</code></a>\n",
         "[a](https://x)\n",
         "[![](https://y/i.png)](https://x)\n",
     ] {

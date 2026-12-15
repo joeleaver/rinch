@@ -146,7 +146,7 @@ pub(crate) fn dropped_table_attr(html: &str, schema: &Schema) -> Option<DroppedA
                 ..
             } => {
                 let tag = tag.to_ascii_lowercase();
-                if dropped_element(&tag, children, at.in_table) {
+                if dropped_element(&tag, children, at.in_table, schema) {
                     return Some(DroppedAttr::Other);
                 }
                 let inner = At {
@@ -177,23 +177,28 @@ pub(crate) fn dropped_table_attr(html: &str, schema: &Schema) -> Option<DroppedA
 ///   outside any `<table>`. The import makes such parts a table of their
 ///   own; a browser drops the stray tags and shows their content as text.
 /// - An `<a>` with nothing to carry its link: no text but HTML white space,
-///   and no `<img>`. The link is a mark, so it goes, `href` and all.
-fn dropped_element(tag: &str, children: &[ParsedNode], in_table: bool) -> bool {
+///   and no `<img>`, outside what takes no link (`<code>`, whose mark
+///   excludes it, and `<pre>`, a code block, which takes no marks). The link
+///   is a mark, so it goes, `href` and all.
+fn dropped_element(tag: &str, children: &[ParsedNode], in_table: bool, schema: &Schema) -> bool {
     match tag {
         "tr" | "td" | "th" | "thead" | "tbody" | "tfoot" => !in_table,
-        "a" => !carries_mark(children),
+        "a" => !carries_link(children, schema),
         _ => false,
     }
 }
 
-/// Whether `nodes` hold something a mark stays on: text other than white
-/// space, or an image.
-fn carries_mark(nodes: &[ParsedNode]) -> bool {
+/// Whether `nodes` hold something a link mark stays on: text other than
+/// white space, or an image, that is not in an element that drops the mark.
+fn carries_link(nodes: &[ParsedNode], schema: &Schema) -> bool {
     nodes.iter().any(|n| match n {
         // HTML white space: a no-break space is text the import keeps.
         ParsedNode::Text(t) => !t.trim_matches([' ', '\t', '\n', '\r', '\x0c']).is_empty(),
-        ParsedNode::Element { tag, children, .. } => {
-            tag.eq_ignore_ascii_case("img") || carries_mark(children)
-        }
+        ParsedNode::Element { tag, children, .. } => match tag.to_ascii_lowercase().as_str() {
+            "img" => true,
+            "code" if schema.mark("code").is_some_and(|m| m.excludes_mark("link")) => false,
+            "pre" if !schema.allows_mark("code_block", "link") => false,
+            _ => carries_link(children, schema),
+        },
     })
 }

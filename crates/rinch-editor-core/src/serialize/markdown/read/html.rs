@@ -155,8 +155,7 @@ impl<'a> MdBuilder<'a> {
         range: &Range<usize>,
     ) -> Result<Option<Vec<Node>>, MarkdownError> {
         let trimmed = html.trim();
-        let (breaks, _) = leading_breaks(trimmed);
-        if breaks == 0 {
+        if leading_breaks(trimmed).0 == 0 {
             return Ok(None);
         }
         if self.strict && !self.strict_html_kept(trimmed, trimmed, range)? {
@@ -169,22 +168,22 @@ impl<'a> MdBuilder<'a> {
             .iter()
             .map(collapse_white_space)
             .collect::<Result<Vec<_>, _>>()?;
-        self.keep_leading_breaks(&mut blocks, breaks)?;
+        self.keep_leading_breaks(&mut blocks)?;
         if self.strict && !text_arrived(trimmed, &blocks) {
             return Ok(None);
         }
         Ok(Some(blocks))
     }
 
-    /// The `breaks` `<br>`s a block element follows, as the textblock of
-    /// `breaks` hard breaks that a block of only those `<br>`s reads as
-    /// (#3507). The HTML reader takes the last `<br>` before a block for the
-    /// end of its line, as Chrome does (#3096), so `<br>\n<p>x</p>` read as
-    /// an empty paragraph, which the writer writes as nothing, while
-    /// `<p>x</p>\n<br>` read as a paragraph of one break, which it writes
-    /// as `<br>`. Now each reads as the paragraph of one break, as `<br>`
-    /// alone on a line does, and a write keeps it.
-    fn keep_leading_breaks(&self, blocks: &mut [Node], breaks: usize) -> Result<(), MarkdownError> {
+    /// The `<br>`s a block element follows, as the textblock of hard breaks
+    /// that a block of only those `<br>`s reads as (#3507). The HTML reader
+    /// takes the last `<br>` before a block for the end of its line, as
+    /// Chrome does (#3096, `drop_line_end_break`), so `<br>\n<p>x</p>` read
+    /// as an empty paragraph, which the writer writes as nothing, while
+    /// `<p>x</p>\n<br>` read as a paragraph of one break, which it writes as
+    /// `<br>`. That break is given back, so each reads as the paragraph of
+    /// one break, as `<br>` alone on a line does, and a write keeps it.
+    fn keep_leading_breaks(&self, blocks: &mut [Node]) -> Result<(), MarkdownError> {
         let only_breaks = |b: &Node| {
             b.type_name() == "paragraph"
                 && b.content()
@@ -193,10 +192,13 @@ impl<'a> MdBuilder<'a> {
                     .all(|n| n.type_name() == "hard_break")
         };
         // With a block after it, a first paragraph of only breaks is the
-        // leading `<br>`s: text after them would have joined it.
+        // leading `<br>`s, the line the reader ended at that block: text
+        // after them would have joined it.
         if blocks.len() > 1 && only_breaks(&blocks[0]) {
             let br = self.make_node("hard_break", Attrs::new(), Fragment::empty())?;
-            blocks[0] = blocks[0].copy_with_content(Fragment::from_children(vec![br; breaks]));
+            let mut inline = blocks[0].content().children().to_vec();
+            inline.push(br);
+            blocks[0] = blocks[0].copy_with_content(Fragment::from_children(inline));
         }
         Ok(())
     }
