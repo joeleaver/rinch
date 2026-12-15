@@ -54,14 +54,12 @@ pub(crate) fn lift_end_textblock(
     if !textblock.is_textblock() || textblock.node_type().spec().defining {
         return None;
     }
-    // The slice's top level is placed in the node its open start reaches
-    // up to from `from` (the document, past its top). The lifted textblock
-    // goes there, so that must be the defining textblock's parent: where it
-    // is an ancestor above it (a quote pasted into a heading in a quote,
-    // the slice's quote lining up with the user's), the textblock would
-    // leave the user's quote, and it is not lifted.
-    let r_from = doc.resolve(Pos(from)).ok()?;
-    if r_from.depth().saturating_sub(slice.open_start) != r_to.depth() - 1 {
+    // The lifted textblock goes to the slice's top level, so that must land
+    // in the defining textblock's parent: where it lands in an ancestor
+    // above it (a quote pasted into a heading in a quote, the slice's quote
+    // lining up with the user's), the textblock would leave the user's
+    // quote, and it is not lifted.
+    if top_level_depth(&doc.resolve(Pos(from)).ok()?, slice)? != r_to.depth() - 1 {
         return None;
     }
     let outer = r_to.node(r_to.depth() - 1).node_type();
@@ -82,6 +80,32 @@ pub(crate) fn lift_end_textblock(
     };
     let content = rest.append(&Fragment::from_node(textblock.clone()));
     Some(Slice::new(content, open_start, 1))
+}
+
+/// The depth of the node whose children the slice's top level becomes, for
+/// a fit at `from` in a textblock: beside that textblock for a closed slice;
+/// for one open down to a textblock, the node that many levels above `from`
+/// (the document, past its top). `None` for any other: one open into a node
+/// that is not a textblock (built in code; a read paste never is) lines up
+/// by that node's type, which is not known here.
+fn top_level_depth(r_from: &ResolvedPos, slice: &Slice) -> Option<usize> {
+    let depth = r_from.depth();
+    if depth == 0 || !r_from.parent().is_textblock() {
+        return None;
+    }
+    if slice.open_start == 0 {
+        return Some(depth - 1);
+    }
+    let mut fragment = &slice.content;
+    let mut node = None;
+    for _ in 0..slice.open_start {
+        let first = fragment.children().first()?;
+        fragment = first.content();
+        node = Some(first);
+    }
+    node?
+        .is_textblock()
+        .then(|| depth.saturating_sub(slice.open_start))
 }
 
 /// `fragment` without the node `levels` last-children down, and without any

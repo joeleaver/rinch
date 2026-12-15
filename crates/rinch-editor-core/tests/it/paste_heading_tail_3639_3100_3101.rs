@@ -347,3 +347,34 @@ fn a_pasted_empty_block_keeps_its_own_attributes() {
         );
     }
 }
+
+/// A slice built in code, open into a quote but not into its first
+/// paragraph, lines up with the user's quote by type: its last paragraph is
+/// not lifted out of the user's quote (review of #3100).
+#[test]
+fn a_slice_open_into_a_quote_stays_in_the_users_quote() {
+    let src = state("<blockquote><p>1</p><p>2</p></blockquote>", 1).doc;
+    let slice = Slice::new(src.content().clone(), 1, 2);
+    let s = select(state("<blockquote><h2>abcd</h2></blockquote>", 4), 4, 4);
+    let mut tr = s.tr();
+    tr.replace_selection(slice).unwrap();
+    assert_eq!(
+        html(&s.apply(tr)),
+        "<blockquote><h2>ab</h2><p>1</p><h2>2cd</h2></blockquote>"
+    );
+}
+
+/// A closed slice ending in a quote is placed beside the heading, so its
+/// last paragraph comes out of the quote to join the heading's tail.
+#[test]
+fn a_closed_slice_ending_in_a_quote_lifts_its_last_paragraph() {
+    assert_eq!(
+        pasted(
+            MIDDLE,
+            3,
+            3,
+            "<hr><blockquote><p>1</p><p>2</p></blockquote>"
+        ),
+        r#"<h2 data-id="k">ab</h2><hr><blockquote><p>1</p></blockquote><h2 data-id="k">2cd</h2>"#
+    );
+}
