@@ -24,6 +24,7 @@ mod context_menu;
 mod dblclick;
 mod keys;
 mod press_focus;
+mod repeat_press;
 mod tab_containment;
 use crate::web_document::{COMPOSING_PROP, WebDocument, flush_deferred_value};
 pub(crate) use checkable::mark_checked_owned;

@@ -1554,43 +1554,93 @@ While the handler runs, `rinch_core::events::context_menu_from_keyboard()` is
 true (#2170): a `ContextMenu` opened so focuses its first item, as Chrome
 selects it, and one with `open_on_menu_key: false` ignores the key.
 
-**Web** (`rinch-web/src/event_delegation/context_menu.rs`, #3386). The browser
-sends the `contextmenu` itself, so rinch-web has to recognise it. Either of two
-signals is enough:
+**Web** (`rinch-web/src/event_delegation/context_menu.rs`, #3386, #3491). The
+browser sends the `contextmenu` itself, so rinch-web has to recognise it. What
+the engines send for a key (Chrome 159 measured with trusted input; Firefox's
+`KeymapWrapper::MaybeDispatchContextMenuEvent` and WebKit's
+`EventHandler::sendContextMenuEventForKey` read): Chrome and Firefox make it a
+`PointerEvent` with `pointerType` `"mouse"`, like a right press. Chrome's has
+`button` -1, Firefox's `button` 0, WebKit's `button` 2, and none holds a
+button (`buttons` 0); a right press where the menu follows the press (Linux,
+macOS) has `button` 2 and `buttons` 2. So, in order:
 
-- **A `PointerEvent` with an empty `pointerType`.** Chrome makes every
-  `contextmenu` a `PointerEvent`, and one from a key has no pointer.
-- **The key's press just before it.** Safari, and a page script, send a plain
-  `MouseEvent`, which says nothing about its source. So `window` capture
-  listeners keep a mark: a `keydown` of the menu key or of F10 with Shift, or a
-  `keyup` of the menu key (Windows sends the menu on the release) when no
-  `contextmenu` came since the last `keydown` (Linux and macOS sent it on the
-  press), marks the next `contextmenu` as the keyboard's. Other modifiers are not read: if a
-  `contextmenu` follows the press, the press sent it. The mark is spent by that
-  `contextmenu`, handled or not. It is dropped by any `pointerdown` or
-  `mousedown`, and by a `keydown` of any other key. A press whose
-  `defaultPrevented` is set counts for nothing, since the browser sends no menu
-  for it.
+1. **A button held is the pointer's**, whatever the mark below says. A mark can
+   stay armed by a chord that sends no menu (Shift+ContextMenu in Chrome,
+   Ctrl+Shift+F10 in Firefox); a right-click whose press a page's earlier
+   `window` listener hid from rinch would otherwise read as the keyboard's. On
+   Windows the menu follows the release, with nothing held, and the mark
+   decides.
+2. **`button` -1 or an empty `pointerType` is the keyboard's**: Chrome's key,
+   and what the Pointer Events spec asks of all (Chrome 159 and Firefox do not
+   send the empty `pointerType`; #3386 had assumed Chrome did).
+3. **Otherwise the key's press just before it decides.** `window` capture
+   listeners keep a mark: a `keydown` of the menu key or of F10 with Shift, or
+   the `keyup` of such a press (Windows sends the menu on the release; Shift
+   may be up first, so the release is matched by key) when no `contextmenu`
+   came since the last `keydown` (Linux and macOS sent it on the press), marks
+   the next `contextmenu` as the keyboard's. Other modifiers are not read: if a
+   `contextmenu` follows the press, the press sent it. The mark is spent by that
+   `contextmenu`, handled or not. It is dropped by any `pointerdown` or
+   `mousedown`, and by a `keydown` of any other key. A press whose
+   `defaultPrevented` is set counts for nothing, since the browser sends no menu
+   for it.
 
 There is no timeout or same-task rule. Windows routes Shift+F10 through
 `WM_CONTEXTMENU`, so the menu can arrive in a later task than the key. A
 pointer's `contextmenu` follows its own press, which drops the mark. A page's
 own `window` capture listener added before rinch's can still hide the key by
 stopping its propagation, and then only Chrome's signal is left; one that hides
-a pointer press leaves an armed mark (from a chord that sends no menu, such as
-Shift+ContextMenu in Chrome) for the right-click after it, which then reads as
-the keyboard's. So can a script's own `contextmenu` after such a key.
+a pointer press on Windows leaves an armed mark for the right-click after it,
+which then reads as the keyboard's. So can a script's own `contextmenu` after
+such a key.
 
 The editor's capture textarea dispatches an app's `data-oncontextmenu` straight
 from the key (`editor_input/keyboard.rs`, #814) and sets the flag around it.
 
-A keyboard `contextmenu` repeats nothing. On the web, a right press repeated past
-a closed overlay (`events::repeat_press`) runs only the `data-oncontextmenu`
-under the point: no focus, no `onmousedown`, and no native menu where no handler
-is (#3488).
+A keyboard `contextmenu` repeats nothing.
 
-Pins: `rinch-web/tests/it/pointer/context_menu_keyboard_3386.rs` and the
-editor's `menu_key.rs` (Chrome and Firefox).
+### A right press delivered again past an overlay, on the web (#3488)
+
+`rinch-web/src/event_delegation/repeat_press.rs`. The desktop delivers a
+repeated press (`events::repeat_press`) whole. The browser hit-tests a press
+once for its `pointerdown` and `mousedown`, and again for its `contextmenu`,
+whether that follows the press or the release (Chrome 159 and Firefox 162,
+measured with trusted input: an overlay hidden during `pointerdown`, or even
+`mousedown`, still gets the `mousedown`, and the `contextmenu` goes to what was
+under it). So the web takes the press apart:
+
+- **`pointerdown`** (`window` capture): a right press whose nearest live
+  `data-oncontextmenu` is a backdrop's runs that handler there, on the press,
+  as the desktop takes a right press's `contextmenu` first. If it asked for a
+  repeat, the overlay is out of the hit test already; the press stops, and a
+  copy goes to `elementFromPoint`, through rinch's whole `pointerdown`
+  delegation (`data-onmousedown`, `data-nofocus`) and the page's listeners.
+- **`mousedown`**: the browser's goes to the overlay; it is stopped and
+  prevented (its focus move is the overlay's), and a copy goes to the element
+  under the point, where the editor's right-press rule parks its capture
+  textarea. Unless that copy was prevented, rinch then does the browser's
+  default: the nearest focusable at the point takes the focus
+  (`focus_press_target`), or the focused element loses it where there is none,
+  and a text field or editable content gets its caret at the point
+  (`caretPositionFromPoint`, both engines answer a field's own offset), except
+  that a press inside the selection of the field that already had the focus
+  keeps it. That is the Linux and Windows behaviour; macOS selects the word
+  under a right press, which this does not. A `pointerdown` copy that was
+  prevented sends no `mousedown`, as the browser sends none then.
+- **`contextmenu`**: real, on what was under the overlay: its handler runs, and
+  with none the browser opens its own menu for the field, link, image or parked
+  textarea there.
+
+With no repeat asked (`reopen_on_context_click: false`) the press only closes,
+and the `contextmenu` that follows, now on what was under the overlay, is taken
+and does nothing (`take_press_answered`; dropped by the next press or key). A
+press rinch never saw still reaches the overlay through `contextmenu`, where the
+older repeat runs only the handler under the point. The copies are untrusted
+events: a page listener that checks `isTrusted` ignores them.
+
+Pins: `rinch-web/tests/it/pointer/context_menu_keyboard_3386.rs`,
+`context_menu_repeat_press_3488.rs` and the editor's `menu_key.rs` (Chrome and
+Firefox).
 
 ## `:focus-visible` on a script's focus move (#2170)
 

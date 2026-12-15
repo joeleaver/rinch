@@ -67,10 +67,11 @@ thread_local! {
 /// (the menu key or Shift+F10) rather than a pointer press. `false` outside
 /// a `contextmenu` dispatch.
 ///
-/// The desktop knows, since it sends the event itself. The web knows from a
-/// `PointerEvent` with an empty `pointerType` (Chrome), or from the menu key's
-/// press just before the event with no pointer press or other key in between
-/// (a plain `MouseEvent`, as Safari sends; issue #3386).
+/// The desktop knows, since it sends the event itself. The web reads it from
+/// the event where the event says (a mouse button held is a pointer's;
+/// Chrome's key sends `button` -1), and otherwise from the menu key's press
+/// just before the event with no pointer press or other key in between
+/// (issues #3386, #3491; `rinch-web`'s `event_delegation/context_menu.rs`).
 pub fn context_menu_from_keyboard() -> bool {
     FROM_KEYBOARD.with(Cell::get)
 }
@@ -94,11 +95,14 @@ pub fn set_context_menu_from_keyboard(on: bool) {
 /// - **Desktop:** the whole press is delivered again after a layout, with
 ///   everything a press does where it lands (focus, `onmousedown`,
 ///   `contextmenu`, the built-in text menu).
-/// - **Web:** only the nearest live `data-oncontextmenu` under the point runs
-///   (the browser's own `contextmenu` was already taken by the overlay); no
-///   focus moves and no `onmousedown` fires, and where no handler is under
-///   the point nothing opens. A script cannot deliver a trusted press again;
-///   the gap is issue #3488.
+/// - **Web** (#3488): the overlay's handler runs on the press's `pointerdown`,
+///   so the overlay is gone before the browser hit-tests the point again for
+///   its `contextmenu`, which then reaches what was under it as a real event
+///   (its handler, or the browser's own menu there). The `pointerdown` and
+///   `mousedown` are delivered again to that element as copies, and the focus
+///   and caret move as the browser's own `mousedown` would move them. A
+///   script cannot send a trusted press, so a page listener sees untrusted
+///   copies of those two.
 ///
 /// A `contextmenu` from the keyboard is never repeated
 /// ([`context_menu_from_keyboard`]).

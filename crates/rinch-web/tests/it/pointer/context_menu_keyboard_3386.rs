@@ -1,19 +1,20 @@
 //! Which `contextmenu` the keyboard sent, and the repeat of a right press
 //! outside an open `ContextMenu`, in a real browser (#3386, after #2170).
 //!
-//! The menu key and Shift+F10 send `contextmenu` to the focused element. Chrome
-//! makes it a `PointerEvent` whose `pointerType` is empty; Safari (and any page
-//! script) sends a plain `MouseEvent`, which says nothing about its source. So
-//! the press of the key just before it counts too
+//! The menu key and Shift+F10 send `contextmenu` to the focused element. The
+//! event rarely says so (Chrome's has `button` -1; Firefox's and WebKit's look
+//! like a press of a button, with none held; a page script's, or an older
+//! WebKit's, is a plain `MouseEvent`). So the press of the key just before it
+//! counts too
 //! (`event_delegation/context_menu.rs`): a `ContextMenu` opened so focuses its
 //! first item, and one with `open_on_menu_key: false` ignores it, while a
 //! pointer press in between, another key, or a press the page prevented leaves
 //! the `contextmenu` the pointer's.
 //!
-//! A right press outside an open menu closes it and runs the
-//! `data-oncontextmenu` under the point (`events::repeat_press`), so a second
-//! target opens its own menu there, as Chrome re-opens its menu on the new
-//! target. These are synthetic events, so the browser opens no menu of its own
+//! A right press outside an open menu closes it and is delivered again to what
+//! is under the point (`events::repeat_press`), so a second target opens its
+//! own menu there, as Chrome re-opens its menu on the new target
+//! (`context_menu_repeat_press_3488.rs` has the rest of that press). These are synthetic events, so the browser opens no menu of its own
 //! and sends no `contextmenu` for a key: each test sends the one it would.
 
 use crate::page_frame::page_test;
@@ -202,14 +203,18 @@ fn right_press_down(el: &web_sys::Element, (x, y): (i32, i32)) {
     el.dispatch_event(&ev).unwrap();
 }
 
-/// A whole right press at `(x, y)`, on what is under the point: the press,
-/// then its `contextmenu`.
+/// A whole right press at `(x, y)`: the press on what is under the point,
+/// then its `contextmenu` on what is under it after the press's handlers, as
+/// the browser hit-tests it again (#3488). Returns where the press landed.
 fn right_click_at(point: (i32, i32)) -> web_sys::Element {
     let el = document()
         .element_from_point(point.0 as f32, point.1 as f32)
         .expect("something under the point");
     right_press_down(&el, point);
-    contextmenu_at(&el, point, 2);
+    let menu_target = document()
+        .element_from_point(point.0 as f32, point.1 as f32)
+        .expect("something under the point after the press");
+    contextmenu_at(&menu_target, point, 2);
     el
 }
 
@@ -256,9 +261,144 @@ fn a_plain_mouse_event_after_the_menu_key_is_the_keyboards() {
     f.teardown();
 }
 
-/// Chrome's own signal still counts with no key seen: a `PointerEvent` whose
-/// `pointerType` is empty (a menu key whose `keydown` a page's earlier
-/// `window` listener hid from rinch).
+/// A `PointerEvent` `contextmenu` on the focused target with no key seen (a
+/// page's earlier `window` listener hid it from rinch), built with `init`.
+fn pointer_contextmenu(
+    target: &web_sys::Element,
+    init: &web_sys::PointerEventInit,
+) -> web_sys::PointerEvent {
+    let (x, y) = centre(target);
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    init.set_client_x(x);
+    init.set_client_y(y);
+    let ev = web_sys::PointerEvent::new_with_event_init_dict("contextmenu", init).unwrap();
+    target.dispatch_event(&ev).unwrap();
+    ev
+}
+
+/// Chrome's key, as Chrome 159 sends it (measured with trusted input): a
+/// `PointerEvent` whose `pointerType` is `"mouse"`, with `button` -1 and no
+/// button held. With no key seen it is still the keyboard's: no pointer
+/// sends `button` -1. Before #3491 only an empty `pointerType` counted, which
+/// no engine sends, so here the menu focused nothing. Kills: not reading
+/// `button` -1.
+#[page_test]
+fn chromes_key_contextmenu_is_the_keyboards_with_no_key_seen() {
+    let f = Fixture::mount(true);
+    let target = by_id("target-a");
+    target.focus().unwrap();
+    let init = web_sys::PointerEventInit::new();
+    init.set_pointer_type("mouse");
+    init.set_pointer_id(1);
+    init.set_button(-1);
+    pointer_contextmenu(&target, &init);
+    assert!(f.a.get(), "the menu opened");
+    assert_eq!(active_id(), "a-1", "and its first item has the focus");
+    f.teardown();
+}
+
+/// A right-click whose button is still held (Linux, macOS: the menu follows
+/// the press) is the pointer's, whatever the mark says. A mark stays armed by
+/// a chord that sends no menu (Shift+ContextMenu in Chrome); if a page's
+/// earlier `window` listener then hides the right-click's press from rinch,
+/// nothing drops the mark. Before #3491 that right-click read as the
+/// keyboard's and focused the menu's first item. Firefox's key, `button` 0
+/// with nothing held after the key, is still the keyboard's. Kills: the mark
+/// beating a held button; reading a held button where none is.
+#[page_test]
+fn a_held_button_beats_a_stale_mark() {
+    let f = Fixture::mount(true);
+    let target = by_id("target-a");
+    for (case, init) in [
+        ("PointerEvent", {
+            let i = web_sys::PointerEventInit::new();
+            i.set_pointer_type("mouse");
+            i.set_pointer_id(1);
+            i.set_button(2);
+            i.set_buttons(2);
+            Some(i)
+        }),
+        ("plain MouseEvent", None),
+    ] {
+        f.close_all();
+        target.focus().unwrap();
+        key(&target, "keydown", "ContextMenu", true);
+        match init {
+            Some(init) => {
+                pointer_contextmenu(&target, &init);
+            }
+            None => {
+                let init = web_sys::MouseEventInit::new();
+                init.set_bubbles(true);
+                init.set_cancelable(true);
+                init.set_button(2);
+                init.set_buttons(2);
+                let ev = web_sys::MouseEvent::new_with_mouse_event_init_dict("contextmenu", &init)
+                    .unwrap();
+                target.dispatch_event(&ev).unwrap();
+            }
+        }
+        assert!(f.a.get(), "{case}: positive control, the menu opened");
+        assert_eq!(
+            active_id(),
+            "target-a",
+            "{case}: a right-click with its button held focuses nothing"
+        );
+    }
+    f.close_all();
+    target.focus().unwrap();
+    key(&target, "keydown", "ContextMenu", false);
+    let init = web_sys::PointerEventInit::new();
+    init.set_pointer_type("mouse");
+    init.set_pointer_id(1);
+    init.set_button(0);
+    pointer_contextmenu(&target, &init);
+    assert_eq!(
+        active_id(),
+        "a-1",
+        "Firefox's key after the key is the keyboard's"
+    );
+    f.teardown();
+}
+
+/// Shift+F10's release marks the menu that follows it when its press sent
+/// none, as the menu key's does (Windows can send it after the release). A
+/// pointer press in between drops the press's mark; Shift may be up before
+/// F10 is. F10 pressed without Shift marks nothing on its release. Before
+/// #3491 only the menu key's release marked. Kills: not marking on F10's
+/// release; marking every F10 release.
+#[page_test]
+fn shift_f10s_release_marks_the_menu_after_it() {
+    let f = Fixture::mount(true);
+    let target = by_id("target-a");
+    target.focus().unwrap();
+    key(&target, "keydown", "F10", true);
+    right_press_down(&target, centre(&target));
+    target.focus().unwrap();
+    key(&target, "keyup", "F10", false);
+    plain_contextmenu(&target);
+    assert!(f.a.get(), "positive control: the menu opened");
+    assert_eq!(active_id(), "a-1", "the release marked it the keyboard's");
+
+    // F10 alone, after another key: its release marks nothing.
+    f.close_all();
+    target.focus().unwrap();
+    key(&target, "keydown", "F10", false);
+    key(&target, "keyup", "F10", false);
+    plain_contextmenu(&target);
+    assert!(f.a.get(), "positive control: the menu opened");
+    assert_eq!(
+        active_id(),
+        "target-a",
+        "a plain F10's release marks nothing"
+    );
+    f.teardown();
+}
+
+/// An empty `pointerType` still counts with no key seen: what the Pointer
+/// Events spec asks of a key's `contextmenu` (a menu key whose `keydown` a
+/// page's earlier `window` listener hid from rinch).
 #[page_test]
 fn a_pointer_event_with_no_pointer_type_is_the_keyboards() {
     let f = Fixture::mount(true);
