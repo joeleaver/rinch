@@ -4,6 +4,7 @@
 
 mod context_menu_keyboard_3386;
 mod context_menu_portal;
+mod context_menu_press_kinds_3509;
 mod context_menu_repeat_press_3488;
 mod context_menu_suppression;
 mod context_menu_viewport_1761;
@@ -18,6 +19,7 @@ mod render_surface_key_fallthrough_482;
 mod render_surface_pacing_1768;
 mod render_surface_pointer_events;
 mod render_surface_renewal_2813;
+mod repeat_press_fixture;
 mod scroll_lock;
 mod sortable_2091;
 mod sortable_2154;

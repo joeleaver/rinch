@@ -1610,7 +1610,9 @@ measured with trusted input: an overlay hidden during `pointerdown`, or even
 `mousedown`, still gets the `mousedown`, and the `contextmenu` goes to what was
 under it). So the web takes the press apart:
 
-- **`pointerdown`** (`window` capture): a right press whose nearest live
+- **`pointerdown`** (`window` capture): a context press of a mouse or a pen
+  (`editor_input::is_context_press`: the right button, a pen's barrel button,
+  or a macOS Control-click) whose nearest live
   `data-oncontextmenu` is a backdrop's runs that handler there, on the press,
   as the desktop takes a right press's `contextmenu` first. If it asked for a
   repeat, the overlay is out of the hit test already; the press stops, and a
@@ -1625,9 +1627,14 @@ under it). So the web takes the press apart:
   and a text field or editable content gets its caret at the point
   (`caretPositionFromPoint`, both engines answer a field's own offset), except
   that a press inside the selection of the field that already had the focus
-  keeps it. That is the Linux and Windows behaviour; macOS selects the word
-  under a right press, which this does not. A `pointerdown` copy that was
-  prevented sends no `mousedown`, as the browser sends none then.
+  keeps it. That is the Linux and Windows behaviour. On macOS Chrome then
+  selects the word under the press itself, as the default of the real
+  `contextmenu` below when it opens its own menu
+  (`ContextMenuController::ShowContextMenu` →
+  `UpdateSelectionForContextMenuEvent`, Mac and ChromeOS; by reading, not
+  measured on a Mac), so rinch adds nothing for it; Firefox's sources have no
+  such step. A `pointerdown` copy that was prevented sends no `mousedown`, as
+  the browser sends none then.
 - **`contextmenu`**: real, on what was under the overlay: its handler runs, and
   with none the browser opens its own menu for the field, link, image or parked
   textarea there.
@@ -1639,15 +1646,32 @@ press rinch never saw still reaches the overlay through `contextmenu`, where the
 older repeat runs only the handler under the point. The copies are untrusted
 events: a page listener that checks `isTrusted` ignores them.
 
-Not taken apart, and so still through that fallback (no focus, no
-`onmousedown`): a pen's barrel button (rinch focuses a pen press on release), a
-macOS Control-click (`button` 0: the overlay's left-press close runs on it, so
-`reopen_on_context_click: false` is not honoured there either), and a right
-press while another button is held (no `pointerdown`).
+The other context presses are taken apart the same way (#3509; engine shapes
+by reading their sources, not measured on a Mac or with a pen):
+
+- **A macOS Control-click.** Chrome sends a `button` 0 press with `ctrlKey`
+  and no `click` after it (`MouseEventManager::DispatchMouseClickIfNeeded`);
+  Firefox makes it a right press, `button` 2 with `buttons` 1. Both are
+  context presses on a Mac (`is_mac`), and Chrome's runs no `data-rid` either,
+  anywhere: before #3509 its `pointerdown` ran the overlay's left-press close
+  (so `reopen_on_context_click: false` was not honoured) and a `Button`'s
+  `onclick`. Off the Mac a Control-click is a click.
+- **A pen's barrel button** (`button` 2, `pointerType` `"pen"`). The browser
+  sends its `mousedown` on contact, as for a mouse, so its focus moves on
+  contact; rinch's release-time focus for pens is only for taps that may turn
+  into a pan.
+- **A right press while another button is held.** It sends no `pointerdown`:
+  Pointer Events makes it a `pointermove` whose `button` names the button
+  (bit set in `buttons`; a release clears it), and that `pointermove` starts
+  the take-apart.
+
+A touch has no context press: its menu is a long press, a `contextmenu` with
+no press behind it, which the older fallback repeats.
 
 Pins: `rinch-web/tests/it/pointer/context_menu_keyboard_3386.rs`,
-`context_menu_repeat_press_3488.rs` and the editor's `menu_key.rs` (Chrome and
-Firefox).
+`context_menu_repeat_press_3488.rs`, `context_menu_press_kinds_3509.rs` (the
+fixture is `repeat_press_fixture.rs`) and the editor's `menu_key.rs` (Chrome
+and Firefox).
 
 ## `:focus-visible` on a script's focus move (#2170)
 

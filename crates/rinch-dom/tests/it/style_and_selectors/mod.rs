@@ -39,6 +39,7 @@ mod recascade_only_2571_tests;
 mod reinserted_subtree_style_tests;
 mod rem_tests;
 mod root_element_style_3190_tests;
+mod root_element_viewport_3500_3501_tests;
 mod set_style_shorthand_overlap_tests;
 mod sibling_attr_restyle_tests;
 mod sibling_class_restyle_tests;

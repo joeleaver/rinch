@@ -2780,10 +2780,13 @@ pub fn setup_event_delegation(doc: &WebDocument) {
             // (`BACKDROP_ATTRIBUTE`), because dismissing an overlay on a press
             // outside it is a `mousedown` of any button. A live contextmenu
             // handler in the ancestry still takes a right press first, as on
-            // desktop; a stale one (#141) is no handler.
+            // desktop; a stale one (#141) is no handler. A macOS
+            // Control-click is a right press here (#3509): the browser sends
+            // `contextmenu` for it and no `click`.
             // Draggable sources defer their click to pointerup (above).
+            let context_press = crate::editor_input::is_context_press(event);
             let click_allowed = drag_source.is_none()
-                && (event.button() == 0
+                && ((event.button() == 0 && !context_press)
                     || (nearest_live_rid(&el).is_some_and(|(rid_el, _)| {
                         rid_el
                             .get_attribute(events::BACKDROP_ATTRIBUTE)
@@ -3036,8 +3039,9 @@ pub fn setup_event_delegation(doc: &WebDocument) {
                 // (issue #1093), as on the pointerdown path. Desktop clicks at
                 // the press point (#2133): the pressed element, or, when a
                 // re-render took it out of the document, whatever is at that
-                // point now.
-                if event.button() == 0 {
+                // point now. Not a macOS Control-click (#3509), which
+                // clicks nothing.
+                if event.button() == 0 && !crate::editor_input::is_context_press(event) {
                     let target = if state.pressed.is_connected() {
                         Some(state.pressed.clone())
                     } else {

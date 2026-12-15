@@ -114,6 +114,8 @@ mod gpu_svg_images_2111;
 mod gpu_text_clip_stroke_2719;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod hide_show_geometry;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod html_root_viewport_3500_3501;
 #[cfg(any(feature = "windowing", feature = "gpu-renderer"))]
 mod image_filter_2534;
 #[cfg(all(feature = "windowing", target_os = "linux"))]

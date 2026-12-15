@@ -4,9 +4,10 @@ use super::capture::{
     blur_capture_target, editor_owns_keyboard, focus_capture_target, is_non_focusable_handler_press,
 };
 use super::context_menu::{
-    MenuTrigger, context_menu_claimed_by_app, end_context_menu_cycle, is_context_press,
-    park_around, start_context_menu_cycle,
+    MenuTrigger, context_menu_claimed_by_app, end_context_menu_cycle, park_around,
+    start_context_menu_cycle,
 };
+use super::is_context_press;
 use super::motion::hit_affinity;
 use super::touch::is_compat_mousedown_of_serviced_tap;
 use super::*;
