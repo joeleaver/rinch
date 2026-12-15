@@ -19,6 +19,8 @@ pub(crate) mod click_tokens;
 #[cfg(target_os = "linux")]
 pub(crate) mod freedesktop;
 #[cfg(target_os = "linux")]
+mod freedesktop_ids;
+#[cfg(target_os = "linux")]
 pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
