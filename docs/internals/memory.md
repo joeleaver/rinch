@@ -1033,7 +1033,9 @@ The other 104 are the write path's, the same for a value that fits in the atom:
 in `crates/rinch-dom/tests/attribute_write_allocs_3389_tests.rs`. The values a
 document is built with are shared as before; an owned buffer gives its memory
 back when it holds more than four times its value (and over 256 bytes), and a
-cloned element interns it again.
+cloned element interns it again. The steady-frame scene
+(`crates/rinch/tests/steady_frame_allocs_3316.rs`), whose path data and meter
+styles change every frame, went from 10,972 to 10,924 allocations a frame.
 
 **The rinchmon saw-tooth is not this.** Its live heap still rose by
 300–450 kB a round for a few rounds and dropped back, on the main thread and
