@@ -458,7 +458,19 @@ went stale on class toggles, insertions and removals. Now:
     insertion hooks take the new child's index from the verb that placed it
     (`note_child_inserted`), not from a scan of the list (#3591), and a
     `replace_node` of an element by one of the same name skips the position
-    hook, since no other child's index or type index moved. The bulk clears
+    lookup, since no other child's index or type index moved (only an `of S`
+    index can have, below). Two gaps in Stylo's own gathering are filled
+    here (#3598, `relative_own_dependencies.rs`). Stylo files
+    `:nth-child(… of S)` under no tree-structural state, so on a parent
+    flagged `HAS_SLOW_SELECTOR_NTH_OF` the position hook also runs each moved
+    child's `:has()` dependencies that hold an `of S`. And Stylo's stand-in
+    optimization (`can_be_ignored`) takes the **next** sibling as the stand-in
+    for an element with no previous one, which is unsound across a sibling
+    combinator: under `div:has(> .x + .y)`, removing the first child of
+    `[.x, .x.y]` was skipped because `.x.y` matches `.x`. So an element
+    arriving or leaving first, with a next sibling, also runs its
+    dependencies whose compound a `+`/`~` follows, unoptimized; an element
+    with none costs no run. The bulk clears
     (`dom_impl/clear_children.rs`) take each child out of the list, last
     first, before the next child's removal hook reads its siblings there:
     `set_inner_html` freed each child while it was still listed, and the next

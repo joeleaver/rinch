@@ -217,3 +217,34 @@ fn a_row_prepended_under_an_nth_last_child_has() {
         ],
     );
 }
+
+/// A row prepended under an `:nth-child(… of S)` in an ordinary rule, with
+/// no `:has()` anywhere: the `of S` flag on the list must not send the
+/// position hook through the rows (#3598). Nothing is examined.
+#[test]
+fn a_row_prepended_under_an_nth_of_rule_without_has() {
+    let (mut doc, list, rows) = list(".row:nth-child(odd of .row)");
+    let row = doc.create_element("div");
+    doc.set_attribute(row, "class", "row");
+    doc.insert_before(list, row, rows[0]);
+    let s = frame(&mut doc);
+    expect(
+        "prepend, of S without :has()",
+        &s,
+        &[
+            (StyleResolves, 2),
+            (ElementsCascaded, 101),
+            (StyleNodesVisited, 101),
+            (TaffyStyleSyncs, 101),
+            (TaffyStyleChanges, 1),
+            (IfcMeasureInvalidations, 1),
+            (LayoutResolves, 1),
+            (IfcSetupPasses, 1),
+            (IfcScopedPasses, 1),
+            (IfcScopeContainers, 2),
+            (IfcScopeNodes, 102),
+            (TaffyRootComputes, 1),
+            (TaffyMeasureCalls, 1),
+        ],
+    );
+}

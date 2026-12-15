@@ -36,6 +36,7 @@ mod nth_of_invalidation;
 mod pseudo;
 mod recompute;
 mod relative_invalidation;
+mod relative_own_dependencies;
 mod relative_position;
 mod resolve;
 mod sheets;

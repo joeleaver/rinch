@@ -32,7 +32,8 @@ pub(crate) enum Insertion {
     /// another that does too: `:empty` cannot have flipped.
     NonEmptySwap,
     /// `replace_node` swapped an element for another of the same name: no
-    /// other child's position moved either, by index or by type (#3591).
+    /// other child's position moved either, by index or by type (#3591);
+    /// only an `:nth-child(… of S)` index can have (#3598).
     /// The editor's view diff swaps marks this way.
     SameNameSwap,
 }
@@ -327,9 +328,12 @@ impl RinchDocument {
         // The `:has()` anchors the new child can complete, and those reading
         // a position its arrival moved (`relative_invalidation.rs`).
         self.note_relative_insertion(child, at);
-        if kind != Insertion::SameNameSwap {
-            self.note_relative_child_list_changed(parent, ChildListChange::Inserted(at));
-        }
+        let change = if kind == Insertion::SameNameSwap {
+            ChildListChange::SameNameSwap(at)
+        } else {
+            ChildListChange::Inserted(at)
+        };
+        self.note_relative_child_list_changed(parent, change);
         let Some(p) = self.tree.nodes.get_live(parent) else {
             return;
         };
