@@ -399,6 +399,24 @@ pub(crate) fn is_mac() -> bool {
     navigator_string("platform").starts_with("Mac")
 }
 
+/// Whether a press (`pointerdown`, `mousedown`, or the `pointermove` of a
+/// chorded press) opens the browser's context menu: the right button
+/// anywhere, and on macOS a *left* press with Control held, which the browser
+/// answers with `contextmenu` just as it does a right press, and follows with
+/// no `click` (#3509).
+///
+/// What the engines send for a macOS Control-click, by reading their sources
+/// (not verified on a Mac): Chrome a `button` 0 press with `ctrlKey`, and no
+/// `click` on its release (`MouseEventManager::DispatchMouseClickIfNeeded`,
+/// `context_menu_event` under `IS_MAC`); Firefox turns it into a right press,
+/// `button` 2 with `ctrlKey` (`ChildView`'s `mouseDown:`, unless
+/// `dom.event.treat_ctrl_click_as_right_click.disabled` is set, when it is a
+/// `button` 0 press with its click prevented), which the right-button test
+/// already answers.
+pub(crate) fn is_context_press(event: &web_sys::MouseEvent) -> bool {
+    event.button() == 2 || (event.button() == 0 && event.ctrl_key() && is_mac())
+}
+
 /// Whether the editor keymap's `Mod` is Cmd (Meta) rather than Ctrl, and the
 /// core's not-on-macOS bindings (Mod-y's redo) are off: on every Apple
 /// platform, macOS, iOS and iPadOS alike (a hardware keyboard on an iPad
