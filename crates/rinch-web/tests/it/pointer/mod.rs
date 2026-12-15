@@ -2,6 +2,7 @@
 //!
 //! Each module runs in a page of its own (`it/support/page_frame.rs`).
 
+mod context_menu_chorded_move_3516;
 mod context_menu_keyboard_3386;
 mod context_menu_portal;
 mod context_menu_press_kinds_3509;

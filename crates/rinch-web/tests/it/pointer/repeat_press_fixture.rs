@@ -233,8 +233,8 @@ fn pointer_init(x: i32, y: i32, p: Press) -> web_sys::PointerEventInit {
 /// press to what is under the point (no `mousedown` when a `pointerdown`
 /// was prevented), then `contextmenu` to what is under it after the press's
 /// handlers. That second hit test is the browser's (measured, #3488's module
-/// docs), so it is assumed here, not tested. Returns where the press landed
-/// and the `contextmenu`.
+/// docs), so it is assumed here, not tested. Then the release, a `pointerup`
+/// with no button held. Returns where the press landed and the `contextmenu`.
 pub(crate) fn press(x: i32, y: i32, p: Press) -> (web_sys::Element, web_sys::MouseEvent) {
     let pressed = document()
         .element_from_point(x as f32, y as f32)
@@ -269,6 +269,17 @@ pub(crate) fn press(x: i32, y: i32, p: Press) -> (web_sys::Element, web_sys::Mou
         web_sys::PointerEvent::new_with_event_init_dict("contextmenu", &pointer_init(x, y, p))
             .unwrap();
     menu_target.dispatch_event(&menu).unwrap();
+    // The release, as a browser ends every press: the pointer holds no button
+    // after it, so the next press is the press it is (`repeat_press` keeps
+    // each pointer's held buttons, #3516).
+    let release = pointer_init(x, y, p);
+    release.set_buttons(0);
+    let up = web_sys::PointerEvent::new_with_event_init_dict("pointerup", &release).unwrap();
+    document()
+        .element_from_point(x as f32, y as f32)
+        .expect("something under the point at the release")
+        .dispatch_event(&up)
+        .unwrap();
     (pressed, menu.into())
 }
 
