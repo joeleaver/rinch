@@ -290,8 +290,11 @@ fn a_crashed_decoder_is_an_error() {
     let p = Player::new(&long_file(&dir), &options).unwrap();
     let pid = spawned();
     let idle = |p: &Player| p.player.inner.borrow().polling() == Polling::Done;
-    let (settled, _) = p.until(pid, |p| p.player.has_frame.get() && idle(p));
-    assert!(settled, "the first picture never came: {:?}", p.state());
+    // Settled and paused. Not "a picture shown": a paused player renders
+    // only if mpv's picture comes before the poll that settles it.
+    let paused = |p: &Player| idle(p) && p.state() == PlaybackState::Paused;
+    let (settled, _) = p.until(pid, paused);
+    assert!(settled, "the file never settled paused: {:?}", p.state());
     // So the app polls it no more: only the exit's wake can tell it.
     assert!(!crate::is_video_active());
 
@@ -358,8 +361,11 @@ fn an_idle_decoder_is_not_hung() {
     let p = Player::new(&small, &options).unwrap();
     let pid = spawned();
     let idle = |p: &Player| p.player.inner.borrow().polling() == Polling::Done;
-    let (settled, _) = p.until(pid, |p| p.player.has_frame.get() && idle(p));
-    assert!(settled, "the first picture never came: {:?}", p.state());
+    // Settled and paused. Not "a picture shown": a paused player renders
+    // only if mpv's picture comes before the poll that settles it.
+    let paused = |p: &Player| idle(p) && p.state() == PlaybackState::Paused;
+    let (settled, _) = p.until(pid, paused);
+    assert!(settled, "the file never settled paused: {:?}", p.state());
 
     let quiet = Instant::now();
     while quiet.elapsed() < timeout * 2 {
