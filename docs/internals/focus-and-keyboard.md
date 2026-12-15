@@ -1500,13 +1500,43 @@ marks the `FocusTarget` as a `MouseDown`/`MouseUp` dispatch begins
 `Select`, or not, `Node`); a change from it is the pointer's, settled before each
 script focus applied inside the dispatch (which then re-marks, so a click
 handler's own `focus()` is never taken for the pointer's) and once more as the
-dispatch ends. Not modelled: Chrome also shows the ring when the last focus
-the user moved was not the pointer's (`Document::LastFocusType`), such as
-before any interaction (#3440). `apply_focus_request` (every
-parked `focus()`, `focus_into`, restore) sets the ring on the focused node when
-it is set. So the rendered menus' arrow keys and a keyboard-opened
-`ContextMenu` show their selection (`.rinch-dropdown-menu__item:focus-visible`),
-and a click handler's `focus()` draws no ring. Which key presses count is
+dispatch ends.
+
+**The kind of the last user focus counts too** (#3440). Blink's
+`SelectorChecker::MatchesFocusVisiblePseudoClass` (`core/css/selector_checker.cc`)
+is `!last_focus_from_mouse || had_keyboard_event` (besides text inputs, the
+`focusVisible` option and the always-show-focus setting), with
+`last_focus_from_mouse` being `Document::LastFocusType() == kMouse`.
+`Document::SetFocusedElement` (`core/dom/document.cc`) calls `SetLastFocusType`
+only in its branch for an element *gaining* the focus, and skips `kNone` and
+`kScript` ("ignoring focus from code"); it starts as `kNone`. So a script focus
+is ringed before any user focus move, and after Tab even when a later click only
+blurred. `RinchApp::last_user_focus` (`LastUserFocus::{None, Pointer,
+Keyboard}`) holds it: `settle_pointer_focus` records `Pointer` when the pointer
+moved the `FocusTarget` to something other than `None`, `handle_tab` records
+`Keyboard` once the DOM focus is on its target (`note_keyboard_focus`), and a
+blur or a script focus records nothing. `script_focus_shows_ring` is the
+predicate; `apply_focus_request` (every parked `focus()`, `focus_into`,
+restore) sets the ring on the focused node when it holds. The focus moves the
+runtime makes for the app's code go through `focus_element_by_script`, which
+rings by the same predicate: `focus_into_subtree` (an overlay's `focus_into`,
+the mount's `autofocus`) and `restore_onto`. Before #3440 they used Tab's
+`focus_element`, which always rings, so a dialog a click opened ringed its
+first control; Blink's dialog focusing steps call `Focus()` with no user focus
+type and its restore uses `kScript`, so the predicate decides there too. Measured in Chrome
+159: no interaction, a click on a plain `<div>` only, and Tab then a blurring
+click all ring a script focus; a click on a button then a blurring click does
+not. **`App::startup_focus_ring(false)`** (`set_startup_focus_ring_default`, a
+thread-local default read when the window's `RinchApp` is made, as
+`title_tooltips` is; `RinchApp::set_startup_focus_ring` for an embedder) makes
+`LastUserFocus::None` count as the pointer's, so an app's startup `focus()` is
+unringed until a key press or the user's first focus move. Pinned by
+`tests/it/focus_visible_script_3440.rs` and the unit test
+`the_pointer_records_its_focus_only_on_a_gain`.
+
+So the rendered menus' arrow keys and a keyboard-opened `ContextMenu` show
+their selection (`.rinch-dropdown-menu__item:focus-visible`), and a click
+handler's `focus()` draws no ring. Which key presses count is
 Chromium's rule (#3388, `counts_as_keyboard`): Blink's `KeyboardEventManager`
 sets `HadKeyboardEvent` on every keydown with no Ctrl, Alt or Meta held, with
 no list of ignored keys. So Shift, CapsLock, NumLock, ScrollLock, AltGraph, Fn
