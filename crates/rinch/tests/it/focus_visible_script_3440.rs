@@ -236,3 +236,71 @@ fn a_focus_into_follows_the_script_focus_rule() {
         "from a key: the ring"
     );
 }
+
+/// `#one`, a rich-text editor (`#ed`), `#plain` and `#two`, in that order.
+fn mount_with_editor() -> TestApp {
+    TestApp::builder(|scope: &mut RenderScope| {
+        let root = scope.create_element("div");
+        let one = scope.create_element("button");
+        one.set_attribute("id", "one");
+        one.set_attribute("style", "width: 100px; height: 30px;");
+        root.append_child(&one);
+        let handle = rinch::editor::create_editor();
+        assert!(handle.load_html("<p>text</p>"));
+        let ed = handle.mount(scope);
+        ed.set_attribute("id", "ed");
+        // A Tab stop only with a `tabindex`, on desktop.
+        ed.set_attribute("tabindex", "0");
+        ed.set_attribute("style", "width: 200px; height: 60px;");
+        root.append_child(&ed);
+        for (id, tag) in [("plain", "div"), ("two", "button")] {
+            let node = scope.create_element(tag);
+            node.set_attribute("id", id);
+            node.set_attribute("style", "width: 100px; height: 30px;");
+            root.append_child(&node);
+        }
+        root
+    })
+    .size(VP.0, VP.1)
+    .mount()
+}
+
+/// Tab onto a rich-text editor is the keyboard's focus too (#3455), though
+/// the editor's claim sets no DOM focused node: a click on `#one`, Tab into
+/// the editor, then a click on a plain area that blurs it leaves the last
+/// user focus Tab's, so a script focus shows the ring. Without the click on
+/// `#one` first, the ring would show for the startup rule alone.
+#[test]
+fn tab_onto_an_editor_then_a_blurring_click_leaves_the_ring() {
+    let mut t = mount_with_editor();
+    t.click_on("#one");
+    assert_eq!(focused_id(&t).as_deref(), Some("one"), "positive control");
+    t.press_key("Tab");
+    assert_eq!(
+        focused_id(&t).as_deref(),
+        Some("ed"),
+        "Tab reached the editor"
+    );
+    t.click_on("#plain");
+    assert_ne!(
+        focused_id(&t).as_deref(),
+        Some("ed"),
+        "the click blurred the editor"
+    );
+    script_focus(&mut t);
+    assert_eq!(ring_id(&t).as_deref(), Some("two"), "Chrome: the ring");
+}
+
+/// The control for the test above: the same steps with a click into the
+/// editor in place of Tab leave the pointer's focus last, so no ring.
+#[test]
+fn a_click_into_an_editor_then_a_blurring_click_shows_no_ring() {
+    let mut t = mount_with_editor();
+    t.click_on("#one");
+    t.click_on("#ed");
+    assert_eq!(focused_id(&t).as_deref(), Some("ed"), "positive control");
+    t.click_on("#plain");
+    assert_ne!(focused_id(&t).as_deref(), Some("ed"));
+    script_focus(&mut t);
+    assert_eq!(ring_id(&t), None, "Chrome: no ring");
+}

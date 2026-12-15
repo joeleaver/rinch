@@ -6552,7 +6552,22 @@ impl RinchApp {
             let Some(node) = d.tree.get(node_id) else {
                 return;
             };
-            Self::node_takes_text_focus(node)
+            // A rich-text editor's container (a Tab stop when the app gives
+            // it a `tabindex`) takes the keyboard as the editor, through
+            // `try_focus_input`'s editor branch, as a script's focus of it
+            // does. A generic `Node` claim on it left the editor without the
+            // keyboard: typing after a Tab onto it went nowhere (#3455).
+            let editor = {
+                #[cfg(feature = "windowing")]
+                {
+                    crate::editor::editor_for_doc(d.doc_key(), node_id).is_some()
+                }
+                #[cfg(not(feature = "windowing"))]
+                {
+                    false
+                }
+            };
+            editor || Self::node_takes_text_focus(node)
         };
 
         // A blurred owner's user code (a `data-onchange` commit, a registered

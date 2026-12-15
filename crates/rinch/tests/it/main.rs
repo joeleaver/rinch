@@ -38,6 +38,8 @@ mod dblclick_3341;
 mod debug_event_latency;
 #[cfg(feature = "windowing")]
 mod editor_html_roundtrip;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod editor_tab_focus_3455;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "embed"))]
 mod embed_web_fonts_2102;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "embed"))]
