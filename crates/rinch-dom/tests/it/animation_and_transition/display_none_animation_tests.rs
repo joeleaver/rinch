@@ -13,7 +13,7 @@
 //! alive across the hide, interpolating into a `computed_style` nobody paints —
 //! and, worse, the desktop frame clock schedules another frame whenever
 //! `tree.animations.active_animations` holds a running (not paused, #763) animation
-//! (`rinch/src/app/event_dispatch.rs`),
+//! (`rinch/src/app/about_to_wait.rs`),
 //! so a `Loader` in a closed panel or an inactive tab kept an app rendering at
 //! full rate with nothing on screen moving. `a_spinner_in_a_hidden_branch_stops_
 //! asking_for_frames` and `a_detached_animation_stops_asking_for_frames` are

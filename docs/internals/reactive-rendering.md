@@ -761,7 +761,7 @@ Three things it deliberately does not do.
 - **A `@keyframes` animation on a hidden element does not run either**
   (**#747**), and that one is not only a paint question: the desktop frame clock
   schedules another frame whenever `tree.animations.active_animations` holds a running
-  (not paused) animation (`app/event_dispatch.rs`), so a `Loader` in a
+  (not paused) animation (`app/about_to_wait.rs`), so a `Loader` in a
   `display: none` panel kept an app rendering at full rate with nothing on
   screen moving. css-animations-1 §3 is
   stricter than the transition rule it sits beside — an element that is not

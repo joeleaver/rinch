@@ -1927,7 +1927,7 @@ beside it, which lists each glyph's paint), `colr::shade::tests`, and
   back when it goes. Embed hosts render over transparent always; the guide
   tells them to ask for grayscale when the UI texture is not shown 1:1.
 - **Snapshots.** The drag ghost's painters (`activate_drag` in
-  `app/event_dispatch.rs`, Vello and software) are `set_subpixel_text(false)`:
+  `app/dom_drag.rs`, Vello and software) are `set_subpixel_text(false)`:
   the ghost is appended at the pointer's fractional `Affine::translate`. Its
   damage (`RinchApp::ghost_overlay_rect`, old and new place every frame) is, on
   a software frame, the blit rectangle at the truncated translate the software

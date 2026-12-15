@@ -3,7 +3,7 @@
 //! The rinch-dom half is `crates/rinch-dom/tests/it/animation_and_transition/paused_animation_frame_tests.rs`,
 //! which asserts on what `tick_animations` answers and what it leaves dirty.
 //! This file asserts the two things those decide, because the `AboutToWait`
-//! frame clock (`app/event_dispatch.rs`) reads the animation state **twice**,
+//! frame clock (`app/about_to_wait.rs`) reads the animation state **twice**,
 //! and a fix that satisfied one reader would still spin on the other:
 //!
 //! - **the redraw request** — `tick_animations`' answer, plus any node the tick

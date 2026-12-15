@@ -374,7 +374,7 @@ pub(crate) fn poll_timeout(
     // repository keeps getting bitten by. `REDRAW_PENDING`'s only clear is the
     // `swap(false)` below that bail, so a redraw requested while the surface
     // is gone latches — and `WindowFocus(false)` requests one
-    // (`event_dispatch.rs`, `AppAction::RequestRedraw`) from the block
+    // (`window_focus_change.rs`, `AppAction::RequestRedraw`) from the block
     // immediately *above* the bail, on the very iteration the activity
     // backgrounds, because `LostFocus` and the `TerminateWindow` that drops
     // the surface arrive together. Read as `wake_pending`, that latch would

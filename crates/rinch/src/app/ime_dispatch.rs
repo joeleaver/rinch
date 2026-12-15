@@ -4,6 +4,7 @@
 //! The editor half needs the `windowing` feature, for the
 //! [`EditorHandle`](crate::editor::EditorHandle).
 
+use super::event_dispatch::EventCx;
 use super::*;
 
 impl RinchApp {
@@ -196,5 +197,72 @@ impl RinchApp {
         let (_, by) =
             rinch_dom::paint::point_from_painted_box(&d.tree, node_id, 1.0, pad_l as f64, h as f64);
         Some((ax as f32, ay as f32, 1.0, (by - ay).abs() as f32))
+    }
+
+    /// An IME event (`PlatformEvent::Ime`), routed through the focus arbiter
+    /// to whichever text target holds the keyboard.
+    pub(super) fn on_ime(&mut self, ime: ImeEvent, cx: EventCx, actions: &mut Vec<AppAction>) {
+        // Only the editor branch repaints, so only it reads the viewport.
+        #[cfg(not(feature = "windowing"))]
+        let _ = cx;
+        // Route IME composition through the focus arbiter (design A10),
+        // exactly like KeyDown: whichever text target holds focus consumes
+        // it. IME is a shared runtime service, not a per-widget path.
+        match self.focus_target {
+            #[cfg(feature = "windowing")]
+            FocusTarget::Editor(container) => {
+                if let Some(handle) = crate::editor::editor_for_doc(self.doc_key(), container) {
+                    self.dispatch_editor_ime(&handle, ime);
+                    self.refresh_editor_overlays();
+                    self.resolve_and_repaint(cx.vp_w, cx.vp_h);
+                    actions.push(AppAction::RequestRedraw);
+                } else {
+                    // Focused editor unmounted out from under us.
+                    self.focus_target = FocusTarget::None;
+                    self.sync_keyboard_editor();
+                }
+            }
+            FocusTarget::Input(node_id) => {
+                // A disabled field composes nothing (issue #315).
+                // `dispatch_input_ime`'s `Preedit` arm writes
+                // `data-preedit` straight to the DOM without touching
+                // `live_focused_input_handler`, so it sat outside every
+                // gate the rest of that issue installed: a preedit
+                // painted into a disabled field, and — since `Commit`
+                // *is* gated — could never resolve. Probing here
+                // releases the claim through the same path a keystroke
+                // would, so a field that goes disabled mid-composition
+                // ends up in exactly one state whichever event lands
+                // first.
+                // An input method enabled changes nothing on screen:
+                // its redraw presented the same frame again (#2698).
+                // Nor does the empty composition winit's Wayland text
+                // input clears at each keyboard enter and leave, when
+                // none was showing (#2763).
+                let changes = !matches!(ime, ImeEvent::Enabled)
+                    && (self.live_focused_input_handler().is_none()
+                        || self.dispatch_input_ime(node_id, ime));
+                if changes {
+                    actions.push(AppAction::RequestRedraw);
+                }
+            }
+            // A registered custom text component (issue #176) consumes
+            // the same portable `ImeEvent` as the two built-in engines
+            // — the routing half of "IME is a shared runtime service",
+            // not a parallel path.
+            FocusTarget::Node(node_id) => {
+                // Self-heal a stale claim before delivering, exactly
+                // like the KeyDown arm: node ids are recycled slab
+                // indices, so a claim whose node was unmounted must not
+                // keep the OS composing into nothing.
+                if !self.node_target_is_live(node_id) {
+                    self.set_focus_target(FocusTarget::None);
+                } else if crate::focus_registry::offer_ime(self.doc_key(), node_id, &ime) {
+                    actions.push(AppAction::RequestRedraw);
+                }
+            }
+            // Surfaces and no focus do not consume IME.
+            _ => {}
+        }
     }
 }

@@ -140,7 +140,7 @@ fn finish_transitions(app: &mut RinchApp) {
 
 /// Simulate the pointer genuinely sitting over `node` — marks `node` and
 /// every one of its ancestors `:hover`, clearing whatever was hovered before,
-/// exactly as `event_dispatch.rs`'s real hit-test-driven call does.
+/// exactly as `hover.rs`'s real hit-test-driven call does.
 fn hover(app: &mut RinchApp, node: Option<u64>) {
     let doc = app.doc.as_ref().unwrap();
     let mut d = doc.borrow_mut();

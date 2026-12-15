@@ -6,7 +6,7 @@
 //! those two decide, which is the reason the issue was filed: the desktop frame
 //! clock's `AboutToWait` arm schedules another frame whenever
 //! `tree.animations.active_animations` holds a running (not paused, #763) animation
-//! (`app/event_dispatch.rs`), so an
+//! (`app/about_to_wait.rs`), so an
 //! animation running on something nobody paints keeps a desktop app rendering
 //! at full rate, indefinitely, with nothing on screen moving.
 //!
