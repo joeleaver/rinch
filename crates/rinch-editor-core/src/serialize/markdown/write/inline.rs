@@ -17,31 +17,33 @@ pub(in crate::serialize::markdown) enum Ctx {
 
 /// Inline markdown for a textblock's content.
 ///
-/// Markdown marks (bold, italic, strike, link) are opened and closed as runs,
-/// not per text node, so `**a *b* c**` comes out as written; the one that runs
-/// longer is opened outside. The HTML marks are tags the reader takes one at a
-/// time, so they need not nest with the delimiter runs and are opened and
-/// closed where they start and end; but they nest with a link, as an `<a>`
-/// must: a tag that does not run over the whole link is closed before its `[`
-/// and reopened inside, and one opened inside is closed before its `](url)`
-/// and reopened after (`[a <u>b</u>](u)<u>c</u>`, #3534). Whitespace at the
-/// edge of a bold, italic or strike run is moved outside its delimiters
-/// (CommonMark does not read `**a **` as bold), but stays inside a link, whose
-/// brackets flank nothing (`[a ](u)`, and `[ ](u)` for a link on white space
-/// alone). Where a delimiter still would not flank, [`InlineWriter::finish`]
-/// writes its run as tags.
+/// Every mark is one element of a single stack, the way the HTML it stands
+/// for must nest: the delimiter runs (bold, italic, strike), a link's brackets
+/// and the HTML tags (`<u>`, `<mark>`, …) alike. Marks are opened and closed
+/// as runs, not per text node, so `**a *b* c**` comes out as written. The stack
+/// is kept in the order the marks end, the one that runs longest outermost
+/// (ties: a tag outside a link, a link outside a delimiter): a mark that opens
+/// and runs past the end of ones already open closes those first and reopens
+/// them inside itself, so each mark closes only where it ends and nothing ever
+/// closes across another (`<u>a</u><mark><u>b</u>c</mark>`, `**a**<u>**b**c</u>`,
+/// #3543). A link is never split: what it outlives is closed before its `[`
+/// and reopened inside, and a mark opened inside it that runs on past it is
+/// closed before its `](url)` and reopened after (`[a <u>b</u>](u)<u>c</u>`,
+/// #3534). Whitespace at the edge of a bold, italic or strike run is moved
+/// outside its delimiters (CommonMark does not read `**a **` as bold), but
+/// stays inside a link and a tag, which flank nothing (`[a ](u)`, and `[ ](u)`
+/// for a link on white space alone). Where a delimiter still would not flank,
+/// [`InlineWriter::finish`] writes its run as tags.
 pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
     let nodes = block.content().children();
     let mut w = InlineWriter {
         out: String::new(),
-        active: Vec::new(),
-        html: Vec::new(),
+        open: Vec::new(),
         pending_ws: String::new(),
         line_start: ctx != Ctx::Cell,
         ctx,
         delims: Vec::new(),
         pairs: 0,
-        link_floor: 0,
     };
     for (i, node) in nodes.iter().enumerate() {
         if node.type_name() == "hard_break" {
@@ -57,93 +59,57 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
                 continue;
             }
             // A delimiter cannot close at the start of the next line: close the
-            // runs the content after the break does not continue.
-            let next_md = nodes[i + 1..]
+            // marks the content after the break does not continue.
+            let next = nodes[i + 1..]
                 .iter()
                 .find(|n| n.type_name() != "hard_break")
-                .map(|n| syntax_marks(n).0)
+                .map(written_marks)
                 .unwrap_or_default();
-            let keep = w.common_prefix(&next_md);
-            w.close_md_to(keep);
+            let keep = w.common_prefix(&next);
+            w.close_to(keep);
             w.flush_ws();
             w.out.push_str("\\\n");
             w.line_start = ctx != Ctx::Cell;
             continue;
         }
-        let (md_marks, html_marks) = syntax_marks(node);
+        let marks = written_marks(node);
         let is_code_text = node.is_text() && node.marks().iter().any(|m| m.type_name() == "code");
+        let keep = w.common_prefix(&marks);
+        w.close_to(keep);
+        // Pending whitespace belongs to the previous run: inside the marks it
+        // continues and, as `close_to` placed it, the tags and link it ends.
+        w.flush_ws();
         if let Some(text) = node.text()
             && !is_code_text
             && text.chars().all(char::is_whitespace)
         {
             // A whitespace-only run opens no delimiters (`** **` is not bold),
-            // but it does open its link: `[ ](url)` reads back as a link on the
-            // space, and the `href` would otherwise be lost (#3523).
-            let keep = w.common_prefix(&md_marks);
-            w.close_md_to(keep);
-            // Whitespace still pending belongs to the run before, as below.
-            w.flush_ws();
-            w.set_html(&html_outside_link(
-                nodes,
-                i,
-                &w.active,
-                &md_marks,
-                &html_marks,
-            ));
-            for m in &md_marks {
-                if m.type_name() == "link" && !w.active.contains(m) {
-                    w.open_link(m, &html_marks);
-                }
+            // but it does open its tags and its link: `[ ](url)` reads back as
+            // a link on the space, and the `href` would otherwise be lost
+            // (#3523).
+            for m in w.marks_to_open(nodes, i, &marks, false) {
+                w.start_mark(&m);
             }
             w.pending_ws.push_str(text);
             continue;
         }
-        let keep = w.common_prefix(&md_marks);
-        w.close_md_to(keep);
-        // Pending whitespace belongs to the previous run: inside its HTML marks.
-        w.flush_ws();
-        w.set_html(&html_outside_link(
-            nodes,
-            i,
-            &w.active,
-            &md_marks,
-            &html_marks,
-        ));
-        // Open the missing Markdown marks, the longest-running outermost.
-        let mut to_open: Vec<(usize, usize, Mark)> = md_marks
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| !w.active.contains(m))
-            .map(|(rank, m)| (run_length(nodes, i, m), rank, m.clone()))
-            .collect();
-        to_open.sort_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then((b.2.type_name() == "link").cmp(&(a.2.type_name() == "link")))
-                .then(a.1.cmp(&b.1))
-        });
+        let to_open = w.marks_to_open(nodes, i, &marks, true);
         let (lead, core, trail) = match node.text() {
             Some(t) if !is_code_text => split_ws(t),
             _ => ("", node.text().unwrap_or(""), ""),
         };
-        // Leading whitespace goes inside the first link opened here (`**[ a](u)`
-        // and `[ **a**](u)` both flank, and the space keeps its link), and
-        // with none, before the first delimiter opened here.
-        let ws_at = match to_open.iter().position(|(_, _, m)| m.type_name() == "link") {
-            Some(link) => link + 1,
-            None => to_open
-                .iter()
-                .position(|(_, _, m)| is_delimiter(m))
-                .unwrap_or(to_open.len()),
-        };
-        for (k, (_, _, m)) in to_open.iter().enumerate() {
+        // Leading whitespace goes inside every link and tag opened here (`**[
+        // a](u)`, `[ **a**](u)` and `<u> **a**</u>` all flank, and the space
+        // keeps its marks), and outside the delimiters opened inside those.
+        let ws_at = to_open
+            .iter()
+            .rposition(|m| !is_delimiter(m))
+            .map_or(0, |k| k + 1);
+        for (k, m) in to_open.iter().enumerate() {
             if k == ws_at {
                 w.write_ws(lead);
             }
-            if m.type_name() == "link" {
-                w.open_link(m, &html_marks);
-            } else {
-                w.open_md(m);
-            }
+            w.start_mark(m);
         }
         if ws_at == to_open.len() {
             w.write_ws(lead);
@@ -158,43 +124,33 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
         }
         w.pending_ws.push_str(trail);
     }
-    w.close_md_to(0);
+    w.close_to(0);
     w.flush_ws();
-    w.set_html(&[]);
     w.finish()
 }
 
-/// The HTML marks of node `i` to open before its Markdown marks: all of
-/// `html`, except, where the node opens a link, the ones that do not run over
-/// the whole link, which [`InlineWriter::open_link`] opens inside it.
-fn html_outside_link(
-    nodes: &[Node],
-    i: usize,
-    active: &[Mark],
-    md: &[Mark],
-    html: &[Mark],
-) -> Vec<Mark> {
-    match md
-        .iter()
-        .find(|m| m.type_name() == "link" && !active.contains(m))
-    {
-        Some(link) => {
-            let spanning = html_marks_spanning(nodes, i, link);
-            html.iter()
-                .filter(|m| spanning.contains(m))
-                .cloned()
-                .collect()
-        }
-        None => html.to_vec(),
+/// The marks of `node` that are written: the Markdown runs, then the HTML
+/// tags, each in schema order ([`syntax_marks`]).
+fn written_marks(node: &Node) -> Vec<Mark> {
+    let (mut md, html) = syntax_marks(node);
+    md.extend(html);
+    md
+}
+
+/// Which of the marks open at a tie is written outermost: a tag, then a link,
+/// then a delimiter.
+fn nesting_kind(m: &Mark) -> u8 {
+    match m.type_name() {
+        "link" => 1,
+        _ if is_delimiter(m) => 2,
+        _ => 0,
     }
 }
 
 pub(super) struct InlineWriter {
     out: String,
-    /// Open Markdown marks, outermost first.
-    active: Vec<Mark>,
-    /// Open HTML marks, in the order they were opened.
-    html: Vec<Mark>,
+    /// Open marks, outermost first: delimiter runs, a link and HTML tags.
+    open: Vec<Mark>,
     /// Trailing whitespace of the last run, written once its delimiters close.
     pending_ws: String,
     line_start: bool,
@@ -205,10 +161,6 @@ pub(super) struct InlineWriter {
     delims: Vec<Delim>,
     /// Pairs opened so far (the next pair's id).
     pairs: usize,
-    /// How many of `html` were open when the open link's `[` was written: the
-    /// ones above it are closed before its `](url)`. Set by each
-    /// [`Self::open_link`]; meaningful only while a link is open.
-    link_floor: usize,
 }
 
 /// A bold, italic or strike delimiter, written at `pos` in the output.
@@ -224,19 +176,51 @@ pub(super) struct Delim {
 }
 
 impl InlineWriter {
-    /// Open a link's `[`, then the HTML marks of `want` not open outside it
-    /// (the caller opened those that run over the whole link, with
-    /// [`html_outside_link`]).
-    fn open_link(&mut self, m: &Mark, want: &[Mark]) {
-        self.escape_trailing_bang();
-        self.open_md(m);
-        self.link_floor = self.html.len();
-        self.set_html(want);
+    /// The marks of node `i` to open, outermost first, from `marks`, the
+    /// node's written marks; any open mark that ends before one of them is
+    /// closed here and returned among them, so the stack stays in the order
+    /// its marks end. An open link is never closed early: inside it, the marks
+    /// count as ending where it does, and the ones that run on past it close
+    /// at its `](url)`. With `delims` false (a whitespace-only run) no
+    /// delimiter is opened.
+    fn marks_to_open(
+        &mut self,
+        nodes: &[Node],
+        i: usize,
+        marks: &[Mark],
+        delims: bool,
+    ) -> Vec<Mark> {
+        let link = self.open.iter().position(|m| m.type_name() == "link");
+        let cap = link.map(|k| run_length(nodes, i, &self.open[k]));
+        let floor = link.map_or(0, |k| k + 1);
+        let run = |m: &Mark| {
+            let r = run_length(nodes, i, m);
+            cap.map_or(r, |c| r.min(c))
+        };
+        let mut to_open: Vec<Mark> = marks
+            .iter()
+            .filter(|m| !self.open.contains(m))
+            .cloned()
+            .collect();
+        if let Some(longest) = to_open.iter().map(run).max()
+            && let Some(j) = (floor..self.open.len()).find(|&k| run(&self.open[k]) < longest)
+        {
+            to_open.extend(self.close_to(j));
+        }
+        to_open.retain(|m| delims || !is_delimiter(m));
+        let rank = |m: &Mark| marks.iter().position(|x| x == m);
+        to_open.sort_by(|a, b| {
+            run(b)
+                .cmp(&run(a))
+                .then(nesting_kind(a).cmp(&nesting_kind(b)))
+                .then(rank(a).cmp(&rank(b)))
+        });
+        to_open
     }
 
-    /// Open a Markdown mark: a delimiter recorded for [`Self::finish`], or a
-    /// link's `[`.
-    fn open_md(&mut self, m: &Mark) {
+    /// Open a mark: a delimiter recorded for [`Self::finish`], a link's `[`
+    /// or an HTML tag.
+    fn start_mark(&mut self, m: &Mark) {
         match delim_syntax(m) {
             Some((md, tag)) => {
                 self.delims.push(Delim {
@@ -249,13 +233,18 @@ impl InlineWriter {
                 self.pairs += 1;
                 self.line_start = false;
             }
-            None => self.write_raw(&open_mark(m)),
+            None => {
+                if m.type_name() == "link" {
+                    self.escape_trailing_bang();
+                }
+                self.write_raw(&open_mark(m));
+            }
         }
-        self.active.push(m.clone());
+        self.open.push(m.clone());
     }
 
-    /// Close a Markdown mark opened with [`Self::open_md`].
-    fn close_md(&mut self, m: &Mark) {
+    /// Close a mark opened with [`Self::start_mark`].
+    fn end_mark(&mut self, m: &Mark) {
         match delim_syntax(m) {
             Some((md, tag)) => {
                 let pair = self
@@ -275,13 +264,6 @@ impl InlineWriter {
                 self.line_start = false;
             }
             None => {
-                // The tags opened inside the link close inside it, innermost
-                // first; the next run reopens those it continues.
-                let floor = self.link_floor.min(self.html.len());
-                for h in self.html.split_off(floor).iter().rev() {
-                    let s = close_mark(h, self.ctx);
-                    self.write_raw(&s);
-                }
                 let s = close_mark(m, self.ctx);
                 self.write_raw(&s);
             }
@@ -463,51 +445,34 @@ impl InlineWriter {
         }
     }
 
-    /// How many of the open Markdown marks (from the outside) `marks` keeps.
+    /// How many of the open marks (from the outside) `marks` keeps.
     fn common_prefix(&self, marks: &[Mark]) -> usize {
-        self.active.iter().take_while(|m| marks.contains(m)).count()
+        self.open.iter().take_while(|m| marks.contains(m)).count()
     }
 
-    /// Close open Markdown marks down to `keep`, innermost first. Pending
-    /// whitespace lands outside every delimiter mark that closes and inside
-    /// every link: before the innermost link that closes (`[**a** ](u)`,
-    /// `**[a ](u)**`, whose `**` follows the `)`), and with no link closing,
-    /// once the last delimiter is closed.
-    fn close_md_to(&mut self, keep: usize) {
-        if self.active.len() <= keep {
-            return;
+    /// Close open marks down to `keep`, innermost first, and return them,
+    /// outermost first. Pending whitespace lands outside every delimiter that
+    /// closes and inside every link and tag: before the innermost link or tag
+    /// that closes (`[**a** ](u)`, `**[a ](u)**`, whose `**` follows the `)`,
+    /// `<u>**a** </u>`), and with none closing, once the last delimiter is
+    /// closed.
+    fn close_to(&mut self, keep: usize) -> Vec<Mark> {
+        if self.open.len() <= keep {
+            return Vec::new();
         }
-        let closing: Vec<Mark> = self.active.drain(keep..).rev().collect();
-        let first_link = closing.iter().position(|m| m.type_name() == "link");
+        let mut closing: Vec<Mark> = self.open.drain(keep..).rev().collect();
+        let first_other = closing.iter().position(|m| !is_delimiter(m));
         let last_delim = closing.iter().rposition(is_delimiter);
         for (k, m) in closing.iter().enumerate() {
-            if Some(k) == first_link {
+            if Some(k) == first_other {
                 self.flush_ws();
             }
-            self.close_md(m);
-            if first_link.is_none() && Some(k) == last_delim {
+            self.end_mark(m);
+            if first_other.is_none() && Some(k) == last_delim {
                 self.flush_ws();
             }
         }
-    }
-
-    /// Close the HTML marks not in `want` and open the ones not yet open.
-    fn set_html(&mut self, want: &[Mark]) {
-        let mut k = 0;
-        while k < self.html.len() {
-            if want.contains(&self.html[k]) {
-                k += 1;
-            } else {
-                let m = self.html.remove(k);
-                let s = close_mark(&m, self.ctx);
-                self.write_raw(&s);
-            }
-        }
-        for m in want {
-            if !self.html.contains(m) {
-                self.write_raw(&open_mark(m));
-                self.html.push(m.clone());
-            }
-        }
+        closing.reverse();
+        closing
     }
 }
