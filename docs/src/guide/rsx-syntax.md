@@ -1762,9 +1762,60 @@ rsx! {
 
 **What is not cloned.** A value only one site names is moved, exactly as before,
 so a type that isn't `Clone` keeps working where it always did. A value bound
-*inside* a repeating body — a `let` at the top of a branch, the `for` item
-itself — is a fresh local on every run and is never cloned. `Signal` and `Memo`
-are `Copy`, so where a shadow does fall on one it is a copy, not an allocation.
+*inside* a repeating body — a `let` at the top of a branch — is a fresh local on
+every run and is never cloned. `Signal` and `Memo` are `Copy`, so where a shadow
+does fall on one it is a copy, not an allocation.
+
+**The `for` item, named by two sites of one row** (#3127). Within one run of a
+`for` body, a reactive attribute's effect and a `move` handler (or a nested
+`if`, or a component's `move` handler prop) that name overlapping parts of the
+item would each move them. The macro gives every such site but the first a
+clone of the item binding, made at the top of the row before any of your `let`s
+run:
+
+```rust
+for chip in chips.get() {
+    button {
+        key: chip.id,
+        aria-label: format!("Remove {}", chip.name),
+        onclick: move || announce.set(format!("Removed {}", chip.name)),
+        "x"
+    }
+}
+```
+
+Sites naming disjoint fields (`chip.id` in one, `chip.name` in the other) clone
+nothing. The clone is of the whole binding, so an item that is a reference
+(`&'static Row`) stays the same reference: a `Cell` behind it is shared and a
+borrow through it keeps its lifetime. It costs one clone of the item per extra
+site per row, also where the shared part is a `Copy` field that compiled before.
+
+A plain item (`for chip in …`) or a tuple pattern (`for (id, name) in …`) is
+cloned binding by binding. Any other pattern (`for Row { id, name } in …`) is
+handled through the item: the row takes the item whole, clones it, and
+destructures the item and the clone with your pattern, so a field binding need
+not be `Clone` itself. A `mut` binding is never cloned. **These still need a
+manual clone**, as a leading `let` of the body:
+
+- a `let` in the body that rebinds an item name, which hides the item from the
+  sites after it (for a struct pattern, any of its names);
+- the item named only inside a macro by a site in a nested `if`, `match` or
+  `for` (`format!("{}", chip.name)` there is an E0507: the item reaches that
+  body from outside, and the rule above cannot see into the macro);
+- a site the analysis cannot read (inside a closure inside a macro's body that
+  does not parse as expressions).
+
+```rust
+for chip in chips.get() {
+    let name = chip.name.clone();
+    div {
+        key: chip.id,
+        if show.get() {
+            button { onclick: move || announce.set(format!("Removed {name}")), "x" }
+        }
+    }
+}
+```
 
 **What still needs a manual `.clone()`.** The analysis is lexical: it cannot see
 a value hidden inside a macro (`format!("{}", label)` hides `label` from it), and

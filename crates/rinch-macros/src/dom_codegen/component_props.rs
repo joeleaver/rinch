@@ -8,7 +8,7 @@ use crate::helpers::get_closure_expr;
 use crate::prop::RsxProp;
 
 use super::DomCodegenContext;
-use super::captures::{collect_capture_idents, is_move_closure, shadow_clones};
+use super::captures::{collect_capture_idents, is_move_closure, shadow_clones, wrap_site};
 use super::handler_owner::component_handler_prop;
 
 /// How a component's props are built.
@@ -43,7 +43,7 @@ pub fn generate_component_field_assignments(
             if name_str == "oninput" || name_str.starts_with("on") {
                 // Use IntoEventHandler trait so the field can be either T or Option<T>
                 // (e.g., Callback, Option<Callback>, ValueCallback<T>, Option<ValueCallback<T>>).
-                let handler = component_handler_prop(ctx, mode, value);
+                let handler = once_site(ctx, mode, value, component_handler_prop(ctx, mode, value));
                 quote! { #name: #handler }
             } else if name_str == "icon" || name_str.ends_with("_icon") {
                 // #718: on the reactive path a closure must be INVOKED before
@@ -70,7 +70,8 @@ pub fn generate_component_field_assignments(
                     quote! { #name: Some(#value) }
                 }
             } else if name_str.ends_with("_fn") {
-                quote! { #name: Some(std::rc::Rc::new(#value)) }
+                let value = once_site(ctx, mode, value, quote! { std::rc::Rc::new(#value) });
+                quote! { #name: Some(#value) }
             } else if crate::helpers::is_literal_bool(value)
                 || crate::helpers::is_literal_int(value)
                 || crate::helpers::is_literal_float(value)
@@ -113,4 +114,23 @@ pub fn generate_component_field_assignments(
             }
         })
         .collect()
+}
+
+/// `built`, the field value made from `value`, as a closure-construction site
+/// of the body it is written in: a static component's `move` closure prop is
+/// built there once per run, so on a `for` view's frame it may read the item
+/// from a clone (issue #3127; see `view_items`). A re-rendering component's
+/// props are built inside its render closure, which is the site instead.
+fn once_site(
+    ctx: &DomCodegenContext,
+    mode: PropMode,
+    value: &syn::Expr,
+    built: TokenStream2,
+) -> TokenStream2 {
+    match (mode, get_closure_expr(value)) {
+        (PropMode::Once, Some(closure)) if is_move_closure(closure) => {
+            wrap_site(&ctx.site_prologue(&quote! { #closure }, Vec::new()), built)
+        }
+        _ => built,
+    }
 }

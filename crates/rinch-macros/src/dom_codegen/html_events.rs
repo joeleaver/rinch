@@ -62,7 +62,11 @@ pub(super) fn generate_event_code(
             // iteration's for an ancestor-scope value (issue #223). Only a
             // `move` closure captures by value; anything else is left alone.
             let handler_shadows = if is_move_closure(handler) {
-                ctx.site_shadows(&collect_capture_idents(handler), &no_siblings())
+                ctx.site_shadows(
+                    &quote! { #handler },
+                    &collect_capture_idents(handler),
+                    &no_siblings(),
+                )
             } else {
                 quote! {}
             };
