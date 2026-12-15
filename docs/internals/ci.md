@@ -55,7 +55,8 @@ concurrency group (the one workflow whose `develop` runs produce `main`'s requir
 landing run") lets the running run finish and holds one pending run; a newer
 push replaces the pending one, as GitHub does in any concurrency group (the newer commit contains
 the older one). So while merges come in quickly each finished run covers several merges, and one
-always completes. On `main`, a `docs.yml` run waiting behind the one before it is replaced the
+always completes. A re-run of a push's run (`gh run rerun`) is not in that group but in one of
+its own ("Recovering a missing check"). On `main`, a `docs.yml` run waiting behind the one before it is replaced the
 same way, and the newer run builds and deploys the newer docs. (`docs (full)` on `main` is not what promotion
 checks: the promoted commit already passed it on its push to `develop`.) The release tier keys
 its `main` runs by commit, so none replaces another.
@@ -112,15 +113,41 @@ tier is unchanged: `docs (rustdoc)` and the `test-changed (…)` jobs run on eve
 into `develop` as before, and a pull request into `main` (the urgent-fix path) gets `main`'s
 checks from `landing.yml` alone.
 
-**Recovering a missing check.** If the commit to promote is `develop`'s tip and its required
-checks are missing or cancelled, dispatch the landing tier on `develop`:
-`gh workflow run landing.yml --ref develop`, which produces all of them. A dispatch runs on the
-branch's tip, is grouped by its own run id (never cancelled, never replacing a push's run), and
-its check runs attach to that commit. For an older commit, promote the newest one whose
-checks all passed instead. Recover with `landing.yml` only: `ci.yml` and `docs.yml` can still
-be dispatched (for the lints or `docs (full)` alone; a `docs.yml` dispatch never deploys), but
-their check runs carry names `main` requires, and branch protection reads the newest run of a
-name, so on a `develop` commit they would replace a red landing result.
+**Recovering a missing check.** If the commit to promote has a landing push run that was
+replaced while it waited (cancelled, 0 jobs) or failed on a flake, re-run that push run:
+
+```bash
+run=$(gh run list --workflow landing.yml --event push --commit "$sha" \
+  --json databaseId --jq '.[0].databaseId')
+gh run rerun "$run"                 # `--failed` re-runs only a red run's failed jobs
+gh run watch "$run" --exit-status
+```
+
+A re-run is a new attempt of the same push run, in the same check suite, and branch protection
+counts its checks. It runs that commit's workflow file on that commit, whatever `develop` is now.
+It is grouped by its own run id (`github.run_attempt` above 1, #3462), so it starts beside a run
+in progress, never replaces the newest push's pending run, and the next merge cannot replace it.
+In the push group it would do both: on a scratch branch a re-run there cancelled the newest
+commit's pending run. Usually there is no need: promote the newest commit whose run passed,
+which contains the older one. Re-run when that specific commit is wanted, for example when every
+later commit is red.
+
+**Dispatching is not a recovery path** (#3462). Branch protection does not reliably count a
+dispatched run's checks. On 686c4fd14 the push runs of Landing and Documentation had been
+replaced while waiting; `landing.yml`, `ci.yml` and `docs.yml`, dispatched on that commit, all
+passed, so every required name had a successful GitHub Actions check run, and promotion was still
+refused, `GH006 ... 6 of 13 required status checks are expected`: the six test checks, which
+existed only in the dispatched Landing run. The lints counted from the push CI run, and of the
+three dispatched runs only Documentation's `docs (full)` counted. On a scratch branch with the
+same kind of rule (each check pinned to app 15368), three dispatched workflows counted for none
+of their checks on a commit whose push runs had been replaced, and for one of the three on a
+commit with no push runs at all; re-running the replaced push run made its check count. GitHub's
+commit rollup (`statusCheckRollup` in GraphQL, the checks box on a PR) leaves dispatched runs out
+altogether. So a dispatched run's result may or may not stand in for a check, green or red: do
+not dispatch `ci.yml`, `docs.yml` or `landing.yml` on a `develop` commit to change what can be
+promoted. A dispatch is still a way to run the suite on a branch and read the result.
+"N of M required status checks are expected" names checks with no countable run at all, not
+pending or failing ones.
 
 **Why the base cannot move between test and merge on `main`** (audit hole 2). A pull request's
 run tests GitHub's merge of its head into the base *of that moment*; if the base moves before
