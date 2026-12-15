@@ -2,8 +2,8 @@
 //!
 //! [`FontSettings`] is the computed `font-feature-settings`, the
 //! `font-variant-*` longhands and `font-kerning` folded into one list of
-//! OpenType features, plus the computed `font-variation-settings`, in the
-//! form parley's shaper takes them. `ComputedStyle::from_stylo` builds it
+//! OpenType features, plus the computed `font-variation-settings` and
+//! `font-optical-sizing` (#3380), in the form parley's shaper takes them. `ComputedStyle::from_stylo` builds it
 //! (`from_stylo/font_features.rs`); every Parley builder that shapes an
 //! element's text pushes it ([`FontSettings::push_to`], or the span and
 //! root-style forms), and the text caches compare it like any other shaping
@@ -12,6 +12,7 @@
 use std::rc::Rc;
 
 use parley::setting::{FontFeature, FontVariation, Tag};
+use parley::style::FontOpticalSizing;
 
 /// The OpenType features and variation-axis values an element's text is
 /// shaped with. Inherited, as the properties it is computed from are.
@@ -23,6 +24,11 @@ use parley::setting::{FontFeature, FontVariation, Tag};
 /// the common style holds no allocation and pushes parley's own empty
 /// default.
 ///
+/// `font-optical-sizing` rides along: `auto`, its initial value, is part of
+/// `normal`, and parley applies it itself (the face's `opsz` axis set to the
+/// font size, where the face has one); `none` is the rare value that needs
+/// the allocation.
+///
 /// One thin pointer, `None` for `normal`: a `ComputedStyle` is cloned and
 /// compared whole on every restyle (`StyleSharingCache::share`), so the
 /// common case costs one word to copy and one null test to compare, and two
@@ -33,12 +39,13 @@ use parley::setting::{FontFeature, FontVariation, Tag};
 #[derive(Debug, Clone, Default)]
 pub struct FontSettings(Option<Rc<Lists>>);
 
-/// The two lists of a [`FontSettings`] that is not `normal`; at least one is
-/// non-empty.
+/// What a [`FontSettings`] that is not `normal` holds: a list is non-empty,
+/// or the optical sizing is `none`.
 #[derive(Debug, PartialEq)]
 struct Lists {
     features: Box<[FontFeature]>,
     variations: Box<[FontVariation]>,
+    optical_sizing: FontOpticalSizing,
 }
 
 impl PartialEq for FontSettings {
@@ -52,18 +59,31 @@ impl PartialEq for FontSettings {
 }
 
 impl FontSettings {
-    /// `normal` for every property: no feature, no variation.
+    /// The initial value of every property: no feature, no variation,
+    /// `font-optical-sizing: auto`.
     pub const NORMAL: FontSettings = FontSettings(None);
 
     /// The settings for these features and variations, each list in the
-    /// order parley applies it (a later tag wins).
+    /// order parley applies it (a later tag wins), at `font-optical-sizing:
+    /// auto`.
     pub fn new(features: Vec<FontFeature>, variations: Vec<FontVariation>) -> Self {
-        if features.is_empty() && variations.is_empty() {
+        Self::with_optical_sizing(features, variations, FontOpticalSizing::Auto)
+    }
+
+    /// [`Self::new`] with a `font-optical-sizing` (#3380).
+    pub fn with_optical_sizing(
+        features: Vec<FontFeature>,
+        variations: Vec<FontVariation>,
+        optical_sizing: FontOpticalSizing,
+    ) -> Self {
+        if features.is_empty() && variations.is_empty() && optical_sizing == FontOpticalSizing::Auto
+        {
             return Self::NORMAL;
         }
         Self(Some(Rc::new(Lists {
             features: features.into(),
             variations: variations.into(),
+            optical_sizing,
         })))
     }
 
@@ -77,7 +97,14 @@ impl FontSettings {
         self.0.as_deref().map_or(&[], |l| &l.variations)
     }
 
-    /// Whether every property is `normal`.
+    /// The computed `font-optical-sizing` (#3380).
+    pub fn optical_sizing(&self) -> FontOpticalSizing {
+        self.0
+            .as_deref()
+            .map_or(FontOpticalSizing::Auto, |l| l.optical_sizing)
+    }
+
+    /// Whether every property is at its initial value.
     pub fn is_normal(&self) -> bool {
         self.0.is_none()
     }
@@ -92,7 +119,8 @@ impl FontSettings {
         parley::style::FontVariations::List(std::borrow::Cow::Borrowed(self.variations()))
     }
 
-    /// Push both lists onto a ranged builder, as its defaults.
+    /// Push both lists and the optical sizing onto a ranged builder, as its
+    /// defaults.
     ///
     /// Unconditional: the empty lists are parley's own defaults, borrowed
     /// from a static, so pushing `normal` costs nothing and there is no guard
@@ -104,35 +132,31 @@ impl FontSettings {
         builder.push_default(parley::style::StyleProperty::FontVariations(
             self.parley_variations(),
         ));
+        builder.push_default(parley::style::StyleProperty::FontOpticalSizing(
+            self.optical_sizing(),
+        ));
     }
 
-    /// Both lists as the properties of an inline style span, which outlive
-    /// the style they came from (`IfcText` records them).
+    /// Both lists and the optical sizing as the properties of an inline
+    /// style span, borrowing
+    /// this list (#3382): the span lives in an `IfcText` no longer than the
+    /// node slab the computed style is in, so no span copies the list.
     ///
     /// Pushed by every span, `normal` included: the properties inherit, so a
     /// span inside one that turned a feature on carries the same list and
     /// pushing it changes nothing, while a span that declares
     /// `font-feature-settings: normal` there carries an empty one and must
-    /// push it to turn the feature back off. An empty list allocates nothing.
-    pub fn span_props<B: parley::style::Brush>(
-        &self,
-    ) -> [parley::style::StyleProperty<'static, B>; 2] {
-        use std::borrow::Cow;
-        let features = match self.features() {
-            [] => parley::style::FontFeatures::empty(),
-            list => parley::style::FontFeatures::List(Cow::Owned(list.to_vec())),
-        };
-        let variations = match self.variations() {
-            [] => parley::style::FontVariations::empty(),
-            list => parley::style::FontVariations::List(Cow::Owned(list.to_vec())),
-        };
+    /// push it to turn the feature back off.
+    pub fn span_props<B: parley::style::Brush>(&self) -> [parley::style::StyleProperty<'_, B>; 3] {
         [
-            parley::style::StyleProperty::FontFeatures(features),
-            parley::style::StyleProperty::FontVariations(variations),
+            parley::style::StyleProperty::FontFeatures(self.parley_features()),
+            parley::style::StyleProperty::FontVariations(self.parley_variations()),
+            parley::style::StyleProperty::FontOpticalSizing(self.optical_sizing()),
         ]
     }
 
-    /// Hash both lists, for a cache keyed on what shaped a layout.
+    /// Hash both lists and the optical sizing, for a cache keyed on what
+    /// shaped a layout.
     pub fn hash_into<H: std::hash::Hasher>(&self, h: &mut H) {
         use std::hash::Hash;
         self.features().len().hash(h);
@@ -143,6 +167,7 @@ impl FontSettings {
         for v in self.variations() {
             (v.tag.to_bytes(), v.value.to_bits()).hash(h);
         }
+        matches!(self.optical_sizing(), FontOpticalSizing::None).hash(h);
     }
 
     /// The features as a `font-feature-settings` value (`"tnum" 1, "zero"

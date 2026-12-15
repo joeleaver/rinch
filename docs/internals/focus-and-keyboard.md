@@ -435,8 +435,18 @@ opens its popup, which then owns the keyboard (issue #314). A pointer opens and
 picks with the primary button only (issue #1111): a right or middle press on the
 closed control falls through to the ordinary click phases, one on an open list's
 option is consumed and picks nothing, and a press of any button outside the list
-still dismisses it. It is never handed
-to the text engine, whatever handlers it carries: branching on `data-oninput`
+still dismisses it. Where the focus goes then is Chrome's (#3444): Chrome closes
+the list and delivers the press to the page (`WebFrameWidgetImpl::HandleMouseDown`
+cancels the page popup, passes the press on, and closes the popup again if the
+press re-opened the same one), so a press on the `<select>` itself leaves it
+focused and one on a non-focusable area blurs it. rinch's popup is modal and the
+press activates nothing, so only that focus outcome is reproduced:
+`handle_open_select_click` hit-tests the press again once the popup's nodes are
+gone (`press_lands_on`) and either refocuses the control or clears its `:focus`.
+The primary press's `claim_press_focus` is skipped while the list is open, as the
+other buttons' already was: it put `:focus` on the backdrop, which the close
+then removed from the tree. Pins: `app/native_select_button_1111_tests.rs`.
+A `<select>` is never handed to the text engine, whatever handlers it carries: branching on `data-oninput`
 without a tag guard used to install an `EditableState` over a select's `value`
 and make it a typable text field (issue #424). `Select`'s trigger `<div>`
 carries `tabindex="0"` + combobox ARIA (issue #251), and its **open** option
@@ -448,7 +458,10 @@ focus; Escape arrives through `arm_close_on_escape_while_open`, the other keys
 through a **key entry** on the dismiss stack. A closed `Select` consumes no key.
 
 **The dismiss stack holds two kinds of entry.** `push_dismiss_handler(doc_key,
-|| bool)` hears Escape only; `push_key_handler(owner: &NodeHandle, on_key:
+|| bool)` hears Escape only (its handler takes no key, but while the Escape scan
+runs `rinch_core::dismiss_key()` is that press, modifiers included, and `None`
+for a direct `dispatch_dismiss` such as Android Back, even one made from inside
+an Escape's scan; a menu offers it to its `on_key` hook this way, #3442); `push_key_handler(owner: &NodeHandle, on_key:
 |&KeyEventData| -> bool, on_focus_leave: || ())` (in `rinch_core` and the
 `rinch` prelude, #434) hears **every key press** (never a release), ahead of the
 Escape scan, from `dispatch_popup_key` (step 4 of "The key handler order") —
@@ -1500,13 +1513,43 @@ marks the `FocusTarget` as a `MouseDown`/`MouseUp` dispatch begins
 `Select`, or not, `Node`); a change from it is the pointer's, settled before each
 script focus applied inside the dispatch (which then re-marks, so a click
 handler's own `focus()` is never taken for the pointer's) and once more as the
-dispatch ends. Not modelled: Chrome also shows the ring when the last focus
-the user moved was not the pointer's (`Document::LastFocusType`), such as
-before any interaction (#3440). `apply_focus_request` (every
-parked `focus()`, `focus_into`, restore) sets the ring on the focused node when
-it is set. So the rendered menus' arrow keys and a keyboard-opened
-`ContextMenu` show their selection (`.rinch-dropdown-menu__item:focus-visible`),
-and a click handler's `focus()` draws no ring. Which key presses count is
+dispatch ends.
+
+**The kind of the last user focus counts too** (#3440). Blink's
+`SelectorChecker::MatchesFocusVisiblePseudoClass` (`core/css/selector_checker.cc`)
+is `!last_focus_from_mouse || had_keyboard_event` (besides text inputs, the
+`focusVisible` option and the always-show-focus setting), with
+`last_focus_from_mouse` being `Document::LastFocusType() == kMouse`.
+`Document::SetFocusedElement` (`core/dom/document.cc`) calls `SetLastFocusType`
+only in its branch for an element *gaining* the focus, and skips `kNone` and
+`kScript` ("ignoring focus from code"); it starts as `kNone`. So a script focus
+is ringed before any user focus move, and after Tab even when a later click only
+blurred. `RinchApp::last_user_focus` (`LastUserFocus::{None, Pointer,
+Keyboard}`) holds it: `settle_pointer_focus` records `Pointer` when the pointer
+moved the `FocusTarget` to something other than `None`, `handle_tab` records
+`Keyboard` once the DOM focus is on its target (`note_keyboard_focus`), and a
+blur or a script focus records nothing. `script_focus_shows_ring` is the
+predicate; `apply_focus_request` (every parked `focus()`, `focus_into`,
+restore) sets the ring on the focused node when it holds. The focus moves the
+runtime makes for the app's code go through `focus_element_by_script`, which
+rings by the same predicate: `focus_into_subtree` (an overlay's `focus_into`,
+the mount's `autofocus`) and `restore_onto`. Before #3440 they used Tab's
+`focus_element`, which always rings, so a dialog a click opened ringed its
+first control; Blink's dialog focusing steps call `Focus()` with no user focus
+type and its restore uses `kScript`, so the predicate decides there too. Measured in Chrome
+159: no interaction, a click on a plain `<div>` only, and Tab then a blurring
+click all ring a script focus; a click on a button then a blurring click does
+not. **`App::startup_focus_ring(false)`** (`set_startup_focus_ring_default`, a
+thread-local default read when the window's `RinchApp` is made, as
+`title_tooltips` is; `RinchApp::set_startup_focus_ring` for an embedder) makes
+`LastUserFocus::None` count as the pointer's, so an app's startup `focus()` is
+unringed until a key press or the user's first focus move. Pinned by
+`tests/it/focus_visible_script_3440.rs` and the unit test
+`the_pointer_records_its_focus_only_on_a_gain`.
+
+So the rendered menus' arrow keys and a keyboard-opened `ContextMenu` show
+their selection (`.rinch-dropdown-menu__item:focus-visible`), and a click
+handler's `focus()` draws no ring. Which key presses count is
 Chromium's rule (#3388, `counts_as_keyboard`): Blink's `KeyboardEventManager`
 sets `HadKeyboardEvent` on every keydown with no Ctrl, Alt or Meta held, with
 no list of ignored keys. So Shift, CapsLock, NumLock, ScrollLock, AltGraph, Fn

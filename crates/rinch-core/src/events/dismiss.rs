@@ -353,6 +353,15 @@ fn push(doc_key: u64, anchor: Option<NodeHandle>, handler: Handler) -> DismissHa
 /// the scan — but a handler that does real work on its `false` path should know
 /// the snapshot is not revalidated.
 pub fn dispatch_dismiss() -> bool {
+    // A direct call answers no key, even from inside an Escape's own scan
+    // (a handler dismissing programmatically): `dismiss_key` reads `None`.
+    let _key = super::keyboard::DismissKeyGuard::set(None);
+    scan_dismiss()
+}
+
+/// The dismiss scan itself, under whatever [`super::dismiss_key`] the caller
+/// set: [`dispatch_dismiss`] sets none, the Escape path its press.
+pub(super) fn scan_dismiss() -> bool {
     scan(false, None, |handler| match handler {
         Handler::Dismiss(f) => f(),
         Handler::Keys { .. } => false,

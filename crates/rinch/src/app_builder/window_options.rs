@@ -332,6 +332,22 @@ where
         self
     }
 
+    /// Whether a focus the app's code moves before the user first moves the
+    /// focus shows the `:focus-visible` ring (issue #3440). On by default, as
+    /// in Chrome: a `focus()` or `autofocus` with no interaction yet, like a
+    /// field focused as the window opens, is ringed. `false` is the escape hatch for an app
+    /// that wants its startup focus unringed: until the user first gives an
+    /// element the focus (a click on something focusable, or Tab), a script
+    /// focus then shows the ring only after a key press. Tab and other keyboard moves ring the focus either way. (An
+    /// embedded `RinchContext` uses
+    /// [`RinchApp::set_startup_focus_ring`](crate::app::RinchApp::set_startup_focus_ring)
+    /// through `app_mut()`; on the web, the browser decides.)
+    #[cfg(feature = "windowing")]
+    pub fn startup_focus_ring(mut self, enabled: bool) -> Self {
+        self.startup_focus_ring = enabled;
+        self
+    }
+
     /// When the system's generic font families (`sans-serif`, `system-ui`,
     /// `serif`, `monospace`, headed by the app's own) are looked up on a
     /// thread of their own (issue #2552):

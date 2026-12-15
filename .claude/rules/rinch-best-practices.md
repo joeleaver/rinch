@@ -135,7 +135,7 @@ The standalone `rinch-mcp-server` binary bridges Claude to running apps, exposin
 
 Before finishing any rinch code change, verify:
 - Every `.get()` in rsx is inside `{|| ...}` (unless intentionally static)
-- No `Some()`, `Rc::new()`, `Callback::new()` wrapping in rsx props (except `Option<Rc<dyn Fn(...)>>` which needs `Some(Rc::new(...))`)
+- No `Some()`, `Rc::new()`, `Callback::new()` wrapping in rsx props (except a non-`on*` `Option<Rc<dyn Fn(...)>>` prop, which needs `Some(Rc::new(...))`; an `on*` hook prop such as `on_key` takes the closure itself, argument types written: `on_key: move |k: &KeyEventData| ...`)
 - No `.clone()` on Signals/Memos
 - String literals for text props, not `Some(String::from(...))`
 - Controlled inputs have both `value_fn` and `oninput`

@@ -1,13 +1,15 @@
 //! `:focus-visible` on a focus a script moves (#2170).
 //!
 //! Chrome's rule: a script's `focus()` matches `:focus-visible` when the user
-//! has pressed a key since the pointer last moved the focus. So a menu whose
-//! arrow keys move the focus from item to item shows the selection, and a
-//! button's click handler that focuses something shows no ring. Tab and the
-//! other focus moves rinch makes itself set the ring their own way
-//! (`focus_element`, the pointer path); this covers the requests a handler
-//! parks (`NodeHandle::focus`, `focus_into`, a restore), applied by
-//! `apply_focus_request`.
+//! has pressed a key since the pointer last moved the focus, or when the last
+//! focus the user moved was not the pointer's (below). So a menu whose arrow
+//! keys move the focus from item to item shows the selection, and a button's
+//! click handler that focuses something shows no ring. Tab and the pointer
+//! path set the ring their own way (`focus_element`, `PressFocus`); this
+//! covers the requests a handler parks (`NodeHandle::focus`, `focus_into`, a
+//! restore), applied by `apply_focus_request`, and the moves the runtime makes
+//! for the app's code (`focus_element_by_script`: `focus_into`, `autofocus`,
+//! a restore).
 //!
 //! **Only a press that moves the focus ends the keyboard modality** (#3429).
 //! Blink clears `Document::HadKeyboardEvent` in `Element::SetFocused` when an
@@ -32,15 +34,72 @@
 //! marks the focus it set itself, so a handler's own move is never taken for
 //! the pointer's; the dispatch settles once more as it ends.
 //!
-//! Not modelled: Chrome also shows the ring for a script focus when the last
-//! focus the user moved was not the pointer's (`Document::LastFocusType`),
-//! such as before any interaction or after Tab and a click that only blurred
-//! (#3440). Nor a focus that leaves inside a press's dispatch by neither the
+//! **The kind of the last focus the user moved counts too** (#3440). Blink's
+//! `SelectorChecker::MatchesFocusVisiblePseudoClass`
+//! (`third_party/blink/renderer/core/css/selector_checker.cc`) matches when
+//! `!last_focus_from_mouse || had_keyboard_event` (besides text inputs, the
+//! `focusVisible` option and the "always show focus" setting), where
+//! `last_focus_from_mouse` is `Document::LastFocusType() == kMouse`.
+//! `Document::SetFocusedElement` (`core/dom/document.cc`) sets that type only
+//! when an element *gains* the focus, and only for a focus the user moved:
+//! "Keep track of last focus from user interaction, ignoring focus from code
+//! and other non-user internal interventions" skips `kNone` and `kScript`.
+//! It starts as `kNone`. So a script focus shows the ring before the user
+//! has moved the focus at all, and after Tab even when a later click only
+//! blurred (a blur sets no type). rinch keeps it as [`LastUserFocus`]: the
+//! pointer's settle (below) records `Pointer` when the pointer gives an
+//! element the focus, and Tab (`handle_tab`) records `Keyboard`. Measured in
+//! Chrome 159 on Linux, a script `focus()` on a button with no interaction,
+//! after a click on a plain `<div>` only, or after Tab and then a click on
+//! the `<div>`, shows the ring; after a click on a button and then on the
+//! `<div>`, it does not.
+//!
+//! **`App::startup_focus_ring(false)`** is the escape hatch for an app that
+//! focuses something as it starts and does not want that focus ringed: until
+//! the user first moves the focus, a script focus then counts as though the
+//! pointer had moved the last one, so only a key press lights the ring.
+//!
+//! Not modelled: a focus that leaves inside a press's dispatch by neither the
 //! pointer nor a parked script focus (a handler removing the focused node,
-//! which Chrome blurs with `kNone`): it is taken for the pointer's.
+//! which Chrome blurs with `kNone`): it is taken for the pointer's. Nor
+//! Chrome's `focus({ focusVisible })` option, which rinch's `focus()` lacks.
 
 use super::{FocusTarget, RinchApp};
 use rinch_platform::{Modifiers, PlatformEvent};
+
+/// What gave an element the focus the last time the user moved it: Blink's
+/// `Document::LastFocusType`, which a script's focus and a blur leave alone
+/// (#3440).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum LastUserFocus {
+    /// The user has not moved the focus yet (Blink's initial `kNone`).
+    #[default]
+    None,
+    /// A pointer press gave an element the focus (Blink's `kMouse`).
+    Pointer,
+    /// Tab gave an element the focus (Blink's `kForward` / `kBackward`).
+    Keyboard,
+}
+
+thread_local! {
+    /// The default for a new [`RinchApp`] on this thread:
+    /// `App::startup_focus_ring` (`run` creates the window's app on the
+    /// thread it is called on).
+    static STARTUP_FOCUS_RING_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a `RinchApp` created from now on, on this thread, rings a script's
+/// focus made before the user first moves the focus
+/// ([`App::startup_focus_ring`](crate::App::startup_focus_ring) calls this
+/// before the window's app is created). On by default, as in Chrome.
+pub fn set_startup_focus_ring_default(enabled: bool) {
+    STARTUP_FOCUS_RING_OFF.set(!enabled);
+}
+
+/// The thread's default for a new app's `startup_focus_ring`.
+pub(super) fn startup_focus_ring_default() -> bool {
+    !STARTUP_FOCUS_RING_OFF.get()
+}
 
 impl RinchApp {
     /// Record a key press that counts as the keyboard. The pointer ends the
@@ -72,6 +131,11 @@ impl RinchApp {
             let now = focused_element(self.focus_target);
             if mark != now {
                 self.keyboard_modality = false;
+                // Blink records the type only when an element gains the
+                // focus: a blur by the pointer leaves the last one standing.
+                if now != FocusTarget::None {
+                    self.last_user_focus = LastUserFocus::Pointer;
+                }
             }
             self.pointer_focus_mark = Some(now);
         }
@@ -91,6 +155,51 @@ impl RinchApp {
         self.pointer_focus_mark = None;
     }
 
+    /// Tab gave `node` the keyboard focus (`handle_tab`): the last focus the
+    /// user moved is the keyboard's. A Tab the arbiter refused changes
+    /// nothing. Read from the arbiter, not the DOM's focused node, which an
+    /// editor's claim does not set.
+    pub(super) fn note_keyboard_focus(&mut self, node: u64) {
+        let holds = match self.focus_target {
+            FocusTarget::Input(id) | FocusTarget::Node(id) | FocusTarget::Select(id) => id == node,
+            #[cfg(feature = "windowing")]
+            FocusTarget::Editor(id) => id == node,
+            FocusTarget::None | FocusTarget::Surface(_) => false,
+        };
+        if holds {
+            self.last_user_focus = LastUserFocus::Keyboard;
+        }
+    }
+
+    /// Whether a script's focus made now shows the ring: Blink's
+    /// `!last_focus_from_mouse || had_keyboard_event`, with the app's
+    /// [`startup_focus_ring`](Self::set_startup_focus_ring) choice for the
+    /// time before the user first moves the focus.
+    pub(crate) fn script_focus_shows_ring(&self) -> bool {
+        self.keyboard_modality
+            || match self.last_user_focus {
+                LastUserFocus::Pointer => false,
+                LastUserFocus::Keyboard => true,
+                LastUserFocus::None => self.startup_focus_ring,
+            }
+    }
+
+    /// Whether a script's focus made before the user first moves the focus
+    /// shows the `:focus-visible` ring (on by default, as in Chrome; #3440).
+    /// `false` treats that time as though the pointer had moved the last
+    /// focus, so only a key press lights the ring until the user moves the
+    /// focus. `App::startup_focus_ring` sets it for the app's windows; an
+    /// embedder calls this through `app_mut()` before its first focus.
+    pub fn set_startup_focus_ring(&mut self, enabled: bool) {
+        self.startup_focus_ring = enabled;
+    }
+
+    /// Whether a script focus before the user's first focus move is ringed.
+    /// See [`set_startup_focus_ring`](Self::set_startup_focus_ring).
+    pub fn startup_focus_ring(&self) -> bool {
+        self.startup_focus_ring
+    }
+
     /// The focused node, before a script's focus request is applied.
     pub(super) fn focused_node(&self) -> Option<u64> {
         let doc = self.doc.as_ref()?;
@@ -98,11 +207,11 @@ impl RinchApp {
     }
 
     /// After a script's focus request: a node it moved the focus to shows
-    /// the keyboard ring when the last interaction was the keyboard. A
+    /// the keyboard ring when [`Self::script_focus_shows_ring`] says so. A
     /// request that left the focus where it was changes nothing (Chrome: a
     /// `focus()` on the focused element does nothing).
     pub(super) fn show_ring_after_script_focus(&mut self, before: Option<u64>) {
-        if !self.keyboard_modality {
+        if !self.script_focus_shows_ring() {
             return;
         }
         let Some(doc) = &self.doc else { return };
@@ -289,5 +398,71 @@ mod tests {
         app.remark_pointer_focus();
         assert!(app.keyboard_modality);
         assert_eq!(app.pointer_focus_mark, None);
+    }
+
+    /// The pointer records its focus only when it gives an element the
+    /// focus (#3440, Blink's `SetLastFocusType` inside the gain branch of
+    /// `SetFocusedElement`): a blur by the pointer, a press that moves no
+    /// focus, and a script's focus inside the dispatch leave the last one.
+    #[test]
+    fn the_pointer_records_its_focus_only_on_a_gain() {
+        let mut app = RinchApp::new(|scope: &mut RenderScope| scope.create_element("div"));
+        let press = |app: &mut RinchApp, from: FocusTarget, to: FocusTarget| {
+            app.last_user_focus = LastUserFocus::Keyboard;
+            app.focus_target = from;
+            app.begin_pointer_press();
+            app.focus_target = to;
+            app.end_pointer_press();
+            app.last_user_focus
+        };
+        let (none, five, six) = (
+            FocusTarget::None,
+            FocusTarget::Node(5),
+            FocusTarget::Node(6),
+        );
+        assert_eq!(press(&mut app, none, five), LastUserFocus::Pointer);
+        assert_eq!(press(&mut app, five, six), LastUserFocus::Pointer);
+        assert_eq!(press(&mut app, five, none), LastUserFocus::Keyboard);
+        assert_eq!(press(&mut app, five, five), LastUserFocus::Keyboard);
+
+        app.last_user_focus = LastUserFocus::Keyboard;
+        app.focus_target = FocusTarget::None;
+        app.begin_pointer_press();
+        app.settle_pointer_focus();
+        app.focus_target = FocusTarget::Node(2);
+        app.remark_pointer_focus();
+        app.end_pointer_press();
+        assert_eq!(
+            app.last_user_focus,
+            LastUserFocus::Keyboard,
+            "a script's move"
+        );
+    }
+
+    /// Tab records the keyboard's focus when the arbiter holds its target,
+    /// whatever kind of claim it is: an editor's sets no DOM focus.
+    #[test]
+    fn tab_records_its_focus_when_the_arbiter_holds_it() {
+        let mut app = RinchApp::new(|scope: &mut RenderScope| scope.create_element("div"));
+        #[allow(unused_mut)]
+        let mut targets = vec![
+            FocusTarget::Node(5),
+            FocusTarget::Input(5),
+            FocusTarget::Select(5),
+        ];
+        #[cfg(feature = "windowing")]
+        targets.push(FocusTarget::Editor(5));
+        for target in targets {
+            app.last_user_focus = LastUserFocus::Pointer;
+            app.focus_target = target;
+            app.note_keyboard_focus(5);
+            assert_eq!(app.last_user_focus, LastUserFocus::Keyboard, "{target:?}");
+        }
+        for target in [FocusTarget::None, FocusTarget::Node(6)] {
+            app.last_user_focus = LastUserFocus::Pointer;
+            app.focus_target = target;
+            app.note_keyboard_focus(5);
+            assert_eq!(app.last_user_focus, LastUserFocus::Pointer, "{target:?}");
+        }
     }
 }

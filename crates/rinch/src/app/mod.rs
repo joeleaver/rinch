@@ -499,6 +499,7 @@ mod scrollbar_range_damage_tests;
 mod scrollbar_thumb_press_443_tests;
 #[cfg(test)]
 mod select_keyboard_434_tests;
+mod select_keys;
 #[cfg(test)]
 mod select_popup_empty_option_1155_tests;
 #[cfg(test)]
@@ -606,6 +607,7 @@ mod zero_box_overlay_1696_tests;
 pub use devtools_keys::{DEVTOOLS_DEFAULT, DEVTOOLS_ENV, set_devtools_default};
 #[cfg(any(feature = "windowing", feature = "embed", test))]
 pub use focus::{ImeChange, ImeState};
+pub use focus_modality::set_startup_focus_ring_default;
 pub(crate) use hit_testing::*;
 pub use smooth_wheel::set_smooth_wheel_scroll_default;
 pub use text_context_menu::{
@@ -1682,6 +1684,13 @@ pub struct RinchApp {
     /// from it is the pointer moving the focus, which ends the keyboard
     /// modality. `None` outside a press. See `focus_modality.rs`.
     pub(crate) pointer_focus_mark: Option<FocusTarget>,
+    /// What gave an element the focus the last time the user moved it
+    /// (#3440, Blink's `LastFocusType`): a script focus shows the ring
+    /// unless it was the pointer. See `focus_modality.rs`.
+    pub(crate) last_user_focus: focus_modality::LastUserFocus,
+    /// Whether a script focus before the user first moves the focus shows
+    /// the ring (#3440): [`RinchApp::set_startup_focus_ring`].
+    pub(crate) startup_focus_ring: bool,
     /// App-bundled fonts, kept for the life of the app rather than drained.
     ///
     /// `mount_component` builds a *new* document with its own font context and
@@ -1869,6 +1878,8 @@ impl RinchApp {
             key_down_unused: false,
             keyboard_modality: false,
             pointer_focus_mark: None,
+            last_user_focus: Default::default(),
+            startup_focus_ring: focus_modality::startup_focus_ring_default(),
             pending_fonts: AppFontList::new(),
             system_fonts_generation,
             scope_context_to_doc: false,
@@ -5517,6 +5528,8 @@ impl RinchApp {
 
         let target = sequence[target_idx];
         self.focus_element(target);
+        // The user moved the focus by the keyboard (#3440).
+        self.note_keyboard_focus(target);
         // A Tab onto a text field or an editor is the user's interaction
         // (#2862).
         if self.focus_target == FocusTarget::Input(target) {
@@ -6383,7 +6396,7 @@ impl RinchApp {
             self.try_focus_input(id);
             return;
         }
-        self.focus_element(id);
+        self.focus_element_by_script(id);
     }
 
     /// The node the keyboard claim names, falling back to the DOM's own focused
@@ -6511,7 +6524,7 @@ impl RinchApp {
             }
         };
         if let Some(id) = target {
-            self.focus_element(id);
+            self.focus_element_by_script(id);
         }
     }
 
@@ -6519,6 +6532,20 @@ impl RinchApp {
     /// or a generic `tabindex >= 0` node (issue #228). Keyboard-driven, so the
     /// focused node gets the `:focus-visible` ring either way.
     fn focus_element(&mut self, node_id: u64) {
+        self.focus_element_with_ring(node_id, true);
+    }
+
+    /// [`Self::focus_element`] for a focus the app's code moves (an overlay's
+    /// `focus_into`, `autofocus`, a restore): the ring follows Chrome's rule
+    /// for a script's focus, [`Self::script_focus_shows_ring`] (#3440).
+    fn focus_element_by_script(&mut self, node_id: u64) {
+        let ring = self.script_focus_shows_ring();
+        self.focus_element_with_ring(node_id, ring);
+    }
+
+    /// The body of [`Self::focus_element`]; `ring` says whether the node it
+    /// focuses shows `:focus-visible`.
+    fn focus_element_with_ring(&mut self, node_id: u64, ring: bool) {
         let takes_text_focus = {
             let Some(doc) = &self.doc else { return };
             let d = doc.borrow();
@@ -6564,7 +6591,9 @@ impl RinchApp {
         if claimed && let Some(doc) = &self.doc {
             let mut d = doc.borrow_mut();
             d.update_focus(Some(node_id));
-            d.set_focus_visible(node_id, true);
+            if ring {
+                d.set_focus_visible(node_id, true);
+            }
             // Sequential focus navigation scrolls the new focus into view
             // (applied by `apply_scroll_into_view` after the next layout pass),
             // like browsers — Tab must never land on a control the user can't

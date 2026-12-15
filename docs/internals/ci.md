@@ -98,6 +98,9 @@ composite actions shared with the per-PR workflows: `.github/actions/lint/<job>`
 (run by `ci.yml`'s job of the same name) and `.github/actions/docs-full` (run by `docs.yml`'s
 `docs (full)`, which deploys on a push to `main`). Each job body is a checkout and the action,
 identical in both files; `test_retarget_checks.py` (in the `fmt` check) fails if one drifts.
+`test-wasm`'s steps are a composite action as well, `.github/actions/test-wasm`, though no
+per-PR job runs it: it keeps `landing.yml` under the source-size limit (#3448). The job keeps its
+name, timeout and environment (the test budget and the echo ports) in `landing.yml`.
 The three workflows' `CARGO*` variables are equal too, and checked by the same test:
 `Swatinem/rust-cache` hashes them into its key, so a twin with other values would read a cache
 entry that only the landing run (on a push to `develop`) writes, under another key.
@@ -699,8 +702,8 @@ Firefox on a desktop (2026-12-03).
 **No file or test can be forgotten.** `crates/rinch-web-test-macro/tests/rinch_web_programs/` (on
 the host, in the `test` shards) reads the `mod` lines and fails for a file under `tests/` no program
 reaches, for a plain test in a merged program (inline and `cfg`'d modules included), and for a
-program that does not say why it is one. It also reads `landing.yml`'s `cargo test -p rinch-web --target
-wasm32-unknown-unknown` lines and fails for a test that is not `#[ignore]`d and that no line runs in
+program that does not say why it is one. It also reads `test-wasm`'s `cargo test -p rinch-web --target
+wasm32-unknown-unknown` lines (in `.github/actions/test-wasm/action.yml`, #3448) and fails for a test that is not `#[ignore]`d and that no line runs in
 Chrome and in Firefox: its program, its name against the line's filter and `--skip`s, and every
 `cfg` it sits under against the line's features (defaults included). A test behind a feature no
 line turns on (`rv6_frozen_keys`, and `editor_scroll_into_view`'s collaboration test, before

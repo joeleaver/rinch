@@ -6,14 +6,13 @@ use super::*;
 /// One step of an IFC's parley tree-builder program, recorded by
 /// [`IfcText`] and replayed once the whole IFC has been walked (#1180).
 pub(super) enum IfcOp<'a> {
-    // 'static, not 'a: every property `inline_style_props` pushes is a Copy
-    // value or (since #677) an owned `FontFamily` resolved through
-    // `fonts::parley_font_family` — nothing in a span borrows from the node
-    // slab's `'a`. `parley::TreeBuilder::push_style_modification_span` takes
-    // its own independent `'s: 'iter` generic pair and resolves each property
-    // within the call, so a `'static` item costs nothing at the replay site
-    // in [`IfcText::finish`].
-    Span(Vec<parley::style::StyleProperty<'static, Brush>>),
+    // 'a: a span borrows from the node slab, as a text op does. Every
+    // property `inline_style_props` pushes is a Copy value, an owned
+    // `FontFamily` (#677), or the feature and variation lists borrowed from
+    // the element's computed style (#3382, which they used to be copied out
+    // of for every span on every build). `parley::TreeBuilder::
+    // push_style_modification_span` resolves each property within the call.
+    Span(Vec<parley::style::StyleProperty<'a, Brush>>),
     Pop,
     Text(std::borrow::Cow<'a, str>),
     InlineBox(parley::InlineBox),
@@ -342,7 +341,7 @@ impl<'a> IfcText<'a> {
         self.len
     }
 
-    pub(crate) fn push_span(&mut self, props: Vec<parley::style::StyleProperty<'static, Brush>>) {
+    pub(crate) fn push_span(&mut self, props: Vec<parley::style::StyleProperty<'a, Brush>>) {
         self.ops.push(IfcOp::Span(props));
     }
 

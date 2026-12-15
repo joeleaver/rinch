@@ -372,8 +372,10 @@ not in that list, such as `text-decoration` or `cursor`, does still reach it.
 There is no `::marker` selector to style it with. On desktop the marker is a
 node in the tree, so `text_content` of an `<li>` includes its glyph or number,
 as it includes any generated box (#1629); `query_selector`, structural selectors
-(`:first-child`, `:nth-child`) and copying a selection skip it. Still not Chrome's: a number is drawn without Chrome's
-tabular digits (its far edge is up to 3px in); an `inside` disc's glyph sits
+(`:first-child`, `:nth-child`) and copying a selection skip it. A number is
+drawn with tabular digits, whatever the item's own `font-variant-numeric`, as
+Chrome's UA `::marker { font-variant-numeric: tabular-nums }` draws it
+(#3379). Still not Chrome's: an `inside` disc's glyph sits
 about 0.12em right of Chrome's shape; a marker whose own line is taller
 than the first line it sits on does not push the item's content down. A later
 block's background pulled up over the item (a negative margin) is painted
@@ -463,9 +465,14 @@ synthesizes none (no fake small capitals or superscripts where the face has
 no `smcp`/`sups`). Not supported: the `font-variant-alternates` functions
 (`stylistic()`, `styleset()`, …), which name `@font-feature-values` rules
 this CSS engine does not parse (use `font-feature-settings: "ss01"`
-instead), and `font-optical-sizing`, which is parsed but applies no `opsz`
-axis by itself (set it with `font-variation-settings`). Form controls'
-values and labels are shaped with the features too.
+instead). Form controls' values and labels are shaped with the features
+too.
+
+`font-optical-sizing: auto`, the initial value, sets the `opsz` axis of a
+face that has one to the font size in CSS pixels, as Chrome does, so a
+variable face draws its caption or display cut at the size it is used at;
+`font-optical-sizing: none` keeps the face's default optical size. A
+`font-variation-settings` naming `"opsz"` wins over either.
 
 #### Scaling the whole UI with `rem`
 

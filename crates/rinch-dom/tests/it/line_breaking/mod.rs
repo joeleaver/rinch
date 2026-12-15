@@ -43,6 +43,7 @@ mod soft_hyphen_2654_tests;
 mod soft_hyphen_seams_2604_tests;
 #[cfg(feature = "software-renderer")]
 mod tab_stop_1122_tests;
+mod tab_stop_font_settings_3381_tests;
 mod text_align_trailing_spaces_1042_tests;
 #[cfg(feature = "software-renderer")]
 mod text_leaf_white_space_1279_tests;

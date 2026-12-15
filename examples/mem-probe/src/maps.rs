@@ -14,8 +14,11 @@
 //!   anonymous mapping just below it, so one starts unaligned, and with
 //!   the next heap when it is read-write to its end: a mapping that holds a
 //!   boundary and runs, with the `---p` tail after it, to a reservation's
-//!   end, with glibc's `heap_info` at each boundary saying the heap is
-//!   read-write that far, is an arena from the first boundary up. Its
+//!   end, with glibc's `heap_info` at its last boundary saying that heap is
+//!   read-write to the mapping's end, is an arena from the lowest boundary
+//!   whose headers, up to that one, each say their heap is read-write to
+//!   its end. A mapping merged below an arena can itself hold a boundary
+//!   (#3438), so the first boundary is not always the arena's. Its
 //!   resident pages there are counted with `mincore`, and the rest of it
 //!   is `anon`. A mapping that only starts on a boundary is not an arena
 //!   without the header: the kernel places other anonymous mappings there
@@ -164,10 +167,12 @@ fn class(m: &Mapping, prev: Option<&Mapping>) -> String {
 }
 
 /// Where the arena in `m` starts, if `m` holds one (see the module docs):
-/// its first boundary (`m.start` itself when it is on one), when `m` runs
-/// from there to a reservation's end, or to the `---p` tail that does, and
-/// glibc's header at each boundary says its heap is read-write to `m.end`
-/// (or to the next boundary, for a full heap with another merged after it).
+/// when `m` runs to a reservation's end, or to the `---p` tail that does,
+/// and glibc's header at its last boundary says that heap is read-write to
+/// `m.end`, the lowest boundary from which every header up to that one
+/// says its heap is read-write to its end (`m.start` itself when it is on
+/// one). The boundaries below that, if any, are an anonymous mapping the
+/// kernel merged with the arena.
 fn arena_start(m: &Mapping, next: Option<&Mapping>) -> Option<u64> {
     arena_start_by(m, next, heap_mprotect_size)
 }
@@ -199,16 +204,22 @@ fn arena_start_by(
     // The layout alone is not an arena: a `---p` mapping above a boundary
     // looks the same for any large reservation, and an anonymous mapping
     // the kernel happens to place on a boundary (#3431) holds one too.
-    // glibc's own headers say so: every heap but the last is read-write to
-    // its end, and the last to `m.end`.
-    let mut at = boundary;
-    while m.end - at > ARENA_ALIGN {
-        if mprotect_size(at) != Some(ARENA_ALIGN) {
-            return None;
-        }
-        at += ARENA_ALIGN;
+    // glibc's own headers say so: the last heap is read-write to `m.end`,
+    // and every heap below it to its end. So the headers are read from the
+    // top down: the first boundary need not be a heap's, since the
+    // anonymous mapping merged below the arena can itself cross a
+    // boundary (#3438), and the arena starts at the lowest boundary of the
+    // unbroken run of full heaps under the last. Merged memory that holds
+    // a full heap's `mprotect_size` by chance at a boundary's header offset
+    // is counted as arena; the old first-boundary check had the same risk.
+    let mut start = (m.end - 1) / ARENA_ALIGN * ARENA_ALIGN;
+    if mprotect_size(start) != Some(m.end - start) {
+        return None;
     }
-    (mprotect_size(at) == Some(m.end - at)).then_some(boundary)
+    while start > boundary && mprotect_size(start - ARENA_ALIGN) == Some(ARENA_ALIGN) {
+        start -= ARENA_ALIGN;
+    }
+    Some(start)
 }
 
 /// Where glibc's `heap_info` keeps `mprotect_size`, how far the heap is

@@ -15,12 +15,13 @@
 //! measured with Playwright on this exact markup (a `400px` host at the
 //! origin, `body { margin: 0 }`).
 //!
-//! Known differences, allowed for case by case below and nowhere else:
-//! - a number is drawn with Chrome's `::marker { font-variant-numeric:
-//!   tabular-nums }`, which rinch does not apply: its digits are narrower, so
-//!   the number's far edge (left, or right in RTL) is up to 3px in;
-//! - an `inside` disc is a glyph here and a shape in Chrome, and the glyph's
-//!   side bearing puts its ink about 0.12em right of Chrome's.
+//! A number is drawn with tabular digits, as Chrome's `::marker {
+//! font-variant-numeric: tabular-nums }` draws it (#3379; before, its digits
+//! were proportional and its far edge up to 3px in).
+//!
+//! Known difference, allowed for case by case below and nowhere else: an
+//! `inside` disc is a glyph here and a shape in Chrome, and the glyph's side
+//! bearing puts its ink about 0.12em right of Chrome's.
 
 use peniko::Brush;
 use rinch_core::dom::{DomContent, DomTree};
@@ -332,14 +333,10 @@ const CASES: &[(&str, &str, [i32; 4], Ink, Ink)] = &[
 ];
 
 /// How far each edge of the marker's ink may sit from Chrome's, `[x0, y0, x1,
-/// y1]`: one pixel of raster difference, and the two known differences of
-/// the module doc.
+/// y1]`: one pixel of raster difference, and the known difference of the
+/// module doc.
 fn marker_tolerance(name: &str) -> [i32; 4] {
     match name {
-        // Tabular digits (module doc): the number's far edge.
-        "ol" | "ol_text" | "li_padding_ol" => [3, 1, 1, 1],
-        "ol_start_12" => [4, 1, 1, 1],
-        "rtl_ol" => [1, 1, 4, 1],
         // An inside disc's glyph side bearing (module doc).
         "inside_block" | "inside_text" => [2, 1, 2, 1],
         "size_32_inside" => [4, 1, 4, 1],

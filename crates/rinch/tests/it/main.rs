@@ -33,6 +33,8 @@ mod component_sheet_triggers_3315;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod context_menu_2170;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod context_menu_escape_hook_3442;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod dblclick_3341;
 #[cfg(feature = "windowing")]
 mod debug_event_latency;
@@ -50,6 +52,8 @@ mod first_frame_scale_2652;
 mod focus_modality_click_3429;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod focus_race_2731;
+#[cfg(all(feature = "testing", feature = "windowing"))]
+mod focus_visible_script_3440;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_absolute_escape_2815;
 #[cfg(feature = "gpu-renderer")]
@@ -122,6 +126,8 @@ mod layer_one_commit_2464;
 mod light_variants_dark_scheme_2879;
 mod menu_dom_bar_frame_1032;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod menu_key_hook_rsx_3387;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod option_hover_selected_2727;
 #[cfg(all(feature = "testing", feature = "windowing"))]
 mod smooth_scroll_2291;
@@ -163,5 +169,5 @@ mod ui_clock_2842;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 60);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 61);
 }

@@ -172,7 +172,21 @@ Focus arrives three ways, and all three go through the same arbiter:
   "The way a browser does" is Chrome's and desktop rinch's: Safari, and Firefox
   on macOS, do not focus a `<button>` on a click, and rinch-web focuses it
   there too.
-- **`node.focus()` / `request_focus(node_id)`** — programmatic, also no ring.
+- **`node.focus()` / `request_focus(node_id)`** — programmatic. Whether it
+  paints the `:focus-visible` ring follows Chrome: it does when a key was
+  pressed since the pointer last moved the focus (so a menu's arrow keys show
+  the item they move to), and when the last focus the user moved was not the
+  pointer's — before the user has moved the focus at all, or after Tab even if
+  a later click only blurred. It does not when a click focused something and
+  no key came after it, so a button's click handler that focuses a field draws
+  no ring. The same rule decides for the focus an opening overlay moves in
+  (`focus_into`), the one it gives back on close, and `autofocus`. A field
+  focused as the window opens is therefore ringed, as a page's `focus()` or
+  `autofocus` on load is in Chrome. An app that does not want that calls
+  `App::startup_focus_ring(false)`: until the user first gives an element the
+  focus (a click on something focusable, or Tab), a programmatic focus then
+  shows the ring only after a key press. (An embedder calls `RinchApp::set_startup_focus_ring(false)`
+  through `app_mut()`; on `rinch-web` the browser decides.)
 
 ### Selecting a text control's text programmatically
 
@@ -514,7 +528,9 @@ reaches it.
 A hidden or disabled `autofocus` element is passed over, and a `focus()` the
 app makes while building wins over it. Only the document's first mount reads
 it; an element given `autofocus` later is focused only by an overlay that moves
-the focus in (above).
+the focus in (above). It shows the `:focus-visible` ring, as in Chrome, unless
+the app turned that off with `App::startup_focus_ring(false)` (see the
+programmatic focus above).
 
 ```rust
 rsx! {

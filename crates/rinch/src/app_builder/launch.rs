@@ -43,6 +43,7 @@ where
             exit_when: self.exit_when,
             windowless: self.windowless,
             title_tooltips: self.title_tooltips,
+            startup_focus_ring: self.startup_focus_ring,
             font_warmup: self.font_warmup,
             release_startup_pages: self.release_startup_pages,
             smooth_wheel_scroll: self.smooth_wheel_scroll,
@@ -193,6 +194,7 @@ where
             exit_when,
             windowless,
             title_tooltips,
+            startup_focus_ring,
             font_warmup,
             release_startup_pages,
             smooth_wheel_scroll,
@@ -243,6 +245,7 @@ where
         // (#2774), then sleeps in inotify until something it read changes.
         crate::system_font_watch::start_default();
         crate::app::set_title_tooltips_default(title_tooltips);
+        crate::app::set_startup_focus_ring_default(startup_focus_ring);
         // After the font defaults above: the warm-up heads its lists with
         // them.
         crate::font_warmup::app_started(font_warmup);

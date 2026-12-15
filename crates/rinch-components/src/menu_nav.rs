@@ -16,7 +16,8 @@
 //! - Escape closes the innermost open thing: a submenu's own dismiss entry is
 //!   pushed when it opens, so it sits above the menu's (LIFO), and the menu
 //!   closes on the next Escape. Focus goes back to the element that held it
-//!   when the menu opened.
+//!   when the menu opened. The menu's `on_key` is offered that Escape first
+//!   (#3442): `true` keeps the menu open.
 //!
 //! **How the keys get here.** While a menu is open it holds an app key
 //! listener ([`rinch_core::on_app_key`]): offered every key press nothing
@@ -50,8 +51,19 @@ pub(crate) const PANEL_CLASSES: [&str; 3] = [
 /// The class every menu row carries (`DropdownMenuItem`, a submenu's row).
 pub(crate) const ITEM_CLASS: &str = "rinch-dropdown-menu__item";
 
-/// An escape hatch: offered every key the menu would see, before it; `true`
-/// consumes the key.
+/// An escape hatch: offered every key press the menu itself would answer,
+/// before it; `true` consumes the key.
+///
+/// Every key press that reaches the open menu: the navigation keys (arrows,
+/// Home/End, type-ahead), Enter/Space on an item, any other key, and
+/// **Escape** — with `close_on_escape` on, the menu's dismiss entry offers
+/// Escape to the hook first and closes only when the hook declines (#3442);
+/// with it off, Escape reaches the hook like any other key. Releases are not
+/// offered. Neither is a key something earlier took: the keyboard
+/// interceptor, the focused element's own `onkeydown` (a submenu row's
+/// ArrowRight/Enter/Space, ArrowLeft/Escape inside a submenu's flyout), or an
+/// overlay in front of the menu — an open submenu included — that closes on
+/// Escape first.
 pub type MenuKeyHook = Rc<dyn Fn(&KeyEventData) -> bool>;
 
 /// The keyboard options a menu carries (its props of the same names).
@@ -367,10 +379,21 @@ pub(crate) fn arm_menu_keys(
                 (Some(close), Some(panel)) if opts.close_on_escape => {
                     let close = close.clone();
                     let shown = panel.clone();
+                    let hook = opts.on_key.clone();
                     Some(rinch_core::reactive::unowned(|| {
                         rinch_core::push_dismiss_handler_within(&menu_root, move || {
                             if !shown.is_rendered() {
                                 return false;
+                            }
+                            // The hook is offered Escape before the menu
+                            // closes on it (#3442); `true` keeps it open.
+                            // No `OPEN_MENUS` check as the listener has: the
+                            // dismiss stack already asks the innermost open
+                            // menu first (LIFO, and DOM nesting, #803).
+                            if let (Some(hook), Some(k)) = (&hook, rinch_core::dismiss_key())
+                                && hook(&k)
+                            {
+                                return true;
                             }
                             close();
                             true

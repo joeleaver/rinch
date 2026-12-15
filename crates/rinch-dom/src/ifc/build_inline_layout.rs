@@ -114,10 +114,11 @@ impl RinchDocument {
         // zero.
         root_text_style.letter_spacing = root_computed.letter_spacing;
         root_text_style.word_spacing = root_computed.word_spacing;
-        // OpenType features and variations (#3305); each span pushes its own
-        // in `inline_style_props`.
+        // OpenType features and variations (#3305) and the optical sizing
+        // (#3380); each span pushes its own in `inline_style_props`.
         root_text_style.font_features = root_computed.font_settings.parley_features();
         root_text_style.font_variations = root_computed.font_settings.parley_variations();
+        root_text_style.font_optical_sizing = root_computed.font_settings.optical_sizing();
 
         // The root's own `nowrap`/`pre` forbids a soft wrap in its own text,
         // while a descendant that allows wrapping still wraps (#1212). Parley

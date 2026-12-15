@@ -104,11 +104,11 @@ pub use defaults::{FontDefaults, apply_generic_defaults, font_defaults, set_font
 pub use repair::{
     FaceClass, claim_generic_families, classify_face, fill_empty_generics, repair_generic_families,
 };
-pub(crate) use stack::quote_family;
 pub use stack::{
     STACK_FALLBACK_GENERIC, TextFamily, emoji_presentation_ranges, parley_emoji_font_family,
     parley_font_family, parley_text_family,
 };
+pub(crate) use stack::{quote_family, shorten_family};
 pub use substitute::{alternate_family_name, metric_compatible};
 pub use system::{
     FontWarmUp, refresh_system_fonts, system_font_paths, system_font_paths_once_scanned,
