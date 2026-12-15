@@ -7,12 +7,12 @@
 //! whole press once more. The web does the same, in the order the browser
 //! itself runs a press:
 //!
-//! 1. **`pointerdown`** (a `window` capture listener, ahead of every other
-//!    rinch listener): a right press whose nearest live `data-oncontextmenu` is
-//!    a backdrop's (`events::BACKDROP_ATTRIBUTE`) runs that handler here, on the
-//!    press, as the desktop takes a right press's `contextmenu` first. If it
-//!    asked for a repeat, the overlay is already out of the document's hit
-//!    test (the handler's effects have flushed and the browser lays out on
+//! 1. **`pointerdown`** (a `window` capture listener, ahead of rinch's
+//!    `document` ones): a right mouse press whose nearest live
+//!    `data-oncontextmenu` is a backdrop's (`events::BACKDROP_ATTRIBUTE`) runs
+//!    that handler here, on the press, as the desktop takes a right press's
+//!    `contextmenu` first. If it asked for a repeat, the overlay is already
+//!    out of the document's hit test (the handler's effects have flushed and the browser lays out on
 //!    demand). The press's propagation stops (the overlay has had its share),
 //!    and a copy of it is dispatched to the element now under the point, so
 //!    rinch's own delegation (`data-onmousedown`, `data-nofocus`, a backdrop
@@ -99,7 +99,10 @@ fn on_pointerdown(event: web_sys::PointerEvent) {
     }
     PRESS_ANSWERED.with(|c| c.set(false));
     PENDING.with(|p| p.borrow_mut().take());
-    if event.button() != 2 {
+    // A mouse's: a pen's barrel button would move the focus on contact, where
+    // rinch focuses a pen press on its release (`press_focus`), and keeps the
+    // repeat through `contextmenu` (`context_menu.rs`).
+    if event.button() != 2 || event.pointer_type() != "mouse" {
         return;
     }
     let Some(target) = event

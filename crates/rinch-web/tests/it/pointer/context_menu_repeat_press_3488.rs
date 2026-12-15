@@ -185,7 +185,9 @@ impl Fixture {
 /// What a right press at `(x, y)` sends, as the browser sends it: the press to
 /// what is under the point (no `mousedown` when the `pointerdown` was
 /// prevented), then `contextmenu` to what is under it after the press's
-/// handlers. Returns where the press landed and the `contextmenu`.
+/// handlers. That second hit test is the browser's (measured, module docs),
+/// so it is assumed here, not tested. Returns where the press landed and the
+/// `contextmenu`.
 fn right_press(x: i32, y: i32) -> (web_sys::Element, web_sys::MouseEvent) {
     let pressed = document()
         .element_from_point(x as f32, y as f32)

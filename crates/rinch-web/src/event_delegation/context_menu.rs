@@ -37,8 +37,9 @@
 //!
 //! The mark is spent by that `contextmenu`, and dropped by any pointer press
 //! (`pointerdown`, `mousedown`) and by the press of any other key: after
-//! either the user has moved on. A press whose default was prevented counts
-//! for nothing, since the browser sends no menu for it. There is no timeout: the menu can arrive in a later task than the
+//! either the user has moved on. A `keydown` whose default was prevented marks
+//! nothing, since the browser sends no menu for it (its release still marks:
+//! not measured on Windows). There is no timeout: the menu can arrive in a later task than the
 //! key (Windows routes it through `WM_CONTEXTMENU`). The listeners are `window`
 //! capture ones, so a page listener that stops the key's or the press's
 //! propagation does not hide it; only a page's own `window` capture listener

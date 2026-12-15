@@ -1581,9 +1581,10 @@ macOS) has `button` 2 and `buttons` 2. So, in order:
    the next `contextmenu` as the keyboard's. Other modifiers are not read: if a
    `contextmenu` follows the press, the press sent it. The mark is spent by that
    `contextmenu`, handled or not. It is dropped by any `pointerdown` or
-   `mousedown`, and by a `keydown` of any other key. A press whose
-   `defaultPrevented` is set counts for nothing, since the browser sends no menu
-   for it.
+   `mousedown`, and by a `keydown` of any other key. A `keydown` whose
+   `defaultPrevented` is set marks nothing, since the browser sends no menu for
+   it; its release still marks (whether Windows sends a menu on the release of
+   a prevented press is not measured).
 
 There is no timeout or same-task rule. Windows routes Shift+F10 through
 `WM_CONTEXTMENU`, so the menu can arrive in a later task than the key. A
@@ -1637,6 +1638,12 @@ and does nothing (`take_press_answered`; dropped by the next press or key). A
 press rinch never saw still reaches the overlay through `contextmenu`, where the
 older repeat runs only the handler under the point. The copies are untrusted
 events: a page listener that checks `isTrusted` ignores them.
+
+Not taken apart, and so still through that fallback (no focus, no
+`onmousedown`): a pen's barrel button (rinch focuses a pen press on release), a
+macOS Control-click (`button` 0: the overlay's left-press close runs on it, so
+`reopen_on_context_click: false` is not honoured there either), and a right
+press while another button is held (no `pointerdown`).
 
 Pins: `rinch-web/tests/it/pointer/context_menu_keyboard_3386.rs`,
 `context_menu_repeat_press_3488.rs` and the editor's `menu_key.rs` (Chrome and
