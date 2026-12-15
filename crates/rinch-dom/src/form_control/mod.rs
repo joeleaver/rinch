@@ -215,8 +215,8 @@ pub(crate) fn apply_line_bounds(node: &Node, style: &mut ComputedStyle) {
 /// Taffy style, so nothing else would dirty the node. `value`/`rows`/`cols`/
 /// `size`/`type` feed the measure too but match no selector, so an attribute
 /// write that only changed one of them needs `note_attribute_change` to
-/// force a restyle of just this node (`mark_restyle`) — see its `(tag, name)`
-/// match in `style_resolution/invalidation.rs` (#1306; `rows`/`cols`/`type`/
+/// force a restyle of just this node (`mark_restyle`) — see the `(tag, name)`
+/// match in `style_resolution/attribute_invalidation.rs` (#1306; `rows`/`cols`/`type`/
 /// `size` were already in that match, `value` was the gap). A
 /// `field-sizing: content` `<textarea>`'s value, children and placeholder
 /// are re-read without a restyle, by
