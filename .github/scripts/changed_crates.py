@@ -429,7 +429,8 @@ def check_canaries(packages):
         if not integration_shards.has_integration_tests(packages[name]):
             raise ValueError(f"changed_crates.CANARIES names {name!r}, which has no "
                              f"integration tests: its shard would run nothing for a PR that "
-                             f"changes only CI files and pass. Name a package that has them")
+                             f"changes only CI files and pass. Restore its tests, or name a package "
+                             f"that has them")
     covered = {integration_shards.shard_of(n) for n in CANARIES}
     missing = [s for s in integration_shards.SHARDS if s not in covered]
     if missing:
@@ -615,6 +616,9 @@ def main(argv=None):
 
     paths = changed_paths(args.base, args.head)
     ws = Workspace(load_metadata(args.metadata))
+    # Both in every shard, on the real workspace: `integration_shards.command`
+    # checks the shard list again for the integration shards, but the unit and
+    # feature-gated shards would not see a stale one otherwise.
     integration_shards.check(ws.packages)
     check_canaries(ws.packages)
     tracked = tracked_paths()
