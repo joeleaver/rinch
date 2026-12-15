@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::tray::token::wait_for_token;
+use crate::tray::token::{TOKEN_WAIT, set_event_loop_on_wayland, token_wait, wait_for_token};
 
 /// Which callback ran, and the token it saw.
 type Seen = Rc<RefCell<Vec<(&'static str, Option<String>)>>>;
@@ -36,13 +36,33 @@ fn a_click_waits_for_a_late_token_up_to_its_limit_3115() {
     assert_eq!(asked.get(), 1);
 }
 
+/// A click waits for a token where one can raise the app's windows: by the
+/// backend the shell's event loop runs on, not by the session's variables
+/// (#3626). An app forced onto X11 in a Wayland session does not wait; an
+/// event loop on Wayland does, whatever the environment says. Only with no
+/// rinch event loop (an embedding app's own) is the session's the guess.
+#[test]
+fn a_click_waits_for_a_token_only_on_a_wayland_event_loop_3626() {
+    assert_eq!(
+        token_wait(Some(false), true),
+        Duration::ZERO,
+        "X11 in Wayland"
+    );
+    assert_eq!(token_wait(Some(true), false), TOKEN_WAIT);
+    assert_eq!(token_wait(Some(true), true), TOKEN_WAIT);
+    assert_eq!(token_wait(Some(false), false), Duration::ZERO);
+    assert_eq!(token_wait(None, true), TOKEN_WAIT, "no loop: the session's");
+    assert_eq!(token_wait(None, false), Duration::ZERO);
+}
+
 /// A StatusNotifierHost on Wayland hands the click's token to the item with
 /// `ProvideXdgActivationToken`: before the click, as the specification says,
 /// or just after it, as KDE does. Either way the app's `on_activate`, and a
 /// menu item's callback, run with it as `input_activation_token()`, and a
 /// click with no token runs with none. The host is the child itself, calling
-/// the item over a private bus (as `WAYLAND_DISPLAY` is set, the click waits
-/// for a late token).
+/// the item over a private bus. The child records its event loop as on
+/// Wayland, with no Wayland display named in its environment, so the click
+/// waits for a late token because of the recorded backend alone (#3626).
 #[test]
 fn a_hosts_activation_token_reaches_the_click_callbacks_3115() {
     let bus = bus::PrivateBus::start("tokens");
@@ -51,7 +71,7 @@ fn a_hosts_activation_token_reaches_the_click_callbacks_3115() {
         "tokens",
         "",
         &bus,
-        &[("WAYLAND_DISPLAY", "rinch-3115-no-such-display")],
+        &[("WAYLAND_DISPLAY", None), ("WAYLAND_SOCKET", None)],
     );
     assert!(out.contains("CHILD-TOKENS-OK"), "{out}");
 }
@@ -62,6 +82,7 @@ fn token_child() {
     if std::env::var("RINCH_2474_CHILD").as_deref() != Ok("tokens") {
         return;
     }
+    set_event_loop_on_wayland(true);
     let seen: Seen = Rc::default();
     let (a, m) = (seen.clone(), seen.clone());
     let token = crate::input_token::input_activation_token;

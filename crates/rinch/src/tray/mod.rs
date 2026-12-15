@@ -70,6 +70,8 @@ mod update;
 pub use builder::TrayIconBuilder;
 pub use icon::TrayIcon;
 pub use image::TrayIconImage;
+#[cfg(target_os = "linux")]
+pub(crate) use token::set_event_loop_on_wayland;
 
 /// Error type for tray operations.
 ///

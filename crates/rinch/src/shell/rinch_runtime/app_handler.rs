@@ -16,11 +16,13 @@ impl ApplicationHandler for RinchRuntime {
         }
         // The outputs, before the window's first render reads them (#2414).
         crate::shell::outputs::publish(event_loop);
+        let on_wayland = crate::shell::overlay_window::Backend::of(event_loop)
+            == crate::shell::overlay_window::Backend::Wayland;
         // Popup windows: on Wayland (#2552).
-        crate::popup::set_supported(
-            crate::shell::overlay_window::Backend::of(event_loop)
-                == crate::shell::overlay_window::Backend::Wayland,
-        );
+        crate::popup::set_supported(on_wayland);
+        // Whether a tray click waits for its activation token (#3626).
+        #[cfg(all(feature = "system-tray", target_os = "linux"))]
+        crate::tray::set_event_loop_on_wayland(on_wayland);
         // Whether the compositor paces Fifo itself (`wp_fifo_v1`), before
         // any window presents (#2669).
         #[cfg(feature = "gpu-renderer")]
