@@ -2121,9 +2121,10 @@ third review of #3150 found the table model ignored transforms, composites
 and clip intersection (a `clear` composite, a `PaintScale(0, 0)`, a clip box
 missing its clip glyph were all "inked"). A COLR glyph is judged by the
 software COLR painter's pixels (#3151, through `lookup`, whether or not
-swash draws that face in the build); Vello's COLR drawing departs from the
-spec (#3153: blend modes as source-over, mirrored sweeps, an untransformed
-`fill` rectangle) and is not modelled. `ink/colr.rs` only vouches that Vello
+swash draws that face in the build). Vello's COLR drawing departed from the
+spec until #3153 (blend modes as source-over, mirrored sweeps, an
+untransformed `fill` rectangle). It follows the spec now, but it is still not
+modelled in general (#3565). `ink/colr.rs` only vouches that Vello
 inks every pixel the software painter inks, for graphs made of finite
 transforms, clip boxes and `fill_glyph`s whose brush is uniformly visible
 (every stop at least 32/255 as Vello resolves the palette, the entry's

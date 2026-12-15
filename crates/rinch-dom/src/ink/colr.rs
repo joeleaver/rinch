@@ -1,12 +1,14 @@
 //! Whether Vello can be held to the software painter's ink for a COLR glyph
 //! (#3148).
 //!
-//! Vello draws a COLR glyph through the fork's `DrawColorGlyphs`, which is
-//! not the spec (#3153): it draws the separable blend modes as source-over,
-//! its sweep gradients mirrored, a `fill` over a rectangle it does not
-//! transform, and it unbalances its layer stack where a clip glyph has no
-//! outline. Its ink can differ from the spec's, in either direction, and this
-//! module does not model it. Nothing here says a glyph has ink.
+//! Vello draws a COLR glyph through the fork's `DrawColorGlyphs`. Until
+//! #3153 (joeleaver/vello-fork#26) that was not the spec: it drew the
+//! separable blend modes as source-over, its sweep gradients mirrored, and a
+//! `fill` over a rectangle it did not transform. (Until #3155 it also left
+//! its layer stack unbalanced where a clip glyph had no outline.) It follows
+//! the spec now, but this module still does not model Vello's drawing in
+//! general, and holds it only to the operations below; widening them is
+//! #3565. Nothing here says a glyph has ink.
 //!
 //! What it answers instead is narrower: whether the glyph's paint graph uses
 //! only operations Vello draws exactly as the software COLR painter
@@ -29,7 +31,7 @@
 //!   it). A visible gradient must also be defined at every point by its own
 //!   geometry: a linear one with distinct ends, a radial one whose circles
 //!   nest, and a brush transform that can be inverted. A sweep gradient is
-//!   never vouched for (Vello mirrors it).
+//!   never vouched for (Vello mirrored it until #3153; #3565).
 //!
 //! That is every COLRv0 glyph (skrifa draws each layer as `fill_glyph` of a
 //! solid colour) and the common COLRv1 shapes (`PaintColrLayers` of
@@ -238,7 +240,7 @@ fn finite_transform(t: &Transform) -> bool {
 /// Whether a gradient's own geometry gives every point a colour: a linear
 /// gradient with distinct ends; a radial one whose circles nest, one strictly
 /// inside the other, so every point lies on some circle of the cone. Never a
-/// sweep (Vello's is mirrored, #3153).
+/// sweep (Vello's was mirrored until #3153; vouching for it is #3565).
 fn gradient_defined_everywhere(brush: &Brush<'_>) -> bool {
     match brush {
         Brush::Solid { .. } => true,
@@ -302,8 +304,8 @@ impl ColorPainter for Check<'_, '_> {
     }
 
     fn push_layer(&mut self, _mode: CompositeMode) {
-        // A composite can take ink away (`clear`, `dest_out`), and Vello
-        // draws some modes as source-over (#3153).
+        // A composite can take ink away (`clear`, `dest_out`), which is not
+        // modelled (#3565; Vello drew the blends as source-over until #3153).
         self.sound = false;
     }
 }

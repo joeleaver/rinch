@@ -1862,11 +1862,12 @@ face is Vello's (`DrawColorGlyphs` in the fork).
     always completes; should a traversal still stop part way, `finish` merges
     each open layer through the clip it was pushed under, dropping clips pushed
     inside it.
-- **Where this differs from the Vello fork, on purpose.** The fork draws every
-  blend mode as source-over and its sweep gradients mirrored (`TODO: This is
-  upside-down`); this follows the spec. The text colour's alpha scales the
-  whole glyph here, as for every software colour glyph since #804; Vello does
-  not apply it to palette layers.
+- **Where this differs from the Vello fork, on purpose.** The text colour's
+  alpha scales the whole glyph here, as for every software colour glyph since
+  #804. Vello does not apply it to palette layers. The fork drew blend modes as
+  source-over and sweeps mirrored until #3153 (joeleaver/vello-fork#26). Both
+  painters now follow the spec there, and `rinch`'s
+  `tests/it/gpu_colr_glyphs_3153.rs` holds them to each other.
 - **Atlas key.** The image bakes the foreground in, so a run of a face with COLR
   and CPAL tables (`colr::face_has_colr`, read once per run) is keyed by the
   text colour's RGB too (`RunKey::foreground`); other faces ignore it, so

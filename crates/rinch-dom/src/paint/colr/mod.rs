@@ -12,9 +12,10 @@
 //!
 //! The GPU painter does not come here: a colour face is Vello's to draw
 //! (`DrawColorGlyphs` in the Vello fork). This module is the software
-//! painter's reading of the same graph, to the spec; where the two disagree
-//! (the fork draws every blend mode as source-over, and its sweep gradients
-//! upside down), the spec is what is drawn here. See
+//! painter's reading of the same graph, to the spec. Since #3153 the fork
+//! follows the spec too. It used to draw blend modes as source-over and
+//! sweeps mirrored. They still differ on the text colour's alpha, which
+//! Vello does not apply to palette layers. See
 //! `docs/internals/paint-and-damage.md`, "Colour glyphs on the software
 //! painter".
 //!

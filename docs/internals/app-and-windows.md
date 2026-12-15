@@ -3026,8 +3026,11 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`632339dd12ef1500682e8a9aed613800bb4bd8da`, the merge of joeleaver/vello-fork#23,
-the bump download going back to the pool once read (#3299), into `rinch-patch`
+(`ed6a72229d05f9f0d38a78838dc7d16e1050d29b`, the merge of joeleaver/vello-fork#26,
+COLR glyphs drawn to the spec (#3153), into `rinch-patch` over `8a1bf11e`
+(#22, #24 and #25: the fork's CI, its LFS store and the `debug_layers`
+buffers, none of which changes what rinch builds), over `632339dd`, the merge of #23,
+the bump download going back to the pool once read (#3299),
 over `2696f671`, the merge of #20,
 learned bump sizes (#3300), over `e85698bd`, the merge of #19,
 the image atlas starting at 256, over `88a4d4be`, the merge of #18,
@@ -3039,7 +3042,8 @@ branch `rinch-patch` at `867255c7`, itself over `b800513d`: joeleaver/vello-fork
 bilinear taps (#2528) merged with #13's bump reports and #14, over #10, #9 and #8):
 the vello `v0.11.0` tag plus the image atlas below, **Bump buffers**, the **Blend
 stack**, **Tinted alpha-mask images**, **Subpixel (LCD) mask images**, **Shaders
-from build-time naga IR**, **Bind groups reused** and **One compute pass** after it, and the public
+from build-time naga IR**, **Bind groups reused** and **One compute pass** after it, **COLR to
+the spec** below, and the public
 **glyph sources**: `vello::GlyphSources::get` (a glyph's COLR glyph, if
 skrifa paints its graph without an error, else the bitmap `glyph_for_size`
 picks for the run's font size, else its outline; before #17 a graph skrifa
@@ -3436,6 +3440,41 @@ from 405 (21.8 MiB) to 111 (6.7 MiB) and settled VRAM from 89 to 75–76 MiB
 (`memory-gpu.md`). wgpu still puts barriers between the dispatches of one
 pass, so the order of their reads and writes is unchanged. Pin: the fork's
 `consecutive_dispatches_share_a_compute_pass` (ignored, needs an adapter).
+
+**COLR to the spec (#3153, joeleaver/vello-fork#26).** The fork's
+`DrawColorGlyphs` (`scene/colr.rs`; the PR moved it and `DrawGlyphs` out of
+`scene.rs`) departed from the OpenType COLR spec in three ways. The software
+painter followed the spec (#3151), so one emoji could look different on the
+two renderers:
+
+1. **Blend modes.** Every W3C blend of a `PaintComposite` (`multiply`,
+   `screen`, the HSL modes and the rest) fell through to source-over. They
+   now map one for one to Vello's `Mix` modes, composited source-over
+   (`blend_mode`). The Porter-Duff modes were already its `Compose` modes.
+2. **Sweep gradients.** COLR measures a sweep's angles counter-clockwise in
+   the font's y-up space. skrifa hands them over clockwise, and Vello's sweep
+   turns from +x towards +y of the space it is given, so a sweep came out
+   mirrored. The gradient is now defined in font units mirrored in y, under a
+   `FLIP_Y` brush transform. glifo uses the same bridge.
+3. **A bare `fill` under a clip box.** skrifa sends a solid or gradient
+   inside a composite under a clip glyph as `fill` of the whole clip. The fork
+   filled the clip box's font-unit rectangle with no transform, so away from
+   the origin the fill missed the glyph and drew nothing. The fill area is now
+   kept in device space: the outermost clip box under its transform, or ±100,000
+   font units under the glyph's transform when the glyph has none. It also
+   bounds the blend layers.
+
+Pins: the fork's `vello_research_tests/tests/colr_composite_sweep.rs` checks
+pixels on the GPU and through the CPU shaders against Chrome. It uses
+`assets/rinch_colr_test`, a copy of `RinchColrTest.ttf`, which gained
+`clip_fill` (U+E119) for item 3. rinch's
+`tests/it/gpu_colr_glyphs_3153.rs` (release tier, lavapipe) checks the GPU
+painter against the software painter and Chrome. Its parity check leaves out
+the steep gradients (radial, `repeat`, `reflect`), because Vello works out a
+gradient's colour at the pixel's corner, not its centre (#3564). What still
+differs on purpose: the software painter scales the whole glyph by the text
+colour's alpha, and Vello does not apply it to palette layers
+(`paint-and-damage.md`, "Colour glyphs on the software painter").
 
 **Downstream apps copy nothing for Vello**, and delete the five wgpu-fork
 patch lines they used to copy. On a Vello bump, rebase the commits onto the new

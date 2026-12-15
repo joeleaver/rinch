@@ -73,6 +73,8 @@ mod gpu_border_edges_2344;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_box_snap_2368;
 #[cfg(feature = "gpu-renderer")]
+mod gpu_colr_glyphs_3153;
+#[cfg(feature = "gpu-renderer")]
 mod gpu_conic_gradient_2719;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_decoded_rgba_2740;
