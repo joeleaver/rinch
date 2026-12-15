@@ -173,7 +173,9 @@ Considered and not chosen for now:
   `RequiredOption` as now). For `set_source` it is the state `Error`.
 
 Creating a player waits for its child's `Ready`, as creating an in-process
-player waits for mpv: that is how what the child refuses is creation's error.
+player waits for mpv: that is how what the child refuses is creation's error
+(#3637 kept it so). An app that must not wait creates the player with an
+empty source, which starts no child, and calls `set_source`.
 Nothing else waits on the main thread (#3620). `set_source` starts the new
 child and returns; the player is `Loading` until a poll reads `Ready`, and the
 timeout for it is checked by polls.

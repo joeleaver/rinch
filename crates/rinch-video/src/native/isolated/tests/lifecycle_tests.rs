@@ -78,7 +78,8 @@ fn error_of(p: &Player) -> String {
 
 /// `set_source` starts the new process and returns: the player is `Loading`
 /// until a poll reads that the process is ready. One that never is fails
-/// after the timeout, by a poll.
+/// after the timeout, by a poll. (A player created with no source, then given
+/// one, is how an app creates an isolated player without waiting: #3637.)
 #[test]
 fn a_new_source_does_not_wait_for_its_decoder() {
     let dir = tempfile::tempdir().unwrap();
