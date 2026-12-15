@@ -258,6 +258,13 @@ pub(crate) fn plan_for(sites: &[Vec<Place>]) -> ClonePlan {
 }
 
 impl DomCodegenContext {
+    /// Whether the code being generated is inside a `for` view.
+    pub(crate) fn in_view(&self) -> bool {
+        self.closure_frames
+            .iter()
+            .any(|frame| frame.items.is_some())
+    }
+
     /// The shadow-clone prologue of one closure-construction site: `base`
     /// (the names the outer-capture and sibling rules clone at the site), and
     /// on a `for` view's frame the item bindings this site reads from a clone

@@ -45,6 +45,7 @@ pub mod helpers;
 pub mod html;
 mod html_events;
 mod item_places;
+mod macro_args;
 mod view_items;
 mod window_codegen;
 
@@ -59,6 +60,7 @@ use crate::node::RsxNode;
 use crate::tags;
 
 use captures::{collect_capture_idents, is_move_closure, shadow_clones};
+use control_flow::NestedView;
 use view_items::{Frame, ViewItems};
 
 /// Context for DOM code generation.
@@ -94,6 +96,10 @@ pub struct DomCodegenContext {
     /// to generate, and taken by [`generate_child_code`]: that child is one of
     /// a component's `children`, not a child of an element.
     component_child: bool,
+    /// The generated bodies of the `for` views nested in the views being
+    /// generated, for those views' second pass (issue #3577; see
+    /// `control_flow::for_loop`).
+    nested_views: Vec<NestedView>,
 }
 
 impl DomCodegenContext {
@@ -105,6 +111,7 @@ impl DomCodegenContext {
             caller_region: false,
             saved_regions: Vec::new(),
             component_child: false,
+            nested_views: Vec::new(),
         }
     }
 

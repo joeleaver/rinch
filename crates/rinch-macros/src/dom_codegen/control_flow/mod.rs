@@ -15,6 +15,7 @@ mod for_loop;
 /// Which leading `let`s of a `for` body its key closure needs (#394).
 mod key_prologue;
 
+pub(crate) use for_loop::NestedView;
 use for_loop::acknowledgements;
 pub use for_loop::generate_for_loop;
 

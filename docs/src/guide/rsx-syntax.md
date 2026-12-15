@@ -1799,9 +1799,13 @@ manual clone**, as a leading `let` of the body:
 
 - a `let` in the body that rebinds an item name, which hides the item from the
   sites after it (for a struct pattern, any of its names);
-- the item named only inside a macro by a site in a nested `if`, `match` or
-  `for` (`format!("{}", chip.name)` there is an E0507: the item reaches that
-  body from outside, and the rule above cannot see into the macro);
+- a **field** of the item named only inside a macro by a site in a nested
+  `if`, `match` or `for`, or by a reactive `move` closure
+  (`{move || format!("{}", chip.name)}`): an E0507. The macro reads the
+  arguments of std's `format!`-family macros, `dbg!`, `vec!` and `matches!`,
+  and clones a value named there whole (`format!("{:?}", chip)`,
+  `format!("{chip:?}")`), but not one named through a field, since cloning the
+  whole value could break code where only a `Copy` field was taken;
 - a site the analysis cannot read (inside a closure inside a macro's body that
   does not parse as expressions).
 
@@ -1864,7 +1868,11 @@ for item in items.get() {
 }
 ```
 
-If no `key:` prop is provided, items are keyed by their `Debug` representation (fallback).
+If no `key:` prop is provided, items are keyed by the `Debug` representation of
+what the loop pattern binds (fallback): the item for `for item in …`, the tuple
+of bound names for a destructuring pattern. So `for Chip { id, .. } in rows` is
+keyed by `id` and `Chip` need not implement `Debug`, and `for _ in 0..3` works
+too (every row's key is `()`, and repeats are kept, see below).
 
 **Keys must be unique within one list.** The whole reconcile rests on one key
 naming one item and one DOM node, so a repeat used to leave a row that rendered,
