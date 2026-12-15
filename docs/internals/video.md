@@ -152,7 +152,9 @@ Traps found while making it:
 
 `src/native/isolated/`, Linux only; the design and what was rejected is
 `docs/design/video-isolated-decoder.md`. The app's side is `parent.rs`
-(`IsolatedPlayer`, a `VideoPlayerBackend`), the decoder's `child.rs`, which runs
+(`IsolatedPlayer`, a `VideoPlayerBackend`), with `parent/read.rs` (reading and
+checking the child's reports) and `parent/exit.rs` (ending, reaping and saying
+why); the decoder's `child.rs`, which runs
 an ordinary untrusted `MpvPlayer` (`mpv_player::create_from_file`) and reports
 on it. `process.rs` starts it: the app's binary by `/proc/self/exe`, with the
 socket's number in `RINCH_VIDEO_DECODER`, `RLIMIT_DATA` hard and soft,
@@ -175,7 +177,20 @@ memfd of two slots, `frames.rs`) cross by `SCM_RIGHTS`.
   it exits. The child sets close-on-exec on its socket, so nothing it starts
   keeps the socket open past its end. The tests poll only
   through `poll_active_players` and that wake, as the app does; polling the
-  player directly hid this.
+  player directly hid this. Each test thread is a host
+  (`rinch_core::mark_host_thread`, as `TestApp` makes one) and drains the
+  main-thread queue, so the wake travels the production path (#3620).
+- **Only `create` waits for the child** (#3620): for its `Ready`, so that what
+  the child refuses is creation's error, as with an in-process player. A
+  child started by `set_source` owes `Ready` (`Decoder::ready`), which a poll
+  reads; until then the player asks to be polled, and the timeout runs from
+  its start. A child that closed its socket goes to `IsolatedPlayer::exiting`
+  (`process::Ending`): a thread waits on its pidfd for the 200 ms grace and
+  kills it then (`Process::end`), its exit wakes the player as any exit does,
+  and each poll asks `try_wait` once. The reason the player shows waits for its
+  exit status. The kill is not left to polls alone: a paused player, or one
+  polled once by hand, is not polled again. Before Linux 5.3 (no pidfd) there
+  is neither thread, and the grace and the exit are found by polls only.
 - **A child heartbeats** every 500 ms while its player needs polling, and is
   silent while it does not (the app would not read them: they filled the
   socket). The parent kills one it has not heard from for the timeout while it
@@ -196,7 +211,9 @@ memfd of two slots, `frames.rs`) cross by `SCM_RIGHTS`.
 
 Its tests (`isolated/tests.rs`) run this test binary again as the decoder: the
 `decoder_process` "test" is the call `main` would make, and `lying_decoder`
-offers a frame over the limits. `mp4_index_bomb` is a 600-byte MP4 whose index
+offers a frame over the limits. `tests/lifecycle_tests.rs` has fakes that never
+answer, refuse `Init`, or close their socket and stop themselves (`SIGSTOP`, so
+the test can see that they have closed it). `mp4_index_bomb` is a 600-byte MP4 whose index
 FFmpeg builds at about 300 MB; the test measures a decoder with room for it and
 caps the next one halfway.
 
