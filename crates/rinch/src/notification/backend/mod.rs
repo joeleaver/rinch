@@ -10,8 +10,12 @@ pub(crate) mod apple_actions;
 pub(crate) mod apple_pending;
 #[cfg(target_os = "linux")]
 pub(crate) mod freedesktop;
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+pub(crate) mod portal;
 #[cfg(any(windows, test))]
 pub(crate) mod toast_xml;
 #[cfg(windows)]
@@ -22,8 +26,9 @@ static BACKEND: OnceLock<Result<Box<dyn Backend>, NotificationError>> = OnceLock
 fn start() -> Result<Box<dyn Backend>, NotificationError> {
     #[cfg(target_os = "linux")]
     {
-        Ok(Box::new(freedesktop::FreedesktopBackend::start(
+        Ok(Box::new(linux::LinuxBackend::start(
             None,
+            linux::Route::from_env(),
             super::main_thread_sink(),
         )?))
     }

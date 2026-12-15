@@ -11,7 +11,7 @@ use zbus::zvariant::OwnedValue;
 use zbus::{MessageStream, message::Type};
 
 use super::request;
-use crate::notification::backend::freedesktop::FreedesktopBackend;
+use crate::notification::backend::linux::{LinuxBackend, Route};
 use crate::notification::{Backend, DismissReason, Event, NotificationError, Sink};
 
 /// What the fake server was sent.
@@ -131,14 +131,19 @@ fn fake_server_with_caps(
     (seen_rx, do_tx)
 }
 
-fn backend(address: &str) -> (FreedesktopBackend, mpsc::Receiver<(u64, Event)>) {
+fn backend(address: &str) -> (LinuxBackend, mpsc::Receiver<(u64, Event)>) {
+    backend_on(address, Route::Freedesktop)
+}
+
+/// A backend on `address` taking `route`, and the events it reports.
+fn backend_on(address: &str, route: Route) -> (LinuxBackend, mpsc::Receiver<(u64, Event)>) {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
     let sink: Sink = std::sync::Arc::new(move |id, ev| {
         let _ = tx.lock().unwrap().send((id, ev));
     });
     (
-        FreedesktopBackend::start(Some(address.to_string()), sink).unwrap(),
+        LinuxBackend::start(Some(address.to_string()), route, sink).unwrap(),
         rx,
     )
 }
@@ -297,4 +302,6 @@ fn no_bus_is_a_no_service_error() {
 }
 
 mod actions;
+mod portal;
+mod portal_fake;
 mod review_1535;

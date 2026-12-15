@@ -93,6 +93,10 @@ pub(crate) type Hop = fn(Box<dyn FnOnce() + Send>);
 ///   is whether it lists `actions` (KDE and GNOME do, dunst does through its
 ///   context menu, some minimal servers do not). Ask again after the server
 ///   may have changed: the answer is the server's at the time of the query.
+///   Through the notification portal (a Flatpak, see the
+///   [module docs](super#flatpak-the-notification-portal)) `actions: true`
+///   once the portal answers: it takes buttons on every version and has no way
+///   to say whether the desktop draws them.
 /// - **Windows:** `actions: true`, `max_actions: Some(5)`.
 /// - **macOS:** `actions: true` (inside an `.app` bundle; outside one the
 ///   answer is the [`NotificationError::Unsupported`] that `show` gives). It

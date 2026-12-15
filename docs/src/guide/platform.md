@@ -1849,7 +1849,7 @@ let window_props = WindowProps {
 
 Enable with: `features = ["notifications"]` (off by default; it needs no windowing feature).
 
-`rinch::notification` shows an operating-system notification: a freedesktop notification on Linux (KDE, GNOME, dunst, mako), a toast on Windows, a UserNotifications banner on macOS.
+`rinch::notification` shows an operating-system notification: a freedesktop notification on Linux (KDE, GNOME, dunst, mako; through the notification portal in a Flatpak), a toast on Windows, a UserNotifications banner on macOS.
 
 ```rust
 use rinch::notification::{Notification, NotificationError};
@@ -1913,7 +1913,7 @@ A click or an action ends the notification: `on_dismiss` does not run after it. 
 
 `show()` returns `Err` for what is known at once: `Unsupported` on a platform with no backend (Android; the feature does not build for the web, see below) and on an unbundled macOS executable. What only the platform can answer arrives later through `on_error`, on the main thread:
 
-- `NoService`: no D-Bus session bus (or it went away), or no `org.freedesktop.Notifications` server on it.
+- `NoService`: no D-Bus session bus (or it went away), or no `org.freedesktop.Notifications` server on it (or, for a Flatpak sent to the portal, no notification portal).
 - `PermissionDenied`: the user refused the app notifications (macOS).
 - `Platform`: anything else (Windows would not show the toast, D-Bus failed).
 
@@ -1924,14 +1924,27 @@ A notification with no `on_error` logs the error with `tracing::warn!`.
 The desktop files notifications under the app that sent them. rinch uses the identity the window has: `WindowProps::app_id` if the window sets one, else the executable's file name (without `.exe` on Windows), the same derivation as the Wayland `app_id`. `rinch::notification::set_app_id` overrides it and `set_app_name` sets the name shown as the source (default: the app id).
 
 - **Linux:** the id goes in the `desktop-entry` hint, so the server can take the app's name and icon from `<app id>.desktop` if it is installed. rinch writes no file for notifications. The image is passed as the `image-path` hint. A click needs a server with actions (KDE and GNOME have them). If the notification server restarts (plasmashell, dunst), the notifications it was showing are gone: each gets `on_dismiss(DismissReason::Unknown)`, and a signal from the new server that reuses an old id never reaches them.
+- **Linux in a Flatpak:** see [Flatpak](#flatpak) below. The portal names the app by its Flatpak id, so the `desktop-entry` hint and `set_app_name` are not sent.
 - **Windows:** the id is the toast's AppUserModelID (AUMID). Windows shows toasts from an unpackaged app only for an AUMID it knows, either from a Start-menu shortcut that carries it or from a registry key. On the first `show()` rinch writes `HKCU\Software\Classes\AppUserModelId\<AUMID>` with a `DisplayName` (the `set_app_name` name), unless that key already exists. No shortcut is needed or created. Call `set_register_app(false)` if your installer registers the AUMID itself. An AUMID may not contain spaces, so an executable named `My App.exe` needs `set_app_id("com.example.MyApp")`; an explicit id also keeps two unpackaged apps with the same file name apart. A click is reported while the toast is up; once it has timed out into the Action Center (`on_dismiss(Expired)` has run), a click there is not reported. A toast clicked in the Action Center after the app has exited does nothing: relaunching on click needs a COM activator, which rinch does not register.
 - **macOS:** the identity is the bundle identifier. The UserNotifications framework works only inside an `.app` bundle; run unbundled (`cargo run`), `show()` returns `Unsupported`. The first `show()` asks the user for permission. A notification with an `on_dismiss` is registered under a category that asks macOS to report the user's dismissal, so `on_dismiss(DismissReason::Dismissed)` runs there too (not yet verified on a Mac, [#3493](https://github.com/joeleaver/rinch/pull/3493)); macOS never reports an expiry, so `Expired` does not occur. A notification closed before macOS has added it (permission is asked first, and a notification with buttons waits for its category) is never shown. The image is attached to the notification; the app icon is the bundle's. rinch installs its `UNUserNotificationCenter` delegate on the first `show()`: a click that launches the app is not reported, and an app or crate that sets its own delegate replaces rinch's (one delegate per process).
+
+### Flatpak
+
+A Flatpak's D-Bus proxy hides the notification server (`org.freedesktop.Notifications`) unless the manifest grants it with `--talk-name`. Sandboxed apps are meant to use the xdg-desktop-portal `Notification` interface instead. Inside a Flatpak (`/.flatpak-info` exists) rinch sends notifications through the portal if the portal answers with a `version` of 1 or more. Otherwise it uses the server as before, which works if the manifest grants its name. Outside a Flatpak, rinch always uses the server.
+
+To override the choice, set the environment variable `RINCH_NOTIFICATION_BACKEND` to `portal` or `freedesktop`. For example, a Flatpak that has `--talk-name=org.freedesktop.Notifications` and wants dismissal reasons can set it to `freedesktop`. Any other value is ignored and logged.
+
+The API is the same either way. Through the portal:
+
+- **Action buttons and the body click work as usual.** rinch always sends the buttons, and the desktop decides how to show them. The portal has no way to ask whether the desktop draws buttons, so `query_capabilities` answers `actions: true` (and `max_actions: None`) once the portal answers. If the portal is missing, it answers `NoService`.
+- **`on_dismiss` runs only for `NotificationHandle::close`,** with `DismissReason::Closed`. The portal reports neither an expiry nor a user's dismissal.
+- **The image goes as bytes,** because the host cannot read a file inside the sandbox.
+- **Notifications are filed under the Flatpak's app id.** The portal decides this, not rinch. A notification from an earlier run, or from another running instance of the same app, never reaches this process's callbacks.
 
 ### Not covered
 
 - The web ([#3372](https://github.com/joeleaver/rinch/issues/3372)): the feature builds for `wasm32`, but there is no browser backend, so `show()` returns `Unsupported`. A web app can use the browser's `Notification` API through `web-sys`.
 - Android.
-- The xdg-desktop-portal `Notification` interface ([#3373](https://github.com/joeleaver/rinch/issues/3373)). rinch speaks `org.freedesktop.Notifications` directly, so a Flatpak app needs `--talk-name=org.freedesktop.Notifications` in its manifest. Without it, every notification fails with `NoService`. With it, notifications and action buttons work as they do unsandboxed.
 - Replies (inline text input), sounds, urgency and timeouts.
 
 ---
@@ -2195,7 +2208,7 @@ rinch = { version = "0.1", features = ["file-dialogs", "clipboard", "system-tray
 | Clipboard (Image) | ✓ | ✓ | ✓* | – | – |
 | Text-selection toolbar | DOM menu | DOM menu | DOM menu | native (`ActionMode`) | browser |
 | System Tray | ✓ | ✓ | ✓** | – | – |
-| Notifications | toast | ✓ (in an `.app` bundle) | ✓ (freedesktop server) | – | – |
+| Notifications | toast | ✓ (in an `.app` bundle) | ✓ (freedesktop server; the portal in a Flatpak) | – | – |
 | Global hotkeys | ✓ | ✓ | ✓ (X11, Wayland portal) | – | – |
 
 \* Linux image clipboard requires X11 or Wayland clipboard support.
