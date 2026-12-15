@@ -1,0 +1,14 @@
+{
+  "goog:chromeOptions": {
+    "args": ["--headless=new", "--disable-features=NativeNotifications,SystemNotifications"],
+    "prefs": {
+      "profile.default_content_setting_values.notifications": 1
+    }
+  },
+  "moz:firefoxOptions": {
+    "prefs": {
+      "permissions.default.desktop-notification": 1,
+      "alerts.useSystemBackend": false
+    }
+  }
+}

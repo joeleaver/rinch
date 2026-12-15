@@ -59,6 +59,12 @@ runs:
         cargo clippy -p rinch --no-default-features --features components,theme,embed \
           --target wasm32-unknown-unknown -- -D warnings
         echo "::endgroup::"
+        # `rinch::notification` in the browser (#3372), with its browser
+        # tests (tests/notification_web_*_3372.rs).
+        echo "::group::clippy rinch notifications (wasm32)"
+        cargo clippy -p rinch --no-default-features --features notifications \
+          --target wasm32-unknown-unknown --all-targets -- -D warnings
+        echo "::endgroup::"
         # The GPU render callback on the web (#1768), off by default.
         echo "::group::clippy rinch-web web-gpu (wasm32)"
         cargo clippy -p rinch-web --features web-gpu --target wasm32-unknown-unknown \
