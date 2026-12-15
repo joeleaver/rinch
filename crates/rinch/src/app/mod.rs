@@ -64,6 +64,8 @@ mod editor_vertical_motion;
 mod event_dispatch;
 mod event_preamble;
 mod focus;
+#[cfg(any(feature = "windowing", feature = "embed", test))]
+mod focus_ime;
 mod focus_modality;
 pub(crate) mod hit_testing;
 mod hover;
@@ -101,7 +103,7 @@ mod window_focus_change;
 
 pub use devtools_keys::{DEVTOOLS_DEFAULT, DEVTOOLS_ENV, set_devtools_default};
 #[cfg(any(feature = "windowing", feature = "embed", test))]
-pub use focus::{ImeChange, ImeState};
+pub use focus_ime::{ImeChange, ImeState};
 pub use focus_modality::set_startup_focus_ring_default;
 pub(crate) use hit_testing::*;
 pub use smooth_wheel::set_smooth_wheel_scroll_default;
@@ -113,6 +115,7 @@ pub use title_tooltip::{TITLE_TOOLTIP_DELAY, set_title_tooltips_default};
 mod construction;
 mod document_lifecycle;
 mod drag_state;
+mod focus_queries;
 mod focus_requests;
 mod focus_target;
 mod focusability;
