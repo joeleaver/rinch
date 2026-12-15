@@ -1,0 +1,106 @@
+//! Unit tests of the face metrics and their per-face caches.
+
+use super::*;
+
+const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
+
+/// Inter's OS/2 table: `sxHeight` 1118, `sCapHeight` 1490, `0` advance
+/// 1292, 2048 units per em, no `水`; nothing to measure.
+#[test]
+fn inter_reads_its_os2_heights_and_zero_advance() {
+    let blob = parley::fontique::Blob::new(Arc::new(INTER));
+    let m = face_metrics(&blob, 0, &[]).unwrap();
+    assert_eq!(m.x_height, Some(1118.0 / 2048.0));
+    assert_eq!(m.cap_height, Some(1490.0 / 2048.0));
+    assert!(m.measured.is_none());
+    assert_eq!(m.zero_advance, Some(1292.0 / 2048.0));
+    assert_eq!(m.ic_width, None);
+}
+
+const AXIS: &[u8] = include_bytes!("../../assets/fonts/axis-test/RinchAxisTest.ttf");
+
+/// The axis face under a bold's synthesis: its `wght` axis at 700.
+fn axis_face() -> ResolvedFace {
+    let blob = parley::fontique::Blob::new(Arc::new(AXIS));
+    let synthesis = vec![(Tag::new(b"wght"), 700.0)];
+    let default = face_metrics(&blob, 0, &synthesis).unwrap();
+    ResolvedFace {
+        blob,
+        index: 0,
+        synthesis,
+        axes: vec![
+            (Tag::new(b"wght"), 100.0, 900.0),
+            (Tag::new(b"opsz"), 8.0, 72.0),
+        ],
+        default,
+        at: Mutex::new(Lru::new(LOCATIONS_PER_FACE)),
+    }
+}
+
+/// `opsz` at `size` after the synthesis, as `location` builds it.
+fn at_size(face: &ResolvedFace, size: f32) -> Vec<(Tag, f32)> {
+    let mut settings = face.synthesis.clone();
+    settings.push((Tag::new(b"opsz"), size));
+    settings
+}
+
+fn opsz_key(size: f32) -> Vec<(u32, u32)> {
+    vec![(u32::from_be_bytes(*b"opsz"), size.to_bits())]
+}
+
+/// A page with more sizes of an `opsz` face than it keeps locations for
+/// keeps the one it uses between all the others, where the cache used to
+/// be cleared whole and rebuilt in turn (#3466). Its keys carry only what
+/// the location adds to the face's synthesis.
+#[test]
+fn locations_past_the_limit_drop_the_least_recently_used() {
+    let face = axis_face();
+    let hot = 16.0;
+    face.metrics_at(&at_size(&face, hot));
+    for i in 0..2 * LOCATIONS_PER_FACE {
+        let size = 20.0 + i as f32 * 0.25;
+        face.metrics_at(&at_size(&face, size));
+        face.metrics_at(&at_size(&face, hot));
+    }
+    let at = face.at.lock().unwrap();
+    assert_eq!(at.len(), LOCATIONS_PER_FACE, "full, not cleared");
+    assert!(at.contains(&opsz_key(hot)), "the size in use is kept");
+    let newest = 20.0 + (2 * LOCATIONS_PER_FACE - 1) as f32 * 0.25;
+    assert!(
+        at.contains(&opsz_key(newest)),
+        "keyed without the synthesis"
+    );
+}
+
+/// The axis face's ascent is its hhea ascender, 800 units, moved by the
+/// `hasc` delta (0 to 100 along `opsz`) rounded to whole units, as its
+/// x-height is (module docs). skrifa does both; this pins that it still
+/// does.
+#[test]
+fn mvar_moved_ascent_and_x_height_are_rounded_to_whole_units() {
+    let blob = parley::fontique::Blob::new(Arc::new(AXIS));
+    let opsz = |v: f32| face_metrics(&blob, 0, &[(Tag::new(b"opsz"), v)]).unwrap();
+    assert_eq!(opsz(8.0).ascent, 800.0 / 1000.0);
+    assert_eq!(opsz(20.0).ascent, 819.0 / 1000.0, "818.75 rounds up");
+    assert_eq!(opsz(30.0).ascent, 834.0 / 1000.0, "834.375 rounds down");
+    assert_eq!(opsz(72.0).ascent, 900.0 / 1000.0);
+    assert_eq!(opsz(30.0).x_height, Some(569.0 / 1000.0), "568.75");
+}
+
+/// An OS/2 height is scaled as it is. A vertical query has no horizontal
+/// advances.
+#[test]
+fn scaling_keeps_os2_heights_unrounded() {
+    let m = EmMetrics {
+        x_height: Some(0.546),
+        cap_height: Some(0.7275),
+        measured: None,
+        zero_advance: Some(0.6309),
+        ic_width: None,
+        ascent: 0.96,
+    };
+    let f = scale(&m, 16.0, 1.0, false);
+    assert_eq!(f.x_height, Some(Length::new(0.546 * 16.0)));
+    assert_eq!(f.cap_height, Some(Length::new(0.7275 * 16.0)));
+    assert_eq!(scale(&m, 16.0, 1.0, true).zero_advance_measure, None);
+}
