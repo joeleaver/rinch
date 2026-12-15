@@ -1554,6 +1554,44 @@ While the handler runs, `rinch_core::events::context_menu_from_keyboard()` is
 true (#2170): a `ContextMenu` opened so focuses its first item, as Chrome
 selects it, and one with `open_on_menu_key: false` ignores the key.
 
+**Web** (`rinch-web/src/event_delegation/context_menu.rs`, #3386). The browser
+sends the `contextmenu` itself, so rinch-web has to recognise it. Either of two
+signals is enough:
+
+- **A `PointerEvent` with an empty `pointerType`.** Chrome makes every
+  `contextmenu` a `PointerEvent`, and one from a key has no pointer.
+- **The key's press just before it.** Safari, and a page script, send a plain
+  `MouseEvent`, which says nothing about its source. So `window` capture
+  listeners keep a mark: a `keydown` of the menu key or of F10 with Shift, or a
+  `keyup` of the menu key (Windows sends the menu on the release) when no
+  `contextmenu` came since the last `keydown` (Linux and macOS sent it on the
+  press), marks the next `contextmenu` as the keyboard's. Other modifiers are not read: if a
+  `contextmenu` follows the press, the press sent it. The mark is spent by that
+  `contextmenu`, handled or not. It is dropped by any `pointerdown` or
+  `mousedown`, and by a `keydown` of any other key. A press whose
+  `defaultPrevented` is set counts for nothing, since the browser sends no menu
+  for it.
+
+There is no timeout or same-task rule. Windows routes Shift+F10 through
+`WM_CONTEXTMENU`, so the menu can arrive in a later task than the key. A
+pointer's `contextmenu` follows its own press, which drops the mark. A page's
+own `window` capture listener added before rinch's can still hide the key by
+stopping its propagation, and then only Chrome's signal is left; one that hides
+a pointer press leaves an armed mark (from a chord that sends no menu, such as
+Shift+ContextMenu in Chrome) for the right-click after it, which then reads as
+the keyboard's. So can a script's own `contextmenu` after such a key.
+
+The editor's capture textarea dispatches an app's `data-oncontextmenu` straight
+from the key (`editor_input/keyboard.rs`, #814) and sets the flag around it.
+
+A keyboard `contextmenu` repeats nothing. On the web, a right press repeated past
+a closed overlay (`events::repeat_press`) runs only the `data-oncontextmenu`
+under the point: no focus, no `onmousedown`, and no native menu where no handler
+is (#3488).
+
+Pins: `rinch-web/tests/it/pointer/context_menu_keyboard_3386.rs` and the
+editor's `menu_key.rs` (Chrome and Firefox).
+
 ## `:focus-visible` on a script's focus move (#2170)
 
 `app/focus_modality.rs`. Chrome shows the keyboard ring on a script's

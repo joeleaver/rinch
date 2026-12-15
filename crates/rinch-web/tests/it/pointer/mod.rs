@@ -2,6 +2,7 @@
 //!
 //! Each module runs in a page of its own (`it/support/page_frame.rs`).
 
+mod context_menu_keyboard_3386;
 mod context_menu_portal;
 mod context_menu_suppression;
 mod context_menu_viewport_1761;

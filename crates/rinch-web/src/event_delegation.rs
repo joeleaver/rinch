@@ -20,12 +20,14 @@ use rinch_core::events;
 use crate::editor_input::{add_capture, add_capture_on};
 
 mod checkable;
+mod context_menu;
 mod dblclick;
 mod keys;
 mod press_focus;
 mod tab_containment;
 use crate::web_document::{COMPOSING_PROP, WebDocument, flush_deferred_value};
 pub(crate) use checkable::mark_checked_owned;
+pub use context_menu::{set_suppress_native_context_menu, suppresses_native_context_menu};
 pub(crate) use keys::{ensure_window_key_capture, offer_popup_and_app_keys};
 pub(crate) use press_focus::PRESS_FOCUSABLE_SELECTOR;
 use press_focus::{
@@ -143,61 +145,6 @@ thread_local! {
     /// Test-only: make the `click` gate read every click as trusted (see
     /// [`__force_trusted_clicks`]).
     static FORCE_TRUSTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-
-    /// Whether a right-click outside an editing context suppresses the
-    /// browser's own menu, whether or not rinch has a handler for it. See
-    /// [`set_suppress_native_context_menu`] for what counts as an editing
-    /// context.
-    static SUPPRESS_NATIVE_CONTEXT_MENU: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
-}
-
-/// Suppress the browser's native context menu on every right-click outside an
-/// editing context, not only on an element carrying a `data-oncontextmenu`
-/// handler.
-///
-/// **Default off, and opt-in on purpose.** `mount_into` / `mount_selector`
-/// hydrate an island into a page somebody else wrote, and a widget that took the
-/// right-click away from the rest of that page — links, images, selected text,
-/// the browser's own inspect — would be a bug. A whole-page rinch app that
-/// renders its own menus is the case where the answer flips, so it is the app
-/// that says so.
-///
-/// Turning it on is what makes an in-app context menu look native rather than
-/// wearing the browser's menu on top of it. Rinch's own `ContextMenu` portals
-/// its overlay to `body`, outside the subtree the handler lives on, so a
-/// right-click *inside the open menu* finds no `data-oncontextmenu` at all —
-/// that overlay is precisely where the page's default was still firing.
-///
-/// **What it leaves alone: text fields and editable content** (issue #812). A
-/// right-click on a `<textarea>`, on an `<input>` of type `text`, `search`,
-/// `url`, `tel`, `email`, `password` or `number` (a missing or unknown `type`
-/// is `text`), or on content whose `isContentEditable` is true keeps the
-/// browser's menu, `readonly` and `disabled` fields included. That menu is the
-/// user's cut, copy and paste, spelling suggestions, autofill and password
-/// manager, and a page cannot rebuild it: reading the clipboard asks the user
-/// for permission first, and spelling suggestions and autofill entries are not
-/// offered to page script. The carve-out is for editing, not for text: outside
-/// editable content, selected text, a checkbox, a `<select>` and a label beside
-/// a field are still suppressed, and so is a `contenteditable="false"` island.
-/// *Inside* editable content the browser reports a checkbox, a `<select>` or a
-/// label as editable too (`isContentEditable`), so they keep its menu there.
-///
-/// **A live `data-oncontextmenu` handler still wins**, in a field as anywhere
-/// else: it is dispatched and the browser's menu is suppressed, whether this
-/// flag is on or not. An app that wants its own menu inside a field attaches
-/// one there.
-///
-/// Page-global and immediate: it applies to every mounted root on the page, and
-/// can be flipped at any time (an app that suppresses only while its own menu is
-/// open, say).
-pub fn set_suppress_native_context_menu(suppress: bool) {
-    SUPPRESS_NATIVE_CONTEXT_MENU.with(|f| f.set(suppress));
-}
-
-/// Whether [`set_suppress_native_context_menu`] is currently on.
-pub fn suppresses_native_context_menu() -> bool {
-    SUPPRESS_NATIVE_CONTEXT_MENU.with(|f| f.get())
 }
 
 /// The elements a `<label>` can forward its activation click to.
@@ -2430,38 +2377,6 @@ fn in_content_editable(el: &web_sys::Element) -> bool {
     false
 }
 
-/// The `<input>` types whose native context menu is an editing menu (issue
-/// #812). Compared against the `type` IDL property, which the browser has
-/// already normalised: a missing, unknown or wrongly-cased `type` reads `"text"`.
-const TEXT_LIKE_INPUT_TYPES: &[&str] = &[
-    "text", "search", "url", "tel", "email", "password", "number",
-];
-
-/// Whether a right-click at `el` opens the browser's **editing** menu — cut,
-/// copy, paste, spelling suggestions, autofill — which
-/// [`set_suppress_native_context_menu`] leaves alone (issue #812): a
-/// `<textarea>`, a text-like `<input>`, or editable content.
-///
-/// The control is the target or an ancestor of it, never a sibling: a label or
-/// an icon beside a field in its wrapper is not the field. `readonly` and
-/// `disabled` are deliberately not read: a read-only field's menu still offers
-/// Copy, and a disabled one's is the browser's business. `<select>` and the
-/// rich-text editor's container are not here — neither has an editing menu to
-/// keep — but the editor's hidden capture `<textarea>` is, whenever it is the
-/// target.
-fn in_native_editing_context(el: &web_sys::Element) -> bool {
-    if el.closest("textarea").ok().flatten().is_some() {
-        return true;
-    }
-    let text_like_input = el
-        .closest("input")
-        .ok()
-        .flatten()
-        .and_then(|input| input.dyn_into::<web_sys::HtmlInputElement>().ok())
-        .is_some_and(|input| TEXT_LIKE_INPUT_TYPES.contains(&input.type_().as_str()));
-    text_like_input || in_content_editable(el)
-}
-
 /// Publish clipboard content the platform just handed us into the
 /// `rinch-clipboard` buffers, so `paste_text()`/`paste_html()` answer with it.
 ///
@@ -3564,108 +3479,8 @@ pub fn setup_event_delegation(doc: &WebDocument) {
         .unwrap();
     change_closure.forget();
 
-    // Contextmenu delegation: dispatch `data-oncontextmenu`, and suppress the
-    // browser's own menu.
-    //
-    // Those are two questions, and this listener used to answer them with one
-    // `if let`: the default was prevented only on the branch that found a
-    // handler. So a right-click anywhere else still opened the browser's menu —
-    // including on `ContextMenu`'s own overlay, which is portalled to `body`,
-    // outside the subtree the handler is on, so it carries no
-    // `data-oncontextmenu` and the native menu landed on top of rinch's. They
-    // are separated here: prevent the default when a handler was found **or**
-    // [`set_suppress_native_context_menu`] is on and the target is not in an
-    // editing context (issue #812), dispatch only when one was found.
-    let contextmenu_closure = Closure::wrap(Box::new(move |event: web_sys::Event| {
-        // This root's code (#2811): see `crate::mark_event_root`.
-        let _root = crate::mark_event_root(&event);
-        // Like `click`, not narrowed (issue #811): a `contextmenu` that is no
-        // `MouseEvent` still runs a live handler, at the element's centre with
-        // nothing held, rather than reading `undefined` positions.
-        let mouse = event.dyn_ref::<web_sys::MouseEvent>();
-        let target = event
-            .target()
-            .and_then(|target| target.dyn_into::<web_sys::Element>().ok());
-        // "Open link in new tab" on a claimed link would open it.
-        // (The link itself: it may be in an `HtmlView`'s shadow root, #2357.)
-        if deep_target(&event).is_some_and(|d| claimed_link_menu_blocked(&d)) {
-            event.prevent_default();
-        }
-        // A stale `data-oncontextmenu` — its scope disposed, the attribute
-        // outliving the handler (issue #141) — is not a handler. Without this
-        // check it both swallowed the browser's menu and dispatched nothing,
-        // leaving the right-click doing precisely nothing; the desktop's
-        // `dispatch_oncontextmenu` has always filtered on `has_click_handler`,
-        // and answering `false` there is what lets the click path run instead.
-        // Only the nearest carrier is considered, on both backends: the walk
-        // stops at the first element wearing the attribute.
-        let handler = target
-            .as_ref()
-            .and_then(|el| nearest_handler(el, "data-oncontextmenu"))
-            .filter(|(_, id)| events::has_click_handler(*id));
-
-        // The flag is for the menus an app draws itself. In a text field there
-        // usually is none, and the browser's menu there is the user's cut, copy,
-        // paste and spelling, which a page cannot rebuild — so the flag leaves
-        // an editing context alone. A live handler is checked first and still
-        // wins: an app that wants its own menu inside a field attaches one.
-        if handler.is_some()
-            || (suppresses_native_context_menu()
-                && !target.as_ref().is_some_and(in_native_editing_context))
-        {
-            event.prevent_default();
-        }
-
-        if let Some((menu_el, id)) = handler {
-            let point = mouse.map(|m| (m.client_x() as f32, m.client_y() as f32));
-            let modifiers = mouse.map(modifiers_from_event).unwrap_or_default();
-            set_click_context_for(
-                &menu_el,
-                point,
-                Default::default(),
-                events::MouseButton::Right,
-                modifiers,
-            );
-            // The menu key and Shift+F10 send a `contextmenu` whose pointer
-            // type is empty (#2170: a menu opened so selects its first item).
-            let from_keyboard = event
-                .dyn_ref::<web_sys::PointerEvent>()
-                .is_some_and(|p| p.pointer_type().is_empty());
-            events::take_repeat_press();
-            events::set_context_menu_from_keyboard(from_keyboard);
-            events::dispatch_event(id);
-            events::set_context_menu_from_keyboard(false);
-            // A handler that took its overlay down asked for the press again
-            // (`events::repeat_press`: a right press outside an open
-            // `ContextMenu` re-opens one on what is under the point). The
-            // browser lays out on demand, so the point already hits what the
-            // overlay covered; that element's own handler runs here, once.
-            if events::take_repeat_press()
-                && !from_keyboard
-                && let Some((x, y)) = point
-                && let Some(under) = element_from_point(x, y)
-                && let Some((under_el, under_id)) = nearest_handler(&under, "data-oncontextmenu")
-                    .filter(|(_, id)| events::has_click_handler(*id))
-            {
-                set_click_context_for(
-                    &under_el,
-                    Some((x, y)),
-                    Default::default(),
-                    events::MouseButton::Right,
-                    modifiers,
-                );
-                events::dispatch_event(under_id);
-                events::take_repeat_press();
-            }
-        }
-    }) as Box<dyn FnMut(_)>);
-    browser_doc
-        .add_event_listener_with_callback(
-            "contextmenu",
-            contextmenu_closure.as_ref().unchecked_ref(),
-        )
-        .unwrap();
-    contextmenu_closure.forget();
+    // Contextmenu delegation: `event_delegation/context_menu.rs`.
+    context_menu::install(&browser_doc);
 
     // ── Clipboard delegation (issue #150) ────────────────────────────────────
     //

@@ -94,6 +94,8 @@ struct Fixture {
     app_menu: Rc<Cell<u32>>,
     /// The `(mouse_x, mouse_y)` of the click context that handler last saw.
     app_menu_at: Rc<Cell<(f32, f32)>>,
+    /// What `context_menu_from_keyboard()` answered that handler last time.
+    app_menu_keyboard: Rc<Cell<bool>>,
 }
 
 impl Fixture {
@@ -134,6 +136,8 @@ impl Fixture {
         let counter = count.clone();
         let menu_at = Rc::new(Cell::new((f32::NAN, f32::NAN)));
         let seen_at = menu_at.clone();
+        let keyboard = Rc::new(Cell::new(false));
+        let seen_keyboard = keyboard.clone();
         let mounted = handle.clone();
         let root = rinch_web::mount_into(
             &host,
@@ -147,6 +151,7 @@ impl Fixture {
                         counter.set(counter.get() + 1);
                         let ctx = rinch_core::events::get_click_context();
                         seen_at.set((ctx.mouse_x, ctx.mouse_y));
+                        seen_keyboard.set(rinch_core::events::context_menu_from_keyboard());
                     });
                     wrapper.set_attribute("data-oncontextmenu", &id.0.to_string());
                     wrapper.append_child(&editor);
@@ -162,6 +167,7 @@ impl Fixture {
             handle,
             app_menu: count,
             app_menu_at: menu_at,
+            app_menu_keyboard: keyboard,
         }
     }
 
