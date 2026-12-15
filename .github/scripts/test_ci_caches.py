@@ -180,7 +180,17 @@ class AptCache(unittest.TestCase):
         self.assertIn("github.event_name != 'pull_request'", save["if"])
 
     def test_each_step_saves_only_its_own_debs(self):
+        # Both directories a job's apt-install steps share start empty: the
+        # one the cache is restored into (before the restore) and apt's own
+        # (before the restored .debs are copied into it).
         action = read(".github/actions/apt-install/action.yml")
+        names = [s.get("name") for s in steps(action)]
+        restore = names.index("Restore the downloaded packages")
+        before = action.split("    - name: Restore the downloaded packages", 1)[0]
+        self.assertGreater(restore, 0)
+        self.assertRegex(before, r'(?m)^\s*echo "dir=\$HOME/\.apt-archives"')
+        self.assertRegex(before, r'(?m)^\s*rm -rf "\$HOME/\.apt-archives"$',
+                         "the restore's directory must be emptied before the restore")
         clean = action.find("sudo apt-get clean")
         copy_in = action.find('sudo cp "$DIR"/*.deb /var/cache/apt/archives/')
         self.assertTrue(0 <= clean < copy_in, "apt-get clean must run before the restored .debs go in")

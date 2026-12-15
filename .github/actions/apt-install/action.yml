@@ -49,6 +49,11 @@ runs:
         echo "prefix=apt-norec-${ImageOS:-unknown}-$hash-" >> "$GITHUB_OUTPUT"
         echo "key=apt-norec-${ImageOS:-unknown}-$hash-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
         echo "dir=$HOME/.apt-archives" >> "$GITHUB_OUTPUT"
+        # Empty the directory the cache is restored into and saved from:
+        # every apt-install step of a job shares it, and a restore unpacks
+        # into it without emptying it, so a step whose own entry missed
+        # would save an earlier step's .debs as its own (#3607).
+        rm -rf "$HOME/.apt-archives"
 
     - name: Restore the downloaded packages
       id: restore
@@ -74,8 +79,9 @@ runs:
         sudo rm -f /etc/apt/sources.list.d/google-chrome*.list \
                    /etc/apt/sources.list.d/google-chrome*.sources
 
-        # Start from an empty download directory, so that what is saved below
-        # is this step's packages and not an earlier apt-install step's too.
+        # Start from an empty apt download directory too (the key step
+        # emptied the cache's own), so that what is saved below is this
+        # step's packages and not an earlier apt-install step's as well.
         # A job with several steps saved each step's entry with every earlier
         # step's .debs in it: the landing `test` job's five steps saved
         # 17 + 80 + 80 + 81 + 116 MB for 116 MB of packages (#3607).
