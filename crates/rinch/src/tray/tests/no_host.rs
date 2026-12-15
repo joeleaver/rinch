@@ -103,7 +103,7 @@ fn no_host_child() {
                 ))
                 .unwrap_or_else(|| panic!("not this process's item: {service}"));
             assert!(
-                instance.parse::<u32>().is_ok_and(|n| n > 0),
+                instance.parse::<usize>().is_ok_and(|n| n > 0),
                 "not an item instance number: {service}"
             );
             let dbus = rt.block_on(zbus::fdo::DBusProxy::new(&conn)).unwrap();
