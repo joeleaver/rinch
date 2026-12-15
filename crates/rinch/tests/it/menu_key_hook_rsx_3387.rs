@@ -8,6 +8,7 @@
 
 use rinch::prelude::*;
 use rinch::testing::TestApp;
+use rinch_components::{ContextMenu, ContextMenuDropdown, ContextMenuTarget, DropdownMenuItem};
 use std::cell::RefCell;
 use std::rc::Rc;
 
