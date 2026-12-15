@@ -343,16 +343,13 @@ fn canonical_declarations_accepts_exactly_the_serialisers_form() {
     for &css in CANONICAL_CORPUS {
         let parsed = split_declarations_keeping_duplicates(css);
         let round_trip = !css.is_empty() && serialize_declarations(&parsed) == css;
-        match canonical_declarations(css) {
-            Some(decls) => {
-                assert!(round_trip, "{css:?} was accepted but does not round-trip");
-                let pairs: Vec<(String, String)> =
-                    decls.map(|(k, v)| (k.to_string(), v.to_string())).collect();
-                assert_eq!(pairs, parsed, "{css:?}");
-            }
-            // A sufficient reading: a refusal only sends the caller the long
-            // way, so it is checked against the corpus's own split below.
-            None => {}
+        // A sufficient reading: a refusal only sends the caller the long way,
+        // so which inputs are refused is pinned by the list below.
+        if let Some(decls) = canonical_declarations(css) {
+            assert!(round_trip, "{css:?} was accepted but does not round-trip");
+            let pairs: Vec<(String, String)> =
+                decls.map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            assert_eq!(pairs, parsed, "{css:?}");
         }
     }
     let accepted: Vec<&str> = CANONICAL_CORPUS

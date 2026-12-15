@@ -43,6 +43,12 @@ pub(super) enum AttrValue {
     /// Interned: the value the attribute was created with, or a short one.
     Shared(Atom),
     /// The attribute's own buffer, overwritten by each later long write.
+    /// Boxed so the variant is one word: a bare `String` would make every
+    /// attribute pair 32 bytes rather than 24, interned or not.
+    #[allow(
+        clippy::box_collection,
+        reason = "one word, so every pair stays 24 bytes (#3389)"
+    )]
     Owned(Box<String>),
 }
 
