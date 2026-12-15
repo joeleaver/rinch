@@ -114,10 +114,8 @@ fn html_view_swap_restyles_the_views_not_the_window() {
             (IfcScopedPasses, 1),
             (IfcScopeContainers, 6),
             (IfcScopeNodes, 9),
-            // The `<style>`'s CSS text is hidden (`display: none`), so
-            // it keeps a Taffy leaf; since text is born without one, the
-            // leaf is made on its first layout (`text_leaf.rs`).
-            (TextLeavesMade, 1),
+            // No `TextLeavesMade`: the `<style>`'s CSS text is hidden
+            // (`display: none`), and hidden text gets no Taffy leaf (#3175).
             (TaffyRootComputes, 1),
             (TaffyMeasureCalls, 1),
             (AbsBoxesVisited, 2),

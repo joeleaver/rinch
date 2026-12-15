@@ -280,9 +280,9 @@ define_counters! {
     /// inline/`display: contents` region, and the boxes directly under it.
     IfcScopeNodes = "ifc_scope_nodes",
     /// Taffy leaves a structural pass made for text nodes that may be laid
-    /// out by Taffy: a flex or grid item's text, hidden text, and text in or
-    /// after a `display: contents` wrapper holding a block
-    /// (`text_leaf.rs`). Text inside an inline formatting context has none.
+    /// out by Taffy: a flex or grid item's text, and text with no element
+    /// container (`text_leaf.rs`). Text inside an inline formatting context
+    /// (anonymous block boxes' runs included) and hidden text have none.
     TextLeavesMade = "text_leaves_made",
     /// Text nodes' Taffy leaves the marking pass freed because it made the
     /// text IFC content: a flex item's text whose container became a block,

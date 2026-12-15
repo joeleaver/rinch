@@ -281,16 +281,23 @@ fn text_in_and_after_an_inline_contents_wrapper_never_gets_a_leaf() {
     assert!(doc.tree.nodes[p.0].layout.height > 0.0);
 }
 
-/// A wrapper holding a block (rsx's `Vec<NodeHandle>` of paragraphs) stops
-/// the marking at it, so the predicate cannot say from the DOM alone that
-/// the text inside it and after it will be IFC content: it gives both a
-/// leaf. The anonymous block boxes then wrap them and claim them, and the
-/// marking frees both leaves in the same pass. That is the cost this shape
-/// pays per structural pass, pinned here so that a sharper predicate shows
-/// as a fall; the boxes are a fresh document's either way.
+/// The leaves made and freed since the last call.
+fn churn(doc: &mut RinchDocument) -> (u64, u64) {
+    use rinch_dom::perf::Counter::{TextLeavesFreed, TextLeavesMade};
+    let s = doc.tree.perf.end_frame();
+    (s.get(TextLeavesMade), s.get(TextLeavesFreed))
+}
+
+/// A wrapper holding a block (rsx's `Vec<NodeHandle>` of paragraphs, a `for`
+/// over block components) stops the marking at it, but its block container
+/// wraps every run of inline content around the block in an anonymous block
+/// box, and the box is an IFC root: the text inside the wrapper and after it
+/// is IFC content, and is never given a leaf (#3176). It was given one that
+/// the marking freed again, (made, freed) = (2, 2) on every structural pass
+/// over the container. The boxes are a fresh document's either way.
 #[test]
-fn text_in_and_after_a_contents_wrapper_holding_a_block_is_claimed_by_anonymous_boxes() {
-    fn build(doc: &mut RinchDocument) -> [NodeId; 3] {
+fn text_in_and_after_a_contents_wrapper_holding_a_block_never_gets_a_leaf() {
+    fn build(doc: &mut RinchDocument) -> (NodeId, [NodeId; 3]) {
         let body = doc.body();
         let div = doc.create_element("div");
         doc.set_attribute(div, "style", BLOCK);
@@ -304,14 +311,12 @@ fn text_in_and_after_a_contents_wrapper_holding_a_block_is_claimed_by_anonymous_
         doc.append_child(block, in_block);
         let after = doc.create_text("after");
         doc.append_child(div, after);
-        [inside, in_block, after]
+        (w, [inside, in_block, after])
     }
     let mut doc = RinchDocument::new();
-    let [inside, in_block, after] = build(&mut doc);
+    let (w, [inside, in_block, after]) = build(&mut doc);
     settle(&mut doc);
-    let s = doc.tree.perf.end_frame();
-    use rinch_dom::perf::Counter::{TextLeavesFreed, TextLeavesMade};
-    assert_eq!((s.get(TextLeavesMade), s.get(TextLeavesFreed)), (2, 2));
+    assert_eq!(churn(&mut doc), (0, 0));
     for id in [inside, in_block, after] {
         assert!(!has_leaf(&doc, id));
         assert!(doc.tree.nodes[id.0].ifc_root.is_some());
@@ -320,4 +325,199 @@ fn text_in_and_after_a_contents_wrapper_holding_a_block_is_claimed_by_anonymous_
     build(&mut again);
     settle(&mut again);
     assert_eq!(boxes(&doc), boxes(&again));
+
+    // A structural change in the wrapper runs the pass over the container
+    // again: the `for` appending a row.
+    let row = doc.create_element("div");
+    let row_text = doc.create_text("a new row");
+    doc.append_child(row, row_text);
+    doc.append_child(w, row);
+    settle(&mut doc);
+    assert_eq!(churn(&mut doc), (0, 0), "nor on the next structural pass");
+    for id in [inside, in_block, after, row_text] {
+        assert!(!has_leaf(&doc, id));
+    }
+    let mut fresh_doc = RinchDocument::new();
+    let (w2, _) = build(&mut fresh_doc);
+    let row = fresh_doc.create_element("div");
+    let row_text = fresh_doc.create_text("a new row");
+    fresh_doc.append_child(row, row_text);
+    fresh_doc.append_child(w2, row);
+    settle(&mut fresh_doc);
+    assert_eq!(boxes(&doc), boxes(&fresh_doc));
+}
+
+/// The same run content one level down: text inside a `display: inline`
+/// element that a block-holding wrapper splits (block-in-inline, #513), and
+/// text after a wrapper nested in another. The split inline's pieces are its
+/// container's run units, so the anonymous boxes claim this text too.
+#[test]
+fn text_beside_a_block_holding_wrapper_in_a_split_inline_never_gets_a_leaf() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let div = doc.create_element("div");
+    doc.set_attribute(div, "style", BLOCK);
+    doc.append_child(body, div);
+    let span = doc.create_element("span");
+    doc.append_child(div, span);
+    let before = doc.create_text("before ");
+    doc.append_child(span, before);
+    let outer = wrapper(&mut doc, span);
+    let inner = wrapper(&mut doc, outer);
+    let block = doc.create_element("div");
+    doc.append_child(inner, block);
+    let in_block = doc.create_text("in a block");
+    doc.append_child(block, in_block);
+    let after_inner = doc.create_text(" after the inner wrapper");
+    doc.append_child(outer, after_inner);
+    let after = doc.create_text(" after");
+    doc.append_child(span, after);
+    settle(&mut doc);
+    assert_eq!(churn(&mut doc), (0, 0));
+    for id in [before, in_block, after_inner, after] {
+        assert!(!has_leaf(&doc, id));
+        assert!(doc.tree.nodes[id.0].ifc_root.is_some());
+    }
+    // Three lines, all laid out: the run before the block, the block, and
+    // the run after it.
+    let line = doc.tree.nodes[block.0].layout.height;
+    assert!(line > 0.0);
+    assert_eq!(doc.tree.nodes[div.0].layout.height, 3.0 * line);
+    assert_eq!(doc.tree.nodes[block.0].layout.y, line);
+}
+
+/// In a flex container the same text is a flex item's, laid out by Taffy:
+/// it keeps its leaf.
+#[test]
+fn text_after_a_block_holding_wrapper_in_a_flex_container_keeps_its_leaf() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let flex = doc.create_element("div");
+    doc.set_attribute(flex, "style", FLEX);
+    doc.append_child(body, flex);
+    let w = wrapper(&mut doc, flex);
+    let block = doc.create_element("div");
+    doc.append_child(w, block);
+    let after = doc.create_text("after");
+    doc.append_child(flex, after);
+    settle(&mut doc);
+    assert!(has_leaf(&doc, after));
+    assert!(doc.tree.nodes[after.0].layout.width > 0.0);
+}
+
+/// Text under a `display: none` element has no box, and gets no leaf
+/// (#3175): a `<style>`'s text, a closed menu, a hidden tab. Showing a block
+/// container makes its text IFC content directly, so a hide/show toggle
+/// makes and frees nothing; each used to make a leaf per text node while
+/// hidden and free it on showing.
+#[test]
+fn hidden_text_gets_no_leaf() {
+    fn build(doc: &mut RinchDocument, hidden: bool) -> (NodeId, [NodeId; 3]) {
+        let body = doc.body();
+        let style = doc.create_element("style");
+        let css = doc.create_text("p { margin: 0; }");
+        doc.append_child(style, css);
+        doc.append_child(body, style);
+        let tab = doc.create_element("div");
+        let shown = if hidden { "display: none;" } else { BLOCK };
+        doc.set_attribute(tab, "style", shown);
+        let direct = doc.create_text("direct ");
+        doc.append_child(tab, direct);
+        let p = doc.create_element("p");
+        let in_p = doc.create_text("in a paragraph");
+        doc.append_child(p, in_p);
+        doc.append_child(tab, p);
+        doc.append_child(body, tab);
+        (tab, [css, direct, in_p])
+    }
+    let mut doc = RinchDocument::new();
+    let (tab, texts) = build(&mut doc, true);
+    settle(&mut doc);
+    assert_eq!(churn(&mut doc), (0, 0), "no leaf for hidden text");
+    for id in texts {
+        assert!(!has_leaf(&doc, id));
+        assert_eq!(doc.tree.nodes[id.0].layout.width, 0.0);
+    }
+    let [css, _direct, in_p] = texts;
+    for (style, visible) in [(BLOCK, true), ("display: none;", false), (BLOCK, true)] {
+        doc.set_attribute(tab, "style", style);
+        settle(&mut doc);
+        assert_eq!(churn(&mut doc), (0, 0), "{style}");
+        for id in texts {
+            assert!(!has_leaf(&doc, id), "{style}");
+        }
+        assert_eq!(
+            doc.tree.nodes[in_p.0].layout.width > 0.0,
+            visible,
+            "{style}"
+        );
+        // `direct` is an anonymous box's run, two lines with the paragraph.
+        assert_eq!(
+            doc.tree.nodes[tab.0].layout.height > 0.0,
+            visible,
+            "{style}"
+        );
+        let mut fresh_doc = RinchDocument::new();
+        build(&mut fresh_doc, !visible);
+        settle(&mut fresh_doc);
+        assert_eq!(boxes(&doc), boxes(&fresh_doc), "{style}");
+    }
+    assert!(!has_leaf(&doc, css));
+}
+
+/// A hidden flex container's text gets its leaf when the container is
+/// shown, the one structural pass that reaches it; hidden again, the text
+/// keeps the leaf it has rather than freeing it, so a further toggle makes
+/// and frees nothing.
+#[test]
+fn hidden_flex_text_gets_its_leaf_when_shown() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let flex = doc.create_element("div");
+    doc.set_attribute(flex, "style", "display: none;");
+    let t = doc.create_text("a flex item's text");
+    doc.append_child(flex, t);
+    doc.append_child(body, flex);
+    settle(&mut doc);
+    assert_eq!(churn(&mut doc), (0, 0));
+    assert!(!has_leaf(&doc, t));
+    doc.set_attribute(flex, "style", FLEX);
+    settle(&mut doc);
+    assert_eq!(churn(&mut doc), (1, 0));
+    assert!(has_leaf(&doc, t));
+    assert!(doc.tree.nodes[t.0].layout.width > 0.0);
+    for (style, visible) in [("display: none;", false), (FLEX, true)] {
+        doc.set_attribute(flex, "style", style);
+        settle(&mut doc);
+        assert_eq!(churn(&mut doc), (0, 0), "{style}");
+        assert!(has_leaf(&doc, t), "{style}");
+        assert_eq!(doc.tree.nodes[t.0].layout.width > 0.0, visible, "{style}");
+    }
+}
+
+/// The `display: none` can be far above the flex container: showing the
+/// ancestor seeds its whole subtree, so the structural pass reaches the
+/// flex container's text and gives it its leaf.
+#[test]
+fn showing_a_hidden_ancestor_gives_a_flex_items_text_its_leaf() {
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    let panel = doc.create_element("div");
+    doc.set_attribute(panel, "style", "display: none;");
+    let section = doc.create_element("section");
+    let flex = doc.create_element("div");
+    doc.set_attribute(flex, "style", FLEX);
+    let t = doc.create_text("a flex item's text");
+    doc.append_child(flex, t);
+    doc.append_child(section, flex);
+    doc.append_child(panel, section);
+    doc.append_child(body, panel);
+    settle(&mut doc);
+    assert_eq!(churn(&mut doc), (0, 0));
+    assert!(!has_leaf(&doc, t));
+    doc.set_attribute(panel, "style", BLOCK);
+    settle(&mut doc);
+    assert_eq!(churn(&mut doc), (1, 0));
+    assert!(has_leaf(&doc, t));
+    assert!(doc.tree.nodes[t.0].layout.width > 0.0);
 }

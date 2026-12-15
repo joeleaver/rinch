@@ -177,7 +177,7 @@ Every text node used to get a Taffy leaf at creation, and the IFC pass only
 detached it: a slotmap slot (304 bytes in rinch's build after #3165), its `NodeContext::Text`
 and a second copy of the text in its `TextMeasure`, for text Taffy never lays
 out. Now a text node is born without one and gets a leaf only where Taffy
-places it, a flex or grid item's own text or hidden text
+places it, a flex or grid item's own text; hidden text has none either (#3175)
 (`crates/rinch-dom/src/text_leaf.rs`; the mechanism is in
 `layout-and-style-invalidation.md`, "Text inside an IFC has no Taffy node").
 
