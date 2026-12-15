@@ -458,7 +458,10 @@ focus; Escape arrives through `arm_close_on_escape_while_open`, the other keys
 through a **key entry** on the dismiss stack. A closed `Select` consumes no key.
 
 **The dismiss stack holds two kinds of entry.** `push_dismiss_handler(doc_key,
-|| bool)` hears Escape only; `push_key_handler(owner: &NodeHandle, on_key:
+|| bool)` hears Escape only (its handler takes no key, but while the Escape scan
+runs `rinch_core::dismiss_key()` is that press, modifiers included, and `None`
+for a direct `dispatch_dismiss` such as Android Back, even one made from inside
+an Escape's scan; a menu offers it to its `on_key` hook this way, #3442); `push_key_handler(owner: &NodeHandle, on_key:
 |&KeyEventData| -> bool, on_focus_leave: || ())` (in `rinch_core` and the
 `rinch` prelude, #434) hears **every key press** (never a release), ahead of the
 Escape scan, from `dispatch_popup_key` (step 4 of "The key handler order") —

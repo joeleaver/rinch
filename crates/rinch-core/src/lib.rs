@@ -151,7 +151,7 @@ pub use events::{
     check_and_clear_input_handled, clear_configuration_change_handler, clear_handlers,
     clear_keyboard_interceptor, clear_paste_interceptor, clear_selection_callback,
     clear_selection_snapshot, clear_selection_sync_callback, click_ancestors, click_link,
-    dispatch_app_key, dispatch_configuration_change, dispatch_dismiss, dispatch_event,
+    dismiss_key, dispatch_app_key, dispatch_configuration_change, dispatch_dismiss, dispatch_event,
     dispatch_file_drop_event, dispatch_files_drop_event, dispatch_input_event,
     dispatch_key_handler, dispatch_key_handler_chain, dispatch_key_interceptor,
     dispatch_keyboard_event, dispatch_paste_event, dispatch_popup_key, dispatch_selection,

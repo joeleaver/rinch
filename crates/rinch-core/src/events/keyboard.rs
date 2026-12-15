@@ -291,9 +291,46 @@ fn dispatch_popup_key_unbatched(data: &KeyEventData) -> bool {
         return true;
     }
     if data.key == "Escape" {
-        return super::dispatch_dismiss();
+        let _key = DismissKeyGuard::set(Some(data.clone()));
+        return super::dismiss::scan_dismiss();
     }
     false
+}
+
+thread_local! {
+    /// The Escape press the dismiss scan is answering ([`dismiss_key`]).
+    static DISMISS_KEY: std::cell::RefCell<Option<KeyEventData>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Sets [`DISMISS_KEY`] for one dismiss scan and puts back what was there
+/// (a handler may dispatch a key, or dismiss, itself), unwinding included.
+pub(super) struct DismissKeyGuard(Option<KeyEventData>);
+
+impl DismissKeyGuard {
+    pub(super) fn set(key: Option<KeyEventData>) -> Self {
+        Self(DISMISS_KEY.with(|k| k.replace(key)))
+    }
+}
+
+impl Drop for DismissKeyGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        DISMISS_KEY.with(|k| *k.borrow_mut() = prev);
+    }
+}
+
+/// The key press a [dismiss handler](super::push_dismiss_handler) is
+/// answering, while it runs: the Escape press, modifiers included, when the
+/// scan came from [`dispatch_popup_key`] (both backends' key paths); `None`
+/// for a direct [`dispatch_dismiss`](super::dispatch_dismiss) call, a gesture
+/// that is not a key (Android's Back), and outside a dismiss handler.
+///
+/// For an overlay that offers its app a key hook before it acts: a menu's
+/// `on_key` is offered Escape this way before its dismiss entry closes it
+/// (issue #3442).
+pub fn dismiss_key() -> Option<KeyEventData> {
+    DISMISS_KEY.with(|k| k.borrow().clone())
 }
 
 #[cfg(test)]
