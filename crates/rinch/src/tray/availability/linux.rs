@@ -13,7 +13,7 @@
 //! Which item is this tray's: the name ksni's service takes
 //! (`org.kde.StatusNotifierItem-<pid>-<n>`) is the one this process's item
 //! names gain across [`Watch::around_spawn`], which spawns one service at a
-//! time. ksni says neither the name nor its connection.
+//! time ([`SPAWNING`]). ksni says neither the name nor its connection.
 //!
 //! On Plasma the watcher is kded's and the host is plasmashell's, so the
 //! watcher outlives a panel that died, and keeps the item listed: no host
@@ -24,7 +24,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_lite::StreamExt;
 use zbus::fdo::DBusProxy;
@@ -48,6 +48,8 @@ const FIRST_READING: Duration = Duration::from_secs(1);
 /// under load at login can take seconds over; past this the item is never
 /// known, so it is as long as the build waits for ksni's own setup.
 const ITEM_NAMES: Duration = super::super::bounded::BUILD_WAIT;
+
+use super::super::bounded::BoundedError;
 
 /// The item rinch exports, as the bus knows it.
 #[derive(Debug, PartialEq)]
@@ -150,9 +152,51 @@ fn is_plasma(desktop: &str) -> bool {
     desktop.split(':').any(|d| d.eq_ignore_ascii_case("KDE"))
 }
 
-/// Held while a tray's ksni service spawns, and its item names are compared
+/// Taken while a tray's ksni service spawns, and its item names are compared
 /// before and after: one tray at a time, so that the name gained is its own.
-static SPAWNING: Mutex<()> = Mutex::new(());
+/// Waited for until a deadline, not for ever: a build on another thread that
+/// holds it on a watcher that never answers must not double this build's
+/// wait (#3586).
+static SPAWNING: Turn = Turn {
+    taken: Mutex::new(false),
+    freed: Condvar::new(),
+};
+
+/// A lock that can be waited for until a deadline.
+struct Turn {
+    taken: Mutex<bool>,
+    freed: Condvar,
+}
+
+/// [`Turn`] taken, until dropped (a panic included).
+struct Taken(&'static Turn);
+
+impl Turn {
+    /// The turn, once no one else has it, or `None` at `deadline`.
+    fn take(&'static self, deadline: Instant) -> Option<Taken> {
+        let mut taken = self.taken.lock().unwrap_or_else(|p| p.into_inner());
+        while *taken {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            taken = self
+                .freed
+                .wait_timeout(taken, left)
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
+        }
+        *taken = true;
+        Some(Taken(self))
+    }
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        *self.0.taken.lock().unwrap_or_else(|p| p.into_inner()) = false;
+        self.0.freed.notify_one();
+    }
+}
 
 struct State {
     reading: Reading,
@@ -347,27 +391,50 @@ impl Watch {
     }
 
     /// This process's item names on the bus, or `None` if the thread did not
-    /// say within [`ITEM_NAMES`].
-    fn item_names(&self) -> Option<ItemNames> {
+    /// say within `wait`.
+    fn item_names(&self, wait: Duration) -> Option<ItemNames> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.asks.send(Ask::ItemNames(tx)).ok()?;
-        rx.recv_timeout(ITEM_NAMES).ok()
+        rx.recv_timeout(wait).ok()
     }
 
-    /// Run `spawn`, which starts the tray's ksni service, and learn the item
-    /// name it took: the one this process's item names gained meanwhile. One
-    /// tray at a time ([`SPAWNING`]), so no other tray's name is among them.
-    /// ksni returns from its spawn only once its name is granted, and the
-    /// daemon answers this thread's later `ListNames` after that.
+    /// Run `spawn`, which starts the tray's ksni service and waits for it for
+    /// the time it is given, and learn the item name it took: the one this
+    /// process's item names gained meanwhile. One tray at a time
+    /// ([`SPAWNING`]), so no other tray's name is among them. ksni returns
+    /// from its spawn only once its name is granted, and the daemon answers
+    /// this thread's later `ListNames` after that.
+    ///
+    /// The wait for the turn and the spawn share `wait` (#3586): a build on
+    /// another thread, spawning on a watcher that never answers, costs this
+    /// one part of its own wait, not a wait as long again. Out of time before
+    /// it could spawn: [`BoundedError::TimedOut`], and nothing spawned.
     pub(in crate::tray) fn around_spawn<T, E>(
         &self,
-        spawn: impl FnOnce() -> Result<T, E>,
-    ) -> Result<T, E> {
-        let _turn = SPAWNING.lock().unwrap_or_else(|p| p.into_inner());
-        let before = self.item_names();
-        let spawned = spawn()?;
+        wait: Duration,
+        spawn: impl FnOnce(Duration) -> Result<T, E>,
+    ) -> Result<Result<T, E>, BoundedError> {
+        // The watch thread's own setup, waited for before the turn: at login
+        // it can take seconds, which no other build should wait out as well.
+        let ready = self.item_names(ITEM_NAMES).is_some();
+        let deadline = Instant::now() + wait;
+        let Some(_turn) = SPAWNING.take(deadline) else {
+            return Err(BoundedError::TimedOut(wait));
+        };
+        let left = || deadline.saturating_duration_since(Instant::now());
+        // A thread that did not answer then will not now.
+        let before = if ready { self.item_names(left()) } else { None };
+        let left = left();
+        if left.is_zero() {
+            return Err(BoundedError::TimedOut(wait));
+        }
+        let spawned = match spawn(left) {
+            Ok(spawned) => spawned,
+            Err(e) => return Ok(Err(e)),
+        };
         // No list before: one after cannot help, so it is not waited for.
-        let item = before.and_then(|before| Some((before, self.item_names()?)));
+        // The service is up: the list after has a wait of its own.
+        let item = before.and_then(|before| Some((before, self.item_names(ITEM_NAMES)?)));
         match item.and_then(|(before, after)| new_item(&before, after)) {
             Some((name, owner)) => self.reach.item(name, owner),
             None => tracing::warn!(
@@ -375,7 +442,7 @@ impl Watch {
                  available() stays false"
             ),
         }
-        Ok(spawned)
+        Ok(Ok(spawned))
     }
 
     /// Whether the icon can be shown now, after a fresh read of the watcher's

@@ -6,6 +6,9 @@ use super::service::TrayService;
 /// item with the StatusNotifierWatcher before it gives up with
 /// [`TrayError::CreateFailed`](super::TrayError::CreateFailed).
 ///
+/// It covers the wait for another thread's build to finish spawning its tray
+/// too: spawns go one at a time (#3586).
+///
 /// A healthy session registers in about 10 ms. Long enough for a watcher that
 /// is merely slow (a desktop still starting up), short enough that one that
 /// never answers costs the app's startup seconds rather than everything.
