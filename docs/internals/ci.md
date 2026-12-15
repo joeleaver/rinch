@@ -590,7 +590,8 @@ machine's CPU.
   variable that tells the child to measure, and asserts the child printed
   `test result: ok. 1 passed` (a filter that matches nothing exits 0 too). No new program is
   linked. `rinch`'s `startup_pages::tests::linux::the_programs_code_is_released_and_still_runs`
-  does this (#3401).
+  does this (#3401), and so does `mem-probe`'s
+  `maps::tests::arenas_against_malloc_info_and_a_merged_mapping` (#3431).
 - A feature-gated test module is gated on its `mod` line (`#[cfg(feature = "…")] mod x;`).
   **Add a new `mod` line on a line of its own, never between a `#[cfg]` and the `mod` below it**:
   the `#[cfg]` then gates the new module, and the one it belonged to builds ungated, which
