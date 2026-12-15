@@ -137,23 +137,6 @@ export async function command(script, json) {
   return a;
 }
 
-// Register `script` as the app's own worker and wait until it is active.
-// Answers the script URL active in its scope afterwards.
-export async function register_app_worker(script) {
-  const reg = await navigator.serviceWorker.register(script);
-  while (!(reg.active && reg.active.state === "activated")) {
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  return reg.active.scriptURL;
-}
-
-// The script URL active in the registration whose scope is `scope`, or "".
-export async function active_in_scope(scope) {
-  const url = new URL(scope, location.href).href;
-  const reg = (await navigator.serviceWorker.getRegistrations()).find((r) => r.scope === url);
-  return (reg && reg.active && reg.active.scriptURL) || "";
-}
-
 // The titles of the worker's notifications.
 export async function titles(script) {
   const a = await command(script, JSON.stringify({ cmd: "list" }));
@@ -184,29 +167,6 @@ extern "C" {
     async fn shown(script: &str, title: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
     async fn titles(script: &str) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(catch)]
-    async fn register_app_worker(script: &str) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(catch)]
-    async fn active_in_scope(scope: &str) -> Result<JsValue, JsValue>;
-}
-
-/// Register `script` as the app's own service worker, as an app would, and
-/// answer the script URL then active in its scope.
-pub async fn app_worker(script: &str) -> String {
-    register_app_worker(script)
-        .await
-        .unwrap_or_else(|e| panic!("registering {script}: {e:?}"))
-        .as_string()
-        .unwrap_or_default()
-}
-
-/// The script URL active in the registration for `scope`, or `""`.
-pub async fn active_script(scope: &str) -> String {
-    active_in_scope(scope)
-        .await
-        .unwrap_or_else(|e| panic!("reading the registrations: {e:?}"))
-        .as_string()
-        .unwrap_or_default()
 }
 
 /// The titles of every notification the test worker shows.

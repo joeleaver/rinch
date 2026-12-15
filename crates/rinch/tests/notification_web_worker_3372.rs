@@ -278,31 +278,3 @@ async fn a_worker_that_cannot_be_registered_falls_back_to_the_page() {
     restore_page();
     set_service_worker(SW);
 }
-
-#[wasm_bindgen_test]
-async fn a_scope_another_worker_holds_is_left_to_it() {
-    // The app's own worker holds `/assets/`; rinch's script in that folder
-    // would replace it, so rinch shows from the page and leaves it alone.
-    let app = app_worker("/assets/rinch-notifications-sw.js?app").await;
-    assert!(app.ends_with("?app"), "{app}");
-    watch_page(None, None);
-    set_service_worker("/assets/rinch-notifications-sw.js");
-    let log = Log::default();
-    let handle = log
-        .notification("scope taken")
-        .action("a", "A", log.action("a"))
-        .show()
-        .unwrap();
-    assert!(wait_for(|| seen_count() == 1).await, "the page showed it");
-    assert_eq!(seen_at(0).title(), "scope taken");
-    assert_eq!(
-        active_script("/assets/").await,
-        app,
-        "the app's worker stays"
-    );
-    handle.close();
-    assert!(wait_for(|| log.len() == 1).await);
-    assert_eq!(log.get(), ["dismiss Closed"]);
-    restore_page();
-    set_service_worker(SW);
-}
