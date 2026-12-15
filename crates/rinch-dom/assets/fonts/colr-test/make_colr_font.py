@@ -15,7 +15,8 @@ tenth of a pixel. The outlines the paints use (none is mapped to a character):
 - `left`: (100, 0)-(400, 800). `right`: (600, 0)-(900, 800).
 - `small`: (0, 0)-(200, 200).
 
-Palette 0: 0 red, 1 blue, 2 green, 3 grey (128, 128, 128).
+Palette 0: 0 red, 1 blue, 2 green, 3 grey (128, 128, 128), 4 steel
+(51, 128, 204), 5 rose (153, 102, 102).
 
 Every colour glyph's own outline is EMPTY, so a painter that falls back to
 it draws nothing. COLRv1 glyphs (no v0 record):
@@ -76,6 +77,45 @@ whole clip, not as `fill_glyph`:
   rectangle without the glyph's transform, so away from the origin the
   fill missed the clip and the glyph drew blank.
 
+More sweeps (#3592), each filling `box` red to blue about (500, 400):
+
+- U+E11A `sweep_fill`: the 0 to 360 degree `sweep`, as the source of a
+  `src_over` composite over a blue backdrop, under `box` as a clip glyph:
+  skrifa sends it as a bare `fill`, not `fill_glyph`.
+- U+E11B `sweep_transform`: the `sweep` under a `PaintTransform` about the
+  centre, a quarter turn counter-clockwise after halving x (xx 0, yx 0.5,
+  xy -1, yy 0): skrifa sends it as `fill_glyph` with a brush transform.
+- U+E11C `sweep_start`: 90 to 270 degrees, pad: red from 0 to 90
+  degrees, blue from 270 to 360.
+- U+E11D `sweep_repeat`: 0 to 90 degrees, `repeat`.
+- U+E11E `sweep_reflect`: 0 to 90 degrees, `reflect`.
+- U+E12F `sweep_flat`: 90 to 90 degrees, pad: start and end coincide.
+
+Blend modes (#3592): a steel `box` source over a rose `box` backdrop, in
+each mode skrifa names (`multiply` and `screen` are above). The colours
+are chosen so that no mode saturates every channel: a backdrop channel
+under one minus the source's (red, green) and one over it (blue), so
+`color_dodge` and `color_burn` both leave a channel off the rails:
+
+- U+E120 `overlay`, U+E121 `darken`, U+E122 `lighten`, U+E123
+  `color_dodge`, U+E124 `color_burn`, U+E125 `hard_light`, U+E126
+  `soft_light`, U+E127 `difference`, U+E128 `exclusion`, U+E129 `hue`,
+  U+E12A `saturation`, U+E12B `color`, U+E12C `luminosity`.
+
+Clip boxes under transforms (#3592):
+
+- U+E130 `clip_inner`: as `clip_fill`, but its ClipBox (300, 200)-(800,
+  500) lies inside `box` and off its centre, so only the ClipBox decides
+  where the red ends: red over the ClipBox, nothing elsewhere in `box`.
+- U+E11F `clip_nested`: no ClipBox of its own; a `PaintScaleAroundCenter`
+  by 0.5 about (500, 400) of a `PaintColrGlyph` of `clip_inner`, whose
+  ClipBox is then pushed under the scale: red over (400, 300)-(650, 450).
+- U+E12D `clip_nested_boxed`: the same, under a ClipBox of its own over
+  (100, 0)-(500, 800), which crosses the inner one: red over (400, 300)-
+  (500, 450).
+- U+E12E `clip_unboxed`: `clip_fill` with no ClipBox: a composite of bare
+  fills whose extent is the default one (red over `box`).
+
 A COLRv0 glyph (a base glyph record and its layers):
 
 - U+E110 `v0`: `box` in blue, then `small` in the foreground.
@@ -134,6 +174,46 @@ CHARS = {
     0xE117: "cycle",
     0xE118: "cycle_blank",
     0xE119: "clip_fill",
+    0xE11A: "sweep_fill",
+    0xE11B: "sweep_transform",
+    0xE11C: "sweep_start",
+    0xE11D: "sweep_repeat",
+    0xE11E: "sweep_reflect",
+    0xE11F: "clip_nested",
+    0xE120: "overlay",
+    0xE121: "darken",
+    0xE122: "lighten",
+    0xE123: "color_dodge",
+    0xE124: "color_burn",
+    0xE125: "hard_light",
+    0xE126: "soft_light",
+    0xE127: "difference",
+    0xE128: "exclusion",
+    0xE129: "hue",
+    0xE12A: "saturation",
+    0xE12B: "color",
+    0xE12C: "luminosity",
+    0xE12D: "clip_nested_boxed",
+    0xE12E: "clip_unboxed",
+    0xE12F: "sweep_flat",
+    0xE130: "clip_inner",
+}
+
+# The blend glyphs and the composite mode each is named for.
+BLENDS = {
+    "overlay": "overlay",
+    "darken": "darken",
+    "lighten": "lighten",
+    "color_dodge": "color_dodge",
+    "color_burn": "color_burn",
+    "hard_light": "hard_light",
+    "soft_light": "soft_light",
+    "difference": "difference",
+    "exclusion": "exclusion",
+    "hue": "hsl_hue",
+    "saturation": "hsl_saturation",
+    "color": "hsl_color",
+    "luminosity": "hsl_luminosity",
 }
 
 # The colour glyphs with an outline of their own.
@@ -194,11 +274,35 @@ def radial():
     }
 
 
-def sweep():
+def sweep(start=0.0, end=360.0, extend="pad"):
     return {
         "Format": P.PaintSweepGradient,
-        "ColorLine": line("pad", [(0.0, 0), (1.0, 1)]),
-        "centerX": 500, "centerY": 400, "startAngle": 0.0, "endAngle": 360.0,
+        "ColorLine": line(extend, [(0.0, 0), (1.0, 1)]),
+        "centerX": 500, "centerY": 400, "startAngle": start, "endAngle": end,
+    }
+
+
+def about_centre(xx, yx, xy, yy, paint):
+    # `PaintTransform` of the linear part (xx, yx, xy, yy) about the box's
+    # centre (500, 400), which stays put.
+    cx, cy = 500, 400
+    return {
+        "Format": P.PaintTransform,
+        "Transform": {
+            "xx": xx, "yx": yx, "xy": xy, "yy": yy,
+            "dx": cx - (xx * cx + xy * cy), "dy": cy - (yx * cx + yy * cy),
+        },
+        "Paint": paint,
+    }
+
+
+def half_of(glyph):
+    # `glyph` (a PaintColrGlyph, so its own ClipBox comes with it) scaled
+    # by 0.5 about the box's centre.
+    return {
+        "Format": P.PaintScaleAroundCenter,
+        "scaleX": 0.5, "scaleY": 0.5, "centerX": 500, "centerY": 400,
+        "Paint": {"Format": P.PaintColrGlyph, "Glyph": glyph},
     }
 
 
@@ -254,9 +358,14 @@ def main():
         (0.0, 0.0, 1.0, 1.0),
         (0.0, 1.0, 0.0, 1.0),
         (128 / 255, 128 / 255, 128 / 255, 1.0),
+        (51 / 255, 128 / 255, 204 / 255, 1.0),
+        (153 / 255, 102 / 255, 102 / 255, 1.0),
     ]])
     red_box = fill("box", solid(0))
     grey_box = fill("box", solid(3))
+    steel_box = fill("box", solid(4))
+    rose_box = fill("box", solid(5))
+    blends = {name: composite(mode, steel_box, rose_box) for name, mode in BLENDS.items()}
     fb.setupCOLR(
         {
             "solid": red_box,
@@ -285,8 +394,24 @@ def main():
             "cycle": cycle("cycle"),
             "cycle_blank": cycle("cycle_blank"),
             "clip_fill": fill("box", composite("src_over", solid(0), solid(1))),
+            "sweep_fill": fill("box", composite("src_over", sweep(), solid(1))),
+            "sweep_transform": fill("box", about_centre(0.0, 0.5, -1.0, 0.0, sweep())),
+            "sweep_start": fill("box", sweep(90.0, 270.0)),
+            "sweep_repeat": fill("box", sweep(0.0, 90.0, "repeat")),
+            "sweep_reflect": fill("box", sweep(0.0, 90.0, "reflect")),
+            "sweep_flat": fill("box", sweep(90.0, 90.0)),
+            "clip_inner": fill("box", composite("src_over", solid(0), solid(1))),
+            "clip_nested": half_of("clip_inner"),
+            "clip_nested_boxed": half_of("clip_inner"),
+            "clip_unboxed": fill("box", composite("src_over", solid(0), solid(1))),
+            **blends,
         },
-        clipBoxes={"clipped": (100, 0, 400, 800), "clip_fill": (100, 0, 900, 800)},
+        clipBoxes={
+            "clipped": (100, 0, 400, 800),
+            "clip_fill": (100, 0, 900, 800),
+            "clip_inner": (300, 200, 800, 500),
+            "clip_nested_boxed": (100, 0, 500, 800),
+        },
     )
     fb.save(os.path.join(here, "RinchColrTest.ttf"))
 

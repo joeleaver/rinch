@@ -1,18 +1,17 @@
 //! Whether Vello can be held to the software painter's ink for a COLR glyph
 //! (#3148).
 //!
-//! Vello draws a COLR glyph through the fork's `DrawColorGlyphs`. Until
-//! #3153 (joeleaver/vello-fork#26) that was not the spec: it drew the
-//! separable blend modes as source-over, its sweep gradients mirrored, and a
-//! `fill` over a rectangle it did not transform. (Until #3155 it also left
-//! its layer stack unbalanced where a clip glyph had no outline.) It follows
-//! the spec now, but this module still does not model Vello's drawing in
-//! general, and holds it only to the operations below; widening them is
-//! #3565. Nothing here says a glyph has ink.
+//! Vello draws a COLR glyph through the fork's `DrawColorGlyphs`. Since
+//! #3153 (joeleaver/vello-fork#26) it draws to the spec: blend modes blend,
+//! sweeps turn counter-clockwise, and a bare `fill` covers its clip wherever
+//! the glyph is drawn; joeleaver/vello-fork#27 (#3592) holds sweeps, brush
+//! transforms, every blend mode and clip boxes under transforms to Chrome's
+//! pixels, and `gpu_colr_glyphs_3153` holds the two painters to each other
+//! on every glyph of the COLR fixture face. This module still does not model
+//! Vello's drawing in general. Nothing here says a glyph has ink.
 //!
 //! What it answers instead is narrower: whether the glyph's paint graph uses
-//! only operations Vello draws exactly as the software COLR painter
-//! (`paint::colr`) does, so that **any pixel the software painter inks for
+//! only operations under which **any pixel the software painter inks for
 //! it, Vello inks too**. The caller asks the software painter for the ink
 //! ([`super::painters`]); a glyph is inked under Vello only where both
 //! agree. A graph this module cannot vouch for leaves the glyph inkless.
@@ -23,31 +22,66 @@
 //! - `push_transform`/`pop_transform` with finite entries;
 //! - `push_clip_box`/`pop_clip` of a finite box (Vello pushes it as a clip
 //!   layer, under the same transform);
-//! - `fill_glyph` of a glyph with a drawable outline, whose brush is
-//!   **uniform**: either visible at every point it can reach (every stop's
-//!   alpha, as Vello resolves the palette, at least the alpha a pixel needs
-//!   to count as ink, `MIN_INK_ALPHA`), or
-//!   invisible to both painters (every stop's alpha zero as each resolves
-//!   it). A visible gradient must also be defined at every point by its own
-//!   geometry: a linear one with distinct ends, a radial one whose circles
-//!   nest, and a brush transform that can be inverted. A sweep gradient is
-//!   never vouched for (Vello mirrored it until #3153; #3565).
+//! - `push_clip_glyph` of a glyph with a drawable outline (both painters
+//!   clip to it; a glyph with none clips everything out in both, but its
+//!   outline is not read the same way, so it is not vouched for);
+//! - `fill_glyph` of a glyph with a drawable outline, or a bare `fill` (of
+//!   the clips around it), whose brush is **uniform**: either visible at
+//!   every point it can reach (every stop's alpha, as Vello resolves the
+//!   palette, at least the alpha a pixel needs to count as ink,
+//!   `MIN_INK_ALPHA`), or invisible to both painters (every stop's alpha
+//!   zero as each resolves it). A visible gradient must also be defined at
+//!   every point by its own geometry: a linear one with distinct ends, a
+//!   radial one whose circles nest, a sweep whose start and end angles are
+//!   apart (Vello draws a sweep with coinciding angles as nothing, #3593,
+//!   where the software painter draws its end colours), and a brush
+//!   transform that can be inverted;
+//! - `push_layer`/`pop_layer` (a `PaintComposite`) in a mode that **keeps
+//!   ink**: one whose result is inked wherever its source or its backdrop is,
+//!   or that keeps only one of them whole, or that clears both (below);
+//!
+//! and no more than `MAX_NESTED_LAYERS` clips and layers are open at once:
+//! deeper, Vello's blend stack can outgrow its buffer, and then it draws
+//! nothing at all.
 //!
 //! That is every COLRv0 glyph (skrifa draws each layer as `fill_glyph` of a
-//! solid colour) and the common COLRv1 shapes (`PaintColrLayers` of
-//! `PaintGlyph` over a solid, linear or radial brush, under transforms and
-//! clip boxes). Any `push_layer` (`PaintComposite`), a bare `fill` or
-//! `push_clip_glyph` (a `PaintGlyph` whose child is not a brush), a sweep, a
-//! paint error, or a face without `CPAL` is not. (A glyph skrifa cannot
-//! paint does not get here: both painters draw it from its outline, and the
-//! fork's `GlyphSources::get` names the outline for it, #3155.)
+//! solid colour) and the common COLRv1 shapes: `PaintColrLayers` of
+//! `PaintGlyph` over solid, linear, radial and sweep brushes, under
+//! transforms and clip boxes, and composites of them in the blend modes. A
+//! composite in `src_in`, `dest_in`, `src_out`, `dest_out`, `xor` or a mode
+//! skrifa does not know, a brush that is neither uniformly visible nor
+//! invisible, a graph nested deeper than `MAX_NESTED_LAYERS`, a paint
+//! error, or a face without `CPAL` is not. (A glyph skrifa
+//! cannot paint does not get here: both painters draw it from its outline,
+//! and the fork's `GlyphSources::get` names the outline for it, #3155.)
 //!
-//! Why that suffices: with no layers, every fill lands source-over on the
-//! glyph's image in both painters, so a pixel the software painter inks lies
-//! inside some fill's outline and clip boxes, under the same transforms, with
-//! a brush that is not invisible to it. That brush is then visible at every
-//! point in Vello, which fills the same outline, inside the same clips: the
-//! pixel is inked there too.
+//! Why that suffices. Each painter builds the glyph's image from fills
+//! inside clips, composited through layers. Call a picture *covered* when
+//! Vello's alpha is visible (at least `MIN_INK_ALPHA`) wherever the software
+//! painter's is not zero. A vouched-for fill is covered: where the software
+//! painter paints it, the point is inside the same outline and clips, under
+//! the same transforms, and its brush is visible to Vello there. Clipping
+//! two covered pictures to the same clip keeps them covered. A layer's
+//! result is covered when its source and its backdrop are, in each mode
+//! allowed: with source alpha `s` and backdrop alpha `b`,
+//!
+//! - `src_over`, `dest_over` and every blend mode (the W3C blends composite
+//!   source-over) give `s + b - s b`, and `plus` gives `min(1, s + b)`: at
+//!   least each of `s` and `b`, so visible wherever either is in Vello, and
+//!   zero in the software painter only where both are;
+//! - `src` and `dest_atop` give the source's picture alpha (`s`), `dest`
+//!   and `src_atop` the backdrop's (`b`): covered as that one is;
+//! - `clear` gives nothing in the software painter, so it inks no pixel and
+//!   nothing is asked of Vello.
+//!
+//! The refused modes multiply or subtract alphas (`s b`, `s (1 - b)`, ...),
+//! where two visible alphas can make an invisible one, or where Vello's
+//! larger alpha takes away more. A layer's extent does not change this.
+//! Vello composites a layer only inside the current clip box (the glyph's,
+//! else a box far larger than any glyph), where the software painter's layer
+//! spans its whole canvas: outside the box, the software painter's result
+//! has no ink of the layer's (everything in it is clipped by the same box),
+//! so there is nothing for Vello to cover.
 
 use skrifa::color::{Brush, ColorGlyph, ColorPainter, ColorStop, CompositeMode, Transform};
 use skrifa::instance::Size;
@@ -93,6 +127,7 @@ pub(super) fn vello_follows_software(face: &Face<'_>, color: &ColorGlyph<'_>) ->
         face,
         palettes: Palettes { records, software },
         sound: true,
+        depth: 0,
     };
     color.paint(face.location, &mut check).is_ok() && check.sound
 }
@@ -167,12 +202,23 @@ impl Palettes {
     }
 }
 
+/// The deepest nesting of clips and layers vouched for. Vello draws each
+/// clip box, clip glyph and composite of a COLR glyph as a layer, and past
+/// 4 open layers (`BLEND_STACK_SPLIT`) a tile spills `2 x (depth - 4) x 256`
+/// words of its blend stack into a buffer that never grows past 2^20 words.
+/// A frame that needs more is not drawn at all: `nested`, 61 deep, leaves a
+/// 100px glyph's frame blank. At 8 a glyph alone spills at most 2048 words
+/// a tile, so one up to about 22 by 22 tiles (360px) fits on its own.
+const MAX_NESTED_LAYERS: u32 = 8;
+
 /// Walks a paint graph, clearing `sound` at the first call Vello is not
 /// held to.
 struct Check<'f, 'a> {
     face: &'f Face<'a>,
     palettes: Palettes,
     sound: bool,
+    /// The clips and layers open, each a layer in Vello.
+    depth: u32,
 }
 
 impl Check<'_, '_> {
@@ -195,6 +241,17 @@ impl Check<'_, '_> {
                 brush_transform.is_none_or(invertible) && gradient_defined_everywhere(brush)
             }
         }
+    }
+
+    /// One more layer open in Vello: not vouched for past
+    /// [`MAX_NESTED_LAYERS`].
+    fn open(&mut self) {
+        self.depth += 1;
+        self.sound &= self.depth <= MAX_NESTED_LAYERS;
+    }
+
+    fn close(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
     }
 
     /// Whether `glyph` has an outline skrifa draws, as both painters read it
@@ -237,10 +294,18 @@ fn finite_transform(t: &Transform) -> bool {
         .all(|e| e.is_finite())
 }
 
+/// The least span, in degrees, between a sweep's start and end angles for
+/// Vello to draw it: it draws a sweep whose angles are under 1/32768 of a
+/// turn apart as nothing (`encode_sweep_gradient`, #3593), where the
+/// software painter draws its end colours. Twice that, clear of rounding.
+const SWEEP_MIN_SPAN_DEGREES: f32 = 360.0 / 16384.0;
+
 /// Whether a gradient's own geometry gives every point a colour: a linear
 /// gradient with distinct ends; a radial one whose circles nest, one strictly
-/// inside the other, so every point lies on some circle of the cone. Never a
-/// sweep (Vello's was mirrored until #3153; vouching for it is #3565).
+/// inside the other, so every point lies on some circle of the cone; a sweep
+/// (every direction from its centre has an angle, and both painters give its
+/// centre one) whose start and end angles are at least
+/// [`SWEEP_MIN_SPAN_DEGREES`] apart.
 fn gradient_defined_everywhere(brush: &Brush<'_>) -> bool {
     match brush {
         Brush::Solid { .. } => true,
@@ -254,7 +319,17 @@ fn gradient_defined_everywhere(brush: &Brush<'_>) -> bool {
             let distance = (c1.x - c0.x).hypot(c1.y - c0.y);
             finite && *r0 >= 0.0 && *r1 >= 0.0 && distance + r0.min(*r1) < r0.max(*r1)
         }
-        Brush::SweepGradient { .. } => false,
+        Brush::SweepGradient {
+            c0,
+            start_angle,
+            end_angle,
+            ..
+        } => {
+            [c0.x, c0.y, *start_angle, *end_angle]
+                .iter()
+                .all(|v| v.is_finite())
+                && (end_angle - start_angle).abs() >= SWEEP_MIN_SPAN_DEGREES
+        }
     }
 }
 
@@ -265,14 +340,13 @@ impl ColorPainter for Check<'_, '_> {
 
     fn pop_transform(&mut self) {}
 
-    fn push_clip_glyph(&mut self, _glyph: GlyphId) {
-        // Vello's clip glyph and the `fill` inside it are not the spec's
-        // (the fill's rectangle is not transformed; a missing outline pops
-        // a layer it never pushed).
-        self.sound = false;
+    fn push_clip_glyph(&mut self, glyph: GlyphId) {
+        self.open();
+        self.sound &= self.outline_drawable(glyph);
     }
 
     fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
+        self.open();
         self.sound &= [
             clip_box.x_min,
             clip_box.y_min,
@@ -283,10 +357,14 @@ impl ColorPainter for Check<'_, '_> {
         .all(|v| v.is_finite());
     }
 
-    fn pop_clip(&mut self) {}
+    fn pop_clip(&mut self) {
+        self.close();
+    }
 
-    fn fill(&mut self, _brush: Brush<'_>) {
-        self.sound = false;
+    fn fill(&mut self, brush: Brush<'_>) {
+        // A fill of the clips around it, under the current transform: the
+        // brush has no transform of its own.
+        self.sound &= self.brush_sound(&brush, None);
     }
 
     fn fill_glyph(
@@ -303,9 +381,45 @@ impl ColorPainter for Check<'_, '_> {
             && self.brush_sound(&brush, brush_transform.as_ref());
     }
 
-    fn push_layer(&mut self, _mode: CompositeMode) {
-        // A composite can take ink away (`clear`, `dest_out`), which is not
-        // modelled (#3565; Vello drew the blends as source-over until #3153).
-        self.sound = false;
+    fn push_layer(&mut self, mode: CompositeMode) {
+        self.open();
+        self.sound &= keeps_ink(mode);
+    }
+
+    fn pop_layer(&mut self) {
+        self.close();
+    }
+}
+
+/// Whether a composite in `mode` of two covered pictures is covered (the
+/// module docs): its alpha is at least the source's or the backdrop's, or
+/// is exactly one of them, or is nothing.
+pub(super) fn keeps_ink(mode: CompositeMode) -> bool {
+    use CompositeMode as M;
+    match mode {
+        M::Clear
+        | M::Src
+        | M::Dest
+        | M::SrcOver
+        | M::DestOver
+        | M::SrcAtop
+        | M::DestAtop
+        | M::Plus => true,
+        M::Screen
+        | M::Overlay
+        | M::Darken
+        | M::Lighten
+        | M::ColorDodge
+        | M::ColorBurn
+        | M::HardLight
+        | M::SoftLight
+        | M::Difference
+        | M::Exclusion
+        | M::Multiply
+        | M::HslHue
+        | M::HslSaturation
+        | M::HslColor
+        | M::HslLuminosity => true,
+        M::SrcIn | M::DestIn | M::SrcOut | M::DestOut | M::Xor | M::Unknown => false,
     }
 }

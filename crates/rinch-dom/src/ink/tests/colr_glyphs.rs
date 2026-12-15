@@ -5,8 +5,10 @@
 //! it be (`ink/colr.rs`). These pin the safe direction: every glyph below
 //! that the table alone would call inked (a fill under a zero-area clip, a
 //! `clear` or `dest_out` composite, a collapsed transform), or that Vello
-//! draws apart from the spec (a sweep, a blend mode), is inkless, and a
-//! glyph a painter could not rasterise is never inked.
+//! does not draw as the software painter does (a sweep with no span, a graph
+//! too deep for Vello's blend stack), is inkless, and a glyph a painter could
+//! not rasterise is never inked. And the graphs Vello is held to (#3565:
+//! sweeps, every blend mode, clip glyphs and clip boxes) are inked.
 
 use skrifa::raw::TableProvider;
 
@@ -69,12 +71,14 @@ fn a_colr_glyph_that_draws_nothing_is_inkless() {
 }
 
 /// Glyphs the software painter inks but whose graph the ink model does not
-/// hold Vello to (#3565; the fork drew them apart from the spec until
-/// #3153): a sweep gradient, blend modes and composites (`nested`).
-/// Inkless: not inked unless both painters agree.
+/// hold Vello to: `nested`, 61 clips and layers deep, past what Vello's
+/// blend stack holds (the frame is not drawn), and `sweep_flat`, a sweep
+/// whose start and end angles coincide, which Vello draws as nothing and
+/// the software painter as its end colours (#3593). Inkless: not inked
+/// unless both painters agree.
 #[test]
 fn a_colr_glyph_vello_cannot_be_held_to_is_inkless() {
-    let apart = ['\u{E107}', '\u{E10D}', '\u{E10E}', '\u{E116}'];
+    let apart = ['\u{E116}', '\u{E12F}'];
     for (ch, inked, vello) in verdicts(COLR, &apart) {
         assert!(
             software(COLR, ch, 16.0),
@@ -95,9 +99,87 @@ fn a_colr_glyph_of_plain_fills_is_inked_where_the_software_painter_inks_it() {
         '\u{E100}', '\u{E105}', '\u{E106}', '\u{E108}', '\u{E109}', '\u{E10A}', '\u{E10B}',
         '\u{E10C}', '\u{E110}',
     ];
-    for (ch, inked, vello) in verdicts(COLR, &plain) {
+    assert_vouched_and_inked(&plain);
+}
+
+/// The graphs #3565 vouches for, which `gpu_colr_glyphs_3153` holds the GPU
+/// to the software painter on: sweeps (through `fill_glyph` and a bare
+/// `fill`, under a brush transform, from a start angle, repeated and
+/// reflected), composites in every blend mode, and clip glyphs and clip
+/// boxes (`clip_fill`, a box inside its clip glyph, nested with and without
+/// a box of the outer glyph's own, a composite with no box). Before #3565
+/// every one was inkless.
+#[test]
+fn a_colr_glyph_of_sweeps_blends_and_clips_is_inked_where_the_software_painter_inks_it() {
+    let sweeps = [
+        '\u{E107}', '\u{E11A}', '\u{E11B}', '\u{E11C}', '\u{E11D}', '\u{E11E}',
+    ];
+    let blends: Vec<char> = ['\u{E10D}', '\u{E10E}']
+        .into_iter()
+        .chain('\u{E120}'..='\u{E12C}')
+        .collect();
+    let clips = ['\u{E119}', '\u{E130}', '\u{E11F}', '\u{E12D}', '\u{E12E}'];
+    assert_vouched_and_inked(&sweeps);
+    assert_eq!(blends.len(), 15, "every blend mode");
+    assert_vouched_and_inked(&blends);
+    assert_vouched_and_inked(&clips);
+}
+
+fn assert_vouched_and_inked(chars: &[char]) {
+    for (ch, inked, vello) in verdicts(COLR, chars) {
         assert_eq!(vello, Some(Vello::IfSoftwareInks), "{ch:?}");
         assert!(inked, "{ch:?} reported inkless");
+    }
+}
+
+/// The composite modes the model holds Vello to are those whose result has
+/// ink wherever its source or backdrop has, keeps one of them, or clears
+/// both. The rest multiply or subtract alphas, so two visible pictures can
+/// compose to an invisible one: `dest_out` of a box with itself is
+/// `a_colr_glyph_that_draws_nothing_is_inkless`'s U+E102, the others have
+/// no glyph in the face.
+#[test]
+fn only_composite_modes_that_keep_ink_are_vouched_for() {
+    use super::super::colr::keeps_ink;
+    use skrifa::color::CompositeMode as M;
+    let keep = [
+        M::Clear,
+        M::Src,
+        M::Dest,
+        M::SrcOver,
+        M::DestOver,
+        M::SrcAtop,
+        M::DestAtop,
+        M::Plus,
+        M::Screen,
+        M::Overlay,
+        M::Darken,
+        M::Lighten,
+        M::ColorDodge,
+        M::ColorBurn,
+        M::HardLight,
+        M::SoftLight,
+        M::Difference,
+        M::Exclusion,
+        M::Multiply,
+        M::HslHue,
+        M::HslSaturation,
+        M::HslColor,
+        M::HslLuminosity,
+    ];
+    let refuse = [
+        M::SrcIn,
+        M::DestIn,
+        M::SrcOut,
+        M::DestOut,
+        M::Xor,
+        M::Unknown,
+    ];
+    for mode in keep {
+        assert!(keeps_ink(mode), "{mode:?} keeps ink");
+    }
+    for mode in refuse {
+        assert!(!keeps_ink(mode), "{mode:?} can take ink away");
     }
 }
 

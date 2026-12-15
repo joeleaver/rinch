@@ -808,21 +808,19 @@ impl Default for VelloPainter {
 /// top-left CORNER see its CENTRE, for a brush whose brush-to-device map
 /// would otherwise be `transform * brush` (#1027, #1798).
 ///
-/// Vello's fine shader (`fine.wgsl`) evaluates a gradient at the pixel's
-/// top-left corner (`my_xy`), where CSS and tiny-skia use its centre. Moving
-/// the brush half a DEVICE pixel up and left, `T(-0.5) * transform * brush`,
-/// puts the centre where the shader looks, under any scale, rotation or
-/// skew; the shape is unaffected, being drawn with `transform` alone. A
-/// scene appended under a translation keeps it (translations commute); one
-/// appended under a scale would not, and none is.
+/// Moving the brush half a DEVICE pixel up and left, `T(-0.5) * transform *
+/// brush`, puts the centre where the sampler looks, under any scale,
+/// rotation or skew; the shape is unaffected, being drawn with `transform`
+/// alone.
 ///
-/// **Images do not take it any more.** Vello 0.7 sampled images at the corner
-/// too, and this shift was how rinch sampled them at the centre; Vello 0.9
-/// (linebender/vello#1606) moved its image arm (`CMD_IMAGE`) to the pixel
-/// centre, so since the upgrade to Vello 0.11 (#1955) an image brush is drawn
-/// with its own transform, which gives the same image-space sample points as
-/// before. The split-layer compositor's own shader (`split_compositor.rs`,
-/// `fs_surface`) still looks at the corner, so `slicing` keeps the shift for it.
+/// **Only the split-layer compositor's shader takes it now**
+/// (`split_compositor.rs`, `fs_surface`, which looks at the corner), through
+/// `slicing`. Vello's fine shader once looked at the corner for images and
+/// gradients alike, and every image and gradient brush took this shift.
+/// Vello 0.9 (linebender/vello#1606) moved its image arm to the pixel centre,
+/// so images dropped it with the upgrade to Vello 0.11 (#1955); the fork
+/// moved the gradient arms there too (#3564, joeleaver/vello-fork#27), so
+/// gradients dropped it with that pin.
 ///
 /// A degenerate `transform` (which draws nothing) keeps `brush`.
 pub(crate) fn centre_sampling(transform: Affine, brush: Affine) -> Affine {
@@ -1582,17 +1580,17 @@ impl Painter for VelloPainter {
     }
 
     fn fill(&mut self, fill: Fill, transform: Affine, brush: &Brush, shape: &PaintShape) {
-        // Vello's fine shader evaluates a gradient at each pixel's top-left
-        // corner (it sampled images there too before Vello 0.9, #1027),
-        // where CSS and tiny-skia evaluate it at the centre: a 1px hard-stop line of a repeating
-        // gradient fell between two corners and was not drawn (#1798).
-        let bt = matches!(brush, Brush::Gradient(_))
-            .then(|| centre_sampling(transform, Affine::IDENTITY));
+        // A gradient is drawn with the shape's transform alone: the fork's
+        // fine shader evaluates it at each pixel's centre, as CSS and
+        // tiny-skia do (#3564, joeleaver/vello-fork#27). Vello's own looked
+        // at the corner, and rinch moved the brush half a pixel up-left to
+        // make up for it (`centre_sampling`, #1798), which the fork's fix
+        // would now double.
         let coarse = self.coarse_curves;
         route!(
             self,
             || Some(shape_bounds(transform, shape)),
-            |scene| dispatch_fill!(scene, fill, transform, brush, bt, shape, coarse: coarse)
+            |scene| dispatch_fill!(scene, fill, transform, brush, None, shape, coarse: coarse)
         );
     }
 

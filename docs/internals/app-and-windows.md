@@ -3026,8 +3026,10 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`ed6a72229d05f9f0d38a78838dc7d16e1050d29b`, the merge of joeleaver/vello-fork#26,
-COLR glyphs drawn to the spec (#3153), into `rinch-patch` over `8a1bf11e`
+(`4f123b4fc763024fdee954454cb48defcfa052b9`, the merge of joeleaver/vello-fork#27,
+gradients sampled at pixel centres (#3564) and COLR held to Chrome (#3592),
+into `rinch-patch` over `ed6a7222`, the merge of #26,
+COLR glyphs drawn to the spec (#3153), over `8a1bf11e`
 (#22, #24 and #25: the fork's CI, its LFS store and the `debug_layers`
 buffers, none of which changes what rinch builds), over `632339dd`, the merge of #23,
 the bump download going back to the pool once read (#3299),
@@ -3464,17 +3466,40 @@ two renderers:
    font units under the glyph's transform when the glyph has none. It also
    bounds the blend layers.
 
-Pins: the fork's `vello_research_tests/tests/colr_composite_sweep.rs` checks
-pixels on the GPU and through the CPU shaders against Chrome. It uses
-`assets/rinch_colr_test`, a copy of `RinchColrTest.ttf`, which gained
-`clip_fill` (U+E119) for item 3. rinch's
-`tests/it/gpu_colr_glyphs_3153.rs` (release tier, lavapipe) checks the GPU
-painter against the software painter and Chrome. Its parity check leaves out
-the steep gradients (radial, `repeat`, `reflect`), because Vello works out a
-gradient's colour at the pixel's corner, not its centre (#3564). What still
-differs on purpose: the software painter scales the whole glyph by the text
-colour's alpha, and Vello does not apply it to palette layers
-(`paint-and-damage.md`, "Colour glyphs on the software painter").
+Pins: the fork's `vello_research_tests/tests/colr_composite_sweep.rs` and
+`colr_spec_coverage.rs` (#3592) check pixels on the GPU and through the CPU
+shaders against Chrome: sweeps through a bare fill, under a brush transform,
+from a start angle, repeated and reflected; all 15 blend modes; and clip
+boxes inside their clip glyph, nested (one crossing the other), absent, far
+from the origin and on a glyph drawn rotated and scaled. They use
+`assets/rinch_colr_test`, a byte-for-byte copy of `RinchColrTest.ttf`
+(`make_colr_font.py` lists its glyphs; regenerate it here and copy it
+there). rinch's `tests/it/gpu_colr_glyphs_3153.rs` (release tier, lavapipe)
+checks the GPU painter against the software painter on every one of those
+glyphs, to one tolerance, and against Chrome. What still differs on purpose:
+the software painter scales the whole glyph by the text colour's alpha, and
+Vello does not apply it to palette layers (`paint-and-damage.md`, "Colour
+glyphs on the software painter"). Known differences: a sweep whose start and
+end angles coincide is drawn as nothing by Vello and as a hard stop by
+Chrome and the software painter (#3593); and a graph nested about 60 layers
+deep overflows Vello's blend-stack spill buffer, which never grows past 2^20
+words, so the frame is not drawn (`ink/colr.rs` vouches for no more than 8).
+
+**Gradients at pixel centres (#3564, joeleaver/vello-fork#27).** Vello's
+fine shader (`fine.wgsl`) evaluated linear, radial and sweep gradients at
+each pixel's top-left corner, half a pixel from where CSS, Chrome and
+tiny-skia evaluate them; its image arm had moved to the centre in Vello 0.9.
+rinch made up for it by moving each gradient brush half a device pixel
+up-left (`vello_painter::centre_sampling`, #1798), but only for its own
+`fill`s: a COLR glyph's gradients (drawn by the fork's `DrawColorGlyphs`)
+stayed half a pixel off, 5-6 levels on steep ramps. The fork now samples
+gradients at `xy + 0.5`, and `VelloPainter::fill` draws a gradient with the
+shape's transform alone. `centre_sampling` remains for the split-layer
+compositor's own shader, which still looks at the corner. The fork's
+`gradient_pixel_centres.rs` holds every pixel of a linear, radial and sweep
+gradient to its centre's colour; rinch's `gpu_gradient_mask_1798`,
+`gpu_conic_gradient_2719` and `gpu_backdrop_2719` fail if the shift and the
+fix are both applied. `CMD_BLUR_RECT` still evaluates at the corner (#3594).
 
 **Downstream apps copy nothing for Vello**, and delete the five wgpu-fork
 patch lines they used to copy. On a Vello bump, rebase the commits onto the new
