@@ -366,7 +366,8 @@ impl Watch {
         let _turn = SPAWNING.lock().unwrap_or_else(|p| p.into_inner());
         let before = self.item_names();
         let spawned = spawn()?;
-        let item = before.zip(self.item_names());
+        // No list before: one after cannot help, so it is not waited for.
+        let item = before.and_then(|before| Some((before, self.item_names()?)));
         match item.and_then(|(before, after)| new_item(&before, after)) {
             Some((name, owner)) => self.reach.item(name, owner),
             None => tracing::warn!(
