@@ -17,6 +17,7 @@ mod rsx_for_cache_scope_733;
 mod rsx_for_keys;
 mod rsx_handler_task_owner_3027;
 mod rsx_handler_task_owner_3030;
+mod rsx_hook_props_3387;
 mod rsx_if_let_once_2105;
 mod rsx_if_let_rebinding_2105;
 mod rsx_match_arm_children;
@@ -37,5 +38,5 @@ mod text_over_handed_children_1487;
 /// one that is not, without a word.
 #[test]
 fn every_file_is_a_module() {
-    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 29);
+    rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 30);
 }
