@@ -10,6 +10,7 @@
 
 pub mod build;
 pub(crate) mod data_attrs;
+pub(crate) mod depth;
 pub(crate) mod fit;
 pub mod node_range;
 pub mod replace;

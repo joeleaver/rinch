@@ -35,6 +35,7 @@ mod delete_across_depths;
 mod delete_open_depths_1930;
 #[cfg(feature = "serde")]
 mod doc_json_depth_3475;
+mod edit_depth_3484;
 mod embed_html_fallback;
 mod embed_node;
 mod gestures;
