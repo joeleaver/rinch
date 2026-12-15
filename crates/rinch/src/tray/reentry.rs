@@ -57,7 +57,8 @@ fn run<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// `f`'s answer now, or `None` (and `f` not run) when a call is under way.
-/// For a call that can be made again later.
+/// For a call that can be made again later: Windows' re-add of the icon.
+#[cfg(any(target_os = "windows", test))]
 pub(super) fn try_call<R>(f: impl FnOnce() -> R) -> Option<R> {
     (!busy()).then(|| run(f))
 }
