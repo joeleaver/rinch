@@ -151,19 +151,29 @@ snapped by the browser.
 
 ### Gestures (rinch app)
 
-- **A line-wheel notch** (`MouseWheelLines` of at least one whole line, which
-  glides): the target is
-  chosen with **Wheel** from where the running glide is headed (or the offset)
-  plus the notch, and the glide is retargeted there. A notch in a scroller
-  whose glide is already headed for a snap position moves on from that
-  position, so quick notches step through the positions as Chrome's do.
+- **A line wheel** (`MouseWheelLines`, which glides) over a snap container
+  is counted in whole lines. The container keeps the lines it has been sent
+  on each axis; each time the count reaches a whole line, that line is a
+  **notch**: the target is chosen with **Wheel** from where the running glide
+  is headed (or the offset) plus one line's distance, and the glide is
+  retargeted there; the remainder waits for the next event. A notch in a
+  scroller whose glide is already headed for a snap position moves on from
+  that position, so quick notches step through the positions as Chrome's do.
+  The fork reports a high-resolution wheel's detent as fractions of a line
+  (Wayland's `value120 / 120`, X11's XInput2 valuator over its increment, a
+  Windows delta under `WHEEL_DELTA`): 8 events of 0.125 lines are one notch,
+  not 8 jumps, and not 8 pixel moves that settle back to where they started.
+  The count is reset when the direction turns and when the container's
+  settle or a key's snap is made. One limit follows from what the fork
+  reports, not from snapping: its win32 backend sends a precision touchpad as
+  fractional `LineDelta`s too, so on Windows such a touchpad steps from
+  position to position a line at a time rather than tracking the fingers and
+  settling (a separate fix to the win32 backend, to report `PixelDelta` for
+  a precision touchpad).
 - **A key** (`keyboard_scroll`): **Line key** / **Page key** / an **End**
   choice at the edge, the same way, from where its glide is headed.
-- **A pixel wheel** (`MouseWheel`: a trackpad, a high-resolution wheel), a
-  **fraction of a line** (a `MouseWheelLines` under one line on either axis:
-  the fork's win32 backend reports a precision touchpad as fractional
-  `LineDelta`s, which must not each jump a snap position), a
-  **scrollbar drag**, a **drag's auto-scroll** and the **editor's paging**
+- **A pixel wheel** (`MouseWheel`: a trackpad, a high-resolution wheel that
+  reports pixels), a **scrollbar drag**, a **drag's auto-scroll** and the **editor's paging**
   move the offset as they do now, and the container is **owed a settle**: an
   **End** snap from where the gesture left it, once it has ended. A scrollbar
   drag ends at the release. A drag's auto-scroll ends when it stops scrolling
@@ -175,7 +185,7 @@ snapped by the browser.
     events, macOS's trackpad) runs from its `Started` (or its first `Moved`:
     on Wayland a finger scroll after a mouse wheel's events begins with no
     `Started`) to its `Ended`. A finger `Started` also stops a settle glide
-    already running on the container. At its `Ended` the settle is due after
+    already running on the container, and cancels one that is due. At its `Ended` the settle is due after
     `MOMENTUM_GRACE_MS` = 100 ms (Chromium's gap between the two), because
     macOS follows a flick with a **momentum** cycle (`ScrollSource::Momentum`,
     its own `Started` ... `Ended`, arriving within a frame or two). A momentum
@@ -194,7 +204,8 @@ snapped by the browser.
     fingers, so this never snaps under the user. A finger cycle has no such
     timer (fingers resting mid-gesture send nothing, and must not be snapped
     under): a lost finger `Ended` is made up for by the next press, or by the
-    next wheel event that is not a finger one.
+    next wheel event that is not a finger one; until then the container
+    stays busy and is not re-snapped after a layout.
 
   The shell passes these on as a new `PlatformEvent::ScrollGesture { x, y,
   source, phase }`, sent beside the `MouseWheel` for finger and momentum
