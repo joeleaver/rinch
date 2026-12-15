@@ -86,10 +86,11 @@ define_counters! {
     /// Elements the `:has()` invalidation examined (#3551): one per run of
     /// Stylo's relative-selector invalidator (a changed, inserted or removed
     /// element, a sibling an insertion or removal moved, a child whose
-    /// position or emptiness a `:has()` reads), plus each child a child-list
-    /// change looked at for such a `:has()`. 0 in a document with no `:has()`
-    /// rule, and with no `:has()` reading a position or `:empty`, 0 for a
-    /// list built under one.
+    /// emptiness a `:has()` reads, or whose position as one reads it a
+    /// child-list change moved, #3580), plus each child a child-list change
+    /// looked at for such a `:has()` (per scan: a child the index walk and
+    /// the edge search both read counts twice). 0 in a document with no
+    /// `:has()` rule.
     RelativeInvalidations = "relative_invalidations",
     /// Elements a media-neutral viewport resize restyled because their last
     /// cascade resolved a viewport unit (each with its subtree).

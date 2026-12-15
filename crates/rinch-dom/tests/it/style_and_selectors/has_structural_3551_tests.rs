@@ -120,3 +120,129 @@ fn a_list_built_without_a_structural_has_examines_nothing() {
         assert_eq!(examined, want, "{css:?}");
     }
 }
+
+/// `<div>` holding a `<p>` per class in `rows` (`""` for none), under `css`.
+fn rows(css: &str, rows: &[&str]) -> (RinchDocument, NodeId, Vec<NodeId>) {
+    let mut doc = RinchDocument::new();
+    doc.load_css(&format!("div, p, span {{ color: black; }} {css}"));
+    let body = doc.body();
+    let wrap = doc.create_element("div");
+    doc.append_child(body, wrap);
+    let ps = rows
+        .iter()
+        .map(|class| row(&mut doc, wrap, "p", class))
+        .collect();
+    doc.resolve_layout(800.0, 600.0);
+    (doc, wrap, ps)
+}
+
+fn row(doc: &mut RinchDocument, parent: NodeId, tag: &str, class: &str) -> NodeId {
+    let e = doc.create_element(tag);
+    if !class.is_empty() {
+        doc.set_attribute(e, "class", class);
+    }
+    doc.append_child(parent, e);
+    e
+}
+
+fn detached(doc: &mut RinchDocument, tag: &str) -> NodeId {
+    doc.create_element(tag)
+}
+
+/// The position hook runs only for the children whose position a change
+/// moved (#3580). Each `:has()` below reads a position of a child the change
+/// did not touch, on the side the narrowing keeps.
+#[test]
+fn first_and_last_child_move_to_the_neighbour_of_the_change() {
+    let (mut doc, wrap, ps) = rows("div:has(> p:first-child.x) { color: red; }", &["x", ""]);
+    assert_eq!(color(&mut doc, wrap), RED);
+    let p = detached(&mut doc, "p");
+    doc.insert_before(wrap, p, ps[0]);
+    assert_eq!(color(&mut doc, wrap), BLACK, "p.x is no longer first");
+    doc.remove_child(wrap, p);
+    assert_eq!(color(&mut doc, wrap), RED, "first again");
+
+    let (mut doc, wrap, _) = rows("div:has(> p:last-child.x) { color: red; }", &["", "x"]);
+    assert_eq!(color(&mut doc, wrap), RED);
+    let p = row(&mut doc, wrap, "p", "");
+    assert_eq!(color(&mut doc, wrap), BLACK, "p.x is no longer last");
+    doc.remove_child(wrap, p);
+    assert_eq!(color(&mut doc, wrap), RED, "last again");
+    // A text node arriving after it moves nothing.
+    let t = doc.create_text("t");
+    doc.append_child(wrap, t);
+    assert_eq!(
+        color(&mut doc, wrap),
+        RED,
+        "a text node is not a sibling element"
+    );
+}
+
+#[test]
+fn nth_child_moves_the_later_children_and_nth_last_child_the_earlier() {
+    let (mut doc, wrap, ps) = rows(
+        "div:has(> p:nth-child(2).x) { color: red; }",
+        &["", "x", ""],
+    );
+    assert_eq!(color(&mut doc, wrap), RED);
+    let p = detached(&mut doc, "p");
+    doc.insert_before(wrap, p, ps[0]);
+    assert_eq!(color(&mut doc, wrap), BLACK, "p.x is now third");
+    doc.remove_child(wrap, p);
+    assert_eq!(color(&mut doc, wrap), RED, "second again");
+
+    let (mut doc, wrap, _) = rows(
+        "div:has(> p:nth-last-child(2).x) { color: red; }",
+        &["", "x", ""],
+    );
+    assert_eq!(color(&mut doc, wrap), RED);
+    let p = row(&mut doc, wrap, "p", "");
+    assert_eq!(
+        color(&mut doc, wrap),
+        BLACK,
+        "p.x is now third from the end"
+    );
+    doc.remove_child(wrap, p);
+    assert_eq!(color(&mut doc, wrap), RED, "second from the end again");
+}
+
+#[test]
+fn of_type_and_only_child_positions_move_too() {
+    let (mut doc, wrap, ps) = rows("div:has(> p:nth-of-type(2).x) { color: red; }", &["", "x"]);
+    assert_eq!(color(&mut doc, wrap), RED);
+    let span = detached(&mut doc, "span");
+    doc.insert_before(wrap, span, ps[0]);
+    assert_eq!(color(&mut doc, wrap), RED, "a span moves no p's type index");
+    let p = detached(&mut doc, "p");
+    doc.insert_before(wrap, p, ps[0]);
+    assert_eq!(color(&mut doc, wrap), BLACK, "p.x is the third p");
+
+    let (mut doc, wrap, _) = rows("div:has(> p:last-of-type.x) { color: red; }", &["x"]);
+    assert_eq!(color(&mut doc, wrap), RED);
+    row(&mut doc, wrap, "p", "");
+    assert_eq!(color(&mut doc, wrap), BLACK, "a p after it");
+
+    let (mut doc, wrap, _) = rows("div:has(> p:only-child.x) { color: red; }", &["x"]);
+    assert_eq!(color(&mut doc, wrap), RED);
+    let p = row(&mut doc, wrap, "p", "");
+    assert_eq!(color(&mut doc, wrap), BLACK, "a sibling");
+    doc.remove_child(wrap, p);
+    assert_eq!(color(&mut doc, wrap), RED, "alone again");
+}
+
+/// Building a list under a `:has()` that reads `:first-child` costs the
+/// position hook nothing per row (#3580): no row's first-ness moves on an
+/// append. Before, every searched row was run through the invalidator on
+/// every append, and the hook looked at every child: 2750 for these 50.
+#[test]
+fn a_list_built_under_a_first_child_has_examines_a_constant_per_row() {
+    use rinch_dom::perf::Counter::RelativeInvalidations;
+    let (mut doc, wrap, _) = rows("div:has(> p:first-child.x) { color: red; }", &["x"]);
+    doc.tree.perf.reset();
+    for _ in 0..50 {
+        row(&mut doc, wrap, "p", "");
+    }
+    doc.resolve_layout(800.0, 600.0);
+    // Each append: the new row and the side effect on the row before it.
+    assert_eq!(doc.tree.perf.get(RelativeInvalidations), 100);
+}
