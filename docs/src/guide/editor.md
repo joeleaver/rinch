@@ -599,7 +599,7 @@ or keeps as text. `doc_from_markdown_strict` parses the same way but fails with
 `MarkdownError::Unsupported { construct, line, source }` on the first construct the
 lenient read would drop or degrade, naming it with a `Construct` (`InlineHtml`,
 `HtmlBlock`, `UnmatchedTag`, `Footnote`, `TaskList`, `UnsafeLink`, `UnsafeImage`,
-`UnsupportedMark`, `Other`; the enum is `#[non_exhaustive]`) and its 1-based line.
+`UnsupportedMark`, `Nesting`, `Other`; the enum is `#[non_exhaustive]`) and its 1-based line.
 `MarkdownError::Invalid` carries a schema validation error. Strict accepts everything
 the writer writes (`strict_reads_everything_the_writer_writes` in the fuzz holds it to
 that, losses included): a textblock of only hard breaks, written `<br>` alone on a line
@@ -611,7 +611,22 @@ colour or `text-align`, a `colspan` above 1000, a `class`, an event handler, a
 `true`/`false` or outside a task list (`HtmlBlock`). What strict accepts, it parses
 exactly as the lenient reader does.
 
+**Nesting is at most 192 containers deep** (#3467), the HTML reader's limit
+(`html_tree::MAX_DEPTH`), because everything that walks a document recurses once or
+more per level: `">".repeat(5000)` used to read into a document 5,002 levels deep,
+which overflowed a 1 or 2 MiB stack when an editor loaded it. A quote, list or table
+opened past the limit is flattened into the innermost container kept: its blocks
+become that container's, so no text is lost and every block is still a line of its
+own, and a flattened item's task marker stays as its text (`[x] done`). A list is
+kept only with room for its items and a table with room for its rows and cells, so
+the container that takes them always holds blocks. An HTML `<table>` block that would
+reach past the limit where it stands is flattened into its textblocks too. Strict
+refuses the first flattening (`Construct::Nesting`).
+
 **Known losses.**
+- A document nested deeper than 192 containers (built in code, or from a
+  `DocNode` or a collaboration peer) is written whole, and reads back with the
+  nesting past the limit flattened; strict refuses it.
 - Whitespace at the start or end of a textblock or line is stripped (CommonMark;
   not in a table written as HTML, where it round-trips), and
   whitespace at the edge of a bold, italic, strike or link run is written outside the

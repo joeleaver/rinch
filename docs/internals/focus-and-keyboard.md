@@ -318,7 +318,14 @@ as usual and only the `oninput` dispatch is skipped; its liveness
 field — where a handled field's is its handler's. `readonly` and `disabled`
 gate it as any field, and the non-text types (`checkbox`, `radio`, `range`,
 `color`, `file`, `hidden`, `image`, the buttons) still take node focus. Focusable by tag: `<button>`, `<select>`,
-`<textarea>`, `<input>`, and `<a>` with a non-empty `href`. **Not** `<summary>`
+`<textarea>`, `<input>`, and `<a>` with a non-empty `href`. A registered
+rich-text editor's container (`data-pm-editor`, deliberately not
+`contenteditable`) with no `tabindex` is a Tab stop at `0` while the editor is
+editable and none while it is read-only, as a Chrome `contenteditable` is
+(#3470): `collect_tab_stops_from` asks `RinchApp::implied_editor_tabindex`
+(`app/editor_tab_stop.rs`) after `effective_tabindex`, so an explicit
+`tabindex` still wins, and the read-only check is made at each Tab. Pins:
+`app/editor_tab_stop_3470_tests.rs`. **Not** `<summary>`
 (rinch has no `<details>` behaviour) and **not** `data-rid` (the DropdownMenu
 backdrop carries one). `tabindex="-1"` is focusable by click and
 programmatically but not tabbable. An HTML integer attribute — `tabindex`,

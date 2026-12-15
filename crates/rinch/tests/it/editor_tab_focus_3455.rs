@@ -1,6 +1,7 @@
 //! Tab onto a rich-text editor gives the editor the keyboard (#3455).
 //!
-//! An editor's container is a Tab stop when the app gives it a `tabindex`.
+//! An editor's container is a Tab stop when the app gives it a `tabindex` (and,
+//! since #3470, with none while it is editable; the tests here give it one).
 //! Tab focused it as a generic focusable node, so the editor never held the
 //! keyboard: what was typed next went nowhere. A script's focus of the same
 //! container (`focus()`, `EditorHandle::focus`) already took it as the editor.

@@ -31,6 +31,9 @@ spellcheck = []
 # The MockDomDocument the view/handle tests project onto (proof the seam is
 # renderer-agnostic — no rinch-dom/Parley needed).
 rinch-core = { workspace = true, features = ["test-util"] }
+# The Markdown reader, so a test mounts and edits what it reads at the depth
+# limit (`tests/it/view_markdown_depth_3467.rs`).
+rinch-editor-core = { workspace = true, features = ["markdown"] }
 # Raw yrs, to forge the foreign CRDT bytes the poisoned-session tests feed
 # `collab_receive` (#196). Bytes-only coupling: the tests hand `Vec<u8>` across, so
 # this only needs to speak the same lib0 v1 wire encoding as rinch-editor-collab's
