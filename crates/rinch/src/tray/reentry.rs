@@ -14,7 +14,9 @@
 //! *before* that call (#3586): a waiting call was made first, so running it
 //! after would put back the state the next call replaced (an older tooltip
 //! over a newer one). On Windows the availability window's next look is such
-//! a call, so the wait is a tick at most while the icon lives.
+//! a call, so the wait is a tick at most while the icon lives. If one of those
+//! panics in turn, the panic is the next call's, and that call is not made
+//! (what waits is left for the call after, as before).
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
