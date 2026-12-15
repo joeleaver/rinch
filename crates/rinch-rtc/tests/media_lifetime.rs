@@ -39,15 +39,68 @@ use rinch_rtc::media::{AudioSourceOptions, LocalTrack, MediaKind, VideoSourceOpt
 
 const CHILD: &str = "RINCH_RTC_LIFETIME_CHILD";
 
-fn threads() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir("/proc/self/task")
+/// The kernel's count of this process's threads (`Threads:` in
+/// `/proc/self/status`). Unlike a listing of `/proc/self/task`, it is one
+/// number the kernel keeps, so it cannot skip a thread.
+fn thread_count() -> Option<usize> {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("Threads:"))?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Each thread's `/proc/self/task/<tid>` and name, as one listing reads them.
+fn list_tasks() -> Vec<(std::path::PathBuf, String)> {
+    std::fs::read_dir("/proc/self/task")
         .map(|d| {
             d.flatten()
-                .filter_map(|e| std::fs::read_to_string(e.path().join("comm")).ok())
-                .map(|s| s.trim().to_string())
+                .filter_map(|e| {
+                    let comm = std::fs::read_to_string(e.path().join("comm")).ok()?;
+                    Some((e.path(), comm.trim().to_string()))
+                })
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// A listing the thread count agrees with, read again until it does.
+///
+/// **One read of `/proc/self/task` can leave out a thread that is alive
+/// (#3582).** The kernel walks the thread list from a position; when the
+/// thread it stands on exits mid-read, it resumes by position, and a live
+/// thread after the one that left can be passed over.
+/// Measured on Linux 7.0: 9 of 1,046,123 listings, taken while other
+/// threads exited, missed one of 60 threads that stayed alive throughout.
+/// The wait after each call below lists threads every 2 ms while a call's
+/// threads exit, so it once read "no rinch-rtc thread" with a pump still
+/// there: the wait ended, and the next listing named `rinch-rtc-enc-5`
+/// (call 22 on CI, 31 s into a run whose calls take 1.4 s each: no 10 s
+/// wait happened). A listing whose length is the count read before and
+/// after it missed nothing: no thread came or went, and none was skipped.
+/// (One thread starting as another exits mid-read would keep the count and
+/// could hide a skip; nothing starts a thread while the test waits for a
+/// call's threads to exit.)
+fn agreed<T>(mut count: impl FnMut() -> Option<usize>, mut list: impl FnMut() -> Vec<T>) -> Vec<T> {
+    const TRIES: usize = 1000;
+    for _ in 0..TRIES {
+        let before = count();
+        let got = list();
+        if before.is_some() && before == count() && before == Some(got.len()) {
+            return got;
+        }
+    }
+    panic!("no listing of /proc/self/task agreed with the thread count in {TRIES} tries");
+}
+
+fn tasks() -> Vec<(std::path::PathBuf, String)> {
+    agreed(thread_count, list_tasks)
+}
+
+fn threads() -> Vec<String> {
+    let mut names: Vec<String> = tasks().into_iter().map(|(_, name)| name).collect();
     names.sort();
     names
 }
@@ -130,6 +183,81 @@ fn rtc_threads() -> Vec<String> {
     named("rinch-rtc-")
 }
 
+/// What each thread named `prefix…` is doing, from the kernel's side: its
+/// state, the system call it is in and where in the kernel it waits. A
+/// failure names this, not only the thread (#3582).
+fn thread_states(prefix: &str) -> Vec<String> {
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    tasks()
+        .into_iter()
+        .filter(|(_, name)| name.starts_with(prefix))
+        .map(|(path, name)| {
+            // `stat`'s third field, after the parenthesised name.
+            let stat = read(path.join("stat"));
+            let state = stat
+                .rsplit_once(')')
+                .and_then(|(_, rest)| rest.split_whitespace().next())
+                .unwrap_or("?")
+                .to_string();
+            let syscall = read(path.join("syscall"));
+            // x86_64's numbers; elsewhere the number alone.
+            let n = syscall.split_whitespace().next().unwrap_or("?");
+            let call = match if cfg!(target_arch = "x86_64") { n } else { "" } {
+                "202" => "futex (a lock, condvar or park)".to_string(),
+                "230" => "clock_nanosleep (a sleep)".to_string(),
+                "35" => "nanosleep (a sleep)".to_string(),
+                "7" | "271" => "poll".to_string(),
+                "232" | "281" => "epoll_wait".to_string(),
+                _ if n == "running" => "none (running)".to_string(),
+                _ => format!("syscall {n}"),
+            };
+            let wchan = read(path.join("wchan"));
+            let tid = path.file_name().unwrap_or_default().to_string_lossy();
+            format!(
+                "{name} (tid {tid}): state {state}, in {call}, kernel wait {}",
+                if wchan.is_empty() || wchan == "0" {
+                    "-"
+                } else {
+                    &wchan
+                }
+            )
+        })
+        .collect()
+}
+
+/// A listing that left out a live thread is read again, and so is one
+/// taken while a thread came or went (#3582). A single read, as `threads`
+/// once was, returns the first listing here: two threads of three.
+#[test]
+fn a_listing_that_misses_a_thread_is_read_again() {
+    use std::cell::Cell;
+    // A thread skipped: the count says 3, the first listing has 2.
+    let reads = Cell::new(0);
+    let got = agreed(
+        || Some(3),
+        || {
+            reads.set(reads.get() + 1);
+            if reads.get() == 1 {
+                vec!["a", "c"]
+            } else {
+                vec!["a", "b", "c"]
+            }
+        },
+    );
+    assert_eq!((got, reads.get()), (vec!["a", "b", "c"], 2));
+    // A thread exited during the listing: the counts before and after
+    // differ, so even a listing of the right length is read again.
+    let counts = Cell::new(0);
+    let got = agreed(
+        || {
+            counts.set(counts.get() + 1);
+            Some(if counts.get() == 1 { 3 } else { 2 })
+        },
+        || vec!["a", "b"],
+    );
+    assert_eq!((got, counts.get()), (vec!["a", "b"], 4));
+}
+
 #[test]
 fn thirty_calls_leave_nothing_behind() {
     if std::env::var(CHILD).is_err() {
@@ -210,14 +338,30 @@ fn thirty_calls_leave_nothing_behind() {
         // Every thread the call started exits, rinch-rtc's and the test's
         // own sources (which hold a frame while they run); under load that
         // can take well over the 300 ms this used to wait (#2009).
-        let _ = pump_until(
+        let waited = std::time::Instant::now();
+        let gone = pump_until(
             || rtc_threads().is_empty() && named("synth-").is_empty(),
             Duration::from_secs(10),
         );
         let left = rtc_threads();
-        assert!(left.is_empty(), "call {call}: threads left {left:?}");
+        assert!(
+            left.is_empty(),
+            "call {call}: threads left {left:?} after {:?}{}\n{}",
+            waited.elapsed(),
+            if gone {
+                " (the wait saw none)"
+            } else {
+                " (the wait timed out)"
+            },
+            thread_states("rinch-rtc-").join("\n"),
+        );
         let sources = named("synth-");
-        assert!(sources.is_empty(), "call {call}: sources left {sources:?}");
+        assert!(
+            sources.is_empty(),
+            "call {call}: sources left {sources:?} after {:?}",
+            waited.elapsed()
+        );
+        assert!(gone, "call {call}: the wait timed out with nothing left");
         // What they posted to the main thread on the way out is still
         // queued: deliver it before the heap is counted.
         drain_pump();

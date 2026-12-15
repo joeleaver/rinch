@@ -145,6 +145,17 @@ There are no cargo features for the backends: the target picks one.
   body. Three tests stay programs of their own (`before_app_run.rs`,
   `media_lifetime.rs`, `review_1993_reneg.rs`), each saying why at its top.
   The cases are listed in each module's docs.
+  - **`media_lifetime` counts threads from a listing the kernel's count
+    agrees with (#3582).** One read of `/proc/self/task` can leave out a
+    live thread when another thread exits during it (measured: 9 in a
+    million listings). The test's wait after each call lists threads every
+    2 ms while the call's threads exit, so it once saw "no `rinch-rtc-`
+    thread" with an encoder pump still exiting, and the check after it
+    failed with `threads left ["rinch-rtc-enc-5"]`. No thread had outlived
+    its call: the run reached call 22 at the pace of calls with no wait.
+    The test now accepts a listing only when its length equals the
+    `Threads:` count of `/proc/self/status` read before and after it, and a
+    failure gives each leftover thread's state, system call and kernel wait.
   - `interop_lite`: against `tests/it/common/lite.rs`, a str0m 0.24.1 ICE-lite
     peer shaped like Playweft's server (one UDP port, a host candidate, never
     told the client's candidates). It counts what it receives (the positive
