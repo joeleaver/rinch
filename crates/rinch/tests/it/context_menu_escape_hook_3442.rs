@@ -20,7 +20,7 @@ html, body { margin: 0; }
 #target { width: 800px; height: 600px; }
 ";
 
-/// Each key the hook was offered, with Shift when it was held.
+/// Each key the hook was offered, `Shift+`-prefixed when Shift was held.
 type Seen = Rc<RefCell<Vec<String>>>;
 
 /// A context menu over the window whose `on_key` records each key it is

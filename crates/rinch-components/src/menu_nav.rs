@@ -387,6 +387,9 @@ pub(crate) fn arm_menu_keys(
                             }
                             // The hook is offered Escape before the menu
                             // closes on it (#3442); `true` keeps it open.
+                            // No `OPEN_MENUS` check as the listener has: the
+                            // dismiss stack already asks the innermost open
+                            // menu first (LIFO, and DOM nesting, #803).
                             if let (Some(hook), Some(k)) = (&hook, rinch_core::dismiss_key())
                                 && hook(&k)
                             {

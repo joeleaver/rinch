@@ -291,8 +291,8 @@ fn dispatch_popup_key_unbatched(data: &KeyEventData) -> bool {
         return true;
     }
     if data.key == "Escape" {
-        let _key = DismissKeyGuard::set(data.clone());
-        return super::dispatch_dismiss();
+        let _key = DismissKeyGuard::set(Some(data.clone()));
+        return super::dismiss::scan_dismiss();
     }
     false
 }
@@ -304,12 +304,12 @@ thread_local! {
 }
 
 /// Sets [`DISMISS_KEY`] for one dismiss scan and puts back what was there
-/// (a handler may dispatch a key itself), unwinding included.
-struct DismissKeyGuard(Option<KeyEventData>);
+/// (a handler may dispatch a key, or dismiss, itself), unwinding included.
+pub(super) struct DismissKeyGuard(Option<KeyEventData>);
 
 impl DismissKeyGuard {
-    fn set(key: KeyEventData) -> Self {
-        Self(DISMISS_KEY.with(|k| k.replace(Some(key))))
+    pub(super) fn set(key: Option<KeyEventData>) -> Self {
+        Self(DISMISS_KEY.with(|k| k.replace(key)))
     }
 }
 

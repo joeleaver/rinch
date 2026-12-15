@@ -494,7 +494,8 @@ fn the_interceptor_and_the_popup_keys_are_asked_apart() {
 
 /// `dismiss_key` (#3442): a dismiss handler run for an Escape press reads that
 /// press, modifiers included; a direct `dispatch_dismiss` (a gesture that is
-/// not a key) reads `None`; and nothing is left set once the scan is over.
+/// not a key) reads `None`, also when made from inside an Escape's own scan;
+/// and nothing is left set once the scan is over.
 #[test]
 fn a_dismiss_handler_reads_the_escape_press_it_answers() {
     clear_keyboard_interceptor();
@@ -517,5 +518,42 @@ fn a_dismiss_handler_reads_the_escape_press_it_answers() {
         *read.borrow(),
         vec![Some(("Escape".to_string(), true)), None],
         "the key path hands over its press; a direct dismiss has none"
+    );
+}
+
+/// A handler that dismisses programmatically while answering an Escape starts
+/// a scan that answers no key: its handlers read `None`, and the outer
+/// handler reads its Escape again afterwards.
+#[test]
+fn a_dismiss_made_inside_an_escape_scan_answers_no_key() {
+    clear_keyboard_interceptor();
+    type Reads = Rc<RefCell<Vec<Option<String>>>>;
+    let read: Reads = Rc::new(RefCell::new(Vec::new()));
+    let inner_on = Rc::new(Cell::new(false));
+    let (r, on) = (read.clone(), inner_on.clone());
+    // Pushed first, so asked last: answers only the nested scan.
+    let _inner = crate::events::push_dismiss_handler(0, move || {
+        if !on.get() {
+            return false;
+        }
+        r.borrow_mut().push(dismiss_key().map(|k| k.key));
+        true
+    });
+    let (r, on) = (read.clone(), inner_on.clone());
+    let _outer = crate::events::push_dismiss_handler(0, move || {
+        if on.get() {
+            return false;
+        }
+        on.set(true);
+        crate::events::dispatch_dismiss();
+        on.set(false);
+        r.borrow_mut().push(dismiss_key().map(|k| k.key));
+        true
+    });
+    assert!(dispatch_popup_key(&key("Escape")));
+    assert_eq!(
+        *read.borrow(),
+        vec![None, Some("Escape".to_string())],
+        "nested: no key; outer: its Escape, put back"
     );
 }
