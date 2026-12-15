@@ -1425,7 +1425,7 @@ Gecko-only, which was wrong). They reach the painter through the cascade:
   dropped, so the inherited value applies. A stylesheet rule beats it, the
   `style` attribute beats both, `var()` works wherever CSS takes it, and
   `initial`/`inherit`/`unset` mean what CSS says. Changing a mapped
-  attribute restyles the element (`invalidation.rs`).
+  attribute restyles the element (`attribute_invalidation.rs`).
 - `ComputedStyle::svg` (`computed_style/svg.rs`, `from_stylo/svg.rs`) holds
   the computed values, for SVG elements only (`None` elsewhere), behind an
   `Arc` a child shares with its parent while they are equal.

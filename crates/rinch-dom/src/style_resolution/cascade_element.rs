@@ -66,7 +66,7 @@ impl RinchDocument {
                 // ancestor carries is rejected without walking the chain.
                 // Selector flags are recorded: they are how an insertion
                 // or removal knows which siblings a structural selector
-                // ties to it (`invalidation.rs`).
+                // ties to it (`child_list_invalidation.rs`).
                 let mut matching_context = MatchingContext::new_for_visited(
                     MatchingMode::Normal,
                     Some(&*self.style_bloom),
