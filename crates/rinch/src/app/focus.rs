@@ -723,7 +723,8 @@ impl RinchApp {
     /// [`Node::is_focus_visible`](rinch_dom::node::Node::is_focus_visible),
     /// set `true` only by Tab/`request_focus`/programmatic
     /// [`NodeHandle::focus`](rinch_core::dom::NodeHandle::focus)
-    /// (`RinchApp`'s Tab-handling and `try_focus_node`, `mod.rs`), and
+    /// (`RinchApp::focus_element_with_ring`, `focus_requests.rs`, which Tab
+    /// handling reaches too), and
     /// **not** set by a mouse press claiming the node — `claim_press_focus`
     /// (`event_dispatch.rs`) only clears the *previous* node's ring, it never
     /// sets the new one. So:
