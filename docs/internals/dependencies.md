@@ -1162,8 +1162,8 @@ describe `TaffyTree`, which only the test oracle builds now.
    and paint").
 40. **`flexbox.rs` split, and the flex final layout's per-item helpers inlined** (fork PRs #36
    and #37, rinch #3595). The 2,527-line `flexbox.rs` moves, unchanged, into
-   `flexbox/{setup,lines,flexible_lengths,alignment,final_layout,balance}.rs` and
-   `cross_size.rs`. The move changed how the crate falls into codegen units, and a release build
+   new modules, `flexbox/{setup,lines,flexible_lengths,alignment,final_layout,balance}.rs`, and the
+   existing `flexbox/cross_size.rs`. The move changed how the crate falls into codegen units, and a release build
    then inlined block's `perform_final_layout_on_in_flow_children` into `compute_inner` (496 →
    1,384 bytes), whose frame absolutely positioned and floated children pay too (1,584 → 2,480
    and 2,320 → 2,527 bytes a level); it is now `#[inline(never)]`. `final_item_layout_input` and
