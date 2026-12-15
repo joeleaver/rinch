@@ -31,8 +31,9 @@ const DEPTH: usize = 256;
 const STACK: usize = 2 << 20;
 
 /// Lays out and paints `DEPTH` nested boxes styled `style` on a `STACK`-byte
-/// thread, and checks that the text at the bottom was laid out.
-fn lay_out_and_paint_nested(style: &'static str) {
+/// thread, and checks that the text at the bottom was laid out (its box got a
+/// height, where `boxed`) and painted.
+fn lay_out_and_paint_nested(style: &'static str, boxed: bool) {
     std::thread::Builder::new()
         .stack_size(STACK)
         .spawn(move || {
@@ -49,11 +50,14 @@ fn lay_out_and_paint_nested(style: &'static str) {
             doc.resolve_layout(400.0, 300.0);
             let innermost = doc.tree.get(at.0).expect("the innermost box");
             assert!(
-                innermost.layout.height > 0.0,
+                !boxed || innermost.layout.height > 0.0,
                 "the text at the bottom of {style:?} was laid out: {:?}",
                 innermost.layout
             );
             let mut painter = TinySkiaPainter::new(400, 300);
+            // A fresh pixmap is transparent black: start from white, so only
+            // the painted text makes a pixel that is not.
+            painter.fill_white();
             let mut layout_cx = parley::LayoutContext::<Brush>::new();
             rinch_dom::paint::paint_document(
                 &doc.tree,
@@ -78,28 +82,36 @@ fn lay_out_and_paint_nested(style: &'static str) {
 
 #[test]
 fn nested_flex_boxes_fit_a_2_mib_stack() {
-    lay_out_and_paint_nested("display: flex");
+    lay_out_and_paint_nested("display: flex", true);
 }
 
 #[test]
 fn nested_blocks_fit_a_2_mib_stack() {
-    lay_out_and_paint_nested("display: block");
+    lay_out_and_paint_nested("display: block", true);
 }
 
 #[test]
 fn nested_grids_fit_a_2_mib_stack() {
-    lay_out_and_paint_nested("display: grid");
+    lay_out_and_paint_nested("display: grid", true);
 }
 
 /// Every level a stacking context: paint walks each one's sequence
 /// (`paint_stacking_children` → `paint_sequence_entry`).
 #[test]
 fn nested_stacking_contexts_fit_a_2_mib_stack() {
-    lay_out_and_paint_nested("position: relative; z-index: 0");
+    lay_out_and_paint_nested("position: relative; z-index: 0", true);
 }
 
-/// Every level clips its children, as a scroller or a card does.
+/// Every level clips its children, as a scroller or a card does. One pixel
+/// of padding a level leaves the innermost box 400 - 256 = 144px for the text.
 #[test]
 fn nested_clipping_flex_boxes_fit_a_2_mib_stack() {
-    lay_out_and_paint_nested("display: flex; overflow: hidden; padding: 0 1px");
+    lay_out_and_paint_nested("display: flex; overflow: hidden; padding-left: 1px", true);
+}
+
+/// Every level `display: contents`: no box of its own, so paint takes the
+/// zero-area branch (`node_paint::degenerate`) on each level.
+#[test]
+fn nested_contents_boxes_fit_a_2_mib_stack() {
+    lay_out_and_paint_nested("display: contents", false);
 }
