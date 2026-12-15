@@ -182,6 +182,34 @@ for todo in todos.get() {
 }
 ```
 
+**How the loop is emitted.** The collection closure is bound to a local first
+(`__rinch_for_items`), and the key and view closures each go through a pin,
+`rinch::core::for_key_of(&__rinch_for_items, key)` / `for_view_of(…, view)`
+(`crates/rinch-core/src/for_loop_typing.rs`), before the
+`for_each_dom_typed_with_key_source` call (#3126). A shadow-clone prologue makes
+a closure the tail of a block, and rustc type-checks a block argument before the
+closure arguments that tell it the item type, so a view reading `item.0` inside
+an `if` branch failed with E0282. Inside the pin the closure is a direct
+argument and its parameter takes the collection's item type.
+
+**Two sites of one view naming the item** (#3127,
+`crates/rinch-macros/src/dom_codegen/view_items.rs` and `item_places.rs`). The
+outer-capture rule never clones the item: it is a fresh local on each run. But
+every closure-construction site of the view (an effect, a `move` handler, a
+nested `if`/`match`/`for`'s closures, a component's render closure, a nested
+collection) is built on each run, so two that name the same place move it
+twice. `generate_for_loop` generates the view once while the frame records the
+item *places* each site names (`chip.name` is `chip` + `["name"]`, read inside
+macros and inline format arguments too); if two sites name overlapping places
+of one binding, it generates the view again with that binding cloned at every
+site naming it. Disjoint places (`chip.id`, `chip.name`) compile today and are
+left alone; the same `Copy` field at two sites is an over-clone, harmless. Only
+bindings `T: Clone` proves `Clone` are tracked (the plain item, tuple elements);
+a body `let` that rebinds the name drops it. The same record lets a site in a
+deeper frame (an `if` inside the view) clone an enclosing view's item it names
+only inside a macro, which `collect_capture_idents` cannot read. Any `DomCodegenContext::site_shadows`
+call is a site: a new construction site gets this by passing its closure tokens.
+
 **Item type requirements:** `Clone + PartialEq + 'static`. The `PartialEq` bound enables selective re-rendering — when the list changes, surviving items (same key) are compared by value. Only items whose data actually changed are re-rendered.
 
 **Keys must be unique** (issue #185). An item whose key repeats one already seen in the same pass is **not rendered** and a warning is logged — first occurrence wins, as in React. The reconcile rests on one key naming one item state and one mounted sibling; a repeat used to leave a row that rendered, swallowed clicks and never updated again. Note the no-`key:` fallback keys by `format!("{:?}", item)`, so two `Debug`-equal items collide: `for n in vec![1, 1, 2]` renders **two** rows, not three. `virtual_list` applies the same rule within a visible range.

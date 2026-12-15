@@ -30,8 +30,9 @@ fn reactive_shadows(
     closure: Option<&syn::Expr>,
     ctx: &DomCodegenContext,
 ) -> (TokenStream2, TokenStream2) {
-    let caps = collect_capture_idents(closure.unwrap_or(value));
-    let site = ctx.site_shadows(&caps, &no_siblings());
+    let expr = closure.unwrap_or(value);
+    let caps = collect_capture_idents(expr);
+    let site = ctx.site_shadows(&quote! { #expr }, &caps, &no_siblings());
     let fire = match closure {
         Some(closure) if is_move_closure(closure) => shadow_clones(caps.iter()),
         _ => quote! {},

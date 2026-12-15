@@ -630,8 +630,9 @@ impl RootBindings {
     /// closure calling it.
     fn finish(self, ctx: &DomCodegenContext, body: &TokenStream2) -> (TokenStream2, TokenStream2) {
         if self.evals.is_empty() {
-            let shadows = ctx.site_shadows(&collect_body_captures(body), &no_siblings());
-            let render = wrap_site(&shadows, quote! { move |__child_scope| { #body } });
+            let render = quote! { move |__child_scope| { #body } };
+            let shadows = ctx.site_shadows(&render, &collect_body_captures(body), &no_siblings());
+            let render = wrap_site(&shadows, render);
             return (quote! {}, render);
         }
         let site_self = &self.site_self;
@@ -655,7 +656,11 @@ impl RootBindings {
                 }
             }
         };
-        let shadows = ctx.site_shadows(&collect_body_captures(&site_body), &no_siblings());
+        let shadows = ctx.site_shadows(
+            &site_body,
+            &collect_body_captures(&site_body),
+            &no_siblings(),
+        );
         let bundle = wrap_site(
             &shadows,
             quote! {

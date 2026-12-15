@@ -1760,18 +1760,44 @@ rsx! {
 }
 ```
 
+**The `for` item.** Within one run of a `for` view, two sites can name the same
+field of the item: a non-literal attribute (an effect) and a `move` handler,
+say. The item is `Clone` (the loop requires it), so when two sites of the view
+name overlapping parts of it, the item is cloned at each site that names it
+(issue #3127). Sites reading *different* fields (`chip.id` in the handler,
+`chip.name` in the attribute) each move their own field, and nothing is cloned.
+Inside a macro the item is visible too, so this compiles:
+
+```rust
+for chip in chips.get() {
+    button {
+        key: chip.id,
+        aria-label: format!("Remove {}", chip.name),
+        onclick: move || announce.set(format!("Removed {}", chip.name)),
+        "x"
+    }
+}
+```
+
+This covers the item bound by a plain name and by a tuple pattern
+(`for (id, name) in …`). A binding a struct pattern takes out of the item
+(`for Row { inner } in …`) need not be `Clone`, so it is never cloned.
+
 **What is not cloned.** A value only one site names is moved, exactly as before,
 so a type that isn't `Clone` keeps working where it always did. A value bound
-*inside* a repeating body — a `let` at the top of a branch, the `for` item
-itself — is a fresh local on every run and is never cloned. `Signal` and `Memo`
-are `Copy`, so where a shadow does fall on one it is a copy, not an allocation.
+by a `let` inside a repeating body is a fresh local on every run and is never
+cloned. `Signal` and `Memo` are `Copy`, so where a shadow does fall on one it is
+a copy, not an allocation.
 
-**What still needs a manual `.clone()`.** The analysis is lexical: it cannot see
-a value hidden inside a macro (`format!("{}", label)` hides `label` from it), and
-it compares sites within one construct — two separate `if` blocks that both name
-one `String` still need one of them to clone. When rustc does report an E0382 or
-E0507 from inside `rsx!`, the fix is the ordinary one: give the site that
-complains its own clone.
+**What still needs a manual `.clone()`.** The analysis is lexical. Apart from the
+`for` item, it cannot see a value hidden inside a macro (`format!("{}", label)`
+hides `label` from it), and it compares sites within one construct — two
+separate `if` blocks that both name one `String` still need one of them to
+clone. An element's attributes and handlers are built before its children, so
+a `move` handler that takes `chip.name` leaves nothing for `{chip.name.clone()}`
+inside the same element: clone it into a `let` first. When rustc does report an
+E0382 or E0507 from inside `rsx!`, the fix is the ordinary one: give the site
+that complains its own clone.
 
 ### `for` loops
 

@@ -331,3 +331,79 @@ fn an_attribute_other_than_once_is_an_error() {
     .expect("`#[once]` on an element");
     assert!(err.to_string().contains("`if`, a `match`"), "{err}");
 }
+
+// ============================================================
+// Issue #3127: sites of one `for` view naming the item
+// ============================================================
+
+/// Two sites of one view naming the same item field clone the item at each.
+#[test]
+fn two_view_sites_naming_one_item_field_clone_the_item_at_each() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            button {
+                aria-label: format!("Remove {}", chip.name),
+                onclick: move || announce.set(chip.name.clone()),
+                "x"
+            }
+        }
+    });
+    assert_eq!(code.matches(&shadow("chip")).count(), 2, "{code}");
+}
+
+/// Disjoint fields compile today, each moved by its own site: no clone.
+#[test]
+fn view_sites_naming_disjoint_item_fields_clone_nothing() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            button {
+                aria-label: format!("Remove {}", chip.name),
+                onclick: move || remove(chip.id),
+                "x"
+            }
+        }
+    });
+    assert!(!code.contains(&shadow("chip")), "{code}");
+}
+
+/// A field one site names is still moved there.
+#[test]
+fn an_item_field_one_site_names_is_moved_not_cloned() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            button { onclick: move || announce.set(chip.name.clone()), {chip.name.clone()} }
+        }
+    });
+    assert!(!code.contains(&shadow("chip")), "{code}");
+}
+
+/// A binding a struct pattern takes out of the item is not provably `Clone`.
+#[test]
+fn a_struct_pattern_binding_is_never_cloned_for_two_sites() {
+    let code = for_code(quote! {
+        for Wrap { inner } in rows.get() {
+            button {
+                data-id: inner.id.to_string(),
+                onclick: move || picked.set(inner.id),
+                "x"
+            }
+        }
+    });
+    assert!(!code.contains(&shadow("inner")), "{code}");
+}
+
+/// In an `if` inside the view, the item is an outer capture of the branch, and
+/// is cloned even when the site names it only inside a macro.
+#[test]
+fn an_enclosing_item_named_inside_a_macro_is_cloned_in_a_branch() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            div {
+                if show.get() {
+                    button { onclick: move || announce.set(format!("{}", chip.name)), "x" }
+                }
+            }
+        }
+    });
+    assert!(code.contains(&shadow("chip")), "{code}");
+}
