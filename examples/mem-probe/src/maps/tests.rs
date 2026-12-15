@@ -90,6 +90,19 @@ fn where_an_arena_starts() {
         _ => None,
     };
     assert_eq!(arena_start_by(&three, Some(&tail2), headers), Some(b));
+    // The walk down stops at the mapping's lowest boundary, even when the
+    // header below it says a full heap: that heap is a mapping of its own.
+    let full = |at: u64| {
+        if at == b || at == b - ARENA_ALIGN {
+            Some(ARENA_ALIGN)
+        } else {
+            None
+        }
+    };
+    assert_eq!(
+        arena_start_by(&anon(b - MIB, end, "rw-p"), None, full),
+        Some(b)
+    );
     // A boundary at address 0 is checked without underflowing.
     assert_eq!(
         arena_start_by(&anon(0, ARENA_ALIGN, "rw-p"), None, |at| (at == 0)

@@ -209,7 +209,9 @@ fn arena_start_by(
     // top down: the first boundary need not be a heap's, since the
     // anonymous mapping merged below the arena can itself cross a
     // boundary (#3438), and the arena starts at the lowest boundary of the
-    // unbroken run of full heaps under the last.
+    // unbroken run of full heaps under the last. Merged memory that holds
+    // a full heap's `mprotect_size` by chance at a boundary's header offset
+    // is counted as arena; the old first-boundary check had the same risk.
     let mut start = (m.end - 1) / ARENA_ALIGN * ARENA_ALIGN;
     if mprotect_size(start) != Some(m.end - start) {
         return None;
