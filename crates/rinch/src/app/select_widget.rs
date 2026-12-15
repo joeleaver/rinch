@@ -427,8 +427,8 @@ impl RinchApp {
     /// Separate from [`Self::close_select_popup`] because only two of the four
     /// close paths want it: committing an option and Escape return to the
     /// control, while opening *another* popup and a press **outside** do not:
-    /// an outside press blurs the select, unless it lands on the select itself,
-    /// which keeps the focus (`handle_open_select_click`, #3444).
+    /// an outside press goes on to the page, which focuses what it lands on,
+    /// the select itself included (`handle_open_select_press`, #3444, #3457).
     ///
     /// Without this the keyboard route stranded Tab (issue #437, and a
     /// regression that route introduced). `focus_element` sets both
@@ -451,7 +451,7 @@ impl RinchApp {
     /// Refuses a control that vanished or was disabled while the popup was
     /// open — a change handler that disables the select it just committed must
     /// not be handed the keyboard back (issue #315).
-    fn focus_select_control(&mut self, select_id: u64) {
+    pub(super) fn focus_select_control(&mut self, select_id: u64) {
         let ok = self.doc.as_ref().is_some_and(|doc| {
             let d = doc.borrow();
             d.tree.get(select_id).is_some() && !Self::node_is_disabled_in_tree(&d.tree, select_id)
@@ -470,14 +470,32 @@ impl RinchApp {
         self.scene_dirty = true;
     }
 
-    /// Handle a click while a popup is open. Returns `true` (the click is always
-    /// consumed while open — the backdrop is modal).
+    /// A press while the popup is open, ahead of every other press handling.
+    /// Returns `true` when the popup consumed it.
     ///
-    /// Only the **primary** button picks an option (issue #1111): a right or
-    /// middle press on the list is consumed and leaves it open, as a browser's
-    /// list ignores them. A press **outside** the list dismisses it whatever the
-    /// button — a browser takes a transient popup down on any press elsewhere.
-    pub(super) fn handle_open_select_click(
+    /// A press on the list is the popup's. Only the **primary** button picks
+    /// an option (issue #1111): a right or middle press on the list is
+    /// consumed and leaves it open, as a browser's list ignores them.
+    ///
+    /// A primary press on the list's scrollbar is not consumed either, and
+    /// leaves the list open: it goes on to the `MouseDown` arm's scrollbar
+    /// branch, which grabs the thumb or jumps the list.
+    ///
+    /// A press **outside** the list, whatever the button, closes it and is
+    /// *not* consumed: it goes on down the ordinary press path, so it focuses,
+    /// presses and clicks what it lands on (#3457). That is Chrome's order
+    /// (`WebFrameWidgetImpl::HandleMouseDown`): it cancels the page popup,
+    /// delivers the press to the page, and cancels the popup again if the
+    /// press re-opened the same one. The last step is
+    /// [`RinchApp::select_closed_by_press`]: a press on the `<select>` itself
+    /// closes its list and leaves the control focused, and does not open it
+    /// again. Measured in Chrome 159: a press on a button outside an open
+    /// select focuses the button and fires its click.
+    ///
+    /// The popup's nodes leave the tree and the document is laid out again
+    /// before this returns, so the rest of the press hits what is under the
+    /// backdrop, not the backdrop.
+    pub(super) fn handle_open_select_press(
         &mut self,
         x: f32,
         y: f32,
@@ -497,11 +515,20 @@ impl RinchApp {
         enum Hit {
             Option(usize),
             InsidePanel,
+            /// The list's own scrollbar, under a primary press.
+            PanelScrollbar,
             Outside,
         }
         let hit = {
             let d = doc.borrow();
+            // A long list scrolls (#474), and a primary press on its bar is
+            // the bar's — a grab or a jump, which the `MouseDown` arm's
+            // scrollbar branch runs — not a pick of the option under it.
+            let on_panel_bar = button == MouseButton::Left
+                && super::hit_testing::find_scrollbar_hit(&d.tree, x, y)
+                    .is_some_and(|bar| bar.node_id == panel_id);
             match self.shared_hit(&d, x, y) {
+                Some(_) if on_panel_bar => Hit::PanelScrollbar,
                 Some(hid) => {
                     let mut cur = Some(hid);
                     let mut result = Hit::Outside;
@@ -532,56 +559,23 @@ impl RinchApp {
                 if button == MouseButton::Left && !open.disabled.get(idx).copied().unwrap_or(true) {
                     self.commit_select(idx, vp_w, vp_h);
                 }
+                true
             }
-            Hit::InsidePanel => {} // click on the panel's own padding — keep open
+            Hit::InsidePanel => true, // the panel's own padding — keep open
+            // Not consumed, and the list stays open: the press goes on to the
+            // scrollbar branch.
+            Hit::PanelScrollbar => false,
             Hit::Outside => {
                 self.close_select_popup();
                 self.resolve_and_repaint(vp_w, vp_h);
-                // A press on the control itself keeps it focused; one
-                // anywhere else blurs it, `:focus` included (#3444). Only
-                // styles change from here, which the next frame paints.
-                if self.press_lands_on(select_id, x, y) {
-                    self.focus_select_control(select_id);
-                } else if let Some(doc) = &self.doc {
-                    let mut d = doc.borrow_mut();
-                    if d.tree.interaction.focused_node == Some(select_id) {
-                        d.update_focus(None);
-                    }
-                }
+                // Every hit so far was memoised against the tree with the
+                // backdrop in it.
+                self.hit_memo.set(None);
+                self.select_closed_by_press = Some(select_id);
                 self.scene_dirty = true;
+                false
             }
         }
-        true
-    }
-
-    /// Whether a press at `(x, y)` lands on `select_id` (or inside it) once
-    /// the popup is gone — what Chrome's dismissing press hits (#3444).
-    ///
-    /// Chrome closes the list on a press outside it and then delivers that
-    /// press to the page (`WebFrameWidgetImpl::HandleMouseDown`: it cancels
-    /// the page popup, hands the press on, and closes the popup again if the
-    /// press re-opened the same one). So a press on the `<select>` itself
-    /// leaves the focus on the select, and a press on a non-focusable area
-    /// blurs it. Here the popup is modal and the press goes no further (it
-    /// activates nothing it lands on), so only its outcome for the control's
-    /// focus is reproduced. Asked after the popup's nodes have left the tree
-    /// and the document was laid out again, so the backdrop no longer covers
-    /// the control.
-    fn press_lands_on(&self, select_id: u64, x: f32, y: f32) -> bool {
-        let Some(doc) = self.doc.as_ref() else {
-            return false;
-        };
-        let d = doc.borrow();
-        // The press was memoised against the tree with the backdrop in it.
-        self.hit_memo.set(None);
-        let mut cur = self.shared_hit(&d, x, y);
-        while let Some(nid) = cur {
-            if nid == select_id {
-                return true;
-            }
-            cur = d.tree.get(nid).and_then(|n| n.parent);
-        }
-        false
     }
 
     /// Commit option `index`: write the value back to the `<select>`, dispatch the
@@ -590,7 +584,7 @@ impl RinchApp {
     /// A **disabled** `<select>` commits nothing, and the guard lives here for
     /// the same reason [`Self::open_select_popup`]'s lives there: this is the
     /// one place a commit happens, so both routes to it — an option click via
-    /// `handle_open_select_click` and `Enter`/`Space` via `handle_select_key`
+    /// `handle_open_select_press` and `Enter`/`Space` via `handle_select_key`
     /// — are covered by the single check.
     ///
     /// The open-side guard cannot reach this case. It refuses to *build* a
@@ -604,8 +598,8 @@ impl RinchApp {
     /// application state" the first half was filed for.
     ///
     /// The orphaned popup is **dismissed** rather than left up. It can never
-    /// commit again, and its backdrop is modal (`handle_click`'s Phase -1
-    /// consumes every click while open), so leaving it would trap the pointer
+    /// commit again, and every press on its list is the popup's
+    /// (`handle_open_select_press`), so leaving it would trap the pointer
     /// against a control that is no longer listening. Focus is not handed back
     /// to the control either — [`Self::focus_select_control`] refuses a
     /// disabled one on the same rule.

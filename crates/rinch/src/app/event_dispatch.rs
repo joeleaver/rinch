@@ -550,6 +550,18 @@ impl RinchApp {
             actions.push(AppAction::RequestRedraw);
         }
 
+        // An open native `<select>` popup takes the press first. A press on
+        // its list is the popup's; one anywhere else closes it and comes on
+        // to the page below, as Chrome delivers it (#3457), so everything
+        // after this hits the document without the popup's backdrop.
+        if let PlatformEvent::MouseDown { x, y, button } = event {
+            self.select_closed_by_press = None;
+            if self.handle_open_select_press(x, y, button, vp_w, vp_h) {
+                actions.push(AppAction::RequestRedraw);
+                return actions;
+            }
+        }
+
         // Where a keyboard scroll starts while nothing has focus (#2977): the
         // node the last press, of any button, landed on.
         if let PlatformEvent::MouseDown { x, y, .. } = event {
@@ -1105,11 +1117,10 @@ impl RinchApp {
                 // Update :active and :focus pseudo-class state, and move the
                 // keyboard claim. Don't request redraw here — AboutToWait will
                 // pick up the dirty styles and batch them into a single repaint.
-                // Not while a `<select>` popup is open, as in the other
-                // buttons' arm below: the popup is modal, and the claim would
-                // put `:focus` on its backdrop, which the close then removes
-                // from the tree (#3444). `handle_open_select_click` decides
-                // where the focus goes.
+                // Not on a press that reaches here with a `<select>` popup
+                // still open, which is one on the list's own scrollbar
+                // (`handle_open_select_press`): the list keeps the keyboard,
+                // and the claim would put `:focus` on its panel.
                 if !self.is_select_open() {
                     self.claim_press_focus(x, y, true);
                 }
@@ -1287,19 +1298,15 @@ impl RinchApp {
                 // focuses the nearest focusable ancestor of what it lands on
                 // whatever the button, and before `contextmenu` fires — so the
                 // claim runs ahead of both the app's `data-oncontextmenu` and
-                // the built-in text menu. Two presses are someone else's to
-                // place, and the claim stays out of both:
-                // - a press on an editor, whatever the button, as the left arm
-                //   hands it to `try_new_editor_click` before its own claim
-                //   runs. Asked of the hit rather than of `editor_press`, which
-                //   is resolved for a right press only: a middle press in a
-                //   focused editor inside a `tabindex` wrapper handed the
-                //   keyboard to the wrapper (review of #1140). Chrome keeps it
-                //   on the contenteditable;
-                // - a press while a `<select>` popup is open, which is modal
-                //   (`handle_click_with_button`'s phase -1): the claim would
-                //   move `:focus` into the popup while the arbiter stays on
-                //   the select.
+                // the built-in text menu. A press on an editor is someone
+                // else's to place, whatever the button, and the claim stays
+                // out of it, as the left arm hands it to
+                // `try_new_editor_click` before its own claim runs. Asked of
+                // the hit rather than of `editor_press`, which is resolved
+                // for a right press only: a middle press in a focused editor
+                // inside a `tabindex` wrapper handed the keyboard to the
+                // wrapper (review of #1140). Chrome keeps it on the
+                // contenteditable.
                 #[cfg(feature = "windowing")]
                 let editor_owns_press = editor_press.is_some()
                     || matches!(
@@ -1308,7 +1315,7 @@ impl RinchApp {
                     );
                 #[cfg(not(feature = "windowing"))]
                 let editor_owns_press = false;
-                if !editor_owns_press && !self.is_select_open() {
+                if !editor_owns_press {
                     self.claim_press_focus(x, y, false);
                 }
                 if button == MouseButton::Right {

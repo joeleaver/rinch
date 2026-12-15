@@ -498,6 +498,8 @@ mod scrollbar_range_damage_tests;
 #[cfg(test)]
 mod scrollbar_thumb_press_443_tests;
 #[cfg(test)]
+mod select_dismiss_press_3457_tests;
+#[cfg(test)]
 mod select_keyboard_434_tests;
 mod select_keys;
 #[cfg(test)]
@@ -1582,6 +1584,14 @@ pub struct RinchApp {
     /// `focus_target == FocusTarget::Select(_)`. Holds the app-created popup DOM
     /// node ids and the keyboard highlight state (issue #121).
     pub(crate) open_select: Option<select_widget::OpenSelect>,
+    /// The `<select>` whose open popup the current press closed (#3457).
+    ///
+    /// Chrome closes the popup and then delivers the press to the page,
+    /// cancelling the popup again if that press re-opened it. Here the press
+    /// goes on down the ordinary path, and `handle_click`'s phase 0.5 opens
+    /// nothing for this control. Set by
+    /// [`RinchApp::handle_open_select_press`], cleared at every press.
+    pub(crate) select_closed_by_press: Option<u64>,
     /// The flag the open `<select>` popup's dismiss handler sets, and the entry
     /// it set it from (#671).
     ///
@@ -1847,6 +1857,7 @@ impl RinchApp {
             autofocus_pending: false,
             node_activation_held: None,
             open_select: None,
+            select_closed_by_press: None,
             select_dismiss_asked: Rc::new(std::cell::Cell::new(false)),
             select_dismiss_handle: None,
             select_css_injected: false,

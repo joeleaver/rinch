@@ -816,7 +816,7 @@ fn a_select_in_a_disabled_fieldset_opens_nothing() {
 /// control goes disabled.
 ///
 /// `open_select_popup`'s guard closes the route *in*, and cannot close this
-/// one — the popup already exists. `handle_open_select_click` consulted only
+/// one — the popup already exists. `handle_open_select_press` consulted only
 /// `open.disabled[idx]`, the per-**option** flag captured when the popup was
 /// built, and never the `<select>`'s own live state. So a control disabled by
 /// a reactive prop while its list was up still committed: it wrote `value` and
@@ -875,10 +875,10 @@ fn a_select_disabled_while_open_commits_nothing() {
 
 /// The guard sits on the commit's single constructor, so it holds for the
 /// keyboard route too — `Enter` on the highlighted option, which reaches
-/// `commit_select` without passing through `handle_open_select_click`.
+/// `commit_select` without passing through `handle_open_select_press`.
 ///
 /// Kills the mutant that guards only the mouse path (an early return in
-/// `handle_open_select_click` instead of in `commit_select`): this test still
+/// `handle_open_select_press` instead of in `commit_select`): this test still
 /// commits `"a"` under it.
 #[test]
 fn the_commit_itself_refuses_a_disabled_control() {
