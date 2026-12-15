@@ -1943,7 +1943,7 @@ pins the port-0 behaviour end to end, offer and answer, and
 
 **Carried since 2026-12-15** (for #3485). `rinch-editor-collab` depends on yrs 0.28.2 (the
 CRDT under collaborative editing) from https://github.com/joeleaver/yrs-fork, pinned by rev
-(`2bc252ef918f9b198868df7d04f4f17598d47af0`, on `rinch-patch`, its merge of fork PR joeleaver/yrs-fork#1: `26fd9c12` and `6668d76e`) in the root `Cargo.toml`'s
+(`2bc252ef918f9b198868df7d04f4f17598d47af0`, on `rinch-patch`, its merge of fork PR joeleaver/yrs-fork#1: `26fd9c12` and `6668d760`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`. `rinch-editor-collab` and `rinch-editor-view`'s tests (which forge raw
 CRDT bytes) both name it from there, so `Cargo.lock` holds one yrs. Like the other forks it is a
 dependency, not a `[patch]` entry. Nothing is filed or pushed upstream to y-crdt/y-crdt. The fork
