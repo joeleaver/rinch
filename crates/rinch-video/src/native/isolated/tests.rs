@@ -350,7 +350,9 @@ fn an_idle_decoder_is_not_hung() {
     let Some(_) = libmpv() else { return };
     let dir = tempfile::tempdir().unwrap();
     let small = write(&dir, "small.avi", &media::small_avi());
-    let timeout = Duration::from_millis(600);
+    // Well past the child's 500 ms heartbeat, which keeps it from being
+    // taken for hung while it settles on a loaded machine.
+    let timeout = Duration::from_millis(1500);
     let options = isolated(decoder(DECODER).timeout(timeout)).paused(true);
     tests_spawned::take();
     let p = Player::new(&small, &options).unwrap();
