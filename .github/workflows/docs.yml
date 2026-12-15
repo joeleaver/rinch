@@ -14,8 +14,9 @@ on:
   workflow_call:
   # By hand, to build `docs (full)` on a branch's tip (`gh workflow run
   # docs.yml --ref <branch>`). It never deploys: `deploy` runs on a push to
-  # `main` alone. To recover a `develop` commit's checks for promotion,
-  # dispatch landing.yml, which produces all of them.
+  # `main` alone. Not for promotion: a dispatched run's checks do not
+  # reliably count (#3462). To recover a `develop` commit's checks, re-run its
+  # push run of landing.yml.
   workflow_dispatch:
 
 # landing.yml's cargo variables, so that its `docs (full)` and this file's

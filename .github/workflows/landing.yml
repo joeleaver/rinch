@@ -29,9 +29,12 @@ on:
     branches: [main]
   # Called by `base-changed.yml` when a PR's base branch becomes `main` (#448).
   workflow_call:
-  # By hand, to recover a `develop` commit's checks so it can be promoted
-  # (`gh workflow run landing.yml --ref develop`; it runs on the branch's tip
-  # and produces every check `main` requires).
+  # By hand, to run the tier on a branch's tip (`gh workflow run landing.yml
+  # --ref <branch>`). Not a way to make a commit promotable: branch protection
+  # does not reliably count a dispatched run's checks (#3462). To recover a
+  # `develop` commit whose push run was cancelled or failed, re-run that push
+  # run (`gh run rerun <id>`), whose checks do count; see below and
+  # docs/internals/ci.md "Recovering a missing check".
   workflow_dispatch:
 
 # A push's run in progress is never cancelled (#3410): a run takes 25–30
@@ -47,9 +50,14 @@ on:
 # retarget's call from `base-changed.yml` (`action == 'edited'`) has a group of
 # its own, so it does not cancel the PR's own run. A dispatch is grouped by its
 # own run id and is never cancelled.
+# A re-run of a push's run (`gh run rerun`, attempt 2 or later) is grouped by
+# its run id too (#3462). It is how a commit whose push run was replaced or
+# failed gets `main`'s checks, and in the push group it would replace the
+# newest push's pending run, or be replaced by the next merge before it
+# started (both seen on a scratch branch).
 concurrency:
   group: >-
-    landing-${{ github.event_name == 'push' && github.ref
+    landing-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref
     || github.event_name == 'pull_request'
        && format('{0}pr-{1}', github.event.action == 'edited' && 'retarget-' || '', github.event.pull_request.number)
     || github.run_id }}
