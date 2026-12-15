@@ -48,7 +48,10 @@ fn where_an_arena_starts() {
         arena_start_by(&two, Some(&tail2), headers(ARENA_ALIGN)),
         Some(b)
     );
-    assert_eq!(arena_start_by(&two, Some(&tail2), headers(MIB)), None);
+    // A header at `b` that is not a full heap's: `b..end` is read-write
+    // memory that is not that heap, so the arena is the heap at `end`
+    // alone, merged with the rest below it (#3438).
+    assert_eq!(arena_start_by(&two, Some(&tail2), headers(MIB)), Some(end));
     assert_eq!(arena_start_by(&two, None, headers(ARENA_ALIGN)), None);
     // Merged with a mapping below, and the `---p` tail after it.
     assert_eq!(
@@ -68,6 +71,44 @@ fn where_an_arena_starts() {
             None
         );
     }
+    // Merged with an anonymous mapping below that itself crosses a
+    // boundary (#3438): no heap's header is at the first boundary, so the
+    // arena starts at the one whose header matches, and the run of full
+    // heaps under it, not at the first.
+    let below = b - ARENA_ALIGN;
+    for junk in [None, Some(0), Some(7 * MIB)] {
+        let headers = |at: u64| if at == b { Some(MIB) } else { junk };
+        assert_eq!(
+            arena_start_by(&anon(below - MIB, b + MIB, "rw-p"), Some(&tail), headers),
+            Some(b)
+        );
+    }
+    let three = anon(below - ARENA_ALIGN - MIB, end + MIB, "rw-p");
+    let headers = |at: u64| match at {
+        at if at == end => Some(MIB),
+        at if at == b => Some(ARENA_ALIGN),
+        _ => None,
+    };
+    assert_eq!(arena_start_by(&three, Some(&tail2), headers), Some(b));
+    // The walk down stops at the mapping's lowest boundary, even when the
+    // header below it says a full heap: that heap is a mapping of its own.
+    let full = |at: u64| {
+        if at == b || at == b - ARENA_ALIGN {
+            Some(ARENA_ALIGN)
+        } else {
+            None
+        }
+    };
+    assert_eq!(
+        arena_start_by(&anon(b - MIB, end, "rw-p"), None, full),
+        Some(b)
+    );
+    // A boundary at address 0 is checked without underflowing.
+    assert_eq!(
+        arena_start_by(&anon(0, ARENA_ALIGN, "rw-p"), None, |at| (at == 0)
+            .then_some(ARENA_ALIGN)),
+        Some(0)
+    );
     // A full arena, read-write to the reservation's end.
     assert_eq!(start(&anon(b - MIB, end, "rw-p"), None), Some(b));
     // Holding a boundary is not enough: the tail must reach the end.
