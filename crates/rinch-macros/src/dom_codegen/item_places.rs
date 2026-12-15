@@ -24,6 +24,7 @@ use syn::punctuated::Punctuated;
 use syn::visit::Visit;
 
 use super::captures::collect_pat_idents;
+use super::macro_args::{format_string_names, format_string_position};
 
 /// A place rooted at an item name: `chip.name` is `chip` with path `["name"]`,
 /// and the whole item is an empty path.
@@ -109,22 +110,12 @@ impl PlaceWalk<'_> {
         }
     }
 
-    /// The `{name}` / `{name:…}` arguments a format string captures inline.
-    /// They name a whole binding, never a field.
+    /// The names a format string captures inline (`{name}`, `{:w$}`). They
+    /// name a whole binding, never a field.
     fn scan_format_string(&mut self, lit: &syn::LitStr) {
-        let text = lit.value();
-        let mut rest = text.as_str();
-        while let Some(open) = rest.find('{') {
-            rest = &rest[open + 1..];
-            if let Some(stripped) = rest.strip_prefix('{') {
-                rest = stripped; // `{{` is a literal brace
-                continue;
-            }
-            let end = rest
-                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
-            if self.item(&rest[..end]) {
-                self.places.push(Place::whole(&rest[..end]));
+        for name in format_string_names(&lit.value()) {
+            if self.item(&name) {
+                self.places.push(Place::whole(&name));
             }
         }
     }
@@ -292,34 +283,6 @@ impl<'ast> Visit<'ast> for PlaceWalk<'_> {
     fn visit_item(&mut self, _item: &'ast syn::Item) {
         // A nested item captures nothing.
     }
-}
-
-/// The std macros whose format string sits at a known position, which the
-/// walk scans for inline `{name}` arguments.
-const FORMAT_MACROS: &[(&str, usize)] = &[
-    ("format", 0),
-    ("format_args", 0),
-    ("print", 0),
-    ("println", 0),
-    ("eprint", 0),
-    ("eprintln", 0),
-    ("panic", 0),
-    ("unreachable", 0),
-    ("todo", 0),
-    ("unimplemented", 0),
-    ("assert", 1),
-    ("debug_assert", 1),
-    ("write", 1),
-    ("writeln", 1),
-];
-
-/// Where the format string of a macro named `name` is, if it is one of
-/// [`FORMAT_MACROS`].
-fn format_string_position(name: &str) -> Option<usize> {
-    FORMAT_MACROS
-        .iter()
-        .find(|(known, _)| *known == name)
-        .map(|(_, at)| *at)
 }
 
 /// The name of a single-segment path with no generics, such as `chip`.

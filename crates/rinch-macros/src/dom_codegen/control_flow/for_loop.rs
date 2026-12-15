@@ -11,8 +11,8 @@ use super::generate_children_body_acking;
 use super::key_prologue::{key_relevant_leading_stmt_refs, read_idents};
 use crate::dom_codegen::DomCodegenContext;
 use crate::dom_codegen::captures::{
-    collect_body_captures, collect_capture_idents, collect_pat_ident_tokens, collect_pat_idents,
-    contested_names, wrap_site,
+    collect_body_captures, collect_capture_idents, collect_capture_idents_outside_macros,
+    collect_pat_ident_tokens, collect_pat_idents, contested_names, wrap_site,
 };
 use crate::dom_codegen::view_items::ViewItems;
 
@@ -79,25 +79,12 @@ pub fn generate_for_loop(
         HashSet::new()
     };
 
-    // Build the view closure body from children. A first pass records the
-    // item places each site names; if two sites name overlapping places, a
-    // second pass reads the item from a clone at all but one (issue #3127).
-    let view = ctx.next_id();
-    let whole = format_ident!("__rinch_row{}", view);
-    let generate_view = |ctx: &mut DomCodegenContext, plan| {
-        let items = ViewItems::new(pattern, whole.clone(), view, plan);
-        ctx.push_view_frame(item_bound.clone(), items);
-        let body = generate_children_body_acking(&for_loop.children, ctx, &key_reads);
-        (body, ctx.pop_view_frame())
-    };
-    let (mut body, mut items) = generate_view(ctx, Vec::new());
-    if let Some(plan) = items.as_ref().and_then(ViewItems::plan) {
-        (body, items) = generate_view(ctx, plan);
-    }
-    let (view_param, view_opening) = match &items {
-        Some(items) => items.view_binding(pattern),
-        None => (quote! { #pattern }, TokenStream2::new()),
-    };
+    let NestedView {
+        body,
+        param: view_param,
+        opening: view_opening,
+        ..
+    } = ctx.view_of(for_loop, &item_bound, &key_reads);
 
     // Over-approximate on purpose: `body` is generated code, so a pattern name
     // that happens to spell a scaffolding identifier is taken as read. That can
@@ -138,10 +125,23 @@ pub fn generate_for_loop(
     let view_caps = without(collect_body_captures(&body), &item_bound);
     let shared = contested_names(&[&iter_caps, &key_caps, &view_caps]);
 
-    let collection = wrap_site(
-        &ctx.site_prologue(&collection, iter_caps.iter().collect()),
-        collection,
-    );
+    // A name the iterator names only inside a macro (#3574) is cloned only by
+    // the rule every other site follows (contested, or an outer capture),
+    // where the move is `Copy` today: the unconditional clone above would
+    // newly ask `Clone` of a value the collection closure moved before, when
+    // macro bodies were not read.
+    let outside_macros: HashSet<String> = collect_capture_idents_outside_macros(iter_expr)
+        .iter()
+        .map(|id| id.to_string())
+        .collect();
+    let iter_base = iter_caps
+        .iter()
+        .filter(|id| {
+            let name = id.to_string();
+            outside_macros.contains(&name) || shared.contains(&name) || ctx.is_outer_capture(&name)
+        })
+        .collect();
+    let collection = wrap_site(&ctx.site_prologue(&collection, iter_base), collection);
 
     // The key and view closures are each passed through a pin that takes the
     // collection first (issue #3126). A shadow-clone prologue makes a closure
@@ -175,6 +175,81 @@ pub fn generate_for_loop(
                 #key_source
             );
         }
+    }
+}
+
+/// A `for` view's generated body and how its closure binds the item.
+///
+/// A view whose sites overlap on the item is generated twice (issue #3127),
+/// and so is everything in it. A nested view's body does not depend on the
+/// enclosing view's clone plan: the plan only changes the prologues of the
+/// enclosing view's own sites, which wrap the nested `for`'s closures, while
+/// the nested body's sites read its own frame. So the body the first pass
+/// generated is kept for the second, and each view is generated at most twice
+/// whatever its depth, where regenerating it made the work grow as `2^depth`
+/// (issue #3577).
+///
+/// An entry lives only while a view enclosing its `for` is being generated,
+/// the span in which the `rsx!` tree it points into is alive and its `for` is
+/// generated again only by that view's second pass.
+#[derive(Clone)]
+pub(crate) struct NestedView {
+    node: *const RsxForLoop,
+    body: TokenStream2,
+    param: TokenStream2,
+    opening: TokenStream2,
+}
+
+impl DomCodegenContext {
+    /// The body of `for_loop`'s view: the one a first pass of an enclosing
+    /// view kept, or a newly generated one.
+    ///
+    /// A first pass records the item places each site names; if two sites
+    /// name overlapping places, a second pass reads the item from a clone at
+    /// all but one (issue #3127).
+    fn view_of(
+        &mut self,
+        for_loop: &RsxForLoop,
+        item_bound: &HashSet<String>,
+        key_reads: &HashSet<String>,
+    ) -> NestedView {
+        if let Some(kept) = self
+            .nested_views
+            .iter()
+            .find(|kept| std::ptr::eq(kept.node, for_loop))
+        {
+            return kept.clone();
+        }
+        let pattern = &for_loop.pattern;
+        let mark = self.nested_views.len();
+        let view = self.next_id();
+        let whole = format_ident!("__rinch_row{}", view);
+        let generate_view = |ctx: &mut DomCodegenContext, plan| {
+            let items = ViewItems::new(pattern, whole.clone(), view, plan);
+            ctx.push_view_frame(item_bound.clone(), items);
+            let body = generate_children_body_acking(&for_loop.children, ctx, key_reads);
+            (body, ctx.pop_view_frame())
+        };
+        let (mut body, mut items) = generate_view(self, Vec::new());
+        if let Some(plan) = items.as_ref().and_then(ViewItems::plan) {
+            (body, items) = generate_view(self, plan);
+        }
+        // The views nested in this one have served its second pass.
+        self.nested_views.truncate(mark);
+        let (param, opening) = match &items {
+            Some(items) => items.view_binding(pattern),
+            None => (quote! { #pattern }, TokenStream2::new()),
+        };
+        let generated = NestedView {
+            node: for_loop,
+            body,
+            param,
+            opening,
+        };
+        if self.in_view() {
+            self.nested_views.push(generated.clone());
+        }
+        generated
     }
 }
 
@@ -218,7 +293,8 @@ fn without(caps: Vec<syn::Ident>, bound: &HashSet<String>) -> Vec<syn::Ident> {
 ///
 /// Returns the key expression token stream **and** a `rinch::core::KeySource`
 /// expression saying who chose it. If no `key:` prop is found the key falls back
-/// to Debug formatting the item, and the `KeySource::Fallback` marker tells
+/// to Debug formatting what the loop pattern binds (the item, for a plain
+/// name), and the `KeySource::Fallback` marker tells
 /// `for_each_dom` that a repeat of such a key is not a user error: `for tag in
 /// ["rust", "rust", "gui"]` is an ordinary list, so the fabricated key is
 /// uniquified by occurrence ordinal rather than the row being dropped (issue
@@ -246,11 +322,26 @@ fn extract_key_expr(for_loop: &RsxForLoop) -> (TokenStream2, TokenStream2, bool)
         );
     }
 
-    // No key prop found — use debug format of the item as key (fallback)
-    let pattern = &for_loop.pattern;
+    // No key prop found: key the row by the `Debug` text of what the pattern
+    // binds, which is all the view can tell rows apart by. Not the pattern
+    // itself in expression position, which only a name or a tuple of names
+    // is (issue #3576: `Chip { id, .. }`, `_`, `(n, _)`, `ref name`). A plain
+    // name or a flat tuple of names gives the same text as before.
+    let mut bound = Vec::new();
+    collect_pat_ident_tokens(&for_loop.pattern, &mut bound);
+    let mut seen = HashSet::new();
+    bound.retain(|id| seen.insert(id.to_string())); // an or-pattern repeats them
+    let value = match bound.as_slice() {
+        [one] => quote! { #one },
+        many => quote! { ( #(#many),* ) },
+    };
     (
-        quote! { format!("{:?}", #pattern) },
+        quote! { format!("{:?}", #value) },
         quote! { rinch::core::KeySource::Fallback },
         false,
     )
 }
+
+#[cfg(test)]
+#[path = "for_loop_tests.rs"]
+mod tests;

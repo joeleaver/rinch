@@ -46,6 +46,8 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::visit::Visit;
 
+use super::macro_args::{KnownMacro, format_string_names, known_macro, known_macro_args};
+
 /// Collect simple identifier references in `expr` that look like captures of
 /// the surrounding scope (local variables / function parameters), as a fix for
 /// the nested `if { for { ... } }` capture conflict (issue #26 part 3+4).
@@ -75,15 +77,32 @@ use syn::visit::Visit;
 /// `String`. Types that don't impl `Clone` will still fail with a clear error
 /// pointing at the field — same behaviour as user code calling `.clone()` directly.
 ///
-/// Identifiers hidden inside a macro invocation are **not** collected: `syn`
-/// models a macro body as an opaque token stream. That is the safe direction to
-/// err — a missed capture leaves today's error in place rather than inventing a
-/// binding that doesn't exist.
+/// Inside a macro invocation, which `syn` models as an opaque token stream,
+/// only the std macros [`super::macro_args::known_macro`] lists are read (issue
+/// #3574): their expression arguments, a format string's inline `{name}`s, and
+/// the value (not the name) of a `name = value` argument. A field chain there
+/// (`cfg.step`) does not collect its root. Any other macro is skipped. Both
+/// are the safe direction to err — a missed capture leaves today's error in
+/// place rather than inventing a binding that doesn't exist, or cloning a
+/// value that is not `Clone` whose `Copy` field was all the closure took.
 pub(crate) fn collect_capture_idents(expr: &syn::Expr) -> Vec<syn::Ident> {
+    collect(expr, true)
+}
+
+/// [`collect_capture_idents`] as it was before it read macro arguments (issue
+/// #3574), for the one site that clones every capture whatever it is: a `for`
+/// loop's collection closure.
+pub(crate) fn collect_capture_idents_outside_macros(expr: &syn::Expr) -> Vec<syn::Ident> {
+    collect(expr, false)
+}
+
+fn collect(expr: &syn::Expr, read_macros: bool) -> Vec<syn::Ident> {
     let mut collector = Collector {
         idents: Vec::new(),
         seen: HashSet::new(),
         locals: Vec::new(),
+        in_macro: 0,
+        read_macros,
     };
     collector.visit_expr(expr);
     collector.idents
@@ -171,9 +190,20 @@ struct Collector {
     /// `is_locally_bound` checks every frame; frames pop in LIFO order on
     /// scope exit.
     locals: Vec<HashSet<String>>,
+    /// How many known macros' arguments the walk is inside (see
+    /// `visit_macro`).
+    in_macro: usize,
+    /// Whether known macros' arguments are read at all.
+    read_macros: bool,
 }
 
 impl Collector {
+    fn visit_macro_arg(&mut self, arg: &syn::Expr) {
+        self.in_macro += 1;
+        self.visit_expr(arg);
+        self.in_macro -= 1;
+    }
+
     fn is_locally_bound(&self, name: &str) -> bool {
         self.locals.iter().any(|frame| frame.contains(name))
     }
@@ -227,6 +257,24 @@ impl<'ast> Visit<'ast> for Collector {
             self.idents.push(seg.ident.clone());
         }
         syn::visit::visit_expr_path(self, expr);
+    }
+
+    fn visit_expr_field(&mut self, field: &'ast syn::ExprField) {
+        // Inside a macro argument a field chain on a name (`cfg.step`) is not
+        // a capture of the name (see `visit_macro`).
+        let mut base = &*field.base;
+        loop {
+            base = match base {
+                syn::Expr::Field(inner) => &inner.base,
+                syn::Expr::Paren(paren) => &paren.expr,
+                syn::Expr::Group(group) => &group.expr,
+                _ => break,
+            };
+        }
+        if self.in_macro > 0 && matches!(base, syn::Expr::Path(_)) {
+            return;
+        }
+        syn::visit::visit_expr_field(self, field);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -339,6 +387,62 @@ impl<'ast> Visit<'ast> for Collector {
         // An item declared inside a body (`fn helper(a: u32) { .. }`) captures
         // nothing, and its own parameters are not names of the enclosing scope.
     }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        // Only a known std macro's arguments are read (issue #3574), and of
+        // them only what a `move` closure captures **whole**: a bare name, a
+        // method receiver, a format string's inline `{name}`. A field chain
+        // (`cfg.step`) captures only that place, which compiles today when
+        // the field is `Copy` even if `cfg` is not `Clone`, so its root is
+        // never shadow-cloned from inside a macro.
+        if !self.read_macros {
+            return;
+        }
+        let Some(kind) = known_macro(mac) else {
+            return;
+        };
+        let Some(args) = known_macro_args(mac, &kind) else {
+            return;
+        };
+        let format_at = match kind {
+            KnownMacro::Args { format_at } => format_at,
+            KnownMacro::Vec | KnownMacro::Matches => None,
+        };
+        let mut named = HashSet::new();
+        let mut inline: Vec<(String, proc_macro2::Span)> = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+            let after_format = format_at.is_some_and(|at| i > at);
+            match arg {
+                syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(lit),
+                    ..
+                }) if Some(i) == format_at => {
+                    let names = format_string_names(&lit.value());
+                    inline.extend(names.into_iter().map(|name| (name, lit.span())));
+                }
+                // `name = value`: `name` is the argument's, not a variable.
+                syn::Expr::Assign(assign) if after_format => {
+                    if let syn::Expr::Path(path) = &*assign.left
+                        && let Some(id) = path.path.get_ident()
+                    {
+                        named.insert(id.to_string());
+                    }
+                    self.visit_macro_arg(&assign.right);
+                }
+                _ => self.visit_macro_arg(arg),
+            }
+        }
+        for (name, span) in inline {
+            if !named.contains(&name) {
+                let path = syn::ExprPath {
+                    attrs: Vec::new(),
+                    qself: None,
+                    path: syn::Ident::new(&name, span).into(),
+                };
+                self.visit_expr_path(&path);
+            }
+        }
+    }
 }
 
 /// Add every identifier *bound by* `pat` to `out`. Walks tuple/struct/tuple-struct
@@ -446,260 +550,5 @@ pub(crate) fn pattern_binds_a_value(pat: &syn::Pat) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{collect_body_captures, collect_capture_idents, contested_names};
-    use quote::quote;
-
-    fn caps(src: &str) -> Vec<String> {
-        let expr: syn::Expr = syn::parse_str(src).expect("parse");
-        collect_capture_idents(&expr)
-            .iter()
-            .map(|i| i.to_string())
-            .collect()
-    }
-
-    fn binds(src: &str) -> bool {
-        let pat = syn::parse::Parser::parse_str(syn::Pat::parse_multi_with_leading_vert, src)
-            .expect("parse pattern");
-        super::pattern_binds_a_value(&pat)
-    }
-
-    #[test]
-    fn which_patterns_bind_a_value() {
-        // Issue #2105: a pattern that binds is rebuilt on a value change.
-        for src in [
-            "Some(name)",
-            "Some(ref name)",
-            "Some(mut n)",
-            "x",
-            "_x",
-            "(a, _)",
-            "Point { x, .. }",
-            "Point { x: Some(px), .. }",
-            "Ok(v) | Err(v)",
-            "&Some(v)",
-            "[first, ..]",
-            "N @ 1..=3",
-        ] {
-            assert!(binds(src), "{src} binds a value");
-        }
-        for src in [
-            "None",
-            "Some(_)",
-            "_",
-            "0",
-            "1..=9",
-            "Mode::Edit",
-            "Mode::Edit { .. }",
-            "Some(Mode::Edit)",
-            // An uppercase bare identifier is read as a constant or unit
-            // variant: syntax alone cannot tell `Some(N)` binding `N` from
-            // matching a `const N`, and rustc's own lints treat the uppercase
-            // form as the constant. Such a branch keeps the build-once
-            // behaviour (documented with `#[once]`).
-            "Some(N)",
-            "Ok(_) | Err(_)",
-            "(None, _)",
-            "\"lit\"",
-        ] {
-            assert!(!binds(src), "{src} binds nothing");
-        }
-    }
-
-    #[test]
-    fn closure_params_are_not_captures() {
-        // The #32 regression repro.
-        let captures = caps("(0..total_bars).filter(|b| b % 4 == 0).collect::<Vec<u32>>()");
-        assert!(captures.contains(&"total_bars".to_string()));
-        assert!(!captures.contains(&"b".to_string()));
-    }
-
-    #[test]
-    fn tuple_destructure_closure_params() {
-        let captures = caps("data.iter().filter(|(a, b)| a > b).collect::<Vec<_>>()");
-        assert!(captures.contains(&"data".to_string()));
-        assert!(!captures.contains(&"a".to_string()));
-        assert!(!captures.contains(&"b".to_string()));
-    }
-
-    #[test]
-    fn nested_closure_params() {
-        // Outer closure's `x` shouldn't leak into the outer scan, nor should inner's `y`.
-        let captures = caps(
-            "outer.iter().map(|x| inner.iter().map(|y| x + y).sum::<i32>()).collect::<Vec<_>>()",
-        );
-        assert!(captures.contains(&"outer".to_string()));
-        assert!(captures.contains(&"inner".to_string()));
-        assert!(!captures.contains(&"x".to_string()));
-        assert!(!captures.contains(&"y".to_string()));
-    }
-
-    #[test]
-    fn let_binding_inside_block_is_not_a_capture() {
-        let captures = caps(
-            "{ let extra = base.len(); items.iter().filter(|i| i.size > extra).collect::<Vec<_>>() }",
-        );
-        assert!(captures.contains(&"base".to_string()));
-        assert!(captures.contains(&"items".to_string()));
-        assert!(!captures.contains(&"extra".to_string()));
-        assert!(!captures.contains(&"i".to_string()));
-    }
-
-    #[test]
-    fn rhs_of_let_sees_outer_scope() {
-        // `x` in the RHS of `let x = x + 1` should refer to the outer binding,
-        // which IS a capture.
-        let captures = caps("{ let total = total + 1; vec![total] }");
-        assert!(captures.contains(&"total".to_string()));
-    }
-
-    #[test]
-    fn pre_regression_simple_capture_still_works() {
-        // The original #26 case — a non-Copy fn param used in the iter source.
-        let captures = caps("variant_options(default_variant.clone())");
-        assert!(captures.contains(&"default_variant".to_string()));
-    }
-
-    #[test]
-    fn if_let_binding_is_not_a_capture() {
-        // The repro: `cid` is bound by `if let` inside a filter closure and used
-        // in the then-branch. It must not be treated as an outer capture, while
-        // the scrutinee `active_pane` still is.
-        let captures = caps(
-            "items.into_iter().filter(|f| if let Pane::Editor(ref cid) = active_pane.get() { f.id == *cid } else { false })",
-        );
-        assert!(captures.contains(&"items".to_string()));
-        assert!(captures.contains(&"active_pane".to_string()));
-        assert!(!captures.contains(&"cid".to_string()));
-    }
-
-    #[test]
-    fn if_let_else_branch_does_not_see_binding() {
-        // A name used only in the else branch IS an outer capture; the `if let`
-        // pattern binding does not leak there.
-        //
-        // NB: use array literals (`[..]`), not `vec![..]`. `syn`'s visitor treats
-        // macro token streams as opaque, so an ident only ever referenced inside a
-        // `vec![..]` is invisible to the scanner and would never be collected —
-        // which would make the `fallback` assertion below spuriously fail.
-        let captures = caps("{ if let Some(x) = maybe { [x] } else { [fallback] } }");
-        assert!(captures.contains(&"maybe".to_string()));
-        assert!(captures.contains(&"fallback".to_string()));
-        assert!(!captures.contains(&"x".to_string()));
-    }
-
-    #[test]
-    fn match_arm_binding_is_not_a_capture() {
-        let captures = caps(
-            "items.iter().filter(|i| match active.get() { Pane::Editor(ref c) => i.id == *c, _ => false })",
-        );
-        assert!(captures.contains(&"items".to_string()));
-        assert!(captures.contains(&"active".to_string()));
-        assert!(!captures.contains(&"c".to_string()));
-    }
-
-    #[test]
-    fn while_let_binding_is_not_a_capture() {
-        let captures = caps("{ while let Some(n) = cursor.next() { total += n; } [total] }");
-        assert!(captures.contains(&"cursor".to_string()));
-        assert!(captures.contains(&"total".to_string()));
-        assert!(!captures.contains(&"n".to_string()));
-    }
-
-    #[test]
-    fn let_chain_later_link_sees_earlier_binding() {
-        // In `if let Some(x) = a && x > 0`, `x` in the second link resolves to
-        // the binding from the first — not an outer capture. `a` is a capture.
-        let captures = caps("{ if let Some(x) = a && x > threshold { [x] } else { [] } }");
-        assert!(captures.contains(&"a".to_string()));
-        assert!(captures.contains(&"threshold".to_string()));
-        assert!(!captures.contains(&"x".to_string()));
-    }
-
-    #[test]
-    fn match_guard_sees_arm_binding() {
-        // A `match` arm guard can reference the names bound by its pattern, so
-        // those names are not outer captures — but a name used *only* in the guard
-        // (`limit`) still is.
-        let captures = caps(
-            "items.iter().filter(|i| match active.get() { Editor(c) if c > limit => true, _ => false })",
-        );
-        assert!(captures.contains(&"items".to_string()));
-        assert!(captures.contains(&"active".to_string()));
-        assert!(captures.contains(&"limit".to_string()));
-        assert!(!captures.contains(&"c".to_string()));
-    }
-
-    #[test]
-    fn nested_else_if_let_scopes_each_branch() {
-        // `else if let Some(y) = b` recurses through the same `visit_expr_if`
-        // path, so `y` is scoped to its own branch (not a capture) while both
-        // scrutinees `a` and `b` are captured.
-        let captures =
-            caps("{ if let Some(x) = a { [x] } else if let Some(y) = b { [y] } else { [] } }");
-        assert!(captures.contains(&"a".to_string()));
-        assert!(captures.contains(&"b".to_string()));
-        assert!(!captures.contains(&"x".to_string()));
-        assert!(!captures.contains(&"y".to_string()));
-    }
-
-    /// A `for` statement binds its own loop variable. Shadow-cloning it would
-    /// emit `let n = n.clone();` for a name the enclosing scope doesn't have —
-    /// an E0425 in user code, not a fix.
-    #[test]
-    fn for_loop_pattern_is_not_a_capture() {
-        let captures = caps("{ let mut sum = 0; for n in items.iter() { sum += n; } sum }");
-        assert!(captures.contains(&"items".to_string()));
-        assert!(!captures.contains(&"n".to_string()));
-        assert!(!captures.contains(&"sum".to_string()));
-    }
-
-    /// An item declared inside a body captures nothing, and its parameters are
-    /// not names of the enclosing scope.
-    #[test]
-    fn a_nested_item_contributes_no_captures() {
-        let captures = caps("{ fn double(operand: u32) -> u32 { operand * 2 } double(width) }");
-        assert!(captures.contains(&"width".to_string()));
-        assert!(!captures.contains(&"operand".to_string()));
-    }
-
-    /// Generated bodies are scanned as tokens, and every name codegen itself
-    /// introduces is `__`-prefixed or multi-segment, so only user values survive.
-    #[test]
-    fn generated_scaffolding_is_not_captured() {
-        let body = quote! {
-            let __el0 = __scope.create_element("p");
-            let __child1 = rinch::core::IntoNode::into_node(row.label.clone(), __scope);
-            __el0.append_child(&__child1);
-            __el0
-        };
-        let captures: Vec<String> = collect_body_captures(&body)
-            .iter()
-            .map(|i| i.to_string())
-            .collect();
-        assert_eq!(captures, vec!["row".to_string()]);
-    }
-
-    /// Tokens that aren't a block expression yield nothing rather than panicking.
-    #[test]
-    fn unparseable_tokens_yield_no_captures() {
-        assert!(collect_body_captures(&quote! { let x = ; }).is_empty());
-    }
-
-    #[test]
-    fn only_a_name_two_sites_share_is_contested() {
-        let ids = |names: &[&str]| -> Vec<syn::Ident> {
-            names
-                .iter()
-                .map(|n| syn::Ident::new(n, proc_macro2::Span::call_site()))
-                .collect()
-        };
-        let cond = ids(&["row"]);
-        let then = ids(&["row", "only_then"]);
-        let els = ids(&["only_else"]);
-        let shared = contested_names(&[&cond, &then, &els]);
-        assert!(shared.contains("row"));
-        assert!(!shared.contains("only_then"));
-        assert!(!shared.contains("only_else"));
-    }
-}
+#[path = "captures_tests.rs"]
+mod tests;
