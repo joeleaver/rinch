@@ -16,9 +16,10 @@
 //! below, and the rest of its level's work is in a helper that returns before
 //! that call (`build_host`, `build_finish`, `patch_shallow`, `finish_patch`,
 //! `diff_plan`, `replace_child`, `splice_rest`, and the `Keyed` steps), and no
-//! `ViewDesc` passes through one by value: each is built into, and patched
-//! in, the `Vec` that keeps it. Now the four shapes the test reads all fit
-//! in under 480 KB, a node view included.
+//! `ViewDesc` passes by value through a recursive frame: each is built into,
+//! and patched in, the `Vec` that keeps it. Now every case the test runs fits
+//! in 480 KB but nested `<ul><ul>`, whose paste needs about 720 KB for the
+//! reader.
 //! Pinned by `tests/it/view_depth_stack.rs`.
 
 use std::collections::HashSet;
