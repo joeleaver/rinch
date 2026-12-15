@@ -10,14 +10,14 @@
 //! parent's `content` array, and yrs never moves an item: its parent is fixed
 //! when it is created, so how deep it sits in the shared document is how deep
 //! it sat in the replica that created it, on every replica and after every
-//! merge. A wrap cannot slide a container between existing maps; the
-//! projection writes the wrapper and copies of what it wraps as new maps and
-//! deletes the old ones (`reconcile_node`), so a peer's concurrent change
-//! inside the old ones lands in deleted maps and is gone, and one beside them
-//! is a sibling of the wrapper, as deep as its author made it. The local
-//! bound is therefore the merged bound: only a peer that writes past the limit
-//! itself (by hand, or a build without #3484) can put the shared document
-//! past it, and the read's refusal is for that peer.
+//! merge. A wrap cannot slide a container between existing maps. It writes
+//! new maps, and may reuse old maps of the same type in place, each taking a
+//! role a level further up (`write_child_diff` pairs changed children), but
+//! no map changes depth: in the first case below every old quote map is
+//! reused, and A's wrap survives beside B's new copy, as deep as A made it.
+//! The local bound is therefore the merged bound: only a peer that writes
+//! past the limit itself (by hand, or a build without #3484) can put the
+//! shared document past it, and the read's refusal is for that peer.
 //!
 //! These merge every shape of deepening against another at the limit, both
 //! ways round and with the client ids swapped (they break yrs's ties), and

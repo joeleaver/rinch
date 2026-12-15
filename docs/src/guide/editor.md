@@ -491,8 +491,8 @@ lands is replaced by its children, and one whose children no longer fit its cont
 list whose items had no room) goes with them, so no text is lost and each block stays a
 block. In a collaboration the local bound is the merged one too (#3499): yrs never
 moves a node's map, so a node is as deep in the shared document as it was in the
-replica that wrote it, and two peers' concurrent wraps merge as siblings or one inside
-the other's deleted copy, never deeper than either made them. Only a peer that writes
+replica that wrote it: two peers' concurrent wraps can end up side by side, or one
+can be lost with a deleted copy, but neither is deeper than its author made it. Only a peer that writes
 past the limit itself (a hand-built document, or a build without this check) puts the
 shared document past it, which the collaboration read then refuses. yrs itself deletes a shared
 type's items recursively (about 1.3 KB of stack a level in a debug build), so removing
