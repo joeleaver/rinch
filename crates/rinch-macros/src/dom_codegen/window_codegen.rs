@@ -93,7 +93,7 @@ pub fn element_to_dom_window(element: &RsxElement, ctx: &mut DomCodegenContext) 
     }
 
     let (content, caps) = super::control_flow::generate_children_closure(&element.children, ctx);
-    let content = wrap_site(&ctx.site_shadows(&caps, &HashSet::new()), content);
+    let content = wrap_site(&ctx.site_shadows(&content, &caps, &HashSet::new()), content);
     quote! {
         rinch::__window_component(
             __scope,

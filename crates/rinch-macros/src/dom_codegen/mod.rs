@@ -44,6 +44,8 @@ mod handler_owner;
 pub mod helpers;
 pub mod html;
 mod html_events;
+mod item_places;
+mod view_items;
 mod window_codegen;
 
 use std::collections::HashSet;
@@ -57,6 +59,7 @@ use crate::node::RsxNode;
 use crate::tags;
 
 use captures::{collect_capture_idents, is_move_closure, shadow_clones};
+use view_items::{Frame, ViewItems};
 
 /// Context for DOM code generation.
 pub struct DomCodegenContext {
@@ -74,7 +77,7 @@ pub struct DomCodegenContext {
     /// a body that runs more than once — a branch, an arm, a per-item view, an
     /// effect — which is what makes a name from *outside* it contested
     /// (issue #223). See [`captures`].
-    closure_frames: Vec<HashSet<String>>,
+    closure_frames: Vec<Frame>,
     /// Whether the code being generated is in a **caller-owned region**
     /// (issue #3030): the children of a re-rendering component, down to the
     /// next `for`/`if`/`match` body — code the caller wrote but that runs
@@ -98,7 +101,7 @@ impl DomCodegenContext {
         Self {
             var_counter: 0,
             in_effect: false,
-            closure_frames: vec![HashSet::new()],
+            closure_frames: vec![Frame::default()],
             caller_region: false,
             saved_regions: Vec::new(),
             component_child: false,
@@ -113,7 +116,30 @@ impl DomCodegenContext {
     pub(crate) fn push_closure_frame(&mut self, bound: HashSet<String>) {
         self.saved_regions
             .push(std::mem::take(&mut self.caller_region));
-        self.closure_frames.push(bound);
+        self.closure_frames.push(Frame { bound, items: None });
+    }
+
+    /// [`Self::push_closure_frame`] for a `for` view, which also records the
+    /// sites that name its item (issue #3127; see [`view_items`]).
+    pub(crate) fn push_view_frame(&mut self, bound: HashSet<String>, items: ViewItems) {
+        self.push_closure_frame(bound);
+        if let Some(frame) = self.closure_frames.last_mut() {
+            frame.items = Some(items);
+        }
+    }
+
+    /// Leave a frame [`Self::push_view_frame`] entered, returning what it
+    /// recorded about its item.
+    pub(crate) fn pop_view_frame(&mut self) -> Option<ViewItems> {
+        let items = self.closure_frames.last_mut().and_then(|f| f.items.take());
+        self.pop_closure_frame();
+        items
+    }
+
+    /// A fresh number, for names that must differ between generated scopes.
+    pub(crate) fn next_id(&mut self) -> usize {
+        self.var_counter += 1;
+        self.var_counter
     }
 
     /// Enter the children of a re-rendering component: a closure frame that
@@ -122,7 +148,7 @@ impl DomCodegenContext {
     pub(crate) fn push_caller_frame(&mut self) {
         self.saved_regions.push(self.caller_region);
         self.caller_region = true;
-        self.closure_frames.push(HashSet::new());
+        self.closure_frames.push(Frame::default());
     }
 
     /// Leave the frame the last `push_closure_frame` or `push_caller_frame`
@@ -145,7 +171,13 @@ impl DomCodegenContext {
             return;
         };
         if let Some(frame) = self.closure_frames.last_mut() {
-            captures::collect_pat_idents(&local.pat, frame);
+            let mut names = HashSet::new();
+            captures::collect_pat_idents(&local.pat, &mut names);
+            // A `let` that rebinds an item name hides the item (issue #3127).
+            if let Some(items) = &mut frame.items {
+                names.iter().for_each(|name| items.unbind(name));
+            }
+            frame.bound.extend(names);
         }
     }
 
@@ -158,7 +190,7 @@ impl DomCodegenContext {
             && !self
                 .closure_frames
                 .last()
-                .is_some_and(|frame| frame.contains(name))
+                .is_some_and(|frame| frame.bound.contains(name))
     }
 
     /// The shadow-clone prologue for one closure-construction site.
@@ -167,15 +199,24 @@ impl DomCodegenContext {
     /// sites of the same construct also capture. A name is cloned when it is
     /// contested either way, and left alone otherwise — see [`captures`] for
     /// why both cases are provably `Copy` today.
+    ///
+    /// `site` is the closure the site builds, as it will be emitted: on a
+    /// `for` view's frame, an item binding it names may be read from a clone
+    /// made at the top of the view (issue #3127; see [`view_items`]).
     pub(crate) fn site_shadows(
         &self,
+        site: &TokenStream2,
         caps: &[syn::Ident],
         shared: &HashSet<String>,
     ) -> TokenStream2 {
-        shadow_clones(caps.iter().filter(|id| {
-            let name = id.to_string();
-            shared.contains(&name) || self.is_outer_capture(&name)
-        }))
+        let base = caps
+            .iter()
+            .filter(|id| {
+                let name = id.to_string();
+                shared.contains(&name) || self.is_outer_capture(&name)
+            })
+            .collect();
+        self.site_prologue(site, base)
     }
 
     /// Generate a unique variable name.
@@ -425,12 +466,16 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                 // reads through the effect's own capture — so it takes the site
                 // shadow but no per-fire one.
                 let caps = collect_capture_idents(closure);
-                let site_shadows = ctx.site_shadows(&caps, &no_siblings());
                 let fire_shadows = if is_move_closure(closure) {
                     shadow_clones(caps.iter())
                 } else {
                     quote! {}
                 };
+                let site_shadows = ctx.site_shadows(
+                    &quote! { move || { #fire_shadows (#closure)() } },
+                    &caps,
+                    &no_siblings(),
+                );
                 quote! {
                     {
                         let #text_var = __scope.create_text("");

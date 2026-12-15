@@ -194,6 +194,54 @@ argument and its parameter takes the collection's item type. The key body is
 `ToString::to_string(&(key))`, parenthesized, so `key: prefix.clone() + item.0`
 converts the sum, not its last operand.
 
+**Two sites of one row naming the item** (#3127;
+`crates/rinch-macros/src/dom_codegen/view_items.rs`, `item_places.rs`). Each
+closure-construction site in the view body (anything that goes through
+`DomCodegenContext::site_shadows` or `site_prologue`: reactive attribute and
+text effects, `move` handlers, nested `if`/`match`/`for` closures, re-rendering
+components' render closures, a static component's `move` `on*`/`_fn` prop, a
+nested `for`'s collection closure) records the item places it names
+(`chip.name`, `chip`, `chip.0`), read from the closure tokens as emitted, so a
+shadow clone in its prologue counts as the whole binding. Per binding, a site
+whose places overlap none of the sites kept so far keeps the binding; any other
+reads a clone. If any does, the view is generated a second time with that plan:
+the view starts with `let __rinch_item<V>_<k> = Clone::clone(&chip);` (after the
+key acknowledgements, before `let __scope`), and the site's prologue is
+`let chip = __rinch_item<V>_<k>; let _ = &chip;`.
+
+Why each earlier attempt (PR #3547) broke code and this does not:
+
+- cloning the whole item **at the site** borrowed a partially moved item after
+  `let name = chip.name;` — the clone is now taken before any body statement;
+- cloning the contested **field** gave a reference item (`T = &'static Row`) a
+  separate `Cell` and turned a non-`Clone` field into a reference — the whole
+  binding is cloned, which for a reference is the same reference;
+- copying the field into a **local** at the top tied `row.name.as_str()` to the
+  local instead of `'static` — the clone has the binding's own type.
+
+The kept sites name pairwise disjoint places and every other site leaves the
+binding alone, so the binding is moved from strictly less than before. The walk
+may over-report (a macro body that does not parse names the whole binding where
+its name appears) or under-report; either only adds a clone or leaves a site as
+it was. Tracked bindings are those `T: Clone` makes `Clone` and nothing can
+change before a site: a by-value identifier, recursively inside a tuple
+pattern, each cloned on its own (`Source::Bindings`). Any other pattern
+(struct, tuple struct, `ref`) is `Source::Pattern`: once a site reads a clone,
+the view takes the item as `__rinch_row<V>`, clones that first, then runs
+`let <pattern> = __rinch_row<V>;`, and the site's prologue is
+`let <pattern> = __rinch_item<V>_<k>;` with an acknowledgement for every
+binding. A pattern binding anything `mut` tracks nothing. A body `let`
+rebinding an item name untracks it (`DomCodegenContext::bind_statement`; for
+`Source::Pattern` every name, since destructuring a clone would hide the
+`let`). Not handled either: the item named only inside a macro in a nested body
+(there it is an outer capture, and `collect_capture_idents` does not read
+macros: E0507). Cloning it at
+the nested site would make the nested body capture the whole item, where it
+captured one `Copy` field before, and break a sibling site of the row that moves
+another field; the guide's "Capturing the same value in more than one
+branch" lists them with the leading-`let` workaround. The corpus that must keep
+compiling is `crates/rinch-macros/tests/it/rsx_for_item_3127_corpus.rs`.
+
 **Item type requirements:** `Clone + PartialEq + 'static`. The `PartialEq` bound enables selective re-rendering — when the list changes, surviving items (same key) are compared by value. Only items whose data actually changed are re-rendered.
 
 **Keys must be unique** (issue #185). An item whose key repeats one already seen in the same pass is **not rendered** and a warning is logged — first occurrence wins, as in React. The reconcile rests on one key naming one item state and one mounted sibling; a repeat used to leave a row that rendered, swallowed clicks and never updated again. Note the no-`key:` fallback keys by `format!("{:?}", item)`, so two `Debug`-equal items collide: `for n in vec![1, 1, 2]` renders **two** rows, not three. `virtual_list` applies the same rule within a visible range.

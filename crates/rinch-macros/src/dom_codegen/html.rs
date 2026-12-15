@@ -31,11 +31,16 @@ fn reactive_shadows(
     ctx: &DomCodegenContext,
 ) -> (TokenStream2, TokenStream2) {
     let caps = collect_capture_idents(closure.unwrap_or(value));
-    let site = ctx.site_shadows(&caps, &no_siblings());
     let fire = match closure {
         Some(closure) if is_move_closure(closure) => shadow_clones(caps.iter()),
         _ => quote! {},
     };
+    // The effect as it captures: the per-fire shadows take a whole binding.
+    let effect = match closure {
+        Some(closure) => quote! { move || { #fire (#closure)() } },
+        None => quote! { move || (#value) },
+    };
+    let site = ctx.site_shadows(&effect, &caps, &no_siblings());
     (site, fire)
 }
 
