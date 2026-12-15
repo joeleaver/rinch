@@ -6561,8 +6561,8 @@ impl RinchApp {
             let Some(node) = d.tree.get(node_id) else {
                 return;
             };
-            // A rich-text editor's container (a Tab stop when the app gives
-            // it a `tabindex`) takes the keyboard as the editor, through
+            // A rich-text editor's container (a Tab stop while it is
+            // editable, #3470, or when the app gives it a `tabindex`) takes the keyboard as the editor, through
             // `try_focus_input`'s editor branch, as a script's focus of it
             // does. A generic `Node` claim on it left the editor without the
             // keyboard: typing after a Tab onto it went nowhere (#3455).
