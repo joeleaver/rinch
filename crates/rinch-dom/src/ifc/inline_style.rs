@@ -202,12 +202,10 @@ impl RinchDocument {
     ) -> Vec<parley::style::StyleProperty<'a, Brush>> {
         let mut props: Vec<parley::style::StyleProperty<'a, Brush>> = Vec::new();
         if computed.font_family != parent_family {
-            props.push(parley::style::StyleProperty::FontFamily(
-                crate::fonts::shorten_family(crate::fonts::parley_font_family(
-                    font_cx,
-                    &computed.font_family,
-                )),
-            ));
+            use crate::fonts::{parley_font_family, shorten_family};
+            props.push(parley::style::StyleProperty::FontFamily(shorten_family(
+                parley_font_family(font_cx, &computed.font_family),
+            )));
             font_family_resolves.set(font_family_resolves.get() + 1);
         }
         props.push(parley::style::StyleProperty::FontSize(
