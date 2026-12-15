@@ -209,6 +209,13 @@ impl RinchApp {
             // not this press's.
             events::take_repeat_press();
         }
+        let pointer_press = matches!(
+            event,
+            PlatformEvent::MouseDown { .. } | PlatformEvent::MouseUp { .. }
+        );
+        if pointer_press {
+            self.begin_pointer_press();
+        }
         let mut actions = self.handle_event_inner(event, window_size, scale_factor);
         // A handler that took an overlay down asked for its press again
         // (`events::repeat_press`, #2170: a right press outside an open
@@ -235,6 +242,9 @@ impl RinchApp {
                     actions.push(AppAction::RequestRedraw);
                 }
             }
+        }
+        if pointer_press {
+            self.end_pointer_press();
         }
         // The element focus events (#2731) for whatever this event did to the
         // focus or the window's: one diff after the event, so no route that
