@@ -164,18 +164,31 @@ snapped by the browser.
   **End** snap from where the gesture left it, once it has ended. A scrollbar
   drag ends at the release. A drag's auto-scroll ends when it stops scrolling
   (the drag ends, or the pointer leaves the edge zone).
-- **The end of a pixel-wheel gesture** comes from the platform where it says
-  so: winit's `TouchPhase::Ended` on a pixel delta (Wayland's `axis_stop` for
-  a touchpad, macOS's phases) becomes a new
-  `PlatformEvent::ScrollGestureEnd { x, y }` (the enum is `#[non_exhaustive]`,
-  so the variant is additive), and the container settles then. Once a window
-  has had one, its pixel wheels wait for it, so fingers resting on a trackpad
-  mid-gesture are never snapped under. A host that never reports an end (X11,
-  whose XInput2 smooth scrolling has no phases) falls back to an idle timer:
-  the gesture is taken to have ended `WHEEL_SETTLE_MS` = 150 ms after its last
-  event (a trackpad sends one every 8 to 16 ms while the fingers move). There, a
-  pause of over 150 ms mid-gesture snaps, and the next movement continues from
-  the snapped offset.
+- **The end of a pixel-wheel gesture** is decided per event, from what winit
+  says about its source (`ScrollSource`) and phase (`TouchPhase`), never from a
+  window's history:
+  - A **finger** scroll (`ScrollSource::Finger`: Wayland's touchpad axis
+    events, macOS's trackpad) runs from its `Started` to its `Ended`. At its
+    `Ended` the settle is due after `MOMENTUM_GRACE_MS` = 50 ms, because
+    macOS follows a flick with a **momentum** cycle (`ScrollSource::Momentum`,
+    its own `Started` ... `Ended`, arriving within a frame or two). A momentum
+    `Started` cancels the due settle, and the momentum `Ended` makes it due at
+    once. So a flick snaps once, where its coast ends, not at the finger's lift
+    and again after.
+  - **Any other** pixel scroll (`ScrollSource::Wheel`, such as a mouse with
+    precise deltas on macOS, and `Unknown`: X11, whose XInput2 smooth scrolling
+    has no phases, and Windows) has no end event, so its gesture is taken to
+    have ended `WHEEL_SETTLE_MS` = 150 ms after its last event (a trackpad
+    sends one every 8 to 16 ms while the fingers move). There a pause of over
+    150 ms mid-gesture snaps, and the next movement goes on from the snapped
+    offset.
+  - A finger or momentum cycle whose `Ended` never comes (a lost event) is
+    ended by the same idle rule after `LOST_END_MS` = 1 s.
+
+  The shell passes these on as a new `PlatformEvent::ScrollGesture { x, y,
+  source, phase }`, sent beside the `MouseWheel` for finger and momentum
+  events only (the enum is `#[non_exhaustive]`, so the variant is additive;
+  `MouseWheel` itself is unchanged).
 - **The settle** runs on the frame clock (`tick_wheel_scroll`), once no glide
   runs on the container and its scrollbar is not held, and animates to the
   chosen position on the wheel's curve (Chrome's snap after a 40 px pixel
@@ -196,8 +209,9 @@ to on each axis, the offset that snap left it at (after `mark_scrolled` put it
 on the device grid, so a fractional scale still compares equal), and a
 **busy** mark. The app sets busy when a gesture or glide starts on the
 container (a wheel, a key, a scrollbar press, a drag's auto-scroll, a smooth
-scroll) and clears it when that gesture's snap is made, so rinch-dom knows
-without seeing the app's animations.
+scroll) and clears it when that gesture's snap is made, or found nothing to
+snap to (a `proximity` container out of range), so rinch-dom knows without
+seeing the app's animations.
 
 After every layout (`clamp_scroll_offsets`, the full and the text-only path),
 each snap container that is not busy is re-snapped:
