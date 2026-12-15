@@ -132,3 +132,27 @@ fn a_hidden_ignorables_glyph_does_not_blank_its_base() {
         );
     }
 }
+
+/// The run is shaped again with the script parley shaped it with (#3157).
+/// "Rinch Ink Test Script" swaps `1` for another inked box under the `arab`
+/// script only. In `ب1︀` the digit and its selector are a run of their own
+/// (bidi level 2 in a right-to-left paragraph) with no script of their own,
+/// which parley shapes as Arabic, the script before them. A script guessed
+/// from the run's characters is none, which draws the plain `1`: the second
+/// shaping no longer matched parley's, nothing was set apart, the hidden
+/// selector's blank glyph was judged with the digit's, and the digit was
+/// reported inkless.
+#[test]
+fn a_run_is_shaped_again_with_parleys_script() {
+    const SCRIPT_STACK: &str = "'Rinch Ink Test Script'";
+    let mut font_cx = context();
+    let text = "\u{628}1\u{FE00}";
+    assert_eq!(
+        inkless_chars(&mut font_cx, text, SCRIPT_STACK),
+        vec![3..6],
+        "only the selector is inkless"
+    );
+    // The digit and its selector are one cluster, apart from the letter
+    // (listed in visual order, the digit's run to the letter's left).
+    assert_eq!(clusters(&mut font_cx, text, SCRIPT_STACK), vec![2..6, 0..2]);
+}

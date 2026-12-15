@@ -182,12 +182,13 @@ fn block_text(node: &Node) -> String {
     out
 }
 
-/// A paragraph that writes nothing: no content, or only whitespace.
+/// A paragraph that writes nothing: no content, or only the spaces and tabs a
+/// block's end strips. Asked of the inline writer itself, since white space
+/// can write something: inside a link (`[ ](u)`), a mark tag (`<u> </u>`) or
+/// code, a no-break space, or a line break (`&#10;`).
 fn writes_nothing(block: &Node) -> bool {
     block.type_name() == "paragraph"
-        && block
-            .content()
-            .children()
-            .iter()
-            .all(|n| n.text().is_some_and(|t| t.trim().is_empty()))
+        && inline_to_md(block, Ctx::Block)
+            .trim_matches([' ', '\t'])
+            .is_empty()
 }

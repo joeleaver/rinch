@@ -1145,15 +1145,15 @@ all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37).
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`6301503746db22ff1a38d6450806acfcd50ee2f6`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#22, item 26).
+(`d7aa78bbb1387b5c2e425ad2f37108e2247f7d06`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#23, item 27).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
-(item 25, rinch #3380) and #22 (item 26, rinch #3450) merged. All of them are commits on parley's
-`v0.12.0` tag. Like the Taffy and Vello forks it is a dependency, not a `[patch]` entry. The git
-dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
+(item 25, rinch #3380), #22 (item 26, rinch #3450) and #23 (item 27, rinch #3157) merged. All
+of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
+dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
 crates.io's `parlance` beside it would be a second copy of `GenericFamily`. Moving the rev is a
 commit here; a parley bump rebases these commits onto the new tag. Nothing is filed upstream.
@@ -1709,6 +1709,16 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     all in that bench (0.26%), so it was left alone. Pinned by the fork's
     `a_shared_plan_keeps_each_sizes_feature_variations` (a generated face whose `rvrn` swaps a
     glyph from opsz 40 up, shaped at six sizes through one layout context).
+27. **`Run::script`: the script a run was shaped with** (`e5128710`, `97f82f8b`, merged as
+    `d7aa78bb`; fork PR
+    joeleaver/parley-fork#23, rinch #3157). `parley_engine`'s `ShapedRun` keeps its segment's
+    script (`ShapedRun::script`), and parley's `Run::script` reports it: the script resolved over
+    the whole text, so a run of characters with no script of their own (Common, Inherited,
+    Unknown) has the script before them, leading ones the first real script, and a text with none
+    is Latin. `rinch_dom::ink`'s second shaping sets it (`ink/drawn.rs`), where it used to let
+    harfrust guess from the run's own characters, which gives no script for a run of digits at
+    their own bidi level after Arabic (`platform.md`). Pinned by the fork's
+    `test_run_script.rs` and rinch's `a_run_is_shaped_again_with_parleys_script`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

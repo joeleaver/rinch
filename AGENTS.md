@@ -280,7 +280,8 @@ usually shows up as a type error at the component's field, not as a macro diagno
 
 ### rinch (desktop runtime / facade)
 
-`app/event_dispatch.rs` and `app/mod.rs` are the highest-coupling files — event
+`app/event_dispatch.rs` and `RinchApp` (`app/rinch_app.rs`, its methods in the
+modules beside it) are the highest-coupling code — event
 processing, hit testing, focus, the render loop. `shell/rinch_runtime.rs` owns the
 winit event loop and window creation. Also here: `shell/desktop.rs` (wgpu / GPU device
 injection), `shell/softbuffer_renderer.rs`, `shell/devtools_panel.rs`,

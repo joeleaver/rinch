@@ -237,7 +237,11 @@ first parent (`HEAD^1`, the base tip):
   text tests measure with. A canary would show only that the job still runs;
 - a change to `ci.yml`, the selection scripts or any other composite action adds two canary
   packages, `rinch-core` (in `integration-1`) and `rinch-words` (in `integration-2`), so a PR
-  that edits how the job runs proves every shard still runs tests.
+  that edits how the job runs proves every shard still runs tests. Every `test-changed` job
+  checks, on the real `cargo metadata` and whatever the PR changes, that each canary is a member
+  with a library and integration tests and that the canaries cover both integration shards
+  (`check_canaries`, #3183): a canary that lost its `tests/` would otherwise make its shard
+  report "Nothing to run" and pass, a silent zero.
 
 **Reads outside a package are declared.** A source that reads a file outside its own package
 (another crate's fixture or font, a shared test table, a ratchet that scans every crate, a test
@@ -486,8 +490,15 @@ name glob can no longer split them. Until 2026-12-03 the shards were `integratio
 `.github/scripts/integration_shards.py` names the packages of `integration-1` (`rinch-core`,
 `rinch-dom`, `rinch-rtc`); every other package's integration tests run in `integration-2`, so a
 new crate lands there by itself. The script fails when the list names a package that is no
-longer a member with integration tests. Each landing command is `cargo test --workspace
---exclude <the other shard's test packages> --test '*'`, printed by the script
+longer a member with integration tests. A package "has integration tests" only through a
+`[[test]]` target that cargo would run: not `test = false`, and with every `required-features`
+entry turned on by the package's default features (`cargo metadata`'s `test`,
+`required-features` and `features`; #3537). Cargo skips any other target without a word, so
+counting it let a shard, or a `changed_crates.py` canary, pass running nothing. A target that
+needs a feature only another package unifies onto it does not count either; such a package is
+in neither shard's `--exclude`, so that test runs in both shards rather than in none. Each
+landing command is `cargo test --workspace --exclude <the other shard's test packages> --test
+'*'`, printed by the script
 (`integration_shards.py integration-1`).
 
 *Balance.* Summed per package over landing runs 47182099864, 47190331161 and 47197790609 (the

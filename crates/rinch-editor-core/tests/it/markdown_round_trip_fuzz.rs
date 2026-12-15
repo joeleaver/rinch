@@ -115,7 +115,7 @@ impl Gen<'_> {
         const CH: &[char] = &[
             'a', 'b', 'Z', '1', '2', ' ', ' ', '*', '_', '`', '[', ']', '(', ')', '~', '\\', '#',
             '>', '-', '+', '=', '!', '<', '>', '&', ';', '|', ':', '.', '"', '\'', 'é', '漢', '/',
-            '?', '{', '}', '$', '%', '^', '@', '\n',
+            '?', '{', '}', '$', '%', '^', '@', '\n', '\u{a0}',
         ];
         for _ in 0..n {
             let c = *self.rng.pick(CH);
@@ -182,9 +182,11 @@ impl Gen<'_> {
                 let marks = self.marks();
                 let code = marks.iter().any(|m| m.type_name() == "code");
                 let mut t = self.text(!code);
+                // A delimiter run's edge white space leaves it (a known loss);
+                // a link keeps its own, and may hold only white space (#3523).
                 let runs = marks
                     .iter()
-                    .any(|m| matches!(m.type_name(), "bold" | "italic" | "strike" | "link"));
+                    .any(|m| matches!(m.type_name(), "bold" | "italic" | "strike"));
                 if runs {
                     t = t.trim().to_string();
                 }

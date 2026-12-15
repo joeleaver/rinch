@@ -17,8 +17,11 @@ import integration_shards as ish  # noqa: E402
 ROOT = "/ws"
 
 
-def target(name, *kinds, doctest=False):
-    return {"name": name, "kind": list(kinds), "doctest": doctest}
+def target(name, *kinds, doctest=False, test=True, required=None):
+    """A `cargo metadata` target; `test` and `required` are its `test` and
+    `required-features` fields."""
+    return {"name": name, "kind": list(kinds), "doctest": doctest, "test": test,
+            "required-features": required}
 
 
 def package(name, d, deps=(), targets=(), reads=None):
@@ -391,6 +394,81 @@ class Commands(Fixture):
             self.assertEqual(sorted(ish.shard_of(c) for c in cc.CANARIES), list(ish.SHARDS))
 
 
+class Canaries(unittest.TestCase):
+    """`check_canaries` refuses a canary that would let a shard run nothing
+    (#3183): the `test-changed` jobs run it on the real workspace."""
+
+    def setUp(self):
+        patch = unittest.mock.patch.object(ish, "INTEGRATION_1", INTEGRATION_1)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def packages(self, **targets):
+        """The made-up workspace's members, with `targets` replacing a
+        package's target list."""
+        ws = cc.Workspace(metadata())
+        for name, ts in targets.items():
+            ws.packages[name] = {**ws.packages[name], "targets": ts}
+        return ws.packages
+
+    def test_the_made_up_workspace_passes(self):
+        cc.check_canaries(self.packages())
+
+    def test_a_canary_without_integration_tests_fails(self):
+        # The issue's case: rinch-words loses its `tests/`.
+        lib = target("rinch_words", "lib", doctest=True)
+        with self.assertRaisesRegex(ValueError, "'rinch-words', which has no integration tests"):
+            cc.check_canaries(self.packages(**{"rinch-words": [lib]}))
+
+    def test_a_canary_without_a_library_fails(self):
+        with self.assertRaisesRegex(ValueError, "'rinch-core', which has no library"):
+            cc.check_canaries(self.packages(**{"rinch-core": [target("main_queue", "test")]}))
+
+    def test_a_canary_that_is_not_a_member_fails(self):
+        with unittest.mock.patch.object(cc, "CANARIES", ("rinch-core", "gone")):
+            with self.assertRaisesRegex(ValueError, "'gone', which is not a workspace member"):
+                cc.check_canaries(self.packages())
+
+    def test_a_test_target_cargo_skips_is_not_an_integration_test(self):
+        # #3537: `test = false`, or `required-features` the default features
+        # do not turn on, and cargo runs nothing; rinch-words' shard would pass.
+        lib = target("rinch_words", "lib", doctest=True)
+        for it in (target("it", "test", test=False), target("it", "test", required=["net"])):
+            with self.assertRaisesRegex(ValueError, "'rinch-words', which has no integration tests"):
+                cc.check_canaries(self.packages(**{"rinch-words": [lib, it]}))
+        # `dom` (integration-1) the same: the shard list check refuses it.
+        for it in (target("node_tests", "test", test=False),
+                   target("node_tests", "test", required=["gpu"])):
+            packages = self.packages(dom=[target("dom", "lib"), it])
+            with self.assertRaisesRegex(ValueError, "'dom', which has no integration tests"):
+                ish.command(packages, "integration-1")
+
+    def test_required_features_the_defaults_enable_count(self):
+        # `default` -> `desktop` -> `windowing`: on, so the target runs.
+        packages = self.packages(**{"rinch-words": [
+            target("rinch_words", "lib"), target("it", "test", required=["windowing"])]})
+        packages["rinch-words"] = {**packages["rinch-words"], "features": {
+            "default": ["desktop"], "desktop": ["windowing", "dep:muda"],
+            "windowing": ["dep:winit"], "net": []}}
+        self.assertTrue(ish.has_integration_tests(packages["rinch-words"]))
+        cc.check_canaries(packages)
+        # `muda/x` turns on the optional `muda`'s implicit feature.
+        packages["rinch-words"]["features"]["desktop"].append("muda/x")
+        packages["rinch-words"]["features"]["muda"] = ["dep:muda"]
+        packages["rinch-words"]["targets"][1]["required-features"] = ["muda"]
+        self.assertTrue(ish.has_integration_tests(packages["rinch-words"]))
+        for missing in (["windowing", "net"], ["muda/y"]):
+            words = packages["rinch-words"]
+            words["targets"][1]["required-features"] = missing
+            self.assertFalse(ish.has_integration_tests(words), missing)
+
+    def test_canaries_in_one_shard_fail(self):
+        # `view` is in integration-1 with rinch-core: integration-2 has none.
+        with unittest.mock.patch.object(cc, "CANARIES", ("rinch-core", "view")):
+            with self.assertRaisesRegex(ValueError, "in integration-2"):
+                cc.check_canaries(self.packages())
+
+
 # A landing.yml of the made-up workspace: its feature-gated shards, and a
 # shard whose lines are not read (a target shard).
 def landing(gated=None, gated_2=None, extra=()):
@@ -502,7 +580,7 @@ class FeatureGated(Fixture):
 class Main(Fixture):
     """`main` wires the feature-gated shards: the head's file, the base's."""
 
-    def main(self, shard, paths, head, base):
+    def main(self, shard, paths, head, base, meta=None):
         import contextlib
         import io
         import json
@@ -515,7 +593,8 @@ class Main(Fixture):
             with unittest.mock.patch.dict(os.environ, {"GITHUB_OUTPUT": "",
                                                        "GITHUB_STEP_SUMMARY": ""}), \
                     unittest.mock.patch.object(cc, "changed_paths", return_value=paths), \
-                    unittest.mock.patch.object(cc, "load_metadata", return_value=metadata()), \
+                    unittest.mock.patch.object(cc, "load_metadata",
+                                               return_value=meta or metadata()), \
                     unittest.mock.patch.object(cc, "tracked_paths", return_value=tracked()), \
                     unittest.mock.patch.object(cc.Workspace, "_sources",
                                                lambda ws, n, d: sources_of(SOURCES)(n, d)), \
@@ -531,6 +610,19 @@ class Main(Fixture):
     def test_nothing_to_run_passes(self):
         out = self.main("feature-gated", ["docs/x.md"], landing(), landing())
         self.assertEqual(out, "run=false\ncommands<<EOF\nEOF\n")
+
+    def test_a_canary_without_integration_tests_fails_every_shard(self):
+        # On a PR that changes only CI files, and on one that changes nothing
+        # the canaries are for: the check does not wait for the canaries to be
+        # selected.
+        meta = metadata()
+        for pkg in meta["packages"]:
+            if pkg["name"] == "rinch-words":
+                pkg["targets"] = [t for t in pkg["targets"] if "test" not in t["kind"]]
+        for shard in cc.SHARDS:
+            for paths in ([".github/workflows/ci.yml"], ["docs/x.md"]):
+                with self.assertRaisesRegex(ValueError, "no integration tests", msg=shard):
+                    self.main(shard, paths, landing(), landing(), meta=meta)
 
     def test_a_line_naming_no_member_is_refused(self):
         stale = landing(gated_2=CORE + "\ncargo test -p gone --features x\n")
