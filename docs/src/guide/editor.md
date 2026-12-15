@@ -354,7 +354,7 @@ The HTML import is **total about text** (#1397): `slice_from_html` does not fail
 markup, the text of every element it reads is in the slice it returns (it reads no
 CSS, and drops a fixed set of elements whole: scripts, styles, embedded content,
 `<select>`, `<svg>`, `<math>`), and the slice's content is valid. It is two passes. The tree builder
-(`serialize/html_tree.rs`) follows the HTML parsing rules as far as they decide what
+(`serialize/html_tree/`) follows the HTML parsing rules as far as they decide what
 is text and what holds what: a tag name runs to the next whitespace, `/` or `>` (so
 `<o:p>` is an element — the old tokenizer stopped reading at the colon); comments,
 `<![if …]>`, `<style>`, `<script>`, `<title>` and `<head>` give nothing; a `<p>`,
@@ -381,7 +381,7 @@ unoptimized build reads on a 1 MiB stack, what a Windows main thread has (about
 innermost 192 open elements for the one it closes and past those asks an index of
 where each name is open (`open_at`), so it closes what an unbounded scan would at a
 fixed cost: reading stays linear with thousands of elements open, and a block's end
-tag ends it however many unclosed elements are inside. The reader (`serialize/html.rs`) then maps the tree onto the schema:
+tag ends it however many unclosed elements are inside. The reader (`serialize/html/read/`) then maps the tree onto the schema:
 
 - An element with no node or mark is read through. It is inline unless it holds a
   block or is a block-level HTML element (`div`, `section`, …).
