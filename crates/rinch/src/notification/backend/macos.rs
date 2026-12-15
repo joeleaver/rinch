@@ -11,10 +11,21 @@
 //! answers [`NotificationError::Unsupported`].
 //!
 //! A click arrives at the center's delegate
-//! (`userNotificationCenter:didReceiveNotificationResponse:…`). A dismissal
-//! is reported only for a category with `customDismissAction`; rinch
-//! registers none, so `on_dismiss` runs on macOS only for
-//! [`NotificationHandle::close`](crate::notification::NotificationHandle::close).
+//! (`userNotificationCenter:didReceiveNotificationResponse:…`). A user's
+//! dismissal is reported there only for a notification whose category has
+//! `UNNotificationCategoryOptionCustomDismissAction` (#3374), so a
+//! notification with an `on_dismiss` gets a category with that option (one per
+//! set of buttons, and one with no buttons), and its dismissal arrives as
+//! `on_dismiss(DismissReason::Dismissed)`.
+//!
+//! A request is added to the center only from a completion handler (once
+//! permission is answered, and once its category is written). Until then its
+//! id is in [`Pending`], and a
+//! [`NotificationHandle::close`](crate::notification::NotificationHandle::close)
+//! in that window takes it out, so it is never added (#3377). The add and the
+//! close's removal are each sent to the center under that lock, so a close
+//! that finds the id gone is sent after the add, and the center (which
+//! handles its requests in order) removes what was added.
 //!
 //! Action buttons (#3307) are `UNNotificationAction`s (identifiers
 //! `rinch-action-<index>`, [`super::apple_actions`]) in a
@@ -43,8 +54,9 @@ use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{ClassType, class, define_class, msg_send};
 
 use super::apple_actions::{
-    CATEGORY_PREFIX, Category, Registry, Step, action_event, action_identifier, category_id,
+    CATEGORY_PREFIX, Category, Registry, Step, action_event, action_identifier, category_for,
 };
+use super::apple_pending::Pending;
 use crate::notification::{
     Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
 };
@@ -63,6 +75,9 @@ const DISMISS_ACTION: &str = "com.apple.UNNotificationDismissActionIdentifier";
 /// `UNNotificationActionOptionForeground`: a press brings the app forward,
 /// as a click does.
 const ACTION_FOREGROUND: usize = 1 << 2;
+/// `UNNotificationCategoryOptionCustomDismissAction`: the center reports a
+/// user's dismissal to the delegate.
+const CATEGORY_CUSTOM_DISMISS: usize = 1 << 0;
 
 static SINK: OnceLock<Sink> = OnceLock::new();
 
@@ -217,8 +232,13 @@ impl Backend for UserNotificationsBackend {
         autoreleasepool(|_| {
             let center = center();
             let id = req.id;
+            pending().shown(id);
             let block = RcBlock::new(move |granted: Bool, error: *mut AnyObject| {
                 if !granted.as_bool() {
+                    // Closed meanwhile: it is gone, and its callbacks with it.
+                    if !pending().take(id) {
+                        return;
+                    }
                     let err = if error.is_null() {
                         NotificationError::PermissionDenied
                     } else {
@@ -234,10 +254,11 @@ impl Backend for UserNotificationsBackend {
                     sink(id, Event::Failed(err));
                     return;
                 }
-                if req.actions.is_empty() {
-                    autoreleasepool(|_| add_request(&req, None));
-                } else {
-                    autoreleasepool(|_| register_category_then_add(req.clone()));
+                match category_for(&req.actions, req.wants_dismiss) {
+                    None => autoreleasepool(|_| add_request(&req, None)),
+                    Some(category) => {
+                        autoreleasepool(|_| register_category_then_add(req.clone(), category))
+                    }
                 }
             });
             // SAFETY: the center is live; the block is copied by the
@@ -254,17 +275,35 @@ impl Backend for UserNotificationsBackend {
     }
 
     fn close(&self, id: u64) {
-        autoreleasepool(|_| {
-            let center = center();
-            // SAFETY: an array of one NSString identifier.
-            unsafe {
-                let ident = ns_string(&identifier(id));
-                let ids: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: ident];
-                let _: () = msg_send![center, removeDeliveredNotificationsWithIdentifiers: ids];
-                let _: () =
-                    msg_send![center, removePendingNotificationRequestsWithIdentifiers: ids];
+        let was_pending = {
+            let mut pending = pending();
+            let was_pending = pending.close(id);
+            if !was_pending {
+                // Added already (or never shown): remove it from the center,
+                // under the lock so this follows the add (module docs).
+                autoreleasepool(|_| {
+                    let center = center();
+                    // SAFETY: an array of one NSString identifier.
+                    unsafe {
+                        let ident = ns_string(&identifier(id));
+                        let ids: *mut AnyObject =
+                            msg_send![class!(NSArray), arrayWithObject: ident];
+                        let _: () =
+                            msg_send![center, removeDeliveredNotificationsWithIdentifiers: ids];
+                        let _: () = msg_send![
+                            center,
+                            removePendingNotificationRequestsWithIdentifiers: ids
+                        ];
+                    }
+                });
             }
-        });
+            was_pending
+        };
+        if was_pending {
+            // Not added yet: drop it if it waits for its category, so the
+            // write neither adds it nor keeps the category for it.
+            registry().cancel(|req| req.id == id);
+        }
         sink(id, Event::Dismissed(DismissReason::Closed));
     }
 
@@ -273,9 +312,19 @@ impl Backend for UserNotificationsBackend {
     }
 }
 
-/// An autoreleased `UNNotificationCategory` named `ident` with a button per
-/// label.
-unsafe fn make_category(ident: &str, labels: &[String]) -> *mut AnyObject {
+/// An autoreleased `UNNotificationCategory` for `category`: a button per
+/// label, and the custom dismiss option if it asks for it.
+unsafe fn make_category(category: &Category) -> *mut AnyObject {
+    let Category {
+        id: ident,
+        labels,
+        custom_dismiss,
+    } = category;
+    let options = if *custom_dismiss {
+        CATEGORY_CUSTOM_DISMISS
+    } else {
+        0
+    };
     // SAFETY: plain UserNotifications / Foundation class constructors with
     // live NSString and NSArray arguments.
     unsafe {
@@ -295,21 +344,30 @@ unsafe fn make_category(ident: &str, labels: &[String]) -> *mut AnyObject {
             categoryWithIdentifier: ns_string(ident),
             actions: actions,
             intentIdentifiers: intents,
-            options: 0usize
+            options: options
         ]
     }
 }
 
-/// Add `req` under the category for its buttons, registering the category
-/// first if the center does not have it ([`Registry`] serializes the writes).
-fn register_category_then_add(req: Request) {
-    let labels = req.actions.clone();
-    let step = registry().request(req, &labels);
+/// Add `req` under `category`, registering the category first if the center
+/// does not have it ([`Registry`] serializes the writes).
+fn register_category_then_add(req: Request, category: Category) {
+    let ident = category.id.clone();
+    let step = registry().request(req, category);
     match step {
-        Step::AddNow(req) => add_request(&req, Some(&category_id(&req.actions))),
+        Step::AddNow(req) => add_request(&req, Some(&ident)),
         Step::Queued => {}
         Step::Write(set) => write_categories(set),
     }
+}
+
+/// The ids shown and not yet added ([`Pending`], #3377).
+fn pending() -> std::sync::MutexGuard<'static, Pending> {
+    static PENDING: OnceLock<Mutex<Pending>> = OnceLock::new();
+    PENDING
+        .get_or_init(|| Mutex::new(Pending::default()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
 }
 
 fn registry() -> std::sync::MutexGuard<'static, Registry<Request>> {
@@ -344,8 +402,8 @@ fn write_categories(set: Vec<Category>) {
                         }
                     }
                 }
-                for (cid, labels) in &set {
-                    let _: () = msg_send![all, addObject: make_category(cid, labels)];
+                for category in &set {
+                    let _: () = msg_send![all, addObject: make_category(category)];
                 }
                 let center = center();
                 let _: () = msg_send![center, setNotificationCategories: all];
@@ -356,7 +414,8 @@ fn write_categories(set: Vec<Category>) {
             let (ready, next) = registry().written(&set);
             autoreleasepool(|_| {
                 for req in &ready {
-                    add_request(req, Some(&category_id(&req.actions)));
+                    let ident = category_for(&req.actions, req.wants_dismiss).map(|c| c.id);
+                    add_request(req, ident.as_deref());
                 }
             });
             if let Some(next) = next {
@@ -377,8 +436,15 @@ fn write_categories(set: Vec<Category>) {
     }
 }
 
+/// Add `req` to the center, unless the app closed it meanwhile (#3377). The
+/// [`Pending`] lock is held until the add is sent, so a `close` either finds
+/// it pending (and it is not added) or sends its removal after the add.
 fn add_request(req: &Request, category: Option<&str>) {
     let id = req.id;
+    let mut pending = pending();
+    if !pending.take(id) {
+        return;
+    }
     // SAFETY: plain UserNotifications / Foundation calls with live objects;
     // objects made with `new` are released through `Retained`.
     unsafe {
@@ -433,4 +499,5 @@ fn add_request(req: &Request, category: Option<&str>) {
         let _: () =
             msg_send![center, addNotificationRequest: request, withCompletionHandler: &*done];
     }
+    drop(pending);
 }

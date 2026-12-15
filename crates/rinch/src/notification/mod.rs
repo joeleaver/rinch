@@ -361,9 +361,11 @@ impl Notification {
     /// Run `f` on the main thread when the notification goes away **without**
     /// being clicked: it expired, the user dismissed it, or the app closed it.
     ///
-    /// Linux and Windows report this; macOS does not report a dismissal (a
-    /// [`NotificationHandle::close`] is reported as [`DismissReason::Closed`]
-    /// on every platform).
+    /// A [`NotificationHandle::close`] is reported as [`DismissReason::Closed`]
+    /// on every platform. A user's dismissal is [`DismissReason::Dismissed`]
+    /// where the platform reports it: Linux and Windows do, and macOS does
+    /// because setting this gives the notification a category that asks for it
+    /// (`customDismissAction`). macOS reports no expiry.
     pub fn on_dismiss(mut self, f: impl Fn(DismissReason) + 'static) -> Self {
         self.on_dismiss = Some(Owned::new(Rc::new(f)));
         self
@@ -424,6 +426,10 @@ pub(crate) struct Request {
     /// only then).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) wants_click: bool,
+    /// Whether anyone listens for a dismissal (macOS reports one only under a
+    /// category with the custom dismiss action, which it then asks for).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) wants_dismiss: bool,
     /// The action buttons' labels, in order. A backend reports a press as
     /// [`Event::Action`] with the button's index here.
     pub(crate) actions: Vec<String>,
@@ -515,6 +521,7 @@ pub(crate) fn show_with(
         body: n.body,
         icon,
         wants_click: n.on_click.is_some(),
+        wants_dismiss: n.on_dismiss.is_some(),
         actions: labels,
         app_id: app_id(),
         app_name: app_name(),
