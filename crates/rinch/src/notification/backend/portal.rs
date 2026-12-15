@@ -43,6 +43,7 @@ use zbus::proxy::CacheProperties;
 use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, Proxy};
 
+use super::click_tokens::{portal_token, with_token};
 use super::freedesktop::{NO_OWNER, action_event, action_key, call_error, connect};
 use super::linux::Cmd;
 use crate::notification::{Capabilities, DismissReason, Event, NotificationError, Request, Sink};
@@ -264,7 +265,7 @@ async fn open(
     let sink = sink.clone();
     tokio::spawn(async move {
         while let Some(msg) = actions.next().await {
-            let Ok((id, key, _params)) = msg
+            let Ok((id, key, params)) = msg
                 .body()
                 .deserialize::<(String, String, Vec<OwnedValue>)>()
             else {
@@ -275,7 +276,9 @@ async fn open(
             };
             // A press ends the notification: a second one reaches nobody.
             if lock(&live).remove(&local) {
-                sink(local, ev);
+                // The click's activation token, from the platform data
+                // (version 2 on, #3115).
+                sink(local, with_token(ev, portal_token(&params)));
             }
         }
     });

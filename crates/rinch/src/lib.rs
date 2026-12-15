@@ -56,6 +56,14 @@ pub mod app;
 #[cfg(any(feature = "windowing", feature = "android"))]
 mod activation;
 
+/// The xdg-activation token of the input a tray or notification callback
+/// answers (#3115); re-exported through [`windows`](mod@windows) and
+/// `notification`.
+#[cfg(any(feature = "windowing", feature = "android", feature = "notifications"))]
+mod input_token;
+#[cfg(all(test, feature = "testing", feature = "windowing"))]
+mod input_token_window_tests;
+
 /// Per-frame performance counters (`RINCH_PERF`, the `perf_stats` debug
 /// command, [`app::RinchApp::last_frame_perf`]): rinch-dom's, and on the
 /// desktop each window's ([`perf::windows`], #2657). Guide:

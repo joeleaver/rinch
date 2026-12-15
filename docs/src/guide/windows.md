@@ -456,6 +456,13 @@ that wants another window raised, and a
 window, call `WindowHandle::activate_with_token(&token)` on the window's
 handle instead.
 
+**From a tray or notification click.** You need no token of your own there:
+inside a tray callback or a notification's `on_click` (or action), rinch hands
+the click's token to `show_current_window()` and `focus_current_window()`, which
+then activate the window with it. See
+[Platform › Raising the window from a click](platform.md#raising-the-window-from-a-click-wayland).
+`input_activation_token()` returns that token while the callback runs.
+
 `take_launch_activation_token()` is `unsafe` because it changes the process's
 environment, which is undefined behaviour while another thread reads it: call
 it before anything starts a thread. It reads only `XDG_ACTIVATION_TOKEN`

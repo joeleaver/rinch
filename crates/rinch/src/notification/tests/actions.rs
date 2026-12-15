@@ -432,3 +432,41 @@ fn freedesktop_keys_never_collide_with_default() {
         "`action-icons` is not `actions`"
     );
 }
+
+/// Which callback ran, and the token it saw.
+type Seen = Rc<RefCell<Vec<(&'static str, Option<String>)>>>;
+
+/// Issue #3115: a click or an action that came with an activation token runs
+/// its callback with the token as the input's, and only while it runs: a
+/// `show_current_window` in it raises the window with the token.
+#[test]
+fn a_click_with_a_token_runs_its_callback_with_the_token_3115() {
+    use crate::input_token::input_activation_token;
+    let backend = fake();
+    let seen: Seen = Rc::default();
+    let (c, a) = (seen.clone(), seen.clone());
+    let notify = |n: Notification| show_with(Ok(backend), n).unwrap();
+    let clicked = notify(
+        Notification::new("t")
+            .on_click(move || c.borrow_mut().push(("click", input_activation_token()))),
+    );
+    let pressed = notify(Notification::new("u").action("a", "A", || {}).action(
+        "b",
+        "B",
+        move || a.borrow_mut().push(("b", input_activation_token())),
+    ));
+    let activated = |token: &str, event| Event::Activated {
+        token: token.into(),
+        event: Box::new(event),
+    };
+    deliver(clicked.id(), activated("kwin-5", Event::Clicked));
+    deliver(pressed.id(), activated("kwin-6", Event::Action(1)));
+    assert_eq!(
+        *seen.borrow(),
+        [
+            ("click", Some("kwin-5".into())),
+            ("b", Some("kwin-6".into()))
+        ]
+    );
+    assert_eq!(input_activation_token(), None, "not after the callback");
+}

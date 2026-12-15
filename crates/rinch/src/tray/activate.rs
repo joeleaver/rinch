@@ -35,15 +35,21 @@ pub(super) fn register_activate(
 /// [`on_activate`](super::TrayIconBuilder::on_activate) callback registered under
 /// `id`, or — with none — show the window, which is what a tray did before the
 /// option existed.
-pub(super) fn run_activate(id: Option<String>) {
-    match id {
-        Some(id) => crate::shell::rinch_runtime::run_on_main_thread(move || {
-            crate::menu::dispatch_menu_event(&id);
-        }),
-        None => {
-            crate::shell::rinch_runtime::run_on_main_thread(crate::windows::show_current_window)
-        }
-    }
+///
+/// `token` is the click's xdg-activation token, if the host sent one (Linux,
+/// #3115): the callback runs with it as the input's
+/// ([`input_activation_token`](crate::windows::input_activation_token)), so
+/// the default click, and an `on_activate` that shows or focuses the window,
+/// raise the window with it.
+pub(super) fn run_activate(id: Option<String>, token: Option<String>) {
+    crate::shell::rinch_runtime::run_on_main_thread(move || {
+        crate::input_token::with_input_token(token, || match id {
+            Some(id) => {
+                crate::menu::dispatch_menu_event(&id);
+            }
+            None => crate::windows::show_current_window(),
+        });
+    });
 }
 
 /// Which activate callback each live tray runs on a left click, by the
@@ -90,7 +96,7 @@ pub(super) fn install_tray_click_handler() {
             ..
         } = event
         {
-            run_activate(activate_for(&id.0));
+            run_activate(activate_for(&id.0), None);
         }
     }));
 }

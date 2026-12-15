@@ -5,6 +5,7 @@ mod item;
 mod menu;
 mod no_host;
 mod shutdown;
+mod token;
 mod update;
 
 use super::activate::*;
