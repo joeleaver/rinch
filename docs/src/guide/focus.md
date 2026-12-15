@@ -32,6 +32,10 @@ range, is not a `tabindex` at all.
 | `<button>`, `<select>`, `<textarea>`, `<input>` | always |
 | `<a>` | only with a non-empty `href` — a bare `<a>` is not a link |
 
+A rich-text [editor](contenteditable.md#tab) is a Tab stop at `0` while it is
+editable, as a `contenteditable` is in a browser; a read-only one needs a
+`tabindex`.
+
 `<summary>` is deliberately **not** in the set: rinch has no `<details>`
 disclosure behaviour, so a focusable `<summary>` would be a Tab stop that does
 nothing.

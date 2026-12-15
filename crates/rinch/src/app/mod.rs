@@ -244,6 +244,9 @@ mod editor_spellcheck_tests;
 mod editor_tab_2210_tests;
 #[cfg(all(test, feature = "windowing"))]
 mod editor_tab_caret_tests;
+mod editor_tab_stop;
+#[cfg(all(test, feature = "windowing"))]
+mod editor_tab_stop_3470_tests;
 #[cfg(all(test, feature = "windowing"))]
 mod editor_table_keys_1847_tests;
 #[cfg(all(test, feature = "windowing"))]
@@ -5446,9 +5449,11 @@ impl RinchApp {
             // invariant degrades to the same answer rather than anchoring Tab
             // on a stale input).
             FocusTarget::Input(id) | FocusTarget::Node(id) => Some(id),
-            // A read-only editor lets Tab go (#833): it starts from the
-            // editor's container, a stop only if the app gave it a `tabindex`
-            // and otherwise placed in tree order like any non-stop start.
+            // An editor starts Tab from its container. An editable one is a
+            // stop by default (#3470, as a Chrome `contenteditable`); a
+            // read-only one lets Tab go (#833) and is a stop only if the app
+            // gave it a `tabindex`, otherwise placed in tree order like any
+            // non-stop start.
             #[cfg(feature = "windowing")]
             FocusTarget::Editor(id) => Some(id),
             _ => self.focused_input_node_id,
@@ -6058,7 +6063,11 @@ impl RinchApp {
                 // implied by the tag (issue #252) — or a custom control that
                 // takes text input without one.
                 let has_oninput = node.attributes().contains_key("data-oninput");
-                let tabindex = Self::effective_tabindex(node).filter(|&v| v >= 0);
+                // An editable rich-text editor is a stop at `0` with no
+                // `tabindex`, as a Chrome `contenteditable` is (#3470).
+                let tabindex = Self::effective_tabindex(node)
+                    .filter(|&v| v >= 0)
+                    .or_else(|| Self::implied_editor_tabindex(d.doc_key(), nid, node));
 
                 if has_oninput || tabindex.is_some() {
                     result.push((nid, tabindex.unwrap_or(0)));
