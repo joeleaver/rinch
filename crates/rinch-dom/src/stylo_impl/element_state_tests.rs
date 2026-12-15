@@ -8,7 +8,8 @@
 //! from the list loses that restyle whenever no attribute selector names it;
 //! an entry `element_state` does not read costs a snapshot for nothing. The
 //! first test fails for an entry with no witness, the second for an attribute
-//! outside the list that moves a state bit.
+//! of its `NAMES` (the form-control and global attributes) that moves a state
+//! bit while not listed; an attribute missing from `NAMES` goes unchecked.
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use stylo_dom::ElementState;

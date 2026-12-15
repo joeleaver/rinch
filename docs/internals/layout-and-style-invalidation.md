@@ -414,11 +414,15 @@ went stale on class toggles, insertions and removals. Now:
   restyles above do not depend on the snapshot. Stylo's visitor files an
   attribute from inside `:is()`, `:where()` and `:not()`, at any depth and
   behind any combinator (`attribute_snapshot_nested_3541_tests.rs`). It
-  would from `:has()`, `:nth-child(… of S)`, `@scope` preludes and container
-  `style()` queries too, but rinch's Stylo preferences keep all four from
-  parsing (`dom_impl::set_stylo_prefs`), so a rule using one matches nothing;
-  that test fails when one is turned on, and the change adds its restyle
-  test there.
+  would from `:has()`, `:nth-child(… of S)` and `@scope` preludes too, but
+  rinch's Stylo preferences keep all three from parsing
+  (`dom_impl::set_stylo_prefs`), so a rule using one matches nothing; that
+  test fails when one is turned on, and the change adds its restyle test
+  there. An `attr()` in a container query is filed as well, but `@container`
+  is off as a whole (`layout.container-queries.enabled`), and with it and
+  `style()` queries turned on a `style(--v: attr(data-x))` condition still
+  made no `data-x` write snapshotted (#3541): turning container queries on
+  needs its own look at the skip.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the

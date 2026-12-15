@@ -14,8 +14,9 @@ use crate::node::{Node, NodeTree, RawNodeId};
 /// `:placeholder-shown`. `multiple` is not, though the sanitizing reads it
 /// too: it splits an email field's value into addresses, and the value is
 /// empty with it exactly when it is empty without. `element_state_tests.rs`
-/// fails for an entry that moves no state bit and for an attribute outside
-/// the list that moves one.
+/// fails for an entry that moves no state bit, and for an attribute of its
+/// list of form-control and global attributes that moves one while not
+/// listed here (an attribute it does not know is not caught: add it there).
 pub(crate) const STATE_ATTRIBUTES: &[&str] = &[
     "checked",
     "required",
