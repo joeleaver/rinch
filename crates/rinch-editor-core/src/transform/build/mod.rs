@@ -19,6 +19,7 @@ use crate::pos::Pos;
 use crate::schema::data_attrs::carry_app_data;
 use crate::schema::{DataAttrSplit, Schema};
 use crate::transform::data_attrs::{Edit, Spot};
+use crate::transform::depth;
 use crate::transform::fit;
 use crate::transform::node_range::NodeRange;
 use crate::transform::step::{Step, StepError};
@@ -120,10 +121,17 @@ impl<'a> Transform<'a> {
     /// Apply `step`, recording it (and its map and the pre-step doc). Returns the
     /// step error if it fails to apply (e.g. the result would be schema-invalid),
     /// leaving the transform unchanged.
+    ///
+    /// A step that would nest what it changes more than
+    /// [`MAX_DEPTH`](crate::serialize::MAX_DEPTH) containers deep, and deeper
+    /// than what it replaced, fails too (#3484): such a document saves and
+    /// does not load back, and no collaborating peer can read it.
     pub fn step(&mut self, step: Box<dyn Step>) -> Result<&mut Self, StepError> {
         let new_doc = step.apply(&self.doc)?;
+        let map = step.get_map();
+        depth::check_step(&self.doc, &new_doc, &map)?;
         self.docs.push(self.doc.clone());
-        self.mapping.append_map(step.get_map());
+        self.mapping.append_map(map);
         self.steps.push(step);
         self.doc = new_doc;
         Ok(self)

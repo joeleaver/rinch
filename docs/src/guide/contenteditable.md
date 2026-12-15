@@ -2060,6 +2060,11 @@ or a closed `<details>` is read, and whitespace is kept as written.
   around the blocks inside it (the first part keeps them). Nothing overflows, and
   reading stays linear in the size of the input. A document nested deeper than that does
   not read back as itself from its own HTML — the same lines, less nesting.
+  The paste itself is held to the same limit where it lands (#3484): pasted into a
+  caret already 150 containers deep, it keeps 42 more levels and flattens the rest
+  the same way. Editing stops there too: *wrap in quote*, `sinkListItem` (Tab in a
+  list) and the `> ` / `- ` input rules do nothing once they would nest past 192,
+  so a document an editor saves always loads back.
 
 What the applications people paste from write, and how it reads:
 
