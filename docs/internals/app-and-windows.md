@@ -2994,7 +2994,8 @@ with the data transfer API).
 ### wgpu Fork
 
 **Removed in #1955** (wgpu 27 → 30, Vello 0.7 → 0.11). rinch builds against
-crates.io wgpu 30, and (since #1962) `Cargo.toml` has no `[patch.crates-io]` at all.
+crates.io wgpu 30, and (since #1962) `Cargo.toml` has no `[patch.crates-io]` for wgpu or winit (its one
+entry, since the Stylo fork, is `selectors`: `dependencies.md` "Stylo Fork").
 
 The fork (`joeleaver/wgpu-fork`, branch `rinch-patch`, one commit `54b7ce08`
 touching `wgpu-core/src/instance.rs`) forced the `STORAGE` flags for
