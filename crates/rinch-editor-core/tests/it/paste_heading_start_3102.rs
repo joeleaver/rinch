@@ -83,15 +83,11 @@ fn the_rule_holds_for_any_defining_textblock() {
 }
 
 /// A slice that starts and ends in one plain textblock continues the heading,
-/// as it did: nothing of the heading's moves. Chrome joins the first two too;
-/// it keeps a one-item list as a list, which rinch has never done.
+/// as it did: nothing of the heading's moves. Chrome joins both too (a
+/// one-item list it keeps a list, as rinch now does: #3639's tests).
 #[test]
 fn a_slice_of_one_paragraph_continues_the_heading() {
-    for clip in [
-        "<p>X</p>",
-        "<blockquote><p>X</p></blockquote>",
-        "<ul><li>X</li></ul>",
-    ] {
+    for clip in ["<p>X</p>", "<blockquote><p>X</p></blockquote>"] {
         assert_eq!(
             at_start(HEADING, clip),
             r#"<h2 data-id="k">Xab</h2>"#,
@@ -112,8 +108,12 @@ fn elsewhere_the_fit_is_unchanged() {
     // At a heading's end, nothing of it follows: the paragraph stays one.
     let end = paste(&state(HEADING, 3), "<hr><p>X</p>");
     assert_eq!(html(&end), r#"<h2 data-id="k">ab</h2><hr><p>X</p>"#);
-    // Inside a heading, its first part keeps it; the rest joins the pasted
-    // paragraph, as ProseMirror joins it.
+    // Inside a heading, its first part keeps it, and since #3100 so does the
+    // rest, which the pasted paragraph joins (Chrome: the same; ProseMirror
+    // made it a paragraph).
     let inside = paste(&state(HEADING, 2), "<hr><p>X</p>");
-    assert_eq!(html(&inside), r#"<h2 data-id="k">a</h2><hr><p>Xb</p>"#);
+    assert_eq!(
+        html(&inside),
+        r#"<h2 data-id="k">a</h2><hr><h2 data-id="k">Xb</h2>"#
+    );
 }

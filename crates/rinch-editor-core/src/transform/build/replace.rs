@@ -89,6 +89,7 @@ impl Transform<'_> {
         }
         let slice =
             fit::code_lines_as_blocks(self.schema, &self.doc, from, to, &slice).unwrap_or(slice);
+        let slice = fit::lift_end_textblock(&self.doc, from, to, &slice).unwrap_or(slice);
         for (a, b, candidate) in fit::range_candidates(&self.doc, from, to, &slice) {
             if let Some(found) = fit::fit_step(&self.doc, a, b, &candidate)
                 && self.step(found.step).is_ok()

@@ -458,9 +458,10 @@ fn code_lines_that_continue_a_line_of_text_are_a_line_each() {
         out("<ul><li><p>ab</p></li></ul>", 4, code),
         "<ul><li><p>afn f() {</p><p>    x;</p><p></p><p>}b</p></li></ul>"
     );
+    // The text after the caret in a heading stays a heading (#3100).
     assert_eq!(
         out("<h2>abcd</h2>", 3, code),
-        "<h2>abfn f() {</h2><p>    x;</p><p></p><p>}cd</p>"
+        "<h2>abfn f() {</h2><p>    x;</p><p></p><h2>}cd</h2>"
     );
     // Code after other content: the block is whole, the lines before it join.
     assert_eq!(

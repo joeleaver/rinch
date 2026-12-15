@@ -5,6 +5,10 @@
 //!   shows a rule and then the heading, holding `Xab` and keeping its
 //!   attribute, as Chrome's own paste does. It used to show an empty heading,
 //!   the rule, and a paragraph `Xab`.
+//! - #3100: two paragraphs pasted the same way into the middle of
+//!   `<h2 data-id="k">abcd</h2>` show two headings, `ab1` and `2cd`, both
+//!   with the attribute, as Chrome's own paste does. The second used to be a
+//!   paragraph.
 //! - #3103: a paragraph whose space after its last `<br>` is kept by
 //!   `white-space: pre-wrap !important` or `white-space-collapse: preserve`,
 //!   or whose last `<br>` has a `<wbr>` after it, is drawn as two lines, as
@@ -179,6 +183,24 @@ fn a_rule_pasted_at_a_headings_start_goes_before_it() {
         vec![
             ("hr".to_string(), String::new(), None),
             ("h2".to_string(), "Xab".to_string(), k),
+        ],
+        "the page's blocks"
+    );
+    f.teardown();
+}
+
+#[page_test]
+fn paragraphs_pasted_in_a_headings_middle_leave_its_tail_a_heading() {
+    let f = Fixture::new(r#"<h2 data-id="k">abcd</h2>"#);
+    f.focus("h2");
+    f.handle.set_selection(Selection::cursor(Pos(3)));
+    assert!(f.paste("1\n2", "<p>1</p><p>2</p>"));
+    let k = Some("k".to_string());
+    assert_eq!(
+        f.blocks(),
+        vec![
+            ("h2".to_string(), "ab1".to_string(), k.clone()),
+            ("h2".to_string(), "2cd".to_string(), k),
         ],
         "the page's blocks"
     );

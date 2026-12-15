@@ -38,6 +38,11 @@
 //! `replace_range` also tries the range widened to just before the
 //! textblock, and the fitter joins the textblock the slice ends in to it,
 //! retyped as it (`Fitter::join_into`), or leaves a defining one before it.
+//! The same join keeps a defining block's tail its type wherever text of it
+//! follows the range, in its middle or after a range from another block
+//! (#3100), and over all of it when the fit starts before it (#3639). The
+//! slice's last paragraph is lifted out of the quotes it ends in first
+//! (`lift::lift_end_textblock`), as Chrome does, so it is the one joined.
 //!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
@@ -294,7 +299,9 @@ fn fits_trivially(from: &ResolvedPos, to: &ResolvedPos, slice: &Slice) -> bool {
 }
 
 mod fitter;
+mod lift;
 mod range;
 
 use fitter::Fitter;
+pub(crate) use lift::lift_end_textblock;
 pub(crate) use range::range_candidates;

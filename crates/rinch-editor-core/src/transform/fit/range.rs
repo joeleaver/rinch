@@ -49,8 +49,10 @@ fn can_insert(parent: &Node, index: usize, typ: &Node) -> bool {
 }
 
 /// Whether `slice` starts and ends in the same textblock, one that is not
-/// [defining](crate::schema::NodeSpec::defining) (a paragraph, or one in a
-/// quote): open at both edges down the same single path of nodes.
+/// [defining](crate::schema::NodeSpec::defining) (a paragraph): open at both
+/// edges down the same single path of nodes, none of them defining. A
+/// one-item list is not: Chrome keeps it a list (#3639). A quote around one
+/// paragraph is lifted off it first (`lift_end_textblock`).
 fn ends_where_it_starts(slice: &Slice) -> bool {
     if slice.open_start == 0 || slice.open_start != slice.open_end {
         return false;
@@ -62,10 +64,88 @@ fn ends_where_it_starts(slice: &Slice) -> bool {
             return false;
         }
         let child = content.children().first().expect("one child");
+        if child.node_type().spec().defining {
+            return false;
+        }
         content = child.content();
         node = Some(child);
     }
-    node.is_some_and(|n| n.is_textblock() && !n.node_type().spec().defining)
+    node.is_some_and(Node::is_textblock)
+}
+
+/// Whether `slice` ends open in a top-level textblock that is not defining:
+/// one that can take a defining textblock's place at the paste's end.
+fn ends_in_plain_textblock(slice: &Slice) -> bool {
+    slice.open_end == 1
+        && slice
+            .content
+            .children()
+            .last()
+            .is_some_and(|n| n.is_textblock() && !n.node_type().spec().defining)
+}
+
+/// Whether `slice` starts open in a textblock, through no defining node:
+/// its first textblock continues the one the paste starts in.
+fn starts_in_plain_textblock(slice: &Slice) -> bool {
+    let mut content = &slice.content;
+    let mut node = None;
+    for _ in 0..slice.open_start {
+        let Some(first) = content.children().first() else {
+            return false;
+        };
+        if first.node_type().spec().defining {
+            return false;
+        }
+        content = first.content();
+        node = Some(first);
+    }
+    node.is_some_and(Node::is_textblock)
+}
+
+/// Where the candidates that replace from before a defining textblock the
+/// range starts at the start of are tried (`range_candidates`).
+enum DefiningStart {
+    /// Before every other candidate.
+    First,
+    /// Second, after the candidate at the range's own start (#3102's order).
+    After,
+}
+
+/// Whether, and where, `range_candidates` tries replacing from before the
+/// defining textblock `from` is at the start of (#3102, #3639). ProseMirror
+/// never does, and left `<h2></h2>` before an `<hr>` pasted at a heading's
+/// start; continuing the textblock first put `<p>X</p><p>Y</p>`'s `X` in the
+/// heading and its text in `Y`'s paragraph. Chrome puts the slice's blocks
+/// before the textblock, which keeps its text and markup, the paste's last
+/// plain textblock joining it (`fitter`'s `Join`):
+///
+/// - With text of the textblock after `to`: first, unless the slice starts
+///   and ends in one plain textblock (`<p>X</p>`), which continues the
+///   textblock as before, as Chrome joins it.
+/// - Over the whole textblock (an empty heading): first only when the slice
+///   ends in a plain textblock, which then takes the heading's place, and
+///   does not start in one, which would (`<hr><p>X</p>` is `<hr><h2>X</h2>`,
+///   where the heading was lost). Any other slice replaces the heading, as
+///   a pasted `<h3>` or list on an empty line is that block.
+/// - Into a later block: after the candidate at the range's start, unless
+///   the slice starts and ends in one plain textblock.
+fn defining_start_kind(
+    r_from: &ResolvedPos,
+    r_to: &ResolvedPos,
+    slice: &Slice,
+) -> Option<DefiningStart> {
+    let d = r_from.depth();
+    let same_block = r_to.depth() == d && r_to.start(d) == r_from.start(d);
+    if !same_block {
+        return (!ends_where_it_starts(slice)).then_some(DefiningStart::After);
+    }
+    let text_after = r_to.parent_offset() < r_to.parent().content_size();
+    let first = if text_after {
+        !ends_where_it_starts(slice)
+    } else {
+        ends_in_plain_textblock(slice) && !starts_in_plain_textblock(slice)
+    };
+    first.then_some(DefiningStart::First)
 }
 
 /// The candidate replacements for `slice` over `from..to`, best first. Port of
@@ -101,6 +181,7 @@ pub(crate) fn range_candidates(
     }
     let mut preferred_target = -(r_from.depth() as isize + 1);
     targets.insert(0, preferred_target);
+    let mut defining_start = None;
     let mut pos = r_from.pos().0;
     for d in (1..=r_from.depth()).rev() {
         // `pos` is where `from` would be were it at the very start of the
@@ -112,24 +193,12 @@ pub(crate) fn range_candidates(
             break;
         }
         if spec.defining {
-            // A defining textblock the range starts at the start of is
-            // replaced from before it too, as a plain one is (#3102): a
-            // closed block pasted there goes before it, leaving no empty
-            // copy of it, and the fit's join keeps its markup for the text
-            // after the range (`fitter`'s `Join`). ProseMirror stops here,
-            // and left `<h2></h2>` before an `<hr>` pasted at a heading's
-            // start. A defining node around the textblock (a list item)
-            // still stops the expansion. A slice that starts and ends in one
-            // plain textblock (`<p>X</p>`, `<blockquote><p>X</p></blockquote>`)
-            // continues the textblock as before, as Chrome joins it: nothing
-            // of the textblock's moves.
-            if d == r_from.depth()
-                && !ends_where_it_starts(slice)
-                && node.is_textblock()
-                && !targets.contains(&(d as isize))
-                && r_from.before(d) == Some(pos)
-            {
-                targets.insert(1, -(d as isize));
+            if d == r_from.depth() && node.is_textblock() && r_from.before(d) == Some(pos) {
+                match defining_start_kind(&r_from, &r_to, slice) {
+                    Some(DefiningStart::First) => defining_start = Some(-(d as isize)),
+                    Some(DefiningStart::After) => targets.insert(1, -(d as isize)),
+                    None => {}
+                }
             }
             break;
         }
@@ -174,14 +243,78 @@ pub(crate) fn range_candidates(
         }
     }
 
+    // The defining textblock's own candidates first, at every open depth;
+    // then the others, the preferred target first.
+    let ordered: Vec<isize> = (0..targets.len())
+        .map(|i| targets[(i + preferred_index) % targets.len()])
+        .collect();
+    let passes: [&[isize]; 2] = match &defining_start {
+        Some(start) => [std::slice::from_ref(start), &ordered],
+        None => [&ordered, &[]],
+    };
+    for pass in passes {
+        push_open_candidates(
+            &mut out,
+            &r_from,
+            &r_to,
+            slice,
+            &left,
+            preferred_depth,
+            pass,
+        );
+    }
+
+    // Nothing takes the slice's start as it is: fit it from before each
+    // node the range starts at the start of, innermost first, then at the
+    // range, then at each covered node, outermost first. Fitted from before
+    // the textblock, what the fit places goes before it, which keeps its
+    // text and markup; fitted at the range, a closed slice left an empty
+    // copy of the textblock at the paste point, holding its attributes
+    // too (#3101).
+    let starts = defining_start
+        .iter()
+        .chain(targets[1..].iter().rev())
+        .filter(|t| **t < 0);
+    for target in starts {
+        if let Some(before) = r_from.before(target.unsigned_abs()) {
+            out.push((before, to, slice.clone()));
+        }
+    }
+    let (mut a, mut b) = (from, to);
+    out.push((a, b, slice.clone()));
+    for target in targets.iter().rev() {
+        if *target < 0 {
+            continue;
+        }
+        let d = *target as usize;
+        if let (Some(before), Some(after)) = (r_from.before(d), r_to.after(d)) {
+            (a, b) = (before, after);
+            out.push((a, b, slice.clone()));
+        }
+    }
+    out
+}
+
+/// The candidates that close the slice's start at one of its open depths
+/// and insert it at one of `targets`, the slice's preferred depth first:
+/// `replaceRange`'s main loop.
+fn push_open_candidates(
+    out: &mut Vec<(usize, usize, Slice)>,
+    r_from: &ResolvedPos,
+    r_to: &ResolvedPos,
+    slice: &Slice,
+    left: &[Option<Node>],
+    preferred_depth: usize,
+    targets: &[isize],
+) {
+    let (from, to) = (r_from.pos().0, r_to.pos().0);
     let levels = slice.open_start + 1;
     for j in (0..levels).rev() {
         let open_depth = (j + preferred_depth + 1) % levels;
         let Some(insert) = &left[open_depth] else {
             continue;
         };
-        for i in 0..targets.len() {
-            let target = targets[(i + preferred_index) % targets.len()];
+        for &target in targets {
             let (depth, expand) = (target.unsigned_abs(), target > 0);
             let Some(parent_depth) = depth.checked_sub(1) else {
                 continue;
@@ -212,20 +345,4 @@ pub(crate) fn range_candidates(
             }
         }
     }
-
-    // Nothing takes the slice's start as it is: fit it at the range, then at
-    // each covered node, outermost first.
-    let (mut a, mut b) = (from, to);
-    out.push((a, b, slice.clone()));
-    for target in targets.iter().rev() {
-        if *target < 0 {
-            continue;
-        }
-        let d = *target as usize;
-        if let (Some(before), Some(after)) = (r_from.before(d), r_to.after(d)) {
-            (a, b) = (before, after);
-            out.push((a, b, slice.clone()));
-        }
-    }
-    out
 }
