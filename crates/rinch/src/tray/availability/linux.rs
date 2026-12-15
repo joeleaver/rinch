@@ -38,11 +38,16 @@ const HOST: &str = "org.kde.StatusNotifierHost";
 /// What ksni names an item, before `-<pid>-<n>`.
 const ITEM: &str = "org.kde.StatusNotifierItem";
 
-/// How long a build waits for each answer from the watch thread: the bus's
-/// item names, and the watcher's list. The daemon and a live watcher answer
-/// in a millisecond or so; past this, the tray counts as unavailable until
-/// the answer comes (for the item's names: for good).
+/// How long a build waits for the watcher's list. A live watcher answers in a
+/// millisecond or so; past this, the tray counts as unavailable until the
+/// answer comes.
 const FIRST_READING: Duration = Duration::from_secs(1);
+
+/// How long a build waits for each list of the bus's item names. The first
+/// waits for the watch thread to connect and set up too, which a session bus
+/// under load at login can take seconds over; past this the item is never
+/// known, so it is as long as the build waits for ksni's own setup.
+const ITEM_NAMES: Duration = super::super::bounded::BUILD_WAIT;
 
 /// The item rinch exports, as the bus knows it.
 #[derive(Debug, PartialEq)]
@@ -342,11 +347,11 @@ impl Watch {
     }
 
     /// This process's item names on the bus, or `None` if the thread did not
-    /// say within [`FIRST_READING`].
+    /// say within [`ITEM_NAMES`].
     fn item_names(&self) -> Option<ItemNames> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.asks.send(Ask::ItemNames(tx)).ok()?;
-        rx.recv_timeout(FIRST_READING).ok()
+        rx.recv_timeout(ITEM_NAMES).ok()
     }
 
     /// Run `spawn`, which starts the tray's ksni service, and learn the item

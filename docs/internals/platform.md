@@ -1519,7 +1519,8 @@ let tray = TrayIconBuilder::new()
   and the daemon answers the later `ListNames` in order, so the name is there;
   no other tray's can be, so no timing matters. None or several gained (another
   ksni service of the process meanwhile, such as a late one from a build that
-  gave up), or a list not answered within 1 s, is no item: logged, and
+  gave up), or a list not answered within `BUILD_WAIT` (5 s; the first waits
+  for the watch thread's own setup too), is no item: logged, and
   `available()` stays false. (Review of #3119 found that learning the name
   from `NameOwnerChanged` swapped two trays' answers on a slow bus.) The item
   losing its name is its service going. Reads are numbered and an older one
