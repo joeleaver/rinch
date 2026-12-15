@@ -1633,8 +1633,11 @@ let tray = TrayIconBuilder::new()
 StatusNotifierWatcher). An app started with the session can come up before the
 panel; an isolated or minimal session may have none. `build()` still succeeds
 then: the item registers as soon as a host appears, and again if the host
-restarts. To treat a missing host as an error instead (to keep a window open
-rather than hide to a tray nobody can see), ask for it:
+restarts. `TrayIcon::available()` says whether the icon can be seen right now
+(see [Is the Icon Shown?](#is-the-icon-shown)), so an app that hides to the
+tray should keep this default and read that. To treat a missing host at build
+time as an error instead, ask for it; there is then no `TrayIcon` to tell you
+when a panel starts later:
 
 ```rust
 match TrayIconBuilder::new().with_menu(menu).wait_for_host(false).build() {
@@ -1813,6 +1816,25 @@ A `TrayIcon` is **neither `Send` nor `Sync`**, on every platform. Keep it on the
 
 A disabled item (`MenuItem::new("…").enabled(false)`) is shown greyed out and registers no callback. Its `on_click` never runs.
 
+### Is the Icon Shown?
+
+`TrayIcon::available()` says whether the icon has somewhere to be shown. It is
+a signal read: an effect or a `{|| …}` closure that calls it runs again when it
+changes, while the window is hidden too.
+
+- **Linux:** true while the desktop's StatusNotifierWatcher lists the item,
+  and on KDE Plasma while a panel (a StatusNotifierHost) is running too. It is
+  false with no panel, with one that has stopped answering, and before the
+  panel has taken the item. `build()` waits briefly for the first answer, so
+  the value is right when it returns.
+- **Windows:** false while the icon is missing after Explorer restarted; rinch
+  adds it again until it holds. Not yet tried on a real Windows machine
+  ([#3119](https://github.com/joeleaver/rinch/issues/3119)).
+- **macOS:** always true.
+
+It says nothing about an icon the person hid in the panel's own settings or
+that sits in its overflow.
+
 ### Minimize-to-Tray Pattern
 
 Combine system tray with `on_close_requested` to hide instead of quit:
@@ -1843,6 +1865,23 @@ let window_props = WindowProps {
     })),
     ..Default::default()
 };
+```
+
+Hide only when the icon can be seen, or the person is left with an app they
+can neither reach nor quit. Close for real when `available()` is false, and
+bring the window back if the tray goes away while it is hidden:
+
+```rust
+let tray = Rc::new(tray);
+let shown = Rc::clone(&tray);
+Effect::new(move || {
+    if !shown.available() {
+        // A panel that only restarts is gone for a few seconds: an app can
+        // wait a little before showing the window.
+        show_current_window();
+    }
+});
+// In on_close_requested: hide when tray.available(), else let it close.
 ```
 
 ## Notifications

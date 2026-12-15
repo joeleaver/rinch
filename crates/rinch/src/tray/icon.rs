@@ -9,6 +9,8 @@ use super::availability::Availability;
 #[allow(unused_imports)] // rustdoc links
 use super::builder::TrayIconBuilder;
 use super::image::TrayIconImage;
+#[cfg(not(target_os = "linux"))]
+use super::reentry;
 #[cfg(target_os = "linux")]
 use super::{
     menu::{convert_menu_to_ksni_entries, watch_ksni_toggles},
@@ -121,15 +123,15 @@ impl TrayIcon {
     /// turns false, since nothing on the screen would otherwise lead to it. A
     /// panel that only restarts is gone for a few seconds, so wait a little.
     ///
-    /// - **Linux**: false with no StatusNotifierWatcher on the session bus,
-    ///   until that has answered once, when the item could not register with
-    ///   it, and on Plasma (`XDG_CURRENT_DESKTOP` names `KDE`) also with no
-    ///   `org.kde.StatusNotifierHost-*`: kded keeps the watcher when
-    ///   plasmashell, which shows the icons, is gone. A tray built before
-    ///   there was a watcher ([`TrayIconBuilder::wait_for_host`]) turns
-    ///   available when one starts. Where the item failed to register, only
-    ///   the watcher going and coming back, not one watcher replacing another
-    ///   at a stroke, makes this true again.
+    /// - **Linux**: true while the StatusNotifierWatcher on the session bus
+    ///   lists this tray's item in its `RegisteredStatusNotifierItems`, and
+    ///   on Plasma (`XDG_CURRENT_DESKTOP` names `KDE`) there is also an
+    ///   `org.kde.StatusNotifierHost-*`: kded keeps the watcher, and the item
+    ///   listed, when plasmashell, which shows the icons, is gone. So it is
+    ///   false with no watcher, with one that has not taken the item (it
+    ///   refused it, or hangs), and while the item's service is down. A tray
+    ///   built before there was a watcher ([`TrayIconBuilder::wait_for_host`])
+    ///   turns available when one starts and takes the item.
     /// - **Windows**: false while the icon is missing after Explorer made a
     ///   new taskbar; it is added again until that holds. While Explorer is
     ///   gone, before it makes one, this keeps its last answer.
@@ -157,9 +159,8 @@ impl TrayIcon {
         #[cfg(not(target_os = "linux"))]
         {
             let icon = image.to_tray_icon()?;
-            match &self._tray {
-                Some(tray) => tray
-                    .set_icon(Some(icon))
+            match self._tray.clone() {
+                Some(tray) => reentry::call("set_icon", move || tray.set_icon(Some(icon)))
                     .map_err(|e| TrayError::IconLoadFailed(e.to_string())),
                 None => Ok(()),
             }
@@ -196,9 +197,8 @@ impl TrayIcon {
             {
                 *self.tooltip.borrow_mut() = Some(tooltip.clone());
             }
-            match &self._tray {
-                Some(tray) => tray
-                    .set_tooltip(Some(tooltip))
+            match self._tray.clone() {
+                Some(tray) => reentry::call("set_tooltip", move || tray.set_tooltip(Some(tooltip)))
                     .map_err(|e| TrayError::MenuError(e.to_string())),
                 None => Ok(()),
             }
@@ -242,10 +242,12 @@ impl TrayIcon {
                 }
                 None => (None, Default::default()),
             };
-            if let Some(tray) = &self._tray {
-                tray.set_menu(
-                    muda_menu.map(|m| Box::new(m) as Box<dyn tray_icon::menu::ContextMenu>),
-                );
+            if let Some(tray) = self._tray.clone() {
+                let menu = muda_menu.map(|m| Box::new(m) as Box<dyn tray_icon::menu::ContextMenu>);
+                let _ = reentry::call("set_menu", move || {
+                    tray.set_menu(menu);
+                    Ok::<_, std::convert::Infallible>(())
+                });
             }
             registration
         };

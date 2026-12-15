@@ -1,17 +1,22 @@
-//! Availability on Linux: is there a StatusNotifierWatcher, did the item
-//! register with it, and on Plasma, is there a host to show it?
+//! Availability on Linux: has a StatusNotifierWatcher taken the item, and on
+//! Plasma, is there a host to show it?
 //!
-//! The bus answers the first and the last: [`Watch`] follows the owners of the
-//! watcher's and the hosts' names on a connection of its own. (ksni tells of
-//! the watcher only, and `IsStatusNotifierHostRegistered` is always true on
-//! Plasma and on GNOME.) ksni answers the second, through [`Reach::registered`].
-//! A watcher counts once it has answered a ping: a frozen one can take its name
-//! and never register anything, which ksni waits for without a word.
+//! [`Watch`] answers both on a bus connection of its own, apart from ksni's.
+//! It follows the owners of the watcher's and the hosts' names, learns the
+//! name ksni's item takes (`org.kde.StatusNotifierItem-<pid>-<n>`), and reads
+//! the watcher's `RegisteredStatusNotifierItems` whenever the watcher changes
+//! or says an item came or went. The item counts only once that list names it
+//! (issue #3119). A watcher answering a property read is a watcher whose main
+//! loop runs: GDBus and Qt answer `Peer.Ping` off it, so a watcher that hung
+//! just after appearing used to read as available, and ksni's
+//! `watcher_online` comes before its registration, not after.
 //!
 //! On Plasma the watcher is kded's and the host is plasmashell's, so the
-//! watcher outlives a panel that died: no host name, no tray. Elsewhere the
-//! watcher *is* the panel, and need not own a host name (GNOME's extension
-//! does not), so host names are asked about on Plasma alone.
+//! watcher outlives a panel that died, and keeps the item listed: no host
+//! name, no tray. Elsewhere the watcher *is* the panel, and need not own a
+//! host name (GNOME's extension does not), so host names are asked about on
+//! Plasma alone. (`IsStatusNotifierHostRegistered` cannot say: it is always
+//! true on Plasma and on GNOME.)
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -20,42 +25,100 @@ use std::time::Duration;
 use futures_lite::StreamExt;
 use zbus::fdo::DBusProxy;
 use zbus::message::Type;
+use zbus::zvariant::Value;
 use zbus::{MatchRule, MessageStream};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const HOST: &str = "org.kde.StatusNotifierHost";
+/// What ksni names an item, before `-<pid>-<n>`.
+const ITEM: &str = "org.kde.StatusNotifierItem";
 
-/// How long a build waits for the bus's first answer. The daemon itself
-/// answers it, in a millisecond or so; past this, the tray counts as
-/// unavailable until the answer comes.
+/// How long a build waits for the bus's first answer, and before that for the
+/// watch to be listening. The daemon and a live watcher answer in a
+/// millisecond or so; past this, the tray counts as unavailable until the
+/// answer comes.
 const FIRST_READING: Duration = Duration::from_secs(1);
+
+/// The item rinch exports, as the bus knows it.
+#[derive(Debug, PartialEq)]
+struct Item {
+    /// The well-known name ksni took.
+    name: String,
+    /// The unique name of the connection that took it.
+    owner: String,
+    /// The name has lost its owner: the service is down.
+    gone: bool,
+}
+
+impl Item {
+    /// Whether `entry`, from `RegisteredStatusNotifierItems`, is this item.
+    /// Watchers write the bus name and then the path: KDE's the name the item
+    /// gave, GNOME's extension the unique name of the connection that owns it.
+    fn is(&self, entry: &str) -> bool {
+        let bus = entry.split('/').next().unwrap_or_default();
+        !bus.is_empty() && (bus == self.name || bus == self.owner)
+    }
+}
+
+/// The current owner of the watcher's name.
+struct Watcher {
+    owner: String,
+    /// What it last listed; `None` until it has answered.
+    listed: Option<Vec<String>>,
+}
 
 /// What is known of the tray.
 struct Reading {
-    /// The bus has been read at least once.
+    /// The bus has been read at least once: the watcher's name has no owner,
+    /// or its owner has answered.
     read: bool,
-    /// Who owns [`WATCHER`], and whether it has answered.
-    watcher: Option<(String, bool)>,
+    watcher: Option<Watcher>,
+    item: Option<Item>,
     /// The [`HOST`] names that have an owner.
     hosts: BTreeSet<String>,
-    /// The item is not known to have failed to register.
-    registered: bool,
     /// No host name means no tray.
     needs_host: bool,
+    /// The newest list read applied (see [`Reach::next_read`]).
+    applied: u64,
 }
 
 impl Reading {
+    /// Whether the watcher lists the item.
+    fn taken(&self) -> bool {
+        let (Some(watcher), Some(item)) = (&self.watcher, &self.item) else {
+            return false;
+        };
+        let listed = watcher.listed.iter().flatten();
+        !item.gone && listed.into_iter().any(|entry| item.is(entry))
+    }
+
     fn available(&self) -> bool {
-        self.read
-            && self.registered
-            && matches!(self.watcher, Some((_, true)))
-            && (!self.needs_host || !self.hosts.is_empty())
+        self.read && self.taken() && (!self.needs_host || !self.hosts.is_empty())
+    }
+
+    /// Whether the read numbered `read`, or a newer one, has been taken in:
+    /// what a build waits for.
+    fn settled(&self, read: u64) -> bool {
+        self.read && (self.watcher.is_none() || (self.item.is_some() && self.applied >= read))
     }
 }
 
 fn is_host(name: &str) -> bool {
     name.strip_prefix(HOST)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+}
+
+/// Whether `name` is the name ksni gives an item of the process `pid`.
+fn is_item_of(name: &str, pid: u32) -> bool {
+    let Some((of, n)) = name
+        .strip_prefix(ITEM)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .and_then(|rest| rest.split_once('-'))
+    else {
+        return false;
+    };
+    of == pid.to_string() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Whether `desktop`, as `XDG_CURRENT_DESKTOP` has it, is Plasma.
@@ -65,13 +128,15 @@ fn is_plasma(desktop: &str) -> bool {
 
 struct State {
     reading: Reading,
+    /// Reads numbered so far (see [`Reach::next_read`]).
+    reads: u64,
     tell: Option<Box<dyn Fn(bool) + Send>>,
 }
 
-/// The state the bus thread and the ksni service write.
-pub(in crate::tray) struct Reach {
+/// The state the bus thread writes and the tray reads.
+struct Reach {
     state: Mutex<State>,
-    first: Condvar,
+    changed: Condvar,
 }
 
 impl Reach {
@@ -81,13 +146,15 @@ impl Reach {
                 reading: Reading {
                     read: false,
                     watcher: None,
+                    item: None,
                     hosts: BTreeSet::new(),
-                    registered: true,
                     needs_host,
+                    applied: 0,
                 },
+                reads: 0,
                 tell: None,
             }),
-            first: Condvar::new(),
+            changed: Condvar::new(),
         }
     }
 
@@ -107,14 +174,21 @@ impl Reach {
         {
             tell(after);
         }
-        if state.reading.read {
-            self.first.notify_all();
-        }
+        self.changed.notify_all();
     }
 
-    /// ksni: the item registered, or could not.
-    pub(in crate::tray) fn registered(&self, registered: bool) {
-        self.change(|r| r.registered = registered);
+    /// A number for a read of the watcher's list, newer than every one before.
+    /// Reads can finish out of order; an older one never undoes a newer one.
+    fn next_read(&self) -> u64 {
+        let mut state = self.lock();
+        state.reads += 1;
+        state.reads
+    }
+
+    /// The owner of the watcher's name, if any.
+    fn watcher_owner(&self) -> Option<String> {
+        let state = self.lock();
+        state.reading.watcher.as_ref().map(|w| w.owner.clone())
     }
 
     /// The bus: the host names that have an owner.
@@ -134,23 +208,46 @@ impl Reach {
     }
 
     /// The bus: who owns the watcher's name. No one is an answer; one who
-    /// does is asked for its own.
+    /// does has listed nothing yet.
     fn watcher(&self, owner: Option<String>) {
         self.change(|r| {
             r.read |= owner.is_none();
-            r.watcher = owner.map(|owner| (owner, false));
+            r.watcher = owner.map(|owner| Watcher {
+                owner,
+                listed: None,
+            });
         });
     }
 
-    /// The watcher that is `owner` answered.
-    fn answered(&self, owner: &str) {
+    /// The watcher that is `owner` listed `items` in the read numbered `read`.
+    fn listed(&self, owner: &str, read: u64, items: Vec<String>) {
         self.change(|r| {
-            if let Some((now, answered)) = &mut r.watcher
-                && now == owner
+            if let Some(watcher) = &mut r.watcher
+                && watcher.owner == owner
+                && read > r.applied
             {
-                *answered = true;
+                watcher.listed = Some(items);
+                r.applied = read;
                 r.read = true;
             }
+        });
+    }
+
+    /// The bus: an item name of this process got the owner `owner`, or lost
+    /// it. The first one after the watch began listening is this tray's: its
+    /// build spawns ksni's service, which takes it, only once the watch
+    /// listens. One already taken was another tray's.
+    fn item(&self, name: String, owner: Option<String>) {
+        self.change(|r| match (&mut r.item, owner) {
+            (None, Some(owner)) => {
+                r.item = Some(Item {
+                    name,
+                    owner,
+                    gone: false,
+                })
+            }
+            (Some(item), None) if item.name == name => item.gone = true,
+            _ => {}
         });
     }
 }
@@ -158,18 +255,24 @@ impl Reach {
 /// The thread that follows the tray's names on the session bus. Stops on drop.
 pub(in crate::tray) struct Watch {
     reach: Arc<Reach>,
+    /// Asks the thread for a read of the watcher's list, by number.
+    reads: tokio::sync::mpsc::UnboundedSender<u64>,
     /// Dropped to stop the thread.
     _stop: tokio::sync::oneshot::Sender<()>,
 }
 
 impl Watch {
-    /// Start watching the session bus.
+    /// Start watching the session bus. Returns once the thread listens for
+    /// the names, or [`FIRST_READING`] has passed: the item's name must be
+    /// taken after that to be learned.
     pub(in crate::tray) fn start() -> std::io::Result<Self> {
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         // A Flatpak's bus proxy hides the host names from it.
         let flatpak = std::path::Path::new("/.flatpak-info").exists();
         let reach = Arc::new(Reach::new(is_plasma(&desktop) && !flatpak));
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let (reads, asked) = tokio::sync::mpsc::unbounded_channel();
+        let (listening, heard) = std::sync::mpsc::channel::<()>();
         let theirs = Arc::clone(&reach);
         std::thread::Builder::new()
             .name("rinch-tray-watch".into())
@@ -188,7 +291,7 @@ impl Watch {
                     }
                 };
                 let follow = async {
-                    if let Err(e) = follow(&theirs).await {
+                    if let Err(e) = follow(&theirs, listening, asked).await {
                         tracing::warn!("tray: cannot follow the tray's names: {e}");
                     }
                     // Nothing can be said of the tray any more.
@@ -199,20 +302,29 @@ impl Watch {
                 };
                 rt.block_on(futures_lite::future::or(stopped, follow));
             })?;
-        Ok(Self { reach, _stop: stop })
+        // An error is the thread giving up, which it has said.
+        let _ = heard.recv_timeout(FIRST_READING);
+        Ok(Self {
+            reach,
+            reads,
+            _stop: stop,
+        })
     }
 
-    pub(in crate::tray) fn reach(&self) -> Arc<Reach> {
-        Arc::clone(&self.reach)
-    }
-
-    /// Whether the icon can be shown now, waiting for the bus's first answer
-    /// for a bounded time; `tell` hears of every change after it.
+    /// Whether the icon can be shown now, after a fresh read of the watcher's
+    /// list, waited for for a bounded time; `tell` hears of every change
+    /// after it. Called once ksni's service is up, and has registered with a
+    /// watcher if there was one.
     pub(super) fn tell(&self, tell: impl Fn(bool) + Send + 'static) -> bool {
+        let read = self.reach.next_read();
+        // A closed channel: the thread has stopped, and said so.
+        let _ = self.reads.send(read);
         let (mut state, _) = self
             .reach
-            .first
-            .wait_timeout_while(self.reach.lock(), FIRST_READING, |s| !s.reading.read)
+            .changed
+            .wait_timeout_while(self.reach.lock(), FIRST_READING, |s| {
+                !s.reading.settled(read)
+            })
             .unwrap_or_else(|p| p.into_inner());
         state.tell = Some(Box::new(tell));
         state.reading.available()
@@ -221,147 +333,114 @@ impl Watch {
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        // The thread and the service may have a change on its way still.
+        // The thread may have a change on its way still.
         self.reach.lock().tell = None;
     }
 }
 
-/// Follow the names until the connection ends.
-async fn follow(reach: &Arc<Reach>) -> zbus::Result<()> {
+/// Follow the names, and read the watcher's list when it may have changed,
+/// until the connection ends. `listening` is told once nothing can be missed;
+/// `asked` brings reads the tray asks for.
+async fn follow(
+    reach: &Arc<Reach>,
+    listening: std::sync::mpsc::Sender<()>,
+    mut asked: tokio::sync::mpsc::UnboundedReceiver<u64>,
+) -> zbus::Result<()> {
     let conn = zbus::Connection::session().await?;
-    let rule = MatchRule::builder()
+    let names = MatchRule::builder()
         .msg_type(Type::Signal)
         .sender("org.freedesktop.DBus")?
         .interface("org.freedesktop.DBus")?
         .member("NameOwnerChanged")?
         .arg0ns("org.kde")?
         .build();
+    // The watcher's own signals: `StatusNotifierItemRegistered` and the like.
+    let said = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(WATCHER)?
+        .path(WATCHER_PATH)?
+        .interface(WATCHER)?
+        .build();
     // Listened to before the names are read, so that no change falls between.
-    let mut changes = MessageStream::for_match_rule(rule, &conn, None).await?;
+    let mut names = MessageStream::for_match_rule(names, &conn, None).await?;
+    let mut said = MessageStream::for_match_rule(said, &conn, None).await?;
+    let _ = listening.send(());
+    let pid = std::process::id();
     let bus = DBusProxy::new(&conn).await?;
-    let names = bus.list_names().await?;
-    let hosts = names.iter().map(|name| name.to_string());
-    reach.hosts(hosts.filter(|name| is_host(name)).collect());
+    let hosts = bus.list_names().await?.into_iter();
+    reach.hosts(
+        hosts
+            .map(|n| n.to_string())
+            .filter(|n| is_host(n))
+            .collect(),
+    );
     // An error: no one owns it.
     let owner = bus.get_name_owner(WATCHER.try_into()?).await.ok();
-    watcher(reach, &conn, owner.map(|owner| owner.to_string()));
-    while let Some(change) = changes.next().await {
-        let (name, _, new): (String, String, String) = change?.body().deserialize()?;
-        if name == WATCHER {
-            watcher(reach, &conn, (!new.is_empty()).then_some(new));
-        } else if is_host(&name) {
-            reach.host(name, !new.is_empty());
+    reach.watcher(owner.map(|owner| owner.to_string()));
+    read(reach, &conn, reach.next_read());
+    loop {
+        tokio::select! {
+            change = names.next() => {
+                let Some(change) = change else { break };
+                let (name, _, new): (String, String, String) = change?.body().deserialize()?;
+                let new = (!new.is_empty()).then_some(new);
+                if name == WATCHER {
+                    reach.watcher(new);
+                    read(reach, &conn, reach.next_read());
+                } else if is_host(&name) {
+                    reach.host(name, new.is_some());
+                } else if is_item_of(&name, pid) {
+                    reach.item(name, new);
+                }
+            }
+            signal = said.next() => {
+                if signal.is_none() { break }
+                read(reach, &conn, reach.next_read());
+            }
+            Some(number) = asked.recv() => read(reach, &conn, number),
         }
     }
     Ok(())
 }
 
-/// The watcher's name belongs to `owner` now: ask it to answer, however long
-/// it takes, while the names are followed further.
-fn watcher(reach: &Arc<Reach>, conn: &zbus::Connection, owner: Option<String>) {
-    reach.watcher(owner.clone());
-    let Some(owner) = owner else { return };
+/// Read the watcher's list as the read numbered `number`, however long it
+/// takes, while the names are followed further. A watcher that hangs never
+/// answers, and its item never counts.
+fn read(reach: &Arc<Reach>, conn: &zbus::Connection, number: u64) {
+    let Some(owner) = reach.watcher_owner() else {
+        return;
+    };
     let (reach, conn) = (Arc::clone(reach), conn.clone());
     tokio::spawn(async move {
-        let ping = conn
+        let reply = conn
             .call_method(
                 Some(owner.as_str()),
-                "/StatusNotifierWatcher",
-                Some("org.freedesktop.DBus.Peer"),
-                "Ping",
-                &(),
+                WATCHER_PATH,
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &(WATCHER, "RegisteredStatusNotifierItems"),
             )
             .await;
-        // An error is an answer too. (One the bus sends for an owner that has
-        // gone comes with the name's change of owner.)
-        if matches!(ping, Ok(_) | Err(zbus::Error::MethodError(..))) {
-            reach.answered(&owner);
-        }
+        let items = match reply {
+            Ok(reply) => reply
+                .body()
+                .deserialize::<Value<'_>>()
+                .ok()
+                .and_then(|v| Vec::<String>::try_from(v).ok())
+                .unwrap_or_default(),
+            // An answer too, from the watcher's own loop (no such object or
+            // property): it lists nothing. One the bus sends for an owner
+            // that has gone comes with the name's change of owner.
+            Err(zbus::Error::MethodError(..)) => Vec::new(),
+            Err(e) => {
+                tracing::debug!("tray: cannot read the watcher's items: {e}");
+                return;
+            }
+        };
+        reach.listed(&owner, number, items);
     });
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn watched(needs_host: bool) -> (Reach, Arc<Mutex<Vec<bool>>>) {
-        let reach = Reach::new(needs_host);
-        let told = Arc::new(Mutex::new(Vec::new()));
-        let theirs = Arc::clone(&told);
-        reach.lock().tell = Some(Box::new(move |a| theirs.lock().unwrap().push(a)));
-        (reach, told)
-    }
-
-    const PANEL: &str = "org.kde.StatusNotifierHost-42";
-
-    /// A watcher that is there and answers.
-    fn up(reach: &Reach) {
-        reach.watcher(Some(":1.7".into()));
-        reach.answered(":1.7");
-    }
-
-    #[test]
-    fn only_the_tray_s_own_names_count() {
-        assert!(is_host(PANEL) && is_host(HOST));
-        assert!(!is_host("org.kde.StatusNotifierHostess"));
-        assert!(is_plasma("KDE") && is_plasma("ubuntu:kde"));
-        assert!(!is_plasma("GNOME") && !is_plasma("") && !is_plasma("KDEish"));
-    }
-
-    /// A frozen watcher has its name and registers nothing.
-    #[test]
-    fn a_watcher_counts_once_it_answers() {
-        let (reach, told) = watched(false);
-        reach.watcher(Some(":1.7".into()));
-        assert!(!reach.lock().reading.read, "the build waits for the answer");
-        reach.watcher(Some(":1.8".into()));
-        reach.answered(":1.7");
-        assert!(told.lock().unwrap().is_empty(), "an answer of the last one");
-        reach.answered(":1.8");
-        assert_eq!(*told.lock().unwrap(), [true]);
-    }
-
-    #[test]
-    fn no_watcher_is_a_reading() {
-        let (reach, told) = watched(false);
-        reach.watcher(None);
-        assert!(reach.lock().reading.read && told.lock().unwrap().is_empty());
-    }
-
-    /// Off Plasma the watcher is the panel: GNOME's owns no host name.
-    #[test]
-    fn off_plasma_a_watcher_is_enough() {
-        let (reach, told) = watched(false);
-        reach.host(PANEL.into(), true);
-        up(&reach);
-        reach.host(PANEL.into(), false);
-        reach.watcher(None);
-        up(&reach);
-        assert_eq!(*told.lock().unwrap(), [true, false, true]);
-    }
-
-    /// On Plasma the watcher (kded) stays when the panel (plasmashell) goes.
-    #[test]
-    fn on_plasma_the_last_host_going_is_the_tray_going() {
-        let (reach, told) = watched(true);
-        up(&reach);
-        assert!(told.lock().unwrap().is_empty(), "a watcher with no host");
-        reach.host(PANEL.into(), true);
-        reach.host("org.kde.StatusNotifierHost-43".into(), true);
-        reach.host(PANEL.into(), false);
-        assert_eq!(*told.lock().unwrap(), [true], "one host is left");
-        reach.host("org.kde.StatusNotifierHost-43".into(), false);
-        reach.host(PANEL.into(), true);
-        assert_eq!(*told.lock().unwrap(), [true, false, true]);
-    }
-
-    #[test]
-    fn an_item_that_could_not_register_has_no_tray() {
-        let (reach, told) = watched(false);
-        up(&reach);
-        reach.registered(false);
-        reach.registered(false);
-        reach.registered(true);
-        assert_eq!(*told.lock().unwrap(), [true, false, true]);
-    }
-}
+#[path = "linux_tests.rs"]
+mod tests;

@@ -19,7 +19,6 @@ fn the_tray_item_id_is_the_apps_own() {
         icon_pixmap: Vec::new(),
         menu_entries: Vec::new(),
         activate_id: None,
-        reach: None,
     };
     assert_eq!(ksni::Tray::id(&tray), exe, "derived from the executable");
 
@@ -47,7 +46,6 @@ fn the_title_is_stable_across_set_tooltip() {
         icon_pixmap: Vec::new(),
         menu_entries: Vec::new(),
         activate_id: None,
-        reach: None,
     };
     let before = ksni::Tray::title(&tray);
     let pending = KsniPending {
@@ -91,7 +89,6 @@ fn activate_runs_the_on_activate_callback() {
         icon_pixmap: Vec::new(),
         menu_entries: Vec::new(),
         activate_id,
-        reach: None,
     };
     ksni::Tray::activate(&mut tray, 0, 0);
     assert_eq!(

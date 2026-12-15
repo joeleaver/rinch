@@ -282,6 +282,9 @@ impl TrayIconBuilder {
         };
         let (activate_id, activate_registration) = register_activate(self.activate);
 
+        // Started before ksni's service, and listening when it returns: the
+        // item's name, which the service takes, is how the watch knows which
+        // of the watcher's items is this one (#3119).
         let watch = Watch::start().map_err(|e| {
             TrayError::CreateFailed(format!("failed to spawn the tray watch thread: {e}"))
         })?;
@@ -297,7 +300,6 @@ impl TrayIconBuilder {
                 .unwrap_or_default(),
             menu_entries,
             activate_id,
-            reach: Some(watch.reach()),
         };
 
         // `spawn` runs ksni's service on a thread ksni starts itself, but it

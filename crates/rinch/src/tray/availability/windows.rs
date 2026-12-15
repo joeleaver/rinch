@@ -153,7 +153,11 @@ unsafe extern "system" fn window_proc(
             return 0;
         }
         if msg == WM_TIMER && wparam == LOOK {
-            let shown = this.settle();
+            // A call into `tray-icon` under way further down the stack holds
+            // the icon borrowed (`tray::reentry`): look on the next tick.
+            let Some(shown) = super::super::reentry::try_call(|| this.settle()) else {
+                return 0;
+            };
             if watched().is_none() {
                 return 0;
             }

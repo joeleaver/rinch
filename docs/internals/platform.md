@@ -1501,21 +1501,48 @@ let tray = TrayIconBuilder::new()
   `tray::tests::item::the_tray_item_id_is_the_apps_own`.
 - **Whether the icon has somewhere to be shown** (#3114): `TrayIcon::available()`
   reads a signal (owned by a `Scope` in the `TrayIcon`, so it outlives the
-  component that built the tray and dies with the tray). On Linux
+  component that built it and dies with the tray). On Linux
   `tray::availability::linux` has a `rinch-tray-watch` thread, with a bus
   connection of its own, that follows the owners of `org.kde.StatusNotifierWatcher`
-  and `org.kde.StatusNotifierHost-*`; ksni's `watcher_online`/`watcher_offline`
-  add whether the item registered. ksni alone is not enough: on Plasma the
+  and `org.kde.StatusNotifierHost-*`, and reads the watcher's
+  `RegisteredStatusNotifierItems` (a property `Get`) when its owner changes,
+  when it sends any signal (`StatusNotifierItemRegistered`, …), and once more
+  when `build()` has spawned ksni. The tray is available only while that list
+  names the item (#3119): an entry's bus part (before the first `/`) is the
+  item's well-known name (KDE) or the unique name of the connection that owns
+  it (GNOME's extension). The well-known name is ksni's
+  `org.kde.StatusNotifierItem-<pid>-<n>`, learned as the first such name of this
+  process to get an owner after the watch listens; `Watch::start` returns only
+  once it listens (up to 1 s), before ksni spawns, so an earlier tray's name is
+  never taken for this one. Reads are numbered and an older one never undoes a
+  newer one. **Not a `Peer.Ping`, and not ksni's `watcher_online`** (#3119):
+  GDBus and Qt answer a ping off their main thread, so a watcher that hung just
+  after appearing read as available, and ksni calls `watcher_online` before it
+  registers. A `Get` is answered from the watcher's main loop, and the list
+  says the item was taken. ksni alone is not enough either: on Plasma the
   watcher is kded's and the host plasmashell's, so a panel that died leaves the
-  watcher, and `IsStatusNotifierHostRegistered` is always true there and on
-  GNOME. A host name is asked for on Plasma only (`XDG_CURRENT_DESKTOP`):
-  GNOME's extension owns none. `build()` waits up to 1 s for the bus's first
-  answer, so `available()` is right when it returns. On Windows
+  watcher (and the item listed), and `IsStatusNotifierHostRegistered` is always
+  true there and on GNOME. A host name is asked for on Plasma only
+  (`XDG_CURRENT_DESKTOP`): GNOME's extension owns none. `build()` waits up to
+  1 s for its own read, so `available()` is right when it returns. On Windows
   `tray::availability::windows` has a hidden top-level window (a message-only
   one gets no broadcasts) that hears `TaskbarCreated`, looks 500 ms later (a
   `NIM_MODIFY` of the tooltip fails with no icon) and adds the icon again until
   it holds; `tray-icon` adds it once and does not look. Pinned on a private bus
-  by `tray::tests::availability`; the Windows half has no test.
+  by `tray::tests::availability` (fake watchers served by the child: one that
+  takes items, a hung one that answers only `Ping`, one that never takes the
+  item, one that lists by unique name) and `availability::linux_tests`; the
+  Windows half has no test and has never run on Windows (#3119).
+- **Calls into `tray-icon` go one at a time** (#3119, `tray::reentry`, every
+  platform but Linux). `tray-icon` holds its icon's `RefCell` borrowed across
+  a Shell call, which lets in messages sent to the thread; one that reaches
+  app code (winit runs its handler from its window procedure) calling
+  `set_tooltip` borrowed it again and panicked. `TrayIcon`'s setters go
+  through `reentry::call`: made while another call is under way on the
+  thread, it runs right after that one (an error is logged, `Ok` returned).
+  The availability window's look goes through `reentry::try_call` and waits
+  for its next tick instead. Pinned by `tray::reentry::tests` on a stand-in
+  `RefCell`.
 - **Dropping the `TrayIcon` removes the icon, then releases its callbacks** (#377).
   On Linux, ksni's own `Handle` does not stop the service when dropped (its loop
   ignores a closed request channel), so `TrayIcon`'s `Drop` sends ksni's
