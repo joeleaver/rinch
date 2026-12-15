@@ -549,10 +549,7 @@ impl DomFocus for WebDocument {
         self.after_borrow.push(Box::new(move || {
             for el in candidates {
                 let _ = el.focus();
-                if browser_doc
-                    .active_element()
-                    .is_some_and(|a| el.is_same_node(Some(a.unchecked_ref())))
-                {
+                if crate::event_delegation::focus_landed_on(&browser_doc, &el) {
                     return;
                 }
             }

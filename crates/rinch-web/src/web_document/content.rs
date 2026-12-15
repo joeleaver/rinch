@@ -119,7 +119,15 @@ impl DomContent for WebDocument {
                         return;
                     }
                     _ => {
+                        // An app's `tabindex` replaces an editor's implied one
+                        // (#3474); the editor's own switches re-decide it.
+                        if matched == "tabindex" {
+                            crate::editor_input::tab_stop::before_explicit_tabindex_write(&el);
+                        }
                         el.set_attribute(name, value).ok();
+                        if crate::editor_input::tab_stop::decides_implied_tabindex(matched) {
+                            crate::editor_input::tab_stop::sync_implied_tabindex(&el);
+                        }
                         if rinch_core::dom::line_bounds::is_line_bound_attr(matched) {
                             crate::line_bounds::note(node.0, &el);
                         }
@@ -162,7 +170,17 @@ impl DomContent for WebDocument {
                 if matched == "src" {
                     crate::images::remove_img_src(&el);
                 }
+                if matched == "tabindex" {
+                    crate::editor_input::tab_stop::before_explicit_tabindex_write(&el);
+                }
                 el.remove_attribute(name).ok();
+                // An editable editor with no explicit `tabindex` left is a stop
+                // again; a read-only one is none (#3474).
+                if matched == "tabindex"
+                    || crate::editor_input::tab_stop::decides_implied_tabindex(matched)
+                {
+                    crate::editor_input::tab_stop::sync_implied_tabindex(&el);
+                }
                 if rinch_core::dom::line_bounds::is_line_bound_attr(matched) {
                     crate::line_bounds::note(node.0, &el);
                 }
@@ -209,6 +227,13 @@ impl DomContent for WebDocument {
             && let Some(logical) = crate::images::logical_src(&el)
         {
             return Some(logical);
+        }
+        // An editor's implied `tabindex` (#3474) is the backend's, not the
+        // app's: absent, as on desktop, which never writes one.
+        if name.eq_ignore_ascii_case("tabindex")
+            && crate::editor_input::tab_stop::tabindex_is_implied(&el)
+        {
+            return None;
         }
         el.get_attribute(name)
     }

@@ -146,12 +146,26 @@ pub(super) enum PressFocus {
 /// Where a press at `el` puts the focus. Not asked of a press whose default
 /// is already prevented — a `data-nofocus` one is, by the same listener, before
 /// the click is dispatched.
+///
+/// A rich-text editor's container is a focusable (a Tab stop while it is
+/// editable, #3474), and a press inside it that reaches here is on a node
+/// view's own content. When that editor already holds the keyboard the press
+/// moves nothing, as it did when the container was no focusable: focusing the
+/// container would only blur the capture textarea and focus it again (a
+/// composition ended, the editor's blur and focus heard). Otherwise the
+/// container is focused, which gives the editor the keyboard, as a press in a
+/// Chrome `contenteditable` focuses it.
 pub(super) fn press_focus_for(el: &web_sys::Element) -> PressFocus {
     let Some(target) = el.closest(PRESS_FOCUSABLE_SELECTOR).ok().flatten() else {
         return PressFocus::Untouched;
     };
     if is_left_to_browser(&target) {
         return PressFocus::Browser;
+    }
+    if let Some(doc) = target.owner_document()
+        && crate::editor_input::keyboard_is_with(&doc, &target)
+    {
+        return PressFocus::Untouched;
     }
     PressFocus::Focus(target)
 }
@@ -187,9 +201,24 @@ pub(super) fn focus_press_target(start: &web_sys::Element) {
         if !target.is_same_node(Some(start)) && is_left_to_browser(&target) {
             return;
         }
+        // Climbed to the container of the editor that holds the keyboard
+        // (past a match that refused, such as a node view's `disabled`
+        // button): the focus is already where focusing it would put it.
+        if target
+            .owner_document()
+            .is_some_and(|d| crate::editor_input::keyboard_is_with(&d, &target))
+        {
+            return;
+        }
         if let Some(html) = target.dyn_ref::<web_sys::HtmlElement>() {
             let _ = html.focus_with_options(&opts);
-            if target.matches(":focus").unwrap_or(false) {
+            // An editor's container hands its focus on to the capture
+            // textarea at once (#3474): that is a focus taken, too.
+            if target.matches(":focus").unwrap_or(false)
+                || target
+                    .owner_document()
+                    .is_some_and(|d| crate::editor_input::keyboard_is_with(&d, &target))
+            {
                 return;
             }
         }

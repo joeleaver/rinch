@@ -1,4 +1,5 @@
-//! A **real** Tab out of a node view's inputs, in Chrome (review of #1595, F5). A
+//! A **real** Tab onto an editable editor with no `tabindex` (#3474), and out of
+//! a node view's inputs (review of #1595, F5), in Chrome. A
 //! synthetic `keydown` never moves focus, so the other fixtures can only show that
 //! rinch leaves Tab to the browser (`!defaultPrevented`); this one has the browser
 //! do it. The keys are trusted ones, sent by `support/real_keys.mjs` over the
@@ -168,4 +169,74 @@ async fn a_real_tab_leaves_the_view_from_its_last_input_and_shift_tab_from_its_f
     assert_eq!(handle.doc().child_count(), 3, "no key edited the document");
     before.remove();
     after.remove();
+}
+
+/// A trusted Tab from the control before an editable editor with no
+/// `tabindex` gives the editor the keyboard, as Chrome's Tab onto a
+/// `contenteditable` does (#3474), and a trusted Shift+Tab from the control
+/// after it does too. The browser walks the order here, not rinch.
+#[wasm_bindgen_test]
+#[ignore = "needs trusted keys: run tests/support/run_real_keys.sh"]
+async fn a_real_tab_stops_at_an_editable_editor_with_no_tabindex() {
+    assert!(
+        option_env!("RINCH_REAL_KEYS").is_some(),
+        "built without RINCH_REAL_KEYS: run tests/support/run_real_keys.sh, which sends the keys"
+    );
+    let before = document().create_element("button").unwrap();
+    before.set_id("stop-before");
+    before.set_text_content(Some("before"));
+    let host = document().create_element("div").unwrap();
+    let after = document().create_element("button").unwrap();
+    after.set_id("stop-after");
+    after.set_text_content(Some("after"));
+    let body = document().body().unwrap();
+    for el in [&before, &host, &after] {
+        body.append_child(el).unwrap();
+    }
+    let handle = create_editor();
+    assert!(handle.load_html("<p>ab</p>"));
+    let h = handle.clone();
+    let root = rinch_web::mount_into(
+        &host,
+        ThemeProviderProps::default(),
+        move |scope: &mut RenderScope| h.mount(scope),
+    );
+    sleep(50).await;
+    let on_capture = || {
+        document()
+            .active_element()
+            .is_some_and(|a| a.has_attribute("data-pm-capture"))
+    };
+
+    before
+        .dyn_ref::<web_sys::HtmlElement>()
+        .unwrap()
+        .focus()
+        .unwrap();
+    real_key(10, "Tab", false).await;
+    assert!(
+        on_capture(),
+        "Tab from `before` gives the editor the keyboard: {}",
+        describe(document().active_element())
+    );
+    let size = handle.doc().content_size();
+    real_key(11, "x", false).await;
+    assert_eq!(handle.doc().content_size(), size + 1, "the x was typed");
+
+    after
+        .dyn_ref::<web_sys::HtmlElement>()
+        .unwrap()
+        .focus()
+        .unwrap();
+    real_key(12, "Tab", true).await;
+    assert!(
+        on_capture(),
+        "Shift+Tab from `after` gives the editor the keyboard: {}",
+        describe(document().active_element())
+    );
+
+    root.unmount();
+    for el in [&before, &host, &after] {
+        el.remove();
+    }
 }

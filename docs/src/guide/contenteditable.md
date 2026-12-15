@@ -1117,12 +1117,14 @@ any `add_plugin`), so set it before content is typed; the prop does.
 ### Tab
 
 **An editable editor is a Tab stop** with no `tabindex`, in tree order at `0`,
-as a Chrome `contenteditable` is (#3470): Tab from the control before it gives it
-the keyboard. A [read-only](#read-only) editor is not, as a non-editable element
-is not in Chrome; give its container a `tabindex` to make it one. An explicit
-`tabindex` always wins: `"-1"` takes an editable editor out of the order, a
-positive value orders it as it would any element. (Desktop; on the web the
-container takes the Tab order the page gives it.)
+as a Chrome `contenteditable` is (#3470, #3474): Tab from the control before it
+gives it the keyboard. A [read-only](#read-only) editor is not, as a non-editable
+element is not in Chrome; give its container a `tabindex` to make it one. An
+explicit `tabindex` always wins: `"-1"` takes an editable editor out of the
+order, a positive value orders it as it would any element. On the web the
+container carries the implied `tabindex="0"` in the page (the browser walks the
+order), but `get_attribute("tabindex")` still answers `None` for it, as on the
+desktop, which writes none.
 
 Once the editor has the keyboard, Tab and Shift+Tab are what `set_tab_behavior(TabBehavior)` (or
 `Editor { tab_behavior: … }`) says:
