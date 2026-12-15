@@ -25,9 +25,12 @@ const ROWS: usize = 100;
 /// A list of [`ROWS`] rows under `has`, a `:has()` on the list, laid out
 /// once. Answers the list and its rows.
 fn list(has: &str) -> (RinchDocument, NodeId, Vec<NodeId>) {
-    let mut doc = doc_with(&format!(
-        ".row {{ height: 2px; }} {has} {{ color: rgb(255, 0, 0); }}"
-    ));
+    list_with(&format!("{has} {{ color: rgb(255, 0, 0); }}"))
+}
+
+/// [`list`] under the rules `css`.
+fn list_with(css: &str) -> (RinchDocument, NodeId, Vec<NodeId>) {
+    let mut doc = doc_with(&format!(".row {{ height: 2px; }} {css}"));
     let body = doc.body();
     let list = el(&mut doc, body, "div", "list");
     let rows = (0..ROWS)
@@ -236,6 +239,105 @@ fn a_row_prepended_under_an_nth_of_rule_without_has() {
             (ElementsCascaded, 101),
             (StyleNodesVisited, 101),
             (TaffyStyleSyncs, 101),
+            (TaffyStyleChanges, 1),
+            (IfcMeasureInvalidations, 1),
+            (LayoutResolves, 1),
+            (IfcSetupPasses, 1),
+            (IfcScopedPasses, 1),
+            (IfcScopeContainers, 2),
+            (IfcScopeNodes, 102),
+            (TaffyRootComputes, 1),
+            (TaffyMeasureCalls, 1),
+        ],
+    );
+}
+
+/// A row prepended under an `:nth-child(… of S)` in an ordinary rule beside
+/// an unrelated `:has()`: no `:has()` argument holds an `of S`, so the
+/// position hook walks no row, as with no `:has()` at all (#3605; it walked
+/// the 100 rows after the change before).
+#[test]
+fn a_row_prepended_under_an_nth_of_rule_beside_an_unrelated_has() {
+    let (mut doc, list, rows) = list_with(
+        ".row:nth-child(odd of .row) { color: rgb(255, 0, 0); } \
+         .other:has(> .x) { color: rgb(0, 0, 255); }",
+    );
+    let row = doc.create_element("div");
+    doc.set_attribute(row, "class", "row");
+    doc.insert_before(list, row, rows[0]);
+    let s = frame(&mut doc);
+    expect(
+        "prepend, of S beside an unrelated :has()",
+        &s,
+        &[
+            (StyleResolves, 2),
+            (ElementsCascaded, 101),
+            (StyleNodesVisited, 101),
+            (TaffyStyleSyncs, 101),
+            (TaffyStyleChanges, 1),
+            (IfcMeasureInvalidations, 1),
+            (LayoutResolves, 1),
+            (IfcSetupPasses, 1),
+            (IfcScopedPasses, 1),
+            (IfcScopeContainers, 2),
+            (IfcScopeNodes, 102),
+            (TaffyRootComputes, 1),
+            (TaffyMeasureCalls, 1),
+        ],
+    );
+}
+
+/// A row appended under a `:has()` whose `of S` counts from the start, beside
+/// a plain `:nth-last-child()` that flags the list as counting from the end:
+/// no row before the append moved in `S`, so none is run through the
+/// invalidator (#3605; before, all 100 were, for 202
+/// `relative_invalidations`).
+#[test]
+fn a_row_appended_under_an_nth_of_has_beside_a_plain_nth_last_child() {
+    let (mut doc, list, _) = list_with(
+        ".list:has(> .row:nth-child(odd of .hot)) { color: rgb(255, 0, 0); } \
+         .row:nth-last-child(2) { color: rgb(0, 0, 255); }",
+    );
+    el(&mut doc, list, "div", "row");
+    let s = frame(&mut doc);
+    expect(
+        "append, of S :has() beside :nth-last-child",
+        &s,
+        &[
+            (StyleResolves, 2),
+            (ElementsCascaded, 102),
+            (StyleNodesVisited, 102),
+            (RelativeInvalidations, 2),
+            (TaffyStyleSyncs, 102),
+            (TaffyStyleChanges, 1),
+            (IfcMeasureInvalidations, 1),
+            (LayoutResolves, 1),
+            (IfcSetupPasses, 1),
+            (IfcScopedPasses, 1),
+            (IfcScopeContainers, 2),
+            (IfcScopeNodes, 102),
+            (TaffyRootComputes, 1),
+            (TaffyMeasureCalls, 1),
+        ],
+    );
+}
+
+/// The control for the two above: under a `:has()` whose `of S` counts from
+/// the end, an append moves every row before it, and all 100 are run.
+#[test]
+fn a_row_appended_under_an_nth_last_of_has() {
+    let (mut doc, list, _) = list(".list:has(> .row:nth-last-child(odd of .hot))");
+    el(&mut doc, list, "div", "row");
+    let s = frame(&mut doc);
+    expect(
+        "append, nth-last of S :has()",
+        &s,
+        &[
+            (StyleResolves, 2),
+            (ElementsCascaded, 102),
+            (StyleNodesVisited, 102),
+            (RelativeInvalidations, 202),
+            (TaffyStyleSyncs, 102),
             (TaffyStyleChanges, 1),
             (IfcMeasureInvalidations, 1),
             (LayoutResolves, 1),

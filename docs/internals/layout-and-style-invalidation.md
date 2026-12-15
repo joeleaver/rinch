@@ -463,7 +463,15 @@ went stale on class toggles, insertions and removals. Now:
     here (#3598, `relative_own_dependencies.rs`). Stylo files
     `:nth-child(… of S)` under no tree-structural state, so on a parent
     flagged `HAS_SLOW_SELECTOR_NTH_OF` the position hook also runs each moved
-    child's `:has()` dependencies that hold an `of S`. And Stylo's stand-in
+    child's `:has()` dependencies that hold an `of S`. That flag (and
+    `HAS_SLOW_SELECTOR`, for the side before the change) is set by an `of S`
+    or a plain `:nth-last-child()` in any rule, so the directions an `of S`
+    inside some `:has()` argument counts in are read once per stylist rebuild
+    (`NthOfInHas`, `RinchDocument::nth_of_in_has`, set in `flush_stylist`,
+    #3605): a page whose `:has()` arguments hold no `of S` walks no child for
+    one, and an append under `:has(> :nth-child(… of S))` beside a plain
+    `:nth-last-child()` rule runs no row before it (202 → 2
+    `relative_invalidations` for a 100-row list). And Stylo's stand-in
     optimization (`can_be_ignored`) takes the **next** sibling as the stand-in
     for an element with no previous one, which is unsound across a sibling
     combinator: under `div:has(> .x + .y)`, removing the first child of

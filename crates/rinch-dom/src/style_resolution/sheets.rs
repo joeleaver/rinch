@@ -319,6 +319,7 @@ impl RinchDocument {
                 .map_or(RestyleHint::empty(), |d| d.hint)
         };
         let whole_before = html_hint(self).contains(RestyleHint::RESTYLE_DESCENDANTS);
+        let rebuilds = self.stylist.stylesheets_have_changed();
         let invalidated = {
             let guard = self.tree.guard.read();
             let guards = StylesheetGuards::same(&guard);
@@ -333,6 +334,9 @@ impl RinchDocument {
             let root = invalidate.then(|| RinchNode::new(html_id, &self.tree));
             root.is_some_and(|r| invalidations.process_style(r, None))
         };
+        if rebuilds {
+            self.nth_of_in_has = crate::style_resolution::NthOfInHas::of_stylist(&self.stylist);
+        }
         if !invalidated {
             return false;
         }
