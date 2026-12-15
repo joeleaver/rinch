@@ -30,7 +30,7 @@ use crate::options::{PlayerOptions, UntrustedOptions};
 use crate::player::{PlaybackState, VideoPlayerBackend};
 
 /// The libmpv to test against, or `None` to skip.
-fn libmpv() -> Option<&'static Libmpv> {
+pub(in crate::native) fn libmpv() -> Option<&'static Libmpv> {
     let result = match std::env::var_os("RINCH_TEST_LIBMPV") {
         Some(path) => loader().load_from(path.as_ref()),
         None => loader().get(),

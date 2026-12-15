@@ -42,12 +42,17 @@ pub(super) fn candidates() -> Vec<PathBuf> {
 pub(super) fn macos_candidates(exe: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     // Foo.app/Contents/MacOS/foo -> Foo.app/Contents/Frameworks, and only from
-    // there: a program elsewhere may be in a folder anyone saves files in.
+    // an application bundle: a program elsewhere, or in a folder of that
+    // layout named otherwise (`x.zip/Contents/MacOS`), may be in a folder
+    // anyone saves files in.
     if let Some(contents) = exe
         .and_then(Path::parent)
         .filter(|dir| dir.ends_with("Contents/MacOS") && dir.has_root())
         .and_then(Path::parent)
-        .filter(|contents| contents.parent().and_then(Path::extension).is_some())
+        .filter(|contents| {
+            let bundle = contents.parent().and_then(Path::extension);
+            bundle.is_some_and(|extension| extension == "app")
+        })
     {
         dirs.push(contents.join("Frameworks"));
     }

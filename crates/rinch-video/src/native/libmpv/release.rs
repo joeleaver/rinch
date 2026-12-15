@@ -6,6 +6,7 @@
 //! before the library is accepted. API 2 came with 0.35, and is not asked.
 
 use std::ffi::{CStr, c_char};
+use std::path::Path;
 use std::ptr;
 
 use super::ffi::{MPV_FORMAT_STRING, Symbols};
@@ -37,12 +38,18 @@ fn parse(mpv_version: &str) -> Option<(u32, u32)> {
     Some((number(major)?, number(minor)?))
 }
 
-/// What the library answers for `mpv-version`, or `None` if it cannot make a
-/// core to ask.
-pub(super) fn ask(symbols: &Symbols) -> Result<Option<String>, LibmpvError> {
+/// What the library answers for `mpv-version`. An error, naming the step and
+/// mpv's reason, if it cannot make an initialized core to ask, or that core
+/// does not answer: the release is then not known, and the library is not one
+/// that can play anyway.
+pub(super) fn ask(symbols: &Symbols, path: &Path) -> Result<String, LibmpvError> {
+    let cannot = |reason: String| LibmpvError::CannotStart {
+        path: path.to_owned(),
+        reason,
+    };
     // SAFETY: no preconditions; null when there can be no core.
     let Some(core) = ptr::NonNull::new(unsafe { (symbols.mpv_create)() }) else {
-        return locale::refused().map_or(Ok(None), Err);
+        return Err(locale::refused().unwrap_or_else(|| cannot(locale::OTHERWISE.into())));
     };
     // Most of these are a client API core's defaults. No option here opens a
     // file, a device or a connection, and no file is given to the core.
@@ -64,26 +71,46 @@ pub(super) fn ask(symbols: &Symbols) -> Result<Option<String>, LibmpvError> {
             (symbols.mpv_set_option_string)(core.as_ptr(), name.as_ptr(), value.as_ptr());
         }
     }
+    // SAFETY: mpv_error_string takes any code and returns a static,
+    // NUL-terminated string.
+    let error = |code| {
+        unsafe { CStr::from_ptr((symbols.mpv_error_string)(code)) }
+            .to_string_lossy()
+            .into_owned()
+    };
     let mut text: *mut c_char = ptr::null_mut();
     // SAFETY: the core is live, is initialized once, and is not used after it
     // is destroyed. MPV_FORMAT_STRING writes a `char *`, on success a string
     // that is ours, freed with mpv_free after copying it.
     unsafe {
-        let answered = (symbols.mpv_initialize)(core.as_ptr()) >= 0
-            && (symbols.mpv_get_property)(
+        let initialized = (symbols.mpv_initialize)(core.as_ptr());
+        let answer = if initialized < 0 {
+            Err(cannot(format!(
+                "mpv_initialize failed: {}",
+                error(initialized)
+            )))
+        } else {
+            let code = (symbols.mpv_get_property)(
                 core.as_ptr(),
                 c"mpv-version".as_ptr(),
                 MPV_FORMAT_STRING,
                 (&raw mut text).cast(),
-            ) >= 0
-            && !text.is_null();
-        let version = answered.then(|| {
-            let version = CStr::from_ptr(text).to_string_lossy().into_owned();
-            (symbols.mpv_free)(text.cast());
-            version
-        });
+            );
+            if code < 0 {
+                Err(cannot(format!(
+                    "mpv-version could not be read: {}",
+                    error(code)
+                )))
+            } else if text.is_null() {
+                Err(cannot("mpv-version could not be read: no answer".into()))
+            } else {
+                let version = CStr::from_ptr(text).to_string_lossy().into_owned();
+                (symbols.mpv_free)(text.cast());
+                Ok(version)
+            }
+        };
         (symbols.mpv_destroy)(core.as_ptr());
-        Ok(version)
+        answer
     }
 }
 

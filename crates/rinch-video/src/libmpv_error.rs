@@ -85,6 +85,18 @@ pub enum LibmpvError {
         /// The oldest release supported, `(0, 34)` for mpv 0.34.
         minimum: (u32, u32),
     },
+    /// The library could not start mpv to say which release it is: it has a
+    /// client API that several releases of mpv share, and is asked through a
+    /// core that it failed to create or initialize, or that did not answer.
+    /// Such a library could not make a player either.
+    #[non_exhaustive]
+    CannotStart {
+        /// The library.
+        path: PathBuf,
+        /// The step that failed and mpv's reason, such as "mpv_initialize
+        /// failed: ...".
+        reason: String,
+    },
     /// Another libmpv is already loaded in this process, and stays: a library
     /// is never swapped or unloaded, whether or not a player is using it.
     #[non_exhaustive]
@@ -151,6 +163,9 @@ impl fmt::Display for LibmpvError {
                 "{} is {found}, which is not supported (the oldest that is: mpv {major}.{minor})",
                 path.display()
             ),
+            Self::CannotStart { path, reason } => {
+                write!(f, "{} could not start mpv: {reason}", path.display())
+            }
             Self::AlreadyLoaded { loaded, requested } => write!(
                 f,
                 "cannot load {}: libmpv is already loaded from {}",

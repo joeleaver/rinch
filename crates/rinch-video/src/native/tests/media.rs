@@ -290,6 +290,24 @@ pub fn silent_wav() -> Vec<u8> {
     chunk(b"RIFF", &body)
 }
 
+/// A mono 8 kHz WAV whose sound is of the codec `tag` stands for, with the
+/// codec's setup data `setup` after the format, and `data` as its sound.
+pub fn wav_of_codec(tag: u16, setup: &[u8], data: &[u8]) -> Vec<u8> {
+    let format = [
+        le32(&[u32::from(tag) | 1 << 16, 8000, 1000, 1]),
+        (setup.len() as u16).to_le_bytes().to_vec(),
+        setup.to_vec(),
+    ]
+    .concat();
+    let body = [
+        b"WAVE".to_vec(),
+        chunk(b"fmt ", &format),
+        chunk(b"data", data),
+    ]
+    .concat();
+    chunk(b"RIFF", &body)
+}
+
 /// A black PNG of any size, made without its pixels: one repeated deflate
 /// match. Only the checksum at the end of them is left out.
 pub fn blank_png(width: u32, height: u32) -> Vec<u8> {

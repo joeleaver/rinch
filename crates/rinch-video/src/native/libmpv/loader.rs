@@ -2,8 +2,9 @@
 //!
 //! A library that passes every check is kept for the life of the process: it
 //! is never unloaded and never swapped for another, because players and mpv's
-//! own threads run its code. A library that fails one is closed again and
-//! nothing is remembered, so the next attempt starts over.
+//! own threads run its code. A library that fails one is closed again, unless
+//! mpv's code has run (an mpv 0.33 is refused only after a core is made to ask
+//! its release), and nothing is remembered, so the next attempt starts over.
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -176,13 +177,22 @@ fn open(path: &Path) -> Result<Libmpv, LibmpvError> {
     // `Library` is stored beside the result.
     let symbols = unsafe { Symbols::resolve(&library, path) }?;
     if found.major < 2 {
-        let mpv = release::ask(&symbols)?.unwrap_or_else(|| "mpv of an unknown version".into());
-        if !release::is_supported(&mpv) {
-            return Err(LibmpvError::UnsupportedRelease {
+        let refusal = match release::ask(&symbols, path) {
+            Ok(mpv) if release::is_supported(&mpv) => None,
+            Ok(mpv) => Some(LibmpvError::UnsupportedRelease {
                 path: path.to_owned(),
                 found: mpv,
                 minimum: release::OLDEST,
-            });
+            }),
+            Err(error) => Some(error),
+        };
+        if let Some(error) = refusal {
+            // mpv has run: it made a core, and destroyed it. Whatever it or a
+            // library it depends on left behind (a thread, a thread-local
+            // destructor, a handler registered with the C runtime) may still
+            // call into it, so it is not unloaded.
+            std::mem::forget(library);
+            return Err(error);
         }
     }
     let absolute = path.is_absolute().then(|| path.to_owned());

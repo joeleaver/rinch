@@ -10,6 +10,12 @@
 //! are usually played for. No wrapper of hardware, a driver or an operating
 //! system's service belongs here, and not FFmpeg's `av1`, which decodes with
 //! hardware only. A name this FFmpeg does not have is skipped.
+//!
+//! Image codecs (gif, webp, apng, bmp, tiff, qoi) are left out on purpose: a
+//! video of them is rare, and each decoder is more code a stranger's file
+//! reaches. Such a track fails safe, refused as one of which no picture could
+//! be decoded. The user guide (`docs/src/guide/video.md`) lists what plays:
+//! change it with this list.
 
 /// The decoders of pictures. Of two for one codec, the first is tried first.
 #[rustfmt::skip]

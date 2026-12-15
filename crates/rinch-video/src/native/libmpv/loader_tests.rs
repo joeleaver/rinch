@@ -13,6 +13,8 @@ use crate::LibmpvError;
 #[path = "../../../tests/support/stub.rs"]
 mod stub;
 
+use stub::Fails;
+
 const GOOD: (u32, u32) = (2, 2);
 
 thread_local! {
@@ -168,16 +170,78 @@ fn a_release_before_0_34_is_an_error_naming_it() {
             result => panic!("{text}: {result:?}"),
         }
     }
-    // One that cannot make a core cannot say.
-    let path = stub::build_release(dir.path(), "silent", (1, 109), "");
-    let error = loader(&[&path]).get().unwrap_err();
-    assert!(
-        matches!(error, LibmpvError::UnsupportedRelease { .. }),
-        "{error}"
-    );
     // API 2 is not asked: this stub would abort.
     let path = stub::build(dir.path(), "two", (2, 0), &stub::symbols());
     assert!(loader(&[&path]).get().is_ok());
+}
+
+/// A library that cannot make or initialize the core it is asked through, or
+/// whose core does not answer, is not taken for an unknown release: the error
+/// says which step failed and why (#3123). The process's `LC_NUMERIC` is "C",
+/// so a core that is not made is not the locale's doing.
+#[test]
+fn a_library_that_cannot_say_its_release_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text, fails, expected) in [
+        (
+            "none",
+            "",
+            Fails::Nothing,
+            "mpv_create failed (out of memory",
+        ),
+        (
+            "init",
+            "mpv 0.34.1",
+            Fails::Initialize(-1),
+            "mpv_initialize failed: error -1",
+        ),
+        (
+            "prop",
+            "mpv 0.34.1",
+            Fails::GetProperty(-8),
+            "mpv-version could not be read: error -8",
+        ),
+    ] {
+        let path = stub::build_release_failing(dir.path(), name, (1, 109), text, fails);
+        match loader(&[&path]).get().unwrap_err() {
+            LibmpvError::CannotStart { path: of, reason } => {
+                assert_eq!(of, path);
+                assert!(reason.starts_with(expected), "{name}: {reason}");
+            }
+            error => panic!("{name}: {error}"),
+        }
+        let message = loader(&[]).load_from(&path).unwrap_err().to_string();
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+/// Whether a library at `path` is mapped into this process.
+#[cfg(target_os = "linux")]
+fn is_mapped(path: &Path) -> bool {
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    maps.lines()
+        .any(|line| line.ends_with(path.to_str().unwrap()))
+}
+
+/// A library refused after mpv's code ran (a core was made and destroyed to
+/// ask its release) is not unloaded: something it left behind could call into
+/// it (#3123). One refused before any of it ran is.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_library_whose_code_ran_is_not_unloaded() {
+    let dir = tempfile::tempdir().unwrap();
+    // The control: refused by its client API alone, and unloaded.
+    let old = stub::build(dir.path(), "unloaded", (1, 50), &[]);
+    assert!(loader(&[]).load_from(&old).is_err());
+    assert!(!is_mapped(&old), "the control");
+    for (name, text, fails) in [
+        ("released", "mpv 0.33.1", Fails::Nothing),
+        ("failed", "mpv 0.34.1", Fails::Initialize(-1)),
+    ] {
+        let path = stub::build_release_failing(dir.path(), name, (1, 109), text, fails);
+        assert!(loader(&[]).load_from(&path).is_err());
+        assert!(is_mapped(&path), "{name}");
+    }
 }
 
 #[test]
@@ -412,6 +476,10 @@ fn macos_is_searched_by_absolute_path_only() {
         "/Users/a/MacOS/a",
         "/Users/a/Contents/MacOS/b/a",
         "/Users/a/Contents/macos/a",
+        // A bundle's layout, in a folder that is not an application's (#3123).
+        "/Users/a/Downloads/x.zip/Contents/MacOS/a",
+        "/Users/a/Downloads/A.bundle/Contents/MacOS/a",
+        "/Users/a/Downloads/A.app.d/Contents/MacOS/a",
     ] {
         for path in search::macos_candidates(Some(Path::new(exe))) {
             assert!(!path.starts_with("/Users"), "{exe}: {}", path.display());
