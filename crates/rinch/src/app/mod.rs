@@ -84,6 +84,7 @@ mod surface_capture;
 #[cfg(feature = "windowing")]
 pub(crate) mod input_region;
 mod keyboard_scroll;
+mod scroll_curve;
 mod select_keys;
 mod select_widget;
 mod smooth_wheel;
