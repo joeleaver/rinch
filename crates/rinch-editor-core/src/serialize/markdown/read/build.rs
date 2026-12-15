@@ -215,8 +215,14 @@ impl<'a> MdBuilder<'a> {
     /// in. That item has normally found it in its source already
     /// ([`task_marker_at`]); a marker the scan does not know is taken from the
     /// event, so the text pulldown consumed for it is never lost.
-    pub(super) fn claim_task_marker(&mut self, checked: bool) {
+    pub(super) fn claim_task_marker(&mut self, checked: bool) -> Result<(), MarkdownError> {
         let range = self.range.clone();
+        if self.flat.contains(&"list_item") {
+            // The marker of an item flattened past the depth limit (#3467),
+            // which has no item to check: its text stays, as text.
+            let text = self.source.get(range).unwrap_or("[ ]").trim().to_string();
+            return self.push_text(&format!("{text} "));
+        }
         let owner = self
             .containers
             .iter_mut()
@@ -231,6 +237,7 @@ impl<'a> MdBuilder<'a> {
                 bare: false,
             });
         }
+        Ok(())
     }
 
     /// Append an inline node, merging it into the previous text node when both

@@ -1,6 +1,7 @@
 //! The reader: Markdown events from pulldown-cmark into a `doc` node.
 
 mod build;
+mod depth;
 mod html;
 
 use super::{Construct, MarkdownError, collect_text};
@@ -123,6 +124,9 @@ struct MdBuilder<'a> {
     cell_index: usize,
     /// An HTML block being collected, with where it started.
     html_block: Option<(String, Range<usize>)>,
+    /// The open containers past the depth limit, outermost first, flattened
+    /// into the innermost one in `containers` (`depth.rs`, #3467).
+    flat: Vec<&'static str>,
 }
 
 impl<'a> MdBuilder<'a> {
@@ -144,6 +148,7 @@ impl<'a> MdBuilder<'a> {
             in_table_head: false,
             cell_index: 0,
             html_block: None,
+            flat: Vec::new(),
         }
     }
 
@@ -187,7 +192,7 @@ impl<'a> MdBuilder<'a> {
             Event::FootnoteReference(_) => self.refuse(Construct::Footnote)?,
             // An item's marker is found when the item opens (pulldown emits
             // it inside whatever paragraph comes first, or not at all).
-            Event::TaskListMarker(checked) => self.claim_task_marker(checked),
+            Event::TaskListMarker(checked) => self.claim_task_marker(checked)?,
             _ => self.refuse(Construct::Other)?, // math (not enabled)
         }
         Ok(())
@@ -214,41 +219,46 @@ impl<'a> MdBuilder<'a> {
                 };
                 self.open_inline("code_block", attrs, true);
             }
+            // Each container asks for the levels it and the containers its
+            // children must be take, so a list kept has room for its items
+            // and a table for its rows and cells (`depth.rs`).
             Tag::BlockQuote(_) => {
                 self.flush_inline()?;
-                self.push_container("blockquote", Attrs::new());
+                self.open_container("blockquote", Attrs::new(), 1)?;
             }
             Tag::List(start) => {
                 self.flush_inline()?;
                 match start {
-                    Some(s) => self.push_container(
+                    Some(s) => self.open_container(
                         "ordered_list",
                         Attrs::from_iter([("start", AttrValue::Int(s as i64))]),
-                    ),
-                    None => self.push_container("bullet_list", Attrs::new()),
-                }
+                        2,
+                    )?,
+                    None => self.open_container("bullet_list", Attrs::new(), 2)?,
+                };
             }
             Tag::Item => {
                 self.flush_inline()?;
-                self.push_container("list_item", Attrs::new());
-                let start = self.range.start;
-                let task = task_marker_at(self.source, start);
-                let item = self.top_mut();
-                item.task = task;
+                if self.open_container("list_item", Attrs::new(), 1)? {
+                    let start = self.range.start;
+                    let task = task_marker_at(self.source, start);
+                    let item = self.top_mut();
+                    item.task = task;
+                }
             }
             Tag::Table(aligns) => {
                 self.flush_inline()?;
                 self.table_aligns.push(aligns);
-                self.push_container("table", Attrs::new());
+                self.open_container("table", Attrs::new(), 3)?;
             }
             Tag::TableHead => {
                 self.in_table_head = true;
                 self.cell_index = 0;
-                self.push_container("table_row", Attrs::new());
+                self.open_container("table_row", Attrs::new(), 2)?;
             }
             Tag::TableRow => {
                 self.cell_index = 0;
-                self.push_container("table_row", Attrs::new());
+                self.open_container("table_row", Attrs::new(), 2)?;
             }
             Tag::TableCell => {
                 let cell = if self.in_table_head {
@@ -256,7 +266,7 @@ impl<'a> MdBuilder<'a> {
                 } else {
                     "table_cell"
                 };
-                self.push_container(cell, Attrs::new());
+                self.open_container(cell, Attrs::new(), 1)?;
                 // GFM cells hold inline content directly; the schema's cells hold
                 // blocks, so the content goes into one paragraph.
                 let align = self
@@ -336,24 +346,26 @@ impl<'a> MdBuilder<'a> {
             TagEnd::Heading(_) | TagEnd::Paragraph | TagEnd::CodeBlock => self.flush_inline()?,
             TagEnd::List(_) => {
                 self.flush_inline()?;
-                self.pop_list()?;
+                if !self.close_flattened() {
+                    self.pop_list()?;
+                }
             }
             TagEnd::BlockQuote(_) | TagEnd::Item => {
                 self.flush_inline()?;
-                self.pop_container()?;
+                self.close_container()?;
             }
             TagEnd::TableCell => {
                 self.flush_inline()?;
-                self.pop_container()?;
+                self.close_container()?;
                 self.cell_index += 1;
             }
             TagEnd::TableHead => {
-                self.pop_container()?;
+                self.close_container()?;
                 self.in_table_head = false;
             }
-            TagEnd::TableRow => self.pop_container()?,
+            TagEnd::TableRow => self.close_container()?,
             TagEnd::Table => {
-                self.pop_container()?;
+                self.close_container()?;
                 self.table_aligns.pop();
             }
             TagEnd::HtmlBlock => {
@@ -373,7 +385,7 @@ impl<'a> MdBuilder<'a> {
                         return Ok(());
                     }
                     match self.html_tables(&html, &range)? {
-                        Some(tables) => self.top_mut().children.extend(tables),
+                        Some(tables) => self.place_html_blocks(tables, range)?,
                         None => self.refuse_at(Construct::HtmlBlock, range)?,
                     }
                 }
@@ -403,6 +415,7 @@ impl<'a> MdBuilder<'a> {
     fn finish(mut self) -> Result<Node, MarkdownError> {
         self.flush_inline()?;
         // Close any containers the (malformed) input left open.
+        self.flat.clear();
         while self.containers.len() > 1 {
             self.pop_container()?;
         }
