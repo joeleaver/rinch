@@ -76,6 +76,8 @@ impl PaintOrder {
     /// of it, so that a bar is drawn at the position `after` names, with
     /// exactly the entries before it that it always had. A bar is drawn outside
     /// its scroller's clip, so no chain says where it reaches.
+    ///
+    /// [`DeferredBars::after`]: super::DeferredBars::after
     pub fn grouped_by_clip(&self, to_device: Affine) -> Option<Vec<u32>> {
         // An entry can only move back to its chain over at least one other
         // group, and returning is a second change of chain.
