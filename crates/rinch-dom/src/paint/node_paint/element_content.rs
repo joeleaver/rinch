@@ -100,7 +100,7 @@ pub(super) fn paint_own_text(
 
 /// What the element draws after its children: its scrollbars and its
 /// `filter` washes. Then it pops the clip and the opacity group
-/// [`super::element::open_element`] opened.
+/// `element::open_element` opened.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn close_element(
