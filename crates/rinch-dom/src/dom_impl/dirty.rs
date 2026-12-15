@@ -23,6 +23,24 @@ impl RinchDocument {
         }
     }
 
+    /// Forget the nodes mutated since the dirty list was last taken, as
+    /// [`DomTree::take_dirty_nodes`](rinch_core::dom::DomTree::take_dirty_nodes)
+    /// does, for a caller with no use for the list: the shell's layout pass
+    /// takes it only to empty it. Emptied in place, it keeps its room, so the
+    /// first write of the next frame does not allocate a new set (#3527).
+    /// Room far beyond what this frame used (an app's first build marks
+    /// every node) is given back, since walking the set costs its capacity.
+    pub fn clear_dirty_nodes(&mut self) {
+        // What a skipped sibling mark would have pushed again (#2627).
+        crate::node::invalidate_sibling_marks();
+        let dirty = &mut self.tree.invalidation.dirty_nodes;
+        let used = dirty.len();
+        dirty.clear();
+        if dirty.capacity() > 1024 && used * 8 < dirty.capacity() {
+            dirty.shrink_to(used * 2);
+        }
+    }
+
     /// Push a node to the dirty list with layout+paint flags.
     pub(crate) fn push_dirty(&mut self, node_id: RawNodeId) {
         self.push_dirty_flags(node_id, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
@@ -65,6 +83,23 @@ impl RinchDocument {
         let Some(tag) = node.tag() else {
             return;
         };
+        // SVG content: its hints are its presentation attributes' alone,
+        // built into the block it holds, found again by those attributes
+        // (#3527).
+        if crate::svg_hints::hints_are_svg_alone(tag) {
+            if !crate::svg_hints::maps_attribute(tag, name) {
+                return;
+            }
+            let tree = &mut self.tree;
+            let node = &tree.nodes[node_id];
+            let hints = tree.declaration_blocks.get_or_build_hints(
+                |key| crate::svg_hints::write_hints_key(node, key),
+                || crate::svg_hints::hints_block(node),
+                &tree.guard,
+            );
+            tree.nodes[node_id].presentational_hints = hints;
+            return;
+        }
         let replaced = crate::replaced::maps_dimension_attributes(tag);
         if !(replaced && matches!(name, "width" | "height"))
             && !crate::legacy_hints::maps_attribute(tag, name)

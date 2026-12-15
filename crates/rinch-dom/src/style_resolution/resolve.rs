@@ -145,14 +145,22 @@ impl RinchDocument {
         // a root an earlier walk already reached — every node a walk cascades
         // has its hint and dirty-descendants bit cleared — is skipped as
         // having nothing left to do.
-        let mut sorted: Vec<(RawNodeId, usize)> = roots
-            .into_iter()
-            .filter_map(|id| Some((id, self.depth_if_connected(id)?)))
-            .collect();
+        let mut roots = roots;
+        let mut sorted = std::mem::take(&mut self.style_root_order);
+        sorted.extend(
+            roots
+                .drain(..)
+                .filter_map(|id| Some((id, self.depth_if_connected(id)?))),
+        );
+        // Both lists keep their room for the next frame (#3527): nothing has
+        // pushed a root since the take above.
+        if self.tree.invalidation.style_roots.is_empty() {
+            self.tree.invalidation.style_roots = roots;
+        }
         sorted.sort_unstable_by_key(|&(_, depth)| depth);
         sorted.dedup_by_key(|entry| entry.0);
 
-        for (root_id, _depth) in sorted {
+        for &(root_id, _depth) in &sorted {
             // A non-element root (the document node) is walked for whatever
             // below it needs a visit.
             if self.tree.nodes[root_id].is_element() && !self.node_needs_style_visit(root_id) {
@@ -162,6 +170,8 @@ impl RinchDocument {
             self.fill_style_bloom_for(root_id);
             self.resolve_styles_recursive(root_id, parent_style, ChildCascade::Skip, false);
         }
+        sorted.clear();
+        self.style_root_order = sorted;
     }
 
     /// Mark a node the style walk re-cascaded as paint-dirty. Only the paint

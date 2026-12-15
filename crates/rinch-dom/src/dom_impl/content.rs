@@ -119,7 +119,7 @@ impl DomContent for RinchDocument {
         let replaces_children = self.tree.nodes[n].is_element();
         match &mut self.tree.nodes[n].kind {
             NodeKind::Text(t) => {
-                t.content = text.to_string();
+                t.set_content(text);
                 // A text leaf's measure reads the text off the node
                 // (`TextMeasure::of`), so its leaf only needs re-measuring.
                 if let Some(taffy_id) = self.tree.taffy.taffy_of_node(n) {

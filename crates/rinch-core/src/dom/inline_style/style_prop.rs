@@ -2,8 +2,8 @@
 //! own inline style and taken back on the next run.
 
 use super::{
-    collapse_declarations_where, serialize_declarations, split_declarations,
-    split_declarations_keeping_duplicates,
+    canonical_declarations, collapse_declarations_where, serialize_declarations,
+    split_declarations, split_declarations_keeping_duplicates,
 };
 use crate::dom::NodeHandle;
 
@@ -117,32 +117,28 @@ impl StyleProp {
         {
             return;
         }
-        let existing = node.get_attribute("style").unwrap_or_default();
-
         // Nothing to compose with: write the author's string through untouched.
         // This is the overwhelmingly common case — an HTML element carries no
         // inline style until `rsx!` gives it one, and a reactive binding that
         // is the element's only author stays in this arm on every fire — and
         // keeping it verbatim means a `style:` prop reads back exactly as
-        // written wherever there is nobody to compose with.
-        let untouched = match &self.last {
-            Last::Verbatim(last) => *last == existing,
-            _ => existing.trim().is_empty() && self.applied.is_empty(),
-        };
+        // written wherever there is nobody to compose with. Decided on the
+        // attribute in place: a copy of it was an allocation per changed
+        // write (#3527).
+        let untouched = node.with_attribute("style", |now| {
+            let existing = now.unwrap_or_default();
+            match &self.last {
+                Last::Verbatim(last) => last == existing,
+                _ => existing.trim().is_empty() && self.applied.is_empty(),
+            }
+        });
         if untouched {
             node.set_attribute("style", css);
-            self.applied = split_declarations(css)
-                .into_iter()
-                .map(|(property, value)| Written {
-                    property,
-                    value,
-                    displaced: None,
-                })
-                .collect();
-            self.last = Last::Verbatim(css.to_string());
+            self.remember_verbatim(css);
             return;
         }
 
+        let existing = node.get_attribute("style").unwrap_or_default();
         let incoming = split_declarations(css);
         // Only the properties this author writes or takes back are collapsed
         // (#1355): another author's duplicate — `color: notacolor !important;
@@ -209,5 +205,69 @@ impl StyleProp {
             css: css.to_string(),
             written,
         };
+    }
+
+    /// Remember a verbatim write of `css`: its declarations, none of which
+    /// displaced anything, and the string itself.
+    ///
+    /// In the buffers the last apply left wherever `css` is in the form
+    /// [`serialize_declarations`] writes with no property twice (every
+    /// `format!`ed `style:` value is): its pairs are then exactly what
+    /// [`split_declarations`] reads, so a binding whose value changes on
+    /// every run (`padding: {n}px`) costs no allocation here once its
+    /// strings have room (#3527). Anything else is split as before.
+    fn remember_verbatim(&mut self, css: &str) {
+        if !self.overwrite_applied(css) {
+            self.applied = split_declarations(css)
+                .into_iter()
+                .map(|(property, value)| Written {
+                    property,
+                    value,
+                    displaced: None,
+                })
+                .collect();
+        }
+        match &mut self.last {
+            Last::Verbatim(last) => {
+                last.clear();
+                last.push_str(css);
+            }
+            last => *last = Last::Verbatim(css.to_owned()),
+        }
+    }
+
+    /// [`Self::remember_verbatim`]'s in-place half: overwrite `applied` with
+    /// the pairs of `css`, and answer `true`, if `css` is canonical with no
+    /// property twice. On `false` `applied` is left part-written, for the
+    /// caller to replace.
+    fn overwrite_applied(&mut self, css: &str) -> bool {
+        let Some(pairs) = canonical_declarations(css) else {
+            return false;
+        };
+        let mut n = 0;
+        for (property, value) in pairs {
+            // A repeated property is collapsed by `split_declarations`,
+            // which these pairs are not.
+            if self.applied[..n].iter().any(|w| w.property == property) {
+                return false;
+            }
+            match self.applied.get_mut(n) {
+                Some(written) => {
+                    written.property.clear();
+                    written.property.push_str(property);
+                    written.value.clear();
+                    written.value.push_str(value);
+                    written.displaced = None;
+                }
+                None => self.applied.push(Written {
+                    property: property.to_owned(),
+                    value: value.to_owned(),
+                    displaced: None,
+                }),
+            }
+            n += 1;
+        }
+        self.applied.truncate(n);
+        true
     }
 }

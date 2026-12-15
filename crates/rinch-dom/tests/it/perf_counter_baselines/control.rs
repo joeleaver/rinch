@@ -125,6 +125,11 @@ fn every_rinch_dom_counter_fires_somewhere() {
     doc.set_style(p, "color", "rgb(255, 0, 0)");
     doc.resolve_layout(VP.0, VP.1);
     doc.resolve_layout(VP.0, VP.1);
+    // A class write: an invalidation snapshot, which Stylo's invalidator
+    // processes. (A `style` write takes none since #3527: no rule names the
+    // attribute, and the inline block restyles the element on its own.)
+    doc.set_attribute(p, "class", "late");
+    doc.resolve_layout(VP.0, VP.1);
     // Whole-document restyles by each reason rinch-dom can be asked for.
     // A `<style>` whose rule Stylo cannot bucket by id/class/tag (`:root`) is
     // one (a `.class` rule matching nothing restyles nothing since #884). It

@@ -261,6 +261,9 @@ pub struct RinchDocument {
     pub(crate) snapshots: style::selector_parser::SnapshotMap,
     /// The elements in `snapshots`, in the order they were first changed.
     pub(crate) snapshot_ids: Vec<RawNodeId>,
+    /// The targeted style walk's roots with their depths, in walk order:
+    /// `resolve_styles`' scratch, kept between frames for its room (#3527).
+    pub(crate) style_root_order: Vec<(RawNodeId, usize)>,
     /// The ancestor bloom filter the style walk matches descendant
     /// combinators against. Boxed: it is a few kilobytes.
     pub(crate) style_bloom: Box<selectors::bloom::BloomFilter>,

@@ -1139,6 +1139,24 @@ impl<'a> TElement for RinchNode<'a> {
     }
 }
 
+/// The attributes [`element_state`] reads, the value of any of which can
+/// change an element's state bits. A write of one is snapshotted whether or
+/// not a selector names it (`RinchDocument::snapshot_attribute_change`):
+/// Stylo finds a `:checked` or `:placeholder-shown` that changed by comparing
+/// the snapshot's state with the element's, so without a snapshot it would
+/// find nothing. `type` and `multiple` are here because an `<input>`'s value
+/// is read sanitized for them (`form_control::input_value`), which decides
+/// `:placeholder-shown`. Keep this list and [`element_state`] in step.
+pub(crate) const STATE_ATTRIBUTES: &[&str] = &[
+    "checked",
+    "required",
+    "readonly",
+    "placeholder",
+    "value",
+    "type",
+    "multiple",
+];
+
 /// The element state Stylo sees for `node`: the interaction states rinch
 /// tracks, plus `CHECKED` from the `checked` attribute — the same fact
 /// `:checked` is matched from, so Stylo's state-dependency map can say which

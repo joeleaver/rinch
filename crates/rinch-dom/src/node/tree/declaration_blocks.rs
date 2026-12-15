@@ -1,6 +1,7 @@
 //! [`DeclarationBlocks`], the `NodeTree::declaration_blocks` group of
 //! per-document state: one parsed declaration block per distinct inline
-//! `style` (or presentational-hint) text.
+//! `style` (or presentational-hint) text, and one per distinct set of SVG
+//! presentation attributes.
 
 use std::hash::BuildHasher;
 
@@ -36,6 +37,15 @@ const RELEASED_REMEMBERED: usize = 4096;
 #[derive(Default)]
 pub struct DeclarationBlocks {
     map: FxHashMap<Box<str>, ServoArc<Locked<PropertyDeclarationBlock>>>,
+    /// The hint blocks of SVG content, by the attributes they were built
+    /// from (`svg_hints::write_hints_key`), apart from `map`: a key is no CSS
+    /// text, so it must never find, or be found as, an inline style's block
+    /// ([`Self::get_or_build_hints`], #3527). Pruned, released and counted
+    /// with `map`, as one cache.
+    hints: FxHashMap<Box<str>, ServoArc<Locked<PropertyDeclarationBlock>>>,
+    /// The key [`Self::get_or_build_hints`] writes and looks up, kept for its
+    /// room so that a lookup allocates nothing.
+    hint_key: String,
     /// Prune when the map grows past this (at least [`PRUNE_FLOOR`]).
     prune_above: usize,
     /// Bytes of CSS text parsed into new blocks since the last release.
@@ -102,6 +112,48 @@ impl DeclarationBlocks {
         }
         let block = ServoArc::new(lock.wrap(crate::dom_impl::parse_inline_style(css)));
         self.map.insert(css.into(), block.clone());
+        self.note_new_block(css);
+        block
+    }
+
+    /// The hint block of an element whose hints are a function of the pairs
+    /// `write_key` writes (`svg_hints::write_hints_key`): the one an element
+    /// already holds for the same key, or the one `build` makes, wrapped in
+    /// `lock`. `None`, and nothing kept, when `build` finds no declaration.
+    ///
+    /// The block is built from the attributes once and stored as it is, not
+    /// serialized to CSS text and parsed again to find or make the shared
+    /// one (#3527). Its key's bytes count as the text of a parse does
+    /// ([`Self::wants_release`]).
+    pub(crate) fn get_or_build_hints(
+        &mut self,
+        write_key: impl FnOnce(&mut String),
+        build: impl FnOnce() -> Option<PropertyDeclarationBlock>,
+        lock: &SharedRwLock,
+    ) -> Option<ServoArc<Locked<PropertyDeclarationBlock>>> {
+        let mut key = std::mem::take(&mut self.hint_key);
+        key.clear();
+        write_key(&mut key);
+        let block = match self.hints.get(key.as_str()) {
+            Some(block) => Some(block.clone()),
+            None => build().map(|block| {
+                let block = ServoArc::new(lock.wrap(block));
+                self.hints.insert(key.as_str().into(), block.clone());
+                self.note_new_block(&key);
+                block
+            }),
+        };
+        // Its room is kept, unless it is far more than this key needed (a
+        // large path's data that has since shrunk).
+        if key.capacity() <= 2 * key.len().max(2048) {
+            self.hint_key = key;
+        }
+        block
+    }
+
+    /// Count a block just made from `css` (CSS text or a hint key) against
+    /// the release budgets, and prune the maps when they have grown.
+    fn note_new_block(&mut self, css: &str) {
         // A text a release let go that comes back (a style toggled between
         // two values, a chart alternating between series) counts against
         // the fixed budget only, not the scaled one. Against the scaled
@@ -121,10 +173,9 @@ impl DeclarationBlocks {
         {
             self.parsed_total += css.len();
         }
-        if self.map.len() > self.prune_above.max(PRUNE_FLOOR) {
+        if self.map.len() + self.hints.len() > self.prune_above.max(PRUNE_FLOOR) {
             self.retain_held();
         }
-        block
     }
 
     /// Drop the blocks only this map holds: no element's `style` or hints,
@@ -133,7 +184,8 @@ impl DeclarationBlocks {
     /// [`Self::release`] runs after those are let go.
     fn retain_held(&mut self) {
         self.map.retain(|_, block| !block.is_unique());
-        self.prune_above = self.map.len() * 2;
+        self.hints.retain(|_, block| !block.is_unique());
+        self.prune_above = (self.map.len() + self.hints.len()) * 2;
     }
 
     /// Let go of the blocks only this map holds, once the caches that hold
@@ -150,17 +202,20 @@ impl DeclarationBlocks {
         if released.len() > RELEASED_REMEMBERED {
             released.clear();
         }
-        self.map.retain(|css, block| {
+        let mut keep = |css: &str, block: &ServoArc<Locked<PropertyDeclarationBlock>>| {
             let held = !block.is_unique();
             if !held {
                 released.insert(text_hash(css));
             }
             held
-        });
-        self.prune_above = self.map.len() * 2;
+        };
+        self.map.retain(|css, block| keep(css, block));
+        self.hints.retain(|key, block| keep(key, block));
+        let kept = self.map.len() + self.hints.len();
+        self.prune_above = kept * 2;
         self.parsed_since_release = 0;
         self.reparsed_since_release = 0;
-        self.release_after = Self::release_budget(self.map.len() + other_entries);
+        self.release_after = Self::release_budget(kept + other_entries);
     }
 
     /// Whether the blocks parsed since the last release hold enough text that
@@ -215,16 +270,17 @@ impl DeclarationBlocks {
         self.parsed_total
     }
 
-    /// How many blocks the map holds.
+    /// How many blocks the maps hold.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.map.len()
+        self.map.len() + self.hints.len()
     }
 
-    /// The bytes of CSS text of the blocks the map holds.
+    /// The bytes of CSS text and hint keys of the blocks the maps hold.
     #[cfg(test)]
     pub(crate) fn text_bytes(&self) -> usize {
-        self.map.keys().map(|css| css.len()).sum()
+        let keys = self.map.keys().chain(self.hints.keys());
+        keys.map(|key| key.len()).sum()
     }
 }
 

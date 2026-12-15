@@ -405,6 +405,13 @@ went stale on class toggles, insertions and removals. Now:
   call flags the element (`Node::content_reads_attrs`, cleared before each
   cascade of the element). `:nth-child(… of S)` needs nothing extra: Stylo's maps record the
   selectors inside `of S`.
+  The snapshot is taken only for an attribute something can read (#3527):
+  `class`, `id`, an attribute that decides a state bit
+  (`stylo_impl::STATE_ATTRIBUTES`, kept in step with `element_state`), or one
+  a rule names (`Stylist::any_applicable_rule_data` with
+  `might_have_attribute_dependency`, Gecko's `MightHaveAttributeDependency`).
+  Any other write (an `aria-label`, a path's `d`) takes none; the forced
+  restyles above do not depend on the snapshot.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the

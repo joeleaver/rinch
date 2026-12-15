@@ -2266,7 +2266,7 @@ impl RinchApp {
                 viewport_width,
                 viewport_height,
             );
-            let _ = d.take_dirty_nodes();
+            d.clear_dirty_nodes();
         }
 
         // New-editor phase 2 (design A3): render mounted editors' carets against

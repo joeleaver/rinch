@@ -15,7 +15,6 @@
 //! node-outline / placeholder overlays are container siblings and must never be
 //! collapsed (`CeVirtualWindow::new_filtered(.., true)`).
 
-use rinch_core::dom::DomTree; // take_dirty_nodes / resolve_layout trait methods
 use rinch_dom::RinchDocument;
 
 use rinch_editor_view::EditorHandle;
@@ -178,7 +177,7 @@ pub(crate) fn post_layout(doc: &mut RinchDocument, focused: Option<u64>, vw_w: f
             let Some(scroller) = scrollport(doc, container) else {
                 let (_, vw, _) = windows.remove(idx);
                 vw.release(doc);
-                let _ = doc.take_dirty_nodes();
+                doc.clear_dirty_nodes();
                 doc.resolve_layout(vw_w, vw_h);
                 continue;
             };
@@ -191,7 +190,7 @@ pub(crate) fn post_layout(doc: &mut RinchDocument, focused: Option<u64>, vw_w: f
             let protected = protected_block(doc, handle, container, focused);
             let moved = vw.pre_layout_update(doc, &protected);
             if moved {
-                let _ = doc.take_dirty_nodes();
+                doc.clear_dirty_nodes();
                 doc.resolve_layout(vw_w, vw_h);
                 vw.post_layout_cache(doc);
             }

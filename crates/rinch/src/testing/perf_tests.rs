@@ -101,11 +101,10 @@ fn a_single_window_turn_does_what_it_did() {
 }
 
 const IDLE: [(Counter, u64); 0] = [];
-const WRITE: [(Counter, u64); 21] = [
+const WRITE: [(Counter, u64); 20] = [
     (Counter::StyleResolves, 1),
     (Counter::ElementsCascaded, 1),
     (Counter::StyleNodesVisited, 1),
-    (Counter::StyleInvalidations, 1),
     (Counter::TaffyStyleSyncs, 1),
     (Counter::TaffyStyleChanges, 1),
     (Counter::LayoutResolves, 1),
@@ -124,11 +123,10 @@ const WRITE: [(Counter, u64); 21] = [
     (Counter::EffectRuns, 1),
     (Counter::SignalNotifies, 1),
 ];
-const CLICK: [(Counter, u64); 24] = [
+const CLICK: [(Counter, u64); 23] = [
     (Counter::StyleResolves, 1),
     (Counter::ElementsCascaded, 1),
     (Counter::StyleNodesVisited, 1),
-    (Counter::StyleInvalidations, 1),
     (Counter::TaffyStyleSyncs, 1),
     (Counter::TaffyStyleChanges, 1),
     (Counter::LayoutResolves, 1),
