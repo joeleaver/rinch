@@ -62,3 +62,53 @@ fn tab_onto_an_editor_gives_it_the_keyboard() {
         t.text("#ed")
     );
 }
+
+/// Tab onto an editor below the fold of a scroller scrolls it into view, as
+/// a Tab onto any other control does: the editor's claim asks for no scroll
+/// of its own.
+#[test]
+fn tab_onto_an_editor_scrolls_it_into_view() {
+    let mut t = TestApp::builder(|scope: &mut RenderScope| {
+        let scroller = scope.create_element("div");
+        scroller.set_attribute("id", "scroller");
+        scroller.set_attribute("style", "height: 100px; overflow-y: auto;");
+        let one = scope.create_element("button");
+        one.set_attribute("id", "one");
+        one.set_attribute("style", "width: 100px; height: 30px;");
+        scroller.append_child(&one);
+        let spacer = scope.create_element("div");
+        spacer.set_attribute("style", "height: 400px;");
+        scroller.append_child(&spacer);
+        let handle = rinch::editor::create_editor();
+        assert!(handle.load_html("<p>text</p>"));
+        let ed = handle.mount(scope);
+        ed.set_attribute("id", "ed");
+        ed.set_attribute("tabindex", "0");
+        ed.set_attribute("style", "width: 200px; height: 40px;");
+        scroller.append_child(&ed);
+        scroller
+    })
+    .size(800, 600)
+    .mount();
+    let bottom = |t: &TestApp| {
+        let b = t.bounds("#scroller");
+        b.y + b.height
+    };
+    assert!(
+        t.bounds("#ed").y >= bottom(&t),
+        "precondition: the editor starts below the fold"
+    );
+    t.click_on("#one");
+    t.press_key("Tab");
+    assert_eq!(
+        focused_id(&t).as_deref(),
+        Some("ed"),
+        "Tab reached the editor"
+    );
+    let ed = t.bounds("#ed");
+    assert!(
+        ed.y + ed.height <= bottom(&t),
+        "the editor was scrolled into view: {ed:?}, scroller bottom {}",
+        bottom(&t)
+    );
+}

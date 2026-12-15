@@ -6615,6 +6615,17 @@ impl RinchApp {
             // see because it sits below the fold of a scroll container.
             d.request_scroll_into_view(rinch_core::dom::NodeId(node_id));
         }
+        // An editor taken this way (`try_focus_input`'s editor branch, which
+        // asks for no scroll of its own) is scrolled into view the same, as
+        // a Tab onto one is in a browser. It takes no `:focus` and no ring:
+        // an editor's claim sets no DOM focused node (#1126).
+        #[cfg(feature = "windowing")]
+        if self.focus_target == FocusTarget::Editor(node_id)
+            && let Some(doc) = &self.doc
+        {
+            doc.borrow_mut()
+                .request_scroll_into_view(rinch_core::dom::NodeId(node_id));
+        }
 
         self.scene_dirty = true;
         // Installation complete: the blurred owner's callbacks, then the new
