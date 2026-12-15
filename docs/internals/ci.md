@@ -490,7 +490,13 @@ name glob can no longer split them. Until 2026-12-03 the shards were `integratio
 `.github/scripts/integration_shards.py` names the packages of `integration-1` (`rinch-core`,
 `rinch-dom`, `rinch-rtc`); every other package's integration tests run in `integration-2`, so a
 new crate lands there by itself. The script fails when the list names a package that is no
-longer a member with integration tests. Each landing command is `cargo test --workspace
+longer a member with integration tests. A package "has integration tests" only through a
+`[[test]]` target that cargo would run: not `test = false`, and with every `required-features`
+entry turned on by the package's default features (`cargo metadata`'s `test`,
+`required-features` and `features`; #3537). Cargo skips any other target without a word, so
+counting it let a shard, or a `changed_crates.py` canary, pass running nothing. A target that
+needs a feature only another package unifies onto it does not count either; such a package is
+in neither shard's `--exclude`, so that test runs in both shards rather than in none. Each landing command is `cargo test --workspace
 --exclude <the other shard's test packages> --test '*'`, printed by the script
 (`integration_shards.py integration-1`).
 
