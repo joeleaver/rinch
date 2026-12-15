@@ -153,7 +153,9 @@ impl MpvPlayer {
     pub(super) fn untrusted_polling(&self) -> Polling {
         let state = self.signals.state.try_get();
         // Playing, or about to say whether it is: mpv is not asked, which
-        // would lock the core on every frame of a load (#3136).
+        // would lock the core on every frame of a load (#3136). `Loading` is
+        // never a paused player's: it is the state before FILE_LOADED, or a
+        // stall for the cache, which mpv only makes of one that plays.
         let underway = matches!(state, Some(PlaybackState::Playing | PlaybackState::Loading));
         let Some(untrusted) = &self.untrusted else {
             // Not after a seek while paused. At the end of the file mpv

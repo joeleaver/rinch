@@ -110,8 +110,9 @@ of 0.34, so a library of major version 1 is asked for its `mpv-version`; one
 that says 0.33, or no release at all, is `LibmpvError::UnsupportedRelease`,
 which says what it answered. One that cannot make the core it is asked
 through (out of memory, say), or whose core does not answer, is
-`LibmpvError::CannotStart`, which says which step failed and mpv's reason. The version is checked, and every function rinch
-calls is looked up, before a library is accepted. One that is too old is
+`LibmpvError::CannotStart`, which says which step failed and mpv's reason.
+The version is checked, and every function rinch calls is looked up, before a
+library is accepted. One that is too old is
 `LibmpvError::UnsupportedVersion`, which says its version; one that is
 incomplete is `LibmpvError::MissingSymbol`. If none can be opened,
 `LibmpvError::NotFound` has the dynamic loader's reason for each. An mpv without

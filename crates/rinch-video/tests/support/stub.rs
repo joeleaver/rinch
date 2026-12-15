@@ -105,7 +105,7 @@ pub fn build_release_failing(
     let mut source = format!(
         r#"
 use std::ffi::{{c_char, c_int, c_ulong, c_void, CStr}};
-const TEXT: &str = "{text}";
+const TEXT: &str = {text:?};
 static mut CORE: u8 = 0;
 #[no_mangle] pub extern "C" fn mpv_client_api_version() -> c_ulong {{ {major} << 16 | {minor} }}
 #[no_mangle] pub extern "C" fn mpv_create() -> *mut c_void {{
@@ -123,7 +123,7 @@ static mut CORE: u8 = 0;
     _: *mut c_void, name: *const c_char, format: c_int, data: *mut *const u8) -> c_int {{
     if format != 1 || CStr::from_ptr(name).to_bytes() != b"mpv-version" {{ return -8; }}
     if {get} < 0 {{ return {get}; }}
-    *data = concat!("{text}", "\0").as_ptr();
+    *data = concat!({text:?}, "\0").as_ptr();
     0
 }}
 "#
