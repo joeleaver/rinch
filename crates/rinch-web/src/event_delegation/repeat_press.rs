@@ -8,7 +8,10 @@
 //! itself runs a press:
 //!
 //! 1. **`pointerdown`** (a `window` capture listener, ahead of rinch's
-//!    `document` ones): a right mouse press whose nearest live
+//!    `document` ones), or the `pointermove` of a press made while another
+//!    button was held (#3509): a context press of a mouse or a pen (the right
+//!    button, a pen's barrel button, or a macOS Control-click, which is a
+//!    `button` 0 press in Chrome; `editor_input::is_context_press`) whose nearest live
 //!    `data-oncontextmenu` is a backdrop's (`events::BACKDROP_ATTRIBUTE`) runs
 //!    that handler here, on the press, as the desktop takes a right press's
 //!    `contextmenu` first. If it asked for a repeat, the overlay is already
@@ -44,6 +47,14 @@
 //! A press rinch never saw (a page's earlier `window` capture listener stopped
 //! it) still reaches the overlay's handler through `contextmenu`, and then the
 //! older repeat in `context_menu.rs` runs the handler under the point.
+//!
+//! On macOS Chrome selects the word under a context press when it opens its
+//! own menu (`ContextMenuController::ShowContextMenu` calls
+//! `UpdateSelectionForContextMenuEvent`, Mac and ChromeOS only, by reading).
+//! That is the `contextmenu`'s default, and the event stays real here, so
+//! Chrome selects the word itself after the caret step 2 places; nothing in
+//! rinch does it. Firefox has no such step in its sources. Not verified on a
+//! Mac.
 
 use std::cell::{Cell, RefCell};
 
@@ -85,7 +96,15 @@ pub(super) fn take_press_answered() -> bool {
 /// Install the `window` capture listeners, once. Called with the
 /// `contextmenu` delegation.
 pub(super) fn install(window: &web_sys::EventTarget) {
-    add_capture_on(window, "pointerdown", on_pointerdown);
+    add_capture_on(window, "pointerdown", on_press);
+    // A press of a second button while one is held sends no `pointerdown`:
+    // the Pointer Events spec makes it a `pointermove` whose `button` names
+    // the button that changed (-1 on a plain move), and `mousedown` follows.
+    add_capture_on(window, "pointermove", |event: web_sys::PointerEvent| {
+        if event.button() >= 0 && pressed_now(&event) {
+            on_press(event);
+        }
+    });
     add_capture_on(window, "mousedown", on_mousedown);
     add_capture_on(window, "keydown", |_: web_sys::KeyboardEvent| {
         PRESS_ANSWERED.with(|c| c.set(false));
@@ -93,16 +112,34 @@ pub(super) fn install(window: &web_sys::EventTarget) {
     });
 }
 
-fn on_pointerdown(event: web_sys::PointerEvent) {
+/// Whether the button a chorded `pointermove` names went down, not up: its
+/// bit is set in `buttons` (`button` 1 is bit 4 and 2 is bit 2, the spec's
+/// one swap).
+fn pressed_now(event: &web_sys::PointerEvent) -> bool {
+    let bit = match event.button() {
+        1 => 4,
+        2 => 2,
+        b @ (0 | 3 | 4) => 1 << b,
+        _ => 0,
+    };
+    event.buttons() & bit != 0
+}
+
+/// A press: a `pointerdown`, or the `pointermove` of a press made while
+/// another button was held (step 1).
+fn on_press(event: web_sys::PointerEvent) {
     if REDELIVERING.with(Cell::get) {
         return;
     }
     PRESS_ANSWERED.with(|c| c.set(false));
     PENDING.with(|p| p.borrow_mut().take());
-    // A mouse's: a pen's barrel button would move the focus on contact, where
-    // rinch focuses a pen press on its release (`press_focus`), and keeps the
-    // repeat through `contextmenu` (`context_menu.rs`).
-    if event.button() != 2 || event.pointer_type() != "mouse" {
+    // A context press (the right button, or a macOS Control-click) of a mouse
+    // or a pen: a pen's barrel button is a right press, and the browser sends
+    // its `mousedown` on contact as for a mouse, so it moves the focus on
+    // contact too. A touch has no right press (its menu is a long press, a
+    // `contextmenu` with no press behind it, which `context_menu.rs` repeats).
+    let pointer = event.pointer_type();
+    if !crate::editor_input::is_context_press(&event) || !(pointer == "mouse" || pointer == "pen") {
         return;
     }
     let Some(target) = event
@@ -164,7 +201,7 @@ fn on_mousedown(event: web_sys::MouseEvent) {
     let Some(pending) = PENDING.with(|p| p.borrow_mut().take()) else {
         return;
     };
-    if event.button() != 2 {
+    if !crate::editor_input::is_context_press(&event) {
         return;
     }
     // The overlay's `mousedown`: its focus move is the overlay's, not the

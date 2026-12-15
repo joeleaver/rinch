@@ -2,7 +2,7 @@
 //! `mousedown` a serviced tap is followed by.
 
 use super::capture::editor_owns_keyboard;
-use super::context_menu::is_context_press;
+use super::is_context_press;
 use super::pointer::handle_mousedown;
 use super::*;
 
