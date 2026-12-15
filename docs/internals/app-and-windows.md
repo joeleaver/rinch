@@ -3026,7 +3026,7 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`0037dac8f4b45b6d9f6b46944584f3edaa058e9e`, joeleaver/vello-fork#28,
+(`d5a3fd6d722d76117f83bc8fa9b89ccdbffb1787`, joeleaver/vello-fork#28,
 sweeps with coinciding angles drawn as Skia draws them (#3593), blurred rects
 at pixel centres (#3594) and the COLR Porter-Duff composites held to Chrome
 (#3600), over `4f123b4f`, the merge of #27,
