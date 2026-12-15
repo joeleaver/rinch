@@ -1,5 +1,6 @@
 //! [`ScrollState`], the `NodeTree::scroll` group of per-document state.
 
+use crate::computed_style::OverflowValue;
 use crate::node::RawNodeId;
 use crate::node::SmoothScrollRequest;
 
@@ -76,6 +77,12 @@ pub struct ScrollState {
     /// ([`NodeTree::queue_scroll_event`](crate::NodeTree::queue_scroll_event)):
     /// a `scrollTop` write, a scroll into view, a caret reveal.
     pub pending_scroll_clamps: Vec<(RawNodeId, f64)>,
+    /// `<html>`'s computed `overflow-x` and `overflow-y`, which belong to the
+    /// viewport (CSS Overflow 3 §3.3, #3501): `<html>` stores `visible` as
+    /// its own used value, and the page scroller (`<body>`, which stands for
+    /// the viewport) takes these when either is not `visible`. Written by
+    /// each sync of `<html>`'s style (`store_root_element_style`).
+    pub root_overflow: (OverflowValue, OverflowValue),
 }
 
 impl ScrollState {
@@ -89,6 +96,7 @@ impl ScrollState {
             scroll_into_view_requests: Vec::new(),
             scroll_to_fraction_requests: Vec::new(),
             pending_scroll_clamps: Vec::new(),
+            root_overflow: (OverflowValue::Visible, OverflowValue::Visible),
         }
     }
 }
