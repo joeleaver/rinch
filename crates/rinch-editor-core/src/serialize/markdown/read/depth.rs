@@ -36,7 +36,8 @@ pub(super) struct Flattened {
     /// Where it starts in the source.
     pub(super) start: usize,
     /// How many blocks the container it is flattened into held when it
-    /// opened: when it closes with no more, it held none.
+    /// opened: when it closes with no more, it held none
+    /// ([`MdBuilder::close_flattened`]).
     blocks: usize,
 }
 

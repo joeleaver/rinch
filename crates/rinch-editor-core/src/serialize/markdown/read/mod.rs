@@ -384,6 +384,8 @@ impl<'a> MdBuilder<'a> {
                     if let Some(breaks) = breaks {
                         // `<br>` alone on a line is CommonMark's HTML block; the
                         // writer writes a textblock of only hard breaks that way.
+                        // The block's start flushed any paragraph, so the only
+                        // one open here is the one a flattened marker started.
                         self.ensure_inline();
                         for _ in 0..breaks {
                             self.push_hard_break()?;
