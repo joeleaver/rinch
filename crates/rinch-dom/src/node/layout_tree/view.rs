@@ -151,31 +151,43 @@ where
             (Display::FlowRoot, true) => taffy::compute_block_layout(self, node, inputs, None),
             (Display::Flex, true) => taffy::compute_flexbox_layout(self, node, inputs),
             (Display::Grid, true) => taffy::compute_grid_layout(self, node, inputs),
-            (_, false) => {
-                // Whether the measure reads the block context: the floats
-                // beside the box, or its width beside its own (#2326). The
-                // input does not say where they are, so a log cannot hold
-                // such an answer.
-                let reads_ctx = block_ctx.as_deref().is_some_and(|ctx| {
-                    ctx.is_intrinsic()
-                        || ctx.has_active_floats(0.0)
-                        || !ctx.pending_floats().is_empty()
-                });
-                let b = self.boxes.expect(box_of(node));
-                let style = b.style.get(self.boxes.default_style());
-                let out = (self.measure)(inputs, node, b.context.as_ref(), style, block_ctx);
-                if !self.boxes.logs.is_empty()
-                    && let Some(log) = self.boxes.logs.get_mut(&box_of(node))
-                {
-                    if self.logs_measures && !reads_ctx {
-                        log.record(inputs, out);
-                    } else {
-                        log.give_up();
-                    }
-                }
-                out
+            (_, false) => self.measure_leaf(node, inputs, block_ctx),
+        }
+    }
+
+    /// [`Self::compute_uncached`]'s leaf arm: measure a childless box.
+    ///
+    /// Out of line because `compute_uncached` is on the recursion path of
+    /// every nested container (#3177): each level of a deep tree holds its
+    /// frame for as long as the levels below are laid out, and the measure
+    /// closure inlined into it made that frame 1,280 bytes in a release
+    /// build, about 40% of a level of nested flex boxes.
+    #[inline(never)]
+    fn measure_leaf(
+        &mut self,
+        node: NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> LayoutOutput {
+        // Whether the measure reads the block context: the floats beside the
+        // box, or its width beside its own (#2326). The input does not say
+        // where they are, so a log cannot hold such an answer.
+        let reads_ctx = block_ctx.as_deref().is_some_and(|ctx| {
+            ctx.is_intrinsic() || ctx.has_active_floats(0.0) || !ctx.pending_floats().is_empty()
+        });
+        let b = self.boxes.expect(box_of(node));
+        let style = b.style.get(self.boxes.default_style());
+        let out = (self.measure)(inputs, node, b.context.as_ref(), style, block_ctx);
+        if !self.boxes.logs.is_empty()
+            && let Some(log) = self.boxes.logs.get_mut(&box_of(node))
+        {
+            if self.logs_measures && !reads_ctx {
+                log.record(inputs, out);
+            } else {
+                log.give_up();
             }
         }
+        out
     }
 
     /// Box `node` was laid out in a way its log cannot describe.

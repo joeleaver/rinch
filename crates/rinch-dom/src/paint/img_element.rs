@@ -7,7 +7,7 @@ use super::*;
 /// picture (or #2309 placeholder) in the content box, and its border. Out of
 /// line so its locals do not grow `paint_node_unmasked`'s frame, which every
 /// level of a deep tree's paint recursion pays for
-/// (`positioned_row_cull_1719_tests` nests 140 levels in a debug build).
+/// (#3177; `deep_nesting_stack_3177_tests` paints 256 levels on 2 MiB).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_img(
