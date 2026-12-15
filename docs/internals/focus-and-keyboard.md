@@ -435,7 +435,18 @@ opens its popup, which then owns the keyboard (issue #314). A pointer opens and
 picks with the primary button only (issue #1111): a right or middle press on the
 closed control falls through to the ordinary click phases, one on an open list's
 option is consumed and picks nothing, and a press of any button outside the list
-still dismisses it. It is never handed
+still dismisses it. Where the focus goes then is Chrome's (#3444): Chrome closes
+the list and delivers the press to the page (`WebFrameWidgetImpl::HandleMouseDown`
+cancels the page popup, passes the press on, and closes the popup again if the
+press re-opened the same one), so a press on the `<select>` itself leaves it
+focused and one on a non-focusable area blurs it. rinch's popup is modal and the
+press activates nothing, so only that focus outcome is reproduced:
+`handle_open_select_click` hit-tests the press again once the popup's nodes are
+gone (`press_lands_on`) and either refocuses the control or clears its `:focus`.
+The primary press's `claim_press_focus` is skipped while the list is open, as the
+other buttons' already was: it put `:focus` on the backdrop, which the close
+then removed from the tree. Pins: `app/native_select_button_1111_tests.rs`.
+It is never handed
 to the text engine, whatever handlers it carries: branching on `data-oninput`
 without a tag guard used to install an `EditableState` over a select's `value`
 and make it a typable text field (issue #424). `Select`'s trigger `<div>`

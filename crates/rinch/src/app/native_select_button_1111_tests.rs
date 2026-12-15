@@ -203,3 +203,60 @@ fn a_window_blur_closes_an_open_select_and_keeps_it_focused_1171() {
         .handle_event(PlatformEvent::WindowFocus(true), (800, 600), 1.0);
     assert!(!f.app.is_select_open(), "coming back does not reopen it");
 }
+
+// ── #3444: where the focus goes when a press closes the list ────────────────
+
+/// What holds the keyboard and the DOM `:focus`.
+fn focus_of(app: &RinchApp) -> (FocusTarget, Option<u64>) {
+    let focused = app
+        .doc
+        .as_ref()
+        .and_then(|doc| doc.borrow().tree.interaction.focused_node);
+    (app.focus_target, focused)
+}
+
+/// A press on the open `<select>` itself closes its list and leaves the
+/// select focused, whatever the button. Chrome closes the list and delivers
+/// the press to the page, where it lands on the select (measured in Chrome
+/// 159: `document.activeElement` is still the select).
+#[test]
+fn a_press_on_the_open_select_closes_it_and_keeps_it_focused_3444() {
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        let mut f = mount();
+        open(&mut f);
+        assert_eq!(
+            f.app.focus_target,
+            FocusTarget::Select(f.select),
+            "precondition: the open list holds the keyboard"
+        );
+        let (x, y) = centre(&f.app, f.select);
+        press(&mut f.app, x, y, button);
+        assert!(!f.app.is_select_open(), "{button:?} press closes the list");
+        assert!(f.picks.borrow().is_empty(), "and picks nothing");
+        assert_eq!(
+            focus_of(&f.app),
+            (FocusTarget::Node(f.select), Some(f.select)),
+            "{button:?} press on the select keeps it focused"
+        );
+    }
+}
+
+/// A press outside, on nothing focusable, closes the list and blurs the
+/// select, as Chrome's press on the page body does (`activeElement` is
+/// `<body>`): no keyboard claim, and no `:focus` left on the select — or on
+/// the popup's backdrop, which a primary press used to focus just before the
+/// close removed it from the tree.
+#[test]
+fn a_press_outside_on_nothing_focusable_blurs_the_select_3444() {
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        let mut f = mount();
+        open(&mut f);
+        press(&mut f.app, OUTSIDE.0, OUTSIDE.1, button);
+        assert!(!f.app.is_select_open());
+        assert_eq!(
+            focus_of(&f.app),
+            (FocusTarget::None, None),
+            "{button:?} press outside blurs the select"
+        );
+    }
+}
