@@ -80,8 +80,11 @@ runs:
       run: |
         cargo clippy -p rinch --no-default-features --features components,theme \
           --target wasm32-wasip1 -- -D warnings
-        if cargo tree -p rinch --no-default-features --features components,theme \
-             --target wasm32-wasip1 -e normal | grep -E 'wasm-bindgen|js-sys|web-sys'; then
+        # The tree first, so a failing `cargo tree` fails the step instead of
+        # reading as "no browser crate" inside the `if`.
+        tree=$(cargo tree -p rinch --no-default-features --features components,theme \
+          --target wasm32-wasip1 -e normal)
+        if grep -E 'wasm-bindgen|js-sys|web-sys' <<<"$tree"; then
           echo "a wasm32-wasip1 build of rinch links a browser crate" >&2
           exit 1
         fi

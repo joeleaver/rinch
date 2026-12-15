@@ -113,9 +113,11 @@ checks from `landing.yml` alone.
 checks are missing or cancelled, dispatch the landing tier on `develop`:
 `gh workflow run landing.yml --ref develop`, which produces all of them. A dispatch runs on the
 branch's tip, is grouped by its own run id (never cancelled, never replacing a push's run), and
-its check runs attach to that commit. (`ci.yml` and `docs.yml` can still be dispatched, for
-the lints or `docs (full)` alone; a `docs.yml` dispatch never deploys.) For an older commit,
-promote the newest one whose checks all passed instead.
+its check runs attach to that commit. For an older commit, promote the newest one whose
+checks all passed instead. Recover with `landing.yml` only: `ci.yml` and `docs.yml` can still
+be dispatched (for the lints or `docs (full)` alone; a `docs.yml` dispatch never deploys), but
+their check runs carry names `main` requires, and branch protection reads the newest run of a
+name, so on a `develop` commit they would replace a red landing result.
 
 **Why the base cannot move between test and merge on `main`** (audit hole 2). A pull request's
 run tests GitHub's merge of its head into the base *of that moment*; if the base moves before
