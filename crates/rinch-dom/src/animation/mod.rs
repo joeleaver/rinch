@@ -240,9 +240,9 @@ fn outer_inputs(tree: &NodeTree, node_id: RawNodeId) -> (Option<peniko::Color>, 
         .get(node_id)
         .and_then(|n| n.parent)
         .and_then(|parent| tree.get_live(parent));
-    // Read from `<html>`'s Stylo style, the value the cascade's own `rem`
-    // resolves against (`sync_root_font_size`): its `computed_style` is not
-    // kept up to date, `<html>` having no layout box of its own to sync.
+    // Read from `<html>`'s Stylo style, unzoomed: the value the cascade's own
+    // `rem` resolves against (`sync_root_font_size`). Its `computed_style`
+    // holds the zoomed size.
     let root_font_size = tree
         .get_live(tree.html_id)
         .and_then(|html| {
