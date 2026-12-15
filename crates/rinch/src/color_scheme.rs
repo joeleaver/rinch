@@ -242,7 +242,9 @@ pub(crate) mod this_thread {
         SCHEME.with(Cell::get)
     }
 
-    /// Answer `scheme` on this thread until the guard goes.
+    /// Answer `scheme` on this thread until the guard goes. Its one user,
+    /// the following-theme frame test, needs the `theme` feature.
+    #[cfg(feature = "theme")]
     pub(crate) fn set(scheme: ColorScheme) -> Guard {
         SCHEME.with(|s| s.set(Some(scheme)));
         Guard
@@ -250,8 +252,10 @@ pub(crate) mod this_thread {
 
     /// Back to the process's scheme when dropped, a panic's unwinding
     /// included.
+    #[cfg(feature = "theme")]
     pub(crate) struct Guard;
 
+    #[cfg(feature = "theme")]
     impl Drop for Guard {
         fn drop(&mut self) {
             SCHEME.with(|s| s.set(None));
