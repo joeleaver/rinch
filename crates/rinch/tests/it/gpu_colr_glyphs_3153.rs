@@ -16,11 +16,11 @@
 //!   glyph's box: solid, `clear`, `dest_out`, the linear and sweep
 //!   gradients, a palette alpha, the foreground, `multiply`, `screen` and
 //!   `clip_fill`.
-//!   The radial gradient and `repeat` / `reflect` are drawn but left out of
-//!   the comparison. Vello works out a gradient's colour at the pixel's
-//!   corner, not its centre (#3564). That is half a pixel off, which on
-//!   their steep colour lines is 5-6 levels. Chrome agrees with the software
-//!   painter there;
+//!   The radial gradient and `repeat` / `reflect` are held to a looser
+//!   tolerance. Vello works out a gradient's colour at the pixel's corner,
+//!   not its centre (#3564). That is half a pixel off, which on their steep
+//!   colour lines is 5-6 levels. Chrome agrees with the software painter
+//!   there;
 //! - **Chrome**: `multiply`, `screen`, the sweep and `clip_fill` give Chrome 159's
 //!   pixels for the same glyphs at the same size. Chrome's values come from a
 //!   headless screenshot of the face in an `@font-face`.
@@ -71,8 +71,7 @@ const CENTRE_Y: i32 = 40;
 
 /// Levels a channel may differ between the painters. Vello reads a
 /// gradient's colour from a 512-texel ramp, rounded to the nearest texel.
-/// tiny-skia's shader works it out per pixel. On solid paints the two
-/// agree exactly.
+/// tiny-skia's shader works it out per pixel.
 const TOL: u8 = 3;
 
 fn document() -> RinchDocument {
@@ -146,9 +145,15 @@ fn off(a: [u8; 3], b: [u8; 3]) -> u8 {
 /// edges, which are 40px away, and of the sweep's seam on the centre's row.
 const STEPS: [i32; 6] = [-30, -20, -10, 10, 20, 30];
 
-/// Glyphs whose gradients are too steep for the parity check while Vello
-/// samples gradients at pixel corners (#3564).
+/// Glyphs whose gradients are too steep for [`TOL`] while Vello samples
+/// gradients at pixel corners, half a pixel from tiny-skia's and Chrome's
+/// centres (#3564): they differ by up to 6 levels. They are held to
+/// [`STEEP_TOL`] instead, which still catches a gradient drawn wrong.
 const HALF_PIXEL_OFF: [&str; 3] = ["radial", "repeat", "reflect"];
+
+/// The tolerance for [`HALF_PIXEL_OFF`]'s glyphs. Tighten it to [`TOL`]
+/// when #3564 is fixed.
+const STEEP_TOL: u8 = 10;
 
 /// The GPU's colour glyphs are the software painter's, paint for paint.
 #[test]
@@ -167,21 +172,25 @@ fn gpu_colr_glyphs_match_the_software_painter() {
     }
     let mut failures = Vec::new();
     for (i, (_, name)) in GLYPHS.iter().enumerate() {
-        if HALF_PIXEL_OFF.contains(name) {
-            continue;
-        }
+        let tol = if HALF_PIXEL_OFF.contains(name) {
+            STEEP_TOL
+        } else {
+            TOL
+        };
         for dy in STEPS {
             for dx in STEPS {
                 let (g, c) = (at(&gpu, i, dx, dy), at(&cpu, i, dx, dy));
-                if off(g, c) > TOL {
-                    failures.push(format!("{name} ({dx}, {dy}): GPU {g:?}, software {c:?}"));
+                if off(g, c) > tol {
+                    failures.push(format!(
+                        "{name} ({dx}, {dy}): GPU {g:?}, software {c:?}, over {tol}"
+                    ));
                 }
             }
         }
     }
     assert!(
         failures.is_empty(),
-        "{} samples differ by more than {TOL} levels:\n{}",
+        "{} samples differ by more than their tolerance:\n{}",
         failures.len(),
         failures.join("\n")
     );
