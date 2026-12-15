@@ -9,7 +9,10 @@
 mod click_handling;
 mod dblclick;
 mod field_select;
+mod input_text_geometry;
+mod label_activation;
 mod scroll_into_view;
+mod surface_press;
 
 // The app's unit tests live under `tests/`, one module per behaviour, with
 // the helpers they share (#3514). Tests of one module's internals that the
