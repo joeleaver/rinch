@@ -23,14 +23,21 @@
 //!   fill, under a brush transform, from a start angle, repeated and
 //!   reflected, and clip boxes: under a fill, inside their clip glyph,
 //!   reached through a scaled `PaintColrGlyph` (with a crossing box of the
-//!   outer glyph's own) and absent;
-//! - **Chrome**: the blend modes, the sweeps and the clip boxes give Chrome
-//!   159's pixels for the same glyphs at the same size. Chrome's values come
-//!   from a headless screenshot of the face in an `@font-face`.
+//!   outer glyph's own) and absent; a sweep whose start and end angles
+//!   coincide (#3593); and the Porter-Duff composites `src`, `dest`,
+//!   `src_atop`, `dest_atop`, `plus`, `dest_over` and `clear` over a partly
+//!   overlapping backdrop (#3600);
+//! - **Chrome**: the blend modes, the sweeps, the clip boxes and the
+//!   Porter-Duff composites give Chrome 159's pixels for the same glyphs at
+//!   the same size. Chrome's values come from a headless screenshot of the
+//!   face in an `@font-face`.
 //!
 //! Before the fork fix, the blend modes came out grey (128, 128, 128) on the
 //! GPU, the sweep's top and bottom were swapped, and `clip_fill`, 1200px
-//! from the origin, was blank. Both tests failed.
+//! from the origin, was blank. Both tests failed. Before
+//! joeleaver/vello-fork#28, `sweep_flat` was blank on the GPU (white) where
+//! Chrome and the software painter draw it red over its top-right quarter
+//! and blue elsewhere; both tests failed again.
 //!
 //! Needs an adapter, so `#[ignore]`d: run with
 //! `cargo test -p rinch --features gpu --test it -- gpu_colr_glyphs_3153:: --ignored --test-threads=1`.
@@ -48,7 +55,7 @@ const FACE: &[u8] = include_bytes!("../../../rinch-dom/assets/fonts/colr-test/Ri
 /// The glyphs drawn, in order along one line. Each advance is 1000 units,
 /// 100px at the 100px size, so glyph `i`'s box (100, 0)-(900, 800) covers
 /// x `100 i + 10 .. 100 i + 90`.
-const GLYPHS: [(char, &str); 35] = [
+const GLYPHS: [(char, &str); 43] = [
     ('\u{E100}', "solid"),
     ('\u{E101}', "clear"),
     ('\u{E102}', "destout"),
@@ -84,6 +91,14 @@ const GLYPHS: [(char, &str); 35] = [
     ('\u{E11F}', "clip_nested"),
     ('\u{E12D}', "clip_nested_boxed"),
     ('\u{E12E}', "clip_unboxed"),
+    ('\u{E12F}', "sweep_flat"),
+    ('\u{E131}', "pd_src"),
+    ('\u{E132}', "pd_dest"),
+    ('\u{E133}', "pd_src_atop"),
+    ('\u{E134}', "pd_dest_atop"),
+    ('\u{E135}', "pd_plus"),
+    ('\u{E136}', "pd_dest_over"),
+    ('\u{E137}', "pd_clear"),
 ];
 
 const W: u32 = 100 * GLYPHS.len() as u32;
@@ -208,15 +223,21 @@ fn gpu_colr_glyphs_match_the_software_painter() {
 
 const RED: [u8; 3] = [255, 0, 0];
 const WHITE: [u8; 3] = [255, 255, 255];
+const BLUE: [u8; 3] = [0, 0, 255];
 
 /// Chrome 159's pixels: `(glyph, dx, dy, rgb)`, offsets from the box centre.
 /// The blends composite a steel square over a rose one (`multiply` and
 /// `screen` grey over red). A red-to-blue sweep from 0 to 360 degrees is a
 /// quarter of the way to blue at the top of the box, three quarters at the
 /// bottom, and half way on the left; the other sweeps turn, start, repeat
-/// and reflect it. `clip_fill` is red, the source of its `src_over`
-/// composite, and the clip glyphs are red inside their clip boxes only.
-const CHROME: [(&str, i32, i32, [u8; 3]); 62] = [
+/// and reflect it; `sweep_flat`, whose angles coincide, is red over the
+/// box's top-right quarter and blue elsewhere. `clip_fill` is red, the
+/// source of its `src_over` composite, and the clip glyphs are red inside
+/// their clip boxes only. The Porter-Duff glyphs composite a blue source at
+/// alpha 0.6 (right, x offsets -10..40) onto a red backdrop at alpha 0.8
+/// (left, -40..10): the backdrop alone at -25, both at 0, the source alone
+/// at 25.
+const CHROME: [(&str, i32, i32, [u8; 3]); 91] = [
     ("multiply", 0, -35, [128, 0, 0]),
     ("multiply", 0, 35, [128, 0, 0]),
     ("multiply", -35, 10, [128, 0, 0]),
@@ -279,6 +300,35 @@ const CHROME: [(&str, i32, i32, [u8; 3]); 62] = [
     ("clip_unboxed", -35, -35, RED),
     ("clip_unboxed", 35, 35, RED),
     ("clip_unboxed", -45, 0, WHITE),
+    ("sweep_flat", 20, -20, RED),
+    ("sweep_flat", 5, -5, RED),
+    ("sweep_flat", 30, -10, RED),
+    ("sweep_flat", 10, -30, RED),
+    ("sweep_flat", -20, -20, BLUE),
+    ("sweep_flat", 20, 20, BLUE),
+    ("sweep_flat", -20, 20, BLUE),
+    ("sweep_flat", -35, 0, BLUE),
+    ("pd_src", -25, 0, WHITE),
+    ("pd_src", 0, 0, [102, 102, 255]),
+    ("pd_src", 25, 0, [102, 102, 255]),
+    ("pd_dest", -25, 0, [255, 51, 51]),
+    ("pd_dest", 0, 0, [255, 51, 51]),
+    ("pd_dest", 25, 0, WHITE),
+    ("pd_src_atop", -25, 0, [255, 51, 51]),
+    ("pd_src_atop", 0, 0, [133, 51, 173]),
+    ("pd_src_atop", 25, 0, WHITE),
+    ("pd_dest_atop", -25, 0, WHITE),
+    ("pd_dest_atop", 0, 0, [224, 102, 133]),
+    ("pd_dest_atop", 25, 0, [102, 102, 255]),
+    ("pd_plus", -25, 0, [255, 51, 51]),
+    ("pd_plus", 0, 0, [204, 0, 153]),
+    ("pd_plus", 25, 0, [102, 102, 255]),
+    ("pd_dest_over", -25, 0, [255, 51, 51]),
+    ("pd_dest_over", 0, 0, [224, 20, 51]),
+    ("pd_dest_over", 25, 0, [102, 102, 255]),
+    ("pd_clear", -25, 0, WHITE),
+    ("pd_clear", 0, 0, WHITE),
+    ("pd_clear", 25, 0, WHITE),
 ];
 
 /// The GPU draws [`CHROME`]'s glyphs as Chrome does. Before

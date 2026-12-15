@@ -3026,7 +3026,10 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`4f123b4fc763024fdee954454cb48defcfa052b9`, the merge of joeleaver/vello-fork#27,
+(`d5a3fd6d722d76117f83bc8fa9b89ccdbffb1787`, joeleaver/vello-fork#28,
+sweeps with coinciding angles drawn as Skia draws them (#3593), blurred rects
+at pixel centres (#3594) and the COLR Porter-Duff composites held to Chrome
+(#3600), over `4f123b4f`, the merge of #27,
 gradients sampled at pixel centres (#3564) and COLR held to Chrome (#3592),
 into `rinch-patch` over `ed6a7222`, the merge of #26,
 COLR glyphs drawn to the spec (#3153), over `8a1bf11e`
@@ -3479,10 +3482,8 @@ checks the GPU painter against the software painter on every one of those
 glyphs, to one tolerance, and against Chrome. What still differs on purpose:
 the software painter scales the whole glyph by the text colour's alpha, and
 Vello does not apply it to palette layers (`paint-and-damage.md`, "Colour
-glyphs on the software painter"). Known differences: a sweep whose start and
-end angles coincide is drawn as nothing by Vello and as a hard stop by
-Chrome and the software painter (#3593); and a graph nested about 60 layers
-deep overflows Vello's blend-stack spill buffer, which never grows past 2^20
+glyphs on the software painter"). Known difference: a graph nested about 60
+layers deep overflows Vello's blend-stack spill buffer, which never grows past 2^20
 words, so the frame is not drawn (three composites deep is enough at 1080p
 for a glyph with no clip box; `ink/colr.rs` vouches for two).
 
@@ -3500,7 +3501,33 @@ compositor's own shader, which still looks at the corner. The fork's
 `gradient_pixel_centres.rs` holds every pixel of a linear, radial and sweep
 gradient to its centre's colour; rinch's `gpu_gradient_mask_1798`,
 `gpu_conic_gradient_2719` and `gpu_backdrop_2719` fail if the shift and the
-fix are both applied. `CMD_BLUR_RECT` still evaluates at the corner (#3594).
+fix are both applied. `CMD_BLUR_RECT` moved to the centre too
+(joeleaver/vello-fork#28, #3594), held by the fork's
+`blurred_rect_pixel_centres.rs` (a blurred rect centred on a pixel corner
+mirrors itself across it). rinch does not draw through it: its box shadows
+are its own.
+
+**Coinciding sweep angles (#3593, joeleaver/vello-fork#28).** Vello encoded a
+sweep whose start and end angles are under 1/2^15 turn apart as transparent,
+so a COLR glyph with one (skrifa passes it on for `pad` only) drew nothing
+where Chrome and the software painter draw a hard stop. The fork's
+`vello_encoding::degenerate_sweep` now encodes it as Skia's `MakeSweep`
+does: under `pad` with the end angle past 0, the stops (0, first),
+(1, first), (1, last) over 0 to the end angle; under `pad` otherwise, the
+last colour; under `repeat` or `reflect`, the colour line's average colour.
+The hard stop at 1 needed the ramp's last sample to be the last stop's
+colour (`make_ramp` gave the first stop at 1, so a padded gradient ending in
+a hard stop never drew its last colour). `ink/colr.rs` dropped its minimum
+sweep span with it: such a glyph is vouched for and inked. Pins: the fork's
+`degenerate_sweep.rs` and `colr_spec_coverage.rs` (`sweep_flat`, U+E12F,
+against Chrome), and `sweep_flat` in rinch's `gpu_colr_glyphs_3153`.
+
+**Porter-Duff composites held to Chrome (#3600).** `ink/colr.rs` vouches for
+`src`, `dest`, `src_atop`, `dest_atop`, `plus`, `dest_over` and `clear`
+(#3565). The fixture face has a glyph for each (U+E131 to U+E137): a blue
+source at alpha 0.6 over a partly overlapping red backdrop at alpha 0.8,
+which the fork's `colr_spec_coverage.rs` holds to Chrome and
+`gpu_colr_glyphs_3153` holds to the software painter and to Chrome.
 
 **Downstream apps copy nothing for Vello**, and delete the five wgpu-fork
 patch lines they used to copy. On a Vello bump, rebase the commits onto the new

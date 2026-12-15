@@ -136,11 +136,16 @@ rinch-android = { path = "crates/rinch-android" }
 # corner; rinch's half-pixel brush shift for gradients (`centre_sampling`) is
 # gone with it. #27 also holds COLR sweeps, brush transforms, every blend mode
 # and clip boxes to Chrome's pixels (#3592).
-# Pinned at #27's merge into `rinch-patch` (4f123b4f), over #26's merge.
+# And its degenerate sweeps and blurred rects (joeleaver/vello-fork#28): a
+# sweep whose start and end angles coincide is drawn as Skia draws it, not as
+# nothing (#3593); a ramp ending in a hard stop pads with its last colour; a
+# blurred rounded rect is evaluated at pixel centres (#3594); and the COLR
+# Porter-Duff composites are held to Chrome (#3600).
+# Pinned at #28's merge into `rinch-patch` (d5a3fd6d), over #27's merge.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "4f123b4fc763024fdee954454cb48defcfa052b9" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "d5a3fd6d722d76117f83bc8fa9b89ccdbffb1787" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch
