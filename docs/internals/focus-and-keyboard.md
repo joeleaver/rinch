@@ -753,7 +753,7 @@ frame (#2291; `docs/internals/pointer-drag-tooltips.md`, "Smooth programmatic
 scrolls"). Pins: `app/scroll_into_view_nested_842_tests.rs` (Chrome 156,
 two and three levels of padded, bordered scrollers in a scrolling page, both
 axes, a placed target, a scroller taller than the window, a fixed boundary,
-#1367's padded rows), `app/mod.rs` `scroll_into_view_tests` (transforms), and
+#1367's padded rows), `app/scroll_into_view_tests.rs` (transforms), and
 `editor_scroll_gate_tests::nested_scrollers_the_outer_one_follows_too`.
 
 **`data-nofocus` takes the click without the keyboard** (issue #312) — the
