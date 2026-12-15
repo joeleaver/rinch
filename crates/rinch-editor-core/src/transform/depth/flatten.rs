@@ -41,12 +41,14 @@ pub(crate) fn fit_paste(
     to: usize,
     slice: Slice,
 ) -> Slice {
-    let Some(used) = depth_at(doc, from) else {
+    let (Some(at_from), Some(at_to)) = (depth_at(doc, from), depth_at(doc, to)) else {
         return slice;
     };
     let deepest = slice.content.iter().map(subtree_depth).max().unwrap_or(0);
-    // Content never lands deeper than the selection's start: the fit only
-    // places it in the nodes around it, and never wraps it (`fit`).
+    // Content never lands deeper than the selection's ends: the fit only
+    // places it in the nodes around them (the end of an open slice joins the
+    // nodes around `to`), and never wraps it (`fit`).
+    let used = at_from.max(at_to);
     let room = MAX_DEPTH.saturating_sub(used);
     if deepest <= room {
         return slice;
