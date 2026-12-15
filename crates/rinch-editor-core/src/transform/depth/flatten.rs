@@ -1,6 +1,6 @@
 //! Fitting a slice into the levels left where it lands (#3484), the way the
 //! HTML and Markdown readers flatten what is nested past
-//! [`MAX_DEPTH`](crate::serialize::MAX_DEPTH) (#3435, #3476).
+//! [`MAX_DEPTH`] (#3435, #3476).
 //!
 //! A container that has no level left is not kept: its children take its
 //! place. So no text is lost, and every block is still its own block. A
@@ -14,10 +14,64 @@
 //! The slice's open sides are kept: an open textblock at either end is still
 //! open, so it still joins the textblock around the insertion point; an open
 //! container that is not kept is no longer counted.
+//!
+//! [`fit_paste`] decides how far to flatten. The levels the slice's own
+//! containers count are an upper bound on what it adds where it lands, not
+//! the exact figure: its open containers merge into the ones around the
+//! insertion point when their types agree, and the fit may place it higher up
+//! than the insertion point. So a slice that fits by that bound is pasted as
+//! it is, one that does not is first tried as it is, and only if that fails
+//! is it flattened, as little as still fits.
 
-use super::{is_container, subtree_depth};
+use super::{depth_at, is_container, subtree_depth};
 use crate::Slice;
 use crate::model::{Fragment, Node};
+use crate::schema::Schema;
+use crate::serialize::MAX_DEPTH;
+use crate::transform::Transform;
+
+/// `slice` to paste over `from..to` in `doc`: itself if it fits within
+/// [`MAX_DEPTH`] there, else flattened as little as needed to fit. Fitting is
+/// tried on a scratch [`Transform`] (the paste's own fit, with the depth
+/// check every step has), so only a paste near the limit pays for it.
+pub(crate) fn fit_paste(
+    schema: &Schema,
+    doc: &Node,
+    from: usize,
+    to: usize,
+    slice: Slice,
+) -> Slice {
+    let Some(used) = depth_at(doc, from) else {
+        return slice;
+    };
+    let deepest = slice.content.iter().map(subtree_depth).max().unwrap_or(0);
+    // Content never lands deeper than the selection's start: the fit only
+    // places it in the nodes around it, and never wraps it (`fit`).
+    let room = MAX_DEPTH.saturating_sub(used);
+    if deepest <= room {
+        return slice;
+    }
+    let fits = |candidate: &Slice| {
+        Transform::new(schema, doc.clone())
+            .replace_range(from, to, candidate.clone())
+            .is_ok()
+    };
+    if fits(&slice) {
+        return slice;
+    }
+    // Flattened to `room` it lands within the limit; find the most levels
+    // that still fit (fewer containers never fit worse).
+    let (mut lo, mut hi) = (room, deepest - 1);
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if fits(&flatten_slice(&slice, mid)) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    flatten_slice(&slice, lo)
+}
 
 /// How many open levels are left at the start and end of a run of nodes.
 #[derive(Clone, Copy, Default)]

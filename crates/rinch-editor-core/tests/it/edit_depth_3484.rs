@@ -262,7 +262,7 @@ fn table_commands_work_at_the_limit() {
 }
 
 #[test]
-fn a_quote_input_rule_at_the_limit_types_its_text() {
+fn a_quote_input_rule_does_not_fire_at_the_limit() {
     let s = schema();
     let d = doc(&s, vec![quoted(&s, para(&s, ">"), MAX_DEPTH)]);
     let state = state_at(d, s, ">");
@@ -302,14 +302,23 @@ fn a_list_with_no_room_for_its_item_is_flattened_into_paragraphs() {
     let s = schema();
     let html = "<ul><li><p>a</p></li><li><p>b</p></li></ul>";
     let slice = slice_from_html(&s, html).unwrap();
-    // One level left: the list would take two.
-    let d = doc(&s, vec![quoted(&s, para(&s, ""), MAX_DEPTH - 1)]);
-    let mut state = EditorState::create(s.clone(), d.clone(), default_plugins());
-    state.selection = Selection::cursor(Pos(MAX_DEPTH - 1 + 1));
+    // One level left: the list would take two. The innermost quote holds
+    // another paragraph, so the paste goes inside it (an empty quote would be
+    // replaced whole, leaving the list room).
+    let inner = s
+        .branch(
+            "blockquote",
+            Fragment::from_children(vec![para(&s, "keep"), para(&s, "")]),
+        )
+        .unwrap();
+    let d = doc(&s, vec![quoted(&s, inner, MAX_DEPTH - 2)]);
+    let at = pos_in(&d, "keep") + "keep".len() + 2;
+    let mut state = EditorState::create(s.clone(), d, default_plugins());
+    state.selection = Selection::cursor(Pos(at));
     let mut tr = state.tr();
     tr.replace_selection(slice).expect("the paste goes in");
     let next = state.apply(tr);
-    assert!(depth(&next.doc) <= MAX_DEPTH);
+    assert_eq!(depth(&next.doc), MAX_DEPTH - 1);
     let mut lists = 0;
     next.doc
         .nodes_between(0, next.doc.content_size(), &mut |n: &Node, _, _| {
@@ -317,7 +326,7 @@ fn a_list_with_no_room_for_its_item_is_flattened_into_paragraphs() {
             true
         });
     assert_eq!(lists, 0, "no list without room for its items");
-    assert!(all_text(&next.doc).contains("a|b"));
+    assert_eq!(all_text(&next.doc), "keep|a|b");
 }
 
 #[test]
@@ -355,4 +364,40 @@ fn what_edits_build_at_the_limit_loads_back() {
     let saved = state.doc.to_doc().expect("saves");
     let loaded = s.node_from_doc(&saved).expect("loads back");
     assert_eq!(depth(&loaded), MAX_DEPTH);
+}
+
+#[test]
+fn an_open_paste_that_fits_is_not_flattened() {
+    let s = schema();
+    let item = |t: &str| {
+        s.branch("list_item", Fragment::from_node(para(&s, t)))
+            .unwrap()
+    };
+    let list = |items: Vec<Node>| {
+        s.branch("bullet_list", Fragment::from_children(items))
+            .unwrap()
+    };
+    // The caret in an item 191 levels deep, and two items copied from inside
+    // a list (open through the list, the items and their paragraphs). Their
+    // list and items merge with the caret's: the paste adds no level.
+    let d = doc(
+        &s,
+        vec![quoted(&s, list(vec![item("caret")]), MAX_DEPTH - 3)],
+    );
+    let mut state = state_at(d, s.clone(), "caret");
+    state.selection = Selection::cursor(Pos(state.selection.from().0 + 5));
+    let slice = Slice::new(Fragment::from_node(list(vec![item("a"), item("b")])), 3, 3);
+    let mut tr = state.tr();
+    tr.replace_selection(slice).expect("the paste goes in");
+    let next = state.apply(tr);
+    assert_eq!(depth(&next.doc), MAX_DEPTH - 1);
+    let mut items = Vec::new();
+    next.doc
+        .nodes_between(0, next.doc.content_size(), &mut |n: &Node, _, _| {
+            if n.type_name() == "list_item" {
+                items.push(all_text(n));
+            }
+            true
+        });
+    assert_eq!(items, ["careta", "b"]);
 }

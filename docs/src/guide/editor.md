@@ -483,11 +483,14 @@ is false), so *wrap in quote*, a list *sink* (Tab) and the `> ` / `- ` input rul
 stop at the limit, and the input rule's text is typed as text. The changed content is
 what the step's map reports, with the whole subtree of every node that starts in it,
 so a wrap's moved content counts. A document already past the limit (one an app built
-by hand) can still be typed in and lifted, since those do not deepen it. A paste
+by hand) can still be typed in and lifted, since those do not deepen it; undoing such a
+lift is refused, though, as the undo deepens it past the limit again. A paste
 (`Transaction::replace_selection`) is flattened instead of refused, as the readers
-flatten: a container with no level left where the paste lands is replaced by its
-children, and one whose children no longer fit its content (a list whose items had no
-room) goes with them, so no text is lost and each block stays a block. yrs itself deletes a shared
+flatten, and only as far as it must: a container with no level left where the paste
+lands is replaced by its children, and one whose children no longer fit its content (a
+list whose items had no room) goes with them, so no text is lost and each block stays a
+block. The bound is local to each replica: two peers' concurrent wraps can each pass
+and merge past the limit, which the collaboration read then refuses. yrs itself deletes a shared
 type's items recursively (about 1.3 KB of stack a level in a debug build), so removing
 thousands of nested levels overflows yrs on a small stack, in rinch's read or not.
 
