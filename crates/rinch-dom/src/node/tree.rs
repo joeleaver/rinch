@@ -27,7 +27,7 @@ pub use interaction::Interaction;
 pub use invalidation::Invalidation;
 pub use out_of_flow::OutOfFlowState;
 pub use paint_features::PaintFeatures;
-pub use scroll::ScrollState;
+pub use scroll::{RootScrollStyle, ScrollState};
 
 use std::collections::HashMap;
 use std::sync::Arc;

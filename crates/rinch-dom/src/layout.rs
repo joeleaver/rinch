@@ -3,7 +3,8 @@
 //!
 //! - [`parse_color`] / [`parse_color_with_current`] — a bare `<color>` through
 //!   Stylo's own parser, for SVG paint (`paint::svg`) and the
-//!   `--rinch-scrollbar-color` custom property.
+//!   `--rinch-scrollbar-color` custom property (the real `scrollbar-color`
+//!   arrives computed).
 //! - [`Viewport`] and [`DefaultDisplay`] — inputs to `out_of_flow` and
 //!   `ComputedStyle::to_taffy_style`.
 //!

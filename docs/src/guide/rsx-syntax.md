@@ -521,7 +521,8 @@ the box it is on, as a browser does: a `set_scroll_top`/`set_scroll_left`, a
 `scroll_into_view()` / `scroll_to_fraction()` (the editor's caret reveal as you
 type included) and `NodeHandle::scroll_to`. The page scroller takes it from the
 root element (`html { scroll-behavior: smooth }`), as the viewport does in a
-browser. The scroll glides on the curve Chrome uses for it — `sqrt(distance)`
+browser; `<body>`'s own value applies only to a `<body>` that scrolls itself
+(`body { overflow: auto; height: 100% }` under a `hidden` `<html>`). The scroll glides on the curve Chrome uses for it — `sqrt(distance)`
 frames of 60 Hz, so 400 px in a third of a second, never longer than 1.5 s —
 with `onscroll` on every frame. Right after a smooth write `scroll_top()` still
 reads the old offset, as `scrollTop` does in a browser. A second write mid-way

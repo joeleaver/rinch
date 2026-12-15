@@ -992,10 +992,15 @@ A desktop scroll container paints an overlay thumb on each axis that is
 scrollable and overflowing. Pressing the thumb grabs it where it is, and
 dragging moves it with the pointer; pressing the empty track beside it jumps
 there, a position along the track mapping linearly onto the scroll range.
-Two custom properties style it, and both **inherit**
-— one declaration on a root node restyles every scroll region in the app.
+The CSS `scrollbar-color` and `scrollbar-width` properties style it, as in a
+browser, and so do two rinch custom properties, which both **inherit** — one
+declaration on a root node restyles every scroll region in the app.
 
 ```css
+.panel {
+  scrollbar-color: rgb(120 120 130) rgba(0, 0, 0, 0.15);   /* thumb, track */
+  scrollbar-width: thin;                                   /* auto | thin | none */
+}
 :root {
   --rinch-scrollbar-color: rgba(255, 255, 255, 0.35);              /* thumb */
   --rinch-scrollbar-color: rgb(120 120 130) rgba(0, 0, 0, 0.15);   /* thumb, track */
@@ -1003,7 +1008,18 @@ Two custom properties style it, and both **inherit**
 }
 ```
 
-- **`--rinch-scrollbar-color: <thumb> [<track>]`** — any CSS colour. With one
+Where a box's `scrollbar-color` or `scrollbar-width` is not `auto`, it wins;
+where it is `auto` (the default), the `--rinch-` property decides. As in CSS,
+`scrollbar-color` inherits and `scrollbar-width` does not. **The page's own bar
+takes `<html>`'s values, not `<body>`'s** (#3512), as the viewport does in a
+browser: `html { scrollbar-width: none }` hides it, and `body { scrollbar-width:
+none }` does not, unless the body scrolls itself (`body { overflow: auto;
+height: 100% }` under `html { overflow: hidden }`). The `--rinch-` properties
+reach the page's bar as any element's: `<body>` inherits them from `<html>`
+unless it sets its own.
+
+- **`--rinch-scrollbar-color: <thumb> [<track>]`** — any CSS colour (the
+  real `scrollbar-color` takes exactly two). With one
   colour only the thumb is painted, which is rinch's default overlay look; with
   two, a track is painted behind it for the full length of the bar. `auto`
   (the initial value) keeps the built-in default described below.
@@ -1068,14 +1084,14 @@ Where desktop still differs from a browser:
   `height: auto` child carrying `margin-bottom` — is not counted; a browser
   counts it.
 
-### Why not `scrollbar-color` / `scrollbar-width`?
+### Why the `--rinch-` properties?
 
-Those are the real CSS properties, and they are what these mirror — but they are
-**gecko-only in Stylo**. That is a codegen-time filter rather than a `#[cfg]`,
-so the servo build rinch uses emits no parser entry for either and drops the
-declaration. The `--rinch-` custom properties go through Stylo's custom-property
-cascade instead, which the servo build supports fully. If Stylo ever ships the
-real properties for servo, they will be honoured alongside these.
+They came first: until Stylo 0.21 the real `scrollbar-color` and
+`scrollbar-width` were **gecko-only**, a codegen-time filter that made the servo
+build rinch uses drop the declaration, while custom properties cascade fully
+there. Stylo now parses the real ones, and rinch reads them since #3512; the
+`--rinch-` properties keep working beside them, and stay the way to give one
+inherited bar width to a whole app (`scrollbar-width` does not inherit).
 
 Neither affects layout: rinch's bar is an overlay drawn on top of content and
 takes no space, so `thin` and `none` change what you see, not where anything

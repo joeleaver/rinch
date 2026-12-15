@@ -38,6 +38,7 @@ mod recascade_only_2571_tests;
 #[cfg(feature = "software-renderer")]
 mod reinserted_subtree_style_tests;
 mod rem_tests;
+mod root_element_scroll_style_3512_tests;
 mod root_element_style_3190_tests;
 mod root_element_viewport_3500_3501_tests;
 mod set_style_shorthand_overlap_tests;

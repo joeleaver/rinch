@@ -30,6 +30,7 @@ pub use font_settings::FontSettings;
 pub(crate) use from_stylo::color::{
     absolute_from_peniko, color_from_computed, color_from_specified, color_from_stylo,
 };
+pub(crate) use from_stylo::scrollbar::{combine as combine_scrollbar, declared_scrollbar};
 pub use shared::SharedComputedStyle;
 pub use values::*;
 
@@ -201,13 +202,15 @@ pub struct ComputedStyle {
     pub overflow_y: OverflowValue,
     /// `scroll-behavior: smooth` (#2291): a programmatic scroll of this box
     /// (a `scroll_top` write, a scroll-into-view) animates. Not inherited.
-    /// The page scroller takes the root element's, as Chrome's viewport does
-    /// ([`crate::NodeTree::scroll_behavior_smooth`]).
+    /// The page scroller (`<body>`) stores the root element's, as Chrome's
+    /// viewport uses it, unless it is a scroll container of its own (#3512).
     pub scroll_behavior_smooth: bool,
-    /// How the overlay scrollbar of a scroll container is drawn. Both come
-    /// from `--rinch-*` custom properties rather than the real CSS
-    /// `scrollbar-color` / `scrollbar-width`, which the servo build of Stylo
-    /// compiles out — see [`ScrollbarColorValue`].
+    /// How the overlay scrollbar of a scroll container is drawn: the real
+    /// `scrollbar-color` / `scrollbar-width` where they are not `auto`, the
+    /// `--rinch-*` custom properties otherwise (`values::scrollbar`). The
+    /// page scroller stores the root element's real values, as Chrome's
+    /// viewport uses them, unless it is a scroll container of its own
+    /// (#3512).
     pub scrollbar_color: ScrollbarColorValue,
     pub scrollbar_width: ScrollbarWidthValue,
 

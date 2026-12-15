@@ -2,6 +2,9 @@
 
 use serde::Serialize;
 
+mod scrollbar;
+pub use scrollbar::{ScrollbarColorValue, ScrollbarWidthValue};
+
 /// Custom serialization for Option<peniko::Color> as hex string
 pub(crate) mod color_serde {
     use peniko::Color;
@@ -776,108 +779,6 @@ impl OverflowValue {
             Self::Hidden => taffy::Overflow::Hidden,
             Self::Scroll | Self::Auto => taffy::Overflow::Scroll,
             Self::Clip => taffy::Overflow::Clip,
-        }
-    }
-}
-
-/// How wide a scroll container's overlay scrollbar is drawn — the CSS
-/// `scrollbar-width` keywords, read from the `--rinch-scrollbar-width` custom
-/// property (see [`ScrollbarColorValue`] for why it is not the real property).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
-pub enum ScrollbarWidthValue {
-    /// The default 6px thumb.
-    #[default]
-    Auto,
-    /// A narrower 4px thumb, for dense chrome.
-    Thin,
-    /// No bar at all: nothing is painted, and nothing is hit-tested either, so
-    /// an app that draws its own scrollbar can turn rinch's off rather than
-    /// covering it up.
-    None,
-}
-
-impl ScrollbarWidthValue {
-    /// Parse from a CSS keyword. Anything unrecognised is `auto`, matching how
-    /// a browser treats an invalid keyword on this property.
-    pub fn parse(value: &str) -> Self {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "thin" => Self::Thin,
-            "none" => Self::None,
-            _ => Self::Auto,
-        }
-    }
-}
-
-/// What colour a scroll container's overlay scrollbar is drawn in — the CSS
-/// `scrollbar-color: <thumb> <track>` shape.
-///
-/// # Why this is not `scrollbar-color`
-///
-/// With stylo 0.11 the real property was **gecko-only** (`engines="gecko"`,
-/// a codegen-time filter): the servo build emitted no `LonghandId`, parser
-/// entry or style-struct field for it, so `scrollbar-color: red blue` was an
-/// unknown declaration and was dropped. Since stylo 0.21 the servo build
-/// parses it (behind `layout.unimplemented`, which rinch turns on), but
-/// nothing in rinch reads it.
-///
-/// So the value arrives through a **custom property**, `--rinch-scrollbar-color`,
-/// which the servo build does support fully: it cascades, it inherits, and it
-/// composes with `var()`. One declaration on `:root` therefore restyles every
-/// scroll region in an app, which is the property the real one would have had.
-/// If Stylo ever ships `scrollbar-color` for servo, this is where it plugs in.
-///
-/// `thumb: None` means `auto` — the built-in default, which is not a fixed
-/// colour: see `paint::scrollbar::thumb_color`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
-pub struct ScrollbarColorValue {
-    /// The thumb's colour, or `None` for `auto`.
-    #[serde(serialize_with = "color_serde::serialize")]
-    pub thumb: Option<peniko::Color>,
-    /// The track's colour. `None` means no track is painted — rinch's bar is
-    /// an overlay with no track by default, so this stays absent unless asked
-    /// for.
-    #[serde(serialize_with = "color_serde::serialize")]
-    pub track: Option<peniko::Color>,
-}
-
-impl ScrollbarColorValue {
-    /// Parse `auto` or `<color> [<color>]`.
-    ///
-    /// Splits on whitespace **outside parentheses**, so `rgb(255 0 0)` stays
-    /// one token; a naive `split_whitespace` would tear the modern space-
-    /// separated colour syntaxes apart. An unparseable first colour leaves the
-    /// whole declaration as `auto` rather than half-applying it.
-    pub fn parse(value: &str) -> Self {
-        let value = value.trim();
-        if value.is_empty() || value.eq_ignore_ascii_case("auto") {
-            return Self::default();
-        }
-        let mut parts: Vec<&str> = Vec::new();
-        let (mut depth, mut start) = (0i32, 0usize);
-        let bytes = value.as_bytes();
-        for (i, b) in bytes.iter().enumerate() {
-            match b {
-                b'(' => depth += 1,
-                b')' => depth -= 1,
-                _ if b.is_ascii_whitespace() && depth == 0 => {
-                    if i > start {
-                        parts.push(&value[start..i]);
-                    }
-                    start = i + 1;
-                }
-                _ => {}
-            }
-        }
-        if start < value.len() {
-            parts.push(&value[start..]);
-        }
-        let thumb = parts.first().and_then(|p| crate::layout::parse_color(p));
-        if thumb.is_none() {
-            return Self::default();
-        }
-        Self {
-            thumb,
-            track: parts.get(1).and_then(|p| crate::layout::parse_color(p)),
         }
     }
 }

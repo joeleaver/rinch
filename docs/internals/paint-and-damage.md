@@ -1161,19 +1161,36 @@ the border box, as before #776, under-counts only where a margin grows an
 a margin that collapses through a child's end (a `height: auto` child whose
 last child has `margin-bottom: 80px`: Chrome 30px of travel, rinch 0).
 
-**Styling the bar (#416).** Two inherited custom properties:
+**Styling the bar (#416, #3512).** The real `scrollbar-color` (inherited) and
+`scrollbar-width` (not inherited), and two inherited custom properties,
 `--rinch-scrollbar-color: <thumb> [<track>]` and `--rinch-scrollbar-width: auto
-| thin | none`. One declaration on `:root` restyles every scroll region.
+| thin | none`: a real value that is not `auto` wins, and the custom property
+decides where it is `auto` (`computed_style/from_stylo/scrollbar.rs`). One
+custom declaration on `:root` restyles every scroll region.
 `thin` is a 4px thumb; **`none` removes the bar from paint *and* from hit
 testing**, so an app drawing its own can switch rinch's off rather than cover
 it up. A track is painted only when a second colour is given.
 
-They are `--rinch-` custom properties rather than the real `scrollbar-color` /
-`scrollbar-width` because both real properties are **gecko-only in Stylo** — a
-codegen-time filter, not a `#[cfg]`, so the servo build rinch uses emits no
-parser entry and drops the declaration (grep this repo's generated
-`properties.rs` for `scrollbar_color`: nothing). Custom properties cascade and
-inherit normally in that build, which is what makes the root declaration work.
+The custom properties came first: until stylo 0.21 both real properties were
+**gecko-only in Stylo**, a codegen-time filter that made the servo build drop
+the declaration. Stylo 0.21 parses them behind `layout.unimplemented` (which
+rinch turns on), and #3512 started reading them.
+
+**The page's bar takes `<html>`'s real values** (css-scrollbars-1 §2, §3), and
+the page scroller's programmatic scrolls take `<html>`'s `scroll-behavior`
+(CSSOM View §12.1); `<body>`'s own real values of the three reach neither, as in
+Chrome. `<html>`'s are kept in `ScrollState::root_scroll_style` and stored into
+`<body>`'s style (`RinchDocument::apply_viewport_style`), unless `<body>` keeps
+its own vertical overflow (a scroll container of its own, above), whose bar and
+scrolls are then its own. One style per box: a `<body>` that keeps only its
+horizontal overflow draws both bars with `<html>`'s values. `<body>`'s
+`--rinch-scrollbar-*` still apply where `<html>`'s real value is `auto` (it
+inherits them from `<html>` unless it declares its own). A restyle of `<html>`
+that moves these values syncs `<body>` again after the pass, with no layout.
+`scroll-snap-type`, `scroll-padding` and `scrollbar-gutter` are gecko-only in
+Stylo 0.22 and dropped at parse, so they do nothing on any element; rinch's bars
+are overlays, so `scrollbar-gutter` would reserve nothing anyway. Pins:
+`rinch-dom/tests/it/style_and_selectors/root_element_scroll_style_3512_tests.rs`.
 
 The `auto` default is **not a fixed colour**: the thumb is 40% black or 40%
 white, chosen by the luminance of the container's computed `color`. A light
