@@ -10,12 +10,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::process::{Process, tests_spawned};
+use super::watch::tests_woken;
 use super::wire::{self, Command, FrameReady, Received, Report};
 use crate::error::VideoError;
 use crate::isolation::Isolation;
 use crate::native::tests::{libmpv, media};
 use crate::options::{PlayerOptions, UntrustedOptions};
-use crate::player::{PlaybackState, VideoPlayer};
+use crate::player::{PlaybackState, Polling, VideoPlayer};
 
 /// Not a test: the decoder the other tests start, as this binary run again.
 /// Without the variable, which only they set, it returns at once.
@@ -108,14 +109,20 @@ impl Player {
         self.player.state.get()
     }
 
-    /// Poll until `done`, sampling the decoder's memory. The largest sample,
-    /// in bytes; false if it took too long.
+    /// Poll as the app does until `done`, sampling the decoder's memory. The
+    /// largest sample, in bytes; false if it took too long.
+    ///
+    /// As the app does: through `poll_active_players`, which polls a player
+    /// only while it asks to be, and by the wake of `pid`'s exit.
     fn until(&self, pid: u32, mut done: impl FnMut(&Self) -> bool) -> (bool, u64) {
         let deadline = Instant::now() + Duration::from_secs(60);
         let mut peak = 0;
         while Instant::now() < deadline {
             peak = peak.max(private_memory(pid).unwrap_or(0));
-            self.player.poll();
+            crate::poll_active_players();
+            if let Some(key) = tests_woken::take(pid) {
+                super::watch::wake(key);
+            }
             if done(self) {
                 return (true, peak);
             }
@@ -282,8 +289,11 @@ fn a_crashed_decoder_is_an_error() {
     tests_spawned::take();
     let p = Player::new(&long_file(&dir), &options).unwrap();
     let pid = spawned();
-    let (settled, _) = p.until(pid, |p| p.player.has_frame.get());
+    let idle = |p: &Player| p.player.inner.borrow().polling() == Polling::Done;
+    let (settled, _) = p.until(pid, |p| p.player.has_frame.get() && idle(p));
     assert!(settled, "the first picture never came: {:?}", p.state());
+    // So the app polls it no more: only the exit's wake can tell it.
+    assert!(!crate::is_video_active());
 
     // Not SIGSEGV: Rust's handler for it lets the process go on from a
     // signal no fault raised, as this one.

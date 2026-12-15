@@ -18,6 +18,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use super::frames::{SLOTS, Shared};
 use super::process::{Process, describe};
+use super::watch;
 use super::wire::{
     self, Command, Control, Failure, FrameReady, Init, MAX_MESSAGE, Received, Report, Snapshot,
 };
@@ -64,6 +65,7 @@ pub(crate) fn create(
         max_side: limits.max_side,
         max_pixels: limits.max_pixels,
         signals: PlayerSignals::new(),
+        key: watch::new_key(),
         decoder: RefCell::default(),
         source: Cell::new(0),
         paused: Cell::new(options.paused),
@@ -76,8 +78,10 @@ pub(crate) fn create(
     if let Some(file) = file {
         backend.start(file, options.paused)?;
     }
-    let signals = backend.signals.clone();
-    Ok(start(Box::new(backend), signals, options.paused))
+    let (signals, key) = (backend.signals.clone(), backend.key);
+    let player = start(Box::new(backend), signals, options.paused);
+    watch::register(key, &player.inner);
+    Ok(player)
 }
 
 pub(super) struct IsolatedPlayer {
@@ -87,6 +91,8 @@ pub(super) struct IsolatedPlayer {
     max_side: u32,
     max_pixels: u32,
     signals: PlayerSignals,
+    /// Its key in [`watch`]'s registry.
+    key: u64,
     /// The process decoding the current source. Taken out while it is
     /// polled, so that a signal written then can call back into the player.
     decoder: RefCell<Option<Decoder>>,
@@ -148,24 +154,23 @@ impl Decoder {
         }
     }
 
-    /// Send what is queued, as far as the socket has room.
-    fn flush(&mut self) -> Result<(), End> {
+    /// Send what is queued, as far as the socket has room. A child that is
+    /// gone (EPIPE) is found by reading, which also takes what it sent first,
+    /// such as why its player failed.
+    fn flush(&mut self) {
         while let Some(message) = self.outbox.front() {
             match wire::send(self.process.socket(), message, None, false) {
                 Ok(()) => {
                     self.outbox.pop_front();
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                // EPIPE: it is gone. Reading says how.
-                Err(_) => return Err(End::Closed(None)),
+                Err(_) => break,
             }
         }
-        Ok(())
     }
 
-    fn queue(&mut self, command: &Command) -> Result<(), End> {
+    fn queue(&mut self, command: &Command) {
         self.outbox.push_back(command.encode());
-        self.flush()
+        self.flush();
     }
 }
 
@@ -189,6 +194,7 @@ impl IsolatedPlayer {
             muted: self.muted.get(),
             audio_output: self.isolation.audio_output.clone(),
         });
+        watch::watch(&process, self.key);
         if let Err(e) = wire::send(process.socket(), &init.encode(), Some(file.as_fd()), true) {
             let status = process.finish();
             return Err(VideoError::DecoderProcess(format!(
@@ -198,12 +204,13 @@ impl IsolatedPlayer {
         }
         drop(file);
 
-        let deadline = Instant::now() + self.isolation.timeout;
+        // None: a timeout too long to say is none.
+        let deadline = Instant::now().checked_add(self.isolation.timeout);
         let mut buffer = self.buffer.borrow_mut();
         buffer.resize(MAX_MESSAGE, 0);
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+            if left.is_some_and(|left| left.is_zero()) {
                 process.kill_and_wait();
                 return Err(VideoError::DecoderProcess(format!(
                     "it was not ready within {} s",
@@ -257,19 +264,25 @@ impl IsolatedPlayer {
         let Some(decoder) = slot.as_mut() else {
             return;
         };
+        // A child asked nothing since it last answered may have been idle,
+        // unpolled, for longer than the timeout: its time to answer starts
+        // now.
+        if decoder.acked == decoder.sent {
+            decoder.last_heard = decoder.last_heard.max(Instant::now());
+        }
         decoder.sent += 1;
         let command = Command::Control {
             seq: decoder.sent,
             control,
         };
         // A child that has gone is found, and reported, by the next poll.
-        let _ = decoder.queue(&command);
+        decoder.queue(&command);
         drop(slot);
     }
 
     /// Read what the child sent. No signal is written here.
     fn pump(&self, decoder: &mut Decoder) -> Result<Option<Snapshot>, End> {
-        decoder.flush()?;
+        decoder.flush();
         let mut buffer = self.buffer.borrow_mut();
         buffer.resize(MAX_MESSAGE, 0);
         let mut snapshot = None;
@@ -294,7 +307,7 @@ impl IsolatedPlayer {
         } else if decoder.last_heard.elapsed() > self.isolation.timeout {
             return Err(End::Hung);
         }
-        decoder.flush()?;
+        decoder.flush();
         Ok(snapshot)
     }
 
@@ -312,12 +325,15 @@ impl IsolatedPlayer {
                 if state.ack > decoder.sent {
                     return unexpected("an answer to a command never sent, which");
                 }
+                check_numbers(&state).map_err(End::Protocol)?;
                 decoder.acked = state.ack;
                 // One from before a command sent since would undo what the
-                // player already set for it.
-                if state.ack == decoder.sent {
+                // player already set for it, unless it failed: then that is
+                // all there is to say.
+                let failed = matches!(state.state, PlaybackState::Error(_));
+                if state.ack == decoder.sent || failed {
                     decoder.polling = state.polling;
-                    decoder.failed |= matches!(state.state, PlaybackState::Error(_));
+                    decoder.failed |= failed;
                     *snapshot = Some(state);
                 }
                 Ok(())
@@ -388,7 +404,7 @@ impl IsolatedPlayer {
             .encode(),
         );
         // A child gone is found by the next poll.
-        let _ = decoder.flush();
+        decoder.flush();
         Some((frame.width, frame.height))
     }
 
@@ -438,11 +454,14 @@ impl IsolatedPlayer {
                     || last
                         .as_ref()
                         .is_some_and(|s| matches!(s.state, PlaybackState::Error(_)));
+                let status = process.finish();
+                let source = self.source.get();
                 if let Some(snapshot) = last {
                     self.apply(snapshot);
                 }
-                let status = process.finish();
-                if !failed {
+                // Unless what `apply` woke gave the player another source,
+                // which this is not about.
+                if !failed && self.source.get() == source {
                     self.fail(format!(
                         "the decoder process {}; {}",
                         describe(status),
@@ -486,17 +505,30 @@ impl IsolatedPlayer {
     }
 }
 
+/// A snapshot's numbers are what a player's could be: finite, and not
+/// negative. A NaN, never equal to itself, would rewrite its signal and wake
+/// its effects at every poll.
+fn check_numbers(s: &Snapshot) -> Result<(), String> {
+    let numbers = [s.position, s.duration, s.buffered, f64::from(s.volume)];
+    match numbers.iter().all(|n| n.is_finite() && *n >= 0.0) {
+        true => Ok(()),
+        false => Err(format!(
+            "a position, duration, buffer or volume no player has: {numbers:?}"
+        )),
+    }
+}
+
 fn protocol_error(what: String) -> VideoError {
     VideoError::DecoderProcess(format!("it sent {what}"))
 }
 
 /// Wait until `process` has sent something, or `left` has passed.
-fn wait_readable(process: &Process, left: Duration) {
+/// `None`: as long as it takes.
+fn wait_readable(process: &Process, left: Option<Duration>) {
     let socket = process.socket();
     let mut fds = [PollFd::new(&socket, PollFlags::IN)];
-    if let Ok(timeout) = Timespec::try_from(left) {
-        let _ = poll(&mut fds, Some(&timeout));
-    }
+    let timeout = left.and_then(|left| Timespec::try_from(left).ok());
+    let _ = poll(&mut fds, timeout.as_ref());
 }
 
 impl VideoPlayerBackend for IsolatedPlayer {
@@ -588,5 +620,6 @@ impl VideoPlayerBackend for IsolatedPlayer {
 impl Drop for IsolatedPlayer {
     fn drop(&mut self) {
         self.stop();
+        watch::unregister(self.key);
     }
 }

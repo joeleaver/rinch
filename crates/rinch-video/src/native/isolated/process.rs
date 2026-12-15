@@ -1,14 +1,18 @@
 //! Starting a decoder process, and ending it.
 
-use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::{FdFlags, fcntl_dupfd_cloexec, fcntl_setfd};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
-use rustix::process::{Resource, Rlimit, set_parent_process_death_signal, setrlimit};
+use rustix::process::{
+    Pid, PidfdFlags, Resource, Rlimit, getrlimit, pidfd_open, set_parent_process_death_signal,
+    setrlimit,
+};
 
 use crate::error::VideoError;
 use crate::isolation::Isolation;
@@ -32,6 +36,13 @@ impl Process {
     /// first, which must be so to start it again.
     pub fn spawn(isolation: &Isolation, decoder_call_made: bool) -> Result<Self, VideoError> {
         let program = match &isolation.executable {
+            // Not looked for on PATH.
+            Some(program) if !program.is_absolute() => {
+                return Err(VideoError::DecoderProcess(format!(
+                    "its program must be named by an absolute path, not {}",
+                    program.display()
+                )));
+            }
             Some(program) => program.clone(),
             None if decoder_call_made => "/proc/self/exe".into(),
             None => {
@@ -42,13 +53,20 @@ impl Process {
                 ));
             }
         };
+        let cannot = |e| VideoError::DecoderProcess(format!("cannot make its socket: {e}"));
         let (ours, theirs) = socketpair(
             AddressFamily::UNIX,
             SocketType::SEQPACKET,
             SocketFlags::CLOEXEC,
             None,
         )
-        .map_err(|e| VideoError::DecoderProcess(format!("cannot make its socket: {e}")))?;
+        .map_err(cannot)?;
+        // Above the standard streams, which the child's are put over: an app
+        // started without them can be given descriptor 0 here.
+        let theirs = match theirs.as_raw_fd() {
+            0..=2 => fcntl_dupfd_cloexec(&theirs, 3).map_err(cannot)?,
+            _ => theirs,
+        };
 
         let limit = isolation.memory_limit;
         let theirs_raw = theirs.as_raw_fd();
@@ -74,8 +92,11 @@ impl Process {
                 };
                 setrlimit(Resource::Core, none)?;
                 set_parent_process_death_signal(Some(rustix::process::Signal::KILL))?;
-                // The one descriptor it inherits.
+                // The one descriptor it inherits, beside its standard
+                // streams: any other, opened without close-on-exec by a
+                // library of the app, closes at exec.
                 fcntl_setfd(BorrowedFd::borrow_raw(theirs_raw), FdFlags::empty())?;
+                close_on_exec_all_but(theirs_raw)?;
                 Ok(())
             });
         }
@@ -98,6 +119,34 @@ impl Process {
 
     pub fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    /// Call `exited` on a thread of its own when the process has exited
+    /// (whoever reaps it), or not at all if the system cannot say (Linux
+    /// before 5.3).
+    pub fn on_exit(&self, exited: impl FnOnce() + Send + 'static) {
+        // The child is not reaped while `self` holds it: its id is its own.
+        let Some(pid) = Pid::from_raw(self.child.id() as i32) else {
+            return;
+        };
+        let pidfd = match pidfd_open(pid, PidfdFlags::empty()) {
+            Ok(fd) => fd,
+            Err(e) => {
+                tracing::warn!("rinch-video: cannot watch a decoder process: {e}");
+                return;
+            }
+        };
+        let watched = std::thread::Builder::new()
+            .name("rinch-video-watch".into())
+            .spawn(move || {
+                // Readable once it has exited.
+                let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
+                while let Err(rustix::io::Errno::INTR) = poll(&mut fds, None) {}
+                exited();
+            });
+        if let Err(e) = watched {
+            tracing::warn!("rinch-video: no thread to watch a decoder process: {e}");
+        }
     }
 
     /// The child closed its socket or broke the protocol: how it ended. It is
@@ -145,6 +194,35 @@ impl Process {
             .wait()
             .unwrap_or_else(|_| ExitStatus::from_raw(0))
     }
+}
+
+/// Mark every descriptor from 3 up, but `keep`, close-on-exec. Between fork
+/// and exec: system calls only.
+fn close_on_exec_all_but(keep: RawFd) -> std::io::Result<()> {
+    let keep = keep as libc::c_uint;
+    let all = |first: libc::c_uint, last: libc::c_uint| {
+        // SAFETY: close_range takes any range; with CLOSE_RANGE_CLOEXEC it
+        // closes nothing, only sets a flag.
+        unsafe {
+            libc::syscall(
+                libc::SYS_close_range,
+                first,
+                last,
+                libc::CLOSE_RANGE_CLOEXEC,
+            )
+        }
+    };
+    if all(3, keep - 1) == 0 && all(keep + 1, libc::c_uint::MAX) == 0 {
+        return Ok(());
+    }
+    // Before Linux 5.11: each descriptor the process may have.
+    let most = getrlimit(Resource::Nofile).current.unwrap_or(1 << 20);
+    for fd in (3..most.min(1 << 20) as RawFd).filter(|&fd| fd != keep as RawFd) {
+        // SAFETY: a descriptor that is not open fails with EBADF, ignored.
+        let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+        let _ = fcntl_setfd(fd, FdFlags::CLOEXEC);
+    }
+    Ok(())
 }
 
 fn reap(child: &Mutex<std::process::Child>) {

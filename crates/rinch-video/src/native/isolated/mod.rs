@@ -14,6 +14,7 @@ mod parent;
 mod process;
 #[cfg(test)]
 mod tests;
+mod watch;
 mod wire;
 
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};

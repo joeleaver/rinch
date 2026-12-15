@@ -44,7 +44,10 @@ child runs the same `main`, so it will make it too.
 
 The child is spawned with `std::process::Command`: stdin and stdout are
 `/dev/null`, stderr is the app's (mpv's and FFmpeg's warnings), and every
-other descriptor but its socket is closed on exec. Before exec it gets:
+other descriptor but its socket is closed on exec: `close_range(..,
+CLOSE_RANGE_CLOEXEC)` before exec marks the ones a library of the app opened
+without close-on-exec (fcntl on each, before Linux 5.11). The socket is kept
+above descriptor 2. A named `Isolation::executable` must be an absolute path. Before exec it gets:
 
 - `RLIMIT_DATA` = the memory cap (section 4), `RLIMIT_CORE` = 0 (a crash
   writes no core file holding the decoded video);
@@ -85,7 +88,9 @@ of the player's signals and its `Polling` answer, with the number of the last
 command it has carried out; `Buffer` (with a descriptor) and `Frame`.
 
 **State.** The child sends a snapshot after every batch of commands, whenever
-something in it changes, and at least once a second (the heartbeat). The app
+something in it changes, and every 500 ms (the heartbeat) while its player
+needs polling. When the last snapshot said `Polling::Done`, the app polls the
+player no more, so the child sends nothing until a command comes. The app
 applies a snapshot only if it has seen every command sent so far: one from
 before a command would undo what `VideoPlayer::play` or `seek` already set.
 `has_frame` is not taken from the child: it means a frame reached this
@@ -150,13 +155,16 @@ Considered and not chosen for now:
 ## 5. Crash and hang
 
 - **The child ends** (any signal, any exit): its socket reaches end of file
-  in the app, which reaps it and sets `PlaybackState::Error`: the child's own
+  in the app. A player the app no longer polls (paused or ended) learns it
+  from a thread per child waiting on a pidfd, which has the player polled on
+  the main thread (`rinch_core::dispatch_main_callback`). The app which reaps it and sets `PlaybackState::Error`: the child's own
   error if it sent one first, otherwise how it ended ("ended by signal
   SIGABRT", "exited with status 1"), and the memory cap, which is the
   likely cause.
 - **The child stops answering:** the app sees no message for longer than
   `Isolation::timeout` (default 10 s) while it polls the player, or while it
-  waits for `Ready`. It sends the child `SIGKILL`, reaps it, and reports that
+  waits for `Ready`. An idle child is not watched for a hang (it costs the
+  app nothing then); the next command starts the clock. It sends the child `SIGKILL`, reaps it, and reports that
   it did not answer.
 - **A protocol error** (a message that does not decode, a frame over its
   limits): the same, with what was wrong.

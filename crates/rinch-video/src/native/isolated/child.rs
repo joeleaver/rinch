@@ -26,7 +26,7 @@ use super::wire::{
 use crate::error::VideoError;
 use crate::native::libmpv::loader::loader;
 use crate::native::mpv_player::create_from_file;
-use crate::{PlaybackState, PlayerOptions, UntrustedOptions, VideoPlayer};
+use crate::{PlaybackState, PlayerOptions, Polling, UntrustedOptions, VideoPlayer};
 
 /// The longest the child goes without a message to the app.
 const HEARTBEAT: Duration = Duration::from_millis(500);
@@ -156,13 +156,20 @@ impl Session<'_> {
     fn run(mut self) -> Result<(), String> {
         loop {
             let wait = if crate::is_video_active() {
-                POLL_INTERVAL
+                Some(POLL_INTERVAL)
+            } else if self.idle() {
+                // The app does not poll this player now, so it reads nothing
+                // from here: only a command, or the end, wakes it.
+                None
             } else {
-                HEARTBEAT.saturating_sub(self.last_sent.elapsed())
+                Some(HEARTBEAT.saturating_sub(self.last_sent.elapsed()))
             };
-            let timeout = Timespec::try_from(wait).map_err(|e| e.to_string())?;
+            let timeout = wait
+                .map(Timespec::try_from)
+                .transpose()
+                .map_err(|e| e.to_string())?;
             let mut fds = [PollFd::new(&self.socket, PollFlags::IN)];
-            match poll(&mut fds, Some(&timeout)) {
+            match poll(&mut fds, timeout.as_ref()) {
                 Ok(_) | Err(rustix::io::Errno::INTR) => {}
                 Err(e) => return Err(format!("cannot wait for the app: {e}")),
             }
@@ -188,7 +195,8 @@ impl Session<'_> {
                 snapshot.state = PlaybackState::Error(reason);
             }
             let changed = self.last.as_ref() != Some(&snapshot);
-            if acted || changed || self.last_sent.elapsed() >= HEARTBEAT {
+            let beat = snapshot.polling != Polling::Done && self.last_sent.elapsed() >= HEARTBEAT;
+            if acted || changed || beat {
                 send(self.socket, &Report::State(snapshot.clone()), None)?;
                 self.last_sent = Instant::now();
             }
@@ -198,6 +206,14 @@ impl Session<'_> {
                 return Ok(());
             }
         }
+    }
+
+    /// Whether the app has stopped polling this player: the last snapshot it
+    /// was sent said none is needed.
+    fn idle(&self) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|s| s.polling == Polling::Done)
     }
 
     /// Carry out `command`. True for a control, which the app is told of.

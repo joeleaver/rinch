@@ -168,8 +168,17 @@ memfd of two slots, `frames.rs`) cross by `SCM_RIGHTS`.
   leaves no process behind. The parent tells a child that closed after an
   `Error` from one that died (the reason then names the signal or status, and
   the memory limit).
-- **A paused child still answers** every 500 ms, and the parent kills one it has
-  not heard from for the timeout. `SIGSTOP` is how the test hangs one.
+- **A player not polled must still learn that its child died.** A paused or
+  ended player answers `Polling::Done` and leaves `ACTIVE_PLAYERS`, so nothing
+  reads its socket. `watch.rs` waits on each child's pidfd on a thread, and
+  has the player polled on the main thread when it exits. The tests poll only
+  through `poll_active_players` and that wake, as the app does; polling the
+  player directly hid this.
+- **A child heartbeats** every 500 ms while its player needs polling, and is
+  silent while it does not (the app would not read them: they filled the
+  socket). The parent kills one it has not heard from for the timeout while it
+  polls; an idle child's clock starts at the next command. `SIGSTOP` is how
+  the test hangs one.
 - **`pause` across sources is mpv's**: a new process is started paused if the
   last was paused or ended (keep-open pauses at the end), and not after an
   error (`IsolatedPlayer::paused`).
