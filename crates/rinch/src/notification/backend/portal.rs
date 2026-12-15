@@ -16,6 +16,14 @@
 //!   interface instead of signalling.
 //! - **The icon goes as bytes** (`("bytes", <ay>)`, a serialized `GBytesIcon`):
 //!   the file rinch wrote is inside the sandbox, where the host cannot read it.
+//!   The portal runs it through `xdg-desktop-portal-validate-icon`, which takes
+//!   a square PNG, JPEG or SVG of at most 512x512 pixels and 4 MiB, and drops
+//!   any other icon without an error (xdg-desktop-portal 1.18 and 1.19 on, #3505):
+//!   the notification shows without it. rinch logs a warning for an image it
+//!   can see the validator will drop ([`validator_objection`]). If the portal
+//!   (or the desktop's backend behind it) refuses the call as an invalid
+//!   argument anyway, rinch sends it once more without the icon
+//!   ([`INVALID_ARGS`]), so a bad image never costs the notification.
 //! - **No close reasons.** The portal has no `NotificationClosed`: an expiry
 //!   or a user's dismissal is never reported, so `on_dismiss` runs only for
 //!   [`NotificationHandle::close`](crate::notification::NotificationHandle::close),
@@ -54,6 +62,48 @@ const ABSENT: &[&str] = &[
     "org.freedesktop.DBus.Error.UnknownObject",
     "org.freedesktop.DBus.Error.UnknownMethod",
 ];
+
+/// The errors a portal answers for an argument it refuses: its own
+/// (`XDG_DESKTOP_PORTAL_ERROR_INVALID_ARGUMENT`) and D-Bus's. With an icon
+/// attached, rinch retries without it.
+pub(crate) const INVALID_ARGS: &[&str] = &[
+    "org.freedesktop.portal.Error.InvalidArgument",
+    "org.freedesktop.DBus.Error.InvalidArgs",
+];
+
+/// The validator's limits for a notification icon (`validate-icon.c`'s
+/// `notification` ruleset).
+const MAX_ICON_EDGE: u32 = 512;
+const MAX_ICON_BYTES: usize = 4 * 1024 * 1024;
+
+/// Why the portal's icon validator will drop `png`, if it can be told from
+/// the bytes: too big, not a PNG, not square, or wider than 512 pixels. The
+/// size is read from the PNG header; the image is not decoded, so a PNG
+/// damaged past its header passes here and is dropped by the portal alone.
+pub(crate) fn validator_objection(png: &[u8]) -> Option<String> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if png.len() > MAX_ICON_BYTES {
+        return Some(format!(
+            "it is {} bytes, over the portal's {MAX_ICON_BYTES}",
+            png.len()
+        ));
+    }
+    // The signature, then the IHDR chunk: length, type, width, height.
+    if png.len() < 24 || !png.starts_with(SIGNATURE) || &png[12..16] != b"IHDR" {
+        return Some("it is not a PNG".to_string());
+    }
+    let be = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().expect("four bytes"));
+    let (w, h) = (be(16), be(20));
+    if w != h {
+        return Some(format!("it is {w}x{h}, and the portal takes only a square"));
+    }
+    if w > MAX_ICON_EDGE {
+        return Some(format!(
+            "it is {w}x{h}, over the portal's {MAX_ICON_EDGE}x{MAX_ICON_EDGE}"
+        ));
+    }
+    None
+}
 
 fn missing() -> String {
     format!("no notification portal ({IFACE} on {DEST}) on the session bus")
@@ -247,7 +297,15 @@ async fn ensure_live<'a>(
 fn icon_bytes(req: &Request) -> Option<Vec<u8>> {
     let path = req.icon.as_ref()?;
     match std::fs::read(path) {
-        Ok(png) => Some(png),
+        Ok(png) => {
+            if let Some(why) = validator_objection(&png) {
+                tracing::warn!(
+                    "notification {}: the portal will show it without its icon, since {why}",
+                    req.id
+                );
+            }
+            Some(png)
+        }
         Err(e) => {
             tracing::warn!(
                 "notification {}: the icon {} could not be read, so it is shown without it: {e}",
@@ -257,6 +315,25 @@ fn icon_bytes(req: &Request) -> Option<Vec<u8>> {
             None
         }
     }
+}
+
+/// `AddNotification` for `req`, with `icon` the image's PNG bytes.
+async fn add(
+    proxy: &Proxy<'_>,
+    ids: &PortalIds,
+    req: &Request,
+    icon: Option<&[u8]>,
+) -> zbus::Result<()> {
+    let n = notification_dict(req, icon);
+    proxy
+        .call_method("AddNotification", &(ids.id(req.id), n))
+        .await
+        .map(drop)
+}
+
+/// Whether `e` is the portal refusing an argument ([`INVALID_ARGS`]).
+fn refused_argument(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::MethodError(name, _, _) if INVALID_ARGS.contains(&name.as_str()))
 }
 
 /// Serve the worker's commands with the portal, until the backend is gone.
@@ -303,11 +380,24 @@ pub(super) async fn run_with(
                     }
                 };
                 let icon = icon_bytes(&req);
-                let n = notification_dict(&req, icon.as_deref());
                 // Live before the call: a press can be signalled before its
                 // reply is read.
                 lock(&live).insert(req.id);
-                let sent = p.call_method("AddNotification", &(ids.id(req.id), n)).await;
+                let mut sent = add(p, &ids, &req, icon.as_deref()).await;
+                // A refused argument with an icon attached: the icon is the
+                // likely cause, and the notification matters more than its
+                // image. Once, without it; a second refusal is reported.
+                if let Err(e) = &sent
+                    && icon.is_some()
+                    && refused_argument(e)
+                {
+                    tracing::warn!(
+                        "notification {}: the portal refused it with its icon ({e}); \
+                         sending it without the icon",
+                        req.id
+                    );
+                    sent = add(p, &ids, &req, None).await;
+                }
                 if let Err(e) = sent {
                     lock(&live).remove(&req.id);
                     if matches!(e, zbus::Error::InputOutput(_)) {

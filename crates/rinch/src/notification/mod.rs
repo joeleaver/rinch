@@ -116,7 +116,11 @@
 //! - The portal cannot be asked whether the desktop draws buttons, so
 //!   [`query_capabilities`] answers `actions: true` there.
 //! - The [`icon_png`](Notification::icon_png) image is sent as bytes, since
-//!   the host cannot read the sandbox's files.
+//!   the host cannot read the sandbox's files. The portal keeps only a square
+//!   PNG of at most 512x512 pixels and 4 MiB, and drops any other image
+//!   without an error (rinch logs a warning); a notification the portal
+//!   refuses as an invalid argument with an image is sent again without it
+//!   (#3505).
 //! - The portal keeps a notification after the app exits; a click on it then
 //!   reaches no callback (rinch's actions do not activate the app).
 
@@ -321,6 +325,11 @@ impl Notification {
     /// directory on macOS and Windows) and hands the platform its path
     /// (the `image-path` hint on Linux, the app-logo override on Windows, an
     /// attachment on macOS). Without one, the platform shows the app's icon.
+    ///
+    /// In a Flatpak, where it goes through the notification portal, keep it
+    /// square and at most 512x512 pixels and 4 MiB: the portal drops any
+    /// other image, and the notification shows without it (see the module's
+    /// Flatpak section).
     pub fn icon_png(mut self, png: &[u8]) -> Self {
         self.icon_png = Some(png.to_vec());
         self
