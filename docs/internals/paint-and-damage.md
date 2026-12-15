@@ -1204,7 +1204,7 @@ whole of #416, with no opt-in. Only the polarity follows the palette, so a
 punching `data-viewport` node in paint order shows inside its box (its border box, rounded by
 its own `border-radius`); what paints after it (its border and children, later siblings, a
 higher `z-index`, popups) draws over it as usual. Where paint reaches the node (in the element
-arm of `crates/rinch-dom/src/paint/mod.rs`, after its own background and inset shadow, before
+arm of `crates/rinch-dom/src/paint/node_paint/element.rs`, after its own background and inset shadow, before
 its border), one of two things happens:
 
 - **The GPU window and the embed overlay split it** (`offer_base_split`): the node is offered to
@@ -2491,3 +2491,31 @@ before). To measure a function's frame, break in gdb at the deepest call (the
 leaf's measure, `paint_text_leaf`) and subtract consecutive frames' `rsp`.
 Not covered: hit testing (`rinch::app::hit_testing::walk::hit_test_node`)
 and the other tree walks outside layout and paint.
+
+### Where the paint walk's code lives (#3555)
+
+`crates/rinch-dom/src/paint/mod.rs` declares the modules, re-exports the
+public API (callers still write `rinch_dom::paint::compute_dirty_region` and
+the like), holds the per-paint thread-local registries and `paint_node`. The
+rest is one file per responsibility:
+
+| file | what |
+|---|---|
+| `dirty_region.rs` | `compute_dirty_region`, `compute_damage` and its variants, `NodeDamage`, `previous_painted_rect` |
+| `damage_walk.rs` | `compute_damage_impl`, the walk those entry points share |
+| `damage_reach.rs` | the subtree questions the walk asks (moved geometry, a paint-order change, escaping absolute boxes, negative-z hoisting) and `clip_chain_bounds` |
+| `ink_outsets.rs` | how far a node's ink reaches past its box (`own_ink_outsets`, `ink_outsets_in`) |
+| `clip_tracking.rs` | `ClipTrackingPainter`, the open-layer stack, `GroupLayer`, the clip and text-line cull rects |
+| `escaping_boxes.rs` | fixed and absolute boxes that escape clips: `FixedFloor`, `LiftedClips` |
+| `paint_cull.rs` | the render target and dirty region a paint culls against (`set_dirty_region`, `can_show`) |
+| `surface_frames.rs` | `RenderSurface` frames, host textures, and the per-paint registries that hand them in |
+| `viewport_frames.rs` | `data-viewport` holes, base-layer splits, the inline frame, the debug warnings |
+| `box_position.rs` | absolute position, the current and painted `Frame`, `painted_border_box` and its point maps (tests in `box_position/tests.rs`) |
+| `ifc_placement.rs` | an IFC root's content-box offset, which boxes their IFC draws |
+| `transform_compose.rs` | `compose_node_transform` |
+| `sequence_scopes.rs`, `sequence_entry.rs` | a stacking sequence's deferred bars and snapshot scope; painting one entry of it |
+| `held_highlights.rs` | highlight boxes held for their owner (#2666) |
+| `zero_box.rs` | whether a `0x0` box or a culled subtree can be skipped (`paints_nothing_within`) |
+
+`children.rs` and `node_paint/` hold the recursion itself (see "Stack depth of
+layout and paint" above).
