@@ -4,7 +4,7 @@
 //!
 //! Shared by the two callers that synthesize keystrokes rather than receive
 //! them from winit: the debug interface's `key_press`/`key_down`/`key_up`/
-//! `type_text` (`debug_commands.rs`) and the public test harness
+//! `type_text` (`debug_keyboard.rs`) and the public test harness
 //! (`crate::testing`, issue #2553). Both go through
 //! [`RinchApp::dispatch_named_key_down`], which checks the menu shortcuts first
 //! exactly as the winit `KeyboardInput` arm does (issue #533) — the yield to

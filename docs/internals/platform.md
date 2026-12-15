@@ -1229,7 +1229,7 @@ Guide: `docs/src/guide/performance.md`.
 - `crates/rinch-debug/src/server.rs` - TCP listener (blocking I/O, no tokio dependency)
 - `crates/rinch-debug/src/protocol.rs` - Wire protocol types and framing
 - `crates/rinch-mcp-server/src/mcp_server.rs` - MCP tool implementations
-- `crates/rinch/src/app/debug_commands.rs` - `execute_debug_command()`, the debug-command dispatch; `shell/rinch_runtime/debug.rs` only calls it
+- `crates/rinch/src/app/debug_commands.rs` - `execute_debug_command()`, the debug-command dispatch, and the document queries; `shell/rinch_runtime/debug.rs` only calls it. The input commands it routes are in `debug_pointer.rs` (click, mouse, scroll, file drop) and `debug_keyboard.rs` (type_text, keys, IME), the caret and glyph queries in `debug_text_geometry.rs`
 
 ### The test harness and synthesized keys (`testing`, #2553)
 

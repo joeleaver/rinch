@@ -450,20 +450,9 @@ fn run(mode: Mode) {
     let seeds = seeds();
     let mut failures = Vec::new();
     for seed in 1..=seeds {
-        let d = gen_doc(&schema, seed, mode, false);
-        let md = doc_to_markdown(&d);
-        let why = match doc_from_markdown_strict(&schema, &md) {
-            Err(e) => format!("strict refused it: {e}"),
-            Ok(back) if back != d => format!("read back as\n  {back:?}\nwant\n  {d:?}"),
-            Ok(back) => {
-                let again = doc_to_markdown(&back);
-                if again == md {
-                    continue;
-                }
-                format!("second write {again:?}")
-            }
-        };
-        failures.push(format!("seed {seed}: {md:?}\n{why}"));
+        if let Err(why) = round_trips(&schema, seed, mode) {
+            failures.push(why);
+        }
     }
     assert!(
         failures.is_empty(),
@@ -476,6 +465,46 @@ fn run(mode: Mode) {
             .collect::<Vec<_>>()
             .join("\n\n")
     );
+}
+
+/// Seed `seed`'s document in `mode` reads back strictly as itself, and
+/// writes again as it was written.
+fn round_trips(schema: &Schema, seed: u64, mode: Mode) -> Result<(), String> {
+    let d = gen_doc(schema, seed, mode, false);
+    let md = doc_to_markdown(&d);
+    let why = match doc_from_markdown_strict(schema, &md) {
+        Err(e) => format!("strict refused it: {e}"),
+        Ok(back) if back != d => format!("read back as\n  {back:?}\nwant\n  {d:?}"),
+        Ok(back) => {
+            let again = doc_to_markdown(&back);
+            if again == md {
+                return Ok(());
+            }
+            format!("second write {again:?}")
+        }
+    };
+    Err(format!("seed {seed}: {md:?}\n{why}"))
+}
+
+/// Seeds past the default count that once failed, checked whatever
+/// `RINCH_MD_FUZZ_SEEDS` says. #3553: a loose task list in a list item whose
+/// first item holds only a `<br>` (`- [x] <br>`); pulldown reported that
+/// item's marker again inside a later item, and the reader gave it to the
+/// outer item.
+#[test]
+fn fixed_seeds_round_trip() {
+    let schema = Schema::starter_kit();
+    let mut failures = Vec::new();
+    if let Err(why) = round_trips(&schema, 95484, Mode::Tame) {
+        failures.push(why);
+    }
+    for (seed, mode) in [(79678, Mode::Wild), (84895, Mode::Wild)] {
+        let md = doc_to_markdown(&gen_doc(&schema, seed, mode, true));
+        if let Err(e) = doc_from_markdown_strict(&schema, &md) {
+            failures.push(format!("{mode:?} seed {seed}: {md:?}\n{e}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
 #[test]

@@ -61,6 +61,20 @@ mod css_hook_936_tests;
 mod damage_clip_chain_tests;
 #[cfg(software_shell)]
 mod damage_position_change_961_tests;
+#[cfg(feature = "debug")]
+mod debug_drop_files_1806_tests;
+#[cfg(feature = "debug")]
+mod debug_key_press_menu_shortcut_533_tests;
+#[cfg(feature = "debug")]
+mod debug_key_release_485_tests;
+#[cfg(feature = "debug")]
+mod debug_keycode_mapping_tests;
+#[cfg(feature = "debug")]
+mod debug_pointer_modifiers_tests;
+#[cfg(feature = "debug")]
+mod debug_scroll_401_tests;
+#[cfg(feature = "debug")]
+mod debug_text_geometry_units_tests;
 mod decorative_pseudo_773_tests;
 #[cfg(software_shell)]
 mod detach_damage_966_tests;

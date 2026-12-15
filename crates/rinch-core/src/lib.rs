@@ -32,6 +32,8 @@ pub mod events;
 pub mod file;
 pub mod font_defaults;
 pub mod for_loop;
+#[doc(hidden)]
+pub mod for_loop_typing;
 pub mod html_entities;
 pub mod image;
 /// Capturing one thread's `tracing` events in tests (`test-util`; the crate's
@@ -98,6 +100,8 @@ pub use for_loop::{
     FineForBuilder, KeySource, for_each_dom, for_each_dom_typed,
     for_each_dom_typed_with_key_source, for_each_dom_with_key_source, to_for_items,
 };
+#[doc(hidden)]
+pub use for_loop_typing::{for_key_of, for_view_of};
 pub use match_dom::{match_dom, match_dom_rebinding};
 pub use show::{FineShowBuilder, show_dom, show_dom_rebinding};
 pub use virtual_list::{ListItems, virtual_list};
