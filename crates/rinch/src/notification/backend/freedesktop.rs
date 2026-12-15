@@ -15,24 +15,20 @@
 //! buttons; `GetCapabilities` ([`crate::notification::query_capabilities`])
 //! tells the app.
 //!
-//! **Why a current-thread tokio runtime** (the reasoning #1521's portal
-//! backend gives): `zbus` runs its internal tasks on its own executor in
-//! `async-io` mode and on `tokio::spawn` in tokio mode, and another crate in
-//! the app (the `system-tray` feature's `ksni`) can switch it to tokio mode.
-//! Running everything inside a tokio runtime is right in both.
+//! The worker thread and its runtime are [`super::linux`]'s; this module is
+//! the loop that talks to the server once that has chosen it.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use futures_lite::StreamExt;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::UnboundedReceiver;
 use zbus::zvariant::Value;
 use zbus::{Connection, Proxy};
 
-use crate::notification::{
-    Backend, Capabilities, DismissReason, Event, NotificationError, Reply, Request, Sink,
-};
+use super::linux::Cmd;
+use crate::notification::{Capabilities, DismissReason, Event, NotificationError, Request, Sink};
 
 const DEST: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -79,59 +75,6 @@ pub(crate) fn notify_actions(req: &Request) -> Vec<String> {
         actions.push(label.clone());
     }
     actions
-}
-
-enum Cmd {
-    Show(Request),
-    Close(u64),
-    Capabilities(Reply),
-}
-
-pub(crate) struct FreedesktopBackend {
-    tx: UnboundedSender<Cmd>,
-}
-
-impl FreedesktopBackend {
-    /// Start the worker. `address` is a D-Bus address to use instead of the
-    /// session bus (tests run a private one).
-    pub(crate) fn start(address: Option<String>, sink: Sink) -> Result<Self, NotificationError> {
-        let (tx, rx) = unbounded_channel::<Cmd>();
-        std::thread::Builder::new()
-            .name("rinch-notifications".into())
-            .spawn(move || {
-                let rt = match tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                {
-                    Ok(rt) => rt,
-                    Err(e) => {
-                        tracing::warn!("notifications: no runtime: {e}");
-                        return;
-                    }
-                };
-                rt.block_on(run(address, rx, sink));
-            })
-            .map_err(|e| NotificationError::Platform(e.to_string()))?;
-        Ok(FreedesktopBackend { tx })
-    }
-}
-
-impl Backend for FreedesktopBackend {
-    fn show(&self, req: Request) -> Result<(), NotificationError> {
-        self.tx
-            .send(Cmd::Show(req))
-            .map_err(|_| NotificationError::Platform("the notification thread has stopped".into()))
-    }
-
-    fn close(&self, id: u64) {
-        let _ = self.tx.send(Cmd::Close(id));
-    }
-
-    fn capabilities(&self, reply: Reply) {
-        // A worker that has stopped drops the command, and the reply's drop
-        // answers the query with an error.
-        let _ = self.tx.send(Cmd::Capabilities(reply));
-    }
 }
 
 /// Server id ↔ rinch id, shared with the signal tasks.
@@ -219,7 +162,8 @@ struct Live {
     proxy: Proxy<'static>,
 }
 
-async fn connect(address: Option<&str>) -> zbus::Result<Connection> {
+/// A connection to `address`, else the session bus.
+pub(super) async fn connect(address: Option<&str>) -> zbus::Result<Connection> {
     match address {
         Some(a) => zbus::connection::Builder::address(a)?.build().await,
         None => Connection::session().await,
@@ -352,14 +296,27 @@ fn file_uri(path: &Path) -> String {
 }
 
 fn method_error(e: zbus::Error) -> NotificationError {
+    call_error(
+        e,
+        NO_OWNER,
+        &format!("no notification server ({DEST}) on the session bus"),
+    )
+}
+
+/// The errors a call gets when nothing owns the name it was sent to.
+pub(super) const NO_OWNER: &[&str] = &[
+    "org.freedesktop.DBus.Error.ServiceUnknown",
+    "org.freedesktop.DBus.Error.NameHasNoOwner",
+];
+
+/// What a failed call to a notification service means: `missing` (a
+/// [`NotificationError::NoService`] message) for an error named in `absent`
+/// (nothing on the bus answers for that service), `NoService` for a bus that
+/// went away, else [`NotificationError::Platform`].
+pub(super) fn call_error(e: zbus::Error, absent: &[&str], missing: &str) -> NotificationError {
     match &e {
-        zbus::Error::MethodError(name, _, _)
-            if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown"
-                || name.as_str() == "org.freedesktop.DBus.Error.NameHasNoOwner" =>
-        {
-            NotificationError::NoService(format!(
-                "no notification server ({DEST}) on the session bus"
-            ))
+        zbus::Error::MethodError(name, _, _) if absent.contains(&name.as_str()) => {
+            NotificationError::NoService(missing.to_string())
         }
         zbus::Error::InputOutput(_) => {
             NotificationError::NoService(format!("the D-Bus session bus went away: {e}"))
@@ -427,7 +384,8 @@ pub(crate) fn capabilities_from(caps: &[String]) -> Capabilities {
     }
 }
 
-async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>, sink: Sink) {
+/// Serve the worker's commands with the server, until the backend is gone.
+pub(super) async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>, sink: Sink) {
     let ids = Arc::new(Mutex::new(Ids::default()));
     let mut live: Option<Live> = None;
     while let Some(cmd) = rx.recv().await {

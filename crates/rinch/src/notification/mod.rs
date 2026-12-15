@@ -24,7 +24,7 @@
 //!
 //! | Platform | Action buttons |
 //! |---|---|
-//! | Linux / BSD desktops | where the server lists the `actions` capability (KDE, GNOME; dunst in its context menu); others show the notification without them |
+//! | Linux / BSD desktops | where the server lists the `actions` capability (KDE, GNOME; dunst in its context menu); others show the notification without them. Through the portal (a Flatpak), always sent; the desktop decides |
 //! | Windows | toast buttons, at most 5 |
 //! | macOS | `UNNotificationAction`s in a category rinch registers; shown when the user expands or hovers the banner |
 //!
@@ -35,6 +35,7 @@
 //! | Platform | Mechanism |
 //! |---|---|
 //! | Linux / BSD desktops | `org.freedesktop.Notifications` over D-Bus (KDE, GNOME, dunst, mako, …) |
+//! | Linux, sandboxed (Flatpak) | the xdg-desktop-portal `org.freedesktop.portal.Notification` interface, when it answers (see below) |
 //! | Windows | WinRT toast notifications (`Windows.UI.Notifications`) |
 //! | macOS | `UNUserNotificationCenter` (UserNotifications); needs an app bundle |
 //! | anything else (Android) | [`NotificationError::Unsupported`] from [`Notification::show`] |
@@ -80,6 +81,8 @@
 //! - **Linux:** sent as the `desktop-entry` hint, so the server can show the
 //!   app's icon and name from `<app id>.desktop`, and as `app_name` (the
 //!   [`set_app_name`] display name, else the app id). No file is written.
+//!   Through the portal neither is sent: the portal names the app by its
+//!   Flatpak id.
 //! - **Windows:** the AppUserModelID the toasts are created with. An unpackaged
 //!   app's AUMID must be registered for Windows to show its toasts with a name;
 //!   on the first `show` rinch writes
@@ -96,6 +99,26 @@
 //! - **macOS:** the bundle identifier. An executable run outside an `.app`
 //!   bundle has none, and the UserNotifications framework refuses it, so
 //!   `show` answers [`NotificationError::Unsupported`] there.
+//!
+//! # Flatpak: the notification portal
+//!
+//! A Flatpak's bus proxy hides `org.freedesktop.Notifications` unless the
+//! manifest grants it (`--talk-name`), so inside a Flatpak (`/.flatpak-info`
+//! exists) rinch sends notifications through the xdg-desktop-portal
+//! `Notification` interface instead, when the portal answers a `version` of
+//! 1 or more; otherwise it uses the server as before (#3373). The environment
+//! variable `RINCH_NOTIFICATION_BACKEND` overrides the choice: `portal` or
+//! `freedesktop`. The API is the same either way; what differs:
+//!
+//! - The portal reports no expiry or user dismissal, so
+//!   [`on_dismiss`](Notification::on_dismiss) runs only for
+//!   [`NotificationHandle::close`] ([`DismissReason::Closed`]).
+//! - The portal cannot be asked whether the desktop draws buttons, so
+//!   [`query_capabilities`] answers `actions: true` there.
+//! - The [`icon_png`](Notification::icon_png) image is sent as bytes, since
+//!   the host cannot read the sandbox's files.
+//! - The portal keeps a notification after the app exits; a click on it then
+//!   reaches no callback (rinch's actions do not activate the app).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -150,7 +173,8 @@ pub enum NotificationError {
     /// (no backend on the target, an unbundled macOS executable).
     Unsupported(String),
     /// Nothing is there to show it: no D-Bus session bus, or no notification
-    /// server (`org.freedesktop.Notifications`) on it.
+    /// server (`org.freedesktop.Notifications`) on it, or, for a sandboxed
+    /// app sent to the portal, no notification portal.
     NoService(String),
     /// The user has refused this app notifications (macOS).
     PermissionDenied,
@@ -365,7 +389,9 @@ impl Notification {
     /// on every platform. A user's dismissal is [`DismissReason::Dismissed`]
     /// where the platform reports it: Linux and Windows do, and macOS does
     /// because setting this gives the notification a category that asks for it
-    /// (`customDismissAction`). macOS reports no expiry.
+    /// (`customDismissAction`). macOS reports no expiry. Through the Linux
+    /// notification portal (a Flatpak, see the module docs) only `Closed` is
+    /// reported: the portal says nothing of an expiry or a dismissal.
     pub fn on_dismiss(mut self, f: impl Fn(DismissReason) + 'static) -> Self {
         self.on_dismiss = Some(Owned::new(Rc::new(f)));
         self

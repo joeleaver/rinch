@@ -179,8 +179,9 @@ accesskit_unix = { version = "0.22", optional = true }
 # (a portrait monitor reads as landscape, #1884).
 x11rb = { version = "0.13", default-features = false, features = ["xfixes", "shape", "xinput", "xkb", "randr"], optional = true }
 # zbus for the Wayland GlobalShortcuts portal (`global-hotkeys`, #1521, see
-# hotkey/backend/portal.rs) and the freedesktop notification service
-# (`notifications`, #1522, see notification/backend/freedesktop.rs), each run
+# hotkey/backend/portal.rs) and the freedesktop notification service or, in a
+# Flatpak, its portal (`notifications`, #1522/#3373, see
+# notification/backend/linux.rs), each run
 # inside a current-thread tokio runtime on its own thread (right whether zbus
 # ends up in async-io or tokio mode), and the colour-scheme portal reader
 # (`windowing`, #3277). None adds a package to Cargo.lock. (tokio is declared in
