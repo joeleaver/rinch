@@ -2547,7 +2547,7 @@ switch at once.
     anchor's bounds in the anchor's window) and the menus are `close_soon`ed,
     so they close at the end of the handler, after the press is delivered
     (and after the press's `onclick`, which rinch runs on the press).
-  - `focus.rs::key_owner` answers `AllKeys` while any menu is open, which
+  - `focus_queries.rs::key_owner` answers `AllKeys` while any menu is open, which
     holds the menu chords.
 - **Placement**: `Moved` and `SurfaceResized` on a popup update its
   `PopupPlaced` (`popup_placed`, `popup::placed_from`: only the side's axis is

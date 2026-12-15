@@ -765,7 +765,7 @@ the wrong one for input routing.
 **Source files:**
 - `crates/rinch/src/embed.rs` — `RinchContext`, `RinchOverlayRenderer`, `GameViewport`, `wants_keyboard()`
 - `crates/rinch/src/host_texture.rs` — host textures (#2082): `HostTexture`, `HostTextureImages`, the conversion pass
-- `crates/rinch/src/app/viewports.rs` — `viewport_rect()`; `app/focus.rs` — `has_focused_input()`, `has_focused_contenteditable()`, `has_focused_node()`, `has_focused_key_consumer()`, `node_is_focus_visible()` (#548)
+- `crates/rinch/src/app/viewports.rs` — `viewport_rect()`; `app/focus_queries.rs` — `has_focused_input()`, `has_focused_contenteditable()`, `has_focused_node()`, `has_focused_key_consumer()`, `node_is_focus_visible()` (#548)
 - `crates/rinch/src/focus_registry.rs` — `wants_key_routing()`, the `FocusEntry::on_key` check behind `has_focused_key_consumer()`
 
 **Documentation:** `docs/src/guide/game-engine.md`

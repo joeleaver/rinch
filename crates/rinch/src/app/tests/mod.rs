@@ -248,6 +248,7 @@ mod html_view_isolation_2357_tests;
 mod html_view_overflow_3202_tests;
 mod html_view_swap_2636_tests;
 mod html_view_tests;
+mod ime_change_tests;
 #[cfg(feature = "windowing")]
 mod img_error_2202_tests;
 mod implicit_focus_tests;
