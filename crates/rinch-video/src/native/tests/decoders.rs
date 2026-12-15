@@ -87,9 +87,22 @@ fn vc1() -> Vec<u8> {
     media::avi_of_codec(*b"WVC1", 64, 48, &vec![vec![0; 100]; 10])
 }
 
-/// The decoders mpv tried for [`vc1`], and those it selected, from its log.
-fn vc1_decoders(lib: &'static Libmpv, set: &[(&CStr, &CStr)]) -> (Vec<String>, usize) {
-    let dir = folder(&[("a.avi", &vc1())]);
+/// AAC whose setup data names audio object type 0, which FFmpeg's `aac`
+/// cannot open, so mpv goes on to the next AAC decoder there is. Every FFmpeg
+/// has a second one of its own, `aac_fixed`: unlike [`vc1`], this shows on
+/// any host that a decoder after a failed one is tried, and is seen.
+fn bad_aac() -> Vec<u8> {
+    media::wav_of_codec(0x00FF, &[0, 0], &[0; 800])
+}
+
+/// The decoders mpv tried for the file `name` of `data`, and those it
+/// selected, from its log.
+fn decoders_tried(
+    lib: &'static Libmpv,
+    (name, data): (&str, &[u8]),
+    set: &[(&CStr, &CStr)],
+) -> (Vec<String>, usize) {
+    let dir = folder(&[(name, data)]);
     let log = dir.path().join("log");
     let log_option = CString::new(log.to_str().unwrap()).unwrap();
     let player = Player::with(lib, &untrusted(), |core| {
@@ -99,16 +112,18 @@ fn vc1_decoders(lib: &'static Libmpv, set: &[(&CStr, &CStr)]) -> (Vec<String>, u
         }
     });
     // Not given to a core that could reach a device.
-    let vd = player.get("options/vd").unwrap();
-    let whitelist = player.get("options/vd-lavc-o").unwrap();
-    assert!(
-        vd.ends_with(",-") || whitelist.contains("codec_whitelist="),
-        "nothing keeps wrappers out: {vd:?} {whitelist:?}"
-    );
-    for wrapper in WRAPPERS {
-        assert!(!vd.contains(wrapper) && !whitelist.contains(wrapper));
+    for (list, whitelist) in [("vd", "vd-lavc-o"), ("ad", "ad-lavc-o")] {
+        let list = player.get(&format!("options/{list}")).unwrap();
+        let whitelist = player.get(&format!("options/{whitelist}")).unwrap();
+        assert!(
+            list.ends_with(",-") || whitelist.contains("codec_whitelist="),
+            "nothing keeps wrappers out: {list:?} {whitelist:?}"
+        );
+        for wrapper in WRAPPERS {
+            assert!(!list.contains(wrapper) && !whitelist.contains(wrapper));
+        }
     }
-    player.play(&dir.path().join("a.avi"));
+    player.play(&dir.path().join(name));
     player.run();
     drop(player);
     let log = std::fs::read_to_string(&log).unwrap();
@@ -123,30 +138,48 @@ fn vc1_decoders(lib: &'static Libmpv, set: &[(&CStr, &CStr)]) -> (Vec<String>, u
     (tried, selected)
 }
 
-#[test]
-fn no_other_decoder_is_tried_when_the_software_one_fails() {
-    let lib = libmpv_or_skip!();
-    let only_vc1 = (vec!["vc1".to_owned()], 0);
-    assert_eq!(vc1_decoders(lib, &[]), only_vc1);
-    // mpv's list, without FFmpeg's.
-    assert_eq!(vc1_decoders(lib, &[(c"vd-lavc-o", c"")]), only_vc1);
-    // FFmpeg's, without mpv's: the control, which tries every VC-1 decoder
-    // there is, and the half that stops each before it is initialized.
-    let (tried, selected) = vc1_decoders(lib, &[(c"vd", c"")]);
+/// The decoders of `codec` this FFmpeg has, sorted.
+fn decoders_of(lib: &'static Libmpv, codec: &str) -> Vec<String> {
     let all = Player::new(lib, &untrusted()).decoders();
     let mut of_codec: Vec<_> = all
         .into_iter()
-        .filter(|d| d.0 == "vc1")
+        .filter(|d| d.0 == codec)
         .map(|d| d.1)
         .collect();
-    let mut sorted = tried.clone();
-    sorted.sort();
     of_codec.sort();
-    assert_eq!(sorted, of_codec);
+    of_codec
+}
+
+#[test]
+fn no_other_decoder_is_tried_when_the_software_one_fails() {
+    let lib = libmpv_or_skip!();
+    let vc1 = ("a.avi", &vc1()[..]);
+    let only_vc1 = (vec!["vc1".to_owned()], 0);
+    assert_eq!(decoders_tried(lib, vc1, &[]), only_vc1);
+    // mpv's list, without FFmpeg's.
+    assert_eq!(decoders_tried(lib, vc1, &[(c"vd-lavc-o", c"")]), only_vc1);
+    // FFmpeg's, without mpv's: the control, which tries every VC-1 decoder
+    // there is, and the half that stops each before it is initialized. An
+    // FFmpeg with one VC-1 decoder shows nothing here; the AAC control below
+    // shows the same on every FFmpeg.
+    let (mut tried, selected) = decoders_tried(lib, vc1, &[(c"vd", c"")]);
+    tried.sort();
+    assert_eq!(tried, decoders_of(lib, "vc1"));
     assert_eq!(selected, 0);
-    if tried.len() == 1 {
-        eprintln!("this FFmpeg has no second VC-1 decoder: the control showed nothing");
-    }
+
+    // The same of sound, with a codec of which every FFmpeg has two software
+    // decoders, and only the first is in the list (#3123).
+    let aac = ("a.wav", &bad_aac()[..]);
+    let only_aac = (vec!["aac".to_owned()], 0);
+    assert_eq!(decoders_tried(lib, aac, &[]), only_aac);
+    assert_eq!(decoders_tried(lib, aac, &[(c"ad-lavc-o", c"")]), only_aac);
+    let of_codec = decoders_of(lib, "aac");
+    assert!(of_codec.contains(&"aac_fixed".to_owned()), "{of_codec:?}");
+    let (mut tried, selected) = decoders_tried(lib, aac, &[(c"ad", c"")]);
+    assert_eq!(tried.first().map(String::as_str), Some("aac"), "{tried:?}");
+    tried.sort();
+    assert_eq!(tried, of_codec, "the control");
+    assert_eq!(selected, 0);
 }
 
 /// `vd-lavc-o` and `ad-lavc-o` reach the decoders: mpv does not fail on a

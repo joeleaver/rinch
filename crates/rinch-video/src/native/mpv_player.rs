@@ -31,6 +31,8 @@ use crate::player::{PlaybackState, Polling, VideoPlayer, VideoPlayerBackend};
 
 mod refusal;
 mod seek;
+#[cfg(test)]
+mod tests;
 
 use refusal::UntrustedSource;
 use seek::Seeks;
@@ -92,8 +94,17 @@ impl VideoPlayerBackend for MpvPlayer {
         }
 
         // Drain mpv event updates (position, duration, state, video dimensions)
-        while let Ok(update) = self.update_rx.try_recv() {
-            self.apply(update);
+        loop {
+            match self.update_rx.try_recv() {
+                Ok(update) => self.apply(update),
+                Err(mpsc::TryRecvError::Empty) => break,
+                // The event thread is gone: the core shut down, or its lock
+                // was poisoned. Nothing will report a seek's end any more.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.forget_seek();
+                    break;
+                }
+            }
         }
 
         // The source may just have been refused.

@@ -19,7 +19,12 @@ a frame is composited is in `game-engine.md`.
   (`search::file_of`, from the address of one of its functions), so a library
   found by its soname can be named by path afterwards.
 - `release.rs`: mpv 0.33 and 0.34 have one client API version, and only
-  `mpv-version` tells them apart, which needs an initialized core.
+  `mpv-version` tells them apart, which needs an initialized core. A library
+  whose core cannot be made or initialized, or does not answer, is
+  `LibmpvError::CannotStart` with the step and mpv's reason, not an unknown
+  release (#3123). Once that core has been made, a refused library is leaked
+  as an accepted one is: mpv's code has run, and what it or a dependency left
+  behind could call into it after an unload.
 - `locale.rs`: `mpv_create` answers null unless `LC_NUMERIC` is "C" or
   "C.UTF-8" (it compares the name, so "C.utf8" is refused, which is what
   `tests/locale.rs` uses). The locale is asked for afterwards, never set.
@@ -63,7 +68,18 @@ While a seek is in progress (`VideoPlayer::seeking`):
   `eof-reached` is reported, and must still be polled to report it).
 
 A seek after the end clears `finished` and leaves the state `Paused`, as mpv
-is; if mpv is still at the end when the seek is over, it is `Ended` again.
+is; if mpv is still at the end when the seek is over, it is `Ended` again. A
+paused seek past the end rests `Paused` on the last picture: mpv does not say
+`eof-reached` until it plays. A refused seek sets `position` from `time-pos`,
+which mpv does not have during a load: the position the seek set then stands
+until the next report.
+
+If the event thread ends (SHUTDOWN, or a poisoned lock), the channel is
+disconnected and `poll_updates` forgets the seek in progress: nothing would
+end it, and the player would ask to be polled for good.
+
+`untrusted_polling` does not ask mpv while the state is `Playing` or
+`Loading`: it would lock the core every frame of a load (#3136).
 
 ## Untrusted players
 
@@ -121,6 +137,10 @@ Traps found while making it:
 - **`pause`'s first report can come after the error** of a file that failed at
   once, and overwrote it. An untrusted player keeps a failure
   (`MpvPlayer::reject`) until the next source.
+- **Every event is matched to a playlist entry**, read as `playlist/0/id`
+  after `loadfile`. A source whose entry mpv does not give is refused
+  (`take_entry`): no event could be taken as its, so it would neither play
+  nor be refused, polled for good (#3123).
 - **Events are late.** After a new source is set, reports about the last one are
   still queued: a failure and FILE_LOADED are matched by playlist entry id, and a file
   is refused for its size only after its FILE_LOADED, by the size mpv gives
@@ -132,6 +152,12 @@ Traps found while making it:
 `src/native/tests/` plays files built byte by byte (`media.rs`). Each hostile
 file is also played by a trusted player, which must fall for it: without that, a
 file that does nothing would pass. `ao=null` is set on every core.
+
+`mpv_player/tests.rs` has what needs the player's private state: the event
+thread's end, the core's lock while polling, the playlist entry.
+`decoders.rs`'s VC-1 control shows nothing on an FFmpeg with one VC-1
+decoder, so an AAC file whose setup FFmpeg's `aac` refuses is the control
+that holds everywhere: every FFmpeg has `aac_fixed` too.
 
 `pinned.rs` writes every option and value out a second time: a test that walks
 `OPTIONS` cannot see that a row is gone. `each_alone.rs` sets one option on a

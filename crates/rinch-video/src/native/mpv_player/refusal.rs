@@ -45,9 +45,27 @@ impl MpvPlayer {
         untrusted.loaded.set(false);
         untrusted.undecoded.set(false);
         untrusted.settled.set(false);
-        let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
-        core.command(&["loadfile", &url])?;
-        untrusted.entry.set(core.get_int("playlist/0/id"));
+        let entry = {
+            let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
+            core.command(&["loadfile", &url])?;
+            core.get_int("playlist/0/id")
+        };
+        self.take_entry(entry)
+    }
+
+    /// The source is the playlist entry `entry`, as mpv said once it took the
+    /// file. Without it, no event could be told to be about this file rather
+    /// than the last: none would be taken, and it would neither play nor be
+    /// refused. So it is an error (#3123).
+    pub(super) fn take_entry(&self, entry: Option<i64>) -> Result<(), VideoError> {
+        let Some(untrusted) = &self.untrusted else {
+            return Err(VideoError::Source("not an untrusted player".into()));
+        };
+        let entry = entry.ok_or(VideoError::Mpv {
+            action: "play the file",
+            message: "it did not say which playlist entry the file is".into(),
+        })?;
+        untrusted.entry.set(Some(entry));
         Ok(())
     }
 
@@ -134,10 +152,15 @@ impl MpvPlayer {
     /// its source is refused.
     pub(super) fn untrusted_polling(&self) -> Polling {
         let state = self.signals.state.try_get();
+        // Playing, or about to say whether it is: mpv is not asked, which
+        // would lock the core on every frame of a load (#3136). `Loading` is
+        // never a paused player's: it is the state before FILE_LOADED, or a
+        // stall for the cache, which mpv only makes of one that plays.
+        let underway = matches!(state, Some(PlaybackState::Playing | PlaybackState::Loading));
         let Some(untrusted) = &self.untrusted else {
             // Not after a seek while paused. At the end of the file mpv
             // pauses itself, and the end is still to be reported.
-            return if state == Some(PlaybackState::Playing) || !self.paused_before_the_end() {
+            return if underway || !self.paused_before_the_end() {
                 Polling::WhilePlaying
             } else {
                 Polling::Done
@@ -151,7 +174,7 @@ impl MpvPlayer {
         }
         if !untrusted.settled.get() {
             Polling::Needed
-        } else if state == Some(PlaybackState::Playing) || !self.is_paused_untrusted() {
+        } else if underway || !self.is_paused_untrusted() {
             Polling::WhilePlaying
         } else {
             Polling::Done

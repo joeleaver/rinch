@@ -34,6 +34,13 @@ from the call until the player has that picture, or the seek failed. Until then
 `position` stays where the seek put it: a report from before the seek does not
 move it back.
 
+- **A seek that fails** (one made while the file is still loading, say) ends
+  `seeking`, and `position` is set to where mpv is if it can say. If it cannot
+  yet, `position` keeps the value the seek gave it until the player next
+  reports where it is.
+- **A seek past the end while paused** shows the last picture, and the player
+  stays `Paused` there, as mpv does. It is `Ended` once it is played on.
+
 ```rust,ignore
 let player = use_video_player("/home/me/clip.mp4");
 let seeking = player.seeking;
@@ -101,8 +108,11 @@ fn app() -> NodeHandle {
 2, and mpv 0.34 or newer (0.34 to 0.42 are tested). mpv 0.33 has the client API
 of 0.34, so a library of major version 1 is asked for its `mpv-version`; one
 that says 0.33, or no release at all, is `LibmpvError::UnsupportedRelease`,
-which says what it answered. The version is checked, and every function rinch
-calls is looked up, before a library is accepted. One that is too old is
+which says what it answered. One that cannot make the core it is asked
+through (out of memory, say), or whose core does not answer, is
+`LibmpvError::CannotStart`, which says which step failed and mpv's reason.
+The version is checked, and every function rinch calls is looked up, before a
+library is accepted. One that is too old is
 `LibmpvError::UnsupportedVersion`, which says its version; one that is
 incomplete is `LibmpvError::MissingSymbol`. If none can be opened,
 `LibmpvError::NotFound` has the dynamic loader's reason for each. An mpv without
@@ -177,7 +187,17 @@ match try_use_video_player_with("/home/me/Downloads/clip.mp4", &options) {
 - It uses FFmpeg's software decoders and nothing else: no hardware, no driver
   and no decoder of the operating system. They are listed by name, so an
   unusual codec in one of those containers may not play. Surround sound is
-  decoded, not passed through.
+  decoded, not passed through. The pictures it decodes are H.264, HEVC, VVC,
+  VP8, VP9, AV1 (with dav1d or libaom), Theora, MPEG-1, MPEG-2, MPEG-4 Part 2
+  and its Microsoft versions, H.261, H.263, CAVS, Dirac, On2's VP3 to VP7,
+  the Flash and Windows Media codecs (VC-1 among them), RealVideo, Motion JPEG, JPEG 2000, ProRes, DNxHD,
+  DV, CineForm, HAP, older AVI and QuickTime codecs (Cinepak, Indeo, Sorenson,
+  QuickTime RLE and others), PNG, FFV1, HuffYUV, Ut Video, Lagarith and
+  uncompressed video. **Image formats are not among them**: a video track of
+  GIF, WebP, APNG, BMP, TIFF or QOI frames is refused ("no picture of the
+  video could be decoded"). Their decoders are left out on purpose: each is
+  more code that a stranger's file reaches. The exact list is
+  `crates/rinch-video/src/native/software_decoders.rs`.
 - It reads at most 32 MB ahead, and writes nothing: no resume position, history
   or cache.
 - A picture is at most 8192 pixels on a side and 8192 × 4320 in area. Change it

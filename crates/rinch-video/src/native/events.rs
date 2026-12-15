@@ -91,14 +91,15 @@ fn property(name: &str, value: Value) -> Option<MpvUpdate> {
     })
 }
 
-/// Read events until `running` is cleared, the core shuts down, or the player
-/// is gone.
 /// Seek to `seconds` from the start, as the seek numbered `seek`, which is not
 /// 0. [`MpvUpdate::SeekDone`] says when it is over.
 pub(super) fn seek(core: &Handle, seek: u64, seconds: f64) -> Result<(), VideoError> {
     core.command_async(seek, &["seek", &seconds.to_string(), "absolute"])
 }
 
+/// Read events until `running` is cleared, the core shuts down, or the player
+/// is gone. Returning drops `tx`, which tells the player that nothing more
+/// will be reported.
 pub(super) fn run(core: Arc<Mutex<Handle>>, running: Arc<AtomicBool>, tx: mpsc::Sender<MpvUpdate>) {
     // The playlist entry being played. mpv counts them from 1.
     let mut started = 0;

@@ -73,11 +73,39 @@ pub fn compile_with(dir: &Path, name: &str, source: &str, args: &[&str]) -> Path
 /// [`build`], of a library that can be asked for its `mpv-version`, which is
 /// `text`. With an empty one it cannot make a core.
 #[allow(dead_code)]
-pub fn build_release(dir: &Path, name: &str, (major, minor): (u32, u32), text: &str) -> PathBuf {
+pub fn build_release(dir: &Path, name: &str, version: (u32, u32), text: &str) -> PathBuf {
+    build_release_failing(dir, name, version, text, Fails::Nothing)
+}
+
+/// Which step of asking a library its release fails, and with which of mpv's
+/// error codes.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+pub enum Fails {
+    Nothing,
+    Initialize(i32),
+    GetProperty(i32),
+}
+
+/// [`build_release`], where `fails` fails. mpv's text for any error code is
+/// "error <code>".
+#[allow(dead_code)]
+pub fn build_release_failing(
+    dir: &Path,
+    name: &str,
+    (major, minor): (u32, u32),
+    text: &str,
+    fails: Fails,
+) -> PathBuf {
+    let (initialize, get) = match fails {
+        Fails::Nothing => (0, 0),
+        Fails::Initialize(code) => (code, 0),
+        Fails::GetProperty(code) => (0, code),
+    };
     let mut source = format!(
         r#"
 use std::ffi::{{c_char, c_int, c_ulong, c_void, CStr}};
-const TEXT: &str = "{text}";
+const TEXT: &str = {text:?};
 static mut CORE: u8 = 0;
 #[no_mangle] pub extern "C" fn mpv_client_api_version() -> c_ulong {{ {major} << 16 | {minor} }}
 #[no_mangle] pub extern "C" fn mpv_create() -> *mut c_void {{
@@ -85,13 +113,17 @@ static mut CORE: u8 = 0;
 }}
 #[no_mangle] pub extern "C" fn mpv_set_option_string(
     _: *mut c_void, _: *const c_char, _: *const c_char) -> c_int {{ 0 }}
-#[no_mangle] pub extern "C" fn mpv_initialize(_: *mut c_void) -> c_int {{ 0 }}
+#[no_mangle] pub extern "C" fn mpv_initialize(_: *mut c_void) -> c_int {{ {initialize} }}
 #[no_mangle] pub extern "C" fn mpv_destroy(_: *mut c_void) {{}}
 #[no_mangle] pub extern "C" fn mpv_free(_: *mut c_void) {{}}
+#[no_mangle] pub extern "C" fn mpv_error_string(code: c_int) -> *const c_char {{
+    Box::leak(format!("error {{code}}\0").into_boxed_str()).as_ptr().cast()
+}}
 #[no_mangle] pub unsafe extern "C" fn mpv_get_property(
     _: *mut c_void, name: *const c_char, format: c_int, data: *mut *const u8) -> c_int {{
     if format != 1 || CStr::from_ptr(name).to_bytes() != b"mpv-version" {{ return -8; }}
-    *data = concat!("{text}", "\0").as_ptr();
+    if {get} < 0 {{ return {get}; }}
+    *data = concat!({text:?}, "\0").as_ptr();
     0
 }}
 "#
@@ -102,6 +134,7 @@ static mut CORE: u8 = 0;
         "mpv_initialize",
         "mpv_destroy",
         "mpv_free",
+        "mpv_error_string",
         "mpv_get_property",
     ];
     for symbol in symbols().iter().filter(|s| !ANSWERED.contains(s)) {
