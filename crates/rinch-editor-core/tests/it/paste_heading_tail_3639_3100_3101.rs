@@ -298,6 +298,21 @@ fn a_quote_pasted_into_a_quoted_heading_stays_in_the_quote() {
             one,
             "<blockquote><blockquote><h2>ab1</h2><h2>2cd</h2></blockquote></blockquote>",
         ),
+        // A quote that does not line up with the user's is nested in it,
+        // and its last paragraph comes out to join the heading, as at the
+        // top level (review of #3100).
+        (
+            r#"<blockquote><h2 data-id="k">abcd</h2></blockquote>"#,
+            4,
+            "<p>1</p><blockquote><p>2</p><p>3</p></blockquote>",
+            r#"<blockquote><h2 data-id="k">ab1</h2><blockquote><p>2</p></blockquote><h2 data-id="k">3cd</h2></blockquote>"#,
+        ),
+        (
+            "<blockquote><h2>abcd</h2></blockquote>",
+            2,
+            "<p>X</p><blockquote><p>Y</p></blockquote>",
+            "<blockquote><p>X</p><h2>Yabcd</h2></blockquote>",
+        ),
     ] {
         assert_eq!(pasted(doc, at, at, clip), want, "{doc} {clip}");
     }

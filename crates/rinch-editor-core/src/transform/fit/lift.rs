@@ -54,14 +54,17 @@ pub(crate) fn lift_end_textblock(
     if !textblock.is_textblock() || textblock.node_type().spec().defining {
         return None;
     }
-    // The slice's end lines up with `to`: its innermost wrapper with the
-    // defining textblock's parent. Where that parent is the same node (a
-    // quote pasted into a heading in a quote), the textblock already lands
-    // beside the heading, and lifting it would take it out of the quote.
-    let outer = r_to.node(r_to.depth() - 1).node_type();
-    if path[levels - 2].node_type() == outer {
+    // The slice's top level is placed in the node its open start reaches
+    // up to from `from` (the document, past its top). The lifted textblock
+    // goes there, so that must be the defining textblock's parent: where it
+    // is an ancestor above it (a quote pasted into a heading in a quote,
+    // the slice's quote lining up with the user's), the textblock would
+    // leave the user's quote, and it is not lifted.
+    let r_from = doc.resolve(Pos(from)).ok()?;
+    if r_from.depth().saturating_sub(slice.open_start) != r_to.depth() - 1 {
         return None;
     }
+    let outer = r_to.node(r_to.depth() - 1).node_type();
     // Each wrapper's parent must take the textblock where the wrapper is.
     let parents = std::iter::once(outer).chain(path.iter().map(|n| n.node_type()));
     for parent in parents.take(levels - 1) {
