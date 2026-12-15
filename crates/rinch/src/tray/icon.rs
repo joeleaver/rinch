@@ -244,6 +244,10 @@ impl TrayIcon {
                 }
                 None => (None, Default::default()),
             };
+            // Made during another call into the tray, the swap waits for it
+            // (`reentry`), and the old menu shows until then, its items dead
+            // once the registration below is replaced: the same as an old
+            // menu still on screen.
             if let Some(tray) = self._tray.clone() {
                 let menu = muda_menu.map(|m| Box::new(m) as Box<dyn tray_icon::menu::ContextMenu>);
                 let _ = reentry::call("set_menu", move || {
