@@ -522,7 +522,7 @@ impl<'a> HtmlParser<'a> {
         if loose.nodes.is_empty() {
             return Ok(());
         }
-        drop_line_end_break(&mut loose.nodes, self.hard_break, end);
+        drop_line_end_break(&mut loose, self.hard_break, end);
         let content = inline_fragment(loose.nodes);
         let (nt, attrs) = match loose_as {
             Some((nt, attrs)) => (nt, attrs.clone()),

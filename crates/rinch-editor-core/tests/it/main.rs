@@ -63,6 +63,7 @@ mod html_reader_review_1411;
 mod html_reader_review_1411_md;
 mod html_reader_review_1448;
 mod html_reader_total_1397;
+mod html_white_space_wbr_3103;
 mod image_html_fallback;
 #[cfg(feature = "markdown")]
 mod markdown_br_block_3497;
@@ -88,6 +89,7 @@ mod markdown_task_lists;
 mod markdown_task_lists_review;
 #[cfg(feature = "markdown")]
 mod markdown_write_depth;
+mod paste_heading_start_3102;
 mod paste_hook;
 mod replace_range;
 mod replace_range_fuzz;

@@ -21,6 +21,7 @@ mod html_lines;
 mod html_slice;
 mod html_sources;
 mod html_tree;
+mod html_white_space;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 mod style_scan;

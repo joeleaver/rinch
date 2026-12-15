@@ -23,6 +23,7 @@ mod editor_node_view_images;
 mod editor_node_views;
 mod editor_page_keys_2020;
 mod editor_paste_hook;
+mod editor_paste_reader_3102_3103;
 mod editor_popup_hooks;
 mod editor_programmatic_selection;
 mod editor_read_only_tab_833;

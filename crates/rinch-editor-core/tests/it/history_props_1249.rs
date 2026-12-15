@@ -804,7 +804,15 @@ const COMMANDS_HASH: u64 = 9266202348521479181;
 /// the placeholder `<br>` after it (`<p>q<br><br></p>`): 20 lines changed, and
 /// with each `<br><br></tag>` written back as `<br></tag>` the output hashes to
 /// the previous value, 2303484980220912611, so no document changed.
-const PASTE_HASH: u64 = 12776122385540167651;
+/// Since #3102, a closed block pasted at the start of a heading or a code
+/// block goes before it: 82 lines changed. 80 lose the empty `<h2></h2>` or
+/// `<pre></pre>` the fit left before the paste; where the range ends inside
+/// that heading or code block, the text after it stays in a block of its type
+/// (a plain paragraph the slice ends in joins it and takes its type; another
+/// heading or a code block stays apart from it). The other 2 pasted `<p><strong>b</strong></p>` at
+/// the start of `<pre>xyz</pre>`: the bold paragraph used to go into the
+/// code block's start, its mark stripped, and now goes before it.
+const PASTE_HASH: u64 = 3459762136886933394;
 
 fn rss_kb() -> usize {
     std::fs::read_to_string("/proc/self/statm")

@@ -35,6 +35,10 @@ impl Transform<'_> {
     ///   that starts in a [defining](crate::schema::NodeSpec::defining) node
     ///   (a list item, a heading, a quote) replaces the textblock, keeping
     ///   that node.
+    /// - at the start of a heading or code block with text, the slice's
+    ///   blocks go before it and it keeps its type, attributes and text; a
+    ///   paragraph the slice ends in joins it as a block of its type (#3102,
+    ///   Chrome's paste).
     ///
     /// The fit is one step, followed by one for each app data attribute a
     /// block changes ([the rules](crate::schema::data_attrs); the attributes
