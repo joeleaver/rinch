@@ -137,8 +137,8 @@ jobs:
   test:
     name: test (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -302,7 +302,7 @@ jobs:
       # PR's `test-changed` shard reads (#3607). A list of its own here left
       # `test-changed`'s entry unsaved on `develop`, so each PR saved a
       # 116 MB entry of its own, readable by that PR alone
-      # (`test_ci_caches.py` holds the two lists equal). Each package:
+      # (`test_ci_caches.py` fails on a PR list no push saves, #3609). Each package:
       # - the GTK stack, libxdo and ALSA: the desktop crates' build
       #   (.github/actions/apt-install explains the cache, #1792).
       # - dbus-daemon: the D-Bus client tests' private bus, which fails them
@@ -361,8 +361,18 @@ jobs:
         id: deps-opt
         uses: ./.github/actions/deps-opt-level
 
+      # Just before the cache step, under the condition it saves on. Its post
+      # step runs after rust-cache's (post steps run in reverse), so this ref's
+      # older entries go only once the new one is saved: a manifest change
+      # replaces the cache instead of doubling it, and there is never a moment
+      # with none (#3607, #3610, docs/internals/ci.md "The cargo caches").
+      - name: Prune superseded cargo caches
+        if: github.event_name == 'push' && matrix.shard == 'unit'
+        uses: ./.github/actions/cargo-cache-prune
+        with:
+          shared-key: test-${{ steps.deps-opt.outputs.cache-key }}
+
       - name: Cache cargo (dependencies)
-        id: cargo-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test-${{ steps.deps-opt.outputs.cache-key }}
@@ -374,15 +384,6 @@ jobs:
           RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
         run: ${{ matrix.run }}
-
-      # Last but the report below: this ref's older entries go just before
-      # rust-cache's post step saves the new one (#3607,
-      # .github/actions/cargo-cache-prune).
-      - name: Prune superseded cargo caches
-        if: github.event_name == 'push' && matrix.shard == 'unit' && steps.cargo-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/cargo-cache-prune
-        with:
-          shared-key: test-${{ steps.deps-opt.outputs.cache-key }}
 
       # How much of the disk the job used, so we can learn whether "Free disk
       # space" (99-196 s) is still needed (docs/internals/ci.md).
@@ -398,8 +399,8 @@ jobs:
   # the job keeps its name, its bound and the environment the steps read.
   test-wasm:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -446,8 +447,8 @@ jobs:
   # fails if a job body here differs from its twin there.
   clippy:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -457,8 +458,8 @@ jobs:
 
   clippy-wasm:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -468,8 +469,8 @@ jobs:
 
   clippy-android:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -479,8 +480,8 @@ jobs:
 
   check-android:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -490,8 +491,8 @@ jobs:
 
   check-macos:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -508,8 +509,8 @@ jobs:
   docs:
     name: docs (full)
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write

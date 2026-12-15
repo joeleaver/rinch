@@ -234,8 +234,8 @@ jobs:
   # landing run").
   clippy:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -245,8 +245,8 @@ jobs:
 
   clippy-wasm:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -256,8 +256,8 @@ jobs:
 
   clippy-android:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -267,8 +267,8 @@ jobs:
 
   check-android:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -278,8 +278,8 @@ jobs:
 
   check-macos:
     runs-on: ubuntu-24.04
-    # `actions: write`: the last step deletes this ref's superseded cargo
-    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    # `actions: write`: a push deletes this ref's superseded cargo cache
+    # entry after saving the new one (.github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write

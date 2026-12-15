@@ -24,6 +24,17 @@ runs:
       with:
         components: clippy
 
+    # Just before the cache step, under the condition it saves on. Its post
+    # step runs after rust-cache's (post steps run in reverse), so this ref's
+    # older entries go only once the new one is saved: a manifest change
+    # replaces the cache instead of doubling it, and there is never a moment
+    # with none (#3607, #3610, docs/internals/ci.md "The cargo caches").
+    - name: Prune superseded cargo caches
+      if: github.event_name == 'push'
+      uses: ./.github/actions/cargo-cache-prune
+      with:
+        shared-key: clippy
+
     # Dependency artifacts only, never the workspace crates' (#3017; the
     # mechanism is in docs/internals/ci.md, "The cargo caches"). This was an
     # `actions/cache` of the whole `target/`, keyed by Cargo.lock alone. Cargo
@@ -39,7 +50,6 @@ runs:
     # cache in the workflows is one; only a push to `develop` writes it, so
     # PR runs read `develop`'s entry and cannot evict it with their own.
     - name: Cache cargo (dependencies)
-      id: cargo-cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: clippy
@@ -243,13 +253,3 @@ runs:
         # rinch-macros' build of it, and the shard's `--no-default-features`
         # line, which compiles all of `tests/it`.
         cargo clippy -p rinch-dom --no-default-features --all-targets -- -D warnings
-
-    # The job's last step, under the condition rust-cache saves on: this ref's
-    # older entries go just before the post step saves the new one, so a
-    # manifest change replaces the cache instead of doubling it (#3607,
-    # docs/internals/ci.md "The cargo caches").
-    - name: Prune superseded cargo caches
-      if: github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
-      uses: ./.github/actions/cargo-cache-prune
-      with:
-        shared-key: clippy

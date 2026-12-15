@@ -29,3 +29,9 @@ runs:
     - name: Self-test the cache rules
       shell: bash
       run: python3 .github/scripts/test_ci_caches.py
+
+    # cargo-cache-prune's decision (#3610): the old entries go only once a
+    # newer one is stored (seconds; the runner image's Node).
+    - name: Self-test the cache prune
+      shell: bash
+      run: node --test .github/actions/cargo-cache-prune/prune.test.js

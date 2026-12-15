@@ -62,13 +62,23 @@ jobs:
           npm install
           npx playwright install --with-deps chromium
 
+      # Just before the cache step, under the condition it saves on. Its post
+      # step runs after rust-cache's (post steps run in reverse), so this ref's
+      # older entries go only once the new one is saved: a manifest change
+      # replaces the cache instead of doubling it, and there is never a moment
+      # with none (#3607, #3610, docs/internals/ci.md "The cargo caches").
+      - name: Prune superseded cargo caches
+        if: github.ref == 'refs/heads/develop'
+        uses: ./.github/actions/cargo-cache-prune
+        with:
+          shared-key: visual
+
       # Dependency artifacts only, as in ci.yml (#3017; docs/internals/ci.md,
       # "The cargo caches"): a whole cached `target/` can hold workspace crates
       # that cargo takes for fresh although they were built from another commit.
       # Only a run on `develop` writes the entry (the default branch, whose
       # entries every branch can read); this workflow is dispatch-only.
       - name: Cache cargo (dependencies)
-        id: cargo-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: visual
@@ -126,15 +136,6 @@ jobs:
           # The runner exits non-zero when any scenario fails; that is the
           # job's verdict. The trap above cleans up either way without masking it.
           ./target/release/visual-test
-
-      # Last but the uploads: this ref's older entry goes just before
-      # rust-cache's post step saves the new one (#3607,
-      # .github/actions/cargo-cache-prune).
-      - name: Prune superseded cargo caches
-        if: github.ref == 'refs/heads/develop' && steps.cargo-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/cargo-cache-prune
-        with:
-          shared-key: visual
 
       - name: Upload test results
         if: always()

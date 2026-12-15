@@ -146,7 +146,8 @@ jobs:
   seed-cache:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    # `actions: write` deletes the superseded cache entries (the last step).
+    # `actions: write` deletes the superseded cache entries (after the save,
+    # .github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write
@@ -165,6 +166,16 @@ jobs:
         with:
           path: head
           override: true
+
+      # Just before the cache step, under the condition it saves on. Its post
+      # step runs after rust-cache's (post steps run in reverse), so this ref's
+      # older entries go only once the new one is saved: a manifest change
+      # replaces the cache instead of doubling it, and there is never a moment
+      # with none (#3607, #3610, docs/internals/ci.md "The cargo caches").
+      - name: Prune superseded cargo caches
+        uses: ./head/.github/actions/cargo-cache-prune
+        with:
+          shared-key: perf
 
       - name: Restore cargo cache
         id: cache
@@ -188,7 +199,7 @@ jobs:
         # `instruction-counts`'s, valgrind included though nothing here runs
         # it: a pull request never saves a `.deb` entry, so a labelled PR's
         # `instruction-counts` reads the one this job saves on `develop`
-        # (#3607; `test_ci_caches.py` holds the two lists equal).
+        # (#3607; `test_ci_caches.py` fails on a PR list no push saves, #3609).
         uses: ./head/.github/actions/apt-install
         with:
           packages: >-
@@ -201,15 +212,6 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         working-directory: head
         run: CARGO_TARGET_DIR="$CARGO_TARGET_DIR_HEAD" cargo bench -p rinch-bench --no-run
-
-      # The job's last step: this ref's older entries go just before
-      # rust-cache's post step saves the new one (#3607,
-      # .github/actions/cargo-cache-prune).
-      - name: Prune superseded cargo caches
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: ./head/.github/actions/cargo-cache-prune
-        with:
-          shared-key: perf
 
   # Whether the PR changes anything outside the docs: the merge commit GitHub
   # builds for the PR (what `actions/checkout` checks out on `pull_request`,

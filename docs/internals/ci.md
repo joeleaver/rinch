@@ -414,14 +414,21 @@ correctness resting on mtimes again.
 - **`test-gpu (lavapipe)`'s entry is saved on `develop` only** (the nightly run, or a dispatch
   there), and a push to `main` reads it from there (#3607). Saved from `main` as well, it was a
   second 888 MB copy that only promotions read.
-- **A saving job deletes the entry it supersedes** (#3607). Its last step,
-  `.github/actions/cargo-cache-prune`, runs under the same condition as the save (and only when
-  the restore was not an exact hit) and deletes this ref's other entries of its `shared-key`;
-  rust-cache's post step then saves the new one. That job needs `actions: write` (the
-  repository's default token is read-only), and so does each `base-changed.yml` call of a
-  workflow with such a job. A failed delete only warns. `test_ci_caches.py` (in the `fmt`
-  check) fails if a saving cache has no prune step, if the step is not the job's last, or if
-  the job or its caller lacks the permission. Next section: why.
+- **A saving job deletes the entry it supersedes, after the save** (#3607, #3610).
+  `.github/actions/cargo-cache-prune` is a JavaScript action placed just before the rust-cache
+  step, under the same condition as the save. Its main step records this ref's entries of its
+  `shared-key`; its post step, which runs after rust-cache's post step has saved (the runner runs
+  post steps in the reverse order of their steps), lists them again and deletes the recorded ones
+  only if an entry that was not there before now exists. So the old entries go only once a new
+  one is stored: an exact hit, a failed job, a cancelled run or a save that threw keeps them, and
+  there is no moment in which the ref has no entry for a pull request to restore. (The first
+  version deleted from the job's last step, before the save, which left that gap, and no entry
+  at all when the save then never happened.) That job needs `actions: write` (the repository's
+  default token is read-only), and so does each `base-changed.yml` call of a workflow with such a
+  job. A failed list or delete only warns. `test_ci_caches.py` (in the `fmt` check) fails if a
+  saving cache has no prune step, if the step is not just before the cache step with the save's
+  condition, or if the job or its caller lacks the permission; the same check runs
+  `node --test` on `prune.test.js`, the delete decision's tests. Next section: why.
 - Each job has its own `shared-key` (`clippy`, `clippy-wasm`, `clippy-android`,
   `test-wasm-deps-opt1`, `android`, `macos`, `test-deps-opt1`, `test-gpu-deps-opt1`, `docs`,
   `perf`, `visual`). The key also hashes the toolchain, every `Cargo.toml`/`Cargo.lock` and the
@@ -448,7 +455,13 @@ entries (clippy 1.74 GB, `test-deps-opt1` 1.33, `test-wasm-deps-opt1` 1.01, `tes
 0.89, `perf` 0.83, `clippy-wasm` 0.68, `macos` 0.66, `docs` 0.64, `android` 0.61,
 `clippy-android` 0.30; 8.7 GB), and the `.deb` entries of `.github/actions/apt-install`, which
 save only from a push or the nightly (never from a pull request, whose scope no other run
-reads: seven open PRs held 116 MB each) and hold only their own step's packages. A new cargo
+reads: seven open PRs held 116 MB each) and hold only their own step's packages. So every apt
+list a pull-request job installs must also be installed by a push or nightly job on its base
+branch or on `develop`, or that list is fetched from the mirror on every run. `test_ci_caches.py`
+derives both sets of jobs from the workflows (#3609): their triggers, the reusable-workflow calls
+(a called workflow runs in its caller's event) and each job's `if:`, read in three-valued logic
+by `.github/scripts/workflow_runs.py`. A pull-request job counts if it may run; a saving job only
+if it surely runs. A new cargo
 cache, or a bigger one, comes out of that margin: check `gh cache list` when adding one.
 
 After this landed, the old `Linux-cargo-*` / `macOS-cargo-*` entries (about 6.7 GB) were deleted
