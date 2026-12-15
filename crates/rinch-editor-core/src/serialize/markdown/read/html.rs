@@ -252,7 +252,8 @@ fn text_arrived(html: &str, blocks: &[Node]) -> bool {
 /// with its `href` did. A link the schema takes off its content (inside
 /// `<code>`, whose mark excludes it, or a code block, which takes no marks),
 /// one with nothing in it, and one on white space the reader collapsed away
-/// do not arrive.
+/// do not arrive, the last unless another link with its `href` did (the
+/// comparison is per `href`; nothing visible goes then).
 fn links_arrived(html: &str, blocks: &[Node]) -> bool {
     fn collect(node: &Node, out: &mut BTreeMap<String, String>) {
         if node.is_inline() {
