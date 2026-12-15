@@ -467,12 +467,12 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`53230e33d42e510105a5b371796f78397802799b`, the head of fork PR joeleaver/taffy-fork#31 (item 37) on branch `rinch-patch`, with fork PRs #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): sixty commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`42b3a0c7bb47ec977f840a28995b1bec4b309c1d`, the head of fork PR joeleaver/taffy-fork#33 (item 38) on branch `rinch-patch`, with fork PRs #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): sixty-five commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
 so a push to the fork's branch never changes rinch; moving it is a commit here,
-and a Taffy bump rebases the fifty-nine commits onto the new tag. All are upstream
+and a Taffy bump rebases the sixty-five commits onto the new tag. All are upstream
 candidates.
 
 Since stage 4 of `docs/design/taffy-own-storage.md`, rinch-dom builds Taffy
@@ -1130,6 +1130,20 @@ describe `TaffyTree`, which only the test oracle builds now.
    `cache::tests::clear_forgets_placed_floats` pin it in the fork, and
    `float_text_write_3339_tests` and the #3313 oracle (whose floats leave their parents again)
    in rinch.
+
+38. **Each level of a deep tree holds less stack** (fork PR #33, commits `29336d35` to
+   `42b3a0c7`, #3177). Layout recurses once per level of nesting, and Taffy's recursive
+   functions held every local of a level on the stack while the levels below were laid out:
+   in a debug build a nested flex box cost 11.7 KB of Taffy frames (`compute_flexbox_layout`
+   1,632, `compute_preliminary` 4,624, `determine_flex_base_size` 5,424), a block 17.9 KB and
+   a grid 28.3 KB, so 140 nested flex boxes overflowed a 2 MiB thread. Each recursive function
+   is now a spine that keeps only what is live across the call into the level below; the rest
+   of a level's work is in `#[inline(never)]` helpers that return before it. Pure code motion,
+   with the large files split along the way (`flexbox/{absolute,base_size,container,cross_size,main_size}.rs`,
+   `grid/{container,item_alignment,item_layout,passes}.rs`, `grid/track_sizing/*`,
+   `grid/types/grid_item/contributions.rs`, `block/{absolute,container,context,float_items,in_flow,intrinsic}.rs`). rinch's per-level numbers,
+   before and after, are in `paint-and-damage.md` ("Stack depth of layout and paint");
+   `tests/deep_nesting_stack.rs` lays out 100 nested containers of each kind on a 1 MiB stack.
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7

@@ -72,6 +72,8 @@ mod contents_splice_review_2142_tests;
 mod damage_clip_escape_tests;
 #[cfg(feature = "software-renderer")]
 mod decoded_rgba_2740_tests;
+#[cfg(feature = "software-renderer")]
+mod deep_nesting_stack_3177_tests;
 mod deep_overflow_kept_fuzz_2054_tests;
 #[cfg(feature = "software-renderer")]
 mod detach_reset_bench;

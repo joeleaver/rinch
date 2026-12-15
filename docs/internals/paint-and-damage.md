@@ -2426,3 +2426,45 @@ in-scene image transform; `tainted`.
   slice: the runtime must paint the frame again with it in-scene.
 - Not routed yet: content the runtime appends to `scene_mut()` after
   `paint_document` (drag ghost, inspect highlight, tooltip) — PR 3.
+
+### Stack depth of layout and paint (#3177)
+
+Layout and paint recurse once per level of the tree, so the stack a tree
+needs is its depth times what each level holds while the levels below it are
+laid out or drawn. A function on either path keeps only what is live across
+its call into the level below; the rest of a level's work is in helpers that
+return before that call (`#[inline(never)]`, so a release build does not fold
+them back in). In a debug build every local gets its own slot, so a long
+function on the path costs its every local once per level.
+
+- **Layout:** Taffy's algorithms (the fork's item 38, `docs/internals/dependencies.md`)
+  and rinch's glue, `LayoutView::compute_child` → `compute_uncached`, whose
+  leaf measure is `measure_leaf`, out of line.
+- **Paint:** `paint_children_with_stacking` (`paint/children.rs`: the
+  stacking and flow lists are helpers of their own) → `paint_node` (its
+  masked branch is `node_paint::paint_masked`) → `paint_node_unmasked`
+  (`paint/node_paint/`: a spine, with the zero-area branch, the dirty-region
+  cull and every arm out of line) → `element::paint_element`, which only
+  calls `open_element` (everything the box draws before its children),
+  `paint_own_text`, the children and `close_element`.
+
+Bytes per level (x86-64, a chain of nested boxes with a line of text at the
+bottom, peak stack at depth 300 less depth 100, over 200):
+
+| | debug before | debug after | release before | release after |
+|---|---|---|---|---|
+| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 976 |
+| layout, `display: block` | 19,280 | 4,896 | 3,759 | 1,600 |
+| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 1,775 |
+| paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 |
+| paint, stacking contexts | | 4,992 | | 1,856 |
+
+So a debug build fits about 320 levels of grid, 400 of block and 500 of flex
+in a 2 MiB thread, and a release build more than 1,000 of any; Chrome's HTML
+parser stops nesting at 512. 140 nested flex boxes needed just over 2 MiB
+before. `rinch-dom/tests/it/deep_nesting_stack_3177_tests.rs` lays out and
+paints 256 levels of each kind on a 2 MiB thread (it overflows on the code
+before). To measure a function's frame, break in gdb at the deepest call (the
+leaf's measure, `paint_text_leaf`) and subtract consecutive frames' `rsp`.
+Not covered: hit testing (`rinch::app::hit_testing::walk::hit_test_node`)
+and the other tree walks outside layout and paint.
