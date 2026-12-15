@@ -256,14 +256,19 @@ impl DomContent for RinchDocument {
         // its caret at the end, as a browser's value setter does (issue
         // #1678; rinch-web writes through that setter). The focused field's
         // own selection is the runtime's, synced with each edit.
-        let value_before = (name == "value"
+        // Decided before the write, from the old value in place and the new
+        // one sanitized from `value`, so neither is copied (#3492): the UTF-16
+        // length of the new value when the write changes it.
+        let caret_to_end = (name == "value"
             && crate::form_control::has_text_selection(&self.tree.nodes[node.0])
             && self.tree.nodes[node.0].attributes().get("data-focused") != Some("true"))
         .then(|| {
-            crate::form_control::control_value(&self.tree.nodes, node.0)
-                .unwrap_or_default()
-                .into_owned()
-        });
+            let after = crate::form_control::control_value_with(&self.tree.nodes[node.0], value);
+            let before =
+                crate::form_control::control_value(&self.tree.nodes, node.0).unwrap_or_default();
+            (after != before).then(|| after.encode_utf16().count())
+        })
+        .flatten();
         // Before the write: the invalidation snapshot holds the old value.
         self.note_attribute_change(node.0, name);
         if name == "src" {
@@ -274,18 +279,13 @@ impl DomContent for RinchDocument {
         if name == "class" {
             self.note_component_classes(value);
         }
-        if let Some(before) = value_before {
-            let after =
-                crate::form_control::control_value(&self.tree.nodes, node.0).unwrap_or_default();
-            if after != before {
-                // It overrides a selection set before it, posted or not.
-                rinch_core::cancel_pending_text_selection_request(self.doc_key, node.0);
-                let len = after.encode_utf16().count();
-                self.tree.interaction.text_selections.insert(
-                    node.0,
-                    (len, len, rinch_core::dom::SelectionDirection::Forward),
-                );
-            }
+        if let Some(len) = caret_to_end {
+            // It overrides a selection set before it, posted or not.
+            rinch_core::cancel_pending_text_selection_request(self.doc_key, node.0);
+            self.tree.interaction.text_selections.insert(
+                node.0,
+                (len, len, rinch_core::dom::SelectionDirection::Forward),
+            );
         }
         if selects_this_option {
             crate::select::set_option_selectedness(&mut self.tree, node.0, true);
