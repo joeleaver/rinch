@@ -41,9 +41,6 @@ impl TestApp {
     /// frame requests the harness itself serves.
     pub fn take_actions(&mut self) -> Vec<AppAction> {
         std::mem::take(&mut self.actions)
-            .into_iter()
-            .filter(|a| *a != AppAction::RequestRedraw)
-            .collect()
     }
 
     /// The app being driven, for anything this harness does not wrap.
