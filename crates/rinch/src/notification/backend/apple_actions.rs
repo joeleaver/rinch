@@ -173,8 +173,8 @@ impl<T> Registry<T> {
 
     /// The app closed a notification before it was added (#3377): drop every
     /// waiting `item` that `closed` matches, so [`Registry::written`] never
-    /// answers it and its category is no longer kept for it. Answers whether
-    /// one was waiting.
+    /// answers it and eviction no longer spares its category for it. Answers
+    /// whether one was waiting.
     pub(crate) fn cancel(&mut self, closed: impl Fn(&T) -> bool) -> bool {
         let before = self.waiting.len();
         self.waiting.retain(|(t, _)| !closed(t));

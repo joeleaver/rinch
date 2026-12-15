@@ -24,8 +24,11 @@
 //! [`NotificationHandle::close`](crate::notification::NotificationHandle::close)
 //! in that window takes it out, so it is never added (#3377). The add and the
 //! close's removal are each sent to the center under that lock, so a close
-//! that finds the id gone is sent after the add, and the center (which
-//! handles its requests in order) removes what was added.
+//! that finds the id gone is sent after the add. That the center then removes
+//! what was added relies on it handling one process's requests in order:
+//! Apple does not document that, but they share one connection to the
+//! notification daemon, as the category confirmation in `write_categories`
+//! also assumes.
 //!
 //! Action buttons (#3307) are `UNNotificationAction`s (identifiers
 //! `rinch-action-<index>`, [`super::apple_actions`]) in a
