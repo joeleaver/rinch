@@ -256,6 +256,12 @@ pub struct RinchDocument {
     pub(crate) has_before_rules: bool,
     /// The same for `::after`.
     pub(crate) has_after_rules: bool,
+    /// The directions an `:nth-child(… of S)` / `:nth-last-child(… of S)`
+    /// inside some `:has()` argument counts in, read at each stylist rebuild
+    /// (`flush_stylist`, #3605): the child-list hook walks the children an
+    /// `of S` index moved only in those directions
+    /// (`style_resolution/relative_position.rs`).
+    pub(crate) nth_of_in_has: crate::style_resolution::NthOfInHas,
     /// Element snapshots taken before an attribute or state change, consumed
     /// by Stylo's invalidator at the next `resolve_styles`
     /// (`style_resolution::invalidation`).

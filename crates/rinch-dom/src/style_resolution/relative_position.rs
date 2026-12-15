@@ -34,15 +34,27 @@
 //! The direction is read per change, over the `:has()` position
 //! dependencies alone (a handful in any real sheet), so nothing is cached
 //! that a sheet change would have to clear.
+//!
+//! **`:nth-child(… of S)` and `:nth-last-child(… of S)`** are filed under no
+//! state, so the maps cannot say a `:has()` reads one, and the parent's
+//! selector flags are set by an `of S` (and a counting-from-the-end form) in
+//! any rule. Which directions an `of S` inside some `:has()` argument counts
+//! in is therefore read once per stylist rebuild ([`NthOfInHas`], #3605): a
+//! page whose `:has()` rules hold no `of S` walks no children for one,
+//! whatever its ordinary rules use, and one whose only such `:has()` counts
+//! from the start walks no children before an append, even beside a plain
+//! `:nth-last-child()`.
 
 use selectors::matching::ElementSelectorFlags;
 use selectors::parser::{Component, NthType, RelativeSelector};
 use selectors::visitor::SelectorVisitor;
 use style::dom::TElement;
 use style::invalidation::element::invalidation_map::{
-    TSStateDependency, TSStateDependencyMap, TSStateForInvalidation,
+    Dependency, TSStateDependency, TSStateDependencyMap, TSStateForInvalidation,
 };
+use style::selector_map::SelectorMap;
 use style::selector_parser::SelectorImpl;
+use style::stylist::{CascadeData, Stylist};
 
 use crate::RinchDocument;
 use crate::node::RawNodeId;
@@ -87,15 +99,7 @@ impl PositionReads {
         if map.is_empty() {
             return;
         }
-        let buckets = std::iter::once(&map.root)
-            .chain(map.id_hash.iter().map(|(_, v)| v))
-            .chain(map.class_hash.iter().map(|(_, v)| v))
-            .chain(map.local_name_hash.values())
-            .chain(map.attribute_hash.values())
-            .chain(map.namespace_hash.values())
-            .chain(std::iter::once(&map.rare_pseudo_classes))
-            .chain(std::iter::once(&map.other));
-        for dep in buckets.flatten() {
+        for dep in selector_map_entries(map) {
             self.add(dep);
         }
     }
@@ -115,6 +119,92 @@ impl PositionReads {
     }
 }
 
+/// Every entry of a Stylo selector map, in no particular order.
+fn selector_map_entries<T>(map: &SelectorMap<T>) -> impl Iterator<Item = &T> {
+    std::iter::once(&map.root)
+        .chain(map.id_hash.iter().map(|(_, v)| v))
+        .chain(map.class_hash.iter().map(|(_, v)| v))
+        .chain(map.local_name_hash.values())
+        .chain(map.attribute_hash.values())
+        .chain(map.namespace_hash.values())
+        .chain(std::iter::once(&map.rare_pseudo_classes))
+        .chain(std::iter::once(&map.other))
+        .flatten()
+}
+
+/// The directions the `:nth-child(… of S)` / `:nth-last-child(… of S)` inside
+/// some `:has()` argument count in, over every origin's rules (#3605). Read
+/// once per stylist rebuild ([`Self::of_stylist`]) into
+/// [`RinchDocument::nth_of_in_has`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NthOfInHas {
+    /// An `of S` index counted from the start: the elements after a change.
+    from_start: bool,
+    /// An `of S` index counted from the end: the elements before a change.
+    from_end: bool,
+}
+
+impl NthOfInHas {
+    /// Both directions: what is assumed before the first rebuild has been
+    /// read.
+    pub(crate) const ALL: Self = Self {
+        from_start: true,
+        from_end: true,
+    };
+
+    /// Read off every `:has()` dependency of `stylist`'s cascade data. Every
+    /// compound of a `:has()` argument is filed in one of these maps with the
+    /// whole argument as its selector (Stylo's
+    /// `RelativeSelectorDependencyCollector`: a compound with nothing to key
+    /// it by goes to `type_to_selector` or `any_to_selector`), so visiting the
+    /// selectors finds each `of S` an argument holds. The one exception is a
+    /// compound holding `:scope`, filed with the scope dependencies; inside a
+    /// `:has()` argument that compound can never match (no element there is
+    /// the scope root), so there is no `of S` index for it to miss.
+    pub(crate) fn of_stylist(stylist: &Stylist) -> Self {
+        let mut dirs = NthDirections {
+            of_s_only: true,
+            ..NthDirections::default()
+        };
+        for (data, _) in stylist.iter_origins() {
+            for dep in relative_dependencies(data) {
+                dep.selector.visit(&mut dirs);
+                if dirs.from_start && dirs.from_end {
+                    return Self::ALL;
+                }
+            }
+        }
+        Self {
+            from_start: dirs.from_start,
+            from_end: dirs.from_end,
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        !self.from_start && !self.from_end
+    }
+}
+
+/// Every dependency Stylo filed for the `:has()` arguments of `data`'s rules.
+fn relative_dependencies(data: &CascadeData) -> impl Iterator<Item = &Dependency> {
+    let map = data.relative_selector_invalidation_map();
+    let more = data.relative_invalidation_map_attributes();
+    let in_vecs = map
+        .class_to_selector
+        .iter()
+        .map(|(_, v)| v)
+        .chain(map.id_to_selector.iter().map(|(_, v)| v))
+        .chain(map.other_attribute_affecting_selectors.values())
+        .chain(map.custom_state_affecting_selectors.values())
+        .chain(more.type_to_selector.values())
+        .chain(std::iter::once(&more.any_to_selector))
+        .flatten();
+    in_vecs
+        .chain(selector_map_entries(&map.state_affecting_selectors).map(|d| &d.dep))
+        .chain(map.document_state_selectors.iter().map(|d| &d.dependency))
+        .chain(selector_map_entries(&more.ts_state_to_selector).map(|d| &d.dep))
+}
+
 /// The directions the non-edge index pseudo-classes of a selector count in,
 /// nested lists and `:has()` arguments included. Reading the whole selector,
 /// not only the compound the dependency names, can only add a direction.
@@ -122,6 +212,9 @@ impl PositionReads {
 struct NthDirections {
     from_start: bool,
     from_end: bool,
+    /// Only `:nth-child(… of S)` / `:nth-last-child(… of S)` count
+    /// ([`NthOfInHas`]).
+    of_s_only: bool,
 }
 
 impl SelectorVisitor for NthDirections {
@@ -129,12 +222,13 @@ impl SelectorVisitor for NthDirections {
 
     fn visit_simple_selector(&mut self, c: &Component<SelectorImpl>) -> bool {
         let data = match c {
-            Component::Nth(data) => data,
+            Component::Nth(data) if !self.of_s_only => data,
             Component::NthOf(data) => data.nth_data(),
             _ => return true,
         };
         // `:first-child` / `:last-child` are filed under their own edge
-        // states, which `PositionReads::add` reads directly.
+        // states, which `PositionReads::add` reads directly. (An `of S`
+        // form is never a simple edge.)
         if data.is_simple_edge() {
             return true;
         }
@@ -178,10 +272,13 @@ impl RinchDocument {
         // `:nth-child(… of S)` is filed under no state, so the maps cannot
         // say a `:has()` reads it; matching one flags the parent (#3598).
         // The flag is set by an `of S` in any rule, so it counts only where
-        // some `:has()` applies at all.
+        // some `:has()` argument holds one (`nth_of_in_has`, #3605) and some
+        // `:has()` applies to the parent at all.
         let flags = *p.selector_flags.borrow();
         let mut nth_of = false;
-        let may_read_nth_of = flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF);
+        let in_has = self.nth_of_in_has;
+        let may_read_nth_of =
+            !in_has.is_empty() && flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF);
         if !swap || may_read_nth_of {
             self.stylist
                 .any_applicable_rule_data(RinchNode::new(parent, &self.tree), |data| {
@@ -205,11 +302,15 @@ impl RinchDocument {
             self.invalidate_relative_tree_structural(id, state);
         }
         if nth_of {
-            // Every element after the change can have moved in an `S`, and
-            // with an `nth-last` form (`HAS_SLOW_SELECTOR`) every one before.
+            // Every element after the change can have moved in an `S` a
+            // `:has()` counts from the start, and every one before in one it
+            // counts from the end, if such a form was matched here at all
+            // (`HAS_SLOW_SELECTOR`, which a plain `:nth-last-child()` sets
+            // too).
             let reads = PositionReads {
-                from_start: true,
-                from_end: flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR),
+                from_start: in_has.from_start,
+                from_end: in_has.from_end
+                    && flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR),
                 ..PositionReads::default()
             };
             let targets = self.moved_positions(parent, before_end, after_start, reads);
