@@ -63,6 +63,7 @@
 mod atom_cache;
 mod atoms;
 mod attr_value;
+mod depth;
 pub mod error;
 pub mod parked;
 pub mod plugin;
