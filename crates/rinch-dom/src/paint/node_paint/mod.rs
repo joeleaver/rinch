@@ -329,21 +329,30 @@ fn node_box(
     }
 }
 
-/// The dirty-region cull: `true` when the node is outside the damage and
-/// nothing more is to be drawn for it (its children, when they may reach
-/// back in, have been drawn here).
+/// What the dirty-region cull ([`outside_dirty`]) leaves to draw of a node.
+enum Cull {
+    /// The node is drawn as usual.
+    Draw,
+    /// Nothing: the node and everything it paints are outside the damage.
+    Skip,
+    /// Its children alone: the node is outside the damage, and they may
+    /// reach back in.
+    ChildrenOnly,
+}
+
+/// The dirty-region cull: what is left to draw of a node, given the damage.
+///
+/// Out of line, and it only decides (#3554): [`skips_outside_dirty`] draws
+/// the children, so this function's locals are not held on every level of
+/// a subtree outside the damage.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
-fn skips_outside_dirty(
+fn outside_dirty(
     tree: &NodeTree,
     node_id: RawNodeId,
     node: &Node,
-    painter: &mut dyn Painter,
     scale: f64,
     b: &NodeBox,
-    font_cx: &mut parley::FontContext,
-    layout_cx: &mut parley::LayoutContext<Brush>,
-) -> bool {
+) -> Cull {
     let NodeBox {
         x,
         y,
@@ -421,7 +430,7 @@ fn skips_outside_dirty(
         if subtree_is_entirely_outside(tree, node_id, scale, x, y, node_transform, |r| {
             intersects_dirty_region(r.x0, r.y0, r.width(), r.height())
         }) {
-            return true;
+            return Cull::Skip;
         }
     } else if node_outside_dirty {
         // Both axes, not `clips_overflow()`'s OR (#535): a box clipping on
@@ -432,59 +441,98 @@ fn skips_outside_dirty(
         // once rather than the two single-axis predicates running them twice.
         let (node_clips_x, node_clips_y) = node.clip_axes();
         if (node_clips_x && node_clips_y) || node.children.is_empty() {
-            return true;
+            return Cull::Skip;
         }
-        // Skip drawing this node but recurse into children.
-        //
-        // At the children's own origin, like every other call in this function:
-        // a container's children are laid out against its *scrolled* content
-        // origin, so passing the unscrolled one would place the whole subtree
-        // `scroll_offset` too far down and right. That was #408 — a latent
-        // trap rather than a live bug, because a node only carries a scroll
-        // offset if it scrolls and a node that scrolls answers
-        // `clips_overflow`, so the guard one line up — before #535 — always
-        // returned first. Both halves of that argument read the same
-        // predicate, except in one place since #591 PR 1: a non-atomic inline
-        // element never clips, while the scroll-container walks
-        // (`find_scroll_container_at_point`, `clamp_scroll_offsets`,
-        // the scrollbar geometry) read `overflow` against `Scroll | Auto`
-        // directly, so a `<span style="overflow: auto">` can carry a scroll
-        // offset and not clip. Its box is `0x0`, so no ink is at stake — and
-        // correctness here should not depend on a guard above it at all.
-        //
-        // **This branch is reachable by a partially-clipping node since
-        // #535** (the guard above only excludes both-axes-clipping), and
-        // unlike the fully-unclipping case the comment above describes, such
-        // a node's children genuinely need a bracket on the clipping axis —
-        // dropping it entirely, as the pre-#535 "skip-drawing branch returns
-        // before the clip push" shape did, would let a child overflow straight
-        // through the axis that *does* clip. So this pushes the same
-        // `clip_shape` the normal drawing path below would, skipping only the
-        // background/border/etc paint that `node_outside_dirty` makes
-        // pointless — never the clip itself.
-        let clip = clip_shape(node, scale, x, y);
-        let root_clip: Option<PaintShape> =
-            clip.map(|(clip_rect, clip_radii)| clip_radii.shape(clip_rect));
-        if let Some(shape) = &root_clip {
-            push_box_clip(painter, node_id, node_transform, shape);
-        }
-        let scroll_x = node.scroll_offset.0 * scale;
-        let scroll_y = node.scroll_offset.1 * scale;
-        paint_children_with_stacking(
-            tree,
-            node_id,
-            painter,
-            scale,
-            x - scroll_x,
-            y - scroll_y,
-            font_cx,
-            layout_cx,
-            node_transform,
-        );
-        if root_clip.is_some() {
-            painter.pop_layer();
-        }
-        return true;
+        return Cull::ChildrenOnly;
     }
-    false
+    Cull::Draw
+}
+
+/// The dirty-region cull: `true` when the node is outside the damage and
+/// nothing more is to be drawn for it. When its children may reach back in
+/// ([`Cull::ChildrenOnly`]), they are drawn here and the node's own drawing
+/// is skipped. On the paint recursion's path for each level outside the
+/// damage, so it holds only what the children's call needs (#3554).
+///
+/// The children are drawn at their own origin, as everywhere paint enters them:
+/// a container's children are laid out against its *scrolled* content
+/// origin, so passing the unscrolled one would place the whole subtree
+/// `scroll_offset` too far down and right. That was #408 — a latent
+/// trap rather than a live bug, because a node only carries a scroll
+/// offset if it scrolls and a node that scrolls answers
+/// `clips_overflow`, so the both-axes guard in [`outside_dirty`] — before
+/// #535 — always returned first. Both halves of that argument read the same
+/// predicate, except in one place since #591 PR 1: a non-atomic inline
+/// element never clips, while the scroll-container walks
+/// (`find_scroll_container_at_point`, `clamp_scroll_offsets`,
+/// the scrollbar geometry) read `overflow` against `Scroll | Auto`
+/// directly, so a `<span style="overflow: auto">` can carry a scroll
+/// offset and not clip. Its box is `0x0`, so no ink is at stake — and
+/// correctness here should not depend on a guard above it at all.
+///
+/// **This branch is reachable by a partially-clipping node since
+/// #535** (that guard only excludes both-axes-clipping), and unlike the
+/// fully-unclipping case above, such
+/// a node's children genuinely need a bracket on the clipping axis —
+/// dropping it entirely, as the pre-#535 "skip-drawing branch returns
+/// before the clip push" shape did, would let a child overflow straight
+/// through the axis that *does* clip. So this pushes the same
+/// `clip_shape` the normal drawing path would, skipping only the
+/// background/border/etc paint that `node_outside_dirty` makes
+/// pointless — never the clip itself.
+#[allow(clippy::too_many_arguments)]
+fn skips_outside_dirty(
+    tree: &NodeTree,
+    node_id: RawNodeId,
+    node: &Node,
+    painter: &mut dyn Painter,
+    scale: f64,
+    b: &NodeBox,
+    font_cx: &mut parley::FontContext,
+    layout_cx: &mut parley::LayoutContext<Brush>,
+) -> bool {
+    match outside_dirty(tree, node_id, node, scale, b) {
+        Cull::Draw => return false,
+        Cull::Skip => return true,
+        Cull::ChildrenOnly => {}
+    }
+    let clipped = push_children_clip(painter, node_id, node, scale, b);
+    paint_children_with_stacking(
+        tree,
+        node_id,
+        painter,
+        scale,
+        b.x - node.scroll_offset.0 * scale,
+        b.y - node.scroll_offset.1 * scale,
+        font_cx,
+        layout_cx,
+        b.node_transform,
+    );
+    if clipped {
+        painter.pop_layer();
+    }
+    true
+}
+
+/// [`skips_outside_dirty`]'s clip for the children: the one the node's own `overflow` asks
+/// for, pushed when it has one (`true`). Out of line, so its shape is not
+/// held while the children are drawn.
+#[inline(never)]
+fn push_children_clip(
+    painter: &mut dyn Painter,
+    node_id: RawNodeId,
+    node: &Node,
+    scale: f64,
+    b: &NodeBox,
+) -> bool {
+    let Some((clip_rect, clip_radii)) = clip_shape(node, scale, b.x, b.y) else {
+        return false;
+    };
+    push_box_clip(
+        painter,
+        node_id,
+        b.node_transform,
+        &clip_radii.shape(clip_rect),
+    );
+    true
 }

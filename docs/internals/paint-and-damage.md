@@ -2428,7 +2428,7 @@ in-scene image transform; `tainted`.
 - Not routed yet: content the runtime appends to `scene_mut()` after
   `paint_document` (drag ghost, inspect highlight, tooltip) — PR 3.
 
-### Stack depth of layout and paint (#3177)
+### Stack depth of layout, paint and hit testing (#3177, #3554)
 
 Layout and paint recurse once per level of the tree, so the stack a tree
 needs is its depth times what each level holds while the levels below it are
@@ -2489,8 +2489,67 @@ before. `rinch-dom/tests/it/deep_nesting_stack_3177_tests.rs` lays out and
 paints 256 levels of each kind on a 2 MiB thread (it overflows on the code
 before). To measure a function's frame, break in gdb at the deepest call (the
 leaf's measure, `paint_text_leaf`) and subtract consecutive frames' `rsp`.
-Not covered: hit testing (`rinch::app::hit_testing::walk::hit_test_node`)
-and the other tree walks outside layout and paint.
+The other tree walks outside layout, paint and hit testing (below) are not
+measured.
+
+**Paint's other ways down (#3554).** Two branches of paint go down to the
+children by another way than the drawing path, and held their own frames on
+every level that takes them. A box outside the damage whose children may
+reach back in is drawn by `node_paint::skips_outside_dirty`, which now holds
+only the children's call (the decision is `outside_dirty`, the clip
+`push_children_clip`). A real box collapsed to zero
+(`node_paint::degenerate::paint_zero_box`) opens its group and clip in
+`open_zero_box` and draws its own text in `paint_zero_box_text`. The probe
+measures both (a chain of `height: 0` boxes, and a block chain painted with
+only a strip below it damaged); 256 levels of each run on a 2 MiB thread.
+The damage probe measures from 200 levels up: the cull answers for the top
+128 levels of a chain without visiting them (`zero_box::PAINTS_NOTHING_BUDGET`).
+
+| bytes per level | debug before | debug #3554 | release before | release #3554 |
+|---|---|---|---|---|
+| paint, `height: 0` | 3,616 | 3,376 | 1,536 | 1,248 |
+| paint, outside the damage | 3,328 | 2,640 | 1,424 | 928 |
+
+A `display: contents` chain (1,424 debug, 640 release) did not move: it was
+already below a plain box.
+
+#### Hit testing (#3554)
+
+The hit test recurses once per level too: `hit_testing::walk::hit_test_node`
+(`crates/rinch/src/app/hit_testing/walk/`) and, inside a phased run (#2276),
+`PhasedRun::member`; the hit cache's `extent::flow_extent` recurses on its
+own when it is cold. `hit_test_node` is a spine: `enter` (everything decided
+before the children: the box's own bars, the stacking-context miss, the clip
+axes) and `own_hit` (the box itself, after its children missed) are out of
+line, and the children are walked by `walk/sequence.rs` (a stacking root's
+paint-order sequence) or `walk/flow.rs` (plain flow children). The helpers
+that run once per child (`may_hit`, `SequenceWalk::step`, `entry_clip`,
+`extent::child_place`, `own_extent`) are `#[inline]`: out of line they cost
+`pointer_move_warm` 24% more instructions and `pointer_move_cold` 6%.
+
+The probe is `probe_hit_test_stack_per_level` in
+`crates/rinch/src/app/hit_test_deep_nesting_3554_tests.rs`; the same file
+hit-tests 256 levels of each kind on a 2 MiB thread. Bytes per level, a
+pointer over the innermost box ("cold" is the first hit test after layout,
+"warm" the next; "bars" the scrollbar search):
+
+| bytes per level | debug before | debug #3554 | release before | release #3554 |
+|---|---|---|---|---|
+| warm, plain boxes (block, flex, clipping flex) | 2,624 | 736 | 464 | 192 |
+| warm, stacking contexts | 2,624 | 912 | 464 | 352 |
+| warm, blocks in a phased run | 2,624 | 448 | 464 | 144 |
+| cold, plain boxes | 2,624 | 1,296 | 464 | 448 |
+| bars, plain boxes | 2,624 | 1,296 | 688 | 640 |
+| cold, stacking contexts | 2,624 | 912 | 464 | 352 |
+| bars, stacking contexts | 2,624 | 928 | 688 | 496 |
+
+The cold hit test and the scrollbar search are bounded by rinch-dom's
+`stacking::Collector` (`descend`, `collect_hoisted`), which builds a stacking
+root's paint-order sequence by recursing through its flow descendants
+(888 + 392 bytes a level in debug); the hit walk's own frames are below it.
+`display: contents` levels add nothing warm, as they are flattened into their
+parent's sequence, and their cold and bar numbers (1,296 and 1,424 debug,
+448 and 640 release) did not move.
 
 ### Where the paint walk's code lives (#3555)
 

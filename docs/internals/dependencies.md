@@ -1146,7 +1146,7 @@ describe `TaffyTree`, which only the test oracle builds now.
    with the large files split along the way (`flexbox/{absolute,base_size,container,cross_size,main_size}.rs`,
    `grid/{container,item_alignment,item_layout,passes}.rs`, `grid/track_sizing/*`,
    `grid/types/grid_item/contributions.rs`, `block/{absolute,container,context,float_items,in_flow,intrinsic}.rs`). rinch's per-level numbers,
-   before and after, are in `paint-and-damage.md` ("Stack depth of layout and paint");
+   before and after, are in `paint-and-damage.md` ("Stack depth of layout, paint and hit testing");
    `tests/deep_nesting_stack.rs` lays out 100 nested containers of each kind on a 1 MiB stack.
 39. **The per-item helpers are inlined again in a release build** (fork PR #35, `89c25372` and `50b2f456`,
    #3566). Item 38's `#[inline(never)]` helpers made each child of a container a few calls,

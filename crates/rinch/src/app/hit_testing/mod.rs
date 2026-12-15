@@ -126,3 +126,7 @@ mod fixed_in_transform_1372_tests;
 #[cfg(test)]
 #[path = "../filter_hit_2719_tests.rs"]
 mod filter_hit_2719_tests;
+
+#[cfg(test)]
+#[path = "../hit_test_deep_nesting_3554_tests.rs"]
+mod hit_test_deep_nesting_3554_tests;
