@@ -377,7 +377,16 @@ limit — a block as a child of it, split around the blocks inside it, an inline
 element as its content alone — so past the limit no text is lost and every block
 is still a line of its own. Chrome's limit is 512 and it too keeps every element; 192 is what an
 unoptimized build reads on a 1 MiB stack, what a Windows main thread has (about
-3.5 KB a level for the costliest shape, nested lists; measured on x86-64). A tag scans the
+3.5 KB a level for the costliest shape, nested lists; measured on x86-64). In a
+debug wasm32 build in Chrome the same document reads in 258 KB of the 1 MiB wasm
+stack: the wasm shadow stack holds only the locals whose address is taken. The rest
+of what an editor does with a document at the limit fits in 1 MiB too (#3439, pinned
+by `rinch-editor-view`'s `tests/it/view_depth_stack.rs`): mounting it, loading it,
+typing in its deepest paragraph and pasting into it, with or without a node view
+inside. The view's recursive walks (`ViewDesc::build`, `update`, `diff_children`,
+`diff_stretch_keyed`, in `view/tree.rs` and `view/keyed.rs`) and `Node::rebind` keep
+only what is live across the call into the level below in the recursive frame; the
+rest of each level's work is in helpers that return before that call. A tag scans the
 innermost 192 open elements for the one it closes and past those asks an index of
 where each name is open (`open_at`), so it closes what an unbounded scan would at a
 fixed cost: reading stays linear with thousands of elements open, and a block's end

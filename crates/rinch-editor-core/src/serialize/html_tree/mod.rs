@@ -76,8 +76,11 @@ pub(in crate::serialize) use names::*;
 /// costliest shape, an unoptimized build with debug info spends about 3.5 KB
 /// of stack a level, 2.3 KB for nested quotes (1.5 KB and 1.3 KB optimized;
 /// measured on x86-64, #3397), so this depth reads in 680 KB, inside the
-/// 1 MiB a Windows main thread has, and 512 would not.
-/// Pinned by `the_depth_limit_reads_on_a_small_stack`.
+/// 1 MiB a Windows main thread has, and 512 would not. A debug wasm32 build
+/// reads it in 258 KB in Chrome (#3439), whose wasm stack is also 1 MiB.
+/// Pinned by `the_depth_limit_reads_on_a_small_stack`, and the editor's
+/// mount, load, typing and paste at this depth by `rinch-editor-view`'s
+/// `view_depth_stack.rs`.
 pub(in crate::serialize) const MAX_DEPTH: usize = 192;
 
 /// The most open elements a tag looks through one by one for the one it

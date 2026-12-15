@@ -65,3 +65,4 @@ mod task_list_paste_1365;
 fn every_file_is_a_module() {
     rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 38);
 }
+mod view_depth_stack;
