@@ -10,11 +10,11 @@
 //! each paint is simple enough that its pixels are known in closed form. Drawn at 100px, one font unit is 0.1px.
 //!
 //! Every expected colour below is the spec's (the COLR and CPAL chapters of
-//! OpenType 1.9.1), which is also what Vello draws for each, except where a
-//! test says otherwise: Vello's `DrawColorGlyphs` in the fork draws every
-//! blend mode as source-over (so `multiply` and `screen` as plain grey) and
-//! its sweep gradients mirrored (`TODO: This is upside-down`). The software
-//! painter follows the spec there.
+//! OpenType 1.9.1). Since #3153 that is also what Vello's `DrawColorGlyphs`
+//! in the fork draws. Before, it drew blend modes as source-over (so
+//! `multiply` and `screen` as plain grey) and its sweep gradients mirrored.
+//! `rinch`'s `tests/it/gpu_colr_glyphs_3153.rs` holds the two painters to
+//! each other.
 
 use rinch_core::dom::{DomContent, DomTree};
 use rinch_dom::RinchDocument;
@@ -223,7 +223,8 @@ fn a_radial_gradient_grows_from_its_centre_3151() {
 
 /// The sweep runs counter-clockwise in the font's own space (y up): a
 /// quarter turn reaches the point above the centre, three quarters the
-/// point below it. Vello's fork draws it mirrored, the two swapped.
+/// point below it. (Vello's fork drew it mirrored, the two swapped, until
+/// #3153.)
 #[test]
 fn a_sweep_gradient_turns_counter_clockwise_3151() {
     let px = black(SWEEP);
@@ -313,8 +314,8 @@ fn the_foreground_is_the_text_colour_3151() {
 }
 
 /// Blend modes are the W3C ones, over the backdrop: grey `multiply` red is
-/// dark red, grey `screen` red is pink. (Vello's fork draws both as grey,
-/// source-over.)
+/// dark red, grey `screen` red is pink. (Vello's fork drew both as grey,
+/// source-over, until #3153.)
 #[test]
 fn blend_modes_blend_3151() {
     assert_near(

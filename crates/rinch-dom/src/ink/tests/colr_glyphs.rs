@@ -68,10 +68,10 @@ fn a_colr_glyph_that_draws_nothing_is_inkless() {
     }
 }
 
-/// Glyphs the software painter inks but whose graph Vello draws apart from
-/// the spec (#3153), so it cannot be held to those pixels: a sweep gradient
-/// (mirrored in the fork), blend modes (source-over in the fork) and
-/// composites (`nested`). Inkless: not inked unless both painters agree.
+/// Glyphs the software painter inks but whose graph the ink model does not
+/// hold Vello to (#3565; the fork drew them apart from the spec until
+/// #3153): a sweep gradient, blend modes and composites (`nested`).
+/// Inkless: not inked unless both painters agree.
 #[test]
 fn a_colr_glyph_vello_cannot_be_held_to_is_inkless() {
     let apart = ['\u{E107}', '\u{E10D}', '\u{E10E}', '\u{E116}'];

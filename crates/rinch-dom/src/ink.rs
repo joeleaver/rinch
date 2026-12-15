@@ -119,8 +119,9 @@
 //!   draws nothing);
 //! - a **COLR** glyph, v0 or v1: a pixel the software painter's COLR painter
 //!   draws at that alpha (`paint::colr`; a layer's palette alpha times its
-//!   paint's). Vello's COLR drawing departs from the spec (#3153) and is not
-//!   modelled; it counts only for a paint graph Vello can be held to the
+//!   paint's). Vello's COLR drawing is not modelled in general (it follows
+//!   the spec since #3153; extending the model is #3565); it counts only
+//!   for a paint graph Vello can be held to the
 //!   software painter's pixels for (`ink/colr.rs`, where every brush that
 //!   can reach a pixel must itself reach that alpha), and any other COLR
 //!   glyph is inkless;

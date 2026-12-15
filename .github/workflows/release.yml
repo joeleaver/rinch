@@ -226,6 +226,10 @@ jobs:
           # outlines on request.
           run 6 -p rinch --features gpu,video --test it -- \
             --ignored gpu_glyph_atlas_2286:: --test-threads=1
+          # #3153's COLR colour glyphs (blend modes, sweeps, a fill under a
+          # clip box): the GPU against the software painter and Chrome.
+          run 2 -p rinch --features gpu,video --test it -- \
+            --ignored gpu_colr_glyphs_3153:: --test-threads=1
           # #2296's synthetic (faux) bold: the GPU atlas against the software
           # painter, and Vello's outlines growing stems by Chrome's amount.
           run 2 -p rinch --features gpu,video --test it -- \

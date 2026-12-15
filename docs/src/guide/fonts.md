@@ -240,10 +240,11 @@ by default — ❤ without U+FE0F, ©, the digits — follows the stack as writt
 
 Both renderers draw colour fonts in `COLR` (versions 0 and 1: gradients,
 transforms, clips and blend modes included), `CBDT` and `sbix`; a `COLR`
-glyph's foreground layers take the text's `color`. On the software renderer (#3151) a `COLR` glyph follows the
-OpenType specification where the GPU renderer still differs from it: the GPU
-draws a `COLR` blend mode (`multiply`, `screen`, …) as plain source-over, and a
-sweep gradient mirrored.
+glyph's foreground layers take the text's `color`. Both follow the OpenType
+specification, blend modes and sweep gradients included (#3151, #3153), so a
+colour glyph looks the same on either. One difference: a translucent text
+`color` fades the whole glyph on the software renderer, but only its
+foreground layers on the GPU renderer.
 
 ## Faces that arrive while the app runs
 

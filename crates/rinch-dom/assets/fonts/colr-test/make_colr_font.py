@@ -66,6 +66,16 @@ so these two are the exception to the empty outlines above:
 - U+E117 `cycle`: its own outline is `box` (ink, in the text colour).
 - U+E118 `cycle_blank`: its own outline is empty (blank).
 
+A bare `fill` under a clip box (#3153): skrifa sends a `PaintGlyph` whose
+child is a composite as `push_clip_glyph`, then each solid as `fill` of the
+whole clip, not as `fill_glyph`:
+
+- U+E119 `clip_fill`: a ClipBox over `box`, and `box` clipping a
+  `src_over` composite of a red source over a blue backdrop, both solids
+  filling the clip (ink, red). The Vello fork filled the clip box's
+  rectangle without the glyph's transform, so away from the origin the
+  fill missed the clip and the glyph drew blank.
+
 A COLRv0 glyph (a base glyph record and its layers):
 
 - U+E110 `v0`: `box` in blue, then `small` in the foreground.
@@ -123,6 +133,7 @@ CHARS = {
     0xE116: "nested",
     0xE117: "cycle",
     0xE118: "cycle_blank",
+    0xE119: "clip_fill",
 }
 
 # The colour glyphs with an outline of their own.
@@ -273,8 +284,9 @@ def main():
             "nested": nested(NESTED_LEVELS),
             "cycle": cycle("cycle"),
             "cycle_blank": cycle("cycle_blank"),
+            "clip_fill": fill("box", composite("src_over", solid(0), solid(1))),
         },
-        clipBoxes={"clipped": (100, 0, 400, 800)},
+        clipBoxes={"clipped": (100, 0, 400, 800), "clip_fill": (100, 0, 900, 800)},
     )
     fb.save(os.path.join(here, "RinchColrTest.ttf"))
 
