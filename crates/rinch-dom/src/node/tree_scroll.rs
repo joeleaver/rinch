@@ -211,20 +211,7 @@ impl NodeTree {
     /// which stands for the viewport here) takes the root element's, as
     /// Chrome's viewport does; `<body>`'s own value does not apply to it.
     pub fn scroll_behavior_smooth(&self, id: RawNodeId) -> bool {
-        if id == self.body_id {
-            // `<html>`'s `computed_style` is not kept current (it has no
-            // layout box of its own to sync), so read its Stylo style, as
-            // the root font size is read.
-            return self.get_live(self.html_id).is_some_and(|html| {
-                let data = html.stylo_element_data.borrow();
-                data.as_ref()
-                    .and_then(|d| d.styles.get_primary())
-                    .is_some_and(|cv| {
-                        cv.get_box().clone_scroll_behavior()
-                            == style::properties::longhands::scroll_behavior::computed_value::T::Smooth
-                    })
-            });
-        }
+        let id = if id == self.body_id { self.html_id } else { id };
         self.nodes
             .get(id)
             .is_some_and(|n| n.computed_style.scroll_behavior_smooth)
