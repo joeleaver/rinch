@@ -51,8 +51,16 @@
 //! marker: a `start` outside `0..=999_999_999` is clamped into it, and an item
 //! numbered past it repeats `999999999`.
 //!
+//! Lists, quotes and tables nest at most `html_tree::MAX_DEPTH` (192) deep,
+//! the HTML reader's limit, because everything that walks a document recurses
+//! once or more per level (#3467). A container opened deeper is flattened into
+//! the innermost one kept: its blocks are that container's, so no text is lost
+//! and each block is still its own line; what is lost is the nesting. An HTML
+//! table block that would reach past the limit where it stands is flattened
+//! into its textblocks the same way.
+//!
 //! [`doc_from_markdown`] is lenient: what it cannot represent (other raw HTML,
-//! unsafe URLs) it drops. [`doc_from_markdown_strict`] parses the same way but
+//! unsafe URLs, nesting past the limit) it drops. [`doc_from_markdown_strict`] parses the same way but
 //! fails with a [`MarkdownError`] naming the first construct it would drop and its
 //! line. The durable, total format is still [`super::doc_json`].
 
@@ -101,6 +109,9 @@ pub enum Construct {
     UnsafeImage,
     /// Markdown syntax for a mark the schema does not have.
     UnsupportedMark,
+    /// Lists, quotes or tables nested deeper than the reader keeps (192
+    /// levels), whose nesting past that is flattened.
+    Nesting,
     /// Anything else the parser produced that has no place in the document.
     Other,
 }
@@ -117,6 +128,7 @@ impl Construct {
             Construct::UnsafeLink => "unsafe link",
             Construct::UnsafeImage => "unsafe image",
             Construct::UnsupportedMark => "unsupported formatting",
+            Construct::Nesting => "nesting too deep",
             Construct::Other => "unsupported Markdown",
         }
     }
