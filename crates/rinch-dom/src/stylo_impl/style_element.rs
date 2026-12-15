@@ -100,7 +100,7 @@ impl<'a> TElement for RinchNode<'a> {
     /// This is **not** the matcher. `SelectorMap::get_all_matching_rules`
     /// consults `self.id_hash` behind `if let Some(id) = rule_hash_target.id()`
     /// with no `else` branch, so a `None` here means an id-**bucketed** rule is
-    /// never even offered to this element and [`Element::has_id`] — the real
+    /// never even offered to this element and [`Element::has_id`](selectors::Element::has_id) — the real
     /// predicate, correct all along — never runs for one. It does still run for
     /// an id on the ancestor side (`#a > p` is bucketed by `p`, offered anyway,
     /// and matched correctly even before #675), which is the asymmetry that hid
@@ -259,13 +259,13 @@ impl<'a> TElement for RinchNode<'a> {
     }
 
     /// `false` under a node whose styles are isolated (#2357,
-    /// [`Node::style_isolated`]): Stylo's `RuleCollector` then collects only
+    /// [`Node::style_isolated`](crate::node::Node::style_isolated)): Stylo's `RuleCollector` then collects only
     /// user-agent rules, presentational hints and the `style` attribute for
     /// this element (and its pseudo-elements), and its style-sharing cache
     /// and document-rule invalidation leave it out — the treatment a
     /// browser gives a shadow tree's contents against the document's
     /// sheets. The isolating node itself is not under itself. O(1): the
-    /// style walk caches the answer ([`Node::under_isolated`]), and while
+    /// style walk caches the answer ([`Node::under_isolated`](crate::node::Node::under_isolated)), and while
     /// the document has no isolated node at all
     /// ([`ElementCounts::isolated_nodes`](crate::ElementCounts::isolated_nodes)) the node is not even read.
     fn matches_user_and_content_rules(&self) -> bool {
@@ -280,7 +280,7 @@ impl<'a> TElement for RinchNode<'a> {
     /// the nearest ancestor's — see `resolve_lang`. Used by Stylo's
     /// invalidation wrapper (`element_wrapper.rs`'s `get_lang`), not by
     /// ordinary `:lang()` matching, which resolves inline in
-    /// [`Self::match_non_ts_pseudo_class`].
+    /// [`Self::match_non_ts_pseudo_class`](selectors::Element::match_non_ts_pseudo_class).
     fn lang_attr(&self) -> Option<style::selector_parser::AttrValue> {
         resolve_lang(self.tree, self.id).map(|lang| AtomString::from(lang.as_str()))
     }

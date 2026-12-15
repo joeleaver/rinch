@@ -29,7 +29,7 @@ pub(crate) const STATE_ATTRIBUTES: &[&str] = &[
 /// The element state Stylo sees for `node`: the interaction states rinch
 /// tracks, plus `CHECKED` from the `checked` attribute — the same fact
 /// `:checked` is matched from, so Stylo's state-dependency map can say which
-/// selectors a checkbox toggle reaches. Shared by [`TElement::state`] and the
+/// selectors a checkbox toggle reaches. Shared by [`TElement::state`](style::dom::TElement::state) and the
 /// invalidation snapshots, which must agree.
 pub(crate) fn element_state(node: &Node) -> ElementState {
     let mut state = ElementState::empty();
