@@ -451,43 +451,38 @@ went stale on class toggles, insertions and removals. Now:
     if none is after, for an index counted from the start (`:nth-child()`,
     `:nth-of-type()`) every element after it, for one counted from the end
     every element before it, and both sides for `:only-*`. Stylo files every
-    non-edge index under one `NTH` state, so the direction comes from the
-    dependency's selector. Before, every searched child ran on every change,
+    non-edge index under one `NTH` state, `:nth-child(… of S)` and
+    `:nth-last-child(… of S)` included (the Stylo fork's, #3619), so the
+    direction comes from the dependency's selector. Before, every searched
+    child ran on every change,
     so building a list under any structural `:has()` was quadratic (2750
     examined for 50 appended rows under `:first-child`, 100 now). The
     insertion hooks take the new child's index from the verb that placed it
     (`note_child_inserted`), not from a scan of the list (#3591), and a
-    `replace_node` of an element by one of the same name skips the position
-    lookup, since no other child's index or type index moved (only an `of S`
-    index can have, below). Two gaps in Stylo's own gathering are filled
-    here (#3598, `relative_own_dependencies.rs`). Stylo files
-    `:nth-child(… of S)` under no tree-structural state, so on a parent
-    flagged `HAS_SLOW_SELECTOR_NTH_OF` the position hook also runs each moved
-    child's `:has()` dependencies that hold an `of S`. That flag (and
-    `HAS_SLOW_SELECTOR`, for the side before the change) is set by an `of S`
-    or a plain `:nth-last-child()` in any rule, so the directions an `of S`
-    inside some `:has()` argument counts in are read once per stylist rebuild
-    (`NthOfInHas`, `RinchDocument::nth_of_in_has`, set in `flush_stylist`,
-    #3605): a page whose `:has()` arguments hold no `of S` walks no child for
-    one, and an append under `:has(> :nth-child(… of S))` beside a plain
-    `:nth-last-child()` rule runs no row before it (202 → 2
-    `relative_invalidations` for a 100-row list). An `of S` counts whatever
+    `replace_node` of an element by one of the same name reads only the
+    dependencies that hold an `of S`, since no other child's index or type
+    index moved. The maps hold only the `:has()` arguments' dependencies, so
+    an `of S` in an ordinary rule costs a change nothing here, and an append
+    under `:has(> :nth-child(… of S))` beside a plain `:nth-last-child()`
+    rule runs no row before it (2 `relative_invalidations` for a 100-row
+    list; 202 before #3605). An `of S` counts whatever
     its An+B: `:nth-last-child(1 of .x)` is no edge, though
     `NthSelectorData::is_simple_edge` (which reads only An+B) says it is, so
-    `NthDirections` skips the edge forms for a plain `:nth-child()` only.
+    `NthDirections` skips the edge forms for a plain `:nth-child()` only, and
+    the fork files an `of S` under `NTH` and never an edge state.
     It used to skip `(1 of S)` too, and an append after the `p` under
     `:has(> p:nth-last-child(1 of .x))` left the anchor matched (#3611).
-    And Stylo's stand-in
-    optimization (`can_be_ignored`) takes the **next** sibling as the stand-in
-    for an element with no previous one, which is unsound across a sibling
-    combinator: under `div:has(> .x + .y)`, removing the first child of
-    `[.x, .x.y]` was skipped because `.x.y` matches `.x`. So an element
-    arriving or leaving first, with a next sibling, also runs its
-    dependencies whose compound a `+`/`~` follows, unoptimized; an element
-    with none costs no run. That run needs the dependency to exist: until
-    the Stylo fork's fix for #3604 a compound holding only a type, `*` or
-    `:not()`, left of a filed one (the `p` of `:has(> p + .y)`), had none,
-    so neither Stylo nor this pass restyled the anchor (`dependencies.md`
+    Stylo's stand-in optimization (`can_be_ignored`) took the **next**
+    sibling as the stand-in for an element with no previous one, which is
+    unsound across a sibling combinator: under `div:has(> .x + .y)`,
+    removing the first child of `[.x, .x.y]` was skipped because `.x.y`
+    matches `.x`. The fork refuses that stand-in when a `+`/`~` follows the
+    dependency's compound (#3619). Until then (#3598 to #3619) rinch filled
+    both gaps itself, in `relative_own_dependencies.rs` and an `of S` walk of
+    its own (`NthOfInHas`); both are gone. Until the fork's fix for #3604 a
+    compound holding only a type, `*` or `:not()`, left of a filed one (the
+    `p` of `:has(> p + .y)`), had no dependency at all, so nothing restyled
+    the anchor (`dependencies.md`
     "Stylo Fork"). The bulk clears
     (`dom_impl/clear_children.rs`) take each child out of the list, last
     first, before the next child's removal hook reads its siblings there:

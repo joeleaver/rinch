@@ -1811,8 +1811,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`b7d09d7ef507739bdff97c069cb7dccd67f91f45`,
-the merge of fork PR joeleaver/stylo-fork#2 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`6feb94d743e7cdae446f5f299188dcc67852fa74`,
+the merge of fork PR joeleaver/stylo-fork#4 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1851,7 +1851,7 @@ The fork's commits on top of the tag:
    only a type, `*` or `:not()` (the `p` of `div:has(> p + .y)`, `*`, `:not(.y)`) got no
    `type_to_selector` / `any_to_selector` entry, and a child arriving or leaving before the `.y`
    never restyled the anchor, in Stylo's mutation invalidator and in rinch's own passes
-   (`relative_own_dependencies.rs`) alike. Test: `tests/it/style_and_selectors/has_3604_3611_tests.rs`
+   (then `relative_own_dependencies.rs`, gone since #3619) alike. Test: `tests/it/style_and_selectors/has_3604_3611_tests.rs`
    and the patterns added to `has_child_list_twin_3598_tests.rs`'s random oracle. A bump to a
    Stylo that has the commit drops it.
 2. **`font-optical-sizing` and `font-variation-settings` are prioritary** (fork PR #2, `ff3af0b0`,
@@ -1870,6 +1870,28 @@ The fork's commits on top of the tag:
    servo. What rinch does with each: `paint-and-damage.md`, at the viewport propagation of the
    scroll properties. Tests: `tests/it/style_and_selectors/scroll_snap_properties_tests.rs`,
    `rinch/src/app/tests/scroll_padding_tests.rs`.
+4. **`:has()` invalidation at the front of a child list and for `of S`** (fork PR #3,
+   `6c0efca8`, rinch #3619; not upstream, whose `main` has both gaps). `can_be_ignored` no longer
+   takes the next sibling as the stand-in for a mutated first child when a `+`/`~` follows the
+   dependency's compound (under `div:has(> .x + .y)`, removing the first of `[.x, .x.y]` was
+   skipped because `.x.y` matches `.x`), and `:nth-child(… of S)` / `:nth-last-child(… of S)` are
+   filed under `TSStateForInvalidation::NTH` (never an edge state), so the position hook
+   (`relative_position.rs`) finds them as it does a plain `:nth-child()`. rinch carried both as
+   workarounds from #3598 to #3619 (`relative_own_dependencies.rs`, `NthOfInHas`); they are gone.
+   Tests: `has_child_list_twin_3598_tests.rs`, `has_3604_3611_tests.rs`,
+   `perf_has_position_scenarios.rs` (seven fail without the commit).
+5. **A registered custom property in `ex`/`ch`/`cap`/`ic` sees the element's own font
+   properties** (fork PR #4, `c4757294`, rinch #3632; not upstream). The `FontUnits` reference
+   ensured only `font-size` (and `font-family`, through `-x-text-scale`), so `--x: 10ex` read the
+   face at the inherited weight, width, style, size adjust, optical size and axes. It now applies
+   every property in `FIRST_AVAILABLE_FONT_PROPERTIES` (`data.py`, with `writing-mode` and
+   `text-orientation`) first (`Cascade::ensure_first_available_font`), except one whose value
+   references a custom property or `attr()` not resolved yet, which is applied after the custom
+   properties and read meanwhile at its inherited value, as Chrome does. Reached only with
+   `@property` on, which rinch holds off; the test turns it on in a program of its own:
+   `crates/rinch-dom/tests/registered_font_units_3632_tests.rs`. It postpones a property on any
+   unresolved reference, not only one that leads back to the property being computed, so the
+   answer can depend on the order custom properties are visited in (#3646).
 
 ## tiny-skia Fork
 
