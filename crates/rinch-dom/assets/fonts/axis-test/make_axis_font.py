@@ -15,16 +15,22 @@ Two axes:
 - `opsz` 8-72, default 8, masters at 8 and 72: `a` is 500 units at 8 and
   1000 at 72, linearly between (so at opsz 20 it is 593.75); `zero` is 400
   and 800 (475 at opsz 20); the OS/2 x-height is 500 and 700 (537.5 at opsz
-  20). `space` and `x` do not move.
+  20); the OS/2 typo ascender is 800 and 900 (818.75 at opsz 20, 834.375 at
+  opsz 30), an MVAR `hasc` delta. `space` and `x` do not move.
 
-So `ch` (the advance of `0`) moves along both axes and `ex` (the OS/2
-x-height) along `opsz` (#3449).
+So `ch` (the advance of `0`) moves along both axes, and `ex` (the OS/2
+x-height) and `cap` along `opsz` (#3449, #3466). The face has no cap height,
+so `cap` falls back to the ascent: the hhea ascender (800), as the face does
+not set USE_TYPO_METRICS, moved by the `hasc` delta all the same, which
+FreeType applies to the ascent however it was chosen (and Chrome 159 with
+it). Both deltas are fractional between the masters, so a test sees whether
+a reader rounds them to whole units, as FreeType does.
 
 Glyphs: `.notdef` (empty), `space` (empty), `a`, `x` and `zero` (a box each;
 `x` is 500 units on both axes, a character every host face draws, so a test
 can tell this face from any other that answers it). An HVAR table carries
-the advance deltas and an MVAR table the x-height's, as varLib builds them.
-The cap height is not set (0), as before.
+the advance deltas and an MVAR table the x-height's and typo ascender's, as
+varLib builds them. The cap height is not set (0), as before.
 """
 
 import os
@@ -57,9 +63,10 @@ def glyph(width):
     return pen.glyph()
 
 
-def master(space, a, zero, x_height):
+def master(space, a, zero, x_height, ascent):
     """One master: `space`, `a` and `zero` at these advances, `x` at 500, and
-    this OS/2 x-height.
+    this OS/2 x-height and typo ascender (`ascent`; the hhea ascender stays
+    800, as the MVAR table has no tag for it).
 
     Every master has the same outline structure (a box per inked glyph), as
     interpolation needs; only the coordinates differ."""
@@ -80,7 +87,7 @@ def master(space, a, zero, x_height):
     fb.setupHorizontalHeader(ascent=800, descent=-200)
     fb.setupNameTable({"familyName": FAMILY, "styleName": "Regular"})
     fb.setupOS2(
-        sTypoAscender=800,
+        sTypoAscender=ascent,
         sTypoDescender=-200,
         usWinAscent=800,
         usWinDescent=200,
@@ -102,13 +109,13 @@ def main():
         axis.minimum, axis.default, axis.maximum = lo, default, hi
         doc.addAxis(axis)
     with tempfile.TemporaryDirectory() as tmp:
-        for file, location, space, a, zero, x_height in (
-            ("default.ttf", {"Weight": 400, "Optical size": 8}, 250, 500, 400, 500),
-            ("heavy.ttf", {"Weight": 900, "Optical size": 8}, 500, 700, 600, 500),
-            ("large.ttf", {"Weight": 400, "Optical size": 72}, 250, 1000, 800, 700),
+        for file, location, space, a, zero, x_height, ascent in (
+            ("default.ttf", {"Weight": 400, "Optical size": 8}, 250, 500, 400, 500, 800),
+            ("heavy.ttf", {"Weight": 900, "Optical size": 8}, 500, 700, 600, 500, 800),
+            ("large.ttf", {"Weight": 400, "Optical size": 72}, 250, 1000, 800, 700, 900),
         ):
             path = os.path.join(tmp, file)
-            master(space, a, zero, x_height).save(path)
+            master(space, a, zero, x_height, ascent).save(path)
             source = SourceDescriptor()
             source.path, source.location = path, location
             doc.addSource(source)

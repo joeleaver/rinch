@@ -24,6 +24,22 @@
 //! | 20px | `font-variation-settings: "wght" 900` | 107.59375 | 134.984375 |
 //! | 20px | `font-variation-settings: "wght" 900, "opsz" 8` | 100 | 119.984375 |
 //!
+//! `10cap` (#3466), and `10ex` at 30px, the same way:
+//!
+//! | size | style | `10ex` | `10cap` |
+//! |---|---|---|---|
+//! | 20px | | | 163.796875 |
+//! | 30px | | 170.6875 | 250.1875 |
+//! | 100px (opsz clamped to 72) | | | 900 |
+//! | 30px | `font-optical-sizing: none` | | 240 |
+//! | 30px | `font-variation-settings: "opsz" 72` | | 270 |
+//!
+//! The face has no cap height, so `cap` falls back to its ascent: the hhea
+//! ascender, 800 units, moved by the `MVAR` `hasc` delta, 0 to 100 along
+//! `opsz` (818.75 units at opsz 20, 834.375 at 30). Chrome rounds the delta to
+//! whole units as it does the x-height's: 163.8px at 20px (819 units) and
+//! 250.2px at 30px (834), each on its 1/64px grid.
+//!
 //! Chrome's widths are on its 1/64px layout grid, so a `ch` it reports
 //! 1/64px short is the exact advance here. The x-height at opsz 20 is 537.5
 //! units; Chrome's 107.59375 is 107.6 (538 units, FreeType rounds an `MVAR`
@@ -133,6 +149,41 @@ fn font_variation_settings_are_read_too() {
         ex_ch("20px", "font-variation-settings: 'wght' 900, 'opsz' 8"),
         (100.0, 119.984375),
     );
+}
+
+/// `10cap` in a block styled `font-size: {size}`, in a parent styled
+/// `style` (as [`ex_ch`]).
+fn cap(size: &str, style: &str) -> f32 {
+    let mut d = doc();
+    let body = d.body();
+    let parent = block(&mut d, body, &format!("height: auto; {style}"));
+    let cap = block(&mut d, parent, &format!("font-size: {size}; width: 10cap"));
+    d.resolve_layout(800.0, 600.0);
+    width(&d, cap)
+}
+
+#[test]
+fn cap_falls_back_to_the_ascent_moved_and_rounded() {
+    for (size, style, chrome) in [
+        ("20px", "", 163.796875),
+        ("30px", "", 250.1875),
+        ("100px", "", 900.0),
+        ("30px", "font-optical-sizing: none", 240.0),
+        ("30px", "font-variation-settings: 'opsz' 72", 270.0),
+    ] {
+        let got = cap(size, style);
+        assert!(
+            (f64::from(got) - chrome).abs() <= 0.02,
+            "10cap at {size} {style:?}: got {got}, Chrome 159 {chrome}"
+        );
+    }
+}
+
+/// 568.75 units at opsz 30 is read as 569, as FreeType rounds the `MVAR`
+/// delta: 170.7px, which Chrome reports on its grid as 170.6875.
+#[test]
+fn an_x_height_three_quarters_between_units_rounds_up() {
+    assert_chrome(ex_ch("30px", ""), (170.6875, 161.390625));
 }
 
 #[test]

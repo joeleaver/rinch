@@ -2451,9 +2451,14 @@ shaped at (#3449): fontique's synthesis, then `opsz` = the size in CSS px
 longhands, in declaration order, so on the element that uses the unit they are
 seen only if declared after it (inherited ones always are; #3463). x-height
 and cap height come from OS/2
-`sxHeight`/`sCapHeight`, unrounded; one an `MVAR` moved is rounded to whole
-units half up, as FreeType rounds the delta (Chrome 159's `10ex` on the axis
-test face at 20px is 107.6px, 538 units, where the exact value is 537.5). A table without them (version < 2, or 0;
+`sxHeight`/`sCapHeight`, unrounded; one an `MVAR` moved is whole units, half
+up, as FreeType rounds the delta (Chrome 159's `10ex` on the axis test face at
+20px is 107.6px, 538 units, where the exact value is 537.5). The ascent, which
+`cap` falls back to, is moved by `hasc` whichever ascender the face uses,
+rounded the same way (the axis face's `10cap` at 30px is 250.2px, 834 units,
+exact 834.375; #3466). skrifa's `Metrics` does both (it reads `MVAR` through
+read-fonts' `compute_delta`, which rounds), so rinch adds no rounding;
+the axis face's Chrome tests fail if skrifa stops. A table without them (version < 2, or 0;
 DejaVu's is version 1) is measured from the top of the `x`/`H` outline hinted
 at the used size in device pixels by skrifa's autohinter in light mode
 (`MeasuredFace`, memoized per ppem). That is Chrome's FreeType `slight` hinting:
@@ -2464,8 +2469,9 @@ is the `0` advance and `ic` the `水` advance, unrounded, `None` when the face
 lacks the glyph. The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
 of faces (`ResolvedFace`) keyed by family list, weight and style. A variable
-face also keeps its metrics per location asked for (up to 64, then it starts
-over); those need only the face's bytes, so the provider computes them itself
+face also keeps its metrics per location asked for, keyed on what the
+location adds to the face's synthesis (up to 64, the least recently used
+dropped first, #3466; `MeasuredFace`'s tops per ppem the same way); those need only the face's bytes, so the provider computes them itself
 inside the cascade, with no second pass. A miss is recorded and answered with
 Stylo's fallbacks. The two cascade sites (`resolve.rs` for elements,
 `pseudo.rs` for `::before`/`::after`) then call `resolve_pending(&mut font_cx)`
