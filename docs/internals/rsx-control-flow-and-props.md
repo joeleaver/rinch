@@ -182,6 +182,18 @@ for todo in todos.get() {
 }
 ```
 
+**How the loop is emitted.** The collection closure is bound to a local first
+(`__rinch_for_items`), and the key and view closures each go through a pin,
+`rinch::core::for_key_of(&__rinch_for_items, key)` / `for_view_of(…, view)`
+(`crates/rinch-core/src/for_loop_typing.rs`), before the
+`for_each_dom_typed_with_key_source` call (#3126). A shadow-clone prologue makes
+a closure the tail of a block, and rustc type-checks a block argument before the
+closure arguments that tell it the item type, so a view reading `item.0` inside
+an `if` branch failed with E0282. Inside the pin the closure is a direct
+argument and its parameter takes the collection's item type. The key body is
+`ToString::to_string(&(key))`, parenthesized, so `key: prefix.clone() + item.0`
+converts the sum, not its last operand.
+
 **Item type requirements:** `Clone + PartialEq + 'static`. The `PartialEq` bound enables selective re-rendering — when the list changes, surviving items (same key) are compared by value. Only items whose data actually changed are re-rendered.
 
 **Keys must be unique** (issue #185). An item whose key repeats one already seen in the same pass is **not rendered** and a warning is logged — first occurrence wins, as in React. The reconcile rests on one key naming one item state and one mounted sibling; a repeat used to leave a row that rendered, swallowed clicks and never updated again. Note the no-`key:` fallback keys by `format!("{:?}", item)`, so two `Debug`-equal items collide: `for n in vec![1, 1, 2]` renders **two** rows, not three. `virtual_list` applies the same rule within a visible range.
