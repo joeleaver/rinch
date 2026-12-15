@@ -137,6 +137,50 @@ fn a_flattened_task_item_keeps_its_marker_as_text() {
     read_flattened(md, &["[x] deep", "after"]);
 }
 
+/// Before another block pulldown consumes the marker with no event of its
+/// own, so a flattened item's marker comes from its source: a line of its
+/// own before the block, the checked state kept as written.
+#[test]
+fn a_flattened_task_marker_before_another_block_is_kept() {
+    let q = "> ".repeat(300);
+    read_flattened(
+        format!("{q}- [x] # deep\n\nafter\n"),
+        &["[x]", "deep", "after"],
+    );
+    read_flattened(
+        format!("{q}- [x] - [ ] deep\n\nafter\n"),
+        &["[x]", "[ ] deep", "after"],
+    );
+    read_flattened(
+        format!("{q}- [ ] ```\n{q}  deep\n{q}  ```\n\nafter\n"),
+        &["[ ]", "deep", "after"],
+    );
+    // The writer's empty item, with and without its trailing space.
+    read_flattened(format!("{q}- [ ] \n\ndeep\n"), &["[ ]", "deep"]);
+    read_flattened(format!("{q}- [x]\n\ndeep\n"), &["[x]", "deep"]);
+}
+
+/// A table needs three levels (table, row, cell): one opened two levels
+/// below the limit is flattened, three below is kept.
+#[test]
+fn a_table_is_kept_only_with_room_for_its_cells() {
+    small_stack(|| {
+        let schema = Schema::starter_kit();
+        let limit = html_reader_max_depth();
+        let table = |depth: usize| {
+            let q = "> ".repeat(depth);
+            format!("{q}| a |\n{q}|---|\n{q}| deep |\n")
+        };
+        let doc = doc_from_markdown_strict(&schema, &table(limit - 3)).expect("room");
+        assert_eq!(container_depth(&doc), limit);
+        let md = table(limit - 2);
+        let doc = doc_from_markdown(&schema, &md).unwrap();
+        assert_eq!(container_depth(&doc), limit - 2);
+        assert_eq!(lines(&doc), ["a", "deep"]);
+        assert!(doc_from_markdown_strict(&schema, &md).is_err());
+    });
+}
+
 /// A pipe table and an HTML table block under quotes past the limit: their
 /// cells' paragraphs are kept as lines.
 #[test]

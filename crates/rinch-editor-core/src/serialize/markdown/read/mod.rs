@@ -127,6 +127,12 @@ struct MdBuilder<'a> {
     /// The open containers past the depth limit, outermost first, flattened
     /// into the innermost one in `containers` (`depth.rs`, #3467).
     flat: Vec<&'static str>,
+    /// The task marker a flattened item opened with, not yet placed as text
+    /// (`depth.rs`, [`MdBuilder::place_flat_marker`]).
+    flat_marker: Option<String>,
+    /// A flattened item's marker was placed from its `TaskListMarker` event:
+    /// a space goes between it and the text after it, if any comes.
+    flat_marker_space: bool,
 }
 
 impl<'a> MdBuilder<'a> {
@@ -149,6 +155,8 @@ impl<'a> MdBuilder<'a> {
             cell_index: 0,
             html_block: None,
             flat: Vec::new(),
+            flat_marker: None,
+            flat_marker_space: false,
         }
     }
 
@@ -176,6 +184,9 @@ impl<'a> MdBuilder<'a> {
 
     fn handle(&mut self, event: Event<'_>) -> Result<(), MarkdownError> {
         self.settle_task_marker(&event);
+        if self.place_flat_marker(&event)? {
+            return Ok(());
+        }
         match event {
             Event::Start(tag) => self.start(tag)?,
             Event::End(tag_end) => self.end(tag_end)?,
@@ -239,11 +250,11 @@ impl<'a> MdBuilder<'a> {
             }
             Tag::Item => {
                 self.flush_inline()?;
+                let task = task_marker_at(self.source, self.range.start);
                 if self.open_container("list_item", Attrs::new(), 1)? {
-                    let start = self.range.start;
-                    let task = task_marker_at(self.source, start);
-                    let item = self.top_mut();
-                    item.task = task;
+                    self.top_mut().task = task;
+                } else {
+                    self.flatten_task_marker(task);
                 }
             }
             Tag::Table(aligns) => {
@@ -413,6 +424,9 @@ impl<'a> MdBuilder<'a> {
     }
 
     fn finish(mut self) -> Result<Node, MarkdownError> {
+        if let Some(marker) = self.flat_marker.take() {
+            self.push_text(&marker)?;
+        }
         self.flush_inline()?;
         // Close any containers the (malformed) input left open.
         self.flat.clear();
