@@ -938,7 +938,9 @@ comments' mechanism wrong.
 - `crates/rinch-dom/src/paint/painter.rs` — Abstract `Painter` trait
 - `crates/rinch-dom/src/paint/vello_painter.rs` — GPU backend
 - `crates/rinch-dom/src/paint/skia_painter/` — Software backend
-- `crates/rinch-dom/src/paint/mod.rs` — `paint_document()`, dirty region computation, subtree pruning
+- `crates/rinch-dom/src/paint/document.rs` — `paint_document()`; `paint/mod.rs` — `paint_node`
+- `crates/rinch-dom/src/paint/dirty_region.rs`, `damage_walk.rs`, `damage_reach.rs` — dirty region computation
+- `crates/rinch-dom/src/paint/paint_cull.rs`, `zero_box.rs` — subtree pruning
 - `crates/rinch/src/app/scene_build.rs` — `build_scene()` (GPU); `app/software_frame.rs` — `build_pixels()` (software)
 
 ## What a frame asks Vello for

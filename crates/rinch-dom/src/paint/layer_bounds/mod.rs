@@ -41,7 +41,7 @@
 //! kept the GPU path from becoming the default. See card K36.
 //!
 //! The cheap fix — pass a rect so large it clips nothing, the way the
-//! zero-area path in `paint/mod.rs` already does — makes the two agree by
+//! zero-area path in `paint/node_paint/degenerate.rs` already does — makes the two agree by
 //! giving Vello no information at all. What this module does instead is keep
 //! the bounds *meaningful*: [`opacity_layer_bounds`] walks the subtree and
 //! returns the union of what it will actually paint, so Vello's clip becomes an
@@ -200,7 +200,7 @@ use walk::Walk;
 
 /// A rect no clip can cut anything out of, at any scale a real window reaches.
 ///
-/// This is the value `paint/mod.rs` has been passing for the zero-area layer
+/// This is the value the paint walk has been passing for the zero-area layer
 /// case since long before this module existed, and it is what any not-knowing
 /// that reaches the top surfaces as. Note *reaches the top*: an
 /// `Extent::Unknown` can be narrowed to a clip on the way up and never get

@@ -124,7 +124,7 @@ What the numbers say:
 
 ## Painter split (rinch-dom)
 
-The split happens where `paint_surface_frame` (`paint/mod.rs`) draws the
+The split happens where `paint_surface_frame` (`paint/surface_frames.rs`) draws the
 frame today. That is after the element's background, border and outline,
 and before its children. Everything already emitted is "before" and lands
 in below unchanged, so the surface's own border and background stay in

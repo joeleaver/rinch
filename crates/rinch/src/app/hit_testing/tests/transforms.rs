@@ -4,7 +4,7 @@ use super::*;
 //
 // The correctness criterion for every test below: a point hits a node iff
 // that point lands inside where the node is *painted*. Paint draws each box
-// under `compose_node_transform` (rinch-dom/src/paint/mod.rs), so the
+// under `compose_node_transform` (rinch-dom/src/paint/transform_compose.rs), so the
 // expected rects here are hand-computed from the CSS transform, not from
 // any hit-test helper.
 

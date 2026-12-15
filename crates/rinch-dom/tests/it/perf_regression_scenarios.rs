@@ -18,7 +18,7 @@
 //! | `shape_form_control_metrics` | `form_control.rs` `cached_char_metrics` (a text control's intrinsic width, #1177) | [`a_text_control_finds_its_font_only_when_the_font_changes`] |
 //! | `shape_form_control_label` | `form_control.rs` `cached_label_width` (a button label or picker representative string, #1195, review of #1302) | [`a_form_control_label_is_shaped_only_when_the_font_changes`] |
 //! | `shape_paint` | `paint/contenteditable.rs` (`<input>` value) | [`an_input_value_is_shaped_by_paint`] |
-//! | `shape_paint` | `paint/mod.rs` (text with no cached layout) | [`a_text_leaf_with_no_cached_layout_is_shaped_by_paint`] — constructed: since #904 a text leaf keeps the layout its measure shaped, in either compute |
+//! | `shape_paint` | `paint/node_paint/text_leaf.rs` (text with no cached layout) | [`a_text_leaf_with_no_cached_layout_is_shaped_by_paint`] — constructed: since #904 a text leaf keeps the layout its measure shaped, in either compute |
 //! | `ellipsis_builds` | `ifc/`, IFC root | [`an_ifc_root_ellipsis`] |
 //! | `ellipsis_shapes` | `ifc/`, the "…" of the paint-time cut (#1100) | [`a_pre_block_ellipsis_cuts_every_line_without_shaping`], [`a_rich_nowrap_root_ellipsis_shapes_only_the_ellipsis`] |
 //! | `ellipsis_builds` | `ifc/`, text leaf — **deleted in #982** | none: [`a_text_leaf_ellipsis`] pins that a flex container's own text builds none, and [`a_contents_wrapped_flex_item_ellipsis`], the last route to the site until #998, now reaches the IFC-root one |
@@ -43,7 +43,7 @@
 //! | `inline_block_computes` | `ifc/percentage_resolve.rs` `resolve_percentage_inline_blocks`, a `fit-content`/`stretch` atomic inline (#691) | [`fit_content_inline_blocks_are_not_remeasured_for_an_unrelated_change`] |
 //! | `inline_block_computes` | the same, a percentage-sized atomic inline (#2136) | [`percentage_pills_in_a_grid_are_not_remeasured_for_an_unrelated_change`], [`one_changed_card_in_a_grid_measures_that_card_alone`] |
 //! | `abs_containing_block_passes` | `layout_engine/mod.rs` `resolve_layout`'s fixpoint (#386) | [`an_absolute_box_under_a_non_parent_containing_block_pays_one_compute_per_resize`] (1 per resize of the block), [`a_position_only_absolute_box_under_a_grandparent_pays_no_compute`] (0) |
-//! | `paint_nodes_visited` | `paint/mod.rs` `paints_nothing_within` (a hidden subtree with nothing visible, asked one level up: no visit, #2137) | [`a_closed_panel_and_a_hidden_chip_cost_paint_one_visit`] |
+//! | `paint_nodes_visited` | `paint/zero_box.rs` `paints_nothing_within` (a hidden subtree with nothing visible, asked one level up: no visit, #2137) | [`a_closed_panel_and_a_hidden_chip_cost_paint_one_visit`] |
 //! | `paint_nodes_visited` | `paint/mod.rs` `paint_node` (the same, entered directly — an IFC's atomic inline: one visit, #2137) | [`a_closed_panel_and_a_hidden_chip_cost_paint_one_visit`] |
 //! | `read_only_selection_writes` | `paint/contenteditable.rs` `RinchDocument::set_read_only_selection` (the app writes only the roots whose part of a selection changed, #2229) | [`a_read_only_selection_writes_one_root_and_repaints_it`] |
 //! | `ifc_rebreak_at_width` | `layout_engine/taffy_compute.rs`'s IFC measure, a box sized by its content wider than its room (#2425) | [`a_one_line_flex_label_is_not_broken_again_at_its_width`] (0: its lines hold, #2540), [`a_wrapped_flex_label_is_broken_again_only_when_its_width_changes`] (1, then 0 from the cache) |
@@ -849,7 +849,7 @@ fn a_flex_item_text_leaf_is_not_reshaped_by_paint() {
     );
 }
 
-/// `shape_paint`'s third site (`paint/mod.rs`): a text leaf that reaches paint
+/// `shape_paint`'s third site (`paint/node_paint/text_leaf.rs`): a text leaf that reaches paint
 /// with no cached layout is shaped by paint itself. Since #904 a text leaf
 /// keeps the layout its measure shaped, in the root compute and the atomic one
 /// alike, so this state is **constructed** — the
