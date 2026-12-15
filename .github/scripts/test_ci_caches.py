@@ -12,6 +12,8 @@ import os
 import re
 import unittest
 
+import workflow_runs
+
 GITHUB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(GITHUB)
 PRUNE = "./.github/actions/cargo-cache-prune"
@@ -102,15 +104,16 @@ def saving_caches(job_steps):
             if "Swatinem/rust-cache@" in s.get("uses", "") and strip_expr(s.get("save-if")) != "false"]
 
 
-def last_unconditional_index(job_steps):
-    """The index of the last step that runs only on success: steps after it are
-    reports (`if: always()`) that cannot fail the save."""
-    idx = [i for i, s in enumerate(job_steps) if not s.get("if", "").startswith("always()")]
-    return idx[-1] if idx else -1
+def is_prune(step):
+    uses = step.get("uses", "")
+    return uses == PRUNE or uses.endswith("/.github/actions/cargo-cache-prune")
 
 
 class CargoCachePrune(unittest.TestCase):
-    def test_every_saving_job_prunes_last_with_its_key(self):
+    def test_every_saving_cache_has_its_prune_step_just_before_it(self):
+        # The prune's post step deletes the old entries; post steps run in the
+        # reverse order of the steps, so it runs after rust-cache's save only
+        # if its step comes before rust-cache's (#3610).
         found = 0
         for where, text in workflow_jobs():
             top = steps(text)
@@ -121,28 +124,29 @@ class CargoCachePrune(unittest.TestCase):
                 lists = [top] + [steps(composite(s["uses"])) for s in top
                                  if composite(s.get("uses")) is not None and s.get("uses") != PRUNE]
                 home = next(lst for lst in lists if any(s is cache or s == cache for s in lst))
-                prunes = [s for s in home if s.get("uses", "").endswith("/.github/actions/cargo-cache-prune")
-                          or s.get("uses") == PRUNE]
+                prunes = [s for s in home if is_prune(s)]
                 self.assertEqual(len(prunes), 1, f"{where}: a cache that saves ({cache.get('shared-key')}) "
                                                  "needs one cargo-cache-prune step beside it")
                 prune = prunes[0]
                 self.assertEqual(prune.get("shared-key"), cache.get("shared-key"), where)
-                self.assertTrue(cache.get("id"), f"{where}: the cache step needs an `id`")
-                cond = prune.get("if", "")
-                self.assertIn(f"steps.{cache['id']}.outputs.cache-hit != 'true'", cond, where)
+                self.assertEqual(home.index(prune), home.index(cache) - 1,
+                                 f"{where}: the prune step must come just before the cache step, "
+                                 "so that its post step runs after the save")
                 save_if = strip_expr(cache.get("save-if"))
-                if save_if != "true":
-                    self.assertIn(save_if, cond, f"{where}: prune only when rust-cache saves")
-                if home is top:
-                    self.assertEqual(top.index(prune), last_unconditional_index(top),
-                                     f"{where}: the prune must be the job's last step")
+                if save_if == "true":
+                    self.assertNotIn("if", prune, f"{where}: the cache always saves; the prune needs no `if`")
                 else:
-                    self.assertIs(home[-1], prune, f"{where}: the prune must be the composite's last step")
-                    holder = next(s for s in top if composite(s.get("uses")) is not None
-                                  and steps(composite(s["uses"])) == home)
-                    self.assertEqual(top.index(holder), last_unconditional_index(top),
-                                     f"{where}: the composite holding the prune must be the job's last step")
+                    self.assertEqual(prune.get("if"), save_if, f"{where}: prune exactly when rust-cache saves")
         self.assertGreaterEqual(found, 10, "the check found fewer saving caches than the workflows have")
+
+    def test_the_prune_deletes_in_a_post_step(self):
+        # The order above holds only for an action with a post step (a
+        # composite action has none), and the decision itself has its tests.
+        action = read(".github/actions/cargo-cache-prune/action.yml")
+        self.assertRegex(action, r"(?m)^  using: node\d+$")
+        self.assertRegex(action, r"(?m)^  post: post\.js$")
+        fmt = read(".github/actions/lint/fmt/action.yml")
+        self.assertIn("node --test .github/actions/cargo-cache-prune/prune.test.js", fmt)
 
     def test_every_pruning_job_may_delete_caches(self):
         for where, text in workflow_jobs():
@@ -168,9 +172,35 @@ class CargoCachePrune(unittest.TestCase):
         self.assertEqual(strip_expr(cache["save-if"]), "github.ref == 'refs/heads/develop'")
 
 
-def apt_lists(rel, job):
-    text = jobs(read(rel))[job]
-    return [s["packages"] for s in expanded(steps(text)) if s.get("uses", "").endswith("actions/apt-install")]
+def apt_lists(job_text):
+    return [s["packages"] for s in expanded(steps(job_text)) if s.get("uses", "").endswith("actions/apt-install")]
+
+
+def all_workflows():
+    return {os.path.relpath(p, REPO): read(os.path.relpath(p, REPO))
+            for p in sorted(glob.glob(os.path.join(GITHUB, "workflows", "*.yml")))}
+
+
+def unsaved_pull_request_lists(workflows):
+    """Each apt list a pull-request job may install that no push or scheduled
+    run surely saves where that pull request can read it (its base branch or
+    the default branch), as (workflow, job, base, list). A pull request never
+    saves a .deb entry (the apt-install action's save step), so such a list is
+    fetched from the mirror on every run (#3607, #3609)."""
+    saved = {}  # branch ("*": any) -> the lists a run there saves
+    wanted = []
+    for path, job, text, ctx, sure in workflow_runs.job_runs(workflows, jobs):
+        lists = apt_lists(text)
+        if ctx["event"] == "pull_request":
+            wanted += [(path, job, ctx["base"], lst) for lst in lists]
+        elif sure:
+            saved.setdefault(ctx["ref"], []).extend(lists)
+    out = []
+    for path, job, base, lst in wanted:
+        readable = {"*", workflow_runs.DEFAULT_BRANCH} | ({base} if base != "*" else set())
+        if not any(lst in saved.get(ref, []) for ref in readable):
+            out.append((path, job, base, lst))
+    return out
 
 
 class AptCache(unittest.TestCase):
@@ -195,18 +225,70 @@ class AptCache(unittest.TestCase):
         copy_in = action.find('sudo cp "$DIR"/*.deb /var/cache/apt/archives/')
         self.assertTrue(0 <= clean < copy_in, "apt-get clean must run before the restored .debs go in")
 
-    def test_pull_request_jobs_read_lists_develop_saves(self):
-        # (PR job, the `develop` push job whose entry it reads.)
-        pairs = [
-            ((".github/workflows/ci.yml", "test-changed"), (".github/workflows/landing.yml", "test")),
-            ((".github/workflows/perf.yml", "instruction-counts"), (".github/workflows/perf.yml", "seed-cache")),
-            ((".github/workflows/docs.yml", "rustdoc"), (".github/workflows/landing.yml", "docs")),
-        ]
-        for (pr_wf, pr_job), (dev_wf, dev_job) in pairs:
-            saved = apt_lists(dev_wf, dev_job)
-            for lst in apt_lists(pr_wf, pr_job):
-                self.assertIn(lst, saved, f"{pr_wf}'s `{pr_job}` installs {lst}, which "
-                                          f"{dev_wf}'s `{dev_job}` does not, so no entry for it is ever saved")
+    def test_pull_request_jobs_read_lists_a_push_saves(self):
+        self.assertEqual(unsaved_pull_request_lists(all_workflows()), [],
+                         "a pull request installs an apt list that no push to its base or to the "
+                         "default branch installs, so no entry for it is ever saved")
+
+    def test_the_pull_request_jobs_are_found(self):
+        # A positive control: the derivation must see the pull-request jobs
+        # that install packages, or the check above passes on nothing.
+        pr_jobs = {(path, job) for path, job, text, ctx, _ in workflow_runs.job_runs(all_workflows(), jobs)
+                   if ctx["event"] == "pull_request" and apt_lists(text)}
+        for known in [(".github/workflows/ci.yml", "test-changed"), (".github/workflows/ci.yml", "clippy"),
+                      (".github/workflows/perf.yml", "instruction-counts"), (".github/workflows/docs.yml", "rustdoc"),
+                      (".github/workflows/release.yml", "test-gpu")]:
+            self.assertIn(known, pr_jobs)
+        # And jobs that never run on a pull request are not among them.
+        self.assertNotIn((".github/workflows/perf.yml", "seed-cache"), pr_jobs)
+        self.assertNotIn((".github/workflows/docs.yml", "build"), pr_jobs)
+
+    def test_a_pull_request_only_list_is_caught(self):
+        wf = ("on:\n  push:\n    branches: [develop]\n  pull_request:\n    branches: [develop]\n\njobs:\n"
+              "  a:\n    if: github.event_name == 'pull_request'\n    steps:\n"
+              "      - uses: ./.github/actions/apt-install\n        with:\n          packages: x y\n\n"
+              "  b:\n    if: github.event_name != 'pull_request'\n    steps:\n"
+              "      - uses: ./.github/actions/apt-install\n        with:\n          packages: x\n")
+        self.assertEqual(unsaved_pull_request_lists({".github/workflows/w.yml": wf}),
+                         [(".github/workflows/w.yml", "a", "develop", ["x", "y"])])
+        # Saved by the push, it passes; saved only by a push to another
+        # branch, which the pull request cannot read, it does not.
+        self.assertEqual(unsaved_pull_request_lists({".github/workflows/w.yml": wf.replace("packages: x\n", "packages: y x\n")}), [])
+        other = wf.replace("packages: x\n", "packages: y x\n").replace("push:\n    branches: [develop]",
+                                                                            "push:\n    branches: [feature]")
+        self.assertEqual(len(unsaved_pull_request_lists({".github/workflows/w.yml": other})), 1)
+
+    def test_a_saver_that_only_may_run_does_not_count(self):
+        wf = ("on:\n  push:\n    branches: [develop]\n  pull_request:\n    branches: [develop]\n\njobs:\n"
+              "  a:\n    if: github.event_name == 'pull_request'\n    steps:\n"
+              "      - uses: ./.github/actions/apt-install\n        with:\n          packages: x\n\n"
+              "  b:\n    if: >-\n      github.event_name == 'push' &&\n      contains(github.event.head_commit.message, 'go')\n"
+              "    steps:\n      - uses: ./.github/actions/apt-install\n        with:\n          packages: x\n")
+        self.assertEqual(len(unsaved_pull_request_lists({".github/workflows/w.yml": wf})), 1)
+
+    def test_a_called_workflow_runs_in_its_callers_events(self):
+        caller = ("on:\n  push:\n    branches: [develop]\n\njobs:\n  call:\n    uses: ./.github/workflows/b.yml\n")
+        called = ("on:\n  pull_request:\n    branches: [develop]\n  workflow_call:\n\njobs:\n"
+                  "  t:\n    steps:\n      - uses: ./.github/actions/apt-install\n        with:\n          packages: z\n")
+        runs = [(p, j, c["event"], s) for p, j, _, c, s in workflow_runs.job_runs(
+            {".github/workflows/a.yml": caller, ".github/workflows/b.yml": called}, jobs) if j == "t"]
+        self.assertIn((".github/workflows/b.yml", "t", "push", True), runs)
+        self.assertIn((".github/workflows/b.yml", "t", "pull_request", True), runs)
+
+    def test_job_conditions_are_read_three_valued(self):
+        perf = jobs(read(".github/workflows/perf.yml"))["instruction-counts"]
+        cond = workflow_runs.job_if(perf)
+        pr = {"event": "pull_request", "base": "develop"}
+        # The labels and `needs` are unknown on a pull request; a push decides.
+        self.assertIsNone(workflow_runs.evaluate(cond, pr))
+        self.assertIs(workflow_runs.evaluate(cond, {"event": "push", "ref": "main"}), True)
+        self.assertIs(workflow_runs.evaluate(cond, {"event": "push", "ref": "develop"}), False)
+        ev = workflow_runs.evaluate
+        self.assertIs(ev("github.event_name != 'pull_request'", pr), False)
+        self.assertIs(ev("!(github.event_name == 'PUSH')", {"event": "push", "ref": "x"}), False)
+        self.assertIsNone(ev("github.ref == 'refs/heads/develop'", pr))
+        self.assertIs(ev("github.ref == 'refs/heads/develop' || always()", pr), True)
+        self.assertIs(ev("needs.x.result == 'success' && false", pr), False)
 
     def test_the_parser_reads_folded_lists(self):
         text = ("    steps:\n      - name: a\n        uses: ./x/apt-install\n        with:\n"
