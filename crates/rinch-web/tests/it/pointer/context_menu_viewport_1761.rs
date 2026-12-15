@@ -1,5 +1,5 @@
 //! A `ContextMenu` stays inside the browser's viewport (#1761), as on the
-//! desktop (`crates/rinch/src/app/context_menu_viewport_1761_tests.rs`).
+//! desktop (`crates/rinch/src/app/tests/context_menu_viewport_1761_tests.rs`).
 //!
 //! The menu is shifted back by its overflow, `EDGE_MARGIN` (4px) from the
 //! edge, and a menu taller than the viewport scrolls. The placement is CSS

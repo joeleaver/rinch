@@ -2,7 +2,7 @@
 //!
 //! The dismissal is three CSS rules and a click handler. `rinch-components`
 //! ships **one** stylesheet to both backends, so everything the desktop twin
-//! (`rinch/src/app/color_input_dismiss_465_tests.rs`) measures against rinch's
+//! (`rinch/src/app/tests/color_input_dismiss_465_tests.rs`) measures against rinch's
 //! own stacking code is a question Chrome answers independently — and the two
 //! engines are the only oracle each other has. What is checked here:
 //!

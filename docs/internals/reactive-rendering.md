@@ -705,7 +705,7 @@ Three things it deliberately does not do.
   hit testing hits it too. A closed overlay with no visible descendant is
   skipped whole by paint and the stacking collector (**#2137**), so it costs a
   frame nothing.
-  `rinch/src/app/overlay_animation_audit_tests.rs` holds one fixture per overlay
+  `rinch/src/app/tests/overlay_animation_audit_tests.rs` holds one fixture per overlay
   and fails the moment a transitioned property starts changing on a reveal pass.
   **The close animates too** (#413, #759): `TransitionProperty::Visibility`
   interpolates by css-values-4's rule (every progress strictly between 0 and 1
@@ -761,7 +761,7 @@ Three things it deliberately does not do.
 - **A `@keyframes` animation on a hidden element does not run either**
   (**#747**), and that one is not only a paint question: the desktop frame clock
   schedules another frame whenever `tree.animations.active_animations` holds a running
-  (not paused) animation (`app/event_dispatch.rs`), so a `Loader` in a
+  (not paused) animation (`app/about_to_wait.rs`), so a `Loader` in a
   `display: none` panel kept an app rendering at full rate with nothing on
   screen moving. css-animations-1 §3 is
   stricter than the transition rule it sits beside — an element that is not
@@ -1362,13 +1362,13 @@ with its origin and reference box as paint does.
 
 Measured on the issue's dial (`ANIM_PROBE_DIAL=1 cargo run --release -p
 anim-scroll-probe`), and pinned by
-`crates/rinch/src/app/transition_pacing_tests.rs`: see the PR (#3344's) for
+`crates/rinch/src/app/tests/transition_pacing_tests.rs`: see the PR (#3344's) for
 the numbers.
 
 Tests: `animation/visible_tests.rs` (the judge, per family, on both sides of
 each threshold), `tests/it/animation_and_transition/animation_frame_skip_3318_tests.rs`
 (skipping, the due time, the boundaries, tolerance `0`, the display scale),
-`crates/rinch/src/app/animation_clock_tests.rs` (no redraw and a deadline on
+`crates/rinch/src/app/tests/animation_clock_tests.rs` (no redraw and a deadline on
 the shell's turns), and `perf_counter_baselines::animation::transform_animation_tick_below_the_tolerance`
 (the skipped tick's whole frame).
 
@@ -1426,7 +1426,7 @@ step hid it, a window shown after its transitions ended showed the start
 value. The arm now asks for a redraw whenever the turn drew; since #3344 the
 completing node is in `transitions_ticked`, which `animation_tick_drew` reads.
 
-Tests: `crates/rinch/src/app/animation_policy_tests.rs` (fake clock and fake
+Tests: `crates/rinch/src/app/tests/animation_policy_tests.rs` (fake clock and fake
 visibility: nothing ticks hidden, the catch-up frame, fills and transition
 ends on show, the escape hatch, withdrawn windows, the cap's frame count, its
 wake, ends on time, capped transitions, an animation started on a held turn,

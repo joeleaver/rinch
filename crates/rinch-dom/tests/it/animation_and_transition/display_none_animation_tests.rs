@@ -13,12 +13,12 @@
 //! alive across the hide, interpolating into a `computed_style` nobody paints —
 //! and, worse, the desktop frame clock schedules another frame whenever
 //! `tree.animations.active_animations` holds a running (not paused, #763) animation
-//! (`rinch/src/app/event_dispatch.rs`),
+//! (`rinch/src/app/about_to_wait.rs`),
 //! so a `Loader` in a closed panel or an inactive tab kept an app rendering at
 //! full rate with nothing on screen moving. `a_spinner_in_a_hidden_branch_stops_
 //! asking_for_frames` and `a_detached_animation_stops_asking_for_frames` are
 //! #699's pins for the *removed* twin; this file is the hidden one, and
-//! `crates/rinch/src/app/hidden_animation_frames_tests.rs` asserts the frame
+//! `crates/rinch/src/app/tests/hidden_animation_frames_tests.rs` asserts the frame
 //! clock itself, on a real `Loader` in a real `Drawer`.
 //!
 //! # Three sites, and why the third has no counterpart on the transition side

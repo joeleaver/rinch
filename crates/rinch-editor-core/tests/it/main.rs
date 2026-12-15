@@ -71,6 +71,8 @@ mod markdown_empty_list_items;
 #[cfg(feature = "markdown")]
 mod markdown_link_ws_code_3523_3524;
 #[cfg(feature = "markdown")]
+mod markdown_mark_nesting_3534_3543;
+#[cfg(feature = "markdown")]
 mod markdown_read_depth_3467;
 #[cfg(feature = "markdown")]
 mod markdown_round_trip;

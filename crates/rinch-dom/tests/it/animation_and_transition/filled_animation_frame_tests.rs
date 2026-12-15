@@ -13,14 +13,14 @@
 //! settled. Later ticks re-apply the sample quietly and do not count it, and
 //! `NodeTree::has_running_animations` does not count it either.
 //!
-//! `crates/rinch/src/app/paused_animation_frames_tests.rs` pins the frame clock
+//! `crates/rinch/src/app/tests/paused_animation_frames_tests.rs` pins the frame clock
 //! itself for this shape too.
 //!
 //! # Mutants, and what kills each
 //!
 //! Measured over `cargo test -p rinch-dom -p rinch --no-fail-fast` (86 result
 //! lines, control green); "shell" is
-//! `app::paused_animation_frames_tests::a_finished_forwards_animation_lets_the_app_go_idle`.
+//! `app::tests::paused_animation_frames_tests::a_finished_forwards_animation_lets_the_app_go_idle`.
 //!
 //! | mutant | killed by |
 //! |---|---|

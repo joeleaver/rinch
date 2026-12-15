@@ -3,7 +3,7 @@
 //! #3264), and nothing without it.
 //!
 //! The layout proof — wrapped lines grow the box, past `max_rows` it scrolls —
-//! is `rinch`'s `app::textarea_autosize_3203_tests`, under the real
+//! is `rinch`'s `app::tests::textarea_autosize_3203_tests`, under the real
 //! stylesheets. This mock-backed check pins that the prop reaches the styles.
 
 use std::cell::RefCell;

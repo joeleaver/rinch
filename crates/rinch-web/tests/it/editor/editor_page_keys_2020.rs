@@ -2,7 +2,7 @@
 //!
 //! The browser's own Page Down went to the capture textarea, which moved no
 //! caret. Chrome 155's `contenteditable` (measured headless; the desktop
-//! fixtures, `rinch/src/app/editor_page_keys_2020_tests.rs`, say how): the
+//! fixtures, `rinch/src/app/tests/editor_page_keys_2020_tests.rs`, say how): the
 //! caret moves 0.875 of the scrollport's height, keeping its x; Shift extends;
 //! a page reaching the last (first) line goes to the document's end (start); a
 //! read-only field scrolls a page and leaves the caret.

@@ -13,7 +13,7 @@
 //!
 //! The pixel-level proof that the cap actually *lays out* smaller — not just
 //! that the style string is written — lives in `rinch`'s
-//! `app::textarea_max_rows_tests`, which mounts the real component under the
+//! `app::tests::textarea_max_rows_tests`, which mounts the real component under the
 //! real stylesheets. This file is cheaper: it is a mock-backed check that the
 //! prop reaches an attribute/style at all, so a future refactor that reads the
 //! prop into a value it then discards (the #474 trap) fails here without a

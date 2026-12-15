@@ -506,7 +506,7 @@ impl Component for ColorInput {
         // Nothing is swallowed by that either: while the dropdown is closed
         // there is no entry at all, so a `ColorInput` inside a `Modal` never
         // costs that modal its own Escape.
-        // `rinch/src/app/color_input_dismiss_465_tests.rs` measures both halves.
+        // `rinch/src/app/tests/color_input_dismiss_465_tests.rs` measures both halves.
         {
             let is_open: crate::overlay_dismiss::ReactiveBool = Rc::new(move || opened.get());
             crate::overlay_dismiss::arm_close_on_escape_while_open(

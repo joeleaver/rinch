@@ -1,6 +1,6 @@
 //! Issue #2214 in a real browser: cascading submenus (`DropdownMenuSub`) in
 //! `DropdownMenu` and `ContextMenu`, and the menus' own keys and Escape
-//! (#2169, #2170). Twin of `rinch/src/app/menu_sub_2214_tests.rs`.
+//! (#2169, #2170). Twin of `rinch/src/app/tests/menu_sub_2214_tests.rs`.
 //!
 //! The pointer is a synthetic `pointermove` at the element under the point
 //! (`elementFromPoint`), the keys a `keydown` at the focused element — where

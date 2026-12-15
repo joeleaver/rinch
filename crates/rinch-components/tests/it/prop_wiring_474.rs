@@ -16,7 +16,7 @@
 //!
 //! The end-to-end half of `z_index` — that a published custom property really
 //! moves the computed `z-index`, through Stylo and the `calc()` offsets — needs
-//! a CSS engine, so it lives in `rinch`'s `app::overlay_z_index_tests`.
+//! a CSS engine, so it lives in `rinch`'s `app::tests::overlay_z_index_tests`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

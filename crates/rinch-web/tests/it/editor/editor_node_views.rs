@@ -10,7 +10,7 @@
 //! - a component that grows moves the caret below it (a `ResizeObserver` owes
 //!   the editor an overlay pass).
 //!
-//! The desktop twin is `rinch/src/app/editor_node_view_tests.rs`; the view's
+//! The desktop twin is `rinch/src/app/tests/editor_node_view_tests.rs`; the view's
 //! lifetime and identity rules are pinned in `rinch-editor-view/tests/it/node_views.rs`.
 //!
 //! ```text

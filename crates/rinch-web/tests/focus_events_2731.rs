@@ -6,7 +6,7 @@
 //! in its order — `blur`, `focusout`, `focus`, `focusin` — with `focus` and
 //! `blur` on the target alone and the `…in` / `…out` pair on every ancestor,
 //! the same sequence the desktop runtime's tests pin
-//! (`crates/rinch/src/app/focus_events_2731_tests.rs`).
+//! (`crates/rinch/src/app/tests/focus_events_2731_tests.rs`).
 //!
 //! ```text
 //! CHROMEDRIVER=/path/to/chromedriver \

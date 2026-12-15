@@ -701,7 +701,7 @@ fn set_text_content_is_a_detach_too() {
 /// linear infinite` on a removed-but-not-freed node runs forever, and the
 /// desktop shell decides whether to schedule another frame from
 /// whether `tree.animations.active_animations` holds a running (not paused, #763) animation
-/// (`rinch/src/app/event_dispatch.rs`), so a
+/// (`rinch/src/app/about_to_wait.rs`), so a
 /// removed `Loader` kept a desktop app rendering at full rate with nothing on
 /// screen to show for it. Since #704 deleted `NodeHandle::clear_animations`,
 /// whose inline `animation: none` stopped the frames at its five call sites (at

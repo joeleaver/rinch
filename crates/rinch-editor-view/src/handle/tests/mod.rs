@@ -42,7 +42,7 @@ mod read_only;
 /// `EditorHandle::scroll_into_view` and `EditorHandle::focus`, against the
 /// mock: which boxes the reveal places, in which order it scrolls to them,
 /// when it waits, and what carries or drops it. The platforms' end-to-end
-/// pins are `rinch/src/app/editor_focus_and_reveal_tests.rs` and
+/// pins are `rinch/src/app/tests/editor_focus_and_reveal_tests.rs` and
 /// `rinch-web/tests/it/editor/editor_focus_and_reveal.rs`.
 mod reveal;
 mod scroll_gate;

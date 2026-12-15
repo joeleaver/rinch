@@ -272,7 +272,7 @@ fn a_windowless_apps_windows_are_each_asked() {
 #[test]
 #[ignore]
 fn gpu_bump_overflow_second_window_is_redrawn_by_the_loop() {
-    use crate::app::gpu_bump_overflow_2071_tests::{Gpu, assert_drawn, layered};
+    use crate::app::tests::gpu_bump_overflow_2071_tests::{Gpu, assert_drawn, layered};
     use rinch_dom::perf::FullRepaintReason;
     use std::time::{Duration, Instant};
 
@@ -344,8 +344,8 @@ fn gpu_bump_overflow_second_window_is_redrawn_by_the_loop() {
 #[test]
 #[ignore]
 fn gpu_bump_overflow_second_window_hidden_and_prepared_is_prepared_again() {
-    use crate::app::gpu_bump_overflow_2071_tests::layered;
-    use crate::app::gpu_partial_frame_1718_tests::readback;
+    use crate::app::tests::gpu_bump_overflow_2071_tests::layered;
+    use crate::app::tests::gpu_partial_frame_1718_tests::readback;
     use std::time::{Duration, Instant};
 
     let mut rt = RinchRuntime::new("t", 800, 600, light, &[]);

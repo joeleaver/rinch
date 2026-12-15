@@ -581,7 +581,15 @@ arrived unchecked (a `DocNode`, a collaboration peer) never reaches the output. 
 copy-out (`node_to_html`) applies the same check, so it no longer writes a colour like
 `var(--x)` or `oklch(…)`. Tag
 names are case-insensitive; the `style` attribute must be lowercase and quoted (either
-quote) and hold that one declaration.
+quote) and hold that one declaration. These tags nest the way the HTML they stand for
+must, with each other, with the bold, italic and strike runs and with a link: where two
+marks overlap, the one that ends first is closed where the other opens and reopened
+inside it, so underline on "ab" and highlight on "bc" is written
+`<u>a</u><mark><u>b</u>c</mark>`, and bold on "ab" with underline on "bc"
+`**a**<u>**b**c</u>` (#3543). A link is never split: a mark that starts or ends inside a
+link is closed at the link's bracket and reopened on the other side, so underline from
+the middle of a link to past its end is written `[a <u>b</u>](url)<u>c</u>` (#3534).
+Each reads back as the runs it was written from.
 
 **Task lists** (#1365). An item's marker starts its first paragraph, and the item's
 other blocks are indented under it like any list item's. An item that starts with

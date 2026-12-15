@@ -17,8 +17,8 @@
 //! held the pointer is grabbed to the pressing window on every platform rinch
 //! targets (X11/Wayland implicit grab, AppKit's mouseDown routing, and winit's
 //! `SetCapture` on Win32), `handle_click` — where a `Drag` is armed — runs from
-//! the `MouseDown` arm (`app/event_dispatch.rs`), and `finish_drag` is
-//! unconditional in the `MouseUp` arm. So a plain mouse drag both begins and
+//! the primary press (`on_primary_press`, `app/pointer_press.rs`), and `finish_drag` is
+//! unconditional on the release (`on_mouse_up`). So a plain mouse drag both begins and
 //! ends inside one window's event stream.
 //!
 //! Each test therefore pins one direction, and the third pins the

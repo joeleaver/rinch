@@ -166,7 +166,7 @@ code first runs the effects queued so far** (`NodeHandle::accessed_doc` →
 `rinch_core::flush_pending_effects`), the analogue of a browser's forced style
 flush. That keeps program order: `open.set(true); field.focus()` focuses after
 the overlay effect's own `focus_into`, so the handler's request wins
-(`app/batched_handler_focus_tests.rs`), and a reveal/insert-then-read or
+(`app/tests/batched_handler_focus_tests.rs`), and a reveal/insert-then-read or
 -scroll sees the new DOM (`rinch-core/src/batch_dom_order_tests.rs`). The flush
 lowers the batch flag while it runs (a normal flush) and raises it after; it is
 a no-op outside a batch and inside any effect body or memo computation
@@ -310,7 +310,7 @@ Pins: `timer::tests::now_*`, `rinch/tests/it/testing_harness.rs` `*_2839`.
 Every rinch behaviour that judges elapsed time reads `now()`, so under
 `TestApp` the virtual clock decides it: transitions and animations
 (`RinchDocument::animation_now_ms`, mapped onto epoch ms, see
-`reactive-rendering.md`), multi-click (`event_dispatch.rs`, with
+`reactive-rendering.md`), multi-click (`pointer_press.rs`, with
 `last_click_time` initialised from it), the `title` tooltip's move and tick,
 `tick_drag_auto_scroll`, `<select>` type-ahead (`select_widget.rs`) and the
 `Select` component's (`rinch-components/src/select.rs`), the editor's caret

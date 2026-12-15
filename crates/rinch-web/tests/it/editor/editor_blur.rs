@@ -10,7 +10,7 @@
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test it -- editor::editor_blur::
 //! ```
 //!
-//! The desktop twin is `rinch/src/app/editor_blur_tests.rs`; the handle's part
+//! The desktop twin is `rinch/src/app/tests/editor_blur_tests.rs`; the handle's part
 //! is pinned in `rinch-editor-view`'s `handle::tests::reveal`.
 
 use crate::page_frame::page_test;

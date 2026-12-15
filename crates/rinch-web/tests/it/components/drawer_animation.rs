@@ -1,6 +1,6 @@
 //! The `Drawer`'s slide-in in a real browser, issue #751.
 //!
-//! This is the web twin of `rinch/src/app/drawer_open_animation_tests.rs`, and
+//! This is the web twin of `rinch/src/app/tests/drawer_open_animation_tests.rs`, and
 //! it is the half that says the bug was never desktop-only. `rinch-components`
 //! ships **one** stylesheet to both backends. While the drawer's root was
 //! `display: none`, Chrome refused the panel's `transform` transition for

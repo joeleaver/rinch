@@ -1,6 +1,6 @@
 //! Issues #2671 and #2672 in a real browser: `onmouseenter`/`onmouseleave`
 //! (`data-onenter`/`data-onleave`) are the DOM's `mouseenter`/`mouseleave`,
-//! as on desktop (`rinch/src/app/inline_hover_2648_tests.rs`).
+//! as on desktop (`rinch/src/app/tests/inline_hover_2648_tests.rs`).
 //!
 //! - Moving from an element into its descendant leaves nothing: the element
 //!   still holds the pointer (#2671). The web backend used to fire the

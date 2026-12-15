@@ -11,7 +11,7 @@
 //! rules are child combinators now, except the DropdownMenu panel's, which is a
 //! descendant rule with an exclusion so that it still reaches a panel behind an
 //! rsx wrapper (the last fixture here). This is the browser twin of the nesting
-//! and wrapper fixtures in `rinch/src/app/css_hook_760_tests.rs`.
+//! and wrapper fixtures in `rinch/src/app/tests/css_hook_760_tests.rs`.
 //!
 //! Every nesting fixture nests two instances in **different** states: in the
 //! same state a leaking rule and a correct one agree, and the fixture would pass
