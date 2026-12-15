@@ -6552,7 +6552,22 @@ impl RinchApp {
             let Some(node) = d.tree.get(node_id) else {
                 return;
             };
-            Self::node_takes_text_focus(node)
+            // A rich-text editor's container (a Tab stop when the app gives
+            // it a `tabindex`) takes the keyboard as the editor, through
+            // `try_focus_input`'s editor branch, as a script's focus of it
+            // does. A generic `Node` claim on it left the editor without the
+            // keyboard: typing after a Tab onto it went nowhere (#3455).
+            let editor = {
+                #[cfg(feature = "windowing")]
+                {
+                    crate::editor::editor_for_doc(d.doc_key(), node_id).is_some()
+                }
+                #[cfg(not(feature = "windowing"))]
+                {
+                    false
+                }
+            };
+            editor || Self::node_takes_text_focus(node)
         };
 
         // A blurred owner's user code (a `data-onchange` commit, a registered
@@ -6599,6 +6614,17 @@ impl RinchApp {
             // like browsers — Tab must never land on a control the user can't
             // see because it sits below the fold of a scroll container.
             d.request_scroll_into_view(rinch_core::dom::NodeId(node_id));
+        }
+        // An editor taken this way (`try_focus_input`'s editor branch, which
+        // asks for no scroll of its own) is scrolled into view the same, as
+        // a Tab onto one is in a browser. It takes no `:focus` and no ring:
+        // an editor's claim sets no DOM focused node (#1126).
+        #[cfg(feature = "windowing")]
+        if self.focus_target == FocusTarget::Editor(node_id)
+            && let Some(doc) = &self.doc
+        {
+            doc.borrow_mut()
+                .request_scroll_into_view(rinch_core::dom::NodeId(node_id));
         }
 
         self.scene_dirty = true;
