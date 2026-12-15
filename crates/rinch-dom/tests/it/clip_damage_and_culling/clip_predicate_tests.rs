@@ -1378,7 +1378,7 @@ fn an_inline_element_never_clips_but_an_inline_block_does() {
 
 /// What the guard buys in the chain. A flowed inline element owns no box, so
 /// the clip `clip_shape` derived from it was a `0x0` rect at its parent's origin
-/// — and `stacking::Collector::descend` pushed it onto the chain of every
+/// — and `stacking::Collector::push_clip` pushed it onto the chain of every
 /// positioned box hoisted out from under the span. Here that box is a
 /// `position: relative` inline-block: its entry in the body's sequence carried
 /// the span's clip, and the reduced hit-test model could not reach it at its own

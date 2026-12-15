@@ -2556,13 +2556,51 @@ pointer over the innermost box ("cold" is the first hit test after layout,
 | cold, stacking contexts | 2,624 | 912 | 464 | 352 |
 | bars, stacking contexts | 2,624 | 928 | 688 | 496 |
 
-The cold hit test and the scrollbar search are bounded by rinch-dom's
-`stacking::Collector` (`descend`, `collect_hoisted`), which builds a stacking
-root's paint-order sequence by recursing through its flow descendants
-(888 + 392 bytes a level in debug); the hit walk's own frames are below it.
-`display: contents` levels add nothing warm, as they are flattened into their
-parent's sequence, and their cold and bar numbers (1,296 and 1,424 debug,
-448 and 640 release) did not move.
+The cold hit test and the scrollbar search used to be bounded by rinch-dom's
+`stacking::Collector`, which builds a stacking root's paint-order sequence by
+recursing through its flow descendants: 1,296 bytes a level in debug
+(`descend` 888 + `collect_hoisted` 392), 448 in release.
+
+**The collector's spine (#3614).** `stacking/collector.rs` recurses through
+one function, `collect_hoisted`, which holds the loop over a level's
+children, the offset they are placed at, the `Level` that `enter` returns
+for `leave` to restore, and the next level's children: 320 bytes a level in
+debug, 144 in release (its frame, read from the disassembly). The rest is in
+helpers: `visit` (skip a child, hoist it, or pass through it) and `enter`
+(fold a box's offset, scroll and clip into the walk's state) run per child
+and are `#[inline]` (`visit` out of line cost `pointer_move_cold` 7% more
+instructions); their rare or bulky parts are `#[inline(never)]`, so they stay
+out of the spine's release frame: `hoist` (a child that is an entry of the
+sequence), `push_clip` (the clip's rect and radii, 104 bytes) and
+`open_bar_owner`. `stacking.rs` (1,311 lines) was split for it: `mod.rs`
+(the module docs, the types, the public entry points), `collector.rs` (the
+walk) and `clip_groups.rs` (`grouped_by_clip` and its tests).
+
+The hit walk's own frames now bound the cold probe too. Bytes per level,
+the same probe as above:
+
+| bytes per level | debug #3554 | debug #3614 | release #3554 | release #3614 |
+|---|---|---|---|---|
+| cold, plain boxes (block, flex) | 1,296 | 736 | 448 | 304 |
+| cold, clipping flex | 1,296 | 736 | 448 | 272 |
+| cold, blocks in a phased run | 1,296 | 672 | 448 | 224 |
+| cold, `display: contents` | 1,296 | 416 | 448 | 304 |
+| bars, plain boxes | 1,296 | 928 | 640 | 496 |
+| bars, clipping flex | 1,296 | 736 | 640 | 272 |
+| bars, `display: contents` | 1,424 | 1,424 | 640 | 496 |
+| cold and bars, stacking contexts | 912 / 928 | 912 / 928 | 304 / 512 | 304 / 496 |
+
+(The release "#3554" column is develop as #3614 started from, measured
+again: warm plain boxes read 272 there, not the 192 above.) What bounds the
+cold `display: contents` row now is not the collector: its spine is 320
+bytes in debug. A `display: contents` chain is the one shape whose layout
+and warm walk do not recurse per level, so
+`a_deep_contents_chain_is_hit_tested_cold_in_2_mib_of_stack` (in the same
+file as the 256-level tests) hit-tests 2,500 levels cold with 2 MiB of
+stack left; it overflowed before. It lays the chain out on a larger thread
+first: layout reads its results back down the element tree
+(`read_layout_results`), about 1,200 bytes a level in debug, which is the
+next bound on such a chain.
 
 ### Where the paint walk's code lives (#3555)
 
