@@ -282,6 +282,9 @@ impl TrayIconBuilder {
         };
         let (activate_id, activate_registration) = register_activate(self.activate);
 
+        // Started before ksni's service: the spawn goes through it
+        // (`around_spawn`), which learns the item name the service takes, how
+        // the watch knows which of the watcher's items is this one (#3119).
         let watch = Watch::start().map_err(|e| {
             TrayError::CreateFailed(format!("failed to spawn the tray watch thread: {e}"))
         })?;
@@ -297,7 +300,6 @@ impl TrayIconBuilder {
                 .unwrap_or_default(),
             menu_entries,
             activate_id,
-            reach: Some(watch.reach()),
         };
 
         // `spawn` runs ksni's service on a thread ksni starts itself, but it
@@ -318,11 +320,13 @@ impl TrayIconBuilder {
         // running and registers when the watcher's name gets an owner
         // (`RinchKsniTray::watcher_offline` / `watcher_online`, #2474).
         let wait_for_host = self.wait_for_host;
-        let handle = spawn_bounded(BUILD_WAIT, move || {
-            tray.assume_sni_available(wait_for_host).spawn()
-        })
-        .map_err(|e| TrayError::CreateFailed(e.to_string()))?
-        .map_err(ksni_spawn_error)?;
+        let handle = watch.around_spawn(|| {
+            spawn_bounded(BUILD_WAIT, move || {
+                tray.assume_sni_available(wait_for_host).spawn()
+            })
+            .map_err(|e| TrayError::CreateFailed(e.to_string()))?
+            .map_err(ksni_spawn_error)
+        })?;
 
         // Runtime changes go through a thread of their own: `Handle::update`
         // blocks until the service has emitted its change signal, which a hung
