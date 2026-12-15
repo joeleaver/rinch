@@ -115,3 +115,118 @@ fn nested_clipping_flex_boxes_fit_a_2_mib_stack() {
 fn nested_contents_boxes_fit_a_2_mib_stack() {
     lay_out_and_paint_nested("display: contents", false);
 }
+
+/// The probe behind the bytes-per-level table in `docs/internals/paint-and-damage.md`
+/// ("Stack depth of layout and paint"): for each kind of box, the peak stack of laying out
+/// and of painting [`PROBE_DEPTHS`]' two depths, and the difference over the levels between
+/// them. Ignored, as it measures rather than checks; run it in both profiles:
+///
+/// ```text
+/// cargo test -p rinch-dom --test it probe_stack_per_level -- --ignored --nocapture
+/// cargo test -p rinch-dom --test it --release probe_stack_per_level -- --ignored --nocapture
+/// ```
+///
+/// It fills the unused part of a large thread's stack with a byte pattern, runs the
+/// operation, and finds the deepest byte the operation overwrote. That reads and writes the
+/// thread's own stack mapping below the stack pointer, which is mapped but owned by no Rust
+/// value: fine for a measurement on x86-64 Linux, and why this is a probe and not a test.
+#[test]
+#[ignore = "a measurement, not a check: prints bytes per level"]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn probe_stack_per_level() {
+    for (name, style) in [
+        ("flex", "display: flex"),
+        ("block", "display: block"),
+        ("grid", "display: grid"),
+        ("stacking contexts", "position: relative; z-index: 0"),
+        // Shrink-to-fit boxes: each level's width comes from its content, so layout also
+        // recurses through the intrinsic width (`determine_content_based_container_width`).
+        ("floats", "float: left"),
+        ("absolutely positioned", "position: absolute"),
+    ] {
+        let [(layout_lo, paint_lo), (layout_hi, paint_hi)] = PROBE_DEPTHS.map(|depth| {
+            std::thread::Builder::new()
+                .stack_size(PROBE_STACK)
+                .spawn(move || probe_nested(style, depth))
+                .expect("spawn")
+                .join()
+                .expect("probed")
+        });
+        let levels = PROBE_DEPTHS[1] - PROBE_DEPTHS[0];
+        println!(
+            "{name}: layout {} bytes/level (peak {layout_lo} at {}, {layout_hi} at {}), \
+             paint {} bytes/level (peak {paint_lo}, {paint_hi})",
+            (layout_hi - layout_lo) / levels,
+            PROBE_DEPTHS[0],
+            PROBE_DEPTHS[1],
+            (paint_hi - paint_lo) / levels,
+        );
+    }
+}
+
+/// The two depths [`probe_stack_per_level`] measures.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const PROBE_DEPTHS: [usize; 2] = [100, 300];
+/// The probe thread's stack, far more than either depth needs in a debug build.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const PROBE_STACK: usize = 64 << 20;
+/// The part of that stack the probe fills: below the probe's own frame, and above the guard
+/// page with room to spare.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const PROBE_FILL: usize = 48 << 20;
+
+/// Builds `depth` nested boxes styled `style`, and returns the peak stack (bytes below the
+/// probe's frame) of laying them out and of painting them.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn probe_nested(style: &str, depth: usize) -> (usize, usize) {
+    let mut doc = RinchDocument::new();
+    let mut at = doc.body();
+    for _ in 0..depth {
+        let d = doc.create_element("div");
+        doc.set_attribute(d, "style", style);
+        doc.append_child(at, d);
+        at = d;
+    }
+    let text = doc.create_text("deep");
+    doc.append_child(at, text);
+    let layout = peak_stack(|| doc.resolve_layout(400.0, 300.0));
+    let mut painter = TinySkiaPainter::new(400, 300);
+    let mut layout_cx = parley::LayoutContext::<Brush>::new();
+    let paint = peak_stack(|| {
+        rinch_dom::paint::paint_document(
+            &doc.tree,
+            &mut painter,
+            1.0,
+            (400.0, 300.0),
+            &mut doc.font_cx,
+            &mut layout_cx,
+        )
+    });
+    (layout, paint)
+}
+
+/// The deepest stack `f` reaches, in bytes below this function's frame.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[inline(never)]
+fn peak_stack(f: impl FnOnce()) -> usize {
+    const PATTERN: u8 = 0xa5;
+    let marker = 0u8;
+    let top = std::hint::black_box(&marker as *const u8 as usize);
+    // Leave this frame and the calls below it room before the filled part starts.
+    let start = top - (64 << 10);
+    let end = top - PROBE_FILL;
+    // SAFETY: [end, start) lies inside this thread's PROBE_STACK-byte stack mapping, below
+    // the stack pointer, where no live frame is. (A signal handled on this thread would
+    // write there too; it can only make the reading larger.)
+    unsafe {
+        for a in end..start {
+            std::ptr::write_volatile(a as *mut u8, PATTERN);
+        }
+    }
+    f();
+    // SAFETY: as above; the frames `f` pushed have returned.
+    let deepest = (end..start)
+        .find(|&a| unsafe { std::ptr::read_volatile(a as *const u8) } != PATTERN)
+        .expect("the operation stayed within the unfilled 64 KiB: probe a deeper tree");
+    top - deepest
+}
