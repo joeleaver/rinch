@@ -241,6 +241,11 @@ impl Palettes {
 /// box, or by a box far larger than the window when it has none: three
 /// composites deep (6 layers), one glyph spills about 8.4M words at 1080p,
 /// and `nested`, 60 layers deep, leaves even a 100px glyph's frame blank.
+/// The cap counts the glyph's own layers only: rinch's layers around it
+/// (an `opacity` group, a text clip) share the frame's blend stack and its
+/// one spill buffer with every other box, a budget no glyph's verdict can
+/// know, as five nested full-window opacity groups overflow it with no
+/// glyph at all.
 const MAX_NESTED_LAYERS: u32 = 4;
 
 /// The deepest nesting of clips and layers together vouched for. A clip
