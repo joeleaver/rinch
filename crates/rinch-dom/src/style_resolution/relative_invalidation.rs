@@ -26,8 +26,9 @@
 //!   its parent), with its siblings' side effect:
 //!   [`RinchDocument::note_relative_removal`];
 //! - **`:nth-child()`, `:first-child` and `:last-child` inside a `:has()`**,
-//!   after a child-list change, for the children whose position can have
-//!   moved: [`RinchDocument::note_relative_child_list_changed`];
+//!   after a child-list change, for the children whose position it moved
+//!   (`relative_position.rs`, #3580):
+//!   [`RinchDocument::note_relative_child_list_changed`];
 //! - **`:empty` inside a `:has()`**, when an element's emptiness flips:
 //!   [`RinchDocument::note_relative_empty_flipped`].
 //!
@@ -36,10 +37,10 @@
 //! style roots right after each run ([`RinchDocument::take_relative_anchors`]).
 //! Every entry point returns at once in a document no `:has()` rule was ever
 //! matched in: the search flags are set only by matching one, and the
-//! child-list one, which would otherwise look at every child, first asks the
-//! stylist whether any `:has()` reads a position or `:empty` at all. Each
-//! element looked at or run through the invalidator counts one
-//! `relative_invalidations`, which every perf baseline holds at 0.
+//! child-list one first asks the stylist which positions any `:has()` reads.
+//! Each element looked at or run through the invalidator counts one
+//! `relative_invalidations`, which every perf baseline without a `:has()`
+//! holds at 0.
 
 use std::cell::RefCell;
 
@@ -326,61 +327,6 @@ impl RinchDocument {
         }
     }
 
-    /// `parent`'s child list changed: restyle the anchors of a `:has()`
-    /// that reads a position (`:nth-child()`, `:nth-last-child()`,
-    /// `:first-child`, `:last-child`) on any of its children. Gecko's
-    /// `MaybeInvalidateRelativeSelectorNthEdgeDependency` and
-    /// `…NthDependencyFromSibling`, without their narrowing to the children
-    /// whose position moved: every child a `:has()` search visited is looked
-    /// up. That walk is skipped unless some `:has()` reads a tree-structural
-    /// pseudo-class, so a list built in a document without one costs one
-    /// stylist lookup per change, not a walk of its children.
-    pub(crate) fn note_relative_child_list_changed(&mut self, parent: RawNodeId) {
-        let Some(p) = self.tree.nodes.get_live(parent) else {
-            return;
-        };
-        if !p.is_element() {
-            return;
-        }
-        let reads_structure =
-            self.stylist
-                .any_applicable_rule_data(RinchNode::new(parent, &self.tree), |data| {
-                    !data
-                        .relative_invalidation_map_attributes()
-                        .ts_state_to_selector
-                        .is_empty()
-                });
-        if !reads_structure {
-            return;
-        }
-        self.tree.perf.add(
-            crate::perf::Counter::RelativeInvalidations,
-            p.children.len() as u64,
-        );
-        let searched: Vec<RawNodeId> = p
-            .children
-            .iter()
-            .copied()
-            .filter(|&c| {
-                let n = &self.tree.nodes[c];
-                n.is_element()
-                    && !n.is_pseudo_element
-                    && !RinchNode::new(c, &self.tree)
-                        .relative_selector_search_direction()
-                        .is_empty()
-            })
-            .collect();
-        for c in searched {
-            self.invalidate_relative_tree_structural(
-                c,
-                TSStateForInvalidation::NTH
-                    | TSStateForInvalidation::NTH_EDGE_FIRST
-                    | TSStateForInvalidation::NTH_EDGE_LAST,
-            );
-        }
-        self.take_relative_anchors();
-    }
-
     /// `element`'s `:empty` flipped: restyle the anchors of a `:has()` that
     /// reads it. Gecko's `MaybeInvalidateRelativeSelectorForEmptyDependency`.
     /// Every flip comes through `note_empty_flipped`, the child-list changes
@@ -398,7 +344,11 @@ impl RinchDocument {
 
     /// Run the invalidator for the `:has()` dependencies on `state`, a
     /// tree-structural pseudo-class of `id`.
-    fn invalidate_relative_tree_structural(&self, id: RawNodeId, state: TSStateForInvalidation) {
+    pub(super) fn invalidate_relative_tree_structural(
+        &self,
+        id: RawNodeId,
+        state: TSStateForInvalidation,
+    ) {
         let element = RinchNode::new(id, &self.tree);
         self.relative_invalidator(element, false, SiblingTraversalMap::default())
             .invalidate_relative_selectors_for_this(
@@ -425,7 +375,7 @@ impl RinchDocument {
 
     /// Turn the anchors the invalidator reported into style roots, the way
     /// `process_snapshots` turns its own results into them.
-    fn take_relative_anchors(&mut self) {
+    pub(super) fn take_relative_anchors(&mut self) {
         let anchors = ANCHORS.with(|a| std::mem::take(&mut *a.borrow_mut()));
         for anchor in anchors {
             let Some(node) = self.tree.nodes.get(anchor.id) else {

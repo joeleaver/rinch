@@ -9,6 +9,7 @@
 
 use selectors::matching::ElementSelectorFlags;
 
+use super::ChildListChange;
 use crate::RinchDocument;
 use crate::node::RawNodeId;
 
@@ -46,9 +47,10 @@ impl RinchDocument {
     /// `parent` never matched against anything — being built, or detached —
     /// carries no flags and costs nothing.
     pub(crate) fn note_child_list_changed(&mut self, parent: RawNodeId, at: usize) {
-        // The `:has()` anchors reading a position the change moved (`relative_invalidation.rs`); an insertion notes this in
+        // The `:has()` anchors reading a position the change moved
+        // (`relative_position.rs`); an insertion notes this in
         // `note_child_inserted`, a removal its own anchors before it happened.
-        self.note_relative_child_list_changed(parent);
+        self.note_relative_child_list_changed(parent, ChildListChange::Removed(at));
         self.note_child_list_changed_with(parent, at, true);
     }
 
@@ -306,7 +308,7 @@ impl RinchDocument {
         // The `:has()` anchors the new child can complete, and those reading
         // a position its arrival moved (`relative_invalidation.rs`).
         self.note_relative_insertion(child);
-        self.note_relative_child_list_changed(parent);
+        self.note_relative_child_list_changed(parent, ChildListChange::Inserted(child));
         let Some(p) = self.tree.nodes.get_live(parent) else {
             return;
         };

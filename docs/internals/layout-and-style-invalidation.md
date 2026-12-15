@@ -443,13 +443,23 @@ went stale on class toggles, insertions and removals. Now:
     (self and subtree, or later siblings for `ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT`
     behind a sibling combinator); an anchor in a `display: none` subtree,
     which Stylo's walk skips, is marked directly. Each entry point returns at
-    once unless a `:has()` search visited the element, and the position hook,
-    which looks at every child, unless some `:has()` reads a tree-structural
-    pseudo-class (review of #3579: without that, building a list was
-    quadratic in a document with no `:has()`). `relative_invalidations`
-    counts what it examined, 0 in every perf baseline. The twin's stylesheet
-    carries `:has()` and `@scope` rules (`--r41`…`--r50`), so the random
-    oracle covers them.
+    once unless a `:has()` search visited the element. The position hook
+    (`relative_position.rs`, #3580) reads which positions the `:has()`
+    dependencies applying to the parent read, and runs only the children the
+    change moved, as Gecko does: for `:first-child` the nearest element after
+    the change if none is before it, for `:last-child` the nearest before it
+    if none is after, for an index counted from the start (`:nth-child()`,
+    `:nth-of-type()`) every element after it, for one counted from the end
+    every element before it, and both sides for `:only-*`. Stylo files every
+    non-edge index under one `NTH` state, so the direction comes from the
+    dependency's selector. Before, every searched child ran on every change,
+    so building a list under any structural `:has()` was quadratic (2750
+    examined for 50 appended rows under `:first-child`, 100 now).
+    `relative_invalidations` counts what it examined: 0 in every perf
+    baseline without a `:has()`, and pinned per change in
+    `perf_has_position_scenarios.rs`. The twin's stylesheet carries `:has()`
+    and `@scope` rules (`--r41`…`--r54`, the position forms among them), so
+    the random oracle covers them.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the

@@ -121,6 +121,10 @@ const CSS: &str = r#"
     @scope (.a) to (.c) { .b { --r48: 1; } }
     @scope (.e) { :scope > .d { --r49: 1; } }
     :nth-last-child(2 of .c) { --r50: 1; }
+    .a:has(> .c:last-child) { --r51: 1; }
+    .b:has(> :nth-child(2)) { --r52: 1; }
+    .d:has(> .a:nth-last-child(2)) { --r53: 1; }
+    .c:has(> span:only-of-type) { --r54: 1; }
 "#;
 
 /// One element of a [`Spec`].

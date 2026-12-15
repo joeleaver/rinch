@@ -119,6 +119,8 @@ mod paint_layout_width_keep_3249_tests;
 #[cfg(feature = "software-renderer")]
 mod perf_counter_baselines;
 #[cfg(feature = "software-renderer")]
+mod perf_has_position_scenarios;
+#[cfg(feature = "software-renderer")]
 mod perf_regression_scenarios;
 #[cfg(feature = "software-renderer")]
 mod perf_text_cutoff_scenarios;
