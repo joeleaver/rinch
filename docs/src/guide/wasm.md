@@ -627,6 +627,12 @@ dispatched at, as untrusted clicks always have, and a plain `Event("contextmenu"
 still runs a live `data-oncontextmenu` handler; both are read as having no
 position (the element's centre) and no modifier held.
 
+**Notifications.** `rinch::notification` (feature `notifications`) shows the
+browser's notifications, asking for permission on the first `show()`. Their
+action buttons need rinch's service worker, a file you serve beside
+`index.html` and name with `set_service_worker`. See
+[Notifications in the browser](platform.md#in-the-browser).
+
 **Spellcheck.** Text fields are checked by the browser. The rich-text
 `Editor` is checked by rinch, in slices on the page's thread, but only with
 dictionaries the app supplies; with none it is not checked. Its context menu

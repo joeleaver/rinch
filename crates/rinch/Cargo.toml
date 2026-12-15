@@ -239,10 +239,15 @@ web-sys = { version = "0.3", features = [
     # `rinch::worker` (#1772): a Web Worker running the app's own module.
     "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "ErrorEvent",
     "DedicatedWorkerGlobalScope", "BlobPropertyBag", "Url",
+    # `rinch::notification` in the browser (#3372): page notifications, and
+    # the service worker that shows them with action buttons.
+    "Notification", "NotificationOptions", "NotificationPermission",
+    "NotificationAction", "Navigator", "Location", "ServiceWorker",
+    "ServiceWorkerContainer", "ServiceWorkerRegistration", "ServiceWorkerState",
 ] }
 
-# `web-gpu` (#1768): the device acquisition is a promise, awaited in a task of
-# its own. Already in Cargo.lock (the dev-dependency below, and wgpu's `webgpu`).
+# `web-gpu` (#1768) and `notifications` (#3372): promises awaited in tasks of
+# their own. Already in Cargo.lock (the dev-dependency below, and wgpu's `webgpu`).
 wasm-bindgen-futures = { version = "0.4", optional = true }
 
 # Test-only: the browser tests under `tests/` that need `rinch` alone (no
@@ -490,6 +495,9 @@ notifications = [
     "dep:tokio", "tokio/rt", "tokio/sync",
     "dep:windows",
     "dep:objc2", "dep:block2",
+    # The browser backend awaits the permission and service-worker promises
+    # (#3372).
+    "dep:wasm-bindgen-futures",
 ]
 # System-wide hotkeys with press/release (`rinch::hotkey`, issue #1521): Windows
 # low-level hook + RegisterHotKey, macOS Carbon hot keys + CGEventTap, X11

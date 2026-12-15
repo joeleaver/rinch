@@ -24,13 +24,24 @@ pub struct Capabilities {
     /// first 5 in call order and drops the rest with a `tracing::warn!`.
     /// `None` on Linux (the specification gives a server no way to report a
     /// limit; one that draws fewer chooses which to show, usually the first)
-    /// and on macOS (Apple documents none).
+    /// and on macOS (Apple documents none). In the browser, with a service
+    /// worker ([`set_service_worker`](super::set_service_worker)), the
+    /// browser's own `Notification.maxActions` (2 in Chrome), rinch again
+    /// keeping the first that many; `actions` is `false` there without a
+    /// worker, or where the browser shows none.
     pub max_actions: Option<usize>,
 }
 
 impl Capabilities {
     /// A platform that shows no action buttons.
-    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(
+            target_os = "linux",
+            all(target_arch = "wasm32", target_os = "unknown"),
+            test
+        )),
+        allow(dead_code)
+    )]
     pub(crate) const NO_ACTIONS: Capabilities = Capabilities {
         actions: false,
         max_actions: None,
@@ -38,7 +49,13 @@ impl Capabilities {
 
     /// A platform that shows up to `max` action buttons (`None`: no fixed limit).
     #[cfg_attr(
-        not(any(target_os = "linux", windows, target_os = "macos", test)),
+        not(any(
+            target_os = "linux",
+            windows,
+            target_os = "macos",
+            all(target_arch = "wasm32", target_os = "unknown"),
+            test
+        )),
         allow(dead_code)
     )]
     pub(crate) const fn with_actions(max: Option<usize>) -> Capabilities {
@@ -110,11 +127,13 @@ pub(crate) type Hop = fn(Box<dyn FnOnce() + Send>);
 /// during a component's render, it is not called once that component has
 /// unmounted. It is always called later, never before this returns.
 pub fn query_capabilities(f: impl FnOnce(Result<Capabilities, NotificationError>) + 'static) {
-    query_with(
-        super::backend::current(),
-        rinch_core::dispatch_main_callback,
-        f,
-    );
+    // The browser drains no main-thread queue: its answer comes from a
+    // microtask on the page's own thread.
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    let hop: Hop = super::backend::web::hop;
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    let hop: Hop = rinch_core::dispatch_main_callback;
+    query_with(super::backend::current(), hop, f);
 }
 
 type Answer = Owned<dyn Fn(Result<Capabilities, NotificationError>)>;
@@ -158,7 +177,7 @@ fn answer(qid: u64, caps: Result<Capabilities, NotificationError>) {
     cb.invoke(|f| f(caps));
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
 pub(crate) fn pending_queries() -> usize {
     PENDING.with(|p| p.borrow().len())
 }
