@@ -49,6 +49,7 @@ impl RinchDocument {
             has_bare_focus_rules: false,
             viewport_units_used: false,
             has_before_rules: true,
+            nth_of_in_has: crate::style_resolution::NthOfInHas::ALL,
             has_after_rules: true,
             snapshots: style::selector_parser::SnapshotMap::new(),
             snapshot_ids: Vec::new(),

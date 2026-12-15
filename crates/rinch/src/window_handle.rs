@@ -311,9 +311,15 @@ impl WindowHandle {
         self.send(RinchNativeEvent::CloseWindow);
     }
 
-    /// Show the window, made again where it was hidden.
+    /// Show the window, made again where it was hidden. Inside a callback
+    /// for input that came with an xdg-activation token
+    /// ([`input_activation_token`](crate::windows::input_activation_token),
+    /// #3115) the window is raised with it, as
+    /// [`show_current_window`](crate::windows::show_current_window) does.
     pub fn show(self) {
-        self.send(RinchNativeEvent::ShowWindow);
+        self.send(crate::windows::show_request(
+            crate::windows::input_activation_token(),
+        ));
     }
     /// Hide the window. Its document lives on.
     pub fn hide(self) {
@@ -350,9 +356,14 @@ impl WindowHandle {
     /// What [`focus_current_window`](crate::windows::focus_current_window)
     /// does for the current window, and with the same limits: on Wayland a
     /// shown window is only marked as wanting attention (with a token,
-    /// [`activate_with_token`](Self::activate_with_token) raises it).
+    /// [`activate_with_token`](Self::activate_with_token) raises it), except
+    /// inside a callback for input that came with a token
+    /// ([`input_activation_token`](crate::windows::input_activation_token),
+    /// #3115), which uses it.
     pub fn focus(self) {
-        self.send(RinchNativeEvent::FocusWindow(None));
+        self.send(RinchNativeEvent::FocusWindow(
+            crate::windows::input_activation_token(),
+        ));
     }
     /// [`focus`](Self::focus) with an xdg-activation `token`, which lets a
     /// Wayland compositor raise the window (#2817): what

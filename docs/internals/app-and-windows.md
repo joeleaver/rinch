@@ -560,7 +560,10 @@ set_current_window_size(700.0, 200.0);
 These functions are available in the prelude and work from onclick handlers.
 
 **Focus** (#2310, #2817). `focus_current_window()` and `WindowHandle::focus()` send
-`RinchNativeEvent::FocusWindow(None)`; `activate_current_window_with_token(t)`
+`RinchNativeEvent::FocusWindow(None)` (`FocusWindow(Some(t))` inside a tray or
+notification callback whose click brought a token, and `show_current_window` /
+`WindowHandle::show` then send that too instead of `ShowWindow`, so a covered
+window is raised: `input_token.rs`, #3115, `platform.md` "System Tray"); `activate_current_window_with_token(t)`
 and `WindowHandle::activate_with_token(t)` send `FocusWindow(Some(t))`. Handled in
 `shell/rinch_runtime/native_events.rs`: a window with no OS window (hidden)
 gets the app's `ShowWindow`, as `show_current_window` does; a shown one is
@@ -2994,7 +2997,8 @@ with the data transfer API).
 ### wgpu Fork
 
 **Removed in #1955** (wgpu 27 → 30, Vello 0.7 → 0.11). rinch builds against
-crates.io wgpu 30, and (since #1962) `Cargo.toml` has no `[patch.crates-io]` at all.
+crates.io wgpu 30, and (since #1962) `Cargo.toml` has no `[patch.crates-io]` for wgpu or winit (its one
+entry, since the Stylo fork, is `selectors`: `dependencies.md` "Stylo Fork").
 
 The fork (`joeleaver/wgpu-fork`, branch `rinch-patch`, one commit `54b7ce08`
 touching `wgpu-core/src/instance.rs`) forced the `STORAGE` flags for
@@ -3026,7 +3030,11 @@ types from `rinch::wgpu`, which is now wgpu 30, and Vello types from
 
 **Carried since #1955** (Vello 0.11). The workspace depends on `vello` from
 https://github.com/joeleaver/vello-fork, pinned by rev
-(`4f123b4fc763024fdee954454cb48defcfa052b9`, the merge of joeleaver/vello-fork#27,
+(`865e6072d888b0e30deb2afc0ae550d311cf312a`, the merge of joeleaver/vello-fork#29,
+hard stops in gradients drawn where they are (#3613), over `d5a3fd6d`, #28,
+sweeps with coinciding angles drawn as Skia draws them (#3593), blurred rects
+at pixel centres (#3594) and the COLR Porter-Duff composites held to Chrome
+(#3600), over `4f123b4f`, the merge of #27,
 gradients sampled at pixel centres (#3564) and COLR held to Chrome (#3592),
 into `rinch-patch` over `ed6a7222`, the merge of #26,
 COLR glyphs drawn to the spec (#3153), over `8a1bf11e`
@@ -3479,10 +3487,8 @@ checks the GPU painter against the software painter on every one of those
 glyphs, to one tolerance, and against Chrome. What still differs on purpose:
 the software painter scales the whole glyph by the text colour's alpha, and
 Vello does not apply it to palette layers (`paint-and-damage.md`, "Colour
-glyphs on the software painter"). Known differences: a sweep whose start and
-end angles coincide is drawn as nothing by Vello and as a hard stop by
-Chrome and the software painter (#3593); and a graph nested about 60 layers
-deep overflows Vello's blend-stack spill buffer, which never grows past 2^20
+glyphs on the software painter"). Known difference: a graph nested about 60
+layers deep overflows Vello's blend-stack spill buffer, which never grows past 2^20
 words, so the frame is not drawn (three composites deep is enough at 1080p
 for a glyph with no clip box; `ink/colr.rs` vouches for two).
 
@@ -3500,7 +3506,61 @@ compositor's own shader, which still looks at the corner. The fork's
 `gradient_pixel_centres.rs` holds every pixel of a linear, radial and sweep
 gradient to its centre's colour; rinch's `gpu_gradient_mask_1798`,
 `gpu_conic_gradient_2719` and `gpu_backdrop_2719` fail if the shift and the
-fix are both applied. `CMD_BLUR_RECT` still evaluates at the corner (#3594).
+fix are both applied. `CMD_BLUR_RECT` moved to the centre too
+(joeleaver/vello-fork#28, #3594), held by the fork's
+`blurred_rect_pixel_centres.rs` (a blurred rect centred on a pixel corner
+mirrors itself across it). rinch does not draw through it: its box shadows
+are its own.
+
+**Coinciding sweep angles (#3593, joeleaver/vello-fork#28).** Vello encoded a
+sweep whose start and end angles are under 1/2^15 turn apart as transparent,
+so a COLR glyph with one (skrifa passes it on for `pad` only) drew nothing
+where Chrome and the software painter draw a hard stop. The fork's
+`vello_encoding::degenerate_sweep` now encodes it as Skia's `MakeSweep`
+does: under `pad` with the end angle past 0, the stops (0, first),
+(1, first), (1, last) over 0 to the end angle; under `pad` otherwise, the
+last colour; under `repeat` or `reflect`, the colour line's average colour.
+The hard stop at 1 needed the ramp's last sample to be the last stop's
+colour (`make_ramp` gave the first stop at 1, so a padded gradient ending in
+a hard stop never drew its last colour). `ink/colr.rs` dropped its minimum
+sweep span with it: such a glyph is vouched for and inked. Pins: the fork's
+`degenerate_sweep.rs` and `colr_spec_coverage.rs` (`sweep_flat`, U+E12F,
+against Chrome), and `sweep_flat` in rinch's `gpu_colr_glyphs_3153`.
+
+**Hard stops where they are (#3613, joeleaver/vello-fork#29).** The fine
+shader read a gradient's colour from the ramp sample nearest the pixel's place
+on the colour line, `round(t * 511)`, so a hard stop changed colour halfway
+between two samples. That is up to half a sample (1/1022 of the line) from
+where it is. A hard stop at 1 took the last colour 0.1% early: at 89.91° for
+a 90° sweep. On a 1024px `linear-gradient(to right, red 0%, red 100%, blue
+100%)` the last pixel was blue where Chrome draws it red.
+
+- **The fix.** Each ramp row is now 1024 texels: the 512 samples, then one
+  hard-stop texel per sample. `make_ramp` marks a hard stop (stops sharing an
+  offset) in the sample whose reach holds it: RGB says where, as a 24-bit
+  fraction, and alpha says which side the sample's colour is on.
+- **The shader.** Its `ramp_texel` serves all three gradient arms. A pixel on
+  the other side of the mark reads the neighbouring sample on that side.
+- **The flag.** Bit 2 of the draw's index word says whether a ramp has a
+  mark, so a ramp without one still costs one texture load.
+- **The colour at a stop.** A sample's colour at a hard stop's own offset is
+  the colour after it, as Skia's is.
+- **The limit.** A mark is skipped if another hard stop lies between it and
+  that neighbour (review of #29: two marks either side of a half sample drew
+  red, blue, red, blue). So a band narrower than a sample between two hard
+  stops can be drawn narrower than it is, or dropped, but never out of order.
+- **Pins.** The fork's `gradient_hard_stops.rs` (linear, radial and sweep, and
+  close hard stops) and `ramp_cache`'s unit tests. In rinch,
+  `gpu_gradient_hard_stops_3613` holds three 1024px boxes (a linear gradient
+  ending on a hard stop, one with a hard stop at 30%, and a conic with one at
+  25%) to Chrome 159's pixels on both painters, exactly.
+
+**Porter-Duff composites held to Chrome (#3600).** `ink/colr.rs` vouches for
+`src`, `dest`, `src_atop`, `dest_atop`, `plus`, `dest_over` and `clear`
+(#3565). The fixture face has a glyph for each (U+E131 to U+E137): a blue
+source at alpha 0.6 over a partly overlapping red backdrop at alpha 0.8,
+which the fork's `colr_spec_coverage.rs` holds to Chrome and
+`gpu_colr_glyphs_3153` holds to the software painter and to Chrome.
 
 **Downstream apps copy nothing for Vello**, and delete the five wgpu-fork
 patch lines they used to copy. On a Vello bump, rebase the commits onto the new

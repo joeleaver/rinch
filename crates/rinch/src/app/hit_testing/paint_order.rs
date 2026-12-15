@@ -73,26 +73,59 @@ struct PhasedRun<'a> {
 impl PhasedRun<'_> {
     /// One member of the run, entered at `(ox, oy)`, and its in-flow block
     /// descendants: their line content (`floats == false`) or their floats.
+    ///
+    /// The walk goes down a chain of in-flow blocks through this function,
+    /// once per level, so it keeps only what the levels below need (#3554):
+    /// the member's own checks are [`Self::open`], each child's kind
+    /// [`Self::kid`], and its own lines [`Self::own_lines`], all out of line.
     fn member(&self, id: u64, ox: f32, oy: f32, floats: bool) -> Option<u64> {
+        let node = self.tree.get_live(id)?;
+        let (nx, ny) = match self.open(node, id, ox, oy, floats) {
+            Open::Done(answer) => return answer,
+            Open::Block { nx, ny } => (nx, ny),
+        };
+        let ix = nx - node.scroll_offset.0 as f32;
+        let iy = ny - node.scroll_offset.1 as f32;
+        let kids = rinch_dom::RinchDocument::box_tree_children(&self.tree.nodes, id);
+        let mut i = kids.len();
+        while i > 0 {
+            i -= 1;
+            let hit = match self.kid(kids[i], floats) {
+                Kid::Skip => None,
+                Kid::Atomic => (self.enter)(kids[i], ix, iy),
+                Kid::Member => self.member(kids[i], ix, iy, floats),
+            };
+            if hit.is_some() {
+                return hit;
+            }
+        }
+        self.own_lines(node, id, ox, oy, nx, ny, floats)
+    }
+
+    /// A member's own checks, before its children: `Done` when the member is
+    /// not a block whose run the walk goes down — an atomic unit or a float,
+    /// hit whole in the pass that paints it, or one whose clip the point is
+    /// outside of — and otherwise the member's border-box origin.
+    #[inline(never)]
+    fn open(&self, node: &rinch_dom::Node, id: u64, ox: f32, oy: f32, floats: bool) -> Open {
         let (tree, x, y) = (self.tree, self.x, self.y);
-        let node = tree.get_live(id)?;
         if paints_at_stacking_root(node) || (node.is_text() && node.ifc_root.is_some()) {
-            return None;
+            return Open::Done(None);
         }
         // Atomic units are hit whole, in the pass that paints them.
         if node.is_flex_or_grid_item.get() {
-            return if floats {
+            return Open::Done(if floats {
                 None
             } else {
                 (self.enter)(id, ox, oy)
-            };
+            });
         }
         if rinch_dom::paint::is_float_box(node) {
-            return if floats {
+            return Open::Done(if floats {
                 (self.enter)(id, ox, oy)
             } else {
                 None
-            };
+            });
         }
         let (dx, dy) = rinch_dom::paint::ifc_content_box_offset(tree, node);
         let (nx, ny) = (ox + node.layout.x + dx, oy + node.layout.y + dy);
@@ -103,37 +136,45 @@ impl PhasedRun<'_> {
             if (clip_x && !(x >= nx + left && x <= nx + w - right))
                 || (clip_y && !(y >= ny + top && y <= ny + h - bottom))
             {
-                return None;
+                return Open::Done(None);
             }
         }
-        let (ix, iy) = (
-            nx - node.scroll_offset.0 as f32,
-            ny - node.scroll_offset.1 as f32,
-        );
-        let kids = rinch_dom::RinchDocument::box_tree_children(&tree.nodes, id);
-        for &child in kids.iter().rev() {
-            let Some(c) = tree.get_live(child) else {
-                continue;
+        Open::Block { nx, ny }
+    }
+
+    /// How a member's child `child` is walked.
+    #[inline(never)]
+    fn kid(&self, child: u64, floats: bool) -> Kid {
+        let Some(c) = self.tree.get_live(child) else {
+            return Kid::Skip;
+        };
+        if rinch_dom::paint::drawn_by_its_ifc(self.tree, c) {
+            // An atomic inline is its line's content, hit whole.
+            return if !floats && c.display_mode.is_atomic_inline() && !paints_at_stacking_root(c) {
+                Kid::Atomic
+            } else {
+                Kid::Skip
             };
-            if rinch_dom::paint::drawn_by_its_ifc(tree, c) {
-                // An atomic inline is its line's content, hit whole.
-                if !floats
-                    && c.display_mode.is_atomic_inline()
-                    && !paints_at_stacking_root(c)
-                    && let Some(hit) = (self.enter)(child, ix, iy)
-                {
-                    return Some(hit);
-                }
-                continue;
-            }
-            if let Some(hit) = self.member(child, ix, iy, floats) {
-                return Some(hit);
-            }
         }
-        // The box's own lines: the text under the point is its block's, or
-        // its inline element's — the walk into the box finds which — wherever
-        // the line is, inside the box or overflowing it, as Chrome 158 hits
-        // it.
+        Kid::Member
+    }
+
+    /// The member's own lines: the text under the point is its block's, or
+    /// its inline element's — the walk into the box finds which — wherever
+    /// the line is, inside the box or overflowing it, as Chrome 158 hits it.
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn own_lines(
+        &self,
+        node: &rinch_dom::Node,
+        id: u64,
+        ox: f32,
+        oy: f32,
+        nx: f32,
+        ny: f32,
+        floats: bool,
+    ) -> Option<u64> {
+        let (tree, x, y) = (self.tree, self.x, self.y);
         if !floats && node.text_layout.is_some() && visible_text_at(tree, node, x - nx, y - ny) {
             if let Some(hit) = (self.enter)(id, ox, oy) {
                 return Some(hit);
@@ -144,6 +185,24 @@ impl PhasedRun<'_> {
         }
         None
     }
+}
+
+/// What [`PhasedRun::open`] found at a member.
+enum Open {
+    /// The walk is done with this member, with this answer.
+    Done(Option<u64>),
+    /// A block whose run the walk goes down, at this border-box origin.
+    Block { nx: f32, ny: f32 },
+}
+
+/// How [`PhasedRun::member`] walks a child ([`PhasedRun::kid`]).
+enum Kid {
+    /// Not at all: drawn by its IFC as a line's text, or gone.
+    Skip,
+    /// Entered whole: an atomic inline, its line's content.
+    Atomic,
+    /// As a member of the run in its own right.
+    Member,
 }
 
 /// Whether box `child` stands inside a `position: relative` split inline

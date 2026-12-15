@@ -102,6 +102,26 @@ fn an_nth_child_of_s_index_moves() {
     assert_eq!(color(&mut doc, wrap), BLACK, "the third p is no longer .y");
 }
 
+/// A sheet loaded after the first style pass brings the first `:has()` that
+/// holds an `of S` counting from the end: the child-list hook must read the
+/// rebuilt stylist's `of S` directions, not the ones it read before (#3605).
+#[test]
+fn an_of_s_has_loaded_later_is_seen() {
+    let (mut doc, wrap, _) = build("span.none", &[("p", "x y"), ("span", "x")]);
+    assert_eq!(color(&mut doc, wrap), BLACK);
+    doc.load_css("div:has(> p.y:nth-last-child(2 of .x)) { color: red; }");
+    assert_eq!(color(&mut doc, wrap), RED);
+    // A `span`, so no dependency of the `:has()` names the child itself:
+    // only the position hook's walk reaches the `p.y` before it.
+    let e = child(&mut doc, ("span", "x"));
+    doc.append_child(wrap, e);
+    assert_eq!(
+        color(&mut doc, wrap),
+        BLACK,
+        "the p.y is third from the end"
+    );
+}
+
 /// xorshift, for a reproducible run.
 struct Rng(u64);
 
@@ -125,14 +145,25 @@ fn random_child_list_changes_match_a_fresh_document() {
         "div:has(> p.y:nth-child(2 of .x))",
         "div:has(> :nth-child(3 of p).y)",
         "div:has(> p:nth-last-child(2 of .x))",
+        "div:has(> :nth-last-child(2 of p))",
+        "div:has(> :is(p:nth-last-child(2 of .x)))",
+        "div:has(> p.y:nth-child(2 of .x)), span:nth-last-child(2)",
         "div:has(> p:nth-child(2).x)",
         "div:has(> .x:first-child)",
         "div:has(> .x:last-child)",
+        // An `of S` index of 1, which `is_simple_edge` mistakes for an edge
+        // (#3611), and compounds left of a sibling combinator with no class,
+        // id or attribute to key them by (#3604).
+        "div:has(> p:nth-last-child(1 of .x))",
+        "div:has(> p.y:nth-child(1 of .x))",
+        "div:has(> p + .y)",
+        "div:has(> * + .y)",
+        "div:has(> :not(.y) + .y)",
     ];
     const TAGS: [&str; 2] = ["p", "span"];
     const CLASSES: [&str; 4] = ["", "x", "y", "x y"];
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    for round in 0..600 {
+    for round in 0..1000 {
         let has = HAS[rng.below(HAS.len())];
         let n = 1 + rng.below(5);
         let mut items: Vec<Item> = (0..n)

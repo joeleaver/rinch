@@ -1,5 +1,7 @@
 //! How a player is created.
 
+use crate::isolation::Isolation;
+
 /// Options for [`use_video_player_with`](crate::use_video_player_with).
 ///
 /// The default is what [`use_video_player`](crate::use_video_player) creates:
@@ -37,11 +39,12 @@ impl PlayerOptions {
     /// rules.
     ///
     /// This limits what a file can reach, not what a bug in a decoder could
-    /// do: decoding still happens in the app's own process. **Nor is the
-    /// file's use of memory limited**: the limits are of one decoded picture, and a
+    /// do: decoding happens in the app's own process. **Nor is the file's use
+    /// of memory limited**: the limits are of one decoded picture, and a
     /// hostile file of a few hundred bytes can make the process use gigabytes
-    /// and so end it (issue #3121). Open one only when the user asks for that
-    /// file, never by itself to show a preview.
+    /// and so end it. Open one only when the user asks for that file, never by
+    /// itself to show a preview; or decode it in a process of its own, whose
+    /// memory is capped, with [`UntrustedOptions::isolated`].
     ///
     /// A paused player also says when its file is refused, without being
     /// played. On Windows, a drive letter mapped to a network share, and a
@@ -57,7 +60,8 @@ impl PlayerOptions {
 }
 
 /// The limits of an untrusted player, each of them on one picture. They do not
-/// add up to a limit on memory (see [`PlayerOptions::untrusted`]).
+/// add up to a limit on memory (see [`PlayerOptions::untrusted`]); a player
+/// made [`isolated`](Self::isolated) has one.
 ///
 /// Files that exceed one are refused: the player's state becomes
 /// [`PlaybackState::Error`](crate::PlaybackState::Error).
@@ -65,6 +69,7 @@ impl PlayerOptions {
 pub struct UntrustedOptions {
     pub(crate) max_side: u32,
     pub(crate) max_pixels: u32,
+    pub(crate) isolation: Option<Isolation>,
 }
 
 impl Default for UntrustedOptions {
@@ -74,6 +79,7 @@ impl Default for UntrustedOptions {
         Self {
             max_side: 8192,
             max_pixels: 8192 * 4320,
+            isolation: None,
         }
     }
 }
@@ -95,6 +101,30 @@ impl UntrustedOptions {
     /// come on top, as many at once as the file has it keep.
     pub fn max_pixels(mut self, pixels: u32) -> Self {
         self.max_pixels = pixels;
+        self
+    }
+
+    /// Open and decode each file in a process of its own, whose memory is
+    /// capped ([`Isolation::memory_limit`]).
+    ///
+    /// A file that needs more memory than that, a decoder that crashes, and
+    /// one that stops answering ([`Isolation::timeout`]) end that process
+    /// only: the player's state becomes
+    /// [`PlaybackState::Error`](crate::PlaybackState::Error), and the next
+    /// source is decoded in a new process. Everything else about an untrusted
+    /// player holds there too. mpv plays the sound from that process.
+    ///
+    /// **The program must call
+    /// [`run_isolated_decoder_if_asked`](crate::run_isolated_decoder_if_asked)
+    /// first in `main`**: the decoder process is the program itself, started
+    /// again. Without the call, creating such a player is an error
+    /// ([`VideoError::DecoderProcess`](crate::VideoError::DecoderProcess)).
+    ///
+    /// Linux only for now. Elsewhere creating one is
+    /// [`VideoError::IsolationUnsupported`](crate::VideoError::IsolationUnsupported),
+    /// as is any untrusted player on the web.
+    pub fn isolated(mut self, isolation: Isolation) -> Self {
+        self.isolation = Some(isolation);
         self
     }
 }

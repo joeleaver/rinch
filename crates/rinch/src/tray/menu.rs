@@ -145,14 +145,18 @@ pub(super) fn watch_ksni_toggles(
     }
 }
 
-/// A closure for a ksni item that dispatches `menu_id` on the main thread.
+/// A closure for a ksni item that dispatches `menu_id` on the main thread,
+/// with the click's activation token as the input's (#3115).
 pub(super) fn ksni_dispatch(menu_id: &Option<String>) -> Box<dyn Fn(&mut RinchKsniTray) + Send> {
     let id = menu_id.clone();
     Box::new(move |_this: &mut RinchKsniTray| {
         if let Some(id) = &id {
             let id = id.clone();
+            let token = super::token::click_token();
             crate::shell::rinch_runtime::run_on_main_thread(move || {
-                crate::menu::dispatch_menu_event(&id);
+                crate::input_token::with_input_token(token, || {
+                    crate::menu::dispatch_menu_event(&id);
+                });
             });
         }
     })

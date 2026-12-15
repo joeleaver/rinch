@@ -3,6 +3,7 @@
 use super::TrayError;
 use super::activate::run_activate;
 use super::menu::{KsniMenuEntry, build_ksni_menu};
+use super::token::click_token;
 
 /// The StatusNotifierItem id for a tray whose builder asked for `explicit`
 /// (issue #1529): that, else the `WindowProps::app_id` the running app
@@ -52,9 +53,9 @@ impl ksni::Tray for RinchKsniTray {
     }
 
     /// A primary click on the tray icon: the `on_activate` callback, or show
-    /// the window.
+    /// the window, with the click's activation token (#3115).
     fn activate(&mut self, _x: i32, _y: i32) {
-        run_activate(self.activate_id.clone());
+        run_activate(self.activate_id.clone(), click_token());
     }
 
     /// Right-click context menu.

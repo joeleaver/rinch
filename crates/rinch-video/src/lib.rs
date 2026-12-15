@@ -15,7 +15,8 @@
 //! [`PlaybackState::Error`].
 //!
 //! For files from strangers, create the player with
-//! [`PlayerOptions::untrusted`].
+//! [`PlayerOptions::untrusted`], and on Linux decode them in a memory-capped
+//! process of their own with [`UntrustedOptions::isolated`].
 //!
 //! # Architecture
 //!
@@ -54,6 +55,7 @@ pub mod core {
 mod controls;
 mod error;
 mod hooks;
+mod isolation;
 mod libmpv_error;
 mod options;
 mod player;
@@ -70,6 +72,7 @@ pub use error::VideoError;
 pub use hooks::{
     try_use_video_player_with, use_video_player, use_video_player_paused, use_video_player_with,
 };
+pub use isolation::{Isolation, run_isolated_decoder_if_asked};
 pub use libmpv_error::{LibmpvError, LibmpvVersion};
 pub use options::{PlayerOptions, UntrustedOptions};
 pub use player::{PlaybackState, Polling, VideoPlayer, VideoPlayerBackend};

@@ -146,6 +146,10 @@ jobs:
   seed-cache:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
+    # `actions: write` deletes the superseded cache entries (the last step).
+    permissions:
+      contents: read
+      actions: write
     timeout-minutes: 45
     steps:
       - name: Check out the pushed commit
@@ -180,11 +184,15 @@ jobs:
       - name: Install system dependencies
         if: steps.cache.outputs.cache-hit != 'true'
         # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792).
+        # (.github/actions/apt-install explains both, #1792). The list is
+        # `instruction-counts`'s, valgrind included though nothing here runs
+        # it: a pull request never saves a `.deb` entry, so a labelled PR's
+        # `instruction-counts` reads the one this job saves on `develop`
+        # (#3607; `test_ci_caches.py` holds the two lists equal).
         uses: ./head/.github/actions/apt-install
         with:
           packages: >-
-            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
+            valgrind libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
 
       # An exact hit means the dependency tree is already cached for this
@@ -193,6 +201,15 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         working-directory: head
         run: CARGO_TARGET_DIR="$CARGO_TARGET_DIR_HEAD" cargo bench -p rinch-bench --no-run
+
+      # The job's last step: this ref's older entries go just before
+      # rust-cache's post step saves the new one (#3607,
+      # .github/actions/cargo-cache-prune).
+      - name: Prune superseded cargo caches
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./head/.github/actions/cargo-cache-prune
+        with:
+          shared-key: perf
 
   # Whether the PR changes anything outside the docs: the merge commit GitHub
   # builds for the PR (what `actions/checkout` checks out on `pull_request`,

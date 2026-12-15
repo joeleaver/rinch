@@ -27,6 +27,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use zbus::zvariant::Value;
 use zbus::{Connection, Proxy};
 
+use super::click_tokens::{ServerTokens, with_token};
 use super::linux::Cmd;
 use crate::notification::{Capabilities, DismissReason, Event, NotificationError, Request, Sink};
 
@@ -183,55 +184,21 @@ async fn open(
     let proxy = Proxy::new(&conn, DEST, PATH, IFACE)
         .await
         .map_err(|e| NotificationError::Platform(e.to_string()))?;
-    let mut actions = proxy
-        .receive_signal("ActionInvoked")
-        .await
-        .map_err(|e| NotificationError::Platform(e.to_string()))?;
-    let mut closed = proxy
-        .receive_signal("NotificationClosed")
+    // One stream for all of the interface's signals, so they are read in the
+    // order the server sent them: an `ActivationToken` comes just before the
+    // `ActionInvoked` it is for (#3115), and two streams on two tasks could
+    // hand the click over first.
+    let mut signals = proxy
+        .receive_all_signals()
         .await
         .map_err(|e| NotificationError::Platform(e.to_string()))?;
     {
         let ids = ids.clone();
         let sink = sink.clone();
         tokio::spawn(async move {
-            while let Some(msg) = actions.next().await {
-                let Ok((server, key)) = msg.body().deserialize::<(u32, String)>() else {
-                    continue;
-                };
-                let Some(sender) = sender_of(&msg) else {
-                    continue;
-                };
-                let Some(ev) = action_event(&key) else {
-                    continue;
-                };
-                let local =
-                    ids.lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .take(&sender, server, ev.clone());
-                if let Some(local) = local {
-                    sink(local, ev);
-                }
-            }
-        });
-    }
-    {
-        let ids = ids.clone();
-        let sink = sink.clone();
-        tokio::spawn(async move {
-            while let Some(msg) = closed.next().await {
-                let Ok((server, reason)) = msg.body().deserialize::<(u32, u32)>() else {
-                    continue;
-                };
-                let Some(sender) = sender_of(&msg) else {
-                    continue;
-                };
-                let ev = Event::Dismissed(dismiss_reason(reason));
-                let local =
-                    ids.lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .take(&sender, server, ev.clone());
-                if let Some(local) = local {
+            let mut tokens = ServerTokens::default();
+            while let Some(msg) = signals.next().await {
+                if let Some((local, ev)) = read_signal(&msg, &ids, &mut tokens) {
                     sink(local, ev);
                 }
             }
@@ -257,6 +224,45 @@ async fn open(
         });
     }
     Ok(Live { proxy })
+}
+
+/// What the server's signal `msg` means for one of rinch's notifications:
+/// its rinch id and the [`Event`]. An `ActivationToken` is kept in `tokens`
+/// for the `ActionInvoked` that follows it, which carries it
+/// ([`Event::Activated`]); a close drops it.
+fn read_signal(
+    msg: &zbus::Message,
+    ids: &Mutex<Ids>,
+    tokens: &mut ServerTokens,
+) -> Option<(u64, Event)> {
+    let sender = sender_of(msg)?;
+    let header = msg.header();
+    let ev = match header.member()?.as_str() {
+        "ActivationToken" => {
+            let (server, token) = msg.body().deserialize::<(u32, String)>().ok()?;
+            if !token.is_empty() {
+                tokens.insert(&sender, server, token);
+            }
+            return None;
+        }
+        "ActionInvoked" => {
+            let (server, key) = msg.body().deserialize::<(u32, String)>().ok()?;
+            let token = tokens.take(&sender, server);
+            (server, with_token(action_event(&key)?, token))
+        }
+        "NotificationClosed" => {
+            let (server, reason) = msg.body().deserialize::<(u32, u32)>().ok()?;
+            tokens.forget(&sender, server);
+            (server, Event::Dismissed(dismiss_reason(reason)))
+        }
+        _ => return None,
+    };
+    let (server, ev) = ev;
+    let local = ids
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take(&sender, server, ev.clone())?;
+    Some((local, ev))
 }
 
 /// The unique name that owns the notification service now.

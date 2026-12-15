@@ -25,7 +25,7 @@ psl = "2"
 css-inline = { version = "0.23", default-features = false }
 # Matching a user style sheet's selectors (user_sheet.rs): the selector
 # engine css-inline and Stylo use, at the version they use, so no second copy.
-selectors = "0.41"
+selectors = { workspace = true }
 precomputed-hash = "0.1"
 
 [dev-dependencies]

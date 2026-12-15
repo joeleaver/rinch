@@ -6,6 +6,7 @@ pub use crate::activation::{
     ActivationToken, ActivationTokenError, ActivationTokenResult, request_activation_token,
     take_launch_activation_token,
 };
+pub use crate::input_token::input_activation_token;
 
 pub fn minimize_current_window() {}
 pub fn toggle_maximize_current_window() {}

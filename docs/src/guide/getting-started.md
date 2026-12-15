@@ -59,11 +59,22 @@ rinch = { git = "https://github.com/joeleaver/rinch.git", default-features = fal
 A GPU build can also be kept off the GPU at run time, with
 `RINCH_RENDERER=software` or `App::renderer(Renderer::Software)`.
 
-**No `[patch]` lines at all.** rinch depends on crates.io wgpu 30, on Vello
-0.11 from `joeleaver/vello-fork` and on winit 0.31.0-beta.4 from
-`joeleaver/winit-fork`, each fork at a pinned rev, as ordinary dependencies, so
-an app copies no patch for any of them. Delete any old `[patch.crates-io]`
-lines for winit (`winit`, `winit-core`, `winit-common`, `winit-wayland`,
+**No `[patch]` lines are required.** rinch depends on crates.io wgpu 30, on Vello
+0.11 from `joeleaver/vello-fork`, on winit 0.31.0-beta.4 from
+`joeleaver/winit-fork` and on Stylo 0.22.0 from `joeleaver/stylo-fork`, each
+fork at a pinned rev, as ordinary dependencies, so an app copies no patch for
+any of them. One line is optional: `rinch-html`'s `css-inline` depends on
+crates.io's `selectors` 0.41, so without it your build compiles `selectors`
+and `servo_arc` twice (no type crosses between the two copies, so nothing
+breaks). To build them once, copy rinch's own entry, with the rev from
+rinch's root `Cargo.toml`:
+
+```toml
+[patch.crates-io]
+selectors = { git = "https://github.com/joeleaver/stylo-fork", rev = "f116313b29be7c1dded72a2a13d9fb9d820a3e95" }
+```
+
+Delete any other old `[patch.crates-io]` lines: those for winit (`winit`, `winit-core`, `winit-common`, `winit-wayland`,
 `winit-x11`, `dpi`) and for wgpu (`wgpu`, `wgpu-core`, `wgpu-hal`,
 `wgpu-types`, `naga`): the winit ones now point Cargo at a branch rinch no
 longer uses. Use `rinch::wgpu` and `rinch::vello` rather than a `wgpu`/`vello`

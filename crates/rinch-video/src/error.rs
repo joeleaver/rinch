@@ -34,6 +34,12 @@ pub enum VideoError {
     Thread(String),
     /// This platform has no untrusted player.
     UntrustedUnsupported,
+    /// The decoder process of an isolated player could not be started, or
+    /// failed before it was ready.
+    DecoderProcess(String),
+    /// This platform has no isolated player
+    /// ([`UntrustedOptions::isolated`](crate::UntrustedOptions::isolated)).
+    IsolationUnsupported,
 }
 
 impl fmt::Display for VideoError {
@@ -50,6 +56,11 @@ impl fmt::Display for VideoError {
             Self::UntrustedUnsupported => {
                 write!(f, "untrusted players are not supported on this platform")
             }
+            Self::DecoderProcess(message) => write!(f, "the decoder process failed: {message}"),
+            Self::IsolationUnsupported => write!(
+                f,
+                "decoding in a separate process is not supported on this platform"
+            ),
         }
     }
 }

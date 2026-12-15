@@ -31,6 +31,14 @@ pub(super) enum PortalSeen {
 pub(super) enum PortalDo {
     /// `ActionInvoked(id, action, [])`.
     Action(String, &'static str),
+    /// `ActionInvoked(id, action, [target?, {activation-token: token}])`, as
+    /// version 2 of the interface sends a click's token (#3115).
+    ActionWithToken {
+        id: String,
+        action: &'static str,
+        target: Option<&'static str>,
+        token: String,
+    },
 }
 
 /// Which `AddNotification` calls the fake portal refuses, after recording
@@ -126,6 +134,18 @@ pub(super) fn fake_portal_refusing(
                     Some(cmd) = do_rx.recv() => match cmd {
                         PortalDo::Action(id, action) => {
                             let params: Vec<OwnedValue> = Vec::new();
+                            conn.emit_signal(None::<()>, PATH, IFACE, "ActionInvoked", &(id, action, params))
+                                .await
+                                .unwrap();
+                        }
+                        PortalDo::ActionWithToken { id, action, target, token } => {
+                            let mut params: Vec<Value<'_>> = Vec::new();
+                            if let Some(target) = target {
+                                params.push(Value::from(target));
+                            }
+                            let mut platform: HashMap<&str, Value<'_>> = HashMap::new();
+                            platform.insert("activation-token", Value::from(token.as_str()));
+                            params.push(Value::from(platform));
                             conn.emit_signal(None::<()>, PATH, IFACE, "ActionInvoked", &(id, action, params))
                                 .await
                                 .unwrap();

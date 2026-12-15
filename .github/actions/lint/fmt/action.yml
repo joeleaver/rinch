@@ -22,3 +22,10 @@ runs:
     - name: Self-test the retarget checks
       shell: bash
       run: python3 .github/scripts/test_retarget_checks.py
+
+    # How the workflows use the 10 GB Actions cache (#3607): every saving
+    # cargo cache prunes its superseded entry, and no PR saves a .deb entry
+    # that no other run reads (seconds).
+    - name: Self-test the cache rules
+      shell: bash
+      run: python3 .github/scripts/test_ci_caches.py

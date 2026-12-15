@@ -163,7 +163,7 @@ servo_arc = { workspace = true }
 # cssparser and selectors at the versions stylo 0.22 builds with (a mismatch
 # is a second copy and a type error at every boundary; see dependencies.md).
 cssparser = "0.38"
-selectors = "0.41"
+selectors = { workspace = true }
 precomputed-hash = "0.1"
 # A fast hasher for the scoped IFC pass's node-id sets: SipHash was ~1.5% of
 # a keyed-for reverse (#895). Already in the graph via stylo.

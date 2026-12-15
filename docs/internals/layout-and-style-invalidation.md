@@ -463,14 +463,32 @@ went stale on class toggles, insertions and removals. Now:
     here (#3598, `relative_own_dependencies.rs`). Stylo files
     `:nth-child(… of S)` under no tree-structural state, so on a parent
     flagged `HAS_SLOW_SELECTOR_NTH_OF` the position hook also runs each moved
-    child's `:has()` dependencies that hold an `of S`. And Stylo's stand-in
+    child's `:has()` dependencies that hold an `of S`. That flag (and
+    `HAS_SLOW_SELECTOR`, for the side before the change) is set by an `of S`
+    or a plain `:nth-last-child()` in any rule, so the directions an `of S`
+    inside some `:has()` argument counts in are read once per stylist rebuild
+    (`NthOfInHas`, `RinchDocument::nth_of_in_has`, set in `flush_stylist`,
+    #3605): a page whose `:has()` arguments hold no `of S` walks no child for
+    one, and an append under `:has(> :nth-child(… of S))` beside a plain
+    `:nth-last-child()` rule runs no row before it (202 → 2
+    `relative_invalidations` for a 100-row list). An `of S` counts whatever
+    its An+B: `:nth-last-child(1 of .x)` is no edge, though
+    `NthSelectorData::is_simple_edge` (which reads only An+B) says it is, so
+    `NthDirections` skips the edge forms for a plain `:nth-child()` only.
+    It used to skip `(1 of S)` too, and an append after the `p` under
+    `:has(> p:nth-last-child(1 of .x))` left the anchor matched (#3611).
+    And Stylo's stand-in
     optimization (`can_be_ignored`) takes the **next** sibling as the stand-in
     for an element with no previous one, which is unsound across a sibling
     combinator: under `div:has(> .x + .y)`, removing the first child of
     `[.x, .x.y]` was skipped because `.x.y` matches `.x`. So an element
     arriving or leaving first, with a next sibling, also runs its
     dependencies whose compound a `+`/`~` follows, unoptimized; an element
-    with none costs no run. The bulk clears
+    with none costs no run. That run needs the dependency to exist: until
+    the Stylo fork's fix for #3604 a compound holding only a type, `*` or
+    `:not()`, left of a filed one (the `p` of `:has(> p + .y)`), had none,
+    so neither Stylo nor this pass restyled the anchor (`dependencies.md`
+    "Stylo Fork"). The bulk clears
     (`dom_impl/clear_children.rs`) take each child out of the list, last
     first, before the next child's removal hook reads its siblings there:
     `set_inner_html` freed each child while it was still listed, and the next

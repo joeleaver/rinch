@@ -411,10 +411,10 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     line non-empty. A split inline (#513) gets no edge boxes.
     `tests/it/inline_edge_room_1426_tests.rs` is the pin.
 - **skrifa** - read directly by rinch-dom only to size a text control from its font's OS/2 and `head` tables (#1177). Pinned at **0.44**, the version parley 0.12.0 (and 0.11.1 before it) depends on — and Vello 0.11 too (`vello`/`vello_encoding` ^0.44; the Vello 0.7 rinch had before #1955 built a second skrifa, 0.40). parley does not re-export it, so a parley (or Vello) bump that moves skrifa silently builds a second copy unless this pin moves with it. (swash 0.2, the software painter's glyph rasteriser, still brings its own skrifa 0.37.)
-- **stylo** - the CSS engine, at **0.22** (crates.io `stylo`, servo feature), with the family at the
-  versions it builds with: `stylo_traits`, `stylo_dom`, `stylo_atoms`, `stylo_static_prefs` 0.22,
-  `servo_arc` 0.5, and in `crates/rinch-dom/Cargo.toml` `cssparser` 0.38, `selectors` 0.41,
-  `web_atoms` 0.3. Move them together: a second `cssparser` or `selectors` is a second copy of every
+- **stylo** - the CSS engine, at **0.22.0 from rinch's fork** (see **Stylo Fork** below; servo
+  feature), with the family from the same checkout: `stylo_traits`, `stylo_dom`, `stylo_atoms`,
+  `stylo_static_prefs` 0.22.0, `servo_arc` 0.5.0 and `selectors` 0.41.0, and from crates.io, in
+  `crates/rinch-dom/Cargo.toml`, `cssparser` 0.38 and `web_atoms` 0.3. Move them together: a second `cssparser` or `selectors` is a second copy of every
   type that crosses the boundary. Upgraded from 0.11 (with selectors 0.35, cssparser 0.36) for
   `:has()` (#680), as a dependency-only change. What a bump has to know:
   - **Preferences are process-global atomics** (`stylo_static_prefs::set_pref!`, defaults in that
@@ -427,7 +427,8 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     `revert-rule`, `@supports at-rule()`). Turning any on is its own change. **`:has()`,
     `:nth-child(… of S)` and `@scope`** are on since #3551 (`layout.css.has-selector.enabled`,
     `layout.css.nth-child-of.enabled`, `layout.css.at-scope.enabled`, all off by default): 0.22
-    parses and matches them with no fork; the restyles need the host's half of Gecko's
+    parses and matches them (the fork's one change, #3604, is to the `:has()` invalidation
+    dependencies, **Stylo Fork** below); the restyles need the host's half of Gecko's
     invalidation (`docs/internals/layout-and-style-invalidation.md`, "Style invalidation").
   - **Every computed `font-size` is rounded to 11 significant bits**
     (`specified::FontSize::quantize_font_size`, Gecko's rule, no pref): the form controls' and
@@ -1146,7 +1147,7 @@ describe `TaffyTree`, which only the test oracle builds now.
    with the large files split along the way (`flexbox/{absolute,base_size,container,cross_size,main_size}.rs`,
    `grid/{container,item_alignment,item_layout,passes}.rs`, `grid/track_sizing/*`,
    `grid/types/grid_item/contributions.rs`, `block/{absolute,container,context,float_items,in_flow,intrinsic}.rs`). rinch's per-level numbers,
-   before and after, are in `paint-and-damage.md` ("Stack depth of layout and paint");
+   before and after, are in `paint-and-damage.md` ("Stack depth of layout, paint and hit testing");
    `tests/deep_nesting_stack.rs` lays out 100 nested containers of each kind on a 1 MiB stack.
 39. **The per-item helpers are inlined again in a release build** (fork PR #35, `89c25372` and `50b2f456`,
    #3566). Item 38's `#[inline(never)]` helpers made each child of a container a few calls,
@@ -1824,6 +1825,53 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
   after content of the run keeps the run on one line, overflowing. Laid out again beside the
   floats it placed (no placer), a line holding its own float after content does not move down
   for it, as in the pass that placed it (#2331).
+
+## Stylo Fork
+
+**Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
+https://github.com/joeleaver/stylo-fork, pinned by rev (`f116313b29be7c1dded72a2a13d9fb9d820a3e95`,
+the merge of fork PR joeleaver/stylo-fork#1 into `rinch-patch`) in the root `Cargo.toml`'s
+`[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
+`stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
+Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
+`to_shmem_derive`, which Stylo's own workspace names by path) is built from one checkout, and
+`Cargo.lock` holds one of each. `rinch-dom` and `rinch-html` take `selectors` from the workspace.
+
+**Branch `rinch-patch`** starts at upstream's `v0.22.0` tag, `34d25f741765a0bdb894f8271852e633299352d8`
+("Bump stylo to 0.22.0, and more", servo/stylo#473). That is the commit every crate rinch used
+from crates.io was published from (each crate's `.cargo_vcs_info.json` names it), and the published
+sources of all eleven crates are byte-identical to the tag's directories, apart from the
+workspace `README.md` that `cargo publish` copies into six of them. So pinning the tag itself
+changed nothing: no perf counter baseline moved (#3617). Fork PRs merge into `rinch-patch`; nothing is
+filed or pushed upstream to servo/stylo. A Stylo bump rebases the fork's commits onto the new tag.
+
+**One `[patch.crates-io]` entry, for `selectors`.** `css-inline` (a dependency of `rinch-html`)
+depends on crates.io's `selectors` 0.41. Without the patch the build would compile a second
+`selectors` (and through it a second `servo_arc`) beside the fork's. Nothing would break, since no
+`selectors` type crosses between css-inline and rinch (`rinch-html`'s `user_sheet.rs` has its own
+`selectors` implementation, and `clean.rs` only calls `CSSInliner`), but each copy is compiled
+and linked. The patch names the same repository and rev as the
+workspace line, so cargo resolves both to the one package. No other crate outside the Stylo family
+names a Stylo-family crate (`cargo tree -i servo_arc`, `-i stylo_atoms`, `-i to_shmem`). Move the
+patch's rev with the workspace lines; a mismatch shows as two `selectors` in `Cargo.lock`.
+A `[patch]` applies only to the workspace that declares it, so an app on rinch builds a second
+`selectors` and `servo_arc` (crates.io's, for css-inline) unless it copies the line; no type crosses between the two
+copies, and `docs/src/guide/getting-started.md` gives the line as optional. The rev in that guide
+moves with this one.
+
+The fork's commits on top of the tag:
+
+1. **`:has()` dependencies for every compound** (fork PR #1, `df2c3cda`, rinch #3604): upstream's
+   a971ee945 (Bug 2090823, landed after 0.26), cherry-picked unchanged with `-x`.
+   `RelativeSelectorDependencyCollector::visit_whole_selector` reset the per-compound state but not
+   `compound_state_attributes`, and it visits compounds right to left, so once one compound had
+   filed a dependency every compound to its left skipped `add_non_unique_info`. A compound holding
+   only a type, `*` or `:not()` (the `p` of `div:has(> p + .y)`, `*`, `:not(.y)`) got no
+   `type_to_selector` / `any_to_selector` entry, and a child arriving or leaving before the `.y`
+   never restyled the anchor, in Stylo's mutation invalidator and in rinch's own passes
+   (`relative_own_dependencies.rs`) alike. Test: `tests/it/style_and_selectors/has_3604_3611_tests.rs`
+   and the patterns added to `has_child_list_twin_3598_tests.rs`'s random oracle. A bump to a
+   Stylo that has the commit drops it.
 
 ## tiny-skia Fork
 

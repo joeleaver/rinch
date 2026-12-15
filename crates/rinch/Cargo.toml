@@ -455,6 +455,8 @@ clipboard = ["dep:rinch-clipboard"]
 system-tray = [
     "native-menus", "tray-icon", "gtk", "ksni",
     "dep:zbus", "dep:futures-lite", "dep:tokio", "tokio/rt", "tokio/sync",
+    # The ksni services' runtime (`tray::runtime`, #3115).
+    "tokio/rt-multi-thread",
 ]
 memory-profile = ["memory-stats"]
 theme = ["dep:rinch-theme", "rinch-core/theme"]

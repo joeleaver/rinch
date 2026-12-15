@@ -65,17 +65,35 @@ pub struct MpvPlayer {
     seeks: Seeks,
 }
 
+/// A player's signals, which its backend sets.
 #[derive(Clone)]
 pub(super) struct PlayerSignals {
     pub(super) playing: Signal<bool>,
-    position: Signal<f64>,
-    duration: Signal<f64>,
-    volume: Signal<f32>,
-    muted: Signal<bool>,
-    buffered: Signal<f64>,
+    pub(super) position: Signal<f64>,
+    pub(super) duration: Signal<f64>,
+    pub(super) volume: Signal<f32>,
+    pub(super) muted: Signal<bool>,
+    pub(super) buffered: Signal<f64>,
     pub(super) state: Signal<PlaybackState>,
-    has_frame: Signal<bool>,
-    seeking: Signal<bool>,
+    pub(super) has_frame: Signal<bool>,
+    pub(super) seeking: Signal<bool>,
+}
+
+impl PlayerSignals {
+    /// A player's, before its source is loaded.
+    pub(super) fn new() -> Self {
+        Self {
+            playing: Signal::new(false),
+            position: Signal::new(0.0),
+            duration: Signal::new(0.0),
+            volume: Signal::new(1.0),
+            muted: Signal::new(false),
+            buffered: Signal::new(0.0),
+            state: Signal::new(PlaybackState::Loading),
+            has_frame: Signal::new(false),
+            seeking: Signal::new(false),
+        }
+    }
 }
 
 impl std::fmt::Debug for MpvPlayer {
@@ -510,17 +528,7 @@ impl MpvPlayer {
             limits,
             untrusted,
             update_rx,
-            signals: PlayerSignals {
-                playing: Signal::new(false),
-                position: Signal::new(0.0),
-                duration: Signal::new(0.0),
-                volume: Signal::new(1.0),
-                muted: Signal::new(false),
-                buffered: Signal::new(0.0),
-                state: Signal::new(PlaybackState::Loading),
-                has_frame: Signal::new(false),
-                seeking: Signal::new(false),
-            },
+            signals: PlayerSignals::new(),
             running,
             finished: Cell::new(false),
             frame_sink: RefCell::new(None),
@@ -550,8 +558,22 @@ pub fn create_mpv_player_paused(src: &str) -> Result<VideoPlayer, Box<dyn std::e
     Ok(create(src, &PlayerOptions::new().paused(true))?)
 }
 
-/// Create a player for `src` with the process's libmpv.
+/// Create a player for `src` with the process's libmpv: in a decoder process
+/// of its own if it is untrusted and isolated.
 pub(crate) fn create(src: &str, options: &PlayerOptions) -> Result<VideoPlayer, VideoError> {
+    if let Some(isolation) = options
+        .untrusted
+        .as_ref()
+        .and_then(|u| u.isolation.as_ref())
+    {
+        #[cfg(target_os = "linux")]
+        return super::isolated::create(src, options, isolation);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = isolation;
+            return Err(VideoError::IsolationUnsupported);
+        }
+    }
     create_with(|| Ok(loader().get()?), src, options, |_| {})
 }
 
@@ -576,12 +598,36 @@ pub(super) fn create_with(
         None if !src.is_empty() => backend.set_source(src),
         None => {}
     }
-
     let signals = backend.signals.clone();
+    Ok(start(Box::new(backend), signals, options.paused))
+}
+
+/// An untrusted player of `file`, already opened and checked: the decoder
+/// process's.
+#[cfg(target_os = "linux")]
+pub(super) fn create_from_file(
+    lib: &'static Libmpv,
+    file: std::fs::File,
+    options: &PlayerOptions,
+    before_init: impl FnOnce(&Uninitialized),
+) -> Result<VideoPlayer, VideoError> {
+    let backend = MpvPlayer::new(lib, options, before_init)?;
+    backend.load_untrusted(file)?;
+    let signals = backend.signals.clone();
+    Ok(start(Box::new(backend), signals, options.paused))
+}
+
+/// The player of `backend`, whose signals are `signals`, polled as a new
+/// player is.
+pub(super) fn start(
+    backend: Box<dyn VideoPlayerBackend>,
+    signals: PlayerSignals,
+    paused: bool,
+) -> VideoPlayer {
     let id = crate::player::NEXT_PLAYER_ID.fetch_add(1, Ordering::Relaxed);
     let player = VideoPlayer {
         id,
-        inner: std::rc::Rc::new(RefCell::new(Box::new(backend))),
+        inner: std::rc::Rc::new(RefCell::new(backend)),
         playing: signals.playing,
         position: signals.position,
         duration: signals.duration,
@@ -594,7 +640,7 @@ pub(super) fn create_with(
         frame_sink_installed: Default::default(),
     };
 
-    if options.paused {
+    if paused {
         // Don't register — play() will register when user starts playback.
         player.playing.set(false);
         player.state.set(PlaybackState::Paused);
@@ -606,5 +652,5 @@ pub(super) fn create_with(
         crate::register_active_player(player.clone());
     }
 
-    Ok(player)
+    player
 }

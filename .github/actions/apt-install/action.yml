@@ -22,8 +22,9 @@ description: >-
 # The key is the runner image (`ImageOS` + `ImageVersion`, which moves about
 # weekly) and a hash of the sorted package list. A new image or a changed list
 # misses the exact key, restores the newest entry for the same image OS and
-# list as a starting point, and saves a fresh entry once. A cache save that
-# loses a race with another job saving the same key only warns.
+# list as a starting point, and saves a fresh entry once (never from a pull
+# request: the save step says why). A cache save that loses a race with
+# another job saving the same key only warns.
 #
 # No third-party action: a few lines of shell and actions/cache do it, and a
 # pinned third-party action would be one more thing to audit and bump.
@@ -48,6 +49,11 @@ runs:
         echo "prefix=apt-norec-${ImageOS:-unknown}-$hash-" >> "$GITHUB_OUTPUT"
         echo "key=apt-norec-${ImageOS:-unknown}-$hash-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
         echo "dir=$HOME/.apt-archives" >> "$GITHUB_OUTPUT"
+        # Empty the directory the cache is restored into and saved from:
+        # every apt-install step of a job shares it, and a restore unpacks
+        # into it without emptying it, so a step whose own entry missed
+        # would save an earlier step's .debs as its own (#3607).
+        rm -rf "$HOME/.apt-archives"
 
     - name: Restore the downloaded packages
       id: restore
@@ -72,6 +78,14 @@ runs:
         # Drop the source rather than make a Rust build depend on Google's CDN.
         sudo rm -f /etc/apt/sources.list.d/google-chrome*.list \
                    /etc/apt/sources.list.d/google-chrome*.sources
+
+        # Start from an empty apt download directory too (the key step
+        # emptied the cache's own), so that what is saved below is this
+        # step's packages and not an earlier apt-install step's as well.
+        # A job with several steps saved each step's entry with every earlier
+        # step's .debs in it: the landing `test` job's five steps saved
+        # 17 + 80 + 80 + 81 + 116 MB for 116 MB of packages (#3607).
+        sudo apt-get clean
 
         mkdir -p "$DIR"
         restored=$(find "$DIR" -maxdepth 1 -name '*.deb' | wc -l)
@@ -104,8 +118,14 @@ runs:
         sudo chown -R "$(id -u):$(id -g)" "$DIR"
         du -sh "$DIR"
 
+    # Not from a pull request (#3607). A PR's entry is in the PR's own scope,
+    # which no other run reads, and each one took up to 116 MB of the
+    # repository's 10 GB, pushing out the entries every run reads. PRs read
+    # the entries pushes to `develop` save (a PR's scope falls back to its
+    # base branch's), so a PR job's package list must be one a `develop` job
+    # installs too (`test_ci_caches.py` checks `test-changed`'s).
     - name: Save the downloaded packages
-      if: steps.restore.outputs.cache-hit != 'true'
+      if: steps.restore.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
       uses: actions/cache/save@v4
       with:
         path: ~/.apt-archives

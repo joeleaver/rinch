@@ -20,6 +20,10 @@ concurrency:
 
 jobs:
   visual-tests:
+    # `actions: write` deletes the superseded cache entry (#3607).
+    permissions:
+      contents: read
+      actions: write
     runs-on: ubuntu-24.04
 
     steps:
@@ -64,6 +68,7 @@ jobs:
       # Only a run on `develop` writes the entry (the default branch, whose
       # entries every branch can read); this workflow is dispatch-only.
       - name: Cache cargo (dependencies)
+        id: cargo-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: visual
@@ -121,6 +126,15 @@ jobs:
           # The runner exits non-zero when any scenario fails; that is the
           # job's verdict. The trap above cleans up either way without masking it.
           ./target/release/visual-test
+
+      # Last but the uploads: this ref's older entry goes just before
+      # rust-cache's post step saves the new one (#3607,
+      # .github/actions/cargo-cache-prune).
+      - name: Prune superseded cargo caches
+        if: github.ref == 'refs/heads/develop' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/cargo-cache-prune
+        with:
+          shared-key: visual
 
       - name: Upload test results
         if: always()
