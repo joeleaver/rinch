@@ -27,12 +27,12 @@ impl RinchDocument {
         // content that is minted or freed still invalidates its root
         // regardless, in the cascade; a box that still generates is kept.
         let node_ids: Vec<RawNodeId> = self.tree.nodes.iter().map(|(id, _)| id).collect();
+        // A generated box's style is cleared with the rest: the box is
+        // recognised by a flag, not by its style (`Node::is_generated_box`,
+        // #3433), and its originator's cascade below gives it the new one in
+        // place (#1023).
         for &nid in &node_ids {
-            // A generated box keeps its pseudo style: its originator's cascade
-            // replaces it, and finds the box by it (#1023).
-            if !self.tree.nodes[nid].is_generated_box() {
-                self.tree.nodes[nid].stylo_element_data.clear();
-            }
+            self.tree.nodes[nid].stylo_element_data.clear();
         }
         // Disable transitions during full restyle — theme changes should apply
         // instantly. Without this, elements with `transition: color` would start

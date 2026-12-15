@@ -432,9 +432,11 @@ impl RinchDocument {
         // match it as one, which no pseudo rule does and a `span` rule must not
         // (#1004). Its style is the originator's to write — every cascade of
         // the originator gives it a fresh pseudo cascade, in place (#1023) —
-        // so the walk leaves it, and its text child, alone. A list marker is a pseudo-element node with
-        // no pseudo style, and is cascaded as before.
-        if node.is_pseudo_element && old_style.as_ref().is_some_and(|s| s.is_pseudo_style()) {
+        // so the walk leaves it, and its text child, alone — also when a full
+        // restyle has dropped its cached style, which the originator's cascade
+        // (run first, as its parent) has refilled (#3433). A list marker is a
+        // pseudo-element node with no pseudo style, and is cascaded as before.
+        if node.is_generated_box() {
             return;
         }
         let needs_cascade = match &old_style {
@@ -518,7 +520,7 @@ impl RinchDocument {
                     if !n.is_pseudo_element {
                         continue;
                     }
-                    match (n.is_generated_box(), n.is_generated_after) {
+                    match (n.is_generated_box(), n.is_generated_after()) {
                         (true, false) if kept_before.is_none() => kept_before = Some(cid),
                         (true, true) if kept_after.is_none() => kept_after = Some(cid),
                         _ => markers.push(cid),

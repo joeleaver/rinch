@@ -34,6 +34,7 @@ mod paused_animation_frame_tests;
 mod percent_spacing_inheritance_and_transition_tests;
 #[cfg(feature = "software-renderer")]
 mod pseudo_animation_keep_1023_tests;
+mod pseudo_full_restyle_3433_tests;
 #[cfg(feature = "software-renderer")]
 mod reinsertion_transition_tests;
 mod transition_tests;

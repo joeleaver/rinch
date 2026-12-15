@@ -882,7 +882,7 @@ impl RinchDocument {
         let children = &self.tree.nodes[parent].children;
         let generated = |i: Option<&RawNodeId>, after: bool| {
             i.and_then(|&c| self.tree.nodes.get_live(c))
-                .is_some_and(|n| n.is_pseudo_element && n.is_generated_after == after)
+                .is_some_and(|n| n.is_pseudo_element && n.is_generated_after() == after)
         };
         let len = children.len();
         let lo = usize::from(generated(children.first(), false));

@@ -109,7 +109,7 @@ impl RinchDocument {
             self.tree
                 .nodes
                 .get_live(c)
-                .is_some_and(|n| n.is_pseudo_element && n.is_generated_after == end)
+                .is_some_and(|n| n.is_pseudo_element && n.is_generated_after() == end)
         })?;
         let text = *self.tree.nodes.get_live(pseudo)?.children.first()?;
         let il = self.tree.nodes.get(node_id)?.text_layout.as_ref()?;

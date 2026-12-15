@@ -79,7 +79,7 @@ impl DomLayout for RinchDocument {
             found.push(rinch_core::dom::GeneratedFlatRange {
                 start: r.flat_start,
                 end: r.flat_end,
-                after: pseudo.is_generated_after,
+                after: pseudo.is_generated_after(),
             });
         }
         found.sort_by_key(|g| g.start);

@@ -1,23 +1,30 @@
 //! What kind of box a [`Node`] is: element, text, comment or generated box,
 //! its tag, and how it takes part in inline flow and the box tree.
 
-use super::{DisplayMode, InlineFlowRole, Node, NodeKind, RawNodeId};
+use super::{DisplayMode, GeneratedBox, InlineFlowRole, Node, NodeKind, RawNodeId};
 
 impl Node {
-    /// Whether this is a generated `::before` / `::after` box: a
-    /// pseudo-element node carrying its originator's pseudo cascade (a list
-    /// marker is a pseudo-element node with none). Such a box is kept across
-    /// a cascade of its originator while its pseudo still generates (#1023),
-    /// so a pass that drops every cached style must leave its pseudo style in
-    /// place — it is how the originator's cascade finds the box again.
+    /// Whether this is a generated `::before` / `::after` box, as opposed to
+    /// a list marker (also a pseudo-element node). Such a box is kept across
+    /// a cascade of its originator while its pseudo still generates (#1023).
+    ///
+    /// This reads a flag set when the box is minted
+    /// ([`Node::generated`](super::Node)), not the box's cached
+    /// pseudo style: a full restyle (theme, colour scheme, device pixel
+    /// ratio, a media flip, a stylesheet) and a subtree invalidation drop
+    /// every node's cached style, and a box recognised by its style was
+    /// then taken for a list marker, freed and minted again — a new node,
+    /// its animation restarted, its transition lost (#3433). The cleared
+    /// style is refilled by the originator's cascade, which those same
+    /// passes always run.
     pub fn is_generated_box(&self) -> bool {
-        self.is_pseudo_element
-            && self
-                .stylo_element_data
-                .borrow()
-                .as_ref()
-                .and_then(|d| d.styles.primary.as_ref())
-                .is_some_and(|s| s.is_pseudo_style())
+        self.is_pseudo_element && self.generated != GeneratedBox::None
+    }
+
+    /// Whether this is a generated `::after` box — its element's **last**
+    /// child box (see [`GeneratedBox::After`]).
+    pub(crate) fn is_generated_after(&self) -> bool {
+        self.is_pseudo_element && self.generated == GeneratedBox::After
     }
 
     /// Whether this is an element node.

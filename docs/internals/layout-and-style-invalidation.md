@@ -655,7 +655,18 @@ input a shaped layout is built from:
   restyle that invalidates regardless, because the nodes an inline layout
   names were freed and minted again; a `::before`/`::after` box that still
   generates is kept and restyled in place (#1023), so a hover on its
-  originator re-shapes nothing it did not change.
+  originator re-shapes nothing it did not change. The originator's cascade
+  finds the box by `Node::is_generated_box`, a flag set when the box is
+  minted (`Node::generated_pseudo`), **not** by the box's cached pseudo style
+  (#3433): every whole-document restyle (theme, colour scheme, device pixel
+  ratio, a media flip on resize, a stylesheet or `prefers-reduced-motion`
+  change, the root font size) and every subtree invalidation drops the cached
+  style of every node, generated boxes included, and the originator's cascade,
+  which the same pass always runs, refills it in place. Recognised by its
+  style, the box was taken for a list marker after any of those passes but the
+  two that skipped it, and freed and minted again: a new node, its animation
+  back at t=0, its transition lost. A new pass that drops cached styles needs
+  no special case for generated boxes.
 - **A structural pass drops only the roots whose content moved**
   (`refresh_ifc_signatures`, after the atomic inlines are sized; a scoped pass
   signs only its own containers' roots). It hashes
