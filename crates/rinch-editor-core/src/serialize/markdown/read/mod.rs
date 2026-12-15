@@ -133,6 +133,10 @@ struct MdBuilder<'a> {
     flat: Vec<depth::Flattened>,
     /// The task markers of flattened items, kept as text (`flat_task.rs`).
     flat_tasks: flat_task::FlatTasks,
+    /// The source ranges of the task markers kept by list items already
+    /// closed, start to end: pulldown can report one again later, inside a
+    /// later item's paragraph (#3553), where it is not the open items'.
+    kept_markers: std::collections::BTreeMap<usize, usize>,
 }
 
 impl<'a> MdBuilder<'a> {
@@ -157,6 +161,7 @@ impl<'a> MdBuilder<'a> {
             html_block: None,
             flat: Vec::new(),
             flat_tasks: flat_task::FlatTasks::default(),
+            kept_markers: std::collections::BTreeMap::new(),
         }
     }
 

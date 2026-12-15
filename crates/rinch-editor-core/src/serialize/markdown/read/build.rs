@@ -84,6 +84,9 @@ impl<'a> MdBuilder<'a> {
             None
         };
         let is_item = c.type_name == "list_item";
+        if let Some(t) = &task {
+            self.kept_markers.insert(t.range.start, t.range.end);
+        }
         let node = self.build_container(c)?;
         let parent = self.top_mut();
         parent.children.push(node);
@@ -215,9 +218,21 @@ impl<'a> MdBuilder<'a> {
     /// in. That item has normally found it in its source already
     /// ([`task_marker_at`]); a marker the scan does not know is taken from the
     /// event, so the text pulldown consumed for it is never lost.
+    ///
+    /// An event for a marker an item already closed has kept is that item's,
+    /// and skipped. pulldown consumes the marker of an item that holds an
+    /// HTML block (`- [ ] <br>`) with no event, and can report it later, in
+    /// a following item's paragraph, when the list is loose (#3553): taken by
+    /// the open item that contains the list, it was refused as a task marker
+    /// outside a task list, and read back as `[ ] ` before that item's text.
     pub(super) fn claim_task_marker(&mut self, checked: bool) -> Result<(), MarkdownError> {
         let range = self.range.clone();
-        if self.claim_flat_marker(range.clone())? {
+        let kept = self
+            .kept_markers
+            .range(..range.end)
+            .next_back()
+            .is_some_and(|(_, &end)| end > range.start);
+        if kept || self.claim_flat_marker(range.clone())? {
             return Ok(());
         }
         let owner = self
