@@ -95,3 +95,28 @@ fn an_anchor_under_display_none_is_restyled() {
     doc.remove_attribute(section, "data-x");
     assert_eq!(color(&mut doc, wrap), BLACK);
 }
+
+/// Appending to a list costs the `:has()` invalidation nothing unless a
+/// `:has()` was matched and reads a position (review of #3579: the child-list
+/// hook walked every child on every change, so building a list was
+/// quadratic in a document with no `:has()` at all).
+#[test]
+fn a_list_built_without_a_structural_has_examines_nothing() {
+    use rinch_dom::perf::Counter::RelativeInvalidations;
+    for css in ["", "div:has(p.x) { color: red; }"] {
+        let (mut doc, _, section) = page(css);
+        doc.tree.perf.reset();
+        for _ in 0..50 {
+            let p = doc.create_element("p");
+            doc.append_child(section, p);
+        }
+        doc.resolve_layout(800.0, 600.0);
+        let examined = doc.tree.perf.get(RelativeInvalidations);
+        // With `div:has(p.x)` each new `p` inherits the search and is run
+        // through the invalidator once, and so is the sibling before it (the
+        // side effect of `:has(+ …)`): 50 + 49, constant per append, and
+        // nothing walks the list.
+        let want = if css.is_empty() { 0 } else { 99 };
+        assert_eq!(examined, want, "{css:?}");
+    }
+}

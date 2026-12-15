@@ -442,7 +442,12 @@ went stale on class toggles, insertions and removals. Now:
     (`note_relative_empty_flipped`). The anchors it reports are restyled
     (self and subtree, or later siblings for `ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT`
     behind a sibling combinator); an anchor in a `display: none` subtree,
-    which Stylo's walk skips, is marked directly. The twin's stylesheet
+    which Stylo's walk skips, is marked directly. Each entry point returns at
+    once unless a `:has()` search visited the element, and the position hook,
+    which looks at every child, unless some `:has()` reads a tree-structural
+    pseudo-class (review of #3579: without that, building a list was
+    quadratic in a document with no `:has()`). `relative_invalidations`
+    counts what it examined, 0 in every perf baseline. The twin's stylesheet
     carries `:has()` and `@scope` rules (`--r41`…`--r50`), so the random
     oracle covers them.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,

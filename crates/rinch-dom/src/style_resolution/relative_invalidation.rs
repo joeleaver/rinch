@@ -35,7 +35,11 @@
 //! pointer, so the anchors are collected in a thread-local and turned into
 //! style roots right after each run ([`RinchDocument::take_relative_anchors`]).
 //! Every entry point returns at once in a document no `:has()` rule was ever
-//! matched in: the search flags are set only by matching one.
+//! matched in: the search flags are set only by matching one, and the
+//! child-list one, which would otherwise look at every child, first asks the
+//! stylist whether any `:has()` reads a position or `:empty` at all. Each
+//! element looked at or run through the invalidator counts one
+//! `relative_invalidations`, which every perf baseline holds at 0.
 
 use std::cell::RefCell;
 
@@ -118,6 +122,9 @@ impl RinchDocument {
     where
         'a: 'b,
     {
+        self.tree
+            .perf
+            .bump(crate::perf::Counter::RelativeInvalidations);
         RelativeSelectorInvalidator {
             element,
             quirks_mode: self.stylist.quirks_mode(),
@@ -325,7 +332,9 @@ impl RinchDocument {
     /// `MaybeInvalidateRelativeSelectorNthEdgeDependency` and
     /// `…NthDependencyFromSibling`, without their narrowing to the children
     /// whose position moved: every child a `:has()` search visited is looked
-    /// up.
+    /// up. That walk is skipped unless some `:has()` reads a tree-structural
+    /// pseudo-class, so a list built in a document without one costs one
+    /// stylist lookup per change, not a walk of its children.
     pub(crate) fn note_relative_child_list_changed(&mut self, parent: RawNodeId) {
         let Some(p) = self.tree.nodes.get_live(parent) else {
             return;
@@ -333,6 +342,21 @@ impl RinchDocument {
         if !p.is_element() {
             return;
         }
+        let reads_structure =
+            self.stylist
+                .any_applicable_rule_data(RinchNode::new(parent, &self.tree), |data| {
+                    !data
+                        .relative_invalidation_map_attributes()
+                        .ts_state_to_selector
+                        .is_empty()
+                });
+        if !reads_structure {
+            return;
+        }
+        self.tree.perf.add(
+            crate::perf::Counter::RelativeInvalidations,
+            p.children.len() as u64,
+        );
         let searched: Vec<RawNodeId> = p
             .children
             .iter()
