@@ -258,7 +258,11 @@ captures **whole**: a bare name, a method receiver, a format string's inline
 the place, so a `Copy` field of a value that is not `Clone` compiles, and must
 keep compiling). Any other macro is not read: its arguments may be a DSL whose
 identifiers are not variables, and a shadow of a name that is not one is a new
-compile error. Before #3574 no macro was read, so `{move || format!("{:?}",
+compile error. A `for` loop's collection closure clones every capture of its
+iterator expression unconditionally (#26), so there a name found only inside a
+macro is cloned only when contested or an outer capture
+(`collect_capture_idents_outside_macros` gives the old set): at the root it is
+moved as before, and need not be `Clone`. Before #3574 no macro was read, so `{move || format!("{:?}",
 chip)}` in a row lost its per-fire shadow and was E0507. The item-place walk
 (`item_places.rs`) still reads every macro body, since over-reporting there
 only clones an item already known to be `Clone`.

@@ -214,6 +214,29 @@ fn a_user_macro_naming_a_field(cards: Vec<Card>) -> NodeHandle {
     } } }
 }
 
+/// Moved into a `for`'s collection closure at the root, where it is built
+/// once: a name the iterator names only inside a macro is not cloned there,
+/// so `Settings` need not be `Clone`.
+#[component]
+fn a_non_clone_value_inside_a_macro_in_a_for_source() -> NodeHandle {
+    let settings = Settings {
+        step: 2,
+        handle: std::sync::Mutex::new(()),
+    };
+    fn step_of(settings: &Settings) -> u32 {
+        settings.step
+    }
+    rsx! { div { for n in vec![step_of(&settings)] { p { {n.to_string()} } } } }
+}
+
+/// The same inside a branch, where the collection closure is rebuilt: the
+/// `Copy`-today rule clones the name (E0507 before #3574).
+#[component]
+fn a_string_inside_a_macro_in_a_branch_for_source(show: Signal<bool>) -> NodeHandle {
+    let label = String::from("abc");
+    rsx! { div { if show.get() { for n in vec![label.len()] { p { {n.to_string()} } } } } }
+}
+
 /// The plain item with no `key:` is still keyed by its `Debug` text, a
 /// reference pattern by the value behind it.
 #[component]
@@ -317,6 +340,13 @@ fn the_corpus_still_renders() {
 
     let mounted = mount(|scope| a_user_macro_naming_a_field(scope, cards()));
     assert_eq!(paragraphs(&mounted.root), ["1", "2"]);
+
+    let mounted = mount(a_non_clone_value_inside_a_macro_in_a_for_source);
+    assert_eq!(paragraphs(&mounted.root), ["2"]);
+
+    let mounted =
+        mount(|scope| a_string_inside_a_macro_in_a_branch_for_source(scope, Signal::new(true)));
+    assert_eq!(paragraphs(&mounted.root), ["3"]);
 
     let mounted = mount(plain_and_reference_patterns_without_a_key);
     assert_eq!(paragraphs(&mounted.root), ["1", "2", "7", "8", "123"]);

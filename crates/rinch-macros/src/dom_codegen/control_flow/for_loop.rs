@@ -11,8 +11,8 @@ use super::generate_children_body_acking;
 use super::key_prologue::{key_relevant_leading_stmt_refs, read_idents};
 use crate::dom_codegen::DomCodegenContext;
 use crate::dom_codegen::captures::{
-    collect_body_captures, collect_capture_idents, collect_pat_ident_tokens, collect_pat_idents,
-    contested_names, wrap_site,
+    collect_body_captures, collect_capture_idents, collect_capture_idents_outside_macros,
+    collect_pat_ident_tokens, collect_pat_idents, contested_names, wrap_site,
 };
 use crate::dom_codegen::view_items::ViewItems;
 
@@ -125,10 +125,23 @@ pub fn generate_for_loop(
     let view_caps = without(collect_body_captures(&body), &item_bound);
     let shared = contested_names(&[&iter_caps, &key_caps, &view_caps]);
 
-    let collection = wrap_site(
-        &ctx.site_prologue(&collection, iter_caps.iter().collect()),
-        collection,
-    );
+    // A name the iterator names only inside a macro (#3574) is cloned only by
+    // the rule every other site follows (contested, or an outer capture),
+    // where the move is `Copy` today: the unconditional clone above would
+    // newly ask `Clone` of a value the collection closure moved before, when
+    // macro bodies were not read.
+    let outside_macros: HashSet<String> = collect_capture_idents_outside_macros(iter_expr)
+        .iter()
+        .map(|id| id.to_string())
+        .collect();
+    let iter_base = iter_caps
+        .iter()
+        .filter(|id| {
+            let name = id.to_string();
+            outside_macros.contains(&name) || shared.contains(&name) || ctx.is_outer_capture(&name)
+        })
+        .collect();
+    let collection = wrap_site(&ctx.site_prologue(&collection, iter_base), collection);
 
     // The key and view closures are each passed through a pin that takes the
     // collection first (issue #3126). A shadow-clone prologue makes a closure

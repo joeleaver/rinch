@@ -86,11 +86,23 @@ use super::macro_args::{KnownMacro, format_string_names, known_macro, known_macr
 /// place rather than inventing a binding that doesn't exist, or cloning a
 /// value that is not `Clone` whose `Copy` field was all the closure took.
 pub(crate) fn collect_capture_idents(expr: &syn::Expr) -> Vec<syn::Ident> {
+    collect(expr, true)
+}
+
+/// [`collect_capture_idents`] as it was before it read macro arguments (issue
+/// #3574), for the one site that clones every capture whatever it is: a `for`
+/// loop's collection closure.
+pub(crate) fn collect_capture_idents_outside_macros(expr: &syn::Expr) -> Vec<syn::Ident> {
+    collect(expr, false)
+}
+
+fn collect(expr: &syn::Expr, read_macros: bool) -> Vec<syn::Ident> {
     let mut collector = Collector {
         idents: Vec::new(),
         seen: HashSet::new(),
         locals: Vec::new(),
         in_macro: 0,
+        read_macros,
     };
     collector.visit_expr(expr);
     collector.idents
@@ -181,6 +193,8 @@ struct Collector {
     /// How many known macros' arguments the walk is inside (see
     /// `visit_macro`).
     in_macro: usize,
+    /// Whether known macros' arguments are read at all.
+    read_macros: bool,
 }
 
 impl Collector {
@@ -381,6 +395,9 @@ impl<'ast> Visit<'ast> for Collector {
         // (`cfg.step`) captures only that place, which compiles today when
         // the field is `Copy` even if `cfg` is not `Clone`, so its root is
         // never shadow-cloned from inside a macro.
+        if !self.read_macros {
+            return;
+        }
         let Some(kind) = known_macro(mac) else {
             return;
         };
