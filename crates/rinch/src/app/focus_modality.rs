@@ -24,7 +24,8 @@
 //! click on that button again, shows it; a click on a button, a key, then a
 //! click on the `<div>` (which blurs the button) does not.
 //!
-//! The keyboard focus here is [`FocusTarget`](super::FocusTarget), the arbiter's one owner of the
+//! The keyboard focus here is [`FocusTarget`], the element it puts the focus
+//! on (a `<select>` whose popup is open or not is the same one), the arbiter's one owner of the
 //! keyboard. A press or a release marks it as the dispatch begins
 //! (`begin_pointer_press`); a script focus applied inside that dispatch (a
 //! click handler's `focus()`) first settles what the pointer moved, then
@@ -34,9 +35,11 @@
 //! Not modelled: Chrome also shows the ring for a script focus when the last
 //! focus the user moved was not the pointer's (`Document::LastFocusType`),
 //! such as before any interaction or after Tab and a click that only blurred
-//! (#3440).
+//! (#3440). Nor a focus that leaves inside a press's dispatch by neither the
+//! pointer nor a parked script focus (a handler removing the focused node,
+//! which Chrome blurs with `kNone`): it is taken for the pointer's.
 
-use super::RinchApp;
+use super::{FocusTarget, RinchApp};
 use rinch_platform::{Modifiers, PlatformEvent};
 
 impl RinchApp {
@@ -58,7 +61,7 @@ impl RinchApp {
     /// A pointer press or release is about to be dispatched: mark the
     /// keyboard focus it starts from.
     pub(super) fn begin_pointer_press(&mut self) {
-        self.pointer_focus_mark = Some(self.focus_target);
+        self.pointer_focus_mark = Some(focused_element(self.focus_target));
     }
 
     /// If the pointer moved the keyboard focus since the mark, the keyboard
@@ -66,10 +69,11 @@ impl RinchApp {
     /// dispatch there is no mark, and nothing happens.
     pub(super) fn settle_pointer_focus(&mut self) {
         if let Some(mark) = self.pointer_focus_mark {
-            if mark != self.focus_target {
+            let now = focused_element(self.focus_target);
+            if mark != now {
                 self.keyboard_modality = false;
             }
-            self.pointer_focus_mark = Some(self.focus_target);
+            self.pointer_focus_mark = Some(now);
         }
     }
 
@@ -77,7 +81,7 @@ impl RinchApp {
     /// the script's, so the mark moves to it.
     pub(super) fn remark_pointer_focus(&mut self) {
         if self.pointer_focus_mark.is_some() {
-            self.pointer_focus_mark = Some(self.focus_target);
+            self.pointer_focus_mark = Some(focused_element(self.focus_target));
         }
     }
 
@@ -112,6 +116,16 @@ impl RinchApp {
         if d.set_focus_visible(id, true) {
             self.scene_dirty = true;
         }
+    }
+}
+
+/// The element a focus target puts the focus on: a `<select>` keeps it
+/// whether its popup is open (`Select`) or not (`Node`), so opening or
+/// closing the popup with the pointer moves no focus.
+fn focused_element(target: FocusTarget) -> FocusTarget {
+    match target {
+        FocusTarget::Select(id) => FocusTarget::Node(id),
+        other => other,
     }
 }
 
@@ -160,7 +174,8 @@ mod tests {
     }
 
     /// A key press is the keyboard, Shift and the lock keys alone included;
-    /// Control, Alt or Meta alone, or a chord with one, is not. The single keys are Chrome 159's measured
+    /// Control, Alt or Meta alone, or a chord with one, is not. The single
+    /// keys are Chrome 159's measured
     /// answers (see `counts_as_keyboard`).
     #[test]
     fn which_presses_count_as_the_keyboard() {
@@ -223,5 +238,56 @@ mod tests {
         app.keyboard_modality = true;
         app.note_input_modality(&key(KeyCode::ControlLeft, "Control", none));
         assert!(app.keyboard_modality);
+    }
+
+    /// A press's dispatch ends the keyboard modality only when the focus
+    /// moved and the pointer moved it (#3429): opening or closing a
+    /// focused `<select>`'s popup moves none, and a script focus inside
+    /// the dispatch is the script's.
+    #[test]
+    fn what_a_press_dispatch_counts_as_the_pointer_moving_the_focus() {
+        let mut app = RinchApp::new(|scope: &mut RenderScope| scope.create_element("div"));
+        let press = |app: &mut RinchApp, from: FocusTarget, to: FocusTarget| {
+            app.keyboard_modality = true;
+            app.focus_target = from;
+            app.begin_pointer_press();
+            app.focus_target = to;
+            app.end_pointer_press();
+            assert_eq!(app.pointer_focus_mark, None);
+            app.keyboard_modality
+        };
+        assert!(press(&mut app, FocusTarget::None, FocusTarget::None));
+        assert!(press(&mut app, FocusTarget::Node(5), FocusTarget::Node(5)));
+        assert!(press(
+            &mut app,
+            FocusTarget::Node(5),
+            FocusTarget::Select(5)
+        ));
+        assert!(press(
+            &mut app,
+            FocusTarget::Select(5),
+            FocusTarget::Node(5)
+        ));
+        assert!(!press(&mut app, FocusTarget::None, FocusTarget::Select(5)));
+        assert!(!press(&mut app, FocusTarget::Node(5), FocusTarget::Node(6)));
+        assert!(!press(&mut app, FocusTarget::Node(5), FocusTarget::None));
+
+        // A script focus inside the dispatch (`apply_focus_request`'s
+        // settle and re-mark around it) is not the pointer's.
+        app.keyboard_modality = true;
+        app.focus_target = FocusTarget::None;
+        app.begin_pointer_press();
+        app.settle_pointer_focus();
+        app.focus_target = FocusTarget::Node(2);
+        app.remark_pointer_focus();
+        app.end_pointer_press();
+        assert!(app.keyboard_modality, "a script's own move");
+        // Outside a dispatch there is no mark, and a script focus is never
+        // the pointer's.
+        app.focus_target = FocusTarget::Node(3);
+        app.settle_pointer_focus();
+        app.remark_pointer_focus();
+        assert!(app.keyboard_modality);
+        assert_eq!(app.pointer_focus_mark, None);
     }
 }

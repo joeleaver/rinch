@@ -1496,7 +1496,8 @@ one by landing on something that takes no focus. A press on the focused
 element, on a plain area with nothing focused, or a prevented `mousedown`
 (`data-nofocus` here) leaves it set; measured in Chrome 159. `handle_event`
 marks the `FocusTarget` as a `MouseDown`/`MouseUp` dispatch begins
-(`pointer_focus_mark`); a change from it is the pointer's, settled before each
+(`pointer_focus_mark`; a `<select>` is one element whether its popup is open,
+`Select`, or not, `Node`); a change from it is the pointer's, settled before each
 script focus applied inside the dispatch (which then re-marks, so a click
 handler's own `focus()` is never taken for the pointer's) and once more as the
 dispatch ends. Not modelled: Chrome also shows the ring when the last focus
