@@ -263,9 +263,10 @@ fn set_inner_html_over_children_on_a_has_search_path() {
     assert_eq!(color(&mut doc, wrap), BLACK, "cleared to empty");
 }
 
-/// `set_text_content`'s clear takes each child out of the list before the
-/// next one's hook runs, as `set_inner_html`'s does (#3590): the next child's
-/// removal sees the siblings as they are, not an orphan before it.
+/// `set_text_content`'s clear over children on a `:has()` search path
+/// restyles the anchor. It shares `set_inner_html`'s clear since #3590; it
+/// orphaned rather than freed its children, so it never panicked, and this
+/// pins only its result.
 #[test]
 fn set_text_content_over_children_on_a_has_search_path() {
     let css = "div:has(> p.x + p) { color: red; }";
