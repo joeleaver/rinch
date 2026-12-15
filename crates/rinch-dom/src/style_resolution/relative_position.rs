@@ -175,21 +175,24 @@ impl RinchDocument {
         }
         let mut reads = PositionReads::default();
         let swap = matches!(change, ChildListChange::SameNameSwap(_));
-        if !swap {
+        // `:nth-child(… of S)` is filed under no state, so the maps cannot
+        // say a `:has()` reads it; matching one flags the parent (#3598).
+        // The flag is set by an `of S` in any rule, so it counts only where
+        // some `:has()` applies at all.
+        let flags = *p.selector_flags.borrow();
+        let mut nth_of = false;
+        let may_read_nth_of = flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF);
+        if !swap || may_read_nth_of {
             self.stylist
                 .any_applicable_rule_data(RinchNode::new(parent, &self.tree), |data| {
-                    reads.add_map(
-                        &data
-                            .relative_invalidation_map_attributes()
-                            .ts_state_to_selector,
-                    );
+                    let map = data.relative_invalidation_map_attributes();
+                    nth_of |= may_read_nth_of && map.used;
+                    if !swap {
+                        reads.add_map(&map.ts_state_to_selector);
+                    }
                     false
                 });
         }
-        // `:nth-child(… of S)` is filed under no state, so the maps cannot
-        // say a `:has()` reads it; matching one flags the parent (#3598).
-        let flags = *p.selector_flags.borrow();
-        let nth_of = flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF);
         if reads.is_empty() && !nth_of {
             return;
         }
