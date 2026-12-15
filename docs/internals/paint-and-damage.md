@@ -2467,19 +2467,19 @@ from (flex measured 1,200 there; the #3566 column's 1,119 was measured on
 #3566's own branch, and nothing here says which change between them moved it). The split
 on its own made `position: absolute` 2,480 and `float: left` 2,527, until block's
 in-flow final layout was kept out of line (`dependencies.md` "Taffy Fork" item 40).
-"develop `4e0d9d70`" is the same probe on the commit that merged #3603. "#3595 grid,
-floats" is the second fork change, grid's and float layout's per-item helpers inlined
-(fork PR #38, item 41). On `4e0d9d70` flex measures 1,791 and plain paint 1,168, not
-the 1,087 and 1,232 measured on #3603's own branch. The fork is the same in both, so
-something else that landed on develop moved them. Debug is unchanged by both fork changes:
+"develop `d918a90d`" is the same probe on the develop the second fork change
+was measured on, and "#3595 grid, floats" is that change, grid's and float layout's long
+files split (fork PRs #38 and #39, item 41), which moves no frame. By then flex measured 1,775 and plain
+paint 1,168, not the 1,087 and 1,232 measured on #3603's own branch. The fork is the same
+in both, so something else that landed on develop moved them (#3623). Debug is unchanged by the second fork change:
 
-| | debug before | debug #3177, #3566 and #3595 | release before | release #3177 | release #3566 | release develop before #3595 | release #3595 | release develop `4e0d9d70` | release #3595 grid, floats |
+| | debug before | debug #3177, #3566 and #3595 | release before | release #3177 | release #3566 | release develop before #3595 | release #3595 | release develop `d918a90d` | release #3595 grid, floats |
 |---|---|---|---|---|---|---|---|---|---|
-| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 1,328 | 1,119 | 1,200 | 1,087 | 1,791 | 1,775 |
-| layout, `display: block` | 19,280 | 4,896 | 3,759 | 2,224 | 1,936 | 1,935 | 1,936 | 1,952 | 1,951 |
-| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 2,208 | 1,760 | 1,739 | 1,765 | 1,803 | 1,747 |
-| layout, `float: left` | | 4,160 | | 2,608 | 2,320 | 2,320 | 2,320 | 2,336 | 2,272 |
-| layout, `position: absolute` | | 4,464 | | 2,128 | 1,584 | 1,584 | 1,584 | 1,600 | 1,600 |
+| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 1,328 | 1,119 | 1,200 | 1,087 | 1,775 | 1,775 |
+| layout, `display: block` | 19,280 | 4,896 | 3,759 | 2,224 | 1,936 | 1,935 | 1,936 | 1,935 | 1,935 |
+| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 2,208 | 1,760 | 1,739 | 1,765 | 1,807 | 1,807 |
+| layout, `float: left` | | 4,160 | | 2,608 | 2,320 | 2,320 | 2,320 | 2,320 | 2,320 |
+| layout, `position: absolute` | | 4,464 | | 2,128 | 1,584 | 1,584 | 1,584 | 1,584 | 1,584 |
 | paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 | 1,232 | 1,232 | 1,232 | 1,168 | 1,168 |
 | paint, stacking contexts | | 4,992 | | 1,840 | 1,824 | 1,856 | 1,840 | 1,824 | 1,824 |
 
