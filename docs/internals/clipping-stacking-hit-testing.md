@@ -939,7 +939,7 @@ comments' mechanism wrong.
 - `crates/rinch-dom/src/paint/vello_painter.rs` — GPU backend
 - `crates/rinch-dom/src/paint/skia_painter/` — Software backend
 - `crates/rinch-dom/src/paint/mod.rs` — `paint_document()`, dirty region computation, subtree pruning
-- `crates/rinch/src/app/mod.rs` — `build_scene()` (GPU) / `build_pixels()` (software)
+- `crates/rinch/src/app/scene_build.rs` — `build_scene()` (GPU); `app/software_frame.rs` — `build_pixels()` (software)
 
 ## What a frame asks Vello for
 

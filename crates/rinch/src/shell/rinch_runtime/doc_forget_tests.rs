@@ -100,7 +100,7 @@ fn a_closed_windows_parked_freed_target_is_forgotten() {
 /// keyboard drop into a list without `keyboard`
 /// (`sortable_2091_tests::keyboard::a_lent_tabindex_is_forgotten_with_its_document`).
 const EVERY_KIND: [&str; 25] = [
-    "rinch::app::DOC_RERENDERS",
+    "rinch::app::perf_frame::DOC_RERENDERS",
     "rinch::editor::virtualization::WINDOWS",
     "rinch::focus_registry::CLAIMED",
     "rinch::focus_registry::TARGETS",
