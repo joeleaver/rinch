@@ -35,7 +35,8 @@
 //! distance at once.
 
 use super::RinchApp;
-use super::smooth_wheel::{CurveKind, WheelAxis, offset_bounds};
+use super::scroll_curve::CurveKind;
+use super::smooth_wheel::{WheelAxis, offset_bounds};
 use super::text_keymap::TextKeymap;
 use rinch_dom::RinchDocument;
 use rinch_dom::paint::scrollbar::ScrollbarAxis;

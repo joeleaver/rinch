@@ -745,7 +745,7 @@ for its default scroll; the setting is for a handler that reads
 deltas are not turned.
 
 **Smooth wheel scrolling** (#2287, `rinch/src/app/smooth_wheel.rs`, whose
-module doc has the derivation). The shell turns winit's wheel into an event in
+module doc has the derivation; the curve itself is `app/scroll_curve.rs`). The shell turns winit's wheel into an event in
 one place, `shell::rinch_runtime::wheel_platform_event`, for the main window
 and DevTools alike: `LineDelta` → `MouseWheelLines`, `PixelDelta` →
 `MouseWheel` (divided by the scale, #299). The `MouseWheel` arm takes the
@@ -850,13 +850,13 @@ caret reveal in a smooth scroller animates in Chrome too (1800 px over about
 Pins: `rinch/tests/it/smooth_scroll_2291.rs` (the curve frame by frame, `auto`
 unchanged, the duration cap, the explicit behaviours both ways, a retarget, the
 switch, the root element's value for the page, a nested scroll-into-view) and
-the curve's unit tests in `smooth_wheel.rs` (Chrome's samples within 4%, the widest 3.5%).
+the curve's unit tests in `app/tests/scroll_curve_tests.rs` (Chrome's samples within 4%, the widest 3.5%).
 
 Tests: `rinch/src/app/tests/smooth_wheel_2287_tests.rs` (the sampled curve at
 100 Hz and idle after, `onscroll` per frame, a retarget keeping its speed,
 pixel deltas direct, the switch, cancel by `scroll_top` and by a scrollbar
 press, nested scrollers and chaining, typing in the editor mid-glide), the
-curve's unit tests in `smooth_wheel.rs`, and the perf scenario above.
+curve's unit tests in `app/tests/scroll_curve_tests.rs`, and the perf scenario above.
 
 Tests: `rinch/src/app/tests/element_wheel_tests.rs` (order, consumption stopping the
 scroll, modifiers and sign, pinch, `target`, `can_scroll_toward`, Shift on

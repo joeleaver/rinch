@@ -368,6 +368,7 @@ mod rtl_scroll_2546_tests;
 mod runtime_popup_822_tests;
 #[cfg(software_shell)]
 mod screenshot_capture_tests;
+mod scroll_curve_tests;
 mod scroll_device_snap_1543_tests;
 mod scroll_into_view_event_tests;
 mod scroll_into_view_nested_842_tests;
