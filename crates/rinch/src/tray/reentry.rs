@@ -6,7 +6,8 @@
 //! (winit runs its handler from its window procedure) that changes the same
 //! tray: a second borrow, and a panic. So every call rinch makes goes through
 //! [`call`] or [`try_call`]: one made while another is under way on the
-//! thread, further down the stack, waits until that one has returned.
+//! thread, further down the stack, waits until that one has returned. (If
+//! the call under way panics, what waited for it runs after the next call.)
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

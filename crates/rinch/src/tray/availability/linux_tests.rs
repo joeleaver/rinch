@@ -4,7 +4,7 @@
 use super::*;
 
 fn watched(needs_host: bool) -> (Reach, Arc<Mutex<Vec<bool>>>) {
-    let reach = Reach::new(needs_host);
+    let reach = Reach::new(needs_host, Claims::default());
     let told = Arc::new(Mutex::new(Vec::new()));
     let theirs = Arc::clone(&told);
     reach.lock().tell = Some(Box::new(move |a| theirs.lock().unwrap().push(a)));
@@ -97,6 +97,68 @@ fn a_stale_list_is_dropped() {
     let read = reach.next_read();
     reach.listed(":1.7", read, vec![NAME.into()]);
     assert_eq!(*told.lock().unwrap(), [true, false], "not the watcher now");
+}
+
+/// A name another tray has claimed is not this one's, and is free again
+/// once that tray has gone.
+#[test]
+fn an_item_is_one_tray_s() {
+    let claims = Claims::default();
+    let first = Reach::new(false, Arc::clone(&claims));
+    let second = Reach::new(false, Arc::clone(&claims));
+    first.item(NAME.into(), Some(":1.3".into()));
+    second.item(NAME.into(), Some(":1.3".into()));
+    assert!(second.item_unknown(), "the first tray's name");
+    first.release();
+    second.item(NAME.into(), Some(":1.3".into()));
+    assert!(!second.item_unknown());
+}
+
+/// The bus was slower than the watch's wait: ksni took the item's name
+/// before the watch listened. The build's read finds it among the names
+/// the bus has: the newest of this process's that no tray has claimed.
+#[test]
+fn an_item_named_before_the_watch_listened_is_found() {
+    let bus = rinch_core::test_dbus::PrivateBus::start("find-item");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let conn = zbus::connection::Builder::address(bus.address())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        for name in [
+            "org.kde.StatusNotifierItem-9-3",
+            "org.kde.StatusNotifierItem-9-5",
+            "org.kde.StatusNotifierItem-9-x",
+            "org.kde.StatusNotifierItem-90-7",
+        ] {
+            conn.request_name(name).await.unwrap();
+        }
+        let owner = conn.unique_name().unwrap().to_string();
+        let proxy = DBusProxy::new(&conn).await.unwrap();
+
+        let claims = Claims::default();
+        let reach = Reach::new(false, Arc::clone(&claims));
+        find_item(&reach, &proxy, 9).await;
+        let item = reach.lock().reading.item.take().unwrap();
+        assert_eq!(
+            (item.name.as_str(), item.owner.as_str()),
+            ("org.kde.StatusNotifierItem-9-5", owner.as_str())
+        );
+
+        let reach = Reach::new(false, Arc::clone(&claims));
+        find_item(&reach, &proxy, 9).await;
+        let item = reach.lock().reading.item.take().unwrap();
+        assert_eq!(item.name, "org.kde.StatusNotifierItem-9-3", "-5 is claimed");
+
+        let reach = Reach::new(false, claims);
+        find_item(&reach, &proxy, 9).await;
+        assert!(reach.item_unknown(), "every one is claimed");
+    });
 }
 
 /// The first item name of the process is the tray's; its service going is

@@ -19,7 +19,7 @@
 //! true on Plasma and on GNOME.)
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures_lite::StreamExt;
@@ -121,6 +121,17 @@ fn is_item_of(name: &str, pid: u32) -> bool {
     of == pid.to_string() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// The item names of this process that a live [`Watch`] has taken for its
+/// tray's: a name is one tray's, never two.
+type Claims = Arc<Mutex<BTreeSet<String>>>;
+
+static CLAIMS: LazyLock<Claims> = LazyLock::new(Claims::default);
+
+/// The instance number of an item name of the process `pid`, if it is one.
+fn instance(name: &str, pid: u32) -> Option<u64> {
+    is_item_of(name, pid).then(|| name.rsplit('-').next()?.parse().ok())?
+}
+
 /// Whether `desktop`, as `XDG_CURRENT_DESKTOP` has it, is Plasma.
 fn is_plasma(desktop: &str) -> bool {
     desktop.split(':').any(|d| d.eq_ignore_ascii_case("KDE"))
@@ -137,11 +148,13 @@ struct State {
 struct Reach {
     state: Mutex<State>,
     changed: Condvar,
+    claims: Claims,
 }
 
 impl Reach {
-    fn new(needs_host: bool) -> Self {
+    fn new(needs_host: bool, claims: Claims) -> Self {
         Self {
+            claims,
             state: Mutex::new(State {
                 reading: Reading {
                     read: false,
@@ -233,22 +246,44 @@ impl Reach {
         });
     }
 
+    /// Whether the tray's item is still to be learned.
+    fn item_unknown(&self) -> bool {
+        self.lock().reading.item.is_none()
+    }
+
     /// The bus: an item name of this process got the owner `owner`, or lost
-    /// it. The first one after the watch began listening is this tray's: its
-    /// build spawns ksni's service, which takes it, only once the watch
-    /// listens. One already taken was another tray's.
+    /// it. The first one that no other tray has claimed is this tray's: its
+    /// build spawns ksni's service, which takes it, once the watch listens.
+    /// (ksni 0.3 takes its name once, as its service starts, and keeps it.)
     fn item(&self, name: String, owner: Option<String>) {
         self.change(|r| match (&mut r.item, owner) {
             (None, Some(owner)) => {
-                r.item = Some(Item {
-                    name,
-                    owner,
-                    gone: false,
-                })
+                let mut claims = self.claims.lock().unwrap_or_else(|p| p.into_inner());
+                if claims.insert(name.clone()) {
+                    r.item = Some(Item {
+                        name,
+                        owner,
+                        gone: false,
+                    });
+                }
             }
             (Some(item), None) if item.name == name => item.gone = true,
             _ => {}
         });
+    }
+
+    /// Whether a tray has taken `name` for its item.
+    fn claimed(&self, name: &str) -> bool {
+        let claims = self.claims.lock().unwrap_or_else(|p| p.into_inner());
+        claims.contains(name)
+    }
+
+    /// The tray is going: its item name is no one's.
+    fn release(&self) {
+        if let Some(item) = &self.lock().reading.item {
+            let mut claims = self.claims.lock().unwrap_or_else(|p| p.into_inner());
+            claims.remove(&item.name);
+        }
     }
 }
 
@@ -269,7 +304,8 @@ impl Watch {
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         // A Flatpak's bus proxy hides the host names from it.
         let flatpak = std::path::Path::new("/.flatpak-info").exists();
-        let reach = Arc::new(Reach::new(is_plasma(&desktop) && !flatpak));
+        let needs_host = is_plasma(&desktop) && !flatpak;
+        let reach = Arc::new(Reach::new(needs_host, Arc::clone(&CLAIMS)));
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let (reads, asked) = tokio::sync::mpsc::unbounded_channel();
         let (listening, heard) = std::sync::mpsc::channel::<()>();
@@ -335,6 +371,7 @@ impl Drop for Watch {
     fn drop(&mut self) {
         // The thread may have a change on its way still.
         self.reach.lock().tell = None;
+        self.reach.release();
     }
 }
 
@@ -382,7 +419,11 @@ async fn follow(
         tokio::select! {
             change = names.next() => {
                 let Some(change) = change else { break };
-                let (name, _, new): (String, String, String) = change?.body().deserialize()?;
+                // A body that is not the daemon's (it never is) says nothing.
+                let Ok((name, _, new)) = change?.body().deserialize::<(String, String, String)>()
+                else {
+                    continue;
+                };
                 let new = (!new.is_empty()).then_some(new);
                 if name == WATCHER {
                     reach.watcher(new);
@@ -397,10 +438,40 @@ async fn follow(
                 if signal.is_none() { break }
                 read(reach, &conn, reach.next_read());
             }
-            Some(number) = asked.recv() => read(reach, &conn, number),
+            Some(number) = asked.recv() => {
+                // The build's read. Its item's name may have been taken before
+                // the watch listened (a bus slower than `FIRST_READING`).
+                if reach.item_unknown() {
+                    find_item(reach, &bus, pid).await;
+                }
+                read(reach, &conn, number);
+            }
         }
     }
     Ok(())
+}
+
+/// Learn the tray's item from the names the bus has now: of this process's
+/// item names that no tray has claimed, the newest (ksni numbers them in
+/// the order its services start).
+async fn find_item(reach: &Reach, bus: &DBusProxy<'_>, pid: u32) {
+    let Ok(names) = bus.list_names().await else {
+        return;
+    };
+    let mut ours: Vec<_> = names
+        .into_iter()
+        .filter_map(|name| Some((instance(name.as_str(), pid)?, name)))
+        .collect();
+    ours.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    for (_, name) in ours {
+        if reach.claimed(name.as_str()) {
+            continue;
+        }
+        if let Ok(owner) = bus.get_name_owner(name.inner().clone()).await {
+            reach.item(name.to_string(), Some(owner.to_string()));
+            return;
+        }
+    }
 }
 
 /// Read the watcher's list as the read numbered `number`, however long it

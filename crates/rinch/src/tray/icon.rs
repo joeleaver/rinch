@@ -148,7 +148,9 @@ impl TrayIcon {
     /// Never blocks (see [Changing it while it runs](Self#changing-it-while-it-runs)).
     /// On Linux the change is applied asynchronously and this returns `Ok`
     /// whatever happens to it; elsewhere an error from the platform is
-    /// returned.
+    /// returned, except for a call made while another call into the tray is
+    /// under way on the thread (app code the platform let in during it): that
+    /// one runs right after, returns `Ok`, and logs its error.
     pub fn set_icon(&self, image: &TrayIconImage) -> TrayResult<()> {
         #[cfg(target_os = "linux")]
         {

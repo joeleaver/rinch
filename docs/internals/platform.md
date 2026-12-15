@@ -1512,9 +1512,12 @@ let tray = TrayIconBuilder::new()
   item's well-known name (KDE) or the unique name of the connection that owns
   it (GNOME's extension). The well-known name is ksni's
   `org.kde.StatusNotifierItem-<pid>-<n>`, learned as the first such name of this
-  process to get an owner after the watch listens; `Watch::start` returns only
-  once it listens (up to 1 s), before ksni spawns, so an earlier tray's name is
-  never taken for this one. Reads are numbered and an older one never undoes a
+  process to get an owner after the watch listens that no other live tray has
+  claimed (`CLAIMS`, released when the `Watch` drops); `Watch::start` returns
+  once it listens (up to 1 s), before ksni spawns. A bus slower than that can
+  let ksni take the name unseen, so the build's read first looks among the
+  names the bus has (`find_item`: the newest unclaimed one of this process).
+  ksni 0.3 takes its name once per service and keeps it, which this relies on. Reads are numbered and an older one never undoes a
   newer one. **Not a `Peer.Ping`, and not ksni's `watcher_online`** (#3119):
   GDBus and Qt answer a ping off their main thread, so a watcher that hung just
   after appearing read as available, and ksni calls `watcher_online` before it
