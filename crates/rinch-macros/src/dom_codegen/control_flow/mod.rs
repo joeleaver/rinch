@@ -20,7 +20,7 @@ pub use for_loop::generate_for_loop;
 
 use super::DomCodegenContext;
 use super::captures::{
-    collect_body_captures, collect_capture_idents, collect_pat_idents, contested_names, wrap_site,
+    collect_body_captures, collect_capture_idents, collect_pat_idents, contested_names,
 };
 
 /// Generate DOM code for a Fragment (just renders children in an invisible wrapper).
@@ -124,17 +124,17 @@ pub fn generate_if_block(
     };
 
     let shared = contested_names(&[&cond_caps, &then_caps, &else_caps]);
-    let when_closure = wrap_site(
-        &ctx.site_shadows(&when_closure, &cond_caps, &shared),
-        when_closure,
-    );
-    let then_closure = wrap_site(
-        &ctx.site_shadows(&then_closure, &then_caps, &shared),
-        then_closure,
-    );
+    let when_closure = ctx
+        .site_shadows(&when_closure, &cond_caps, &shared)
+        .wrap(when_closure);
+    let then_closure = ctx
+        .site_shadows(&then_closure, &then_caps, &shared)
+        .wrap(then_closure);
     let else_option = match else_closure {
         Some(closure) => {
-            let closure = wrap_site(&ctx.site_shadows(&closure, &else_caps, &shared), closure);
+            let closure = ctx
+                .site_shadows(&closure, &else_caps, &shared)
+                .wrap(closure);
             quote! { Some(#closure) }
         }
         None => {
@@ -419,10 +419,9 @@ pub fn generate_match_block(
     sites.extend(arm_bodies.iter().map(|(_, caps)| caps.as_slice()));
     let shared = contested_names(&sites);
 
-    let discriminant = wrap_site(
-        &ctx.site_shadows(&discriminant, &discriminant_caps, &shared),
-        discriminant,
-    );
+    let discriminant = ctx
+        .site_shadows(&discriminant, &discriminant_caps, &shared)
+        .wrap(discriminant);
     let branch_closures: Vec<TokenStream2> = arm_bodies
         .iter()
         .map(|(arm_body, caps)| {
@@ -432,7 +431,7 @@ pub fn generate_match_block(
                     #arm_body
                 }
             };
-            let closure = wrap_site(&ctx.site_shadows(&closure, caps, &shared), closure);
+            let closure = ctx.site_shadows(&closure, caps, &shared).wrap(closure);
             quote! {
                 Box::new(#closure) as Box<dyn Fn(&mut rinch::core::dom::RenderScope) -> rinch::core::dom::NodeHandle>
             }

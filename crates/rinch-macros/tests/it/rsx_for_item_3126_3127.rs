@@ -287,6 +287,115 @@ fn a_let_that_shadows_the_item_is_not_cloned() -> NodeHandle {
     }
 }
 
+/// A view that moves one field out of the item before two sites name another
+/// (the first review of #3127). Cloning the whole `chip` there would borrow a
+/// partially moved value (E0382); the contested `chip.id` is cloned alone.
+#[component]
+fn a_moved_field_leaves_the_contested_field_cloneable() -> NodeHandle {
+    let picked = Signal::new(0u64);
+    rsx! {
+        div {
+            for chip in chips() {
+                let name = chip.name;
+                button {
+                    key: chip.id,
+                    data-id: chip.id.to_string(),
+                    onclick: move || picked.set(chip.id),
+                    {name}
+                }
+            }
+        }
+    }
+}
+
+/// The same partial move, with the field named by a handler inside a nested
+/// `if` (inside a macro), where the enclosing view's item is cloned as the
+/// place the handler names.
+#[component]
+fn a_moved_field_and_a_nested_handler() -> NodeHandle {
+    let show = Signal::new(true);
+    let announce = Signal::new(String::new());
+    rsx! {
+        div {
+            for chip in chips() {
+                let name = chip.name;
+                div {
+                    key: chip.id,
+                    {name}
+                    if show.get() {
+                        button { onclick: move || announce.set(format!("{}", chip.id)), "x" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A field of a field: the narrowest contested place is cloned, and the
+/// deeper read goes through it.
+#[derive(Clone, PartialEq)]
+pub struct Row {
+    pub id: u64,
+    pub label: Label,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Label {
+    pub text: String,
+}
+
+#[component]
+fn a_nested_field_named_by_two_sites() -> NodeHandle {
+    let announce = Signal::new(String::new());
+    let rows = vec![Row {
+        id: 1,
+        label: Label { text: "a".into() },
+    }];
+    rsx! {
+        div {
+            for row in rows.clone() {
+                button {
+                    key: row.id,
+                    title: row.label.text.clone(),
+                    onclick: move || announce.set(row.label.text.clone()),
+                    "x"
+                }
+            }
+        }
+    }
+}
+
+/// An item that is a `'static` reference, whose contested field is not
+/// `Clone`: each `move` site captured the reference, so this compiled before
+/// #3127's fix, and the place clone must copy the borrow, not clone the field.
+#[derive(Debug, PartialEq)]
+pub struct Tag(u64);
+
+#[derive(PartialEq)]
+pub struct Tagged {
+    pub id: u64,
+    pub tag: Tag,
+}
+
+static TAGGED: [Tagged; 1] = [Tagged { id: 1, tag: Tag(7) }];
+
+#[component]
+fn a_reference_item_with_a_field_that_is_not_clone() -> NodeHandle {
+    let announce = Signal::new(String::new());
+    rsx! {
+        div {
+            for row in TAGGED.iter().collect::<Vec<&'static Tagged>>() {
+                button {
+                    key: row.id,
+                    title: format!("{:?}", row.tag),
+                    onclick: move || announce.set(format!("{:?}", row.tag)),
+                    "x"
+                }
+            }
+        }
+    }
+}
+
 // ============================================================
 // Runtime
 // ============================================================

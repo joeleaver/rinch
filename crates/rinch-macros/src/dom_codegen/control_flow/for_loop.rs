@@ -12,8 +12,9 @@ use super::key_prologue::{key_relevant_leading_stmt_refs, read_idents};
 use crate::dom_codegen::DomCodegenContext;
 use crate::dom_codegen::captures::{
     collect_body_captures, collect_capture_idents, collect_pat_ident_tokens, collect_pat_idents,
-    contested_names, wrap_site,
+    contested_names,
 };
+use crate::dom_codegen::item_places::Contest;
 use crate::dom_codegen::view_items::ViewItems;
 
 /// Generate DOM code for a native `for` loop in RSX.
@@ -83,11 +84,14 @@ pub fn generate_for_loop(
     // item places each closure-construction site of the view names; if two
     // sites name overlapping places of one item binding, a second pass clones
     // that binding at every site naming it (issue #3127; see `view_items`).
-    ctx.push_view_frame(item_bound.clone(), ViewItems::new(pattern, HashSet::new()));
+    ctx.push_view_frame(
+        item_bound.clone(),
+        ViewItems::new(pattern, Contest::default()),
+    );
     let mut body = generate_children_body_acking(&for_loop.children, ctx, &key_reads);
     let contested = ctx
         .pop_view_frame()
-        .map(|items| items.contested_after_first_pass())
+        .map(|items| items.contest_after_first_pass())
         .unwrap_or_default();
     if !contested.is_empty() {
         ctx.push_view_frame(item_bound.clone(), ViewItems::new(pattern, contested));
@@ -133,10 +137,9 @@ pub fn generate_for_loop(
     let view_caps = without(collect_body_captures(&body), &item_bound);
     let shared = contested_names(&[&iter_caps, &key_caps, &view_caps]);
 
-    let collection = wrap_site(
-        &ctx.site_prologue(&collection, iter_caps.iter().collect()),
-        collection,
-    );
+    let collection = ctx
+        .site_prologue(&collection, iter_caps.iter().collect())
+        .wrap(collection);
 
     // The key and view closures are each passed through a pin that takes the
     // collection first (issue #3126). A shadow-clone prologue makes a closure
@@ -145,14 +148,12 @@ pub fn generate_for_loop(
     // the view failed with E0282. The collection is bound to a local first, so
     // its type is known when the pin is checked, and inside the pin the closure
     // is a direct argument whose parameter takes the collection's item type.
-    let key_closure = wrap_site(
-        &ctx.site_shadows(&key_closure, &key_caps, &shared),
-        quote! { rinch::core::for_key_of(&__rinch_for_items, #key_closure) },
-    );
-    let view_closure = wrap_site(
-        &ctx.site_shadows(&view_closure, &view_caps, &shared),
-        quote! { rinch::core::for_view_of(&__rinch_for_items, #view_closure) },
-    );
+    let key_closure = ctx
+        .site_shadows(&key_closure, &key_caps, &shared)
+        .wrap(quote! { rinch::core::for_key_of(&__rinch_for_items, #key_closure) });
+    let view_closure = ctx
+        .site_shadows(&view_closure, &view_caps, &shared)
+        .wrap(quote! { rinch::core::for_view_of(&__rinch_for_items, #view_closure) });
 
     quote! {
         {

@@ -13,7 +13,7 @@ use crate::helpers::{
 use crate::prop::RsxProp;
 
 use super::captures::{
-    collect_body_captures, collect_capture_idents, is_move_closure, shadow_clones, wrap_site,
+    collect_body_captures, collect_capture_idents, is_move_closure, shadow_clones,
 };
 use super::component_props::{PropMode, generate_component_field_assignments};
 use super::html::{
@@ -631,8 +631,9 @@ impl RootBindings {
     fn finish(self, ctx: &DomCodegenContext, body: &TokenStream2) -> (TokenStream2, TokenStream2) {
         if self.evals.is_empty() {
             let render = quote! { move |__child_scope| { #body } };
-            let shadows = ctx.site_shadows(&render, &collect_body_captures(body), &no_siblings());
-            let render = wrap_site(&shadows, render);
+            let render = ctx
+                .site_shadows(&render, &collect_body_captures(body), &no_siblings())
+                .wrap(render);
             return (quote! {}, render);
         }
         let site_self = &self.site_self;
@@ -656,21 +657,18 @@ impl RootBindings {
                 }
             }
         };
-        let shadows = ctx.site_shadows(
+        let plan = ctx.site_shadows(
             &site_body,
             &collect_body_captures(&site_body),
             &no_siblings(),
         );
-        let bundle = wrap_site(
-            &shadows,
-            quote! {
-                ::std::rc::Rc::new(
-                    move |__call: rinch::core::dom::SiteCall<'_>| -> rinch::core::dom::SiteOut {
-                        #site_body
-                    },
-                )
-            },
-        );
+        let bundle = plan.wrap(quote! {
+            ::std::rc::Rc::new(
+                move |__call: rinch::core::dom::SiteCall<'_>| -> rinch::core::dom::SiteOut {
+                    #site_body
+                },
+            )
+        });
         let lets = quote! {
             let __site: ::std::rc::Rc<rinch::core::dom::SiteFn> = #bundle;
         };

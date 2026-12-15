@@ -25,19 +25,27 @@ use super::{DomCodegenContext, no_siblings};
 /// effect). Only a `move` closure is rebuilt destructively, so a borrowing one
 /// takes the `site` prologue — the effect still captures by value — but no
 /// `fire` prologue: it reads through the effect's own capture.
+///
+/// The third value is `closure` (or `value`) rewritten to read the `for` item
+/// places the `site` prologue clones (issue #3127): emit it in place of the
+/// original. The `fire` prologue clones what the rewritten closure names, the
+/// place clones included.
 fn reactive_shadows(
     value: &syn::Expr,
     closure: Option<&syn::Expr>,
     ctx: &DomCodegenContext,
-) -> (TokenStream2, TokenStream2) {
+) -> (TokenStream2, TokenStream2, syn::Expr) {
     let expr = closure.unwrap_or(value);
     let caps = collect_capture_idents(expr);
-    let site = ctx.site_shadows(&quote! { #expr }, &caps, &no_siblings());
+    let plan = ctx.site_shadows(&quote! { #expr }, &caps, &no_siblings());
+    let rewritten = plan.apply_expr(expr);
     let fire = match closure {
-        Some(closure) if is_move_closure(closure) => shadow_clones(caps.iter()),
+        Some(closure) if is_move_closure(closure) => {
+            shadow_clones(collect_capture_idents(&rewritten).iter())
+        }
         _ => quote! {},
     };
-    (site, fire)
+    (plan.shadows().clone(), fire, rewritten)
 }
 
 /// Generate DOM code for an HTML element.
@@ -237,7 +245,7 @@ pub fn generate_attr_code(
             } else if let Some(closure) = get_closure_expr(value) {
                 // Closure expression - call it and use result
                 let handle_var = ctx.next_var("attr_handle");
-                let (site, fire) = reactive_shadows(value, Some(closure), ctx);
+                let (site, fire, closure) = reactive_shadows(value, Some(closure), ctx);
                 quote! {
                     {
                         let #handle_var = #elem_var.clone();
@@ -253,7 +261,7 @@ pub fn generate_attr_code(
             } else {
                 // Dynamic expression (not a closure) - wrap in effect
                 let handle_var = ctx.next_var("attr_handle");
-                let (site, _) = reactive_shadows(value, None, ctx);
+                let (site, _, value) = reactive_shadows(value, None, ctx);
                 quote! {
                     {
                         let #handle_var = #elem_var.clone();
@@ -300,7 +308,7 @@ pub fn generate_shorthand_code(
                     } else if let Some(closure) = get_closure_expr(value) {
                         // Reactive closure - use runtime resolve_spacing
                         let handle_var = ctx.next_var("sh_handle");
-                        let (site, fire) = reactive_shadows(value, Some(closure), ctx);
+                        let (site, fire, closure) = reactive_shadows(value, Some(closure), ctx);
                         quote! {
                             {
                                 let #handle_var = #result_var.clone();
@@ -362,7 +370,7 @@ pub fn generate_style_code(
     } else if let Some(closure) = get_closure_expr(value) {
         let handle_var = ctx.next_var("style_handle");
         let binding_var = ctx.next_var("style_prop");
-        let (site, fire) = reactive_shadows(value, Some(closure), ctx);
+        let (site, fire, closure) = reactive_shadows(value, Some(closure), ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();
@@ -379,7 +387,7 @@ pub fn generate_style_code(
     } else {
         let handle_var = ctx.next_var("style_handle");
         let binding_var = ctx.next_var("style_prop");
-        let (site, _) = reactive_shadows(value, None, ctx);
+        let (site, _, value) = reactive_shadows(value, None, ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();
@@ -413,7 +421,7 @@ pub fn generate_class_code(
     } else if let Some(closure) = get_closure_expr(value) {
         let handle_var = ctx.next_var("class_handle");
         let prev_var = ctx.next_var("prev_class");
-        let (site, fire) = reactive_shadows(value, Some(closure), ctx);
+        let (site, fire, closure) = reactive_shadows(value, Some(closure), ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();
@@ -435,7 +443,7 @@ pub fn generate_class_code(
     } else {
         let handle_var = ctx.next_var("class_handle");
         let prev_var = ctx.next_var("prev_class");
-        let (site, _) = reactive_shadows(value, None, ctx);
+        let (site, _, value) = reactive_shadows(value, None, ctx);
         quote! {
             {
                 let #handle_var = #result_var.clone();

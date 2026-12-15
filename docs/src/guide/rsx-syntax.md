@@ -1762,11 +1762,13 @@ rsx! {
 
 **The `for` item.** Within one run of a `for` view, two sites can name the same
 field of the item: a non-literal attribute (an effect) and a `move` handler,
-say. The item is `Clone` (the loop requires it), so when two sites of the view
-name overlapping parts of it, the item is cloned at each site that names it
-(issue #3127). Sites reading *different* fields (`chip.id` in the handler,
-`chip.name` in the attribute) each move their own field, and nothing is cloned.
-Inside a macro the item is visible too, so this compiles:
+say. When two sites of the view name the same field, that field is cloned at
+each site that names it, and only that field (issue #3127). Sites reading
+*different* fields (`chip.id` in the handler, `chip.name` in the attribute)
+each move their own field, and nothing is cloned. A site that names the whole
+item (`move || pick(chip)`) beside one naming a field clones the item, which
+the loop requires to be `Clone`. Inside a macro the item is visible too, so
+this compiles:
 
 ```rust
 for chip in chips.get() {
@@ -1779,9 +1781,11 @@ for chip in chips.get() {
 }
 ```
 
-This covers the item bound by a plain name and by a tuple pattern
-(`for (id, name) in …`). A binding a struct pattern takes out of the item
-(`for Row { inner } in …`) need not be `Clone`, so it is never cloned.
+A field is cloned only where two sites compete for it, and a field two
+sites can share was `Copy` already, so this costs a copy, never an allocation
+you did not write. A binding a struct pattern takes out of the item
+(`for Row { inner } in …`) need not be `Clone`, so it is never cloned whole;
+its fields are handled like the item's.
 
 **What is not cloned.** A value only one site names is moved, exactly as before,
 so a type that isn't `Clone` keeps working where it always did. A value bound

@@ -59,7 +59,7 @@ use crate::node::RsxNode;
 use crate::tags;
 
 use captures::{collect_capture_idents, is_move_closure, shadow_clones};
-use view_items::{Frame, ViewItems};
+use view_items::{Frame, SitePlan, ViewItems};
 
 /// Context for DOM code generation.
 pub struct DomCodegenContext {
@@ -94,6 +94,10 @@ pub struct DomCodegenContext {
     /// to generate, and taken by [`generate_child_code`]: that child is one of
     /// a component's `children`, not a child of an element.
     component_child: bool,
+    /// The next `__rinch_itemN` a place clone takes (issue #3127; see
+    /// [`view_items`]). A `Cell` because sites are planned through a shared
+    /// borrow.
+    item_vars: std::cell::Cell<usize>,
 }
 
 impl DomCodegenContext {
@@ -105,6 +109,7 @@ impl DomCodegenContext {
             caller_region: false,
             saved_regions: Vec::new(),
             component_child: false,
+            item_vars: std::cell::Cell::new(0),
         }
     }
 
@@ -194,15 +199,16 @@ impl DomCodegenContext {
     /// contested either way, and left alone otherwise — see [`captures`] for
     /// why both cases are provably `Copy` today.
     ///
-    /// `site` is the closure the site builds: a `for` item binding it names is
-    /// cloned too when another site of the same view names it, or when it
-    /// comes from an enclosing view (issue #3127; see [`view_items`]).
+    /// `site` is the closure the site builds: a place of a `for` item it names
+    /// is cloned too when another site of the same view names it, or when it
+    /// comes from an enclosing view (issue #3127; see [`view_items`]). The
+    /// returned plan also rewrites the closure to read those clones.
     pub(crate) fn site_shadows(
         &self,
         site: &TokenStream2,
         caps: &[syn::Ident],
         shared: &HashSet<String>,
-    ) -> TokenStream2 {
+    ) -> SitePlan {
         let base = caps
             .iter()
             .filter(|id| {
@@ -460,9 +466,11 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                 // reads through the effect's own capture — so it takes the site
                 // shadow but no per-fire one.
                 let caps = collect_capture_idents(closure);
-                let site_shadows = ctx.site_shadows(&quote! { #closure }, &caps, &no_siblings());
+                let plan = ctx.site_shadows(&quote! { #closure }, &caps, &no_siblings());
+                let site_shadows = plan.shadows().clone();
+                let closure = &plan.apply_expr(closure);
                 let fire_shadows = if is_move_closure(closure) {
-                    shadow_clones(caps.iter())
+                    shadow_clones(collect_capture_idents(closure).iter())
                 } else {
                     quote! {}
                 };

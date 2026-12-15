@@ -336,9 +336,10 @@ fn an_attribute_other_than_once_is_an_error() {
 // Issue #3127: sites of one `for` view naming the item
 // ============================================================
 
-/// Two sites of one view naming the same item field clone the item at each.
+/// Two sites of one view naming the same item field clone that field at
+/// each, and read it from the clone; the item itself is never cloned.
 #[test]
-fn two_view_sites_naming_one_item_field_clone_the_item_at_each() {
+fn two_view_sites_naming_one_item_field_clone_the_field_at_each() {
     let code = for_code(quote! {
         for chip in chips.get() {
             button {
@@ -348,7 +349,33 @@ fn two_view_sites_naming_one_item_field_clone_the_item_at_each() {
             }
         }
     });
+    assert!(!code.contains(&shadow("chip")), "{code}");
+    assert_eq!(code.matches("=(&chip.name).clone();").count(), 2, "{code}");
+    assert!(
+        code.contains("format!(\"Remove{}\",__rinch_item0)"),
+        "{code}"
+    );
+    assert!(
+        code.contains("announce.set(__rinch_item1.clone())"),
+        "{code}"
+    );
+}
+
+/// A site naming the item whole contests every field another site names, so
+/// both clone the whole item.
+#[test]
+fn a_whole_item_site_and_a_field_site_clone_the_item() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            button {
+                title: chip.name.clone(),
+                onclick: move || pick(chip),
+                "x"
+            }
+        }
+    });
     assert_eq!(code.matches(&shadow("chip")).count(), 2, "{code}");
+    assert!(!code.contains("__rinch_item"), "{code}");
 }
 
 /// Disjoint fields compile today, each moved by its own site: no clone.
@@ -393,7 +420,7 @@ fn a_struct_pattern_binding_is_never_cloned_for_two_sites() {
 }
 
 /// In an `if` inside the view, the item is an outer capture of the branch, and
-/// is cloned even when the site names it only inside a macro.
+/// the field a site names, even only inside a macro, is cloned.
 #[test]
 fn an_enclosing_item_named_inside_a_macro_is_cloned_in_a_branch() {
     let code = for_code(quote! {
@@ -405,5 +432,6 @@ fn an_enclosing_item_named_inside_a_macro_is_cloned_in_a_branch() {
             }
         }
     });
-    assert!(code.contains(&shadow("chip")), "{code}");
+    assert!(code.contains("=(&chip.name).clone();"), "{code}");
+    assert!(code.contains("format!(\"{}\",__rinch_item"), "{code}");
 }

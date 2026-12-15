@@ -61,15 +61,17 @@ pub(super) fn generate_event_code(
             // captures — one iteration's handler competing with the next
             // iteration's for an ancestor-scope value (issue #223). Only a
             // `move` closure captures by value; anything else is left alone.
-            let handler_shadows = if is_move_closure(handler) {
-                ctx.site_shadows(
+            let (handler_shadows, rewritten) = if is_move_closure(handler) {
+                let plan = ctx.site_shadows(
                     &quote! { #handler },
                     &collect_capture_idents(handler),
                     &no_siblings(),
-                )
+                );
+                (plan.shadows().clone(), plan.apply_expr(handler))
             } else {
-                quote! {}
+                (quote! {}, handler.clone())
             };
+            let handler = &rewritten;
             // Among a re-rendering component's children, the caller's handler
             // runs under the caller's owner (issue #3030).
             let owned = owned_handler(ctx, &event_name, handler);

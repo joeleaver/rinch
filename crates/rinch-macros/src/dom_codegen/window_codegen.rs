@@ -16,7 +16,6 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{quote, quote_spanned};
 
 use super::DomCodegenContext;
-use super::captures::wrap_site;
 use crate::element::RsxElement;
 
 /// What changes a prop after the window has opened, for the error a
@@ -93,7 +92,9 @@ pub fn element_to_dom_window(element: &RsxElement, ctx: &mut DomCodegenContext) 
     }
 
     let (content, caps) = super::control_flow::generate_children_closure(&element.children, ctx);
-    let content = wrap_site(&ctx.site_shadows(&content, &caps, &HashSet::new()), content);
+    let content = ctx
+        .site_shadows(&content, &caps, &HashSet::new())
+        .wrap(content);
     quote! {
         rinch::__window_component(
             __scope,

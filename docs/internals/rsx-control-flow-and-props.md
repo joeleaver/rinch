@@ -200,15 +200,28 @@ nested `if`/`match`/`for`'s closures, a component's render closure, a nested
 collection) is built on each run, so two that name the same place move it
 twice. `generate_for_loop` generates the view once while the frame records the
 item *places* each site names (`chip.name` is `chip` + `["name"]`, read inside
-macros and inline format arguments too); if two sites name overlapping places
-of one binding, it generates the view again with that binding cloned at every
-site naming it. Disjoint places (`chip.id`, `chip.name`) compile today and are
-left alone; the same `Copy` field at two sites is an over-clone, harmless. Only
-bindings `T: Clone` proves `Clone` are tracked (the plain item, tuple elements);
-a body `let` that rebinds the name drops it. The same record lets a site in a
-deeper frame (an `if` inside the view) clone an enclosing view's item it names
-only inside a macro, which `collect_capture_idents` cannot read. Any `DomCodegenContext::site_shadows`
-call is a site: a new construction site gets this by passing its closure tokens.
+macros and inline format arguments too); if two sites name overlapping places,
+it generates the view again cloning the narrowest contested place at every site
+that names it, and rewriting the site to read the clone: `chip.name` becomes
+`__rinch_itemN`, from `let mut __rinch_itemN = (&chip.name).clone();`. Cloning
+a field, never the whole item, is what keeps code that compiles today
+compiling: a view that first moves `let name = chip.name;` can still have two
+sites name `chip.id`, where `Clone::clone(&chip)` would borrow a partially moved
+value (E0382). Two `move` sites naming one field compiled only if it is `Copy`,
+or if the binding is a reference (each closure captured the reference) — hence
+the method-call clone on a borrow, which copies the borrow in that case.
+Disjoint places (`chip.id`, `chip.name`) compile today and are left alone. Only
+when one site names a binding *whole* is the binding cloned whole, and only one
+`T: Clone` proves `Clone` (the plain item, tuple elements); a site moving the
+whole binding needed all of it in place anyway. A body `let` that rebinds the
+name drops it; an `if let`/`match`/closure binding of the same name hides it
+inside its scope. A macro whose arguments do not parse as expressions is not
+read, so a place in it is neither recorded nor rewritten (the error it gave
+before stays). The same record lets a site in a deeper frame (an `if` inside the
+view) clone the place of an enclosing view's item it names, even inside a
+macro, which `collect_capture_idents` cannot read. Any
+`DomCodegenContext::site_shadows` call is a site: a new construction site gets this by passing its closure tokens
+and emitting the closure the returned `SitePlan` rewrites (`wrap`, `apply_expr`).
 
 **Item type requirements:** `Clone + PartialEq + 'static`. The `PartialEq` bound enables selective re-rendering — when the list changes, surviving items (same key) are compared by value. Only items whose data actually changed are re-rendered.
 
