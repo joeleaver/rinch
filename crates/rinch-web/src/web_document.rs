@@ -6,11 +6,13 @@
 //! through NodeHandle -> DomDocument, so everything works automatically.
 //!
 //! The `DomDocument` impl is one file per supertrait, under `web_document/`:
-//! `tree.rs`, `content.rs`, `focus.rs`, `layout.rs` and `scroll.rs`.
+//! `tree.rs`, `content.rs`, `focus.rs`, `layout.rs` and `scroll.rs` (with
+//! `placed_scroll.rs`, the web half of `scroll_to_fraction`).
 
 mod content;
 mod focus;
 mod layout;
+mod placed_scroll;
 mod scroll;
 mod tree;
 

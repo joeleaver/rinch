@@ -726,7 +726,19 @@ page scroller is `<body>` (the UA sheet's `overflow-y: auto`). The walk stops
 above a `position: fixed` box (`box_position()`): nothing outside it moves it.
 A placed request (`scroll_to_fraction`) is placed in the first ancestor that
 scrolls vertically and is `nearest` everywhere else, as the web backend's
-`request_scroll_to_fraction` does. A scroller is marked scrolled (paint-dirty,
+`request_scroll_to_fraction` does. The placed axis reads neither
+`scroll-padding` nor `scroll-margin`, on both backends. The browser's
+`scrollIntoView` moves the placed scroller too, so the web no longer calls it on
+the target after placing (#3631: under `scroll-margin-top: 20px` a target placed
+at 500 went to 480, and a target taller than the scrollport placed `margin`
+below the top was aligned to the top). `rinch-web/src/web_document/placed_scroll.rs`
+settles the scrollers inside with the target's `nearest` call and then puts the
+placed one and every outer one back, and has the outer ones bring in the
+target's `scroll-margin` area clipped to the scrollports up to the placed one
+through a `scrollIntoView` of the placed scroller, given for that call the
+inline `scroll-margin` that makes its margin area that rect. Pins, one answer on
+both backends: `app/tests/placed_scroll_3631_tests.rs`,
+`rinch-web/tests/it/document/placed_scroll_3631.rs`. A scroller is marked scrolled (paint-dirty,
 hit cache) only when its offset changed, and then hears its `onscroll`
 (review of #3209): `reveal` queues it with `NodeTree::queue_scroll_event`
 for each scroller it moved at once (a smooth one is heard from the

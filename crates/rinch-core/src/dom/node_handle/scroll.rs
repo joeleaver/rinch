@@ -173,9 +173,12 @@ impl NodeHandle {
     /// The place is in the nearest **vertical** scroll container (the page's, when
     /// no ancestor scrolls); every scroller further out, and the other axis, then
     /// bring the element into view the way [`Self::scroll_into_view`] does.
+    /// The place itself reads neither the container's `scroll-padding` nor the
+    /// element's `scroll-margin`; the `nearest` scrolls read both.
     /// - **desktop** (`rinch-dom`) defers it until after the next layout pass.
     /// - **web** (`rinch-web`) sets that scroller's `scrollTop` at once, then
-    ///   calls the browser's `scrollIntoView` for the rest.
+    ///   has the browser's `scrollIntoView` do the rest without moving that
+    ///   scroller's vertical offset again (#3631).
     /// - the test `MockDomDocument` only queues the request.
     pub fn scroll_to_fraction(&self, fraction: f32, margin: f32) {
         let fraction = if fraction.is_nan() {

@@ -544,8 +544,9 @@ header with `scroll-padding-top: 48px` on the scroller, and the target's
 scrollport's size. The page scroller takes `scroll-padding` from the root
 element (`html { scroll-padding-top: 48px }`), as the viewport does; `<body>`'s
 own applies only to a `<body>` that scrolls itself. `scroll_to_fraction()`
-places the target in its vertical scroller without either, as its web half,
-a `scrollTop` write, does.
+places the target in its vertical scroller without either, on both desktop and
+the web; the scrollers further out, and the other axis, read both as
+`scroll_into_view()` does.
 
 rinch does not snap scrolling yet: `scroll-snap-type`, `scroll-snap-align` and
 `scroll-snap-stop` are parsed and do nothing on the desktop (the browser snaps
