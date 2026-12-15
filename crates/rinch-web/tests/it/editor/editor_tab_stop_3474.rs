@@ -408,3 +408,31 @@ fn a_press_on_a_node_views_handler_keeps_the_editors_keyboard() {
         host.remove();
     }
 }
+
+/// The same press while the editor does not hold the keyboard gives it the
+/// keyboard, as a press in a Chrome `contenteditable` focuses it, and the
+/// focus does not climb on to the `tabindex` wrapper (the container hands its
+/// focus to the capture textarea, which is a focus taken).
+#[page_test]
+fn a_press_on_a_node_views_handler_gives_an_unfocused_editor_the_keyboard() {
+    let (root, host, handle) = mount_node_view_toolbar(true);
+    handle.blur();
+    assert!(
+        document()
+            .active_element()
+            .is_none_or(|a| !a.has_attribute("data-pm-capture")),
+        "precondition: the editor let go"
+    );
+    let tool = document().get_element_by_id("tool").expect("the toolbar");
+    press(&tool);
+    assert!(
+        document()
+            .active_element()
+            .is_some_and(|a| a.has_attribute("data-pm-capture")),
+        "the editor has the keyboard, the focus is on {}",
+        describe_active()
+    );
+    LIVE_ROOT.with(|r| r.take());
+    root.unmount();
+    host.remove();
+}

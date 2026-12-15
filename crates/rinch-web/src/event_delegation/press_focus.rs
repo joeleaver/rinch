@@ -201,6 +201,15 @@ pub(super) fn focus_press_target(start: &web_sys::Element) {
         if !target.is_same_node(Some(start)) && is_left_to_browser(&target) {
             return;
         }
+        // Climbed to the container of the editor that holds the keyboard
+        // (past a match that refused, such as a node view's `disabled`
+        // button): the focus is already where focusing it would put it.
+        if target
+            .owner_document()
+            .is_some_and(|d| crate::editor_input::keyboard_is_with(&d, &target))
+        {
+            return;
+        }
         if let Some(html) = target.dyn_ref::<web_sys::HtmlElement>() {
             let _ = html.focus_with_options(&opts);
             // An editor's container hands its focus on to the capture
