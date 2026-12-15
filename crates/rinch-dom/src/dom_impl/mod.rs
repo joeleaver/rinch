@@ -299,9 +299,9 @@ impl Drop for RinchDocument {
 ///   longhands Servo marks unimplemented (`text-overflow` among them).
 /// - `layout.variable_fonts.enabled` parses `font-variation-settings` and
 ///   `font-optical-sizing` (#3305). The first reaches the shaper as
-///   variation-axis values (`ComputedStyle::font_settings`); the second is
-///   parsed and not read: parley applies no `opsz` axis of its own, so `auto`
-///   (the initial value) and `none` shape alike.
+///   variation-axis values (`ComputedStyle::font_settings`), and so does the
+///   second: under `auto`, the initial value, parley sets a face's `opsz` axis
+///   to the font size, and `none` leaves it at the face's default (#3380).
 /// - The rest hold every preference at the value stylo 0.11 answered, so the
 ///   0.11 → 0.22 upgrade changes no stylesheet's meaning (see
 ///   `docs/internals/dependencies.md`, "Stylo"). 0.11 read `layout.threads`

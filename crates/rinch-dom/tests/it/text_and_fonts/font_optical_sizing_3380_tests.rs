@@ -130,3 +130,48 @@ fn a_shrink_to_fit_box_is_measured_at_the_optical_size() {
     );
     assert_eq!(d.tree.get(c.0).unwrap().layout.width, 80.0);
 }
+
+#[test]
+fn a_restyle_between_auto_and_none_reshapes() {
+    let (mut d, c) = mount("", "a");
+    assert_near(caret_x(&d, c, 1), 11.890625);
+    d.set_attribute(
+        c,
+        "style",
+        "font: 20px/30px AxisFace; width: 600px; font-optical-sizing: none",
+    );
+    d.resolve_layout(800.0, 600.0);
+    assert_near(caret_x(&d, c, 1), 10.0);
+    d.set_attribute(c, "style", "font: 20px/30px AxisFace; width: 600px");
+    d.resolve_layout(800.0, 600.0);
+    assert_near(caret_x(&d, c, 1), 11.890625);
+}
+
+#[test]
+fn an_auto_span_inside_a_none_block() {
+    let (d, c) = mount(
+        "font-optical-sizing: none",
+        "a<span style=\"font-optical-sizing: auto\">a</span>",
+    );
+    assert_near(caret_x(&d, c, 1), 10.0);
+    let span = d.tree.get(c.0).unwrap().children[1];
+    let span_text = d.tree.get(span).unwrap().children[0];
+    let il = d.tree.get(c.0).unwrap().text_layout.as_ref().unwrap();
+    let after_span = dom_cursor_to_ifc_offset(&il.text_ranges, span_text, 1).unwrap();
+    assert_near(
+        d.query_caret_position(c.0, after_span).unwrap().0,
+        21.890625,
+    );
+}
+
+#[test]
+fn a_layout_built_at_a_device_scale_keeps_the_css_optical_size() {
+    // `ComputedStyle::build_parley_layout`, which shapes a form control's
+    // value and a `<select>`'s label, at scale 2: the `a` is twice its CSS
+    // advance at opsz 20 (2 × 11.88), not the opsz-40 one (2 × 15).
+    let (mut d, c) = mount("", "a");
+    let style = d.tree.get(c.0).unwrap().computed_style.clone();
+    let mut layout_cx = parley::LayoutContext::new();
+    let layout = style.build_parley_layout("a", 2.0, &mut d.font_cx, &mut layout_cx, None);
+    assert_near(layout.width(), 2.0 * 11.88);
+}
