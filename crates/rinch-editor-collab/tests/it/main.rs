@@ -18,6 +18,7 @@ mod blockquote;
 mod code_block_newline_2993;
 mod code_block_retype_1227;
 mod collab;
+mod concurrent_depth_3499;
 mod depth_3475;
 mod embed;
 mod fuzz;
