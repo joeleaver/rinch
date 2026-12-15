@@ -2436,10 +2436,12 @@ its call into the level below; the rest of a level's work is in helpers that
 return before that call. In a debug build every local gets its own slot, so a
 long function on the path costs its every local once per level; a debug build
 never inlines, so a separate function is all it takes there. A release build
-does inline, and which helpers it may is chosen by measuring (#3566): one that
-runs once per child is `#[inline]`, since a call per child cost the relayout
-benchmarks 3.6–6.4% more instructions, and inlined it did not grow the spine's
-release frame; one with large locals that a release build would fold into a
+does inline, and which helpers it may is chosen by measuring (#3566): Taffy's
+block in-flow and float hand-off helpers and flex's base size, cross size,
+intrinsic contribution and absolute-child helpers run once per child and are
+`#[inline]`, since a call per child cost the relayout benchmarks 3.6–6.4% more
+instructions, and inlined they did not grow the spine's release frame (the
+other per-child helpers stay out of line until measured); one with large locals that a release build would fold into a
 spine is `#[inline(never)]` (Taffy's block content-based width: `compute_inner`
 held 1,088 bytes a level with it inlined, 560 without). The fork writes the
 rule down in `compute/mod.rs`.
@@ -2473,9 +2475,10 @@ The probe that measures them is `probe_stack_per_level` in
 `rinch-dom/tests/it/deep_nesting_stack_3177_tests.rs` (ignored; run it with
 `--ignored --nocapture`, once without and once with `--release`). It fills a
 large thread's unused stack with a pattern and finds the deepest byte the
-layout or paint overwrote. The release layout numbers #3177 first gave here
-(976, 1,600 and 1,775) were measured another way; the probe, and gdb at the
-leaf's measure, both give the higher numbers in the table for that code.
+layout or paint overwrote. The release numbers #3177 first gave here (layout
+976, 1,600 and 1,775, stacking-context paint 1,856) were measured another way;
+the probe, and gdb at the leaf's measure, both give the numbers in the table
+for that code.
 
 So a debug build fits about 320 levels of grid, 400 of block and 500 of flex
 in a 2 MiB thread, and a release build more than 1,000 of each (900 of

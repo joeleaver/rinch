@@ -216,7 +216,8 @@ fn peak_stack(f: impl FnOnce()) -> usize {
     let start = top - (64 << 10);
     let end = top - PROBE_FILL;
     // SAFETY: [end, start) lies inside this thread's PROBE_STACK-byte stack mapping, below
-    // the stack pointer, where no live frame is; nothing else touches this thread's stack.
+    // the stack pointer, where no live frame is. (A signal handled on this thread would
+    // write there too; it can only make the reading larger.)
     unsafe {
         for a in end..start {
             std::ptr::write_volatile(a as *mut u8, PATTERN);
@@ -226,6 +227,6 @@ fn peak_stack(f: impl FnOnce()) -> usize {
     // SAFETY: as above; the frames `f` pushed have returned.
     let deepest = (end..start)
         .find(|&a| unsafe { std::ptr::read_volatile(a as *const u8) } != PATTERN)
-        .unwrap_or(start);
+        .expect("the operation stayed within the unfilled 64 KiB: probe a deeper tree");
     top - deepest
 }
