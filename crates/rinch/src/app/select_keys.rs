@@ -206,7 +206,7 @@ impl RinchApp {
     /// `selected` attribute, or the select's own `value`, while the popup is
     /// still open moves `resolve_select_model`'s answer; this is what makes
     /// the popup follow it rather than freezing at whatever was selected when
-    /// it opened. Compares against [`OpenSelect::last_known_selected_index`],
+    /// it opened. Compares against [`OpenSelect::last_known_selected_index`](super::select_widget::OpenSelect::last_known_selected_index),
     /// not `highlighted` — see that field's doc for why.
     ///
     /// Called from the top of [`RinchApp::resolve_and_repaint`], ahead of its
