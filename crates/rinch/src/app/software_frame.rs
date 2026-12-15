@@ -391,6 +391,45 @@ impl RinchApp {
             }
         }
     }
+
+    /// The pixels a software debug screenshot captures: the frame last
+    /// presented, read back **without repainting** (issue #364).
+    ///
+    /// The shell paints (`paint_software`) immediately before it captures,
+    /// and that paint installs the frame maps — `SURFACE_PIXELS` for each
+    /// `RenderSurface`, `VIEWPORT_PIXELS` for each inline video — and blits
+    /// the compositor frames over the result. A second `build_pixels` here has
+    /// none of that: when anything had dirtied the scene again in between, it
+    /// repainted every surface and video as an empty box, into the very buffer
+    /// the next frame presents from, so the PNG *and* the screen lost them.
+    /// Reading the buffer back instead captures exactly what is on screen and
+    /// leaves any new damage (`scene_dirty`) for the next real frame, which
+    /// paints it with its frame maps. It is also what the GPU path has always
+    /// done (`WgpuRenderer::capture_screenshot` reads the last rendered
+    /// texture back).
+    ///
+    /// The buffer's own size is returned, which is the size last presented.
+    /// Only before the first frame — no buffer yet — does this paint, at
+    /// `scale` and `size`, with no frame maps: nothing has been presented,
+    /// so no surface has been shown either.
+    #[cfg(software_shell)]
+    pub fn screenshot_pixels(&mut self, scale: f64, size: (u32, u32)) -> (&[u8], u32, u32) {
+        if self.skia_painter.is_none() {
+            return self.build_pixels(scale, size, false);
+        }
+        let painter = self.skia_painter.as_ref().unwrap();
+        (painter.pixels(), painter.width(), painter.height())
+    }
+
+    /// Which pixels the software painter holds (#2698): a number that every
+    /// [`Self::build_pixels`] changing a pixel moves on, and no other does.
+    #[cfg(software_shell)]
+    // Only the desktop runtime's present (and its tests) ask it; the Android
+    // build has the software shell without that runtime.
+    #[cfg_attr(not(feature = "windowing"), allow(dead_code))]
+    pub(crate) fn pixels_generation(&self) -> u64 {
+        self.pixels_generation
+    }
 }
 
 #[cfg(test)]
