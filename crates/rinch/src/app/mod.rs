@@ -90,6 +90,10 @@ mod smooth_wheel;
 #[cfg(all(feature = "gpu-renderer", software_shell))]
 mod split_seen;
 mod text_context_menu;
+mod text_menu_input;
+mod text_menu_panel;
+mod text_menu_spelling;
+mod text_menu_target;
 mod text_selection;
 mod text_selection_copy;
 mod text_selection_keys;

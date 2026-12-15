@@ -507,8 +507,8 @@ its four edit rows as they are.
 
 ### The rule
 
-`text_context_menu.rs`: `prepare_target` runs the caret rule as before, then
-`spell_select_in_input` / `spell_select_in_editor`: the mark at the press
+`text_menu_target.rs`: `prepare_target` runs the caret rule as before, then
+(`text_menu_spelling.rs`) `spell_select_in_input` / `spell_select_in_editor`: the mark at the press
 (`RinchApp::spell_misspelling_at`, a field's marks while it still shows the
 text they were made for; `EditorHandle::misspelling_at`), ends included. A
 collapsed selection (or one that is exactly the word) becomes the word; any
