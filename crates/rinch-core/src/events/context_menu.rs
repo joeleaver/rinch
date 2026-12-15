@@ -66,6 +66,11 @@ thread_local! {
 /// Whether the `contextmenu` event being dispatched came from the keyboard
 /// (the menu key or Shift+F10) rather than a pointer press. `false` outside
 /// a `contextmenu` dispatch.
+///
+/// The desktop knows, since it sends the event itself. The web knows from a
+/// `PointerEvent` with an empty `pointerType` (Chrome), or from the menu key's
+/// press just before the event with no pointer press or other key in between
+/// (a plain `MouseEvent`, as Safari sends; issue #3386).
 pub fn context_menu_from_keyboard() -> bool {
     FROM_KEYBOARD.with(Cell::get)
 }
@@ -92,7 +97,11 @@ pub fn set_context_menu_from_keyboard(on: bool) {
 /// - **Web:** only the nearest live `data-oncontextmenu` under the point runs
 ///   (the browser's own `contextmenu` was already taken by the overlay); no
 ///   focus moves and no `onmousedown` fires, and where no handler is under
-///   the point nothing opens.
+///   the point nothing opens. A script cannot deliver a trusted press again;
+///   the gap is issue #3488.
+///
+/// A `contextmenu` from the keyboard is never repeated
+/// ([`context_menu_from_keyboard`]).
 pub fn repeat_press() {
     REPEAT_PRESS.with(|c| c.set(true));
 }

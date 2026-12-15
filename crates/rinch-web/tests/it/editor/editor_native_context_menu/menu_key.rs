@@ -67,9 +67,11 @@ async fn the_menu_key_parks_the_textarea_at_the_caret() {
 /// menu, as a right-click there does: the handler is dispatched with its click
 /// context at the caret, the key is prevented so the browser opens no menu of
 /// its own — and so is the menu key's release, where Windows opens it (by
-/// reading Chromium) — and nothing is parked. Kills: not dispatching the
-/// handler; leaving the key to the browser; leaving the menu key's release to
-/// it; a click context that is not the caret.
+/// reading Chromium) — and nothing is parked. The handler hears that the
+/// keyboard opened it (`context_menu_from_keyboard`, #3386). Kills: not
+/// dispatching the handler; leaving the key to the browser; leaving the menu
+/// key's release to it; a click context that is not the caret; a handler told
+/// the pointer opened it.
 #[page_test]
 fn the_menu_key_under_an_apps_context_menu_handler_opens_the_apps_menu() {
     let f = Fixture::mount_with(true);
@@ -94,6 +96,10 @@ fn the_menu_key_under_an_apps_context_menu_handler_opens_the_apps_menu() {
         assert!(
             ev.default_prevented(),
             "{key}: the key is prevented, so the browser opens no menu of its own"
+        );
+        assert!(
+            f.app_menu_keyboard.get(),
+            "{key}: the handler hears that the keyboard opened it (#3386)"
         );
         let (mx, my) = f.app_menu_at.get();
         assert!(

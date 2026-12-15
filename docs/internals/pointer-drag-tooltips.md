@@ -820,9 +820,8 @@ closes, the file-drag end — is the `MouseWheel`'s, unchanged.
 **Smooth programmatic scrolls** (#2291). CSS `scroll-behavior: smooth` is read
 (`ComputedStyle::scroll_behavior_smooth`; Stylo parses it behind
 `layout.unimplemented`). `NodeTree::scroll_behavior_smooth` answers for a box,
-and for the page scroller (`<body>`) from `<html>`'s **Stylo** style, because
-`<html>`'s `computed_style` is not kept current (its rem code reads it the same
-way). Every scroll write goes through `DomScroll::scroll_to_with(node, left,
+and for the page scroller (`<body>`) from `<html>`'s `computed_style`, which
+the cascade stores like any element's (#3190). Every scroll write goes through `DomScroll::scroll_to_with(node, left,
 top, ScrollBehavior)` (`set_scroll_top`/`set_scroll_left` call it with `Auto`;
 `NodeHandle::scroll_to` passes one): a smooth write does not move the offset but
 queues a `SmoothScrollRequest` (target, and the animation clock's time of the

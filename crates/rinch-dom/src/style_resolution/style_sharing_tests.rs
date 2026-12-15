@@ -49,9 +49,14 @@ fn siblings_with_one_style_share_one_allocation() {
         &doc.tree.nodes[text(ps[0])].computed_style,
         &doc.tree.nodes[text(ps[2])].computed_style,
     ));
+    // Eleven nodes, five styles: the paragraphs' one, the initial style the
+    // document node and every text node holds, and `<html>`'s, `<body>`'s
+    // and the `<style>` element's own (#3190: `<html>` held the initial
+    // style, unfilled from the cascade).
     let sharing = doc.computed_style_sharing();
-    assert!(
-        sharing.styles < sharing.nodes / 2,
+    assert_eq!(
+        (sharing.nodes, sharing.styles),
+        (11, 5),
         "{sharing:?}: the paragraphs and texts should share"
     );
 }
