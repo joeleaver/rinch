@@ -15,7 +15,8 @@
 //! it is
 //!
 //! - a leaf with no children, or
-//! - a textblock with no textblock above it (below the root).
+//! - a textblock with no textblock above it, the root included (a textblock
+//!   root makes every textblock inside it pay).
 //!
 //! Every other node pays a level: a container, a leaf that holds children, and
 //! anything at all inside a textblock but a text node or a childless leaf. A
