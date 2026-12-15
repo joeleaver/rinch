@@ -2,6 +2,7 @@
 
 mod build;
 mod depth;
+mod flat_task;
 mod html;
 
 use super::{Construct, MarkdownError, collect_text};
@@ -124,15 +125,12 @@ struct MdBuilder<'a> {
     cell_index: usize,
     /// An HTML block being collected, with where it started.
     html_block: Option<(String, Range<usize>)>,
-    /// The open containers past the depth limit, outermost first, flattened
-    /// into the innermost one in `containers` (`depth.rs`, #3467).
-    flat: Vec<&'static str>,
-    /// The task marker a flattened item opened with, not yet placed as text
-    /// (`depth.rs`, [`MdBuilder::place_flat_marker`]).
-    flat_marker: Option<String>,
-    /// A flattened item's marker was placed from its `TaskListMarker` event:
-    /// a space goes between it and the text after it, if any comes.
-    flat_marker_space: bool,
+    /// The open containers past the depth limit, outermost first, with where
+    /// each started in the source, flattened into the innermost one in
+    /// `containers` (`depth.rs`, #3467).
+    flat: Vec<(&'static str, usize)>,
+    /// The task markers of flattened items, kept as text (`flat_task.rs`).
+    flat_tasks: flat_task::FlatTasks,
 }
 
 impl<'a> MdBuilder<'a> {
@@ -155,8 +153,7 @@ impl<'a> MdBuilder<'a> {
             cell_index: 0,
             html_block: None,
             flat: Vec::new(),
-            flat_marker: None,
-            flat_marker_space: false,
+            flat_tasks: flat_task::FlatTasks::default(),
         }
     }
 
@@ -424,9 +421,6 @@ impl<'a> MdBuilder<'a> {
     }
 
     fn finish(mut self) -> Result<Node, MarkdownError> {
-        if let Some(marker) = self.flat_marker.take() {
-            self.push_text(&marker)?;
-        }
         self.flush_inline()?;
         // Close any containers the (malformed) input left open.
         self.flat.clear();

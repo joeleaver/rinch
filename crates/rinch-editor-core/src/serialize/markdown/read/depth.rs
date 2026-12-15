@@ -48,7 +48,7 @@ impl MdBuilder<'_> {
         if self.flat.is_empty() {
             self.refuse(Construct::Nesting)?;
         }
-        self.flat.push(type_name);
+        self.flat.push((type_name, self.range.start));
         Ok(false)
     }
 
@@ -66,56 +66,6 @@ impl MdBuilder<'_> {
             return Ok(());
         }
         self.pop_container()
-    }
-
-    /// Keep the task marker a flattened item opens with (`task`, found in its
-    /// source), to be placed as text by [`Self::place_flat_marker`]. A bare
-    /// one (`- [ ]` alone on its line) is text to pulldown already.
-    pub(super) fn flatten_task_marker(&mut self, task: Option<TaskMarker>) {
-        self.flat_marker = task
-            .filter(|t| !t.bare)
-            .and_then(|t| self.source.get(t.range))
-            .map(str::to_string);
-    }
-
-    /// Place a flattened item's marker as text before `event`, as the
-    /// lenient reader gives back a marker that has no item to check: at the
-    /// start of the item's first paragraph, or as a paragraph of its own when
-    /// the item starts with another block or holds nothing. Pulldown reports
-    /// the marker with a `TaskListMarker` event inside that paragraph, or,
-    /// before another block (`- [x] # h`), consumes it with no event, so the
-    /// marker found in the source is what is placed, and its event, which
-    /// this then answers `true` for, is not handled again.
-    pub(super) fn place_flat_marker(&mut self, event: &Event<'_>) -> Result<bool, MarkdownError> {
-        let inline = is_inline_event(event);
-        if std::mem::take(&mut self.flat_marker_space) && inline {
-            self.push_text(" ")?;
-        }
-        let Some(marker) = self.flat_marker.take() else {
-            return Ok(false);
-        };
-        match event {
-            // The paragraph the marker starts: it comes inside it.
-            Event::Start(Tag::Paragraph) => {
-                self.flat_marker = Some(marker);
-                Ok(false)
-            }
-            Event::TaskListMarker(_) => {
-                self.push_text(&marker)?;
-                self.flat_marker_space = true;
-                Ok(true)
-            }
-            _ if inline => {
-                self.push_text(&format!("{marker} "))?;
-                Ok(false)
-            }
-            // Another block, or the item's end: a line of its own.
-            _ => {
-                self.push_text(&marker)?;
-                self.flush_inline()?;
-                Ok(false)
-            }
-        }
     }
 
     /// Add the blocks an HTML block was read into to the innermost container,
@@ -168,27 +118,4 @@ fn leaf_blocks(node: Node, out: &mut Vec<Node>) {
         }
         stack.extend(n.content().children().iter().rev().cloned());
     }
-}
-
-/// Whether `event` is inline content: what continues the paragraph a task
-/// marker starts.
-fn is_inline_event(event: &Event<'_>) -> bool {
-    matches!(
-        event,
-        Event::Text(_)
-            | Event::Code(_)
-            | Event::SoftBreak
-            | Event::HardBreak
-            | Event::InlineHtml(_)
-            | Event::InlineMath(_)
-            | Event::DisplayMath(_)
-            | Event::FootnoteReference(_)
-            | Event::Start(
-                Tag::Strong
-                    | Tag::Emphasis
-                    | Tag::Strikethrough
-                    | Tag::Link { .. }
-                    | Tag::Image { .. }
-            )
-    )
 }

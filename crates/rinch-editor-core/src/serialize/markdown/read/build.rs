@@ -217,11 +217,8 @@ impl<'a> MdBuilder<'a> {
     /// event, so the text pulldown consumed for it is never lost.
     pub(super) fn claim_task_marker(&mut self, checked: bool) -> Result<(), MarkdownError> {
         let range = self.range.clone();
-        if self.flat.contains(&"list_item") {
-            // The marker of an item flattened past the depth limit (#3467),
-            // which has no item to check: its text stays, as text.
-            let text = self.source.get(range).unwrap_or("[ ]").trim().to_string();
-            return self.push_text(&format!("{text} "));
+        if self.claim_flat_marker(range.clone())? {
+            return Ok(());
         }
         let owner = self
             .containers

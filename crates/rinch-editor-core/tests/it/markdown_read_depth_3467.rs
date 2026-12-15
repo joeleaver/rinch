@@ -155,6 +155,26 @@ fn a_flattened_task_marker_before_another_block_is_kept() {
         format!("{q}- [ ] ```\n{q}  deep\n{q}  ```\n\nafter\n"),
         &["[ ]", "deep", "after"],
     );
+    // Pulldown reports the marker late, inside the block it starts or a
+    // quote after it, or in the next item: it is placed once, as the kept
+    // reader gives back a marker in a mixed list (a line before the heading).
+    read_flattened(
+        format!("{q}- [x] deep\n{q}  ---\n\nafter\n"),
+        &["[x]", "deep", "after"],
+    );
+    read_flattened(
+        format!("{q}- [x] > deep\n\nafter\n"),
+        &["[x]", "deep", "after"],
+    );
+    read_flattened(
+        format!("{q}- [x] a\n{q}- [ ] # deep\n{q}- c\n\nafter\n"),
+        &["[x] a", "[ ]", "deep", "c", "after"],
+    );
+    // Indented code is no marker.
+    read_flattened(
+        format!("{q}-     [x] deep\n\nafter\n"),
+        &["[x] deep", "after"],
+    );
     // The writer's empty item, with and without its trailing space.
     read_flattened(format!("{q}- [ ] \n\ndeep\n"), &["[ ]", "deep"]);
     read_flattened(format!("{q}- [x]\n\ndeep\n"), &["[x]", "deep"]);
@@ -219,5 +239,39 @@ fn the_limit_itself_is_kept() {
         let doc = doc_from_markdown(&schema, &md).unwrap();
         assert_eq!(container_depth(&doc), limit - 1);
         assert_eq!(lines(&doc), ["deep"]);
+    });
+}
+
+/// A flattened list's lines are the lines the kept reader gives a list that
+/// is no task list (a plain item makes it mixed), markers given back as text:
+/// whatever way pulldown reports each marker. (A nested list is left out:
+/// kept, it is a task list of its own.)
+#[test]
+fn flattened_markers_read_as_a_mixed_list_reads() {
+    let shapes = [
+        "- [x] deep\n",
+        "- [x] *deep* end\n",
+        "- [x] # deep\n",
+        "- [x] deep\n  ---\n",
+        "- [x] > deep\n",
+        "- [ ] ```\n  deep\n  ```\n",
+        "-     [x] deep\n",
+        "- [x] a\n- [ ] # deep\n- c\n",
+        "- [x]\tdeep\n",
+        "- [ ] deep\n\n  second\n",
+    ];
+    small_stack(move || {
+        let schema = Schema::starter_kit();
+        let deep = "> ".repeat(300);
+        for shape in shapes {
+            let quoted = |q: &str| -> String {
+                let list = format!("{shape}- plain\n");
+                list.lines().map(|l| format!("{q}{l}\n")).collect()
+            };
+            let kept = lines(&doc_from_markdown(&schema, &quoted("")).unwrap());
+            let flat = doc_from_markdown(&schema, &quoted(&deep)).unwrap();
+            assert!(container_depth(&flat) <= html_reader_max_depth());
+            assert_eq!(lines(&flat), kept, "{shape:?}");
+        }
     });
 }
