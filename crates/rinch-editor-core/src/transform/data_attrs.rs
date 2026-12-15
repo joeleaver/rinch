@@ -393,10 +393,15 @@ impl Transform<'_> {
                 // An empty block a paste closed at its start left at the
                 // paste point, its text gone on with its attributes: it holds
                 // none of them (#3101). It was the textblock's first part,
-                // emptied, not a block the paste brought, so it is not given
-                // the attributes as a split would give them (an id would be
-                // on two blocks).
-                Edit::Paste(_) if followed && block.content_size() == 0 => {
+                // emptied, holding the copy a split gave it, not a block the
+                // paste brought (whose own stay), so an id is not on two
+                // blocks.
+                Edit::Paste(slice)
+                    if followed
+                        && block.content_size() == 0
+                        && !brings_whole_textblock(slice)
+                        && pairs(block) == from_data =>
+                {
                     self.set_app_data(*pos, &[])?;
                 }
                 Edit::Paste(_) | Edit::Join => {}
@@ -533,4 +538,15 @@ impl Transform<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether `slice` starts with a whole textblock, which arrives with its own
+/// attributes.
+fn brings_whole_textblock(slice: &Slice) -> bool {
+    slice.open_start == 0
+        && slice
+            .content
+            .children()
+            .first()
+            .is_some_and(Node::is_textblock)
 }

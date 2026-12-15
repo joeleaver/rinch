@@ -271,3 +271,64 @@ fn an_empty_block_left_by_a_closed_slice_holds_no_attributes() {
         assert_eq!(paste_slice(doc, 3, s), want, "{doc}");
     }
 }
+
+/// A quote pasted into a heading inside a quote: the quotes line up, so its
+/// last paragraph is beside the heading already and joins its tail there;
+/// it is not lifted out of the user's quote (review of #3100).
+#[test]
+fn a_quote_pasted_into_a_quoted_heading_stays_in_the_quote() {
+    let one = "<blockquote><p>1</p><p>2</p></blockquote>";
+    let two = "<blockquote><blockquote><p>1</p><p>2</p></blockquote></blockquote>";
+    for (doc, at, clip, want) in [
+        (
+            "<blockquote><h2>abcd</h2></blockquote>",
+            4,
+            one,
+            "<blockquote><h2>ab1</h2><h2>2cd</h2></blockquote>",
+        ),
+        (
+            "<blockquote><h2>abcd</h2></blockquote>",
+            4,
+            two,
+            "<blockquote><h2>ab1</h2><h2>2cd</h2></blockquote>",
+        ),
+        (
+            "<blockquote><blockquote><h2>abcd</h2></blockquote></blockquote>",
+            5,
+            one,
+            "<blockquote><blockquote><h2>ab1</h2><h2>2cd</h2></blockquote></blockquote>",
+        ),
+    ] {
+        assert_eq!(pasted(doc, at, at, clip), want, "{doc} {clip}");
+    }
+}
+
+/// A paragraph whose marks a code block does not take stays a paragraph, and
+/// the code after the caret stays code (the join is refused).
+#[test]
+fn a_paragraph_a_code_block_cannot_take_leaves_its_tail_code() {
+    assert_eq!(
+        pasted("<pre>abcd</pre>", 3, 3, "<p>1</p><p><strong>2</strong></p>"),
+        "<pre>ab1</pre><p><strong>2</strong></p><pre>cd</pre>"
+    );
+}
+
+/// A closed slice whose first block is a whole textblock with attributes of
+/// its own keeps them, though it is empty and the block it goes before has
+/// its text (review of #3101: they were taken).
+#[test]
+fn a_pasted_empty_block_keeps_its_own_attributes() {
+    for (source, doc) in [
+        (r#"<p data-id="z"></p><p>X</p>"#, r#"<p data-id="k">ab</p>"#),
+        (r#"<h2 data-id="z"></h2><p>X</p>"#, START),
+    ] {
+        let src = state(source, 1).doc;
+        let slice = src.slice(0, src.content_size()).unwrap();
+        let closed = Slice::new(slice.content.clone(), 0, 0);
+        assert_eq!(
+            paste_slice(doc, 1, closed),
+            format!("{source}{doc}"),
+            "{source}"
+        );
+    }
+}

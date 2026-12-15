@@ -54,8 +54,15 @@ pub(crate) fn lift_end_textblock(
     if !textblock.is_textblock() || textblock.node_type().spec().defining {
         return None;
     }
-    // Each wrapper's parent must take the textblock where the wrapper is.
+    // The slice's end lines up with `to`: its innermost wrapper with the
+    // defining textblock's parent. Where that parent is the same node (a
+    // quote pasted into a heading in a quote), the textblock already lands
+    // beside the heading, and lifting it would take it out of the quote.
     let outer = r_to.node(r_to.depth() - 1).node_type();
+    if path[levels - 2].node_type() == outer {
+        return None;
+    }
+    // Each wrapper's parent must take the textblock where the wrapper is.
     let parents = std::iter::once(outer).chain(path.iter().map(|n| n.node_type()));
     for parent in parents.take(levels - 1) {
         if !parent.content_match().accepts(textblock.type_name()) {
