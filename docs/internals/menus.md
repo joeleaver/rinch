@@ -469,8 +469,8 @@ open/close requests), `placement.rs`, `handle.rs` (`ContextMenuHandle`).
   turns into a `request_close`, so controlled menus hear item closes too.
 - *Keyboard source.* `rinch_core::events::context_menu_from_keyboard()` is true
   while the runtime dispatches a `contextmenu` from the menu key or Shift+F10
-  (desktop: `keyboard_context_menu.rs`; web: a `PointerEvent` with an empty
-  `pointerType`, or the key's press just before a plain `MouseEvent`, #3386,
+  (desktop: `keyboard_context_menu.rs`; web: no button held, and Chrome's
+  `button` -1 or the key's press just before the event, #3386, #3491,
   `focus-and-keyboard.md` "The context-menu keys"). The menu then focuses its first item;
   `open_on_menu_key: false` makes the target's handler ignore it (the key is
   still consumed: the handler exists).
@@ -479,9 +479,11 @@ open/close requests), `placement.rs`, `handle.rs` (`ContextMenuHandle`).
   runtime (`RinchApp::handle_event`) then lays the document out without the
   overlay (`lay_out_for_repeated_press`, dropping the hit memo) and delivers the
   whole press again, once, so it reaches what was under it; rinch-web runs the
-  `data-oncontextmenu` under `elementFromPoint` directly, the browser laying out
-  on demand (only the handler: no focus, no `onmousedown`, no native menu where
-  there is no handler, #3488). A keyboard `contextmenu` repeats nothing. A left
+  overlay's handler on the press's `pointerdown`, delivers that press and its
+  `mousedown` again to what is under the point (focus and caret moved as the
+  browser would), and lets the browser's own `contextmenu` land there
+  (`focus-and-keyboard.md`, "A right press delivered again past an overlay",
+  #3488). A keyboard `contextmenu` repeats nothing. A left
   press on the overlay is the backdrop `data-rid` and is consumed (#1093).
 - *Placement* (`arm_placement`, `dropdown_placement`). On open it writes the
   forward placement (start at the point), then measures the dropdown — at once
