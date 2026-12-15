@@ -32,7 +32,7 @@ fn select_all_of(app: &mut RinchApp, id: &str) -> String {
 
 fn resolved(app: &RinchApp, id: &str) -> UserSelectValue {
     let d = app.doc.as_ref().unwrap().borrow();
-    super::text_selection::resolved_user_select(&d.tree, node(app, id))
+    super::text_selection_roots::resolved_user_select(&d.tree, node(app, id))
 }
 
 #[test]
