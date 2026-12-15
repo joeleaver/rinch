@@ -76,7 +76,7 @@ pub(crate) use overflow_abs::OverflowAbsolutes;
 
 /// How thick a thumb is drawn, in logical pixels.
 pub const THICKNESS: f64 = 6.0;
-/// How thick a `--rinch-scrollbar-width: thin` thumb is, in logical pixels.
+/// How thick a `scrollbar-width: thin` thumb is, in logical pixels.
 pub const THIN_THICKNESS: f64 = 4.0;
 /// The gap between a thumb and the container's edge, in logical pixels. Also
 /// the gap at each end of the track.
@@ -213,7 +213,7 @@ pub struct Scrollbars {
     pub vertical: Option<ScrollbarTrack>,
     pub horizontal: Option<ScrollbarTrack>,
     /// The thumb thickness at the requested scale — [`THICKNESS`], or
-    /// [`THIN_THICKNESS`] under `--rinch-scrollbar-width: thin`.
+    /// [`THIN_THICKNESS`] under `scrollbar-width: thin`.
     pub thickness: f64,
     /// [`MARGIN`] at the requested scale.
     pub margin: f64,

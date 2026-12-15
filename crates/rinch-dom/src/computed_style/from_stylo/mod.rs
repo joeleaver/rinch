@@ -9,6 +9,7 @@ mod custom_props;
 mod font_features;
 mod grid;
 mod layout;
+pub(crate) mod scrollbar;
 mod svg;
 mod typography;
 pub(crate) mod visual;
@@ -19,10 +20,7 @@ use style::properties::ComputedValues;
 
 use box_model::*;
 use color::*;
-use custom_props::{
-    HYPHENS, SCROLLBAR_COLOR, SCROLLBAR_WIDTH, WORD_BREAK, custom_property, text_indent_with,
-    text_paint_from_stylo,
-};
+use custom_props::{HYPHENS, WORD_BREAK, custom_property, text_indent_with, text_paint_from_stylo};
 use grid::*;
 use layout::*;
 use typography::*;
@@ -46,6 +44,7 @@ impl ComputedStyle {
         let border = cv.get_border();
         let background = cv.get_background();
         let font = cv.get_font();
+        let (scrollbar_width, scrollbar_color) = scrollbar::scrollbar_style(cv);
         let text = cv.get_inherited_text();
         let effects = cv.get_effects();
         let inherited_box = cv.get_inherited_box();
@@ -125,10 +124,8 @@ impl ComputedStyle {
                 box_style.scroll_behavior,
                 style::properties::longhands::scroll_behavior::computed_value::T::Smooth
             ),
-            scrollbar_color: custom_property(cv, &SCROLLBAR_COLOR, ScrollbarColorValue::parse)
-                .unwrap_or_default(),
-            scrollbar_width: custom_property(cv, &SCROLLBAR_WIDTH, ScrollbarWidthValue::parse)
-                .unwrap_or_default(),
+            scrollbar_color,
+            scrollbar_width,
 
             // Dimensions
             width: size_from_stylo("width", &position_style.width),

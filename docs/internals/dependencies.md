@@ -445,8 +445,9 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     `ElementDataWrapper` hands out, so `Node::stylo_element_data` is a `node::StyloData` (the
     wrapper plus a present flag) where it was `AtomicRefCell<Option<ElementData>>`. The wrapper's
     borrow checks run in debug builds only.
-  - Newly parsed, and laid out by nothing in rinch: `text-underline-offset` and `scrollbar-color`
-    (servo-enabled behind `layout.unimplemented`; rinch does not read either, #580). Newly
+  - Newly parsed: `text-underline-offset` and `scrollbar-color` (servo-enabled behind
+    `layout.unimplemented`). Rinch does not read `text-underline-offset` (#580); it reads
+    `scrollbar-color` and `scrollbar-width` since #3512. Newly
     evaluated media features: `height`, `aspect-ratio`, `orientation`, `device-width`/`-height`
     (the window's size, `build_device`), `hover`/`any-hover`, `pointer`/`any-pointer` (stylo's
     default: fine with hover on desktop, coarse on Android); with 0.11 a query on any of them never

@@ -150,10 +150,10 @@ impl RinchDocument {
             crate::form_control::apply_line_bounds(node, new_style);
         }
 
-        // `<body>`, the page scroller, takes the viewport's overflow when
-        // `<html>`'s propagates to it (CSS Overflow 3 §3.3, #3501).
+        // `<body>`, the page scroller, takes what the viewport takes from
+        // `<html>` (#3501, #3512).
         if node_id == self.tree.body_id {
-            self.apply_viewport_overflow(computed_values, new_style);
+            self.apply_viewport_style(computed_values, new_style);
         }
 
         // A closed `<select>` shows one option's label, so browsers size it to
@@ -300,7 +300,7 @@ impl RinchDocument {
             crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], &mut a);
         }
         if node_id == self.tree.body_id {
-            self.apply_viewport_overflow(values, &mut a);
+            self.apply_viewport_style(values, &mut a);
         }
         crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut a);
         a

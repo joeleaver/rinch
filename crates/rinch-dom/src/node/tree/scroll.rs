@@ -1,6 +1,6 @@
 //! [`ScrollState`], the `NodeTree::scroll` group of per-document state.
 
-use crate::computed_style::OverflowValue;
+use crate::computed_style::{OverflowValue, ScrollbarColorValue, ScrollbarWidthValue};
 use crate::node::RawNodeId;
 use crate::node::SmoothScrollRequest;
 
@@ -83,6 +83,25 @@ pub struct ScrollState {
     /// the viewport) takes these when either is not `visible`. Written by
     /// each sync of `<html>`'s style (`store_root_element_style`).
     pub root_overflow: (OverflowValue, OverflowValue),
+    /// The rest of `<html>`'s style that belongs to the viewport (#3512):
+    /// the page scroller takes it unless it is a scroll container of its
+    /// own (`RinchDocument::apply_viewport_style`). Written with
+    /// [`Self::root_overflow`].
+    pub root_scroll_style: RootScrollStyle,
+}
+
+/// The properties besides `overflow` that CSS applies to the viewport from
+/// the root element, never from `<body>` (#3512), as `<html>` computes
+/// them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RootScrollStyle {
+    /// `scroll-behavior: smooth` (CSSOM View §12.1).
+    pub scroll_behavior_smooth: bool,
+    /// The real `scrollbar-width` (css-scrollbars-1 §3), `None` for `auto`.
+    pub scrollbar_width: Option<ScrollbarWidthValue>,
+    /// The real `scrollbar-color` (css-scrollbars-1 §2), `None` for `auto`,
+    /// its colours resolved against `<html>`'s `color`.
+    pub scrollbar_color: Option<ScrollbarColorValue>,
 }
 
 impl ScrollState {
@@ -97,6 +116,7 @@ impl ScrollState {
             scroll_to_fraction_requests: Vec::new(),
             pending_scroll_clamps: Vec::new(),
             root_overflow: (OverflowValue::Visible, OverflowValue::Visible),
+            root_scroll_style: RootScrollStyle::default(),
         }
     }
 }

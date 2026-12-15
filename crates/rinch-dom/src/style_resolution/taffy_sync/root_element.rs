@@ -12,7 +12,15 @@
 //!   `visible` as its own used value (the element a value propagates from
 //!   uses `visible`), so no walk up the tree ever meets `<html>` as a scroll
 //!   container or a clip, and `<body>` takes them
-//!   ([`RinchDocument::apply_viewport_overflow`]).
+//!   ([`RinchDocument::apply_viewport_style`]).
+//! - **Its `scroll-behavior`, `scrollbar-width` and `scrollbar-color` are
+//!   the viewport's too** (CSSOM View §12.1, css-scrollbars-1 §2 and §3,
+//!   #3512), and `<body>`'s are not. They are kept in
+//!   `ScrollState::root_scroll_style`, and `<body>` takes them in place of its
+//!   own unless it is a scroll container of its own
+//!   ([`RinchDocument::apply_viewport_style`]). `<html>` keeps them in its own
+//!   style too: it is never a scroll container, and its children inherit
+//!   `scrollbar-color` from it.
 //! - **`display: none` on it hides the whole document** (#3500). The layout
 //!   read-back zeroes a hidden subtree from `<html>` down
 //!   (`read_layout_results`), so nothing is painted or hit; a change across
@@ -22,7 +30,26 @@
 use style::properties::ComputedValues;
 
 use crate::RinchDocument;
-use crate::computed_style::{ComputedStyle, DimensionValue, DisplayValue, OverflowValue};
+use crate::computed_style::{
+    ComputedStyle, DimensionValue, DisplayValue, OverflowValue, combine_scrollbar,
+    declared_scrollbar,
+};
+use crate::node::RootScrollStyle;
+
+/// What a restyle of `<html>` owes `<body>`, least to most
+/// ([`RinchDocument::store_root_element_style`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum BodyResync {
+    /// Nothing.
+    #[default]
+    None,
+    /// A sync of its style: the viewport's `scroll-behavior` or scrollbar
+    /// style changed, which no box's geometry depends on.
+    Style,
+    /// A sync and a layout: the viewport's overflow changed, or `<html>`'s
+    /// `display` crossed `none`.
+    Layout,
+}
 
 impl RinchDocument {
     /// Store `<html>`'s style in its `computed_style`, as every other
@@ -32,13 +59,14 @@ impl RinchDocument {
     /// and the rest, [`Self::apply_own_declarations`]; the root has no
     /// parent element, so the passes that inherit a value a `var()` left
     /// invalid have nothing to give it), and its `overflow` moved to the
-    /// viewport (the module doc). Called on each sync of a restyled
-    /// `<html>`, which the pass reaches before its children: they inherit
-    /// from what is stored here.
+    /// viewport, with the rest of what the viewport takes from it (the module
+    /// doc). Called on each sync of a restyled `<html>`, which the pass
+    /// reaches before its children: they inherit from what is stored here.
     ///
-    /// Returns whether `<body>` must be synced again and the document laid
-    /// out: the viewport's overflow changed, which `<body>` takes, or
-    /// `<html>`'s `display` crossed `none`.
+    /// Returns what `<body>` is owed: a sync and a layout when the viewport's
+    /// overflow changed, which `<body>` takes, or `<html>`'s `display` crossed
+    /// `none`; a sync alone when only the viewport's `scroll-behavior` or
+    /// scrollbar style changed.
     ///
     /// It used to be left at `ComputedStyle::default()` (#3190). That is not
     /// `<html>`'s style: its `text-indent` is `Zero` where Stylo's initial `0`
@@ -52,17 +80,17 @@ impl RinchDocument {
     /// `sync_node_to_taffy` returns before for it. So the style stored is
     /// the one the cascade gave it; a rules-only base, should it have one,
     /// is preferred as [`Self::cascade_inputs`] prefers it.
-    pub(super) fn store_root_element_style(&mut self) -> bool {
+    pub(super) fn store_root_element_style(&mut self) -> BodyResync {
         let html_id = self.tree.html_id;
         let Some(html) = self.tree.nodes.get(html_id) else {
-            return false;
+            return BodyResync::None;
         };
         let computed_values = match &html.base_style {
             Some(base) => base.clone(),
             None => {
                 let data = html.stylo_element_data.borrow();
                 let Some(primary) = data.as_ref().and_then(|d| d.styles.get_primary()) else {
-                    return false;
+                    return BodyResync::None;
                 };
                 primary.clone()
             }
@@ -76,8 +104,56 @@ impl RinchDocument {
         let hidden_crossed = was_hidden != (style.display == DisplayValue::None);
         let overflow_moved =
             std::mem::replace(&mut self.tree.scroll.root_overflow, overflow) != overflow;
+        let (scrollbar_width, scrollbar_color) = declared_scrollbar(&computed_values);
+        let scroll_style = RootScrollStyle {
+            scroll_behavior_smooth: style.scroll_behavior_smooth,
+            scrollbar_width,
+            scrollbar_color,
+        };
+        let scroll_style_moved =
+            std::mem::replace(&mut self.tree.scroll.root_scroll_style, scroll_style)
+                != scroll_style;
         self.assign_shared_style(html_id, style);
-        hidden_crossed || overflow_moved
+        if hidden_crossed || overflow_moved {
+            BodyResync::Layout
+        } else if scroll_style_moved {
+            BodyResync::Style
+        } else {
+            BodyResync::None
+        }
+    }
+
+    /// Give `<body>`'s `style` (converted from `computed_values`) what the
+    /// viewport takes from `<html>`, as the page scroller: its overflow
+    /// ([`Self::apply_viewport_overflow`]), and its `scroll-behavior`,
+    /// `scrollbar-width` and `scrollbar-color` (#3512). `<body>`'s own values
+    /// of those three never reach the viewport in Chrome, so they are
+    /// replaced, unless `<body>` keeps its own vertical overflow: then it is,
+    /// in Chrome, a scroll container of its own whose bar and programmatic
+    /// scrolls are its own, and rinch's `<body>` is that box.
+    ///
+    /// `scrollbar-width` and `scrollbar-color` are `<html>`'s real properties
+    /// where they are not `auto`, and `<body>`'s `--rinch-scrollbar-*`
+    /// otherwise, which it inherits from `<html>` unless it declares its own
+    /// (`values::scrollbar`).
+    ///
+    /// One style per box: a `<body>` that keeps only its horizontal overflow
+    /// (no `height` or `max-height`) takes `<html>`'s values for both bars,
+    /// where Chrome would draw its horizontal bar with its own.
+    pub(super) fn apply_viewport_style(
+        &self,
+        computed_values: &ComputedValues,
+        style: &mut ComputedStyle,
+    ) {
+        if self.apply_viewport_overflow(computed_values, style) {
+            return;
+        }
+        let root = self.tree.scroll.root_scroll_style;
+        style.scroll_behavior_smooth = root.scroll_behavior_smooth;
+        (style.scrollbar_width, style.scrollbar_color) = combine_scrollbar(
+            (root.scrollbar_width, root.scrollbar_color),
+            computed_values,
+        );
     }
 
     /// Give `<body>`'s `style` (converted from `computed_values`) the
@@ -107,14 +183,17 @@ impl RinchDocument {
     ///   scrolls the body, in Chrome and here.
     /// - `html { overflow: auto } body { overflow: hidden }` scrolls the page,
     ///   as in Chrome: the body's clip cuts nothing vertically.
-    pub(super) fn apply_viewport_overflow(
+    ///
+    /// Returns whether `<body>` keeps its own vertical overflow, as a scroll
+    /// container of its own.
+    fn apply_viewport_overflow(
         &self,
         computed_values: &ComputedValues,
         style: &mut ComputedStyle,
-    ) {
+    ) -> bool {
         let (x, y) = self.tree.scroll.root_overflow;
         if x == OverflowValue::Visible && y == OverflowValue::Visible {
-            return;
+            return false;
         }
         let html_rendered = self
             .tree
@@ -122,7 +201,7 @@ impl RinchDocument {
             .get(self.tree.html_id)
             .is_some_and(|html| html.computed_style.display != DisplayValue::None);
         if !html_rendered {
-            return;
+            return false;
         }
         let (author_x, author_y) = author_declared_axes(computed_values, &self.tree.guard.read());
         let own_scroller = author_x || author_y;
@@ -131,9 +210,11 @@ impl RinchDocument {
         if !own_scroller {
             style.overflow_x = on_viewport(x);
         }
-        if !(own_scroller && height_bounded) {
+        let keeps_own_y = own_scroller && height_bounded;
+        if !keeps_own_y {
             style.overflow_y = on_viewport(y);
         }
+        keeps_own_y
     }
 }
 

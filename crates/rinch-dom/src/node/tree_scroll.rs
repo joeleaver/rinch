@@ -208,10 +208,10 @@ impl NodeTree {
 
     /// Whether a programmatic scroll of `id` animates: its computed
     /// `scroll-behavior` is `smooth` (#2291). The page scroller (`<body>`,
-    /// which stands for the viewport here) takes the root element's, as
-    /// Chrome's viewport does; `<body>`'s own value does not apply to it.
+    /// which stands for the viewport here) stores the root element's, as
+    /// Chrome's viewport uses it, unless it is a scroll container of its own
+    /// (`RinchDocument::apply_viewport_style`, #3512).
     pub fn scroll_behavior_smooth(&self, id: RawNodeId) -> bool {
-        let id = if id == self.body_id { self.html_id } else { id };
         self.nodes
             .get(id)
             .is_some_and(|n| n.computed_style.scroll_behavior_smooth)

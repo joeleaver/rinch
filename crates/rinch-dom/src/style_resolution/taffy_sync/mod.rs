@@ -74,10 +74,11 @@ pub(super) struct TaffySyncPass {
     /// pass: each hands its value down to the descendants that inherit it
     /// once the loop is done (#759). Empty unless one is involved.
     visibility_roots: Vec<RawNodeId>,
-    /// Whether `<html>`'s restyle changed what `<body>` takes from it or
-    /// what the layout read-back hides (`store_root_element_style`):
-    /// `<body>` is synced again, and the document laid out, after this pass.
-    resync_body: bool,
+    /// What `<html>`'s restyle owes `<body>` (`store_root_element_style`):
+    /// a sync after this pass when it changed what `<body>` takes from it,
+    /// and a layout too when that was the viewport's overflow or what the
+    /// layout read-back hides.
+    resync_body: root_element::BodyResync,
 }
 
 /// What a node's cascade gave it, as [`RinchDocument::cascade_inputs`] reads
@@ -146,7 +147,7 @@ impl RinchDocument {
             resync_absolutes: Vec::new(),
             resync_cells: Vec::new(),
             visibility_roots: Vec::new(),
-            resync_body: false,
+            resync_body: root_element::BodyResync::None,
         };
 
         for node_id in dirty_node_ids {
@@ -219,12 +220,15 @@ impl RinchDocument {
                 .extend(resync_cells);
             self.apply_stylo_styles_to_taffy();
         }
-        if resync_body {
-            // `<body>` takes the viewport's overflow from `<html>`, and a
-            // `<html>` that stopped or started being `display: none` hides
-            // or shows the document through the layout read-back, which
-            // nothing else asks for: `<html>`'s Taffy style never changes.
-            self.tree.invalidation.layout_dirty = true;
+        if resync_body != root_element::BodyResync::None {
+            // `<body>` takes the viewport's overflow and scroll style from
+            // `<html>`, and a `<html>` that stopped or started being
+            // `display: none` hides or shows the document through the layout
+            // read-back, which nothing else asks for: `<html>`'s Taffy style
+            // never changes.
+            if resync_body == root_element::BodyResync::Layout {
+                self.tree.invalidation.layout_dirty = true;
+            }
             self.tree
                 .invalidation
                 .style_dirty_nodes
@@ -253,7 +257,7 @@ impl RinchDocument {
         // `<html>`'s style is stored, and none of the steps below applies to
         // it: its Taffy style is set by hand (`fixed_root_taffy_style`).
         if node_id == self.tree.html_id {
-            pass.resync_body |= self.store_root_element_style();
+            pass.resync_body = pass.resync_body.max(self.store_root_element_style());
             return;
         }
         let Some(CascadeInputs {

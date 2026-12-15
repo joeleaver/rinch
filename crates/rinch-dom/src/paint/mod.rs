@@ -4423,10 +4423,10 @@ fn paint_scrollbars(
     let thickness = bars.thickness;
     let margin = bars.margin;
 
-    // The thumb's colour follows `--rinch-scrollbar-color`, or the
-    // container's own palette when that says `auto` (#416).
-    // `--rinch-scrollbar-width: none` reaches here as "no bars",
-    // so nothing below runs for it.
+    // The thumb's colour follows `scrollbar-color` (or
+    // `--rinch-scrollbar-color`), or the container's own palette when that
+    // says `auto` (#416, #3512). `scrollbar-width: none` reaches here as
+    // "no bars", so nothing below runs for it.
     let mut fill_rounded = |rect: Rect, colour: AlphaColor<Srgb>| {
         let shape = RoundedRect::from_rect(rect, thickness * 0.5);
         painter.fill(
