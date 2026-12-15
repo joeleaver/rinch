@@ -106,29 +106,19 @@ impl FontSettings {
         ));
     }
 
-    /// Both lists as the properties of an inline style span, which outlive
-    /// the style they came from (`IfcText` records them).
+    /// Both lists as the properties of an inline style span, borrowing
+    /// this list (#3382): the span lives in an `IfcText` no longer than the
+    /// node slab the computed style is in, so no span copies the list.
     ///
     /// Pushed by every span, `normal` included: the properties inherit, so a
     /// span inside one that turned a feature on carries the same list and
     /// pushing it changes nothing, while a span that declares
     /// `font-feature-settings: normal` there carries an empty one and must
-    /// push it to turn the feature back off. An empty list allocates nothing.
-    pub fn span_props<B: parley::style::Brush>(
-        &self,
-    ) -> [parley::style::StyleProperty<'static, B>; 2] {
-        use std::borrow::Cow;
-        let features = match self.features() {
-            [] => parley::style::FontFeatures::empty(),
-            list => parley::style::FontFeatures::List(Cow::Owned(list.to_vec())),
-        };
-        let variations = match self.variations() {
-            [] => parley::style::FontVariations::empty(),
-            list => parley::style::FontVariations::List(Cow::Owned(list.to_vec())),
-        };
+    /// push it to turn the feature back off.
+    pub fn span_props<B: parley::style::Brush>(&self) -> [parley::style::StyleProperty<'_, B>; 2] {
         [
-            parley::style::StyleProperty::FontFeatures(features),
-            parley::style::StyleProperty::FontVariations(variations),
+            parley::style::StyleProperty::FontFeatures(self.parley_features()),
+            parley::style::StyleProperty::FontVariations(self.parley_variations()),
         ]
     }
 

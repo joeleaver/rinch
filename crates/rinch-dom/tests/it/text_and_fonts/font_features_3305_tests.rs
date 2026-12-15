@@ -399,3 +399,48 @@ fn a_selects_widest_label_is_shaped_again_when_the_features_change() {
     doc.resolve_layout(800.0, 400.0);
     assert_eq!(doc.tree.nodes[s].layout.width, plain);
 }
+
+/// #3379: a list marker's digits are tabular, as Chrome's UA `::marker {
+/// font-variant-numeric: tabular-nums }` draws them, and the item's own
+/// numeric variant does not reach it (the UA rule sets the property on the
+/// marker, so nothing is inherited). Both marker positions are shaped so.
+#[test]
+fn a_list_markers_digits_are_tabular_whatever_the_items_variant() {
+    let doc = mount(
+        "",
+        "<p id=t class=t>10.</p>\
+         <ol start=10><li>a</li></ol>\
+         <ol start=10><li style='font-variant-numeric: oldstyle-nums slashed-zero'>b</li></ol>\
+         <ol start=10 style='list-style-position: inside'><li>c</li></ol>",
+    );
+    let tabular = glyphs(&doc, by_id(&doc, "t"));
+    let plain = mount("", "<p id=p>10.</p>");
+    assert_ne!(
+        ids(&glyphs(&plain, by_id(&plain, "p"))),
+        ids(&tabular),
+        "Inter's default digits are not its tabular ones, or this proves nothing"
+    );
+    // The marker is its item's first child, out of the selector engine's
+    // reach as a pseudo-element.
+    let items = query_selector(&doc.tree, "li");
+    assert_eq!(items.len(), 3);
+    // The two outside markers are IFC roots of their own: their glyphs (the
+    // marker is `10. `, a space after the period) are the tabular
+    // paragraph's.
+    for &li in &items[..2] {
+        let marker = doc.tree.get(li).unwrap().children[0];
+        assert!(doc.tree.get(marker).unwrap().is_pseudo_element);
+        assert_eq!(
+            glyphs(&doc, marker)[..3],
+            tabular[..],
+            "an outside marker's digits"
+        );
+    }
+    // The inside marker is the first span of its item's line.
+    let line = glyphs(&doc, items[2]);
+    assert_eq!(
+        ids(&line[..3]),
+        ids(&tabular),
+        "an inside marker's digits: {line:?}"
+    );
+}

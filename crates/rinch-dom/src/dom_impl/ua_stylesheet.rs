@@ -426,9 +426,12 @@ impl RinchDocument {
                Taffy box is out of flow (`taffy_style_from_computed`), placed by
                `crate::list_marker` beside the item's first line, in the list's
                padding; an `inside` one stays inline content at the start of the
-               item. */
+               item. After the `font` reset, Chrome's own `::marker` rule:
+               `font-variant-numeric: tabular-nums`, so the numbers of a list
+               line up whatever the item's numeric variant (#3379). */
             [rinch-list-marker] {
                 font: inherit !important;
+                font-variant-numeric: tabular-nums !important;
                 color: inherit !important;
                 visibility: inherit !important;
                 opacity: 1 !important;
