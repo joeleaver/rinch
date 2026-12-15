@@ -33,6 +33,12 @@
 //! leaves an [isolating](crate::schema::NodeSpec::isolating) node (a table
 //! cell) the range starts in.
 //!
+//! A paste at the start of a defining textblock (a heading, a code block)
+//! keeps that block, as Chrome does, where ProseMirror empties it (#3102):
+//! `replace_range` also tries the range widened to just before the
+//! textblock, and the fitter joins the textblock the slice ends in to it,
+//! retyped as it (`Fitter::join_into`), or leaves a defining one before it.
+//!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
 //! ([`replace::close`](super::replace)).

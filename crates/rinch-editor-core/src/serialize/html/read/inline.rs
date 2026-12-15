@@ -132,7 +132,7 @@ impl<'a> HtmlParser<'a> {
     ) -> Result<Fragment, ReadError> {
         let mut out = Inline::default();
         self.parse_inline(children, &[], &mut out)?;
-        drop_line_end_break(&mut out.nodes, self.hard_break, LineEnd::Closed);
+        drop_line_end_break(&mut out, self.hard_break, LineEnd::Closed);
         Ok(inline_fragment(out.nodes))
     }
 
@@ -148,6 +148,7 @@ impl<'a> HtmlParser<'a> {
             out.nodes.push(self.schema.text(&space)?);
         }
         out.nodes.push(node);
+        out.wbr_after = false;
         Ok(())
     }
 
@@ -239,6 +240,11 @@ impl<'a> HtmlParser<'a> {
         active: &[Mark],
         out: &mut Inline,
     ) -> Result<Option<Vec<Mark>>, ReadError> {
+        // A word-break opportunity: no node, but the line it is on is drawn.
+        if tag == "wbr" {
+            out.wbr_after = true;
+            return Ok(None);
+        }
         // Inline leaves (br, img).
         if let Some(nt) = self.inline_leaf.get(tag) {
             if let Some(leaf) = self.build_inline_leaf(nt, attributes, active)? {

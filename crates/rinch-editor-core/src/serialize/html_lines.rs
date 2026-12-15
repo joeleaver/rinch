@@ -25,6 +25,7 @@
 //! ([`PasteEnd`]). A copy that ends in `<br class="Apple-interchange-newline">`
 //! ends in a paragraph end, not a line ([`take_interchange_newline`]).
 
+use super::html::Inline;
 use super::html_tree::ParsedNode;
 use crate::model::{Node, NodeType};
 use crate::pos::Pos;
@@ -40,19 +41,21 @@ pub(super) enum LineEnd {
     Open,
 }
 
-/// Drop the final `hard_break` of a closed loose line, the one a browser
-/// shows no line for. The line stays a line (an empty paragraph) when that
-/// was all it held.
-pub(super) fn drop_line_end_break(
-    nodes: &mut Vec<Node>,
-    hard_break: Option<&NodeType>,
-    end: LineEnd,
-) {
+/// Drop the final `hard_break` of a closed line, the one a browser shows no
+/// line for. The line stays a line (an empty paragraph) when that was all it
+/// held. A `<wbr>` after the break keeps it: Chrome draws the line the
+/// `<wbr>` is on (`<p>a<br><wbr></p>` is two lines, #3103; Firefox draws
+/// one).
+pub(super) fn drop_line_end_break(line: &mut Inline, hard_break: Option<&NodeType>, end: LineEnd) {
     if end == LineEnd::Closed
+        && !line.wbr_after
         && let Some(hard_break) = hard_break
-        && nodes.last().is_some_and(|n| n.node_type() == hard_break)
+        && line
+            .nodes
+            .last()
+            .is_some_and(|n| n.node_type() == hard_break)
     {
-        nodes.pop();
+        line.nodes.pop();
     }
 }
 

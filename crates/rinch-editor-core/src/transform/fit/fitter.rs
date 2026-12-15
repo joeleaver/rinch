@@ -10,6 +10,9 @@ use super::*;
 struct Frame {
     typ: NodeType,
     state: MatchState,
+    /// The node is one the slice brought (opened at the slice's end), not an
+    /// ancestor of the range's start or end.
+    from_slice: bool,
 }
 
 impl Frame {
@@ -18,6 +21,7 @@ impl Frame {
         let mut frame = Frame {
             typ: typ.clone(),
             state: typ.content_match().start(),
+            from_slice: false,
         };
         for child in children {
             frame.push(child.type_name());
@@ -358,8 +362,9 @@ impl<'a> Fitter<'a> {
             let mut cur = fragment.clone();
             for _ in 0..open_end_count.max(0) {
                 let node = cur.child(cur.child_count() - 1).clone();
-                self.frontier
-                    .push(Frame::holding(node.node_type(), node.content().children()));
+                let mut frame = Frame::holding(node.node_type(), node.content().children());
+                frame.from_slice = true;
+                self.frontier.push(frame);
                 cur = node.content().clone();
             }
         }
@@ -397,6 +402,10 @@ impl<'a> Fitter<'a> {
         if !top.typ.is_textblock() || !content_after_fits(to, to.depth(), top, false) {
             return None;
         }
+        // A defining textblock's text stays in a block of its own markup.
+        if !matches!(self.join_into(self.depth(), to), Join::AsPlaced) {
+            return None;
+        }
         // The frontier's textblock is the range's own: an ordinary join.
         if to.depth() == self.depth()
             && self
@@ -422,7 +431,12 @@ impl<'a> Fitter<'a> {
     fn find_close_level(&self, to: &ResolvedPos) -> Option<(usize, bool)> {
         'scan: for i in (0..=self.depth().min(to.depth())).rev() {
             let drop_inner = i < to.depth() && to.end(i + 1) == to.pos().0 + (to.depth() - (i + 1));
-            if !content_after_fits(to, i, &self.frontier[i], drop_inner) {
+            let fits = match self.textblock_join(to, i) {
+                Join::AsPlaced => content_after_fits(to, i, &self.frontier[i], drop_inner),
+                Join::Retyped(frame) => content_after_fits(to, i, &frame, false),
+                Join::Refused => false,
+            };
+            if !fits {
                 continue;
             }
             for d in (0..i).rev() {
@@ -442,6 +456,10 @@ impl<'a> Fitter<'a> {
         let (depth, drop_inner) = self.find_close_level(to)?;
         while self.depth() > depth {
             self.close_frontier_node()?;
+        }
+        if let Join::Retyped(frame) = self.textblock_join(to, depth) {
+            self.retype_placed(depth, to.parent());
+            self.frontier[depth] = frame;
         }
         let to = if drop_inner {
             let doc = to.node(0).clone();
@@ -465,5 +483,106 @@ impl<'a> Fitter<'a> {
     fn close_frontier_node(&mut self) -> Option<()> {
         let open = self.frontier.pop()?;
         open.complete_with(&[]).then_some(())
+    }
+}
+
+/// How the textblock a range ends in joins the textblock the placed content
+/// ends in (#3102). ProseMirror joins them as the placed one, so the text
+/// after the range takes the pasted block's type: `<hr><p>X</p>` pasted at
+/// the start of `<h2>ab</h2>` made `<p>Xab</p>`. A *defining* textblock (a
+/// heading, a code block) keeps its own markup instead, as Chrome keeps it:
+/// a plain block the slice brought joins it and takes its markup
+/// (`<h2>Xab</h2>`), and another defining one (a `<h3>`) does not join it at
+/// all, each staying a block of its own.
+enum Join {
+    /// Joined as the placed node is (ProseMirror's join).
+    AsPlaced,
+    /// The placed node takes the range's textblock's markup: the frame it
+    /// is then.
+    Retyped(Frame),
+    /// Not joined at this level.
+    Refused,
+}
+
+impl Fitter<'_> {
+    /// The node the frontier holds open at `depth` (`depth > 0`), as placed.
+    fn placed_node(&self, depth: usize) -> Option<&Node> {
+        let mut fragment = &self.placed;
+        for _ in 1..depth {
+            fragment = fragment.children().last()?.content();
+        }
+        fragment.children().last()
+    }
+
+    /// `placed` with the node open at `depth` given `target`'s markup.
+    fn retype_placed(&mut self, depth: usize, target: &Node) {
+        fn retype(fragment: &Fragment, depth: usize, target: &Node) -> Fragment {
+            let Some(last) = fragment.child_count().checked_sub(1) else {
+                return fragment.clone();
+            };
+            let node = fragment.child(last);
+            let node = if depth == 1 {
+                target.copy_with_content(node.content().clone())
+            } else {
+                node.copy_with_content(retype(node.content(), depth - 1, target))
+            };
+            fragment.replace_child(last, node)
+        }
+        self.placed = retype(&self.placed, depth, target);
+    }
+
+    /// How the textblock `to` is in joins the frontier at `depth`, when that
+    /// is where the join is.
+    fn textblock_join(&self, to: &ResolvedPos, depth: usize) -> Join {
+        if depth != to.depth() {
+            return Join::AsPlaced;
+        }
+        self.join_into(depth, to)
+    }
+
+    /// How the textblock `to` is in joins the frontier node at `depth`
+    /// ([`Join`]). Only when the fit starts right before that textblock
+    /// (`range_candidates` replaces from before a defining textblock the
+    /// range starts at the start of): nothing of the textblock is left
+    /// before the pasted content then, so the text after `to` is what
+    /// remains of it. Where the range starts inside the textblock, its
+    /// first part keeps its markup and the rest joins the placed node as
+    /// ProseMirror joins it (a heading's tail made a paragraph). And where
+    /// nothing follows `to`, the placed node is joined as it is.
+    fn join_into(&self, depth: usize, to: &ResolvedPos) -> Join {
+        let frame = &self.frontier[depth];
+        let target = to.parent();
+        if depth == 0
+            || !frame.from_slice
+            || !frame.typ.is_textblock()
+            || !target.is_textblock()
+            || !target.node_type().spec().defining
+            || to.before(to.depth()) != Some(self.from.pos().0)
+            || to.parent_offset() >= target.content_size()
+        {
+            return Join::AsPlaced;
+        }
+        let Some(placed) = self.placed_node(depth) else {
+            return Join::AsPlaced;
+        };
+        if same_markup_but_data(placed, target) {
+            return Join::AsPlaced;
+        }
+        if placed.node_type().spec().defining {
+            return Join::Refused;
+        }
+        let typ = target.node_type();
+        let children = placed.content().children();
+        let marks_allowed = children.iter().all(|c| {
+            c.marks()
+                .iter()
+                .all(|m| typ.spec().marks.allows(m.type_name()))
+        });
+        if !marks_allowed {
+            return Join::Refused;
+        }
+        let mut frame = Frame::holding(typ, children);
+        frame.from_slice = true;
+        Join::Retyped(frame)
     }
 }

@@ -72,11 +72,16 @@ pub(in crate::serialize::html) type LooseAs<'w> = Option<(&'w NodeType, &'w Attr
 
 /// Inline content being gathered.
 #[derive(Default)]
-pub(in crate::serialize::html) struct Inline {
-    pub(in crate::serialize::html) nodes: Vec<Node>,
+pub(in crate::serialize) struct Inline {
+    pub(in crate::serialize) nodes: Vec<Node>,
     /// Whitespace met between two inline elements at block level; it is
     /// content only if more inline content follows it.
     pub(in crate::serialize::html) space: Option<String>,
+    /// A `<wbr>` came after the last node. Chrome draws a `<wbr>` after a
+    /// block's last `<br>` as content of a line of its own, so that `<br>`
+    /// is no longer the line end a browser draws no line for (#3103):
+    /// `<p>a<br><wbr></p>` is two lines, as `<p>a<br>b</p>` is.
+    pub(in crate::serialize) wbr_after: bool,
 }
 
 /// The blocks [`HtmlParser::parse_block_refs`] is making of some nodes.

@@ -15,11 +15,14 @@
 //! block element starts or ends, and at the end of the markup when that end
 //! is closed ([`super::html_lines::LineEnd::Closed`]). Comments make no node,
 //! and dropped elements (`<style>`, `<script>`, …) and empty inline elements
-//! show nothing, so they are looked through.
+//! show nothing, so they are looked through. So is `<wbr>`, which is drawn
+//! with no width; but in Chrome a `<wbr>` after a line's last `<br>` is that
+//! line's content, so the reader keeps the `<br>` before it
+//! ([`super::html_lines`]) while the whitespace around it still collapses.
 //!
 //! Whether whitespace collapses is CSS `white-space`, read from the `style`
-//! of the elements the text is in (and `<pre>`, `<textarea>`, `<listing>`,
-//! `<xmp>`, `<plaintext>`, which preserve it), measured in Chrome:
+//! of the elements the text is in and from their tags
+//! ([`super::html_white_space`]), measured in Chrome:
 //! - `normal`, `nowrap`: all ASCII whitespace collapses. `<p>a<br>\n</p>` and
 //!   `<p>a<br> </p>` are one line.
 //! - `pre-line`: spaces and tabs collapse, a newline does not.
@@ -27,7 +30,9 @@
 //!   two.
 //! - `pre`, `pre-wrap`, `break-spaces`: nothing collapses.
 //!   `<p style="white-space:pre-wrap">a<br> </p>` is two lines, and so is
-//!   `<p><span style="white-space:pre-wrap">a<br>\n</span></p>`.
+//!   `<p><span style="white-space:pre-wrap">a<br>\n</span></p>`, and
+//!   `white-space: pre-wrap !important` and `white-space-collapse: preserve`
+//!   (#3103).
 //!
 //! A non-breaking space is not ASCII whitespace and never collapses:
 //! `<p>a<br>&nbsp;</p>` is two lines. Like the rest of the reader this reads
@@ -36,7 +41,7 @@
 
 use super::html::is_dropped;
 use super::html_tree::ParsedNode;
-use super::style_scan::style_declarations;
+use super::html_white_space::WhiteSpace;
 use crate::model::Node;
 
 /// Whether the writer ends `node` with one more `<br>`, the placeholder a
@@ -62,51 +67,6 @@ pub(super) fn needs_line_end_placeholder(node: &Node) -> bool {
         }
     }
     false
-}
-
-/// How an element treats whitespace, as far as this pass needs to know.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum WhiteSpace {
-    /// `normal`, `nowrap`: ASCII whitespace collapses.
-    Collapse,
-    /// `pre-line`: spaces and tabs collapse, segment breaks do not.
-    PreserveBreaks,
-    /// `pre`, `pre-wrap`, `break-spaces`: all whitespace is content.
-    Preserve,
-}
-
-impl WhiteSpace {
-    /// The `white-space` of an element whose parent's is `self`.
-    fn of(self, tag: &str, attributes: &[(String, String)]) -> WhiteSpace {
-        if matches!(tag, "pre" | "textarea" | "listing" | "xmp" | "plaintext") {
-            return WhiteSpace::Preserve;
-        }
-        let declared = attributes
-            .iter()
-            .filter(|(k, _)| k.eq_ignore_ascii_case("style"))
-            .flat_map(|(_, v)| style_declarations(v))
-            // The last declaration wins, as in CSS.
-            .rfind(|(name, _)| name.eq_ignore_ascii_case("white-space"));
-        let Some((_, value)) = declared else {
-            return self;
-        };
-        match value.trim().to_ascii_lowercase().as_str() {
-            "normal" | "nowrap" => WhiteSpace::Collapse,
-            "pre-line" => WhiteSpace::PreserveBreaks,
-            "pre" | "pre-wrap" | "break-spaces" => WhiteSpace::Preserve,
-            // `inherit` and anything not understood: the parent's.
-            _ => self,
-        }
-    }
-
-    /// Whether all of `t` collapses away at a line's end.
-    fn collapses(self, t: &str) -> bool {
-        match self {
-            WhiteSpace::Collapse => t.chars().all(|c| c.is_ascii_whitespace()),
-            WhiteSpace::PreserveBreaks => t.chars().all(|c| matches!(c, ' ' | '\t')),
-            WhiteSpace::Preserve => t.is_empty(),
-        }
-    }
 }
 
 /// Take the collapsible whitespace after each line's last `<br>` out of
@@ -245,7 +205,10 @@ fn strip_end(nodes: &mut [ParsedNode], ws: WhiteSpace) -> bool {
 }
 
 /// HTML elements that are content with no children: a replaced or void
-/// element other than `<br>` (and `<wbr>`, which shows nothing).
+/// element other than `<br>` and `<wbr>`. A `<wbr>` is drawn with no width,
+/// so whitespace on either side of it collapses as if it were not there; the
+/// line it holds open after a `<br>` is kept by the reader
+/// ([`super::html_lines`]), not here.
 fn is_leaf(tag: &str) -> bool {
     matches!(
         tag,

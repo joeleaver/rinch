@@ -48,6 +48,26 @@ fn can_insert(parent: &Node, index: usize, typ: &Node) -> bool {
             .all(|m| parent.node_type().spec().marks.allows(m.type_name()))
 }
 
+/// Whether `slice` starts and ends in the same textblock, one that is not
+/// [defining](crate::schema::NodeSpec::defining) (a paragraph, or one in a
+/// quote): open at both edges down the same single path of nodes.
+fn ends_where_it_starts(slice: &Slice) -> bool {
+    if slice.open_start == 0 || slice.open_start != slice.open_end {
+        return false;
+    }
+    let mut content = &slice.content;
+    let mut node = None;
+    for _ in 0..slice.open_start {
+        if content.child_count() != 1 {
+            return false;
+        }
+        let child = content.children().first().expect("one child");
+        content = child.content();
+        node = Some(child);
+    }
+    node.is_some_and(|n| n.is_textblock() && !n.node_type().spec().defining)
+}
+
 /// The candidate replacements for `slice` over `from..to`, best first. Port of
 /// ProseMirror's `replaceRange`; see the module doc. Each candidate is
 /// `(from, to, slice)` for [`fit_step`]; the caller takes the first whose step
@@ -86,8 +106,31 @@ pub(crate) fn range_candidates(
         // `pos` is where `from` would be were it at the very start of the
         // node at depth `d`, minus one: the position before that node.
         pos = pos.wrapping_sub(1);
-        let spec = r_from.node(d).node_type().spec();
-        if spec.defining || spec.isolating {
+        let node = r_from.node(d);
+        let spec = node.node_type().spec();
+        if spec.isolating {
+            break;
+        }
+        if spec.defining {
+            // A defining textblock the range starts at the start of is
+            // replaced from before it too, as a plain one is (#3102): a
+            // closed block pasted there goes before it, leaving no empty
+            // copy of it, and the fit's join keeps its markup for the text
+            // after the range (`fitter`'s `Join`). ProseMirror stops here,
+            // and left `<h2></h2>` before an `<hr>` pasted at a heading's
+            // start. A defining node around the textblock (a list item)
+            // still stops the expansion. A slice that starts and ends in one
+            // plain textblock (`<p>X</p>`, `<blockquote><p>X</p></blockquote>`)
+            // continues the textblock as before, as Chrome joins it: nothing
+            // of the textblock's moves.
+            if d == r_from.depth()
+                && !ends_where_it_starts(slice)
+                && node.is_textblock()
+                && !targets.contains(&(d as isize))
+                && r_from.before(d) == Some(pos)
+            {
+                targets.insert(1, -(d as isize));
+            }
             break;
         }
         if targets.contains(&(d as isize)) {
