@@ -1395,12 +1395,19 @@ of `<body>`. Desktop computes the stop in its Tab walk (#3470,
   too, which used to leave the focus on the container and the keys going
   nowhere.
 - So `activeElement` is never the container: the focus-then-verify loops of
-  `move_tab` and `focus_into` ask `focus_landed_on`, which also accepts the
-  container of the editor that holds the keyboard.
+  `move_tab`, `focus_into` and the press focus's `focus_press_target` also
+  accept the container of the editor that holds the keyboard
+  (`keyboard_is_with`, `focus_landed_on`).
+- A press on a node view's own content (not the editor's: `editor_owning`
+  answers `None`) whose nearest focusable is now the container moves no focus
+  when that editor already holds the keyboard (`press_focus_for`), as before
+  the container was focusable: focusing it would blur the capture textarea and
+  focus it again, and climbing past it to a `tabindex` ancestor (a `Sortable`
+  item) took the keyboard away, which happened before #3474 as well.
 
 Pins: `rinch-web/tests/it/editor/editor_tab_stop_3474.rs` (Chrome and
 Firefox: the browser's `tabIndex`, explicit values, a focus of the container,
-the trapped Tab) and `tests/editor_node_view_real_tab.rs`'s
+the trapped Tab, a press on a node view's handler) and `tests/editor_node_view_real_tab.rs`'s
 `a_real_tab_stops_at_an_editable_editor_with_no_tabindex` (trusted Tab and
 Shift+Tab, Chrome only, through `run_real_keys.sh`).
 

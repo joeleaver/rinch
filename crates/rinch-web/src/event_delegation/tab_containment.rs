@@ -208,7 +208,7 @@ pub(crate) fn deep_active_element(doc: &web_sys::Document) -> Option<web_sys::El
 /// `activeElement` is never the container itself.
 pub(crate) fn focus_landed_on(doc: &web_sys::Document, el: &web_sys::Element) -> bool {
     deep_active_element(doc).is_some_and(|a| el.is_same_node(Some(a.unchecked_ref())))
-        || crate::editor_input::keyboard_editor(doc).is_some_and(|(_, c)| el.is_same_node(Some(&c)))
+        || crate::editor_input::keyboard_is_with(doc, el)
 }
 
 /// Move focus within the live trap, if there is one. Returns whether the key

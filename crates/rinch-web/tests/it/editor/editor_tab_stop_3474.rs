@@ -301,3 +301,110 @@ fn a_trapped_tab_stops_at_an_editable_editor() {
     );
     f.teardown();
 }
+
+/// An editor whose `embed` node view holds a non-focusable `data-rid` toolbar
+/// (`#tool`), inside a `tabindex` wrapper (a `Sortable` item, a `Tree` row)
+/// when `wrapped`. The editor holds the keyboard.
+fn mount_node_view_toolbar(wrapped: bool) -> (RootHandle, web_sys::Element, EditorHandle) {
+    if let Some(stale) = LIVE_ROOT.with(|r| r.take()) {
+        stale.unmount();
+    }
+    let host = document().create_element("div").unwrap();
+    host.set_attribute(HOST_MARKER, "").unwrap();
+    document().body().unwrap().append_child(&host).unwrap();
+    let handle = create_editor();
+    assert!(handle.load_html(r#"<p>ab</p><div data-pm-type="embed" data-x="1"></div>"#));
+    handle
+        .register_node_view(rinch_web::NodeViewSpec::new(
+            "embed",
+            |s: &mut RenderScope, _ctx| {
+                let tool = s.create_element("div");
+                tool.set_attribute("id", "tool");
+                tool.set_attribute("style", "width: 60px; height: 20px");
+                let rid = s.register_handler(|| {}).0.to_string();
+                tool.set_attribute("data-rid", &rid);
+                tool
+            },
+        ))
+        .keep();
+    let h = handle.clone();
+    let root = rinch_web::mount_into(
+        &host,
+        ThemeProviderProps::default(),
+        move |scope: &mut RenderScope| {
+            let wrapper = scope.create_element("div");
+            if wrapped {
+                wrapper.set_attribute("tabindex", "0");
+                wrapper.set_attribute("id", "wrapper");
+            }
+            wrapper.append_child(&h.mount(scope));
+            wrapper
+        },
+    );
+    LIVE_ROOT.with(|r| r.set(Some(root)));
+    handle.focus();
+    assert!(
+        document()
+            .active_element()
+            .is_some_and(|a| a.has_attribute("data-pm-capture")),
+        "precondition: the editor holds the keyboard"
+    );
+    (root, host, handle)
+}
+
+/// A primary mouse press on `el`'s centre, as the generic delegation sees one.
+fn press(el: &web_sys::Element) -> web_sys::PointerEvent {
+    let r = el.get_bounding_client_rect();
+    let init = web_sys::PointerEventInit::new();
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    init.set_pointer_id(1);
+    init.set_is_primary(true);
+    init.set_pointer_type("mouse");
+    init.set_button(0);
+    init.set_buttons(1);
+    init.set_client_x((r.x() + r.width() / 2.0) as i32);
+    init.set_client_y((r.y() + r.height() / 2.0) as i32);
+    let down = web_sys::PointerEvent::new_with_event_init_dict("pointerdown", &init).unwrap();
+    el.dispatch_event(&down).unwrap();
+    init.set_buttons(0);
+    let up = web_sys::PointerEvent::new_with_event_init_dict("pointerup", &init).unwrap();
+    el.dispatch_event(&up).unwrap();
+    down
+}
+
+/// A press on a node view's non-focusable handler leaves the keyboard with
+/// the editor that holds it: the container being focusable now (a Tab stop)
+/// must not make the press blur the capture textarea and focus it again, nor
+/// climb past the container to a `tabindex` ancestor, which takes the
+/// keyboard away (review of #3487).
+#[page_test]
+fn a_press_on_a_node_views_handler_keeps_the_editors_keyboard() {
+    for wrapped in [false, true] {
+        let (root, host, _handle) = mount_node_view_toolbar(wrapped);
+        let capture = document().active_element().expect("the capture textarea");
+        let blurs = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counter = blurs.clone();
+        let on_blur = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+            counter.set(counter.get() + 1)
+        });
+        capture
+            .add_event_listener_with_callback("blur", on_blur.as_ref().unchecked_ref())
+            .unwrap();
+        let tool = document().get_element_by_id("tool").expect("the toolbar");
+        let ev = press(&tool);
+        capture
+            .remove_event_listener_with_callback("blur", on_blur.as_ref().unchecked_ref())
+            .unwrap();
+        assert!(ev.default_prevented(), "wrapped={wrapped}: rinch's press");
+        assert!(
+            document().active_element().as_ref() == Some(&capture),
+            "wrapped={wrapped}: the editor keeps the keyboard, the focus is on {}",
+            describe_active()
+        );
+        assert_eq!(blurs.get(), 0, "wrapped={wrapped}: no blur and refocus");
+        LIVE_ROOT.with(|r| r.take());
+        root.unmount();
+        host.remove();
+    }
+}

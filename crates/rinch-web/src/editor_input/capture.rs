@@ -266,6 +266,12 @@ pub(crate) fn keyboard_editor(doc: &web_sys::Document) -> Option<(u64, web_sys::
     Some((id, el))
 }
 
+/// Whether `el` is the container of the editor that holds the keyboard
+/// ([`keyboard_editor`]): where a focus of that container ends up (#3474).
+pub(crate) fn keyboard_is_with(doc: &web_sys::Document, el: &web_sys::Element) -> bool {
+    keyboard_editor(doc).is_some_and(|(_, container)| el.is_same_node(Some(&container)))
+}
+
 /// `doc.activeElement`, except that the capture textarea of the editor that
 /// holds the keyboard answers that editor's container ([`keyboard_editor`]).
 /// What "where is the focus" means to rinch's own focus rules: the overlay

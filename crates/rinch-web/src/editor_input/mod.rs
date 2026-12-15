@@ -161,7 +161,7 @@ use touch::ServicedTap;
 
 pub(crate) use capture::{
     capture_target_doc, effective_active_element, give_editor_keyboard, keyboard_editor,
-    release_editor,
+    keyboard_is_with, release_editor,
 };
 pub(crate) use install::{add_capture, add_capture_on, install, install_before_build};
 
