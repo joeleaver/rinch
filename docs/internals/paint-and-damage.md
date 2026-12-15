@@ -2460,17 +2460,23 @@ rule down in `compute/mod.rs`.
 
 Bytes per level (x86-64, a chain of nested boxes with a line of text at the
 bottom, peak stack at depth 300 less depth 100, over 200). "Before" is the code
-before #3177, "#3177" its split, "#3566" the release inlining on top:
+before #3177, "#3177" its split, "#3566" the release inlining on top, and "#3595"
+the fork's `flexbox.rs` split with the flex final layout's helpers inlined (fork
+PR #37). Its "develop before" column is the same probe on the develop it started
+from (flex measured 1,200 there; the #3566 column's 1,119 was measured on
+#3566's own branch, and nothing here says which change between them moved it). The split
+on its own made `position: absolute` 2,480 and `float: left` 2,527, until block's
+in-flow final layout was kept out of line (`dependencies.md` "Taffy Fork" item 40):
 
-| | debug before | debug #3177 and #3566 | release before | release #3177 | release #3566 |
-|---|---|---|---|---|---|
-| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 1,328 | 1,119 |
-| layout, `display: block` | 19,280 | 4,896 | 3,759 | 2,224 | 1,936 |
-| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 2,208 | 1,760 |
-| layout, `float: left` | | 4,160 | | 2,608 | 2,320 |
-| layout, `position: absolute` | | 4,464 | | 2,128 | 1,584 |
-| paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 | 1,232 |
-| paint, stacking contexts | | 4,992 | | 1,840 | 1,824 |
+| | debug before | debug #3177, #3566 and #3595 | release before | release #3177 | release #3566 | release develop before #3595 | release #3595 |
+|---|---|---|---|---|---|---|---|
+| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 1,328 | 1,119 | 1,200 | 1,087 |
+| layout, `display: block` | 19,280 | 4,896 | 3,759 | 2,224 | 1,936 | 1,935 | 1,936 |
+| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 2,208 | 1,760 | 1,739 | 1,765 |
+| layout, `float: left` | | 4,160 | | 2,608 | 2,320 | 2,320 | 2,320 |
+| layout, `position: absolute` | | 4,464 | | 2,128 | 1,584 | 1,584 | 1,584 |
+| paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 | 1,232 | 1,232 | 1,232 |
+| paint, stacking contexts | | 4,992 | | 1,840 | 1,824 | 1,856 | 1,840 |
 
 The probe that measures them is `probe_stack_per_level` in
 `rinch-dom/tests/it/deep_nesting_stack_3177_tests.rs` (ignored; run it with
