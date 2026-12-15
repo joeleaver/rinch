@@ -105,10 +105,8 @@ impl RinchDocument {
     ///   nothing vertically.
     /// - `html { overflow: hidden } body { overflow: auto; height: 100% }`
     ///   scrolls the body, in Chrome and here.
-    ///
-    /// Known difference: `html { overflow: auto } body { overflow: hidden }`
-    /// scrolls the page in Chrome, whose body grows to its content so its
-    /// clip cuts nothing; rinch's body clips.
+    /// - `html { overflow: auto } body { overflow: hidden }` scrolls the page,
+    ///   as in Chrome: the body's clip cuts nothing vertically.
     pub(super) fn apply_viewport_overflow(
         &self,
         computed_values: &ComputedValues,
@@ -127,8 +125,7 @@ impl RinchDocument {
             return;
         }
         let (author_x, author_y) = author_declared_axes(computed_values, &self.tree.guard.read());
-        let own_scroller = (author_x && style.overflow_x != OverflowValue::Visible)
-            || (author_y && style.overflow_y != OverflowValue::Visible);
+        let own_scroller = author_x || author_y;
         let height_bounded =
             style.height != DimensionValue::Auto || style.max_height != DimensionValue::Auto;
         if !own_scroller {
@@ -152,15 +149,22 @@ fn on_viewport(value: OverflowValue) -> OverflowValue {
 
 /// Whether the declaration of `overflow-x`, and of `overflow-y`, that wins
 /// the cascade on the element itself is an author's (an author style sheet,
-/// an inline style, an animation), not the UA sheet's. Each axis's winner is
+/// an inline style, an animation) that makes it a scroll container: a
+/// keyword other than `visible`. A UA sheet's value is not the author's, and
+/// neither is a CSS-wide keyword (`initial`, `unset`, `revert`…), which
+/// lands on `visible` or on a value that is not the author's. The declared
+/// value decides, not the computed one: Stylo computes an author's `visible`
+/// as `auto` when the other axis is not `visible`. Each axis's winner is
 /// found in Stylo's own order, as [`crate::own_declaration::own_winner`]
 /// walks it: the rule nodes from the most to the least important, and in a
-/// block the later declaration first.
+/// block the later declaration first, each at its node's importance.
 fn author_declared_axes(
     computed_values: &ComputedValues,
     guard: &style::shared_lock::SharedRwLockReadGuard,
 ) -> (bool, bool) {
-    use style::properties::{LonghandId, PropertyDeclarationId};
+    use style::properties::{LonghandId, PropertyDeclaration, PropertyDeclarationId};
+    use style::values::computed::Overflow;
+    let scrolls = |value: &Overflow| *value != Overflow::Visible;
     let (mut x, mut y) = (None, None);
     for node in computed_values.rules().self_and_ancestors() {
         let Some(source) = node.style_source() else {
@@ -168,16 +172,25 @@ fn author_declared_axes(
         };
         let important = node.importance().important();
         let author = node.cascade_level().origin().is_author_origin();
-        for (decl, importance) in source.read(guard).declaration_importance_iter() {
+        let block = source.read(guard);
+        for (decl, importance) in block.declaration_importance_iter().rev() {
             if importance.important() != important {
                 continue;
             }
+            // A CSS-wide keyword (or any non-keyword form) is not a
+            // scroll container the author asked for.
+            let makes_scroller = match decl {
+                PropertyDeclaration::OverflowX(value) | PropertyDeclaration::OverflowY(value) => {
+                    author && scrolls(value)
+                }
+                _ => false,
+            };
             match decl.id() {
                 PropertyDeclarationId::Longhand(LonghandId::OverflowX) => {
-                    x.get_or_insert(author);
+                    x.get_or_insert(makes_scroller);
                 }
                 PropertyDeclarationId::Longhand(LonghandId::OverflowY) => {
-                    y.get_or_insert(author);
+                    y.get_or_insert(makes_scroller);
                 }
                 _ => {}
             }

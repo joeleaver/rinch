@@ -128,6 +128,16 @@ fn an_authors_scrolling_body_with_no_height_keeps_only_its_horizontal_overflow()
     );
     let doc = doc_with("html { overflow: hidden } body { overflow-y: auto }");
     assert_eq!(overflow(&doc, doc.tree.body_id), (Auto, Hidden));
+    // Per axis: an author's `visible` is not a scroll container, and the UA
+    // sheet's `overflow-y` is not the author's.
+    let doc = doc_with("html { overflow: hidden } body { overflow-x: visible }");
+    assert_eq!(overflow(&doc, doc.tree.body_id), (Hidden, Hidden));
+    // A CSS-wide keyword is not a scroll container the author asked for.
+    let doc = doc_with("html { overflow: hidden } body { overflow: revert }");
+    assert_eq!(overflow(&doc, doc.tree.body_id), (Hidden, Hidden));
+    // The body's clip cuts nothing vertically, so the page scrolls (Chrome).
+    let doc = doc_with("html { overflow: auto } body { overflow: hidden }");
+    assert_eq!(overflow(&doc, doc.tree.body_id), (Hidden, Auto));
 }
 
 /// With `<html>` visible, `<body>` keeps its own overflow, as before.

@@ -674,9 +674,8 @@ wide as the viewport, and its vertical one only under an author `height` or
 `html { overflow: hidden }` stops the page scrolling whatever the body says
 (`body { overflow-x: hidden }` or `overflow-y: auto` included), and `html {
 overflow: hidden } body { overflow: auto; height: 100% }` scrolls the body, as
-in Chrome. Known difference: `html { overflow: auto } body { overflow: hidden }`
-scrolls the page in Chrome, whose body grows to its content, and not in rinch,
-whose body is the viewport's box and clips. A restyle of
+in Chrome. `html { overflow: auto } body { overflow: hidden }` scrolls the
+page, as in Chrome, whose body grows to its content and so clips nothing. A restyle of
 `<html>` that moves these values syncs `<body>` again after the pass
 (`style_resolution/taffy_sync/root_element.rs`). With `<html>` `visible`,
 `<body>`'s own overflow applies, as before. It used to be that `<html>`'s stored
