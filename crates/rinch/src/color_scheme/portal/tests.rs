@@ -56,9 +56,14 @@ fn fake_portal(
                 .build()
                 .await
                 .unwrap();
+            // The stream first: a connection hands an incoming message only
+            // to the streams that exist when it arrives, so a stream made
+            // after the name is owned (and the reader told to go) would miss
+            // a call that came in before it, and that call would never be
+            // answered (#3477).
+            let mut stream = zbus::MessageStream::from(&conn);
             conn.request_name(super::DESTINATION).await.unwrap();
             ready_tx.send(()).unwrap();
-            let mut stream = zbus::MessageStream::from(&conn);
             loop {
                 tokio::select! {
                     Some((namespace, key, value)) = rx.recv() => {
@@ -102,6 +107,8 @@ fn fake_portal(
                             }
                         }
                     }
+                    // The test is over (its sender dropped) or the bus is gone.
+                    else => break,
                 }
             }
         });
