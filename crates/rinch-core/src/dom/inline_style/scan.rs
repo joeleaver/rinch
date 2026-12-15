@@ -63,7 +63,7 @@ pub(super) fn strip_comments(css: &str) -> Cow<'_, str> {
 /// exactly as long as `css`, and a byte offset found in the result names the
 /// identical byte in `css` itself.
 ///
-/// This is what [`split_declarations`] uses to recover a custom property's
+/// This is what [`split_declarations`](super::split_declarations) uses to recover a custom property's
 /// *verbatim* value (#713): trimming the masked text finds the right
 /// boundaries (a comment reads as whitespace, so a leading or trailing one
 /// trims away with it) while the byte range those boundaries describe can be
