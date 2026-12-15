@@ -933,7 +933,7 @@ what happens. Hoisted to the body it would have sat at 199 against the *layer's*
 comments' mechanism wrong.
 
 **Key files:**
-- `crates/rinch-dom/src/stacking.rs` — the paint sequence and the clip chain
+- `crates/rinch-dom/src/stacking/` — the paint sequence and the clip chain
 - `crates/rinch-dom/src/paint/clip.rs` — the clip predicate and shape
 - `crates/rinch-dom/src/paint/painter.rs` — Abstract `Painter` trait
 - `crates/rinch-dom/src/paint/vello_painter.rs` — GPU backend

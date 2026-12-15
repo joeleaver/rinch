@@ -159,6 +159,76 @@ fn nested_contents_boxes_hit_test_on_a_2_mib_stack() {
     hit_test_nested("display: contents", false, Answer::Body);
 }
 
+/// Levels of the deep `display: contents` chain below.
+const DEEP_CONTENTS: usize = 2_500;
+/// The stack the deep chain's layout gets, far more than it needs.
+const LAYOUT_STACK: usize = 64 << 20;
+
+/// The cold hit test of a `display: contents` chain far deeper than
+/// [`DEPTH`] (#3614), with a block at the bottom, in [`STACK`] bytes.
+///
+/// The box tree flattens the chain, so the block is laid out as the body's
+/// child and the warm walk does not go down the chain; with no text there is
+/// no inline formatting context to walk down it either. What does go down it
+/// is the body's paint-order sequence, built on the first probe after a
+/// layout by `rinch_dom::stacking`'s collector, which passes through every
+/// level looking for boxes hoisted to the body. That walk held 1,296 bytes a
+/// level in a debug build, 3.2 MB for this chain; the whole cold probe takes
+/// 416 a level now, 1.0 MB.
+///
+/// Layout reads its results back down the element tree, about as deep a
+/// recursion as the old collector's, so the chain is laid out on a
+/// [`LAYOUT_STACK`] thread, and the hit test then runs with only [`STACK`]
+/// bytes of it left ([`with_stack_left`]).
+#[test]
+fn a_deep_contents_chain_is_hit_tested_cold_in_2_mib_of_stack() {
+    std::thread::Builder::new()
+        .stack_size(LAYOUT_STACK)
+        .spawn(|| {
+            let marker = 0u8;
+            let top = std::hint::black_box(&marker as *const u8 as usize);
+            let mut doc = RinchDocument::new();
+            let mut at = doc.body();
+            for _ in 0..DEEP_CONTENTS {
+                let d = doc.create_element("div");
+                doc.set_attribute(d, "style", "display: contents");
+                doc.append_child(at, d);
+                at = d;
+            }
+            let block = doc.create_element("div");
+            doc.set_attribute(block, "style", "height: 20px");
+            doc.append_child(at, block);
+            doc.resolve_layout(400.0, 300.0);
+            with_stack_left(top, &mut || {
+                assert_eq!(
+                    hit_test(&doc.tree, 2.0, 2.0),
+                    Some(block.0),
+                    "the probe reaches the block at the bottom of the chain"
+                );
+            });
+        })
+        .expect("spawn")
+        .join()
+        .expect("hit-tested");
+}
+
+/// Runs `f` on this [`LAYOUT_STACK`]-byte thread once all but [`STACK`]
+/// bytes of it are used, by recursing until they are. `top` is an address
+/// near the top of the thread's stack, so a little less than [`STACK`] is
+/// left: the frames above it count too. The stack grows down on every
+/// platform rinch runs on.
+#[inline(never)]
+fn with_stack_left(top: usize, f: &mut dyn FnMut()) {
+    let pad = [0u8; 4096];
+    let here = std::hint::black_box(&pad) as *const [u8; 4096] as usize;
+    if LAYOUT_STACK - (top - here) > STACK {
+        with_stack_left(top, f);
+    } else {
+        f();
+    }
+    std::hint::black_box(&pad);
+}
+
 /// Every level a block in a run painted in phases: the walk goes down the
 /// chain as members of the body's run, and enters the innermost box from its
 /// line.

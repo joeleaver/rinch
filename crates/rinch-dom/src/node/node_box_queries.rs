@@ -270,7 +270,7 @@ impl Node {
     /// *flowed* inline element owns no box (its fragments' geometry is the
     /// line's — see [`Self::is_flowed_inline_element`]), so a clip derived from
     /// its `layout` was a `0x0` rect at its parent's origin, and
-    /// `stacking::Collector::descend` pushed exactly that onto the clip chain of
+    /// `stacking::Collector::push_clip` pushed exactly that onto the clip chain of
     /// a positioned box hoisted out from under it whose entry carries the live
     /// chain — a `position: relative` box, or an `absolute` whose containing
     /// block is the span itself. (Not an `absolute` whose containing block is

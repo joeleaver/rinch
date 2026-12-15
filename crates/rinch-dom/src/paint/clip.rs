@@ -85,7 +85,7 @@
 //! would leave hit testing's gate and the dirty-region prune disagreeing with
 //! the chain. A *flowed* inline element also owns no box — its `layout` is
 //! zeroed, see `Node::is_flowed_inline_element` — so the rect the shape derived
-//! from it was a `0x0` at its parent's origin, which `stacking::Collector::descend`
+//! from it was a `0x0` at its parent's origin, which `stacking::Collector::push_clip`
 //! pushed onto the chain of a positioned box hoisted out from under it whenever
 //! that box's entry carries the live chain (a `relative` box; an `absolute`
 //! whose containing block is the span itself — not one truncated at a
