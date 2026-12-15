@@ -1044,17 +1044,26 @@ root is measured as a whole), so such a text node has no layout box
 `set_text_content`'s replacement); the structural pass, before
 `sync_display_contents`, gives a `NodeContext::Text` leaf to each connected
 text node in its scope that `text_leaf::may_be_taffy_box` says Taffy may lay
-out (a flex or grid item's own text, hidden text, and text inside or after a
-`display: contents` wrapper that holds an in-flow block), attached where an
-append would have put it, so the rest of the pass sees the tree it saw when
-every text node had a leaf. The predicate walks up through non-atomic inline
-elements and through wrappers that hold only inline content (rsx's `if`,
-`match` and `for` wrappers inside a paragraph), working out whether a wrapper
-holds a block from the DOM itself (`ContentsScan`), since
-`contributes_in_flow_block` is the previous pass's until the pass recomputes
-it. Text inside or after a block-holding wrapper in a block container is
-still given a leaf that the anonymous block boxes then claim, so it is made
-and freed once per structural pass over it: the one shape that pays. Where `mark_inline_descendants` used to
+out (a flex or grid item's own text, including text a `display: contents`
+wrapper splices into one), attached where an append would have put it, so the
+rest of the pass sees the tree it saw when every text node had a leaf, less
+the leaves no Taffy compute reaches. The predicate walks up through non-atomic
+inline elements and `display: contents` wrappers to the text's formatting
+container. A block container always makes its text IFC content, so the
+predicate answers "no box" there: either the container is an IFC root
+holding the text, or it also holds an in-flow block and wraps each run of
+inline content in an anonymous block box that is one. That is so whether the
+block is a direct child, inside a `display: contents` wrapper (rsx's `for`
+over block components) or inside a split inline (#3176). It answers "no box"
+for **hidden** text too (a
+`display: none` element at or above the container, #3175: `<style>` text,
+closed menus, hidden tabs), which has no box at all. Showing hidden text
+seeds its subtree (`IfcSeed::Subtree`), so the pass that follows reaches it and
+gives it a leaf only if it is then a flex or grid item's; a leaf made before
+the text was hidden is kept, so hiding and showing makes and frees nothing.
+Until #3175 and #3176 hidden text was given a leaf, and text inside or after
+a block-holding wrapper was given one that the anonymous boxes claimed and
+the marking freed again, once per structural pass over it. Where `mark_inline_descendants` used to
 **detach** a text node it claims, it now **releases** its leaf
 (`release_text_leaf`: `taffy.remove`, `cached_text_parley`). So the
 predicate only decides how often a leaf is made and freed again (counters
