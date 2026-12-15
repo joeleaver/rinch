@@ -431,6 +431,7 @@ mod text_selection_gestures_tests;
 mod text_selection_keys_tests;
 mod text_selection_leaf_tests;
 mod text_selection_range_552_tests;
+mod text_selection_user_select_tests;
 mod textarea_autosize_3203_tests;
 mod textarea_home_end_tests;
 mod textarea_line_bounds_3264_tests;

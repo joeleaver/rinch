@@ -8,7 +8,7 @@
 //!
 //! The property is not inherited: a child that declares nothing computes
 //! `auto`, and `auto` is resolved from the parent where selection reads it
-//! (`rinch::app::text_selection::resolved_user_select`). These fixtures read
+//! (`rinch::app::text_selection_roots::resolved_user_select`). These fixtures read
 //! the computed value; the selection consequences are pinned in the shell.
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};

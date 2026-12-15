@@ -35,11 +35,11 @@
 
 use std::collections::HashMap;
 
-use rinch_dom::computed_style::WhiteSpaceValue;
 use rinch_dom::computed_style::{DisplayValue, PositionValue, TablePart, VisibilityValue};
 
 use super::EndSide;
-use super::text_selection_text::kept_ranges;
+use super::text_selection_order::{before, holders};
+use super::text_selection_text::rendered_ranges;
 
 /// What the walk has written.
 struct Out {
@@ -201,7 +201,7 @@ impl Root {
 
 /// The length of root `id`'s text.
 fn text_len(tree: &rinch_dom::NodeTree, id: u64) -> usize {
-    super::text_selection::root_len(tree, id)
+    super::text_selection_roots::root_len(tree, id)
 }
 
 /// Open root `id`, met by the walk: its part is the selection's at an end
@@ -358,7 +358,7 @@ pub(crate) fn copy_text(
         if is_picture(n) {
             // A picture that cannot be selected is not written (#2256).
             if n.computed_style.visibility == VisibilityValue::Visible
-                && super::text_selection::resolved_user_select(tree, id).is_selectable()
+                && super::text_selection_roots::resolved_user_select(tree, id).is_selectable()
             {
                 out.emitted = true;
                 out.after_picture = true;
@@ -375,7 +375,7 @@ pub(crate) fn copy_text(
 /// grid container, as its `white-space` draws it: an anonymous item's lines
 /// drop the spaces at their start and end ([`rendered_ranges`]).
 fn write_leaf(tree: &rinch_dom::NodeTree, id: u64, (start, end): (usize, usize), out: &mut Out) {
-    let Some(text) = super::text_selection::root_text(tree, id) else {
+    let Some(text) = super::text_selection_roots::root_text(tree, id) else {
         return;
     };
     for (a, b) in rendered_ranges(tree, id, start, end) {
@@ -533,7 +533,7 @@ fn enter(tree: &rinch_dom::NodeTree, id: u64, out: &mut Out) {
     };
     if n.computed_style.table_part == TablePart::Cell {
         // Only a cell that can be selected has its tab.
-        let unselectable = super::text_selection::resolved_user_select(tree, id)
+        let unselectable = super::text_selection_roots::resolved_user_select(tree, id)
             == rinch_dom::computed_style::UserSelectValue::None;
         if unselectable || first_cell(tree, id) || !out.emitted || out.ends_in_newline() {
             return;
@@ -544,7 +544,7 @@ fn enter(tree: &rinch_dom::NodeTree, id: u64, out: &mut Out) {
     } else if is_inline_table(n)
         && out.emitted
         && !out.ends_in_newline()
-        && super::text_selection::resolved_user_select(tree, id).is_selectable()
+        && super::text_selection_roots::resolved_user_select(tree, id).is_selectable()
     {
         // Only a table that can be selected has the space before it; the
         // one after it is written either way (Chrome 158, #2256).
@@ -591,226 +591,6 @@ fn first_cell(tree: &rinch_dom::NodeTree, id: u64) -> bool {
     })
 }
 
-/// The ranges of `root`'s text in `start..end` a copy writes: its kept text
-/// ([`kept_ranges`]) without the white space a line drops at the root's start
-/// and end (a `<br>`'s line break, and a `pre-line` one, stay).
-pub(crate) fn rendered_ranges(
-    tree: &rinch_dom::NodeTree,
-    root: u64,
-    start: usize,
-    end: usize,
-) -> Vec<(usize, usize)> {
-    let Some((lo, hi)) = rendered_span(tree, root) else {
-        return Vec::new();
-    };
-    kept_ranges(tree, root, start.max(lo), end.min(hi))
-}
-
-/// The part of `root`'s text that is drawn: from its first character that
-/// is not white space its lines drop, or its first atomic inline, to just
-/// after its last such character or its last atomic inline. `None` when it
-/// is empty (white space only, or a lone picture).
-pub(crate) fn rendered_span(tree: &rinch_dom::NodeTree, root: u64) -> Option<(usize, usize)> {
-    let n = tree.get(root)?;
-    let Some(layout) = n.text_layout.as_ref() else {
-        return leaf_span(tree, root);
-    };
-    let text = &layout.text_content;
-    // Each text's own `white-space` (its element's), and whether it is a
-    // `<br>`'s line break.
-    let ranges: Vec<(usize, usize, bool, WhiteSpaceValue)> = layout
-        .text_ranges
-        .iter()
-        .map(|r| {
-            let ws = tree
-                .get(r.node_id)
-                .and_then(|t| t.parent)
-                .and_then(|p| tree.get(p))
-                .map_or(n.computed_style.white_space, |e| {
-                    e.computed_style.white_space
-                });
-            (r.flat_start, r.flat_end, r.is_br, ws)
-        })
-        .collect();
-    // Whether character `c` at `i`, in text range `at`, is white space the
-    // lines drop.
-    let drops = |c: char, at: Option<&(usize, usize, bool, WhiteSpaceValue)>| -> bool {
-        if at.is_some_and(|r| r.2) {
-            return false;
-        }
-        match at.map_or(n.computed_style.white_space, |r| r.3) {
-            WhiteSpaceValue::Pre | WhiteSpaceValue::PreWrap | WhiteSpaceValue::BreakSpaces => false,
-            WhiteSpaceValue::PreLine => matches!(c, ' ' | '\t'),
-            WhiteSpaceValue::Normal | WhiteSpaceValue::NoWrap => {
-                matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}')
-            }
-        }
-    };
-    // From the start, a cursor over the ranges (in text order) rather than a
-    // search per character.
-    let mut j = 0;
-    let first = text.char_indices().find(|&(i, c)| {
-        work(1);
-        while ranges.get(j).is_some_and(|r| r.1 <= i) {
-            work(1);
-            j += 1;
-        }
-        !drops(c, ranges.get(j).filter(|r| r.0 <= i))
-    });
-    // And from the end.
-    let mut j = ranges.len();
-    let last = text.char_indices().rev().find(|&(i, c)| {
-        work(1);
-        while j > 0 && ranges[j - 1].0 > i {
-            work(1);
-            j -= 1;
-        }
-        !drops(c, j.checked_sub(1).map(|k| &ranges[k]).filter(|r| r.1 > i))
-    });
-    // An atomic inline is drawn too: the white space between two is kept
-    // (Chrome writes the " " between two `inline-block` columns), and only
-    // what is before the first and after the last thing drawn is dropped.
-    let boxes = || layout.atomic_inline_offsets();
-    let first = first.map(|(i, _)| i).into_iter().chain(boxes()).min()?;
-    let last = last
-        .map(|(i, c)| i + c.len_utf8())
-        .into_iter()
-        .chain(boxes())
-        .max()?;
-    (first < last).then_some((first, last))
-}
-
-/// [`rendered_span`] for text leaf `id`: its text but the spaces its
-/// lines drop at its start and end, by its element's `white-space`.
-fn leaf_span(tree: &rinch_dom::NodeTree, id: u64) -> Option<(usize, usize)> {
-    let text = super::text_selection::root_text(tree, id)?;
-    let ws = tree
-        .get(id)
-        .and_then(|n| n.parent)
-        .and_then(|p| tree.get(p))
-        .map_or(WhiteSpaceValue::Normal, |e| e.computed_style.white_space);
-    let drops = |c: char| match ws {
-        WhiteSpaceValue::Pre | WhiteSpaceValue::PreWrap | WhiteSpaceValue::BreakSpaces => false,
-        WhiteSpaceValue::PreLine => matches!(c, ' ' | '\t'),
-        WhiteSpaceValue::Normal | WhiteSpaceValue::NoWrap => {
-            matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}')
-        }
-    };
-    let trimmed = text.trim_start_matches(drops);
-    let lo = text.len() - trimmed.len();
-    let hi = lo + trimmed.trim_end_matches(drops).len();
-    (lo < hi).then_some((lo, hi))
-}
-
-// ── Document order ─────────────────────────────────────────────────────────
-
-/// The node root `id` stands at in the element tree: an anonymous box at
-/// its run's first member.
-pub(crate) fn root_node(tree: &rinch_dom::NodeTree, id: u64) -> u64 {
-    tree.get(id)
-        .filter(|n| n.is_anonymous_block_box)
-        .and_then(|n| n.run_members.first().copied())
-        .unwrap_or(id)
-}
-
-/// The elements (and anonymous boxes) that hold root `id`: its ancestors,
-/// and the box of each run one of them (or it) is in.
-pub(crate) fn holders(tree: &rinch_dom::NodeTree, id: u64) -> std::collections::HashSet<u64> {
-    let mut out = std::collections::HashSet::new();
-    let node = root_node(tree, id);
-    let mut at = Some(node);
-    while let Some(i) = at {
-        let Some(n) = tree.get(i) else {
-            break;
-        };
-        if i != node {
-            out.insert(i);
-        }
-        if let Some(b) = n.run_box
-            && b != id
-        {
-            out.insert(b);
-        }
-        at = n.parent;
-    }
-    out
-}
-
-/// The path from the document down to node `id`.
-fn path_to(tree: &rinch_dom::NodeTree, id: u64) -> Vec<u64> {
-    let mut path = vec![id];
-    while let Some(p) = path
-        .last()
-        .and_then(|&i| tree.get(i))
-        .and_then(|n| n.parent)
-    {
-        path.push(p);
-    }
-    path.reverse();
-    path
-}
-
-/// Whether node `a` comes before node `b` in the document (an ancestor
-/// before what it holds).
-pub(crate) fn node_before(tree: &rinch_dom::NodeTree, a: u64, b: u64) -> bool {
-    let (pa, pb) = (path_to(tree, a), path_to(tree, b));
-    work((pa.len() + pb.len()) as u64);
-    let common = pa.iter().zip(&pb).take_while(|(x, y)| x == y).count();
-    match (pa.get(common), pb.get(common)) {
-        (None, Some(_)) => true,
-        (_, None) => false,
-        (Some(&x), Some(&y)) => {
-            let siblings = common
-                .checked_sub(1)
-                .and_then(|i| tree.get(pa[i]))
-                .map_or(&[][..], |p| &p.children[..]);
-            let at = |c: u64| {
-                let i = siblings.iter().position(|&s| s == c);
-                work(i.map_or(siblings.len(), |i| i + 1) as u64);
-                i
-            };
-            at(x) < at(y)
-        }
-    }
-}
-
-/// Whether root `inner` stands inside root `outer`'s lines (an
-/// `inline-block` in a paragraph, at any depth).
-pub(crate) fn holds(tree: &rinch_dom::NodeTree, outer: u64, inner: u64) -> bool {
-    outer != inner && holders(tree, inner).contains(&outer)
-}
-
-/// Where the box holding root `inner` stands in root `outer`'s text: after
-/// the last of `outer`'s text before it.
-pub(crate) fn box_offset(tree: &rinch_dom::NodeTree, outer: u64, inner: u64) -> usize {
-    let at = root_node(tree, inner);
-    tree.get(outer)
-        .and_then(|n| n.text_layout.as_ref())
-        .map_or(0, |l| {
-            l.text_ranges
-                .iter()
-                .take_while(|r| node_before(tree, r.node_id, at))
-                .last()
-                .map_or(0, |r| r.flat_end)
-        })
-}
-
-/// Whether selection end `a` comes before end `b` in the document. A root
-/// inside another stands where its box stands in that root's text, not
-/// where the root order puts it (after the root holding it); an offset where
-/// the box stands is before it.
-pub(crate) fn before(tree: &rinch_dom::NodeTree, a: (u64, usize), b: (u64, usize)) -> bool {
-    if a.0 == b.0 {
-        a.1 < b.1
-    } else if holds(tree, a.0, b.0) {
-        a.1 <= box_offset(tree, a.0, b.0)
-    } else if holds(tree, b.0, a.0) {
-        box_offset(tree, b.0, a.0) < b.1
-    } else {
-        node_before(tree, root_node(tree, a.0), root_node(tree, b.0))
-    }
-}
-
 /// Count `n` steps of the copy's work over a root's text: a range or a
 /// character looked at. Tests read it (`WORK`) to pin that a copy is
 /// linear in the text it walks; it does nothing outside tests.
@@ -826,33 +606,4 @@ pub(crate) fn work(n: u64) {
 thread_local! {
     /// The steps [`work`] has counted on this thread.
     pub(crate) static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// The outermost root that holds root `id` in its lines (`id` itself when
-/// none does), not looking above `host`: a paragraph for an inline-block
-/// in it.
-pub(crate) fn outermost_root(tree: &rinch_dom::NodeTree, id: u64, host: u64) -> u64 {
-    let is_root = |i: u64| tree.get(i).is_some_and(|n| n.text_layout.is_some());
-    let mut out = id;
-    let node = root_node(tree, id);
-    let mut at = Some(node);
-    while let Some(i) = at {
-        let Some(n) = tree.get(i) else {
-            break;
-        };
-        if i != node && is_root(i) {
-            out = i;
-        }
-        if i == host {
-            break;
-        }
-        if let Some(b) = n.run_box
-            && b != id
-            && is_root(b)
-        {
-            out = b;
-        }
-        at = n.parent;
-    }
-    out
 }

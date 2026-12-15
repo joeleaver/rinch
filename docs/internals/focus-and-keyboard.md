@@ -1187,9 +1187,11 @@ selection. rinch's UA sheet makes `code, kbd, samp, pre` `text`, and `[draggable
 only the inline `style` attribute was read and the code default was patched on
 by tag after the cascade. A press in
 `user-select` text starts `RinchApp::text_selection` (`app/text_selection.rs`):
-an anchor and a focus, each an IFC root and a byte offset. `TextSelection::runs`
-gives every selectable root between them with its part, the ends ordered
-where they stand (`text_selection_copy::before`, as the copy orders them):
+an anchor and a focus, each an IFC root and a byte offset (the gestures; which
+roots are selectable and their text are `app/text_selection_roots.rs`, the word,
+paragraph and `user-select: all` extents `app/text_selection_units.rs`).
+`TextSelection::runs` (`app/text_selection_runs.rs`) gives every selectable root between them with its part, the ends ordered
+where they stand (`text_selection_order::before`, as the copy orders them; `app/text_selection_order.rs`):
 a root holding an end is covered from (or to) where the root holding that
 end stands in it (`box_offset`), and a root in an end root's lines (an
 `inline-block` in the paragraph) only when the part reaches past where it
@@ -1306,7 +1308,7 @@ fallback for a drag over no text) is not drawn to them.
   is a root of its own: `selectable_roots` lists it, its text is
   `rinch_dom::text_query::text_leaf_text` (the text node's text with its
   white space processed as the leaf was shaped from it: offsets index
-  that), and `text_selection::root_text`/`root_len` answer for either kind.
+  that), and `text_selection_roots::root_text`/`root_len` answer for either kind.
   A press or hover over the container beside its text is in the leaf
   nearest the point (`leaf_at`, through `RinchApp::selectable_at`); the
   offset is the grapheme under the point in the leaf's own layout. The

@@ -26,7 +26,8 @@
 //! Not offered while a text field holds the keyboard: the field's own keys
 //! (`handle_text_key`). The editor's keys never reach here.
 
-use super::text_selection::{outer_roots, root_len, root_text};
+use super::text_selection_order::outer_roots;
+use super::text_selection_roots::{root_len, root_text};
 use super::text_selection_text::RootsCache;
 use super::*;
 
@@ -104,17 +105,17 @@ fn nested(tree: &rinch_dom::NodeTree, cache: &RootsCache, root: u64) -> Vec<(u64
     let Some(&i) = cache.index.get(&root) else {
         return Vec::new();
     };
-    let lines = super::text_selection::line_offsets(tree, root);
+    let lines = super::text_selection_runs::line_offsets(tree, root);
     let mut out = Vec::new();
     for k in i + 1..cache.roots.len() {
         let r = cache.roots[k];
-        let Some(&at) = lines.get(&super::text_selection_copy::root_node(tree, r)) else {
+        let Some(&at) = lines.get(&super::text_selection_order::root_node(tree, r)) else {
             break;
         };
         // Only a root directly in these lines, with text, on a line (not a
         // float's: Chrome does not step into one).
         let direct = outer_roots(tree, r).first() == Some(&root);
-        if direct && cache.content[k] && !super::text_selection::floats_in(tree, root, r) {
+        if direct && cache.content[k] && !super::text_selection_order::floats_in(tree, root, r) {
             out.push((r, at));
         }
     }
@@ -143,7 +144,7 @@ fn step_char(tree: &rinch_dom::NodeTree, cache: &RootsCache, pos: Pos, forward: 
         if let Some(&o) = outer_roots(tree, root).first()
             && cache.index.contains_key(&o)
         {
-            let at = super::text_selection_copy::box_offset(tree, o, root);
+            let at = super::text_selection_order::box_offset(tree, o, root);
             return step_char(tree, cache, (o, at, AFTER), true);
         }
         // To the next root: the paragraph break is a step.
@@ -165,7 +166,7 @@ fn step_char(tree: &rinch_dom::NodeTree, cache: &RootsCache, pos: Pos, forward: 
         if let Some(&o) = outer_roots(tree, root).first()
             && cache.index.contains_key(&o)
         {
-            let at = super::text_selection_copy::box_offset(tree, o, root);
+            let at = super::text_selection_order::box_offset(tree, o, root);
             return step_char(tree, cache, (o, at, EndSide::default()), false);
         }
         match prev_root(tree, cache, root) {
@@ -194,7 +195,7 @@ fn next_root(tree: &rinch_dom::NodeTree, cache: &RootsCache, root: u64) -> Optio
     let i = *cache.index.get(&root)?;
     (i + 1..cache.roots.len())
         .find(|&k| {
-            cache.content[k] && !super::text_selection_copy::holds(tree, root, cache.roots[k])
+            cache.content[k] && !super::text_selection_order::holds(tree, root, cache.roots[k])
         })
         .map(|k| cache.roots[k])
 }
@@ -207,7 +208,7 @@ fn prev_root(tree: &rinch_dom::NodeTree, cache: &RootsCache, root: u64) -> Optio
     (0..i)
         .rev()
         .find(|&k| cache.content[k] && !outers.contains(&cache.roots[k]))
-        .map(|k| super::text_selection_copy::outermost_root(tree, cache.roots[k], tree.root_id))
+        .map(|k| super::text_selection_order::outermost_root(tree, cache.roots[k], tree.root_id))
 }
 
 /// The document's first or last selectable text: its start or end.
@@ -220,7 +221,7 @@ fn doc_edge(tree: &rinch_dom::NodeTree, cache: &RootsCache, end: bool) -> Option
         .map(|(&r, _)| r);
     if end {
         let last = with_text.next_back()?;
-        let last = super::text_selection_copy::outermost_root(tree, last, tree.root_id);
+        let last = super::text_selection_order::outermost_root(tree, last, tree.root_id);
         Some((last, root_len(tree, last), AFTER))
     } else {
         Some((with_text.next()?, 0, EndSide::default()))
