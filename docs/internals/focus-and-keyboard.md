@@ -982,7 +982,7 @@ register_focus_target(
 all menu** (#813) — an `<input>` of a text-like type, a `<textarea>`, or the
 rich-text `Editor`; not a checkbox, a plain focusable node or a render surface.
 It is a runtime-built DOM overlay in the `<select>` popup's shape
-(`app/text_context_menu.rs`): body-portal nodes, a dismiss-stack entry pushed at
+(`app/text_menu_panel.rs`): body-portal nodes, a dismiss-stack entry pushed at
 *open* and released on close, closed by any outside press (swallowed), a wheel,
 a window blur, a focus move, or the field leaving the document (checked on
 every event). A live `data-oncontextmenu` on the field or an ancestor wins and
@@ -1028,7 +1028,7 @@ edit rows' places. Pins: `app/tests/spellcheck_menu_tests.rs`.
 the native `<select>` popup alike, as a native popup menu holds the pointer and
 the keyboard until it closes). Pointer events and `KeyDown` were already
 theirs; the rest is decided in `RinchApp::runtime_popup_intercept`
-(`text_context_menu.rs`, called just ahead of the text menu's pointer arm) and
+(`text_menu_input.rs`, called just ahead of the text menu's pointer arm) and
 beside it:
 - **`App::menu` chords do not run** under either popup:
   `RinchApp::try_menu_shortcut` answers `false` while one is open, so the shell
