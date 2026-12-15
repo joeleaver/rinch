@@ -21,12 +21,37 @@ use super::longhands::{Longhands, declarations_overlap};
 /// wrote — `div { w: {|| …} }` — which otherwise split, collapsed and
 /// re-serialised the whole attribute only to find it unchanged.
 pub(super) fn write_leaves_style_as_is(existing: &str, properties: &[(&str, &str)]) -> bool {
-    if existing.contains('!') {
+    // Cheapest refusals first: this runs before every `set_styles` merge, and
+    // most writes change a value (a drag moving `left`), which the plain
+    // search refuses without reading the attribute's structure.
+    if existing.contains('!')
+        || !properties
+            .iter()
+            .all(|&(_, value)| existing.contains(value))
+    {
         return false;
     }
     let Some(decls) = canonical_declarations(existing) else {
         return false;
     };
+    // The merge's name rule (`normalize_property_name`) against names the
+    // canonical form already holds normalised.
+    let names = |property: &str, name: &str| {
+        if property.starts_with("--") {
+            name == property
+        } else {
+            name.eq_ignore_ascii_case(property)
+        }
+    };
+    let held_as_written = properties.iter().all(|&(property, value)| {
+        decls
+            .clone()
+            .find(|&(name, _)| names(property, name))
+            .is_some_and(|(_, held)| held == value)
+    });
+    if !held_as_written {
+        return false;
+    }
     let repeats = decls
         .clone()
         .enumerate()
@@ -34,22 +59,15 @@ pub(super) fn write_leaves_style_as_is(existing: &str, properties: &[(&str, &str
     if repeats {
         return false;
     }
-    properties.iter().all(|&(property, value)| {
-        // The merge's name rule (`normalize_property_name`) against names
-        // the canonical form already holds normalised.
-        let is_it = |name: &str| {
-            if property.starts_with("--") {
-                name == property
-            } else {
-                name.eq_ignore_ascii_case(property)
-            }
-        };
-        let mut rest = decls.clone();
-        let Some((name, held)) = rest.find(|&(name, _)| is_it(name)) else {
+    properties.iter().all(|&(property, _)| {
+        let mut rest = decls
+            .clone()
+            .skip_while(|&(name, _)| !names(property, name));
+        let Some((name, _)) = rest.next() else {
             return false;
         };
         let written = Longhands::of(name);
-        held == value && rest.all(|(k, _)| !declarations_overlap(written, Longhands::of(k)))
+        rest.all(|(k, _)| !declarations_overlap(written, Longhands::of(k)))
     })
 }
 
