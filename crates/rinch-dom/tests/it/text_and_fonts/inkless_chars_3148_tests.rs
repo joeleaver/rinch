@@ -270,19 +270,31 @@ fn a_colrv1_glyph_is_judged_by_its_paint_not_its_base_outline() {
 
 /// A COLR glyph is ink only where the software COLR painter draws a pixel
 /// and Vello can be held to that pixel (`rinch_dom::ink`, "Ink"; the COLR
-/// fixture's script lists each glyph): a solid box (U+E100) and COLRv0
-/// layers (U+E110) are ink; a `clear` composite (U+E101), a collapsed
-/// transform (U+E103) and a clip box that misses the clip glyph (U+E104)
-/// draw nothing; a sweep gradient (U+E107, mirrored in Vello) and a blend
-/// mode (U+E10D, source-over in Vello) are not judged inked.
+/// fixture's script lists each glyph): a solid box (U+E100), COLRv0 layers
+/// (U+E110), a sweep gradient (U+E107) and a blend mode (U+E10D) are ink
+/// (Vello draws them to the spec since #3153, and is held to them since
+/// #3565); a `clear` composite (U+E101), a collapsed transform (U+E103) and
+/// a clip box that misses the clip glyph (U+E104) draw nothing; a sweep whose
+/// angles coincide (U+E12F, nothing in Vello, #3593) and a graph nested too
+/// deep for Vello's blend stack (U+E116) are not judged inked.
 #[test]
 fn a_colr_glyph_is_ink_only_where_both_painters_are_held_to_it() {
-    let text = "\u{E100}\u{E110}\u{E101}\u{E103}\u{E104}\u{E107}\u{E10D}";
+    let text = "\u{E100}\u{E110}\u{E101}\u{E103}\u{E104}\u{E107}\u{E10D}\u{E12F}\u{E116}";
     assert_eq!(
         inkless(text, COLR_STACK),
         by_painters(
-            vec![6..9, 9..12, 12..15, 15..18, 18..21],
-            vec![0..3, 3..6, 6..9, 9..12, 12..15, 15..18, 18..21]
+            vec![6..9, 9..12, 12..15, 21..24, 24..27],
+            vec![
+                0..3,
+                3..6,
+                6..9,
+                9..12,
+                12..15,
+                15..18,
+                18..21,
+                21..24,
+                24..27
+            ]
         )
     );
 }

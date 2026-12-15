@@ -130,11 +130,17 @@ rinch-android = { path = "crates/rinch-android" }
 # source-over, sweep gradients turn counter-clockwise instead of mirrored, and
 # a bare `fill` under a clip box covers the glyph wherever it is drawn
 # (`docs/internals/app-and-windows.md`, "COLR to the spec").
-# Pinned at #26's merge into `rinch-patch` (ed6a7222), over #23's merge.
+# And its gradients sampled at pixel centres (joeleaver/vello-fork#27, #3564):
+# the fine shader's linear, radial and sweep arms evaluate a gradient at each
+# pixel's centre, as CSS, Chrome and tiny-skia do, where they used its top-left
+# corner; rinch's half-pixel brush shift for gradients (`centre_sampling`) is
+# gone with it. #27 also holds COLR sweeps, brush transforms, every blend mode
+# and clip boxes to Chrome's pixels (#3592).
+# Pinned at #27's merge into `rinch-patch` (4f123b4f), over #26's merge.
 # A dependency, not a [patch], so an app on rinch gets it with nothing to
 # copy; apps use `rinch::vello`. Pinned by rev so a push to the fork's branch
 # never changes rinch.
-vello = { git = "https://github.com/joeleaver/vello-fork", rev = "ed6a72229d05f9f0d38a78838dc7d16e1050d29b" }
+vello = { git = "https://github.com/joeleaver/vello-fork", rev = "4f123b4fc763024fdee954454cb48defcfa052b9" }
 wgpu = "30"
 
 # Windowing and input: winit 0.31.0-beta.4 from joeleaver/winit-fork, branch
