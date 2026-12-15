@@ -1368,6 +1368,42 @@ fallback for a drag over no text) is not drawn to them.
 - Pins: `app/field_select_3255_tests.rs`, each gesture through the desktop
   event path.
 
+## An editor's Tab stop on the web (#3474)
+
+The browser walks the Tab order on the web, so an editor's container is a stop
+only if it carries a real `tabindex`: it is not `contenteditable`, and the
+capture textarea that holds the editor's keyboard is `tabindex="-1"` at the end
+of `<body>`. Desktop computes the stop in its Tab walk (#3470,
+`app/editor_tab_stop.rs`); the web writes it
+(`rinch-web/src/editor_input/tab_stop.rs`):
+
+- `WebDocument`'s `set_attribute` / `remove_attribute` re-decide the
+  container's `tabindex` whenever `data-pm-editor` or `data-pm-readonly`
+  changes (the view keeps `data-pm-readonly` in step with
+  `EditorHandle::set_read_only` from the first frame): `0` while the editor is
+  editable and the app wrote none, nothing while it is read-only.
+- The written value is **implied**, marked by an expando property on the
+  element (`__rinchImpliedTabindex`). An app's own `tabindex` write clears the
+  mark and wins (`-1` out of the order, a positive one ordering it); removing
+  it brings the implied one back. `get_attribute("tabindex")` (and so
+  `attribute_list`) answers `None` for an implied one, as desktop, which never
+  writes it.
+- A `focusin` on a registered editor's container (the browser's Tab, rinch's
+  trapped Tab, `focus_into`, a script's `focus()`) hands the keyboard to the
+  editor (`give_editor_keyboard`, the capture textarea), as desktop's
+  `focus_element` does (#3455). This holds for an app's explicit `tabindex`
+  too, which used to leave the focus on the container and the keys going
+  nowhere.
+- So `activeElement` is never the container: the focus-then-verify loops of
+  `move_tab` and `focus_into` ask `focus_landed_on`, which also accepts the
+  container of the editor that holds the keyboard.
+
+Pins: `rinch-web/tests/it/editor/editor_tab_stop_3474.rs` (Chrome and
+Firefox: the browser's `tabIndex`, explicit values, a focus of the container,
+the trapped Tab) and `tests/editor_node_view_real_tab.rs`'s
+`a_real_tab_stops_at_an_editable_editor_with_no_tabindex` (trusted Tab and
+Shift+Tab, Chrome only, through `run_real_keys.sh`).
+
 ## The key handler order
 
 Issue #3062. The rule is Chrome's: **rinch keeps only what Chrome itself does

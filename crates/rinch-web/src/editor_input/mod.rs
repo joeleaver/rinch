@@ -148,6 +148,7 @@ mod mirror;
 mod motion;
 mod pictures;
 mod pointer;
+pub(crate) mod tab_stop;
 #[cfg(test)]
 mod tests;
 mod text_input;
