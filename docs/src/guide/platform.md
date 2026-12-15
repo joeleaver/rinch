@@ -373,10 +373,11 @@ div { style: "width: 96px; height: 96px; border-radius: 50%; \
                           #f33 200deg, #444 200deg 240deg, transparent 240deg);" }
 ```
 
-On the GPU renderer a conic gradient's hard stops snap to steps of about 0.7°
-(Vello reads gradients from a 512-entry colour ramp), so a gauge whose stop
-is driven by a value moves in those steps there, and smoothly on the software
-renderer.
+A hard stop is drawn exactly where it is on both renderers, so a gauge whose
+stop is driven by a value moves smoothly. One exception on the GPU renderer:
+two hard stops less than 1/511 of the gradient apart (about 0.7° of a full
+turn) can drop the band between them. That happens because Vello reads
+gradients from a 512-entry colour ramp.
 
 Colours fade through transparency as in a browser (premultiplied). Not
 supported: interpolation hints and `in <colorspace>`; `to top right` is always

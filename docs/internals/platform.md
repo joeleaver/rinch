@@ -357,11 +357,13 @@ period 0.001° too long, and a 1° period was 0.35° late by the seam; review of
 #2719, pinned by `a_repeating_conic_gradient_keeps_its_period_to_the_seam`),
 and a sweep a full turn long from elsewhere has its end moved on by 0.001°
 (its one period is seen once, so nothing builds up; box 16 of the scene). Neither painter antialiases across a hard stop, as Chrome's Skia does
-not. Vello reads a sweep from its 512-texel ramp, so on the GPU a plain conic
-gradient's hard stop snaps to the ramp's steps, about 0.7° apart (one texel of
-the turn): a value-driven gauge whose stop moves by less than that moves in
-0.7° steps on the GPU, smoothly on the software painter. A repeating
-gradient's ramp spans one period, so its steps are a 512th of the period. Pins: `conic_gradient_2719_tests` and `gpu_conic_gradient_2719` share one
+not. Vello reads a sweep from its 512-texel ramp, where a hard stop used to snap to
+the ramp's steps, about 0.7° apart. Since #3613 (joeleaver/vello-fork#29;
+`app-and-windows.md`, "Hard stops where they are") the ramp marks each hard
+stop's place, so a value-driven gauge moves smoothly on both painters. Two
+hard stops less than a step apart can still lose the band between them on the
+GPU. A repeating gradient's ramp spans one period, so its steps are a 512th
+of the period. Pins: `conic_gradient_2719_tests` and `gpu_conic_gradient_2719` share one
 scene and Chrome 157's samples (`tests/support/conic_gradient_2719.rs`);
 rinch-web's `conic_gradient_2719` checks the declaration reaches the browser.
 Not read: interpolation hints, `in <colorspace>`, and a corner direction's
