@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::transform::data_attrs::{Edit, Spot};
+use crate::transform::depth;
 use crate::transform::steps::ReplaceStep;
 
 impl Transaction {
@@ -210,8 +211,15 @@ impl Transaction {
     /// and collapse into one first
     /// ([`clear_cells`](crate::commands::table_ops::clear_cells)), as the
     /// paste does.
+    ///
+    /// Content that would nest past
+    /// [`MAX_DEPTH`](crate::serialize::MAX_DEPTH) where it lands is
+    /// flattened, as little as still fits, as the HTML and Markdown readers
+    /// flatten (#3484): a container with no level left is replaced by its
+    /// children, so no text is lost and each block stays a block.
     pub fn replace_selection(&mut self, slice: Slice) -> Result<&mut Self, StepError> {
         let (from, to) = self.selection_range()?;
+        let slice = depth::flatten::fit_paste(&self.schema, &self.doc, from, to, slice);
         let tables = slice.content.children().iter().any(holds_table);
         self.with_table_repair(from, to, tables, None, |tr, _| {
             tr.replace_selection_inner(from, to, slice, false)
