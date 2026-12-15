@@ -378,6 +378,11 @@ impl<'a> MdBuilder<'a> {
             TagEnd::HtmlBlock => {
                 if let Some((html, range)) = self.html_block.take() {
                     let breaks = br_only_block(&html);
+                    if breaks.is_none()
+                        && let Some(blocks) = self.html_br_led(&html, &range)?
+                    {
+                        return self.place_br_led(blocks, range);
+                    }
                     // A flattened item's task marker this block follows
                     // starts the paragraph it is, or is a line of its own.
                     self.place_flat_marker_at_html(breaks.is_some())?;
