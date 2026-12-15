@@ -92,7 +92,8 @@ ALL_PATHS = (
 # gets the canaries' tests too, so the run shows each shard still builds and
 # runs tests: rinch-core is in `integration-1` (`integration_shards.py`),
 # rinch-words in `integration-2`, and both have unit tests. Each runs in
-# about a second.
+# about a second. `check_canaries` fails every run, on the real workspace,
+# when that stops being true (#3183).
 CANARY_PATHS = (
     ".github/workflows/ci.yml",
     ".github/scripts/changed_crates.py",
@@ -407,6 +408,37 @@ def declared_reads(pkg):
     return table
 
 
+def check_canaries(packages):
+    """Fail unless every canary is a workspace member with a library and
+    integration tests, and the canaries cover each integration shard.
+
+    A canary's run is the only evidence a CI-only PR has that a shard still
+    builds and runs tests. A canary that lost its `tests/` would make its
+    shard's job report "Nothing to run" and pass: a silent zero (#3183). Run on
+    the real `cargo metadata` in every `test-changed` job, so the PR that
+    removes a canary's tests, renames it, or moves it to the other shard goes
+    red there."""
+    for name in CANARIES:
+        if name not in packages:
+            raise ValueError(f"changed_crates.CANARIES names {name!r}, which is not a "
+                             f"workspace member")
+        targets = packages[name]["targets"]
+        if not any(LIB_KINDS & set(t["kind"]) for t in targets):
+            raise ValueError(f"changed_crates.CANARIES names {name!r}, which has no library "
+                             f"(the `unit` shard runs a canary's unit tests)")
+        if not integration_shards.has_integration_tests(packages[name]):
+            raise ValueError(f"changed_crates.CANARIES names {name!r}, which has no "
+                             f"integration tests: its shard would run nothing for a PR that "
+                             f"changes only CI files and pass. Restore its tests, or name a package "
+                             f"that has them")
+    covered = {integration_shards.shard_of(n) for n in CANARIES}
+    missing = [s for s in integration_shards.SHARDS if s not in covered]
+    if missing:
+        raise ValueError(f"no package in changed_crates.CANARIES has its integration tests in "
+                         f"{', '.join(missing)} (integration_shards.INTEGRATION_1 decides): a PR "
+                         f"that changes only CI files would run nothing there and pass")
+
+
 def select(paths, ws, readers):
     """The selected members, and a list of reasons for the summary.
 
@@ -584,6 +616,11 @@ def main(argv=None):
 
     paths = changed_paths(args.base, args.head)
     ws = Workspace(load_metadata(args.metadata))
+    # Both in every shard, on the real workspace: `integration_shards.command`
+    # checks the shard list again for the integration shards, but the unit and
+    # feature-gated shards would not see a stale one otherwise.
+    integration_shards.check(ws.packages)
+    check_canaries(ws.packages)
     tracked = tracked_paths()
     problems = ws.audit(tracked)
     if problems:

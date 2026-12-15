@@ -657,7 +657,10 @@ block strict refuses table parts outside a `<table>` (the reader makes them a ta
 browser shows their text) and a link that does not arrive whole — one with nothing in
 it, or text of it inside code, `<code><a …>c</a></code>` or `<a …><code>c</code></a>`
 alike, or in a code block, since code excludes the link mark (`HtmlBlock`); in Markdown,
-`[](url)`, or a link of only code (which excludes the link mark), is refused as `Other`.
+`[](url)`, or a link over code wholly or in part (`[`c`](url)`, `[a `c`](url)`; code
+excludes the link mark), is refused as `Other` (#3524). Formatting that code excludes
+(`**a `c`**`) is not refused, in either path: code text is plain in the document, and
+nothing but the formatting is lost.
 Inside an HTML `<table>`
 block strict refuses another tag, stray text, an unsafe `href` or `src` (`UnsafeLink` /
 `UnsafeImage`), and any attribute the import does not keep — a `style` other than a safe
@@ -683,10 +686,13 @@ refuses the first flattening (`Construct::Nesting`).
 - A document nested deeper than 192 containers (built in code, or from a
   `DocNode` or a collaboration peer) is written whole, and reads back with the
   nesting past the limit flattened; strict refuses it.
-- Whitespace at the start or end of a textblock or line is stripped (CommonMark;
-  not in a table written as HTML, where it round-trips), and
-  whitespace at the edge of a bold, italic, strike or link run is written outside the
-  run: the text round-trips and that whitespace leaves the mark.
+- Spaces and tabs at the start or end of a textblock or line are stripped (CommonMark;
+  not inside a link, nor in a table written as HTML, where they round-trip; a no-break
+  space is text and is kept), and
+  whitespace at the edge of a bold, italic or strike run is written outside the
+  run: the text round-trips and that whitespace leaves the mark. A link keeps the
+  whitespace at its edges, and a link on white space alone is written `[ ](url)`
+  (#3523).
 - A code block's language is lost in a table written as HTML; two adjacent ordered
   lists, or two adjacent blockquotes, merge; empty paragraphs are dropped; a link `href`
   containing `\` before punctuation or an entity is decoded on read (#1366).

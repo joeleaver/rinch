@@ -35,12 +35,11 @@
 //! glyph at zero advance, and a face can give a base character that very
 //! glyph (cmap14 mapping `a` + U+FE00 to it, a GSUB ligature of `b` + U+200D
 //! into it), so no rule that reads the glyphs parley drew can tell which is
-//! which. The run is shaped again by harfrust, with parley's inputs but for
-//! the script (a parley run does not report its script, so harfrust guesses
-//! it from the run's characters; `ink/drawn.rs`, "The inputs"), and with
-//! `REMOVE_DEFAULT_IGNORABLES`, which deletes exactly the glyphs it would
-//! have hidden and changes no other; the glyphs left are what the characters
-//! drew. The same shaping without the flag must match what parley drew,
+//! which. The run is shaped again by harfrust, with parley's inputs (its
+//! script included, which the parley fork reports; `ink/drawn.rs`, "The
+//! inputs"), and with `REMOVE_DEFAULT_IGNORABLES`, which deletes exactly the
+//! glyphs it would have hidden and changes no other; the glyphs left are what
+//! the characters drew. The same shaping without the flag must match what parley drew,
 //! glyph for glyph, and each cluster with the flag must be whole clusters
 //! without it less only space glyphs; where either fails, nothing is set
 //! apart and every glyph parley drew counts, a stricter judgment, never a

@@ -297,6 +297,17 @@ impl<'a> MdBuilder<'a> {
                 self.marks.clone()
             }
         };
+        // Code excludes the link mark, so the code of `[a `c`](url)` loses its
+        // link, as a link's `<code>` does in HTML (#3524, #3507). Formatting
+        // marks code excludes (`**`c`**`) are not refused: code text is plain
+        // in the document, the same in both paths, and no `href` is lost.
+        if self
+            .marks
+            .iter()
+            .any(|m| m.type_name() == "link" && !marks.contains(m))
+        {
+            self.refuse(Construct::Other)?;
+        }
         let node = self.schema.text_with_marks(t, marks)?;
         self.push_inline_node(node);
         Ok(())

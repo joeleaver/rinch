@@ -23,28 +23,27 @@
 //! its synthesis's variation settings. Parley adds the style's features and
 //! `font-variation-settings`; the layout `inkless_chars` builds sets neither
 //! (nor a letter spacing, which would add features turning ligatures off),
-//! so none are passed here either. **The script is not parley's:** parley
-//! shapes with its segment's script, resolved over the whole text (a
-//! character of no script of its own takes the script before it, or the
-//! first one in the text, or Latin), and a parley `Run` does not say which
-//! it was. Here harfrust guesses it from the run's own characters, the
-//! first that has one; for a run of characters that all lack one (an emoji
-//! run in a fallback face, say), the guess is Unknown where parley's is a
-//! real script, and the two can shape differently.
+//! so none are passed here either. The script is parley's too: its
+//! segment's, resolved over the whole text (a character of no script of its
+//! own takes the script before it, or the first one in the text, or Latin),
+//! which the fork reports as `Run::script` (#3157). Guessing it from the
+//! run's own characters, as harfrust does when none is set, differs for a run
+//! of characters that all lack one (a digit run at its own bidi level after
+//! Arabic, an emoji run in a fallback face), and in a face with
+//! script-specific lookups the two shapings differ.
 //!
 //! Nothing is taken on trust. The run is also shaped without the flag, and
 //! that shaping, gathered into parley's units, must be glyph for glyph what
 //! parley drew; and each cluster of the second shaping must be whole
 //! clusters of the first with only space glyphs taken out. If either fails
-//! (a script that shaped differently, say, or a newline parley elides), the
-//! run's units are parley's own with nothing set apart, which the rule
-//! judges more strictly, never less.
+//! (a newline parley elides, say), the run's units are parley's own with
+//! nothing set apart, which the rule judges more strictly, never less.
 
 use std::ops::Range;
 
 use harfrust::{
-    BufferClusterLevel, BufferFlags, Direction, FontRef, GlyphInfo, Language, ShapeOptions,
-    ShaperData, ShaperInstance, UnicodeBuffer, Variation,
+    BufferClusterLevel, BufferFlags, Direction, FontRef, GlyphInfo, Language, Script, ShapeOptions,
+    ShaperData, ShaperInstance, Tag, UnicodeBuffer, Variation,
 };
 
 /// Characters a run draws together, and the glyphs drawn for them.
@@ -127,6 +126,10 @@ fn set_apart(
         .next()
         .and_then(|cluster| cluster.style().locale)
         .and_then(|locale| locale.as_str().parse::<Language>().ok());
+    // Parley's script: the run's segment's, converted as parley converts it
+    // (`parley_engine::shape::shaper::script_to_harfrust`).
+    let script = Script::from_iso15924_tag(Tag::new(&run.script().to_bytes()))
+        .unwrap_or(harfrust::script::UNKNOWN);
     // Each character's byte offset in `text`, by its index in the run, and
     // the run's end.
     let starts: Vec<usize> = run_text
@@ -150,9 +153,7 @@ fn set_apart(
         if let Some(language) = &language {
             buffer.set_language(language.clone());
         }
-        // The direction is set, so this guesses the script alone (module
-        // docs, "The inputs").
-        buffer.guess_segment_properties();
+        buffer.set_script(script);
         buffer.set_flags(flags);
         let options = ShapeOptions::new().point_size(Some(run.font_size()));
         clusters(shaper.shape(buffer, options).glyph_infos(), &starts)

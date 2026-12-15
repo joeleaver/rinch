@@ -2164,19 +2164,22 @@ rest as context, monotone-characters clusters, the run's face, size and
 direction (its bidi level), its style's locale as the language, and a shaper
 instance from its synthesis's variation settings; `inkless_chars` sets no
 features, `font-variation-settings` or letter spacing, so parley adds none.
-The script is the exception: parley shapes with its segment's script,
-resolved over the whole text, and a parley `Run` does not report it, so
-harfrust guesses it from the run's own characters (they differ for a run of
-characters with no script of their own, which parley gives the script before
-them; a fork accessor for the run's script would close this). The flag
+The script is parley's segment script, resolved over the whole text, read
+with the fork's `Run::script` (Parley Fork item 27, #3157). Before that
+harfrust guessed it from the run's own characters, which differs for a run
+of characters with no script of their own (parley gives them the script
+before them): in a face with lookups under one script, such a run (a digit
+and a selector at their own bidi level after Arabic, `Rinch Ink Test
+Script`) shaped differently, nothing was set apart and the digit was
+reported inkless. The flag
 deletes exactly the glyphs harfrust would replace with the space glyph and
 nothing else. The same shaping without the flag must equal what parley
 drew per unit (glyphs compared as a multiset: parley gathers an RTL unit's
 clusters in visual order), and each flagged cluster must be whole unflagged
-clusters less only space glyphs; otherwise (a newline parley elides, a
-script that shaped differently) the run's units are parley's with nothing
-set apart, which only judges more strictly. The checks walk each tiling
-once (`drawn::Walk`), so a run costs time linear in its clusters; gathering
+clusters less only space glyphs; otherwise (a newline parley elides) the
+run's units are parley's with nothing set apart, which only judges more
+strictly. The checks walk each tiling once (`drawn::Walk`), so a run costs
+time linear in its clusters; gathering
 each flagged cluster by a search from the run's start was quadratic, and a
 100,000-character line took seconds (`setting_apart_is_linear_in_the_clusters`
 counts the steps). A unit with no glyph left is inkless. A unit of
@@ -2199,7 +2202,8 @@ thread-local ones. Pins:
 faces, `assets/fonts/ink-test/make_fonts.py`: COLRv0 and COLRv1 glyphs, CBDT
 PNG, 0 ppem, and bit- and byte-aligned mask strikes, sbix strikes and a
 `dupe`, glyphs at 31/255 and 32/255 and a tiny outline, and a face whose
-`ccmp` blanks a base before a mark; and #3151's `colr-test` face),
+`ccmp` blanks a base before a mark, and #3157's face whose `ccmp` acts under
+the `arab` script only; and #3151's `colr-test` face),
 `crates/rinch-dom/src/ink/tests/faint.rs` (each painter's half on both sides
 of the threshold), `crates/rinch-dom/src/ink/tests/colr_glyphs.rs`
 (each COLR verdict, a refused raster, the 0 ppem strike) and `crates/rinch/src/font/ink/tests.rs`

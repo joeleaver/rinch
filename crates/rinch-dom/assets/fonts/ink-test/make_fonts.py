@@ -3,7 +3,8 @@
     uv run --no-project --with fonttools==4.67.0 python -I make_fonts.py
 
 Writes `RinchInkTest.ttf`, `RinchInkTestBoxed.ttf`, `RinchInkTestCbdt.ttf`,
-`RinchInkTestSbix.ttf`, `RinchInkTestCcmp.ttf` and `RinchInkTestVs.ttf` next to this file. They are generated rather than
+`RinchInkTestSbix.ttf`, `RinchInkTestCcmp.ttf`, `RinchInkTestVs.ttf` and
+`RinchInkTestScript.ttf` next to this file. They are generated rather than
 subset from a real font, so every glyph's ink is known by construction and no
 host font can stand in for one.
 
@@ -112,6 +113,16 @@ default-ignorable with:
   `heartemoji` through cmap14; `ccmp` ligates U+1F468 U+200D U+1F469 into
   `family` and U+1F3F3 U+FE0F U+200D U+1F308 into `rainbowflag`, as an emoji
   face ligates a ZWJ sequence.
+
+"Rinch Ink Test Script" (#3157; a glyph is a box unless it says otherwise), a
+face whose lookups depend on the script it is shaped with:
+
+- `space`: EMPTY with a ZERO advance, the glyph a hidden default-ignorable
+  draws, as in "Rinch Ink Test Vs".
+- `beh` (U+0628 ARABIC LETTER BEH), `one` (U+0031), `vs1` (U+FE00).
+- `ccmp`, under the `arab` script only, swaps `one` for `onealt`, a box. Shaped
+  as Arabic, a digit after Arabic letters draws `onealt`; shaped with a script
+  guessed from the digit alone (none, so `DFLT`), it draws `one`.
 """
 
 import os
@@ -435,6 +446,25 @@ def build_vs(path):
     fb.save(path)
 
 
+def build_script(path):
+    order = [".notdef", "space", "beh", "one", "onealt", "vs1"]
+    cmap = {0x20: "space", 0x628: "beh", 0x31: "one", 0xFE00: "vs1"}
+    metrics = {name: (600, 50) for name in order}
+    metrics["space"] = (0, 0)
+    fb = FontBuilder(1000, isTTF=True)
+    common_tables(fb, "Rinch Ink Test Script", order, cmap,
+                  set(order) - {".notdef", "space"}, metrics)
+    fb.addOpenTypeFeatures(
+        "languagesystem DFLT dflt;\n"
+        "languagesystem arab dflt;\n"
+        "feature ccmp {\n"
+        "  script arab;\n"
+        "  sub one by onealt;\n"
+        "} ccmp;\n"
+    )
+    fb.save(path)
+
+
 here = os.path.dirname(os.path.abspath(__file__))
 build(os.path.join(here, "RinchInkTest.ttf"), "Rinch Ink Test", False)
 build(os.path.join(here, "RinchInkTestBoxed.ttf"), "Rinch Ink Test Boxed", True)
@@ -442,3 +472,4 @@ build_cbdt(os.path.join(here, "RinchInkTestCbdt.ttf"))
 build_sbix(os.path.join(here, "RinchInkTestSbix.ttf"))
 build_ccmp(os.path.join(here, "RinchInkTestCcmp.ttf"))
 build_vs(os.path.join(here, "RinchInkTestVs.ttf"))
+build_script(os.path.join(here, "RinchInkTestScript.ttf"))

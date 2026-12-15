@@ -28,8 +28,9 @@ Usage (the landing jobs):
 
 prints the shard's cargo arguments on one line (`test --workspace --exclude
 ... --test '*'`) and fails when the list names a package that is not a
-workspace member with integration tests (a rename or a merge of crates must
-update it, not silently move every test to one shard).
+workspace member with integration tests (`has_integration_tests`). A rename
+or a merge of crates must update it, not silently move every test to one
+shard.
 
 Self-test: `.github/scripts/test_changed_crates.py`.
 """
@@ -57,8 +58,51 @@ INTEGRATION_1 = ("rinch-core", "rinch-dom", "rinch-rtc")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
+def default_features(pkg):
+    """Every entry the package's default features turn on, transitively: its
+    own feature names (`windowing`) and what they enable in dependencies
+    (`dep:winit`, `rinch-dom/software-renderer`).
+
+    No shard command passes `--features`, so a package's tests are built with
+    its default features, plus whatever other selected packages unify onto it.
+    Only the first is counted here."""
+    features = pkg.get("features") or {}
+    seen = set()
+    todo = list(features.get("default", ()))
+    while todo:
+        entry = todo.pop()
+        if entry in seen:
+            continue
+        seen.add(entry)
+        if entry in features:
+            todo.extend(features[entry])
+        # `foo/bar` turns on the optional dependency `foo`, and with it the
+        # implicit feature `foo` (`foo = ["dep:foo"]` in the metadata).
+        dep = entry.split("/")[0]
+        if "/" in entry and "?" not in dep and features.get(dep) == [f"dep:{dep}"]:
+            todo.append(dep)
+    return seen
+
+
+def runs(target, enabled):
+    """Whether `cargo test` runs this `[[test]]` target with features
+    `enabled` (`default_features`): it is not `test = false`, and its
+    `required-features` are all on. Without them cargo skips the target
+    silently, so counting it would let a shard pass running nothing (#3537)."""
+    if "test" not in target["kind"] or target.get("test") is False:
+        return False
+    return all(f in enabled for f in target.get("required-features") or ())
+
+
 def has_integration_tests(pkg):
-    return any("test" in t["kind"] for t in pkg["targets"])
+    """Whether the package has an integration-test target that the shard
+    commands run.
+
+    A target that needs a feature only another package unifies onto this one
+    does not count: then the package is in neither shard's `--exclude`, so
+    such a test runs in both shards rather than in none."""
+    enabled = default_features(pkg)
+    return any(runs(t, enabled) for t in pkg["targets"])
 
 
 def shard_of(name):

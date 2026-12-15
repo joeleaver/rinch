@@ -969,7 +969,7 @@ fn rv960_outside_reregistration_replaces_mount_interceptor() {
 ///
 /// `RinchApp::mount_component` has pushed the dispatching-document marker
 /// around the component's build since issue #295
-/// (`rinch_core::push_dispatching_doc`, `app/mod.rs`), so a mount-time
+/// (`rinch_core::push_dispatching_doc`, `app/document_lifecycle.rs`), so a mount-time
 /// `set_keyboard_interceptor` call already resolves `current_dispatching_doc()`
 /// to that document rather than falling through to the ownerless entry. This
 /// test is the #500 repro made concrete: if the mount marker were ever lost,
