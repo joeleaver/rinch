@@ -96,6 +96,10 @@ struct Ids {
     /// everything while "do not disturb" is on). Signals for other apps'
     /// notifications land here too, so it is bounded.
     early: Vec<((String, u32), Event)>,
+    /// The `ActivationToken`s waiting for their click (#3115), kept here so
+    /// that an owner change drops those of the server that went
+    /// ([`Ids::owner_changed`]), as it does its mappings (#3626).
+    tokens: ServerTokens,
 }
 
 const EARLY_CAP: usize = 32;
@@ -155,6 +159,7 @@ impl Ids {
             }
         }
         self.early.retain(|((o, _), _)| Some(o.as_str()) == owner);
+        self.tokens.owner_changed(owner);
         gone
     }
 }
@@ -196,9 +201,8 @@ async fn open(
         let ids = ids.clone();
         let sink = sink.clone();
         tokio::spawn(async move {
-            let mut tokens = ServerTokens::default();
             while let Some(msg) = signals.next().await {
-                if let Some((local, ev)) = read_signal(&msg, &ids, &mut tokens) {
+                if let Some((local, ev)) = read_signal(&msg, &ids) {
                     sink(local, ev);
                 }
             }
@@ -227,16 +231,14 @@ async fn open(
 }
 
 /// What the server's signal `msg` means for one of rinch's notifications:
-/// its rinch id and the [`Event`]. An `ActivationToken` is kept in `tokens`
-/// for the `ActionInvoked` that follows it, which carries it
+/// its rinch id and the [`Event`]. An `ActivationToken` is kept in `ids`'s
+/// tokens for the `ActionInvoked` that follows it, which carries it
 /// ([`Event::Activated`]); a close drops it.
-fn read_signal(
-    msg: &zbus::Message,
-    ids: &Mutex<Ids>,
-    tokens: &mut ServerTokens,
-) -> Option<(u64, Event)> {
+fn read_signal(msg: &zbus::Message, ids: &Mutex<Ids>) -> Option<(u64, Event)> {
     let sender = sender_of(msg)?;
     let header = msg.header();
+    let mut ids = ids.lock().unwrap_or_else(|p| p.into_inner());
+    let tokens = &mut ids.tokens;
     let ev = match header.member()?.as_str() {
         "ActivationToken" => {
             let (server, token) = msg.body().deserialize::<(u32, String)>().ok()?;
@@ -258,10 +260,7 @@ fn read_signal(
         _ => return None,
     };
     let (server, ev) = ev;
-    let local = ids
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .take(&sender, server, ev.clone())?;
+    let local = ids.take(&sender, server, ev.clone())?;
     Some((local, ev))
 }
 
@@ -514,5 +513,21 @@ mod ids_tests {
         assert_eq!(gone, vec![7, 8]);
         assert_eq!(ids.owner_changed(None), vec![9]);
         assert!(ids.by_local.is_empty() && ids.by_server.is_empty());
+    }
+
+    /// A token whose click never came, from a server that has since gone,
+    /// can never be taken (signals are matched on the sender), so the owner
+    /// change drops it rather than leaving it until the cap evicts it (#3626).
+    #[test]
+    fn an_owner_change_drops_the_old_owners_unclaimed_tokens_3626() {
+        let mut ids = Ids::default();
+        ids.tokens.insert(":1.5", 41, "old".into());
+        ids.tokens.insert(":1.9", 41, "new".into());
+        ids.owner_changed(Some(":1.9"));
+        assert_eq!(ids.tokens.len(), 1, "only the new owner's token stays");
+        assert_eq!(ids.tokens.take(":1.9", 41).as_deref(), Some("new"));
+        ids.tokens.insert(":1.9", 42, "t".into());
+        ids.owner_changed(None);
+        assert_eq!(ids.tokens.len(), 0, "nobody owns the name: none stay");
     }
 }

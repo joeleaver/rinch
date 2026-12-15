@@ -50,6 +50,19 @@ impl ServerTokens {
     pub(crate) fn forget(&mut self, sender: &str, server: u32) {
         let _ = self.take(sender, server);
     }
+
+    /// The service's name now belongs to `owner` (`None`: nobody): drop
+    /// every token another server sent (#3626). Signals are matched on their
+    /// sender, so no click can take those any more.
+    pub(crate) fn owner_changed(&mut self, owner: Option<&str>) {
+        self.tokens.retain(|((s, _), _)| Some(s.as_str()) == owner);
+    }
+
+    /// How many tokens are kept.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.tokens.len()
+    }
 }
 
 /// `ev`, carrying `token` when there is one.
