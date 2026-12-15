@@ -33,8 +33,9 @@ const APP_SW: &str = "/tests/support/sw-scope/app-sw.js";
 const RINCH_SW: &str = "/tests/support/sw-scope/rinch-sw.js";
 
 /// Wait up to `ms` for `done`: longer than [`wait_for`], since a refusal
-/// waits out rinch's ping (10 s), and shorter than the runner's 20 s for a
-/// test, so a failure is this test's assertion rather than a timeout.
+/// waits out rinch's ping (10 s). The runner's `WASM_BINDGEN_TEST_TIMEOUT`
+/// covers the whole binary (default 20 s, which this file fits; CI sets 180),
+/// so a failure is this test's assertion rather than the runner's timeout.
 async fn wait_long(ms: i32, mut done: impl FnMut() -> bool) -> bool {
     for _ in 0..ms / 20 {
         if done() {

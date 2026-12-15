@@ -15,7 +15,10 @@
 // `client` is the asking page's client id. rinch uses the answer twice: it
 // tells a worker that is rinch's (or imports rinch's) from an app's own worker
 // (#3522), and the client id goes in each notification's data, so a body
-// click focuses the very tab that showed it (#3521).
+// click focuses the very tab that showed it (#3521). Every later version of
+// this script must keep answering the ping: rinch refuses to register over a
+// worker that does not answer, so a version without it could never be
+// updated past.
 //
 // There are two ways to ship it (the guide's "Notifications in the browser"
 // section says more):
