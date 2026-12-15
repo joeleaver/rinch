@@ -2444,8 +2444,16 @@ is not found. The fixtures use bundled stand-ins, not the host's emoji face.
 Stylo Device's provider used to answer `FontMetrics::default()`, so `ex` and
 `ch` were `0.5em` and `cap` was 0. Now the face is fontique's first available
 font for the computed `font-family` (through `parley_font_family`, as for the
-element's text), weight and style. x-height and cap height come from OS/2
-`sxHeight`/`sCapHeight`, unrounded. A table without them (version < 2, or 0;
+element's text), weight and style, read at the variation location its text is
+shaped at (#3449): fontique's synthesis, then `opsz` = the size in CSS px
+(clamped to the axis) under `font-optical-sizing: auto`, then
+`font-variation-settings`. Stylo applies those two after the prioritary font
+longhands, in declaration order, so on the element that uses the unit they are
+seen only if declared after it (inherited ones always are; #3463). x-height
+and cap height come from OS/2
+`sxHeight`/`sCapHeight`, unrounded; one an `MVAR` moved is rounded to whole
+units half up, as FreeType rounds the delta (Chrome 159's `10ex` on the axis
+test face at 20px is 107.6px, 538 units, where the exact value is 537.5). A table without them (version < 2, or 0;
 DejaVu's is version 1) is measured from the top of the `x`/`H` outline hinted
 at the used size in device pixels by skrifa's autohinter in light mode
 (`MeasuredFace`, memoized per ppem). That is Chrome's FreeType `slight` hinting:
@@ -2455,7 +2463,10 @@ not (Times New Roman 16px `10ex`: 70, Chrome 80). `ch`
 is the `0` advance and `ic` the `水` advance, unrounded, `None` when the face
 lacks the glyph. The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
-keyed by family list, weight and style. A miss is recorded and answered with
+of faces (`ResolvedFace`) keyed by family list, weight and style. A variable
+face also keeps its metrics per location asked for (up to 64, then it starts
+over); those need only the face's bytes, so the provider computes them itself
+inside the cascade, with no second pass. A miss is recorded and answered with
 Stylo's fallbacks. The two cascade sites (`resolve.rs` for elements,
 `pseudo.rs` for `::before`/`::after`) then call `resolve_pending(&mut font_cx)`
 and cascade again, so each new font costs one extra cascade, once per document.

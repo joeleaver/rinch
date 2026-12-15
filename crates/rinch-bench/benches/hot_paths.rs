@@ -277,6 +277,15 @@ fn font_stack_resolve(cx: parley::FontContext) -> parley::FontContext {
     black_box(measure(black_box(cx), op_font_stack_resolve))
 }
 
+// Every paragraph of a page set in a face with an `opsz` axis re-shaped, at
+// 24 sizes (#3450); `none` is the same page at the face's default location.
+#[library_benchmark]
+#[bench::auto(setup = setup_text_opsz_auto)]
+#[bench::none(setup = setup_text_opsz_none)]
+fn text_opsz(f: OpszFixture) -> OpszFixture {
+    black_box(measure(black_box(f), op_text_opsz))
+}
+
 library_benchmark_group!(
     name = dom,
     benchmarks = [
@@ -305,7 +314,8 @@ library_benchmark_group!(
         shadow_paint,
         fixed_under_clips,
         text_shadow_paint,
-        font_stack_resolve
+        font_stack_resolve,
+        text_opsz
     ]
 );
 
