@@ -1465,7 +1465,7 @@ does not offer.
   `ActivationTokenError::NotFromInput`. The release counts, as a browser
   grants user activation on `pointerup`: rinch fires an `onclick` on the
   release for an element with a pending drag whose threshold was never
-  crossed (`event_dispatch.rs`'s `MouseUp` arm), and `onmouseup` is a
+  crossed (`on_mouse_up` in `pointer_release.rs`), and `onmouseup` is a
   deliberate act. The fork takes the seat and serial of the window's latest
   input itself (see "winit Fork"): during a key's dispatch the key press,
   during a button's the button's press, since the fork notes a press and not

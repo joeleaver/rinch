@@ -903,7 +903,7 @@ register_focus_target(
   just a bool, because desktop has to know which subtree may still scroll.
   Desktop records the locking roots on `NodeTree` and refuses a container
   outside every one of them (`NodeTree::scroll_locked_out`) at two input sites:
-  the **wheel arm** in `event_dispatch.rs` (`hit_testing::wheel_scroll_target`:
+  the **wheel handler** (`on_mouse_wheel` in `wheel_dispatch.rs`) (`hit_testing::wheel_scroll_target`:
   a locked-out container cannot move under `scrollbar::can_scroll_toward`, on
   both the ancestor walk and the geometric fallback — an open overlay is
   exactly the shape that fallback exists for — and a walk that met one does not

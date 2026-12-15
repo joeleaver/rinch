@@ -1,6 +1,7 @@
 //! An OS file drag over the page: the `data-onfiledrag*` target, the drop,
 //! and suspending or ending the drag.
 
+use super::event_dispatch::EventCx;
 use super::*;
 
 impl RinchApp {
@@ -173,6 +174,98 @@ impl RinchApp {
             changed = true;
         }
         changed
+    }
+
+    /// An OS file drag entered the window or moved over it
+    /// (`PlatformEvent::FileHoverEnter` / `FileDragMoved`): the editor's drop
+    /// caret and the `data-onfiledrag*` target.
+    pub(super) fn on_file_hover(&mut self, event: &PlatformEvent, actions: &mut Vec<AppAction>) {
+        // OS file drag entered or is moving over the window.
+        // Hit-test the drag position and fire data-onfiledragenter
+        // on the first ancestor with that attribute (like ondragenter for
+        // internal DnD).
+        let (position, path) = match event {
+            PlatformEvent::FileHoverEnter { path, position } => (*position, Some(path)),
+            PlatformEvent::FileDragMoved { position } => (*position, None),
+            _ => unreachable!(),
+        };
+        #[cfg(not(feature = "windowing"))]
+        let _ = path;
+        let (x, y) = (position.0 as f32, position.1 as f32);
+        // Where a picture dropped here would land in an editor (#1649).
+        #[cfg(feature = "windowing")]
+        if self.note_file_drag((x, y), path.map(|p| p.as_path())) {
+            actions.push(AppAction::RequestRedraw);
+        }
+        if let Some(doc) = &self.doc {
+            // From the inline element under the point, as the
+            // element-drag drop target is found (#2246).
+            let hit_id = {
+                let d = doc.borrow();
+                self.shared_event_target(&d, x, y)
+            };
+            if let Some(hit_id) = hit_id {
+                let target = Self::find_file_drop_target(&doc.borrow().tree, hit_id);
+                let old_target = self.file_hover_target;
+                if target != old_target {
+                    // Fire leave on old target, enter on new target
+                    if let Some(old_id) = old_target {
+                        Self::dispatch_drag_attr(doc, old_id, "data-onfiledragleave");
+                    }
+                    if let Some(new_id) = target {
+                        Self::dispatch_drag_attr(doc, new_id, "data-onfiledragenter");
+                    }
+                    self.file_hover_target = target;
+                    actions.push(AppAction::RequestRedraw);
+                }
+            }
+        }
+    }
+
+    /// Files were dropped from the OS (`PlatformEvent::FileDropped`): the
+    /// editor takes pictures it accepts, the rest go to `data-onfiledrop`.
+    pub(super) fn on_file_dropped(
+        &mut self,
+        paths: Vec<std::path::PathBuf>,
+        position: (f64, f64),
+        cx: EventCx,
+        actions: &mut Vec<AppAction>,
+    ) {
+        let EventCx { vp_w, vp_h, .. } = cx;
+        // Files were dropped from the OS. Hit-test and dispatch to the
+        // nearest ancestor with data-onfiledrop.
+        let (x, y) = (position.0 as f32, position.1 as f32);
+        if let Some(doc) = self.doc.clone() {
+            let doc = &doc;
+            // From the inline element under the point (#2246).
+            let hit_id = {
+                let d = doc.borrow();
+                self.shared_event_target(&d, x, y)
+            };
+            // An editor that takes pictures itself gets a drop of image
+            // files first; anything else is the app's file-drop handler's.
+            // What it does not take (the PDF dropped with a
+            // photo, a file only named like a picture) is the app's
+            // handler's still.
+            // The drop lands where its drop caret showed it would.
+            #[cfg(feature = "windowing")]
+            let indicated = self.file_drag.take().and_then(|drag| drag.caret);
+            #[cfg(feature = "windowing")]
+            if let Some(caret) = &indicated {
+                caret.handle.show_drop_caret(None);
+            }
+            #[cfg(feature = "windowing")]
+            let paths = self.editor_file_drop(x, y, paths, indicated);
+            if let Some(hit_id) = hit_id.filter(|_| !paths.is_empty()) {
+                let context = (x, y, vp_w, vp_h, self.modifier_state());
+                Self::dispatch_file_drop(doc, hit_id, paths, context);
+            }
+            // Clean up hover state
+            if let Some(target_id) = self.file_hover_target.take() {
+                Self::dispatch_drag_attr(doc, target_id, "data-onfiledragleave");
+            }
+            actions.push(AppAction::RequestRedraw);
+        }
     }
 }
 

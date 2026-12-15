@@ -36,6 +36,7 @@ mod spellcheck;
 pub(crate) mod key_names;
 mod text_keymap;
 pub(crate) use text_keymap::{TextKeyAction, TextKeymap, TextMotion, text_key_action};
+mod about_to_wait;
 mod animation_clock;
 mod content_size;
 mod dom_drag;
@@ -55,6 +56,7 @@ mod editor_tab_stop;
 #[cfg(feature = "windowing")]
 mod editor_vertical_motion;
 mod event_dispatch;
+mod event_preamble;
 mod focus;
 mod focus_modality;
 pub(crate) mod hit_testing;
@@ -65,6 +67,9 @@ mod key_fallback;
 mod key_naming;
 mod keyboard_context_menu;
 mod mouse_attr_dispatch;
+mod pointer_move;
+mod pointer_press;
+mod pointer_release;
 mod press_targets;
 mod repeat_press;
 mod scroll_by;
@@ -85,6 +90,8 @@ mod text_selection_keys;
 mod text_selection_text;
 mod title_tooltip;
 pub(crate) mod user_input;
+mod wheel_dispatch;
+mod window_focus_change;
 
 pub use devtools_keys::{DEVTOOLS_DEFAULT, DEVTOOLS_ENV, set_devtools_default};
 #[cfg(any(feature = "windowing", feature = "embed", test))]

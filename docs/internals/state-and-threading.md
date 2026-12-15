@@ -310,7 +310,7 @@ Pins: `timer::tests::now_*`, `rinch/tests/it/testing_harness.rs` `*_2839`.
 Every rinch behaviour that judges elapsed time reads `now()`, so under
 `TestApp` the virtual clock decides it: transitions and animations
 (`RinchDocument::animation_now_ms`, mapped onto epoch ms, see
-`reactive-rendering.md`), multi-click (`event_dispatch.rs`, with
+`reactive-rendering.md`), multi-click (`pointer_press.rs`, with
 `last_click_time` initialised from it), the `title` tooltip's move and tick,
 `tick_drag_auto_scroll`, `<select>` type-ahead (`select_widget.rs`) and the
 `Select` component's (`rinch-components/src/select.rs`), the editor's caret
