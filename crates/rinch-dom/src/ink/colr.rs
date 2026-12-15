@@ -137,7 +137,8 @@ pub(super) fn vello_follows_software(face: &Face<'_>, color: &ColorGlyph<'_>) ->
 /// Whether the painter calls `calls` makes leave a graph vouched for, as
 /// [`vello_follows_software`] walks one, in `face` (which must have `CPAL`):
 /// the calls skrifa would make, for graphs the fixture face has no glyph of.
-#[cfg(test)]
+/// Built with the tests that use it (`ink::tests`).
+#[cfg(all(test, feature = "filter-raster"))]
 pub(super) fn vouches_for_calls(
     face: &Face<'_>,
     calls: impl FnOnce(&mut dyn ColorPainter),
