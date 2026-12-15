@@ -35,8 +35,15 @@
 //!   vertical writing mode, so a vertical query gets `None`.
 //! - **`水` advance** the same way; most Latin faces have none.
 //!
-//! Variable faces are read at the location fontique's synthesis asks for (its
-//! `wght` for a bold, ...), so a variable face's x-height follows its weight.
+//! Variable faces are read at the location the element's text is shaped at
+//! (#3449): fontique's synthesis (its `wght` for a bold, ...), then the
+//! optical size (`opsz` set to the font size in CSS px, clamped to the axis,
+//! under `font-optical-sizing: auto`, the initial value, #3380), then
+//! `font-variation-settings`, which overrides either for an axis it names.
+//! Chrome 159 reads its metrics there too. An OS/2 height moved by the face's
+//! `MVAR` is rounded to whole font units, as FreeType rounds the delta: the
+//! generated axis face's x-height is 537.5 units at `opsz` 20, and Chrome's
+//! `10ex` at 20px is 107.6px (538 units), not 107.5.
 //!
 //! # Where the face comes from, and the cache
 //!
@@ -44,13 +51,16 @@
 //! provider must be `Sync`; the font collection is the document's
 //! `font_cx`, borrowed mutably everywhere else and never shared. So the
 //! provider does not resolve anything itself. It answers from a cache of
-//! per-em metrics keyed by the computed `font-family`, `font-weight` and
-//! `font-style` ([`FontMetricsCache`], one per document, carried across Device
-//! rebuilds in `DeviceParams`). A key it does not have yet is **recorded** and
-//! answered with Stylo's fallbacks; the document's cascade call sites then
-//! resolve every recorded key against `font_cx`
-//! ([`FontMetricsCache::resolve_pending`]) and cascade that element again,
-//! which now hits. A key is resolved once per document (a key whose stack
+//! faces keyed by the computed `font-family`, `font-weight` and `font-style`
+//! ([`FontMetricsCache`], one per document, carried across Device rebuilds in
+//! `DeviceParams`), each with its per-em metrics at the synthesis' location.
+//! A face with variation axes also keeps its metrics at each other location
+//! a query asks for ([`ResolvedFace::at`]); those need only the face's bytes,
+//! so the provider reads them itself, once per location. A key it does not
+//! have yet is **recorded** and answered with Stylo's fallbacks; the
+//! document's cascade call sites then resolve every recorded key against
+//! `font_cx` ([`FontMetricsCache::resolve_pending`]) and cascade that element
+//! again, which now hits. A key is resolved once per document (a key whose stack
 //! finds no face is cached as having none), so a second cascade happens only
 //! for the first element of each new font, and never on a page that uses none
 //! of these units: Stylo queries the provider only to resolve one.
@@ -74,6 +84,8 @@ use style::values::computed::font::{FontFamily, FontStyle, GenericFontFamily};
 use style::values::computed::{CSSPixelLength, Length};
 use style::values::specified::font::QueryFontMetricsFlags;
 
+use skrifa::raw::types::Tag;
+
 /// What a face's metrics depend on in a computed style: the family list, the
 /// weight and the style (rinch hands parley no `font-width`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -91,6 +103,91 @@ impl MetricsKey {
             weight: font.font_weight.value().to_bits(),
             style: font.font_style,
         }
+    }
+}
+
+/// A key's first available font, and its metrics.
+#[derive(Debug)]
+struct ResolvedFace {
+    blob: parley::fontique::Blob<u8>,
+    index: u32,
+    /// fontique's synthesis variations (its `wght` for a bold, ...).
+    synthesis: Vec<(Tag, f32)>,
+    /// The face's variation axes: tag, minimum and maximum. Empty for a face
+    /// that is not variable.
+    axes: Vec<(Tag, f32, f32)>,
+    /// The metrics at the synthesis' location.
+    default: EmMetrics,
+    /// The metrics at the other locations asked for, keyed by
+    /// [`ResolvedFace::location`]'s settings as bits.
+    at: Mutex<HashMap<Vec<(u32, u32)>, EmMetrics>>,
+}
+
+/// Locations one face keeps before it starts over.
+const LOCATIONS_PER_FACE: usize = 64;
+
+impl ResolvedFace {
+    /// The face's axis `tag`'s range, if it has one.
+    fn axis(&self, tag: Tag) -> Option<(f32, f32)> {
+        self.axes
+            .iter()
+            .find(|(t, ..)| *t == tag)
+            .map(|&(_, min, max)| (min, max))
+    }
+
+    /// The variation settings `font`'s text at `size` CSS px is shaped with,
+    /// in the order they apply (a later setting for an axis wins), each
+    /// clamped to its axis; `None` when they are only the synthesis'.
+    fn location(&self, font: &StyloFont, size: f32) -> Option<Vec<(Tag, f32)>> {
+        use style::properties::longhands::font_optical_sizing::computed_value::T;
+        if self.axes.is_empty() {
+            return None;
+        }
+        const OPSZ: Tag = Tag::new(b"opsz");
+        let optical = match font.font_optical_sizing {
+            T::Auto if size.is_finite() => self.axis(OPSZ).map(|range| (OPSZ, range)),
+            _ => None,
+        };
+        let named = font
+            .font_variation_settings
+            .0
+            .iter()
+            .filter_map(|v| {
+                let tag = Tag::from_be_bytes(v.tag.0.to_be_bytes());
+                Some((tag, v.value, self.axis(tag)?))
+            })
+            .filter(|(_, value, _)| value.is_finite());
+        if optical.is_none() && named.clone().next().is_none() {
+            return None;
+        }
+        let mut settings = self.synthesis.clone();
+        if let Some((tag, (min, max))) = optical {
+            settings.push((tag, size.clamp(min, max)));
+        }
+        settings.extend(named.map(|(tag, value, (min, max))| (tag, value.clamp(min, max))));
+        Some(settings)
+    }
+
+    /// The face's metrics for `font` at `size` CSS px.
+    fn metrics(&self, font: &StyloFont, size: f32) -> EmMetrics {
+        let Some(settings) = self.location(font, size) else {
+            return self.default.clone();
+        };
+        let key: Vec<(u32, u32)> = settings
+            .iter()
+            .map(|(tag, value)| (u32::from_be_bytes(tag.to_be_bytes()), value.to_bits()))
+            .collect();
+        if let Some(found) = self.at.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return found.clone();
+        }
+        let found =
+            face_metrics(&self.blob, self.index, &settings).unwrap_or_else(|| self.default.clone());
+        let mut at = self.at.lock().unwrap_or_else(|e| e.into_inner());
+        if at.len() >= LOCATIONS_PER_FACE {
+            at.clear();
+        }
+        at.insert(key, found.clone());
+        found
     }
 }
 
@@ -115,7 +212,7 @@ pub(crate) struct EmMetrics {
 #[derive(Debug, Default)]
 struct State {
     /// Resolved keys; `None` when the stack found no face.
-    resolved: HashMap<MetricsKey, Option<EmMetrics>>,
+    resolved: HashMap<MetricsKey, Option<Arc<ResolvedFace>>>,
     /// Keys queried since the last [`FontMetricsCache::resolve_pending`],
     /// not yet resolved.
     pending: Vec<MetricsKey>,
@@ -130,16 +227,23 @@ pub(crate) struct FontMetricsCache {
 }
 
 impl FontMetricsCache {
-    fn lookup(&self, font: &StyloFont) -> Option<EmMetrics> {
+    /// `font`'s metrics at `size` CSS px; `None` when its key is not
+    /// resolved yet (it is recorded) or found no face.
+    fn lookup(&self, font: &StyloFont, size: f32) -> Option<EmMetrics> {
         let key = MetricsKey::of(font);
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(found) = state.resolved.get(&key) {
-            return found.clone();
-        }
-        if !state.pending.contains(&key) {
-            state.pending.push(key);
-        }
-        None
+        let face = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            match state.resolved.get(&key) {
+                Some(found) => found.clone()?,
+                None => {
+                    if !state.pending.contains(&key) {
+                        state.pending.push(key);
+                    }
+                    return None;
+                }
+            }
+        };
+        Some(face.metrics(font, size))
     }
 
     /// Resolve every key queried since the last call against `font_cx`.
@@ -194,7 +298,7 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
         base_size: CSSPixelLength,
         _flags: QueryFontMetricsFlags,
     ) -> FontMetrics {
-        let Some(m) = self.cache.lookup(font) else {
+        let Some(m) = self.cache.lookup(font, base_size.px()) else {
             return FontMetrics::default();
         };
         scale(&m, base_size.px(), self.device_pixel_ratio, vertical)
@@ -241,7 +345,7 @@ fn scale(m: &EmMetrics, size: f32, dpr: f32, vertical: bool) -> FontMetrics {
 }
 
 /// The first available font of `key` in `font_cx`, and its metrics.
-fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<EmMetrics> {
+fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<Arc<ResolvedFace>> {
     use parley::fontique::{Attributes, QueryFamily};
     use parley::style::{FontFamily as ParleyFamily, FontFamilyName};
     let stack = crate::computed_style::font_family_css(&key.family);
@@ -265,14 +369,31 @@ fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<EmMetr
         });
         query.first_available_font()?
     };
-    face_metrics(&font.blob, font.index, font.synthesis.variation_settings())
+    let synthesis = font.synthesis.variation_settings().to_vec();
+    let default = face_metrics(&font.blob, font.index, &synthesis)?;
+    let axes = {
+        use skrifa::MetadataProvider;
+        let face = skrifa::FontRef::from_index(font.blob.as_ref(), font.index).ok()?;
+        face.axes()
+            .iter()
+            .map(|axis| (axis.tag(), axis.min_value(), axis.max_value()))
+            .collect()
+    };
+    Some(Arc::new(ResolvedFace {
+        blob: font.blob,
+        index: font.index,
+        synthesis,
+        axes,
+        default,
+        at: Mutex::default(),
+    }))
 }
 
 /// A face's metrics in ems, read the way Chrome reads them (module docs).
 pub(crate) fn face_metrics(
     blob: &parley::fontique::Blob<u8>,
     index: u32,
-    variations: &[(skrifa::raw::types::Tag, f32)],
+    variations: &[(Tag, f32)],
 ) -> Option<EmMetrics> {
     use skrifa::MetadataProvider;
     use skrifa::instance::Size;
@@ -292,7 +413,13 @@ pub(crate) fn face_metrics(
             .map(|w| w / upem)
     };
     // A zero (or absent) OS/2 height is measured from the glyph, as Skia does.
-    let os2 = |h: Option<f32>| h.filter(|h| *h > 0.0).map(|h| h / upem);
+    // One `MVAR` moved is rounded to whole units, half up, as FreeType rounds
+    // the delta (module docs); the table's own value is whole already.
+    let os2 = |h: Option<f32>| {
+        h.map(|h| (h + 0.5).floor())
+            .filter(|h| *h > 0.0)
+            .map(|h| h / upem)
+    };
     let (x_height, cap_height) = (os2(metrics.x_height), os2(metrics.cap_height));
     let measured = (x_height.is_none() || cap_height.is_none()).then(|| {
         Arc::new(MeasuredFace {
@@ -308,7 +435,8 @@ pub(crate) fn face_metrics(
         measured,
         zero_advance: advance('0'),
         ic_width: advance('\u{6C34}'),
-        ascent: metrics.ascent / upem,
+        // An `MVAR` `hasc` delta is rounded the same way.
+        ascent: (metrics.ascent + 0.5).floor() / upem,
     })
 }
 
@@ -328,7 +456,7 @@ type Tops = (Option<f32>, Option<f32>);
 pub(crate) struct MeasuredFace {
     blob: parley::fontique::Blob<u8>,
     index: u32,
-    variations: Vec<(skrifa::raw::types::Tag, f32)>,
+    variations: Vec<(Tag, f32)>,
     /// `(x top, H top)` in device pixels, per ppem (its bits).
     tops: Mutex<HashMap<u32, Tops>>,
 }

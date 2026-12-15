@@ -1144,12 +1144,13 @@ all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37).
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`724d6e11cb45db39b760be2b4bf2482a178b3a7a`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#21, item 25).
+(`6301503746db22ff1a38d6450806acfcd50ee2f6`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#22, item 26).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
-rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249) and #21 (item 25, rinch #3380) merged. All of them are commits on parley's
+rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
+(item 25, rinch #3380) and #22 (item 26, rinch #3450) merged. All of them are commits on parley's
 `v0.12.0` tag. Like the Taffy and Vello forks it is a dependency, not a `[patch]` entry. The git
 dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1685,9 +1686,28 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     rinch pushes the computed value with `ComputedStyle::font_settings` (`FontSettings::
     optical_sizing`). Pinned by the fork's `test_optical_sizing.rs` and rinch's
     `font_optical_sizing_3380_tests.rs`, on the generated "Rinch Axis Test" face, against
-    Chrome 159. Not yet followed: `font_metrics::face_metrics`, which reads a face's metrics at
-    the synthesis location for `ex`/`ch` and has no font size in its key, reads them at the
-    default optical size.
+    Chrome 159. rinch's `font_metrics` reads `ex`/`ch` at the same location since #3449
+    (`platform.md`).
+26. **Shape plans shared across variation locations; run metrics reused at any location**
+    (`1a50d3a7`, merged as `63015037`; fork PR joeleaver/parley-fork#22, rinch #3450). Item 25
+    made every font size of an `opsz` face its own location, and the shaper's plan cache was keyed on the location
+    (the synthesis and the variations): a page with more sizes than its 16 entries built a plan
+    for every run. A harfrust plan depends on the location only through the `GSUB`/`GPOS`
+    feature variation records it selects, so `parley_engine`'s `ShapePlanId` drops the location
+    and each entry keeps up to four plans, the one used being the one
+    `harfrust::ShapePlanKey::matches` (`LruCache::entry_mut`). `resolve_style_metrics` reuses a
+    shaped run's metrics at any location: the run's font (its synthesis, the optical size
+    included) and its item's variations, read from its first character's style, fix its
+    coordinates; it used to require the default location, so every style of an `opsz` face
+    computed `FontMetrics::from_font_instance` again. Measured by rinch-bench's `text_opsz`
+    (48 paragraphs re-shaped at 24 sizes in an `opsz` face): `auto` 41.80M → 38.31M
+    instructions, `none` 35.26M either way. What `auto` still costs over `none` (about 3.0M)
+    is harfrust applying each advance's `HVAR` delta (`populate_advance_widths`), which any
+    shaping at a location other than the default pays; the shaper-instance cache, still keyed
+    on the location, rebuilds an instance per size past 16 sizes, about 0.1M instructions in
+    all in that bench (0.26%), so it was left alone. Pinned by the fork's
+    `a_shared_plan_keeps_each_sizes_feature_variations` (a generated face whose `rvrn` swaps a
+    glyph from opsz 40 up, shaped at six sizes through one layout context).
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

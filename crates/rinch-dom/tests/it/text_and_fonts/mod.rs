@@ -19,6 +19,7 @@ mod font_family_serialization_tests;
 mod font_features_3305_paint_tests;
 mod font_features_3305_tests;
 mod font_metric_units_2422_tests;
+mod font_metric_units_opsz_3449_tests;
 mod font_optical_sizing_3380_tests;
 mod font_weight_normal_tests;
 #[cfg(feature = "glyph-atlas")]

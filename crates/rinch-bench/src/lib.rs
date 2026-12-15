@@ -33,6 +33,9 @@
 //! `docs/src/guide/performance.md#ci-regression-job`.
 
 pub mod alloc;
+mod opsz;
+
+pub use opsz::*;
 
 use std::cell::RefCell;
 use std::rc::Rc;

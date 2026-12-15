@@ -1,0 +1,165 @@
+//! #3449: `ex` and `ch` on a face with an `opsz` axis are read where its text
+//! is shaped: at the optical size `font-optical-sizing: auto` (the initial
+//! value, #3380) sets, the font size in CSS px clamped to the axis, and under
+//! any `font-variation-settings`, which wins for an axis it names. Before the
+//! fix rinch read every face at fontique's synthesis only, so both units
+//! were the face's default optical size's, whatever the size.
+//!
+//! The face is the generated "Rinch Axis Test" (`assets/fonts/axis-test`):
+//! along `opsz` 8-72 (default 8) its OS/2 x-height goes from 500 to 700 units
+//! and its `0` from 400 to 800; along `wght` 400-900 the `0` goes from 400 to
+//! 600. Expected widths are Chrome 159.0.8154.58's (Linux, headless): the face
+//! loaded with `@font-face`, one block per case styled `font-size: S; width:
+//! 10ex` (or `10ch`), its width read with `getBoundingClientRect`:
+//!
+//! | size | style | `10ex` | `10ch` |
+//! |---|---|---|---|
+//! | 20px | | 107.59375 | 94.984375 |
+//! | 40px | | 240 | 239.984375 |
+//! | 4px (opsz clamped to 8) | | 20 | 15.984375 |
+//! | 100px (opsz clamped to 72) | | 700 | 799.984375 |
+//! | 20px | `font-optical-sizing: none` | 100 | 80 |
+//! | 20px | `font-variation-settings: "opsz" 72` | 140 | 159.984375 |
+//! | 20px | the same under `none` | 140 | 159.984375 |
+//! | 20px | `font-variation-settings: "wght" 900` | 107.59375 | 134.984375 |
+//! | 20px | `font-variation-settings: "wght" 900, "opsz" 8` | 100 | 119.984375 |
+//!
+//! Chrome's widths are on its 1/64px layout grid, so a `ch` it reports
+//! 1/64px short is the exact advance here. The x-height at opsz 20 is 537.5
+//! units; Chrome's 107.59375 is 107.6 (538 units, FreeType rounds an `MVAR`
+//! delta to whole units) on that grid, which rinch matches by rounding the
+//! same way. A child's `font-size: 2ex` reads the parent's face at the
+//! parent's size: Chrome's computed size is 21.52px.
+
+use parley::fontique::{Blob, FontInfoOverride};
+use rinch_core::dom::{DomContent, DomTree, NodeId};
+use rinch_dom::RinchDocument;
+use rinch_dom::computed_style::DimensionValue;
+
+const AXIS: &[u8] = include_bytes!("../../../assets/fonts/axis-test/RinchAxisTest.ttf");
+
+fn doc() -> RinchDocument {
+    let mut d = RinchDocument::new();
+    d.font_cx.collection.register_fonts(
+        Blob::new(std::sync::Arc::new(AXIS)),
+        Some(FontInfoOverride {
+            family_name: Some("AxisFace"),
+            ..Default::default()
+        }),
+    );
+    let body = d.body();
+    d.set_attribute(body, "style", "margin: 0");
+    d
+}
+
+/// A 1px-high block in the axis face styled `style`, in `parent`.
+fn block(d: &mut RinchDocument, parent: NodeId, style: &str) -> NodeId {
+    let b: NodeId = d.create_element("div");
+    d.set_attribute(
+        b,
+        "style",
+        &format!("font-family: AxisFace; height: 1px; {style}"),
+    );
+    d.append_child(parent, b);
+    b
+}
+
+fn width(d: &RinchDocument, b: NodeId) -> f32 {
+    match d.tree.get(b.0).unwrap().computed_style.width {
+        DimensionValue::Length(px) => px,
+        other => panic!("width computed to {other:?}"),
+    }
+}
+
+/// `10ex` and `10ch` in a block styled `font-size: {size}`, in a parent
+/// styled `style`.
+///
+/// `style` is the parent's because Stylo cascades `font-optical-sizing` and
+/// `font-variation-settings` with the other non-prioritary longhands, in
+/// declaration order: on the element that also says `width: 10ex`, the
+/// provider sees them only if they are declared after `width` (#3463).
+fn ex_ch(size: &str, style: &str) -> (f32, f32) {
+    let mut d = doc();
+    let body = d.body();
+    let parent = block(&mut d, body, &format!("height: auto; {style}"));
+    let ex = block(&mut d, parent, &format!("font-size: {size}; width: 10ex"));
+    let ch = block(&mut d, parent, &format!("font-size: {size}; width: 10ch"));
+    d.resolve_layout(800.0, 600.0);
+    (width(&d, ex), width(&d, ch))
+}
+
+/// Within Chrome's 1/64px layout unit. Chrome's widths are written as it
+/// reports them, which an `f32` holds exactly but clippy reads as too precise.
+#[track_caller]
+fn assert_chrome(got: (f32, f32), chrome: (f64, f64)) {
+    let near = |g: f32, c: f64| (f64::from(g) - c).abs() <= 0.02;
+    assert!(
+        near(got.0, chrome.0) && near(got.1, chrome.1),
+        "(10ex, 10ch): got {got:?}, Chrome 159 {chrome:?}"
+    );
+}
+
+#[test]
+fn auto_reads_the_units_at_the_font_size() {
+    assert_chrome(ex_ch("20px", ""), (107.59375, 94.984375));
+    assert_chrome(ex_ch("40px", ""), (240.0, 239.984375));
+}
+
+#[test]
+fn a_size_past_the_axis_reads_its_end() {
+    assert_chrome(ex_ch("4px", ""), (20.0, 15.984375));
+    assert_chrome(ex_ch("100px", ""), (700.0, 799.984375));
+}
+
+#[test]
+fn none_reads_the_default_optical_size() {
+    assert_chrome(ex_ch("20px", "font-optical-sizing: none"), (100.0, 80.0));
+}
+
+#[test]
+fn font_variation_settings_are_read_too() {
+    let opsz_72 = "font-variation-settings: 'opsz' 72";
+    assert_chrome(ex_ch("20px", opsz_72), (140.0, 159.984375));
+    assert_chrome(
+        ex_ch("20px", &format!("font-optical-sizing: none; {opsz_72}")),
+        (140.0, 159.984375),
+    );
+    // An axis other than `opsz`; the optical size still applies.
+    assert_chrome(
+        ex_ch("20px", "font-variation-settings: 'wght' 900"),
+        (107.59375, 134.984375),
+    );
+    assert_chrome(
+        ex_ch("20px", "font-variation-settings: 'wght' 900, 'opsz' 8"),
+        (100.0, 119.984375),
+    );
+}
+
+#[test]
+fn a_font_size_in_ex_reads_the_parent_at_its_size() {
+    let mut d = doc();
+    let body = d.body();
+    let parent = block(&mut d, body, "font-size: 20px; height: auto");
+    let child = block(&mut d, parent, "font-size: 2ex");
+    // rinch's computed `font-size: 21.52px` is itself 21.53125 (1/64px).
+    let chrome = block(&mut d, body, "font-size: 21.52px");
+    d.resolve_layout(800.0, 600.0);
+    let size = |n: NodeId| d.tree.get(n.0).unwrap().computed_style.font_size;
+    assert_eq!(size(child), size(chrome), "Chrome: 21.52px");
+}
+
+#[test]
+fn a_new_font_size_reads_the_new_optical_size() {
+    let mut d = doc();
+    let body = d.body();
+    let b = block(&mut d, body, "font-size: 20px; width: 10ex");
+    d.resolve_layout(800.0, 600.0);
+    assert!((width(&d, b) - 107.6).abs() <= 0.02, "{}", width(&d, b));
+    d.set_attribute(
+        b,
+        "style",
+        "font-family: AxisFace; height: 1px; font-size: 40px; width: 10ex",
+    );
+    d.resolve_layout(800.0, 600.0);
+    assert!((width(&d, b) - 240.0).abs() <= 0.02, "{}", width(&d, b));
+}

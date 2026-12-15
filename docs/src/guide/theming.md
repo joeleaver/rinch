@@ -472,7 +472,9 @@ too.
 face that has one to the font size in CSS pixels, as Chrome does, so a
 variable face draws its caption or display cut at the size it is used at;
 `font-optical-sizing: none` keeps the face's default optical size. A
-`font-variation-settings` naming `"opsz"` wins over either.
+`font-variation-settings` naming `"opsz"` wins over either. The font-relative
+units (`ex`, `ch`, `cap`, `ic`) are read from the face at that same optical
+size and variation settings, as Chrome reads them.
 
 #### Scaling the whole UI with `rem`
 
