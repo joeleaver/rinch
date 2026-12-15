@@ -37,7 +37,7 @@ pub(crate) struct ScrollbarDrag {
     /// container's **own** space (`hit_testing::pointer_in_node`) — the space
     /// `ScrollbarDrag::container_size` and the painted thumb live in, so a
     /// drag inside a transformed container tracks the thumb (#203). See also
-    /// the coordinate-space note on [`ScrollbarHit`] for the DPI question
+    /// the coordinate-space note on [`ScrollbarHit`](super::ScrollbarHit) for the DPI question
     /// (#299), which is unrelated and still open.
     pub start_pos: f32,
     /// The scroll offset along `axis` when the drag started.

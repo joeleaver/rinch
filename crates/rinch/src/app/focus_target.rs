@@ -2,7 +2,7 @@
 //! does to it.
 
 /// What currently owns keyboard / IME input. Exactly one target is focused at a
-/// time — the [`RinchApp::set_focus_target`] choke-point tears the previous one
+/// time — the [`RinchApp::set_focus_target`](super::RinchApp::set_focus_target) choke-point tears the previous one
 /// down before installing the next, so focus is **mutually exclusive by
 /// construction** (design A10). The runtime routes `KeyDown`/`KeyUp` (and `Ime`)
 /// by matching on this single field instead of the old order-dependent
@@ -18,7 +18,7 @@ pub(crate) enum FocusTarget {
     /// An `<input>`/`<textarea>` (the rinch-editable engine), by DOM node id.
     Input(u64),
     /// A native `<select>` whose popup is open, by the select's DOM node id. The
-    /// popup nodes and highlight live in [`RinchApp::open_select`] (issue #121).
+    /// popup nodes and highlight live in [`RinchApp::open_select`](super::RinchApp::open_select) (issue #121).
     Select(u64),
     /// A rich-text editor (`rinch-editor-core`) instance, by container node id.
     #[cfg(feature = "windowing")]
@@ -30,7 +30,7 @@ pub(crate) enum FocusTarget {
 }
 
 /// What a pointer press does to the keyboard claim — the answer
-/// [`RinchApp::resolve_click_focus`] gives, and the one both the mousedown
+/// [`RinchApp::resolve_click_focus`](super::RinchApp::resolve_click_focus) gives, and the one both the mousedown
 /// claim and `handle_click`'s release check act on.
 ///
 /// Distinct from [`FocusTarget`] because "focus nothing" and "leave focus
