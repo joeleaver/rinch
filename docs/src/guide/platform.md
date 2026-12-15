@@ -1797,8 +1797,10 @@ without one.
 KDE sends the click first and the token a few milliseconds later, so on Wayland
 a click waits up to 20 ms for its token before its callback is queued. A token
 that comes later than that is not this click's (ksni keeps it for the next
-one). Off Wayland a click does not wait, and a token, if any, is not needed:
-X11 lets the app raise its window.
+one). Off Wayland a tray click does not wait. On X11 the app can raise its
+window without a token; a notification server that sends one there anyway
+(Plasma sends the X11 startup id) makes `show_current_window()` in `on_click`
+also focus a window that was already shown, as `focus_current_window()` does.
 
 ### Tray-Only Apps
 

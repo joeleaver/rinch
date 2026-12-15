@@ -38,7 +38,10 @@ thread_local! {
 /// windows that came with a token: on Linux, a tray icon's
 /// `TrayIconBuilder::on_activate` (and its default click), a tray menu item's `on_click`, and a notification's
 /// `on_click` and action buttons. Elsewhere, and on a desktop that sends no
-/// token (X11, GNOME's AppIndicator extension, Windows, macOS), it is `None`.
+/// token (a tray on X11 or GNOME's AppIndicator extension, Windows, macOS),
+/// it is `None`. A notification server may send one on X11 too (Plasma sends
+/// the X11 startup id): there `show_current_window()` inside `on_click`
+/// focuses a shown window as `focus_current_window()` does.
 ///
 /// The window requests read it themselves: inside such a callback,
 /// `show_current_window()` and `focus_current_window()` raise the window with
