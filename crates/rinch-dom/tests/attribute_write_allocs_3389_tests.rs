@@ -137,4 +137,15 @@ fn a_changed_attribute_value_is_stored_without_allocating() {
         "allocations over {writes} changed `value` writes on an <input> (checkbox, text, \
          TEXT long, submit, email long, email multiple)"
     );
+    // An `<input>` with no `type` (the Text state) and a `<textarea>` take the
+    // same caret-to-end check: before #3492 each copied the old value, 104.
+    let untyped = [
+        changed_writes_with("input", &[], "value", writes, false),
+        changed_writes_with("textarea", &[], "value", writes, false),
+    ];
+    assert_eq!(
+        untyped,
+        [4, 4],
+        "allocations over {writes} changed `value` writes (untyped <input>, <textarea>)"
+    );
 }
