@@ -458,9 +458,11 @@ about 2,100 cells, not 2 million.
 
 A loaded document is held to the readers' depth too (#3475). `Schema::node_from_doc`
 refuses, with `EditorError::SchemaValidation`, a `DocNode` with a node more than
-`serialize::MAX_DEPTH` (192) containers below the root, a container being any node
-that is neither a textblock nor a leaf (a quote costs one, a list level two, a table
-three). It builds with an explicit stack, not a recursion, so the refusal itself fits
+`serialize::MAX_DEPTH` (192) levels below the root. In a valid document a level is a
+container, any node that is neither a textblock nor a leaf (a quote costs one, a list
+level two, a table three). The load does not check content against the schema, so it
+also counts a level for a textblock inside a textblock and for a leaf that holds
+children: no shape nests past the limit for free. It builds with an explicit stack, not a recursion, so the refusal itself fits
 on any stack; a `DocNode`'s own `Drop`, `Clone` and serde impls still recurse, as
 derived impls do. The collaboration read does the same for the shared document: it
 counts the containers it is inside (`rinch-editor-collab`'s `depth.rs`, a thread-local

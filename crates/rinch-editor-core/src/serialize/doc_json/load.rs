@@ -5,10 +5,16 @@
 //! comes from storage or the network, so its depth is whatever its writer
 //! made it: a recursive build overflowed the stack on its own, and a deep
 //! document that loaded overflowed the first thing that walked it after (the
-//! writers, `Node::rebind`, the view). A container is a node that is neither
-//! a textblock nor a leaf, as in the readers' limit; the root is not counted,
-//! so a document's top-level blocks are at depth 0 and a paragraph in 192
-//! quotes loads, in 193 does not.
+//! writers, `Node::rebind`, the view).
+//!
+//! A container is a node that is neither a textblock nor a leaf, as in the
+//! readers' limit; the root is not counted, so a document's top-level blocks
+//! are at depth 0 and a paragraph in 192 quotes loads, in 193 does not. The
+//! load checks no node's content against the schema, so a level is also
+//! counted for what no valid document has: a textblock inside a textblock, and
+//! a leaf type that holds children. Only a textblock in a container (or the
+//! root) and a leaf with no children are free, so no shape nests past the
+//! limit without paying for each level.
 
 use super::{DocMark, DocNode, JsonAttr};
 use crate::EditorError;
@@ -22,10 +28,18 @@ struct Open<'a> {
     doc: &'a DocNode,
     nt: NodeType,
     attrs: Attrs,
-    marks: Vec<Mark>,
     children: Vec<Node>,
-    /// How many containers deep it is, itself included (the root is 0).
+    /// Where it is: how deep its children start.
+    at: Place,
+}
+
+/// How deep a node's children are.
+#[derive(Clone, Copy)]
+struct Place {
+    /// The levels counted down to the node, itself included (the root is 0).
     depth: usize,
+    /// Whether the node is a textblock, inside which a textblock is not free.
+    textblock: bool,
 }
 
 /// What [`start`] made of a `DocNode`.
@@ -47,8 +61,8 @@ pub(super) fn node_from_doc_node(schema: &Schema, doc: &DocNode) -> Result<Node,
             .last_mut()
             .expect("the root is open until it is returned");
         if let Some(child) = top.doc.content.get(top.children.len()) {
-            let depth = top.depth;
-            match start(schema, child, Some(depth))? {
+            let at = top.at;
+            match start(schema, child, Some(at))? {
                 Started::Done(node) => top.children.push(node),
                 Started::Open(open) => stack.push(open),
             }
@@ -56,10 +70,11 @@ pub(super) fn node_from_doc_node(schema: &Schema, doc: &DocNode) -> Result<Node,
         }
         let done = stack.pop().expect("checked above");
         let node = Node::new_branch(done.nt, done.attrs, Fragment::from_children(done.children));
-        let node = if done.marks.is_empty() {
+        let marks = marks_from_doc(schema, &done.doc.marks)?;
+        let node = if marks.is_empty() {
             node
         } else {
-            node.with_marks(done.marks)
+            node.with_marks(marks)
         };
         match stack.last_mut() {
             Some(parent) => parent.children.push(node),
@@ -68,12 +83,14 @@ pub(super) fn node_from_doc_node(schema: &Schema, doc: &DocNode) -> Result<Node,
     }
 }
 
-/// Validate `doc` and build it if it is text. `parent` is how many containers
-/// deep its parent is, or `None` for the root, which is not counted.
+/// Validate `doc` and build it if it is text. `parent` is where its parent
+/// is, or `None` for the root, which is not counted. A branch's marks are
+/// built after its children, as the recursive build did, so an input with
+/// more than one error reports the same one.
 fn start<'a>(
     schema: &Schema,
     doc: &'a DocNode,
-    parent: Option<usize>,
+    parent: Option<Place>,
 ) -> Result<Started<'a>, EditorError> {
     let nt = schema
         .node_type(&doc.node_type)
@@ -86,7 +103,14 @@ fn start<'a>(
     }
     let depth = match parent {
         None => 0,
-        Some(d) => d + usize::from(!nt.is_textblock() && !nt.is_leaf()),
+        Some(parent) => {
+            let free = if nt.is_textblock() {
+                !parent.textblock
+            } else {
+                nt.is_leaf() && doc.content.is_empty()
+            };
+            parent.depth + usize::from(!free)
+        }
     };
     if depth > MAX_DEPTH {
         return Err(EditorError::SchemaValidation(format!(
@@ -95,14 +119,13 @@ fn start<'a>(
         )));
     }
     let attrs = nt.compute_attrs(&wire_to_attrs(&doc.attrs))?;
-    let marks = marks_from_doc(schema, &doc.marks)?;
+    let textblock = nt.is_textblock();
     Ok(Started::Open(Open {
         doc,
         nt,
         attrs,
-        marks,
         children: Vec::with_capacity(doc.content.len()),
-        depth,
+        at: Place { depth, textblock },
     }))
 }
 

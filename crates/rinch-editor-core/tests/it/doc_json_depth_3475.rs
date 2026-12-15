@@ -129,3 +129,26 @@ fn the_limit_counts_containers_below_the_root() {
     quote = node("blockquote", vec![quote]);
     assert!(schema.node_from_doc(&quote).is_err());
 }
+
+/// The load checks no node's content against the schema, so a level counts
+/// for shapes no valid document has too: textblocks nested in textblocks, and
+/// leaves that hold children. Neither nests past the limit for free.
+#[test]
+fn invalid_shapes_pay_for_their_levels_too() {
+    on_small_stack(|| {
+        let schema = Schema::starter_kit();
+        for wrap in ["paragraph", "horizontal_rule"] {
+            for (levels, ok) in [(MAX_DEPTH, true), (MAX_DEPTH + 1, false), (DEEP, false)] {
+                // `levels` of `wrap` inside the document's first paragraph
+                // (or around a paragraph, for the leaf).
+                let mut inner = paragraph("deep");
+                for _ in 0..levels {
+                    inner = node(wrap, vec![inner]);
+                }
+                let doc = node("doc", vec![inner]);
+                assert_eq!(schema.node_from_doc(&doc).is_ok(), ok, "{wrap} x{levels}");
+                dismantle(doc);
+            }
+        }
+    });
+}

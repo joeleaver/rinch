@@ -245,3 +245,99 @@ fn a_table_costs_three_levels() {
         }
     });
 }
+
+/// A top-level table whose one cell holds the rest of the limit in quotes,
+/// a host on it, a peer joined to it, and the content array of the peer's
+/// innermost quote.
+fn table_at_the_limit() -> (EditorState, CollabSession, Peer, ArrayRef) {
+    let schema = Rc::new(Schema::starter_kit());
+    let mut inner = para(&schema, "deep");
+    for _ in 0..MAX_DEPTH - 3 {
+        inner = schema
+            .branch("blockquote", Fragment::from_node(inner))
+            .unwrap();
+    }
+    let cell = schema
+        .branch("table_cell", Fragment::from_node(inner))
+        .unwrap();
+    let row = schema
+        .branch("table_row", Fragment::from_node(cell))
+        .unwrap();
+    let table = schema.branch("table", Fragment::from_node(row)).unwrap();
+    let doc = doc_of(&schema, vec![table, para(&schema, "after")]);
+    let state = EditorState::create(schema.clone(), doc, default_plugins());
+    let mut host = CollabSession::new(&state).unwrap();
+    let _ = host.save_incremental().unwrap();
+    let peer = Peer::join(&host.snapshot());
+    // Down the table's first row's one cell, then the quotes.
+    let innermost = {
+        let content = peer.doc.get_or_insert_array("content");
+        let txn = peer.doc.transact();
+        let map = |out: Option<yrs::Out>| match out {
+            Some(yrs::Out::YMap(m)) => m,
+            other => panic!("a map, not {other:?}"),
+        };
+        let array = |out: Option<yrs::Out>| match out {
+            Some(yrs::Out::YArray(a)) => a,
+            other => panic!("an array, not {other:?}"),
+        };
+        let table = map(content.get(&txn, 0));
+        let row = map(array(table.get(&txn, "rows")).get(&txn, 0));
+        let cells = map(row.get(&txn, "cells"));
+        let (_, cell) = cells.iter(&txn).next().expect("the cell");
+        let mut list = array(map(Some(cell)).get(&txn, "content"));
+        for _ in 0..MAX_DEPTH - 3 {
+            list = array(map(list.get(&txn, 0)).get(&txn, "content"));
+        }
+        list
+    };
+    (state, host, peer, innermost)
+}
+
+/// A quote a peer adds inside the deepest quote of a top-level table's cell,
+/// read with the whole table (the first change after the host started, whose
+/// cells are not indexed yet), counts the table's three levels.
+#[test]
+fn a_table_read_whole_by_the_incremental_read_counts_its_levels() {
+    on_small_stack(|| {
+        let (state, mut host, mut peer, innermost) = table_at_the_limit();
+        let inner = peer.quotes(innermost, 1);
+        peer.paragraph(&inner, "deeper");
+        let r = host.integrate_incremental(&state, &peer.delta());
+        assert_too_deep(r, "a quote inside the cell's deepest");
+    });
+}
+
+/// The incremental read of a top-level table's cell starts below the table's
+/// three levels: once the cells are indexed, a quote a peer adds inside the
+/// deepest quote of a cell is read with the cell's blocks alone (the change
+/// is all inside them), and counts from the top.
+#[test]
+fn a_cells_blocks_read_on_their_own_count_the_tables_levels() {
+    on_small_stack(|| {
+        let (state, mut host, mut peer, innermost) = table_at_the_limit();
+        // A first change inside the cell: read with the whole table, which
+        // indexes its cells for the next.
+        peer.paragraph(&innermost, "beside");
+        let next = host
+            .integrate_incremental(&state, &peer.delta())
+            .unwrap()
+            .unwrap();
+        // The next reads the cell's blocks alone (the positive control).
+        peer.paragraph(&innermost, "beside again");
+        let (in_part, _) = rinch_editor_collab::testing::integrate_reads();
+        let next = host
+            .integrate_incremental(&next, &peer.delta())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            rinch_editor_collab::testing::integrate_reads().0,
+            in_part + 1,
+            "the cell's blocks are read in part"
+        );
+        let inner = peer.quotes(innermost, 1);
+        peer.paragraph(&inner, "deeper");
+        let r = host.integrate_incremental(&next, &peer.delta());
+        assert_too_deep(r, "a quote inside the cell's deepest");
+    });
+}

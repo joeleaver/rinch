@@ -3225,8 +3225,7 @@ pub(crate) fn read_map_data<T: ReadTxn>(txn: &T, node: &MapRef) -> Result<NodeDa
                 "node `{type_name}` carries a table's `rows`"
             )));
         }
-        // The table, its row and its cell are three levels above a cell's blocks.
-        let _level = Level::enter(3, &type_name)?;
+        // `read_table_data` enters the table's three levels.
         Ok(NodeData::Table(read_table_data(txn, node)?))
     } else if let Some(content) = node_content(txn, node) {
         let _level = Level::enter(1, &type_name)?;

@@ -634,6 +634,9 @@ fn read_table_or_budget<T: ReadTxn>(
     txn: &T,
     node: &MapRef,
 ) -> Result<std::result::Result<TableRead, String>> {
+    // The table, its row and its cell are three levels above a cell's blocks
+    // (`crate::depth`), whichever route reads the table.
+    let _level = crate::depth::Level::enter(3, TABLE)?;
     let (Some(Out::YArray(rows_array)), Some(Out::YArray(cols_array))) =
         (node.get(txn, ROWS), node.get(txn, COLS))
     else {
