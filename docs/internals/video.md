@@ -101,7 +101,8 @@ Three layers, each of which is tested to hold alone where it can be:
    `render_sw_frame`) and `mpv_player/refusal.rs` (`settle`), for what is
    decoded all the same.
 
-None of them bounds memory: each limit is of one picture (#3121).
+None of them bounds memory: each limit is of one picture. An isolated player
+(below) does.
 
 **A paused player is polled until its file is settled**: until the first of it
 is decoded (PLAYBACK_RESTART), it ended or it was refused.
@@ -146,6 +147,47 @@ Traps found while making it:
   is refused for its size only after its FILE_LOADED, by the size mpv gives
   then. (`path` does not tell: it was seen naming the new file while `dwidth`
   was still the old one's.)
+
+## Isolated players (#3121)
+
+`src/native/isolated/`, Linux only; the design and what was rejected is
+`docs/design/video-isolated-decoder.md`. The app's side is `parent.rs`
+(`IsolatedPlayer`, a `VideoPlayerBackend`), the decoder's `child.rs`, which runs
+an ordinary untrusted `MpvPlayer` (`mpv_player::create_from_file`) and reports
+on it. `process.rs` starts it: the app's binary by `/proc/self/exe`, with the
+socket's number in `RINCH_VIDEO_DECODER`, `RLIMIT_DATA` hard and soft,
+`RLIMIT_CORE` 0 and `PR_SET_PDEATHSIG`. `wire.rs` is the protocol over a
+`SOCK_SEQPACKET` pair; the file's descriptor and the frame buffer (a sealed
+memfd of two slots, `frames.rs`) cross by `SCM_RIGHTS`.
+
+- **The app's signals are written by the app's process.** A `State` report is
+  a whole snapshot, taken only if it answers the last control sent (`ack`):
+  one from before would undo what `play()` just set. `has_frame` is never the
+  child's.
+- **The child exits after its player reports `Error`**, so a failed file
+  leaves no process behind. The parent tells a child that closed after an
+  `Error` from one that died (the reason then names the signal or status, and
+  the memory limit).
+- **A paused child still answers** every 500 ms, and the parent kills one it has
+  not heard from for the timeout. `SIGSTOP` is how the test hangs one.
+- **`pause` across sources is mpv's**: a new process is started paused if the
+  last was paused or ended (keep-open pauses at the end), and not after an
+  error (`IsolatedPlayer::paused`).
+- **A Rust program goes on after the first `SIGSEGV` sent by `kill`**: std's
+  handler resets it and returns, which ends the process only when a fault
+  raised it. The crash test sends `SIGABRT`.
+- **RLIMIT_DATA failures are soft.** FFmpeg's allocations fail and it gives up
+  on the file: the capped file in the test ends in mpv's "no audio or video data
+  played", not a killed process. Both are handled; the test pins only that the
+  child's `VmData` stayed under the cap and the player is in `Error`.
+- **The library is passed by its real path** (`Libmpv::file`, from `dladdr`),
+  so the child loads the very file the app checked.
+
+Its tests (`isolated/tests.rs`) run this test binary again as the decoder: the
+`decoder_process` "test" is the call `main` would make, and `lying_decoder`
+offers a frame over the limits. `mp4_index_bomb` is a 600-byte MP4 whose index
+FFmpeg builds at about 300 MB; the test measures a decoder with room for it and
+caps the next one halfway.
 
 ## Tests
 

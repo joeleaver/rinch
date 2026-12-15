@@ -45,6 +45,11 @@ impl std::fmt::Debug for Libmpv {
 }
 
 impl Libmpv {
+    /// The file it was loaded from, by an absolute path, if the system says.
+    pub fn file(&self) -> Option<&Path> {
+        self.canonical.as_deref().filter(|path| path.is_absolute())
+    }
+
     /// mpv's text for an error code.
     pub fn error_string(&self, code: std::ffi::c_int) -> String {
         // SAFETY: mpv_error_string takes any code and returns a static,

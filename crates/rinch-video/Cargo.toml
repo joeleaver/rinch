@@ -35,6 +35,10 @@ js-sys = "0.3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The isolated decoder process (#3121): its socket, frame memory and limits.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["event", "fs", "mm", "net", "process"] }
+
 # The path of a loaded library. The version `rinch` uses.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -46,5 +50,3 @@ windows-sys = { version = "0.59", features = [
 png = "0.18"
 tempfile = "3"
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-rustix = { version = "1", features = ["fs"] }
