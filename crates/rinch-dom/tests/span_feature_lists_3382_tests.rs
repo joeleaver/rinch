@@ -55,7 +55,10 @@ fn rebuild_allocations(n: usize, span_style: &str) -> usize {
         }),
     );
     doc.load_css(&format!(
-        "body {{ margin: 0; font: 16px/20px ProbeFace; }} span {{ {span_style} }}"
+        // One line whatever the digits' widths, so the featured and plain
+        // paragraphs differ in their spans' styles and in nothing else.
+        "body {{ margin: 0; font: 16px/20px ProbeFace; white-space: nowrap; }} \
+         span {{ {span_style} }}"
     ));
     let body = doc.body();
     let spans: String = (0..n).map(|i| format!("<span>{i} </span>")).collect();
