@@ -129,9 +129,13 @@ fn a_state_attribute_is_snapshotted_without_an_attribute_selector() {
 
 /// `:lang()` reads the `lang` attribute, but only Stylo's invalidation map
 /// says so: no attribute selector names it, so the stylist's attribute
-/// dependencies do not. A `lang` write is snapshotted all the same.
+/// dependencies do not. A `lang` write is snapshotted all the same, so that
+/// Stylo's invalidator sees every `:lang()` dependency it files. (The write
+/// also restyles the element, its subtree and its later siblings by force,
+/// `PSEUDO_CLASS_ATTRIBUTES`, so the colours alone would not catch the
+/// snapshot going; the snapshot assertion does.)
 #[test]
-fn a_lang_write_restyles_a_lang_rule() {
+fn a_lang_write_is_snapshotted_and_restyles_a_lang_rule() {
     let (mut doc, _, p) = page(":lang(fr) { color: red; }", "p");
     assert_eq!(color(&mut doc, p), BLACK);
     doc.set_attribute(p, "lang", "fr");

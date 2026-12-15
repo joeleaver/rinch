@@ -199,7 +199,9 @@ impl RinchDocument {
     /// ([`crate::stylo_impl::STATE_ATTRIBUTES`]), and is not `lang`: Stylo's
     /// invalidation map files `:lang()` under the `lang` attribute, but the
     /// stylist's attribute dependencies, which only attribute selectors
-    /// feed, never name it. Gecko asks the stylist the same question before
+    /// feed, never name it. (`note_attribute_change` also restyles a `lang`
+    /// write's subtree and later siblings by force; the snapshot keeps
+    /// whatever else the invalidator would find.) Gecko asks the stylist the same question before
     /// it snapshots (`MightHaveAttributeDependency`).
     /// A sheet added since the stylist was last flushed is not in its
     /// dependencies yet, and needs none of this: flushing it restyles what
