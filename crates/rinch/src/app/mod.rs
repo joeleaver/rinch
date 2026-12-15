@@ -11,8 +11,10 @@ mod dblclick;
 mod field_select;
 mod scroll_into_view;
 
-// Every unit test of the shell-independent app lives under `tests/`, one
-// module per behaviour, with the helpers they share (#3514).
+// The app's unit tests live under `tests/`, one module per behaviour, with
+// the helpers they share (#3514). Tests of one module's internals that the
+// module declares itself, through `#[path]` (`hit_testing`, `content_size`,
+// `software_frame`), stay beside it.
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -34,6 +36,7 @@ mod spellcheck;
 pub(crate) mod key_names;
 mod text_keymap;
 pub(crate) use text_keymap::{TextKeyAction, TextKeymap, TextMotion, text_key_action};
+mod animation_clock;
 mod content_size;
 mod editor_tab_stop;
 mod event_dispatch;
@@ -44,7 +47,6 @@ mod key_events;
 mod keyboard_context_menu;
 mod repeat_press;
 // A window's input region (#2741): the desktop shell's alone.
-mod animation_clock;
 #[cfg(feature = "windowing")]
 pub(crate) mod input_region;
 mod keyboard_scroll;
