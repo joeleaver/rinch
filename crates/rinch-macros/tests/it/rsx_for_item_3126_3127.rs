@@ -10,8 +10,10 @@
 //!
 //! The `fn`s under each heading fail to compile without the fix, except the
 //! "must not be cloned" guards, which compile before and after: they pin that
-//! the fix clones nothing it cannot prove cloneable. The `#[test]`s run the
-//! fixed shapes and check what they render and what their handlers do.
+//! the fix clones nothing whose type is not `Clone` where the code compiled
+//! before. `rsx_for_item_places_3127` has the reference-item guards. The
+//! `#[test]`s run the fixed shapes and check what they render and what their
+//! handlers do.
 
 #![allow(dead_code)]
 
@@ -289,7 +291,8 @@ fn a_let_that_shadows_the_item_is_not_cloned() -> NodeHandle {
 
 /// A view that moves one field out of the item before two sites name another
 /// (the first review of #3127). Cloning the whole `chip` there would borrow a
-/// partially moved value (E0382); the contested `chip.id` is cloned alone.
+/// partially moved value (E0382); `chip.id` is copied at the top of the view,
+/// before the move.
 #[component]
 fn a_moved_field_leaves_the_contested_field_cloneable() -> NodeHandle {
     let picked = Signal::new(0u64);
@@ -309,8 +312,8 @@ fn a_moved_field_leaves_the_contested_field_cloneable() -> NodeHandle {
 }
 
 /// The same partial move, with the field named by a handler inside a nested
-/// `if` (inside a macro), where the enclosing view's item is cloned as the
-/// place the handler names.
+/// `if` (inside a macro), which reads the place it names from a copy made at
+/// the top of the view.
 #[component]
 fn a_moved_field_and_a_nested_handler() -> NodeHandle {
     let show = Signal::new(true);
@@ -331,8 +334,8 @@ fn a_moved_field_and_a_nested_handler() -> NodeHandle {
     }
 }
 
-/// A field of a field: the narrowest contested place is cloned, and the
-/// deeper read goes through it.
+/// A field of a field, named by two sites: the first reads a clone of it (it
+/// is not `Copy`, so this did not compile before).
 #[derive(Clone, PartialEq)]
 pub struct Row {
     pub id: u64,
@@ -367,7 +370,7 @@ fn a_nested_field_named_by_two_sites() -> NodeHandle {
 
 /// An item that is a `'static` reference, whose contested field is not
 /// `Clone`: each `move` site captured the reference, so this compiled before
-/// #3127's fix, and the place clone must copy the borrow, not clone the field.
+/// #3127's fix, and the copy must be of the reference, not of the field.
 #[derive(Debug, PartialEq)]
 pub struct Tag(u64);
 

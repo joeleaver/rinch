@@ -27,9 +27,9 @@ use super::{DomCodegenContext, no_siblings};
 /// `fire` prologue: it reads through the effect's own capture.
 ///
 /// The third value is `closure` (or `value`) rewritten to read the `for` item
-/// places the `site` prologue clones (issue #3127): emit it in place of the
+/// places the site reads from copies (issue #3127): emit it in place of the
 /// original. The `fire` prologue clones what the rewritten closure names, the
-/// place clones included.
+/// copies included (their names start with `__`, which the capture scan skips).
 fn reactive_shadows(
     value: &syn::Expr,
     closure: Option<&syn::Expr>,
@@ -41,7 +41,9 @@ fn reactive_shadows(
     let rewritten = plan.apply_expr(expr);
     let fire = match closure {
         Some(closure) if is_move_closure(closure) => {
-            shadow_clones(collect_capture_idents(&rewritten).iter())
+            let names = shadow_clones(collect_capture_idents(&rewritten).iter());
+            let copies = ctx.copy_shadows(&quote! { #rewritten });
+            quote! { #names #copies }
         }
         _ => quote! {},
     };

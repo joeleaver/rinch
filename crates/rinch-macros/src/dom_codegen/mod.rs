@@ -470,7 +470,9 @@ pub fn node_to_dom(node: &RsxNode, ctx: &mut DomCodegenContext) -> TokenStream2 
                 let site_shadows = plan.shadows().clone();
                 let closure = &plan.apply_expr(closure);
                 let fire_shadows = if is_move_closure(closure) {
-                    shadow_clones(collect_capture_idents(closure).iter())
+                    let names = shadow_clones(collect_capture_idents(closure).iter());
+                    let copies = ctx.copy_shadows(&quote! { #closure });
+                    quote! { #names #copies }
                 } else {
                     quote! {}
                 };

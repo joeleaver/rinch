@@ -31,6 +31,8 @@ pub mod event;
 pub mod events;
 pub mod file;
 pub mod font_defaults;
+#[doc(hidden)]
+pub mod for_item_place;
 pub mod for_loop;
 #[doc(hidden)]
 pub mod for_loop_typing;

@@ -193,35 +193,55 @@ an `if` branch failed with E0282. Inside the pin the closure is a direct
 argument and its parameter takes the collection's item type.
 
 **Two sites of one view naming the item** (#3127,
-`crates/rinch-macros/src/dom_codegen/view_items.rs` and `item_places.rs`). The
-outer-capture rule never clones the item: it is a fresh local on each run. But
-every closure-construction site of the view (an effect, a `move` handler, a
-nested `if`/`match`/`for`'s closures, a component's render closure, a nested
-collection) is built on each run, so two that name the same place move it
-twice. `generate_for_loop` generates the view once while the frame records the
-item *places* each site names (`chip.name` is `chip` + `["name"]`, read inside
-macros and inline format arguments too); if two sites name overlapping places,
-it generates the view again cloning the narrowest contested place at every site
-that names it, and rewriting the site to read the clone: `chip.name` becomes
-`__rinch_itemN`, from `let mut __rinch_itemN = (&chip.name).clone();`. Cloning
-a field, never the whole item, is what keeps code that compiles today
-compiling: a view that first moves `let name = chip.name;` can still have two
-sites name `chip.id`, where `Clone::clone(&chip)` would borrow a partially moved
-value (E0382). Two `move` sites naming one field compiled only if it is `Copy`,
-or if the binding is a reference (each closure captured the reference) — hence
-the method-call clone on a borrow, which copies the borrow in that case.
-Disjoint places (`chip.id`, `chip.name`) compile today and are left alone. Only
-when one site names a binding *whole* is the binding cloned whole, and only one
-`T: Clone` proves `Clone` (the plain item, tuple elements); a site moving the
-whole binding needed all of it in place anyway. A body `let` that rebinds the
-name drops it; an `if let`/`match`/closure binding of the same name hides it
-inside its scope. A macro whose arguments do not parse as expressions is not
-read, so a place in it is neither recorded nor rewritten (the error it gave
-before stays). The same record lets a site in a deeper frame (an `if` inside the
-view) clone the place of an enclosing view's item it names, even inside a
+`crates/rinch-macros/src/dom_codegen/view_items.rs` and `item_places.rs`, with
+`crates/rinch-core/src/for_item_place.rs`). The outer-capture rule never clones
+the item: it is a fresh local on each run. But every closure-construction site
+of the view (an effect, a `move` handler, a nested `if`/`match`/`for`'s
+closures, a component's render closure, a nested collection) is built on each
+run, so two that name the same place move it twice. `generate_for_loop`
+generates the view once while the frame records the item *places* each site
+names (`chip.name` is `chip` + `["name"]`; read inside std's formatting macros
+and their inline format arguments, and nowhere else: `stringify!`/`assert!`
+print their tokens and a user's macro may not take expressions). If two sites
+name overlapping places, it generates the view again, and every site but the
+last to name a place reads it from a **copy made at the top of the view
+body**, where every binding is still whole: `chip.name` becomes
+`(*__rinch_itemV_N)`, and the site takes its own `Clone::clone` of
+`__rinch_itemV_N` in its prologue (and an effect again on each run).
+
+The macro cannot see types, so the copy is chosen by the type system, through
+method lookup on concrete types ("autoref specialization"): a copy of the place
+if it is `Copy` (`Copied`), else a copy of its shortest `Copy` prefix, through
+which the rest of the path is read on every access (`Through`; this is
+`row.hits` when `row: &'static Counter`, which still reaches the one `Cell`),
+else a clone of the place (`Owned`). A site naming the binding whole shadows the
+binding's name with the copy's value instead (a format string may name it
+inline). Code that compiled before took only the first two: two `move` sites
+naming overlapping places compiled only when the place each captured (its path
+cut at the first reference) was `Copy`, so the copy holds what the site read,
+calls no `Clone`, and reads through the same reference. The last site, and every
+place only one site names, are emitted as before.
+
+The two earlier designs this replaced, and why they broke code that compiled:
+cloning the whole item at each contested site borrowed a partially moved item
+after `let name = chip.name;` (E0382); cloning the place itself at each site
+(`(&chip.name).clone()`) cloned a field behind a reference — E0277 for a field
+that is not `Clone`, and for a `Cell` a handler that wrote its own clone. The
+copies are taken at the top, before any partial move, so a partial move later in
+the body is fine; and which site counts as "last" need not be the one that runs
+last. Disjoint places (`chip.id`, `chip.name`) compile today and are left alone.
+A `mut` or `ref` binding is never read from a copy (a write before the site
+would make it stale). A body `let` that rebinds the name drops it; an `if
+let`/`match`/closure binding of the same name hides it inside its scope. The
+same record lets a site in a deeper frame (an `if` inside the view) read the
+places of an enclosing view's item it names from copies, even inside a format
 macro, which `collect_capture_idents` cannot read. Any
-`DomCodegenContext::site_shadows` call is a site: a new construction site gets this by passing its closure tokens
-and emitting the closure the returned `SitePlan` rewrites (`wrap`, `apply_expr`).
+`DomCodegenContext::site_shadows` call is a site: a new construction site gets
+this by passing its closure tokens and emitting the closure the returned
+`SitePlan` rewrites (`wrap`, `apply_expr`); a closure built inside a site that
+names a copy clones it with `DomCodegenContext::copy_shadows`. Not covered: a
+component prop's closure is not a site (as before), and a `Deref` with side
+effects on a `Copy` pointer type now runs once, at the top of the view.
 
 **Item type requirements:** `Clone + PartialEq + 'static`. The `PartialEq` bound enables selective re-rendering — when the list changes, surviving items (same key) are compared by value. Only items whose data actually changed are re-rendered.
 

@@ -1762,13 +1762,11 @@ rsx! {
 
 **The `for` item.** Within one run of a `for` view, two sites can name the same
 field of the item: a non-literal attribute (an effect) and a `move` handler,
-say. When two sites of the view name the same field, that field is cloned at
-each site that names it, and only that field (issue #3127). Sites reading
+say. When they do, every site but the last reads that field from a copy the
+view makes before anything else in it runs (issue #3127). Sites reading
 *different* fields (`chip.id` in the handler, `chip.name` in the attribute)
-each move their own field, and nothing is cloned. A site that names the whole
-item (`move || pick(chip)`) beside one naming a field clones the item, which
-the loop requires to be `Clone`. Inside a macro the item is visible too, so
-this compiles:
+each move their own field, and nothing is copied. Inside a format macro the
+item is visible too, so this compiles:
 
 ```rust
 for chip in chips.get() {
@@ -1781,11 +1779,13 @@ for chip in chips.get() {
 }
 ```
 
-A field is cloned only where two sites compete for it, and a field two
-sites can share was `Copy` already, so this costs a copy, never an allocation
-you did not write. A binding a struct pattern takes out of the item
-(`for Row { inner } in …`) need not be `Clone`, so it is never cloned whole;
-its fields are handled like the item's.
+The copy follows the field's type. A `Copy` field is copied. A field read
+through a reference (the item is `&'static Row`, or holds one) keeps being read
+through that reference, so a `Cell` behind it is the one `Cell` every handler
+writes, and a field that is not `Clone` needs nothing. Any other field is
+cloned, once per site that needs it — those are the cases that did not compile
+before. A view may still move a field out first (`let name = chip.name;`) and
+have two sites name another one. A `mut` item binding is never copied.
 
 **What is not cloned.** A value only one site names is moved, exactly as before,
 so a type that isn't `Clone` keeps working where it always did. A value bound

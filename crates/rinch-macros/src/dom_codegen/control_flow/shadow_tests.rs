@@ -336,10 +336,17 @@ fn an_attribute_other_than_once_is_an_error() {
 // Issue #3127: sites of one `for` view naming the item
 // ============================================================
 
-/// Two sites of one view naming the same item field clone that field at
-/// each, and read it from the clone; the item itself is never cloned.
+/// `let __rinch_itemV_N = { …search… };` for `place`, at the top of a view.
+fn copy_search(var: &str, place: &str) -> String {
+    format!(
+        "let{var}={{#[allow(unused_imports)]userinch::core::for_item_place::{{PickCopyas_,PickOtheras_}};let__s=rinch::core::for_item_place::start(&{place}"
+    )
+}
+
+/// The first of two sites of one view naming the same item field reads it
+/// from a copy the view makes at its top; the last site still reads the item.
 #[test]
-fn two_view_sites_naming_one_item_field_clone_the_field_at_each() {
+fn of_two_view_sites_naming_one_item_field_the_first_reads_a_copy() {
     let code = for_code(quote! {
         for chip in chips.get() {
             button {
@@ -350,21 +357,77 @@ fn two_view_sites_naming_one_item_field_clone_the_field_at_each() {
         }
     });
     assert!(!code.contains(&shadow("chip")), "{code}");
-    assert_eq!(code.matches("=(&chip.name).clone();").count(), 2, "{code}");
     assert!(
-        code.contains("format!(\"Remove{}\",__rinch_item0)"),
+        code.contains(&copy_search("__rinch_item1_0", "chip,|__p|&__p.name)")),
         "{code}"
     );
+    // Every proper prefix is tried, shortest first: here only the item itself.
     assert!(
-        code.contains("announce.set(__rinch_item1.clone())"),
+        code.contains("prefix(__s,|__p|__p,|__v|&__v.name)).pick();rinch::core::for_item_place::Finish::finish(__s)}"),
         "{code}"
     );
+    // The search comes first in the view body, before any site.
+    let view = code.find("let__scope=__child_scope;").expect("view body");
+    assert!(
+        code[view..].starts_with("let__scope=__child_scope;let__rinch_item1_0="),
+        "{code}"
+    );
+    assert!(code.contains(&shadow("__rinch_item1_0")), "{code}");
+    assert!(
+        code.contains("format!(\"Remove{}\",(*__rinch_item1_0))"),
+        "{code}"
+    );
+    assert!(code.contains("announce.set(chip.name.clone())"), "{code}");
 }
 
-/// A site naming the item whole contests every field another site names, so
-/// both clone the whole item.
+/// A deeper place is searched through each proper prefix, shortest first.
 #[test]
-fn a_whole_item_site_and_a_field_site_clone_the_item() {
+fn a_nested_place_tries_each_prefix_shortest_first() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            button {
+                data-n: chip.inner.hits.get().to_string(),
+                onclick: move || chip.inner.hits.set(1),
+                "x"
+            }
+        }
+    });
+    assert!(
+        code.contains("start(&chip,|__p|&__p.inner.hits);let__s=(&&rinch::core::for_item_place::leaf(__s)).pick();let__s=(&&rinch::core::for_item_place::prefix(__s,|__p|__p,|__v|&__v.inner.hits)).pick();let__s=(&&rinch::core::for_item_place::prefix(__s,|__p|&__p.inner,|__v|&__v.hits)).pick();"),
+        "{code}"
+    );
+    assert!(code.contains("(*__rinch_item1_0).get()"), "{code}");
+}
+
+/// A site naming the item whole reads the whole item from a copy when a later
+/// site names a field of it, by shadowing the binding's name (a format string
+/// may name it inline).
+#[test]
+fn a_whole_item_site_before_a_field_site_shadows_the_binding_with_its_copy() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            button {
+                title: format!("{chip:?}"),
+                onclick: move || pick(chip.id),
+                "x"
+            }
+        }
+    });
+    assert!(
+        code.contains(&copy_search("__rinch_item1_0", "chip,|__p|__p)")),
+        "{code}"
+    );
+    assert!(
+        code.contains("letmutchip=rinch::core::for_item_place::Value::value(::std::clone::Clone::clone(&__rinch_item1_0),);"),
+        "{code}"
+    );
+    assert!(code.contains("pick(chip.id)"), "{code}");
+}
+
+/// A field site before a whole-item site reads the field from a copy; the
+/// whole-item site, the last, still moves the item.
+#[test]
+fn a_whole_item_site_after_a_field_site_copies_only_the_field() {
     let code = for_code(quote! {
         for chip in chips.get() {
             button {
@@ -374,8 +437,55 @@ fn a_whole_item_site_and_a_field_site_clone_the_item() {
             }
         }
     });
-    assert_eq!(code.matches(&shadow("chip")).count(), 2, "{code}");
-    assert!(!code.contains("__rinch_item"), "{code}");
+    assert!(
+        code.contains(&copy_search("__rinch_item1_0", "chip,|__p|&__p.name)")),
+        "{code}"
+    );
+    assert!(code.contains("pick(chip)"), "{code}");
+}
+
+/// No copy is searched for when no two sites name overlapping places.
+#[test]
+fn a_view_with_no_overlap_makes_no_copy() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            button { title: chip.name.clone(), onclick: move || pick(chip.id), "x" }
+        }
+    });
+    assert!(!code.contains("for_item_place"), "{code}");
+}
+
+/// A partial move in the view body comes after the searches, so it does not
+/// stop them, and the place it moved is not searched.
+#[test]
+fn a_partial_move_in_the_view_body_follows_the_searches() {
+    let code = for_code(quote! {
+        for chip in chips.get() {
+            let name = chip.name;
+            button {
+                data-id: chip.id.to_string(),
+                title: name.clone(),
+                onclick: move || picked.set(chip.id),
+                "x"
+            }
+        }
+    });
+    let search = code.find("let__rinch_item1_0=").expect("a search");
+    let moved = code.find("letname=chip.name;").expect("the partial move");
+    assert!(search < moved, "{code}");
+    assert!(!code.contains("|__p|&__p.name"), "{code}");
+}
+
+/// A `mut` binding is left as it was: a copy at the top of the view could
+/// miss a write before the site.
+#[test]
+fn a_mut_item_binding_is_not_copied() {
+    let code = for_code(quote! {
+        for mut chip in chips.get() {
+            button { title: chip.name.clone(), onclick: move || pick(chip.name), "x" }
+        }
+    });
+    assert!(!code.contains("for_item_place"), "{code}");
 }
 
 /// Disjoint fields compile today, each moved by its own site: no clone.
@@ -419,10 +529,11 @@ fn a_struct_pattern_binding_is_never_cloned_for_two_sites() {
     assert!(!code.contains(&shadow("inner")), "{code}");
 }
 
-/// In an `if` inside the view, the item is an outer capture of the branch, and
-/// the field a site names, even only inside a macro, is cloned.
+/// In an `if` inside the view, a place of the item a site names, even only
+/// inside a format macro, is read from a copy the view makes; the branch takes
+/// its own copy of it, and the site its own again.
 #[test]
-fn an_enclosing_item_named_inside_a_macro_is_cloned_in_a_branch() {
+fn an_enclosing_item_named_inside_a_macro_is_read_from_a_copy_in_a_branch() {
     let code = for_code(quote! {
         for chip in chips.get() {
             div {
@@ -432,6 +543,16 @@ fn an_enclosing_item_named_inside_a_macro_is_cloned_in_a_branch() {
             }
         }
     });
-    assert!(code.contains("=(&chip.name).clone();"), "{code}");
-    assert!(code.contains("format!(\"{}\",__rinch_item"), "{code}");
+    assert!(
+        code.contains(&copy_search("__rinch_item0_0", "chip,|__p|&__p.name)")),
+        "{code}"
+    );
+    assert!(
+        code.matches(&shadow("__rinch_item0_0")).count() >= 2,
+        "{code}"
+    );
+    assert!(
+        code.contains("format!(\"{}\",(*__rinch_item0_0))"),
+        "{code}"
+    );
 }

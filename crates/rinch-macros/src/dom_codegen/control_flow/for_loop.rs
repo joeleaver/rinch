@@ -14,7 +14,6 @@ use crate::dom_codegen::captures::{
     collect_body_captures, collect_capture_idents, collect_pat_ident_tokens, collect_pat_idents,
     contested_names,
 };
-use crate::dom_codegen::item_places::Contest;
 use crate::dom_codegen::view_items::ViewItems;
 
 /// Generate DOM code for a native `for` loop in RSX.
@@ -81,23 +80,26 @@ pub fn generate_for_loop(
     };
 
     // Build the view closure body from children. The first pass records which
-    // item places each closure-construction site of the view names; if two
-    // sites name overlapping places of one item binding, a second pass clones
-    // that binding at every site naming it (issue #3127; see `view_items`).
-    ctx.push_view_frame(
-        item_bound.clone(),
-        ViewItems::new(pattern, Contest::default()),
-    );
+    // item places each closure-construction site of the view names; if a site
+    // names a place a later site also names, a second pass has it read that
+    // place from a copy made at the top of the view (issue #3127; see
+    // `view_items`).
+    let first = ViewItems::new(pattern, ctx.next_view_id(), Vec::new());
+    ctx.push_view_frame(item_bound.clone(), first);
     let mut body = generate_children_body_acking(&for_loop.children, ctx, &key_reads);
-    let contested = ctx
-        .pop_view_frame()
-        .map(|items| items.contest_after_first_pass())
+    let mut items = ctx.pop_view_frame();
+    let copied = items
+        .as_ref()
+        .map(ViewItems::copied_after_first_pass)
         .unwrap_or_default();
-    if !contested.is_empty() {
-        ctx.push_view_frame(item_bound.clone(), ViewItems::new(pattern, contested));
+    if copied.iter().any(|site| !site.is_empty()) {
+        let second = ViewItems::new(pattern, ctx.next_view_id(), copied);
+        ctx.push_view_frame(item_bound.clone(), second);
         body = generate_children_body_acking(&for_loop.children, ctx, &key_reads);
-        ctx.pop_view_frame();
+        items = ctx.pop_view_frame();
     }
+    let prelude = items.map(|items| items.prelude(&body)).unwrap_or_default();
+    let body = quote! { #prelude #body };
 
     // Over-approximate on purpose: `body` is generated code, so a pattern name
     // that happens to spell a scaffolding identifier is taken as read. That can

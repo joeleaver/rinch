@@ -1,25 +1,25 @@
 //! The places of a `for` item that one closure-construction site names, and
-//! rewriting a site to read a cloned place instead (issue #3127).
+//! rewriting a site to read a per-site copy instead (issue #3127).
 //!
 //! A `move` closure in edition 2021 captures *places*, not variables: one that
 //! reads `chip.name` takes `chip.name` and leaves `chip.id` where it was. Two
 //! sites of one view body that name overlapping places (`chip.name` and
-//! `chip.name`, or `chip` and `chip.name`) both move it, which compiles only
-//! when that place is `Copy`; two sites naming disjoint places (`chip.id` and
-//! `chip.name`) compile today and are left alone.
+//! `chip.name`, or `chip` and `chip.name`) both move it; two sites naming
+//! disjoint places (`chip.id` and `chip.name`) compile today and are left alone.
+//! [`super::view_items`] decides which site reads which place from a copy; this
+//! module finds the places and rewrites a site's `chip.name` to
+//! `(*__rinch_itemV_N)`, the copy `rinch_core::for_item_place` made.
 //!
-//! The fix clones the narrowest place that is contested, never more: a site
-//! that names `chip.name` gets `let __rinch_itemN = Clone::clone(&chip.name);`
-//! and its `chip.name` becomes `__rinch_itemN`. Cloning the whole `chip` there
-//! would borrow all of it, which fails when the view has already moved another
-//! field out of it (`let name = chip.name;`) — code that compiles today.
-//!
-//! Unlike [`super::captures::collect_capture_idents`], this walk looks inside a
-//! macro whose arguments parse as comma-separated expressions, including a
-//! format string's inline `{name}` arguments: `format!("Remove {}", chip.name)`
-//! is the commonest way to name an item field in an attribute. A macro whose
-//! arguments do not parse is skipped, by the walk and by the rewrite alike: a
-//! place missed there leaves today's error, never a new one.
+//! The walk must not report a place the closure does not capture: a site is
+//! made to read a copy only because a later site names an overlapping place,
+//! and that is safe only if the later site really captures it. So it reads
+//! inside a macro only when the macro is one of std's formatting macros, whose
+//! arguments are expressions evaluated as written ([`FORMAT_MACROS`]); there it
+//! also reads a format string's inline `{name}` arguments. Any other macro is
+//! skipped by the walk and the rewrite alike (`stringify!` would print the
+//! rewrite, `assert!` would put it in its panic message, a user's macro may not
+//! take an expression at all). A place missed there leaves that use as it was,
+//! never a new error.
 
 use std::collections::HashSet;
 
@@ -49,59 +49,43 @@ impl Place {
     pub(crate) fn within(&self, other: &Place) -> bool {
         self.root == other.root && self.path.starts_with(&other.path)
     }
-
-    /// `root.a.b` as an expression, `root` being the binding's own token.
-    pub(crate) fn expr(&self, root: &syn::Ident) -> TokenStream2 {
-        let members = self.path.iter().map(|m| {
-            syn::parse_str::<syn::Member>(m).expect("a member this walk read from a field access")
-        });
-        quote! { #root #(. #members)* }
-    }
 }
 
-/// What two or more sites of one view name overlapping places of.
-#[derive(Default, Debug, PartialEq)]
-pub(crate) struct Contest {
-    /// Roots one of the sites names whole: every site naming them clones the
-    /// whole binding.
-    pub(crate) roots: HashSet<String>,
-    /// The narrowest contested places of the other roots: every site naming
-    /// one of them, or a place inside one, clones that place.
-    pub(crate) fields: Vec<Place>,
-}
-
-impl Contest {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.roots.is_empty() && self.fields.is_empty()
-    }
-}
-
-/// The contest among `sites`, each the places one site named. A site naming a
-/// place twice is not a conflict with itself.
-pub(crate) fn contest(sites: &[Vec<Place>]) -> Contest {
-    let mut contest = Contest::default();
-    for (i, site) in sites.iter().enumerate() {
-        for other in &sites[i + 1..] {
-            for a in site {
-                for b in other.iter().filter(|b| a.overlaps(b)) {
-                    let narrow = if a.path.len() <= b.path.len() { a } else { b };
-                    if narrow.path.is_empty() {
-                        contest.roots.insert(narrow.root.clone());
-                    } else if !contest.fields.contains(narrow) {
-                        contest.fields.push(narrow.clone());
-                    }
-                }
-            }
+/// Of `places`, those not inside another of them, once each: the places a set
+/// of reads needs copies of.
+pub(crate) fn outermost(places: &[Place]) -> Vec<Place> {
+    let mut out: Vec<Place> = Vec::new();
+    for place in places {
+        if places
+            .iter()
+            .any(|q| place.within(q) && q.path.len() < place.path.len())
+            || out.contains(place)
+        {
+            continue;
         }
+        out.push(place.clone());
     }
-    let fields = std::mem::take(&mut contest.fields);
-    contest.fields = fields
+    out
+}
+
+/// For each of `sites` (the places each site of one view names, in the order
+/// the sites are constructed), the places it must read from a copy: those a
+/// later site names an overlapping place of, outermost only. The last site to
+/// name a place keeps reading the item itself, so no two sites move
+/// overlapping places of it, and the last one moves what it moved before.
+pub(crate) fn copied_places(sites: &[Vec<Place>]) -> Vec<Vec<Place>> {
+    sites
         .iter()
-        .filter(|f| !contest.roots.contains(&f.root))
-        .filter(|f| !fields.iter().any(|g| g != *f && f.within(g)))
-        .cloned()
-        .collect();
-    contest
+        .enumerate()
+        .map(|(i, site)| {
+            let contested: Vec<Place> = site
+                .iter()
+                .filter(|p| sites[i + 1..].iter().flatten().any(|q| p.overlaps(q)))
+                .cloned()
+                .collect();
+            outermost(&contested)
+        })
+        .collect()
 }
 
 /// The places rooted at one of `items` that `site` names, in source order.
@@ -120,8 +104,10 @@ pub(crate) fn item_places(site: &TokenStream2, items: &HashSet<String>) -> Vec<P
 }
 
 /// `expr` with every place inside one of `targets` read from that target's
-/// clone instead: `chip.name.len()` becomes `__rinch_item0.len()`. The scoping
-/// is the walk's own, so exactly the places [`item_places`] reported move.
+/// copy instead: `chip.name.len()` becomes `(*__rinch_item0_0).len()`. The
+/// scoping is the walk's own, so exactly the places [`item_places`] reported
+/// are rewritten. A target is never a whole binding: a site reading one of
+/// those from a copy shadows the binding's name instead.
 pub(crate) fn rewrite_places(expr: &mut syn::Expr, targets: &[(Place, syn::Ident)]) {
     if targets.is_empty() {
         return;
@@ -210,9 +196,17 @@ impl<'a> PlaceWalk<'a> {
     fn field_chain(&mut self, expr: &mut syn::Expr) -> Option<()> {
         let mut members = Vec::new();
         let mut base = &*expr;
-        while let syn::Expr::Field(field) = base {
-            members.push(field.member.clone());
-            base = &field.base;
+        loop {
+            base = match base {
+                syn::Expr::Field(field) => {
+                    members.push(field.member.clone());
+                    &field.base
+                }
+                // `(chip).name` captures `chip.name`, as rustc reads it.
+                syn::Expr::Paren(paren) => &paren.expr,
+                syn::Expr::Group(group) => &group.expr,
+                _ => break,
+            };
         }
         let syn::Expr::Path(path) = base else {
             return None;
@@ -228,7 +222,7 @@ impl<'a> PlaceWalk<'a> {
         };
         if let Some((target, ident)) = self.targets.iter().find(|(t, _)| place.within(t)) {
             let rest = &members[target.path.len()..];
-            *expr = syn::parse_quote! { #ident #(. #rest)* };
+            *expr = syn::parse_quote! { (*#ident) #(. #rest)* };
             self.rewrote = true;
         }
         self.places.push(place);
@@ -261,16 +255,25 @@ impl VisitMut for PlaceWalk<'_> {
     }
 
     fn visit_macro_mut(&mut self, mac: &mut syn::Macro) {
+        let Some(format_at) = mac
+            .path
+            .segments
+            .last()
+            .and_then(|seg| format_string_position(&seg.ident.to_string()))
+        else {
+            return;
+        };
         let parser = Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
         let Ok(mut args) = mac.parse_body_with(parser) else {
             return;
         };
         let rewrote = std::mem::take(&mut self.rewrote);
-        for arg in args.iter_mut() {
-            if let syn::Expr::Lit(syn::ExprLit {
-                lit: syn::Lit::Str(lit),
-                ..
-            }) = arg
+        for (i, arg) in args.iter_mut().enumerate() {
+            if Some(i) == format_at
+                && let syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(lit),
+                    ..
+                }) = arg
             {
                 self.scan_format_string(lit);
             }
@@ -348,6 +351,34 @@ impl VisitMut for PlaceWalk<'_> {
     fn visit_item_mut(&mut self, _item: &mut syn::Item) {
         // A nested item captures nothing.
     }
+}
+
+/// The std macros whose arguments are expressions evaluated as written, by
+/// the position of their format string (`None`: no format string). Neither
+/// prints its arguments' source text, so a rewritten argument changes nothing
+/// but where the value comes from.
+const FORMAT_MACROS: &[(&str, Option<usize>)] = &[
+    ("format", Some(0)),
+    ("format_args", Some(0)),
+    ("print", Some(0)),
+    ("println", Some(0)),
+    ("eprint", Some(0)),
+    ("eprintln", Some(0)),
+    ("panic", Some(0)),
+    ("unreachable", Some(0)),
+    ("todo", Some(0)),
+    ("unimplemented", Some(0)),
+    ("write", Some(1)),
+    ("writeln", Some(1)),
+    ("vec", None),
+];
+
+/// Whether the walk reads a macro named `name`, and where its format string is.
+fn format_string_position(name: &str) -> Option<Option<usize>> {
+    FORMAT_MACROS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, at)| *at)
 }
 
 /// The name of a single-segment path with no generics, such as `chip`.
