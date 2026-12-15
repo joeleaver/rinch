@@ -60,7 +60,7 @@ element given a source already "not yet", and for a reload that leaves an
 element with nothing to show. The queue's dedup (an unknown `register_rgba`
 name reaches it twice in a frame) and the drain's `shows_failure` filter (a
 `src` rewritten to a good picture before the drain) are pinned there too.
-Pins: `rinch/src/app/img_error_2202_tests.rs`,
+Pins: `rinch/src/app/tests/img_error_2202_tests.rs`,
 `rinch-web/tests/it/document/img_onerror_2202.rs`, and the components' markup in
 `rinch-components/tests/it/media_props_2202.rs`.
 
@@ -680,7 +680,7 @@ used to reach it, and an undecodable `<img>` one, #1464; an undecodable one is n
 cached as failed). `rinch_core::image::scheme_of(src)` is the parser
 (named apart from `App::image_scheme`, which registers).
 `crates/rinch-dom/tests/it/image_scheme_reload_tests.rs` and `review_1429_tests.rs` are
-the pins, and `crates/rinch/src/app/review_1429_pimble_tests.rs` drives the whole
+the pins, and `crates/rinch/src/app/tests/review_1429_pimble_tests.rs` drives the whole
 late-blob flow through a `RinchApp` with software frames.
 
 **Decodes are shared between documents** (#2757). Each document keeps its own
@@ -1396,7 +1396,7 @@ browser's rule. The rest is the ordinary edit path's: a field gone read-only ref
 disabled one loses the keyboard (#315), a value written meanwhile is adopted first (#238),
 paste plus its `oninput` rewrite is one undo step (#288), and a composition started during
 the read keeps going after the pasted text. On Android the read answers inline, so the
-paste lands later in the same loop iteration. Pins: `app/input_paste_async_tests.rs`,
+paste lands later in the same loop iteration. Pins: `app/tests/input_paste_async_tests.rs`,
 `rinch/tests/main_thread/embed_input_paste.rs` (the embed host step). Desktop's and Android's host
 calls have no fixture.
 
@@ -1409,8 +1409,8 @@ same insertion filter a paste does): line breaks at the end are dropped, every o
 `\r\n`, `\r` or `\n` is one space (`"a\nb"` → `"a b"`, `"a\n"` → `"a"`). What folds to
 nothing still replaces a selection and is no edit at a caret. Android's soft keyboard folds a
 whole committed text before `apply_ime_action` splits it into one key per character. A
-`<textarea>` keeps its line breaks. Pins: `app/single_line_insert_824_tests.rs`, the
-`#824` section of `app/input_paste_async_tests.rs`.
+`<textarea>` keeps its line breaks. Pins: `app/tests/single_line_insert_824_tests.rs`, the
+`#824` section of `app/tests/input_paste_async_tests.rs`.
 
 **A programmatic `<input>` value is sanitized, not folded** (#1554): an `<input>`'s value
 is its `value` attribute run through HTML's value sanitization for its type
@@ -1428,7 +1428,7 @@ written**, as in a browser: `sync_input_cursor_to_dom` writes the engine text in
 (`"abX"`). A `value_fn` binding writing `"a\nb"` sees `live_value` `"ab"` and writes the
 same attribute again, which is an identical write and changes nothing. Pins:
 `rinch-dom/tests/it/forms_and_tables/input_value_sanitization_1554_tests.rs` (Chrome 155's table),
-`app/input_value_sanitization_1554_tests.rs` (nothing painted below the box).
+`app/tests/input_value_sanitization_1554_tests.rs` (nothing painted below the box).
 
 ### System Tray (optional)
 
@@ -1694,7 +1694,7 @@ theme (`ThemeProviderProps::follow_color_scheme`) and the reactive getter
   counted. `NodeTree::note_full_restyle` now counts a reason once per owed
   walk (`Invalidation::full_restyles_owed`, cleared when a request finds no
   walk owed), so the frame counts one full restyle. Pinned by
-  `app/perf_regression_tests/color_scheme.rs`, which changes the scheme for
+  `app/tests/perf_regression_tests/color_scheme.rs`, which changes the scheme for
   its own thread alone (`color_scheme::this_thread`, `cfg(test)`): the
   process's scheme would restyle the windows of every test beside it.
 - **`color-scheme: normal` is light.** Stylo's `is_dark_color_scheme` uses the
@@ -1912,7 +1912,7 @@ clones one untouched `Collection`, made the first time: a clone shares the
 system fonts (fontique keeps them behind an `Arc`) and copies everything else,
 so registered fonts, the generic slots and the fallback cache stay per context.
 `rinch_dom::fonts::system_font_scans()` counts the scans, and
-`app/font_scan_2467_tests.rs` pins one per start-up. The hit-test context
+`app/tests/font_scan_2467_tests.rs` pins one per start-up. The hit-test context
 stays a context of its own: it is used while the document is borrowed.
 
 **Refreshing the shared scan** (#2486). `rinch_dom::fonts::refresh_system_fonts`
@@ -2070,7 +2070,7 @@ never ran, the software frame kept its pixels and the GPU frame came back
 `build_scene` path repaints in full and was not affected. With the frame run,
 the re-shaped IFC roots and text leaves name their own damage (a partial frame
 covers them); the system-font refresh above repaints in full anyway. Pin:
-`crates/rinch/src/app/late_font_2749_tests.rs` (software pixels against a fresh
+`crates/rinch/src/app/tests/late_font_2749_tests.rs` (software pixels against a fresh
 app, before and after a later partial frame; the GPU frame's rects).
 
 **Which characters draw no ink** (`rinch::font::inkless_chars`, core in
@@ -2264,7 +2264,7 @@ first sans text face is `sans-serif` for good, and on a desktop data changes
 no generic slot at all (`registering_data_changes_no_generic_slot_on_a_desktop`
 compares every `GenericFamily::all()` slot in both contexts).
 An explicit claim (`AppFont::sans_serif`, `with_generics`) still prepends. The
-pins are in `crates/rinch/src/app/font_tests.rs` (bare no-system-fonts
+pins are in `crates/rinch/src/app/tests/font_tests.rs` (bare no-system-fonts
 contexts, plus the desktop shape against the platform's map),
 `crates/rinch/tests/main_thread/embed_fonts_2101_2102.rs`, `rinch-dom`'s
 `fonts::repair::tests::data_fill` (the emoji fixture, and a symbol face cut from it)

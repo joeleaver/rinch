@@ -4,7 +4,7 @@ Read this page when your task touches: clip predicate/shape, clip chains, stacki
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
-**A `0x0` box paints its descendants** (#1696): `paint_node` walks a box zero in both dimensions as it walks one zero in one (#142) — its origin, transform, opacity and stacking context are kept, its own inline content (text, atomic inlines such as an unpositioned `inline-block` marker) and its children are drawn, its own `overflow` clip is pushed, and only its background, border, shadow and outline are not drawn (nor is its colour-overlay `filter` approximation applied to what overflows it, #1701; a `filter` that moves pixels is, since its raster holds the whole subtree, #2719). It used to return without visiting the children, so a `0x0` stacking context (the `Editor` overlay slot) drew none of its descendants and a `0x0` box's in-flow content was never drawn; only a positioned descendant of a non-stacking `0x0` box, hoisted to an outer sequence, was. A `0x0` box that clips on both axes clips to nothing, so its subtree is not walked (`zero_clip_hides_subtree`) unless it is a stacking context holding a `position: fixed` descendant, or an absolute one it does not contain. `display: none` is decided by `display`, not size; an `<svg>` or `<img>` is not walked (`zero_box_paints_children`). Pins: `rinch-dom/tests/it/scroll_and_transforms/zero_box_descendants_1696_tests.rs`, `review_1699_probes.rs` (Chrome 155 ink counts), `rinch/src/app/zero_box_overlay_1696_tests.rs`.
+**A `0x0` box paints its descendants** (#1696): `paint_node` walks a box zero in both dimensions as it walks one zero in one (#142) — its origin, transform, opacity and stacking context are kept, its own inline content (text, atomic inlines such as an unpositioned `inline-block` marker) and its children are drawn, its own `overflow` clip is pushed, and only its background, border, shadow and outline are not drawn (nor is its colour-overlay `filter` approximation applied to what overflows it, #1701; a `filter` that moves pixels is, since its raster holds the whole subtree, #2719). It used to return without visiting the children, so a `0x0` stacking context (the `Editor` overlay slot) drew none of its descendants and a `0x0` box's in-flow content was never drawn; only a positioned descendant of a non-stacking `0x0` box, hoisted to an outer sequence, was. A `0x0` box that clips on both axes clips to nothing, so its subtree is not walked (`zero_clip_hides_subtree`) unless it is a stacking context holding a `position: fixed` descendant, or an absolute one it does not contain. `display: none` is decided by `display`, not size; an `<svg>` or `<img>` is not walked (`zero_box_paints_children`). Pins: `rinch-dom/tests/it/scroll_and_transforms/zero_box_descendants_1696_tests.rs`, `review_1699_probes.rs` (Chrome 155 ink counts), `rinch/src/app/tests/zero_box_overlay_1696_tests.rs`.
 
 **`html { display: none }` hides the whole document** (#3500), as in Chrome.
 Paint and hit testing start at `<body>`, whose own `display` is not `none`; what
@@ -773,7 +773,7 @@ grown by the largest padding and border reaches the point are read
 (`FragmentLines::of_lines`) and only the elements on them are measured. A
 paragraph of 1000 padded links: 1.35 ms → 63 µs per call off a glyph
 (release), 1000 bare links 76 → 15 µs. Bench: `rinch-bench`'s
-`pointer_move_inline`. Pin: `rinch/src/app/inline_hover_2648_tests.rs`
+`pointer_move_inline`. Pin: `rinch/src/app/tests/inline_hover_2648_tests.rs`
 (105 moves and 7 presses against Chrome 157, driven by real mouse input).
 Not matched: in an inline element's padding with `cursor: auto` Chrome shows
 the arrow (no text is under the pointer), rinch the I-beam.
@@ -833,7 +833,7 @@ reads back 9.6), the last fraction of a device pixel of a range that is not on
 the grid is unreachable, and a display-scale change re-snaps every offset
 (`NodeTree::resnap_scroll_offsets`, from `RinchApp::set_device_pixel_ratio`). Pins:
 `rinch-dom/tests/it/scroll_and_transforms/scroll_device_snap_1543_tests.rs` (rigid shift, pixel by
-pixel, at 100/125/150%), `app/scroll_device_snap_1543_tests.rs`.
+pixel, at 100/125/150%), `app/tests/scroll_device_snap_1543_tests.rs`.
 
 **Two behaviour changes that follow from the rules, are CSS-correct, and will
 still surprise someone.**

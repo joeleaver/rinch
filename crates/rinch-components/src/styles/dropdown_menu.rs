@@ -166,7 +166,7 @@ pub fn styles() -> String {
    context, which is the shape of every `Modal` (201), `Drawer` (201) and
    `Notification` (300) a popup might be opened inside.
 
-   Pinned in `rinch/src/app/popup_backdrop_hit_tests.rs`, which mounts
+   Pinned in `rinch/src/app/tests/popup_backdrop_hit_tests.rs`, which mounts
    this stylesheet: a tap on an item runs the item, a tap outside the clipping
    shell dismisses, and a tap on the app's own fixed chrome dismisses. The last
    two fail against the `absolute` spelling — they are the measurement of what

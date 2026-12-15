@@ -7,7 +7,7 @@
 //! read-only editor's printable key is prevented but not stopped (E19).
 //!
 //! The order is `docs/internals/focus-and-keyboard.md` "The key handler
-//! order"; `rinch/src/app/key_order_3062_tests.rs` pins the desktop's.
+//! order"; `rinch/src/app/tests/key_order_3062_tests.rs` pins the desktop's.
 //!
 //! The page's own listeners are installed once, before the first mount in this
 //! binary, so that the page's `window` capture listener runs ahead of rinch's

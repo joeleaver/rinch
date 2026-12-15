@@ -274,8 +274,8 @@ letter/digit/punctuation/Space key (AltGr is Ctrl+Alt to `TranslateAccelerator`)
 attaches. On Windows the label gets `"\t<shortcut>"` (the Win32 accelerator
 column); macOS shows no key. Unmeasured on real macOS/Windows: whether AppKit
 offers bare key equivalents ahead of `keyDown:` (assumed yes), and the Windows
-label rendering. Pins: `app/menu_chord_text_focus_1169_tests.rs`,
-`app/menu_chord_owner_tests.rs`, `menu/mod.rs`'s
+label rendering. Pins: `app/tests/menu_chord_text_focus_1169_tests.rs`,
+`app/tests/menu_chord_owner_tests.rs`, `menu/mod.rs`'s
 `each_owner_keeps_its_own_bare_keys_…` and
 `native_accelerators_are_withheld_…`, `rinch-web/tests/it/components/menu_bar_bare_chord.rs`.
 
@@ -498,10 +498,10 @@ open/close requests), `placement.rs`, `handle.rs` (`ContextMenuHandle`).
   inline, so an app without the component sheet gets no viewport overlay.
 
 Pins: `rinch/tests/it/context_menu_2170.rs` (each behaviour, `TestApp`),
-`rinch/src/app/context_menu_viewport_1761_tests.rs`, `context_menu::placement`
+`rinch/src/app/tests/context_menu_viewport_1761_tests.rs`, `context_menu::placement`
 unit tests.
 
-Pins: `rinch/src/app/menu_sub_2214_tests.rs` (desktop, real layout, manual timer
+Pins: `rinch/src/app/tests/menu_sub_2214_tests.rs` (desktop, real layout, manual timer
 backend), `rinch-web/tests/it/components/menu_sub_2214.rs` (Chrome and Firefox),
 `dropdown_menu_sub::tests` (`decide`).
 

@@ -19,7 +19,7 @@
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test it -- focus::overlay_editor_focus_1126::
 //! ```
 //!
-//! The desktop twin is `rinch/src/app/overlay_focus_tests.rs`'s `editor_*`
+//! The desktop twin is `rinch/src/app/tests/overlay_focus_tests.rs`'s `editor_*`
 //! fixtures.
 
 use std::cell::RefCell;

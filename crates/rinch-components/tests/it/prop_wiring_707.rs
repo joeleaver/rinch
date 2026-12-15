@@ -30,7 +30,7 @@
 //! The one prop whose effect is a **cascade** rather than a DOM edit —
 //! `Accordion::disable_chevron_rotation` — is pinned here only as far as the
 //! markup and the stylesheet go. What a real Stylo cascade computes from it
-//! lives in `rinch`'s `app::component_prop_707_tests`.
+//! lives in `rinch`'s `app::tests::component_prop_707_tests`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

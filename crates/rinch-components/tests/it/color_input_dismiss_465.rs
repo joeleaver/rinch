@@ -19,7 +19,7 @@
 //!   panel and the field is lifted one *above* it, so clicking into the text to
 //!   place a caret still reaches the field. Losing that would be invisible here
 //!   — the mock has no CSS — so the desktop twin
-//!   (`rinch/src/app/color_input_dismiss_465_tests.rs`) is what measures it.
+//!   (`rinch/src/app/tests/color_input_dismiss_465_tests.rs`) is what measures it.
 //! - **Off means off.** `close_on_click_outside: false` mounts no backdrop at
 //!   all, which is the only spelling that keeps the pre-#465 *pointer*
 //!   behaviour. Escape is not gated by it and closes the dropdown either way.
@@ -172,7 +172,7 @@ fn escape_closes_the_dropdown_and_a_closed_one_leaves_the_key_alone() {
 /// A component renders *after* its children, so a mount-time registration would
 /// sit under the modal's and the modal would answer Escape while the picker was
 /// the thing on screen. That ordering is measured for real in
-/// `rinch/src/app/color_input_dismiss_465_tests.rs`; what this fixture adds is
+/// `rinch/src/app/tests/color_input_dismiss_465_tests.rs`; what this fixture adds is
 /// the mechanism it rests on, which nothing else here can see — with a
 /// mount-time registration `escape_closes_the_dropdown_and_a_closed_one_leaves_the_key_alone`
 /// passes unchanged, because a closed overlay declines the key either way.

@@ -17,7 +17,7 @@
 //! Chrome (20px at `line-height: 20px`, where a `<span>` of the text is its
 //! 17px content area), as rinch's is; Chrome puts its 16px icon before the
 //! text. `getSelection().toString()` copies no alt text (`a<img alt>b` is
-//! `"ab"`), which `rinch/src/app/text_selection_copy_tests.rs` pins.
+//! `"ab"`), which `rinch/src/app/tests/text_selection_copy_tests.rs` pins.
 //!
 //! Text geometry is never compared with Chrome's (it depends on the host's
 //! fonts): the inline case is compared with the same text laid out as text

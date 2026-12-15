@@ -189,7 +189,7 @@ impl Component for Tooltip {
         // css-transitions-1 §3 to refuse. A fade added later has to move the
         // content off `display` first, the way `Popover` does — see
         // `tooltip_refuses_nothing_when_it_is_revealed` in
-        // `rinch/src/app/overlay_animation_audit_tests.rs`, which records that
+        // `rinch/src/app/tests/overlay_animation_audit_tests.rs`, which records that
         // and fails if it stops being true.
         //
         // The effect adds and removes the one class rather than rewriting

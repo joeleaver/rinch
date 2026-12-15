@@ -6,7 +6,7 @@
 //! minimize, maximize, close on the right on every platform; and the titlebar
 //! height was a 36px constant in both the Rust inset and the CSS. The real
 //! stylesheet's answer to the height is read in
-//! `crates/rinch/src/app/stepper_window_2195_tests.rs`.
+//! `crates/rinch/src/app/tests/stepper_window_2195_tests.rs`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

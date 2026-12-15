@@ -19,7 +19,7 @@
 //!
 //! The browser half — a real press on the label focuses the field — is
 //! `rinch-web/tests/it/focus/field_label_focus_2034.rs`; the desktop half is
-//! `rinch`'s `app::field_label_2034_tests`.
+//! `rinch`'s `app::tests::field_label_2034_tests`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

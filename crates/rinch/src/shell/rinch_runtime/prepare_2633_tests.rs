@@ -12,7 +12,7 @@
 
 use super::*;
 use crate as rinch;
-use crate::app::perf_expect::expect_frame;
+use crate::app::tests::perf_expect::expect_frame;
 use crate::shell::renderer::Renderer;
 use rinch_core::Signal;
 use rinch_core::element::WindowProps;

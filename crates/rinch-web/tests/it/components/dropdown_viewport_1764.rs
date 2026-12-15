@@ -3,7 +3,7 @@
 //! to stay 8px inside the viewport — placed in the same task as the open
 //! (`getBoundingClientRect` lays out on demand), so no frame is painted with
 //! the dropdown past the edge. Twin of
-//! `rinch/src/app/dropdown_viewport_1764_tests.rs`.
+//! `rinch/src/app/tests/dropdown_viewport_1764_tests.rs`.
 //!
 //! Every fixture checks its own premise: the dropdown's unplaced box would run
 //! past the viewport (else a fixture that passes says nothing).

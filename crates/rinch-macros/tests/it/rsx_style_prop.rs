@@ -29,7 +29,7 @@
 //!
 //! The end-to-end half — that a custom property surviving this merge really
 //! does still move the computed `z-index` through Stylo — is
-//! `rinch`'s `app::overlay_z_index_tests::a_caller_style_prop_does_not_cost_the_
+//! `rinch`'s `app::tests::overlay_z_index_tests::a_caller_style_prop_does_not_cost_the_
 //! overlay_its_level`.
 
 use std::cell::RefCell;
@@ -613,7 +613,7 @@ fn a_duplicate_in_a_style_prop_collapses_the_same_way_for_the_other_author() {
 /// This is the measurement issue #647 reported, run through the real macro, the
 /// real component, the real stylesheet and the real cascade — it computed 200,
 /// the pre-#474 default. `rinch`'s
-/// `app::overlay_z_index_tests::a_caller_style_prop_does_not_cost_the_overlay_its_level`
+/// `app::tests::overlay_z_index_tests::a_caller_style_prop_does_not_cost_the_overlay_its_level`
 /// is the same claim one layer down: it applies the merge by hand because
 /// `rsx!` cannot expand inside the `rinch` crate, so it pins the merge and
 /// **not** the codegen — with both codegen files reverted it stays green. This

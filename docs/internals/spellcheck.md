@@ -459,7 +459,7 @@ targets (#812), and that menu knows nothing of rinch's marks. Recorded on
 `crates/rinch-spell/src/runtime.rs` (states, inheritance, types, edit
 mapping), `crates/rinch-dom/tests/it/text_and_fonts/spelling_marks_tests.rs` (the wave under
 the named words, colour/style properties, hidden on a blurred input, stale
-text not drawn), `crates/rinch/src/app/spellcheck_tests.rs` (press / Tab /
+text not drawn), `crates/rinch/src/app/tests/spellcheck_tests.rs` (press / Tab /
 script focus, inheritance, types, the switch, an edit re-checking only its
 word, an unconfigured app doing nothing),
 `crates/rinch-components/tests/it/spellcheck_prop_2862.rs`,
@@ -468,7 +468,7 @@ word, an unconfigured app doing nothing),
 tests (marks through unrelated edits, a stale result dropped, the container's
 inherited attribute; on the web's path: a long document in slices ending
 with the desktop's marks, an edit between slices, dictionaries arriving
-later), `crates/rinch/src/app/editor_spellcheck_tests.rs`
+later), `crates/rinch/src/app/tests/editor_spellcheck_tests.rs`
 (a press marks the words as red waves over the right IFC bytes, a script
 focus marks nothing, the custom properties, the prop) and
 `crates/rinch-web/tests/it/editor/editor_spellcheck_2862.rs` (in the browser: a
@@ -577,7 +577,7 @@ plus `rinch-tcm-suggestion`, `rinch-tcm-add-to-dictionary` and
 `TextEditState::spelling` and runs `perform_text_edit(Suggestion(i))` /
 `AddToDictionary`; Android's toolbar does not show them yet (no UI built).
 
-Pins: `crates/rinch/src/app/spellcheck_menu_tests.rs` (rows and order, the
+Pins: `crates/rinch/src/app/tests/spellcheck_menu_tests.rs` (rows and order, the
 count, the no-suggestions cases, an unmarked word and a wider selection, a
 suggestion in an `<input>`, a `<textarea>` and the editor with one undo, Add to
 dictionary everywhere, row and seam agreeing, slow suggestions filled in),

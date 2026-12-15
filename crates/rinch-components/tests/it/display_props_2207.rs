@@ -6,7 +6,7 @@
 //! default is checked to render what the component rendered before. What only
 //! layout can show (SimpleGrid's template yielding to an app stylesheet, the
 //! loaded Skeleton's wrapper generating no box, Text's line clamp) is pinned in
-//! `crates/rinch/src/app/display_props_2207_tests.rs`.
+//! `crates/rinch/src/app/tests/display_props_2207_tests.rs`.
 
 use rinch_components as rinch;
 use std::cell::RefCell;

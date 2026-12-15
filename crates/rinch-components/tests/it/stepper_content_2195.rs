@@ -8,7 +8,7 @@
 //! block only once `active` is past the last step. The stepper now moves the
 //! active step's content into a `.rinch-stepper__content` region below the
 //! steps, and gives that region a `--completed` modifier past the end; these
-//! fixtures read the structure, and `crates/rinch/src/app/stepper_window_2195_tests.rs`
+//! fixtures read the structure, and `crates/rinch/src/app/tests/stepper_window_2195_tests.rs`
 //! reads what the real stylesheet makes of it.
 //!
 //! **Off the fixed points:** three steps with `active: 1`, so neither the first

@@ -5,7 +5,7 @@
 //! back to the layered path for that frame.
 //!
 //! No GPU: what the scenes encode and what the slices hold. The pixels are
-//! pinned by `rinch`'s `app::game_viewport_base_layer_1866_tests` (desktop)
+//! pinned by `rinch`'s `app::tests::game_viewport_base_layer_1866_tests` (desktop)
 //! and `tests/main_thread/embed_game_viewport_base_layer_1866.rs` (embed overlay).
 use std::collections::HashMap;
 

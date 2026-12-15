@@ -43,7 +43,7 @@
 //! # Which fixture kills which mutant
 //!
 //! Every row was run, not reasoned about. `rinch` names the two fixtures in
-//! `rinch/src/app/animation_theme_change_tests.rs`.
+//! `rinch/src/app/tests/animation_theme_change_tests.rs`.
 //!
 //! | Mutant | Killed by |
 //! |---|---|
