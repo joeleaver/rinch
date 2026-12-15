@@ -456,6 +456,29 @@ at the slot budget's 2,097,152. `addRowBefore` / `addRowAfter` copy the spans of
 row beside the new one (see the guide to using the editor), so a row added there is
 about 2,100 cells, not 2 million.
 
+A loaded document is held to the readers' depth too (#3475). `Schema::node_from_doc`
+refuses, with `EditorError::SchemaValidation`, a `DocNode` with a node more than
+`serialize::MAX_DEPTH` (192) levels below the root. In a valid document a level is a
+container, any node that is neither a textblock nor a leaf (a quote costs one, a list
+level two, a table three). The load does not check content against the schema, so
+below the root it counts every node but two kinds: a leaf with no children, and a
+textblock with no textblock above it. Inside a textblock, then, anything but a text
+node or a childless leaf costs a level, and so does a leaf that holds children.
+Whatever the shape, a loaded node is at most three levels deeper than the limit
+(the root, the first textblock, a childless node in it), and a valid document,
+which holds only text and childless leaves in its textblocks, counts as the readers
+do. It builds with an explicit stack, not a recursion, so the refusal itself fits
+on any stack; a `DocNode`'s own `Drop`, `Clone` and serde impls still recurse, as
+derived impls do. The collaboration read does the same for the shared document: it
+counts the containers it is inside (`rinch-editor-collab`'s `depth.rs`, a thread-local
+guard held while a container's children are read, a table entering its three levels
+at once) and refuses one past the limit, so an update that nests deeper poisons the
+session, and a snapshot that does cannot be joined. Edits are not bounded: a model
+nested past the limit by repeated wrapping saves through `to_doc` and does not load
+back, and a peer cannot read it once it is projected. yrs itself deletes a shared
+type's items recursively (about 1.3 KB of stack a level in a debug build), so removing
+thousands of nested levels overflows yrs on a small stack, in rinch's read or not.
+
 Whatever route a table takes into the model — paste, `load_doc`, an app's own
 transaction, the table commands — the grid `TableMap` builds over it is bounded:
 `tables::column_count` caps `width × rows` at `tables::grid_slot_budget`, twice the

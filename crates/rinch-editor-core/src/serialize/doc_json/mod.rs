@@ -16,17 +16,24 @@
 //!   `colspan` past [`MAX_COLSPAN`](crate::tables::MAX_COLSPAN) or `rowspan`
 //!   past [`MAX_ROWSPAN`](crate::tables::MAX_ROWSPAN), which an edit can write
 //!   and which load capped at them (#1214, #1244).
+//! - A `DocNode` nested more than [`MAX_DEPTH`](crate::serialize::MAX_DEPTH)
+//!   containers deep is an error too (#3475): everything that walks a document
+//!   recurses once or more per level, so a deeper one would overflow the stack
+//!   (the load itself builds without recursion, `load.rs`).
 //!
 //! The snake_case key conventions (`type`, `attrs`, `content`, `text`, `marks`)
 //! are kept for familiarity and wire stability.
 
 use crate::EditorError;
-use crate::model::{AttrValue, Attrs, Fragment, Mark, Node};
+use crate::model::{AttrValue, Attrs, Mark, Node};
 use crate::schema::Schema;
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 use std::fmt;
+
+mod load;
+use load::node_from_doc_node;
 
 /// A single attribute value on the wire. A thin, serde-friendly mirror of
 /// [`AttrValue`] (uses `String` rather than `Box<str>`), kept distinct from the
@@ -175,6 +182,13 @@ impl Schema {
     /// HTML import reads them (#1214, #1244,
     /// [`cap_spans`](crate::tables::cap_spans)), so this is not a lossless
     /// inverse of `to_doc` for such a cell.
+    ///
+    /// A node nested more than [`MAX_DEPTH`](crate::serialize::MAX_DEPTH)
+    /// containers below `doc` (lists, items, quotes, tables, rows, cells: any
+    /// node that is neither a textblock nor a leaf; `doc` itself is not
+    /// counted) is an [`EditorError::SchemaValidation`] (#3475). The HTML and
+    /// Markdown readers never make one, and at that depth everything that
+    /// walks a document fits in a 1 MiB stack.
     pub fn node_from_doc(&self, doc: &DocNode) -> Result<Node, EditorError> {
         node_from_doc_node(self, doc).map(|node| crate::tables::cap_spans(&node))
     }
@@ -184,12 +198,6 @@ fn attrs_to_wire(attrs: &Attrs) -> BTreeMap<String, JsonAttr> {
     attrs
         .iter()
         .map(|(k, v)| (k.to_string(), JsonAttr::from(v)))
-        .collect()
-}
-
-fn wire_to_attrs(wire: &BTreeMap<String, JsonAttr>) -> Attrs {
-    wire.iter()
-        .map(|(k, v)| (k.clone(), AttrValue::from(v)))
         .collect()
 }
 
@@ -234,79 +242,11 @@ fn doc_from_mark(mark: &Mark) -> Result<DocMark, EditorError> {
     })
 }
 
-fn node_from_doc_node(schema: &Schema, doc: &DocNode) -> Result<Node, EditorError> {
-    if let Some(text) = &doc.text {
-        let nt = schema.node_type(&doc.node_type).ok_or_else(|| {
-            EditorError::SchemaValidation(format!("unknown node type '{}'", doc.node_type))
-        })?;
-        if !nt.is_text() {
-            return Err(EditorError::SchemaValidation(format!(
-                "node '{}' carries text but is not a text node type",
-                doc.node_type
-            )));
-        }
-        // A text node may not also carry content or attrs — reject rather than
-        // silently discard them (totality; the #59 contract for the durable path).
-        if !doc.content.is_empty() {
-            return Err(EditorError::SchemaValidation(format!(
-                "text node '{}' must not carry content",
-                doc.node_type
-            )));
-        }
-        if !doc.attrs.is_empty() {
-            return Err(EditorError::SchemaValidation(format!(
-                "text node '{}' must not carry attributes",
-                doc.node_type
-            )));
-        }
-        let marks = doc
-            .marks
-            .iter()
-            .map(|m| mark_from_doc_mark(schema, m))
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok(Node::new_text(nt.clone(), text.as_str().into(), marks));
-    }
-
-    let nt = schema
-        .node_type(&doc.node_type)
-        .ok_or_else(|| {
-            EditorError::SchemaValidation(format!("unknown node type '{}'", doc.node_type))
-        })?
-        .clone();
-    let attrs = nt.compute_attrs(&wire_to_attrs(&doc.attrs))?;
-    let children = doc
-        .content
-        .iter()
-        .map(|c| node_from_doc_node(schema, c))
-        .collect::<Result<Vec<_>, _>>()?;
-    let marks = doc
-        .marks
-        .iter()
-        .map(|m| mark_from_doc_mark(schema, m))
-        .collect::<Result<Vec<_>, _>>()?;
-    let node = Node::new_branch(nt, attrs, Fragment::from_children(children));
-    Ok(if marks.is_empty() {
-        node
-    } else {
-        node.with_marks(marks)
-    })
-}
-
-fn mark_from_doc_mark(schema: &Schema, doc: &DocMark) -> Result<Mark, EditorError> {
-    let mt = schema
-        .mark_type(&doc.mark_type)
-        .ok_or_else(|| {
-            EditorError::SchemaValidation(format!("unknown mark type '{}'", doc.mark_type))
-        })?
-        .clone();
-    let attrs = mt.compute_attrs(&wire_to_attrs(&doc.attrs))?;
-    Ok(Mark::new(mt, attrs))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Schema;
+    use crate::model::Fragment;
 
     /// Build a normalized (defaults-applied) non-text node.
     fn node(s: &Schema, ty: &str, attrs: Attrs, content: Fragment) -> Node {

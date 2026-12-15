@@ -35,6 +35,19 @@ pub use html::{
 };
 #[doc(hidden)]
 pub use html_tree::{html_reader_max_depth, html_reader_steps};
+
+/// How many containers deep a document nests at most: the lists, list items,
+/// quotes, tables, rows and cells (any node that is not a textblock or a leaf)
+/// on the way from the document down to a textblock. Everything that walks a
+/// document recurses once or more per level (the writers, `Node::rebind`, the
+/// view's build and diff, a step's `replace_outer`), and at this depth they
+/// all fit in a 1 MiB stack, a browser's wasm stack and a Windows main thread.
+///
+/// The HTML and Markdown readers keep this many and flatten what is nested
+/// deeper; `Schema::node_from_doc` (with the `serde` feature) refuses a
+/// deeper `DocNode`, and the collaboration projection a deeper shared
+/// document (#3475).
+pub const MAX_DEPTH: usize = html_tree::MAX_DEPTH;
 #[cfg(feature = "markdown")]
 pub use markdown::{
     Construct, MarkdownError, doc_from_markdown, doc_from_markdown_strict, doc_to_markdown,

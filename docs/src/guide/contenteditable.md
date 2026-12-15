@@ -2536,8 +2536,9 @@ rebuild still waiting on an out-of-order delta's missing dependency — the sess
 keeps collaborating, and `collab_take_error()` tells you what was refused. One
 class is not: inbound bytes that, once integrated, leave the shared CRDT document
 **unprojectable with nothing pending that could cure it** (e.g. bytes from a
-foreign, non-rinch yrs document, or a peer delta carrying content this build
-cannot read back). yrs has no rollback, so such a session cannot receive — and,
+foreign, non-rinch yrs document, a peer delta carrying content this build
+cannot read back, or containers nested more than 192 deep, which the read
+refuses so that nothing overflows the stack, #3475). yrs has no rollback, so such a session cannot receive — and,
 before issue #196, it would keep *broadcasting* while receiving nothing, silently
 partitioning the peers. The session now **poisons** itself instead: sticky
 `CollabError::SessionPoisoned` on every affected call, in **both** directions

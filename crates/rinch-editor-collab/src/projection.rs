@@ -252,6 +252,7 @@ use crate::atoms::{
     write_atom_change, write_own_value,
 };
 use crate::attr_value::{encode_mark_value, read_attrs, reconcile_attrs, write_attrs};
+use crate::depth::Level;
 use crate::error::{CollabError, Result};
 use crate::steps::Hunk;
 use crate::table::{
@@ -1098,6 +1099,8 @@ impl CollabDoc {
                         .maybe_child(k)?;
                     let (new, blocks, inline) = read_recording(|| {
                         let mut nodes = Vec::new();
+                        // A top-level table's cell: its blocks are three levels down.
+                        let _level = Level::enter(3, TABLE)?;
                         for nd in crate::table::read_cell_blocks(&txn, cell)? {
                             nodes.push(build_node(schema, &nd)?);
                         }
@@ -1379,7 +1382,8 @@ pub(crate) fn child_maps<T: ReadTxn>(
 /// Whether the node map `node` is a void container ([`is_void`]) — read off the map's
 /// shape alone, without reading any text: a node with no `text` whose `content` holds
 /// only void nodes. A node with neither is not void (it is corrupt, and the read-back
-/// reports it).
+/// reports it), and nor is a container nested deeper than the read goes
+/// ([`crate::depth`]), which the read-back refuses.
 pub(crate) fn map_is_void<T: ReadTxn>(txn: &T, node: &MapRef) -> bool {
     count_node_read();
     if block_text(txn, node).is_some() {
@@ -1389,6 +1393,9 @@ pub(crate) fn map_is_void<T: ReadTxn>(txn: &T, node: &MapRef) -> bool {
         return table_map_is_void(txn, node);
     }
     let Some(content) = node_content(txn, node) else {
+        return false;
+    };
+    let Some(_level) = Level::try_enter(1) else {
         return false;
     };
     content
@@ -3218,8 +3225,10 @@ pub(crate) fn read_map_data<T: ReadTxn>(txn: &T, node: &MapRef) -> Result<NodeDa
                 "node `{type_name}` carries a table's `rows`"
             )));
         }
+        // `read_table_data` enters the table's three levels.
         Ok(NodeData::Table(read_table_data(txn, node)?))
     } else if let Some(content) = node_content(txn, node) {
+        let _level = Level::enter(1, &type_name)?;
         // Only the visible children: a void child container is not part of this one
         // (see `is_void`), and a container whose every child is void is void itself.
         let children = read_children(txn, &content)?
