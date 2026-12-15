@@ -126,6 +126,11 @@ jobs:
     if: >-
       github.event.action == 'edited' && github.event.changes.base != null
       && github.event.pull_request.base.ref == 'develop'
+    # Its lint jobs ask for `actions: write` (they prune cargo caches on a
+    # push, never in a call; #3607).
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/ci.yml
 
   docs:
@@ -136,6 +141,7 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      actions: write
     uses: ./.github/workflows/docs.yml
 
   perf:
@@ -145,18 +151,25 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      actions: write
     uses: ./.github/workflows/perf.yml
 
   landing:
     if: >-
       github.event.action == 'edited' && github.event.changes.base != null
       && github.event.pull_request.base.ref == 'main'
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/landing.yml
 
   release:
     if: >-
       github.event.action == 'edited' && github.event.changes.base != null
       && github.event.pull_request.base.ref == 'main'
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/release.yml
 
   report:

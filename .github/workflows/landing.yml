@@ -137,6 +137,11 @@ jobs:
   test:
     name: test (${{ matrix.shard }})
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     strategy:
       # One shard failing says nothing about the others; let them all finish.
       fail-fast: false
@@ -292,51 +297,48 @@ jobs:
                       /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
           df -h /
 
+      # One apt-install step with exactly `test-changed`'s list (ci.yml), so
+      # that the `.deb` cache this run saves on `develop` is the one every
+      # PR's `test-changed` shard reads (#3607). A list of its own here left
+      # `test-changed`'s entry unsaved on `develop`, so each PR saved a
+      # 116 MB entry of its own, readable by that PR alone
+      # (`test_ci_caches.py` holds the two lists equal). Each package:
+      # - the GTK stack, libxdo and ALSA: the desktop crates' build
+      #   (.github/actions/apt-install explains the cache, #1792).
+      # - dbus-daemon: the D-Bus client tests' private bus, which fails them
+      #   when it is missing rather than skipping them (#3393; the image
+      #   ships it, and naming it keeps an image that does not from going red).
+      # - libmpv2: rinch-video loads libmpv at run time and needs nothing of
+      #   it to build (#3116). Its tests play real files with it, so every
+      #   shard that can run them has the library, and `RINCH_REQUIRE_LIBMPV`
+      #   below makes them fail rather than skip without it.
+      # - libpipewire-0.3-0t64: rinch-screen-capture loads libpipewire at run
+      #   time and needs nothing of it to build (#3325). Its loader test opens
+      #   the library (no capture, no daemon), and `RINCH_REQUIRE_LIBPIPEWIRE`
+      #   below makes it fail rather than skip without it.
+      # - nasm: openh264's assembly, for rinch-rtc's `media` feature (#1916),
+      #   which the shards build: the feature-gated-2 one names it (`cargo
+      #   test -p rinch-rtc --features media,media-vp8`), and the
+      #   `--workspace` ones build ui-zoo and video-call, which turn `media`
+      #   on. Without nasm openh264 builds C only: no slower to build (its
+      #   build script: 30.5 s vs 28.4 s), but encoding runs 2.8x slower
+      #   (640x480: 6.75 -> 2.37 ms/frame), and CI should build what an app's
+      #   release build does.
+      # - valgrind: `font_warmup::tests::the_warm_up_runs_under_valgrind_3016`
+      #   runs the font warm-up thread under Callgrind and Memcheck (#3016:
+      #   rustix's first vDSO look-up died under Valgrind). The `unit` shard
+      #   runs rinch's lib tests, and `RINCH_REQUIRE_VALGRIND` below makes the
+      #   test fail there rather than skip when valgrind is missing, so it
+      #   cannot pass unrun. The other shards install it only to share the
+      #   cache entry.
       - name: Install system dependencies
-        # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792). dbus-daemon:
-        # the D-Bus client tests' private bus, which fails them when it is
-        # missing rather than skipping them (#3393; the image ships it, and
-        # naming it keeps an image that does not from going red).
         uses: ./.github/actions/apt-install
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
-            libasound2-dev dbus-daemon
-
-      # rinch-video loads libmpv at run time and needs nothing of it to build
-      # (#3116). Its tests play real files with it, so every shard that can run
-      # them has the library, and `RINCH_REQUIRE_LIBMPV` below makes them fail
-      # rather than skip without it.
-      - name: Install libmpv (rinch-video's tests)
-        uses: ./.github/actions/apt-install
-        with:
-          packages: libmpv2
-
-      # rinch-screen-capture loads libpipewire at run time and needs nothing
-      # of it to build (#3325). Its loader test opens the library (no
-      # capture, no daemon), and `RINCH_REQUIRE_LIBPIPEWIRE` below makes it
-      # fail rather than skip without it.
-      - name: Install libpipewire (rinch-screen-capture's tests)
-        uses: ./.github/actions/apt-install
-        with:
-          packages: libpipewire-0.3-0t64
-
-      # rinch-rtc's `media` feature (#1916). The shards build it: the
-      # feature-gated-2 one names it (`cargo test -p rinch-rtc --features
-      # media,media-vp8`), and the `--workspace` ones build ui-zoo and
-      # video-call, which turn `media` on since the call demos were ported
-      # onto rinch-rtc. (`feature-gated`'s `rinch` sets do not reach
-      # rinch-rtc; the step is cheap and stays unconditional.)
-      # - nasm: openh264's assembly. Without it openh264 builds C only: no
-      #   slower to build (its build script: 30.5 s vs 28.4 s), but encoding
-      #   runs 2.8x slower (640x480: 6.75 -> 2.37 ms/frame), and CI should
-      #   build what an app's release build does.
-      - name: Install rinch-rtc media dependencies
-        uses: ./.github/actions/apt-install
-        with:
-          packages: nasm
+            libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
+            dbus-daemon
 
       # - libvpx-dev: VP8, rinch-rtc's opt-in `media-vp8` (M2, amended
       #   2026-10-28), which only the feature-gated-2 shard builds; nothing
@@ -349,17 +351,6 @@ jobs:
         with:
           packages: libvpx-dev
 
-      # - valgrind: `font_warmup::tests::the_warm_up_runs_under_valgrind_3016`
-      #   runs the font warm-up thread under Callgrind and Memcheck (#3016:
-      #   rustix's first vDSO look-up died under Valgrind). This shard runs
-      #   rinch's lib tests; `RINCH_REQUIRE_VALGRIND` below makes the test fail
-      #   rather than skip when valgrind is missing, so it cannot pass unrun.
-      - name: Install valgrind (the font warm-up under Valgrind)
-        if: matrix.shard == 'unit'
-        uses: ./.github/actions/apt-install
-        with:
-          packages: valgrind
-
       - name: Install Rust toolchain
         id: rust
         uses: ./.github/actions/rust-toolchain
@@ -371,6 +362,7 @@ jobs:
         uses: ./.github/actions/deps-opt-level
 
       - name: Cache cargo (dependencies)
+        id: cargo-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test-${{ steps.deps-opt.outputs.cache-key }}
@@ -382,6 +374,15 @@ jobs:
           RINCH_REQUIRE_LIBPIPEWIRE: '1'
           RINCH_REQUIRE_VALGRIND: ${{ matrix.shard == 'unit' && '1' || '' }}
         run: ${{ matrix.run }}
+
+      # Last but the report below: this ref's older entries go just before
+      # rust-cache's post step saves the new one (#3607,
+      # .github/actions/cargo-cache-prune).
+      - name: Prune superseded cargo caches
+        if: github.event_name == 'push' && matrix.shard == 'unit' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/cargo-cache-prune
+        with:
+          shared-key: test-${{ steps.deps-opt.outputs.cache-key }}
 
       # How much of the disk the job used, so we can learn whether "Free disk
       # space" (99-196 s) is still needed (docs/internals/ci.md).
@@ -397,6 +398,11 @@ jobs:
   # the job keeps its name, its bound and the environment the steps read.
   test-wasm:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     # A passing run takes 11-17 min. The bound is for a hang: with the 900 s
     # per-program budget and wasm_test_runner.sh's split by area then module,
     # one blocked main thread could otherwise hold the job for about an hour
@@ -440,30 +446,55 @@ jobs:
   # fails if a job body here differs from its twin there.
   clippy:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/clippy
 
   clippy-wasm:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/clippy-wasm
 
   clippy-android:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/clippy-android
 
   check-android:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/check-android
 
   check-macos:
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/lint/check-macos
@@ -477,6 +508,11 @@ jobs:
   docs:
     name: docs (full)
     runs-on: ubuntu-24.04
+    # `actions: write`: the last step deletes this ref's superseded cargo
+    # cache entry on a push (.github/actions/cargo-cache-prune, #3607).
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/docs-full

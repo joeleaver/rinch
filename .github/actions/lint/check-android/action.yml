@@ -47,6 +47,7 @@ runs:
     # Dependency artifacts only (see `.github/actions/lint/clippy`, and
     # docs/internals/ci.md "The cargo caches").
     - name: Cache cargo (dependencies)
+      id: cargo-cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: android
@@ -64,3 +65,13 @@ runs:
             --no-default-features --features android-gpu -- -D warnings
           echo "::endgroup::"
         done
+
+    # The job's last step, under the condition rust-cache saves on: this ref's
+    # older entries go just before the post step saves the new one, so a
+    # manifest change replaces the cache instead of doubling it (#3607,
+    # docs/internals/ci.md "The cargo caches").
+    - name: Prune superseded cargo caches
+      if: github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
+      uses: ./.github/actions/cargo-cache-prune
+      with:
+        shared-key: android
