@@ -9,10 +9,21 @@
 // - `{ cmd: "close", title }` dispatches `notificationclose` on it.
 // - `{ cmd: "post", message }` posts `message` to every window, the way the
 //   worker posts a report.
-// - `{ cmd: "clear" }` closes every notification, so one test's leftovers
-//   never meet the next test.
+// - `{ cmd: "clear" }` closes every notification and forgets `focused` and
+//   `last` below, so one test's leftovers never meet the next test.
 // - `{ cmd: "list" }` answers on the command's port with the shown
 //   notifications: their title, tag, data and action keys.
+// - `{ cmd: "whoami" }` answers with the asking page's client id.
+// - `{ cmd: "focused" }` answers with the ids of the windows rinch's script
+//   focused since the last time it was asked (#3521), and forgets them.
+//   `WindowClient.focus` is replaced by a recorder: a synthetic click has no
+//   user activation, so the browser's own would refuse, and a test must not
+//   take the machine's focus anyway.
+// - `{ cmd: "last" }` makes `clients.matchAll` list the asking page after
+//   every other window, as a browser may (the order is not specified), so a
+//   second window at the same URL comes first.
+//
+// Messages without a `cmd` (rinch's ping) are left to rinch's listener.
 //
 // A synthetic `ExtendableEvent`'s `waitUntil` throws, because the event is not
 // trusted. So the hook gives the event a `waitUntil` that collects the
@@ -27,6 +38,20 @@ importScripts("/assets/rinch-notifications-sw.js");
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
+
+let focused = [];
+WindowClient.prototype.focus = function () {
+  focused.push(this.id);
+  return Promise.resolve(this);
+};
+
+let lastId = null;
+const matchAll = Clients.prototype.matchAll;
+Clients.prototype.matchAll = async function (options) {
+  const all = await matchAll.call(this, options);
+  const others = all.filter((c) => c.id !== lastId);
+  return others.length === all.length ? all : [...others, ...all.filter((c) => c.id === lastId)];
+};
 
 async function byTitle(title) {
   const shown = await self.registration.getNotifications();
@@ -47,6 +72,9 @@ async function dispatch(type, notification, action) {
 
 self.addEventListener("message", (event) => {
   const msg = event.data || {};
+  if (typeof msg.cmd !== "string") {
+    return;
+  }
   const port = event.ports[0];
   const reply = (value) => port && port.postMessage(value);
   const run = async () => {
@@ -64,10 +92,22 @@ self.addEventListener("message", (event) => {
         }
         return { ok: true };
       }
+      case "whoami":
+        return { ok: true, id: event.source.id };
+      case "focused": {
+        const ids = focused;
+        focused = [];
+        return { ok: true, ids };
+      }
+      case "last":
+        lastId = event.source.id;
+        return { ok: true };
       case "clear": {
         for (const n of await self.registration.getNotifications()) {
           n.close();
         }
+        focused = [];
+        lastId = null;
         return { ok: true };
       }
       case "list": {

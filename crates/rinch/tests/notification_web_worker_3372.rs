@@ -278,3 +278,78 @@ async fn a_worker_that_cannot_be_registered_falls_back_to_the_page() {
     restore_page();
     set_service_worker(SW);
 }
+
+/// This page's client id, as the test worker sees it.
+async fn my_client_id() -> String {
+    let a = worker_answer(SW, r#"{"cmd":"whoami"}"#).await;
+    prop(&a, "id").as_string().unwrap()
+}
+
+/// The windows rinch's script focused since the last call.
+async fn focused() -> Vec<String> {
+    let a = worker_answer(SW, r#"{"cmd":"focused"}"#).await;
+    js_sys::Array::from(&prop(&a, "ids"))
+        .iter()
+        .map(|id| id.as_string().unwrap())
+        .collect()
+}
+
+#[wasm_bindgen_test]
+async fn a_worker_notification_names_the_tab_that_showed_it() {
+    let log = Log::default();
+    let n = log.notification("worker client");
+    let (handle, shown) = show_in_worker(n, "worker client", &log).await;
+    // The id the worker's `clients.get` finds this tab by (#3521).
+    assert_eq!(
+        prop(&shown, "data.rinch.client").as_string(),
+        Some(my_client_id().await)
+    );
+    handle.close();
+}
+
+#[wasm_bindgen_test]
+async fn a_body_click_focuses_the_tab_that_showed_it_after_its_url_changed() {
+    let log = Log::default();
+    let me = my_client_id().await;
+    // The app's router moves the page before the notification is shown, and
+    // again after (#3521). A window's `url` in the worker is its URL at
+    // creation in Chrome and its current URL in Firefox, so in either the
+    // URL the page had when it showed the notification names no window.
+    let before = page_url();
+    push_url("?rinch-moved-3521#before");
+    let n = log.notification("worker moved");
+    show_in_worker(n, "worker moved", &log).await;
+    push_url("?rinch-moved-3521#after");
+    worker_command(SW, &json("click", "worker moved", "")).await;
+    let clicked = wait_for(|| log.len() == 1).await;
+    let ids = focused().await;
+    replace_url(&before);
+    assert!(clicked, "{:?}", log.get());
+    assert_eq!(ids, [me], "the click focused another window, or none");
+}
+
+#[wasm_bindgen_test]
+async fn a_body_click_focuses_the_tab_that_showed_it_not_another_at_its_url() {
+    let log = Log::default();
+    let me = my_client_id().await;
+    // A second window at the URL this page shows the notification from (an
+    // iframe of the page this one moves to, so it is that window's URL at
+    // creation too), listed before this page (#3521).
+    let before = page_url();
+    push_url(TWIN);
+    let twin = twin_frame(TWIN).await;
+    let n = log.notification("worker twin");
+    show_in_worker(n, "worker twin", &log).await;
+    // After `show_in_worker`, whose `clear` forgets the order.
+    worker_command(SW, r#"{"cmd":"last"}"#).await;
+    worker_command(SW, &json("click", "worker twin", "")).await;
+    let clicked = wait_for(|| log.len() == 1).await;
+    let ids = focused().await;
+    twin.remove();
+    replace_url(&before);
+    assert!(clicked, "{:?}", log.get());
+    assert_eq!(ids, [me], "the click focused another window, or none");
+}
+
+/// A blank page of the test origin, for the second window.
+const TWIN: &str = "/tests/support/notification_blank.html";

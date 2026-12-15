@@ -1957,13 +1957,13 @@ On `wasm32` the same code shows the browser's notifications ([#3372](https://git
 rinch::notification::set_service_worker("rinch-notifications-sw.js");
 ```
 
-If your app already has a service worker, add `importScripts("rinch-notifications-sw.js");` at its top and pass your worker's URL instead. Don't register rinch's file as a second worker in the same folder: a folder has one service worker, and registering rinch's would replace yours. rinch's part handles only the notifications rinch showed, keeps no state and never calls `skipWaiting`, so it leaves the rest of your worker alone. `set_service_worker` compiles on every target and does nothing off the browser, so it needs no `cfg`.
+If your app already has a service worker, add `importScripts("rinch-notifications-sw.js");` at its top and pass your worker's URL instead. Don't register rinch's file as a second worker in the same folder: a folder has one service worker, and registering rinch's would replace yours. rinch checks for this: before registering over another script in the folder, it asks the worker there whether it is rinch's (rinch's script answers, and so does a worker that imports it). If it doesn't answer within 10 seconds, rinch leaves your worker in place, logs a warning, and shows notifications from the page without buttons. A new URL for rinch's own worker (`rinch-notifications-sw.js?v=2` after `?v=1`) is an update, and goes ahead. rinch's part handles only the notifications rinch showed, keeps no state and never calls `skipWaiting`, so it leaves the rest of your worker alone. `set_service_worker` compiles on every target and does nothing off the browser, so it needs no `cfg`.
 
 rinch registers the worker on the first `show()` (or `query_capabilities`), reusing a registration that already runs that script, and waits for it to be active. The worker posts each click, button press and dismissal back to the page that showed the notification, which runs the callback. If the worker can't be registered (a 404, a script error), rinch logs a warning and shows the notification from the page without its buttons. Without `set_service_worker` the notifications are shown from the page, without buttons, with a warning when one has actions.
 
 **What differs from the desktop:**
 
-- A body click with `on_click` set also focuses the tab that showed the notification.
+- A body click with `on_click` set also focuses the tab that showed the notification: that very tab, even when another tab of the app is at the same URL, or the page has changed its URL with `history.pushState` since.
 - Through the worker, the user's dismissal is `on_dismiss(DismissReason::Dismissed)`. A notification shown from the page that the browser takes down reports `Unknown`, since the page is not told why. Neither reports an expiry.
 - The `icon_png` image becomes a `data:` URL; nothing is written to disk.
 - Callbacks run on the page's thread, each in one batch: a click, a button press or a dismissal from the browser's event itself, and what rinch reports on its own (`Closed` after `close`, a refused permission) from a microtask, never inside `show()` or `close()`.

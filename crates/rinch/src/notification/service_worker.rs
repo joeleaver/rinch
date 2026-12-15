@@ -46,7 +46,10 @@ static URL: Mutex<Option<String>> = Mutex::new(None);
 /// first `show`; a later call applies to the notifications shown after it.
 /// Without it, browser notifications show without buttons. If the worker
 /// cannot be registered, notifications fall back to the same, with a
-/// `tracing::warn!`.
+/// `tracing::warn!`. That includes a URL in a folder whose scope another
+/// service worker holds, unless that worker answers as rinch's (an earlier
+/// URL of rinch's script, or a worker that imports it): rinch never replaces
+/// an app's own worker.
 ///
 /// It does nothing off the browser.
 pub fn set_service_worker(url: impl Into<String>) {
