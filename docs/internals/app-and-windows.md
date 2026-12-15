@@ -3483,7 +3483,8 @@ glyphs on the software painter"). Known differences: a sweep whose start and
 end angles coincide is drawn as nothing by Vello and as a hard stop by
 Chrome and the software painter (#3593); and a graph nested about 60 layers
 deep overflows Vello's blend-stack spill buffer, which never grows past 2^20
-words, so the frame is not drawn (`ink/colr.rs` vouches for no more than 8).
+words, so the frame is not drawn (three composites deep is enough at 1080p
+for a glyph with no clip box; `ink/colr.rs` vouches for two).
 
 **Gradients at pixel centres (#3564, joeleaver/vello-fork#27).** Vello's
 fine shader (`fine.wgsl`) evaluated linear, radial and sweep gradients at

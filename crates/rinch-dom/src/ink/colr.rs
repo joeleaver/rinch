@@ -40,9 +40,10 @@
 //!   ink**: one whose result is inked wherever its source or its backdrop is,
 //!   or that keeps only one of them whole, or that clears both (below);
 //!
-//! and no more than `MAX_NESTED_LAYERS` clips and layers are open at once:
-//! deeper, Vello's blend stack can outgrow its buffer, and then it draws
-//! nothing at all.
+//! and no more than `MAX_NESTED_LAYERS` composite layers (two composites)
+//! and `MAX_NESTED_CLIPS_AND_LAYERS` clips and layers together are open at
+//! once: deeper, Vello's blend stack can outgrow its buffer, and then it
+//! draws nothing at all.
 //!
 //! That is every COLRv0 glyph (skrifa draws each layer as `fill_glyph` of a
 //! solid colour) and the common COLRv1 shapes: `PaintColrLayers` of
@@ -50,8 +51,8 @@
 //! transforms and clip boxes, and composites of them in the blend modes. A
 //! composite in `src_in`, `dest_in`, `src_out`, `dest_out`, `xor` or a mode
 //! skrifa does not know, a brush that is neither uniformly visible nor
-//! invisible, a graph nested deeper than `MAX_NESTED_LAYERS`, a paint
-//! error, or a face without `CPAL` is not. (A glyph skrifa
+//! invisible, a graph nested deeper than those caps, a paint error, or a
+//! face without `CPAL` is not. (A glyph skrifa
 //! cannot paint does not get here: both painters draw it from its outline,
 //! and the fork's `GlyphSources::get` names the outline for it, #3155.)
 //!
@@ -127,9 +128,37 @@ pub(super) fn vello_follows_software(face: &Face<'_>, color: &ColorGlyph<'_>) ->
         face,
         palettes: Palettes { records, software },
         sound: true,
+        layers: 0,
         depth: 0,
     };
     color.paint(face.location, &mut check).is_ok() && check.sound
+}
+
+/// Whether the painter calls `calls` makes leave a graph vouched for, as
+/// [`vello_follows_software`] walks one, in `face` (which must have `CPAL`):
+/// the calls skrifa would make, for graphs the fixture face has no glyph of.
+#[cfg(test)]
+pub(super) fn vouches_for_calls(
+    face: &Face<'_>,
+    calls: impl FnOnce(&mut dyn ColorPainter),
+) -> bool {
+    let cpal = face.font.cpal().expect("a CPAL table");
+    let records: Vec<u8> = match cpal.color_records_array() {
+        Some(Ok(records)) => records.iter().map(|c| c.alpha).collect(),
+        _ => panic!("CPAL colour records"),
+    };
+    let mut check = Check {
+        face,
+        palettes: Palettes {
+            software: records.clone(),
+            records,
+        },
+        sound: true,
+        layers: 0,
+        depth: 0,
+    };
+    calls(&mut check);
+    check.sound
 }
 
 /// The alpha (0 to 255) of each palette entry as each painter resolves an
@@ -202,14 +231,24 @@ impl Palettes {
     }
 }
 
-/// The deepest nesting of clips and layers vouched for. Vello draws each
-/// clip box, clip glyph and composite of a COLR glyph as a layer, and past
-/// 4 open layers (`BLEND_STACK_SPLIT`) a tile spills `2 x (depth - 4) x 256`
-/// words of its blend stack into a buffer that never grows past 2^20 words.
-/// A frame that needs more is not drawn at all: `nested`, 61 deep, leaves a
-/// 100px glyph's frame blank. At 8 a glyph alone spills at most 2048 words
-/// a tile, so one up to about 22 by 22 tiles (360px) fits on its own.
-const MAX_NESTED_LAYERS: u32 = 8;
+/// The deepest nesting of composite layers (`push_layer`) vouched for:
+/// Vello's `BLEND_STACK_SPLIT`, so a glyph's composites never spill a tile's
+/// blend stack by themselves, two composites deep (skrifa opens two layers
+/// for each). Past 4 open blend layers a tile spills `2 x (depth - 4) x 256`
+/// words into a buffer that never grows past 2^20 words, and a frame that
+/// needs more is not drawn at all. `coarse.wgsl` begins a blend layer in
+/// every tile of its bounds, and the fork bounds a layer by the glyph's clip
+/// box, or by a box far larger than the window when it has none: three
+/// composites deep (6 layers), one glyph spills about 8.4M words at 1080p,
+/// and `nested`, 60 layers deep, leaves even a 100px glyph's frame blank.
+const MAX_NESTED_LAYERS: u32 = 4;
+
+/// The deepest nesting of clips and layers together vouched for. A clip
+/// (a clip box or clip glyph) begins a blend layer only in the tiles its
+/// edge crosses, and skips those wholly inside, so deeper clips spill only
+/// along their edges: at 8 a 512px glyph spills about 160 edge tiles x 4 x
+/// 512 words, a third of the buffer.
+const MAX_NESTED_CLIPS_AND_LAYERS: u32 = 8;
 
 /// Walks a paint graph, clearing `sound` at the first call Vello is not
 /// held to.
@@ -217,7 +256,9 @@ struct Check<'f, 'a> {
     face: &'f Face<'a>,
     palettes: Palettes,
     sound: bool,
-    /// The clips and layers open, each a layer in Vello.
+    /// The composite layers open (`push_layer`).
+    layers: u32,
+    /// The clips and composite layers open, each a layer in Vello.
     depth: u32,
 }
 
@@ -243,11 +284,11 @@ impl Check<'_, '_> {
         }
     }
 
-    /// One more layer open in Vello: not vouched for past
-    /// [`MAX_NESTED_LAYERS`].
+    /// One more clip or layer open in Vello: not vouched for past
+    /// [`MAX_NESTED_CLIPS_AND_LAYERS`].
     fn open(&mut self) {
         self.depth += 1;
-        self.sound &= self.depth <= MAX_NESTED_LAYERS;
+        self.sound &= self.depth <= MAX_NESTED_CLIPS_AND_LAYERS;
     }
 
     fn close(&mut self) {
@@ -383,11 +424,13 @@ impl ColorPainter for Check<'_, '_> {
 
     fn push_layer(&mut self, mode: CompositeMode) {
         self.open();
-        self.sound &= keeps_ink(mode);
+        self.layers += 1;
+        self.sound &= self.layers <= MAX_NESTED_LAYERS && keeps_ink(mode);
     }
 
     fn pop_layer(&mut self) {
         self.close();
+        self.layers = self.layers.saturating_sub(1);
     }
 }
 

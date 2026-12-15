@@ -2136,7 +2136,10 @@ circles nest, a sweep whose angles are apart, an invertible brush transform)
 or invisible to both, and composites in a mode whose result has ink wherever
 its source or backdrop has (`src_over`, `dest_over`, `plus`, every blend
 mode), keeps one of them (`src`, `dest`, `src_atop`, `dest_atop`) or clears
-both, nested no more than 8 clips and layers deep: every COLRv0 glyph and
+both, nested no more than two composites (4 layers, Vello's
+`BLEND_STACK_SPLIT`: a blend layer spills in every tile of its bounds, which
+for a glyph with no clip box is the whole window) and 8 clips and layers
+deep: every COLRv0 glyph and
 the usual COLRv1 emoji shapes. `src_in`, `dest_in`, `src_out`, `dest_out`
 and `xor` (which multiply or subtract alphas), a sweep whose angles
 coincide (#3593), a deeper graph (Vello's blend stack outgrows its buffer
