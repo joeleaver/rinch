@@ -4,6 +4,7 @@
 
 mod context_menu_keyboard_3386;
 mod context_menu_portal;
+mod context_menu_repeat_press_3488;
 mod context_menu_suppression;
 mod context_menu_viewport_1761;
 mod dblclick_3341;

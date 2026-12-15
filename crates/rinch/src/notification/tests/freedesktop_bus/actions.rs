@@ -53,7 +53,7 @@ fn an_action_round_trips_and_ends_the_notification() {
     drop(bus);
 }
 
-fn ask(backend: &FreedesktopBackend) -> Result<Capabilities, NotificationError> {
+pub(super) fn ask(backend: &LinuxBackend) -> Result<Capabilities, NotificationError> {
     let (tx, rx) = mpsc::channel();
     backend.capabilities(crate::notification::Reply::new(move |caps| {
         let _ = tx.send(caps);

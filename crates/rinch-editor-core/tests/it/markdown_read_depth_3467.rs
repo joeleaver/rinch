@@ -262,6 +262,12 @@ fn flattened_markers_read_as_a_mixed_list_reads() {
         // A paragraph of hard breaks: the marker starts it (#3479).
         "- [x] <br>\n",
         "- [x] <br><br>\n",
+        // A `<br>` block with lines under it: the marker starts the
+        // paragraph it reads as, or is that paragraph when it is empty
+        // (#3497).
+        "- [x] <br>\n  text\n",
+        "- [x] <br>\n  <p>x</p>\n",
+        "- [x] <br>\n  <blockquote>q</blockquote>\n",
     ];
     small_stack(move || {
         let schema = Schema::starter_kit();

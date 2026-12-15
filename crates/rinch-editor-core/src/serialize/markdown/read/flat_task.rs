@@ -98,6 +98,44 @@ impl MdBuilder<'_> {
         Ok(())
     }
 
+    /// Place the blocks an HTML block led by `<br>` read as
+    /// ([`Self::html_br_led`], #3497). A flattened item's task marker the
+    /// block follows takes the block's first paragraph as a kept item's
+    /// marker takes it (`with_marker_text`): it starts the paragraph, or is
+    /// the paragraph when that is empty (`<br>` before a `<p>`). Before any
+    /// other block it is a line of its own.
+    pub(super) fn place_br_led(
+        &mut self,
+        mut blocks: Vec<Node>,
+        range: Range<usize>,
+    ) -> Result<(), MarkdownError> {
+        let first_para = blocks
+            .first()
+            .filter(|b| b.type_name() == "paragraph")
+            .cloned();
+        match (first_para, self.flat_tasks.before_html.take()) {
+            (Some(para), Some(task)) => {
+                blocks.remove(0);
+                self.place_marker(task.range, false)?;
+                if para.child_count() > 0 {
+                    self.push_text(" ")?;
+                }
+                if let Some(tb) = self.inline.as_mut() {
+                    tb.attrs = para.attrs().clone();
+                }
+                for node in para.content().children() {
+                    self.push_inline_node(node.clone());
+                }
+                self.flush_inline()?;
+            }
+            (_, task) => {
+                self.flat_tasks.before_html = task;
+                self.place_flat_marker_at_html(false)?;
+            }
+        }
+        self.place_html_blocks(blocks, range)
+    }
+
     /// A `TaskListMarker` event at `range`: when it is a flattened item's
     /// marker, place it (once) and answer `true`.
     pub(super) fn claim_flat_marker(&mut self, range: Range<usize>) -> Result<bool, MarkdownError> {

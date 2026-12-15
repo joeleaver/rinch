@@ -489,8 +489,12 @@ lift is refused, though, as the undo deepens it past the limit again. A paste
 flatten, and only as far as it must: a container with no level left where the paste
 lands is replaced by its children, and one whose children no longer fit its content (a
 list whose items had no room) goes with them, so no text is lost and each block stays a
-block. The bound is local to each replica: two peers' concurrent wraps can each pass
-and merge past the limit, which the collaboration read then refuses. yrs itself deletes a shared
+block. In a collaboration the local bound is the merged one too (#3499): yrs never
+moves a node's map, so a node is as deep in the shared document as it was in the
+replica that wrote it: two peers' concurrent wraps can end up side by side, or one
+can be lost with a deleted copy, but neither is deeper than its author made it. Only a peer that writes
+past the limit itself (a hand-built document, or a build without this check) puts the
+shared document past it, which the collaboration read then refuses. yrs itself deletes a shared
 type's items recursively (about 1.3 KB of stack a level in a debug build), so removing
 thousands of nested levels overflows yrs on a small stack, in rinch's read or not.
 
@@ -641,7 +645,12 @@ lenient read would drop or degrade, naming it with a `Construct` (`InlineHtml`,
 `MarkdownError::Invalid` carries a schema validation error. Strict accepts everything
 the writer writes (`strict_reads_everything_the_writer_writes` in the fuzz holds it to
 that, losses included): a textblock of only hard breaks, written `<br>` alone on a line
-— which CommonMark reads as an HTML block — reads back as one. Inside an HTML `<table>`
+— which CommonMark reads as an HTML block — reads back as one. That block runs to the
+next blank line, so `<br>` with lines under it (`<br>\ntext`) is one block too: both
+readers read it with the HTML reader, as a browser shows it — the break, then those
+lines as HTML (entities and mark tags read, Markdown syntax kept as text), white space
+collapsed — and strict refuses one the HTML reader would lose anything of, as for a
+table (#3497; the lenient reader used to drop it, text and all). Inside an HTML `<table>`
 block strict refuses another tag, stray text, an unsafe `href` or `src` (`UnsafeLink` /
 `UnsafeImage`), and any attribute the import does not keep — a `style` other than a safe
 colour or `text-align`, a `colspan` above 1000, a `class`, an event handler, a

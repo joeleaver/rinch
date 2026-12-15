@@ -112,21 +112,11 @@ impl<'a> MdBuilder<'a> {
         if !lower.starts_with("<table") || !lower.ends_with("</table>") {
             return Ok(None);
         }
-        if self.strict && !html_tags_allowed(trimmed) {
-            return Ok(None);
-        }
         // The writer encodes newlines in cell text (code blocks) as `&#10;` so a
         // blank line never ends the HTML block early.
         let decoded = trimmed.replace("&#10;", "\n");
-        if self.strict
-            && let Some(dropped) = dropped_table_attr(&decoded, self.schema)
-        {
-            let construct = match dropped {
-                DroppedAttr::UnsafeLink => Construct::UnsafeLink,
-                DroppedAttr::UnsafeImage => Construct::UnsafeImage,
-                DroppedAttr::Other => Construct::HtmlBlock,
-            };
-            self.refuse_at(construct, range.clone())?;
+        if self.strict && !self.strict_html_kept(trimmed, &decoded, range)? {
+            return Ok(None);
         }
         let slice = slice_from_html(self.schema, &decoded)?;
         let tables: Vec<Node> = slice
@@ -142,22 +132,160 @@ impl<'a> MdBuilder<'a> {
         if !tables.iter().any(is_table) || (self.strict && !tables.iter().all(is_table)) {
             return Ok(None);
         }
-        if self.strict {
-            // Every character of text in the HTML must have arrived.
-            let want: String = html_text(&decoded)
-                .chars()
-                .filter(|c| !c.is_whitespace())
-                .collect();
-            let mut got = String::new();
-            for t in &tables {
-                collect_text(t, &mut got);
-            }
-            let got: String = got.chars().filter(|c| !c.is_whitespace()).collect();
-            if want != got {
-                return Ok(None);
-            }
+        if self.strict && !text_arrived(&decoded, &tables) {
+            return Ok(None);
         }
         Ok(Some(tables))
+    }
+
+    /// The blocks an HTML block that starts with a `<br>` and holds more
+    /// than `<br>`s reads as, or `None` if it does not start with one.
+    ///
+    /// CommonMark's HTML block that a `<br>` opens (type 7) runs to the next
+    /// blank line, so `<br>` and the lines under it are one block, which a
+    /// browser shows as the break and then that HTML (#3497). It is read by
+    /// the HTML reader, as a table block is, with its white space collapsed
+    /// as a browser collapses it ([`collapse_white_space`]): `<br>\ntext` is a
+    /// paragraph of a hard break and `text`. Strict, it is refused (at
+    /// `range`) when the HTML reader would drop anything in it, as a table
+    /// block is.
+    pub(super) fn html_br_led(
+        &self,
+        html: &str,
+        range: &Range<usize>,
+    ) -> Result<Option<Vec<Node>>, MarkdownError> {
+        let trimmed = html.trim();
+        if !starts_with_br(trimmed) {
+            return Ok(None);
+        }
+        if self.strict && !self.strict_html_kept(trimmed, trimmed, range)? {
+            return Ok(None);
+        }
+        let slice = slice_from_html(self.schema, trimmed)?;
+        let blocks = slice
+            .content
+            .children()
+            .iter()
+            .map(collapse_white_space)
+            .collect::<Result<Vec<_>, _>>()?;
+        if self.strict && !text_arrived(trimmed, &blocks) {
+            return Ok(None);
+        }
+        Ok(Some(blocks))
+    }
+
+    /// Strict: whether the HTML reader keeps every tag and attribute of
+    /// `html` (`decoded` is it with the writer's `&#10;` decoded). A tag it
+    /// has no node for answers `false`; an attribute it would drop is
+    /// refused at `range`, an unsafe URL as such.
+    fn strict_html_kept(
+        &self,
+        html: &str,
+        decoded: &str,
+        range: &Range<usize>,
+    ) -> Result<bool, MarkdownError> {
+        if !html_tags_allowed(html) {
+            return Ok(false);
+        }
+        if let Some(dropped) = dropped_table_attr(decoded, self.schema) {
+            let construct = match dropped {
+                DroppedAttr::UnsafeLink => Construct::UnsafeLink,
+                DroppedAttr::UnsafeImage => Construct::UnsafeImage,
+                DroppedAttr::Other => Construct::HtmlBlock,
+            };
+            self.refuse_at(construct, range.clone())?;
+        }
+        Ok(true)
+    }
+}
+
+/// Whether every character of text in `html` (white space aside) arrived in
+/// `blocks`, what the HTML reader read from it.
+fn text_arrived(html: &str, blocks: &[Node]) -> bool {
+    let want: String = html_text(html)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let mut got = String::new();
+    for b in blocks {
+        collect_text(b, &mut got);
+    }
+    let got: String = got.chars().filter(|c| !c.is_whitespace()).collect();
+    want == got
+}
+
+/// Whether `html` starts with a `<br>` tag.
+fn starts_with_br(html: &str) -> bool {
+    html.starts_with('<') && html.find('>').is_some_and(|end| is_br_tag(&html[..=end]))
+}
+
+/// `block` with the white space in its text collapsed as a browser shows an
+/// HTML block (`white-space: normal`): each run of HTML white space is one
+/// space, and none is left at the start or end of a line (a textblock's
+/// edges and either side of a hard break). The HTML reader keeps the
+/// source's white space as content; a Markdown block's lines are not lines
+/// of text. Code blocks (`<pre>`) keep theirs.
+fn collapse_white_space(block: &Node) -> Result<Node, EditorError> {
+    if block.is_leaf() || block.node_type().spec().code {
+        return Ok(block.clone());
+    }
+    if !block.is_textblock() {
+        let children = block
+            .content()
+            .children()
+            .iter()
+            .map(collapse_white_space)
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(block.copy_with_content(Fragment::from_children(children)));
+    }
+    let mut out: Vec<Node> = Vec::new();
+    // At the start of a line, or just after a space: white space adds nothing.
+    let mut after_space = true;
+    for node in block.content().children() {
+        let Some(text) = node.text() else {
+            if node.type_name() == "hard_break" {
+                trim_line_end(&mut out);
+                after_space = true;
+            } else {
+                after_space = false;
+            }
+            out.push(node.clone());
+            continue;
+        };
+        let mut collapsed = String::with_capacity(text.len());
+        for c in text.chars() {
+            if c.is_ascii_whitespace() {
+                if !after_space {
+                    collapsed.push(' ');
+                    after_space = true;
+                }
+            } else {
+                collapsed.push(c);
+                after_space = false;
+            }
+        }
+        if !collapsed.is_empty() {
+            out.push(node.with_text(collapsed.into()));
+        }
+    }
+    trim_line_end(&mut out);
+    Ok(block.copy_with_content(Fragment::from_children(out)))
+}
+
+/// Drop the space a line of collapsed text ends with (at most one, in the
+/// last node).
+fn trim_line_end(out: &mut Vec<Node>) {
+    let Some(last) = out.last() else {
+        return;
+    };
+    let Some(text) = last.text().and_then(|t| t.strip_suffix(' ')) else {
+        return;
+    };
+    if text.is_empty() {
+        out.pop();
+    } else {
+        let trimmed = last.with_text(text.to_string().into());
+        *out.last_mut().expect("last node") = trimmed;
     }
 }
 

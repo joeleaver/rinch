@@ -45,9 +45,24 @@ fn changed_writes(name: &str, writes: usize, long: bool) -> usize {
 
 /// [`changed_writes`] on a `tag` element.
 fn changed_writes_on(tag: &str, name: &str, writes: usize, long: bool) -> usize {
+    changed_writes_with(tag, &[], name, writes, long)
+}
+
+/// [`changed_writes_on`] on an element that carries `attrs`, written before
+/// the count.
+fn changed_writes_with(
+    tag: &str,
+    attrs: &[(&str, &str)],
+    name: &str,
+    writes: usize,
+    long: bool,
+) -> usize {
     let mut doc = RinchDocument::new();
     let body = doc.body();
     let node = doc.create_element(tag);
+    for (attr, value) in attrs {
+        doc.set_attribute(node, attr, value);
+    }
     doc.append_child(body, node);
     let mut value = String::with_capacity(64);
     let mut write = |doc: &mut RinchDocument, i: usize| {
@@ -98,5 +113,39 @@ fn a_changed_attribute_value_is_stored_without_allocating() {
     assert_eq!(
         canvas, 4,
         "allocations over {writes} changed `width` writes on a canvas"
+    );
+
+    // An `<input>`'s `value` is no dearer (#3492). Each write matches the
+    // `type` (which decides the sanitizing and whether the field has a
+    // selection) in place, and a text field's caret-to-end check compares
+    // the old value with the new one without copying either. What is left is
+    // amortized growth, as above (some grow one step less). Before #3492:
+    // [104, 404, 404, 103, 104, 103] — the lowercased `type` on every write,
+    // and for a text field two of them and a copy of the old value.
+    let inputs = [
+        (&[("type", "checkbox")][..], false),
+        (&[("type", "text")][..], false),
+        (&[("type", "TEXT")][..], true),
+        (&[("type", "submit")][..], false),
+        (&[("type", "email")][..], true),
+        (&[("type", "email"), ("multiple", "")][..], false),
+    ]
+    .map(|(attrs, long)| changed_writes_with("input", attrs, "value", writes, long));
+    assert_eq!(
+        inputs,
+        [4, 4, 4, 3, 4, 3],
+        "allocations over {writes} changed `value` writes on an <input> (checkbox, text, \
+         TEXT long, submit, email long, email multiple)"
+    );
+    // An `<input>` with no `type` (the Text state) and a `<textarea>` take the
+    // same caret-to-end check: before #3492 each copied the old value, 104.
+    let untyped = [
+        changed_writes_with("input", &[], "value", writes, false),
+        changed_writes_with("textarea", &[], "value", writes, false),
+    ];
+    assert_eq!(
+        untyped,
+        [4, 4],
+        "allocations over {writes} changed `value` writes (untyped <input>, <textarea>)"
     );
 }

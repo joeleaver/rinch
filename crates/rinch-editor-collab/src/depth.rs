@@ -8,6 +8,13 @@
 //! building the model and everything that walks the model after. 5,000 nested
 //! quotes in one update overflowed a 1 MiB stack in the first of them.
 //!
+//! Peers that keep the editor's own bound (#3484) never reach it, even by
+//! merging concurrent edits (#3499): yrs never moves an item, so a node's map
+//! is as deep in every replica as in the one that created it, and a wrap
+//! writes new maps (or reuses old ones of the same type in place), never
+//! sliding one between existing maps. The refusal is for a peer that writes
+//! past the limit itself.
+//!
 //! The read now counts the containers it is inside, on this thread, and
 //! refuses one more than the limit allows ([`CollabError::Unsupported`]). The
 //! update is applied by then (yrs cannot take it back), so a session that

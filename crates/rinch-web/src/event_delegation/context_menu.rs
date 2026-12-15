@@ -3,29 +3,48 @@
 //! ([`set_suppress_native_context_menu`]), and a handler can tell a menu the
 //! keyboard opened from one a pointer press did (#2170, #3386).
 //!
-//! **Which `contextmenu` is the keyboard's** (#3386). The menu key and
+//! **Which `contextmenu` is the keyboard's** (#3386, #3491). The menu key and
 //! Shift+F10 send `contextmenu` to the focused element as the key's default
-//! action. Two signals say so, and either is enough:
+//! action. What the engines send for it (Chrome 159 measured with trusted
+//! input; Firefox and WebKit read from their sources,
+//! `KeymapWrapper::MaybeDispatchContextMenuEvent` and
+//! `EventHandler::sendContextMenuEventForKey`):
 //!
-//! - **A `PointerEvent` with an empty `pointerType`**: Chrome makes every
-//!   `contextmenu` a `PointerEvent`, and one from the keyboard has no pointer.
-//! - **The press of the key just before it**, for a browser that sends a plain
-//!   `MouseEvent` (Safari; any page script that dispatches one). A `keydown` of
-//!   the menu key or of F10 with Shift, or a `keyup` of the menu key (where
-//!   Windows sends the menu, on the release) when its press sent none, marks
-//!   the next `contextmenu` as the keyboard's. The mark is spent by that `contextmenu`, and dropped by any
-//!   pointer press (`pointerdown`, `mousedown`) and by the press of any other
-//!   key: after either the user has moved on, and a `contextmenu` that follows
-//!   is not that key's. A press whose default was prevented counts for
-//!   nothing, since the browser sends no menu for it. There is no timeout: the
-//!   menu can arrive in a later task than the key (Windows routes it through
-//!   `WM_CONTEXTMENU`), and the rule needs none, as a pointer's `contextmenu`
-//!   follows its own press, which drops the mark. The listeners are `window`
-//!   capture ones, so a page listener that stops the key's or the press's
-//!   propagation does not hide it; only a page's own `window` capture listener
-//!   added before rinch's can (a hidden press leaves a mark armed, so the
-//!   right-click after it reads as the keyboard's), as can a script that
-//!   dispatches its own `contextmenu` after a key that sent none.
+//! | source | Chrome | Firefox | WebKit |
+//! |---|---|---|---|
+//! | menu key, Shift+F10 | `button` -1, `buttons` 0 | `button` 0, `buttons` 0 | `button` 2, `buttons` 0 |
+//! | right press (Linux, macOS) | `button` 2, `buttons` 2 | the same | the same |
+//!
+//! Chrome and Firefox make it a `PointerEvent` with `pointerType` `"mouse"`
+//! either way (an older WebKit, and a page script, a plain `MouseEvent`), so
+//! the source is not in the event's type. In order:
+//!
+//! 1. **A button held (`buttons` not 0) is the pointer's**, whatever the mark
+//!    says: where the menu follows the press (Linux, macOS) the button is
+//!    still down, and no engine reports one for a key. A mark can stay armed
+//!    by a chord that sends no menu (Shift+ContextMenu in Chrome,
+//!    Ctrl+Shift+F10 in Firefox), and the right-click after it is still a
+//!    right-click even when a page hid its press. On Windows the menu follows
+//!    the release, with nothing held, and the mark decides.
+//! 2. **`button` -1 or an empty `pointerType` is the keyboard's**: Chrome's
+//!    key, and what the Pointer Events spec asks of every engine (Chrome 159
+//!    and Firefox send `"mouse"`). No pointer sends either.
+//! 3. **Otherwise the press of the key just before it decides.** A `keydown`
+//!    of the menu key or of F10 with Shift, or the `keyup` of such a press
+//!    (where Windows sends the menu, on the release) when no `contextmenu`
+//!    came since its `keydown`, marks the next `contextmenu` as the
+//!    keyboard's.
+//!
+//! The mark is spent by that `contextmenu`, and dropped by any pointer press
+//! (`pointerdown`, `mousedown`) and by the press of any other key: after
+//! either the user has moved on. A `keydown` whose default was prevented marks
+//! nothing, since the browser sends no menu for it (its release still marks:
+//! not measured on Windows). There is no timeout: the menu can arrive in a later task than the
+//! key (Windows routes it through `WM_CONTEXTMENU`). The listeners are `window`
+//! capture ones, so a page listener that stops the key's or the press's
+//! propagation does not hide it; only a page's own `window` capture listener
+//! added before rinch's can, as can a script that dispatches its own
+//! `contextmenu` after a key that sent none.
 //!
 //! Desktop (`app/keyboard_context_menu.rs`) knows the source because it sends
 //! the event itself; both set `rinch_core::events::context_menu_from_keyboard`
@@ -38,6 +57,7 @@ use wasm_bindgen::prelude::*;
 
 use rinch_core::events;
 
+use super::repeat_press;
 use super::{
     claimed_link_menu_blocked, deep_target, element_from_point, in_content_editable,
     modifiers_from_event, nearest_handler, set_click_context_for,
@@ -54,6 +74,9 @@ thread_local! {
     /// The key press that marks the next `contextmenu` as the keyboard's (see
     /// the module docs), until that event, a pointer press or another key.
     static KEY_MARK: RefCell<Option<web_sys::KeyboardEvent>> = const { RefCell::new(None) };
+    /// The last `keydown`, when it was a menu key's ([`is_menu_key_press`]):
+    /// its release is matched against it by key alone.
+    static MENU_KEYDOWN: RefCell<Option<web_sys::KeyboardEvent>> = const { RefCell::new(None) };
     /// The `window` listeners that keep [`KEY_MARK`] are page-global.
     static KEY_TRACKING_INSTALLED: Cell<bool> = const { Cell::new(false) };
     /// Whether a `contextmenu` came since the last `keydown`: the menu key's
@@ -131,10 +154,19 @@ fn ensure_key_tracking() {
     add_capture_on(&window, "keydown", |event: web_sys::KeyboardEvent| {
         MENU_SINCE_KEYDOWN.with(|c| c.set(false));
         let mark = is_menu_key_press(&event).then_some(event);
+        MENU_KEYDOWN.with(|k| *k.borrow_mut() = mark.clone());
         KEY_MARK.with(|m| *m.borrow_mut() = mark);
     });
+    // The release of the menu key or of Shift+F10, where its press sent no
+    // menu (Windows sends it on the release): matched by the key alone, as
+    // Shift may already be up when F10 is released.
     add_capture_on(&window, "keyup", |event: web_sys::KeyboardEvent| {
-        if event.key() == "ContextMenu" && !MENU_SINCE_KEYDOWN.with(Cell::get) {
+        let pressed = MENU_KEYDOWN.with(|k| {
+            k.borrow()
+                .as_ref()
+                .is_some_and(|down| down.key() == event.key())
+        });
+        if pressed && !MENU_SINCE_KEYDOWN.with(Cell::get) {
             KEY_MARK.with(|m| *m.borrow_mut() = Some(event));
         }
     });
@@ -143,6 +175,7 @@ fn ensure_key_tracking() {
             KEY_MARK.with(|m| m.borrow_mut().take());
         });
     }
+    repeat_press::install(&window);
 }
 
 /// Spend the key mark: whether a menu-key press, not prevented, came since the
@@ -158,10 +191,15 @@ fn take_key_mark() -> bool {
 /// Spends the key mark, so call it once per event.
 fn opened_by_keyboard(event: &web_sys::Event) -> bool {
     let marked = take_key_mark();
-    marked
+    let mouse = event.dyn_ref::<web_sys::MouseEvent>();
+    if mouse.is_some_and(|m| m.buttons() != 0) {
+        return false;
+    }
+    let keyboard_shaped = mouse.is_some_and(|m| m.button() == -1)
         || event
             .dyn_ref::<web_sys::PointerEvent>()
-            .is_some_and(|p| p.pointer_type().is_empty())
+            .is_some_and(|p| p.pointer_type().is_empty());
+    keyboard_shaped || marked
 }
 
 /// The `<input>` types whose native context menu is an editing menu (issue
@@ -218,6 +256,13 @@ pub(super) fn install(browser_doc: &web_sys::Document) {
         // spent by the menu it announced (#2170: a menu the keyboard opened
         // selects its first item; #3386: the signals).
         let from_keyboard = opened_by_keyboard(&event);
+        // The pointer press behind it was answered on its `pointerdown` by an
+        // overlay that closed and asked for no repeat (`repeat_press`): the
+        // menu it would have opened on what was under the overlay is taken.
+        if !from_keyboard && repeat_press::take_press_answered() {
+            event.prevent_default();
+            return;
+        }
         // Like `click`, not narrowed (issue #811): a `contextmenu` that is no
         // `MouseEvent` still runs a live handler, at the element's centre with
         // nothing held, rather than reading `undefined` positions.
@@ -274,6 +319,11 @@ pub(super) fn install(browser_doc: &web_sys::Document) {
             // `ContextMenu` re-opens one on what is under the point). The
             // browser lays out on demand, so the point already hits what the
             // overlay covered; that element's own handler runs here, once.
+            // A press rinch saw was repeated on its `pointerdown` already
+            // (`repeat_press`), and its `contextmenu` reaches what was under
+            // the overlay by itself; this is for a press it did not see (a
+            // page's earlier `window` capture listener stopped it), or a
+            // `contextmenu` with no press (a long press on a touch screen).
             if events::take_repeat_press()
                 && !from_keyboard
                 && let Some((x, y)) = point
