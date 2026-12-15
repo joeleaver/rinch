@@ -473,9 +473,24 @@ derived impls do. The collaboration read does the same for the shared document: 
 counts the containers it is inside (`rinch-editor-collab`'s `depth.rs`, a thread-local
 guard held while a container's children are read, a table entering its three levels
 at once) and refuses one past the limit, so an update that nests deeper poisons the
-session, and a snapshot that does cannot be joined. Edits are not bounded: a model
-nested past the limit by repeated wrapping saves through `to_doc` and does not load
-back, and a peer cannot read it once it is projected. yrs itself deletes a shared
+session, and a snapshot that does cannot be joined.
+
+Edits keep to the same limit (#3484), so what an editor saves loads back and what it
+shares every peer can read. `Transform::step`, which every change goes through,
+refuses a step whose changed content nests more than `MAX_DEPTH` containers deep
+and deeper than what it replaced: a command that would do it cannot run (`can_run`
+is false), so *wrap in quote*, a list *sink* (Tab) and the `> ` / `- ` input rules
+stop at the limit, and the input rule's text is typed as text. The changed content is
+what the step's map reports, with the whole subtree of every node that starts in it,
+so a wrap's moved content counts. A document already past the limit (one an app built
+by hand) can still be typed in and lifted, since those do not deepen it; undoing such a
+lift is refused, though, as the undo deepens it past the limit again. A paste
+(`Transaction::replace_selection`) is flattened instead of refused, as the readers
+flatten, and only as far as it must: a container with no level left where the paste
+lands is replaced by its children, and one whose children no longer fit its content (a
+list whose items had no room) goes with them, so no text is lost and each block stays a
+block. The bound is local to each replica: two peers' concurrent wraps can each pass
+and merge past the limit, which the collaboration read then refuses. yrs itself deletes a shared
 type's items recursively (about 1.3 KB of stack a level in a debug build), so removing
 thousands of nested levels overflows yrs on a small stack, in rinch's read or not.
 
@@ -640,7 +655,8 @@ more per level: `">".repeat(5000)` used to read into a document 5,002 levels dee
 which overflowed a 1 or 2 MiB stack when an editor loaded it. A quote, list or table
 opened past the limit is flattened into the innermost container kept: its blocks
 become that container's, so no text is lost and every block is still a line of its
-own, and a flattened item's task marker stays as its text (`[x] done`). A list is
+own, and a flattened item's task marker stays as its text (`[x] done`). An empty
+quote or item flattened is an empty line, as a kept one is. A list is
 kept only with room for its items and a table with room for its rows and cells, so
 the container that takes them always holds blocks. An HTML `<table>` block that would
 reach past the limit where it stands is flattened into its textblocks too. Strict

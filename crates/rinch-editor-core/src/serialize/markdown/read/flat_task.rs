@@ -28,6 +28,9 @@ pub(super) struct FlatTasks {
     space: bool,
     /// The source ranges of the markers placed, start to end.
     placed: BTreeMap<usize, usize>,
+    /// The marker an HTML block follows, placed when the block has been
+    /// read and it is known whether it is a paragraph of `<br>`s.
+    before_html: Option<TaskMarker>,
 }
 
 impl MdBuilder<'_> {
@@ -59,6 +62,12 @@ impl MdBuilder<'_> {
                 self.flat_tasks.space = true;
                 Ok(true)
             }
+            // An HTML block after it: placed when the block is read
+            // ([`Self::place_flat_marker_at_html`]).
+            Event::Start(Tag::HtmlBlock) if self.range.start >= task.range.end => {
+                self.flat_tasks.before_html = Some(task);
+                Ok(false)
+            }
             // Consumed with no event: the marker starts the line.
             _ if self.range.start >= task.range.end => {
                 self.place_marker(task.range, !inline)?;
@@ -73,6 +82,22 @@ impl MdBuilder<'_> {
         }
     }
 
+    /// Place the marker an HTML block followed, now the block is read. A
+    /// block of only `<br>`s is a paragraph of hard breaks, which the marker
+    /// starts as it starts a kept item's (`with_marker_text`: `[x] ` and the
+    /// breaks, #3479), leaving it open for them; before any other block the
+    /// marker is a line of its own.
+    pub(super) fn place_flat_marker_at_html(&mut self, br_only: bool) -> Result<(), MarkdownError> {
+        let Some(task) = self.flat_tasks.before_html.take() else {
+            return Ok(());
+        };
+        self.place_marker(task.range, !br_only)?;
+        if br_only {
+            self.push_text(" ")?;
+        }
+        Ok(())
+    }
+
     /// A `TaskListMarker` event at `range`: when it is a flattened item's
     /// marker, place it (once) and answer `true`.
     pub(super) fn claim_flat_marker(&mut self, range: Range<usize>) -> Result<bool, MarkdownError> {
@@ -84,7 +109,7 @@ impl MdBuilder<'_> {
         let flattened = self
             .flat
             .iter()
-            .any(|&(name, start)| name == "list_item" && start <= range.start);
+            .any(|f| f.name == "list_item" && f.start <= range.start);
         if !flattened {
             return Ok(false);
         }

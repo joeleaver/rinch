@@ -12,13 +12,20 @@ use super::{CascadeInputs, PriorStyle};
 
 impl RinchDocument {
     /// Read what `node_id`'s cascade gave it from Stylo. `None` for a node
-    /// with nothing to sync: the root and `<html>`, a non-element, an element
-    /// that never takes part in layout, or one with no Taffy node or no Stylo
-    /// style yet.
+    /// with nothing more to sync: the root and `<html>` (whose style is
+    /// stored here, [`Self::store_root_element_style`]), a non-element, an
+    /// element that never takes part in layout, or one with no Taffy node or
+    /// no Stylo style yet.
     #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn cascade_inputs(&mut self, node_id: RawNodeId) -> Option<CascadeInputs> {
-        // Skip root and html nodes - their Taffy styles are manually set
-        if node_id == self.tree.root_id || node_id == self.tree.html_id {
+        // The root and `<html>` have Taffy styles set by hand
+        // (`fixed_root_taffy_style`), so nothing below applies to them. But
+        // `<html>`'s `computed_style` is its style like any element's (#3190).
+        if node_id == self.tree.root_id {
+            return None;
+        }
+        if node_id == self.tree.html_id {
+            self.store_root_element_style();
             return None;
         }
 
@@ -83,29 +90,48 @@ impl RinchDocument {
         })
     }
 
-    /// `<html>`'s style as its children inherit from it: Stylo's computed
-    /// values for it (the rules-only ones under a running animation, as
-    /// [`Self::cascade_inputs`] reads every element's), converted, with its
-    /// own `-webkit-box` keywords applied. The root has no parent, so the
-    /// passes that inherit a value a `var()` left invalid have nothing to
-    /// give it. `None` before Stylo has styled it.
-    fn root_element_style(&self) -> Option<ComputedStyle> {
-        let html = self.tree.nodes.get(self.tree.html_id)?;
+    /// Store `<html>`'s style in its `computed_style`, as every other
+    /// element's is assigned when it is synced (and shared as theirs are,
+    /// `assign_shared_style`): Stylo's computed values for it, converted,
+    /// with the adjustments that read its own declarations (`-webkit-box`
+    /// and the rest, [`Self::apply_own_declarations`]; the root has no
+    /// parent element, so the passes that inherit a value a `var()` left
+    /// invalid have nothing to give it). Called on each sync of a restyled
+    /// `<html>`, which the pass reaches before its children: they inherit
+    /// from what is stored here. Its layout and paint still ignore it: its
+    /// Taffy style is set by hand, and paint draws nothing of its own box.
+    ///
+    /// It used to be left at `ComputedStyle::default()` (#3190). That is not
+    /// `<html>`'s style: its `text-indent` is `Zero` where Stylo's initial `0`
+    /// converts to `Length(0.0)`, its `display` is `Flex`, and it ignores
+    /// every declaration on `html`. Copied into `<body>` by the #2870 pass,
+    /// the `Zero` reached every element, and each restyle that crossed the
+    /// process-wide gate opening read it as a changed text input and
+    /// re-shaped every text node (#3187). Its readers each read Stylo's
+    /// values again instead (the root font size, `scroll-behavior`).
+    ///
+    /// `<html>` never transitions or animates: both start in the sync steps
+    /// that `cascade_inputs` returns before for it. So the style stored is
+    /// the one the cascade gave it; a rules-only base, should it have one,
+    /// is preferred as [`Self::cascade_inputs`] prefers it.
+    fn store_root_element_style(&mut self) {
+        let html_id = self.tree.html_id;
+        let Some(html) = self.tree.nodes.get(html_id) else {
+            return;
+        };
         let computed_values = match &html.base_style {
             Some(base) => base.clone(),
-            None => html
-                .stylo_element_data
-                .borrow()
-                .as_ref()
-                .and_then(|d| d.styles.get_primary())?
-                .clone(),
+            None => {
+                let data = html.stylo_element_data.borrow();
+                let Some(primary) = data.as_ref().and_then(|d| d.styles.get_primary()) else {
+                    return;
+                };
+                primary.clone()
+            }
         };
         let mut style = ComputedStyle::from_stylo(&computed_values);
-        if crate::webkit_box::may_declare(&computed_values) {
-            let guard = self.tree.guard.read();
-            crate::webkit_box::apply(&computed_values, &guard, None, &mut style);
-        }
-        Some(style)
+        self.apply_own_declarations(html_id, &computed_values, &mut style);
+        self.assign_shared_style(html_id, style);
     }
 
     /// Make the adjustments CSS makes after the cascade to `new_style`,
@@ -233,8 +259,7 @@ impl RinchDocument {
     ) {
         // The style each value below that inherits takes its parent's from:
         // the parent element's cascaded style. Only read when one of the
-        // three passes below runs.
-        let root_style;
+        // passes below runs.
         let field_sizing = crate::field_sizing::may_declare(computed_values);
         let transform_box = crate::transform_box::may_declare(computed_values);
         let parent = if crate::webkit_box::may_declare(computed_values)
@@ -244,22 +269,9 @@ impl RinchDocument {
             || crate::webkit_box::var_rewrite_seen()
         {
             match self.tree.nodes[node_id].parent {
-                // `<html>` is never cascaded into its `computed_style`
-                // (`cascade_inputs` skips it: its Taffy style is set by hand),
-                // which stays the default. That default is not `<html>`'s
-                // style: its `text-indent` is `Zero` where Stylo's initial `0`
-                // converts to `Length(0.0)`, and it ignores every declaration
-                // on `html`. Copied into `<body>` by the #2870 pass, the
-                // `Zero` reached every element, and each restyle that crossed
-                // the process-wide gate opening read it as a changed text
-                // input and re-shaped every text node. So its children read
-                // `<html>`'s real style, converted here.
-                Some(p) if p == self.tree.html_id => {
-                    root_style = self.root_element_style();
-                    root_style.as_ref()
-                }
                 // The document node above `<html>` is no element: the root
-                // inherits nothing.
+                // inherits nothing. `<html>`'s own style is stored like any
+                // element's (`store_root_element_style`, #3190).
                 Some(p) => self
                     .tree
                     .nodes

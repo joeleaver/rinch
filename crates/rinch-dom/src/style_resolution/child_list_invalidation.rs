@@ -1,0 +1,313 @@
+//! Child-list invalidation: what an insertion or removal can restyle.
+//!
+//! Matching runs with `NeedsSelectorFlags::Yes`, so a parent learns which
+//! structural selectors were matched against its children (`:nth-child`,
+//! sibling combinators, `:first-child` / `:last-child`, `:empty`). A change to
+//! its child list restyles what those flags say can change — Gecko's
+//! `RestyleForInsertOrChange` / `RestyleForRemove`. The module overview is in
+//! `invalidation.rs`.
+
+use selectors::matching::ElementSelectorFlags;
+
+use crate::RinchDocument;
+use crate::node::RawNodeId;
+
+/// The parent flags [`RinchDocument::note_child_list_changed_with`] acts on.
+/// A parent carrying none of them (and not an `<ol>`) is untouched by a
+/// change to its child list, so the note returns before copying the list.
+const CHILD_LIST_FLAGS: ElementSelectorFlags = ElementSelectorFlags::HAS_SLOW_SELECTOR
+    .union(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)
+    .union(ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR)
+    .union(ElementSelectorFlags::HAS_EMPTY_SELECTOR);
+
+impl RinchDocument {
+    /// `parent`'s child list changed around position `at`: `at` is the index
+    /// the inserted node now occupies, or the index the removed one had.
+    ///
+    /// Restyles what the selector flags matching left on `parent` say an
+    /// insertion or removal can change, CSS Selectors 4's structural
+    /// pseudo-classes and sibling combinators:
+    ///
+    /// - `HAS_SLOW_SELECTOR` (`:nth-last-child`, `:nth-last-of-type`,
+    ///   `:only-of-type`, `:last-of-type`): every child;
+    /// - `HAS_SLOW_SELECTOR_LATER_SIBLINGS` (`:nth-child`, `:nth-of-type`,
+    ///   `:first-of-type`, `+`, `~`): every child after `at`;
+    /// - `HAS_EDGE_CHILD_SELECTOR` (`:first-child`, `:last-child`,
+    ///   `:only-child`): the element siblings on either side of `at`, which is
+    ///   where "first" and "last" can move;
+    /// - `HAS_EMPTY_SELECTOR` on `parent` itself: `parent`, with its later
+    ///   siblings (`:empty + p`) — only when its `:empty` can have flipped,
+    ///   i.e. at most one child now keeps it non-empty. Marking it on every
+    ///   insertion forced a full resolve of the list per row (an ancestor of
+    ///   the new row carried a hint): 10400 cascades for 100 appends;
+    /// - an `<ol>`: every `<li>` after `at`, whose marker number moved.
+    ///
+    /// Each restyled child takes its subtree along (`:nth-child(2) .x`). A
+    /// `parent` never matched against anything — being built, or detached —
+    /// carries no flags and costs nothing.
+    pub(crate) fn note_child_list_changed(&mut self, parent: RawNodeId, at: usize) {
+        self.note_child_list_changed_with(parent, at, true);
+    }
+
+    /// [`Self::note_child_list_changed`], told by a caller that knows it
+    /// (`replace_node` swapping one non-empty child for another) that
+    /// `parent`'s `:empty` cannot have flipped.
+    pub(crate) fn note_child_list_changed_with(
+        &mut self,
+        parent: RawNodeId,
+        at: usize,
+        empty_may_flip: bool,
+    ) {
+        self.note_table_children_changed(parent);
+        self.note_style_elements_moved(parent);
+        self.note_dir_auto_content(parent);
+        let Some(p) = self.tree.nodes.get_live(parent) else {
+            return;
+        };
+        if !p.is_element() {
+            return;
+        }
+        let flags = *p.selector_flags.borrow();
+        let is_ol = p.tag() == Some("ol");
+        if !is_ol && !flags.intersects(CHILD_LIST_FLAGS) {
+            return;
+        }
+        // The child list is not cloned: that was a copy of every child per
+        // call, quadratic over a long list changed one call at a time (#2627).
+        if flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR) {
+            self.mark_children_from(parent, 0);
+        } else if flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS) {
+            self.mark_children_from(parent, at);
+        }
+        if flags.contains(ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR) {
+            let tree = &self.tree;
+            let children = &tree.nodes[parent].children;
+            let is_el =
+                |c: RawNodeId| tree.nodes[c].is_element() && !tree.nodes[c].is_pseudo_element;
+            let before = children[..at.min(children.len())]
+                .iter()
+                .rev()
+                .copied()
+                .find(|&c| is_el(c));
+            let after = children.iter().skip(at).copied().find(|&c| is_el(c));
+            // `after` may be the inserted node itself; its successor is the
+            // one whose edge-ness can have moved. That mark on the inserted
+            // node is load-bearing (#914): a node moved within its parent is
+            // not re-cascaded by the move verb, so under a sheet with only
+            // `:first-child` / `:last-child` this is its sole restyle.
+            let after_next = children.iter().skip(at + 1).copied().find(|&c| is_el(c));
+            for c in [before, after, after_next].into_iter().flatten() {
+                self.mark_restyle(c, true);
+            }
+        }
+        if flags.contains(ElementSelectorFlags::HAS_EMPTY_SELECTOR)
+            && empty_may_flip
+            && crate::stylo_impl::empty_can_have_flipped(&self.tree, parent)
+        {
+            self.note_empty_flipped(parent);
+        }
+        if is_ol {
+            let mut i = at;
+            while let Some(&c) = self.tree.nodes[parent].children.get(i) {
+                if self.tree.nodes[c].tag() == Some("li") {
+                    self.mark_restyle(c, false);
+                }
+                i += 1;
+            }
+        }
+    }
+
+    /// Restyle, with its subtree, every child of `parent` from index `from`
+    /// on: what a structural selector needs after a child-list change
+    /// (`note_child_list_changed`).
+    ///
+    /// **A sweep stops at the first child an earlier sweep stamped** in the
+    /// current sibling-mark epoch (`Node::later_siblings_marked`, #2627). A
+    /// stamp says that child and every child after it were marked by a sweep
+    /// that ran to the end of the list or reached a stamped child; this
+    /// sweep stamps what it marked, so that stays true. Every child-list
+    /// change of a matched parent comes through `note_child_list_changed`,
+    /// whose sweep marks and stamps the child at the change (the inserted one,
+    /// or the one after the removed one) whatever its stamp says, so a child
+    /// that joins the list after a stamp — or a stamped one moved within the
+    /// list — is marked when it arrives; and an inserted child arrives
+    /// unstamped (`note_child_inserted`), so a sweep from before it (from 0,
+    /// for `:nth-last-child`) does not stop on a stamp it earned elsewhere. What can take the mark back off —
+    /// a cascade, element data dropped or replaced, the resolve that takes the
+    /// style roots, the shell taking the dirty nodes — moves the epoch on
+    /// (`node::invalidate_sibling_marks`), and the next sweep runs in full.
+    ///
+    /// So the children after a change are marked once per frame, not once per
+    /// change: discarding N of 2N rows one call at a time under
+    /// `li:nth-child(odd)` visited about 3N²/2 children before, and visits
+    /// about 3N now (`discard_churn_tests`). A skipped `mark_restyle` is one
+    /// that would have done nothing: the child already carries the hint, or
+    /// (no element data yet) is already queued as a style root.
+    pub(crate) fn mark_children_from(&mut self, parent: RawNodeId, from: usize) {
+        let epoch = crate::node::sibling_mark_epoch();
+        let mut i = from;
+        while let Some(&c) = self.tree.nodes[parent].children.get(i) {
+            // The child at the change itself is always marked, stamp or not:
+            // it may be a stamped child that just moved there within its
+            // parent (#914 keeps its style, so nothing moved the epoch), and
+            // its stamp speaks for the children after its *old* place.
+            if i > from && self.tree.nodes[c].later_siblings_marked.get() == epoch {
+                break;
+            }
+            self.tree.invalidation.sibling_mark_steps += 1;
+            self.mark_restyle(c, true);
+            i += 1;
+        }
+        debug_assert_eq!(
+            epoch,
+            crate::node::sibling_mark_epoch(),
+            "mark_restyle must not move the sibling-mark epoch"
+        );
+        for j in from..i {
+            let c = self.tree.nodes[parent].children[j];
+            self.tree.nodes[c].later_siblings_marked.set(epoch);
+        }
+    }
+
+    /// Text child `child` of `parent` is about to change between empty and
+    /// non-empty (the caller checks that): only `:empty` can see it, and only
+    /// if no other child already keeps `parent` non-empty. A text edit that
+    /// keeps a node non-empty — every keystroke in an editor paragraph under
+    /// `p:empty` — costs nothing.
+    pub(crate) fn note_text_emptiness_changed(&mut self, parent: RawNodeId, child: RawNodeId) {
+        let Some(p) = self.tree.nodes.get_live(parent) else {
+            return;
+        };
+        if p.selector_flags
+            .borrow()
+            .contains(ElementSelectorFlags::HAS_EMPTY_SELECTOR)
+            && !crate::stylo_impl::other_children_defeat_empty(&self.tree, parent, child)
+        {
+            self.note_empty_flipped(parent);
+        }
+    }
+
+    /// `parent`'s `:empty` flipped: restyle it, and its later siblings only
+    /// if a sibling combinator was ever matched among its siblings
+    /// (`:empty + p` flags `parent`'s own parent). The editor's
+    /// `p:empty { min-height: 1lh }` names no sibling, so emptying one
+    /// paragraph restyles that paragraph, not every one after it.
+    fn note_empty_flipped(&mut self, parent: RawNodeId) {
+        self.mark_restyle(parent, true);
+        let siblings_selected = self.tree.nodes[parent].parent.is_some_and(|g| {
+            self.tree.nodes[g]
+                .selector_flags
+                .borrow()
+                .contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)
+        });
+        if siblings_selected {
+            self.mark_later_siblings(parent, true);
+        }
+    }
+
+    /// Where an insertion verb may put `child` in `parent`'s child list, given
+    /// the index `pos` it asked for (counted after `child` has left the list):
+    /// never before a generated box at the start (a `::before`, a list marker)
+    /// and never after an `::after` at the end (#1629). CSS 2.1 §12.1 makes
+    /// them the element's first and last child boxes whatever is inserted
+    /// later, and inserting a child does not re-cascade its parent, so nothing
+    /// else would put them back. Reads the first and last child only: O(1),
+    /// and an element with no generated box answers `pos`. A generated box
+    /// itself is placed by `resolve_pseudo_element`, never through this.
+    pub(crate) fn clamp_between_generated(
+        &self,
+        parent: RawNodeId,
+        child: RawNodeId,
+        pos: usize,
+    ) -> usize {
+        if self.tree.nodes[child].is_pseudo_element {
+            return pos;
+        }
+        let (lo, hi) = self.own_children_range(parent);
+        pos.clamp(lo, hi)
+    }
+
+    /// The range of `parent`'s child list that holds its own (DOM) children:
+    /// everything but a generated box at the start (a `::before`, a list
+    /// marker) and an `::after` at the end. Reads the first and last child
+    /// only (#1629, #1630).
+    pub(crate) fn own_children_range(&self, parent: RawNodeId) -> (usize, usize) {
+        let children = &self.tree.nodes[parent].children;
+        let generated = |i: Option<&RawNodeId>, after: bool| {
+            i.and_then(|&c| self.tree.nodes.get_live(c))
+                .is_some_and(|n| n.is_pseudo_element && n.is_generated_after() == after)
+        };
+        let len = children.len();
+        let lo = usize::from(generated(children.first(), false));
+        // A lone `::before` is first, not last, so `hi >= lo` always.
+        let hi = if generated(children.last(), true) {
+            len - 1
+        } else {
+            len
+        };
+        (lo, hi)
+    }
+
+    /// Take `child` out of `parent`'s child list and answer the index it
+    /// held (the list's length if it was not there), for
+    /// [`Self::note_child_list_changed`]. One scan, where finding the index
+    /// and then `retain`ing the rest was two.
+    pub(crate) fn remove_from_children(&mut self, parent: RawNodeId, child: RawNodeId) -> usize {
+        let children = &mut self.tree.nodes[parent].children;
+        match children.iter().position(|&c| c == child) {
+            Some(i) => {
+                children.remove(i);
+                i
+            }
+            None => children.len(),
+        }
+    }
+
+    /// [`Self::note_child_list_changed_with`] for `child`, just inserted into
+    /// `parent`, finding its index only if a selector can care: a parent no
+    /// structural selector was ever matched under (and no `<ol>`) costs no
+    /// scan of its children.
+    pub(crate) fn note_child_inserted(
+        &mut self,
+        parent: RawNodeId,
+        child: RawNodeId,
+        empty_may_flip: bool,
+    ) {
+        // The child arrives with no sibling-mark stamp (#2627, review of
+        // #2651). A stamp earned in another list (or at another place in
+        // this one) vouches for the children that followed it there, and a
+        // sweep from before it here — `:nth-last-child` sweeps from 0 — would
+        // stop on it and skip the children after it. Every insertion verb
+        // comes through here (`append_child`, `insert_before`, `insert_child`,
+        // `replace_node`), and before the gate below, so the reset does not
+        // depend on the new parent's flags.
+        if let Some(c) = self.tree.nodes.get(child) {
+            c.later_siblings_marked.set(0);
+        }
+        // Before the structural-selector gate: a row moved in keeps its
+        // table part, so no cascade of its own tells the table (#1083).
+        self.note_table_children_changed(parent);
+        self.note_style_subtree_inserted(parent, child);
+        self.note_dir_auto_content(parent);
+        let Some(p) = self.tree.nodes.get_live(parent) else {
+            return;
+        };
+        if !p.is_element()
+            || (p.tag() != Some("ol") && !p.selector_flags.borrow().intersects(CHILD_LIST_FLAGS))
+        {
+            return;
+        }
+        let at = self.child_index(parent, child);
+        self.note_child_list_changed_with(parent, at, empty_may_flip);
+    }
+
+    /// The index `child` occupies in its parent's child list, for
+    /// [`Self::note_child_list_changed`].
+    pub(crate) fn child_index(&self, parent: RawNodeId, child: RawNodeId) -> usize {
+        self.tree.nodes[parent]
+            .children
+            .iter()
+            .position(|&c| c == child)
+            .unwrap_or(self.tree.nodes[parent].children.len())
+    }
+}

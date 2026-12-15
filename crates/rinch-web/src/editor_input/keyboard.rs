@@ -322,7 +322,12 @@ pub(super) fn handle_keydown(event: &web_sys::KeyboardEvent, doc: &web_sys::Docu
             if key == "ContextMenu" {
                 MENU_KEY_TO_APP.with(|c| c.set(true));
             }
+            // From the keyboard, as the delegation's `contextmenu` says for any
+            // other element (#2170, #3386): a `ContextMenu` opened so focuses
+            // its first item, and one with `open_on_menu_key: false` ignores it.
+            rinch_core::events::set_context_menu_from_keyboard(true);
             rinch_core::events::dispatch_event(id);
+            rinch_core::events::set_context_menu_from_keyboard(false);
             return true;
         }
         if let Some((x, y)) = point {

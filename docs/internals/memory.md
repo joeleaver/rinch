@@ -1028,14 +1028,20 @@ bytes. Measured before choosing it (release `mem-probe`):
 | `--text-residency zoo`, 18 scenes' heap | 186,096.8 kB | 186,243.2 kB (+0.08%) |
 | allocations, 100 changed writes of 14–20 bytes | 304 | 104 |
 
-The other 104 are the write path's, the same for a value that fits in the atom:
-`note_attribute_change` copies the element's tag on each write (#3461). Pinned
-in `crates/rinch-dom/tests/attribute_write_allocs_3389_tests.rs`. The values a
-document is built with are shared as before; an owned buffer gives its memory
-back when it holds more than four times its value (and over 256 bytes), and a
-cloned element interns it again. The steady-frame scene
+The other 104 were the write path's, the same for a value that fits in the
+atom: `note_attribute_change` copied the element's tag on each write to release
+its borrow before marking. Since #3461 it decides the element-specific restyle
+under a shared borrow (`attribute_invalidation::tag_attribute_mark`, an
+`AttributeMark`) and marks afterwards, so 100 changed writes make 4
+allocations, amortized growth (1000 make 7). Pinned in
+`crates/rinch-dom/tests/attribute_write_allocs_3389_tests.rs`, on a `<div>`
+and on a canvas's `width`, which goes through the element-specific match. The
+values a document is built with are shared as before; an owned buffer gives its
+memory back when it holds more than four times its value (and over 256 bytes),
+and a cloned element interns it again. The steady-frame scene
 (`crates/rinch/tests/steady_frame_allocs_3316.rs`), whose path data and meter
-styles change every frame, went from 10,972 to 10,924 allocations a frame.
+styles change every frame, went from 10,972 to 10,924 allocations a frame, and
+to 10,900 with #3461.
 
 **The rinchmon saw-tooth is not this.** Its live heap still rose by
 300–450 kB a round for a few rounds and dropped back, on the main thread and

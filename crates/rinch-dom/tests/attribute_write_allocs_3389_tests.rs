@@ -37,12 +37,17 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
-/// Allocations of `writes` writes of `name`, each a value no node held
-/// before (so nothing can be shared), formatted outside the count.
+/// Allocations of `writes` writes of `name` on a `<div>`, each a value no
+/// node held before (so nothing can be shared), formatted outside the count.
 fn changed_writes(name: &str, writes: usize, long: bool) -> usize {
+    changed_writes_on("div", name, writes, long)
+}
+
+/// [`changed_writes`] on a `tag` element.
+fn changed_writes_on(tag: &str, name: &str, writes: usize, long: bool) -> usize {
     let mut doc = RinchDocument::new();
     let body = doc.body();
-    let node = doc.create_element("div");
+    let node = doc.create_element(tag);
     doc.append_child(body, node);
     let mut value = String::with_capacity(64);
     let mut write = |doc: &mut RinchDocument, i: usize| {
@@ -67,20 +72,31 @@ fn changed_writes(name: &str, writes: usize, long: bool) -> usize {
 /// short one: it costs the write no more than a value that fits in the atom.
 ///
 /// Before #3389 each long write interned a new atom: 304 allocations over the
-/// 100 writes, against 104 for short values. The 104 left in both are the
-/// write path's, not the store's: 100 of them are `note_attribute_change`'s
-/// copy of the element's tag, one a write (#3461). Lower both numbers
-/// together when that lands.
+/// 100 writes, against 104 for short values. Until #3461, 100 of the 104 left
+/// in both were `note_attribute_change`'s copy of the element's tag, one per
+/// write. The 4 left are amortized growth, not a cost per write: 1000 writes
+/// make 7.
 #[test]
 fn a_changed_attribute_value_is_stored_without_allocating() {
     let writes = 100;
     let long = changed_writes("data-path", writes, true);
     let short = changed_writes("data-n", writes, false);
     // The positive control is the count itself: a write path that no longer
-    // ran would show 0, not 104.
+    // ran would show 0, not 4.
     assert_eq!(
         (long, short),
-        (104, 104),
+        (4, 4),
         "allocations over {writes} changed writes (long value, short value)"
+    );
+
+    // Deciding which restyle an element-specific attribute needs copies
+    // nothing either (#3461): a canvas's `width` goes through the
+    // element-specific match (its natural size), which matched on the copied
+    // tag. In this test, not one of its own: the counter sees every thread,
+    // and tests run in parallel.
+    let canvas = changed_writes_on("canvas", "width", writes, false);
+    assert_eq!(
+        canvas, 4,
+        "allocations over {writes} changed `width` writes on a canvas"
     );
 }

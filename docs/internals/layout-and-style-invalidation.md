@@ -373,8 +373,9 @@ forced-full-walk twin (`random_pre_layout_*`, `named_pre_layout_shapes_*`).
 faster than the row count between 1,000 and 4,000 rows.
 `crates/rinch-dom/tests/it/style_and_selectors/viewport_restyle_tests.rs` is the twin oracle.
 
-**Style invalidation: what a change restyles** (`style_resolution/invalidation.rs`,
-`resolve.rs`). An attribute, class, id or `:hover`/`:focus`/`:active` change used
+**Style invalidation: what a change restyles** (`style_resolution/invalidation.rs`;
+attribute writes Stylo cannot see in `attribute_invalidation.rs`, child-list
+changes in `child_list_invalidation.rs`; `resolve.rs`). An attribute, class, id or `:hover`/`:focus`/`:active` change used
 to re-cascade the element's whole subtree whatever the selectors said, and never
 a sibling — so `+`, `~`, `:nth-child`, `:first-/:last-/:only-child` and `:empty`
 went stale on class toggles, insertions and removals. Now:

@@ -21,11 +21,13 @@
 //!   no element holds any more, each frame.
 
 mod animated_cascade;
+mod attribute_invalidation;
 mod author_sheets;
 mod being_rendered;
 mod cascade_element;
 mod cascade_sharing;
 mod child_cascade;
+mod child_list_invalidation;
 mod component_sheets;
 mod device;
 mod invalidation;
