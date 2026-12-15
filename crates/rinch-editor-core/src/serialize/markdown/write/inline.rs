@@ -66,16 +66,24 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
                 .map(written_marks)
                 .unwrap_or_default();
             let keep = w.common_prefix(&next);
-            w.close_to(keep);
+            w.close_to(keep, &next);
             w.flush_ws();
             w.out.push_str("\\\n");
             w.line_start = ctx != Ctx::Cell;
             continue;
         }
         let marks = written_marks(node);
+        // The marks of the run before (a hard break continues a run): a
+        // delimiter it has as well is reopened here, not started.
+        let before = nodes[..i]
+            .iter()
+            .rev()
+            .find(|n| n.type_name() != "hard_break")
+            .map(written_marks)
+            .unwrap_or_default();
         let is_code_text = node.is_text() && node.marks().iter().any(|m| m.type_name() == "code");
         let keep = w.common_prefix(&marks);
-        w.close_to(keep);
+        w.close_to(keep, &marks);
         // Pending whitespace belongs to the previous run: inside the marks it
         // continues and, as `close_to` placed it, the tags and link it ends.
         w.flush_ws();
@@ -83,27 +91,31 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
             && !is_code_text
             && text.chars().all(char::is_whitespace)
         {
-            // A whitespace-only run opens no delimiters (`** **` is not bold),
+            // A whitespace-only run starts no delimiter (`** **` is not bold),
             // but it does open its tags and its link: `[ ](url)` reads back as
             // a link on the space, and the `href` would otherwise be lost
-            // (#3523).
-            for m in w.marks_to_open(nodes, i, &marks, false) {
+            // (#3523). It reopens a delimiter the run before also has.
+            for m in w.marks_to_open(nodes, i, &marks, Some(&before)) {
                 w.start_mark(&m);
             }
             w.pending_ws.push_str(text);
             continue;
         }
-        let to_open = w.marks_to_open(nodes, i, &marks, true);
+        let to_open = w.marks_to_open(nodes, i, &marks, None);
         let (lead, core, trail) = match node.text() {
             Some(t) if !is_code_text => split_ws(t),
             _ => ("", node.text().unwrap_or(""), ""),
         };
         // Leading whitespace goes inside every link and tag opened here (`**[
         // a](u)`, `[ **a**](u)` and `<u> **a**</u>` all flank, and the space
-        // keeps its marks), and outside the delimiters opened inside those.
+        // keeps its marks), and inside a delimiter the run before also has,
+        // reopened here, the white space being in the middle of its run
+        // (`**a**<mark><strong> c</strong>d</mark>`: `finish` writes tags where
+        // the delimiter would not flank); outside the delimiters that start
+        // here, inside those.
         let ws_at = to_open
             .iter()
-            .rposition(|m| !is_delimiter(m))
+            .rposition(|m| !is_delimiter(m) || before.contains(m))
             .map_or(0, |k| k + 1);
         for (k, m) in to_open.iter().enumerate() {
             if k == ws_at {
@@ -124,7 +136,7 @@ pub(super) fn inline_to_md(block: &Node, ctx: Ctx) -> String {
         }
         w.pending_ws.push_str(trail);
     }
-    w.close_to(0);
+    w.close_to(0, &[]);
     w.flush_ws();
     w.finish()
 }
@@ -181,14 +193,14 @@ impl InlineWriter {
     /// closed here and returned among them, so the stack stays in the order
     /// its marks end. An open link is never closed early: inside it, the marks
     /// count as ending where it does, and the ones that run on past it close
-    /// at its `](url)`. With `delims` false (a whitespace-only run) no
-    /// delimiter is opened.
+    /// at its `](url)`. With `reopen_only` (a whitespace-only run, given the
+    /// marks of the run before) no delimiter is opened but one of those.
     fn marks_to_open(
         &mut self,
         nodes: &[Node],
         i: usize,
         marks: &[Mark],
-        delims: bool,
+        reopen_only: Option<&[Mark]>,
     ) -> Vec<Mark> {
         let link = self.open.iter().position(|m| m.type_name() == "link");
         let cap = link.map(|k| run_length(nodes, i, &self.open[k]));
@@ -205,9 +217,10 @@ impl InlineWriter {
         if let Some(longest) = to_open.iter().map(run).max()
             && let Some(j) = (floor..self.open.len()).find(|&k| run(&self.open[k]) < longest)
         {
-            to_open.extend(self.close_to(j));
+            // Nothing is pending: the caller flushed it.
+            to_open.extend(self.close_to(j, marks));
         }
-        to_open.retain(|m| delims || !is_delimiter(m));
+        to_open.retain(|m| !is_delimiter(m) || reopen_only.is_none_or(|b| b.contains(m)));
         let rank = |m: &Mark| marks.iter().position(|x| x == m);
         to_open.sort_by(|a, b| {
             run(b)
@@ -451,17 +464,21 @@ impl InlineWriter {
     }
 
     /// Close open marks down to `keep`, innermost first, and return them,
-    /// outermost first. Pending whitespace lands outside every delimiter that
-    /// closes and inside every link and tag: before the innermost link or tag
+    /// outermost first. Pending whitespace lands inside every link and tag
+    /// that closes and every delimiter that `next` (the marks of what follows)
+    /// continues, the white space being in the middle of its run there, and
+    /// outside every delimiter that ends: before the innermost of the others
     /// that closes (`[**a** ](u)`, `**[a ](u)**`, whose `**` follows the `)`,
     /// `<u>**a** </u>`), and with none closing, once the last delimiter is
     /// closed.
-    fn close_to(&mut self, keep: usize) -> Vec<Mark> {
+    fn close_to(&mut self, keep: usize, next: &[Mark]) -> Vec<Mark> {
         if self.open.len() <= keep {
             return Vec::new();
         }
         let mut closing: Vec<Mark> = self.open.drain(keep..).rev().collect();
-        let first_other = closing.iter().position(|m| !is_delimiter(m));
+        let first_other = closing
+            .iter()
+            .position(|m| !is_delimiter(m) || next.contains(m));
         let last_delim = closing.iter().rposition(is_delimiter);
         for (k, m) in closing.iter().enumerate() {
             if Some(k) == first_other {

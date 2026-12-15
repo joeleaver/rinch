@@ -219,9 +219,75 @@ fn white_space_at_the_links_edge_stays_in_its_run_and_tags_still_nest() {
     assert_eq!(md, "[a<u>b </u>](https://x)<u> **c**</u>");
 }
 
+/// Each character of `d`'s paragraph with its marks.
+fn chars(d: &Node) -> Vec<(char, Vec<Mark>)> {
+    let Some(p) = d.content().children().first() else {
+        return Vec::new();
+    };
+    p.content()
+        .children()
+        .iter()
+        .flat_map(|n| {
+            let marks = n.marks().to_vec();
+            n.text()
+                .unwrap_or("")
+                .chars()
+                .map(move |c| (c, marks.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Whether the white space at `k` lies at the edge of its run of `m`: only
+/// white space between it and the run's start, or its end.
+fn at_run_edge(cs: &[(char, Vec<Mark>)], k: usize, m: &Mark) -> bool {
+    let in_run = |j: usize| cs[j].1.contains(m);
+    let ws = |j: usize| cs[j].0.is_whitespace();
+    let left = (0..k).rev().take_while(|&j| in_run(j)).all(ws);
+    let right = (k + 1..cs.len()).take_while(|&j| in_run(j)).all(ws);
+    left || right
+}
+
+/// Write `d`, read it back both ways, and require the same document, except
+/// that a bold, italic or strike mark may be gone from white space at the
+/// edge of its run (the writer moves that white space outside the
+/// delimiters: CommonMark does not read `**a **` as bold). A second write
+/// must change nothing, and where a mark was lost, the document read back
+/// is held to the same. Returns the Markdown.
+fn rt_but_edge_white_space(s: &Schema, d: &Node) -> String {
+    let md = doc_to_markdown(d);
+    let back = doc_from_markdown_strict(s, &md)
+        .unwrap_or_else(|e| panic!("strict read of {md:?} failed: {e}"));
+    assert_eq!(doc_from_markdown(s, &md).unwrap(), back, "lenient {md:?}");
+    let (want, got) = (chars(d), chars(&back));
+    let text = |cs: &[(char, Vec<Mark>)]| cs.iter().map(|c| c.0).collect::<String>();
+    assert_eq!(text(&got), text(&want), "text through {md:?}");
+    for (k, ((c, w), (_, g))) in want.iter().zip(&got).enumerate() {
+        let lost: Vec<&Mark> = w.iter().filter(|m| !g.contains(m)).collect();
+        let excused = |m: &&Mark| {
+            matches!(m.type_name(), "bold" | "italic" | "strike")
+                && c.is_whitespace()
+                && at_run_edge(&want, k, m)
+        };
+        assert!(
+            g.iter().all(|m| w.contains(m)) && lost.iter().all(excused),
+            "{md:?}: character {k} {c:?} had {w:?}, reads back with {g:?}"
+        );
+    }
+    if &back == d {
+        assert_eq!(doc_to_markdown(&back), md, "second write of {md:?}");
+    } else {
+        // The document read back has fewer marks and is held to the same:
+        // the writing settles, losing no more than edge white space's marks.
+        rt_but_edge_white_space(s, &back);
+    }
+    md
+}
+
 /// Every way `all` can lie over runs of `texts` writes elements that nest
 /// (tags, delimiter runs and link brackets) and reads back to the same
-/// document. Returns how many it checked.
+/// document, but for white space at a delimiter run's edge. Returns how many
+/// it checked.
 fn every_arrangement(s: &Schema, all: &[&Mark], texts: &[&str]) -> usize {
     let n = all.len();
     let subset = |bits: usize| -> Vec<&Mark> {
@@ -238,7 +304,7 @@ fn every_arrangement(s: &Schema, all: &[&Mark], texts: &[&str]) -> usize {
             .enumerate()
             .map(|(k, text)| t(s, text, &subset((code >> (n * k)) & ((1 << n) - 1))))
             .collect();
-        let md = rt(s, &doc(s, inline));
+        let md = rt_but_edge_white_space(s, &doc(s, inline));
         if let Some(why) = misnesting(&md) {
             panic!("{md:?}: {why}");
         }
@@ -258,8 +324,7 @@ fn every_arrangement_with_bold_nests_and_round_trips() {
 
 /// The link and two HTML marks over runs with white space at their edges and
 /// a run of white space alone, the last run ending the block in text (a
-/// block's end trims white space). (Bold is left out: the writer moves white
-/// space at a delimiter's edge outside it, which is not lossless by design.)
+/// block's end trims white space).
 #[test]
 fn every_arrangement_with_edge_white_space_nests_and_round_trips() {
     let s = schema();
@@ -372,4 +437,48 @@ fn every_arrangement_with_a_link_italic_and_strike_nests_and_round_trips() {
     let m = marks(&s);
     let all = [&m.link, &m.u, &m.italic, &m.strike];
     assert_eq!(every_arrangement(&s, &all, &["a", "b", "c", "d"]), 65536);
+}
+
+/// A tag, bold and italic over runs with white space at their edges and a run
+/// of white space alone: white space in the middle of a delimiter run keeps
+/// it, also where the run is closed and reopened around a tag.
+#[test]
+fn every_arrangement_with_delimiters_and_edge_white_space_nests_and_round_trips() {
+    let s = schema();
+    let m = marks(&s);
+    let all = [&m.u, &m.hl, &m.bold, &m.italic];
+    assert_eq!(every_arrangement(&s, &all, &["a", " b ", " ", "c"]), 65536);
+    let all = [&m.link, &m.u, &m.bold, &m.strike];
+    assert_eq!(every_arrangement(&s, &all, &["a", " b ", " ", "c"]), 65536);
+}
+
+#[test]
+fn white_space_inside_a_delimiter_run_reopened_inside_a_tag_or_link_keeps_it() {
+    let s = schema();
+    let m = marks(&s);
+    // `bold` on "a c", which a longer `highlight` (or link) from " c" splits:
+    // the space is in the middle of the bold run, and was written outside
+    // its reopened `**`, losing bold. `** c` would not open: tags.
+    let d = doc(
+        &s,
+        vec![
+            t(&s, "a", &[&m.bold]),
+            t(&s, " c", &[&m.bold, &m.hl]),
+            t(&s, "d", &[&m.hl]),
+        ],
+    );
+    let md = rt(&s, &d);
+    assert_eq!(misnesting(&md), None, "{md:?}");
+    assert_eq!(md, "**a**<mark><strong> c</strong>d</mark>");
+    let d = doc(
+        &s,
+        vec![
+            t(&s, "a", &[&m.bold]),
+            t(&s, " c", &[&m.bold, &m.link]),
+            t(&s, "d", &[&m.link]),
+        ],
+    );
+    let md = rt(&s, &d);
+    assert_eq!(misnesting(&md), None, "{md:?}");
+    assert_eq!(md, "**a**[<strong> c</strong>d](https://x)");
 }
