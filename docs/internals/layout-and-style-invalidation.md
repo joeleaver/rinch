@@ -366,7 +366,7 @@ layout. (An append *under* an element with a pending change still resolves it
 first.) So a spinner hidden and shown again before the first layout, with only
 unrelated appends in between, keeps its animation clock — never having been
 cascaded hidden — which is what a browser does, since it styles nothing
-between the two writes. `style_invalidation_twin_tests.rs` checks the
+between the two writes. `style_invalidation_twin_tests/` checks the
 pre-layout targeted walk against a fresh document, a full re-cascade and a
 forced-full-walk twin (`random_pre_layout_*`, `named_pre_layout_shapes_*`).
 `crates/rinch-dom/tests/it/block_flex_and_grid/sibling_scaling_tests.rs` asserts that no counter grows
@@ -413,16 +413,38 @@ went stale on class toggles, insertions and removals. Now:
   Any other write (an `aria-label`, a path's `d`) takes none; the forced
   restyles above do not depend on the snapshot. Stylo's visitor files an
   attribute from inside `:is()`, `:where()` and `:not()`, at any depth and
-  behind any combinator (`attribute_snapshot_nested_3541_tests.rs`). It
-  would from `:has()`, `:nth-child(… of S)` and `@scope` preludes too, but
-  rinch's Stylo preferences keep all three from parsing
-  (`dom_impl::set_stylo_prefs`), so a rule using one matches nothing; that
-  test fails when one is turned on, and the change adds its restyle test
-  there. An `attr()` in a container query is filed as well, but `@container`
+  behind any combinator (`attribute_snapshot_nested_3541_tests.rs`), and
+  from `:has()`, `:nth-child(… of S)` and `@scope` preludes, which rinch
+  turns on since #3551; that file writes one in each. An `attr()` in a container query is filed as well, but `@container`
   is off as a whole (`layout.container-queries.enabled`), and with it and
   `style()` queries turned on a `style(--v: attr(data-x))` condition still
   made no `data-x` write snapshotted (#3541): turning container queries on
   needs its own look at the skip.
+- **`:has()`, `:nth-child(… of S)` and `@scope` (#3551).** Stylo's
+  invalidator handles `@scope` roots and limits itself. The other two need
+  the host's half, as in Gecko:
+  - *`of S`*: Stylo files a selector inside `of S` like one inside `:is()`,
+    against the changed element only, so the siblings whose index it moved
+    stay stale. `nth_of_invalidation.rs` is Gecko's `RestyleSiblingsForNthOf`:
+    a snapshot whose id, class, attribute or state change some `of S` names
+    (`might_have_nth_of_*_dependency`), under a parent flagged
+    `HAS_SLOW_SELECTOR_NTH_OF`, restyles the later siblings, or all of them
+    for an `nth-last` form (`HAS_SLOW_SELECTOR`). Child-list changes already
+    restyled the siblings through those flags.
+  - *`:has()`*: `relative_invalidation.rs` drives Stylo's
+    `RelativeSelectorInvalidator` for each snapshotted element a `:has()`
+    search visited (`RELATIVE_SELECTOR_SEARCH_DIRECTION_*`, set by matching),
+    **before** Stylo's own pass marks the snapshot handled; for an inserted
+    element (`note_relative_insertion`), one about to leave
+    (`note_relative_removal`, called from `remove_from_children` and the bulk
+    clears while it is still in the list), its siblings' positions
+    (`note_relative_child_list_changed`) and an `:empty` flip
+    (`note_relative_empty_flipped`). The anchors it reports are restyled
+    (self and subtree, or later siblings for `ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT`
+    behind a sibling combinator); an anchor in a `display: none` subtree,
+    which Stylo's walk skips, is marked directly. The twin's stylesheet
+    carries `:has()` and `@scope` rules (`--r41`…`--r50`), so the random
+    oracle covers them.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the
@@ -638,7 +660,7 @@ went stale on class toggles, insertions and removals. Now:
   `testing::query_selector`, is the same matcher from `<body>` (included), with
   the old one-simple-selector matcher as the fallback for a string CSS rejects.
 
-`crates/rinch-dom/tests/it/style_invalidation_twin_tests.rs` is the oracle (named
+`crates/rinch-dom/tests/it/style_invalidation_twin_tests/` is the oracle (named
 scenarios plus a seeded random differential, `RINCH_TWIN_SEEDS=n` for more).
 
 **Two text caches survive across frames, and nothing drops either wholesale.**

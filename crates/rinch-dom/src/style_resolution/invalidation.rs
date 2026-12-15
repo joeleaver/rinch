@@ -46,9 +46,13 @@
 //! child-list half in `child_list_invalidation.rs`; this file holds the
 //! snapshots, the invalidator run and the marking primitives.
 //!
-//! `:nth-child(… of S)` needs nothing extra: Stylo's invalidation maps record
-//! the selectors inside `of S`, and a change in a child's membership reaches
-//! the siblings whose index it moves (`nth_of_and_of_type` pins it).
+//! Two selector forms need the host's half of Gecko's invalidation, run from
+//! [`RinchDocument::process_snapshots`] too: Stylo files a selector inside
+//! `:nth-child(… of S)` against the changed element alone, so the siblings
+//! whose index it moves are restyled by `nth_of_invalidation.rs`; and the
+//! anchors of a `:has()` above or before the change by
+//! `relative_invalidation.rs`, which also hooks the child-list changes
+//! (#3551).
 
 use rinch_core::dom::NodeId;
 use selectors::matching::MatchingContext;
@@ -354,6 +358,22 @@ impl RinchDocument {
             return;
         }
         let ids = std::mem::take(&mut self.snapshot_ids);
+        // `:has()` anchors first: Stylo's invalidator below marks each
+        // snapshot handled, after which the relative one could no longer
+        // read it (`relative_invalidation.rs`).
+        self.invalidate_relative_for_snapshots(&ids);
+        // Siblings an `:nth-child(… of S)` counts the changed element among
+        // (`nth_of_invalidation.rs`).
+        let nth_of: Vec<(RawNodeId, usize)> = ids
+            .iter()
+            .filter_map(|&id| {
+                if !self.tree.nodes.get(id)?.has_snapshot {
+                    return None;
+                }
+                let snapshot = self.snapshots.get(&RinchNode::new(id, &self.tree))?;
+                self.nth_of_siblings_to_restyle(id, snapshot)
+            })
+            .collect();
         let mut outcomes: Vec<(RawNodeId, bool, bool, bool)> = Vec::with_capacity(ids.len());
         // Snapshotted elements whose style was dropped before this resolve —
         // a resize restyling a viewport-unit user, a re-insertion. Stylo
@@ -429,6 +449,9 @@ impl RinchDocument {
         }
         for id in lost {
             self.mark_later_siblings(id, true);
+        }
+        for (parent, from) in nth_of {
+            self.mark_children_from(parent, from);
         }
         for (id, invalidated_self, descendants, siblings) in outcomes {
             self.tree

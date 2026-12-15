@@ -307,6 +307,12 @@ impl Drop for RinchDocument {
 ///   variation-axis values (`ComputedStyle::font_settings`), and so does the
 ///   second: under `auto`, the initial value, parley sets a face's `opsz` axis
 ///   to the font size, and `none` leaves it at the face's default (#3380).
+/// - `:has()`, `:nth-child(… of S)` / `:nth-last-child(… of S)` and `@scope`
+///   (#3551), which 0.22 parses and matches behind these three gates. Their
+///   restyles need the host's half of Gecko's invalidation too:
+///   `style_resolution/relative_invalidation.rs` for the `:has()` anchors and
+///   `style_resolution/nth_of_invalidation.rs` for the siblings an `of S`
+///   counts; `@scope`'s ride Stylo's own invalidator.
 /// - The rest hold every preference at the value stylo 0.11 answered, so the
 ///   0.11 → 0.22 upgrade changes no stylesheet's meaning (see
 ///   `docs/internals/dependencies.md`, "Stylo"). 0.11 read `layout.threads`
@@ -321,6 +327,9 @@ pub(crate) fn set_stylo_prefs() {
     set_pref!("layout.unimplemented", true);
     set_pref!("layout.threads", 0);
     set_pref!("layout.variable_fonts.enabled", true);
+    set_pref!("layout.css.has-selector.enabled", true);
+    set_pref!("layout.css.nth-child-of.enabled", true);
+    set_pref!("layout.css.at-scope.enabled", true);
     set_pref!("layout.css.properties-and-values.enabled", false);
     set_pref!("layout.css.alpha-color-function.enabled", false);
     set_pref!("layout.css.calc-typed-arithmetic.enabled", false);

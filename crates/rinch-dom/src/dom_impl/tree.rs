@@ -296,6 +296,9 @@ impl DomTree for RinchDocument {
                 // of #1737).
                 self.note_select_content_changed(old_parent);
             }
+            // While `old` is still in the list: the `:has()` anchors it can
+            // be completing (`relative_invalidation.rs`).
+            self.note_relative_removal(old.0);
             // Replace old with new in parent's children
             if let Some(pos) = self.tree.nodes[parent_id]
                 .children
@@ -616,6 +619,9 @@ impl DomTree for RinchDocument {
         let (lo, hi) = self.own_children_range(node.0);
         let old_children: Vec<_> = self.tree.nodes[node.0].children[lo..hi].to_vec();
         for child in old_children {
+            // While it is still in the list: the `:has()` anchors it can be
+            // completing (`relative_invalidation.rs`).
+            self.note_relative_removal(child);
             // The child's pixels are recorded where it was painted before it
             // is freed, as `remove_node` does (#966): nothing can reach its
             // rects once `remove_subtree` has dropped it.

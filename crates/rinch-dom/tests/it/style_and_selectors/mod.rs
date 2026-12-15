@@ -19,6 +19,7 @@ mod detached_style_roots_tests;
 mod empty_content_pseudo_tests;
 #[cfg(feature = "software-renderer")]
 mod generated_boxes_survive_text_1630_tests;
+mod has_structural_3551_tests;
 mod id_selector_tests;
 mod identical_attribute_write_tests;
 mod inline_style_case_tests;

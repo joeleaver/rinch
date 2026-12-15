@@ -153,7 +153,7 @@ attribute a node's spec neither declares nor keeps is dropped by validation
 A textblock keeps the same attributes (same names, bounds and paste rule), written on
 its own element (`<p data-role="note">`) and on its host element, so an app's
 stylesheet can select on them: `p[data-role="note"]`, `p[data-role="note"] + p`
-(`:has()` does not work on the desktop). Set or remove one on every textblock of the
+or, on the editor, `:has(> p[data-role="note"])`. Set or remove one on every textblock of the
 selection with `EditorHandle::set_block_data_attr(name, Some(value) | None)`, read the
 shared value with `EditorHandle::block_data_attr(name)`; in a plugin or a command,
 `commands::set_block_data_attr`, `commands::block_data_attr` and

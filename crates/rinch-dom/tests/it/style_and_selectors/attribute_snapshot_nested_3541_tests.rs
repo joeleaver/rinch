@@ -12,10 +12,11 @@
 //! control that the skip is live in that sheet.
 //!
 //! The visitor also files attributes from `:has()`, `:nth-child(… of S)` and
-//! `@scope` preludes, but rinch's Stylo preferences keep all three from
-//! parsing (`dom_impl::set_stylo_prefs`), so no rule of theirs reaches the
-//! skip. The last test pins that, and fails the day one of them is turned
-//! on (`:has()` is #680): that change adds its restyle test here. An
+//! `@scope` preludes, which rinch's Stylo preferences turn on since #3551
+//! (`dom_impl::set_stylo_prefs`); the last three tests write one in each,
+//! where the restyle also needs the host's own half: the `:has()` anchors
+//! (`relative_invalidation.rs`) and the `of S` siblings
+//! (`nth_of_invalidation.rs`). An
 //! `attr()` in a container query is filed too, but `@container` is off as a
 //! whole (`layout.container-queries.enabled`); measured with it and
 //! `style()` queries turned on, a `style(--v: attr(data-x))` condition still
@@ -125,64 +126,90 @@ fn an_attribute_behind_a_combinator_inside_is_or_not_restyles_a_sibling() {
     check(css, &mut doc, first, "data-x", second, RED, BLACK);
 }
 
-/// `:has()`, `:nth-child(… of S)`, `:nth-last-child(… of S)` and `@scope`
-/// do not parse in rinch, so a rule using one matches nothing,
-/// even in a document built with the attribute in place, and a write of the
-/// attribute it names is rightly skipped. When one of them is turned on,
-/// this fails: replace its line with a restyle test like the ones above (a
-/// write on a descendant restyling the `:has()` anchor; on a sibling, the
-/// `of S` index; on a scope root or limit, the scoped element), which the
-/// skip then has to pass.
-///
-/// Each line says whether its rule would match the document below (the
-/// parse check) and on which element a `data-x` write would be snapshotted
-/// (`Some(true)` the `<div>`, `Some(false)` the `<p>`). `:lang()` inside
-/// `:has()` names no attribute the stylist files, so it is checked for
-/// parsing only.
+/// `:has()` (#3551): a write on a descendant or a later sibling restyles the
+/// anchor above or before it, in the subject and outside it.
 #[test]
-fn the_nested_forms_rinch_does_not_parse_match_nothing() {
-    for (css, would_match, write_on) in [
-        ("div:has([data-x]) { color: red; }", true, Some(false)),
-        ("div:has(> p:lang(fr)) { color: red; }", true, None),
-        (
-            "p:nth-child(1 of [data-x]) { color: red; }",
-            true,
-            Some(false),
-        ),
-        (
-            "p:nth-last-child(1 of [data-x]) { color: red; }",
-            true,
-            Some(false),
-        ),
-        ("@scope ([data-x]) { p { color: red; } }", true, Some(true)),
-        (
-            "@scope (body) to ([data-x]) { div { color: red; } }",
-            true,
-            Some(false),
-        ),
+fn an_attribute_inside_has_restyles_the_anchor() {
+    for css in [
+        "div:has([data-x]) { color: red; }",
+        "div:has(> p[data-x]) { color: red; }",
+        "div:has(p:is(.never, [data-x])) { color: red; }",
     ] {
-        if would_match {
-            // Built with every attribute already in place.
-            let mut doc = RinchDocument::new();
-            doc.load_css(&format!("div, p {{ color: black; }} {css}"));
-            let body = doc.body();
-            let wrap = doc.create_element("div");
-            doc.append_child(body, wrap);
-            let p = doc.create_element("p");
-            doc.set_attribute(p, "data-x", "");
-            doc.set_attribute(p, "lang", "fr");
-            doc.append_child(wrap, p);
-            assert_eq!(color(&mut doc, wrap), BLACK, "{css} parsed (the <div>)");
-            assert_eq!(color(&mut doc, p), BLACK, "{css} parsed (the <p>)");
-        }
-        if let Some(on_wrap) = write_on {
-            let (mut doc, wrap, [p, ..]) = page(css);
-            let target = if on_wrap { wrap } else { p };
-            doc.set_attribute(target, "data-x", "");
-            assert!(
-                !doc.has_pending_style_snapshot(target),
-                "{css}: a rule that does not parse made `data-x` snapshotted"
-            );
-        }
+        let (mut doc, wrap, [_, p, _]) = page(css);
+        check(css, &mut doc, p, "data-x", wrap, BLACK, RED);
     }
+    // Not the subject: the anchor's descendants follow.
+    let css = "div:has(p[data-x]) > p { color: red; }";
+    let (mut doc, _, [first, _, last]) = page(css);
+    check(css, &mut doc, last, "data-x", first, BLACK, RED);
+    // A later sibling: the anchor is before the changed element.
+    let css = "p:has(+ p[data-x]) { color: red; }";
+    let (mut doc, _, [first, second, _]) = page(css);
+    check(css, &mut doc, second, "data-x", first, BLACK, RED);
+    let css = "p:has(~ p[data-x]) { color: red; }";
+    let (mut doc, _, [first, _, last]) = page(css);
+    check(css, &mut doc, last, "data-x", first, BLACK, RED);
+    let css = "div:not(:has([data-x])) { color: red; }";
+    let (mut doc, wrap, [p, ..]) = page(css);
+    check(css, &mut doc, p, "data-x", wrap, RED, BLACK);
+}
+
+/// `:nth-child(… of S)` and `:nth-last-child(… of S)` (#3551): a write on
+/// one `<p>` moves the `of S` index of a sibling after it (or, counting from
+/// the end, before it), which no dependency names.
+#[test]
+fn an_attribute_inside_nth_of_restyles_the_siblings_it_counts() {
+    let css = "p:nth-child(2 of [data-x]) { color: red; }";
+    let (mut doc, _, [first, _, last]) = page(css);
+    doc.set_attribute(last, "data-x", "");
+    check(css, &mut doc, first, "data-x", last, BLACK, RED);
+    let css = "p:nth-last-child(2 of [data-x]) { color: red; }";
+    let (mut doc, _, [first, _, last]) = page(css);
+    doc.set_attribute(first, "data-x", "");
+    check(css, &mut doc, last, "data-x", first, BLACK, RED);
+    // In an ancestor's compound: the counted sibling's subtree follows.
+    let css = "div:nth-child(odd of [data-x]) > p { color: red; }";
+    let (mut doc, wrap, [p, ..]) = page(css);
+    let body = doc.body();
+    let before = doc.create_element("div");
+    doc.insert_before(body, before, wrap);
+    doc.set_attribute(wrap, "data-x", "");
+    check(css, &mut doc, before, "data-x", p, RED, BLACK);
+}
+
+/// `@scope` (#3551): a write on a scope root brings its subtree into scope,
+/// and one on a scope limit takes what is under it out.
+#[test]
+fn an_attribute_in_a_scope_prelude_restyles_the_scoped_elements() {
+    let css = "@scope ([data-x]) { p { color: red; } }";
+    let (mut doc, wrap, [p, ..]) = page(css);
+    check(css, &mut doc, wrap, "data-x", p, BLACK, RED);
+    let css = "@scope (body) to ([data-x]) { p { color: red; } }";
+    let (mut doc, wrap, [p, ..]) = page(css);
+    check(css, &mut doc, wrap, "data-x", p, RED, BLACK);
+    let css = "@scope (div) { :scope:is([data-x]) > p { color: red; } }";
+    let (mut doc, wrap, [p, ..]) = page(css);
+    check(css, &mut doc, wrap, "data-x", p, BLACK, RED);
+}
+
+/// `querySelectorAll` parses the three forms too (#3551), with the stylesheet
+/// parser's preferences: a selector using one used to answer nothing.
+#[test]
+fn query_selector_all_answers_the_three_forms() {
+    let (mut doc, wrap, [first, second, last]) = page("p { color: black; }");
+    doc.set_attribute(second, "data-x", "");
+    doc.set_attribute(last, "data-x", "");
+    assert_eq!(doc.query_selector_all("div:has(> [data-x])"), vec![wrap]);
+    assert_eq!(
+        doc.query_selector_all("p:has(+ [data-x])"),
+        vec![first, second]
+    );
+    assert_eq!(
+        doc.query_selector_all("p:nth-child(2 of [data-x])"),
+        vec![last]
+    );
+    assert_eq!(
+        doc.query_selector_all("p:nth-last-child(1 of :not([data-x]))"),
+        vec![first]
+    );
 }

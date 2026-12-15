@@ -424,8 +424,11 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
     0.11's answers: `layout.threads` 0 (0.22 defaults to −1, a style thread pool of up to six), and
     off `@property` (`properties-and-values`, off in 0.11) and five gates of syntax 0.11 did not
     parse that upstream turns on (`alpha()`, typed `calc()` arithmetic, multi-colour `color-mix()`,
-    `revert-rule`, `@supports at-rule()`). Turning any on is its own change. **`:has()` is
-    `layout.css.has-selector.enabled`**, off; the follow-up to #680 sets it there.
+    `revert-rule`, `@supports at-rule()`). Turning any on is its own change. **`:has()`,
+    `:nth-child(… of S)` and `@scope`** are on since #3551 (`layout.css.has-selector.enabled`,
+    `layout.css.nth-child-of.enabled`, `layout.css.at-scope.enabled`, all off by default): 0.22
+    parses and matches them with no fork; the restyles need the host's half of Gecko's
+    invalidation (`docs/internals/layout-and-style-invalidation.md`, "Style invalidation").
   - **Every computed `font-size` is rounded to 11 significant bits**
     (`specified::FontSize::quantize_font_size`, Gecko's rule, no pref): the form controls' and
     `smaller`'s 13.3333px is 13.328125, 16.6667 is 16.65625, 19.2 is 19.1875 (at most 2⁻¹¹ of the

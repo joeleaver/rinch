@@ -1,0 +1,97 @@
+//! `:has()` restyles on child-list changes (#3551): an element arriving,
+//! leaving or emptying below or after an anchor restyles it
+//! (`style_resolution/relative_invalidation.rs`). The random twin oracle
+//! (`style_invalidation_twin_tests/`) covers the ordinary verbs; these pin the
+//! routes it does not take — the bulk clears of `set_inner_html` and
+//! `set_text_content`, a subtree arriving whole, text emptying an element —
+//! and an anchor inside a `display: none` subtree, which Stylo's own walk
+//! skips.
+
+use rinch_core::dom::{DomContent, DomTree, NodeId};
+use rinch_dom::RinchDocument;
+
+type Rgb = (u8, u8, u8);
+const BLACK: Rgb = (0, 0, 0);
+const RED: Rgb = (255, 0, 0);
+
+/// `<div><section/></div>` under `css`, styled once: the `<div>` and the
+/// `<section>`.
+fn page(css: &str) -> (RinchDocument, NodeId, NodeId) {
+    let mut doc = RinchDocument::new();
+    doc.load_css(&format!("div, section, p {{ color: black; }} {css}"));
+    let body = doc.body();
+    let wrap = doc.create_element("div");
+    doc.append_child(body, wrap);
+    let section = doc.create_element("section");
+    doc.append_child(wrap, section);
+    doc.resolve_layout(800.0, 600.0);
+    (doc, wrap, section)
+}
+
+fn color(doc: &mut RinchDocument, id: NodeId) -> Rgb {
+    doc.resolve_layout(800.0, 600.0);
+    let c = doc.tree.get(id.0).unwrap().computed_style.color.unwrap();
+    let c = c.to_rgba8();
+    (c.r, c.g, c.b)
+}
+
+#[test]
+fn set_inner_html_and_set_text_content_restyle_the_anchor() {
+    let css = "div:has(p.x) { color: red; }";
+    let (mut doc, wrap, section) = page(css);
+    assert_eq!(color(&mut doc, wrap), BLACK);
+    doc.set_inner_html(section, "<span><p class=x>t</p></span>");
+    assert_eq!(color(&mut doc, wrap), RED, "set_inner_html brought a p.x");
+    doc.set_inner_html(section, "<span></span>");
+    assert_eq!(color(&mut doc, wrap), BLACK, "set_inner_html took it away");
+    doc.set_inner_html(section, "<p class=x></p>");
+    assert_eq!(color(&mut doc, wrap), RED);
+    doc.set_text_content(section, "plain");
+    assert_eq!(
+        color(&mut doc, wrap),
+        BLACK,
+        "set_text_content took it away"
+    );
+}
+
+#[test]
+fn a_subtree_arriving_or_leaving_whole_restyles_the_anchor() {
+    let css = "div:has(section p.x) { color: red; }";
+    let (mut doc, wrap, section) = page(css);
+    let span = doc.create_element("span");
+    let p = doc.create_element("p");
+    doc.set_attribute(p, "class", "x");
+    doc.append_child(span, p);
+    doc.append_child(section, span);
+    assert_eq!(color(&mut doc, wrap), RED, "appended with a p.x inside");
+    doc.remove_child(section, span);
+    assert_eq!(color(&mut doc, wrap), BLACK, "removed with it");
+}
+
+#[test]
+fn text_emptying_an_element_restyles_a_has_empty_anchor() {
+    let css = "div:has(> section:empty) { color: red; }";
+    let (mut doc, wrap, section) = page(css);
+    assert_eq!(color(&mut doc, wrap), RED);
+    let text = doc.create_text("t");
+    doc.append_child(section, text);
+    assert_eq!(color(&mut doc, wrap), BLACK, "a text child");
+    doc.set_text_content(text, "");
+    assert_eq!(color(&mut doc, wrap), RED, "its text emptied");
+}
+
+#[test]
+fn an_anchor_under_display_none_is_restyled() {
+    let css = ".gone { display: none; } div:has([data-x]) { color: red; }";
+    let (mut doc, wrap, section) = page(css);
+    let body = doc.body();
+    let outer = doc.create_element("article");
+    doc.append_child(body, outer);
+    doc.append_child(outer, wrap);
+    doc.set_attribute(outer, "class", "gone");
+    assert_eq!(color(&mut doc, wrap), BLACK);
+    doc.set_attribute(section, "data-x", "");
+    assert_eq!(color(&mut doc, wrap), RED, "the anchor is hidden");
+    doc.remove_attribute(section, "data-x");
+    assert_eq!(color(&mut doc, wrap), BLACK);
+}

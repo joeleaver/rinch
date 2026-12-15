@@ -20,8 +20,8 @@
 //!
 //! An invalid selector — which a browser throws a `SyntaxError` for — answers
 //! nothing and logs one `tracing::warn!` per distinct string, for the first
-//! [`rinch_core::dom::MAX_WARNED_SELECTORS`] strings. `:has()` is one: Stylo's servo build does not parse
-//! it (#680), though a browser does.
+//! [`rinch_core::dom::MAX_WARNED_SELECTORS`] strings. `:has()`
+//! and `:nth-child(… of S)` parse and match as in a browser (#3551).
 
 use std::cell::Cell;
 

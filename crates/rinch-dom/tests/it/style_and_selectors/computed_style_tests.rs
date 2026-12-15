@@ -1767,8 +1767,9 @@ fn a_fieldset_disabled_false_styles_its_subtree_except_the_legend() {
 
 /// `set_stylo_prefs` holds stylo 0.22's preferences at what 0.11 answered:
 /// `@property` registers nothing, `@supports at-rule()` and typed `calc()`
-/// arithmetic do not parse, and `:nth-child(… of S)` is dropped. Each rule
-/// below is one that 0.22's defaults would apply.
+/// arithmetic do not parse. Each rule below is one that 0.22's defaults would
+/// apply. (`:nth-child(… of S)`, `:has()` and `@scope` were held off with
+/// them until #3551 turned them on: `attribute_snapshot_nested_3541_tests.rs`.)
 #[test]
 fn stylo_prefs_keep_the_syntax_stylo_0_11_did_not_parse_off() {
     let cases = [
@@ -1786,11 +1787,6 @@ fn stylo_prefs_keep_the_syntax_stylo_0_11_did_not_parse_off() {
         (
             "typed calc()",
             ".t { width: calc(7px * (2px / 2px)); }",
-            800.0,
-        ),
-        (
-            ":nth-child(of)",
-            ".t:nth-child(1 of .t) { width: 7px; }",
             800.0,
         ),
     ];

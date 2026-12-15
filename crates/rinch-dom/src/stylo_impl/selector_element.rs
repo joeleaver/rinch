@@ -242,7 +242,7 @@ impl<'a> Element for RinchNode<'a> {
             // attempt propagated an eager `is_focus_within` bit to the
             // focused node's ancestors on every `update_focus`, the same
             // chain-walk `update_active` does for `:active` — but
-            // `style_invalidation_twin_tests.rs`'s random-mutation oracle
+            // `style_invalidation_twin_tests/`'s random-mutation oracle
             // (`.a:focus-within { --r32: 1; }`, already in its battery)
             // caught it diverging from a fresh rebuild whenever a `Move`
             // relocated a subtree while focus lived elsewhere: nothing
