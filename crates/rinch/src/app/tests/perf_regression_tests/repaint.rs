@@ -55,7 +55,6 @@ fn a_relayout_beside_a_page_of_text_repaints_only_the_change() {
             (StyleResolves, 1),
             (ElementsCascaded, 1),
             (StyleNodesVisited, 1),
-            (StyleInvalidations, 1),
             (TaffyStyleSyncs, 1),
             (TaffyStyleChanges, 1),
             (LayoutResolves, 1),

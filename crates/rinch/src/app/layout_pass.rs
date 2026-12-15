@@ -147,7 +147,7 @@ impl RinchApp {
             // Pictures the last paint could not afford to filter (#2456) are
             // this frame's damage, as a DOM write before it would be.
             d.tree.drain_deferred_minify();
-            let _ = d.take_dirty_nodes();
+            d.clear_dirty_nodes();
             d.resolve_layout(viewport_width, viewport_height);
         }
 
@@ -213,7 +213,7 @@ impl RinchApp {
         if crate::editor::update_all_carets(Some(self.doc_key()), self.focused_editor_id()) {
             {
                 let mut d = doc.borrow_mut();
-                let _ = d.take_dirty_nodes();
+                d.clear_dirty_nodes();
                 d.resolve_layout(viewport_width, viewport_height);
             }
             // A caret that owes a scroll — after a local edit or selection move;
@@ -257,7 +257,7 @@ impl RinchApp {
                 {
                     return;
                 }
-                let _ = d.take_dirty_nodes();
+                d.clear_dirty_nodes();
                 d.resolve_layout(viewport_width, viewport_height);
             }
             self.after_layout(&doc, viewport_width, viewport_height);
@@ -462,7 +462,7 @@ impl RinchApp {
         {
             let mut d = doc.borrow_mut();
             d.resolve_layout(width as f32, height as f32);
-            let _ = d.take_dirty_nodes();
+            d.clear_dirty_nodes();
         }
         self.scene_dirty = true;
         // Layout at the new size may have clamped scroll offsets — notify (#144).

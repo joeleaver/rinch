@@ -120,10 +120,13 @@ fn colour_only_class_toggle() {
     );
 }
 
-/// An attribute no selector reads (`data-foo` on a row): Stylo's invalidator
-/// finds no dependency and **nothing is cascaded**. The node is still marked
-/// dirty for paint (an attribute can reach paint without reaching style), so
-/// the frame is otherwise a paint-only one. It re-cascaded the row's subtree.
+/// An attribute no selector reads (`data-foo` on a row): **nothing is
+/// cascaded**. The node is still marked dirty for paint (an attribute can
+/// reach paint without reaching style), so the frame is otherwise a
+/// paint-only one. It re-cascaded the row's subtree. Since #3527 the write
+/// takes no invalidation snapshot either (no rule names the attribute), so
+/// the frame has no style pass at all (`style_resolves`,
+/// `style_invalidations` 1 → 0).
 #[test]
 fn unselected_attribute_write() {
     let mut f = build(false);
@@ -133,8 +136,6 @@ fn unselected_attribute_write() {
         "unselected attribute",
         &s,
         &[
-            (StyleResolves, 1),
-            (StyleInvalidations, 1),
             (LayoutResolves, 1),
             (LayoutSkippedPaintOnly, 1),
             (PaintNodesVisited, 50),

@@ -15,9 +15,13 @@
 //! §9.5.4, #3321: `d="M0 0 L5 5 L oops"` is `d: path("M 0 0 L 5 5")`);
 //! and an `rx`/`ry` that is no length at all is `0` (a negative one
 //! is still ignored, leaving `auto`). The declarations reach
-//! `Node::presentational_hints` as the block's own serialization, so a value
-//! cannot add a declaration of its own, and equal hints share one parsed
-//! block (`NodeTree::declaration_blocks`).
+//! `Node::presentational_hints` as the block built from them ([`hints_block`]),
+//! one declaration per attribute, so a value cannot add a declaration of its
+//! own. Equal hints share one block (`NodeTree::declaration_blocks`), found
+//! by the mapped attributes as written ([`write_hints_key`]): a changed `d`
+//! is parsed once, into the block it is stored as, and not serialized and
+//! parsed again as CSS text, which was about fifteen allocations a write
+//! (#3527).
 //!
 //! The `transform` attribute (#3308, part 3) is a hint too, on every SVG
 //! element but the `<svg>` itself, in SVG's own grammar ([`transform`]); so
@@ -38,6 +42,7 @@ use style::properties::{
     SourcePropertyDeclaration, parse_one_declaration_into,
 };
 use style::stylesheets::{CssRuleType, Origin};
+use style::values::specified::DProperty;
 use style::values::specified::svg_path::SVGPathData;
 use style_traits::ParsingMode;
 
@@ -135,26 +140,16 @@ fn parse(id: PropertyId, value: &str) -> Option<SourcePropertyDeclaration> {
 fn parse_attribute(id: PropertyId, name: &str, value: &str) -> Option<SourcePropertyDeclaration> {
     match name {
         "d" => {
-            let path = |data: &dyn Fn(&mut String) -> Option<()>| {
-                let mut css = String::from("path(");
-                data(&mut css)?;
-                css.push(')');
-                parse(id.clone(), &css)
-            };
-            path(&|css| cssparser::serialize_string(value, css).ok()).or_else(|| {
-                // SVG 2 §9.5.4 (path data error handling): a path with an
-                // error in it is drawn up to the last command before the
-                // error, as Chrome and Firefox draw it (#3321). Stylo's
-                // parser keeps that prefix, and it is the value then. Read
-                // only once the data as written has failed, so a valid path
-                // (rewritten every frame by a live graph) is parsed once.
-                let (prefix, _) = SVGPathData::parse_bytes(value.as_bytes());
-                path(&|css| {
-                    prefix
-                        .to_css(&mut style_traits::CssWriter::new(css), true)
-                        .ok()
-                })
-            })
+            // Path data, read the way the `d` property reads the string in
+            // its `path()`: the commands up to the first error (SVG 2 §9.5.4,
+            // as Chrome and Firefox draw a path with an error in it, #3321),
+            // an empty path when the first one is wrong. Built here rather
+            // than written out as `path("…")` and parsed again, which copied
+            // the data twice more on every write of a live graph's path.
+            let (path, _) = SVGPathData::parse_bytes(value.as_bytes());
+            Some(SourcePropertyDeclaration::with_one(PropertyDeclaration::D(
+                DProperty::Path(path),
+            )))
         }
         "rx" | "ry" => parse(id.clone(), value).or_else(|| {
             // A negative length (an error, ignored) parses as `x`, which
@@ -176,51 +171,74 @@ pub(crate) fn parse_declaration(name: &str, css: &str) -> Option<PropertyDeclara
     parse(id, css)?.drain().declarations.next()
 }
 
-/// The declarations `node`'s SVG presentation attributes map to, as CSS
-/// text, or `None` when it has none that parse.
-pub(crate) fn hints_css(node: &Node) -> Option<String> {
-    if !node.tag().is_some_and(is_svg_element) {
-        return None;
-    }
-    let tag = node.tag()?;
-    let attrs = node.attributes();
-    let mut block = PropertyDeclarationBlock::new();
+/// The presentation attributes `node` carries that its element maps, as
+/// `(name, value)` in the order their declarations are built: the paint
+/// properties, the element's geometry, then on SVG content `opacity` and
+/// `transform`. Empty for an element that is not SVG.
+fn mapped_attributes(node: &Node) -> impl Iterator<Item = (&'static str, &str)> {
+    let tag = node.tag().filter(|tag| is_svg_element(tag));
+    let content = tag.is_some_and(maps_content);
     let geometry = GEOMETRY
         .iter()
-        .filter(|(_, tags)| tags.contains(&tag))
+        .filter(move |(_, tags)| tag.is_some_and(|tag| tags.contains(&tag)))
         .map(|(name, _)| *name);
-    for name in PROPERTIES.iter().copied().chain(geometry) {
-        let Some(value) = attrs.get(name) else {
-            continue;
-        };
+    let properties = PROPERTIES.iter().copied().filter(move |_| tag.is_some());
+    let content = CONTENT_PROPERTIES.iter().copied().filter(move |_| content);
+    let attrs = node.attributes();
+    properties
+        .chain(geometry)
+        .chain(content)
+        .filter_map(move |name| Some((name, attrs.get(name)?)))
+}
+
+/// Write into `key` what [`hints_block`] builds `node`'s hints from, so that
+/// two elements with equal keys have equal hints: each mapped attribute's
+/// name, the length of its value and the value (the length keeps one value
+/// from reading as the end of another).
+pub(crate) fn write_hints_key(node: &Node, key: &mut String) {
+    use std::fmt::Write as _;
+    for (name, value) in mapped_attributes(node) {
+        let _ = write!(key, "{name}={}:{value};", value.len());
+    }
+}
+
+/// The declarations `node`'s SVG presentation attributes map to, or `None`
+/// when it has none that parse. A function of [`write_hints_key`]'s pairs
+/// alone.
+pub(crate) fn hints_block(node: &Node) -> Option<PropertyDeclarationBlock> {
+    let mut block = PropertyDeclarationBlock::new();
+    for (name, value) in mapped_attributes(node) {
         let Ok(id) = PropertyId::parse_enabled_for_all_content(name) else {
             continue;
         };
-        if let Some(mut parsed) = parse_attribute(id, name, value) {
+        let parsed = if name == "transform" {
+            transform::css(value).and_then(|css| parse(id, &css))
+        } else if name == "opacity" {
+            parse(id, value)
+        } else {
+            parse_attribute(id, name, value)
+        };
+        if let Some(mut parsed) = parsed {
             block.extend(parsed.drain(), Importance::Normal);
         }
     }
-    if maps_content(tag)
-        && let Some(value) = attrs.get("opacity")
-        && let Ok(id) = PropertyId::parse_enabled_for_all_content("opacity")
-        && let Some(mut parsed) = parse(id, value)
-    {
-        block.extend(parsed.drain(), Importance::Normal);
-    }
-    if maps_content(tag)
-        && let Some(value) = attrs.get("transform")
-        && let Some(css) = transform::css(value)
-        && let Ok(id) = PropertyId::parse_enabled_for_all_content("transform")
-        && let Some(mut parsed) = parse(id, &css)
-    {
-        block.extend(parsed.drain(), Importance::Normal);
-    }
-    if block.is_empty() {
-        return None;
-    }
+    (!block.is_empty()).then_some(block)
+}
+
+/// [`hints_block`] as CSS text, for an element whose hints are combined
+/// with others' as text (the `<svg>` itself, whose `width` and `height` are
+/// `replaced.rs`'s).
+pub(crate) fn hints_css(node: &Node) -> Option<String> {
     let mut css = String::new();
-    block.to_css(&mut css).ok()?;
+    hints_block(node)?.to_css(&mut css).ok()?;
     Some(css)
+}
+
+/// Whether `tag` is SVG content whose presentational hints are its SVG ones
+/// alone: no legacy HTML attribute and no replaced element's dimension maps
+/// onto it, so its hint block is [`hints_block`] itself.
+pub(crate) fn hints_are_svg_alone(tag: &str) -> bool {
+    maps_content(tag)
 }
 
 #[cfg(test)]
@@ -235,6 +253,76 @@ mod tests {
             doc.set_attribute(el, k, v);
         }
         hints_css(&doc.tree.nodes[el.0])
+    }
+
+    /// The hint blocks of `elements` as SVG content stores them
+    /// (`DeclarationBlocks::get_or_build_hints`), one per element.
+    fn stored_blocks(
+        elements: &[(&str, &[(&str, &str)])],
+    ) -> Vec<Option<servo_arc::Arc<style::shared_lock::Locked<PropertyDeclarationBlock>>>> {
+        let mut doc = crate::RinchDocument::new();
+        let ids: Vec<_> = elements
+            .iter()
+            .map(|(tag, attrs)| {
+                let el = doc.create_element(tag);
+                for (k, v) in *attrs {
+                    doc.set_attribute(el, k, v);
+                }
+                el
+            })
+            .collect();
+        ids.iter()
+            .map(|el| doc.tree.nodes[el.0].presentational_hints.clone())
+            .collect()
+    }
+
+    /// Equal attributes find the block already built; the key's lengths keep
+    /// a value that spells out another attribute from finding its block.
+    #[test]
+    fn a_stored_block_is_shared_by_exactly_equal_attributes() {
+        let blocks = stored_blocks(&[
+            ("path", &[("fill", "none"), ("stroke", "red")]),
+            ("circle", &[("stroke", "red"), ("fill", "none")]),
+            ("path", &[("fill", "none;stroke=red")]),
+            ("path", &[("fill", "none"), ("stroke", "blue")]),
+        ]);
+        let [Some(a), Some(b), c, Some(d)] = &blocks[..] else {
+            panic!("{blocks:?}");
+        };
+        assert!(servo_arc::Arc::ptr_eq(a, b), "equal attributes, one block");
+        assert!(
+            !servo_arc::Arc::ptr_eq(a, d),
+            "a changed value, a new block"
+        );
+        // `fill="none;stroke=red"` is no colour, so no declaration: no block,
+        // and in any case not the first one.
+        assert!(c.is_none(), "{c:?}");
+    }
+
+    /// The stored block is the one `hints_css` serializes, and an element
+    /// whose mapped attributes are all gone holds none.
+    #[test]
+    fn a_stored_block_is_the_hints_and_goes_with_them() {
+        let mut doc = crate::RinchDocument::new();
+        let el = doc.create_element("path");
+        doc.set_attribute(el, "d", "M0 0 L5 5 L oops");
+        doc.set_attribute(el, "stroke-width", "2");
+        let stored = doc.tree.nodes[el.0].presentational_hints.clone().unwrap();
+        let mut css = String::new();
+        stored
+            .read_with(&doc.tree.guard.read())
+            .to_css(&mut css)
+            .unwrap();
+        assert_eq!(Some(css), hints_css(&doc.tree.nodes[el.0]));
+        assert!(
+            hints_css(&doc.tree.nodes[el.0])
+                .unwrap()
+                .contains("path(\"M 0 0 L 5 5\")"),
+            "the path up to its error"
+        );
+        doc.remove_attribute(el, "d");
+        doc.remove_attribute(el, "stroke-width");
+        assert!(doc.tree.nodes[el.0].presentational_hints.is_none());
     }
 
     #[test]

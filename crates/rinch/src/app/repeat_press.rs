@@ -7,7 +7,6 @@
 //! the overlay and delivers the whole press once more.
 
 use super::RinchApp;
-use rinch_core::dom::DomTree;
 
 impl RinchApp {
     /// Lay out what a press's handlers changed, before the press is delivered
@@ -18,7 +17,7 @@ impl RinchApp {
         let Some(doc) = self.doc.clone() else { return };
         {
             let mut d = doc.borrow_mut();
-            let _ = d.take_dirty_nodes();
+            d.clear_dirty_nodes();
             d.resolve_layout(viewport_width, viewport_height);
         }
         self.after_layout(&doc, viewport_width, viewport_height);

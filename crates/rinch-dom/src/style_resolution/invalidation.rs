@@ -185,22 +185,45 @@ impl RinchDocument {
     /// Stylo's invalidator sees the write; otherwise do nothing at all, so a
     /// drag's per-frame `set_style` still costs no style resolve.
     pub(crate) fn note_inset_style_write(&mut self, node: RawNodeId) {
-        let ln = local_name("style");
-        let selected = self.tree.nodes.get(node).is_some_and(|n| n.is_element())
-            && self
-                .stylist
-                .any_applicable_rule_data(RinchNode::new(node, &self.tree), |data| {
-                    data.might_have_attribute_dependency(&ln)
-                });
-        if selected {
-            self.snapshot_attribute_change(node, "style");
-        }
+        self.snapshot_attribute_change(node, "style");
     }
 
     /// The snapshot half of [`Self::note_attribute_change`] alone: Stylo's
     /// invalidator learns that `name` changed, and nothing is forced.
+    ///
+    /// Nothing at all is done for a write no selector can see (#3527): an
+    /// attribute other than `class` and `id` that no rule of the element's
+    /// sheets names (`[aria-label]`, `:not([d])`, an `attr()` in a container
+    /// query: every attribute a selector or condition reads is in the
+    /// stylist's attribute dependencies), and that feeds no state bit
+    /// ([`crate::stylo_impl::STATE_ATTRIBUTES`]), and is not `lang`: Stylo's
+    /// invalidation map files `:lang()` under the `lang` attribute, but the
+    /// stylist's attribute dependencies, which only attribute selectors
+    /// feed, never name it. (`note_attribute_change` also restyles a `lang`
+    /// write's subtree and later siblings by force; the snapshot keeps
+    /// whatever else the invalidator would find.) Gecko asks the stylist the same question before
+    /// it snapshots (`MightHaveAttributeDependency`).
+    /// A sheet added since the stylist was last flushed is not in its
+    /// dependencies yet, and needs none of this: flushing it restyles what
+    /// its rules match against the element as it is then.
+    ///
+    /// The snapshot copies every attribute of the element, so a reactive
+    /// `aria-label`, `points` or `d` used to cost five allocations or so per
+    /// changed write on a styled element, for an invalidation run that
+    /// could find nothing.
     pub(crate) fn snapshot_attribute_change(&mut self, node: RawNodeId, name: &str) {
         if !self.tree.nodes.get(node).is_some_and(|n| n.is_element()) {
+            return;
+        }
+        let ln = local_name(name);
+        let seen = matches!(name, "class" | "id" | "lang")
+            || crate::stylo_impl::STATE_ATTRIBUTES.contains(&name)
+            || self
+                .stylist
+                .any_applicable_rule_data(RinchNode::new(node, &self.tree), |data| {
+                    data.might_have_attribute_dependency(&ln)
+                });
+        if !seen {
             return;
         }
         self.tree.invalidation.styles_dirty = true;
@@ -217,7 +240,6 @@ impl RinchDocument {
                 "id" => snapshot.id_changed = true,
                 _ => snapshot.other_attributes_changed = true,
             }
-            let ln = local_name(name);
             if !snapshot.changed_attrs.contains(&ln) {
                 snapshot.changed_attrs.push(ln);
             }
@@ -397,6 +419,13 @@ impl RinchDocument {
                 node.snapshot_handled
                     .store(false, std::sync::atomic::Ordering::SeqCst);
             }
+        }
+        // Its room kept for the next frame's snapshots (#3527), unless
+        // something above snapshotted again.
+        if self.snapshot_ids.is_empty() {
+            let mut ids = ids;
+            ids.clear();
+            self.snapshot_ids = ids;
         }
         for id in lost {
             self.mark_later_siblings(id, true);

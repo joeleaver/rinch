@@ -908,7 +908,7 @@ the allocator and fragments the heap of an app open all day.
 **Pinned:** `crates/rinch/tests/steady_frame_allocs_3316.rs`, a monitor-shaped
 scene (12 cards of 5 text values, a 60-point SVG graph and a meter each, all
 changed each frame, 1180x1060, software paint, bundled Inter). Ten steady
-frames' allocations are exact there (about 10,960 each; debug build), and the
+frames' allocations are exact there (about 10,420 each since #3527; debug build), and the
 live heap they leave does not grow. A change that lowers them updates the
 numbers in the PR. `crates/rinch-core/tests/virtual_list_allocs_3309.rs` pins
 a `virtual_list` update whose visible keys did not change at **0**
@@ -916,7 +916,7 @@ allocations (1 for the closure form, its own `Vec`).
 
 | | before | after |
 |---|---|---|
-| the pinned scene, allocations a frame (debug) | 16,494 | ~10,960 |
+| the pinned scene, allocations a frame (debug) | 16,494 | ~10,420 |
 | rinchmon overview, allocations a round (release, 300 rounds after 400 of warm-up) | 41,751 | 31,330 |
 | `virtual_list` update, same keys | a key string per row, fresh maps and vectors, the item `Vec` cloned | 0 |
 
@@ -1052,6 +1052,53 @@ write, comparing the old value in place with the new one sanitized from the
 written text (`form_control::control_value_with`). 100 changed writes went
 from 104 (checkbox), 404 (text) and 103 (submit) to 4, 4 and 3, pinned in the
 same test.
+
+**A changed write on a styled node (#3527).** On a node that is laid out and
+matched by the author's sheets, a changed write still cost the restyle's
+bookkeeping. Per 100 changed writes (`crates/rinch/tests/changed_write_allocs_3527.rs`,
+debug): text 200 → 0, `aria-label` 501 → 1, polyline `points` 600 → 0, rect
+`width` 1503 → 303, path `d` 2300 → 500, `style:` 2300 → 602.
+
+- A text write built a new `String` for the content; `TextData::set_content`
+  overwrites the old one in place (a buffer over twice the text and 32 bytes
+  is replaced, so a long text once written does not keep its room).
+- Each write's dirty mark went into the document's dirty-node set, which the
+  shell then took (`take_dirty_nodes`) and dropped, so the next frame's first
+  mark allocated a new one. The shell clears it in place now
+  (`RinchDocument::clear_dirty_nodes`; it shrinks a set over 1024 slots that
+  is eight times larger than it was used). The restyle-root list
+  (`resolve.rs`) and the snapshot list (`process_snapshots`) are kept the same
+  way.
+- An attribute write on a styled element took an invalidation snapshot, a
+  copy of every attribute of the element, whatever the attribute. Now
+  `snapshot_attribute_change` takes it only for `class`, `id`, an attribute
+  that decides a state bit (`stylo_impl::STATE_ATTRIBUTES`, which
+  `element_state` reads) or one some rule names
+  (`Stylist::any_applicable_rule_data` + `might_have_attribute_dependency`, as
+  Gecko's `MightHaveAttributeDependency`). A sheet added before the flush is
+  covered by sheet invalidation, which restyles what it matches.
+- An SVG presentation attribute's hints were parsed to declarations,
+  serialized to CSS text, and that text parsed again by `DeclarationBlocks`.
+  For SVG content the block is built from the attributes
+  (`svg_hints::hints_block`) and kept in a second table, `hints`, keyed by the
+  attributes' own text (`write_hints_key`: `name=len:value;` per attribute);
+  both tables share the release budgets. A path's `d` is parsed with
+  `SVGPathData::parse_bytes`, no `path("…")` string first. `<svg>` itself and
+  the HTML hints still go through text: they mix in the legacy and
+  replaced-element hints.
+- `style:` (`StyleProp::apply`) copied the attribute out to compare it with
+  what it last wrote, split the new value into new strings and copied the
+  value once more. It compares in place (`with_attribute`), overwrites its
+  declaration list in place when the value is in the serializer's form with
+  no property repeated, and reuses its copy of the value.
+
+What is left is needed. A changed value is a new declaration block: its
+declarations, the `Arc` the rule tree and style sharing key on by pointer, and
+its key in the table, three allocations. A block is shared and never changed
+in place, so it cannot be reused. A path's data adds Stylo's parse (the command
+list and the shared slice it ends in), and the `style:` row Stylo's colour
+parse (the keyword lowercased, the colour value) and the attribute's text. The
+steady-frame scene went from 10,900 to 10,423 allocations a frame.
 
 **The rinchmon saw-tooth is not this.** Its live heap still rose by
 300–450 kB a round for a few rounds and dropped back, on the main thread and

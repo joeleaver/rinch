@@ -180,7 +180,7 @@ impl RinchDocument {
             self.note_dir_auto_content(parent);
         }
         if let NodeKind::Text(t) = &mut self.tree.nodes[n].kind {
-            t.content = text.to_string();
+            t.set_content(text);
         }
         if let Some(root) = root {
             self.tree.nodes[root].text_layout = None;

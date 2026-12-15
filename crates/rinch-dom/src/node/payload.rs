@@ -117,6 +117,21 @@ pub struct TextData {
     pub content: String,
 }
 
+impl TextData {
+    /// Replace the text with `text`, in the buffer the node already has
+    /// when it is large enough and not far larger (#3527): a value that
+    /// changes every frame (a clock, a meter's reading) costs no allocation,
+    /// and a text that shrinks a long way gives its room back.
+    pub fn set_content(&mut self, text: &str) {
+        if self.content.capacity() > 2 * text.len().max(32) {
+            self.content = text.to_owned();
+        } else {
+            self.content.clear();
+            self.content.push_str(text);
+        }
+    }
+}
+
 /// Layout result for a node after Taffy computation.
 ///
 /// `x`/`y` are the node's border-box origin relative to its **parent's border

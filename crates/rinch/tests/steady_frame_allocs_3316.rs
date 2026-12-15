@@ -8,7 +8,7 @@
 //!
 //! **What it pins.** Ten such frames allocate exactly
 //! [`STEADY_FRAME_ALLOCATIONS`] times each, counted on this thread (about
-//! 10,900); and the live heap they leave does not grow. Before #3316 it allocated 16,494 times
+//! 10,420); and the live heap they leave does not grow. Before #3316 it allocated 16,494 times
 //! (debug build, 2026-12-11); a glyph drawn at a whole-pixel offset built a
 //! path of its own in tiny-skia, a signal write boxed its value and copied its
 //! subscriber list, and text paint and layout read-back copied vectors per
@@ -25,7 +25,12 @@
 //! on every write (#3389): each card's path data and its meter's `style`
 //! change every frame, two allocations each, so 10,972 → 10,924. Each of
 //! those writes also copied the element's tag to decide its restyle (#3461),
-//! one allocation each: 10,924 → 10,900.
+//! one allocation each: 10,924 → 10,900. A changed write on a styled node
+//! (#3527) stopped copying text into a new `String` and taking an
+//! invalidation snapshot no selector reads, the path data's hints stopped
+//! going through CSS text and back, the meter's `style:` stopped copying and
+//! splitting its value, and the frame stopped dropping its dirty-node set and
+//! restyle-root list: 10,900 → 10,423.
 //!
 //! **Most of what is left is shaping.** Every value's text is shaped again
 //! each frame, several times (Taffy measures a flex item's text more than
@@ -58,7 +63,7 @@ use rinch::testing::TestApp;
 /// not the same for every frame: the two states differ by about fifteen, and
 /// hash tables and buffers growing and being reused follow a longer cycle.
 const STEADY_FRAME_ALLOCATIONS: [usize; 10] = [
-    10900, 10903, 10896, 10898, 10900, 10903, 10900, 10899, 10895, 10903,
+    10423, 10426, 10419, 10421, 10423, 10426, 10423, 10422, 10418, 10426,
 ];
 
 /// The system allocator, counting this thread's allocations and live bytes.
