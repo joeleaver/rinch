@@ -79,7 +79,7 @@ pub(super) fn margin_from_stylo_generic(
 /// The one `LengthPercentage` → `LengthPercentageAutoValue` conversion. A
 /// mixed `calc()` becomes `Calc { px, pct }` instead of `Length(0.0)` — the
 /// exact defect of #278 (`left: calc(50% - 10px)` sat at 0).
-fn lp_auto_value_from_stylo(
+pub(super) fn lp_auto_value_from_stylo(
     lp: &style::values::computed::LengthPercentage,
 ) -> LengthPercentageAutoValue {
     if let Some(len) = lp.to_length() {

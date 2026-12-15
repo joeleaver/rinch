@@ -1811,8 +1811,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`f116313b29be7c1dded72a2a13d9fb9d820a3e95`,
-the merge of fork PR joeleaver/stylo-fork#1 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`b7d09d7ef507739bdff97c069cb7dccd67f91f45`,
+the merge of fork PR joeleaver/stylo-fork#2 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1854,6 +1854,22 @@ The fork's commits on top of the tag:
    (`relative_own_dependencies.rs`) alike. Test: `tests/it/style_and_selectors/has_3604_3611_tests.rs`
    and the patterns added to `has_child_list_twin_3598_tests.rs`'s random oracle. A bump to a
    Stylo that has the commit drops it.
+2. **`font-optical-sizing` and `font-variation-settings` are prioritary** (fork PR #2, `ff3af0b0`,
+   rinch #3463; not upstream, whose `main` still cascades them in declaration order).
+   `ex`, `ch`, `cap` and `ic` read the first available font at its optical size and variation
+   axes (`font_metrics.rs`), and a non-prioritary longhand is applied in declaration order, so a
+   `width: 10ex` declared before `font-optical-sizing: none` on the same element was computed
+   with the inherited value. Chrome reads the element's own. Both now depend on `appearance`, as
+   `font-weight` does, and `line-height` depends on both. Test:
+   `tests/it/text_and_fonts/font_metric_units_opsz_3449_tests.rs` (three tests fail without it).
+3. **The scroll-snap properties and `scrollbar-gutter` in the servo build** (fork PR #2,
+   `9db87c32`, rinch #3629; not upstream). `scroll-snap-type/align/stop`, `scroll-padding-*`,
+   `scroll-margin-*` (logical longhands and shorthands included) and `scrollbar-gutter` were
+   `engine = "gecko"` and dropped at parse; they are behind `layout.unimplemented`, which
+   `dom_impl::set_stylo_prefs` turns on. No Rust changed: their value types already built for
+   servo. What rinch does with each: `paint-and-damage.md`, at the viewport propagation of the
+   scroll properties. Tests: `tests/it/style_and_selectors/scroll_snap_properties_tests.rs`,
+   `rinch/src/app/tests/scroll_padding_tests.rs`.
 
 ## tiny-skia Fork
 

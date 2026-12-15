@@ -213,6 +213,15 @@ pub struct ComputedStyle {
     /// (#3512).
     pub scrollbar_color: ScrollbarColorValue,
     pub scrollbar_width: ScrollbarWidthValue,
+    /// `scroll-padding` (css-scroll-snap-1 §5.1): what a scroll into view
+    /// keeps clear inside this scroll container's scrollport. Not
+    /// inherited. The page scroller stores the root element's, as Chrome's
+    /// viewport uses it, unless it is a scroll container of its own
+    /// (`taffy_sync::root_element`).
+    pub scroll_padding: ScrollPaddingValue,
+    /// `scroll-margin` (css-scroll-snap-1 §5.2): how far around this box a
+    /// scroll into view brings into the scrollport. Not inherited.
+    pub scroll_margin: ScrollMarginValue,
 
     // Dimensions
     pub width: DimensionValue,

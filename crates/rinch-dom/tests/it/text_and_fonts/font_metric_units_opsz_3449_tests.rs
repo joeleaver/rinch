@@ -88,18 +88,39 @@ fn width(d: &RinchDocument, b: NodeId) -> f32 {
 }
 
 /// `10ex` and `10ch` in a block styled `font-size: {size}`, in a parent
-/// styled `style`.
-///
-/// `style` is the parent's because Stylo cascades `font-optical-sizing` and
-/// `font-variation-settings` with the other non-prioritary longhands, in
-/// declaration order: on the element that also says `width: 10ex`, the
-/// provider sees them only if they are declared after `width` (#3463).
+/// styled `style`. [`ex_ch_own`] puts `style` on the block itself.
 fn ex_ch(size: &str, style: &str) -> (f32, f32) {
     let mut d = doc();
     let body = d.body();
     let parent = block(&mut d, body, &format!("height: auto; {style}"));
     let ex = block(&mut d, parent, &format!("font-size: {size}; width: 10ex"));
     let ch = block(&mut d, parent, &format!("font-size: {size}; width: 10ch"));
+    d.resolve_layout(800.0, 600.0);
+    (width(&d, ex), width(&d, ch))
+}
+
+/// `10ex` and `10ch` in a block styled `font-size: {size}; {style}`, `style`
+/// declared **before** the `width` that uses the unit (#3463).
+///
+/// Stylo cascaded `font-optical-sizing` and `font-variation-settings` with
+/// the non-prioritary longhands, in declaration order, so `width: 10ex` was
+/// computed before them and read the face at the inherited optical size and
+/// variations. rinch's Stylo fork makes both prioritary, applied with
+/// `font-weight` before any property that can hold a font-relative length,
+/// as Chrome computes them, so the order no longer matters.
+fn ex_ch_own(size: &str, style: &str) -> (f32, f32) {
+    let mut d = doc();
+    let body = d.body();
+    let ex = block(
+        &mut d,
+        body,
+        &format!("font-size: {size}; {style}; width: 10ex"),
+    );
+    let ch = block(
+        &mut d,
+        body,
+        &format!("font-size: {size}; {style}; width: 10ch"),
+    );
     d.resolve_layout(800.0, 600.0);
     (width(&d, ex), width(&d, ch))
 }
@@ -151,14 +172,72 @@ fn font_variation_settings_are_read_too() {
     );
 }
 
+/// The same element's `font-optical-sizing` and `font-variation-settings`,
+/// declared before `width`, are what `ex` and `ch` read, as an inherited
+/// value is (#3463): every case of the tests above with a style, on the
+/// block itself. Before the fork made them prioritary each read the face at
+/// the inherited optical size: `none` gave Chrome's `auto` widths
+/// (107.59375, 94.984375).
+#[test]
+fn the_elements_own_axes_declared_before_the_unit_are_read() {
+    for (style, chrome) in [
+        ("font-optical-sizing: none", (100.0, 80.0)),
+        ("font-variation-settings: 'opsz' 72", (140.0, 159.984375)),
+        (
+            "font-optical-sizing: none; font-variation-settings: 'opsz' 72",
+            (140.0, 159.984375),
+        ),
+        (
+            "font-variation-settings: 'wght' 900",
+            (107.59375, 134.984375),
+        ),
+        (
+            "font-variation-settings: 'wght' 900, 'opsz' 8",
+            (100.0, 119.984375),
+        ),
+    ] {
+        let own = ex_ch_own("20px", style);
+        assert!(
+            own == ex_ch("20px", style),
+            "{style:?}: on the element {own:?}, inherited {:?}",
+            ex_ch("20px", style)
+        );
+        assert_chrome(own, chrome);
+    }
+}
+
+/// The `font` shorthand resets both properties (css-fonts-4 §2.9), in
+/// declaration order with the longhands it is cascaded among: a `none`
+/// before it is reset to `auto`, a `none` after it stands. Chrome 159: the
+/// first is `auto`'s (107.59375, 94.984375), the second `none`'s (100, 80).
+#[test]
+fn the_font_shorthand_resets_them_in_declaration_order() {
+    let font = "font: 20px AxisFace";
+    assert_chrome(
+        ex_ch_own("20px", &format!("font-optical-sizing: none; {font}")),
+        (107.59375, 94.984375),
+    );
+    assert_chrome(
+        ex_ch_own("20px", &format!("{font}; font-optical-sizing: none")),
+        (100.0, 80.0),
+    );
+}
+
 /// `10cap` in a block styled `font-size: {size}`, in a parent styled
-/// `style` (as [`ex_ch`]).
+/// `style` (as [`ex_ch`]), and in a block styled `style` before its `width`
+/// (as [`ex_ch_own`]); the two must agree (#3463).
 fn cap(size: &str, style: &str) -> f32 {
     let mut d = doc();
     let body = d.body();
     let parent = block(&mut d, body, &format!("height: auto; {style}"));
     let cap = block(&mut d, parent, &format!("font-size: {size}; width: 10cap"));
+    let own = block(
+        &mut d,
+        body,
+        &format!("font-size: {size}; {style}; width: 10cap"),
+    );
     d.resolve_layout(800.0, 600.0);
+    assert_eq!(width(&d, cap), width(&d, own), "10cap at {size} {style:?}");
     width(&d, cap)
 }
 

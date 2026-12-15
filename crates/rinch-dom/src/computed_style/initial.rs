@@ -39,6 +39,8 @@ impl Default for ComputedStyle {
             scroll_behavior_smooth: false,
             scrollbar_color: ScrollbarColorValue::default(),
             scrollbar_width: ScrollbarWidthValue::default(),
+            scroll_padding: ScrollPaddingValue::default(),
+            scroll_margin: ScrollMarginValue::default(),
 
             width: DimensionValue::Auto,
             height: DimensionValue::Auto,

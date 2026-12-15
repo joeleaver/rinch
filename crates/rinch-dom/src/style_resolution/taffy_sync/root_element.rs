@@ -13,9 +13,10 @@
 //!   uses `visible`), so no walk up the tree ever meets `<html>` as a scroll
 //!   container or a clip, and `<body>` takes them
 //!   ([`RinchDocument::apply_viewport_style`]).
-//! - **Its `scroll-behavior`, `scrollbar-width` and `scrollbar-color` are
-//!   the viewport's too** (CSSOM View §12.1, css-scrollbars-1 §2 and §3,
-//!   #3512), and `<body>`'s are not. They are kept in
+//! - **Its `scroll-behavior`, `scrollbar-width`, `scrollbar-color` and
+//!   `scroll-padding` are the viewport's too** (CSSOM View §12.1,
+//!   css-scrollbars-1 §2 and §3, css-scroll-snap-1 §5.1; #3512), and
+//!   `<body>`'s are not. They are kept in
 //!   `ScrollState::root_scroll_style`, and `<body>` takes them in place of its
 //!   own unless it is a scroll container of its own
 //!   ([`RinchDocument::apply_viewport_style`]). `<html>` keeps them in its own
@@ -43,8 +44,9 @@ pub(super) enum BodyResync {
     /// Nothing.
     #[default]
     None,
-    /// A sync of its style: the viewport's `scroll-behavior` or scrollbar
-    /// style changed, which no box's geometry depends on.
+    /// A sync of its style: the viewport's `scroll-behavior`, scrollbar
+    /// style or `scroll-padding` changed, which no box's geometry depends
+    /// on.
     Style,
     /// A sync and a layout: the viewport's overflow changed, or `<html>`'s
     /// `display` crossed `none`.
@@ -65,8 +67,8 @@ impl RinchDocument {
     ///
     /// Returns what `<body>` is owed: a sync and a layout when the viewport's
     /// overflow changed, which `<body>` takes, or `<html>`'s `display` crossed
-    /// `none`; a sync alone when only the viewport's `scroll-behavior` or
-    /// scrollbar style changed.
+    /// `none`; a sync alone when only the viewport's `scroll-behavior`,
+    /// scrollbar style or `scroll-padding` changed.
     ///
     /// It used to be left at `ComputedStyle::default()` (#3190). That is not
     /// `<html>`'s style: its `text-indent` is `Zero` where Stylo's initial `0`
@@ -109,6 +111,7 @@ impl RinchDocument {
             scroll_behavior_smooth: style.scroll_behavior_smooth,
             scrollbar_width,
             scrollbar_color,
+            scroll_padding: style.scroll_padding,
         };
         let scroll_style_moved =
             std::mem::replace(&mut self.tree.scroll.root_scroll_style, scroll_style)
@@ -126,8 +129,9 @@ impl RinchDocument {
     /// Give `<body>`'s `style` (converted from `computed_values`) what the
     /// viewport takes from `<html>`, as the page scroller: its overflow
     /// ([`Self::apply_viewport_overflow`]), and its `scroll-behavior`,
-    /// `scrollbar-width` and `scrollbar-color` (#3512). `<body>`'s own values
-    /// of those three never reach the viewport in Chrome, so they are
+    /// `scrollbar-width` and `scrollbar-color` (#3512) and `scroll-padding`.
+    /// `<body>`'s own values of those four never reach the viewport in
+    /// Chrome, so they are
     /// replaced, unless `<body>` keeps its own vertical overflow: then it is,
     /// in Chrome, a scroll container of its own whose bar and programmatic
     /// scrolls are its own, and rinch's `<body>` is that box.
@@ -150,6 +154,7 @@ impl RinchDocument {
         }
         let root = self.tree.scroll.root_scroll_style;
         style.scroll_behavior_smooth = root.scroll_behavior_smooth;
+        style.scroll_padding = root.scroll_padding;
         (style.scrollbar_width, style.scrollbar_color) = combine_scrollbar(
             (root.scrollbar_width, root.scrollbar_color),
             computed_values,

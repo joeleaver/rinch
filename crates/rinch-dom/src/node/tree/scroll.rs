@@ -1,6 +1,8 @@
 //! [`ScrollState`], the `NodeTree::scroll` group of per-document state.
 
-use crate::computed_style::{OverflowValue, ScrollbarColorValue, ScrollbarWidthValue};
+use crate::computed_style::{
+    OverflowValue, ScrollPaddingValue, ScrollbarColorValue, ScrollbarWidthValue,
+};
 use crate::node::RawNodeId;
 use crate::node::SmoothScrollRequest;
 
@@ -102,6 +104,9 @@ pub struct RootScrollStyle {
     /// The real `scrollbar-color` (css-scrollbars-1 §2), `None` for `auto`,
     /// its colours resolved against `<html>`'s `color`.
     pub scrollbar_color: Option<ScrollbarColorValue>,
+    /// `scroll-padding` (css-scroll-snap-1 §5.1, which applies the root
+    /// element's to the viewport).
+    pub scroll_padding: ScrollPaddingValue,
 }
 
 impl ScrollState {

@@ -46,6 +46,7 @@ mod rem_tests;
 mod root_element_scroll_style_3512_tests;
 mod root_element_style_3190_tests;
 mod root_element_viewport_3500_3501_tests;
+mod scroll_snap_properties_tests;
 mod set_style_shorthand_overlap_tests;
 mod sibling_attr_restyle_tests;
 mod sibling_class_restyle_tests;

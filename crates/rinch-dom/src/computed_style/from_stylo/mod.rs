@@ -9,6 +9,7 @@ mod custom_props;
 mod font_features;
 mod grid;
 mod layout;
+mod scroll_spacing;
 pub(crate) mod scrollbar;
 mod svg;
 mod typography;
@@ -126,6 +127,8 @@ impl ComputedStyle {
             ),
             scrollbar_color,
             scrollbar_width,
+            scroll_padding: scroll_spacing::scroll_padding_from_stylo(cv),
+            scroll_margin: scroll_spacing::scroll_margin_from_stylo(cv),
 
             // Dimensions
             width: size_from_stylo("width", &position_style.width),
