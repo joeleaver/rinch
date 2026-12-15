@@ -19,6 +19,7 @@ use crate::page_frame::page_test;
 use rinch::prelude::*;
 use rinch_core::element::ThemeProviderProps;
 use rinch_web::RootHandle;
+use wasm_bindgen::JsCast;
 
 fn document() -> web_sys::Document {
     web_sys::window().unwrap().document().unwrap()
@@ -39,6 +40,20 @@ impl Fixture {
     /// target styled `target`, then 1,000px. `page` px of page go above and
     /// below the scroller.
     fn mount(scroller: &str, before: u32, target: &str, page: u32) -> Self {
+        Self::mount_in("", 0, scroller, before, target, page)
+    }
+
+    /// [`Self::mount`] inside a box styled `outer` (`#placed-3631-outer`),
+    /// which also holds, last, a 0px-tall block `wide` px wide.
+    fn mount_in(
+        outer: &str,
+        wide: u32,
+        scroller: &str,
+        before: u32,
+        target: &str,
+        page: u32,
+    ) -> Self {
+        let outer = outer.to_string();
         let host = document().create_element("div").unwrap();
         document().body().unwrap().append_child(&host).unwrap();
         let out = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -53,7 +68,8 @@ impl Fixture {
                 d.set_attribute("style", &style);
                 d
             };
-            let root = block(String::new());
+            let root = block(outer.clone());
+            root.set_attribute("id", "placed-3631-outer");
             let s = block(scroller.clone());
             s.set_attribute("id", "placed-3631");
             let t = block(target.clone());
@@ -64,6 +80,7 @@ impl Fixture {
             root.append_child(&block(format!("height: {page}px")));
             root.append_child(&s);
             root.append_child(&block(format!("height: {page}px")));
+            root.append_child(&block(format!("height: 0; width: {wide}px")));
             *slot.borrow_mut() = Some(t);
             root
         });
@@ -74,6 +91,10 @@ impl Fixture {
 
     fn scroller(&self) -> web_sys::Element {
         document().get_element_by_id("placed-3631").unwrap()
+    }
+
+    fn outer(&self) -> web_sys::Element {
+        document().get_element_by_id("placed-3631-outer").unwrap()
     }
 
     fn target(&self) -> web_sys::Element {
@@ -184,4 +205,158 @@ fn the_page_brings_in_the_placed_targets_clipped_margin() {
         viewport - top
     );
     f.teardown();
+}
+
+/// The outer scrollers bring in the target's `scroll-margin-left` and
+/// `-right`, each on its own side: a scroller 1,000px along a 300px-wide
+/// sideways scroller (2,000px of content), the target 100px into it with
+/// 30px of margin left and 20px right, so the area is 1,070..1,170. From the
+/// left the outer scroller aligns its end (1,170 - 300 = 870), from the right
+/// its start (1,070). Desktop's twin answers the same. The target's
+/// `scroll-margin-top` used to move the placed scroller to 480.
+#[page_test]
+fn the_outer_scrollers_read_each_side_of_the_margin() {
+    let mount = || {
+        Fixture::mount_in(
+            "width: 300px; height: 400px; overflow: auto; scrollbar-width: none",
+            2000,
+            "margin-left: 1000px",
+            500,
+            "margin-left: 100px; scroll-margin: 20px 20px 0 30px",
+            0,
+        )
+    };
+    for (from, want) in [(0, 870), (1700, 1070)] {
+        let f = mount();
+        f.outer().set_scroll_left(from as _);
+        f.target.scroll_to_fraction(0.0, 0.0);
+        assert_eq!(f.scroller().scroll_top() as f64, 500.0, "placed at 500");
+        assert_eq!(
+            f.outer().scroll_left() as f64,
+            f64::from(want),
+            "from {from} the outer scroller goes to {want}"
+        );
+        f.teardown();
+    }
+}
+
+/// Resolve after `ms` of wall clock (animation frames run meanwhile).
+async fn sleep_ms(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+        window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(resolve.unchecked_ref(), ms)
+            .unwrap();
+    });
+    wasm_bindgen_futures::JsFuture::from(promise).await.unwrap();
+}
+
+/// A `scroll-behavior: smooth` scroller glides to the placement: it is still
+/// at 0 when the call returns and ends at 500. The trailing `nearest` used to
+/// start its own glide from 0 over the placement's, and the scroller ended at
+/// 320 (the target's 20px `scroll-margin-top` area brought in at the bottom).
+#[page_test]
+async fn a_smooth_scroller_glides_to_the_placement() {
+    let f = Fixture::mount("scroll-behavior: smooth", 500, "scroll-margin-top: 20px", 0);
+    f.target.scroll_to_fraction(0.0, 0.0);
+    assert_eq!(f.scroller().scroll_top() as f64, 0.0, "not jumped");
+    let s = f.scroller();
+    for _ in 0..100 {
+        if s.scroll_top() as f64 == 500.0 {
+            break;
+        }
+        sleep_ms(50).await;
+    }
+    assert_eq!(s.scroll_top() as f64, 500.0, "glided to the placement");
+    f.teardown();
+}
+
+/// A transition running on the placed scroller keeps running through the
+/// call: the outer pass gives the scroller a temporary inline
+/// `scroll-margin` with zero transition timing, not `transition: none`,
+/// which cancels a running transition (Chrome 159 and Firefox 161). The
+/// target's `scroll-margin-top` used to move the placed scroller to 480.
+#[page_test]
+fn a_running_transition_on_the_scroller_survives() {
+    let f = Fixture::mount(
+        "transition: background-color 10s linear; background-color: white",
+        500,
+        "scroll-margin-top: 20px",
+        0,
+    );
+    let s = f.scroller();
+    let animations = || {
+        let get: js_sys::Function = js_sys::Reflect::get(&s, &"getAnimations".into())
+            .unwrap()
+            .unchecked_into();
+        js_sys::Array::from(&get.call0(&s).unwrap()).length()
+    };
+    let _ = window()
+        .get_computed_style(&s)
+        .unwrap()
+        .unwrap()
+        .get_property_value("background-color");
+    s.unchecked_ref::<web_sys::HtmlElement>()
+        .style()
+        .set_property("background-color", "black")
+        .unwrap();
+    let _ = window()
+        .get_computed_style(&s)
+        .unwrap()
+        .unwrap()
+        .get_property_value("background-color");
+    assert_eq!(animations(), 1, "control: the transition is running");
+    f.target.scroll_to_fraction(0.0, 0.0);
+    assert_eq!(s.scroll_top() as f64, 500.0, "placed at 500");
+    assert_eq!(animations(), 1, "and the transition still runs");
+    f.teardown();
+}
+
+/// With `html { overflow-y: scroll }` the page is still the placed scroller,
+/// not `<html>`'s box: a page scrolled to 100 places a target `Y` px down the
+/// page 10px below the window's top (`Y - 10`, margin 10). `<html>` used to be
+/// taken for a scroller whose box top is `-scrollY`, which placed the target
+/// 90px above the window; the trailing `nearest` then brought its top to the
+/// window's top (`Y`), and the margin was lost.
+#[page_test]
+fn an_html_that_says_overflow_scroll_is_the_page() {
+    let html = document().document_element().unwrap();
+    let saved = html.get_attribute("style");
+    html.set_attribute("style", "overflow-y: scroll").unwrap();
+    let host = document().create_element("div").unwrap();
+    document().body().unwrap().append_child(&host).unwrap();
+    let out = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = out.clone();
+    let root = rinch_web::mount_into(&host, ThemeProviderProps::default(), move |scope| {
+        let root = scope.create_element("div");
+        let spacer = scope.create_element("div");
+        spacer.set_attribute("style", "height: 3000px");
+        let t = scope.create_element("div");
+        t.set_attribute("style", "height: 20px");
+        t.set_attribute("id", "placed-3631-html-t");
+        let after = scope.create_element("div");
+        after.set_attribute("style", "height: 3000px");
+        root.append_child(&spacer);
+        root.append_child(&t);
+        root.append_child(&after);
+        *slot.borrow_mut() = Some(t);
+        root
+    });
+    let target = out.borrow_mut().take().unwrap();
+    window().scroll_to_with_x_and_y(0.0, 100.0);
+    assert_eq!(
+        window().scroll_y().unwrap(),
+        100.0,
+        "control: scrolled to 100"
+    );
+    let el = document().get_element_by_id("placed-3631-html-t").unwrap();
+    let want = window().scroll_y().unwrap() + el.get_bounding_client_rect().top() - 10.0;
+    target.scroll_to_fraction(0.0, 10.0);
+    assert_eq!(window().scroll_y().unwrap(), want.round());
+    root.unmount();
+    host.remove();
+    match saved {
+        Some(s) => html.set_attribute("style", &s).unwrap(),
+        None => html.remove_attribute("style").unwrap(),
+    }
+    window().scroll_to_with_x_and_y(0.0, 0.0);
 }

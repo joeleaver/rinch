@@ -20,11 +20,12 @@
 //! scrollport placed `margin` below its top, whose start `nearest` aligns to the
 //! top edge (#3631). So the work is split in two:
 //!
-//! 1. **Inside**: the placement is written, then the target's `nearest`
-//!    `scrollIntoView` settles the scrollers inside the placed one and its
-//!    horizontal axis. Afterwards the placed scroller's vertical offset is put
-//!    back to the placement and every scroller outside it back to where it was:
-//!    that call measured them against the moved placement.
+//! 1. **Inside**: the target's `nearest` `scrollIntoView` settles the scrollers
+//!    inside the placed one and the placed one's horizontal axis. The
+//!    placement is then measured from where they left the target (its box
+//!    clipped to their scrollports, as desktop measures it) and written, and
+//!    every scroller outside the placed one is put back where it was: that
+//!    call measured them against the unplaced target.
 //! 2. **Outside**: what the scrollers further out bring into view is the
 //!    target's border box grown by its `scroll-margin`, clipped to the
 //!    scrollports it is in up to the placed one — what the browser's own walk
@@ -38,9 +39,14 @@
 //! then put back where it was and animated to where the two steps put it,
 //! desktop's rule for a smooth scroller in a scroll into view.
 //!
+//! The clips count an `overflow: hidden` box as the browser does, a scroll
+//! container; desktop's walk skips one (#2013). `<html>`, and a `<body>` whose
+//! `overflow` goes to the viewport, are the page, never the placed scroller.
+//!
 //! The scrollers outside the placed one move and are put back in step 1, so
 //! the browser may fire `scroll` at one whose offset ends where it began; the
-//! placed scroller's inline `style` is rewritten and restored around step 2.
+//! placed scroller's inline `style` is rewritten and restored around step 2
+//! (an app's `MutationObserver` sees both writes).
 
 use wasm_bindgen::JsCast;
 
@@ -83,6 +89,9 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
     let Some(window) = web_sys::window() else {
         return;
     };
+    let Some(document) = window.document() else {
+        return;
+    };
     let style = |e: &web_sys::Element, prop: &str| {
         window
             .get_computed_style(e)
@@ -90,6 +99,25 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
             .flatten()
             .and_then(|cs| cs.get_property_value(prop).ok())
             .unwrap_or_default()
+    };
+    let scroll_container = |e: &web_sys::Element| {
+        let scrolls = |axis| matches!(style(e, axis).as_str(), "auto" | "scroll" | "hidden");
+        scrolls("overflow-x") || scrolls("overflow-y")
+    };
+    // `<html>`, and a `<body>` whose `overflow` goes to the viewport (the
+    // root's is `visible`), stand for the page: their box is not the
+    // scrollport, so they are never the placed scroller.
+    let root = document.document_element();
+    let is_page = |e: &web_sys::Element| {
+        let Some(root) = &root else {
+            return false;
+        };
+        e == root
+            || (document
+                .body()
+                .is_some_and(|b| b.unchecked_ref::<web_sys::Element>() == e)
+                && style(root, "overflow-x") == "visible"
+                && style(root, "overflow-y") == "visible")
     };
     // Every ancestor, innermost first, with where it was scrolled.
     let mut chain: Vec<(web_sys::Element, (f64, f64))> = Vec::new();
@@ -99,31 +127,39 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
         let at = scroll_pos(&ancestor);
         chain.push((ancestor, at));
     }
-    let placed = chain.iter().position(|(a, _)| {
-        let o = style(a, "overflow-y");
-        o == "auto" || o == "scroll"
-    });
+    let placed = chain
+        .iter()
+        .take_while(|(a, _)| !is_page(a))
+        .position(|(a, _)| matches!(style(a, "overflow-y").as_str(), "auto" | "scroll"));
     let Some(placed) = placed else {
         // The page is the placed scroller, and there is nothing further out.
-        if let Some(page) = window.document().and_then(|d| d.scrolling_element()) {
-            let top = placement(el, &page, 0.0, fraction, margin);
+        if let Some(page) = document.scrolling_element() {
+            let rect = Edges::of(&el.get_bounding_client_rect());
+            let top = placement(rect, &page, 0.0, fraction, margin);
             page.set_scroll_top(super::scroll_px(top));
         }
         return;
     };
     let scroller = chain[placed].0.clone();
-    // The top of the scroller's visible area in client px: its padding box's.
-    let view_top = scroller.get_bounding_client_rect().top() + f64::from(scroller.client_top());
-    let top = placement(el, &scroller, view_top, fraction, margin);
 
-    // 1. Inside.
-    jump(&scroller, None, Some(top));
+    // 1. Inside: the target's `nearest` call settles the scrollers inside the
+    // placed one and its horizontal axis, and the placement is then measured
+    // as they left the target, clipped to their scrollports, as desktop's
+    // walk measures it.
     let opts = web_sys::ScrollIntoViewOptions::new();
     opts.set_block(web_sys::ScrollLogicalPosition::Nearest);
     opts.set_inline(web_sys::ScrollLogicalPosition::Nearest);
     opts.set_behavior(web_sys::ScrollBehavior::Instant);
     el.scroll_into_view_with_scroll_into_view_options(&opts);
+    let mut rect = Edges::of(&el.get_bounding_client_rect());
+    for (inner, _) in chain[..placed].iter().filter(|(e, _)| scroll_container(e)) {
+        rect = rect.intersect(scrollport(inner));
+    }
+    // The top of the scroller's visible area in client px: its padding box's.
+    let view_top = scroller.get_bounding_client_rect().top() + f64::from(scroller.client_top());
+    let top = placement(rect, &scroller, view_top, fraction, margin);
     jump(&scroller, None, Some(top));
+    // That call measured the scrollers outside against the unplaced target.
     for (outer, was) in &chain[placed + 1..] {
         if scroll_pos(outer) != *was {
             jump(outer, Some(was.0), Some(was.1));
@@ -133,11 +169,8 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
     // 2. Outside: the target's scroll-margin area, clipped to each scrollport
     // from its own out to the placed scroller's.
     let mut area = margin_area(el, &style);
-    for (inner, _) in &chain[..=placed] {
-        let scrolls = |axis| matches!(style(inner, axis).as_str(), "auto" | "scroll" | "hidden");
-        if scrolls("overflow-x") || scrolls("overflow-y") {
-            area = area.intersect(scrollport(inner));
-        }
+    for (inner, _) in chain[..=placed].iter().filter(|(e, _)| scroll_container(e)) {
+        area = area.intersect(scrollport(inner));
     }
     bring_outer(&scroller, area, &opts, &style);
 
@@ -155,25 +188,25 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
     }
 }
 
-/// The `scrollTop` that puts `el`'s top `fraction` of the way down
-/// `scroller`'s padding box (whose top is `view_top` in client px), at least
-/// `margin` inside either edge (the top edge wins when `el` is too tall for
-/// both), clamped to what the content allows and rounded to a whole px.
+/// The `scrollTop` that puts the top of `rect` (the target, client px)
+/// `fraction` of the way down `scroller`'s padding box (whose top is
+/// `view_top` in client px), at least `margin` inside either edge (the top
+/// edge wins when the target is too tall for both), clamped to what the
+/// content allows and rounded to a whole px.
 fn placement(
-    el: &web_sys::Element,
+    rect: Edges,
     scroller: &web_sys::Element,
     view_top: f64,
     fraction: f64,
     margin: f64,
 ) -> f64 {
-    let rect = el.get_bounding_client_rect();
     let visible = f64::from(scroller.client_height());
     let at = (fraction * visible)
-        .min(visible - margin - rect.height())
+        .min(visible - margin - (rect.bottom - rect.top))
         .max(margin);
     let current = scroll_pos(scroller).1;
     let max = f64::from(scroller.scroll_height() - scroller.client_height()).max(0.0);
-    (current + (rect.top() - view_top) - at)
+    (current + (rect.top - view_top) - at)
         .clamp(0.0, max)
         .round()
 }
@@ -202,9 +235,12 @@ fn bring_outer(
     );
     let saved = scroller.get_attribute("style");
     let inline = html.style();
-    // `transition: none` so a transition on `scroll-margin` cannot hold the
-    // old value for the call, nor animate the restore.
-    let _ = inline.set_property_with_priority("transition", "none", "important");
+    // No duration or delay, so a transition on `scroll-margin` neither holds
+    // the old value for the call nor animates the restore. Only the timing
+    // changes: a transition already running on the scroller (its height, a
+    // border colour) keeps running, where `transition: none` would cancel it.
+    let _ = inline.set_property_with_priority("transition-duration", "0s", "important");
+    let _ = inline.set_property_with_priority("transition-delay", "0s", "important");
     for (side, grow) in [
         ("top", (border.top - area.top) / sy),
         ("right", (area.right - border.right) / sx),
@@ -218,9 +254,9 @@ fn bring_outer(
         );
     }
     scroller.scroll_into_view_with_scroll_into_view_options(opts);
-    // The margin goes back while `transition: none` still holds, and the
-    // style is resolved before the transition comes back, so no transition
-    // starts from the temporary value.
+    // The margin goes back while the zero timing still holds, and the style
+    // is resolved before the timing comes back, so no transition starts from
+    // the temporary value.
     for side in ["top", "right", "bottom", "left"] {
         let _ = inline.remove_property(&format!("scroll-margin-{side}"));
     }

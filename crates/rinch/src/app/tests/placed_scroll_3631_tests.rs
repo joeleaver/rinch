@@ -94,3 +94,51 @@ fn the_page_brings_in_the_placed_targets_clipped_margin() {
     assert_eq!(s, 500.0);
     assert_eq!(page, 2404.0);
 }
+
+/// The outer scrollers read each side of the target's `scroll-margin`: a
+/// placed scroller 1,000px along a 300px-wide sideways scroller (2,000px of
+/// content), the target 100px into it with 30px of margin left and 20px
+/// right, so the area is 1,070..1,170: from the left the outer scroller goes
+/// to 1,170 - 300 = 870, from the right (1,700) to 1,070. The web's twin
+/// answers the same.
+#[test]
+fn the_outer_scrollers_read_each_side_of_the_margin() {
+    for (from, want) in [(0.0, 870.0), (1700.0, 1070.0)] {
+        let html = "<div id=o style=\"width:300px;height:400px;overflow:auto\">\
+             <div id=s style=\"width:200px;height:200px;overflow:auto;margin-left:1000px\">\
+             <div style=\"height:500px\"></div>\
+             <div id=t style=\"height:20px;width:50px;margin-left:100px;\
+             scroll-margin:20px 20px 0 30px\"></div>\
+             <div style=\"height:1000px\"></div></div>\
+             <div style=\"height:0;width:2000px\"></div></div>";
+        let mut app = RinchApp::new(move |scope: &mut RenderScope| {
+            let root = scope.create_element("div");
+            root.set_inner_html(html);
+            root
+        });
+        app.mount_component(VP.0, VP.1);
+        app.doc
+            .as_ref()
+            .unwrap()
+            .borrow_mut()
+            .load_css("body { margin: 0 }");
+        app.resolve_and_repaint(VP.0, VP.1);
+        let (o, s, t) = {
+            use rinch_core::dom::DomTree;
+            let d = app.doc.as_ref().unwrap().borrow();
+            let id = |sel: &str| d.query_selector(sel).unwrap().0;
+            (id("#o"), id("#s"), id("#t"))
+        };
+        {
+            use rinch_core::dom::DomScroll;
+            let mut d = app.doc.as_ref().unwrap().borrow_mut();
+            d.tree.nodes[o].scroll_offset = (from, 0.0);
+            d.request_scroll_to_fraction(rinch_core::dom::NodeId(t), 0.0, 0.0);
+            d.tree.invalidation.dirty_nodes.insert(t);
+        }
+        app.resolve_and_repaint(VP.0, VP.1);
+        let d = app.doc.as_ref().unwrap().borrow();
+        assert_eq!(d.tree.nodes[s].scroll_offset.1, 500.0, "placed at 500");
+        assert_eq!(d.tree.nodes[o].scroll_offset.0, want, "from {from}");
+    }
+}
