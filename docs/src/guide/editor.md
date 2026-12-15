@@ -489,8 +489,12 @@ lift is refused, though, as the undo deepens it past the limit again. A paste
 flatten, and only as far as it must: a container with no level left where the paste
 lands is replaced by its children, and one whose children no longer fit its content (a
 list whose items had no room) goes with them, so no text is lost and each block stays a
-block. The bound is local to each replica: two peers' concurrent wraps can each pass
-and merge past the limit, which the collaboration read then refuses. yrs itself deletes a shared
+block. In a collaboration the local bound is the merged one too (#3499): yrs never
+moves a node's map, so a node is as deep in the shared document as it was in the
+replica that wrote it, and two peers' concurrent wraps merge as siblings or one inside
+the other's deleted copy, never deeper than either made them. Only a peer that writes
+past the limit itself (a hand-built document, or a build without this check) puts the
+shared document past it, which the collaboration read then refuses. yrs itself deletes a shared
 type's items recursively (about 1.3 KB of stack a level in a debug build), so removing
 thousands of nested levels overflows yrs on a small stack, in rinch's read or not.
 
