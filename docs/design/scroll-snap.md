@@ -155,7 +155,7 @@ snapped by the browser.
   is counted in whole lines. The container keeps the lines it has been sent
   on each axis; an event that brings the count to one whole line or more is
   a **notch**: one target is chosen with **Wheel** from where the running
-  glide is headed (or the offset) plus the whole lines counted (`floor(count)
+  glide is headed (or the offset) plus the whole lines counted (`trunc(count)
   * WHEEL_LINE_PX`), the glide is retargeted there, and the fraction left
   waits for the next event. One event is one choice, however many lines it
   carries: a Windows detent arrives as `LineDelta(0, 3.0)` (the system's
