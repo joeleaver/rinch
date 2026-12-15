@@ -16,8 +16,8 @@ pub(super) fn child_of(
 
 /// The plain parent-chain sum: layout offsets minus ancestor scroll, with
 /// no transform and no IFC content-box offset. This is what every walk in
-/// the codebase used to do, and it is the box the assertions below must
-/// *not* return.
+/// the codebase used to do, and it is the box the painted-box assertions
+/// must *not* return.
 pub(super) fn untransformed_origin(
     doc: &RinchDocument,
     node_id: crate::node::RawNodeId,

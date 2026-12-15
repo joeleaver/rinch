@@ -137,15 +137,18 @@ use sequence_entry::*;
 use sequence_scopes::*;
 use surface_frames::*;
 pub use surface_frames::{
-    BASE_WITHOUT_GAME_IDS, BaseViewport, has_surface_gpu_images, set_base_viewports,
-    set_bases_without_game, set_host_texture_images, set_paint_order_watch, set_surface_gpu_images,
-    set_surface_pixels, set_viewport_pixels, set_viewport_split_ids, take_base_refused,
+    has_surface_gpu_images, set_host_texture_images, set_paint_order_watch, set_surface_gpu_images,
+    set_surface_pixels,
 };
 pub use transform_compose::compose_node_transform;
 pub(crate) use transform_compose::compose_transform_parts;
 use transform_compose::*;
 use viewport_frames::*;
-pub use viewport_frames::{set_active_viewports, take_viewport_warnings, viewport_ready};
+pub use viewport_frames::{
+    BASE_WITHOUT_GAME_IDS, BaseViewport, set_active_viewports, set_base_viewports,
+    set_bases_without_game, set_viewport_pixels, set_viewport_split_ids, take_base_refused,
+    take_viewport_warnings, viewport_ready,
+};
 use zero_box::*;
 
 use peniko::color::{AlphaColor, Srgb};

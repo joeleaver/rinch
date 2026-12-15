@@ -2508,8 +2508,8 @@ rest is one file per responsibility:
 | `clip_tracking.rs` | `ClipTrackingPainter`, the open-layer stack, `GroupLayer`, the clip and text-line cull rects |
 | `escaping_boxes.rs` | fixed and absolute boxes that escape clips: `FixedFloor`, `LiftedClips` |
 | `paint_cull.rs` | the render target and dirty region a paint culls against (`set_dirty_region`, `can_show`) |
-| `surface_frames.rs` | `RenderSurface` frames, host textures, and the per-paint registries that hand them in |
-| `viewport_frames.rs` | `data-viewport` holes, base-layer splits, the inline frame, the debug warnings |
+| `surface_frames.rs` | `RenderSurface` frames and host textures, and the per-paint registries that hand them in |
+| `viewport_frames.rs` | `data-viewport` holes, base-layer splits, the inline frame, the debug warnings, and the per-paint viewport registries |
 | `box_position.rs` | absolute position, the current and painted `Frame`, `painted_border_box` and its point maps (tests in `box_position/tests.rs`) |
 | `ifc_placement.rs` | an IFC root's content-box offset, which boxes their IFC draws |
 | `transform_compose.rs` | `compose_node_transform` |

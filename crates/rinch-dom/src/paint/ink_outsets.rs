@@ -183,7 +183,7 @@ fn text_shadow_outsets(list: &[crate::computed_style::TextShadowValue]) -> [f32;
 /// text, which its IFC root draws: [`ink_outsets_in`] adds that to the root's
 /// ink, and an inline element's damage falls back to that root. Text that
 /// overflows its box casts a shadow past this reach.
-pub(crate) fn own_ink_outsets(cs: &crate::computed_style::ComputedStyle) -> [f32; 4] {
+pub(super) fn own_ink_outsets(cs: &crate::computed_style::ComputedStyle) -> [f32; 4] {
     let mut o = text_shadow_outsets(&cs.text_shadow);
     // A `filter` that moves pixels spreads everything the box draws (#2719).
     if !cs.filter.is_empty() {

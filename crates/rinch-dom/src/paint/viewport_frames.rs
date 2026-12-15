@@ -1,6 +1,7 @@
 //! `data-viewport` elements: the hole a viewport clears in the scene, the
 //! base layer it may be split into (#1866), its inline frame on the software
-//! window, and the debug warnings for a viewport that cannot be the base.
+//! window, the debug warnings for a viewport that cannot be the base, and the
+//! per-paint registries that hand paint the viewports' frames and base layers.
 
 use super::*;
 
@@ -378,4 +379,103 @@ pub fn viewport_ready(node: &Node) -> bool {
     node.attributes()
         .get("data-viewport-ready")
         .is_none_or(|v| v == "true")
+}
+
+/// The viewports whose frames the next paints may split out of the scene
+/// (#1865): `data-viewport` name to the id their slice is keyed by. `None`
+/// (the default, and every host but the desktop GPU window) splits none.
+pub fn set_viewport_split_ids(ids: Option<HashMap<String, usize>>) {
+    VIEWPORT_SPLIT_IDS.with(|v| *v.borrow_mut() = ids);
+}
+
+/// A `GameViewport`'s frame as the GPU window composites it under the UI
+/// (#1866): offered to the painter as a base layer
+/// ([`painter::BaseSplit`]) where paint reaches the viewport.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BaseViewport {
+    /// The id the split slice is keyed by.
+    pub surface_id: usize,
+    /// The frame's size in texels.
+    pub extents: (u32, u32),
+    /// A CPU frame: fitted `contain` in the box over black (#354). A GPU
+    /// texture is stretched over the box (`fill`), as the layer was.
+    pub letterbox: bool,
+}
+
+/// Hand this paint the `GameViewport`s it may split as base layers (#1866),
+/// by `data-viewport` name. A viewport that is in the map and whose split is
+/// refused is cleared in the scene instead, and [`take_base_refused`] says
+/// so. `None` clears.
+pub fn set_base_viewports(viewports: Option<HashMap<String, BaseViewport>>) {
+    BASE_VIEWPORTS.with(|v| *v.borrow_mut() = viewports);
+}
+
+/// Offer every punching `data-viewport` to the painter as a base layer with
+/// no game of its own (#1866): the embed overlay, whose texture the host
+/// composites over its game, is then transparent exactly inside each
+/// viewport's box, cut by the split compositor rather than erased in the
+/// scene. Its slices are keyed by `BASE_WITHOUT_GAME_IDS` plus the node id.
+pub fn set_bases_without_game(on: bool) {
+    BASES_WITHOUT_GAME.with(|b| b.set(on));
+}
+
+/// The ids [`set_bases_without_game`]'s slices are keyed by start here: the
+/// viewport's node id is added. Far from any surface id.
+pub const BASE_WITHOUT_GAME_IDS: usize = usize::MAX / 2;
+
+/// Whether a base viewport's split was refused since the last call (and
+/// its box cleared in the scene instead): the GPU window then composites
+/// that frame with the game layers under the UI (#1866).
+pub fn take_base_refused() -> bool {
+    BASE_REFUSED.with(|r| r.replace(false))
+}
+
+/// Set viewport frame data for inline painting during the current paint cycle,
+/// keyed by `data-viewport` name.
+///
+/// This is the **software** backend's path for video (issue #358) and
+/// `GameViewport` (issue #361). A `data-viewport` node with an entry here paints
+/// its frame inline, during paint, at its own z-order — so anything drawn above
+/// it (a drawer, a modal, a dropdown, a game's HUD) covers it by ordinary paint
+/// order. A node with no entry — or one that says it is not ready
+/// ([`viewport_ready`], issue #348) — falls through to normal element painting, which
+/// is what leaves the GPU compositor path untouched: that backend never sets
+/// this map, so every `data-viewport` node there still paints as a plain
+/// element and gets its hole punched.
+///
+/// A node that also punches a hole ([`set_active_viewports`]) paints its frame
+/// straight into that hole; one that does not paints an opaque black backdrop
+/// under it first — the letterbox a browser paints for `<video>`.
+///
+/// Call with `Some(map)` before `paint_document()` and `None` after.
+pub fn set_viewport_pixels(pixels: Option<HashMap<String, SurfacePixelData>>) {
+    VIEWPORT_PIXELS.with(|v| *v.borrow_mut() = pixels);
+}
+
+/// Whether a **usable** inline frame is available for the viewport named
+/// `name`.
+///
+/// The dimensions are validated here, exactly as the `data-render-surface` arm
+/// validates its own before taking the inline path. An entry whose pixels
+/// cannot be drawn — zero-sized, or a buffer shorter than `width * height * 4`
+/// (`submit_frame` only `debug_assert!`s that, so a release build can deliver
+/// one) — must leave the node on the ordinary element path and its `#000`
+/// placeholder background, rather than take the inline arm and paint a bare
+/// black box with no frame inside it.
+pub(super) fn has_viewport_pixels(name: &str) -> bool {
+    VIEWPORT_PIXELS.with(|v| {
+        v.borrow()
+            .as_ref()
+            .and_then(|map| map.get(name))
+            .is_some_and(|pixels| viewport_frame_bytes(pixels).is_some())
+    })
+}
+
+/// The byte length a frame must have to be drawable, or `None` if it is not.
+pub(super) fn viewport_frame_bytes(pixels: &SurfacePixelData) -> Option<usize> {
+    if pixels.width == 0 || pixels.height == 0 {
+        return None;
+    }
+    let needed = pixels.width as usize * pixels.height as usize * 4;
+    (pixels.data.len() >= needed).then_some(needed)
 }
