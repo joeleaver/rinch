@@ -1035,12 +1035,13 @@ under a shared borrow (`attribute_invalidation::tag_attribute_mark`, an
 `AttributeMark`) and marks afterwards, so 100 changed writes make 4
 allocations, amortized growth (1000 make 7). Pinned in
 `crates/rinch-dom/tests/attribute_write_allocs_3389_tests.rs`, on a `<div>`
-and on a canvas's `width`, which goes through the element-specific match. The values a
-document is built with are shared as before; an owned buffer gives its memory
-back when it holds more than four times its value (and over 256 bytes), and a
-cloned element interns it again. The steady-frame scene
+and on a canvas's `width`, which goes through the element-specific match. The
+values a document is built with are shared as before; an owned buffer gives its
+memory back when it holds more than four times its value (and over 256 bytes),
+and a cloned element interns it again. The steady-frame scene
 (`crates/rinch/tests/steady_frame_allocs_3316.rs`), whose path data and meter
-styles change every frame, went from 10,972 to 10,924 allocations a frame, and to 10,900 with #3461.
+styles change every frame, went from 10,972 to 10,924 allocations a frame, and
+to 10,900 with #3461.
 
 **The rinchmon saw-tooth is not this.** Its live heap still rose by
 300–450 kB a round for a few rounds and dropped back, on the main thread and

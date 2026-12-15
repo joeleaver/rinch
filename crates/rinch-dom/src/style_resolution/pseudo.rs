@@ -87,7 +87,7 @@ impl RinchDocument {
                     // (`li:last-child::after`, Breadcrumbs'
                     // `:not(:last-child)::after`, `:empty::before`) must flag
                     // the parent too, or an insertion or removal never
-                    // restyles the sibling it moves (`invalidation.rs`).
+                    // restyles the sibling it moves (`child_list_invalidation.rs`).
                     NeedsSelectorFlags::Yes,
                     MatchingForInvalidation::No,
                 );
