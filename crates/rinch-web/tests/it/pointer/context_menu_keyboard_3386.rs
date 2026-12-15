@@ -373,7 +373,10 @@ fn open_on_menu_key_false_ignores_the_keys_plain_mouse_event() {
 /// overlay, which closes the menu and runs the `data-oncontextmenu` under the
 /// point, so the other target opens its own menu there. On an empty spot
 /// nothing opens. From the keyboard there is no repeat: the menu only closes.
-/// Kills: no repeat; a repeat that runs for a keyboard `contextmenu`.
+/// Kills: no repeat; a keyboard `contextmenu` read as the pointer's (the menu
+/// then repeats). It does not pin the delegation's own `!from_keyboard`
+/// guard: the ContextMenu component already takes no repeat press when its
+/// menu came from the keyboard (`context_menu/render.rs`).
 #[page_test]
 fn a_right_press_outside_an_open_menu_reopens_on_what_is_under_it() {
     let f = Fixture::mount(true);

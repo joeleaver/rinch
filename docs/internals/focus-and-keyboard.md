@@ -1531,9 +1531,12 @@ signals is enough:
 
 There is no timeout or same-task rule. Windows routes Shift+F10 through
 `WM_CONTEXTMENU`, so the menu can arrive in a later task than the key. A
-pointer's `contextmenu` always follows its own press, which drops the mark. A
-page's own `window` capture listener added before rinch's can still hide the key
-by stopping its propagation, and then only Chrome's signal is left.
+pointer's `contextmenu` follows its own press, which drops the mark. A page's
+own `window` capture listener added before rinch's can still hide the key by
+stopping its propagation, and then only Chrome's signal is left; one that hides
+a pointer press leaves an armed mark (from a chord that sends no menu, such as
+Shift+ContextMenu in Chrome) for the right-click after it, which then reads as
+the keyboard's. So can a script's own `contextmenu` after such a key.
 
 The editor's capture textarea dispatches an app's `data-oncontextmenu` straight
 from the key (`editor_input/keyboard.rs`, #814) and sets the flag around it.

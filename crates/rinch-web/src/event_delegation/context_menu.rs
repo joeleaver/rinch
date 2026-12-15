@@ -20,9 +20,12 @@
 //!   nothing, since the browser sends no menu for it. There is no timeout: the
 //!   menu can arrive in a later task than the key (Windows routes it through
 //!   `WM_CONTEXTMENU`), and the rule needs none, as a pointer's `contextmenu`
-//!   always follows its own press. The listeners are `window` capture ones, so
-//!   a page listener that stops the key's propagation does not hide it; only a
-//!   page's own `window` capture listener added before rinch's can.
+//!   follows its own press, which drops the mark. The listeners are `window`
+//!   capture ones, so a page listener that stops the key's or the press's
+//!   propagation does not hide it; only a page's own `window` capture listener
+//!   added before rinch's can (a hidden press leaves a mark armed, so the
+//!   right-click after it reads as the keyboard's), as can a script that
+//!   dispatches its own `contextmenu` after a key that sent none.
 //!
 //! Desktop (`app/keyboard_context_menu.rs`) knows the source because it sends
 //! the event itself; both set `rinch_core::events::context_menu_from_keyboard`
