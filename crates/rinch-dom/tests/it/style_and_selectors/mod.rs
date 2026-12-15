@@ -7,6 +7,7 @@
 
 mod attr_case_insensitive_selector_tests;
 mod attribute_name_case_tests;
+mod attribute_snapshot_nested_3541_tests;
 mod attribute_snapshot_skip_3527_tests;
 mod attribute_storage_tests;
 mod calc_tests;

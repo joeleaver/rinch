@@ -403,15 +403,26 @@ went stale on class toggles, insertions and removals. Now:
   stylo 0.21 `attr()` is a substitution function (in any property, not only
   `content`) that the cascade resolves through `TElement::get_attr`, and that
   call flags the element (`Node::content_reads_attrs`, cleared before each
-  cascade of the element). `:nth-child(… of S)` needs nothing extra: Stylo's maps record the
-  selectors inside `of S`.
+  cascade of the element).
   The snapshot is taken only for an attribute something can read (#3527):
   `class`, `id`, an attribute that decides a state bit
-  (`stylo_impl::STATE_ATTRIBUTES`, kept in step with `element_state`), or one
+  (`stylo_impl::STATE_ATTRIBUTES`, which `element_state_tests.rs` holds to
+  exactly what `element_state` reads), or one
   a rule names (`Stylist::any_applicable_rule_data` with
   `might_have_attribute_dependency`, Gecko's `MightHaveAttributeDependency`).
   Any other write (an `aria-label`, a path's `d`) takes none; the forced
-  restyles above do not depend on the snapshot.
+  restyles above do not depend on the snapshot. Stylo's visitor files an
+  attribute from inside `:is()`, `:where()` and `:not()`, at any depth and
+  behind any combinator (`attribute_snapshot_nested_3541_tests.rs`). It
+  would from `:has()`, `:nth-child(… of S)` and `@scope` preludes too, but
+  rinch's Stylo preferences keep all three from parsing
+  (`dom_impl::set_stylo_prefs`), so a rule using one matches nothing; that
+  test fails when one is turned on, and the change adds its restyle test
+  there. An `attr()` in a container query is filed as well, but `@container`
+  is off as a whole (`layout.container-queries.enabled`), and with it and
+  `style()` queries turned on a `style(--v: attr(data-x))` condition still
+  made no `data-x` write snapshotted (#3541): turning container queries on
+  needs its own look at the skip.
 - **Stylesheet changes use Stylo's stylesheet invalidation** (#884,
   `style_resolution/sheets.rs`). `load_css`, `set_theme_css` and a `<style>`
   element's sheet coming, going or changing text record the sheet on the
