@@ -12,7 +12,8 @@ function prefixFor(sharedKey, runnerOs) {
 
 // The cache list's `key` filter is a prefix match: keep only keys whose rest
 // is exactly `<arch>-<hash>-<hash>`, so no other shared key that happens to
-// start with this one's prefix is ever touched (`test` against `test-gpu`).
+// start with this one's prefix is ever touched (a shared key `a` against a
+// shared key `a-Linux-x`, whose keys both start `v0-rust-a-Linux-`).
 function inFamily(entry, prefix, ref) {
   if (entry.ref !== ref || !entry.key.startsWith(prefix)) return false;
   return /^[A-Za-z0-9_]+-[0-9a-f]+-[0-9a-f]+$/.test(entry.key.slice(prefix.length));
@@ -50,6 +51,8 @@ function context() {
 async function request(ctx, url, method) {
   const res = await fetch(url, {
     method,
+    // A hung call must not hold the job until its timeout: it warns instead.
+    signal: AbortSignal.timeout(60_000),
     headers: {
       authorization: `Bearer ${ctx.token}`,
       accept: 'application/vnd.github+json',

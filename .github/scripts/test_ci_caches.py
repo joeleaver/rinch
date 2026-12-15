@@ -290,6 +290,14 @@ class AptCache(unittest.TestCase):
         self.assertIs(ev("github.ref == 'refs/heads/develop' || always()", pr), True)
         self.assertIs(ev("needs.x.result == 'success' && false", pr), False)
 
+    def test_unmodelled_trigger_filters_are_refused(self):
+        for on in ("  push:\n    branches: ['release/*']\n", "  push:\n    branches-ignore: [main]\n",
+                   "  push:\n    tags: [v1]\n"):
+            with self.assertRaises(ValueError):
+                workflow_runs.triggers("on:\n" + on + "\njobs:\n")
+        self.assertEqual(workflow_runs.triggers("on:\n  push:\n    branches:\n      - a\n      - b\n\njobs:\n"),
+                         [{"event": "push", "ref": "a"}, {"event": "push", "ref": "b"}])
+
     def test_the_parser_reads_folded_lists(self):
         text = ("    steps:\n      - name: a\n        uses: ./x/apt-install\n        with:\n"
                 "          packages: >-\n            b a\n            c\n\n      - name: d\n")

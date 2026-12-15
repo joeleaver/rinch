@@ -146,7 +146,8 @@ jobs:
   seed-cache:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    # `actions: write` deletes the superseded cache entries (the last step).
+    # `actions: write` deletes the superseded cache entries (after the save,
+    # .github/actions/cargo-cache-prune).
     permissions:
       contents: read
       actions: write

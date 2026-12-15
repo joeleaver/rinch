@@ -19,6 +19,10 @@ Two things are deliberately not modelled. `paths`/`paths-ignore` filters
 skip only a run whose changes cannot matter, and the next push that does
 matter saves, so a filtered push still counts as one that runs. A
 `workflow_dispatch` is a person's choice and saves nothing anyone relies on.
+And it stops at the job: a step's own `if:` is not read, so a step counts as
+run wherever its job runs (`perf.yml`'s `seed-cache` installs its packages
+only when its cargo cache missed, and so saves their `.deb` entry on the runs
+that rebuild, not on every push).
 """
 
 import re
@@ -37,14 +41,23 @@ def _top_block(wf, key):
 
 
 def _branches(body):
-    """A trigger's `branches:` filter, or ["*"] when it has none."""
+    """A trigger's `branches:` filter, or ["*"] when it has none. Filters this
+    does not model (`branches-ignore`, `tags`, patterns) are refused rather
+    than misread."""
+    for unread in ("branches-ignore", "tags", "tags-ignore"):
+        if re.search(r"(?m)^ +%s:" % unread, body):
+            raise ValueError(f"`{unread}:` is not modelled; teach workflow_runs.py to read it")
     m = re.search(r"(?m)^ +branches: *\[(.*?)\]", body)
     if m:
-        return [b.strip().strip("'\"") for b in m.group(1).split(",") if b.strip()]
-    m = re.search(r"(?m)^( +)branches: *\n((?:\1  - .*\n?)+)", body)
-    if m:
-        return [ln.split("-", 1)[1].strip().strip("'\"") for ln in m.group(2).splitlines()]
-    return ["*"]
+        names = [b.strip().strip("'\"") for b in m.group(1).split(",") if b.strip()]
+    else:
+        m = re.search(r"(?m)^( +)branches: *\n((?:\1  - .*\n?)+)", body)
+        if not m:
+            return ["*"]
+        names = [ln.split("-", 1)[1].strip().strip("'\"") for ln in m.group(2).splitlines()]
+    if any(re.search(r"[*?\[!+]", n) for n in names):
+        raise ValueError(f"branch patterns {names} are not modelled; teach workflow_runs.py to read them")
+    return names
 
 
 def triggers(wf):
