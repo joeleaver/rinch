@@ -2433,9 +2433,16 @@ Layout and paint recurse once per level of the tree, so the stack a tree
 needs is its depth times what each level holds while the levels below it are
 laid out or drawn. A function on either path keeps only what is live across
 its call into the level below; the rest of a level's work is in helpers that
-return before that call (`#[inline(never)]`, so a release build does not fold
-them back in). In a debug build every local gets its own slot, so a long
-function on the path costs its every local once per level.
+return before that call. In a debug build every local gets its own slot, so a
+long function on the path costs its every local once per level; a debug build
+never inlines, so a separate function is all it takes there. A release build
+does inline, and which helpers it may is chosen by measuring (#3566): one that
+runs once per child is `#[inline]`, since a call per child cost the relayout
+benchmarks 3.6–6.4% more instructions, and inlined it did not grow the spine's
+release frame; one with large locals that a release build would fold into a
+spine is `#[inline(never)]` (Taffy's block content-based width: `compute_inner`
+held 1,088 bytes a level with it inlined, 560 without). The fork writes the
+rule down in `compute/mod.rs`.
 
 - **Layout:** Taffy's algorithms (the fork's item 38, `docs/internals/dependencies.md`)
   and rinch's glue, `LayoutView::compute_child` → `compute_uncached`, whose
@@ -2449,18 +2456,30 @@ function on the path costs its every local once per level.
   `paint_own_text`, the children and `close_element`.
 
 Bytes per level (x86-64, a chain of nested boxes with a line of text at the
-bottom, peak stack at depth 300 less depth 100, over 200):
+bottom, peak stack at depth 300 less depth 100, over 200). "Before" is the code
+before #3177, "#3177" its split, "#3566" the release inlining on top:
 
-| | debug before | debug after | release before | release after |
-|---|---|---|---|---|
-| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 976 |
-| layout, `display: block` | 19,280 | 4,896 | 3,759 | 1,600 |
-| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 1,775 |
-| paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 |
-| paint, stacking contexts | | 4,992 | | 1,856 |
+| | debug before | debug #3177 and #3566 | release before | release #3177 | release #3566 |
+|---|---|---|---|---|---|
+| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 1,328 | 1,119 |
+| layout, `display: block` | 19,280 | 4,896 | 3,759 | 2,224 | 1,936 |
+| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 2,208 | 1,760 |
+| layout, `float: left` | | 4,160 | | 2,608 | 2,320 |
+| layout, `position: absolute` | | 4,464 | | 2,128 | 1,584 |
+| paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 | 1,232 |
+| paint, stacking contexts | | 4,992 | | 1,840 | 1,824 |
+
+The probe that measures them is `probe_stack_per_level` in
+`rinch-dom/tests/it/deep_nesting_stack_3177_tests.rs` (ignored; run it with
+`--ignored --nocapture`, once without and once with `--release`). It fills a
+large thread's unused stack with a pattern and finds the deepest byte the
+layout or paint overwrote. The release layout numbers #3177 first gave here
+(976, 1,600 and 1,775) were measured another way; the probe, and gdb at the
+leaf's measure, both give the higher numbers in the table for that code.
 
 So a debug build fits about 320 levels of grid, 400 of block and 500 of flex
-in a 2 MiB thread, and a release build more than 1,000 of any; Chrome's HTML
+in a 2 MiB thread, and a release build more than 1,000 of each (900 of
+floats); Chrome's HTML
 parser stops nesting at 512. 140 nested flex boxes needed just over 2 MiB
 before. `rinch-dom/tests/it/deep_nesting_stack_3177_tests.rs` lays out and
 paints 256 levels of each kind on a 2 MiB thread (it overflows on the code
