@@ -12,8 +12,8 @@
 //!
 //! `crates/rinch-web-test-macro/tests/rinch_web_programs` fails on the host for
 //! a file under `tests/` that no `mod` line reaches, for a plain
-//! `#[wasm_bindgen_test]` here, and for a test no `landing.yml` command runs in
-//! Chrome and in Firefox.
+//! `#[wasm_bindgen_test]` here, and for a test no `test-wasm` command runs in
+//! Chrome and in Firefox (`.github/actions/test-wasm/action.yml`).
 #![cfg(target_arch = "wasm32")]
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
