@@ -237,7 +237,11 @@ first parent (`HEAD^1`, the base tip):
   text tests measure with. A canary would show only that the job still runs;
 - a change to `ci.yml`, the selection scripts or any other composite action adds two canary
   packages, `rinch-core` (in `integration-1`) and `rinch-words` (in `integration-2`), so a PR
-  that edits how the job runs proves every shard still runs tests.
+  that edits how the job runs proves every shard still runs tests. Every `test-changed` job
+  checks, on the real `cargo metadata` and whatever the PR changes, that each canary is a member
+  with a library and integration tests and that the canaries cover both integration shards
+  (`check_canaries`, #3183): a canary that lost its `tests/` would otherwise make its shard
+  report "Nothing to run" and pass, a silent zero.
 
 **Reads outside a package are declared.** A source that reads a file outside its own package
 (another crate's fixture or font, a shared test table, a ratchet that scans every crate, a test
