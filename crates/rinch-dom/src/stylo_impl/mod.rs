@@ -85,6 +85,36 @@ impl<'a> RinchNode<'a> {
         }
     }
 
+    /// The previous sibling element of this node, which is at `at` in its
+    /// parent's child list: what `prev_sibling_element` answers, for a caller
+    /// that knows the index and so skips the scan for it (#3591).
+    pub(crate) fn prev_sibling_element_at(&self, at: usize) -> Option<Self> {
+        let parent = &self.tree.nodes[self.node().parent?];
+        debug_assert_eq!(parent.children.get(at), Some(&self.id));
+        parent.children[..at]
+            .iter()
+            .rev()
+            .find(|&&c| is_matchable_element(&self.tree.nodes[c]))
+            .map(|&c| self.with(c))
+    }
+
+    /// The next sibling element of this node, at `at` in its parent's child
+    /// list: [`Self::prev_sibling_element_at`]'s other side.
+    pub(crate) fn next_sibling_element_at(&self, at: usize) -> Option<Self> {
+        let parent = &self.tree.nodes[self.node().parent?];
+        debug_assert_eq!(parent.children.get(at), Some(&self.id));
+        parent.children[at + 1..]
+            .iter()
+            .find(|&&c| is_matchable_element(&self.tree.nodes[c]))
+            .map(|&c| self.with(c))
+    }
+
+    /// This node's index in its parent's child list.
+    fn index_in_parent(&self) -> Option<usize> {
+        let parent = &self.tree.nodes[self.node().parent?];
+        parent.children.iter().position(|&c| c == self.id)
+    }
+
     /// Navigate forward by n siblings.
     fn forward(&self, n: usize) -> Option<Self> {
         let parent_id = self.node().parent?;

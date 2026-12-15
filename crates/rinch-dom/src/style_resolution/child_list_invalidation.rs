@@ -21,6 +21,22 @@ const CHILD_LIST_FLAGS: ElementSelectorFlags = ElementSelectorFlags::HAS_SLOW_SE
     .union(ElementSelectorFlags::HAS_EDGE_CHILD_SELECTOR)
     .union(ElementSelectorFlags::HAS_EMPTY_SELECTOR);
 
+/// What an insertion did to the rest of its parent's child list, for
+/// [`RinchDocument::note_child_inserted`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Insertion {
+    /// A child arrived: the parent's `:empty` can have flipped, and every
+    /// position counted past the new child moved.
+    New,
+    /// `replace_node` swapped a child that kept the parent non-empty for
+    /// another that does too: `:empty` cannot have flipped.
+    NonEmptySwap,
+    /// `replace_node` swapped an element for another of the same name: no
+    /// other child's position moved either, by index or by type (#3591).
+    /// The editor's view diff swaps marks this way.
+    SameNameSwap,
+}
+
 impl RinchDocument {
     /// `parent`'s child list changed around position `at`: `at` is the index
     /// the inserted node now occupies, or the index the removed one had.
@@ -280,15 +296,18 @@ impl RinchDocument {
     }
 
     /// [`Self::note_child_list_changed_with`] for `child`, just inserted into
-    /// `parent`, finding its index only if a selector can care: a parent no
-    /// structural selector was ever matched under (and no `<ol>`) costs no
-    /// scan of its children.
+    /// `parent` at index `at` of its child list. The caller has the index
+    /// from placing the child, so no hook scans the list for it (#3591):
+    /// three did, the `:has()` ones on every insertion once any `:has()`
+    /// applied, which made building a list quadratic in comparisons.
     pub(crate) fn note_child_inserted(
         &mut self,
         parent: RawNodeId,
         child: RawNodeId,
-        empty_may_flip: bool,
+        at: usize,
+        kind: Insertion,
     ) {
+        debug_assert_eq!(self.tree.nodes[parent].children.get(at), Some(&child));
         // The child arrives with no sibling-mark stamp (#2627, review of
         // #2651). A stamp earned in another list (or at another place in
         // this one) vouches for the children that followed it there, and a
@@ -307,8 +326,10 @@ impl RinchDocument {
         self.note_dir_auto_content(parent);
         // The `:has()` anchors the new child can complete, and those reading
         // a position its arrival moved (`relative_invalidation.rs`).
-        self.note_relative_insertion(child);
-        self.note_relative_child_list_changed(parent, ChildListChange::Inserted(child));
+        self.note_relative_insertion(child, at);
+        if kind != Insertion::SameNameSwap {
+            self.note_relative_child_list_changed(parent, ChildListChange::Inserted(at));
+        }
         let Some(p) = self.tree.nodes.get_live(parent) else {
             return;
         };
@@ -317,8 +338,7 @@ impl RinchDocument {
         {
             return;
         }
-        let at = self.child_index(parent, child);
-        self.note_child_list_changed_with(parent, at, empty_may_flip);
+        self.note_child_list_changed_with(parent, at, kind == Insertion::New);
     }
 
     /// The index `child` occupies in its parent's child list, for

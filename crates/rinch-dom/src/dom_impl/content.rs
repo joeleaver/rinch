@@ -8,6 +8,7 @@ use crate::node::RawNodeId;
 use crate::node::{DirtyFlags, Node, NodeKind};
 
 use super::RinchDocument;
+use super::clear_children::Cleared;
 
 impl DomContent for RinchDocument {
     fn set_text_content(&mut self, node: NodeId, text: &str) {
@@ -135,46 +136,10 @@ impl DomContent for RinchDocument {
                 // text child in their place. Its generated `::before` /
                 // `::after` boxes stay (#1630): they are not DOM children, and
                 // nothing would make them again until the element is next
-                // cascaded.
-                let (lo, hi) = self.own_children_range(n);
-                let old_children: Vec<_> = self.tree.nodes[n].children[lo..hi].to_vec();
-                for child in old_children {
-                    // While it is still in the list: the `:has()` anchors it
-                    // can be completing (`relative_invalidation.rs`).
-                    self.note_relative_removal(child);
-                    // Its pixels are recorded and its painted state forgotten
-                    // while it is still under the parent it was painted under,
-                    // as `remove_node` does (#966).
-                    self.mark_subtree_paint_dirty(child);
-                    self.tree.nodes[child].parent = None;
-                    // The fourth detach route, and the one that does not look
-                    // like one (#699). These children are orphaned but **not
-                    // freed** — unlike `set_inner_html`, which reaches
-                    // `NodeTree::remove_subtree` and drops the slab entry along
-                    // with both animation maps — so a handle app code still
-                    // holds stays alive, styled, and transitioning.
-                    self.detach_subtree_styles(child);
-                    // And it leaves its inline-formatting state behind, as
-                    // `remove_child` and the moves do (#1073). The orphans'
-                    // `ifc_root` marks are what every IFC consumer reads: left
-                    // in place, the orphaned roots stayed roots, the next
-                    // layout shaped them (#1069) and sized their atomic
-                    // inlines (#1040), for a subtree nothing paints. Attaching
-                    // the subtree again seeds a structural pass that marks it.
-                    // The two dirty sets are not scrubbed, for the same reason
-                    // `remove_child` does not: both are drained by the next
-                    // layout, and every consumer that measures or shapes asks
-                    // for a mark first — an atomic inline its own `ifc_root`,
-                    // a text root a marked child.
-                    self.clear_ifc_root_recursive(child);
-                    // Remove each child's contribution from taffy — for a
-                    // spliced `display: contents` child that is its
-                    // children's slots, not its own id (#517)
-                    if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(n) {
-                        self.taffy_detach_contribution(parent_taffy, child);
-                    }
-                }
-                self.tree.nodes[n].children.drain(lo..hi);
+                // cascaded. The children are orphaned, not freed, unlike
+                // `set_inner_html`'s (#699).
+                self.clear_own_children(n, Cleared::Orphaned);
+                let (lo, _) = self.own_children_range(n);
                 // Create text child with taffy node and context
                 let text_id = self.tree.nodes.vacant_key();
                 let mut text_node = Node::text(text_id, text, self.tree.guard.clone());

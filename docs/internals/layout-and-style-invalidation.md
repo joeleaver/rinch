@@ -454,7 +454,15 @@ went stale on class toggles, insertions and removals. Now:
     non-edge index under one `NTH` state, so the direction comes from the
     dependency's selector. Before, every searched child ran on every change,
     so building a list under any structural `:has()` was quadratic (2750
-    examined for 50 appended rows under `:first-child`, 100 now).
+    examined for 50 appended rows under `:first-child`, 100 now). The
+    insertion hooks take the new child's index from the verb that placed it
+    (`note_child_inserted`), not from a scan of the list (#3591), and a
+    `replace_node` of an element by one of the same name skips the position
+    hook, since no other child's index or type index moved. The bulk clears
+    (`dom_impl/clear_children.rs`) take each child out of the list, last
+    first, before the next child's removal hook reads its siblings there:
+    `set_inner_html` freed each child while it was still listed, and the next
+    hook read a freed slot and panicked (#3590).
     `relative_invalidations` counts what it examined: 0 in every perf
     baseline without a `:has()`, and pinned per change in
     `perf_has_position_scenarios.rs`. The twin's stylesheet carries `:has()`

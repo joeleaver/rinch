@@ -19,6 +19,7 @@ use crate::node::RawNodeId;
 
 mod animations;
 mod attach;
+mod clear_children;
 mod construct;
 mod content;
 mod create;

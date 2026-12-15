@@ -6,8 +6,11 @@ use rinch_core::dom::{DomTree, NodeId};
 
 use crate::ifc_scope::IfcSeed;
 use crate::node::{DirtyFlags, NodeKind};
+use crate::style_resolution::Insertion;
+use crate::stylo_impl::child_defeats_empty;
 
 use super::RinchDocument;
+use super::clear_children::Cleared;
 
 impl DomTree for RinchDocument {
     fn doc_key(&self) -> u64 {
@@ -92,7 +95,7 @@ impl DomTree for RinchDocument {
 
         // Siblings a structural selector ties to the new child (`+`, `~`,
         // `:nth-child`, `:last-child`, the parent's `:empty`).
-        self.note_child_inserted(p, c, true);
+        self.note_child_inserted(p, c, pos, Insertion::New);
 
         // Recompute styles for the inserted subtree to pick up ancestor-based selectors.
         // Suppressed during bulk DOM operations (render_block_at) to batch into one pass.
@@ -228,7 +231,7 @@ impl DomTree for RinchDocument {
         // the new nodes' layout positions after layout runs.
         self.mark_subtree_paint_dirty_ids(c);
 
-        self.note_child_inserted(p, c, true);
+        self.note_child_inserted(p, c, insert_pos.unwrap_or(len), Insertion::New);
 
         // Recompute styles for the inserted subtree to pick up ancestor-based
         // selectors — unless it only moved within its parent (#914).
@@ -267,8 +270,18 @@ impl DomTree for RinchDocument {
         // A non-empty child swapped for a non-empty one leaves the parent's
         // `:empty` where it was (the editor's view diff does this for every
         // mark it applies).
-        let keeps_nonempty = crate::stylo_impl::child_defeats_empty(&self.tree.nodes[old.0])
-            && crate::stylo_impl::child_defeats_empty(&self.tree.nodes[new.0]);
+        // An element swapped for one of the same name moves no other child's
+        // position either, by index or by type (#3591).
+        let kind = {
+            let (o, n) = (&self.tree.nodes[old.0], &self.tree.nodes[new.0]);
+            if o.is_element() && !o.is_pseudo_element && o.tag() == n.tag() {
+                Insertion::SameNameSwap
+            } else if child_defeats_empty(o) && child_defeats_empty(n) {
+                Insertion::NonEmptySwap
+            } else {
+                Insertion::New
+            }
+        };
         self.invalidate_ifc_for_node(old.0);
         self.clear_ifc_root_recursive(old.0);
         self.invalidate_ifc_for_node(new.0);
@@ -300,11 +313,11 @@ impl DomTree for RinchDocument {
             // be completing (`relative_invalidation.rs`).
             self.note_relative_removal(old.0);
             // Replace old with new in parent's children
-            if let Some(pos) = self.tree.nodes[parent_id]
+            let at = self.tree.nodes[parent_id]
                 .children
                 .iter()
-                .position(|&x| x == old.0)
-            {
+                .position(|&x| x == old.0);
+            if let Some(pos) = at {
                 self.tree.nodes[parent_id].children[pos] = new.0;
                 // Sync taffy: remove old's contribution (for a spliced
                 // `display: contents` node that is its children's slots,
@@ -337,7 +350,9 @@ impl DomTree for RinchDocument {
             self.tree.seed_ifc(new.0, IfcSeed::Subtree);
             self.push_dirty_flags(parent_id, DirtyFlags::LAYOUT | DirtyFlags::CHILDREN);
 
-            self.note_child_inserted(parent_id, new.0, !keeps_nonempty);
+            if let Some(at) = at {
+                self.note_child_inserted(parent_id, new.0, at, kind);
+            }
             if new_moved {
                 self.mark_subtree_paint_dirty_ids(new.0);
             }
@@ -570,7 +585,7 @@ impl DomTree for RinchDocument {
             self.mark_subtree_paint_dirty_ids(c);
         }
 
-        self.note_child_inserted(p, c, true);
+        self.note_child_inserted(p, c, actual_index, Insertion::New);
 
         // Recompute styles for the inserted subtree to pick up ancestor-based
         // selectors — unless it only moved within its parent (#914).
@@ -616,28 +631,7 @@ impl DomTree for RinchDocument {
         // generated `::before` / `::after` boxes stay (#1630); the parsed
         // children are appended between them below (`append_child` keeps
         // them there, #1629).
-        let (lo, hi) = self.own_children_range(node.0);
-        let old_children: Vec<_> = self.tree.nodes[node.0].children[lo..hi].to_vec();
-        for child in old_children {
-            // While it is still in the list: the `:has()` anchors it can be
-            // completing (`relative_invalidation.rs`).
-            self.note_relative_removal(child);
-            // The child's pixels are recorded where it was painted before it
-            // is freed, as `remove_node` does (#966): nothing can reach its
-            // rects once `remove_subtree` has dropped it.
-            self.mark_subtree_paint_dirty(child);
-            self.clear_ifc_root_recursive(child);
-            // Remove each child's contribution from taffy — for a spliced
-            // `display: contents` child that is its children's slots, not
-            // its own id (#517). Must run before `remove_subtree`, which
-            // drops the slab nodes the contribution walk reads.
-            if let Some(parent_taffy) = self.tree.taffy.taffy_of_node(node.0) {
-                self.taffy_detach_contribution(parent_taffy, child);
-            }
-            self.tree.nodes[child].parent = None;
-            self.free_subtree(child);
-        }
-        self.tree.nodes[node.0].children.drain(lo..hi);
+        self.clear_own_children(node.0, Cleared::Freed);
         // `:empty` on the node, and whatever a structural selector ties to
         // its children, can have moved (each re-append below notes its own
         // insertion; a clear-to-empty has none).
