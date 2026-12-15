@@ -82,6 +82,17 @@ pub(crate) fn notify_actions(req: &Request) -> Vec<String> {
 
 struct Live {
     proxy: Proxy<'static>,
+    /// The task reading this connection's signals and owner changes.
+    bus: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Live {
+    /// A connection given up on takes its bus task with it, so nothing it
+    /// had queued reaches [`Ids`] after [`Ids::reset`] (the runtime is
+    /// current-thread: an aborted task is never polled again).
+    fn drop(&mut self) {
+        self.bus.abort();
+    }
 }
 
 /// A connection to `address`, else the session bus.
@@ -129,7 +140,7 @@ async fn open(
     );
     let ids = ids.clone();
     let sink = sink.clone();
-    tokio::spawn(async move {
+    let bus = tokio::spawn(async move {
         while let Some(item) = OrderedStreamExt::next(&mut bus).await {
             match item {
                 Bus::Signal(msg) => {
@@ -145,7 +156,7 @@ async fn open(
             }
         }
     });
-    Ok(Live { proxy })
+    Ok(Live { proxy, bus })
 }
 
 /// What the bus task reads: one of the service's signals, or a change of its
@@ -308,6 +319,14 @@ async fn ensure_live<'a>(
     sink: &Sink,
 ) -> Result<&'a Live, NotificationError> {
     if live.is_none() {
+        // A new connection, perhaps to a new bus: what the last one mapped
+        // can no longer be reached, and its bus positions and unique names
+        // mean nothing on this one (a restarted daemon numbers both from the
+        // start again).
+        let gone = ids.lock().unwrap_or_else(|p| p.into_inner()).reset();
+        for local in gone {
+            sink(local, Event::Dismissed(DismissReason::Unknown));
+        }
         *live = Some(open(address, ids, sink).await?);
     }
     Ok(live.as_ref().expect("set above"))
@@ -395,10 +414,10 @@ pub(super) async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>,
                     continue;
                 };
                 // Only to the server that issued the id: after a restart the
-                // same number names someone else's notification.
-                // Its server no longer owns the name, so the notification
-                // went with it. Only this one is ended here: the rest of that
-                // server's are the bus task's, in the bus's order (#3635).
+                // same number names someone else's notification. A server
+                // that no longer owns the name took the notification with
+                // it; only this one is ended here, the rest of that server's
+                // are the bus task's, in the bus's order (#3635).
                 let now = current_owner(l).await;
                 if now.as_deref() != Some(owner.as_str()) {
                     let ended = ids.lock().unwrap_or_else(|p| p.into_inner()).end(local);

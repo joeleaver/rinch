@@ -18,6 +18,8 @@
 //! position, so a reply that the bus delivered before its server left is
 //! ended even when it is recorded after the departure was handled
 //! ([`Ids::insert`]), and a reply from after the same name came back is not.
+//! Positions and unique names hold for one connection to one bus, so a new
+//! connection starts from nothing ([`Ids::reset`]).
 
 use std::collections::HashMap;
 
@@ -155,6 +157,17 @@ impl<S: Ord + Copy> Ids<S> {
         }
         self.tokens.owner_left(old);
         ended
+    }
+
+    /// Forget everything: the connection it was read from is gone. Bus
+    /// positions count from the start on each connection, and a restarted
+    /// bus hands out unique names from the start again, so nothing kept
+    /// would mean the same on the next one. Answers every rinch id that was
+    /// mapped (they can no longer be reached).
+    pub(super) fn reset(&mut self) -> Vec<u64> {
+        let gone = self.by_local.keys().copied().collect();
+        *self = Self::default();
+        gone
     }
 
     /// Forget `local`'s mapping, if it has one (its server is gone).

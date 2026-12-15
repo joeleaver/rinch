@@ -153,3 +153,22 @@ fn a_click_read_before_its_reply_outlives_the_servers_departure_3635() {
         Some(Event::Clicked)
     );
 }
+
+/// A new connection starts from nothing: on a restarted bus, positions count
+/// from 0 again and the first client gets the unique name an old one had, so
+/// a departure kept from the last connection would end a live notification.
+#[test]
+fn a_reset_forgets_the_last_connections_departures_and_mappings() {
+    let mut ids = TestIds::default();
+    let mut stale = Vec::new();
+    ids.insert(":1.3", 41, 7, 150, &mut stale);
+    ids.tokens.insert(":1.3", 41, "t".into());
+    assert_eq!(ids.take(":1.3", 42, Event::Clicked), None);
+    ids.owner_left(":1.4", 200);
+    assert_eq!(ids.reset(), vec![7]);
+    assert_eq!(ids.tokens.len(), 0);
+    // The new bus's server is `:1.4` again, answering at position 5.
+    assert_eq!(ids.insert(":1.4", 41, 8, 5, &mut stale), None);
+    assert_eq!(ids.insert(":1.3", 42, 9, 6, &mut stale), None, "no early");
+    assert!(stale.is_empty());
+}

@@ -74,3 +74,50 @@ fn a_restarted_servers_first_token_and_click_reach_us_3635() {
     );
     assert!(events.recv_timeout(Duration::from_millis(500)).is_err());
 }
+
+/// The bus itself restarts. A new daemon numbers unique names from the start
+/// again, so the new server, its first client, gets the name the old server
+/// had, and the new connection's positions start from 0 again. The old
+/// server's departure, at a position past where the new connection is, must
+/// not end the new server's notification.
+#[test]
+fn a_new_bus_does_not_inherit_the_last_ones_departures_3635() {
+    let mut bus = PrivateBus::start("newbus");
+    // No guid: the daemon that comes back has a new one.
+    let address = bus.socket_address();
+    let (seen_a, ctl_a, ha) = server(address.clone(), 41);
+    let (backend, events) = backend(&address);
+    // Enough messages on the first connection that its server's departure
+    // lies past the second connection's first `Notify` reply.
+    for id in 1..=30 {
+        backend.show(rq(id)).unwrap();
+        notified(&seen_a);
+    }
+    ctl_a.send(Ctl::Stop).ok();
+    ha.join().unwrap();
+    let mut ended: Vec<u64> = (1..=30)
+        .map(|_| match events.recv_timeout(WAIT).unwrap() {
+            (id, Event::Dismissed(DismissReason::Unknown)) => id,
+            other => panic!("expected a dismissal, got {other:?}"),
+        })
+        .collect();
+    ended.sort();
+    assert_eq!(ended, (1..=30).collect::<Vec<_>>());
+
+    bus.stop();
+    std::thread::sleep(Duration::from_millis(300));
+    backend.show(rq(31)).unwrap();
+    assert!(matches!(
+        events.recv_timeout(WAIT),
+        Ok((31, Event::Failed(NotificationError::NoService(_))))
+    ));
+    bus.restart();
+    let (seen_b, ctl_b, _hb) = server(address.clone(), 41);
+    backend.show(rq(32)).unwrap();
+    let (_, _, _, _, _, sid) = notified(&seen_b);
+    ctl_b
+        .send(Ctl::Signal("ActionInvoked", sid, Some("default".into()), 0))
+        .ok();
+    assert_eq!(events.recv_timeout(WAIT).ok(), Some((32, Event::Clicked)));
+    assert!(events.recv_timeout(Duration::from_millis(500)).is_err());
+}
