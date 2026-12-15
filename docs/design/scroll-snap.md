@@ -151,7 +151,8 @@ snapped by the browser.
 
 ### Gestures (rinch app)
 
-- **A line-wheel notch** (`MouseWheelLines`, which glides): the target is
+- **A line-wheel notch** (`MouseWheelLines` of at least one whole line, which
+  glides): the target is
   chosen with **Wheel** from where the running glide is headed (or the offset)
   plus the notch, and the glide is retargeted there. A notch in a scroller
   whose glide is already headed for a snap position moves on from that
@@ -159,6 +160,9 @@ snapped by the browser.
 - **A key** (`keyboard_scroll`): **Line key** / **Page key** / an **End**
   choice at the edge, the same way, from where its glide is headed.
 - **A pixel wheel** (`MouseWheel`: a trackpad, a high-resolution wheel), a
+  **fraction of a line** (a `MouseWheelLines` under one line on either axis:
+  the fork's win32 backend reports a precision touchpad as fractional
+  `LineDelta`s, which must not each jump a snap position), a
   **scrollbar drag**, a **drag's auto-scroll** and the **editor's paging**
   move the offset as they do now, and the container is **owed a settle**: an
   **End** snap from where the gesture left it, once it has ended. A scrollbar
@@ -168,8 +172,11 @@ snapped by the browser.
   says about its source (`ScrollSource`) and phase (`TouchPhase`), never from a
   window's history:
   - A **finger** scroll (`ScrollSource::Finger`: Wayland's touchpad axis
-    events, macOS's trackpad) runs from its `Started` to its `Ended`. At its
-    `Ended` the settle is due after `MOMENTUM_GRACE_MS` = 50 ms, because
+    events, macOS's trackpad) runs from its `Started` (or its first `Moved`:
+    on Wayland a finger scroll after a mouse wheel's events begins with no
+    `Started`) to its `Ended`. A finger `Started` also stops a settle glide
+    already running on the container. At its `Ended` the settle is due after
+    `MOMENTUM_GRACE_MS` = 100 ms (Chromium's gap between the two), because
     macOS follows a flick with a **momentum** cycle (`ScrollSource::Momentum`,
     its own `Started` ... `Ended`, arriving within a frame or two). A momentum
     `Started` cancels the due settle, and the momentum `Ended` makes it due at
@@ -182,8 +189,12 @@ snapped by the browser.
     sends one every 8 to 16 ms while the fingers move). There a pause of over
     150 ms mid-gesture snaps, and the next movement goes on from the snapped
     offset.
-  - A finger or momentum cycle whose `Ended` never comes (a lost event) is
-    ended by the same idle rule after `LOST_END_MS` = 1 s.
+  - A momentum cycle whose `Ended` never comes (a lost event) is ended by the
+    idle rule after `LOST_END_MS` = 1 s; a momentum cycle has no resting
+    fingers, so this never snaps under the user. A finger cycle has no such
+    timer (fingers resting mid-gesture send nothing, and must not be snapped
+    under): a lost finger `Ended` is made up for by the next press, or by the
+    next wheel event that is not a finger one.
 
   The shell passes these on as a new `PlatformEvent::ScrollGesture { x, y,
   source, phase }`, sent beside the `MouseWheel` for finger and momentum
