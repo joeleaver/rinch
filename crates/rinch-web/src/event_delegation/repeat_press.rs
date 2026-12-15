@@ -101,7 +101,13 @@ pub(super) fn install(window: &web_sys::EventTarget) {
     // the Pointer Events spec makes it a `pointermove` whose `button` names
     // the button that changed (-1 on a plain move), and `mousedown` follows.
     add_capture_on(window, "pointermove", |event: web_sys::PointerEvent| {
-        if event.button() >= 0 && pressed_now(&event) {
+        // Only a context press: another button's chorded press must not
+        // spend the marks a right press left (its `contextmenu` may still
+        // follow, on the release).
+        if event.button() >= 0
+            && pressed_now(&event)
+            && crate::editor_input::is_context_press(&event)
+        {
             on_press(event);
         }
     });

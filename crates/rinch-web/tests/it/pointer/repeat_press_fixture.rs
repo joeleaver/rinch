@@ -230,7 +230,7 @@ fn pointer_init(x: i32, y: i32, p: Press) -> web_sys::PointerEventInit {
 }
 
 /// What a context press `p` at `(x, y)` sends, as the browser sends it: the
-/// press to what is under the point (no `mousedown` when the `pointerdown`
+/// press to what is under the point (no `mousedown` when a `pointerdown`
 /// was prevented), then `contextmenu` to what is under it after the press's
 /// handlers. That second hit test is the browser's (measured, #3488's module
 /// docs), so it is assumed here, not tested. Returns where the press landed
@@ -247,7 +247,9 @@ pub(crate) fn press(x: i32, y: i32, p: Press) -> (web_sys::Element, web_sys::Mou
     let down =
         web_sys::PointerEvent::new_with_event_init_dict(kind, &pointer_init(x, y, p)).unwrap();
     pressed.dispatch_event(&down).unwrap();
-    if !down.default_prevented() {
+    // A prevented `pointerdown` sends no `mousedown`; a chorded press's
+    // `pointermove` has no such default.
+    if p.chorded || !down.default_prevented() {
         let init = web_sys::MouseEventInit::new();
         init.set_bubbles(true);
         init.set_cancelable(true);
