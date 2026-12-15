@@ -2473,17 +2473,30 @@ PR #37). Its "develop before" column is the same probe on the develop it started
 from (flex measured 1,200 there; the #3566 column's 1,119 was measured on
 #3566's own branch, and nothing here says which change between them moved it). The split
 on its own made `position: absolute` 2,480 and `float: left` 2,527, until block's
-in-flow final layout was kept out of line (`dependencies.md` "Taffy Fork" item 40):
+in-flow final layout was kept out of line (`dependencies.md` "Taffy Fork" item 40).
+"develop `d918a90d`" is the same probe on the develop the second fork change was
+measured on. "#3595 grid, floats, #3623" is that change: grid's and float layout's long
+files split, which moves no frame, and the absolutely positioned children's layout kept
+out of the flex and block spines (fork PRs #38 and #39, items 41 and 42).
 
-| | debug before | debug #3177, #3566 and #3595 | release before | release #3177 | release #3566 | release develop before #3595 | release #3595 |
-|---|---|---|---|---|---|---|---|
-| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 1,328 | 1,119 | 1,200 | 1,087 |
-| layout, `display: block` | 19,280 | 4,896 | 3,759 | 2,224 | 1,936 | 1,935 | 1,936 |
-| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 2,208 | 1,760 | 1,739 | 1,765 |
-| layout, `float: left` | | 4,160 | | 2,608 | 2,320 | 2,320 | 2,320 |
-| layout, `position: absolute` | | 4,464 | | 2,128 | 1,584 | 1,584 | 1,584 |
-| paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 | 1,232 | 1,232 | 1,232 |
-| paint, stacking contexts | | 4,992 | | 1,840 | 1,824 | 1,856 | 1,840 |
+Release flex measured 1,087 on #3603's branch but 1,775 to 1,919 on several develop
+commits around it, with the same fork (#3623). The cause is in the disassembly. Flexbox's
+`perform_absolute_layout_on_absolute_children` has one caller and had no inline attribute,
+so whether the optimizer inlined it into `compute_flexbox_layout` depended on unrelated
+code in the binary. When it did, the spine's frame went from 328 to 1,032 bytes on every
+flex level, absolutely positioned child or not. Item 42 makes it, and the other helpers the
+spines call that lay children out, `#[inline(never)]`, so flex holds at about 1,100. Plain paint's 1,232 → 1,168 is a real change, from the paint module split
+(#3601). Debug is unchanged by the second fork change:
+
+| | debug before | debug #3177, #3566 and #3595 | release before | release #3177 | release #3566 | release develop before #3595 | release #3595 | release develop `d918a90d` | release #3595 grid, floats, #3623 |
+|---|---|---|---|---|---|---|---|---|---|
+| layout, `display: flex` | 13,104 | 3,984 | 3,264 | 1,328 | 1,119 | 1,200 | 1,087 | 1,775 | 1,103 |
+| layout, `display: block` | 19,280 | 4,896 | 3,759 | 2,224 | 1,936 | 1,935 | 1,936 | 1,935 | 1,920 |
+| layout, `display: grid` | 29,696 | 6,192 | 3,199 | 2,208 | 1,760 | 1,739 | 1,765 | 1,807 | 1,807 |
+| layout, `float: left` | | 4,160 | | 2,608 | 2,320 | 2,320 | 2,320 | 2,304 | 2,320 |
+| layout, `position: absolute` | | 4,464 | | 2,128 | 1,584 | 1,584 | 1,584 | 1,568 | 1,584 |
+| paint, plain boxes | 12,560 | 2,960 | 2,416 | 1,232 | 1,232 | 1,232 | 1,232 | 1,168 | 1,168 |
+| paint, stacking contexts | | 4,992 | | 1,840 | 1,824 | 1,856 | 1,840 | 1,824 | 1,824 |
 
 The probe that measures them is `probe_stack_per_level` in
 `rinch-dom/tests/it/deep_nesting_stack_3177_tests.rs` (ignored; run it with
