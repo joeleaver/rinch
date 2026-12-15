@@ -491,3 +491,31 @@ fn the_interceptor_and_the_popup_keys_are_asked_apart() {
     assert_eq!((intercepted.get(), dismissed.get()), (2, 2));
     clear_keyboard_interceptor();
 }
+
+/// `dismiss_key` (#3442): a dismiss handler run for an Escape press reads that
+/// press, modifiers included; a direct `dispatch_dismiss` (a gesture that is
+/// not a key) reads `None`; and nothing is left set once the scan is over.
+#[test]
+fn a_dismiss_handler_reads_the_escape_press_it_answers() {
+    clear_keyboard_interceptor();
+    // Each read: the key and whether Shift was held, or `None`.
+    type Reads = Rc<RefCell<Vec<Option<(String, bool)>>>>;
+    let read: Reads = Rc::new(RefCell::new(Vec::new()));
+    let r = read.clone();
+    let _entry = crate::events::push_dismiss_handler(0, move || {
+        r.borrow_mut()
+            .push(dismiss_key().map(|k| (k.key.clone(), k.shift)));
+        true
+    });
+
+    assert!(dismiss_key().is_none(), "nothing set outside a scan");
+    let shift_escape = key("Escape").with_modifiers(false, true, false, false);
+    assert!(dispatch_popup_key(&shift_escape));
+    assert!(dismiss_key().is_none(), "cleared after the scan");
+    assert!(crate::events::dispatch_dismiss());
+    assert_eq!(
+        *read.borrow(),
+        vec![Some(("Escape".to_string(), true)), None],
+        "the key path hands over its press; a direct dismiss has none"
+    );
+}

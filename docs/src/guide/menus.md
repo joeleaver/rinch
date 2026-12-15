@@ -544,7 +544,15 @@ do (`keyboard_nav`, on by default):
 | Escape | Close the innermost open submenu, else the menu (`close_on_escape`); the focus goes back to where it was |
 
 A text field keeps its own keys: nothing is taken while one holds the focus.
-`on_key` is offered every key first, as an escape hatch.
+`on_key` is an escape hatch: it is offered each key press the menu would
+answer before the menu acts, and returning `true` consumes the key. That
+includes Escape: with `close_on_escape` on, the menu offers Escape to `on_key`
+and closes only when it returns `false`, so a hook can keep the menu open (to
+leave a mode inside it first, say). A key something earlier took never reaches
+it: the keyboard interceptor, the focused element's own `onkeydown` (a
+submenu's keys: ArrowRight/Enter/Space on its row, ArrowLeft/Escape inside it),
+or an overlay in front of the menu, an open submenu included, which closes on
+Escape before the menu sees it.
 
 A `DropdownMenu` closes (through `on_close`) when the focus leaves it — its
 trigger and its panel — or the window loses the keyboard: Tab past its last

@@ -425,7 +425,25 @@ type-ahead — an app listener because a right-click-opened `ContextMenu` has no
 focused element inside it (a keyboard-opened one focuses its first item, #2170), so a focus-scoped `push_key_handler` entry would
 never be offered a key. `OPEN_MENUS` makes the most recently opened menu's
 listener the only one that answers. Keys are declined while a text-taking
-field holds the focus, and with Ctrl/Alt/Meta. The arrows walk the panel the
+field holds the focus, and with Ctrl/Alt/Meta.
+
+**`on_key` and Escape (#3442).** The hook (`MenuKeyHook`) is called first in
+`handle_key`, so the app listener offers it every key it gets. Escape does not
+come that way while `close_on_escape` is on: it reaches the menu at the popup
+step (step 4 of the key order in `focus-and-keyboard.md`), through the dismiss
+entry, before any app listener. So the entry asks the hook itself:
+`rinch_core::dismiss_key()` is the Escape press the dismiss scan is answering
+(set by `dispatch_popup_key` around `dispatch_dismiss`, modifiers included), and
+the entry consumes without closing when the hook returns `true`. A direct
+`dispatch_dismiss` (a gesture that is not a key) has no key, and the menu
+closes without asking the hook. Asking from inside the entry, rather than
+moving the hook ahead of the dismiss stack, keeps the stack's order: an overlay
+in front of the menu, or an open submenu, still takes Escape before the menu's
+hook is offered it. With `close_on_escape: false` there is no entry, and Escape
+reaches the hook through the app listener like any key. The submenu's own keys
+(an element `onkeydown`, step 3) are never offered to the hook. Pins:
+`rinch/tests/it/context_menu_escape_hook_3442.rs`, rinch-core's
+`a_dismiss_handler_reads_the_escape_press_it_answers`. The arrows walk the panel the
 focus is in (`nearest_panel`), so one listener serves the root panel and every
 flyout. On close the focus returns to the element focused at open when it was
 left inside the panel. `DropdownMenu` also closes when the focus leaves its

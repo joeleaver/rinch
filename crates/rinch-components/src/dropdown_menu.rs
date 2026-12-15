@@ -251,8 +251,11 @@ pub struct DropdownMenu {
     /// A letter or digit moves to the next item whose label starts with it;
     /// a single match is activated (Chrome's `SelectByChar`).
     pub typeahead: bool,
-    /// Escape hatch: offered every key the open menu would see, before it;
-    /// `true` consumes the key.
+    /// Escape hatch: offered each key press the open menu would answer,
+    /// before it; `true` consumes the key. Escape included: with
+    /// `close_on_escape`, the menu closes only when the hook declines it
+    /// (#3442). See [`MenuKeyHook`](crate::MenuKeyHook) for the keys it is
+    /// not offered.
     pub on_key: Option<crate::menu_nav::MenuKeyHook>,
     /// Internal signal `DropdownMenuItem` children close by setting it to
     /// `false` (issue #714: resolved at click time from the DOM, not at
