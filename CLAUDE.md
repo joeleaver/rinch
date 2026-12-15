@@ -21,6 +21,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 - **wgpu 30** (crates.io) and **Vello 0.11 from `joeleaver/vello-fork` at a pinned rev** (#1955, image-atlas fixes; a dependency, not a patch). Apps use `rinch::wgpu` and `rinch::vello`. See `docs/internals/app-and-windows.md` "Vello Fork".
 - **Stylo 0.22.0 (with `selectors` 0.41.0 and `servo_arc` 0.5.0) from `joeleaver/stylo-fork` at a pinned rev**, every Stylo-family crate from that one checkout (root `Cargo.toml`; `[patch.crates-io]` names only `selectors`, for css-inline). See `docs/internals/dependencies.md` "Stylo Fork".
 - **winit 0.31.0-beta.4 from `joeleaver/winit-fork` at a pinned rev** (#1962, the layer-shell role; a dependency, not a `[patch]`). See `docs/internals/app-and-windows.md` "winit Fork".
+- **yrs 0.28.2 from `joeleaver/yrs-fork` at a pinned rev** (#3485: deleting and garbage-collecting nested shared types iterate, so a peer's deep nesting cannot overflow the stack; a dependency, not a patch), one `[workspace.dependencies]` line. See `docs/internals/dependencies.md` "yrs Fork".
 - **tiny-skia 0.12.0 from `joeleaver/tiny-skia-fork` at a pinned rev** in `rinch-dom` (#3314, masks with an origin, so clip masks are clip-sized; a dependency, not a patch). resvg and sctk-adwaita keep crates.io's copy; no type crosses between the two. See `docs/internals/dependencies.md` "tiny-skia Fork".
 - **webrtc-rs 0.21.1 (`webrtc` and `rtc`) from `joeleaver/webrtc-fork` at a pinned rev**, whose `rtc` submodule is `joeleaver/rtc-fork` (#3267, a stopped transceiver on port 0; a dependency, not a patch). Both lines name the same repository and rev, so there is one `rtc`. See `docs/internals/dependencies.md` "webrtc-rs Forks".
 
@@ -28,7 +29,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 
 | Page (`docs/internals/`) | Read it when your task touches |
 |---|---|
-| `dependencies.md` | Taffy/Parley/skrifa pins and traps, line breaking, white space, tabs, NBSP, justify, text-overflow |
+| `dependencies.md` | Taffy/Parley/skrifa/yrs pins and traps, line breaking, white space, tabs, NBSP, justify, text-overflow |
 | `components.md` | the Tabler icon system, components' icon props, `List`/`Stepper`/`RadioGroup` container defaults, `on_child_inserted`/`on_child_removed` |
 | `app-and-windows.md` | the `App` builder, app-bundled fonts, Wayland `app_id`, transparent/borderless windows, resize handles, `BorderlessWindow`, window control, hide/show geometry, activation tokens, overlay windows, window levels, layer shell, the winit fork, the Vello fork (and the removed wgpu fork) |
 | `state-and-threading.md` | Signal/Memo/stores/context, memo equality cut-off, event handlers as batches, effect flushing, `note_host_change`, cross-thread `send`, the main-callback queue |

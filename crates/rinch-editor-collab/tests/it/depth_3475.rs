@@ -149,17 +149,19 @@ fn an_update_far_past_the_limit_poisons_and_cannot_be_joined() {
     });
 }
 
-/// The poison lifts when a peer deletes what was too deep. yrs deletes a
-/// type's items recursively, about 1.3 KB of stack a level in a debug build,
-/// so the block here is only somewhat past the limit: deleting 5,000 levels
-/// overflows yrs itself on this stack, in the peer that deletes and in every
-/// replica that integrates it.
+/// The poison lifts when a peer deletes what was too deep, however deep it
+/// was. Deleting a shared type deletes every item nested in it, and yrs used
+/// to do that (and its garbage collection) by recursing a level at a time,
+/// about 1.3 KB of stack a level in a debug build: deleting these 5,000 levels
+/// overflowed yrs itself on this stack, in the peer that deleted and in the
+/// host integrating the delete. The yrs fork (#3485) walks them with a work
+/// list, so both survive and the host heals.
 #[test]
 fn a_poison_from_depth_heals_when_a_peer_deletes_the_block() {
     on_small_stack(|| {
         let (schema, state, mut host) = host();
         let mut peer = Peer::join(&host.snapshot());
-        peer.deep_block(MAX_DEPTH + 50);
+        peer.deep_block(DEEP);
         let r = host.integrate_incremental(&state, &peer.delta());
         assert_too_deep(r, "integrate");
         assert!(host.is_poisoned());
@@ -171,6 +173,12 @@ fn a_poison_from_depth_heals_when_a_peer_deletes_the_block() {
             .unwrap_or(state);
         assert!(!host.is_poisoned());
         assert_eq!(next.doc, doc_of(&schema, vec![para(&schema, "a")]));
+        // A replica that joins now reads the healed document.
+        let guest = CollabSession::from_bytes(&host.snapshot()).unwrap();
+        assert_eq!(
+            guest.projected_doc(&schema).unwrap(),
+            doc_of(&schema, vec![para(&schema, "a")])
+        );
     });
 }
 
