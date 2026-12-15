@@ -7,7 +7,7 @@ Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New
 ## Keyboard Focus
 
 Exactly one widget owns the keyboard at a time — the **focus arbiter**
-(`FocusTarget` in `crates/rinch/src/app/mod.rs`, design A10): an `<input>`, an
+(`FocusTarget` in `crates/rinch/src/app/focus_target.rs`, design A10): an `<input>`, an
 open `<select>`, the rich-text editor, a render surface, or a generic focusable
 DOM node (`FocusTarget::Node`). Every transition goes through
 `RinchApp::set_focus_target`, which tears the previous owner down first.

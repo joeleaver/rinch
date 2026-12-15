@@ -242,7 +242,7 @@ fn device_pixel_ratio_reaches_resolution_media_queries_and_survives_resize() {
 
 /// The scenario that justified dropping stylo's `used_root_font_size()`
 /// gate: a bare `set_viewport()` — which `RinchApp` calls directly
-/// (`app/mod.rs`), with no cache clear — rebuilds the Device, and a fresh
+/// (`app/document_lifecycle.rs`), with no cache clear — rebuilds the Device, and a fresh
 /// Device resets that flag to `false`. A root font-size change right after
 /// must still recascade descendants; an implementation that trusts the flag
 /// skips the recascade and leaves stale `rem` layout.
