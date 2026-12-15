@@ -32,6 +32,21 @@ pub(super) fn run_length(nodes: &[Node], i: usize, mark: &Mark) -> usize {
         .count()
 }
 
+/// The HTML marks on every node of `link`'s run from `i` (hard breaks carry
+/// none and are skipped): the tags that may stay open around the link's
+/// brackets, since none of them closes inside it (#3534).
+pub(super) fn html_marks_spanning(nodes: &[Node], i: usize, link: &Mark) -> Vec<Mark> {
+    let mut run = nodes[i..i + run_length(nodes, i, link)]
+        .iter()
+        .filter(|n| n.type_name() != "hard_break");
+    let mut common = run.next().map(|n| syntax_marks(n).1).unwrap_or_default();
+    for n in run {
+        let html = syntax_marks(n).1;
+        common.retain(|m| html.contains(m));
+    }
+    common
+}
+
 /// A delimiter mark's Markdown syntax and the HTML tag written when that would
 /// not flank; `None` for any other mark.
 pub(super) fn delim_syntax(mark: &Mark) -> Option<(&'static str, &'static str)> {

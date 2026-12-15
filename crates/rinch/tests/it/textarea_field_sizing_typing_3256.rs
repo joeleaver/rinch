@@ -5,7 +5,7 @@
 //! change restyled it: the shell writes the focused field's `value` around
 //! `set_attribute`, so the re-measure queue never heard of the edit, and a
 //! controlled field's `value` echo wrote the same text, a no-op. The shell's
-//! own frame-by-frame proof is `app::textarea_autosize_3203_tests`.
+//! own frame-by-frame proof is `app::tests::textarea_autosize_3203_tests`.
 
 use rinch::prelude::*;
 use rinch::testing::TestApp;

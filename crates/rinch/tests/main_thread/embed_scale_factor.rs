@@ -19,7 +19,7 @@ use rinch::prelude::*;
 use rinch_core::dom::NodeId;
 
 /// `.x` is 100x10; at >= 2dppx the width becomes 200, at >= 1.2dppx the
-/// height becomes 20 (mirrors `app/device_pixel_ratio_tests.rs`).
+/// height becomes 20 (mirrors `app/tests/device_pixel_ratio_tests.rs`).
 const MEDIA_CSS: &str = "\
     .x { width: 100px; height: 10px } \
     @media (min-resolution: 2dppx) { .x { width: 200px } } \

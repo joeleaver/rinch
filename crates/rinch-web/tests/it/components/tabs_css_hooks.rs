@@ -2,7 +2,7 @@
 //!
 //! `rinch-components` ships **one** stylesheet to both backends, so a rule the
 //! component never gives a hook to is dead on the web too. This is the web twin
-//! of `rinch/src/app/css_hook_760_tests.rs`, and it answers the one question
+//! of `rinch/src/app/tests/css_hook_760_tests.rs`, and it answers the one question
 //! the desktop half cannot: whether Chrome agrees that the sheet now styles the
 //! active tab and hides the inactive panel, and whether the underline's declared
 //! `transition` really runs on a switch.

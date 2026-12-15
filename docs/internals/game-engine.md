@@ -55,7 +55,7 @@ document drops its capture silently (`prune_surface_captures`). Ctrl+wheel on a 
 pointer events is a `Pinch`; desktop negates winit's `delta_y` so the direction matches the
 browser's `deltaY` (`wheel_zoom_scale` takes the DOM sign). Pointer ids: desktop mouse `1`,
 tablet tool `2`, fingers above `1 << 32`; the web passes `pointerId` through; Android and
-embed report every pointer as the mouse. Pins: `app/surface_pointer_tests.rs`,
+embed report every pointer as the mouse. Pins: `app/tests/surface_pointer_tests.rs`,
 `shell/rinch_runtime/winit_input/pointer_source_tests.rs`, `rinch-web/tests/it/pointer/render_surface_pointer_events.rs`.
 
 **Pointer lock on a surface** (#2092). `RenderSurfaceHandle::request_pointer_lock`
@@ -87,7 +87,7 @@ motion goes through `dispatch_locked_surface_event`: the registry like any
 surface event, else the binding's handler, so a handle that was never mounted
 still hears it. The element leaving the document is the existing element-lock
 path (`pointer_lock::prune` on desktop; the browser on the web). Pins:
-`app/surface_bind_element_2219_tests.rs`, `rinch-web/tests/it/pointer/surface_bind_element_2219.rs`.
+`app/tests/surface_bind_element_2219_tests.rs`, `rinch-web/tests/it/pointer/surface_bind_element_2219.rs`.
 
 **A focused surface only swallows the keys it claims (issue #482).** `set_event_handler`
 still receives every `KeyDown`/`KeyUp` while the surface is focused — that delivery is
@@ -144,7 +144,7 @@ an inline `RenderSurface` got only its size before (`update_layout_size_by_id`),
 `layout_rect()` said `(0, 0)` on desktop, in embed and on the web alike; the desktop paints and
 `RinchContext::prepare_render_surfaces` now call `update_layout_rect_by_id` with the painted
 box, and on wasm `layout_rect()` reads the canvas's `getBoundingClientRect` when called. Pins:
-`render_surface::pacing_tests_1768`, `app/render_surface_pacing_1768_tests.rs`,
+`render_surface::pacing_tests_1768`, `app/tests/render_surface_pacing_1768_tests.rs`,
 `tests/main_thread/embed_render_surface_pacing_1768.rs`,
 `rinch-web/tests/it/pointer/render_surface_pacing_1768.rs` (Chrome 155; also passes in Firefox via
 Playwright).
@@ -745,7 +745,7 @@ pattern):
   button/link: `true` — matching a browser's `:focus-visible` split, read
   from [`Node::is_focus_visible`](rinch_dom::node::Node::is_focus_visible):
   Tab/`request_focus` set it, a mouse press claiming `FocusTarget::Node`
-  never does (`claim_press_focus` in `event_dispatch.rs` only clears the
+  never does (`claim_press_focus` in `app/press_targets.rs` only clears the
   *previous* node's ring on a press).
 - A **registered** custom widget
   ([`FocusEntry::on_key`](crate::focus_registry::FocusEntry::on_key) via

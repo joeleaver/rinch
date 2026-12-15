@@ -4,7 +4,7 @@
 //! (`NodeTree::queue_scroll_event`, drained by the runtime with layout's
 //! clamps), and a write that moves nothing queues none, so a handler that
 //! writes back the offset it was told cannot loop. The scroll into view's
-//! half is in `rinch/src/app/scroll_into_view_event_tests.rs`.
+//! half is in `rinch/src/app/tests/scroll_into_view_event_tests.rs`.
 
 use rinch_core::dom::{DomContent, DomScroll, DomTree, NodeId, ScrollBehavior};
 use rinch_dom::RinchDocument;

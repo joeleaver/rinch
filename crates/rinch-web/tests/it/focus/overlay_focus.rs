@@ -8,7 +8,7 @@
 //!   cargo test -p rinch-web --target wasm32-unknown-unknown --test it -- focus::overlay_focus::
 //! ```
 //!
-//! **The desktop twin is `rinch/src/app/overlay_focus_tests.rs`**, fixture for
+//! **The desktop twin is `rinch/src/app/tests/overlay_focus_tests.rs`**, fixture for
 //! fixture. What is shared between the two backends is the *policy* — the
 //! component's `overlay_focus::arm_overlay_focus` — and what differs is
 //! everything it rests on: reading the current focus, blurring, testing

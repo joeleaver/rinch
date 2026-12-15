@@ -1,6 +1,6 @@
 //! A menu chord with no Ctrl/Cmd/Alt yields its key to a focused text field
 //! (issue #1169) — the browser half of
-//! `rinch::app::menu_chord_text_focus_1169_tests`.
+//! `rinch::app::tests::menu_chord_text_focus_1169_tests`.
 //!
 //! The menu bar's chords run from a `window`-capture `keydown` listener that
 //! calls `preventDefault` on a match, so a bare `"/"` item used to cancel the

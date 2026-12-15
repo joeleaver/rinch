@@ -6,7 +6,7 @@
 //! where the page's sheets match it again.
 //!
 //! The numbers are Chrome's for the issue's repro, the same the desktop
-//! test (`crates/rinch/src/app/html_view_isolation_2357_tests.rs`) asserts.
+//! test (`crates/rinch/src/app/tests/html_view_isolation_2357_tests.rs`) asserts.
 //!
 //! ```text
 //! CHROMEDRIVER=/path/to/chromedriver \

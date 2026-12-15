@@ -4,7 +4,7 @@
 //! view: `on_key` hears every press (no release) first, and an unclaimed one is
 //! the input's (the browser's default: Tab moves to the next input).
 //!
-//! The desktop twin is `rinch/src/app/editor_node_view_image_tests.rs`.
+//! The desktop twin is `rinch/src/app/tests/editor_node_view_image_tests.rs`.
 //!
 //! ```text
 //! CHROMEDRIVER=/path/to/chromedriver \

@@ -2,7 +2,7 @@
 //! Escape, in a real browser (issue #802).
 //!
 //! The twin of the `escape_passes_a_picker_*` fixtures in
-//! `rinch/src/app/color_input_dismiss_465_tests.rs`. The open-time dismiss
+//! `rinch/src/app/tests/color_input_dismiss_465_tests.rs`. The open-time dismiss
 //! entry asks `NodeHandle::is_rendered` before it consumes, and on this backend
 //! that is `WebDocument::is_rendered`, answered from `getComputedStyle` — a
 //! different implementation from desktop's, so it needs its own fixture.

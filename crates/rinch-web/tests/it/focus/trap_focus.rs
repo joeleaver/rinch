@@ -20,7 +20,7 @@
 //! Tab alone. `default_prevented()` is asserted alongside, because that is the
 //! half a trusted Tab would actually notice.
 //!
-//! **The desktop twin is `rinch/src/app/trap_focus_tests.rs`**, and it is a
+//! **The desktop twin is `rinch/src/app/tests/trap_focus_tests.rs`**, and it is a
 //! twin and not a shared body of code: the focusable set is a tree walk there
 //! and a CSS selector plus a filter here. The fixtures are deliberately the same
 //! shape so the two can be read side by side.
@@ -478,7 +478,7 @@ fn closing_a_nested_trap_hands_containment_back_to_the_outer_one() {
 // ── the Tab sequence inside a trap (issue #435) ─────────────────────────────
 
 /// A trap of `X Y[1] Z` plus a `tabindex="-1"` `F` between `Y` and `Z`, and a
-/// positive stop `P` outside. Desktop's twin is `rinch/src/app/tab_order_tests.rs`.
+/// positive stop `P` outside. Desktop's twin is `rinch/src/app/tests/tab_order_tests.rs`.
 fn sequence_fixture() -> Fixture {
     Fixture::mount(move |scope| {
         let root = scope.create_element("div");

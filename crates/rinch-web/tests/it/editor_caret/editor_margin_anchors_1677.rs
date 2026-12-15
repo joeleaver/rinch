@@ -1,5 +1,5 @@
 //! Margin anchors and the `Editor` overlay slot in a browser (#1677). Desktop's
-//! twin is `rinch/src/app/editor_margin_anchors_1677_tests.rs`.
+//! twin is `rinch/src/app/tests/editor_margin_anchors_1677_tests.rs`.
 //!
 //! The oracle for "where is the line" is the client rect of a paragraph whose
 //! line box is the declared `line-height: 24px` (one line: its top; the last

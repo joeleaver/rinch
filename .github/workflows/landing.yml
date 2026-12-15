@@ -170,7 +170,7 @@ jobs:
           #     pins) and rinch/tests/main_thread/input_routing.rs (same cfg — the #139 per-document
           #     drag routing pins) run only because examples/game-embed and
           #     examples/gpu-device-config enable `rinch/gpu`.
-          #   * event_dispatch.rs::paste_image_tests (cfg(all(test, windowing, clipboard)))
+          #   * app/editor_paste.rs::paste_image_tests (cfg(all(test, windowing, clipboard)))
           #     runs only because four examples enable `rinch/clipboard`.
           # Retarget or drop those examples and the pins go dead silently, so name the
           # combinations here rather than inheriting them by luck.

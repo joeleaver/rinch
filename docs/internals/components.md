@@ -191,7 +191,7 @@ whose lists have all gone goes on the next turn of the event loop, not at
 once: a list re-rendered as a new node may go before its successor is drawn,
 and the request is for the successor. `rinch_core::dom::insert_observer_count`
 (hidden) is what the tests count (`sortable/focus_tests.rs`,
-`rinch/src/app/sortable_2091_tests/keyboard.rs`).
+`rinch/src/app/tests/sortable_2091_tests/keyboard.rs`).
 
 The `tabindex="-1"` lent to a focused item that has none (`lend_tabindex`) is
 recorded in `LENT_TABINDEX` with the focus-leave entry that takes it back. The
@@ -332,7 +332,7 @@ The pieces that follow from it:
   in `render`, before those observers are registered, or inside one of their
   callbacks, where late-child dispatch is suppressed. An empty step content is `:empty` and hidden
   in the region too. Pins: `tests/it/stepper_content_2195.rs`, and the real
-  stylesheet in `rinch/src/app/stepper_window_2195_tests.rs`.
+  stylesheet in `rinch/src/app/tests/stepper_window_2195_tests.rs`.
 - **A `StepperCompleted` is not a position, and neither is anything inside it**
   (issue #741). The step walk skips that block: it is what a stepper shows
   *instead of* its steps once they are all done. It used to walk straight into
@@ -426,7 +426,7 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   geometry (`viewport_size()` `None` and no layout pending, the mock document)
   places nothing.
 
-Pins: `rinch/src/app/dropdown_viewport_1764_tests.rs` (desktop, the issue's
+Pins: `rinch/src/app/tests/dropdown_viewport_1764_tests.rs` (desktop, the issue's
 measured cases, nested menus), `rinch-web/tests/it/components/dropdown_viewport_1764.rs`
 (Chrome 155, Firefox 155), `floating::tests`.
 
@@ -463,7 +463,7 @@ match Mantine on this).
 
 Pins: `rinch-components/tests/it/field_label_for_2034.rs` (markup, uniqueness,
 app id), `rinch-web/tests/it/focus/field_label_focus_2034.rs` (Chrome and Firefox),
-`rinch/src/app/field_label_2034_tests.rs` (desktop, through #866's label
+`rinch/src/app/tests/field_label_2034_tests.rs` (desktop, through #866's label
 activation).
 
 `Slider::label` is the value bubble over the thumb, not a field label, and is
@@ -502,7 +502,7 @@ props with the old string as the empty default: `Loader::aria_label`
 ("Loading"), `CloseButton::aria_label` and `Alert::close_button_label`
 ("Close"). Pins: `rinch-components/tests/it/button_loading_1334.rs`,
 `rinch-components/tests/it/loader_and_labels_2205.rs`, and the computed-style check
-`rinch/src/app/decorative_pseudo_773_tests.rs::a_loading_button_draws_the_shared_loader_in_its_text_colour`.
+`rinch/src/app/tests/decorative_pseudo_773_tests.rs::a_loading_button_draws_the_shared_loader_in_its_text_colour`.
 
 ## Component colour variables (#2200, #2201, #2204)
 
@@ -613,7 +613,7 @@ its own line**: the next item, else the previous one, else (alone on its
 line) the first two items sharing any line, else 0. Measured against the next
 item in DOM order, a wrap or a grid took the distance across the line break
 (#3065 review), and measured one way only it came out negative in a
-right-to-left row. Pins: `crates/rinch/src/app/sortable_slot_tests.rs`, each placement
+right-to-left row. Pins: `crates/rinch/src/app/tests/sortable_slot_tests.rs`, each placement
 checked as "the slot's painted box is where the dropped card then is" (column,
 wrap, grid, RTL, clipping card, both ends, empty list, off by default), and
 the spacing on the grabbed item's line (wrap, grid, alone on its line).
@@ -623,7 +623,7 @@ the spacing on the grabbed item's line (wrap, grid, alone on its line).
 `Tree { virtualize: true }` (with a `tree` state) puts only the rows near the
 view in the document. Pimble's explorer, 1,041 open rows, was 40,654 elements
 and 806 MB. 1,000 open rows in a 400px tree, laid out, go from 4,034
-elements to 79 (`crates/rinch/src/app/tree_virtual_tests.rs`); on the mock
+elements to 79 (`crates/rinch/src/app/tests/tree_virtual_tests.rs`); on the mock
 document, which has no layout and so draws the unmeasured 30-row window,
 from 4,031 to 156 (`crates/rinch-components/tests/it/tree_virtual.rs`).
 

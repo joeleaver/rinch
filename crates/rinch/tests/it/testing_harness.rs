@@ -2,8 +2,8 @@
 //! own tests use it: from outside the crate, through its public API only.
 //!
 //! The first test is the case the issue was filed for. The others are ports
-//! of private `RinchApp` tests (`app/click_link_tests.rs`,
-//! `app/element_wheel_tests.rs`, `app/element_key_1678_tests.rs`) to the
+//! of private `RinchApp` tests (`app/tests/click_link_tests.rs`,
+//! `app/tests/element_wheel_tests.rs`, `app/tests/element_key_1678_tests.rs`) to the
 //! harness, as evidence that it reaches what those reach.
 //!
 //! The crate's own dev-dependency on itself turns `testing` on, so this runs
@@ -148,7 +148,7 @@ fn hover_asks_for_the_elements_cursor() {
     );
 }
 
-// ── Ported from app/click_link_tests.rs ─────────────────────────────────
+// ── Ported from app/tests/click_link_tests.rs ─────────────────────────────────
 
 /// `a_container_handler_learns_which_link_was_clicked`: HTML the app did not
 /// build itself, under a container with a click handler; the handler learns
@@ -189,7 +189,7 @@ fn a_container_handler_learns_which_link_was_clicked() {
     assert_eq!(click_link(), None, "cleared once the handler has run");
 }
 
-// ── Ported from app/element_wheel_tests.rs ──────────────────────────────
+// ── Ported from app/tests/element_wheel_tests.rs ──────────────────────────────
 
 /// `onwheel_runs_nearest_first_and_an_unconsumed_wheel_still_scrolls`, and
 /// `a_consumed_wheel_stops_the_walk_and_scrolls_nothing`: an element's
@@ -252,7 +252,7 @@ fn onwheel_runs_nearest_first_and_a_consumed_wheel_scrolls_nothing() {
     );
 }
 
-// ── Ported from app/element_key_1678_tests.rs ───────────────────────────
+// ── Ported from app/tests/element_key_1678_tests.rs ───────────────────────────
 
 /// `onkeydown_consumes_enter_before_the_field_and_onsubmit`: Enter sends,
 /// Shift+Enter is a newline. The element's `onkeydown` takes Enter before the

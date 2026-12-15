@@ -6,7 +6,7 @@
 //! work inbox and wakes the host through `run_on_main_thread`, and the host
 //! runs it at the top of its next `update`. This pins that last step — the one
 //! `RinchContext::update` has to take — which the `--lib` fixtures cannot
-//! (`app::input_paste_async_tests` call `run_deferred_work` themselves, with no
+//! (`app::tests::input_paste_async_tests` call `run_deferred_work` themselves, with no
 //! main thread registered).
 //!
 //! In `tests/main_thread/` because registering a main thread is

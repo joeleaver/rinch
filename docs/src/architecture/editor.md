@@ -231,8 +231,8 @@ platform API:
 | `post_remote_delta` | The `Send`-safe collaboration inbound: marshals a delta from a network thread onto the main thread, then integrates it and wakes the runtime. |
 
 Input translation and the caret pass live in the runtime proper:
-`app/event_dispatch.rs` turns platform key/pointer/IME events into `KeyBinding`s and
-handle calls, `app/focus.rs` holds the focus arbiter, and `shell/rinch_runtime/actions.rs`
+`app/event_dispatch.rs` and the `app/editor_*.rs` modules beside it turn platform
+key/pointer/IME events into `KeyBinding`s and handle calls, `app/focus.rs` holds the focus arbiter, and `shell/rinch_runtime/actions.rs`
 drives the post-layout caret pass and the blink clock.
 
 **Browser (`crates/rinch-web/`)** does the same jobs against the browser DOM in

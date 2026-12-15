@@ -11,7 +11,7 @@
 //!
 //! The warning test builds the scene only, and runs everywhere (debug).
 //! The desktop GPU window's version of the same page is
-//! `src/app/game_viewport_base_layer_1866_tests.rs`.
+//! `src/app/tests/game_viewport_base_layer_1866_tests.rs`.
 
 use crate::ui_thread::on_ui_thread;
 use rinch::embed::{RinchContext, RinchContextConfig};
@@ -316,7 +316,7 @@ fn gpu_an_event_driven_host_gets_a_lost_overlay_frame_back_2071() {
 /// crosses, and an erase made only inside the clip left the panel's navy in
 /// a band along the clip's edges. The navy panel is (20, 20)..(380, 280) on
 /// a green page in every case; the desktop window's version is
-/// `app::game_viewport_base_layer_1866_tests`.
+/// `app::tests::game_viewport_base_layer_1866_tests`.
 #[cfg(feature = "gpu-renderer")]
 #[test]
 #[ignore = "needs a GPU adapter"]

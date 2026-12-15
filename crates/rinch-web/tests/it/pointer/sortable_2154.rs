@@ -1,5 +1,5 @@
 //! Sortable drag presentation options (#2154) in a real browser, as desktop
-//! pins them (`crates/rinch/src/app/sortable_2154_tests/`): the default
+//! pins them (`crates/rinch/src/app/tests/sortable_2154_tests/`): the default
 //! preview (a translucent copy at the grab offset), the gap, a refused place,
 //! a collapsed source, a keyboard lift's gap, and the drag-state signal.
 //!

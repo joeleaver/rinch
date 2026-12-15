@@ -166,7 +166,7 @@ code first runs the effects queued so far** (`NodeHandle::accessed_doc` →
 `rinch_core::flush_pending_effects`), the analogue of a browser's forced style
 flush. That keeps program order: `open.set(true); field.focus()` focuses after
 the overlay effect's own `focus_into`, so the handler's request wins
-(`app/batched_handler_focus_tests.rs`), and a reveal/insert-then-read or
+(`app/tests/batched_handler_focus_tests.rs`), and a reveal/insert-then-read or
 -scroll sees the new DOM (`rinch-core/src/batch_dom_order_tests.rs`). The flush
 lowers the batch flag while it runs (a normal flush) and raises it after; it is
 a no-op outside a batch and inside any effect body or memo computation

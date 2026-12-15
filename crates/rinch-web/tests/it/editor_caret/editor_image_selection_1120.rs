@@ -3,7 +3,7 @@
 //! and an image has no bytes there either, so a selection from right after an
 //! image covered it (the range started at the end of the text before it) and
 //! an image selected alone drew nothing. Desktop's twin is the #1120 section
-//! of `rinch/src/app/editor_inline_leaf_tests.rs`.
+//! of `rinch/src/app/tests/editor_inline_leaf_tests.rs`.
 //!
 //! ```text
 //! CHROMEDRIVER=/path/to/chromedriver \

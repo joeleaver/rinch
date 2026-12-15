@@ -726,7 +726,7 @@ impl RinchApp {
     /// (`RinchApp::focus_element_with_ring`, `focus_requests.rs`, which Tab
     /// handling reaches too), and
     /// **not** set by a mouse press claiming the node — `claim_press_focus`
-    /// (`event_dispatch.rs`) only clears the *previous* node's ring, it never
+    /// (`press_targets.rs`) only clears the *previous* node's ring, it never
     /// sets the new one. So:
     ///
     /// - A **mouse-clicked** plain `<button>`/`<a href>` (no `tabindex`

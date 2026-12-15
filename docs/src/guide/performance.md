@@ -538,7 +538,7 @@ for responsiveness on a 40-row list and asserts today's counter values:
 - a 1px resize, with and without `vw` rules
 - a `transform` animation tick
 
-`crates/rinch/src/app/perf_stats_tests/` covers the counters only the shell
+`crates/rinch/src/app/tests/perf_stats_tests/` covers the counters only the shell
 fills: the full-repaint reasons, the dirty region, hit testing, and the
 reactive deltas. It also pins the pointer-move path: a warm move over a
 500-row scroller runs one hit test that visits the four boxes under the pointer
@@ -586,7 +586,7 @@ PRs do not collide in one file.
   last route to it, and the file keeps a scenario pinning that a flex
   container's own text builds none (Chrome draws no "…" there). A per-counter check cannot see a deleted
   increment while a sibling site still fires; one document per site can.
-- `crates/rinch/src/app/perf_regression_tests/` drives a real `RinchApp` the
+- `crates/rinch/src/app/tests/perf_regression_tests/` drives a real `RinchApp` the
   way the desktop loop does (`AboutToWait`, then the paint the loop asked for):
   - idle: a plain page, a focused `<input>`, a paused animation, a running
     `Loader`, and a `Loader` in a closed `Drawer` (which idles: the drawer's
@@ -599,7 +599,7 @@ PRs do not collide in one file.
   - one frame per full-repaint reason: `first_frame`, `resize`,
     `unattributed`, `region_too_large`, `restyle`, `theme`, `invalidated` and
     `gpu`, plus `repaint_none`.
-- `crates/rinch/src/app/perf_regression_editor_tests.rs` covers a 30-paragraph
+- `crates/rinch/src/app/tests/perf_regression_editor_tests.rs` covers a 30-paragraph
   editor: idle while focused, one caret blink, typing a character, ArrowRight,
   Enter, Backspace across a block boundary, and the toolbar's Bold.
 
