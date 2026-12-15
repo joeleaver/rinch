@@ -176,4 +176,16 @@ fn strict_refuses_a_link_with_nothing_in_it() {
             .unwrap_or_else(|e| panic!("strict read of {md:?} failed: {e}"));
         assert!(has_link(&read), "{md:?}: {read:?}");
     }
+    // A link on the space between two words in a cell is kept, and what the
+    // writer writes for it, `a<a href> </a>b`, strict reads back.
+    let md = "<table><tr><td>a<a href=\"https://x\"> </a>b</td></tr></table>\n";
+    let lenient = doc_from_markdown(&s, md).unwrap();
+    assert!(has_link(&lenient), "{lenient:?}");
+    assert_eq!(doc_from_markdown_strict(&s, md).unwrap(), lenient);
+    let written = doc_to_markdown(&lenient);
+    assert_eq!(
+        doc_from_markdown_strict(&s, &written).unwrap(),
+        lenient,
+        "{written:?}"
+    );
 }

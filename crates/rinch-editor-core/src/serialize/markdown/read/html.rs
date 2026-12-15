@@ -247,10 +247,12 @@ fn text_arrived(html: &str, blocks: &[Node]) -> bool {
 
 /// Whether every link in `html` arrived in `blocks`, what the HTML reader
 /// read from it (#3507): for each `href`, the link marks with it carry
-/// exactly what the source's links with it hold ([`link_content`]). A link
-/// the schema takes off its content (inside `<code>`, whose mark excludes
-/// it, or a code block, which takes no marks) or one with nothing in it
-/// does not arrive.
+/// exactly what the source's links with it hold ([`link_content`]), white
+/// space aside, and a link with only white space in it arrived if a mark
+/// with its `href` did. A link the schema takes off its content (inside
+/// `<code>`, whose mark excludes it, or a code block, which takes no marks),
+/// one with nothing in it, and one on white space the reader collapsed away
+/// do not arrive.
 fn links_arrived(html: &str, blocks: &[Node]) -> bool {
     fn collect(node: &Node, out: &mut BTreeMap<String, String>) {
         if node.is_inline() {
@@ -276,15 +278,11 @@ fn links_arrived(html: &str, blocks: &[Node]) -> bool {
             collect(child, out);
         }
     }
-    let Some(want) = link_content(html) else {
-        return false;
-    };
     let mut got = BTreeMap::new();
     for b in blocks {
         collect(b, &mut got);
     }
-    got.retain(|_, v: &mut String| !v.is_empty());
-    want == got
+    link_content(html) == got
 }
 
 /// `block` with the white space in its text collapsed as a browser shows an

@@ -185,18 +185,16 @@ fn dropped_element(tag: &str, in_table: bool) -> bool {
 /// holds, in order — its text without HTML white space, and
 /// [`LINKED_IMAGE`] for each `<img>` — as [`slice_from_html`] would put the
 /// link mark on it, an inner link's `href` winning over an outer one's.
-/// `None` when an `<a>` holds nothing a link mark could stay on (no text but
-/// HTML white space, no image): its link would go, `href` and all.
+/// Every such `href` has an entry, empty when its links hold only HTML white
+/// space, `<br>`s or nothing: the caller requires a link mark with that
+/// `href` to have arrived, on whatever the reader kept (a link on a space
+/// between words is kept, a link with nothing in it is not).
 ///
 /// What the schema then does with that content (a mark that excludes the
 /// link, a code block that takes no marks) is not judged here: the caller
 /// compares this with the link marks in what was read.
-pub(crate) fn link_content(html: &str) -> Option<BTreeMap<String, String>> {
-    fn walk(
-        nodes: &[ParsedNode],
-        href: Option<&str>,
-        out: &mut BTreeMap<String, String>,
-    ) -> Option<()> {
+pub(crate) fn link_content(html: &str) -> BTreeMap<String, String> {
+    fn walk(nodes: &[ParsedNode], href: Option<&str>, out: &mut BTreeMap<String, String>) {
         for n in nodes {
             match n {
                 ParsedNode::Text(t) => {
@@ -223,27 +221,20 @@ pub(crate) fn link_content(html: &str) -> Option<BTreeMap<String, String>> {
                         .flatten()
                         .filter(|h| is_safe_url(h, false));
                     if let Some(h) = own {
-                        let mut inner = BTreeMap::new();
-                        walk(children, Some(h), &mut inner)?;
-                        if inner.get(h).is_none_or(String::is_empty) {
-                            return None;
-                        }
-                        for (k, v) in inner {
-                            out.entry(k).or_default().push_str(&v);
-                        }
+                        out.entry(h.to_string()).or_default();
+                        walk(children, Some(h), out);
                     } else {
-                        walk(children, href, out)?;
+                        walk(children, href, out);
                     }
                 }
             }
         }
-        Some(())
     }
     let mut parser = crate::serialize::html_tree::HtmlFragmentParser::new(html);
     parser.all_attributes = true;
     let mut out = BTreeMap::new();
-    walk(&parser.parse(), None, &mut out)?;
-    Some(out)
+    walk(&parser.parse(), None, &mut out);
+    out
 }
 
 /// What [`link_content`] writes for an image a link holds.
