@@ -2,7 +2,9 @@
 
 use serde::Serialize;
 
+mod scroll_spacing;
 mod scrollbar;
+pub use scroll_spacing::{ScrollMarginValue, ScrollPaddingValue, ScrollSidesPx};
 pub use scrollbar::{ScrollbarColorValue, ScrollbarWidthValue};
 
 /// Custom serialization for Option<peniko::Color> as hex string

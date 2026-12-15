@@ -1187,10 +1187,17 @@ horizontal overflow draws both bars with `<html>`'s values. `<body>`'s
 `--rinch-scrollbar-*` still apply where `<html>`'s real value is `auto` (it
 inherits them from `<html>` unless it declares its own). A restyle of `<html>`
 that moves these values syncs `<body>` again after the pass, with no layout.
-`scroll-snap-type`, `scroll-padding` and `scrollbar-gutter` are gecko-only in
-Stylo 0.22 and dropped at parse, so they do nothing on any element; rinch's bars
-are overlays, so `scrollbar-gutter` would reserve nothing anyway. Pins:
-`rinch-dom/tests/it/style_and_selectors/root_element_scroll_style_3512_tests.rs`.
+`scroll-padding` belongs to the viewport too (css-scroll-snap-1 §5.1): `<body>`
+stores `<html>`'s (`RootScrollStyle::scroll_padding`) on the same terms, and a
+scroll into view reads it (`rinch/src/app/scroll_into_view.rs`).
+`scroll-snap-type`, `scroll-padding`, `scroll-margin` and `scrollbar-gutter`
+were gecko-only in Stylo 0.22 and dropped at parse; rinch's Stylo fork parses
+them (`dependencies.md`, "Stylo Fork"). rinch does not snap, so the snap
+properties are computed and read by nothing, and its bars are overlays, so
+`scrollbar-gutter` reserves nothing, as for overlay bars in a browser. Pins:
+`rinch-dom/tests/it/style_and_selectors/root_element_scroll_style_3512_tests.rs`,
+`scroll_snap_properties_tests.rs` beside it, and
+`rinch/src/app/tests/scroll_padding_tests.rs`.
 
 The `auto` default is **not a fixed colour**: the thumb is 40% black or 40%
 white, chosen by the luminance of the container's computed `color`. A light

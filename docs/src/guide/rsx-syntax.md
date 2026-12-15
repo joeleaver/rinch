@@ -535,6 +535,23 @@ list.scroll_to(None, Some(0.0), ScrollBehavior::Smooth);    // glide
 list.scroll_to(None, Some(0.0), ScrollBehavior::Auto);      // as the CSS says
 ```
 
+**`scroll-padding` and `scroll-margin`** shape what a `scroll_into_view()`
+(Tab focus and the editor's caret reveal included) brings into view, as
+`scrollIntoView` does in a browser: the scroller's `scroll-padding` is kept
+clear inside its scrollport, so a row scrolled up to stops below a 48px sticky
+header with `scroll-padding-top: 48px` on the scroller, and the target's
+`scroll-margin` is brought into view around it. A percentage is of the
+scrollport's size. The page scroller takes `scroll-padding` from the root
+element (`html { scroll-padding-top: 48px }`), as the viewport does; `<body>`'s
+own applies only to a `<body>` that scrolls itself. `scroll_to_fraction()`
+places the target in its vertical scroller without either, as its web half,
+a `scrollTop` write, does.
+
+rinch does not snap scrolling yet: `scroll-snap-type`, `scroll-snap-align` and
+`scroll-snap-stop` are parsed and do nothing on the desktop (the browser snaps
+on the web). `scrollbar-gutter` reserves no room, since rinch's scrollbars are
+overlays that take none.
+
 `RinchApp::set_smooth_programmatic_scroll(false)` makes every such scroll land
 on the next frame, with no glide (the hook for the OS reduced-motion setting, #2209, which rinch does
 not read on the desktop yet). On the web the browser does all of this itself.

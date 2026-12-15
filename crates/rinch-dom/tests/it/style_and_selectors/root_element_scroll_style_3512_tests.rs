@@ -9,10 +9,12 @@
 //! 0.21 and read by nothing (rinch read only its `--rinch-scrollbar-*` custom
 //! properties), so `html { scrollbar-width: none }` left the page's bar up.
 //!
-//! `scroll-snap-type`, `scroll-padding` and `scrollbar-gutter` are gecko-only
-//! in Stylo 0.22, so the servo build drops them at parse; `overscroll-behavior`
-//! on the root acts only on overscroll effects and navigation gestures, which
-//! rinch has none of. None of them is tested here (the issue's comments).
+//! `scroll-padding` reaches the page scroller the same way, since rinch's
+//! Stylo fork parses it (`scroll_snap_properties_tests.rs`, with
+//! `scroll-snap-type` and `scrollbar-gutter`, which rinch computes and does
+//! not use). `overscroll-behavior` on the root acts only on overscroll
+//! effects and navigation gestures, which rinch has none of, and is not
+//! tested here.
 
 #[cfg(feature = "software-renderer")]
 use peniko::Brush;

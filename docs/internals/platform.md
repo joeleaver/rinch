@@ -2539,9 +2539,12 @@ font for the computed `font-family` (through `parley_font_family`, as for the
 element's text), weight and style, read at the variation location its text is
 shaped at (#3449): fontique's synthesis, then `opsz` = the size in CSS px
 (clamped to the axis) under `font-optical-sizing: auto`, then
-`font-variation-settings`. Stylo applies those two after the prioritary font
-longhands, in declaration order, so on the element that uses the unit they are
-seen only if declared after it (inherited ones always are; #3463). x-height
+`font-variation-settings`. rinch's Stylo fork makes those two prioritary
+longhands (#3463, `dependencies.md` "Stylo Fork"), so they are applied with
+`font-weight`, before any property that can hold a font-relative length, and a
+`width: 10ex` on the same element sees them wherever they are declared, as in
+Chrome. Stylo 0.22 applied them with the other longhands in declaration order,
+so a `width` declared first read the inherited values. x-height
 and cap height come from OS/2
 `sxHeight`/`sCapHeight`, unrounded; one an `MVAR` moved is whole units, half
 up, as FreeType rounds the delta (Chrome 159's `10ex` on the axis test face at

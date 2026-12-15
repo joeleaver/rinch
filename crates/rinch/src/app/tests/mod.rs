@@ -375,6 +375,7 @@ mod scroll_into_view_event_tests;
 mod scroll_into_view_nested_842_tests;
 mod scroll_into_view_review_2014_tests;
 mod scroll_into_view_tests;
+mod scroll_padding_tests;
 mod scroll_request_no_write_1145_tests;
 mod scrollbar_corner_444_tests;
 #[cfg(software_shell)]
