@@ -79,6 +79,11 @@ mod tests {
         "color: red;",
         "COLOR: red",
         "color: /* c */ red",
+        "content: \"a; b: c\"; color: red",
+        "background-image: url(data:image/png;base64,AA==); color: red",
+        "font-family: \"A\\\"B\"; color: red",
+        "--gap: 1px  2px; color: red",
+        "--gap: calc( 1px + 2px ); color: red",
     ];
 
     /// Writes, each against every style.
@@ -94,6 +99,9 @@ mod tests {
         &[("--foo", "1px")],
         &[("color", " red")],
         &[("color", "blue")],
+        &[("content", "\"a; b: c\"")],
+        &[("--gap", "1px  2px")],
+        &[("--gap", "calc( 1px + 2px )")],
     ];
 
     /// The test is sound: wherever it answers that a write leaves the style
@@ -126,6 +134,14 @@ mod tests {
             ("color: red; padding: 4px", "COLOR"),
             ("inset: 0; left: 10px", "left"),
             ("--Foo: 1px; --foo: 2px", "--Foo"),
+            ("content: \"a; b: c\"; color: red", "content"),
+            ("content: \"a; b: c\"; color: red", "color"),
+            (
+                "background-image: url(data:image/png;base64,AA==); color: red",
+                "color",
+            ),
+            ("font-family: \"A\\\"B\"; color: red", "color"),
+            ("--gap: calc( 1px + 2px ); color: red", "--gap"),
         ] {
             assert!(skipped.contains(&expected), "{expected:?} not recognised");
         }
