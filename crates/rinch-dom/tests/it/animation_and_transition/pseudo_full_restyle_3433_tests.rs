@@ -158,7 +158,9 @@ fn a_colour_scheme_change_with_a_theme_restyle_keeps_the_before() {
     // `FullRestyleTheme` cannot show that the theme restyle ran: the scheme
     // change already counts it, and #3430 counts the pair once (#3480). Only
     // `recompute_all_styles_full` asks for the whole-document IFC pass with
-    // the theme reason, so this is its own positive control.
+    // the theme reason, so this is its own positive control. It shows the
+    // call ran, not that its own re-cascade did anything here: the scheme
+    // change already owes a full walk, which the next layout runs either way.
     assert_eq!(
         doc.tree.perf.get(Counter::FullRestyleTheme),
         1,
@@ -167,7 +169,7 @@ fn a_colour_scheme_change_with_a_theme_restyle_keeps_the_before() {
     assert_eq!(
         doc.tree.perf.get(Counter::IfcFullTheme),
         1,
-        "positive control: the theme restyle ran (its whole-document IFC pass)"
+        "positive control: recompute_all_styles_full ran (it asked for the theme IFC pass)"
     );
 }
 
