@@ -125,10 +125,9 @@ struct MdBuilder<'a> {
     cell_index: usize,
     /// An HTML block being collected, with where it started.
     html_block: Option<(String, Range<usize>)>,
-    /// The open containers past the depth limit, outermost first, with where
-    /// each started in the source, flattened into the innermost one in
-    /// `containers` (`depth.rs`, #3467).
-    flat: Vec<(&'static str, usize)>,
+    /// The open containers past the depth limit, outermost first, flattened
+    /// into the innermost one in `containers` (`depth.rs`, #3467).
+    flat: Vec<depth::Flattened>,
     /// The task markers of flattened items, kept as text (`flat_task.rs`).
     flat_tasks: flat_task::FlatTasks,
 }
@@ -354,7 +353,7 @@ impl<'a> MdBuilder<'a> {
             TagEnd::Heading(_) | TagEnd::Paragraph | TagEnd::CodeBlock => self.flush_inline()?,
             TagEnd::List(_) => {
                 self.flush_inline()?;
-                if !self.close_flattened() {
+                if !self.close_flattened()? {
                     self.pop_list()?;
                 }
             }
@@ -378,10 +377,16 @@ impl<'a> MdBuilder<'a> {
             }
             TagEnd::HtmlBlock => {
                 if let Some((html, range)) = self.html_block.take() {
-                    if let Some(breaks) = br_only_block(&html) {
+                    let breaks = br_only_block(&html);
+                    // A flattened item's task marker this block follows
+                    // starts the paragraph it is, or is a line of its own.
+                    self.place_flat_marker_at_html(breaks.is_some())?;
+                    if let Some(breaks) = breaks {
                         // `<br>` alone on a line is CommonMark's HTML block; the
                         // writer writes a textblock of only hard breaks that way.
-                        self.open_inline("paragraph", Attrs::new(), false);
+                        // The block's start flushed any paragraph, so the only
+                        // one open here is the one a flattened marker started.
+                        self.ensure_inline();
                         for _ in 0..breaks {
                             self.push_hard_break()?;
                         }

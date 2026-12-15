@@ -15,6 +15,10 @@
 //! quote or a list item, since a list is kept only with room for its items,
 //! and a table only with room for its rows and cells.
 //!
+//! A flattened quote or list item that held no block gives an empty
+//! paragraph, the line a kept one shows (the schema fills it with one) and
+//! the HTML reader gives a flattened empty `<li>` or `<blockquote>` (#3479).
+//!
 //! An HTML `<table>` block is read by the HTML reader, which limits its own
 //! depth from where it starts. Placed under Markdown containers it could
 //! reach past the limit, so a block that would is flattened into its
@@ -24,6 +28,18 @@
 
 use super::*;
 use crate::serialize::html_tree::MAX_DEPTH;
+
+/// A container opened past the limit, flattened until its end.
+pub(super) struct Flattened {
+    /// Its node type, as it would have been built.
+    pub(super) name: &'static str,
+    /// Where it starts in the source.
+    pub(super) start: usize,
+    /// How many blocks the container it is flattened into held when it
+    /// opened: when it closes with no more, it held none
+    /// ([`MdBuilder::close_flattened`]).
+    blocks: usize,
+}
 
 impl MdBuilder<'_> {
     /// How many containers are open below the document.
@@ -48,21 +64,34 @@ impl MdBuilder<'_> {
         if self.flat.is_empty() {
             self.refuse(Construct::Nesting)?;
         }
-        self.flat.push((type_name, self.range.start));
+        let blocks = self.top_mut().children.len();
+        self.flat.push(Flattened {
+            name: type_name,
+            start: self.range.start,
+            blocks,
+        });
         Ok(false)
     }
 
-    /// Close the innermost flattened container, if one is open. Pulldown's
-    /// events nest, so a container's end closes the last one opened: a
-    /// flattened one whenever any is open, since all of them are inside the
-    /// kept ones.
-    pub(super) fn close_flattened(&mut self) -> bool {
-        self.flat.pop().is_some()
+    /// Close the innermost flattened container, if one is open, and answer
+    /// whether one was. Pulldown's events nest, so a container's end closes
+    /// the last one opened: a flattened one whenever any is open, since all
+    /// of them are inside the kept ones. One that held no block leaves an
+    /// empty paragraph, where it stood (see the module doc).
+    pub(super) fn close_flattened(&mut self) -> Result<bool, MarkdownError> {
+        let Some(closed) = self.flat.pop() else {
+            return Ok(false);
+        };
+        if self.top_mut().children.len() == closed.blocks {
+            let empty = self.make_node("paragraph", Attrs::new(), Fragment::empty())?;
+            self.top_mut().children.push(empty);
+        }
+        Ok(true)
     }
 
     /// Close the innermost open container, flattened or kept.
     pub(super) fn close_container(&mut self) -> Result<(), MarkdownError> {
-        if self.close_flattened() {
+        if self.close_flattened()? {
             return Ok(());
         }
         self.pop_container()

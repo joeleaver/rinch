@@ -259,6 +259,9 @@ fn flattened_markers_read_as_a_mixed_list_reads() {
         "- [x] a\n- [ ] # deep\n- c\n",
         "- [x]\tdeep\n",
         "- [ ] deep\n\n  second\n",
+        // A paragraph of hard breaks: the marker starts it (#3479).
+        "- [x] <br>\n",
+        "- [x] <br><br>\n",
     ];
     small_stack(move || {
         let schema = Schema::starter_kit();
@@ -271,6 +274,38 @@ fn flattened_markers_read_as_a_mixed_list_reads() {
             let kept = lines(&doc_from_markdown(&schema, &quoted("")).unwrap());
             let flat = doc_from_markdown(&schema, &quoted(&deep)).unwrap();
             assert!(container_depth(&flat) <= html_reader_max_depth());
+            assert_eq!(lines(&flat), kept, "{shape:?}");
+        }
+    });
+}
+
+/// A flattened quote or item that held no block is an empty line, as a kept
+/// one is an empty paragraph (#3479); one that held a nested list is that
+/// list's lines and no empty line.
+#[test]
+fn flattened_empty_containers_read_as_kept_ones_read() {
+    let shapes = [
+        "-\n- [x] b\n- plain\n",
+        "- a\n-\n- b\n",
+        "- a\n-\n  - c\n- b\n",
+        "1. a\n2.\n",
+        "a\n\n>\n\nb\n",
+        "> a\n>\n> > \n",
+    ];
+    small_stack(move || {
+        let schema = Schema::starter_kit();
+        let deep = "> ".repeat(300);
+        for shape in shapes {
+            let quoted =
+                |q: &str| -> String { shape.lines().map(|l| format!("{q}{l}\n")).collect() };
+            let kept = lines(&doc_from_markdown(&schema, &quoted("")).unwrap());
+            assert!(
+                kept.iter().any(String::is_empty) || shape.contains("  - c"),
+                "positive control: {shape:?} kept has an empty line: {kept:?}"
+            );
+            let flat = doc_from_markdown(&schema, &quoted(&deep)).unwrap();
+            assert!(container_depth(&flat) <= html_reader_max_depth());
+            assert!(container_depth(&flat) > 100, "positive control: it nests");
             assert_eq!(lines(&flat), kept, "{shape:?}");
         }
     });

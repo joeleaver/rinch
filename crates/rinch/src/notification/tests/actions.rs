@@ -95,6 +95,10 @@ fn a_notification_with_only_actions_keeps_them() {
         !backend.shown.lock().unwrap()[0].wants_click,
         "no on_click, no default action"
     );
+    assert!(
+        !backend.shown.lock().unwrap()[0].wants_dismiss,
+        "no on_dismiss, no dismiss category"
+    );
     assert_eq!(registered_count(), before + 1);
     deliver(h.id(), Event::Action(0));
     assert_eq!(joins.get(), 1);
@@ -361,14 +365,24 @@ fn macos_names_buttons_and_categories_without_collisions() {
     assert_eq!(action_event("rinch-action--1"), None);
     assert_eq!(action_event("rinch-action-01"), None);
     assert_eq!(action_event("join"), None);
-    let one = category_id(&["a;1:b".into()]);
-    let two = category_id(&["a".into(), "b".into()]);
+    let one = category_id(&["a;1:b".into()], false);
+    let two = category_id(&["a".into(), "b".into()], false);
     assert_ne!(one, two, "two label sets never share a category");
     assert_eq!(two, format!("{CATEGORY_PREFIX}1:a;1:b;"));
     assert_eq!(
-        category_id(&["a".into(), "b".into()]),
+        category_id(&["a".into(), "b".into()], false),
         two,
         "same set, same category"
+    );
+    // The dismiss option (#3374) is its own category, and no label set
+    // reads like it.
+    assert_eq!(
+        category_id(&["a".into()], true),
+        format!("{CATEGORY_PREFIX}dismiss;1:a;")
+    );
+    assert_ne!(
+        category_id(&[], true),
+        category_id(&["dismiss".into()], false)
     );
 }
 
