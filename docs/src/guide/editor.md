@@ -640,7 +640,8 @@ more per level: `">".repeat(5000)` used to read into a document 5,002 levels dee
 which overflowed a 1 or 2 MiB stack when an editor loaded it. A quote, list or table
 opened past the limit is flattened into the innermost container kept: its blocks
 become that container's, so no text is lost and every block is still a line of its
-own, and a flattened item's task marker stays as its text (`[x] done`). A list is
+own, and a flattened item's task marker stays as its text (`[x] done`). An empty
+quote or item flattened is an empty line, as a kept one is. A list is
 kept only with room for its items and a table with room for its rows and cells, so
 the container that takes them always holds blocks. An HTML `<table>` block that would
 reach past the limit where it stands is flattened into its textblocks too. Strict
