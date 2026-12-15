@@ -12,7 +12,7 @@ mod each_alone;
 #[cfg(target_os = "linux")]
 mod hostile;
 mod limits;
-mod media;
+pub(in crate::native) mod media;
 mod options;
 mod paused;
 mod pinned;

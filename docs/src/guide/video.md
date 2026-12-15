@@ -209,18 +209,66 @@ match try_use_video_player_with("/home/me/Downloads/clip.mp4", &options) {
 **A file can still exhaust the process's memory.** The limits are of one decoded
 picture. A decoder keeps as many as the file has it keep, and the index of a
 file is as large as the file says: a few hundred bytes can make the process use
-gigabytes, and the system end it. Open an untrusted file only when the user asks
-for that file, never by itself for a preview. Decoding in a separate,
-memory-capped process is issue #3121.
+gigabytes, and the system end it. On Linux, decode it in a process of its own
+(below); elsewhere, open an untrusted file only when the user asks for that
+file, never by itself for a preview.
 
 If any of that cannot be set up, there is no player but an error. Nothing a
 player can be asked to do afterwards changes it: `set_source` takes another
 local file under the same rules, and anything else puts the player in
 `PlaybackState::Error` until the next source.
 
-The decoders still run in the app's own process, so this limits what a file can
-*reach*, not what a bug in a decoder could do. For that, run the player in a
-process with a sandbox around it.
+Unless it is isolated, the decoders run in the app's own process, so this
+limits what a file can *reach*, not what a bug in a decoder could do.
+
+### In a process of its own (Linux)
+
+`UntrustedOptions::isolated` decodes the file in a separate process, whose
+memory is capped. A file that needs more fails there, or the process ends: the
+app's process is untouched, and the player is in `PlaybackState::Error`. So is
+it when the decoder process crashes, or does not answer for the timeout.
+
+```rust,ignore
+use rinch::video::{Isolation, PlayerOptions, UntrustedOptions, run_isolated_decoder_if_asked};
+
+fn main() {
+    // First thing in main: in a decoder process, this decodes and never
+    // returns. In the app it returns at once.
+    run_isolated_decoder_if_asked();
+    App::new(app).run();
+}
+
+// Later, in a component:
+let isolation = Isolation::new()
+    .memory_limit(512 * 1024 * 1024) // the default is 1 GiB
+    .timeout(std::time::Duration::from_secs(10)); // the default
+let options = PlayerOptions::new()
+    .untrusted(UntrustedOptions::new().isolated(isolation));
+let player = try_use_video_player_with(path, &options)?;
+```
+
+- **The decoder process is the app's own program, started again.**
+  `run_isolated_decoder_if_asked` is how it knows to decode: without that call
+  at the start of `main`, `try_use_video_player_with` refuses to start it
+  (`VideoError::DecoderProcess`), rather than open a second copy of the app.
+  `Isolation::executable` names another program instead, which must make the
+  same call.
+- **One process per source.** `set_source` ends the last one and starts
+  another; so does a player that failed, when given a new source.
+- **The cap is `RLIMIT_DATA`**, the process's heap and private mappings. A
+  decoder process playing a small file counts about 150 MB against it (mpv
+  0.41, FFmpeg 8.0), most of it threads' stacks reserved, not used. Pictures
+  come on top: one 4K picture is 33 MB, and a decoder keeps several.
+- **Pictures cross in shared memory** and are copied once into the app's
+  process, as an in-process player's are. The decoder process can only offer a
+  picture within the player's `max_side` and `max_pixels`; one that offers more
+  is ended.
+- **It is not a sandbox.** The process can still do what the app's user can:
+  it runs libmpv, with the same options as an untrusted player in the app's
+  process. Its pictures, sizes and reports are checked as a stranger's would be.
+- On other platforms `isolated` fails with `VideoError::IsolationUnsupported`.
+  The design, and what other platforms would use, is in
+  `docs/design/video-isolated-decoder.md`.
 
 There are no untrusted players on the web, where the page's content security
 policy is the control: asking for one is `VideoError::UntrustedUnsupported`.

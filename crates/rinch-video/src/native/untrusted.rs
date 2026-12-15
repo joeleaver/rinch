@@ -203,6 +203,18 @@ fn decoder_pixels(limits: &UntrustedOptions) -> u32 {
     padded.min(i32::MAX as u64) as u32
 }
 
+/// The name of an option [`lock_down`] sets, as `name` spells it: how the
+/// app's process names one a decoder process could not set.
+#[cfg(target_os = "linux")]
+pub(super) fn option_name(name: &str) -> Option<&'static str> {
+    let ffmpeg = ffmpeg_options(&UntrustedOptions::new()).map(|(name, _)| name);
+    OPTIONS
+        .iter()
+        .map(|&(_, name, _)| name)
+        .chain(ffmpeg)
+        .find(|&known| known == name)
+}
+
 /// Set every option an untrusted player has, or fail.
 pub(super) fn lock_down(core: &Uninitialized, limits: &UntrustedOptions) -> Result<(), VideoError> {
     let fixed = OPTIONS
