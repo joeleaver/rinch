@@ -12,20 +12,16 @@ use super::{CascadeInputs, PriorStyle};
 
 impl RinchDocument {
     /// Read what `node_id`'s cascade gave it from Stylo. `None` for a node
-    /// with nothing more to sync: the root and `<html>` (whose style is
-    /// stored here, [`Self::store_root_element_style`]), a non-element, an
-    /// element that never takes part in layout, or one with no Taffy node or
-    /// no Stylo style yet.
+    /// with nothing more to sync: the root and `<html>` (whose style
+    /// `sync_node_to_taffy` stores before it gets here,
+    /// [`Self::store_root_element_style`]), a non-element, an element that
+    /// never takes part in layout, or one with no Taffy node or no Stylo
+    /// style yet.
     #[inline(always)] // One call site: see the `taffy_sync` module doc.
     pub(super) fn cascade_inputs(&mut self, node_id: RawNodeId) -> Option<CascadeInputs> {
         // The root and `<html>` have Taffy styles set by hand
-        // (`fixed_root_taffy_style`), so nothing below applies to them. But
-        // `<html>`'s `computed_style` is its style like any element's (#3190).
-        if node_id == self.tree.root_id {
-            return None;
-        }
-        if node_id == self.tree.html_id {
-            self.store_root_element_style();
+        // (`fixed_root_taffy_style`), so nothing below applies to them.
+        if node_id == self.tree.root_id || node_id == self.tree.html_id {
             return None;
         }
 
@@ -88,50 +84,6 @@ impl RinchDocument {
             computed_values,
             animated_values,
         })
-    }
-
-    /// Store `<html>`'s style in its `computed_style`, as every other
-    /// element's is assigned when it is synced (and shared as theirs are,
-    /// `assign_shared_style`): Stylo's computed values for it, converted,
-    /// with the adjustments that read its own declarations (`-webkit-box`
-    /// and the rest, [`Self::apply_own_declarations`]; the root has no
-    /// parent element, so the passes that inherit a value a `var()` left
-    /// invalid have nothing to give it). Called on each sync of a restyled
-    /// `<html>`, which the pass reaches before its children: they inherit
-    /// from what is stored here. Its layout and paint still ignore it: its
-    /// Taffy style is set by hand, and paint draws nothing of its own box.
-    ///
-    /// It used to be left at `ComputedStyle::default()` (#3190). That is not
-    /// `<html>`'s style: its `text-indent` is `Zero` where Stylo's initial `0`
-    /// converts to `Length(0.0)`, its `display` is `Flex`, and it ignores
-    /// every declaration on `html`. Copied into `<body>` by the #2870 pass,
-    /// the `Zero` reached every element, and each restyle that crossed the
-    /// process-wide gate opening read it as a changed text input and
-    /// re-shaped every text node (#3187). Its readers each read Stylo's
-    /// values again instead (the root font size, `scroll-behavior`).
-    ///
-    /// `<html>` never transitions or animates: both start in the sync steps
-    /// that `cascade_inputs` returns before for it. So the style stored is
-    /// the one the cascade gave it; a rules-only base, should it have one,
-    /// is preferred as [`Self::cascade_inputs`] prefers it.
-    fn store_root_element_style(&mut self) {
-        let html_id = self.tree.html_id;
-        let Some(html) = self.tree.nodes.get(html_id) else {
-            return;
-        };
-        let computed_values = match &html.base_style {
-            Some(base) => base.clone(),
-            None => {
-                let data = html.stylo_element_data.borrow();
-                let Some(primary) = data.as_ref().and_then(|d| d.styles.get_primary()) else {
-                    return;
-                };
-                primary.clone()
-            }
-        };
-        let mut style = ComputedStyle::from_stylo(&computed_values);
-        self.apply_own_declarations(html_id, &computed_values, &mut style);
-        self.assign_shared_style(html_id, style);
     }
 
     /// Make the adjustments CSS makes after the cascade to `new_style`,
@@ -198,6 +150,12 @@ impl RinchDocument {
             crate::form_control::apply_line_bounds(node, new_style);
         }
 
+        // `<body>`, the page scroller, takes the viewport's overflow when
+        // `<html>`'s propagates to it (CSS Overflow 3 §3.3, #3501).
+        if node_id == self.tree.body_id {
+            self.apply_viewport_overflow(computed_values, new_style);
+        }
+
         // A closed `<select>` shows one option's label, so browsers size it to
         // fit the *widest* option — the width stays stable when the selection
         // changes. Its `<option>` children are `display:none` and give it no
@@ -251,7 +209,7 @@ impl RinchDocument {
     /// Both the cascaded style and the animated one (`animated_style`) take
     /// them: an animated style without them lost, say, `transform-box` for
     /// as long as a `font-size` transition ran (#3323 review).
-    fn apply_own_declarations(
+    pub(super) fn apply_own_declarations(
         &self,
         node_id: RawNodeId,
         computed_values: &ComputedValues,
@@ -340,6 +298,9 @@ impl RinchDocument {
         if self.tree.nodes[node_id].tag() == Some("textarea") {
             textarea_overflow(&mut a);
             crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], &mut a);
+        }
+        if node_id == self.tree.body_id {
+            self.apply_viewport_overflow(values, &mut a);
         }
         crate::table_layout::wrap_cell_in_inline_table(&self.tree, node_id, &mut a);
         a

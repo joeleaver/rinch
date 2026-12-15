@@ -6,6 +6,17 @@ Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New
 
 **A `0x0` box paints its descendants** (#1696): `paint_node` walks a box zero in both dimensions as it walks one zero in one (#142) — its origin, transform, opacity and stacking context are kept, its own inline content (text, atomic inlines such as an unpositioned `inline-block` marker) and its children are drawn, its own `overflow` clip is pushed, and only its background, border, shadow and outline are not drawn (nor is its colour-overlay `filter` approximation applied to what overflows it, #1701; a `filter` that moves pixels is, since its raster holds the whole subtree, #2719). It used to return without visiting the children, so a `0x0` stacking context (the `Editor` overlay slot) drew none of its descendants and a `0x0` box's in-flow content was never drawn; only a positioned descendant of a non-stacking `0x0` box, hoisted to an outer sequence, was. A `0x0` box that clips on both axes clips to nothing, so its subtree is not walked (`zero_clip_hides_subtree`) unless it is a stacking context holding a `position: fixed` descendant, or an absolute one it does not contain. `display: none` is decided by `display`, not size; an `<svg>` or `<img>` is not walked (`zero_box_paints_children`). Pins: `rinch-dom/tests/it/scroll_and_transforms/zero_box_descendants_1696_tests.rs`, `review_1699_probes.rs` (Chrome 155 ink counts), `rinch/src/app/zero_box_overlay_1696_tests.rs`.
 
+**`html { display: none }` hides the whole document** (#3500), as in Chrome.
+Paint and hit testing start at `<body>`, whose own `display` is not `none`; what
+hides it is the layout read-back, which zeroes a hidden subtree from `<html>`
+down (`read_layout_results`, the zeroing #543 relies on), and the text leaves'
+and damage owners' ancestor walks, which reach `<html>`. `<html>`'s Taffy style
+never changes, so a restyle across `none` owes that read-back a layout nothing
+else asks for: the style sync sets `layout_dirty` for it
+(`style_resolution/taffy_sync/root_element.rs`). It used to leave every box in
+place, painted and clickable. Pins: `root_element_viewport_3500_3501_tests.rs`
+(rinch-dom), `html_root_viewport_3500_3501.rs` (rinch).
+
 **Overflow clipping.** One predicate — `Node::clips_overflow()`, "either axis is
 not `visible`, and the box is neither a non-atomic `display: inline` element nor
 `display: contents`" (which generates no box to clip to, #1038) — and

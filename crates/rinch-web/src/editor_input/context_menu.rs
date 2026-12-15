@@ -163,14 +163,6 @@ pub(super) fn context_menu_claimed_by_app(target: &web_sys::Element) -> bool {
         .is_some_and(|(_, id)| rinch_core::events::has_click_handler(id))
 }
 
-/// Whether a `mousedown` opens the browser's context menu: the right button
-/// anywhere, and on macOS a *left* press with Control held, which the browser
-/// answers with `contextmenu` just as it does a right press (Chromium's
-/// `WebFrameWidgetImpl::HandleMouseDown`, by reading; not verified on a Mac).
-pub(super) fn is_context_press(event: &web_sys::MouseEvent) -> bool {
-    event.button() == 2 || (event.button() == 0 && event.ctrl_key() && is_mac())
-}
-
 /// Run `f` after `ms` on the page's timer.
 fn after(ms: i32, f: impl FnOnce() + 'static) {
     let Some(win) = web_sys::window() else {
