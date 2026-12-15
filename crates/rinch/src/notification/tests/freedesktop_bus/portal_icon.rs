@@ -148,6 +148,8 @@ fn the_validator_objection_follows_the_portal_limits() {
     assert!(why(&png_header(513, 513)).contains("513x513, over the portal's 512x512"));
     assert!(why(&png_header(64, 32)).contains("64x32"));
     assert!(why(&png_header(32, 64)).contains("square"));
+    assert!(why(&png_header(0, 0)).contains("0x0, an empty image"));
+    assert!(why(&png_header(0, 8)).contains("empty"));
     // Not a PNG: empty, short, a JPEG, a PNG whose first chunk is not IHDR.
     assert!(why(b"").contains("not a PNG"));
     assert!(why(&png_header(8, 8)[..20]).contains("not a PNG"));

@@ -117,7 +117,7 @@
 //!   [`query_capabilities`] answers `actions: true` there.
 //! - The [`icon_png`](Notification::icon_png) image is sent as bytes, since
 //!   the host cannot read the sandbox's files. The portal keeps only a square
-//!   PNG of at most 512x512 pixels and 4 MiB, and drops any other image
+//!   PNG of at most 512x512 pixels (and 4 MiB), and drops any other image
 //!   without an error (rinch logs a warning); a notification the portal
 //!   refuses as an invalid argument with an image is sent again without it
 //!   (#3505).

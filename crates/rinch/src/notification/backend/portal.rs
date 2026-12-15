@@ -16,10 +16,10 @@
 //!   interface instead of signalling.
 //! - **The icon goes as bytes** (`("bytes", <ay>)`, a serialized `GBytesIcon`):
 //!   the file rinch wrote is inside the sandbox, where the host cannot read it.
-//!   The portal runs it through `xdg-desktop-portal-validate-icon`, which takes
-//!   a square PNG, JPEG or SVG of at most 512x512 pixels and 4 MiB, and drops
-//!   any other icon without an error (xdg-desktop-portal 1.18 and 1.19 on, #3505):
-//!   the notification shows without it. rinch logs a warning for an image it
+//!   The portal runs it through `xdg-desktop-portal-validate-icon`, which keeps
+//!   a PNG only if it is square, at most 512x512 pixels and (from
+//!   xdg-desktop-portal 1.19) at most 4 MiB, and drops any other icon without
+//!   an error (1.16 on, #3505): the notification shows without it. rinch logs a warning for an image it
 //!   can see the validator will drop ([`validator_objection`]). If the portal
 //!   (or the desktop's backend behind it) refuses the call as an invalid
 //!   argument anyway, rinch sends it once more without the icon
@@ -77,7 +77,7 @@ const MAX_ICON_EDGE: u32 = 512;
 const MAX_ICON_BYTES: usize = 4 * 1024 * 1024;
 
 /// Why the portal's icon validator will drop `png`, if it can be told from
-/// the bytes: too big, not a PNG, not square, or wider than 512 pixels. The
+/// the bytes: too big, not a PNG, empty, not square, or wider than 512 pixels. The
 /// size is read from the PNG header; the image is not decoded, so a PNG
 /// damaged past its header passes here and is dropped by the portal alone.
 pub(crate) fn validator_objection(png: &[u8]) -> Option<String> {
@@ -94,6 +94,9 @@ pub(crate) fn validator_objection(png: &[u8]) -> Option<String> {
     }
     let be = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().expect("four bytes"));
     let (w, h) = (be(16), be(20));
+    if w == 0 || h == 0 {
+        return Some(format!("it is {w}x{h}, an empty image"));
+    }
     if w != h {
         return Some(format!("it is {w}x{h}, and the portal takes only a square"));
     }
@@ -392,8 +395,8 @@ pub(super) async fn run_with(
                     && refused_argument(e)
                 {
                     tracing::warn!(
-                        "notification {}: the portal refused it with its icon ({e}); \
-                         sending it without the icon",
+                        "notification {}: the portal refused it ({e}), possibly for its \
+                         icon; sending it without the icon",
                         req.id
                     );
                     sent = add(p, &ids, &req, None).await;
