@@ -377,3 +377,134 @@ fn a_trigger_that_resizes_while_open_measures_it_again() {
         tx + tw / 2.0
     );
 }
+
+/// Open over a `body_w`-wide body, then narrow the body to 200px.
+fn open_then_narrow(o: Opts, body_w: u32) -> (Page, Box4) {
+    let mut p = page(o, false);
+    p.body_w.set(body_w);
+    frame(&mut p.app);
+    p.open.set(true);
+    frame(&mut p.app);
+    let before = dropdown(&p.app);
+    p.body_w.set(200);
+    frame(&mut p.app);
+    (p, before)
+}
+
+/// **Fails before #3690/#3696:** content that got narrower, at the same
+/// height, kept the width pinned at open: neither its box nor its overflow
+/// changed. Sized by its content, the dropdown narrows with it, as Floating
+/// UI's unpinned element does, and is placed again: centred on the trigger,
+/// in the frame that narrowed it.
+#[test]
+fn content_that_narrows_while_open_is_placed_again() {
+    let o = Opts {
+        position: "bottom",
+        ..OPTS
+    };
+    let (p, (x0, _, w0, h0)) = open_then_narrow(o, 300);
+    let (x, _, w, h) = dropdown(&p.app);
+    let (tx, _, tw, _) = painted(&p.app, "#trigger");
+    assert_eq!(h, h0, "premise: the height is the same");
+    assert!(w0 > 300.0, "premise: opened wider than 300px ({w0})");
+    assert!(
+        (w0 - w - 100.0).abs() < 0.5,
+        "narrowed with its content: {w0} -> {w}"
+    );
+    assert!(x > x0, "moved right to stay centred");
+    assert!(
+        ((x + w / 2.0) - (tx + tw / 2.0)).abs() < 0.5,
+        "centred on the trigger: {} against {}",
+        x + w / 2.0,
+        tx + tw / 2.0
+    );
+}
+
+/// The width a caller gives (`Popover { width }`) is not its content's: it
+/// stays as the content narrows, and nothing moves.
+#[test]
+fn a_width_the_caller_gave_stays_as_its_content_narrows() {
+    let o = Opts {
+        position: "bottom",
+        width: "340px",
+        ..OPTS
+    };
+    let (p, before) = open_then_narrow(o, 300);
+    assert!(
+        (before.2 - 340.0).abs() < 0.5,
+        "premise: the width given ({})",
+        before.2
+    );
+    assert_eq!(dropdown(&p.app), before);
+}
+
+/// A closed `#inner` popover (a 100px trigger, a long line of words in its
+/// dropdown) inside an open outer one's dropdown; `inner` opens it.
+fn nested_page(inner: Signal<bool>) -> RinchApp {
+    let mut app = new_app(move |s: &mut RenderScope| {
+        let popover = |s: &mut RenderScope, id: &str, open: Signal<bool>, body: NodeHandle| {
+            let trigger = s.create_element("button");
+            trigger.set_attribute("style", "display: block; width: 100px; height: 24px");
+            let target = PopoverTarget.render(s, &[trigger]);
+            let dropdown = PopoverDropdown.render(s, &[body]);
+            let p = Popover {
+                opened_fn: Some(Rc::new(move || open.get())),
+                position: "bottom-start".into(),
+                ..Default::default()
+            }
+            .render(s, &[target, dropdown]);
+            p.set_attribute("id", id);
+            p
+        };
+        let words = s.create_element("p");
+        words.append_child(&s.create_text(&"word ".repeat(40)));
+        let inner = popover(s, "inner", inner, words);
+        let outer = popover(s, "outer", Signal::new(true), inner);
+        let wrap = s.create_element("div");
+        wrap.set_attribute("style", "padding: 40px");
+        wrap.append_child(&outer);
+        wrap
+    });
+    app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
+    {
+        let doc = app.doc.as_ref().unwrap();
+        let mut d = doc.borrow_mut();
+        d.load_css(&rinch_theme::generate_theme_css(
+            &rinch_theme::Theme::default(),
+        ));
+        d.load_css(&rinch_components::generate_component_css());
+        d.recompute_all_styles_full();
+    }
+    settle(&mut app);
+    settle(&mut app);
+    app
+}
+
+/// The custom property an open dropdown is placed with is not handed down
+/// to a popover nested inside it, closed or measured, which is sized as its
+/// own rule says: `auto`, its words wrapped at its 150px `min-width` under a
+/// 100px trigger, not one long line. Handed down, the closed inner dropdown
+/// (laid out, hidden) took the outer one's `max-content`, which counts in
+/// the outer one's overflow, and the outer one was measured again on every
+/// layout.
+#[test]
+fn a_nested_dropdown_is_not_sized_by_the_outer_ones_content_width() {
+    use rinch_dom::computed_style::DimensionValue;
+    let inner = Signal::new(false);
+    let mut app = nested_page(inner);
+    let width = |app: &RinchApp| {
+        let d = app.doc.as_ref().unwrap().borrow();
+        let id = rinch_dom::testing::query_selector(&d.tree, "#inner .rinch-popover__dropdown")[0];
+        d.tree.get(id).unwrap().computed_style.width
+    };
+    assert_eq!(
+        width(&app),
+        DimensionValue::Auto,
+        "closed inside the open one"
+    );
+    inner.set(true);
+    frame(&mut app);
+    let (_, _, w, h) = painted(&app, "#inner .rinch-popover__dropdown");
+    assert!((w - 150.0).abs() < 0.5, "its min-width, wrapped: {w} x {h}");
+    assert!(h > 100.0, "premise: wrapped ({h})");
+}

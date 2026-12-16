@@ -30,11 +30,11 @@ thread_local! {
     static PREVIOUS: RefCell<Option<RootHandle>> = const { RefCell::new(None) };
 }
 
-fn bdoc() -> web_sys::Document {
+pub(super) fn bdoc() -> web_sys::Document {
     web_sys::window().unwrap().document().unwrap()
 }
 
-async fn frames(n: usize) {
+pub(super) async fn frames(n: usize) {
     for _ in 0..n {
         let promise = js_sys::Promise::new(&mut |resolve, _reject| {
             web_sys::window()
@@ -46,7 +46,7 @@ async fn frames(n: usize) {
     }
 }
 
-fn mount(
+pub(super) fn mount(
     build: impl Fn(&mut rinch_core::dom::RenderScope) -> rinch_core::dom::NodeHandle + 'static,
 ) {
     let doc = bdoc();
@@ -65,7 +65,7 @@ fn mount(
     PREVIOUS.with(|p| *p.borrow_mut() = Some(handle));
 }
 
-fn one(selector: &str) -> web_sys::HtmlElement {
+pub(super) fn one(selector: &str) -> web_sys::HtmlElement {
     bdoc()
         .query_selector(selector)
         .unwrap()

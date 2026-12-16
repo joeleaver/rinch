@@ -20,7 +20,8 @@ pub(super) struct Expect {
     h: Option<f32>,
     /// The `max-height` written.
     cap: Option<f32>,
-    /// The width written.
+    /// The width it is laid out at: the `max-width` written, which a
+    /// dropdown sized by its content fills unless its content got narrower.
     w: f32,
 }
 
@@ -29,9 +30,10 @@ pub(super) struct Expect {
 pub(super) struct Open {
     /// The dropdown, waiting for a layout to be measured in.
     pub waiting: Option<NodeHandle>,
-    /// Its size: the width measured before anything was written, and the
-    /// height it has at the width written (its height when measured, or the
-    /// one it re-wrapped to under a width cap).
+    /// Its size: the width measured before anything was written (or the one
+    /// its content narrowed to since), and the height it has at the width
+    /// written (its height when measured, or the one it re-wrapped to under a
+    /// width cap).
     size: Option<(f32, f32)>,
     /// The anchor it was last placed against.
     anchor: Option<Rect>,
@@ -57,6 +59,12 @@ struct Overflow {
     past: f32,
     key: (Option<f32>, f32),
 }
+
+/// The custom property a dropdown's component rule falls back to for its
+/// width (`width: var(--rinch-popover-width, var(--rinch-floating-auto-width,
+/// auto))`): what the width is while placed, where nothing else sets it.
+/// The rule resets it, so a dropdown nested inside does not inherit it.
+pub(super) const AUTO_WIDTH: &str = "--rinch-floating-auto-width";
 
 fn overflow_past(dd: &NodeHandle) -> f32 {
     (dd.scroll_width() - dd.client_width()).max(0.0) as f32
@@ -151,12 +159,25 @@ pub(super) enum Follow {
 ///   (or of a style on it) makes: measured again. Where the last placement
 ///   wrote a new width, the height it re-wrapped to is taken as its own and
 ///   it is placed again from it.
+/// - It is **narrower** than the width written, which only its content
+///   can make it: a dropdown sized by its content is laid out at
+///   `max-content` under that width as its `max-width` (see [`place`]), so
+///   it narrows with its content as Floating UI's unpinned element does
+///   (#3690, #3696). Placed again from the new width (a centred or shifted
+///   one moves).
 /// - Its content runs further past its width than it did under the same
 ///   written width and cap (#3675): it wants more width at the same height,
-///   which the pinned width hides from its box. Measured again, unless the
+///   which the width written hides from its box. Measured again, unless the
 ///   width written is a cap below its size (content past a cap scrolls).
-///   A first sight under a new placement is only recorded: a cap written
-///   can make content run past (a classic scrollbar takes room).
+///   What it is compared with is the last sight under the same width and
+///   cap: for the first sight after a placement that wrote the measured
+///   width and no cap, the measurement's own, which was seen at another
+///   position. Scroll sizes do not depend on the position (rinch-dom's are
+///   not rounded; Chrome's and Firefox's whole-pixel `scrollWidth` and
+///   `clientWidth` were measured not to move with a fractional `left`, at
+///   device pixel ratios 1 to 2, #3690). Under a new width or cap the first
+///   sight is only recorded: a cap can make content run past (a classic
+///   scrollbar takes room).
 /// - Its anchor **moved**, or the viewport changed size: placed again.
 pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
     let Some(now) = root_rect(&cx.f.root) else {
@@ -199,6 +220,12 @@ pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
                 s.expect.h = h;
                 s.laid.h = h;
             }
+        }
+        if d.width < e.w - 0.5 {
+            // Its content got narrower: that is its width now.
+            grew = true;
+            size.0 = d.width;
+            s.size = Some(size);
         }
     }
     if !pending {
@@ -268,8 +295,12 @@ pub(super) fn place(cx: &Ctx, size: (f32, f32), anchor: Rect) -> bool {
         current.set(dec.side);
     }
     // The measured width, or the room when sized automatically and the
-    // dropdown is wider. Pinned either way: an absolute box's shrink-to-fit
-    // width depends on its `left`.
+    // dropdown is wider, written as its `max-width`. A dropdown sized by its
+    // content (the component rule's `auto`) is laid out at `max-content`
+    // under it, not at `auto`: an absolute box's shrink-to-fit width depends
+    // on its `left`, and `max-content` does not, so it keeps the measured
+    // width and still narrows with its content (#3690, #3696; a width the
+    // caller set wins over the custom property, as it does over `auto`).
     let w = dec.width_cap.map_or(size.0, |c| c.min(size.0));
     let width = px(w);
     if dec.side.vertical() {
@@ -289,7 +320,8 @@ pub(super) fn place(cx: &Ctx, size: (f32, f32), anchor: Rect) -> bool {
                 ("bottom", bottom),
                 ("left", &left),
                 ("right", "auto"),
-                ("width", &width),
+                (AUTO_WIDTH, "max-content"),
+                ("max-width", &width),
                 ("box-sizing", "border-box"),
             ],
         );
@@ -308,7 +340,8 @@ pub(super) fn place(cx: &Ctx, size: (f32, f32), anchor: Rect) -> bool {
                 ("right", right),
                 ("top", &top),
                 ("bottom", "auto"),
-                ("width", &width),
+                (AUTO_WIDTH, "max-content"),
+                ("max-width", &width),
                 ("box-sizing", "border-box"),
             ],
         );

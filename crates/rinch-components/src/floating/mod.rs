@@ -19,8 +19,11 @@
 //!
 //! The decision is [`geometry::decide`], a pure function. It is written as inline insets
 //! on the dropdown element (the side's `top`/`bottom` or `left`/`right` at
-//! `100%`, and the cross axis in px) with its measured width pinned, since an
-//! absolute box's shrink-to-fit width depends on its `left`. The root's
+//! `100%`, and the cross axis in px) with its measured width as its
+//! `max-width`. An absolute box's shrink-to-fit width depends on its `left`,
+//! so a dropdown sized by its content is laid out at `max-content` while
+//! placed (the custom property [`place::AUTO_WIDTH`] its component rule falls
+//! back to), which keeps the measured width wherever it goes. The root's
 //! position class is swapped to the side used, as `DropdownMenu`'s old flip
 //! did, so a `Popover`'s arrow points the right way. Never a `transform` on a
 //! `DropdownMenu` panel or a `Popover` dropdown — a centred one is centred
@@ -43,16 +46,16 @@
 //! or the viewport changes size (a window resize, which can make it flip
 //! back); and it is measured again when the root changes size or the
 //! dropdown's own height changes (content that grew, shrank or re-wrapped).
-//! It is also measured again when its content runs further past its pinned
+//! It is also measured again when its content runs further past its written
 //! width (content that only wants to be wider, at the same height: `nowrap`
-//! text that got longer, #3675), unless that width is a cap. These are
+//! text that got longer, #3675), unless that width is a cap; and placed
+//! again when its content gets narrower, which a dropdown sized by its
+//! content now does with it (#3690, #3696). These are
 //! signals made in the open's own [`Scope`] — the dropdown's and the root's
 //! [`NodeHandle::bounds_signal`], the dropdown's
 //! [`NodeHandle::scroll_size_signal`] and the root's
 //! [`NodeHandle::viewport_signal`] — disposed on close, so a closed dropdown
-//! watches nothing and costs nothing. Content that gets narrower at the same
-//! height keeps the width pinned at open: nothing in its box or its overflow
-//! changes. The viewport is the only boundary (not a clipping ancestor), and
+//! watches nothing and costs nothing. The viewport is the only boundary (not a clipping ancestor), and
 //! a transformed (scaled) ancestor is not accounted for.
 //!
 //! **`auto_size`** ([`Collision::auto_size`], a `Popover`'s `auto_size`,

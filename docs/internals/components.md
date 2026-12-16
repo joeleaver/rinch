@@ -399,15 +399,30 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   `floating/style_record.rs` the written-style record, `floating/mod.rs`
   the effects.
 - **Application:** inline insets on the dropdown element (the side at `100%`,
-  the cross axis in px) plus a pinned `width` and `box-sizing: border-box`
-  (an absolute box's shrink-to-fit width depends on its `left`), and
+  the cross axis in px) plus the measured width as `max-width` and
+  `box-sizing: border-box`, and
   `max-height`/`overflow-y` for a cap. Each property written is recorded with
   the inline value it replaced (`floating::write`); the next open, and an
   uncapped re-place for the cap, take back only those (`floating::restore`):
   the caller's value comes back, or the property goes, and one the caller
   wrote since is left alone. So the dropdown is measured under the caller's
   own `max-height`/`width`, and a cap is written only below it (review of
-  #1812). Writing the insets inline on every open,
+  #1812). The width is not written: an absolute box's shrink-to-fit width
+  depends on its `left`, so a placed one would re-wrap, and a pinned `width`
+  hid content that got narrower (#3690/#3696). The dropdown rules read
+  `width: var(--rinch-popover-width, var(--rinch-floating-auto-width,
+  auto))` (`--rinch-dropdown-menu-width` for `DropdownMenu`), and the
+  placement writes `--rinch-floating-auto-width: max-content` inline
+  (`floating::place::AUTO_WIDTH`). A dropdown sized by its content is then
+  laid out at `max-content` under its measured `max-width`, which is its
+  measured width whatever its `left` and narrows with its content, as
+  Floating UI's unpinned element (with the `width: max-content` its docs
+  recommend) does; a width the caller set (the `width` prop, an inline
+  `width`, a stylesheet rule) wins over the fallback as it does over `auto`
+  and stays. The rules reset the property (`initial`), so a dropdown nested
+  inside does not inherit it: inherited, a closed inner dropdown (hidden,
+  laid out) took the outer one's `max-content`, counted in the outer one's
+  overflow, and the outer one was measured again on every layout. Writing the insets inline on every open,
   not only when something moved, is what keeps a nested menu's panel immune
   to the outer root's position class: the position rules are descendant
   rules, so an outer menu flipped to `--top` would otherwise pull an inner
@@ -438,16 +453,29 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   measure again (`remeasure`: placement cleared, the dropdown's bounds
   signal zeroed so the next layout wakes it); the root moved or the viewport
   changed size means place again from the measured size. A height a width
-  cap re-wrapped is adopted, not measured again (that would loop).
+  cap re-wrapped is adopted, not measured again (that would loop). A
+  dropdown narrower than its written width (its content narrowed) is placed
+  again from its new width (#3690/#3696).
   Content that only wants more width at the same height (#3675) changes
   nothing in the pinned box, so a fourth signal sees it: the dropdown's
   `scroll_size_signal()` (`NodeHandle::scroll_size_signal`, published with
-  the bounds signals on both backends). `follow` measures again when the
+  the bounds signals on both backends). Its registry
+  (`rinch-core/src/reactive/scroll_size.rs`) is walked one document at a
+  time: an owned entry leaves with its owner (a cleanup on it), so a
+  refresh reaps only its own document's dead entries and none is stranded
+  by a document that stops refreshing (#3696; it used to sweep every
+  document's on each refresh). `follow` measures again when the
   content runs further past the width (`scrollWidth - clientWidth`) than it
-  did when last seen under the same written width and cap (`Overflow`); the
-  first sight under a new placement is only recorded, as a cap written can
-  make content run past (a classic scrollbar takes room), and a width cap
-  below the measured width is not followed (content past it scrolls).
+  did when last seen under the same written width and cap (`Overflow`). The
+  measurement records the first sight, at the measuring position, which the
+  first wake after a placement of the same width and no cap is compared
+  with: scroll sizes do not depend on the position (rinch-dom's are not
+  rounded; in Chrome and Firefox, at device pixel ratios 1 to 2, whole-pixel
+  `scrollWidth - clientWidth` was measured not to move with a fractional
+  `left` or a 0.01px rounding of the width, #3690). Under a new width or
+  cap the first sight is only recorded, as a cap written can make content
+  run past (a classic scrollbar takes room), and a width cap below the
+  measured width is not followed (content past it scrolls).
   `Floating::on_side` reports a change of side (a `Popover`'s
   `on_position_change`).
 - **`auto_size`** (`Collision::auto_size`): the cap applies on every side
@@ -457,9 +485,7 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   changes `clientWidth`/`clientHeight` without a window `resize`;
   `rinch-web/src/bounds.rs` listens to `visualViewport`'s `resize` for it
   (#3675; Chrome 159 and Firefox 160 fire it for both bars).
-- **Not done:** clipping ancestors as a boundary; content that gets
-  narrower at the same height (the width stays pinned until the next open:
-  neither its box nor its overflow changes); content that widens inside a
+- **Not done:** clipping ancestors as a boundary; content that widens inside a
   scroll container of its own within the dropdown (only the dropdown's own
   scroll size is watched), or in the same layout as a placement that wrote a
   new width or cap (recorded as that placement's overflow); a scaled ancestor (the shift is written in CSS px); `DropdownMenu`
@@ -474,7 +500,10 @@ measured cases, nested menus), `rinch-web/tests/it/components/dropdown_viewport_
 and `auto_size`, `rinch/src/app/tests/popover_replace_3662_tests.rs` (with
 #3675's width-only growth and trigger resize), and in a browser
 `rinch-web/tests/it/components/popover_replace_3662.rs` and
-`popover_follow_3675.rs` (width-only growth, page scrollbars).
+`popover_follow_3675.rs` (width-only growth, page scrollbars) and
+`popover_follow_3690.rs` (narrowing content; no measurement for a move with
+fractional overflow, with a positive control), with #3690/#3696's
+narrowing, caller-width and nested-dropdown cases on desktop.
 
 ## Field labels and ids
 
