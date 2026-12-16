@@ -11,6 +11,9 @@
 //! the text after the range in it, as Chrome 159 does (#3680): the rows
 //! before the range's end go, the cells before it in its row are emptied.
 //! The Fitter took the text out of the cell and the cell out of its row.
+//! Out of a cell, the cells after the range's start in its row are emptied
+//! and the rows after it go, as in Chrome (#3705); the Fitter took the
+//! cells out of the row, which left it short.
 
 use std::rc::Rc;
 
@@ -86,11 +89,13 @@ fn a_range_from_a_cell_to_text_after_the_table_deletes() {
         doc.resolve(Pos(35)).unwrap().parent().child(0).text(),
         Some("zw")
     );
-    // ProseMirror's Fitter: the text after the range ("w") joins the
-    // textblock the range starts in.
+    // The text after the range ("w") joins the textblock the range starts
+    // in, and the cell after the range's start in its row is emptied
+    // (#3705; the fit took it out of its row). chrome: the same, its
+    // emptied cell `<td></td>`.
     assert_eq!(
         raw_delete(&s, &doc, 8, 35),
-        "<p>x</p><table><tr><td><p>aw</p></td></tr></table>"
+        "<p>x</p><table><tr><td><p>aw</p></td><td><p></p></td></tr></table>"
     );
 }
 
@@ -105,17 +110,22 @@ fn a_range_from_text_before_the_table_into_a_cell_deletes() {
 fn the_selection_gestures_delete_it_and_pad_the_row() {
     let s = Rc::new(Schema::starter_kit());
     let doc = grid_doc(&s);
-    // 8..35 leaves a one-cell table and 2..22 a one-row one, which tile;
-    // 22..35 ("e|f" to
-    // "z|w") leaves the second row one cell short, and the gesture pads it
-    // (the raw delete does not).
+    // 8..35 and 2..22 leave one-row tables; 22..35 ("e|f" to "z|w") keeps
+    // the second row's columns, its second cell emptied, the raw delete as
+    // much as the gesture (#3705; the raw delete left the row one cell
+    // short, and the gesture padded it). chrome: the same, its emptied
+    // cell `<td></td>`.
     assert_eq!(
         raw_delete(&s, &doc, 22, 35),
         "<p>x</p><table><tr><td><p>ab</p></td><td><p>cd</p></td></tr>\
-         <tr><td><p>ew</p></td></tr></table>"
+         <tr><td><p>ew</p></td><td><p></p></td></tr></table>"
     );
     for (a, b, want) in [
-        (8, 35, "<p>x</p><table><tr><td><p>aw</p></td></tr></table>"),
+        (
+            8,
+            35,
+            "<p>x</p><table><tr><td><p>aw</p></td><td><p></p></td></tr></table>",
+        ),
         (2, 22, X_TO_E),
         (
             22,

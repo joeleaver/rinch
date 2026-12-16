@@ -1,5 +1,6 @@
-//! A paste over a range that ends inside containers its start is not in: a
-//! second quote, a list, a table cell (#3680).
+//! A paste over a range whose ends are in different containers: one ends in
+//! a second quote, a list item or a table cell the other is not in (#3680
+//! at the end, #3705 at the start).
 //!
 //! The fitter joins the text after such a range to the paste's last
 //! textblock wherever that lands, and closes the containers it came out of.
@@ -21,26 +22,42 @@
 //!   second cell holds `c]d`, with `<p>1</p>` pasted, is `<p>x1</p>` and a table of
 //!   one row, an empty cell and `<p>d</p>`.
 //!
+//! The start is the mirror image (#3705). Out of a quote the range starts
+//! in, the paste's last paragraph leaves the quote to join the text after
+//! the range (`<blockquote><p>a[b</p></blockquote><p>c]d</p>` + `<p>1</p><p>3</p>`
+//! is `<blockquote><p>a1</p></blockquote><p>3d</p>`), and a heading, rule or
+//! list there stays in the quote; out of a list item or cell nothing
+//! leaves, and the text after the range stays where it is. Cells after the
+//! range's start in its row are emptied, and rows after its row go.
+//!
 //! [`fit_far_end`] builds that step directly, one [`ReplaceStep`] whose
-//! slice is open down to the range's end, and the caller takes it when it
+//! slice is open down to both ends, and the caller takes it when it
 //! applies.
 
+use super::far_end_slice::{
+    append_at, carried, end_closes, end_text, joins_end, last_textblock, one_textblock,
+    open_start_is_textblock, shared_levels, start_alone,
+};
 use super::*;
 
 /// The fit of `slice` over `from..to` that keeps the text after `to` in the
-/// containers around it that are not around `from` (the module doc). `None`
-/// when the range does not end in such a container, or the slice does not
-/// line up with the text before `from`, or the step does not apply; the
-/// other fits are tried then.
+/// containers around it that are not around `from`, and the paste in those
+/// around `from` that are not around `to` (the module doc). `None` when the
+/// range's ends are in the same containers, or the slice does not line up
+/// with the text before `from`, or the step does not apply; the other fits
+/// are tried then.
 ///
 /// A slice of one textblock pasted over a range that ends in a quote joins
 /// the text before and after the range in the first block and the quote
-/// goes, as in Chrome (`None` here). Only a slice open at its start is
-/// taken (a read paste always is), and only from a textblock in no table
-/// cell the end is not also in. From a textblock's start into a list item
-/// (no cell around the end) it is `None` too: Chrome deletes the range
-/// first there, which joins the item, and pastes at the start, which is the
-/// fit's own join.
+/// goes, as in Chrome (`None` here), and so does one over a range out of a
+/// quote. Only a slice open at its start is taken (a read paste always
+/// is). From a textblock's start into a list item (no cell around the
+/// end), or out of a quote or list item to a paragraph after it, it is
+/// `None` too: Chrome deletes the range first there, which joins the two,
+/// and pastes at the start, which is the fit's own join. Out of a cell,
+/// that deletion keeps the cells after the range's start (they are
+/// emptied), and the text after the range joins the paste's last textblock
+/// in the cell. A range from one cell into another is `None`.
 pub(crate) fn fit_far_end(
     schema: &crate::schema::Schema,
     doc: &Node,
@@ -51,14 +68,18 @@ pub(crate) fn fit_far_end(
     far_end(schema, doc, from, to, slice, Apart::Containers)
 }
 
-/// The deletion of `from..to` that keeps the text after `to` in the table
-/// cells around it that are not around `from`, as Chrome's delete does:
-/// rows before the range's end go, the cells before it in its row are
-/// emptied, and the text after it stays in its cell
-/// (`<p>x[</p>`, a table of `ab` `cd` / `e]f` `gh`, deletes to `<p>x</p>`
-/// and a table of `f` `gh`). The fit took the text out of the cell and the
-/// cell out of its row. Any other container (a quote, a list item) is
-/// joined, as Chrome joins it. `None` when the range ends in no such cell.
+/// The deletion of `from..to` that keeps the table cells the range runs
+/// into or out of, as Chrome's delete does. Into a cell its start is not
+/// in, rows before the range's end go, the cells before it in its row are
+/// emptied, and the text after it stays in its cell (`<p>x[</p>`, a table
+/// of `ab` `cd` / `e]f` `gh`, deletes to `<p>x</p>` and a table of `f`
+/// `gh`); a cell that held only a rule is emptied too (#3707). Out of a
+/// cell to a block after its table, the cells after the range's start in
+/// its row are emptied, rows after it go, and the text after the range
+/// joins the cell's text (`<td><p>ad</p></td><td><p></p></td>`). The fit
+/// took the text out of the cell and the cell out of its row. Any other
+/// container (a quote, a list item) is joined, as Chrome joins it. `None`
+/// when the range runs into or out of no such cell.
 pub(crate) fn delete_far_end(
     schema: &crate::schema::Schema,
     doc: &Node,
@@ -98,50 +119,109 @@ fn far_end(
     if depth_f == 0
         || depth_t == 0
         || slice.open_start == 0
-        || slice.open_end == 0
         || !r_from.parent().is_textblock()
         || !r_to.parent().is_textblock()
     {
         return None;
     }
     let shared = r_from.shared_depth(Pos(to));
-    // A container around `to`'s textblock that `from` is not in, which the
-    // range does not run to the end of (a range to the end of a table,
-    // select-all's, takes it whole).
-    if depth_t < shared + 2
-        || (shared + 1..=depth_f).any(|d| r_from.node(d).node_type().is_isolating())
-        || (to == r_to.end(depth_t)
-            && (shared + 1..depth_t).all(|d| r_to.index(d) + 1 == r_to.node(d).child_count()))
+    // Containers around one end's textblock that the other end is not in.
+    let (start_side, end_side) = (depth_f >= shared + 2, depth_t >= shared + 2);
+    if !start_side && !end_side {
+        return None;
+    }
+    let cell = |r: &ResolvedPos, depth: usize| {
+        (shared + 1..depth).any(|d| r.node(d).node_type().is_isolating())
+    };
+    let (cell_from, cell_to) = (cell(&r_from, depth_f), cell(&r_to, depth_t));
+    let at_start = r_from.parent_offset() == 0;
+    let text_after = to < r_to.end(depth_t);
+    let target = r_to.parent();
+    // Out of a cell into another cell is #1847's (or two tables').
+    if cell_from && cell_to {
+        return None;
+    }
+    // Out of a cell, the text after the range goes into the cell, after the
+    // paste: a deletion's join, a paste from the cell's text's start
+    // (Chrome deletes first; into a quote or list it then pastes in the
+    // quote, and here the paste stays in the cell), or a range to the
+    // block's end (nothing is left of it). The containers around that text
+    // go when the range leaves them empty. Out of any other container these
+    // are the fit's own join, as in Chrome.
+    let carry = cell_from
+        && if end_side {
+            at_start || apart == Apart::Cells
+        } else {
+            !text_after || at_start || apart == Apart::Cells
+        };
+    // A range to the end of the containers around its end (select-all's)
+    // takes them whole.
+    if end_side
+        && !carry
+        && !text_after
+        && (shared + 1..depth_t).all(|d| r_to.index(d) + 1 == r_to.node(d).child_count())
     {
         return None;
     }
-    // The depth of the node the slice's top level goes into.
-    let top = depth_f.checked_sub(slice.open_start)?;
-    if top < shared || !open_start_is_textblock(slice) {
+    if !end_side && !carry && (at_start || !text_after || apart == Apart::Cells) {
+        return None;
+    }
+    // The depth of the node the slice's top level goes into, when the nodes
+    // open at the slice's start can join those around `from` there. One
+    // that does not line up (open deeper than the range's start, or a list
+    // open where `from` is in a quote or cell: a list pasted after a
+    // paragraph's text) has its first textblock continue that text alone.
+    let fits = |s: &Slice| {
+        let top = depth_f.checked_sub(s.open_start).filter(|t| *t >= shared)?;
+        let mut fragment = &s.content;
+        let aligned = (1..s.open_start).all(|k| {
+            let Some(open) = fragment.children().first() else {
+                return false;
+            };
+            fragment = open.content();
+            open.node_type()
+                .compatible_content(r_from.node(top + k).node_type())
+        });
+        aligned.then_some(top)
+    };
+    let slice = match fits(slice) {
+        Some(_) => slice.clone(),
+        None => start_alone(slice)?,
+    };
+    let top = fits(&slice)?;
+    // A cell around `from` below the slice's top level would leave its row
+    // inside the slice, and the cells after it would go.
+    if !open_start_is_textblock(&slice)
+        || (top + 2..depth_f).any(|d| r_from.node(d).node_type().is_isolating())
+    {
         return None;
     }
     let wrappers: Vec<&Node> = (shared + 1..depth_t).map(|d| r_to.node(d)).collect();
-    // A container nothing pasted joins: a cell, or one whose parent takes
-    // only its own kind (a list takes items).
-    let target = r_to.parent();
-    let cell = (shared + 1..depth_t).any(|d| r_to.node(d).node_type().is_isolating());
-    let item = apart == Apart::Containers
-        && (shared + 1..depth_t).any(|d| {
-            !r_to
-                .node(d - 1)
-                .node_type()
-                .content_match()
-                .accepts(target.type_name())
-        });
+    let open_start = depth_f - shared;
+    if carry {
+        return carry_step(schema, doc, (&r_from, &r_to), (shared, top), &slice, apart);
+    }
+    // A container nothing pasted joins, or leaves: a cell, or one whose
+    // parent takes only its own kind (a list takes items).
+    let item = |r: &ResolvedPos, depth: usize| {
+        apart == Apart::Containers
+            && (shared + 1..depth).any(|d| {
+                !r.node(d - 1)
+                    .node_type()
+                    .content_match()
+                    .accepts(r.parent().type_name())
+            })
+    };
+    let item_to = item(&r_to, depth_t);
     // From a textblock's start, Chrome deletes the range first, which joins
     // the item to it, and pastes there: the fit's own join.
-    if item && !cell && r_from.parent_offset() == 0 {
+    if item_to && !cell_to && at_start {
         return None;
     }
-    let keeps_apart = cell || item;
-    let single = one_textblock(slice);
+    let keeps_apart = cell_to || item_to || (!at_start && (cell_from || item(&r_from, depth_f)));
+    let single = one_textblock(&slice);
     let joined = (!keeps_apart)
-        .then(|| last_textblock(slice, r_from.node(top).node_type(), target))
+        .then(|| last_textblock(&slice, r_from.node(top).node_type(), target))
         .flatten();
     let (rest, last) = match joined {
         Some((rest, last)) if !single => (rest, Some(last)),
@@ -156,138 +236,194 @@ fn far_end(
             (slice.content.clone(), None)
         }
     };
+    // Out of a cell, the caret stays in it, at the end of the paste's last
+    // textblock: past a rule there is no place for it there (Chrome's is
+    // after the rule), so an empty paragraph follows the rule, and the caret
+    // goes into it. Elsewhere the caret finds its place from the end of the
+    // content.
+    let rest = match end_text(&rest) {
+        None if cell_from && last.is_none() => rest.append(&Fragment::from_node(
+            schema.branch("paragraph", Fragment::empty()).ok()?,
+        )),
+        _ => rest,
+    };
     // Where the pasted content ends in the new document, before the
     // containers: the caret goes there (the content's opening tokens are
     // the ones `from` is past), or into `last`.
-    let rest_end = from + rest.size() - slice.open_start;
-    // The slice's top level wrapped up to the shared node in copies of the
-    // nodes around `from` (open at their start, joined with them).
-    let mut start = rest;
-    for d in (shared + 1..=top).rev() {
-        start = Fragment::from_node(r_from.node(d).copy_with_content(start));
-    }
+    let rest_end = match end_text(&rest) {
+        Some(text) if cell_from => from + text - slice.open_start,
+        _ => from + rest.size() - slice.open_start,
+    };
+    let start = wrap_start(schema, &r_from, shared, top, rest)?;
     let tail = chain(schema, &r_to, &wrappers, shared + 1, last.as_ref())?;
     let content = start.append(&Fragment::from_node(tail));
-    let open_start = depth_f - shared;
-    let open_end = depth_t - shared;
-    let fitted = Slice::new(content, open_start, open_end);
+    let fitted = Slice::new(content, open_start, depth_t - shared);
     let end = match last {
         // Inside the joined textblock, after the pasted text: where the
         // slice's open end is.
         Some(_) => from + fitted.size(),
         None => rest_end,
     };
-    let step: Box<dyn Step> = Box::new(ReplaceStep::new(from, to, fitted));
-    let done = applied(doc, step.as_ref())?;
-    // A deletion that empties a cell holding only a leaf (a rule) gives it
-    // a paragraph; one that deletes nothing more is not this one.
-    if apart == Apart::Cells && done.content_size() >= doc.content_size() {
-        return None;
-    }
-    Some(Fit { step, end })
+    changed(doc, Box::new(ReplaceStep::new(from, to, fitted)), end)
 }
 
-/// Whether `slice` is open at its start down into a textblock.
-fn open_start_is_textblock(slice: &Slice) -> bool {
-    let mut fragment = &slice.content;
-    let mut node = None;
-    for _ in 0..slice.open_start {
-        let Some(first) = fragment.children().first() else {
-            return false;
-        };
-        fragment = first.content();
-        node = Some(first);
-    }
-    node.is_some_and(Node::is_textblock)
-}
-
-/// Whether the textblock open at `slice`'s start is also the one open at its
-/// end: the slice is one textblock's content.
-fn one_textblock(slice: &Slice) -> bool {
-    if slice.open_start != slice.open_end {
-        return false;
-    }
-    let mut fragment = &slice.content;
-    for _ in 0..slice.open_start {
-        if fragment.child_count() != 1 {
-            return false;
-        }
-        fragment = fragment.child(0).content();
-    }
-    true
-}
-
-/// The slice's content without the textblock open at its end, and that
-/// textblock, when it can join `target` in `target`'s containers: it is not
-/// [defining](crate::schema::NodeSpec::defining) (a pasted heading keeps
-/// its place, as in Chrome), `target` is not a defining textblock of other
-/// markup, and the parent of each pasted wrapper it leaves takes it (the
-/// last item of a list stays in it; `outer` is the type of the node the
-/// slice's top level goes into). Wrappers left with nothing go.
-fn last_textblock(slice: &Slice, outer: &NodeType, target: &Node) -> Option<(Fragment, Node)> {
-    let mut path: Vec<&Node> = Vec::with_capacity(slice.open_end);
-    let mut fragment = &slice.content;
-    for _ in 0..slice.open_end {
-        let node = fragment.children().last()?;
-        path.push(node);
-        fragment = node.content();
-    }
-    let (last, wrappers) = path.split_last()?;
-    if !last.is_textblock()
-        || last.node_type().spec().defining
-        || (target.node_type().spec().defining && !same_markup_but_data(last, target))
-        || wrappers.iter().enumerate().any(|(i, w)| {
-            let parent = if i == 0 {
-                outer
-            } else {
-                wrappers[i - 1].node_type()
-            };
-            w.node_type().is_isolating() || !parent.content_match().accepts(last.type_name())
-        })
-    {
-        return None;
-    }
-    let rest = without_end(&slice.content, slice.open_end)?;
-    Some((rest, (*last).clone()))
-}
-
-/// `fragment` without the node `levels` children down along its end, and
-/// without any node around it left empty; each node it is taken from closed.
-/// `None` when one is not valid without it.
-fn without_end(fragment: &Fragment, levels: usize) -> Option<Fragment> {
-    let mut children = fragment.children().to_vec();
-    let last = children.len().checked_sub(1)?;
-    if levels == 1 {
-        children.pop();
-        return Some(Fragment::from_children(children));
-    }
-    let inner = without_end(children[last].content(), levels - 1)?;
-    if inner.child_count() == 0 {
-        children.pop();
+/// The step that carries the text after the range into the cell the range
+/// starts in, after the paste (`far_end`'s `carry`). It joins the paste's
+/// last textblock where that is a plain one (a paragraph, or one in a
+/// quote: Chrome's `<p>3d</p>`), and a deletion's; after a heading, code
+/// block, list, table or rule it stays a block of its own after them, as
+/// in Chrome (`<h3>3</h3><p>d</p>`). The containers around the text after
+/// the range that the range leaves empty go, and the rest stay
+/// (`<blockquote><p>c]d</p><p>e</p></blockquote>` keeps `<p>e</p>` in its
+/// quote). One `ReplaceAroundStep` whose gap is that text, so positions in
+/// it map to where it goes.
+fn carry_step(
+    schema: &crate::schema::Schema,
+    doc: &Node,
+    (r_from, r_to): (&ResolvedPos, &ResolvedPos),
+    (shared, top): (usize, usize),
+    slice: &Slice,
+    apart: Apart,
+) -> Option<Fit> {
+    let depth_f = r_from.depth();
+    let target = r_to.parent();
+    let remainder = target
+        .content()
+        .cut(r_to.parent_offset(), target.content_size());
+    // The slice's nodes that both its ends are in join `from`'s containers:
+    // the deepest, `container`, is where the text after the range goes when
+    // it does not join the paste's last textblock.
+    let levels = shared_levels(slice);
+    let container = r_from.node(top + levels);
+    let joins = slice.open_end > 0
+        && (apart == Apart::Cells
+            || one_textblock(slice)
+            || joins_end(slice, container.node_type(), levels))
+        && carried(slice, &remainder).is_some();
+    // The closed content at the slice's top level, and where in it the text
+    // after the range goes.
+    let (closed, slot) = if joins {
+        let closed = carried(slice, &Fragment::empty())?;
+        let slot = closed.size() - slice.open_end;
+        (closed, slot)
     } else {
-        let node = children[last].copy_with_content(inner);
-        if !content_valid(&node) {
+        if !end_closes(&slice.content, slice.open_end) {
             return None;
         }
-        children[last] = node;
-    }
-    Some(Fragment::from_children(children))
+        // Nothing is after the range: the slice ends the cell's content, and
+        // the caret goes to the end of its last textblock. After a rule there
+        // is no place for the caret in the cell (Chrome's is after the rule),
+        // so the empty block after the range stays, as below.
+        if remainder.size() == 0
+            && let Some(slot) = end_text(&slice.content)
+        {
+            return carry_into(
+                doc,
+                (r_from, r_to),
+                (shared, top),
+                slice.content.clone(),
+                slot,
+                schema,
+            );
+        }
+        // The text after the range keeps its block, last in `container`: in
+        // the cell, or in an item of its own in `from`'s list (Chrome's
+        // `<li>2</li><li><p>d</p></li>`), a new one (a task item's state is
+        // not `d`'s).
+        let own = target.copy_with_content(Fragment::empty());
+        let (own, inner) = if container
+            .node_type()
+            .content_match()
+            .accepts(own.type_name())
+        {
+            (own, 1)
+        } else {
+            let item = top + levels + 1;
+            if item >= depth_f {
+                return None;
+            }
+            let wrapped = schema
+                .branch(r_from.node(item).type_name(), Fragment::from_node(own))
+                .ok()?;
+            (wrapped, 2)
+        };
+        append_at(&slice.content, levels, own, inner)?
+    };
+    carry_into(doc, (r_from, r_to), (shared, top), closed, slot, schema)
 }
 
-/// Whether the nodes open at the end of `fragment`, `levels` deep, are valid
-/// closed as they are.
-fn end_closes(fragment: &Fragment, levels: usize) -> bool {
-    let mut fragment = fragment;
-    for _ in 0..levels {
-        let Some(node) = fragment.children().last() else {
-            return false;
-        };
-        if !content_valid(node) {
-            return false;
-        }
-        fragment = node.content();
+/// `carry_step`'s step: `closed`, the content at the slice's top level, with
+/// the text after the range at `slot` in it.
+fn carry_into(
+    doc: &Node,
+    (r_from, r_to): (&ResolvedPos, &ResolvedPos),
+    (shared, top): (usize, usize),
+    closed: Fragment,
+    slot: usize,
+    schema: &crate::schema::Schema,
+) -> Option<Fit> {
+    let (depth_f, depth_t) = (r_from.depth(), r_to.depth());
+    // The deepest container around the text after the range that holds
+    // something after it: it stays, open at the slice's end, and the ones
+    // inside it go.
+    let kept = (shared + 1..depth_t)
+        .rev()
+        .find(|&d| r_to.index(d) + 1 < r_to.node(d).child_count())
+        .unwrap_or(shared);
+    let mut tail = Fragment::empty();
+    for d in (shared + 1..=kept).rev() {
+        tail = Fragment::from_node(r_to.node(d).copy_with_content(tail));
     }
-    true
+    let content = wrap_start(schema, r_from, shared, top, closed)?.append(&tail);
+    // `slot` is past the slice's `depth_f - top` opening tokens, which `from`
+    // is past too.
+    let insert = (slot + top).checked_sub(depth_f)?;
+    let fitted = Slice::new(content, depth_f - shared, kept - shared);
+    let step: Box<dyn Step> = Box::new(ReplaceAroundStep::new(
+        r_from.pos().0,
+        r_to.after(kept + 1)?,
+        r_to.pos().0,
+        r_to.end(depth_t),
+        fitted,
+        insert,
+        false,
+    ));
+    changed(doc, step, r_from.pos().0 + insert)
+}
+
+/// The fit of `step`, when it applies and changes the document: a step
+/// that only closes and reopens the nodes between the range's ends deletes
+/// nothing, and is not this fit. (A deletion that empties a cell holding
+/// only a rule gives it a paragraph, so the document can grow: #3707.)
+fn changed(doc: &Node, step: Box<dyn Step>, end: usize) -> Option<Fit> {
+    let done = applied(doc, step.as_ref())?;
+    (done != *doc).then_some(Fit { step, end })
+}
+
+/// `content`, the slice's top level, wrapped up to the shared node in
+/// copies of the nodes around `from` from depth `top` up (open at their
+/// start, joined with them). Each holds after it only the cells after the
+/// range's start, emptied, so a row keeps its columns; every other node
+/// after it is in the range, and goes.
+fn wrap_start(
+    schema: &crate::schema::Schema,
+    r_from: &ResolvedPos,
+    shared: usize,
+    top: usize,
+    content: Fragment,
+) -> Option<Fragment> {
+    let mut start = content;
+    for d in (shared + 1..=top).rev() {
+        let node = r_from.node(d);
+        let mut children = start.children().to_vec();
+        for after in &node.content().children()[r_from.index(d) + 1..] {
+            if after.node_type().is_isolating() {
+                children.push(emptied(schema, after)?);
+            }
+        }
+        start = Fragment::from_node(node.copy_with_content(Fragment::from_children(children)));
+    }
+    Some(start)
 }
 
 /// The containers around `to` from depth `depth` down, each holding only
