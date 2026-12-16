@@ -1850,8 +1850,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`91fb4014824e0d8f2c3d78261f906ae29c34e040`,
-the merge of fork PR joeleaver/stylo-fork#6 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`7144da7b7886acea52781a6ae41ac6f60b63b531`,
+the merge of fork PR joeleaver/stylo-fork#7 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -1955,10 +1955,31 @@ The fork's commits on top of the tag:
      pass, and line-height itself waits when such a property may lead back to the `lh` unit, which
      then reads the parent's line-height, as Chrome does.
 
-   Not covered: Chrome resolves `--y: 2lh; font-weight: calc(var(--y) / 1px * 20)` by giving `lh`
-   the parent's line-height and then applies the weight before `10ex`; the fork postpones the
-   weight past it (#3688). Tests in `registered_font_units_3632_tests.rs`; each #3646 case fails on
-   `ca614381` or on an earlier commit of the PR.
+   Tests in `registered_font_units_3632_tests.rs`; each #3646 case fails on `ca614381` or on an
+   earlier commit of the PR. Item 8 narrows where the postponement applies.
+8. **A font property's custom properties read the parent's font** (fork PR #7, `7144da7b`, rinch
+   #3688; not upstream). Chrome applies the font properties together and builds the font after
+   them, so a custom property it resolves for one of them reads the inherited font and
+   line-height in every font-relative unit (`--y: 2lh; --num: calc(var(--y) / 1px * 20);
+   font-weight: var(--num)` gives `--y` twice the parent's line-height, whatever the element's own
+   font-size and line-height), keeps that value wherever it is read, and the weight is applied
+   before a `--x: 10ch` beside it. Item 7 postponed the weight past `--x` whenever its chain held
+   a font-relative unit. `resolve_font_property_chains` now runs first in `substitute_all`:
+   - It resolves the references of font-size's winning declaration, with the `FontUnits` node's
+     edges limited to that declaration's (`Context::font_size_pass`): font-size's references are
+     cycle edges, but only its winner's (`--y: 1ex; font-size: calc(var(--y) * 3)` beside the
+     weight gives `--y` its initial value; an overridden `font-size: var(--y)`, or line-height's
+     `var(--y)`, does not).
+   - Then what the other font properties' winning declarations reach (fallbacks where used), with
+     no edge to `FontUnits` or `LhUnits` (`Context::in_font_property_chain`): nothing of the font
+     is applied yet, so they read the parent's.
+
+   Item 7's postponement is left for a winner decided by a `var()` that substitutes a revert
+   keyword or by cascade flags, and for a chain through `attr()`, whose value keeps its edges.
+   Outside the pass, the `FontUnits` node still has edges to every font-size declaration, an
+   overridden one too (#3698). Tests in `parent_font_chains_3688_tests.rs`, against Chrome
+   159; each fails on `91fb4014` or on an earlier commit of the PR. In `lh` tests the parent gets
+   an explicit line-height: `lh` against `normal` reads 0 in rinch (#3695).
 
 ## tiny-skia Fork
 
