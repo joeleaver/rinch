@@ -274,7 +274,7 @@ node (only ids it emitted; anything else is dropped) and the shell applies:
 | `Focus` | the script focus path, `focus_element_with_ring(node, true)` |
 | `Click` | focus it if focusable, then `activate_focused_node`: the nearest live `data-rid`, as Enter on a focused node; a `<select>` opens; a `<label>`'s control is clicked |
 | `Increment` / `Decrement` | focus, then a synthetic `ArrowUp` / `ArrowDown` key press through the ordinary key path, so a component's own `onkeydown` (a `Slider`'s, #2185) steps it as a keyboard user would, and a native range or number `<input>` steps by its default action, as Chrome's (#3714) |
-| `SetValue` (text field) | focus, select all, then the text-input path (`handle_text_input`, or a delete for `""`): `oninput` fires, undo records it, as typing does |
+| `SetValue` (text field) | focus, select all, then the text-input path (`handle_text_input`, or a delete for `""`): `oninput` fires, undo records it, as typing does; then `onchange` (a commit), as Chrome fires input and change (#3714) |
 | `SetValue` (range `<input>`) | the value sanitized onto the input's range and step, then `oninput` and `onchange` if it changed, with no focus move, as Chrome's slider (#3714) |
 | `ScrollIntoView` | `request_scroll_into_view` |
 | `SetTextSelection` in an editor's tree | that editor's selection, as today, for any editor, not only the focused one |

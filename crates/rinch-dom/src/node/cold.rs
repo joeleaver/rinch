@@ -18,6 +18,8 @@
 //!   that is not the default and drops the box once everything in it is back
 //!   to the default. It also holds where an out-of-flow box was hoisted to
 //!   (#591) and an absolute box's static anchor (#1404).
+//!   It also keeps the one piece of control state that is not a cache, an
+//!   `<input>`'s app-written `value` once the user changed it (#3714).
 //! * [`MotionSpecs`] — the parsed `transition` and `animation` lists, 48
 //!   bytes inline before, on the few nodes that declare one.
 //!
@@ -86,6 +88,13 @@ pub(crate) struct FormCaches {
     /// of #3203; #3202 is the same for an inline formatting context). `None`
     /// until laid out, or while the node has no box.
     pub(crate) textarea_content_width: Cell<Option<f32>>,
+    /// Not a cache: an `<input>`'s `value` attribute as the app last wrote
+    /// it (HTML's default value, `""` for none), kept once the runtime's own
+    /// writes (a keystroke, a step) replace the attribute with the live value
+    /// (`Node::write_live_value`); `None` while the attribute is the app's.
+    /// A number or range input counts its step from it (#3714). Here, not
+    /// on `Node`, as only a control the user changed holds one.
+    pub(crate) authored_value: Option<Box<str>>,
 }
 
 /// Layout state only a few boxes hold (see the module docs). Every field's
@@ -192,6 +201,24 @@ impl Node {
     /// This control's shaping caches, or `None` if nothing was cached on it.
     pub(crate) fn form_caches(&self) -> Option<&FormCaches> {
         self.form_caches.get().map(|b| &**b)
+    }
+
+    /// The `value` the app wrote, kept aside by a live-value write
+    /// ([`FormCaches::authored_value`]); `None` while the attribute is it.
+    pub(crate) fn authored_value(&self) -> Option<&str> {
+        self.form_caches()?.authored_value.as_deref()
+    }
+
+    /// Keep (`Some`) or drop (`None`) the app-written `value`
+    /// ([`FormCaches::authored_value`]); dropping allocates nothing.
+    pub(crate) fn set_authored_value(&mut self, value: Option<Box<str>>) {
+        if value.is_none() && self.form_caches().is_none() {
+            return;
+        }
+        self.form_caches_or_init();
+        if let Some(caches) = self.form_caches.get_mut() {
+            caches.authored_value = value;
+        }
     }
 
     /// This control's shaping caches, allocated empty on first use.

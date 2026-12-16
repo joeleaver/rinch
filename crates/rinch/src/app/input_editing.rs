@@ -497,7 +497,7 @@ impl RinchApp {
         });
         if let Some(node) = d.tree.nodes.get_mut(node_id) {
             if !keeps_value {
-                node.write_attribute("value", &text);
+                node.write_live_value(&text);
             }
             node.write_attribute("data-focused", "true");
             node.write_attribute("data-cursor-pos", &state.selection.head.0.to_string());
@@ -550,7 +550,7 @@ impl RinchApp {
         if let Some(node) = d.tree.nodes.get_mut(node_id)
             && !node.attributes().contains_key("value")
         {
-            node.write_attribute("value", &state.document.to_text());
+            node.write_live_value(&state.document.to_text());
             d.note_field_value_changed(node_id);
         }
     }

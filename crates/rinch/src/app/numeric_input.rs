@@ -101,7 +101,8 @@ impl RinchApp {
         let text = format_number(value);
         let (input, change) = {
             let mut d = doc.borrow_mut();
-            d.set_attribute(NodeId(id), "value", &text);
+            // The live value: its default, which the step counts from, stays.
+            d.set_live_value(id, &text);
             d.mark_dirty(NodeId(id));
             (
                 Self::input_attr_handler_up(&d.tree, id, "data-oninput"),

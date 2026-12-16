@@ -29,6 +29,10 @@ fn numbers_parse_as_html_reads_them() {
     assert_eq!(format_number(3.0), "3");
     assert_eq!(format_number(-0.0), "0");
     assert_eq!(format_number(0.3), "0.3");
+    assert_eq!(format_number(1e21), "1e+21");
+    assert_eq!(format_number(1.5e-7), "1.5e-7");
+    assert_eq!(format_number(0.000001), "0.000001");
+    assert_eq!(format_number(-2.5e22), "-2.5e+22");
 }
 
 #[test]
@@ -177,4 +181,56 @@ fn arrows_spin_a_number() {
     // is empty, and steps no further.
     assert_eq!(n.number_step("7", 1), Some(10.0));
     assert_eq!(n.number_step("12", 1), None, "an empty range");
+}
+
+/// The step base is the default value, the `value` attribute as the app
+/// wrote it: a live value written since (a keystroke, a step) does not move
+/// it, and an app's write does (Blink's `FindStepBase`).
+#[test]
+fn the_step_counts_from_the_default_value_not_the_live_one() {
+    let r = range_of("type=range value=5 step=10");
+    assert_eq!(r.base, 5.0);
+    assert_eq!(r.range_value(Some("5")), 5.0, "on the step from 5");
+    assert_eq!(r.range_key(5.0, StepKey::Up, false), Some(15.0));
+    assert_eq!(range_of("type=range min=2 value=5").base, 2.0, "min first");
+
+    use rinch_core::dom::{DomContent, NodeId};
+    let mut doc = RinchDocument::new();
+    let body = doc.body();
+    doc.set_inner_html(body, "<input id=i type=number value=0 step=5>");
+    let i = doc.query_selector("#i").expect("#i").0;
+    // The user typed 7: the live value, not the default.
+    doc.tree
+        .nodes
+        .get_mut(i)
+        .expect("live")
+        .write_live_value("7");
+    let node = doc.tree.get(i).expect("live");
+    assert_eq!(node.attributes().get("value"), Some("7"));
+    assert_eq!(node.default_value(), Some("0"));
+    assert_eq!(
+        StepRange::of(node).expect("number").number_step("7", 1),
+        Some(10.0)
+    );
+    // A runtime write through the document keeps it too.
+    doc.set_live_value(i, "10");
+    assert_eq!(doc.tree.get(i).expect("live").default_value(), Some("0"));
+    // The app's own write is the default again.
+    doc.set_attribute(NodeId(i), "value", "3");
+    let node = doc.tree.get(i).expect("live");
+    assert_eq!(node.default_value(), Some("3"));
+    assert_eq!(
+        StepRange::of(node).expect("number").number_step("3", 1),
+        Some(8.0)
+    );
+    // So is its removal: no default, the base 0.
+    doc.tree
+        .nodes
+        .get_mut(i)
+        .expect("live")
+        .write_live_value("4");
+    doc.remove_attribute(NodeId(i), "value");
+    let node = doc.tree.get(i).expect("live");
+    assert_eq!(node.default_value(), None);
+    assert_eq!(StepRange::of(node).expect("number").base, 0.0);
 }

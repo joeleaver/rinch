@@ -322,7 +322,16 @@ gate it as any field, and the non-text types (`checkbox`, `radio`, `range`,
 `color`, `file`, `hidden`, `image`, the buttons) still take node focus. A
 focused range steps on its arrows, Page Up / Down and Home / End, and a number
 field on ArrowUp / ArrowDown, as Chrome's default actions do
-(`app/numeric_input.rs`, the numbers in `rinch_dom::form_control::step`). Focusable by tag: `<button>`, `<select>`,
+(`app/numeric_input.rs`, the numbers in `rinch_dom::form_control::step`).
+Both count the step from the `min` attribute, else the **default value**:
+the `value` attribute as the app wrote it (`Node::default_value`). The
+runtime's own writes of a field's live value (a keystroke's sync, a step) go
+through `Node::write_live_value` / `RinchDocument::set_live_value`, which keep
+the app's value aside (`FormCaches::authored_value`, so `Node` does not grow) as a browser's typing changes
+`.value` and not the attribute; an app's `set_attribute`/`remove_attribute` of
+`value` makes the attribute the default again. So a field whose `value` is
+bound reactively to the text it shows counts from that text, as in rinch-web,
+which writes the attribute there too. Focusable by tag: `<button>`, `<select>`,
 `<textarea>`, `<input>`, and `<a>` with a non-empty `href`. A registered
 rich-text editor's container (`data-pm-editor`, deliberately not
 `contenteditable`) with no `tabindex` is a Tab stop at `0` while the editor is

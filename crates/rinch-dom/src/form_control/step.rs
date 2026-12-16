@@ -40,13 +40,22 @@ pub fn parse_number(s: &str) -> Option<(f64, u32)> {
     Some((if v == 0.0 { 0.0 } else { v }, places))
 }
 
-/// `v` as HTML serializes a number for these inputs (JavaScript's
-/// `Number.prototype.toString` for the values they hold): `3`, `0.5`, `-2.25`.
+/// `v` as these inputs serialize a number, JavaScript's
+/// `Number.prototype.toString`: `3`, `0.5`, `-2.25`, and an exponent from
+/// 1e21 up and below 1e-6 (`1e+21`, `1.5e-7`).
 pub fn format_number(v: f64) -> String {
     if v == 0.0 {
         return "0".to_string();
     }
-    format!("{v}")
+    let a = v.abs();
+    if (1e-6..1e21).contains(&a) {
+        return format!("{v}");
+    }
+    let s = format!("{v:e}");
+    match s.split_once('e') {
+        Some((m, e)) if !e.starts_with('-') => format!("{m}e+{e}"),
+        _ => s,
+    }
 }
 
 /// `v` rounded to `places` decimal places (see the module docs).
@@ -92,9 +101,11 @@ pub fn is_number_input(node: &Node) -> bool {
 impl StepRange {
     /// The numbers of a range or number input; `None` for any other node.
     /// A range's minimum defaults to 0 and its maximum to 100 (a maximum
-    /// below the minimum is the minimum), and its step base is its minimum;
-    /// a number's base is its minimum, else its `value` attribute, else 0.
-    /// The step is 1 when absent, unparsable or not positive.
+    /// below the minimum is the minimum). The step base is the `min`
+    /// attribute, else the default value (the `value` attribute as the app
+    /// wrote it, [`Node::default_value`], which a step or a keystroke does
+    /// not move), else 0, as HTML and Blink's `FindStepBase` have it. The
+    /// step is 1 when absent, unparsable or not positive.
     pub fn of(node: &Node) -> Option<Self> {
         let range = is_range_input(node);
         if !range && !is_number_input(node) {
@@ -116,13 +127,14 @@ impl StepRange {
         };
         let min = seen(num("min"));
         let max = seen(num("max"));
-        let (min, max, base) = if range {
+        let base = min
+            .or_else(|| seen(node.default_value().and_then(parse_number)))
+            .unwrap_or(0.0);
+        let (min, max) = if range {
             let lo = min.unwrap_or(0.0);
-            let hi = max.unwrap_or(100.0).max(lo);
-            (Some(lo), Some(hi), lo)
+            (Some(lo), Some(max.unwrap_or(100.0).max(lo)))
         } else {
-            let base = min.or_else(|| seen(num("value"))).unwrap_or(0.0);
-            (min, max, base)
+            (min, max)
         };
         Some(Self {
             min,
@@ -138,9 +150,10 @@ impl StepRange {
         if r == 0.0 { 0.0 } else { r }
     }
 
-    /// The step-aligned value nearest `v` (ties toward +∞, as HTML asks).
+    /// The step-aligned value nearest `v`, a tie away from the base, as
+    /// Blink's `Decimal::Round` takes it.
     fn align(&self, v: f64, step: f64) -> f64 {
-        self.round(self.base + ((v - self.base) / step + 0.5).floor() * step, 0)
+        self.round(self.base + ((v - self.base) / step).round() * step, 0)
     }
 
     /// `v` clamped into the range and onto the step, as Blink's `ClampValue`

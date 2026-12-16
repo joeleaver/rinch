@@ -43,6 +43,30 @@ impl Node {
         self.attributes.set(name, value);
     }
 
+    /// Write the live value of a form control the user (or rinch on their
+    /// behalf) changed: the `value` attribute, with an `<input>`'s value as
+    /// the app wrote it kept as its default value ([`Self::default_value`]),
+    /// as a browser's typing changes `.value` and not the attribute. An app's
+    /// own `value` write (`set_attribute`) makes the attribute the default
+    /// again.
+    pub fn write_live_value(&mut self, value: &str) {
+        if self.tag() == Some("input") && self.authored_value().is_none() {
+            let authored = self.attributes.get("value").unwrap_or("").into();
+            self.set_authored_value(Some(authored));
+        }
+        self.write_attribute("value", value);
+    }
+
+    /// An `<input>`'s default value: its `value` attribute as the app wrote
+    /// it, which a live value written since ([`Self::write_live_value`]) does
+    /// not replace. `None` for no attribute (or an empty one).
+    pub fn default_value(&self) -> Option<&str> {
+        match self.authored_value() {
+            Some(v) => Some(v).filter(|v| !v.is_empty()),
+            None => self.attributes.get("value"),
+        }
+    }
+
     /// Remove one attribute, keeping the interned `id` in step (#675);
     /// whether the element carried it.
     ///

@@ -198,3 +198,26 @@ fn a_read_only_number_does_not_step() {
     assert_eq!(p.value().as_deref(), Some("3"));
     assert_eq!(p.take(), Vec::<String>::new());
 }
+
+/// The step counts from the default value, the `value` the app wrote, which
+/// neither a step nor typing moves (Blink's `FindStepBase`).
+#[test]
+fn steps_count_from_the_value_the_app_wrote() {
+    let mut p = page(&[("type", "range"), ("value", "5"), ("step", "10")]);
+    p.focus();
+    p.key(KeyCode::ArrowUp);
+    p.key(KeyCode::ArrowUp);
+    assert_eq!(p.value().as_deref(), Some("25"));
+
+    let mut p = page(&[("type", "number"), ("value", "0"), ("step", "5")]);
+    p.focus();
+    p.app
+        .handle_input_edit_command(rinch_editable::EditCommand::SelectAll);
+    p.app.handle_text_input("7");
+    p.key(KeyCode::ArrowUp);
+    assert_eq!(
+        p.value().as_deref(),
+        Some("10"),
+        "7 snaps up to the step from 0"
+    );
+}

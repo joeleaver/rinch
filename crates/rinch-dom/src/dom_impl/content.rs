@@ -184,6 +184,11 @@ impl DomContent for RinchDocument {
         // selector name. In SVG content it is case-sensitive and kept verbatim.
         let folded = crate::attr_name::fold_attribute_name(self.tree.nodes[node.0].tag(), name);
         let name: &str = &folded;
+        // The app's own `value` write is the input's default value again
+        // (`Node::write_live_value`), the same value included.
+        if name == "value" {
+            self.tree.nodes[node.0].set_authored_value(None);
+        }
         // A read-only text selection is measured from the glyphs, by the
         // damage walks as well as by paint: an evicted root's are shaped
         // again first, and it is not evicted while it carries one.
@@ -332,6 +337,9 @@ impl DomContent for RinchDocument {
         // never turn one off again.
         let folded = crate::attr_name::fold_attribute_name(self.tree.nodes[node.0].tag(), name);
         let name: &str = &folded;
+        if name == "value" {
+            self.tree.nodes[node.0].set_authored_value(None);
+        }
 
         // Removing an attribute the node does not carry changes nothing, so it
         // costs nothing: everything below invalidates this node's style and its

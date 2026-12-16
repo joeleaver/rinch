@@ -44,8 +44,9 @@ impl RinchApp {
 
     /// `SetValue` on a text field: focus it, select all, then insert the
     /// value (or delete, for `""`) through the text-input path, so `oninput`
-    /// fires and undo records it, as typing does. Returns whether the field
-    /// took the focus as a text field (a disabled one does not). On a range
+    /// fires and undo records it, as typing does, then commit it
+    /// (`onchange`). Returns whether the field took the focus as a text
+    /// field (a disabled one does not). On a range
     /// input, the value is set as Chrome's slider sets it, with no focus
     /// move (`set_range_value`, #3714).
     pub(crate) fn a11y_set_value(&mut self, node_id: u64, value: &str) -> bool {
@@ -62,6 +63,10 @@ impl RinchApp {
         } else {
             self.handle_input_edit_command(EditCommand::InsertText(value.to_string()));
         }
+        // And committed, `onchange` at once, as Chrome sets a field's value
+        // for an assistive technology (input and change events, #3714).
+        self.fire_focused_input_change(Some(node_id));
+        self.focused_input_baseline = self.focused_input_value.clone();
         true
     }
 

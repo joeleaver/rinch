@@ -147,5 +147,6 @@ fn increment_spins_a_number_and_set_value_types_a_numeric_value() {
         Some(ActionData::NumericValue(2.5)),
     );
     assert_eq!(value(&runtime, number).as_deref(), Some("2.5"));
-    assert_eq!(take(&heard), ["input:2.5"]);
+    // Committed at once, as Chrome sets a field's value: input and change.
+    assert_eq!(take(&heard), ["input:2.5", "change:2.5"]);
 }

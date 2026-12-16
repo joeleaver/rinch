@@ -180,7 +180,10 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
     changed it, with no focus move, as Chrome's slider takes it. Otherwise
     focus; only if the field took text focus, `SelectAll` then
     `InsertText` (or `DeleteBackward` for `""`) through
-    `handle_input_edit_command`, so `oninput` fires and undo records it.
+    `handle_input_edit_command`, so `oninput` fires and undo records it,
+    then the change commit (`fire_focused_input_change`), so `onchange`
+    fires at once: Chrome sets a field's value for an assistive technology
+    with input and change events (#3714).
     `ActionData::NumericValue` (AT-SPI's `Value`) is written as the input
     serializes a number (`format_number`).
   - `ScrollIntoView`: `request_scroll_into_view`.
