@@ -138,8 +138,8 @@ pub(crate) fn lift_end_textblock(
 /// follows it stays in the user's. So the first textblock is lifted out of
 /// the wrappers that lined up with the user's ones; with no text before the
 /// caret the whole start is closed instead, as in Chrome, which nests the
-/// pasted quote (`<blockquote><blockquote><p>1</p></blockquote><p>3abcd</p>
-/// </blockquote>`). `None` when the end already lands in `to`'s textblock,
+/// pasted quote in the user's (`<blockquote><p>1</p></blockquote>` and then
+/// `<p>3abcd</p>`, both inside it). `None` when the end already lands in `to`'s textblock,
 /// the wrappers it would leave are not around both ends of the range, or
 /// the slice's own wrappers do not line up with them.
 pub(crate) fn sink_short_end(doc: &Node, from: usize, to: usize, slice: &Slice) -> Option<Slice> {
