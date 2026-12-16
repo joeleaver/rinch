@@ -79,9 +79,12 @@ use std::rc::Rc;
 use crate::dom::{NodeHandle, RenderScope};
 use crate::element::ForItem;
 use crate::reactive::Effect;
-use crate::reconcile::diff_keyed;
 
 mod keys;
+/// The random-update order check every backend's tests run (issue #2129).
+#[cfg(any(test, feature = "test-util"))]
+pub mod order_check;
+mod pass;
 mod rows;
 
 use keys::prepare_keys;
@@ -196,8 +199,6 @@ where
     E: Fn() -> Vec<ForItem> + 'static,
     V: Fn(&ForItem, &mut RenderScope) -> NodeHandle + 'static,
 {
-    use crate::reconcile::ListOp;
-
     // Create comment marker and insert into parent
     let marker = scope.create_comment("for");
     parent.append_child(&marker);
@@ -303,245 +304,17 @@ where
     }
 
     // Create Effect that reconciles list when it changes
-    let items_state_clone = items_state.clone();
-    let keys_order_clone = keys_order.clone();
-    let doc_weak_clone = doc_weak.clone();
-    let view_clone = view.clone();
-    let eq_fn_clone = eq_fn;
-    let marker_effect = marker_clone;
-
-    let effect = Effect::new(move || {
-        let new_items = each();
-
-        // Extract current and new keys
-        let old_keys: Vec<String> = keys_order_clone.borrow().clone();
-        let new_keys: Vec<String> = new_items.iter().map(|i| i.key.clone()).collect();
-
-        // Build a map of new items by key for quick lookup
-        let new_items_map: HashMap<String, &ForItem> =
-            new_items.iter().map(|i| (i.key.clone(), i)).collect();
-
-        // Always use diff_keyed to compute minimal operations
-        let ops = diff_keyed(&old_keys, &new_keys);
-
-        // Rows displaced by this reconcile — node and scope together — torn
-        // down at the very end of the closure once `state` and `keys` are no
-        // longer borrowed: each scope disposed, *then* its node released, so a
-        // row's cleanups still see a live row (issue #356).
-        //
-        // Disposal runs user code — cleanups, handler-closure drops, signal
-        // value drops (issue #141) — and any of it that writes a signal flushes
-        // effects synchronously, re-entering this very closure. Disposing under
-        // the `RefMut`s below would make that a `BorrowMutError` rather than a
-        // reconcile. The cost is that a removed item's effects stay live for the
-        // remainder of this pass; they have no signal to wake them in that
-        // window, since nothing re-enters the flush before the drop. The other
-        // cost is that a removed row's node stays in the DOM for the rest of
-        // the pass. Nothing here reads DOM order: every insert and move is
-        // anchored on a live row's node or the marker, so a parked node between
-        // two of them changes none of their placements.
-        let mut doomed: Vec<ParkedRow> = Vec::new();
-
-        // Apply operations
-        let mut state = items_state_clone.borrow_mut();
-        let mut keys = keys_order_clone.borrow_mut();
-
-        // Track which keys were freshly inserted (skip them in data comparison)
-        let mut inserted_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-        for op in ops {
-            match op {
-                ListOp::Remove { key, .. } => {
-                    // Remove the item's DOM node
-                    if let Some(item_state) = state.remove(&key) {
-                        // Ownership decides the verb (issue #719). A row the
-                        // `view` closure *built* is gone for good — the key
-                        // coming back is rendered afresh by the `Insert` arm
-                        // below — so the backend lets go of it. A row a
-                        // *memoising* `view` handed back is only detached, so
-                        // that later `Insert` can put the same subtree in
-                        // place. Decided now, applied after the scope is
-                        // disposed (issue #356).
-                        doomed.push(ParkedRow::new(item_state.node, item_state.scope));
-                    }
-                    // Remove from keys order
-                    if let Some(pos) = keys.iter().position(|k| k == &key) {
-                        keys.remove(pos);
-                    }
-                }
-                ListOp::Insert { key, new_index } => {
-                    inserted_keys.insert(key.clone());
-
-                    // Get the item data
-                    if let Some(&item) = new_items_map.get(&key)
-                        && let Some(doc) = doc_weak_clone.upgrade()
-                    {
-                        let mut child_scope =
-                            RenderScope::with_parent(doc, parent_id, Some(creator_scope_id));
-                        // Wrap in untracked so signal reads during view rendering
-                        // don't subscribe the for-loop's parent effect. Items create
-                        // their own effects for reactivity via {|| expr} closures.
-                        //
-                        // The owner guard is independent of the observer
-                        // `untracked` hides (issue #141). It must stay inside this
-                        // match arm: the `Remove` arm disposes scopes, and that
-                        // must run under the reconcile effect's owner.
-                        let node = {
-                            let _owner = child_scope.push_owner();
-                            crate::reactive::untracked(|| view_clone(item, &mut child_scope))
-                        };
-
-                        // Insert at the correct position as sibling.
-                        // Find the node to insert after: either the previous
-                        // sibling in the list or the marker itself.
-                        if new_index == 0 {
-                            marker_effect.insert_after(&node);
-                        } else {
-                            // Find the key at new_index - 1 in the current keys
-                            // (after processing previous ops)
-                            let prev_key = if new_index - 1 < keys.len() {
-                                Some(keys[new_index - 1].clone())
-                            } else if !keys.is_empty() {
-                                Some(keys.last().unwrap().clone())
-                            } else {
-                                None
-                            };
-
-                            if let Some(prev_key) = prev_key {
-                                if let Some(prev_state) = state.get(&prev_key) {
-                                    prev_state.node.insert_after(&node);
-                                } else {
-                                    marker_effect.insert_after(&node);
-                                }
-                            } else {
-                                marker_effect.insert_after(&node);
-                            }
-                        }
-
-                        // Update state. `each` yields unique keys (issue #185),
-                        // so nothing can be displaced here; the release path
-                        // still unmounts and disposes anything that is, rather
-                        // than leaving the #185 half-torn-down row behind. The
-                        // scope is parked, not disposed inline: disposal runs
-                        // user code under the `state` borrow (#141).
-                        let insert_pos = new_index.min(keys.len());
-                        keys.insert(insert_pos, key.clone());
-                        let clobbered = state.insert(
-                            key,
-                            ItemState {
-                                node,
-                                item: item.clone(),
-                                scope: Some(child_scope),
-                            },
-                        );
-                        debug_assert!(
-                            clobbered.is_none(),
-                            "for_each_dom: `prepare_keys` guarantees one `ItemState` per key"
-                        );
-                        if let Some(clobbered) = clobbered {
-                            doomed.push(reclaim_displaced(clobbered));
-                        }
-                    }
-                }
-                ListOp::Move { key, new_index, .. } => {
-                    // Move the existing node to new position
-                    if let Some(item_state) = state.get(&key) {
-                        let node = item_state.node.clone();
-
-                        // Unlink the key from its old slot *first*, so the
-                        // anchor below is read from the list the node is about
-                        // to be spliced into rather than from the list it is
-                        // still occupying. Reading `keys[new_index - 1]` while
-                        // the moved key still sits at its old index shifts every
-                        // later entry by one: rotating `[a, b, c]` to
-                        // `[b, c, a]` picked `b` as the anchor and produced
-                        // `[b, a, c]` in the DOM while `keys_order` recorded
-                        // `[b, c, a]` — the exact desync this module's
-                        // invariants rest on.
-                        if let Some(old_pos) = keys.iter().position(|k| k == &key) {
-                            keys.remove(old_pos);
-                        }
-                        let insert_pos = new_index.min(keys.len());
-
-                        // Find insertion point
-                        let prev_key = if insert_pos == 0 {
-                            None
-                        } else {
-                            Some(keys[insert_pos - 1].clone())
-                        };
-
-                        match prev_key.and_then(|k| state.get(&k)) {
-                            Some(prev_state) => prev_state.node.insert_after(&node),
-                            None => marker_effect.insert_after(&node),
-                        }
-
-                        // Update keys order
-                        keys.insert(insert_pos, key);
-                    }
-                }
-            }
-        }
-
-        // Data comparison pass: re-render surviving items whose data changed.
-        // This ensures that when a todo's `completed` field changes, the item
-        // gets fresh closures with the new value.
-        if let Some(ref eq_fn) = eq_fn_clone {
-            for item in &new_items {
-                // Skip freshly inserted items — they were just rendered
-                if inserted_keys.contains(&item.key) {
-                    continue;
-                }
-                if let Some(old_state) = state.get_mut(&item.key) {
-                    // Compare old data vs new data
-                    if !eq_fn(&old_state.item, item) {
-                        // Data changed — re-render this item
-                        if let Some(doc) = doc_weak_clone.upgrade() {
-                            let previous_scope = old_state.scope.take();
-                            let mut child_scope =
-                                RenderScope::with_parent(doc, parent_id, Some(creator_scope_id));
-                            // The re-rendered item owns its new resources
-                            // (issue #141); the old scope was disposed above,
-                            // under the reconcile effect's owner.
-                            let new_node = {
-                                let _owner = child_scope.push_owner();
-                                crate::reactive::untracked(|| view_clone(item, &mut child_scope))
-                            };
-                            old_state.node.insert_after(&new_node);
-                            // Ownership decides the verb (issue #719): the node
-                            // being replaced is released only if the render that
-                            // produced it built it. A memoising `view` that
-                            // returns one of a small set of cached subtrees may
-                            // hand this very node back later. Released after
-                            // its old scope is disposed (issue #356).
-                            doomed.push(ParkedRow::new(
-                                std::mem::replace(&mut old_state.node, new_node),
-                                previous_scope,
-                            ));
-                            old_state.item = item.clone();
-                            old_state.scope = Some(child_scope);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Update keys to match new order
-        *keys = new_keys;
-
-        // Borrows released before the parked rows are torn down.
-        drop(state);
-        drop(keys);
-        release_parked(doomed, || shown_in(&items_state_clone));
-
-        // The batch is dropped last, and untracked. Dropping a `ForItem` drops
-        // the user's data, and a `Drop` impl that reads a signal would otherwise
-        // subscribe this reconcile effect to it — an unrelated write would then
-        // re-run the whole list diff. `prepare_keys` untracks its own rejected
-        // items for the same reason; leaving this one tracked would defeat that,
-        // since every item passes through here on every pass.
-        drop(new_items_map);
-        crate::reactive::untracked(move || drop(new_items));
-    });
+    let list = pass::List {
+        items_state,
+        keys_order,
+        doc_weak,
+        view,
+        eq_fn,
+        marker: marker_clone,
+        parent_id,
+        creator_scope_id,
+    };
+    let effect = Effect::new(move || list.reconcile(each()));
 
     // Attach effect to parent scope
     scope.create_effect_from(effect);

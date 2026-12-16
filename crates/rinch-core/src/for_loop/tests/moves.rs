@@ -1,6 +1,8 @@
 //! Moved rows land where the new list puts them.
 
 use super::*;
+use crate::dom::mock::MockDomDocument;
+use std::cell::RefCell;
 
 /// A rotation lands the moved row where `keys_order` says it went.
 ///
@@ -99,4 +101,90 @@ fn moving_a_row_does_not_leave_it_listed_twice() {
     ids.dedup();
     assert_eq!(total, 3, "three rows, not a duplicated sibling");
     assert_eq!(ids.len(), total, "every mounted node appears exactly once");
+}
+
+/// A fresh mock document (kept alive by the caller: a scope holds it weakly),
+/// the scope to build in it and the list's parent.
+fn mock_list() -> (Rc<RefCell<MockDomDocument>>, RenderScope, NodeHandle) {
+    use crate::dom::traits::DomTree;
+
+    let doc = Rc::new(RefCell::new(MockDomDocument::new()));
+    let body = doc.borrow().body();
+    let scope = RenderScope::new(doc.clone(), body);
+    let parent = scope.parent();
+    (doc, scope, parent)
+}
+
+/// Mount `old`, update to `new`, and return what the DOM shows.
+fn dom_after(old: &[&str], new: &[&str]) -> Vec<String> {
+    use crate::for_loop::order_check::{KEY_ATTRIBUTE, keys_of_children};
+    use crate::reactive::Signal;
+
+    let (_doc, mut scope, parent) = mock_list();
+    let to_vec = |l: &[&str]| l.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+    let items = Signal::new(to_vec(old));
+    super::for_each_dom_typed(
+        &mut scope,
+        &parent,
+        move || items.get(),
+        |key: &String| key.clone(),
+        |key: String, s: &mut RenderScope| {
+            let row = s.create_element("div");
+            row.set_attribute(KEY_ATTRIBUTE, &key);
+            row
+        },
+    );
+    items.set(to_vec(new));
+    keys_of_children(&parent)
+}
+
+/// Several moves in one update land every row in the new list's order (issue
+/// #2129). The reconcile used to anchor each move after `keys[new_index - 1]`
+/// in its half-updated key list, which while earlier moves were still to come
+/// was not the row before it in the new list: 4 and 8 came out swapped.
+#[test]
+fn several_moves_in_one_update_keep_the_new_order() {
+    let old = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    let new = ["0", "1", "2", "3", "5", "7", "8", "4", "9", "6"];
+    assert_eq!(dom_after(&old, &new), new);
+}
+
+/// A move and an insert in one update (issue #2129): every move used to be
+/// placed before any insert, so the move anchored on a slot the insert had not
+/// filled yet, and 1 landed before 3.
+#[test]
+fn a_move_beside_an_insert_keeps_the_new_order() {
+    let old = ["0", "1", "2", "3", "4"];
+    let new = ["0", "125", "3", "1", "4"];
+    assert_eq!(dom_after(&old, &new), new);
+}
+
+/// Postrinch's day headings (issue #2129, its comment): a heading that moves
+/// past a message while a row is inserted after it.
+#[test]
+fn a_heading_moving_past_a_row_with_an_insert_keeps_the_new_order() {
+    let old = ["Yesterday", "m04", "Today", "seth"];
+    let new = ["Thu", "m04", "Fri", "seth", "Today", "mine"];
+    assert_eq!(dom_after(&old, &new), new);
+}
+
+/// The property (issue #2129): through thousands of random updates — whole
+/// permutations, inserts, removes and several moves at once — the DOM order
+/// equals the new list after every one, and no surviving row is rebuilt.
+///
+/// The same check runs on `RinchDocument` (rinch-dom's
+/// `keyed_for_order_2129_tests`) and in the browser (rinch-web's
+/// `document::keyed_for_order_2129`).
+#[test]
+fn random_updates_keep_the_dom_in_list_order() {
+    use crate::for_loop::order_check::{check_random_updates, keys_of_children};
+
+    for seed in 0..400 {
+        let (_doc, mut scope, parent) = mock_list();
+        let read = parent.clone();
+        check_random_updates(&mut scope, &parent, seed, 50, move || {
+            keys_of_children(&read)
+        })
+        .unwrap_or_else(|failure| panic!("{failure}"));
+    }
 }

@@ -2189,6 +2189,11 @@ When the list changes, `for` uses the LIS (Longest Increasing Subsequence) algor
 // - Items "b" and "c" stay in place (part of LIS)
 ```
 
+Inserts and moves are applied left to right in the new list's order, each one
+placed directly after the row the new list puts before it. So the rows always
+end up in exactly the new list's order, however many moved and arrived in one
+update.
+
 This means:
 - **Unchanged items** keep their DOM nodes (no re-render)
 - **Moved items** are repositioned in DOM (no re-create)

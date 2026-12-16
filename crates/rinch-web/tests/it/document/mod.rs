@@ -28,6 +28,7 @@ mod inner_html_char_refs_2239;
 mod inputmode_3048;
 mod install_runtime_1956;
 mod island_base_styles_3191;
+mod keyed_for_order_2129;
 mod layout_box_in_3065;
 mod list_row_cleanup;
 mod media_muted_754;

@@ -140,15 +140,16 @@ fn a_duplicate_key_never_leaves_a_dead_scope_mounted() {
 }
 
 /// A duplicate must not desynchronise `keys_order` from `items_state` and the
-/// DOM, because both insert paths index `keys_order` *positionally* to find
-/// the sibling to insert after (issue #185).
+/// DOM (issue #185): the next pass diffs from `keys_order`.
 ///
-/// This is the test that distinguishes a real fix from "unmount the displaced
+/// This is the test that distinguished a real fix from "unmount the displaced
 /// node but leave `keys_order` alone": with `keys == ["a", "a", "b"]` the
-/// later `Insert { "c", new_index: 2 }` reads `prev_key = keys[1] == "a"` and
-/// puts `C` after `A` instead of after `B`. Nothing ever repairs that — a
-/// later diff only emits a `Move` when the *key* order changes, and the key
-/// order is already correct.
+/// later `Insert { "c", new_index: 2 }` read its anchor positionally,
+/// `keys[1] == "a"`, and put `C` after `A` instead of after `B`. Nothing ever
+/// repairs that — a later diff only emits a `Move` when the *key* order
+/// changes, and the key order is already correct. (Anchors now come from the
+/// new list, issue #2129, but a duplicate in `keys_order` would still feed the
+/// next diff a list `diff_keyed` does not accept.)
 #[test]
 fn duplicate_keys_do_not_desynchronise_keys_order() {
     use crate::dom::traits::DomTree;
