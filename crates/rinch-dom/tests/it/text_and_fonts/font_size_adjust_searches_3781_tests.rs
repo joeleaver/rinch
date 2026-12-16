@@ -131,7 +131,10 @@ fn each_size_is_searched_for_once() {
 // #3835: every layout context that shapes adjusted text counts its searches,
 // in the frame it made them in.
 
-/// Paint the page, as a frame does after its layout.
+/// Paint the page, as a frame does after its layout, in the software
+/// painter (so these tests need `software-renderer`, as the other painting
+/// tests do).
+#[cfg(feature = "software-renderer")]
 fn paint(page: &mut Page) {
     let mut painter = rinch_dom::paint::skia_painter::TinySkiaPainter::new(800, 600);
     let doc = &mut page.doc;
@@ -148,6 +151,7 @@ fn paint(page: &mut Page) {
 /// A search made through the context paint is given (paint shapes some
 /// text itself: an image's alt text, a list marker) is counted when paint
 /// ends, in its frame, not at the next layout.
+#[cfg(feature = "software-renderer")]
 #[test]
 fn paints_searches_are_counted_in_its_frame() {
     use parley::style::{FontSizeAdjust, StyleProperty};
@@ -178,6 +182,7 @@ fn paints_searches_are_counted_in_its_frame() {
 /// A text root shaped again after its lines were dropped
 /// (`rinch_dom::text_residency`) is shaped in a layout context of its own,
 /// which knows no used size yet: its search is counted.
+#[cfg(feature = "software-renderer")]
 #[test]
 fn a_restored_roots_search_is_counted() {
     let mut page = page();
