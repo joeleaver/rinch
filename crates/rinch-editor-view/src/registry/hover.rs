@@ -7,6 +7,8 @@ use super::{DRAG, IMAGE_HOVER, IMAGE_HOVER_LISTENERS, LINK_HOVER, LINK_HOVER_LIS
 use crate::handle::EditorHandle;
 use crate::images::ImageHover;
 use crate::links::LinkHover;
+#[cfg(doc)]
+use crate::links::LinkSpan;
 
 /// Begin a pointer drag-select at `anchor` (a `Pos.0`) in editor `container` of
 /// the document `doc` (`None` for a runtime with a single page-wide pointer

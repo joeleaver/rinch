@@ -5,6 +5,10 @@ use super::{
     BLUR_HANDLER, FOCUS_HANDLER, NODE_VIEW_HOST_LISTENER, OVERLAY_PASS_SCHEDULER,
     OVERLAY_PASSES_OWED, OVERLAY_REFRESHER, UNREGISTER_LISTENER,
 };
+#[cfg(doc)]
+use super::{unregister_editor, update_all_carets};
+#[cfg(doc)]
+use crate::handle::EditorHandle;
 
 /// What [`set_node_view_host_listener`] takes: `(doc_key, container id, the
 /// view's host element, mounted)`.

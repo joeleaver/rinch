@@ -25,10 +25,12 @@ use crate::split_compositor::{BaseDraw, Coverage, SplitCompositor, SurfaceDraw};
 pub(crate) mod cost;
 mod render;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-renderer"))]
 pub(crate) use cost::CAP_OVERRIDE;
+pub use cost::SliceCost;
 use cost::scratch_size;
-pub use cost::{SliceCost, cap_grew, over_cap, split_memory_cap};
+#[cfg(any(feature = "gpu-renderer", test))]
+pub use cost::{cap_grew, over_cap, split_memory_cap};
 #[cfg(test)]
 use cost::{scratch_step, split_bytes};
 use render::{coverage, render_slice};

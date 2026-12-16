@@ -2,6 +2,9 @@
 
 use rinch_dom::paint::slicing::{SliceCoverage, SurfaceSlice};
 
+#[cfg(doc)]
+use super::SplitFrame;
+
 /// The scratch target slices are rendered into grows in steps of this, as
 /// the partial-frame target does (`desktop::partial_frame::PARTIAL_TARGET_STEP`).
 const SCRATCH_STEP: u32 = 128;
