@@ -203,7 +203,7 @@ jobs:
           # below (with native menus) and the `windowing` one (without). The GPU
           # half of the same shell runs under `--workspace` and in `test-gpu`.
           # `desktop` is named on those lines rather than inherited, so the
-          # #183 menu pins (menu/mod.rs's muda half is cfg(feature =
+          # #183 menu pins (the menu module's muda half is cfg(feature =
           # "native-menus"), its winit half cfg(feature = "windowing")) cannot
           # die silently with a change of defaults.
           #

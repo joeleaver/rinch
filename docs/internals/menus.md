@@ -284,7 +284,7 @@ attaches. On Windows the label gets `"\t<shortcut>"` (the Win32 accelerator
 column); macOS shows no key. Unmeasured on real macOS/Windows: whether AppKit
 offers bare key equivalents ahead of `keyDown:` (assumed yes), and the Windows
 label rendering. Pins: `app/tests/menu_chord_text_focus_1169_tests.rs`,
-`app/tests/menu_chord_owner_tests.rs`, `menu/mod.rs`'s
+`app/tests/menu_chord_owner_tests.rs`, `menu/tests/modifier_spelling_tests.rs`'s
 `each_owner_keeps_its_own_bare_keys_…` and
 `native_accelerators_are_withheld_…`, `rinch-web/tests/it/components/menu_bar_bare_chord.rs`.
 
