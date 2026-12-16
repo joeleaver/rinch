@@ -248,8 +248,9 @@ pub(in crate::paint) fn inline_outline_fragments<'a>(
 /// `<svg>`, an inline-block) on the lines `window` covers, snapped as a
 /// fragment is, in device px relative to the IFC root's content origin. The
 /// line's box is the atomic's margin box on the block axis and its border
-/// box on the inline axis (`ifc::atomic_vertical_margins`, #1405); a
-/// relative offset moves it as it moves the fragments, at paint.
+/// box on the inline axis (`ifc::atomic_vertical_margins`, #1405), moved by
+/// the relative inline elements around it as `write_inline_positions` moves
+/// the box itself.
 fn atomic_border_boxes<'a>(
     get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
     inline_layout: &crate::node::InlineLayout,
@@ -285,8 +286,14 @@ fn atomic_border_boxes<'a>(
                 continue;
             };
             let (top, bottom) = crate::ifc::atomic_vertical_margins(&node.computed_style);
-            let (x0, y0) = (b.x as f64, (b.y + top) as f64);
-            let (x1, y1) = (x0 + b.width as f64, (b.y + b.height - bottom) as f64);
+            // Moved where it is drawn: by the offset of every relative
+            // inline element around it, its own nearest one included, not
+            // only `owner`'s (#3829; Chrome 159 rings an inline-block in a
+            // `left: 20px; top: 30px` span inside a `top: 10px` one 40px
+            // below where the line put it).
+            let (dx, dy) = inline_layout.inline_box_relative_offset(b.id, get);
+            let (x0, y0) = ((b.x + dx) as f64, (b.y + top + dy) as f64);
+            let (x1, y1) = (x0 + b.width as f64, (b.y + b.height - bottom + dy) as f64);
             out.push(Rect::new(snap(x0), snap(y0), snap(x1), snap(y1.max(y0))));
         }
     }

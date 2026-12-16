@@ -277,6 +277,7 @@ mod place;
 mod resolve;
 mod size;
 mod span_fragments;
+mod static_anchor;
 mod static_position;
 
 use crate::computed_style::{DisplayValue, PositionValue};
@@ -294,13 +295,13 @@ pub(crate) use place::{
     is_laid_out, place_absolute, place_fixed, replace_after_scroll, replace_all,
 };
 pub(crate) use size::{
-    bake_at_style_site, fits_from_static_position, fits_in_layout_parent_later,
-    rebake_after_inset_write,
+    bake_at_style_site, fits_in_layout_parent_later, rebake_after_inset_write,
+    sized_from_static_position,
 };
 pub(crate) use span_fragments::SpanFragments;
+pub(crate) use static_anchor::StaticAnchor;
 pub(crate) use static_position::{
-    StaticAnchor, layout_parent, place_fixed_static, place_static_after_lines, static_axes,
-    static_location,
+    layout_parent, place_fixed_static, place_static_after_lines, static_axes, static_location,
 };
 
 /// The containing block an out-of-flow box resolves against, when it is not the

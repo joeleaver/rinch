@@ -41,6 +41,7 @@ pub(super) fn paint_text_leaf(
     if let Some(cached_layout) = &node.cached_text_parley {
         // A read-only selection in it, under its glyphs (#1692).
         contenteditable::paint_text_leaf_selection_highlight(
+            tree,
             node,
             painter,
             scale,

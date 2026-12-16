@@ -1,63 +1,18 @@
 //! The static position of an out-of-flow box — where it would have been in
 //! flow — for an axis with no inset: in a block, among lines, in a flex or
-//! grid container, and the room it may take there ([`StaticAnchor`]).
+//! grid container. The room it may take there is `static_anchor.rs`'s.
 
 use super::inline_rect::inline_host;
 use super::place::{chain_to_containing_block, is_laid_out, snap_to_pixel};
+use super::static_anchor::{Align, grid_alignment};
 use super::{ContainingBox, OutOfFlowKind, chain_end, out_of_flow_kind};
 use crate::RinchDocument;
 use crate::computed_style::ComputedStyle;
 use crate::computed_style::DisplayValue;
 use crate::computed_style::LengthPercentageAutoValue;
 use crate::computed_style::PositionValue;
-use crate::node::Node;
 use crate::node::NodeTree;
 use crate::node::RawNodeId;
-
-/// Where an absolute box shrunk to fit from its static position sits on the
-/// inline axis, in its containing block's padding box (`RareLayout::abs_static_anchor`,
-/// [`static_anchor`]) — what decides the room it has. Kept apart from the
-/// block's width, so a bake against a resized block stays right.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum StaticAnchor {
-    /// The box starts here and may run to the block's end.
-    Start(f32),
-    /// The box ends here (it is end-aligned) and may start at the block's
-    /// start.
-    End(f32),
-    /// The box is centred here.
-    Center(f32),
-}
-
-impl Default for StaticAnchor {
-    fn default() -> Self {
-        Self::EDGE
-    }
-}
-
-impl StaticAnchor {
-    /// At the block's start edge: the room is the whole block.
-    pub(crate) const EDGE: Self = Self::Start(0.0);
-
-    /// The room a block `cw` wide leaves a box anchored here.
-    pub(crate) fn room(self, cw: f32) -> f32 {
-        match self {
-            Self::Start(x) => cw - x,
-            Self::End(x) => x,
-            Self::Center(x) => 2.0 * x.min(cw - x),
-        }
-        .max(0.0)
-    }
-
-    pub(super) fn same(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::Start(a), Self::Start(b))
-            | (Self::End(a), Self::End(b))
-            | (Self::Center(a), Self::Center(b)) => (a - b).abs() <= 0.01,
-            _ => false,
-        }
-    }
-}
 
 /// Whether an axis of `style` has both insets `auto`, so that the box keeps
 /// its static position there: `(horizontal, vertical)`.
@@ -98,7 +53,7 @@ pub(crate) fn layout_parent(tree: &NodeTree, node_id: RawNodeId) -> Option<RawNo
 /// them: every verb that moves a node drops the lines of the context it
 /// left.) The lines' host is the box's layout parent — the block container
 /// an out-of-flow box among inline content is laid out in ([`inline_host`]).
-fn inline_static_position(tree: &NodeTree, node_id: RawNodeId) -> Option<(f32, f32)> {
+pub(super) fn inline_static_position(tree: &NodeTree, node_id: RawNodeId) -> Option<(f32, f32)> {
     let node = tree.get_live(node_id)?;
     let (root_id, index) = node.rare_layout().static_ifc_root?;
     let inline = tree.get(root_id)?.text_layout.as_ref()?;
@@ -209,17 +164,6 @@ fn static_location_in_grid(
     ))
 }
 
-/// Where a grid places a box on one axis by this alignment (left to right):
-/// `normal`, `stretch` and the baselines as the start.
-fn grid_alignment(a: Option<taffy::AlignItems>) -> Align {
-    use taffy::AlignItemsKeyword as I;
-    match a.map(|a| a.keyword) {
-        Some(I::Center) => Align::Center,
-        Some(I::End | I::FlexEnd | I::SelfEnd) => Align::End,
-        _ => Align::Start,
-    }
-}
-
 /// [`static_location`] for a box some lines were built around. Out of line:
 /// the caller is the read-back of every placed box, nearly all of which
 /// stop at the flag.
@@ -258,7 +202,7 @@ fn static_location_among_lines(
 /// position. An absolute ancestor placed against a non-parent containing
 /// block carries, in its `layout`, the scroll of the boxes between the two
 /// ([`place_absolute`](super::place_absolute)); that is taken off again.
-fn unscrolled_parent_origin(tree: &mut NodeTree, node_id: RawNodeId) -> (f32, f32) {
+pub(super) fn unscrolled_parent_origin(tree: &mut NodeTree, node_id: RawNodeId) -> (f32, f32) {
     let (mut x, mut y) = (0.0_f32, 0.0_f32);
     let mut current = RinchDocument::box_tree_parent(&tree.nodes, node_id);
     while let Some(id) = current {
@@ -360,205 +304,6 @@ pub(crate) fn place_static_after_lines(tree: &mut NodeTree, node_id: RawNodeId) 
     // A box placed against a containing block further up, from inside this
     // one, was placed from where this one stood.
     tree.out_of_flow.abs_late_moves = true;
-}
-
-/// Where the static position of an auto-width absolute box with both inline
-/// insets `auto` lies on the inline axis, in its containing block's padding
-/// box, as the room it gives the box needs it (#1404): what the box is
-/// shrunk to fit in is [`StaticAnchor::room`] of that block's width.
-///
-/// Measured from the layouts and lines **as they stand**, so the caller runs
-/// after both are final. Never from the box's own width or margins, or sizing
-/// the box from it would feed back (a percentage margin is re-resolved at
-/// every bake).
-///
-/// A box among block or inline content, or in a grid, starts at its static
-/// position. In a flex container it is placed as the sole flex item, and
-/// Chrome gives a box the room on the side it is aligned to (Chrome 155,
-/// `a11`/`a11b` in `tests/it/positioning/abs_shrink_to_fit_1404_tests.rs`): start-aligned,
-/// from the container's content-start edge to the containing block's end;
-/// end-aligned, from the containing block's start to the content-end edge;
-/// centred, twice the shorter distance from the content box's centre to a
-/// containing-block edge. The alignment on the inline axis is
-/// `justify-content` in a row and `align-self` / `align-items` in a column.
-///
-/// `kind` is `None` for a box whose layout parent is its containing block.
-pub(super) fn static_anchor(
-    tree: &mut NodeTree,
-    node_id: RawNodeId,
-    kind: Option<OutOfFlowKind>,
-) -> Option<StaticAnchor> {
-    let parent_id = layout_parent(tree, node_id)?;
-    let (end, cb) = match kind {
-        // The viewport; the parent's origin in it is the unscrolled sum its
-        // static position is placed from (`place_fixed_static`, #893).
-        Some(OutOfFlowKind::Fixed) => (None, ContainingBox::viewport(tree)),
-        Some(OutOfFlowKind::IcbAbsolute) => (None, ContainingBox::viewport(tree)),
-        Some(kind @ OutOfFlowKind::AncestorAbsolute(cb)) => {
-            (Some(chain_end(tree, cb)?), ContainingBox::of(tree, kind)?)
-        }
-        None => (
-            Some(parent_id),
-            ContainingBox::of_ancestor(tree, parent_id)?,
-        ),
-    };
-    let ox = if kind == Some(OutOfFlowKind::Fixed) {
-        unscrolled_parent_origin(tree, node_id).0
-    } else {
-        chain_to_containing_block(tree, node_id, end, false)?.0.0
-    };
-    // The parent's border-box start, in the containing block's padding box.
-    let origin = ox - cb.border_left;
-    let parent = tree.get_live(parent_id)?;
-    let parent_layout = tree
-        .taffy
-        .layout(tree.taffy.taffy_of_node(parent.id)?)
-        .ok()?;
-    let anchor = match parent.computed_style.display {
-        DisplayValue::Flex | DisplayValue::InlineFlex => {
-            let l = &parent_layout;
-            let start = origin + l.border.left + l.padding.left;
-            let end = origin + l.size.width - l.border.right - l.padding.right;
-            let node = tree.get_live(node_id)?;
-            match flex_inline_alignment(tree, parent, node) {
-                Align::Start => StaticAnchor::Start(start),
-                Align::End => StaticAnchor::End(end),
-                Align::Center => StaticAnchor::Center((start + end) / 2.0),
-            }
-        }
-        // A grid that is not the containing block aligns the box in its
-        // content box (#1986, [`static_location_in_grid`]), so the room is
-        // the one that alignment leaves, as in a flex container (Chrome 157).
-        // (A grid that is the containing block sizes the box in its grid
-        // area itself: [`fits_in_layout_parent_later`] passes no such box.)
-        DisplayValue::Grid | DisplayValue::InlineGrid => {
-            let l = &parent_layout;
-            let start = origin + l.border.left + l.padding.left;
-            let end = origin + l.size.width - l.border.right - l.padding.right;
-            let own = tree
-                .taffy
-                .taffy_of_node(node_id)
-                .and_then(|t| tree.taffy.style(t).ok())
-                .and_then(|s| s.justify_self);
-            let items = tree
-                .taffy
-                .taffy_of_node(parent.id)
-                .and_then(|t| tree.taffy.style(t).ok())
-                .and_then(|s| s.justify_items);
-            match grid_alignment(own.or(items)) {
-                Align::Start => StaticAnchor::Start(start),
-                Align::End => StaticAnchor::End(end),
-                Align::Center => StaticAnchor::Center((start + end) / 2.0),
-            }
-        }
-        _ => match inline_static_position(tree, node_id) {
-            Some((x, _)) => StaticAnchor::Start(origin + x),
-            // A block-level box is aligned in the block container's content
-            // box by its `justify-self`, else the container's
-            // `justify-items` (#2541; Taffy's `static_aligned_x`): the room
-            // is the one that alignment leaves, from the content edge it is
-            // aligned to (Chrome 157, the `abs_fit_*` rows in
-            // `justify_direction_1995_tests.rs`). Not from Taffy's location
-            // of the box, which an aligned box's own width moves.
-            None => {
-                let l = &parent_layout;
-                let start = origin + l.border.left + l.padding.left;
-                let end = origin + l.size.width - l.border.right - l.padding.right;
-                match block_inline_alignment(tree, parent, tree.get_live(node_id)?) {
-                    Align::Start => StaticAnchor::Start(start),
-                    Align::End => StaticAnchor::End(end),
-                    Align::Center => StaticAnchor::Center((start + end) / 2.0),
-                }
-            }
-        },
-    };
-    Some(anchor)
-}
-
-/// Where a flex item lies on the inline axis: start, centre or end.
-enum Align {
-    Start,
-    Center,
-    End,
-}
-
-/// Which physical side of a block container's content box `node`, an
-/// absolutely positioned child with both inline insets `auto`, is aligned to
-/// (#2541): its `justify-self`, else `parent`'s `justify-items`, as Taffy's
-/// block layout reads them (`BlockJustify::resolve`). `normal` and `stretch`
-/// start it; the inline start is the right under `direction: rtl`, and
-/// `self-start` / `self-end` follow the box's own direction.
-fn block_inline_alignment(tree: &NodeTree, parent: &Node, node: &Node) -> Align {
-    use taffy::AlignItemsKeyword as I;
-    let style = |n: &Node| {
-        tree.taffy
-            .taffy_of_node(n.id)
-            .and_then(|t| tree.taffy.style(t).ok())
-    };
-    let (Some(own), Some(container)) = (style(node), style(parent)) else {
-        return Align::Start;
-    };
-    let rtl = container.direction == taffy::Direction::Rtl;
-    let same = own.direction == container.direction;
-    let to_end = match own
-        .justify_self
-        .or(container.justify_items)
-        .map(|a| a.keyword)
-    {
-        Some(I::Center) => return Align::Center,
-        Some(I::End | I::FlexEnd) => true,
-        Some(I::SelfEnd) => same,
-        Some(I::SelfStart) => !same,
-        _ => false,
-    };
-    if to_end != rtl {
-        Align::End
-    } else {
-        Align::Start
-    }
-}
-
-/// How the flex container `parent` would place `node`, as its sole item, on
-/// the inline (horizontal) axis — as Taffy's absolute layout places it
-/// (`compute/flexbox.rs`), writing-mode left to right.
-fn flex_inline_alignment(tree: &NodeTree, parent: &Node, node: &Node) -> Align {
-    use taffy::{AlignContentKeyword as C, AlignItemsKeyword as I, FlexDirection, FlexWrap};
-    let Some(ps) = tree
-        .taffy
-        .taffy_of_node(parent.id)
-        .and_then(|t| tree.taffy.style(t).ok())
-    else {
-        return Align::Start;
-    };
-    match ps.flex_direction {
-        FlexDirection::Row | FlexDirection::RowReverse => {
-            let reversed = ps.flex_direction == FlexDirection::RowReverse;
-            match ps.justify_content.map(|j| j.keyword) {
-                Some(C::Center | C::SpaceAround | C::SpaceEvenly) => Align::Center,
-                Some(C::End) => Align::End,
-                Some(C::Start) => Align::Start,
-                Some(C::FlexEnd) if !reversed => Align::End,
-                Some(C::FlexEnd) => Align::Start,
-                _ if reversed => Align::End,
-                _ => Align::Start,
-            }
-        }
-        FlexDirection::Column | FlexDirection::ColumnReverse => {
-            let reversed = ps.flex_wrap == FlexWrap::WrapReverse;
-            let own = tree
-                .taffy
-                .taffy_of_node(node.id)
-                .and_then(|t| tree.taffy.style(t).ok())
-                .and_then(|s| s.align_self);
-            match own.or(ps.align_items).map(|a| a.keyword) {
-                Some(I::Center) => Align::Center,
-                Some(I::End) => Align::End,
-                Some(I::FlexEnd) if !reversed => Align::End,
-                Some(I::FlexStart | I::Stretch) | None if reversed => Align::End,
-                _ => Align::Start,
-            }
-        }
-    }
 }
 
 /// Whether `ancestor` is on `node_id`'s box-tree parent chain.

@@ -40,27 +40,10 @@ impl RinchDocument {
                 dy: 0.0,
             });
         }
-        if end <= start {
-            // An element with no text still has its edge boxes (#1426), and
-            // draws its background and border over them.
-            if has_edges && let Some(span) = inline_background_span(owner, start, end) {
-                background_spans.push(span);
-            }
-            return;
-        }
-        // A wavy underline is not a Parley style, so it is recorded as a span and
-        // painted as a path; `inline_style_props` correspondingly declines to push
-        // the straight `Underline` for the same element.
-        if owner.computed_style.text_decoration.is_wavy_underline() {
-            decoration_spans.push(crate::node::InlineDecorationSpan {
-                owner: owner.id,
-                start,
-                end,
-                color: wavy_underline_color(&owner.computed_style),
-            });
-        }
-        // `vertical-align` (#724). Parley places the glyphs by it and grows
-        // the line for it (#1357, [`Self::span_vertical_align`]); this span
+        // `vertical-align` (#724), recorded for an element that holds no
+        // text too (an `<img>` alone in a span): its background and border
+        // move with the atomic inlines parley moved (#3829). Parley places
+        // the glyphs by it and grows the line for it (#1357, [`Self::span_vertical_align`]); this span
         // records where they went — the shifts of the elements around it
         // added up as parley adds them — for what is still measured from the
         // line box rather than from the glyphs: the caret, the glyph bounds,
@@ -79,11 +62,30 @@ impl RinchDocument {
                 vertical_align_spans.push(crate::node::InlineVerticalAlignSpan {
                     owner: owner.id,
                     start,
-                    end,
+                    end: end.max(start),
                     shift_px: shift,
                     from_layout,
                 });
             }
+        }
+        if end <= start {
+            // An element with no text still has its edge boxes (#1426), and
+            // draws its background and border over them.
+            if has_edges && let Some(span) = inline_background_span(owner, start, end) {
+                background_spans.push(span);
+            }
+            return;
+        }
+        // A wavy underline is not a Parley style, so it is recorded as a span and
+        // painted as a path; `inline_style_props` correspondingly declines to push
+        // the straight `Underline` for the same element.
+        if owner.computed_style.text_decoration.is_wavy_underline() {
+            decoration_spans.push(crate::node::InlineDecorationSpan {
+                owner: owner.id,
+                start,
+                end,
+                color: wavy_underline_color(&owner.computed_style),
+            });
         }
         if let Some(span) = inline_background_span(owner, start, end) {
             background_spans.push(span);

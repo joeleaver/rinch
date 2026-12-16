@@ -147,8 +147,10 @@ pub(super) fn paint_text_selection_highlight(
 
 /// [`paint_text_selection_highlight`] for a text leaf `node` (a flex or grid
 /// container's own text, #1692), whose layout's origin is at device px
-/// `(text_x, text_y)`.
+/// `(text_x, text_y)`. Its text is measured by its element's font, as the
+/// selection rects a query reads are (#3829).
 pub(super) fn paint_text_leaf_selection_highlight(
+    tree: &crate::node::NodeTree,
     node: &Node,
     painter: &mut dyn Painter,
     scale: f64,
@@ -159,11 +161,12 @@ pub(super) fn paint_text_leaf_selection_highlight(
     let Some(layout) = node.cached_text_parley.as_deref() else {
         return;
     };
+    let area = crate::text_query::leaf_content_area(node, |id| tree.get_live(id));
     for (a, b) in read_only_selection(node) {
         paint_selection_rects(
             painter,
             transform,
-            crate::text_query::selection_rects_for_layout(layout, a, b),
+            crate::text_query::selection_rects_for_leaf(layout, a, b, area),
             text_x,
             text_y,
             scale,

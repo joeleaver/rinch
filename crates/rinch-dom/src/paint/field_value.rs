@@ -94,6 +94,41 @@ pub(super) fn paint_input_value(
         )
     });
 
+    // The selection: each line's rect its 1x line box, scaled, and where
+    // the text's content area stands out of that box (a `line-height`
+    // smaller than the font), that area: the primary font's ascent and
+    // descent, each rounded, scaled, around the line's baseline, beside a
+    // glyph a fallback face drew too (#3829; Chrome 159, a 20px/10px
+    // `"Rinch Axis Test", Inter` textarea holding `xyy` selects -5..15
+    // around its first baseline, 11 down, cut at its top).
+    let selection =
+        (is_focused && shown.cursor != shown.anchor && !shown.is_placeholder && !text.is_empty())
+            .then(|| {
+                let start = shown.cursor.min(shown.anchor).min(text.len());
+                let end = shown.cursor.max(shown.anchor).min(text.len());
+                let area = node.computed_style.content_area_px();
+                crate::text_query::selection_rects_for_layout(&text_layout, start, end)
+                    .into_iter()
+                    .map(|(left, rect_top, width, height)| {
+                        let line = fc::line_index_at(&text_layout, rect_top + height / 2.0);
+                        let Some((t, b)) = lines.line_box(line) else {
+                            return (left, rect_top, width, height);
+                        };
+                        let (t, b) = match (area, text_layout.get(line)) {
+                            (Some((ascent, descent)), Some(l)) => {
+                                let baseline = l.metrics().baseline as f64 + lines.dy(line);
+                                (
+                                    t.min(baseline - ascent as f64 * scale),
+                                    b.max(baseline + descent as f64 * scale),
+                                )
+                            }
+                            _ => (t, b),
+                        };
+                        (left, t as f32, width, (b - t) as f32)
+                    })
+                    .collect::<Vec<_>>()
+            });
+
     // A text control's text, selection, caret and composition underline are
     // clipped as Chrome's inner editor clips them, whenever they could reach
     // past it. A single-line field: to its content box horizontally (its
@@ -111,13 +146,30 @@ pub(super) fn paint_input_value(
     let top = style.border_top_width.to_px() as f64 * scale;
     let bottom = style.border_bottom_width.to_px() as f64 * scale;
     let padding_box = (y + top, (y + h - bottom).max(y + top));
+    // What the caret and the selection cover vertically, device px.
+    let drawn_spans: Vec<(f64, f64)> = caret
+        .map(|(_, t, h)| (t, t + h))
+        .into_iter()
+        .chain(
+            selection
+                .iter()
+                .flatten()
+                .map(|&(_, t, _, h)| (text_y + t as f64, text_y + (t + h) as f64)),
+        )
+        .collect();
     let clip = if is_textarea {
         let left = style.border_left_width.to_px() as f64 * scale;
         let right = style.border_right_width.to_px() as f64 * scale;
         let pad_top = style.padding_top.to_px() as f64 * scale;
         let pad_bottom = style.padding_bottom.to_px() as f64 * scale;
         let content_h = h - top - bottom - pad_top - pad_bottom;
-        (scroll.1 > 0.0 || css.height as f64 * scale > content_h).then(|| {
+        // Or when the caret or the selection stands out of the padding box
+        // (the content area of a line whose `line-height` is smaller than
+        // its font, #3829): Chrome cuts both there.
+        let reaches_out = drawn_spans
+            .iter()
+            .any(|&(t, b)| t < padding_box.0 || b > padding_box.1);
+        (scroll.1 > 0.0 || css.height as f64 * scale > content_h || reaches_out).then(|| {
             Rect::new(
                 x + left,
                 padding_box.0,
@@ -129,10 +181,9 @@ pub(super) fn paint_input_value(
         let overflows_x = scroll.0 != 0.0
             || text_layout.full_width() as f64 + fc::CARET_WIDTH as f64 * scale > column_width;
         let line = lines.line_box(0).map(|(t, b)| (text_y + t, text_y + b));
-        let caret_span = caret.map(|(_, t, h)| (t, t + h));
-        let overflows_y = [line, caret_span]
+        let overflows_y = line
             .into_iter()
-            .flatten()
+            .chain(drawn_spans.iter().copied())
             .any(|(t, b)| t < padding_box.0 || b > padding_box.1);
         (overflows_x || overflows_y).then(|| {
             Rect::new(
@@ -147,20 +198,7 @@ pub(super) fn paint_input_value(
         painter.push_clip(Fill::NonZero, transform, &clip.into());
     }
 
-    // The selection: each line's rect its 1x line box, scaled.
-    if is_focused && shown.cursor != shown.anchor && !shown.is_placeholder && !text.is_empty() {
-        let start = shown.cursor.min(shown.anchor).min(text.len());
-        let end = shown.cursor.max(shown.anchor).min(text.len());
-        let rects = crate::text_query::selection_rects_for_layout(&text_layout, start, end)
-            .into_iter()
-            .map(|(left, rect_top, width, height)| {
-                let line = fc::line_index_at(&text_layout, rect_top + height / 2.0);
-                match lines.line_box(line) {
-                    Some((t, b)) => (left, t as f32, width, (b - t) as f32),
-                    None => (left, rect_top, width, height),
-                }
-            })
-            .collect();
+    if let Some(rects) = selection {
         // Device px already: the layout's x, the lines' scaled boxes.
         paint_selection_rects(painter, transform, rects, text_x, text_y, 1.0);
     }

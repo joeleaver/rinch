@@ -26,6 +26,18 @@ const GROTESK: &[u8] = include_bytes!("../../../assets/fonts/SpaceGrotesk-Variab
 /// The height of a control `(tag, type)` in `family` at `size` px and
 /// `line_height`.
 fn height(tag: &str, kind: Option<&str>, family: &str, size: f32, line_height: &str) -> f32 {
+    styled_height(tag, kind, family, size, line_height, "")
+}
+
+/// [`height`] with `extra` declarations after the case's.
+fn styled_height(
+    tag: &str,
+    kind: Option<&str>,
+    family: &str,
+    size: f32,
+    line_height: &str,
+    extra: &str,
+) -> f32 {
     let mut d = RinchDocument::new();
     for (bytes, name) in [(INTER, "InterT"), (GROTESK, "Grotesk")] {
         d.font_cx.collection.register_fonts(
@@ -47,7 +59,7 @@ fn height(tag: &str, kind: Option<&str>, family: &str, size: f32, line_height: &
         "style",
         &format!(
             "display: block; padding: 0; border: 0; font: {size}px {family}; \
-             line-height: {line_height}"
+             line-height: {line_height}; {extra}"
         ),
     );
     if tag == "select" {
@@ -149,4 +161,40 @@ fn a_time_input_is_its_line_plus_two_and_at_least_its_indicator() {
 fn text_and_button_inputs_keep_their_rules() {
     check("input", None, &[("InterT", 20.0, "10px", 24.0)]);
     check("input", Some("button"), &[("InterT", 20.0, "10px", 10.0)]);
+}
+
+/// #3830: `field-sizing: content` leaves a date/time input's height as it
+/// is: Chrome 159 at 20px Inter gives a date 24 at `10px` and `0`, 26 at
+/// `normal`, 42 at `40px`, and a time 27 at `10px`, `normal` and `0`, 42 at
+/// `40px`, with it and without it. (A text input's width is what it
+/// changes, not its line.)
+#[test]
+fn field_sizing_content_keeps_a_pickers_height() {
+    let cases: &[(&str, &str, f32)] = &[
+        ("date", "10px", 24.0),
+        ("date", "0", 24.0),
+        ("date", "normal", 26.0),
+        ("date", "40px", 42.0),
+        ("month", "10px", 24.0),
+        ("datetime-local", "normal", 26.0),
+        ("time", "10px", 27.0),
+        ("time", "normal", 27.0),
+        ("time", "0", 27.0),
+        ("time", "40px", 42.0),
+    ];
+    let bad: Vec<String> = cases
+        .iter()
+        .filter_map(|&(kind, lh, want)| {
+            let got = styled_height(
+                "input",
+                Some(kind),
+                "InterT",
+                20.0,
+                lh,
+                "field-sizing: content",
+            );
+            (got != want).then(|| format!("{kind} at {lh}: {got}, Chrome {want}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }

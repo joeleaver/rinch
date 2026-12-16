@@ -14,19 +14,75 @@ impl InlineLayout {
         owner: RawNodeId,
         get: impl Fn(RawNodeId) -> Option<&'a Node>,
     ) -> f32 {
+        self.element_vertical_align_span(owner, get)
+            .map_or(0.0, |s| self.span_shift(s, s.start))
+    }
+
+    /// The `vertical-align` span [`Self::element_shift`] reads for `owner`:
+    /// that of the nearest element from `owner` up whose `vertical-align`
+    /// moved it. `None` when nothing around it is moved.
+    pub(crate) fn element_vertical_align_span<'a>(
+        &self,
+        owner: RawNodeId,
+        get: impl Fn(RawNodeId) -> Option<&'a Node>,
+    ) -> Option<&InlineVerticalAlignSpan> {
         if self.vertical_align_spans.is_empty() {
-            return 0.0;
+            return None;
         }
         let mut cur = Some(owner);
         // Inline nesting is shallow; the bound only guards a cycle.
         for _ in 0..64 {
-            let Some(id) = cur else { break };
+            let id = cur?;
             if let Some(s) = self.vertical_align_spans.iter().find(|s| s.owner == id) {
-                return self.span_shift(s, s.start);
+                return Some(s);
             }
             cur = get(id).and_then(|n| n.parent);
         }
-        0.0
+        None
+    }
+
+    /// The baseline parley put inline element `owner` on, on `line`, read
+    /// from an atomic inline it holds there that stands on it (#3829): one
+    /// whose own `vertical-align` is `baseline`, with no element between it
+    /// and `owner` moved again. Its baseline (`PositionedInlineBox::
+    /// baseline`, else its margin box's bottom) is the element's. What an
+    /// element that `vertical-align` moved and that holds no text on the line
+    /// is measured from: parley records no baseline for a style without
+    /// glyphs. `None` when no such box is on the line.
+    pub(crate) fn element_baseline_by_boxes<'a>(
+        &self,
+        line: &parley::layout::Line<'_, peniko::Brush>,
+        owner: RawNodeId,
+        get: impl Fn(RawNodeId) -> Option<&'a Node> + Copy,
+    ) -> Option<f32> {
+        use crate::computed_style::VerticalAlignValue;
+        let stands_on = |id: RawNodeId| {
+            let node = get(id)?;
+            if node.computed_style.vertical_align != VerticalAlignValue::Baseline {
+                return None;
+            }
+            let mut cur = node.parent;
+            for _ in 0..64 {
+                let at = cur?;
+                if at == owner {
+                    return Some(());
+                }
+                let element = get(at)?;
+                if element.computed_style.vertical_align != VerticalAlignValue::Baseline {
+                    return None;
+                }
+                cur = element.parent;
+            }
+            None
+        };
+        line.items().find_map(|item| match item {
+            parley::layout::PositionedLayoutItem::InlineBox(b)
+                if !crate::ifc::is_edge_box(b.id) && stands_on(b.id as RawNodeId).is_some() =>
+            {
+                Some(b.y + b.baseline.unwrap_or(b.height))
+            }
+            _ => None,
+        })
     }
 
     /// The `position: relative` offset (#1425, #2346) an inline element's own
@@ -139,9 +195,15 @@ impl InlineLayout {
             .unwrap_or(0.0)
     }
 
-    /// `span`'s shift at layout byte `byte`.
+    /// `span`'s shift at layout byte `byte`. `0.0` for a span parley places
+    /// that holds no text.
     fn span_shift(&self, span: &InlineVerticalAlignSpan, byte: usize) -> f32 {
-        if span.from_layout {
+        if span.from_layout && span.start >= span.end {
+            // No glyph of its own to read it from: the byte is the next
+            // text's (#3829; `element_baseline_by_boxes` reads such an
+            // element's baseline from its atomic inlines).
+            0.0
+        } else if span.from_layout {
             self.layout_baseline_shift(byte)
         } else {
             span.shift_px
