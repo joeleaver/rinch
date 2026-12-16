@@ -1113,6 +1113,12 @@ anything that can move the element.
 the box a `position: fixed; inset: 0` element fills — for code that keeps
 something on screen (desktop: the last layout's; web:
 `documentElement.clientWidth/clientHeight`; `None` before a first layout).
+`NodeHandle::viewport_signal()` is its reactive twin, as `bounds_signal()` is
+`bounding_rect()`'s (#3662): a `Signal<(f32, f32)>` that changes when the
+viewport does, published after each desktop layout and, in a browser, in the
+frame after a resize. It starts at `viewport_size()` (`(0, 0)` without one), is
+shared by every call in one owner, and stops being published when its owner is
+disposed.
 `NodeHandle::layout_pending()` says whether what `bounding_rect()` answers is
 already out of date: `true` on desktop after a write the next layout has not
 seen, always `false` in a browser.

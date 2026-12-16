@@ -241,6 +241,35 @@ impl NodeHandle {
         signal
     }
 
+    /// Reactive viewport size of this node's document, in logical pixels:
+    /// the frame of [`Self::viewport_size`] and [`Self::bounding_rect`]
+    /// (issue #3662).
+    ///
+    /// Desktop refreshes it after each layout pass, a window resize's
+    /// included; the browser refreshes it from
+    /// `documentElement.clientWidth/clientHeight` in the animation frame
+    /// after a window `resize` event. Subscribers wake only when the size
+    /// changed. It starts at the size [`Self::viewport_size`] answers now,
+    /// `(0, 0)` before the first layout or on a host with no geometry.
+    ///
+    /// A [`Self::bounds_signal`] wakes only when its element's box changes,
+    /// so it misses a resize that moves nothing; this one sees every resize.
+    /// Calls from the same owner return the same signal, as
+    /// [`Self::bounds_signal`]'s do; another owner gets its own, freed with
+    /// its scope.
+    pub fn viewport_signal(&self) -> crate::reactive::Signal<(f32, f32)> {
+        let now = self.viewport_size().unwrap_or((0.0, 0.0));
+        let signal = crate::reactive::register_viewport_signal(self.doc_key(), now);
+        // Asked on every call, as `bounds_signal` asks: a call made while the
+        // document is borrowed cannot reach the backend.
+        if let Some(doc) = self.doc.upgrade()
+            && let Ok(mut doc) = doc.try_borrow_mut()
+        {
+            doc.watch_viewport();
+        }
+        signal
+    }
+
     /// Get the tag name of this node (if it's an element).
     pub fn tag_name(&self) -> Option<String> {
         let doc = self.accessed_doc()?;

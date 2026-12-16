@@ -471,6 +471,7 @@ impl Component for DropdownMenu {
                             flip_position(user_pos).class_name()
                         }
                     }),
+                    on_side: None,
                 },
                 opened,
             );

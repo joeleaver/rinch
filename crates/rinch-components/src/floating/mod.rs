@@ -17,7 +17,7 @@
 //!   edge (to the start edge when it is wider than the viewport). One that fits is not moved, so a
 //!   menu under a trigger flush with the window's edge stays flush.
 //!
-//! The decision is [`decide`], a pure function. It is written as inline insets
+//! The decision is [`geometry::decide`], a pure function. It is written as inline insets
 //! on the dropdown element (the side's `top`/`bottom` or `left`/`right` at
 //! `100%`, and the cross axis in px) with its measured width pinned, since an
 //! absolute box's shrink-to-fit width depends on its `left`. The root's
@@ -37,15 +37,26 @@
 //! painted (`RinchApp::settle_bounds_writes`). Either way no painted frame
 //! shows the dropdown where it does not belong.
 //!
-//! While open, the dropdown is placed again whenever its root moves (a page
-//! scroll, an outer menu placing itself), from the size measured at open —
-//! or, for a left or right one that is not start-aligned, whenever its height
-//! changes, from the new height (#1372: it is centred here, not by a
-//! `translate`); a
-//! window resize that does not move the root keeps the placement until the
-//! next open, and so does any other change of the dropdown's own content (its
-//! width is pinned). The viewport is the only boundary (not a clipping ancestor), and a
+//! **While open** (#3662) the dropdown follows its anchor, the way Floating
+//! UI's `autoUpdate` does: it is placed again, from the size it was measured
+//! at, when its root moves (a page scroll, an outer menu or a card moving)
+//! or the viewport changes size (a window resize, which can make it flip
+//! back); and it is measured again when the root changes size or the
+//! dropdown's own height changes (content that grew, shrank or re-wrapped).
+//! The three are signals made in the open's own [`Scope`] — the dropdown's
+//! and the root's [`NodeHandle::bounds_signal`] and the root's
+//! [`NodeHandle::viewport_signal`] — disposed on close, so a closed dropdown
+//! watches nothing and costs nothing. Content that only wants to be wider,
+//! at the same height, is not seen: its width stays pinned until the next
+//! open. The viewport is the only boundary (not a clipping ancestor), and a
 //! transformed (scaled) ancestor is not accounted for.
+//!
+//! **`auto_size`** ([`Collision::auto_size`], a `Popover`'s `auto_size`,
+//! Floating UI's `size` middleware applied as Mantine's `middlewares.size`
+//! does): the cap applies on every side, a left or right dropdown capped
+//! in width to the room beside its trigger, and on the cross axis too, to
+//! the viewport less the padding, scrolling (`overflow-x`/`overflow-y:
+//! auto`). Off by default, as in Mantine.
 //!
 //! **Collision rules** (#2168). Flip and shift are each optional, and the
 //! edge space is the caller's ([`Collision`]; a `Popover`'s `flip`, `shift`
@@ -55,16 +66,18 @@
 //! what `flip: false` gives.
 
 mod geometry;
+mod place;
 mod style_record;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rinch_core::dom::NodeHandle;
-use rinch_core::reactive::Effect;
+use rinch_core::reactive::{Effect, Scope};
 
-pub(crate) use geometry::{Align, Collision, Rect, Side, decide};
-use style_record::{Record, px, restore, write};
+pub(crate) use geometry::{Align, Collision, Side};
+use place::{Ctx, Follow, Open, follow, measure_and_place, remeasure, replace};
+use style_record::{Record, restore};
 
 /// One component's dropdown, as [`arm`] places it.
 pub(crate) struct Floating {
@@ -86,262 +99,147 @@ pub(crate) struct Floating {
     /// The root's position class for the dropdown on a side: the caller's
     /// own class for `side`, its flipped twin for the opposite side.
     pub class_for: Rc<dyn Fn(Side) -> &'static str>,
-}
-
-/// What one open of a dropdown knows.
-#[derive(Default)]
-struct Open {
-    /// The dropdown, waiting for a layout to be measured in.
-    waiting: Option<NodeHandle>,
-    /// Its own size, measured once per open before anything was written.
-    size: Option<(f32, f32)>,
-    /// The anchor it was last placed against.
-    anchor: Option<Rect>,
+    /// Told the side a placement settles on when it is not the side the
+    /// last one used (the caller's `side` before the first): a `Popover`'s
+    /// `on_position_change` (#3662).
+    pub on_side: Option<Rc<dyn Fn(Side)>>,
 }
 
 /// Keep `f`'s dropdown inside the viewport while `opened`.
 ///
-/// Measured and placed on each open; placed again while open whenever the
-/// root moves (a page scroll, a menu around it placing itself), from the size
-/// measured at open. Call after the effect that shows the dropdown, so it
-/// runs after it.
+/// Measured and placed on each open; while open, placed again when the root
+/// moves or the viewport changes size, and measured again when the root's
+/// size or the dropdown's content changes ([`place::follow`]). Call after
+/// the effect that shows the dropdown, so it runs after it. Nothing is
+/// watched while closed.
 pub(crate) fn arm(f: Floating, opened: Rc<dyn Fn() -> bool>) {
     let f = Rc::new(f);
     let current = Rc::new(Cell::new(f.side));
     let state: Rc<RefCell<Open>> = Rc::new(RefCell::new(Open::default()));
     let written: Rc<Record> = Rc::new(RefCell::new(Vec::new()));
     let was_open = Cell::new(false);
+    // What one open watches (the bounds and viewport signals, the effect
+    // that follows them, a pending measurement), disposed on close: a
+    // closed dropdown costs nothing. An effect's run is not a scope of its
+    // own (what it creates belongs to the component), so this is.
+    let session: RefCell<Option<Scope>> = RefCell::new(None);
     Effect::new(move || {
         let open = opened();
         let rising = open && !was_open.get();
         was_open.set(open);
+        if !open && let Some(s) = session.borrow_mut().take() {
+            s.dispose();
+        }
         if !rising {
             return;
         }
         let Some(dd) = find_dropdown(&f.root, f.root_class, f.dropdown_class) else {
             return;
         };
-        let pending = f.root.layout_pending();
-        if !pending && f.root.viewport_size().is_none() {
+        if !f.root.layout_pending() && f.root.viewport_size().is_none() {
             // A host with no geometry (the mock document): nothing to place.
             return;
         }
-        *state.borrow_mut() = Open::default();
-        // Measured as the caller styled it, not as the last open left it.
-        restore(&dd, &written, None);
-        let placed = !pending && measure_and_place(&f, &dd, &current, &state, &written);
-        if !placed {
-            // Measured after the next layout, which lays out the placement
-            // again before that frame is painted (desktop:
-            // `RinchApp::settle_bounds_writes`; the browser lays out again
-            // after a `ResizeObserver` callback writes).
-            state.borrow_mut().waiting = Some(dd.clone());
-            if !pending {
-                // No layout is pending and still nothing to measure: the root
-                // is not in the document yet — a dropdown open at mount, in
-                // the browser, which attaches the tree after the render. Try
-                // again once the mount's task is done (a microtask there;
-                // the next turn of the loop on desktop), before the first
-                // frame is painted: the bounds refresh below comes a frame
-                // later (#1372 — the centred `Popover` dropdown has no
-                // `translate(-50%)` to fall back on until it is placed).
-                let (f, dd, current, state, written, opened) = (
-                    f.clone(),
-                    dd.clone(),
-                    current.clone(),
-                    state.clone(),
-                    written.clone(),
-                    opened.clone(),
-                );
-                rinch_core::spawn_local(async move {
-                    let waiting = state.borrow().waiting.is_some();
-                    if waiting && opened() && measure_and_place(&f, &dd, &current, &state, &written)
-                    {
-                        state.borrow_mut().waiting = None;
-                    }
-                });
-            }
-        }
-        // Both owned by this run of the effect, so freed (and unwatched) on
-        // close.
-        let dd_bounds = dd.bounds_signal();
-        let root_bounds = f.root.bounds_signal();
-        let f = f.clone();
-        let current = current.clone();
-        let state = state.clone();
-        let written = written.clone();
-        Effect::new(move || {
-            let d = dd_bounds.get();
-            let _ = root_bounds.get();
-            let waiting = state.borrow().waiting.clone();
-            if let Some(dd) = waiting {
-                // Not asked whether a layout is pending: this runs as the
-                // bounds are published after a layout, which is what they
-                // describe, and a write some other subscriber made since
-                // would leave the dropdown waiting for a change of bounds
-                // that never comes.
-                if (d.width <= 0.0 && d.height <= 0.0)
-                    || !measure_and_place(&f, &dd, &current, &state, &written)
-                {
-                    return;
-                }
-                state.borrow_mut().waiting = None;
-                return;
-            }
-            // Placed: follow the root when it moves, and the dropdown's own
-            // height when it is aligned by it.
-            let (size, anchor) = {
-                let s = state.borrow();
-                (s.size, s.anchor)
-            };
-            let (Some(mut size), Some(anchor)) = (size, anchor) else {
-                return;
-            };
-            let Some(now) = root_rect(&f.root) else {
-                return;
-            };
-            // A left or right dropdown centred (or end-aligned) on its anchor
-            // is placed from its height, which its content can change while
-            // it is open: it is placed again from the new one, as the
-            // `translateY(-50%)` it replaced (#1372) re-centred it. Its width
-            // is pinned by the placement, and a top or bottom one's height is
-            // capped, not aligned.
-            let resized = !current.get().vertical()
-                && f.align != Align::Start
-                && d.height > 0.0
-                && (d.height - size.1).abs() >= 0.5;
-            if resized {
-                size.1 = d.height;
-                state.borrow_mut().size = Some(size);
-            }
-            if !resized
-                && (now.x - anchor.x).abs() < 0.5
-                && (now.y - anchor.y).abs() < 0.5
-                && (now.w - anchor.w).abs() < 0.5
-                && (now.h - anchor.h).abs() < 0.5
-            {
-                return;
-            }
-            place(&f, &dd, &current, &state, &written, size, now);
-        });
+        let scope = Scope::new();
+        scope.run(|| open_session(&f, dd, &current, &state, &written, &opened));
+        *session.borrow_mut() = Some(scope);
     });
 }
 
-fn root_rect(root: &NodeHandle) -> Option<Rect> {
-    let a = root.bounding_rect()?;
-    Some(Rect {
-        x: a.x,
-        y: a.y,
-        w: a.width,
-        h: a.height,
-    })
-}
-
-/// Measure `dd` (with nothing of a placement on it) and place it; `false`
-/// when there is nothing to measure yet.
-fn measure_and_place(
-    f: &Floating,
-    dd: &NodeHandle,
-    current: &Cell<Side>,
-    state: &RefCell<Open>,
-    written: &Record,
-) -> bool {
-    let Some(anchor) = root_rect(&f.root) else {
-        return false;
+/// One open of `f`'s dropdown `dd`: measure and place it, and follow it
+/// while open. Run in the open's own scope, which owns everything made here.
+fn open_session(
+    f: &Rc<Floating>,
+    dd: NodeHandle,
+    current: &Rc<Cell<Side>>,
+    state: &Rc<RefCell<Open>>,
+    written: &Rc<Record>,
+    opened: &Rc<dyn Fn() -> bool>,
+) {
+    let pending = f.root.layout_pending();
+    *state.borrow_mut() = Open::default();
+    // Measured as the caller styled it, not as the last open left it.
+    restore(&dd, written, None);
+    let cx = Ctx {
+        f,
+        dd: &dd,
+        current,
+        state,
+        written,
     };
-    let Some(d) = dd.bounding_rect() else {
-        return false;
-    };
-    if d.width <= 0.0 && d.height <= 0.0 {
-        return false;
+    let placed = !pending && measure_and_place(&cx);
+    if !placed {
+        // Measured after the next layout, which lays out the placement
+        // again before that frame is painted (desktop:
+        // `RinchApp::settle_bounds_writes`; the browser lays out again
+        // after a `ResizeObserver` callback writes).
+        state.borrow_mut().waiting = Some(dd.clone());
+        if !pending {
+            // No layout is pending and still nothing to measure: the root
+            // is not in the document yet — a dropdown open at mount, in
+            // the browser, which attaches the tree after the render. Try
+            // again once the mount's task is done (a microtask there;
+            // the next turn of the loop on desktop), before the first
+            // frame is painted: the bounds refresh below comes a frame
+            // later (#1372 — the centred `Popover` dropdown has no
+            // `translate(-50%)` to fall back on until it is placed).
+            let (f, dd, current, state, written, opened) = (
+                f.clone(),
+                dd.clone(),
+                current.clone(),
+                state.clone(),
+                written.clone(),
+                opened.clone(),
+            );
+            rinch_core::spawn_local(async move {
+                let cx = Ctx {
+                    f: &f,
+                    dd: &dd,
+                    current: &current,
+                    state: &state,
+                    written: &written,
+                };
+                let waiting = state.borrow().waiting.is_some();
+                if waiting && opened() && measure_and_place(&cx) {
+                    state.borrow_mut().waiting = None;
+                }
+            });
+        }
     }
-    state.borrow_mut().size = Some((d.width, d.height));
-    place(f, dd, current, state, written, (d.width, d.height), anchor)
-}
-
-/// Place a `size` dropdown against `anchor`.
-fn place(
-    f: &Floating,
-    dd: &NodeHandle,
-    current: &Cell<Side>,
-    state: &RefCell<Open>,
-    written: &Record,
-    size: (f32, f32),
-    anchor: Rect,
-) -> bool {
-    let Some(viewport) = f.root.viewport_size() else {
-        return false;
-    };
-    state.borrow_mut().anchor = Some(anchor);
-    let dec = decide(
-        anchor,
-        size,
-        viewport,
-        f.side,
-        f.align,
-        f.offset,
-        f.collision,
-    );
-    let was = current.get();
-    if dec.side != was {
-        f.root.remove_class((f.class_for)(was));
-        f.root.add_class((f.class_for)(dec.side));
-        current.set(dec.side);
-    }
-    let w = size.0;
-    let width = px(w);
-    if dec.side.vertical() {
-        // The start edge, centred or not: no dropdown is centred by a
-        // `translate` (#1372, `styles/popover.rs`).
-        let left = px(dec.cross - anchor.x);
-        let (top, bottom) = if dec.side == Side::Bottom {
-            ("100%", "auto")
-        } else {
-            ("auto", "100%")
+    // Owned by the open's scope, so freed (and unwatched) on close.
+    let dd_bounds = dd.bounds_signal();
+    let root_bounds = f.root.bounds_signal();
+    let viewport = f.root.viewport_signal();
+    let (f, current, state, written) = (f.clone(), current.clone(), state.clone(), written.clone());
+    Effect::new(move || {
+        let d = dd_bounds.get();
+        let _ = root_bounds.get();
+        let _ = viewport.get();
+        let cx = Ctx {
+            f: &f,
+            dd: &dd,
+            current: &current,
+            state: &state,
+            written: &written,
         };
-        write(
-            dd,
-            written,
-            &[
-                ("top", top),
-                ("bottom", bottom),
-                ("left", &left),
-                ("right", "auto"),
-                ("width", &width),
-                ("box-sizing", "border-box"),
-            ],
-        );
-    } else {
-        let top = px(dec.cross - anchor.y);
-        let (left, right) = if dec.side == Side::Right {
-            ("100%", "auto")
-        } else {
-            ("auto", "100%")
-        };
-        write(
-            dd,
-            written,
-            &[
-                ("left", left),
-                ("right", right),
-                ("top", &top),
-                ("bottom", "auto"),
-                ("width", &width),
-                ("box-sizing", "border-box"),
-            ],
-        );
-    }
-    // The size was measured under the caller's own `max-height`, so a cap
-    // is only written below it: min(the caller's, the room).
-    match dec.cap {
-        Some(cap) => write(
-            dd,
-            written,
-            &[("max-height", &px(cap)), ("overflow-y", "auto")],
-        ),
-        None => restore(dd, written, Some(&["max-height", "overflow-y"])),
-    }
-    true
+        if state.borrow().waiting.is_some() {
+            // Not asked whether a layout is pending: this runs as the
+            // bounds are published after a layout, which is what they
+            // describe, and a write some other subscriber made since
+            // would leave the dropdown waiting for a change of bounds
+            // that never comes.
+            if (d.width <= 0.0 && d.height <= 0.0) || !measure_and_place(&cx) {
+                return;
+            }
+            state.borrow_mut().waiting = None;
+            return;
+        }
+        match follow(&cx, d) {
+            Follow::Stay => {}
+            Follow::Place => replace(&cx),
+            Follow::Remeasure => remeasure(&cx, dd_bounds),
+        }
+    });
 }
 
 fn has_class(node: &NodeHandle, class: &str) -> bool {

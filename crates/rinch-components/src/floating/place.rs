@@ -1,0 +1,311 @@
+//! Placing an open dropdown, and placing it again as its anchor, its window
+//! and its content change (#1764, #3662): what one open of [`super::arm`]
+//! knows, the measurement, the written placement and the follow-up decision.
+
+use std::cell::{Cell, RefCell};
+
+use rinch_core::dom::NodeHandle;
+use rinch_core::reactive::{ElementBounds, Signal};
+
+use super::Floating;
+use super::geometry::{Rect, Side, decide};
+use super::style_record::{Record, px, restore, write};
+
+/// The height a placement expects the dropdown to be laid out at, and the
+/// cap it wrote.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Expect {
+    /// The height, `None` while a new width it wrote has not been laid out
+    /// yet (the content re-wraps to a height nothing can predict).
+    h: Option<f32>,
+    /// The `max-height` written.
+    cap: Option<f32>,
+    /// The width written.
+    w: f32,
+}
+
+/// What one open of a dropdown knows.
+#[derive(Default)]
+pub(super) struct Open {
+    /// The dropdown, waiting for a layout to be measured in.
+    pub waiting: Option<NodeHandle>,
+    /// Its size: the width measured before anything was written, and the
+    /// height it has at the width written (its height when measured, or the
+    /// one it re-wrapped to under a width cap).
+    size: Option<(f32, f32)>,
+    /// The anchor it was last placed against.
+    anchor: Option<Rect>,
+    /// The viewport it was last placed in.
+    viewport: Option<(f32, f32)>,
+    /// What the last placement expects.
+    expect: Expect,
+    /// What the last layout was expected to show: `expect` as of the last
+    /// placement made with no layout pending. A wake while a layout is
+    /// pending sees the bounds of that layout, not of writes made since.
+    laid: Expect,
+}
+
+/// The per-open handles every step needs.
+pub(super) struct Ctx<'a> {
+    pub f: &'a Floating,
+    pub dd: &'a NodeHandle,
+    pub current: &'a Cell<Side>,
+    pub state: &'a RefCell<Open>,
+    pub written: &'a Record,
+}
+
+pub(super) fn root_rect(root: &NodeHandle) -> Option<Rect> {
+    let a = root.bounding_rect()?;
+    Some(Rect {
+        x: a.x,
+        y: a.y,
+        w: a.width,
+        h: a.height,
+    })
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.5
+}
+
+/// Measure the dropdown (with nothing of a placement on it) and place it;
+/// `false` when there is nothing to measure yet.
+pub(super) fn measure_and_place(cx: &Ctx) -> bool {
+    let Some(anchor) = root_rect(&cx.f.root) else {
+        return false;
+    };
+    let Some(d) = cx.dd.bounding_rect() else {
+        return false;
+    };
+    if d.width <= 0.0 && d.height <= 0.0 {
+        return false;
+    }
+    {
+        let mut s = cx.state.borrow_mut();
+        s.size = Some((d.width, d.height));
+        // Laid out as measured: nothing of a placement on it.
+        let natural = Expect {
+            h: Some(d.height),
+            cap: None,
+            w: d.width,
+        };
+        s.expect = natural;
+        s.laid = natural;
+    }
+    place(cx, (d.width, d.height), anchor)
+}
+
+/// Take the placement back and measure the dropdown again (its content or
+/// its anchor's size changed): now when the geometry is current (the
+/// browser), else after the next layout, which `dd_bounds` wakes on.
+pub(super) fn remeasure(cx: &Ctx, dd_bounds: Signal<ElementBounds>) {
+    *cx.state.borrow_mut() = Open::default();
+    restore(cx.dd, cx.written, None);
+    if !cx.dd.layout_pending() && measure_and_place(cx) {
+        return;
+    }
+    cx.state.borrow_mut().waiting = Some(cx.dd.clone());
+    // The next layout may lay the dropdown out in the box it already had
+    // (a placement that moved nothing): from zero, its publish is a change
+    // all the same, and wakes the measurement. This effect's own write does
+    // not re-run it.
+    dd_bounds.set(ElementBounds::default());
+}
+
+/// What a wake of a placed dropdown asks for.
+pub(super) enum Follow {
+    /// Nothing moved.
+    Stay,
+    /// Place it again from the size it has.
+    Place,
+    /// Measure it again.
+    Remeasure,
+}
+
+/// Decide what a placed dropdown laid out at `d` needs.
+///
+/// - Its anchor **resized**: measured again, as its own width may follow
+///   the anchor's.
+/// - Its height is not the one expected, which only a change of its content
+///   (or of a style on it) makes: measured again. Where the last placement
+///   wrote a new width, the height it re-wrapped to is taken as its own and
+///   it is placed again from it.
+/// - Its anchor **moved**, or the viewport changed size: placed again.
+pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
+    let Some(now) = root_rect(&cx.f.root) else {
+        return Follow::Stay;
+    };
+    let pending = cx.dd.layout_pending();
+    let mut s = cx.state.borrow_mut();
+    let (Some(mut size), Some(anchor)) = (s.size, s.anchor) else {
+        return Follow::Stay;
+    };
+    if !near(now.w, anchor.w) || !near(now.h, anchor.h) {
+        return Follow::Remeasure;
+    }
+    if !pending {
+        s.laid = s.expect;
+    }
+    let e = if pending { s.laid } else { s.expect };
+    let mut grew = false;
+    if d.width > 0.0 || d.height > 0.0 {
+        // At its cap, with content that was already taller than it: what a
+        // content change behind the cap does is scroll.
+        let at_cap = e
+            .cap
+            .is_some_and(|c| d.height >= c - 0.5 && size.1 >= c - 0.5);
+        match e.h {
+            Some(h) if !near(d.height, h) && !at_cap => return Follow::Remeasure,
+            Some(_) => {}
+            None if pending => {}
+            None => {
+                // The new width is laid out: the height it wraps to is its own.
+                let natural = if e.cap.is_some_and(|c| d.height >= c - 0.5) {
+                    size.1.max(d.height)
+                } else {
+                    d.height
+                };
+                grew = !near(natural, size.1);
+                size.1 = natural;
+                s.size = Some(size);
+                let h = Some(e.cap.map_or(natural, |c| c.min(natural)));
+                s.expect.h = h;
+                s.laid.h = h;
+            }
+        }
+    }
+    let moved = !near(now.x, anchor.x) || !near(now.y, anchor.y);
+    let resized = match (cx.f.root.viewport_size(), s.viewport) {
+        (Some(v), Some(was)) => !near(v.0, was.0) || !near(v.1, was.1),
+        _ => false,
+    };
+    if grew || moved || resized {
+        Follow::Place
+    } else {
+        Follow::Stay
+    }
+}
+
+/// Place the dropdown again from what it knows, against where its anchor
+/// is now.
+pub(super) fn replace(cx: &Ctx) {
+    let size = cx.state.borrow().size;
+    if let (Some(size), Some(now)) = (size, root_rect(&cx.f.root)) {
+        place(cx, size, now);
+    }
+}
+
+/// Place a `size` dropdown against `anchor`.
+pub(super) fn place(cx: &Ctx, size: (f32, f32), anchor: Rect) -> bool {
+    let Ctx {
+        f,
+        dd,
+        current,
+        state,
+        written,
+    } = *cx;
+    let Some(viewport) = f.root.viewport_size() else {
+        return false;
+    };
+    // Asked before this placement's own writes make a layout pending.
+    let pending = dd.layout_pending();
+    let dec = decide(
+        anchor,
+        size,
+        viewport,
+        f.side,
+        f.align,
+        f.offset,
+        f.collision,
+    );
+    let was = current.get();
+    let side_changed = dec.side != was;
+    if side_changed {
+        f.root.remove_class((f.class_for)(was));
+        f.root.add_class((f.class_for)(dec.side));
+        current.set(dec.side);
+    }
+    // The measured width, or the room when sized automatically and the
+    // dropdown is wider. Pinned either way: an absolute box's shrink-to-fit
+    // width depends on its `left`.
+    let w = dec.width_cap.map_or(size.0, |c| c.min(size.0));
+    let width = px(w);
+    if dec.side.vertical() {
+        // The start edge, centred or not: no dropdown is centred by a
+        // `translate` (#1372, `styles/popover.rs`).
+        let left = px(dec.cross - anchor.x);
+        let (top, bottom) = if dec.side == Side::Bottom {
+            ("100%", "auto")
+        } else {
+            ("auto", "100%")
+        };
+        write(
+            dd,
+            written,
+            &[
+                ("top", top),
+                ("bottom", bottom),
+                ("left", &left),
+                ("right", "auto"),
+                ("width", &width),
+                ("box-sizing", "border-box"),
+            ],
+        );
+    } else {
+        let top = px(dec.cross - anchor.y);
+        let (left, right) = if dec.side == Side::Right {
+            ("100%", "auto")
+        } else {
+            ("auto", "100%")
+        };
+        write(
+            dd,
+            written,
+            &[
+                ("left", left),
+                ("right", right),
+                ("top", &top),
+                ("bottom", "auto"),
+                ("width", &width),
+                ("box-sizing", "border-box"),
+            ],
+        );
+    }
+    // The size was measured under the caller's own `max-height`, so a cap
+    // is only written below it: min(the caller's, the room).
+    match dec.cap {
+        Some(cap) => write(
+            dd,
+            written,
+            &[("max-height", &px(cap)), ("overflow-y", "auto")],
+        ),
+        None => restore(dd, written, Some(&["max-height", "overflow-y"])),
+    }
+    // Content wider than a capped width scrolls, as content taller than a
+    // capped height does.
+    match dec.width_cap {
+        Some(_) => write(dd, written, &[("overflow-x", "auto")]),
+        None => restore(dd, written, Some(&["overflow-x"])),
+    }
+    {
+        let mut s = state.borrow_mut();
+        if !pending {
+            s.laid = s.expect;
+        }
+        // A new width re-wraps the content to a height known only after it
+        // is laid out.
+        let rewraps = !near(w, s.laid.w);
+        s.expect = Expect {
+            h: (!rewraps).then(|| dec.cap.map_or(size.1, |c| c.min(size.1))),
+            cap: dec.cap,
+            w,
+        };
+        s.size = Some(size);
+        s.anchor = Some(anchor);
+        s.viewport = Some(viewport);
+    }
+    if side_changed && let Some(cb) = &f.on_side {
+        cb(dec.side);
+    }
+    true
+}

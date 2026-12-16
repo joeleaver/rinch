@@ -1283,6 +1283,8 @@ neither dismissal prop had anywhere to send a request. Both `onclose` and
 | `flip` | `bool` | **`true`** | Open on the opposite side when the dropdown does not fit on its own and fits there. `false` keeps `position`'s side, capping a top or bottom dropdown to the room there (it scrolls) |
 | `shift` | `bool` | **`true`** | Move the dropdown back inside the window along the target's edge when it runs past the window's edge. `false` keeps it aligned as `position` says |
 | `collision_padding` | `Option<f32>` | `None` | The space a shift or a cap keeps from the window's edge, in px (8) |
+| `auto_size` | `bool` | `false` | Cap the dropdown to the room it has on every side, as Mantine's `middlewares.size` does: a `left`/`right` one in width to the room beside the target, and any one on the cross axis to the window less `collision_padding`; it scrolls (#3662) |
+| `on_position_change` | `Option<ValueCallback<String>>` | `None` | Invoked with the position used (`"top-start"`, `"bottom"`, …) when a flip changes it, on an open or while open; never for the position the popover opens at (#3662) |
 | `onclose` | `Option<Callback>` | `None` | Invoked when the popover asks to close |
 
 Sub-components: **PopoverTarget** (no props), **PopoverDropdown** (no props).
@@ -1311,6 +1313,14 @@ each half off.
 while open; `flip` and `shift` are Floating UI's middlewares of those names,
 both on as in Mantine's `Popover` and Chrome's own popups. CSS anchor
 positioning flips only when asked to, which is `flip: false`.
+
+While open it is placed again as Floating UI's `autoUpdate` does (#3662): when
+the target moves (a scroll, a card that moved), when the window changes size
+(so a dropdown that flipped up for want of room flips back once there is room
+again), and it is measured again when the target changes size or the
+dropdown's content changes height. A closed popover watches none of this and
+costs nothing. Content that only gets wider, at the same height, keeps the
+width it opened at until the next open.
 
 ### ContextMenu
 
