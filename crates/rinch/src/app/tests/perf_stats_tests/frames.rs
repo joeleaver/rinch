@@ -75,48 +75,53 @@ fn a_hover_repaints_a_region_and_counts_its_hit_tests() {
         (Counter::HitExtentsComputed, 15),
         (Counter::StackingOrderBuilds, 2),
         (Counter::PaintNodesVisited, 5),
-        // The software painter. One clip: the dirty region's own, whose
-        // mask is filled over the region plus its 2px bookkeeping pad
-        // (800 x 32), not the surface's 480 000. The glyphs of the three
-        // "row N" lines the region touches come from the cache the first
-        // frame filled: 15 hits, no rasterising.
+        // The software painter. One clip: the dirty region's own, one
+        // whole-pixel rect, so a full mask that holds no bytes (#3660; it
+        // was filled over the region plus its 2px bookkeeping pad, 800 x 32,
+        // before). The glyphs of the three "row N" lines the region touches
+        // come from the cache the first frame filled: 15 hits, no
+        // rasterising.
         (Counter::ClipMasks, 1),
-        (Counter::ClipMaskPx, 800 * 32),
+        (Counter::ClipMaskPx, 0),
         (Counter::GlyphAtlasMisses, 0),
         (Counter::GlyphAtlasHits, 15),
-        // The first frame was a full repaint and pushed no clip, so the pool
-        // was empty: this frame allocates the mask buffer later partial
-        // frames reuse, growing it when one needs a larger mask
-        // (`a_second_partial_frame_allocates_nothing`).
-        (Counter::PaintSurfaceAllocs, 1),
+        // Nothing to allocate: the mask has no buffer, and the frame opens
+        // no layer.
+        (Counter::PaintSurfaceAllocs, 0),
         (Counter::PaintLayers, 0),
     ] {
         assert_eq!(s.get(c), want, "{}: {s:?}", c.name());
     }
 }
 
-/// The pool serves later partial frames. Masks are the size of their clips
-/// (#3314), so a frame whose damage mask is larger than any buffer the pool
-/// holds grows one, once; a later frame of the same size allocates nothing.
+/// Later partial frames allocate nothing. Each damage clip here is one
+/// whole-pixel rect, a full mask with no buffer (#3660), so a frame whose
+/// damage is larger than the last (the hover moving two rows down: the old
+/// row and the new one, 57 600 mask bytes before #3660) allocates nothing
+/// either. How the pool grows for masks of bytes is
+/// `rinch-dom`'s `bounded_mask_tests`.
 #[test]
 fn a_second_partial_frame_allocates_nothing() {
     let (mut app, _) = mount();
     frame(&mut app);
     app.handle_event(PlatformEvent::MouseMove { x: 20.0, y: 30.0 }, SIZE, 1.0);
     frame(&mut app);
-    // The hover moves two rows down: the damage is the old row and the new
-    // one, 57 600 mask bytes where the first partial frame needed 25 600
-    // (pooled as 32 768), so its buffer grows once.
     app.handle_event(PlatformEvent::MouseMove { x: 20.0, y: 70.0 }, SIZE, 1.0);
     let s = frame(&mut app);
     assert_eq!(s.get(Counter::RepaintPartial), 1, "{s:?}");
-    assert_eq!(s.get(Counter::ClipMaskPx), 57_600, "{s:?}");
-    assert_eq!(s.get(Counter::PaintSurfaceAllocs), 1, "{s:?}");
-    // Back again: the same two rows, and the grown buffer serves them.
+    assert_eq!(
+        s.get(Counter::DamageRects),
+        1,
+        "one rect: a full mask {s:?}"
+    );
+    assert_eq!(s.get(Counter::ClipMasks), 1, "{s:?}");
+    assert_eq!(s.get(Counter::ClipMaskPx), 0, "{s:?}");
+    assert_eq!(s.get(Counter::PaintSurfaceAllocs), 0, "{s:?}");
+    // Back again: the same two rows.
     app.handle_event(PlatformEvent::MouseMove { x: 20.0, y: 30.0 }, SIZE, 1.0);
     let s = frame(&mut app);
     assert_eq!(s.get(Counter::RepaintPartial), 1, "{s:?}");
-    assert_eq!(s.get(Counter::ClipMaskPx), 57_600, "{s:?}");
+    assert_eq!(s.get(Counter::ClipMaskPx), 0, "{s:?}");
     assert_eq!(s.get(Counter::PaintSurfaceAllocs), 0, "{s:?}");
     assert_eq!(s.get(Counter::GlyphAtlasMisses), 0, "{s:?}");
     assert!(s.get(Counter::GlyphAtlasHits) > 0, "{s:?}");

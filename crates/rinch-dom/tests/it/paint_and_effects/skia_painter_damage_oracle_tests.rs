@@ -212,7 +212,9 @@ fn a_partial_repaint_inside_a_clip_fills_only_the_damage_mask() {
     // pushed again in the clip chains of the entries hoisted out of them —
     // every one but the first skipped.
     assert!(inside.clip_masks >= 3, "{inside:?}");
-    assert_eq!(inside.clip_mask_px, 144 * 64, "{inside:?}");
+    // The damage clip is one whole-pixel rect: a full mask, no bytes filled
+    // (#3660; it was its padded 144x64 before).
+    assert_eq!(inside.clip_mask_px, 0, "{inside:?}");
 
     partial_paint_rects(
         &mut doc,
@@ -220,32 +222,35 @@ fn a_partial_repaint_inside_a_clip_fills_only_the_damage_mask() {
         &[Rect::new(300.0, 100.0, 315.0, 140.0)],
     );
     let across = painter.take_stats();
-    // Each mask covers its clip within the damage (#3314): the damage clip
-    // `298..317 x 98..142` (836); the scroller's rounded clip, whose fully
-    // covered rect stops short of the damage, filled and intersected over the
-    // whole damage, twice (2 x 2 x 836); the box's clip, crossing the damage
-    // at its right edge, filled and intersected over `298..311 x 98..142`
-    // (572), twice; the small clip over `298..303 x 118..142` (120), filled
-    // and intersected once. Before #3314 each was filled over its own
-    // padded bounds and intersected over them: more than 10 000.
+    // Each mask covers its clip within the damage (#3314). The damage clip
+    // `300..315 x 100..140` is a whole-pixel rect: a full mask, nothing
+    // filled (#3660; its padded 836 before). The scroller's rounded clip is
+    // filled over the damage (15 x 40, 600), and not intersected, since the
+    // damage is 255 all over its own rect (#3660), twice; the box's clip,
+    // crossing the damage at its right edge, filled and intersected over
+    // `300..311 x 100..140` (440), twice; the small clip over
+    // `300..303 x 118..140` (66), filled once and not intersected, as it
+    // lies where the box's mask is 255. Before #3314 each was filled over its
+    // own padded bounds and intersected over them: more than 10 000.
     assert_eq!(
         across.clip_mask_px,
-        836 + 2 * (2 * 836) + 2 * (2 * 572) + 2 * 120,
+        2 * 600 + 2 * (2 * 440) + 66,
         "the inner clips are filled and intersected: {across:?}"
     );
 
     // Clip rects are on whole device pixels (#2368): the scroller at
     // `20.5, 30.25` clips `21..321 x 30..230`, each mask padded by 2.
-    // Around the whole scroller the damage clip (`8..332 x 18..242`, 72 576)
-    // is 255 wherever the scroller's clip (`19..323 x 28..232`, 62 016) can
+    // Around the whole scroller the damage clip (`10..330 x 20..240`, a full
+    // mask: no bytes, #3660; 72 576 padded before) is 255 wherever the scroller's clip (`19..323 x 28..232`, 62 016) can
     // be non-zero, so that clip is filled and not intersected — each of the
     // two times it is pushed here (its own bracket, and once for the run of
     // entries hoisted out of it: an entry whose chain only adds the box's clip
     // keeps it open, #1641). The box's clip (`31..311 x 40..194`,
     // 43 120), pushed twice, is filled and intersected: the scroller's
     // rounded mask is not 255 over all of it. The small clip
-    // (`249..303 x 118..172`, 2 916) lies where the damage, the scroller and
-    // the box are all 255: filled, not intersected.
+    // (`251..301 x 120..170`, a whole-pixel rect) lies where the damage, the
+    // scroller and the box are all 255: a full mask (#3660; filled over its
+    // padded 2 916 before).
     partial_paint_rects(
         &mut doc,
         &mut painter,
@@ -255,7 +260,7 @@ fn a_partial_repaint_inside_a_clip_fills_only_the_damage_mask() {
     assert_eq!(around.clip_masks, 6, "{around:?}");
     assert_eq!(
         around.clip_mask_px,
-        72_576 + 2 * 62_016 + 2 * (2 * 43_120) + 2_916,
+        2 * 62_016 + 2 * (2 * 43_120),
         "{around:?}"
     );
 }

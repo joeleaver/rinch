@@ -58,18 +58,19 @@ fn ticking_turns(app: &mut RinchApp, n: usize) -> Vec<(bool, FrameStats)> {
 /// oval is a `transform` animation, so it must stay on the paint-only path (no
 /// cascade, no Taffy compute, no shaping) and repaint only its own box.
 ///
-/// Two counters are measured in a range instead of exactly, and only these
-/// two: the repainted area and the clip-mask area are the **rotated** oval's
-/// bounding box, which depends on the angle the clock landed on. The `md`
-/// oval is 32px square; rotated, its box is 32 × (|cos θ| + |sin θ|) wide,
-/// from 32px at 0° to 45.3px at 45°, and the damage is that box grown by the
-/// dirty margin. The floors are derived, not sampled: the damage always
-/// contains the oval's own 32px box, and the clip mask contains the damage,
-/// so neither can be under 32². Sampled floors were flaky: measured values
-/// reach down to 37² repainted and 39² of mask, and the review's 38²/42²
-/// failed about one run in eight. The ceilings are the 45° box (45.3px) plus
-/// 8px of margin, 54², and the mask 4px wider, 58², so a frame that repaints
-/// more than the oval's neighbourhood still fails. Everything else is exact.
+/// One counter is measured in a range instead of exactly, and only this
+/// one: the repainted area is the **rotated** oval's bounding box, which
+/// depends on the angle the clock landed on. The `md` oval is 32px square;
+/// rotated, its box is 32 × (|cos θ| + |sin θ|) wide, from 32px at 0° to
+/// 45.3px at 45°, and the damage is that box grown by the dirty margin. The
+/// floor is derived, not sampled: the damage always contains the oval's own
+/// 32px box, so it cannot be under 32². Sampled floors were flaky: measured
+/// values reach down to 37², and the review's 38² failed about one run in
+/// eight. The ceiling is the 45° box (45.3px) plus 8px of margin, 54², so a
+/// frame that repaints more than the oval's neighbourhood still fails. The
+/// clip-mask area, a second range until #3660, is now exactly 0: the damage
+/// clip is one whole-pixel rect, a full mask that holds no bytes, at every
+/// angle. Everything else is exact.
 #[test]
 fn a_running_loader_costs_the_same_bounded_frame_every_turn() {
     let mut app = mount_loader(false);
@@ -79,23 +80,20 @@ fn a_running_loader_costs_the_same_bounded_frame_every_turn() {
         "positive control: a spinning loader asks for every frame"
     );
     for (i, (_, s)) in turns.iter().enumerate().skip(1) {
-        for (c, lo, hi) in [
-            (RepaintedPx, 32 * 32, 54 * 54),
-            (ClipMaskPx, 32 * 32, 58 * 58),
-        ] {
-            assert!(
-                (lo..=hi).contains(&s.get(c)),
-                "turn {i}: {} = {} is outside the rotated oval's range {lo}..={hi}",
-                c.name(),
-                s.get(c)
-            );
-        }
+        let repainted = s.get(RepaintedPx);
+        assert!(
+            (32 * 32..=54 * 54).contains(&repainted),
+            "turn {i}: repainted_px = {repainted} is outside the rotated oval's range 1024..=2916"
+        );
         let angle_free = {
             let p = rinch_dom::perf::PerfCounters::default();
             p.add(RepaintedPx, s.get(RepaintedPx));
-            p.add(ClipMaskPx, s.get(ClipMaskPx));
             s.since(&p.frame())
         };
+        // No turn needs a mask buffer (#3660), so the one the pool kept from
+        // the mount's frames is trimmed once its eight-frame window has
+        // passed without a use, on turn 4, and nothing is allocated again.
+        let trims = u64::from(i == 4);
         expect_frame(
             &format!("running Loader, turn {i}"),
             &angle_free,
@@ -107,6 +105,8 @@ fn a_running_loader_costs_the_same_bounded_frame_every_turn() {
                 (PaintNodesVisited, 4),
                 (StackingOrderBuilds, 1),
                 (ClipMasks, 1),
+                (ClipMaskPx, 0),
+                (PaintSurfaceTrims, trims),
             ],
         );
     }
@@ -289,8 +289,6 @@ fn a_hover_under_a_closed_drawer_enters_none_of_it() {
             (StackingOrderBuilds, 2),
             (GlyphAtlasHits, 15),
             (ClipMasks, 1),
-            (ClipMaskPx, 25600),
-            (PaintSurfaceAllocs, 1),
             (HitTests, 1),
             (HitTestNodesVisited, 3),
             (HitExtentsComputed, 13),

@@ -134,7 +134,6 @@ fn html_view_swap_restyles_the_views_not_the_window() {
             (StackingOrderBuilds, 2),
             (GlyphAtlasMisses, 4),
             (ClipMasks, 1),
-            (ClipMaskPx, 191632),
             (EffectRuns, 3),
             (SignalNotifies, 2),
         ],
@@ -170,12 +169,10 @@ fn late_class_rule_restyles_and_repaints_what_it_matches() {
             (PaintNodesVisited, 12),
             (StackingOrderBuilds, 1),
             (GlyphAtlasHits, 50),
+            // The damage clip, one whole-pixel rect: a full mask with no
+            // bytes (#3660). It was 164 800 mask pixels and, from #3314, a
+            // buffer grown to hold them.
             (ClipMasks, 1),
-            (ClipMaskPx, 164800),
-            // 0 → 1 (#3314): the damage clip's mask is the size of the
-            // damage, larger than any mask an earlier frame of this fixture
-            // pooled, so a buffer grows to hold it.
-            (PaintSurfaceAllocs, 1),
         ],
     );
 }

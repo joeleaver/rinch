@@ -101,7 +101,7 @@ fn a_single_window_turn_does_what_it_did() {
 }
 
 const IDLE: [(Counter, u64); 0] = [];
-const WRITE: [(Counter, u64); 20] = [
+const WRITE: [(Counter, u64); 18] = [
     (Counter::StyleResolves, 1),
     (Counter::ElementsCascaded, 1),
     (Counter::StyleNodesVisited, 1),
@@ -118,12 +118,10 @@ const WRITE: [(Counter, u64); 20] = [
     (Counter::PaintNodesVisited, 5),
     (Counter::StackingOrderBuilds, 1),
     (Counter::ClipMasks, 1),
-    (Counter::ClipMaskPx, 1892),
-    (Counter::PaintSurfaceAllocs, 1),
     (Counter::EffectRuns, 1),
     (Counter::SignalNotifies, 1),
 ];
-const CLICK: [(Counter, u64); 23] = [
+const CLICK: [(Counter, u64); 22] = [
     (Counter::StyleResolves, 1),
     (Counter::ElementsCascaded, 1),
     (Counter::StyleNodesVisited, 1),
@@ -140,7 +138,6 @@ const CLICK: [(Counter, u64); 23] = [
     (Counter::PaintNodesVisited, 5),
     (Counter::StackingOrderBuilds, 4),
     (Counter::ClipMasks, 1),
-    (Counter::ClipMaskPx, 2112),
     (Counter::HitTests, 4),
     (Counter::HitTestNodesVisited, 16),
     (Counter::HitExtentsComputed, 8),

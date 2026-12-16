@@ -69,8 +69,6 @@ fn a_relayout_beside_a_page_of_text_repaints_only_the_change() {
             (PaintNodesVisited, 2),
             (StackingOrderBuilds, 1),
             (ClipMasks, 1),
-            (ClipMaskPx, 2706),
-            (PaintSurfaceAllocs, 1),
         ],
     );
 }
@@ -129,13 +127,12 @@ fn a_theme_toggle_restyles_and_repaints_in_full_for_the_theme() {
             // #536, see `full_repaint_resize` above: `.field`'s UA `overflow:
             // clip` now clips to its padding box, 2px inset for its `border:
             // 2px inset`, tight enough that `clip_cuts_nothing`'s elision no
-            // longer applies — one extra `push_clip` (the field's own) and
-            // the extra pixels are that bracket's own area. This fixture is
+            // longer applies — one extra `push_clip` (the field's own; a full
+            // mask since #3660, so it fills no pixel). This fixture is
             // `theme`-gated so it was not caught by the original PR's
             // `--features desktop` run; a merge-with-main CI failure under
             // `--features desktop,embed,theme,clipboard,debug` found it.
             (ClipMasks, 2),
-            (ClipMaskPx, 38656),
         ],
     );
 }
@@ -183,12 +180,9 @@ fn a_scale_factor_change_restyles_and_repaints_in_full() {
             // enough that `clip_cuts_nothing` no longer elides the push — see
             // the comment on the same move in `a_focused_input_idles_for_free`.
             (ClipMasks, 2),
-            (ClipMaskPx, 149920),
-            // 1 → 2 (#3314): the resize emptied the pool, and the two masks
-            // are now each the size of their clip, so the second, larger
-            // one cannot reuse the first's buffer as the one surface-sized
-            // mask used to serve both.
-            (PaintSurfaceAllocs, 2),
+            // Both clips are whole-pixel rects, full masks with no bytes
+            // (#3660): no mask pixel filled and no buffer allocated, where
+            // they were 149 920 pixels and two buffers.
         ],
     );
 }
@@ -268,11 +262,9 @@ fn full_repaint_resize() {
             // `a_focused_input_idles_for_free`). All four `full_repaint_*`
             // fixtures below share `static_page()` and move identically.
             (ClipMasks, 2),
-            (ClipMaskPx, 38656),
-            // 1 → 2 (#3314): the resize emptied the pool, and the masks are
-            // now each the size of their clip, so the larger second one
-            // grows the buffer the first left behind.
-            (PaintSurfaceAllocs, 2),
+            // The clips are whole-pixel rects, full masks with no bytes
+            // (#3660): no mask pixel filled and no buffer allocated, where
+            // they were 38 656 pixels and two buffers.
         ],
     );
 }
@@ -299,7 +291,6 @@ fn full_repaint_unattributed() {
             (GlyphAtlasHits, 136),
             // #536, see `full_repaint_resize` above.
             (ClipMasks, 2),
-            (ClipMaskPx, 38656),
         ],
     );
 }
@@ -407,7 +398,6 @@ fn full_repaint_restyle() {
             (GlyphAtlasHits, 136),
             // #536, see `full_repaint_resize` above.
             (ClipMasks, 2),
-            (ClipMaskPx, 38656),
         ],
     );
 }
@@ -434,7 +424,6 @@ fn full_repaint_invalidated() {
             (GlyphAtlasHits, 136),
             // #536, see `full_repaint_resize` above.
             (ClipMasks, 2),
-            (ClipMaskPx, 38656),
         ],
     );
 }

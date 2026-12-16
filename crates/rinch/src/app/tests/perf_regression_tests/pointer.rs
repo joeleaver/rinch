@@ -78,8 +78,6 @@ fn ten_queued_drag_moves_lay_out_once() {
             (PaintNodesVisited, 5),
             (StackingOrderBuilds, 2),
             (ClipMasks, 2),
-            (ClipMaskPx, 6608),
-            (PaintSurfaceAllocs, 1),
             (EffectRuns, 10),
             (SignalNotifies, 10),
         ],
@@ -169,7 +167,6 @@ fn a_relayout_under_a_still_pointer_costs_one_hit_test() {
             (PaintNodesVisited, 2),
             (StackingOrderBuilds, 2),
             (ClipMasks, 1),
-            (ClipMaskPx, 2706),
             (HitTests, 1),
             (HitTestNodesVisited, 3),
             (HitExtentsComputed, 14),
@@ -280,8 +277,7 @@ fn hovering_an_outer_shadowed_card_costs_one_shadow_clip() {
             // The damage clip, and one clip around both shadows of the list:
             // the second is #976's, which keeps the shadow outside the box.
             (ClipMasks, 2),
-            (ClipMaskPx, 20268),
-            (PaintSurfaceAllocs, 1),
+            (ClipMaskPx, 9504),
             (HitTests, 1),
             (HitTestNodesVisited, 2),
             (HitExtentsComputed, 6),
@@ -311,9 +307,9 @@ fn hovering_an_outer_shadowed_card_costs_one_shadow_clip() {
             (SurfacePx, 480000),
             (PaintNodesVisited, 3),
             (StackingOrderBuilds, 2),
-            // The damage clip only: a shadow around the box needs no clip.
+            // The damage clip only: a shadow around the box needs no clip,
+            // and the damage clip is a full mask that holds no bytes (#3660).
             (ClipMasks, 1),
-            (ClipMaskPx, 13024),
             (HitTests, 1),
             (HitTestNodesVisited, 2),
             (HitExtentsComputed, 3),

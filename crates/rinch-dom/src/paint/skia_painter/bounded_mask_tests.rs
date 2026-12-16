@@ -58,7 +58,9 @@ fn padded(x0: u32, y0: u32, x1: u32, y1: u32) -> DeviceRect {
 #[test]
 fn a_clip_under_a_small_damage_clip_allocates_the_intersection() {
     let mut p = TinySkiaPainter::new(W, H);
-    rect_clip(&mut p, 100.0, 50.0, 140.0, 70.0);
+    // Off whole pixels, so a mask of bytes (a whole-pixel rect is a full
+    // mask, `full_mask_tests`).
+    rect_clip(&mut p, 100.5, 50.5, 139.5, 69.5);
     let damage = padded(100, 50, 140, 70);
     assert_eq!(mask_rect(&p.clip_mask.as_ref().unwrap().mask), damage);
     // A rounded clip crossing the damage's left edge: filled and intersected.
@@ -133,7 +135,8 @@ fn the_mask_pool_is_bounded_in_bytes() {
     p.take_stats();
 
     let small_frame = |p: &mut TinySkiaPainter| {
-        rect_clip(p, 20.0, 20.0, 40.0, 40.0);
+        // Off whole pixels: a mask of bytes.
+        rect_clip(p, 20.5, 20.5, 39.5, 39.5);
         p.pop_layer();
         p.end_frame();
     };

@@ -87,8 +87,6 @@ fn a_wheel_scroll_repaints_the_scroller_and_restyles_nothing() {
             (GlyphAtlasHits, 119),
             (GlyphAtlasMisses, 2),
             (ClipMasks, 2),
-            (ClipMaskPx, 245640),
-            (PaintSurfaceAllocs, 1),
             (HitTests, 1),
             (HitTestNodesVisited, 4),
             (HitExtentsComputed, 499),
@@ -138,7 +136,6 @@ fn a_second_wheel_notch_recomputes_no_extent() {
             (GlyphAtlasHits, 122),
             (GlyphAtlasMisses, 4),
             (ClipMasks, 2),
-            (ClipMaskPx, 245640),
             (HitTests, 1),
             (HitTestNodesVisited, 4),
             // The rows the scroll brings into view were evicted
@@ -215,7 +212,6 @@ fn a_gliding_wheel_frame_repaints_the_scroller_and_lays_out_nothing() {
             (StackingOrderBuilds, 1),
             (GlyphAtlasHits, 122),
             (ClipMasks, 2),
-            (ClipMaskPx, 245640),
         ],
     );
     for _ in 0..30 {
@@ -301,7 +297,6 @@ fn a_second_wheel_notch_with_an_escaping_absolute_recomputes_no_extent() {
             (GlyphAtlasHits, 122),
             (GlyphAtlasMisses, 4),
             (ClipMasks, 2),
-            (ClipMaskPx, 290300),
             (HitTests, 1),
             (HitTestNodesVisited, 4),
             // The rows the scroll brings into view were evicted
@@ -449,7 +444,6 @@ fn a_scrolled_open_tree_paints_the_rows_on_screen() {
             (DeferredScrollbarsPainted, 1),
             (GlyphAtlasHits, 325),
             (ClipMasks, 3),
-            (ClipMaskPx, 367044),
             (HitTests, 1),
             (HitTestNodesVisited, 135),
             // The rows the scroll brings into view were evicted
@@ -524,7 +518,6 @@ fn stacking_context_rows_are_culled_like_in_flow_rows() {
             (PaintNodesVisited, 45),
             (StackingOrderBuilds, 26),
             (ClipMasks, 2),
-            (ClipMaskPx, 245640),
             (HitTests, 1),
             (HitTestNodesVisited, 3),
         ],

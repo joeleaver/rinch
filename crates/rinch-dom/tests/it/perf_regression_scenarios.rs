@@ -5030,8 +5030,9 @@ fn a_long_paragraph_in_a_scroller_draws_only_its_visible_lines() {
             (TextLinesCulled, 64),
             (StackingOrderBuilds, 1),
             (GlyphAtlasHits, 520),
+            // The scroller's clip is a whole-pixel rect: a full mask, no
+            // bytes (#3660; `ClipMaskPx` 40800 before).
             (ClipMasks, 1),
-            (ClipMaskPx, 40800),
         ],
     );
 }
