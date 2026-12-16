@@ -419,7 +419,7 @@ fn a_reactive_style_prop_wins_a_collision_from_its_first_re_fire() {
 
 /// `style:` given a **non-closure, non-literal** expression is its own codegen
 /// arm, and nothing else here reaches it. There is a real caller:
-/// `examples/tree-demo/src/main.rs` passes `style: {icon_style.as_str()}`.
+/// `examples/tree-demo/src/dnd.rs` passes `style: {icon_style.as_str()}`.
 ///
 /// Note what it takes to make this discriminate. The bare expression is wrapped
 /// in an effect that *is* reactive — it tracks whatever it reads — so the
