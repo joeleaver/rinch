@@ -333,6 +333,7 @@ mod perf_regression_tests;
 mod perf_regression_text_tests;
 #[cfg(software_shell)]
 mod perf_stats_tests;
+mod placed_scroll_3631_tests;
 mod pointer_cancel_tests;
 mod pointer_lock_2092_tests;
 mod popover_dropdown_transform_hit_test_tests;

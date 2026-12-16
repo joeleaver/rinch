@@ -49,8 +49,9 @@
 //! A placed request (`NodeHandle::scroll_to_fraction`) places the target in
 //! the nearest scroller that scrolls vertically and is then `nearest` in every
 //! other scroller and on the other axis — what the web backend does by setting
-//! that scroller's `scrollTop` and then calling `scrollIntoView`. The placed
-//! axis reads neither `scroll-padding` nor `scroll-margin`, as that
+//! that scroller's `scrollTop` and then having `scrollIntoView` do the rest
+//! without moving it again (#3631, `rinch-web`'s `placed_scroll.rs`). The
+//! placed axis reads neither `scroll-padding` nor `scroll-margin`, as that
 //! `scrollTop` write does not.
 use peniko::kurbo::Rect;
 use rinch_core::dom::{DomScroll, NodeId};
