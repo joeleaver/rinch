@@ -299,11 +299,16 @@ runs:
     # rinch-av capture tests then fail (they used to hang until the
     # runner killed them). Headless Chrome plays into its own null sink
     # and needs none of this. A null PulseAudio sink costs about 16 s.
+    # Installed through apt-install like every other package, which drops
+    # the image's unused apt sources before `apt-get update` (#3753).
+    - name: Install PulseAudio (for Firefox's AudioContext)
+      uses: ./.github/actions/apt-install
+      with:
+        packages: pulseaudio
+
     - name: Start a null audio sink (for Firefox's AudioContext)
       shell: bash -e {0}
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends pulseaudio
         pulseaudio --start --exit-idle-time=-1
         pactl load-module module-null-sink sink_name=ci_null
         pactl set-default-sink ci_null

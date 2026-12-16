@@ -8,8 +8,8 @@ runs:
   using: composite
   steps:
     - name: Install system dependencies
-      # Cached .debs, and the Google Chrome apt source dropped first
-      # (.github/actions/apt-install explains both, #1792).
+      # Cached .debs, and the image's unused apt sources dropped first
+      # (.github/actions/apt-install explains both, #1792, #3753).
       uses: ./.github/actions/apt-install
       with:
         # libvpx-dev: the rinch-rtc `media-vp8` lines below (VP8, #1916).

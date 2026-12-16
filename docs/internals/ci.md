@@ -396,6 +396,27 @@ bindgen broke under libclang 22 (#3326); screen share now generates no bindings,
 per-PR `clippy` job fails if the `pipewire`/`libspa` crates come back. It has no cargo cache
 (its image is not the others').
 
+### apt packages
+
+**Every apt command in CI goes through `.github/actions/apt-install`** (the `.deb` cache is
+under "The cargo caches" below). Before `apt-get update`, the action runs
+`drop-unused-sources.sh`, which removes the apt sources the runner image adds that no rinch
+job installs from: Microsoft (`packages.microsoft.com`) and Google Chrome (`dl.google.com`;
+the Chrome browser stays, only its apt source goes). `apt-get update` exits 100 if any one
+source fails, every later step is skipped, and the job goes red without compiling anything. Both
+sources have done that: Chrome's CDN served a `Packages.gz` that didn't match its index
+(#1792), and Microsoft answered `InRelease` with 403 Forbidden in `check-freebsd` and in
+`docs (rustdoc)` (#3753). The script matches a source by the host it points to, not its file
+name. It deletes only files under `sources.list.d` that list nothing but unused hosts, and fails
+if one of those hosts is still configured afterwards (in the main `sources.list`, which it
+doesn't delete, or in a file shared with a needed source) or if no source is left at all. The Ubuntu archive
+and any source a job does need are left alone, and their failures stay fatal: no `|| true`, no
+retry. A new unused source goes in the script's `unused` pattern, with its reason, not in a
+workflow. `.github/scripts/test_apt_sources.py` (run by `fmt`) tests the script on fixture
+directories, and fails if a workflow, action or script under `.github` outside `apt-install`
+runs `apt`/`apt-get` `update`, `install` or `upgrade` (with or without options before the
+subcommand). That's why `test-wasm`'s PulseAudio comes through the action too.
+
 ## The cargo caches
 
 Every cargo cache in the workflows is **`Swatinem/rust-cache`, pinned by commit SHA**, and

@@ -41,8 +41,8 @@ jobs:
       # on top: unlike ci.yml it has to actually *run* the app under a display
       # server.
       - name: Install dependencies
-        # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792).
+        # Cached .debs, and the image's unused apt sources dropped first
+        # (.github/actions/apt-install explains both, #1792, #3753).
         uses: ./.github/actions/apt-install
         with:
           packages: >-

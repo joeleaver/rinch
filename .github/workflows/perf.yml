@@ -194,8 +194,8 @@ jobs:
 
       - name: Install system dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792). The list is
+        # Cached .debs, and the image's unused apt sources dropped first
+        # (.github/actions/apt-install explains both, #1792, #3753). The list is
         # `instruction-counts`'s, valgrind included though nothing here runs
         # it: a pull request never saves a `.deb` entry, so a labelled PR's
         # `instruction-counts` reads the one this job saves on `develop`
@@ -399,8 +399,8 @@ jobs:
           df -h /
 
       - name: Install system dependencies
-        # Cached .debs, and the Google Chrome apt source dropped first
-        # (.github/actions/apt-install explains both, #1792).
+        # Cached .debs, and the image's unused apt sources dropped first
+        # (.github/actions/apt-install explains both, #1792, #3753).
         # `rinch` is built with `desktop` (the software shell), which links GTK
         # through muda; valgrind runs the benchmarks.
         uses: ./head/.github/actions/apt-install
