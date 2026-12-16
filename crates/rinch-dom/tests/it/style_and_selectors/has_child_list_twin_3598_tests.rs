@@ -1,8 +1,8 @@
 //! `:has()` anchors across child-list changes that Stylo's own gathering
 //! missed (#3598): a child arriving or leaving at the front of its siblings
-//! under a sibling combinator (`style_resolution/relative_own_dependencies.rs`),
-//! and a child whose `:nth-child(… of S)` index moved
-//! (`relative_position.rs`). Each result is checked against a document built
+//! under a sibling combinator, and a child whose `:nth-child(… of S)` index
+//! moved. Both are fixed in the Stylo fork since #3619 (its next-sibling
+//! stand-in, and `of S` filed under `NTH` for `relative_position.rs`). Each result is checked against a document built
 //! fresh in the final state.
 
 use rinch_core::dom::{DomContent, DomTree, NodeId};

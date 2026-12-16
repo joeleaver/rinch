@@ -233,7 +233,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb 0.13.2",
 ]
@@ -1869,7 +1869,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5113,7 +5113,7 @@ dependencies = [
  "libc",
  "log",
  "socket2",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6453,7 +6453,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6466,7 +6466,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6603,7 +6603,7 @@ dependencies = [
 [[package]]
 name = "selectors"
 version = "0.41.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "bitflags 2.10.0",
  "cssparser",
@@ -6719,7 +6719,7 @@ dependencies = [
 [[package]]
 name = "servo_arc"
 version = "0.5.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "serde",
  "stable_deref_trait",
@@ -7178,7 +7178,7 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -7234,7 +7234,7 @@ dependencies = [
 [[package]]
 name = "stylo_atoms"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "string_cache",
  "string_cache_codegen",
@@ -7243,7 +7243,7 @@ dependencies = [
 [[package]]
 name = "stylo_derive"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -7255,7 +7255,7 @@ dependencies = [
 [[package]]
 name = "stylo_dom"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "bitflags 2.10.0",
  "stylo_malloc_size_of",
@@ -7264,7 +7264,7 @@ dependencies = [
 [[package]]
 name = "stylo_malloc_size_of"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "app_units",
  "cssparser",
@@ -7282,7 +7282,7 @@ dependencies = [
 [[package]]
 name = "stylo_static_prefs"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "toml 1.1.8+spec-1.1.0",
 ]
@@ -7290,7 +7290,7 @@ dependencies = [
 [[package]]
 name = "stylo_traits"
 version = "0.22.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "app_units",
  "bitflags 2.10.0",
@@ -7450,7 +7450,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7656,7 +7656,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "to_shmem"
 version = "0.6.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "cssparser",
  "servo_arc",
@@ -7669,7 +7669,7 @@ dependencies = [
 [[package]]
 name = "to_shmem_derive"
 version = "0.2.0"
-source = "git+https://github.com/joeleaver/stylo-fork?rev=b7d09d7ef507739bdff97c069cb7dccd67f91f45#b7d09d7ef507739bdff97c069cb7dccd67f91f45"
+source = "git+https://github.com/joeleaver/stylo-fork?rev=6feb94d743e7cdae446f5f299188dcc67852fa74#6feb94d743e7cdae446f5f299188dcc67852fa74"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -8863,7 +8863,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

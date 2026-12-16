@@ -47,7 +47,7 @@ use std::cell::RefCell;
 use selectors::matching::ElementSelectorFlags;
 use style::dom::TElement;
 use style::invalidation::element::element_wrapper::ElementSnapshot;
-use style::invalidation::element::invalidation_map::TSStateForInvalidation;
+use style::invalidation::element::invalidation_map::{TSStateDependency, TSStateForInvalidation};
 use style::invalidation::element::invalidator::{InvalidationResult, SiblingTraversalMap};
 use style::invalidation::element::relative_selector::{
     DomMutationOperation, RelativeSelectorInvalidator,
@@ -263,11 +263,6 @@ impl RinchDocument {
                 inherited,
                 DomMutationOperation::Insert,
             );
-        // Arriving first, Stylo may take the next sibling as its stand-in
-        // and skip a match it made (`relative_own_dependencies.rs`, #3598).
-        if prev.is_none() {
-            self.invalidate_relative_first_child(element, next, SiblingTraversalMap::default());
-        }
         self.take_relative_anchors();
     }
 
@@ -301,16 +296,6 @@ impl RinchDocument {
             ElementSelectorFlags::empty(),
             DomMutationOperation::Remove,
         );
-        // Leaving from the front, Stylo may take the next sibling as its
-        // stand-in and skip a match it took away (`relative_own_dependencies.rs`,
-        // #3598).
-        if prev.is_none() {
-            self.invalidate_relative_first_child(
-                element,
-                next,
-                SiblingTraversalMap::new(element, prev, next),
-            );
-        }
         self.take_relative_anchors();
     }
 
@@ -354,16 +339,17 @@ impl RinchDocument {
         {
             return;
         }
-        self.invalidate_relative_tree_structural(element, TSStateForInvalidation::EMPTY);
+        self.invalidate_relative_tree_structural(element, TSStateForInvalidation::EMPTY, |_| true);
         self.take_relative_anchors();
     }
 
     /// Run the invalidator for the `:has()` dependencies on `state`, a
-    /// tree-structural pseudo-class of `id`.
+    /// tree-structural pseudo-class of `id`, that `keep` accepts.
     pub(super) fn invalidate_relative_tree_structural(
         &self,
         id: RawNodeId,
         state: TSStateForInvalidation,
+        keep: impl Fn(&TSStateDependency) -> bool,
     ) {
         let element = RinchNode::new(id, &self.tree);
         self.relative_invalidator(element, false, SiblingTraversalMap::default())
@@ -379,7 +365,7 @@ impl RinchDocument {
                             &[],
                             ElementState::empty(),
                             |dep| {
-                                if dep.state.intersects(state) {
+                                if dep.state.intersects(state) && keep(dep) {
                                     collector.add_dependency(&dep.dep, *element, scope);
                                 }
                                 true
