@@ -103,6 +103,12 @@ class DropUnusedSources(unittest.TestCase):
         self.assertIn("sources.list.d/ubuntu.sources", left)
         self.assertIn("packages.microsoft.com", out)
 
+    def test_a_uris_line_shared_with_a_needed_source_is_kept_and_fails(self):
+        mixed = UBUNTU.replace("ubuntu/\n", "ubuntu/ https://packages.microsoft.com/ubuntu/24.04/prod\n")
+        status, out, left = run({"sources.list.d/ubuntu.sources": mixed})
+        self.assertNotEqual(status, 0)
+        self.assertIn("sources.list.d/ubuntu.sources", left)
+
     def test_files_apt_ignores_are_ignored(self):
         status, out, left = run({"sources.list.d/ubuntu.sources": UBUNTU,
                                  "sources.list.d/microsoft-prod.list.save": MICROSOFT})

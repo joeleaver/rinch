@@ -51,7 +51,11 @@ for f in "${files[@]}"; do
   # A file that lists another host as well (a deb822 file with several
   # stanzas, say) is kept, so that source isn't lost along with it. The
   # check below then fails and names the line.
-  others=$(matching "$source_line" "$f" | { grep -vE "$unused" || [ $? -eq 1 ]; })
+  # A deb822 `URIs:` line can name several, so take out the unused URIs
+  # and see whether any other is left.
+  others=$(matching "$source_line" "$f" \
+    | sed -E "s#[a-z+]+://[^[:space:]]*($unused)[^[:space:]]*##g" \
+    | { grep -E '://' || [ $? -eq 1 ]; })
   if [ -n "$others" ]; then
     echo "keeping $f: it also lists $others"
     continue
