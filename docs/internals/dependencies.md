@@ -1,6 +1,6 @@
-# Dependencies: Taffy, Parley, skrifa, Stylo, webrtc-rs, yrs (pins and their traps)
+# Dependencies: Taffy, Parley, skrifa, Stylo, webrtc-rs, yrs, AccessKit (pins and their traps)
 
-Read this page when your task touches: a Taffy, Parley, skrifa, Stylo, wgpu, Vello or yrs bump, text shaping/line breaking, white space, tabs, NBSP, justify.
+Read this page when your task touches: a Taffy, Parley, skrifa, Stylo, wgpu, Vello, yrs or AccessKit bump, text shaping/line breaking, white space, tabs, NBSP, justify.
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
@@ -2097,3 +2097,15 @@ rewrite: a bump rebases the fork's commits onto the new tag and runs `tests::dee
 release that has made both walks iterative drops the commit. Commit 2 is a constant, one
 `MalformedKind` variant, a depth argument through `Any::decode`, a text scan in
 `Any::from_json`, and `tests::any_nesting`; it stays until upstream bounds value nesting itself.
+
+## AccessKit
+
+The accessibility tree (`docs/design/accessibility-tree.md`, #2737) and the editor's tree
+use **accesskit 0.24** (`rinch-editor-core`, `rinch`, `rinch-a11y`), with **accesskit_unix
+0.22** as rinch's Linux adapter (AT-SPI over D-Bus) and **accesskit_consumer 0.37**, the
+version accesskit_unix itself builds on, in `rinch-a11y`'s tests only: they apply each
+update to a consumer `Tree`, as a platform adapter does, and assert on what it holds. All
+three come from crates.io and must move together: a consumer of another major reads a
+different `TreeUpdate`. `accesskit_winit` is not used, since it binds winit 0.30 and
+rinch's winit is the 0.31 fork (`app-and-windows.md` "winit Fork"); the adapters are
+called directly. Windows and macOS have no adapter yet.

@@ -1,6 +1,7 @@
 //! [`NodeTree`], the document's node storage, and every piece of per-document
 //! state it carries.
 
+mod a11y_changes;
 mod animations;
 mod atomic;
 mod blocks;
@@ -15,6 +16,7 @@ mod out_of_flow;
 mod paint_features;
 mod scroll;
 
+pub use a11y_changes::A11yChanges;
 pub use animations::Animations;
 pub use atomic::AtomicInlineCaches;
 pub use blocks::BlockStructure;
@@ -170,6 +172,10 @@ pub struct NodeTree {
     /// Counts of elements and attributes that let a whole-document pass be skipped
     /// when none exist.
     pub counts: ElementCounts,
+    /// What changed for an accessibility tree since it last looked (#2737):
+    /// `None` (and free) until assistive technology activates the window.
+    /// See [`A11yChanges`].
+    pub a11y_changes: Option<Box<A11yChanges>>,
     /// How many times a Taffy attachment has had to be repaired since this
     /// tree was created (#477): an insertion index clamped into range, or an
     /// insert Taffy refused. Monotonic, never reset.

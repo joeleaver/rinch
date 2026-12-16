@@ -83,8 +83,8 @@ pub use taffy_context::{
 #[cfg(test)]
 pub(crate) use tree::DeclarationBlocks;
 pub use tree::{
-    Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,
-    Invalidation, NodeTree, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages,
+    A11yChanges, Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState,
+    Interaction, Invalidation, NodeTree, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages,
     RootScrollStyle, ScrollState, SnapRecord,
 };
 pub use tree_scroll::SmoothScrollRequest;

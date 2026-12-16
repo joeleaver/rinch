@@ -155,6 +155,7 @@ impl NodeTree {
             animations: Animations::new(),
             images: PendingImages::new(),
             counts: ElementCounts::new(),
+            a11y_changes: None,
             taffy_attach_faults: 0,
         }
     }

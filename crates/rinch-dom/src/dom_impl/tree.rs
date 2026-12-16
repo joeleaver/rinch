@@ -66,6 +66,7 @@ impl DomTree for RinchDocument {
         let len = self.tree.nodes[p].children.len();
         let pos = self.clamp_between_generated(p, c, len);
         self.tree.nodes[p].children.insert(pos, c);
+        self.tree.note_a11y_children(p);
         // Sync taffy
         if let (Some(parent_taffy), Some(child_taffy)) = (
             self.tree.taffy.taffy_of_node(p),
@@ -198,6 +199,7 @@ impl DomTree for RinchDocument {
             .position(|&x| x == r)
             .unwrap_or(len);
         let pos = self.clamp_between_generated(p, c, asked);
+        self.tree.note_a11y_children(p);
         let insert_pos = if pos < len {
             self.tree.nodes[p].children.insert(pos, c);
             Some(pos)
@@ -319,6 +321,7 @@ impl DomTree for RinchDocument {
                 .position(|&x| x == old.0);
             if let Some(pos) = at {
                 self.tree.nodes[parent_id].children[pos] = new.0;
+                self.tree.note_a11y_children(parent_id);
                 // Sync taffy: remove old's contribution (for a spliced
                 // `display: contents` node that is its children's slots,
                 // not its own already-detached id — #517), insert new at
@@ -560,6 +563,7 @@ impl DomTree for RinchDocument {
         // generated boxes included, and kept between those boxes (#1629).
         let actual_index = self.clamp_between_generated(p, c, index.min(len));
         self.tree.nodes[p].children.insert(actual_index, c);
+        self.tree.note_a11y_children(p);
         // Sync taffy
         if let (Some(parent_taffy), Some(child_taffy)) = (
             self.tree.taffy.taffy_of_node(p),
