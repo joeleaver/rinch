@@ -459,7 +459,10 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   (#3675; Chrome 159 and Firefox 160 fire it for both bars).
 - **Not done:** clipping ancestors as a boundary; content that gets
   narrower at the same height (the width stays pinned until the next open:
-  neither its box nor its overflow changes); a scaled ancestor (the shift is written in CSS px); `DropdownMenu`
+  neither its box nor its overflow changes); content that widens inside a
+  scroll container of its own within the dropdown (only the dropdown's own
+  scroll size is watched), or in the same layout as a placement that wrote a
+  new width or cap (recorded as that placement's overflow); a scaled ancestor (the shift is written in CSS px); `DropdownMenu`
   `left`/`right` positions (no rules). A host with no geometry
   (`viewport_size()` `None` and no layout pending, the mock document) places
   nothing.

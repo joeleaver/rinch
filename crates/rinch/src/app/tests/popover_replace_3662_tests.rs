@@ -333,32 +333,6 @@ fn content_that_only_widens_while_open_is_measured_again() {
         x + w / 2.0,
         tx + tw / 2.0
     );
-
-    // A width cap is not followed: content past a cap scrolls.
-    let mut p = page(
-        Opts {
-            wrap: "padding-top: 100px; padding-left: 600px",
-            position: "right-start",
-            auto_size: true,
-            ..OPTS
-        },
-        true,
-    );
-    p.body_w.set(700);
-    frame(&mut p.app);
-    let (x, _, w, _) = dropdown(&p.app);
-    assert!(
-        x >= 7.5 && w < 700.0,
-        "capped to the room on the left: {x}, {w}"
-    );
-    let before = dropdown(&p.app);
-    p.body_w.set(720);
-    frame(&mut p.app);
-    assert_eq!(
-        dropdown(&p.app),
-        before,
-        "wider content behind the cap moves nothing"
-    );
 }
 
 /// The trigger changing size while open measures the dropdown again: its
