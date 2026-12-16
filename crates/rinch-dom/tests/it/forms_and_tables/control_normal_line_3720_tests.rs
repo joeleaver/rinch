@@ -320,10 +320,9 @@ fn a_font_registered_later_gives_the_controls_its_line() {
 /// is the computed size times a ratio of the font's, so they scale with the
 /// font size and are kept across a font-size change (`CharMetrics::read_at`
 /// is `None`): Inter adjusted to 0.6 is still 17, 26 and 50px at 13, 20 and
-/// 37.5px (Chrome 159), restyled as fresh. Guards that keeping them stays
-/// right.
+/// 37.5px (Chrome 159), restyled as fresh, with no face shaped for them.
 #[test]
-fn a_font_size_change_re_reads_an_adjusted_faces_line() {
+fn a_font_size_change_keeps_an_adjusted_faces_metrics() {
     let mut d = doc();
     let body = d.body();
     let e = build(&mut d, Control::Input);
@@ -338,7 +337,16 @@ fn a_font_size_change_re_reads_an_adjusted_faces_line() {
     assert_eq!(d.tree.get(e.0).unwrap().layout.height, 17.0);
     for (size, want) in [("37.5px", 50.0), ("20px", 26.0), ("13px", 17.0)] {
         d.set_style(e, "font-size", size);
+        d.tree.perf.reset();
         d.resolve_layout(800.0, 600.0);
         assert_eq!(d.tree.get(e.0).unwrap().layout.height, want, "{size}");
+        assert_eq!(
+            d.tree
+                .perf
+                .end_frame()
+                .get(rinch_dom::perf::Counter::ShapeFormControlMetrics),
+            0,
+            "{size}: the metrics were read again"
+        );
     }
 }
