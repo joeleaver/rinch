@@ -240,6 +240,32 @@ impl RinchApp {
         self.startup_focus_ring
     }
 
+    /// A focus request's [`FocusOptions`](rinch_core::dom::FocusOptions)
+    /// (#3767), once the request has moved the focus. Chrome's
+    /// `focus({ focusVisible })` forces `:focus-visible` for that focus only
+    /// (`Node::focus_visible_forced`), and only when it moved the focus onto
+    /// `node_id`: on the element that already had it, the call changes
+    /// nothing (measured in Chrome 159). It leaves `keyboard_modality` and
+    /// `last_user_focus` alone, so the next plain focus rings as before.
+    pub(super) fn apply_focus_options(
+        &mut self,
+        before: Option<u64>,
+        node_id: u64,
+        options: rinch_core::dom::FocusOptions,
+    ) {
+        let Some(forced) = options.focus_visible_override() else {
+            return;
+        };
+        let Some(doc) = &self.doc else { return };
+        let mut d = doc.borrow_mut();
+        if before == Some(node_id) || d.tree.interaction.focused_node != Some(node_id) {
+            return;
+        }
+        if d.force_focus_visible(node_id, Some(forced)) {
+            self.scene_dirty = true;
+        }
+    }
+
     /// The focused node, before a script's focus request is applied.
     pub(super) fn focused_node(&self) -> Option<u64> {
         let doc = self.doc.as_ref()?;

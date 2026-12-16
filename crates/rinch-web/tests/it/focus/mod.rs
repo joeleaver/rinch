@@ -7,6 +7,7 @@ mod element_key_1678;
 mod enter_leave_2671;
 mod field_label_focus_2034;
 mod focus_move_listener_reentry;
+mod focus_options_3767;
 mod focused_node_displaced_1478;
 mod focused_value_write;
 mod if_let_focus_2105;

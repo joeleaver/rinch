@@ -193,6 +193,7 @@ impl RinchDocument {
         {
             node.is_focused = false;
             node.is_focus_visible = false;
+            node.focus_visible_forced = None;
         }
 
         // Set new focus state
@@ -228,6 +229,27 @@ impl RinchDocument {
             self.note_state_change(node_id);
         }
         self.tree.nodes[node_id].is_focus_visible = visible;
+        sensitive
+    }
+
+    /// Force `:focus-visible` on or off for the focused node's current focus,
+    /// or stop forcing it (`None`): a focus's `focusVisible` option
+    /// (`FocusOptions::focus_visible`, #3767). Kept until the node loses the
+    /// focus ([`update_focus`](Self::update_focus) clears it); a node that is
+    /// not focused is left alone. Invalidates styles only when some CSS rule
+    /// depends on this node's focus state.
+    ///
+    /// Returns `true` if a repaint is needed.
+    pub fn force_focus_visible(&mut self, node_id: RawNodeId, forced: Option<bool>) -> bool {
+        match self.tree.nodes.get(node_id) {
+            Some(node) if node.is_focused && node.focus_visible_forced != forced => {}
+            _ => return false,
+        }
+        let sensitive = self.node_is_focus_sensitive(node_id);
+        if sensitive {
+            self.note_state_change(node_id);
+        }
+        self.tree.nodes[node_id].focus_visible_forced = forced;
         sensitive
     }
 

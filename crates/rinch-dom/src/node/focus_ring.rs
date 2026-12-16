@@ -36,10 +36,12 @@
 //!   match inside a `contenteditable` either (Blink's
 //!   `HTMLFormControlElement` answers for them, not their editability).
 //!
+//! A focus made with a `focusVisible` option (`NodeHandle::focus_with`,
+//! #3767) overrides all of this until the element loses the focus:
+//! `focus({ focusVisible: false })` leaves even a text field unringed.
+//!
 //! Not modelled: CSS `-webkit-user-modify: read-write`, which makes an
-//! element editable in Chrome (rinch has no such property), and Chrome's
-//! `focus({ focusVisible: false })`, which turns this off for one focus
-//! (rinch's `focus()` has no options).
+//! element editable in Chrome (rinch has no such property).
 
 use super::{NodeTree, RawNodeId};
 
@@ -99,8 +101,12 @@ fn is_editable(tree: &NodeTree, id: RawNodeId) -> bool {
 /// Whether `id` matches `:focus-visible`: the ring the runtime set
 /// ([`Node::is_focus_visible`](super::Node::is_focus_visible): Tab, a key, a
 /// script focus), or a focus on an element that
-/// [rings on any focus](rings_on_any_focus).
+/// [rings on any focus](rings_on_any_focus). A focus made with a
+/// `focusVisible` option ([`Node::focus_visible_forced`](super::Node::focus_visible_forced),
+/// #3767) decides alone, as Blink's forced focus-visible state does.
 pub fn matches_focus_visible(tree: &NodeTree, id: RawNodeId) -> bool {
-    tree.get(id)
-        .is_some_and(|n| n.is_focus_visible || (n.is_focused && rings_on_any_focus(tree, id)))
+    tree.get(id).is_some_and(|n| match n.focus_visible_forced {
+        Some(forced) => n.is_focused && forced,
+        None => n.is_focus_visible || (n.is_focused && rings_on_any_focus(tree, id)),
+    })
 }

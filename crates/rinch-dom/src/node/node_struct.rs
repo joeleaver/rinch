@@ -244,6 +244,11 @@ pub struct Node {
     /// Only ever set on the focused node: Tab-driven focus sets it,
     /// pointer-driven focus clears it, and losing focus clears it.
     pub is_focus_visible: bool,
+    /// A `focusVisible` the focus that put the focus here asked for
+    /// (`FocusOptions::focus_visible`, #3767): `Some` decides
+    /// `:focus-visible` outright while the node keeps the focus. Losing the
+    /// focus clears it.
+    pub focus_visible_forced: Option<bool>,
     /// Whether this node is currently being pressed (for CSS :active).
     pub is_active: bool,
     /// Whether this is an anonymous block box created by the layout engine.

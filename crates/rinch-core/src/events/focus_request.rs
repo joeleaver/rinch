@@ -18,6 +18,10 @@ use std::cell::Cell;
 pub enum FocusRequest {
     /// Focus this node — [`DomFocus::focus_element`](crate::dom::DomFocus::focus_element).
     Node(u64),
+    /// Focus this node with options —
+    /// [`DomFocus::focus_element_with`](crate::dom::DomFocus::focus_element_with)
+    /// (#3767). Applied as [`Node`](Self::Node) is, then the options.
+    NodeWith(u64, crate::dom::FocusOptions),
     /// Move focus into this subtree —
     /// [`DomFocus::focus_into`](crate::dom::DomFocus::focus_into).
     Into(u64, crate::dom::FocusIntoPolicy),
@@ -45,8 +49,9 @@ impl FocusRequest {
     /// keyboard back to may itself have gone away or gone dark, and the box that
     /// says so is a layout behind.
     ///
-    /// [`Node`](Self::Node) does not — it is the pre-#695 `request_focus`, whose
-    /// target is a node the caller already has in hand, and answering it
+    /// [`Node`](Self::Node) and [`NodeWith`](Self::NodeWith) do not — they are
+    /// the pre-#695 `request_focus`, whose target is a node the caller already
+    /// has in hand, and answering it
     /// immediately after a click handler is behaviour this must not change.
     ///
     /// A consumer that cannot promise a fresh layout **re-parks** these instead
@@ -114,6 +119,17 @@ fn next_focus_seq() -> u64 {
 /// The runtime will apply this focus before the next event processing cycle.
 pub fn request_focus(doc_key: u64, node_id: u64) {
     post_focus_request(doc_key, FocusRequest::Node(node_id));
+}
+
+/// [`request_focus`] with [`FocusOptions`](crate::dom::FocusOptions) (#3767).
+/// Options that ask for nothing post a plain [`FocusRequest::Node`].
+pub fn request_focus_with(doc_key: u64, node_id: u64, options: crate::dom::FocusOptions) {
+    let request = if options == crate::dom::FocusOptions::default() {
+        FocusRequest::Node(node_id)
+    } else {
+        FocusRequest::NodeWith(node_id, options)
+    };
+    post_focus_request(doc_key, request);
 }
 
 /// Park any [`FocusRequest`] for `doc_key`, replacing whatever was parked.
