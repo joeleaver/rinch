@@ -471,7 +471,7 @@ Likewise an IFC's measure is `InlineLayout::measured_width`, not
 
 **Carried since #2080** (floats). rinch-dom depends on `taffy` from
 https://github.com/joeleaver/taffy-fork, pinned by rev
-(`c178ffdf36759de59b05507378ea683e3d1ddded`, the head of fork PR joeleaver/taffy-fork#40 (item 43) on branch `rinch-patch`, with fork PRs #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): eighty-four commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
+(`5226bde869fdf95e748adbda24b2a8f3bed520b6`, the head of fork PR joeleaver/taffy-fork#40 (item 43) on branch `rinch-patch`, with fork PRs #39 (items 41 and 42), #38 (item 41), #37 (item 40), #36 (item 40's gentest fix), #35 (item 39), #33 (item 38), #31 (item 37), #30 (item 36), #29 (item 35), #27 (item 34), joeleaver/taffy-fork#14 (#2541's two, `a319a29e` and `37899060`), #15 (`99d66827`, #2403 #2395 #2328), #16 (`f85df4be`, #2333), #17 (`4a6a6e73` and `20e46064`, #2392, item 29) and #18 (`1a9fe737`, `f1a3c1a1`, `31be5276`, `b76ecd84` and `4fe4d315`, #2596 #2598, item 30), #19 (`d93e6685`, #2377, item 31), #21 (`bab141f8`, `1553ab1c` and `6e4523b9`, #2700 #1280, item 32) and #22 (`6b6efe5d` and `c1b43f9a`, #2717, item 33) merged): eighty-four commits on the taffy `v0.14.0` tag (two of them aspect-ratio's, `77ed3108` and `85244a41`, #1561 #1562 #1570 #1571 #2536)
 (item 10 is two of them, item 15 three, item 18 four, item 19 three: two and a comment, `5fd0f954`, #2403). It is a dependency, not a
 `[patch.crates-io]` entry, so an app on rinch gets it with nothing to copy, and
 Taffy's types never reach an app (nothing re-exports them). The rev is pinned
@@ -1223,11 +1223,13 @@ describe `TaffyTree`, which only the test oracle builds now.
    flex base and cross sizes, grid item contributions and alignment
    (`compute/grid/item_alignment/min_max_keywords.rs`), flex absolute children, and a root
    block (`compute_root_layout`) resolve them; a node's own `stretch` is resolved from its
-   `parent_size` (block, flex and grid containers and leaves). A grid item's **minimum
+   `parent_size` less its margins, and an absolutely positioned node's insets (block, flex and grid
+   containers and leaves). In an intrinsic contribution (a shrink-to-fit parent measuring a
+   block child) `stretch` is no constraint: it counts as `auto` there, as in Chrome. A grid item's **minimum
    contribution** takes the `min-width` keyword only: Chrome 159 does not grow flexible rows for a
    `min-height` keyword (the item overflows its area), though it does for a length. Pinned by
-   `tests/min_max_sizing_keywords.rs` (14 tests, Chrome 159's numbers; every one fails on the
-   type swap alone) and by rinch's `tests/it/block_flex_and_grid/min_max_sizing_keywords_tests.rs`.
+   `tests/min_max_sizing_keywords.rs` (16 tests, Chrome 159's numbers; each fails without the
+   change it pins) and by rinch's `tests/it/block_flex_and_grid/min_max_sizing_keywords_tests.rs`.
 
 The fork's own tests (`tests/block_measure.rs`) cover 1–5; `tree::cache` tests cover 6; rinch's
 fixtures named in 7 and 8 cover those; Taffy's suite (6,021 generated tests) passes unchanged with 7
@@ -1237,7 +1239,7 @@ with 13 and 14, (6,021 generated, plus `tests/table_rows.rs`) with 15, (6,021 ge
 `5a8b656a`; `tree::stored_style` unit tests and `tests/style_sharing_allocations.rs` pin 35), and with 36 (6,021 generated; `tests/hand_written/rounding_on_read.rs` pins 36 against a
 frozen copy of the old rounding arithmetic), and with 37 (19,204 tests across the default,
 all-features and `taffy_tree`-only runs; `tests/float_cache.rs` pins 37), and with 38 and 39 (6,408
-passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,417 with the defaults, 6,421 with all features, 14 of them new).
+passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs` among them), and with 40 (`cargo test --tests`: 6,403 passed with the defaults, 6,407 with all features, the same as on item 39's rev counted this way; regenerating the 6,021 generated tests in Chrome changes none), and with 41 and 42 (6,403 with the defaults, unchanged), and with 43 (`cargo test --tests`: 6,419 with the defaults, 6,423 with all features, 16 of them new).
 
 
 ## Parley Fork

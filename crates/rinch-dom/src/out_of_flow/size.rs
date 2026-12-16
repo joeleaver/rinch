@@ -8,6 +8,7 @@ use super::{ContainingBox, OutOfFlowKind, generates_layout_box, out_of_flow_kind
 use crate::computed_style::ComputedStyle;
 use crate::computed_style::DimensionValue;
 use crate::computed_style::DisplayValue;
+use crate::computed_style::IntrinsicSize;
 use crate::computed_style::LengthPercentageAutoValue;
 use crate::computed_style::LengthPercentageValue;
 use crate::computed_style::PositionValue;
@@ -123,7 +124,8 @@ pub(crate) fn rebake_after_inset_write(
 /// An auto (or `fit-content`) size with fewer than two insets on its axis is
 /// shrunk to fit: a width in what the block leaves it, a height its
 /// content's — a fixed box as well as an absolute one (#893). A percentage
-/// size, `min-` and `max-` size included, is resolved against the block for
+/// size, `min-` and `max-` size included, and a `stretch` or `fit-content`
+/// `min-`/`max-` size (#1275), is resolved against the block for
 /// all three kinds (a fixed box's `width`/`height` since #2427).
 ///
 /// For every kind (a fixed box's viewport since #1980; one whose containing
@@ -268,6 +270,60 @@ pub(super) fn apply_out_of_flow_size_overrides(
     limit(&mut taffy_style.max_size.width, cs.max_width, cw);
     limit(&mut taffy_style.min_size.height, cs.min_height, ch);
     limit(&mut taffy_style.max_size.height, cs.max_height, ch);
+    // A `stretch` or `fit-content` `min-`/`max-` size is of the containing
+    // block too (#1275): Taffy resolves them against the direct parent. As for
+    // `width`/`height` above, `stretch` is the block less the insets and
+    // margins (a missing inset counts as zero), the border box's;
+    // `fit-content` measures the width in the room it leaves, the static
+    // position's with both insets `auto` (`fit-content(<px>)`). A content
+    // keyword needs no basis; `fit-content` in the block axis is the
+    // content's height.
+    let (l, r) = (cs.left.resolve(cw), cs.right.resolve(cw));
+    let (t, b) = (cs.top.resolve(ch), cs.bottom.resolve(ch));
+    let stretch_x = (cw - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr - inset_x).max(0.0);
+    let stretch_y = (ch - t.unwrap_or(0.0) - b.unwrap_or(0.0) - mt - mb - inset_y).max(0.0);
+    let room_x = if l.is_none() && r.is_none() {
+        node.rare_layout().abs_static_anchor.room(cw)
+    } else {
+        cw
+    };
+    let fit_x = (room_x - l.unwrap_or(0.0) - r.unwrap_or(0.0) - ml - mr).max(0.0);
+    let keyword =
+        |slot: &mut taffy::Dimension, v: DimensionValue, stretch: f32, fit: Option<f32>| match v {
+            DimensionValue::Intrinsic(IntrinsicSize::Stretch) => {
+                *slot = taffy::Dimension::length(stretch);
+            }
+            DimensionValue::Intrinsic(IntrinsicSize::FitContent) => {
+                if let Some(room) = fit {
+                    *slot = taffy::Dimension::fit_content_px(room);
+                }
+            }
+            _ => {}
+        };
+    keyword(
+        &mut taffy_style.min_size.width,
+        cs.min_width,
+        stretch_x,
+        Some(fit_x),
+    );
+    keyword(
+        &mut taffy_style.max_size.width,
+        cs.max_width,
+        stretch_x,
+        Some(fit_x),
+    );
+    keyword(
+        &mut taffy_style.min_size.height,
+        cs.min_height,
+        stretch_y,
+        None,
+    );
+    keyword(
+        &mut taffy_style.max_size.height,
+        cs.max_height,
+        stretch_y,
+        None,
+    );
     let pad = |slot: &mut taffy::LengthPercentage, v: LengthPercentageValue| {
         if let LengthPercentageValue::Percent(p) = v {
             *slot = taffy::LengthPercentage::length((cw * p).max(0.0));
@@ -459,7 +515,11 @@ pub(super) fn unbake(cs: &ComputedStyle, all: bool, taffy_style: &mut taffy::Sty
         return;
     }
     let limit = |slot: &mut taffy::Dimension, v: DimensionValue| {
-        if matches!(v, DimensionValue::Percent(_)) {
+        if matches!(
+            v,
+            DimensionValue::Percent(_)
+                | DimensionValue::Intrinsic(IntrinsicSize::Stretch | IntrinsicSize::FitContent)
+        ) {
             *slot = v.to_taffy();
         }
     };

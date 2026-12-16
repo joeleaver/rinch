@@ -153,8 +153,8 @@ fn patch_lpa(
 /// Same for sizes — floored at zero, a box cannot be negative-sized. Against
 /// an indefinite basis a percentage size behaves as `auto` (CSS 10.5), so the
 /// whole `Calc` does too, replacing the seed rather than keeping it.
-/// Generic over the target type because Taffy 0.14 stores `size`/`flex_basis`
-/// as a `Dimension` and `min_size`/`max_size` as a `LengthPercentageAuto`.
+/// Generic over the target type (every slot it patches is a `Dimension` since
+/// the fork made `min_size`/`max_size` one, #1275).
 fn patch_dim<T>(target: &mut T, v: DimensionValue, basis: Option<f32>)
 where
     T: taffy::style_helpers::FromLength + taffy::style_helpers::TaffyAuto,

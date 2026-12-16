@@ -430,3 +430,66 @@ fn an_absolute_box_min_and_max_width() {
         ],
     );
 }
+
+/// An absolute box whose containing block (800x300) is not its parent (100x50):
+/// `stretch` and `fit-content` resolve against the containing block, which
+/// Taffy, laying the box out in its parent, does not see.
+#[test]
+fn an_absolute_box_in_a_containing_block_that_is_not_its_parent() {
+    let abs = |item: String| {
+        format!(
+            "<div style='position:relative;width:800px;height:300px'>\
+             <div style='width:100px;height:50px'>\
+             <div id=t style='position:absolute;{item}'>{WRAP}</div></div></div>"
+        )
+    };
+    check(
+        "width 600, max-width",
+        |k| abs(format!("width:600px;max-width:{k}")),
+        [
+            (600.0, 20.0),
+            (100.0, 40.0),
+            (200.0, 20.0),
+            (200.0, 20.0),
+            (600.0, 20.0),
+        ],
+    );
+    check(
+        "min-width and min-height",
+        |k| abs(format!("min-width:{k};min-height:{k}")),
+        [
+            (200.0, 20.0),
+            (200.0, 20.0),
+            (200.0, 20.0),
+            (200.0, 20.0),
+            (800.0, 300.0),
+        ],
+    );
+}
+
+/// A shrink-to-fit absolute box around a block with the `min-width`: in an
+/// intrinsic contribution `stretch` counts as `auto`.
+#[test]
+fn a_min_width_inside_a_shrink_to_fit_box() {
+    check(
+        "a 50px child",
+        |k| {
+            format!(
+                "<div style='position:relative;width:150px;height:300px'>\
+                 <div id=t style='position:absolute'><div style='min-width:{k}'>\
+                 <div style='width:50px;height:10px'></div></div></div></div>"
+            )
+        },
+        [(50.0, 10.0); 5],
+    );
+}
+
+/// An absolute box's own `min-height: stretch` is its containing block less its insets.
+#[test]
+fn an_absolute_box_min_height_stretch_less_its_insets() {
+    let d = doc("<div style='position:relative;width:800px;height:300px'>\
+         <div id=t style='position:absolute;display:grid;top:10px;left:5px;\
+         min-width:stretch;min-height:stretch'><div style='width:30px;height:20px'></div></div></div>");
+    let (_, _, w, h) = rect(&d, "t");
+    assert_eq!((w, h), (795.0, 290.0));
+}
