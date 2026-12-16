@@ -17,6 +17,7 @@ mod menu_sub_2214;
 mod nested_css_hooks;
 mod popover_follow_3675;
 mod popover_follow_3690;
+mod popover_follow_3742;
 mod popover_light_dismiss_2168;
 mod popover_replace_3662;
 mod review_1527_menu_check;

@@ -80,6 +80,7 @@ mod caller_owner;
 mod caller_owner_tests;
 mod counters;
 mod direction;
+mod doc_nodes;
 #[cfg(test)]
 mod drain_batching_tests;
 mod effect;

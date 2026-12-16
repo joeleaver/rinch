@@ -98,6 +98,15 @@ pub(crate) struct StyleSharingCache {
     peak_nodes: usize,
 }
 
+/// `a == b`, kept out of line: the derived comparison is long, and inlined
+/// into [`StyleSharingCache::share`]'s bucket search it costs about twice
+/// as many instructions per call as the one out-of-line copy (measured in
+/// `drawer_toggle`, #3731).
+#[inline(never)]
+fn same_style(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    a == b
+}
+
 impl StyleSharingCache {
     /// The shared style to give a node whose style is now `current` and
     /// which computed `style`.
@@ -106,11 +115,11 @@ impl StyleSharingCache {
         current: &SharedComputedStyle,
         style: ComputedStyle,
     ) -> SharedComputedStyle {
-        if *current == style {
+        if same_style(current, &style) {
             return current.clone();
         }
         let bucket = self.by_fingerprint.entry(fingerprint(&style)).or_default();
-        if let Some(hit) = bucket.iter().find(|c| ***c == style) {
+        if let Some(hit) = bucket.iter().find(|c| same_style(c, &style)) {
             return hit.clone();
         }
         let shared = SharedComputedStyle::new(style);

@@ -1,8 +1,8 @@
 //! A text control's **primary font** metrics (#1177, #3720): what its
-//! `size`/`cols` width is counted in ([`super::width`]), where an `<input>`'s
-//! baseline stands ([`super::input_baseline`]) and its line at
-//! `line-height: normal` ([`super::control_line_px`]), read once and kept on
-//! the node.
+//! `size`/`cols` width is counted in ([`super::width`]) and where an
+//! `<input>`'s baseline stands ([`super::input_baseline`]), read once and
+//! kept on the node. Its line at `line-height: normal` is the cascade's
+//! ([`super::control_line_px`], #3731).
 
 use super::*;
 use width::MAX_TRUSTED_AVG_PER_ZERO;
@@ -27,16 +27,12 @@ pub(crate) struct CharMetrics {
     /// the line around it (#663, [`input_baseline`]).
     pub(crate) ascent_em: f32,
     pub(crate) descent_em: f32,
-    /// The primary font's line gap, per em (0 when unknown): with the ascent
-    /// and descent, the control's line at `line-height: normal` (#3720,
-    /// [`control_line_px`]).
-    pub(crate) leading_em: f32,
     /// The font size the metrics were read at when they hold at that size
     /// only, `None` when they scale with it (#3720): a face with an `opsz`
-    /// axis under `font-optical-sizing: auto`, whose MVAR moves the ascent,
-    /// descent and line gap with the size. A `font-size-adjust` alone does
+    /// axis under `font-optical-sizing: auto`, whose MVAR moves the ascent
+    /// and descent with the size. A `font-size-adjust` alone does
     /// not: the size it gives is the computed one times a ratio of the
-    /// font's (#3700). [`cached_char_metrics_of`] reads them again at
+    /// font's (#3700). [`cached_char_metrics`] reads them again at
     /// another size only then.
     pub(crate) read_at: Option<f32>,
 }
@@ -52,29 +48,7 @@ pub(super) fn cached_char_metrics(
     font_generation: u64,
     perf: &crate::perf::PerfCounters,
 ) -> CharMetrics {
-    cached_char_metrics_of(
-        node,
-        &node.computed_style,
-        font_cx,
-        layout_cx,
-        font_generation,
-        perf,
-    )
-}
-
-/// [`cached_char_metrics`] for `style`, which need not be `node`'s computed
-/// style yet: the cascade asks it of the style it is about to write
-/// ([`apply_line_bounds`], #3720). The cache is
-/// keyed on the font properties alone, so the measure that follows, under
-/// the same style, finds it.
-pub(super) fn cached_char_metrics_of(
-    node: &Node,
-    style: &ComputedStyle,
-    font_cx: &mut parley::FontContext,
-    layout_cx: &mut parley::LayoutContext<peniko::Brush>,
-    font_generation: u64,
-    perf: &crate::perf::PerfCounters,
-) -> CharMetrics {
+    let style = &node.computed_style;
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     font_generation.hash(&mut h);
@@ -113,11 +87,8 @@ pub(super) fn cached_char_metrics_of(
 ///
 /// The font is read as the control's text is drawn: at the computed size,
 /// its optical size (under `font-optical-sizing: auto`) and the author's
-/// variations, which move a variable font's ascent, descent and line gap
-/// (its MVAR table) and so the control's line at `line-height: normal`
-/// (#3720, [`super::control_line_px`]): the Rinch Axis Test face's line at
-/// 37.5px is 40 in Chrome 159, 38 under `font-optical-sizing: none` and 42
-/// at `"opsz" 72`, in an `<input>` as in a `<div>`. The optical size is
+/// variations, which move a variable font's ascent and descent (its MVAR
+/// table) and so where an `<input>`'s baseline stands. The optical size is
 /// the font size, so then the metrics hold at that size only
 /// ([`CharMetrics::read_at`]); otherwise they scale with it, under an
 /// adjustment too (its used size is proportional to the computed one).
@@ -142,7 +113,6 @@ pub(crate) fn char_metrics(
         from_os2: false,
         ascent_em: 0.0,
         descent_em: 0.0,
-        leading_em: 0.0,
         read_at: None,
     };
     let adjust = style
@@ -195,13 +165,9 @@ pub(crate) fn char_metrics(
     let Some(run) = run else {
         return UNKNOWN;
     };
-    let (ascent_em, descent_em, leading_em) = {
+    let (ascent_em, descent_em) = {
         let m = run.run().font_metrics();
-        (
-            m.ascent / probe_size,
-            m.descent / probe_size,
-            m.leading / probe_size,
-        )
+        (m.ascent / probe_size, m.descent / probe_size)
     };
     // The font's em over the computed size's: 1 without an adjustment.
     let used_per_em = run.run().font_size() / probe_size;
@@ -241,7 +207,6 @@ pub(crate) fn char_metrics(
         from_os2: false,
         ascent_em,
         descent_em,
-        leading_em,
         read_at,
     };
     let avg = f32::from(face.os2().ok().map_or(0, |t| t.x_avg_char_width()));
@@ -254,7 +219,6 @@ pub(crate) fn char_metrics(
         from_os2: true,
         ascent_em,
         descent_em,
-        leading_em,
         read_at,
     }
 }

@@ -1207,7 +1207,7 @@ something on screen (desktop: the last layout's; web:
 viewport does, published after each desktop layout and, in a browser, in the
 frame after a resize. It starts at `viewport_size()` (`(0, 0)` without one), is
 shared by every call in one owner, and stops being published when its owner is
-disposed. In a browser it follows a page scrollbar appearing or going too
+disposed or its document goes (a closed window, an unmounted web root). In a browser it follows a page scrollbar appearing or going too
 (#3675).
 `NodeHandle::scroll_size_signal()` is the reactive `(scroll_width(),
 scroll_height())` of an element (#3675), published with its bounds signals: it

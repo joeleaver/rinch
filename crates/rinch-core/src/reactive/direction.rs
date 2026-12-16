@@ -9,16 +9,19 @@
 //! contents are drawn by transforms (the `Slider`'s thumb and bar). This one
 //! wakes when the direction itself changes.
 //!
-//! The registry is [`super::node_signals`]'s, as the scroll-size one is.
-
-use std::cell::RefCell;
+//! The registry is [`super::node_signals`]'s, as the scroll-size one is: an
+//! entry leaves with its owner or its document ([`crate::forget_doc`]).
 
 use super::Signal;
+use super::doc_nodes::DocNodes;
 use super::node_signals::{self, Registry};
 
-thread_local! {
-    static DIRECTION_REGISTRY: RefCell<Registry<bool>> =
-        const { RefCell::new(std::collections::BTreeMap::new()) };
+crate::doc_keyed! {
+    static DIRECTION_REGISTRY: DocNodes<node_signals::Entry<bool>> = DocNodes::new();
+}
+
+fn registry() -> &'static Registry<bool> {
+    &DIRECTION_REGISTRY
 }
 
 /// A signal carrying whether node `node_id` of the document `doc_key` is
@@ -32,14 +35,14 @@ thread_local! {
 /// [`NodeHandle::computed_rtl_signal`](crate::dom::NodeHandle::computed_rtl_signal),
 /// which reads the initial direction and asks the backend to refresh it.
 pub fn register_direction_signal(doc_key: u64, node_id: u64, initial: bool) -> Signal<bool> {
-    node_signals::register(&DIRECTION_REGISTRY, doc_key, node_id, initial)
+    node_signals::register(registry(), doc_key, node_id, initial)
 }
 
 /// The node ids of `doc_key` with a live direction signal: what a runtime
 /// reads under its document borrow before publishing with
 /// [`update_direction_signals`]. Costs one range lookup when there is none.
 pub fn registered_direction_nodes(doc_key: u64) -> Vec<u64> {
-    node_signals::registered_nodes(&DIRECTION_REGISTRY, doc_key)
+    node_signals::registered_nodes(registry(), doc_key)
 }
 
 /// Refresh the direction signals of the document `doc_key` from `rtl`, which
@@ -53,7 +56,7 @@ pub fn update_direction_signals<F>(doc_key: u64, rtl: F)
 where
     F: FnMut(u64) -> Option<bool>,
 {
-    node_signals::update(&DIRECTION_REGISTRY, doc_key, rtl);
+    node_signals::update(registry(), doc_key, rtl);
 }
 
 #[cfg(test)]
@@ -96,8 +99,22 @@ mod tests {
         drop(scope);
         assert!(!inner.is_alive());
         assert!(
-            !node_signals::has_entry(&DIRECTION_REGISTRY, 9_004, 7),
+            !node_signals::has_entry(registry(), 9_004, 7),
             "it leaves with its owner, with no refresh"
         );
+    }
+
+    #[test]
+    fn an_entry_goes_with_its_document() {
+        let kept = register_direction_signal(9_005, 1, false);
+        register_direction_signal(9_006, 1, false);
+        crate::forget_doc(9_005);
+        assert!(!node_signals::has_entry(registry(), 9_005, 1), "swept");
+        assert!(
+            node_signals::has_entry(registry(), 9_006, 1),
+            "another's stays"
+        );
+        assert!(kept.is_alive(), "the signal is its caller's");
+        crate::forget_doc(9_006);
     }
 }

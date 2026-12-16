@@ -400,6 +400,11 @@ impl RinchDocument {
         // fonts (#2719): drop every kept raster.
         crate::paint::raster_cache::clear_all(&self.tree);
         self.restyle_font_metric_users();
+        // Every element's `line-height: normal` is its first available
+        // font's (#3731), which may now be another face.
+        if self.refresh_normal_lines() {
+            self.tree.invalidation.layout_dirty = true;
+        }
         // An image's alt text placeholder is shaped once (#2309), keyed by the
         // font generation: shape it again with the new fonts.
         let images: Vec<RawNodeId> = self

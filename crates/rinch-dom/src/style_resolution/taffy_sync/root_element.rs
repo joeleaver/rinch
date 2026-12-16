@@ -100,6 +100,7 @@ impl RinchDocument {
         let was_hidden = html.computed_style.display == DisplayValue::None;
         let mut style = ComputedStyle::from_stylo(&computed_values);
         self.apply_own_declarations(html_id, &computed_values, &mut style);
+        self.resolve_normal_line(&computed_values, &mut style);
         let overflow = (style.overflow_x, style.overflow_y);
         style.overflow_x = OverflowValue::Visible;
         style.overflow_y = OverflowValue::Visible;
