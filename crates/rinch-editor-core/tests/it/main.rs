@@ -92,6 +92,8 @@ mod markdown_task_lists_review;
 #[cfg(feature = "markdown")]
 mod markdown_write_depth;
 mod paste_code_heading_range_3679_3680;
+mod paste_far_start_3705_3707_3708;
+mod paste_far_start_cells_3705;
 mod paste_heading_start_3102;
 mod paste_heading_tail_3639_3100_3101;
 mod paste_hook;

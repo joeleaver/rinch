@@ -223,4 +223,17 @@ const COMMANDS_HASH: u64 = 9266202348521479181;
 /// last paragraph joins it (`<blockquote><p>3r</p></blockquote>`, was
 /// `<p>3r</p>` in the item and the quote gone), and a last heading or code
 /// block stays before it (`<pre>y</pre>`, then `<blockquote><p>r</p></blockquote>`).
-const PASTE_HASH: u64 = 337411880382840418;
+/// Since #3705, 21 of the 2272 pastes changed, each over a range out of a
+/// container its end is not in, now as Chrome 159 pastes it. 9 run from
+/// the list item into the quote after the list: nothing pasted leaves the
+/// item, and the quote keeps the text after the range
+/// (`<li><p>a1</p><p>2</p><p>3</p></li>`, then `<blockquote><p>r</p></blockquote>`;
+/// was `<p>3r</p>` in the quote). 12 run out of the table's first cell into
+/// `<p>z</p>`: its second cell is emptied, where the fit took it out of the
+/// row, and from the cell's text's end `z` stays a paragraph after the
+/// table (`<td><p>ab1</p><p>2</p><p>3</p></td><td><p></p></td>`, then
+/// `<p>z</p>`; was `<p>3z</p>` in the cell). 12 more paste a slice
+/// closed at its end (open `(1, 0)`) out of the first cell (or the second,
+/// to the end of `<p>z</p>`): its row keeps the second cell, emptied
+/// (`<td><p>x</p><pre>y</pre></td><td><p></p></td>`; was the cell gone).
+const PASTE_HASH: u64 = 12577849858359348478;

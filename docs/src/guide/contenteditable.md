@@ -197,7 +197,11 @@ table (a drag out of the table) is deleted, typed and pasted over as ProseMirror
 (#1930): what is left of the textblock it ends in joins the one it starts in, and the
 rows the edit left short are padded. A range from outside a table into a cell keeps
 the cell and the text after the range in it, as Chrome does (#3680): the rows before
-it go, and the cells before it in its row are emptied. The repair runs in the `Transaction` methods that replace the selection
+it go, and the cells before it in its row are emptied. A range out of a cell to
+text after the table empties the cells after its start in its row and drops the rows
+after it (#3705); a deletion joins the text after the range to the cell's, also
+from a quote or list after the table, which goes if nothing else is left in it. A cell that
+held only a rule is emptied to an empty paragraph (#3707). The repair runs in the `Transaction` methods that replace the selection
 (`delete_selection`, `replace_selection`, `insert_text`, `replace_selection_with`,
 `insert_block`), which every built-in command and the handle's typing and paste use.
 **A transaction an app builds from the position methods (`delete`, `replace`,
@@ -1938,7 +1942,9 @@ then **fitted** to the caret, as ProseMirror and TipTap do it:
   line counts as an empty line. A selection that ends in a quote, a list item or a
   table cell it does not start in leaves that quote, item or cell around the text
   after it, as Chrome does: in a quote the pasted last paragraph joins that text, and
-  an item or a cell keeps it apart.
+  an item or a cell keeps it apart. One that starts in a quote, item or cell its end
+  is not in keeps the paste there: the last pasted paragraph leaves a quote to join the
+  text after the selection, and nothing leaves an item or a cell.
 
 Copying from inside a list copies the list around the selected items, so the same
 kind of list arrives wherever it is pasted, in rinch or elsewhere. A selection inside

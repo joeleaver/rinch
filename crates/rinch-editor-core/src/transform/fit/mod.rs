@@ -59,8 +59,10 @@
 //! deleted first and pasted at its start ([`fit_after_delete`]), still as
 //! one step. A range that ends in a quote, list item or table cell its
 //! start is not in keeps that container around the text after the range
-//! ([`fit_far_end`], #3680), and a deletion into a cell keeps the cell
-//! ([`delete_far_end`]).
+//! ([`fit_far_end`], #3680), and one that starts in a container its end is
+//! not in keeps the paste in it, the last paragraph out of a quote joining
+//! the text after the range (#3705); a deletion into or out of a cell keeps
+//! the cell's row ([`delete_far_end`], #3707).
 //!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
@@ -351,6 +353,7 @@ fn fits_trivially(from: &ResolvedPos, to: &ResolvedPos, slice: &Slice) -> bool {
 
 mod code;
 mod far_end;
+mod far_end_slice;
 mod fitter;
 mod lift;
 mod range;

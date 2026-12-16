@@ -165,6 +165,27 @@ fn leaves(node: &Node, at: usize, out: &mut Vec<(usize, String)>) {
     }
 }
 
+/// The table cells wholly in `from..to` of `node` that hold no textblock:
+/// a deletion that empties one gives it a paragraph.
+fn textless_cells(node: &Node, from: usize, to: usize) -> usize {
+    let mut count = 0;
+    node.nodes_between(from, to, &mut |n, pos, _| {
+        if matches!(n.type_name(), "table_cell" | "table_header_cell")
+            && pos >= from
+            && pos + n.node_size() <= to
+        {
+            let mut text = false;
+            n.nodes_between(0, n.content_size(), &mut |d, _, _| {
+                text |= d.is_textblock();
+                !text
+            });
+            count += usize::from(!text);
+        }
+        true
+    });
+    count
+}
+
 fn isolating_scope(doc: &Node, pos: usize) -> Option<usize> {
     let r = doc.resolve(Pos(pos)).unwrap();
     (1..=r.depth())
@@ -245,12 +266,27 @@ fn check_all_ranges(schema: &Rc<Schema>, doc: &Node, tally: &mut Tally, show: bo
                 (Err(_), Ok(())) => {}
             }
             tally.fitted += 1;
-            // A delete that deletes nothing is exactly one whose document is the same size.
-            assert_eq!(
-                tf.doc.content_size() == doc.content_size(),
-                &tf.doc == doc,
-                "{what}: size and equality disagree"
-            );
+            // A delete that deletes nothing is exactly one whose document is
+            // the same size, and one that deletes something makes it smaller,
+            // except where it empties a table cell that held no text (only a
+            // rule, say): the cell then holds an empty paragraph (#3707), one
+            // token more than a rule, as Chrome keeps the emptied cell.
+            let textless = textless_cells(doc, from, to);
+            let (old, new) = (doc.content_size(), tf.doc.content_size());
+            if textless == 0 {
+                assert_eq!(
+                    new == old,
+                    &tf.doc == doc,
+                    "{what}: size and equality disagree"
+                );
+                assert!(new <= old, "{what}: a delete grew the doc -> {:?}", tf.doc);
+            } else {
+                assert!(
+                    &tf.doc == doc || new <= old + textless,
+                    "{what}: a delete grew the doc -> {:?}",
+                    tf.doc
+                );
+            }
             if &tf.doc == doc {
                 tally.fitted_noop += 1;
                 if text_ends {
@@ -461,11 +497,13 @@ fn the_edits_that_delete_the_selection_first_are_fitted() {
     );
 }
 
-/// A range that leaves a table cell is fitted as ProseMirror fits it
-/// (#1930; it was refused): what is left of the node the range ends in
-/// joins the textblock it starts in. One that enters a cell keeps the cell
-/// and the text after the range in it, as Chrome 159 does (#3680; the fit
-/// moved `ll` out of the table and the cell out of its row).
+/// A range that leaves a table cell is fitted (#1930; it was refused):
+/// what is left of the node the range ends in joins the textblock it starts
+/// in, and the cells after the range's start in its row are emptied, as
+/// Chrome 159 does (#3705; the fit took them out of the row). One that
+/// enters a cell keeps the cell and the text after the range in it, as
+/// Chrome does (#3680; the fit moved `ll` out of the table and the cell out
+/// of its row).
 #[test]
 fn a_delete_into_or_out_of_a_table_cell_is_fitted() {
     // chrome: <p>be</p>, a row of `ll` and `next`, <p>after</p>.
@@ -478,11 +516,13 @@ fn a_delete_into_or_out_of_a_table_cell_is_fitted() {
              paragraph([text(\"after\")])])"
         )
     );
+    // chrome: <p>before</p>, a row of `ceter` and an empty cell.
     assert_eq!(
         delete(TABLE, "ll", "af").as_deref(),
         Some(
             "doc([paragraph([text(\"before\")]), \
-             table([table_row([table_cell([paragraph([text(\"ceter\")])])])])])"
+             table([table_row([table_cell([paragraph([text(\"ceter\")])]), \
+             table_cell([paragraph])])])])"
         )
     );
     // Inside one cell the fit is taken.
