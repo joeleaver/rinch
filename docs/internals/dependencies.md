@@ -2045,8 +2045,9 @@ The fork's commits on top of the tag:
 
 **Carried since #3314 (clip masks the size of their clips).** `rinch-dom`'s software painter
 depends on `tiny-skia` 0.12.0 from https://github.com/joeleaver/tiny-skia-fork, pinned by rev
-(`189106191ad7cdea804349122aae4d54601f144a`, on `rinch-patch`, its merge of fork PR
-joeleaver/tiny-skia-fork#2, full masks, for #3660; before it `7c7cace`, the merge of #1:
+(`4b1ab30f301acd62c14b5a68c52ec633ad9c8414`, on `rinch-patch`, its merge of fork PR
+joeleaver/tiny-skia-fork#3, far bounds, for #3757; before it `1891061`, the merge of #2, full
+masks, for #3660, and `7c7cace`, the merge of #1:
 `ec91150`, masks of any size with an origin, and `a65ee0c`, the review's fixes: a faster load of
 a full-size mask, `MaskCtx::load`, and origins far from the surface). The line is in one place, `crates/rinch-dom/Cargo.toml`. Like the Taffy, parley and
 Vello forks it is a dependency, not a `[patch]` entry; nothing is filed upstream.
@@ -2067,6 +2068,18 @@ to one through a mask of 255 bytes. Anything that writes or hands out its bytes 
 coverage as its bytes; `invert` and `clear` leave zeros. Equality is by coverage. The painter makes
 one for every whole-pixel rect clip (`paint-and-damage.md`, "The software painter's caches"); the
 fork's `tests/integration/mask_full.rs` holds it to a mask of 255s through every draw.
+
+**Far bounds (#3757).** Upstream rounds a path's bounds to `i32` with saturation, so a fill or
+clip with a side past about `±2^31` (yet under the quarter of `f32::MAX` that
+`is_too_big_for_math` refuses whole, such as `Rect::new(-1e30, 3.0, 1e30, 10.0)` pushed through
+`Painter`) drew nothing without anti-aliasing, and with it shifted its saturated first row past its
+last: a debug assertion in `scan/path.rs`'s `walk_edges`, and wrong rows in release. The fork cuts
+the bounds to the clip grown by a pixel (`scan::bounds_near_clip`) before rounding them; nothing
+is drawn outside the clip and roundings at its edge are unchanged, so every fill that worked
+covers the same pixels, and a far one covers what it would with its sides just past the surface.
+A diagonal side is cut by the clipper in `f64`, exact to well under a pixel only while its points
+are within about `1e13`. The fork's `tests/integration/huge_coords.rs` and rinch's
+`skia_painter/huge_clip_3757_tests.rs` hold far sides to near ones.
 
 **Two copies of tiny-skia.** `resvg` (SVG images, `svg_image.rs`) and `sctk-adwaita` (winit's
 Wayland decorations) still depend on crates.io's `tiny-skia` 0.12.0, so the build has both. No type
