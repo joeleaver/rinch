@@ -206,7 +206,8 @@ impl RinchDocument {
         let text = Self::extract_content_text_with_counters(&pseudo_computed, &counter_values);
 
         // Convert pseudo computed style to our ComputedStyle
-        let pseudo_style = ComputedStyle::from_stylo(&pseudo_computed);
+        let mut pseudo_style = ComputedStyle::from_stylo(&pseudo_computed);
+        self.resolve_normal_line(&pseudo_computed, &mut pseudo_style);
         self.tree.note_background_image(&pseudo_style);
 
         if let Some(span_raw) = existing {

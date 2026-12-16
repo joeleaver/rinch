@@ -293,8 +293,6 @@ pub(super) fn paint_input_value(
         (text, cursor_pos, selection_start)
     };
 
-    let font_size = node.computed_style.font_size;
-
     // Get text color from computed style - dimmed for placeholder
     let base_color = node
         .computed_style
@@ -309,8 +307,6 @@ pub(super) fn paint_input_value(
     };
 
     let is_textarea = node.tag() == Some("textarea");
-    let scaled_font_size = font_size * scale as f32;
-
     // The one builder and the one origin the hit-test, caret-rect and IME
     // paths use (`form_control::field_text_layout` / `field_text_origin`,
     // #827): built at the scaled font size, so its geometry is device px.
@@ -393,7 +389,8 @@ pub(super) fn paint_input_value(
         );
     }
 
-    // Render text (layout already uses scaled_font_size, so pass scale=1.0)
+    // Render text (the layout is built at the scaled font size, so pass
+    // scale=1.0)
     if !text.is_empty() {
         let text_shadows = node.computed_style.text_shadow.as_slice();
         // Filled and outlined as the control says (#2719); its stroke width,
@@ -474,7 +471,9 @@ pub(super) fn paint_input_value(
             .min(x + column_left + column_width - crate::form_control::CARET_WIDTH as f64 * scale);
         let caret_y = text_y + caret_offset_y as f64;
 
-        let caret_height = scaled_font_size as f64 * 1.2;
+        // The primary font's normal line, as the caret rect's
+        // (`form_control::caret_height`, #3731).
+        let caret_height = node.computed_style.normal_line_px() as f64 * scale;
 
         // Draw caret line
         let caret_color = base_color;
@@ -498,7 +497,8 @@ pub(super) fn paint_input_value(
             rinch_core::dom::CaretAffinity::Downstream,
         );
         let (end_x, _end_y) = crate::text_query::caret_position_for_offset_layout(&text_layout, b);
-        let line_height = scaled_font_size as f64 * 1.2;
+        // At the caret's bottom (#3731).
+        let line_height = node.computed_style.normal_line_px() as f64 * scale;
         let underline_y = text_y + start_y as f64 + line_height - scale;
         let ul_rect = Rect::new(
             text_x + start_x as f64,

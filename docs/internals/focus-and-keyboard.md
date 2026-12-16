@@ -243,7 +243,7 @@ a posted request is cancelled by such a value write; `None` for a non-text contr
 (`form_control::painted_caret_rect`, shaped by the builder paint draws with,
 `form_control::field_text_layout`, at the origin paint uses,
 `form_control::field_text_origin`, through the field's scroll, #827; caret
-height 1.2 × font-size) and client px on the web (a hidden mirror
+height the primary font's normal line, `ComputedStyle::normal_line_px`, #3731) and client px on the web (a hidden mirror
 `<div>` with the control's computed text styles at `clientWidth` less padding,
 its in-box offset scaled by painted/layout size for a transform; pinned
 against `caretPositionFromPoint`; height is the font's content area).

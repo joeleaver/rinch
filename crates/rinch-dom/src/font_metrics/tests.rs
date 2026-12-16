@@ -29,8 +29,13 @@ fn normal_line_height_rounds_each_metric() {
         (m.ascent, m.descent, m.line_gap),
         (1984.0 / 2048.0, 494.0 / 2048.0, 0.0)
     );
-    assert_eq!(normal_line_height(&m, 20.0), 24.0);
-    assert_eq!(normal_line_height(&m, 13.0), 16.0);
+    let line = crate::computed_style::NormalLine {
+        ascent: m.ascent,
+        descent: m.descent,
+        line_gap: m.line_gap,
+    };
+    assert_eq!(line.line_px(20.0), 24.0);
+    assert_eq!(line.line_px(13.0), 16.0);
 }
 
 const AXIS: &[u8] = include_bytes!("../../assets/fonts/axis-test/RinchAxisTest.ttf");

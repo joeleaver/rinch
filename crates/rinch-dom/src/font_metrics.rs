@@ -40,7 +40,9 @@
 //! - **`水` advance** the same way; most Latin faces have none.
 //! - **`line-height: normal`**, which `lh` and `rlh` read (#3695), from the
 //!   ascent, descent and line gap, each rounded to whole pixels at the used
-//!   size ([`normal_line_height`]); a font with no face yet, `1.2em`.
+//!   size ([`FontMetricsCache::normal_line`]); a font with no face yet, `1.2em`.
+//!   Every other `normal` reads the same line (#3731,
+//!   `ComputedStyle::normal_line`).
 //!
 //! Variable faces are read at the location the element's text is shaped at
 //! (#3449): fontique's synthesis (its `wght` for a bold, ...), then the
@@ -104,6 +106,7 @@ use style::values::specified::font::QueryFontMetricsFlags;
 use skrifa::raw::types::Tag;
 
 mod lru;
+mod normal_line;
 mod size_adjust;
 use lru::Lru;
 
@@ -260,7 +263,7 @@ pub(crate) struct EmMetrics {
     /// Ascent (Stylo always wants one).
     ascent: f32,
     /// Descent, positive below the baseline, and line gap: with the ascent,
-    /// what `line-height: normal` is (`normal_line_height`).
+    /// what `line-height: normal` is (`FontMetricsCache::normal_line`).
     descent: f32,
     line_gap: f32,
 }
@@ -395,32 +398,16 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
         font: &StyloFont,
         base_size: CSSPixelLength,
     ) -> CSSPixelLength {
-        // Under a `font-size-adjust`, the face at the used size the
-        // adjustment gives, as the line is laid out (#3687).
+        // The line every other `normal` reads too (`ComputedStyle::
+        // line_height_px`), so `1lh` is that line (#3695, #3731).
         let size = base_size.px();
         CSSPixelLength::new(
-            match self.cache.lookup(font, size, self.device_pixel_ratio) {
-                Some((m, used)) => normal_line_height(&m, used),
-                None => size * NORMAL_LINE_HEIGHT_FALLBACK,
+            match self.cache.normal_line(font, size, self.device_pixel_ratio) {
+                Some(line) => line.line_px(size),
+                None => size * normal_line::FALLBACK,
             },
         )
     }
-}
-
-/// `line-height: normal` against a font with no face yet (its key is
-/// recorded and the cascade runs again), or none at all: the factor rinch
-/// sizes a line by where it has no font metrics (`line_height_px`).
-const NORMAL_LINE_HEIGHT_FALLBACK: f32 = 1.2;
-
-/// The used `line-height: normal` of a face with metrics `m` at `size` CSS
-/// px, what `lh` and `rlh` read against it (#3695): its ascent, descent and
-/// line gap, each rounded to whole pixels, then summed. That is the height
-/// parley gives a line of it in rinch's quantized layout (`LineHeight::
-/// MetricsRelative`, at scale 1), and Chrome's: Inter's 1984 and 494 units
-/// of 2048 are 24px at 20px (19.375 + 4.82 unrounded) and 16px at 13px
-/// (15.73), the axis face's `opsz`-moved ascent of 834 units 31px at 30px.
-fn normal_line_height(m: &EmMetrics, size: f32) -> f32 {
-    (m.ascent * size).round() + (m.descent * size).round() + (m.line_gap * size).round()
 }
 
 /// `m` at `size` CSS px.

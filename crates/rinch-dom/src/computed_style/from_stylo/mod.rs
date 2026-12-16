@@ -336,6 +336,9 @@ impl ComputedStyle {
             ),
             font_settings: font_features::font_settings_from_stylo(font),
             line_height: line_height_from_stylo(&font.line_height),
+            // Read from the font by the document, which has the fonts
+            // (`RinchDocument::resolve_normal_line`, #3731).
+            normal_line: None,
             letter_spacing: letter_spacing_from_stylo(&text.letter_spacing, font_size_px),
             word_spacing: word_spacing_from_stylo(&text.word_spacing, font_size_px),
             text_align: text_align_from_stylo(&text.text_align),

@@ -97,6 +97,9 @@ impl RinchDocument {
         new_style: &mut ComputedStyle,
     ) -> bool {
         self.apply_own_declarations(node_id, computed_values, new_style);
+        // Its primary font's `line-height: normal` (#3731), before the
+        // textarea's line bounds below.
+        self.resolve_normal_line(computed_values, new_style);
         // A clamp whose lines are in its block children is resolved after
         // the lines are built (`resolve_block_line_clamps`).
         if new_style.line_clamp.is_some() && !self.tree.blocks.line_clamp_roots.contains(&node_id) {
@@ -303,6 +306,7 @@ impl RinchDocument {
     ) -> ComputedStyle {
         let mut a = ComputedStyle::from_stylo(values);
         self.apply_own_declarations(node_id, values, &mut a);
+        self.resolve_normal_line(values, &mut a);
         if self.tree.nodes[node_id].tag() == Some("textarea") {
             textarea_overflow(&mut a);
             crate::form_control::apply_line_bounds(
