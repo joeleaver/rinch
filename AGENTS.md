@@ -284,7 +284,7 @@ usually shows up as a type error at the component's field, not as a macro diagno
 modules beside it) are the highest-coupling code — event
 processing, hit testing, focus, the render loop. `shell/rinch_runtime.rs` owns the
 winit event loop and window creation. Also here: `shell/desktop.rs` (wgpu / GPU device
-injection), `shell/softbuffer_renderer.rs`, `shell/devtools_panel.rs`,
+injection), `shell/softbuffer_renderer.rs`, `shell/devtools_panel.rs` + `shell/devtools_panel/`,
 `render_surface/`, `embed.rs` + `embed/`, `menu/`, `editor/`.
 
 The `prelude` re-exports everything downstream users need; feature flags gate the heavy

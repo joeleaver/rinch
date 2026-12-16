@@ -77,7 +77,7 @@ pub(super) fn tag_attribute_mark(node: &Node, name: &str) -> Option<AttributeMar
         // `replaced.rs`), re-read by the same restyle.
         ("canvas", "width" | "height") => Element,
         // An `<svg>`'s natural ratio is its `viewBox`'s (#1797,
-        // `replaced.rs`), re-read by the same restyle.
+        // `replaced/natural.rs`), re-read by the same restyle.
         ("svg", "viewBox") => Element,
         // The two dimension attributes are presentational hints on these
         // (#684): declarations of the element's own cascade, and a ratio
