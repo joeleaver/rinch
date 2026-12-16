@@ -10,9 +10,7 @@
 //! window resizes (#145) — so the root element's `bounds_signal()` doubles as
 //! the supported way to observe viewport size changes without polling.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-
+use super::doc_nodes::{DocNodes, doc_range};
 use super::{Owner, Signal, current_owner};
 
 /// Bounding box of a registered element, in absolute viewport-relative
@@ -44,14 +42,13 @@ struct BoundsEntry {
 /// entries on every layout pass. Ordered, so one document's entries are a
 /// contiguous range and every lookup is logarithmic (issue #1781's review: a
 /// linear scan per registration and per measured node was quadratic).
-type Registry = BTreeMap<(u64, u64), Vec<BoundsEntry>>;
+/// Forgotten with its document ([`crate::forget_doc`], #3744): an entry
+/// with no owner, whose signal lives as long as the app, would otherwise
+/// stay after its window closed.
+type Registry = DocNodes<BoundsEntry>;
 
-thread_local! {
-    static BOUNDS_REGISTRY: RefCell<Registry> = const { RefCell::new(BTreeMap::new()) };
-}
-
-fn doc_range(doc_key: u64) -> std::ops::RangeInclusive<(u64, u64)> {
-    (doc_key, 0)..=(doc_key, u64::MAX)
+crate::doc_keyed! {
+    static BOUNDS_REGISTRY: Registry = DocNodes::new();
 }
 
 /// Register a reactive `Signal<ElementBounds>` tracking the node's current rect,
@@ -74,8 +71,7 @@ fn doc_range(doc_key: u64) -> std::ops::RangeInclusive<(u64, u64)> {
 /// which calls this internally with the node's document key and id.
 pub fn register_bounds_signal(doc_key: u64, node_id: u64) -> Signal<ElementBounds> {
     let owner = current_owner();
-    BOUNDS_REGISTRY.with(|reg| {
-        let mut reg = reg.borrow_mut();
+    BOUNDS_REGISTRY.with_mut(|reg| {
         let entries = reg.entry((doc_key, node_id)).or_default();
         if let Some(e) = entries
             .iter()
@@ -127,8 +123,7 @@ where
     // Snapshot this document's entries and drop the borrow before invoking
     // the lookup or touching any signal.
     let entries: Vec<(u64, Vec<Signal<ElementBounds>>)> = BOUNDS_REGISTRY.with(|reg| {
-        reg.borrow()
-            .range(doc_range(doc_key))
+        reg.range(doc_range(doc_key))
             .map(|(&(_, node_id), es)| (node_id, es.iter().map(|e| e.signal).collect()))
             .collect()
     });
@@ -157,8 +152,8 @@ where
     // updating document would strand the entries of a document that stops
     // running layout entirely — a dropped `RinchContext` (issue #134) is
     // exactly that, and stranding is the leak this is meant to fix.
-    BOUNDS_REGISTRY.with(|reg| {
-        reg.borrow_mut().retain(|_, es| {
+    BOUNDS_REGISTRY.with_mut(|reg| {
+        reg.retain(|_, es| {
             es.retain(|e| e.signal.is_alive());
             !es.is_empty()
         })
@@ -176,8 +171,7 @@ where
 /// (a reactive `style:` closure reading a measured width) is a `BorrowMutError`.
 pub fn registered_bounds_nodes(doc_key: u64) -> Vec<u64> {
     BOUNDS_REGISTRY.with(|reg| {
-        reg.borrow()
-            .range(doc_range(doc_key))
+        reg.range(doc_range(doc_key))
             .filter(|(_, es)| es.iter().any(|e| e.signal.is_alive()))
             .map(|(&(_, node_id), _)| node_id)
             .collect()
@@ -188,7 +182,7 @@ pub fn registered_bounds_nodes(doc_key: u64) -> Vec<u64> {
 /// Test-only: the self-pruning contract is about entries *disappearing*.
 #[cfg(test)]
 pub(crate) fn registry_len_for_tests() -> usize {
-    BOUNDS_REGISTRY.with(|reg| reg.borrow().values().map(Vec::len).sum())
+    BOUNDS_REGISTRY.with(|reg| reg.values().map(Vec::len).sum())
 }
 
 /// The `(doc_key, node_id)` pairs currently registered. Test-only: pruning
@@ -196,8 +190,7 @@ pub(crate) fn registry_len_for_tests() -> usize {
 #[cfg(test)]
 pub(crate) fn registry_entries_for_tests() -> Vec<(u64, u64)> {
     BOUNDS_REGISTRY.with(|reg| {
-        reg.borrow()
-            .iter()
+        reg.iter()
             .flat_map(|(&key, es)| es.iter().map(move |_| key))
             .collect()
     })

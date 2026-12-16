@@ -79,6 +79,7 @@ mod caller_owner;
 #[cfg(test)]
 mod caller_owner_tests;
 mod counters;
+mod doc_nodes;
 #[cfg(test)]
 mod drain_batching_tests;
 mod effect;

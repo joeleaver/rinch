@@ -852,7 +852,8 @@ inline values (a `width`, `left`, `max-height` you set on `DropdownMenuDropdown`
 above yours), and a `width` of yours still sizes it. It
 follows the trigger while open (a scroll, an outer menu placing itself), and is
 placed again when the window resizes or its content changes, narrowing with
-content that gets narrower. Only the viewport is a boundary, not a clipping ancestor.
+content that gets narrower and widening back, up to the width it opened at,
+when its content or the room it has there widens again. Only the viewport is a boundary, not a clipping ancestor.
 `DropdownMenu`'s `left`/`right` positions have no stylesheet rules and are not
 placed. A popover's offset is now a margin on the side facing its target rather
 than a `translate`, so its `transform` is only the centring `translateX(-50%)`
