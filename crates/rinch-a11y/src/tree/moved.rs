@@ -10,7 +10,7 @@
 //! - it was laid out, restyled, animated or had an attribute written, which
 //!   pushes it onto the damage
 //!   path's paint-dirty list for the paint (`NodeTree::take_a11y_moves`);
-//! - an ancestor's [`Frame`] changed (a move, a scroll, a transform). That
+//! - an ancestor's frame changed (a move, a scroll, a transform). That
 //!   ancestor was pushed, or moved by one of its own, so the walk reaches it,
 //!   finds its frame differs from the one it last recorded, and goes on into
 //!   its children;
