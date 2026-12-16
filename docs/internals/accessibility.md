@@ -125,6 +125,20 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   (an AT that left and came back), the whole tree is sent instead of the
   increment. If the window's document is replaced, the tree starts again on
   the new one.
+- **Window focus and screen bounds** (#3677). The bridge is made with the
+  window's focus as the app last heard it (`app.window_focused`): a
+  `Focused` event before that turn reached no adapter. `Focused` events then
+  go to it as they come. Its screen bounds (`WindowBounds::of`, in
+  `a11y/adapter.rs`, read as `accesskit_winit` reads them: outer =
+  `outer_position` + `outer_size`, inner = `outer_position` +
+  `surface_position` + `surface_size`, physical px) are sent when it is made
+  and on each `Moved`, `SurfaceResized` and `ScaleFactorChanged`
+  (`ShellWindow::note_a11y_bounds`), never per frame. AT-SPI measures screen
+  coordinates from the inner origin. Where no screen position exists nothing
+  is sent, and screen coordinates equal window coordinates: a Wayland
+  toplevel or layer surface (`outer_position` is unsupported there), and a
+  popup, whose position is relative to its parent (rinch makes popups only on
+  Wayland, where the parent's position is unknown too).
 - **Actions** reach only a node this tree sent whose node, as last sent,
   offers the action (`A11yTree::action_target`), so a disabled control's
   click or a stale id is dropped. `WindowA11y::action` turns the request into
@@ -155,7 +169,9 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   control that took the focus.
 
 The bridge's tests (`a11y/tests.rs`, `a11y/components_tests.rs` for the
-components, `shell/rinch_runtime/a11y_events_tests.rs` for the actions) run on
+components, `shell/rinch_runtime/a11y_events_tests.rs` for the actions,
+`shell/rinch_runtime/a11y_window_tests.rs` for the focus seed, the screen
+bounds and an action in a second window) run on
 one landing line, `--features a11y,components,theme --lib a11y`. Nothing in
 the workspace turns `a11y` on, so no other line does.
 

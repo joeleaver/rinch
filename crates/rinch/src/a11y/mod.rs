@@ -17,6 +17,9 @@
 
 mod adapter;
 
+#[cfg(test)]
+pub(crate) use adapter::WindowBounds;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -112,6 +115,24 @@ impl WindowA11y {
     /// Tell the adapter whether the window has the OS focus.
     pub(crate) fn set_window_focused(&mut self, focused: bool) {
         self.adapter.set_window_focused(focused);
+    }
+
+    /// Tell the adapter where `window` is on the screen, so AT-SPI's screen
+    /// coordinates are the page's plus the surface's origin. Called when the
+    /// bridge is made and on each `Moved`/`SurfaceResized`, never per frame.
+    /// Where the position cannot be known ([`adapter::WindowBounds::of`]:
+    /// Wayland, popups) nothing is sent.
+    pub(crate) fn set_window_bounds(&mut self, window: &dyn winit::window::Window) {
+        if let Some(bounds) = adapter::WindowBounds::of(window) {
+            self.adapter.set_root_window_bounds(bounds);
+        }
+    }
+
+    /// The fake adapter's record, for the shell's tests: the last window
+    /// focus it was told, and every bounds it was sent.
+    #[cfg(test)]
+    pub(crate) fn adapter_record(&self) -> (Option<bool>, &[adapter::WindowBounds]) {
+        (self.adapter.window_focused, &self.adapter.bounds)
     }
 
     /// Send what changed this turn, after layout. Nothing while no assistive

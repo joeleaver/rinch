@@ -16,6 +16,35 @@ pub(super) struct FakeOsWindow {
     /// Each `set_min_surface_size` / `set_max_surface_size`, in order.
     pub(super) min_sizes: std::sync::Mutex<Vec<Option<winit::dpi::Size>>>,
     pub(super) max_sizes: std::sync::Mutex<Vec<Option<winit::dpi::Size>>>,
+    /// Where the window is on the desktop, shared so a test can move it
+    /// after the window is boxed.
+    pub(super) place: std::sync::Arc<std::sync::Mutex<FakePlace>>,
+}
+
+/// A [`FakeOsWindow`]'s place on the desktop, in physical px.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct FakePlace {
+    /// `outer_position`: `None` answers `NotSupported`, as Wayland does.
+    pub(super) outer: Option<(i32, i32)>,
+    pub(super) outer_size: (u32, u32),
+    /// `surface_position`: the surface's corner relative to the window's.
+    pub(super) surface: (i32, i32),
+    pub(super) window_type: winit::window::WindowType,
+    /// A surface size the window was resized to since it was made, which
+    /// `surface_size` answers in place of the first.
+    pub(super) resized: Option<(u32, u32)>,
+}
+
+impl Default for FakePlace {
+    fn default() -> Self {
+        FakePlace {
+            outer: None,
+            outer_size: (0, 0),
+            surface: (0, 0),
+            window_type: winit::window::WindowType::Window,
+            resized: None,
+        }
+    }
 }
 
 impl FakeOsWindow {
@@ -27,6 +56,7 @@ impl FakeOsWindow {
             ime: Default::default(),
             min_sizes: Default::default(),
             max_sizes: Default::default(),
+            place: Default::default(),
         }
     }
 }
@@ -44,10 +74,11 @@ mod window_impl {
 
     impl Window for FakeOsWindow {
         fn window_type(&self) -> WindowType {
-            unimplemented!("FakeOsWindow::window_type")
+            self.place.lock().unwrap().window_type
         }
         fn id(&self) -> WindowId {
-            unimplemented!("FakeOsWindow::id")
+            // Its address: unique among the windows alive, as winit's are.
+            WindowId::from_raw(std::ptr::from_ref(self).addr())
         }
         fn scale_factor(&self) -> f64 {
             self.scale
@@ -60,23 +91,29 @@ mod window_impl {
             unimplemented!("FakeOsWindow::reset_dead_keys")
         }
         fn surface_position(&self) -> PhysicalPosition<i32> {
-            unimplemented!("FakeOsWindow::surface_position")
+            self.place.lock().unwrap().surface.into()
         }
         fn outer_position(&self) -> Result<PhysicalPosition<i32>, RequestError> {
-            unimplemented!("FakeOsWindow::outer_position")
+            match self.place.lock().unwrap().outer {
+                Some(p) => Ok(p.into()),
+                None => Err(winit::error::NotSupportedError::new("no position").into()),
+            }
         }
         fn set_outer_position(&self, position: Position) {
             unimplemented!("FakeOsWindow::set_outer_position")
         }
         fn surface_size(&self) -> PhysicalSize<u32> {
-            self.size
+            match self.place.lock().unwrap().resized {
+                Some(size) => size.into(),
+                None => self.size,
+            }
         }
         fn request_surface_size(&self, size: Size) -> Option<PhysicalSize<u32>> {
             self.requested.lock().unwrap().push(size);
             None
         }
         fn outer_size(&self) -> PhysicalSize<u32> {
-            unimplemented!("FakeOsWindow::outer_size")
+            self.place.lock().unwrap().outer_size.into()
         }
         fn safe_area(&self) -> PhysicalInsets<u32> {
             unimplemented!("FakeOsWindow::safe_area")

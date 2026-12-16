@@ -99,6 +99,8 @@ mod winit_input;
 
 #[cfg(all(test, feature = "a11y"))]
 mod a11y_events_tests;
+#[cfg(all(test, feature = "a11y"))]
+mod a11y_window_tests;
 #[cfg(test)]
 mod bundled_font_tests;
 #[cfg(test)]
