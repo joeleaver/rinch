@@ -795,9 +795,12 @@ clipped to their scrollports, as desktop's walk measures it; with the page as
 the placed scroller the same call and clip come first, and the page used to
 measure the bare target (#3652: a 300px target in a 100px sideways box placed
 at the window's bottom stopped 200px short, and the box was not scrolled to it).
-Pins, one answer on both backends: `app/tests/placed_scroll_3631_tests.rs`,
-`placed_scroll_3652_tests.rs`, `rinch-web/tests/it/document/placed_scroll_3631.rs`,
-`placed_scroll_3652.rs`. A scroller is marked scrolled (paint-dirty,
+A smooth scroller on the page path (a smooth page, or a smooth sideways box
+around the target) is left where it was and glides to the placement, as on the
+other path. Pins, one answer on both backends: `app/tests/placed_scroll_3631_tests.rs`,
+`placed_scroll_3652_tests.rs`, `placed_scroll_3684_tests.rs` (the smooth page path),
+`rinch-web/tests/it/document/placed_scroll_3631.rs`, `placed_scroll_3652.rs`,
+`placed_scroll_3684.rs`. A scroller is marked scrolled (paint-dirty,
 hit cache) only when its offset changed, and then hears its `onscroll`
 (review of #3209): `reveal` queues it with `NodeTree::queue_scroll_event`
 for each scroller it moved at once (a smooth one is heard from the

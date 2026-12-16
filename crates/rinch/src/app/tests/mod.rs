@@ -340,6 +340,7 @@ mod perf_regression_text_tests;
 mod perf_stats_tests;
 mod placed_scroll_3631_tests;
 mod placed_scroll_3652_tests;
+mod placed_scroll_3684_tests;
 mod pointer_cancel_tests;
 mod pointer_lock_2092_tests;
 mod popover_dropdown_transform_hit_test_tests;
