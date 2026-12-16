@@ -1,7 +1,24 @@
 //! Roles (design 2.2): which DOM nodes are emitted, and what each one is.
 
 use accesskit::Role;
-use rinch_dom::Node;
+use rinch_dom::{Node, NodeTree};
+
+/// Whether an ancestor of `node` is sectioning content or `main`, which
+/// takes the landmark from a `header` or `footer` inside it.
+fn in_sectioning(tree: &NodeTree, node: &Node) -> bool {
+    let mut cur = node.parent;
+    while let Some(p) = cur {
+        let Some(n) = tree.get(p) else { return false };
+        if matches!(
+            n.tag(),
+            Some("article" | "aside" | "main" | "nav" | "section")
+        ) {
+            return true;
+        }
+        cur = n.parent;
+    }
+    false
+}
 
 /// Whether `node` gets an AccessKit node at all. Comments and the document's
 /// metadata and scripts are never in a parent's child list. CSS-generated
@@ -37,7 +54,7 @@ pub(crate) fn input_type(node: &Node) -> String {
 
 /// The role of an element. A text node is a [`Role::Label`] and the document
 /// a [`Role::Window`]; both are decided by the caller.
-pub(crate) fn element_role(node: &Node) -> Role {
+pub(crate) fn element_role(tree: &NodeTree, node: &Node) -> Role {
     let attrs = node.attributes();
     if let Some(list) = attrs.get("role") {
         // ARIA: the first token AccessKit knows wins.
@@ -87,16 +104,22 @@ pub(crate) fn element_role(node: &Node) -> Role {
         "thead" | "tbody" | "tfoot" => Role::RowGroup,
         "tr" => Role::Row,
         "td" => Role::Cell,
-        "th" => Role::ColumnHeader,
+        "th" => match attrs.get("scope").map(str::to_ascii_lowercase).as_deref() {
+            Some("row" | "rowgroup") => Role::RowHeader,
+            _ => Role::ColumnHeader,
+        },
         "caption" => Role::Caption,
         "nav" => Role::Navigation,
         "main" => Role::Main,
-        "header" => Role::Banner,
-        "footer" => Role::ContentInfo,
+        // A landmark only at the page's level (HTML-AAM): inside sectioning
+        // content or `main`, a card's header is a plain container.
+        "header" if !in_sectioning(tree, node) => Role::Banner,
+        "footer" if !in_sectioning(tree, node) => Role::ContentInfo,
         "aside" => Role::Complementary,
         "section" if has("aria-label") || has("aria-labelledby") => Role::Region,
         "article" => Role::Article,
-        "form" => Role::Form,
+        // A form is a landmark only when it has a name (HTML-AAM).
+        "form" if has("aria-label") || has("aria-labelledby") || has("title") => Role::Form,
         "search" => Role::Search,
         "dialog" => Role::Dialog,
         "hr" => Role::Splitter,

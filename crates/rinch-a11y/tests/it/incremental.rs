@@ -222,3 +222,33 @@ fn with_no_assistive_technology_the_recorder_is_off_and_records_nothing() {
     assert!(first.tree.is_some());
     let _ = DomId(0);
 }
+
+#[test]
+fn a_generated_box_arriving_and_leaving_with_a_class_is_sent() {
+    let mut h = Harness::new(
+        r#"<style>.busy::before { content: "Saving "; }</style>
+           <button id="b" style="width:100px;height:30px">Save</button>"#,
+    );
+    assert_eq!(h.node("#b").label().as_deref(), Some("Save"));
+    h.set_attr("#b", "class", "busy");
+    // The button (renamed, its child list grown), the box and its text.
+    assert_eq!(h.sync(), Some(3));
+    assert_eq!(h.node("#b").label().as_deref(), Some("Saving Save"));
+    assert_eq!(h.node("#b").children().count(), 2);
+    h.set_attr("#b", "class", "");
+    // The button: renamed, the box gone from its list.
+    assert_eq!(h.sync(), Some(1));
+    assert_eq!(h.node("#b").label().as_deref(), Some("Save"));
+    assert_eq!(h.node("#b").children().count(), 1);
+}
+
+#[test]
+fn a_write_to_a_textareas_text_node_resends_its_value() {
+    let mut h = Harness::new(r#"<textarea id="t">Old</textarea>"#);
+    let ta = h.dom("#t");
+    let text = h.doc.tree.nodes[ta.to_raw()].children[0];
+    h.doc
+        .set_text_content(rinch_core::dom::NodeId::from_raw(text), "New");
+    assert_eq!(h.sync(), Some(1));
+    assert_eq!(h.node("#t").value().as_deref(), Some("New"));
+}

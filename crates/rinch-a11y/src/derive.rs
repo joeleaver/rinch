@@ -151,7 +151,12 @@ fn precedes(tree: &NodeTree, a: RawNodeId, b: RawNodeId) -> bool {
 /// The AccessKit node for DOM node `raw` (not the document: that is the
 /// tree's root, `tree.rs`), without its children.
 pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkNode {
-    let node = &ctx.tree.nodes[raw];
+    let Some(node) = ctx.tree.get(raw) else {
+        // Freed since it was recorded; its parent's diff drops it.
+        let mut ak = AkNode::new(Role::GenericContainer);
+        ak.set_hidden();
+        return ak;
+    };
     match &node.kind {
         NodeKind::Text(t) => {
             let mut ak = AkNode::new(Role::Label);
@@ -166,7 +171,7 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             ak
         }
         _ => {
-            let role = element_role(node);
+            let role = element_role(ctx.tree, node);
             let mut ak = AkNode::new(role);
             let (label, used_title) = name(ctx, raw, node, role, deps);
             if let Some(label) = label {

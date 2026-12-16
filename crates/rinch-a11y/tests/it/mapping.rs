@@ -97,6 +97,33 @@ fn images_headings_and_structure() {
 }
 
 #[test]
+fn landmarks_only_at_the_pages_level_and_row_headers() {
+    let h = Harness::new(
+        r#"<header id="page-h"></header><footer id="page-f"></footer>
+           <article><header id="card-h"></header><footer id="card-f"></footer></article>
+           <form id="anon"></form><form id="named" aria-label="Search"></form>
+           <table><tr><th id="col">A</th><th id="row" scope="row">B</th></tr></table>"#,
+    );
+    assert_eq!(h.node("#page-h").role(), Role::Banner);
+    assert_eq!(h.node("#page-f").role(), Role::ContentInfo);
+    assert_eq!(h.node("#card-h").role(), Role::GenericContainer);
+    assert_eq!(h.node("#card-f").role(), Role::GenericContainer);
+    assert_eq!(h.node("#anon").role(), Role::GenericContainer);
+    assert_eq!(h.node("#named").role(), Role::Form);
+    assert_eq!(h.node("#col").role(), Role::ColumnHeader);
+    assert_eq!(h.node("#row").role(), Role::RowHeader);
+}
+
+#[test]
+fn a_textarea_is_its_value_and_does_not_expose_its_text_twice() {
+    let h = Harness::new(r#"<textarea id="t">Hello there</textarea>"#);
+    let t = h.node("#t");
+    assert_eq!(t.role(), Role::MultilineTextInput);
+    assert_eq!(t.value().as_deref(), Some("Hello there"));
+    assert_eq!(t.children().count(), 0);
+}
+
+#[test]
 fn an_explicit_role_wins_by_its_first_known_token() {
     let h = Harness::new(
         r#"<div id="t" role="bogus tab" aria-selected="true">One</div>

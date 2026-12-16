@@ -71,6 +71,11 @@ pub(crate) fn apply_states(
 
     // Values.
     if is_text_field(role) {
+        if node.tag() == Some("textarea") {
+            // Its value is its text children's until it is typed into; a
+            // write to one of them must re-derive it.
+            deps.nodes.push(raw);
+        }
         let value = rinch_dom::form_control::control_value(&ctx.tree.nodes, raw)
             .map(|v| v.into_owned())
             .unwrap_or_default();

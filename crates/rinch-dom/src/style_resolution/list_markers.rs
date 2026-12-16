@@ -282,6 +282,7 @@ impl RinchDocument {
             let span_raw = span_id.0;
             self.tree.nodes[span_raw].parent = Some(node_id);
             self.tree.nodes[node_id].children.insert(0, span_raw);
+            self.tree.note_a11y_children(node_id);
             if let (Some(parent_taffy), Some(child_taffy)) = (
                 self.tree.taffy.taffy_of_node(node_id),
                 self.tree.taffy.taffy_of_node(span_raw),

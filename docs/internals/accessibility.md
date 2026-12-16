@@ -31,7 +31,8 @@ so the perf baselines do not move; `with_no_assistive_technology_the_recorder_is
 pins that it stays `None`. Call sites: `dom_impl/content.rs` (attributes, text,
 a textarea's value), `dom_impl/tree.rs` (append, insert, replace),
 `dom_impl/clear_children.rs` and `style_resolution/child_list_invalidation.rs`
-(removal). A new mutation entry point that changes attributes, text or a child
+(removal), and the style pass's generated boxes, which it inserts and frees
+itself (`style_resolution/pseudo.rs`, `list_markers.rs`). A new mutation entry point that changes attributes, text or a child
 list must call one of them, or a screen reader goes on hearing the old tree;
 the harness's full-rebuild comparison (below) catches a missed one in any test
 that exercises it.
@@ -74,7 +75,10 @@ What is emitted: every element and text node except comments and the
 document's metadata (`head`, `script`, `style`, `template`, …). CSS-generated
 boxes are emitted, as a browser exposes generated content; rinch's
 `rinch-marker` box (a list item's `::marker`) is `Role::ListMarker`. Plain
-containers are `GenericContainer`, which AccessKit's filter makes transparent.
+containers are `GenericContainer`, which AccessKit's filter makes transparent. A
+`<textarea>`'s text children are its value and are not emitted (it records
+itself as a dependency, so a write to one re-derives it), nor are an editor
+container's.
 
 ## Tests
 

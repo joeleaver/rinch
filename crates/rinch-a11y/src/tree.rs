@@ -406,7 +406,11 @@ impl A11yTree {
     /// `raw`'s emitted DOM children: none under an editor, whose own tree
     /// stands in for them.
     fn emitted_children(&self, tree: &NodeTree, raw: RawNodeId) -> Vec<RawNodeId> {
-        if self.editors.contains_key(&raw) {
+        // An editor's container shows the editor's own tree, and a
+        // textarea's text is its value: neither exposes its DOM children.
+        if self.editors.contains_key(&raw)
+            || tree.get(raw).is_some_and(|n| n.tag() == Some("textarea"))
+        {
             return Vec::new();
         }
         tree.get(raw).map_or_else(Vec::new, |n| {
