@@ -207,7 +207,9 @@ fn distance_to_the_edge(line: Line, x: f64, y: f64) -> f64 {
     let (dx, dy, dr) = (c1.0 - c0.0, c1.1 - c0.1, r1 - r0);
     let d = dx.hypot(dy);
     assert!(dr != 0.0, "no strip (two equal radii) here");
-    if dr.abs() > d {
+    // A focal point on the end circle has |dr| = d; the tolerance keeps it
+    // a half-plane if `hypot` rounds `d` a hair low.
+    if dr.abs() > d * (1.0 + 1e-9) {
         return f64::INFINITY;
     }
     // The focal point, and the axis the way the radius grows from it.
@@ -216,7 +218,7 @@ fn distance_to_the_edge(line: Line, x: f64, y: f64) -> f64 {
     let (ux, uy) = (dx / d * dr.signum(), dy / d * dr.signum());
     // Each tangent leaves the focal point at the angle whose sine is
     // |dr| / d to the axis.
-    let sin = dr.abs() / d;
+    let sin = (dr.abs() / d).min(1.0);
     let cos = (1.0 - sin * sin).sqrt();
     let (qx, qy) = (x - ax, y - ay);
     [1.0, -1.0]
