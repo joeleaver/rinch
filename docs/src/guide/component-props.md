@@ -402,21 +402,39 @@ Enter and Space on it toggle the dropdown; the open list's keys are above.
 
 ### Slider
 
+A range input modelled on Mantine's Slider and the WAI-ARIA slider pattern. The
+slider is one Tab stop (`role="slider"` with `aria-valuenow`, `aria-valuemin`,
+`aria-valuemax`, and `aria-valuetext` when a `label` or `label_fn` formats the
+value). Keys: Right / Up one `step` up, Left / Down one step down, Page Up / Page
+Down by `large_step`, Home / End to the ends; a bound key is consumed even at the
+end of the range, and Ctrl / Alt / Meta chords are left to the app. Children
+are drawn inside the thumb (Mantine's `thumbChildren`).
+
+A controlled slider with no `onchange` still takes presses, drags and keys (and
+fires `onchange_end`), as Mantine's does, but shows the signal unchanged. For a
+read-only slider, set `disabled`.
+
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `min` | `Option<f64>` | `None` | |
-| `max` | `Option<f64>` | `None` | |
-| `value` | `Option<f64>` | `None` | Static value |
-| `value_signal` | `Option<Signal<f64>>` | `None` | Direct signal binding |
-| `step` | `Option<f64>` | `None` | |
-| `size` | `String` | `""` | |
-| `color` | `String` | `""` | |
+| `min` | `Option<f64>` | `0` | |
+| `max` | `Option<f64>` | `100` | |
+| `value` | `Option<f64>` | `0` clamped to the range | Starting value of an uncontrolled slider (Mantine's `defaultValue`); ignored with `value_signal` |
+| `value_signal` | `Option<Signal<f64>>` | `None` | Controlled value: the slider shows it and `onchange` writes it. Without it the slider keeps its own value and moves with no callbacks |
+| `step` | `Option<f64>` | `1` | Values snap to `min + n * step`, rounded to the step's decimals (`0.1` steps give `0.3`, not `0.30000000000000004`). `0.0` is continuous |
+| `large_step` | `Option<f64>` | range / 10, at least `step` | Page Up / Page Down |
+| `size` | `String` | `"md"` | xs, sm, md, lg, xl |
+| `color` | `String` | `""` | Theme color name or CSS color |
 | `radius` | `String` | `""` | |
-| `disabled` | `bool` | `false` | |
-| `label` | `String` | `""` | Tooltip label format |
-| `show_label_on_hover` | `bool` | `false` | |
-| `label_always_on` | `bool` | `false` | |
-| `onchange` | `Option<ValueCallback<f64>>` | `None` | Receives `f64` |
+| `disabled` | `bool` | `false` | No pointer, no keys, no Tab stop, `aria-disabled="true"` |
+| `label` | `String` | `""` | Label text with `{value}` replaced (`"{value}%"`); empty shows the value |
+| `label_fn` | `Option<Rc<dyn Fn(f64) -> String>>` | `None` | Formats the label from the value; wins over `label`. Write the argument type: `label_fn: move \|v: f64\| format!("{v:.1} dB")` |
+| `show_label_on_hover` | `bool` | `true` | Show the label on hover, while dragging and with keyboard focus. Off together with `label_always_on`, there is no label |
+| `label_always_on` | `bool` | `false` | Always show the label |
+| `marks` | `Vec<SliderMark>` | `[]` | `SliderMark::new(value, label)`: a dot on the track (filled at or below the value) and an optional label under it |
+| `inverted` | `bool` | `false` | Fill the bar from the thumb to the end |
+| `thumb_label` | `String` | `""` | Accessible name (`aria-label`) |
+| `onchange` | `Option<ValueCallback<f64>>` | `None` | Each time the value changes: the press, each drag frame that lands on a new step (not every frame), each key step |
+| `onchange_end` | `Option<ValueCallback<f64>>` | `None` | Once when a drag ends (including a drag the runtime ends without a release: a healed missed release, a pointer cancel), and after each key step that moved the value. Put persistence and undo entries here |
 
 ---
 

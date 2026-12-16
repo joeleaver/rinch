@@ -235,7 +235,7 @@ pub use radio::{Radio, RadioGroup};
 pub use select::{Select, SelectOption};
 pub use simple_grid::SimpleGrid;
 pub use skeleton::Skeleton;
-pub use slider::Slider;
+pub use slider::{Slider, SliderMark};
 pub use sortable::{
     SortAxis, SortDragState, SortIndicator, SortJudge, SortKeys, SortMove, SortPlace, SortPointer,
     SortPreview, SortPreviewFn, SortSource, SortTarget, SortVerdict, SortableHandle, SortableItem,
