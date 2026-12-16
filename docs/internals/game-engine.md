@@ -342,7 +342,7 @@ choice it was prepared with (`ShellWindow::prepared_with`), and parks it, retryi
 others; at the limit it settles with nothing. The rebuild's end prepares every hidden prepared
 window again (`redraw_lost_frame`), on that parked renderer though no shown window published a
 device, else by the startup rule. Any other hidden window is settled at once, as before. Pins:
-`device_loss.rs`'s `a_window_prepared_during_the_recovery_waits_and_is_rebuilt_on_the_new_device`
+`device_loss/tests.rs`'s `a_window_prepared_during_the_recovery_waits_and_is_rebuilt_on_the_new_device`
 (both `Auto` and `Gpu`, the first two device requests failing) and
 `outside_a_recovery_the_preparation_takes_the_startup_rule`, `a_window_closed_during_the_rebuild_is_skipped`,
 and on test-gpu
@@ -352,7 +352,7 @@ and on test-gpu
 app's), so `paint_frame` stops presenting; `poll_published` no longer polls an app's device. Pins:
 `render_surface/device_loss_1788_tests.rs` (the replacement done on the test device itself: retired,
 forgotten, published again, generation +2; an unmounted surface remounts with a fresh target; a
-late stale registration is refused, and one slipped in is dropped at use), `device_loss.rs`'s tests
+late stale registration is refused, and one slipped in is dropped at use), `device_loss/tests.rs`
 (an injected first failure retries and succeeds; a device that never comes ends with the startup
 rule at 5 s).
 
