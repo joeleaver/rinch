@@ -27,6 +27,9 @@ struct Sent {
     /// Whether it was `visibility: hidden` when last derived
     /// (`text::is_invisible`): its text children's hiding follows it.
     invisible: bool,
+    /// What it was to its descendants' `Click` when last derived
+    /// (`actions::click_gate`): a change re-derives its subtree.
+    gate: crate::actions::ClickGate,
     /// What it handed its children's boxes when the walk last looked
     /// (`moved::Frame`); `None` for a text node.
     frame: Option<moved::Frame>,
@@ -318,11 +321,20 @@ impl A11yTree {
             derive.insert(p);
         }
 
-        // Ids that moved, before anything reads them.
+        // Ids that moved, before anything reads them; and a click handler
+        // or a `disabled` that came or went, which everything below it reads
+        // (`actions::inherits_click`).
+        let mut regated = Vec::new();
         for &a in &changes.attrs {
             let Some(sent) = self.nodes.get_mut(&a) else {
                 continue;
             };
+            if tree
+                .get(a)
+                .is_some_and(|n| crate::actions::click_gate(n) != sent.gate)
+            {
+                regated.push(a);
+            }
             let keys = index_keys(tree, a);
             if keys != sent.keys {
                 self.index.remove(a, &sent.keys);
@@ -330,6 +342,16 @@ impl A11yTree {
                 self.index.insert(a, &keys);
                 touch(&mut touched, &keys);
                 sent.keys = keys;
+            }
+        }
+
+        for root in regated {
+            let mut stack = vec![root];
+            while let Some(n) = stack.pop() {
+                if let Some(sent) = self.nodes.get(&n) {
+                    derive.insert(n);
+                    stack.extend(sent.children.iter().copied());
+                }
             }
         }
 
@@ -406,7 +428,10 @@ impl A11yTree {
             }
             let sent = self.nodes.get_mut(&raw).expect("filtered");
             sent.deps = deps;
-            sent.invisible = tree.get(raw).is_some_and(crate::text::is_invisible);
+            if let Some(n) = tree.get(raw) {
+                sent.invisible = crate::text::is_invisible(n);
+                sent.gate = crate::actions::click_gate(n);
+            }
             if sent.node != node {
                 out.push((dom_id(raw, self.root), node.clone()));
                 sent.node = node;
@@ -484,6 +509,7 @@ impl A11yTree {
                     deps: Deps::default(),
                     keys,
                     invisible: false,
+                    gate: Default::default(),
                     frame: moved::frame_of(tree, n),
                 },
             );

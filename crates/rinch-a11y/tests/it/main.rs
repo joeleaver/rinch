@@ -4,6 +4,7 @@
 mod editor;
 mod generated;
 mod incremental;
+mod inherited_click;
 mod live_and_actions;
 mod mapping;
 mod moved;
