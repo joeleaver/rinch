@@ -106,6 +106,17 @@ fn every_rinch_dom_counter_fires_somewhere() {
     doc.set_inner_html(hang, "a <span style=\"padding: 0 4px\">bb cc</span> d");
     doc.append_child(body, hang);
 
+    // A `font-size-adjust`ed paragraph sized in `ch`: its used size is
+    // searched for by the provider and by parley (#3781).
+    let adjusted = doc.create_element("p");
+    doc.set_attribute(
+        adjusted,
+        "style",
+        "font-size-adjust: ex-height 0.5; width: 10ch",
+    );
+    doc.set_inner_html(adjusted, "adjusted");
+    doc.append_child(body, adjusted);
+
     // A paragraph ending in a forced break: parley's empty line after it is
     // broken away (#1172).
     let trailing_br = doc.create_element("div");
@@ -252,6 +263,7 @@ fn every_rinch_dom_counter_fires_somewhere() {
         PaintNodesVisited,
         StackingOrderBuilds,
         InsetShadowMaskPx,
+        SizeAdjustSearches,
         TimeStyleNs,
         TimeLayoutNs,
         TimeIfcSetupNs,

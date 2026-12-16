@@ -134,6 +134,13 @@ define_counters! {
     /// document of spans that don't change the family, and one per span
     /// that does.
     InlineFontFamilyResolves = "inline_font_family_resolves",
+    /// `font-size-adjust` used sizes searched for (#3781), each reading the
+    /// face's metrics three times: by the font-metrics provider (a `ch`, `ex`,
+    /// ... under the adjustment) and by parley (a layout's fonts and line
+    /// metrics). Each face and the layout context keep their answers, so one
+    /// per font, size and adjustment, not per element. Counted at the end of
+    /// `resolve_layout`.
+    SizeAdjustSearches = "size_adjust_searches",
     /// Parley layouts built by the Taffy measure function for an IFC root.
     ShapeMeasureIfc = "shape_measure_ifc",
     /// Parley layouts the same measure built a second time, at the width it

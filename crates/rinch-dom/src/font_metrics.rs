@@ -98,6 +98,7 @@
 //! [`fonts::parley_font_family`]: crate::fonts::parley_font_family
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use style::font_metrics::FontMetrics;
@@ -160,10 +161,17 @@ struct ResolvedFace {
     /// page using more sizes of an `opsz` face than that keeps those it uses
     /// most rather than rebuilding all of them in turn (#3466).
     at: Mutex<Lru<Vec<(u32, u32)>, EmMetrics>>,
+    /// The used sizes `font-size-adjust` gave, by what each was found from
+    /// ([`size_adjust::UsedKey`], #3781): each search reads the face's
+    /// metrics three times, and every element of a page in one font at one
+    /// size asks the same question.
+    used: Mutex<Lru<size_adjust::UsedKey, f32>>,
 }
 
 /// Locations one face keeps.
 const LOCATIONS_PER_FACE: usize = 64;
+/// `font-size-adjust` used sizes one face keeps.
+const USED_SIZES_PER_FACE: usize = 64;
 
 impl ResolvedFace {
     /// fontique's synthesis variations (its `wght` for a bold, ...).
@@ -214,10 +222,17 @@ impl ResolvedFace {
 
     /// The face's metrics for `font` at `size` CSS px, and the size they
     /// apply at: `size`, or under a `font-size-adjust` the used size it
-    /// gives ([`size_adjust::used_metrics`], #3687).
-    fn metrics(&self, font: &StyloFont, size: f32, dpr: f32) -> (EmMetrics, f32) {
+    /// gives ([`size_adjust::used_metrics`], #3687); a search for that size
+    /// adds one to `searches`.
+    fn metrics(
+        &self,
+        font: &StyloFont,
+        size: f32,
+        dpr: f32,
+        searches: &AtomicU64,
+    ) -> (EmMetrics, f32) {
         match crate::computed_style::font_size_adjust(font) {
-            Some(adjust) => size_adjust::used_metrics(self, font, size, dpr, adjust),
+            Some(adjust) => size_adjust::used_metrics(self, font, size, dpr, adjust, searches),
             None => (self.metrics_located(font, size), size),
         }
     }
@@ -297,6 +312,9 @@ struct State {
 #[derive(Debug, Default)]
 pub(crate) struct FontMetricsCache {
     state: Mutex<State>,
+    /// The `font-size-adjust` used sizes searched for since
+    /// [`Self::take_size_adjust_searches`] (#3781).
+    searches: AtomicU64,
 }
 
 impl FontMetricsCache {
@@ -317,7 +335,13 @@ impl FontMetricsCache {
                 }
             }
         };
-        Some(face.metrics(font, size, dpr))
+        Some(face.metrics(font, size, dpr, &self.searches))
+    }
+
+    /// The `font-size-adjust` used sizes searched for since the last call:
+    /// the questions no face's memo answered (`perf::Counter::SizeAdjustSearches`).
+    pub(crate) fn take_size_adjust_searches(&self) -> u64 {
+        self.searches.swap(0, Ordering::Relaxed)
     }
 
     /// Resolve every key queried since the last call against `font_cx`.
@@ -517,6 +541,7 @@ fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<Arc<Re
         axes,
         default,
         at: Mutex::new(Lru::new(LOCATIONS_PER_FACE)),
+        used: Mutex::new(Lru::new(USED_SIZES_PER_FACE)),
     }))
 }
 

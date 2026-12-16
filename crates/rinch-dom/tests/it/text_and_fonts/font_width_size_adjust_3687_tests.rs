@@ -30,6 +30,8 @@
 //! | InterT | `font-size-adjust: ch-width 0.6` | 103.828125 | 119.953125 |
 //! | InterT | `font-size-adjust: cap-height 0.6` | 90.015625 | 103.984375 |
 //! | AxisFace | `font-size-adjust: ch-width 0.5` | 112.46875 | 99.96875 |
+//! | AxisFace | `font-size-adjust: ch-width 0.659` | 144.28125 | 132.796875 |
+//! | AxisFace | `font-size-adjust: ch-width 0.659375` | 144.65625 | 133.453125 |
 //! | AxisFace | the same, `font-weight: 900` | 80.84375 | 99.96875 |
 //! | AxisFace | the same, `font-variation-settings: "wght" 900` | 80.84375 | 99.96875 |
 //! | AxisFace | `font-size-adjust: ic-width 0.9` | 95.578125 | 83.328125 |
@@ -250,6 +252,37 @@ fn font_size_adjust_scales_the_first_available_font() {
     assert_eq!(em, [200.0]);
 }
 
+/// Under `font-optical-sizing: auto` the used size is Chrome 159's three
+/// steps from the computed size, not the fixed point (#3782). The axis face's
+/// `0` grows from 400 to 800 units along `opsz` 8-72, so its aspect moves fast
+/// with the size: `ch-width 0.659` steps 27.73, 25.17, 25.94, and Chrome's
+/// text and `ch` are at 25.9375px (a hundred `0`s 1328.015625px wide, the `0`
+/// 512 units), where the fixed point is 25.78125px and `10ch` 131.75.
+#[test]
+fn an_adjusted_size_is_chromes_three_steps() {
+    assert_adjusted(
+        ex_ch("font-family: AxisFace; font-size-adjust: ch-width 0.659"),
+        (144.28125, 132.796875),
+    );
+    let ch = |factor: &str| {
+        ex_ch(&format!(
+            "font-family: AxisFace; font-size-adjust: ch-width {factor}"
+        ))
+        .1
+    };
+    for (factor, chrome) in [
+        ("0.659", 132.796875),
+        ("0.659375", 133.453125),
+        ("0.5", 99.96875),
+    ] {
+        let got = f64::from(ch(factor));
+        assert!(
+            (got - chrome).abs() <= 0.02,
+            "ch-width {factor}: 10ch {got}, Chrome 159 {chrome}"
+        );
+    }
+}
+
 #[test]
 fn the_aspect_is_read_at_the_used_optical_size() {
     // At the default optical size the x-height is half an em: 24px.
@@ -261,21 +294,21 @@ fn the_aspect_is_read_at_the_used_optical_size() {
 
 /// The author's variations move the used size and the units as they move
 /// the text (`font_size_adjust_text_3700_tests.rs`): `"opsz" 72` reads the
-/// x-height at 700 units (the text is drawn at 17.140625px), `"wght" 900`
+/// x-height at 700 units (the text is drawn at 17.125px), `"wght" 900`
 /// the `0` at 675 (#3719). Re-measured in Chrome 159 for #3719; the rows
 /// first recorded for #3687 were the face without the setting.
 #[test]
 fn font_variation_settings_move_an_adjusted_size() {
-    // rinch reads both at the text's 17.140625px: 10ex 119.984, 10ch
-    // 137.125. Chrome's 10ch is 0.14px under that (8 x 17.123px), its 10ex
-    // 0.016px (7 x 17.138px): as for Inter's `10ex` (module docs), Chrome
-    // reads the units at a size that is not quite its text's.
+    // rinch reads both at the text's 17.125px: 10ex 119.875, 10ch 137.
+    // Chrome's 10ex is 0.09px over that (7 x 17.138px), its 10ch 0.016px
+    // under: as for Inter's `10ex` (module docs), Chrome reads the units at
+    // a size that is not quite its text's.
     let (ex, ch) = ex_ch(
         "font-family: AxisFace; font-size-adjust: 0.6; \
          font-variation-settings: \"opsz\" 72",
     );
     assert!((f64::from(ex) - 119.96875).abs() <= 0.1, "10ex {ex}");
-    assert!((f64::from(ch) - 136.984375).abs() <= 0.15, "10ch {ch}");
+    assert!((f64::from(ch) - 136.984375).abs() <= 0.02, "10ch {ch}");
     assert_adjusted(
         ex_ch(
             "font-family: AxisFace; font-size-adjust: ch-width 0.5; \
@@ -320,9 +353,12 @@ fn each_basis_holds_its_own_metric() {
         "font-family: AxisFace; font-size-adjust: cap-height 0.9",
         &["cap"],
     );
+    // rinch reads the ascent at the text's used size, Chrome's 21.875px
+    // (#3782), where it is 822 units: 179.8125. Chrome's `10cap` is 0.11px
+    // over that, read at a size that is not quite its text's (module docs).
     let chrome: f64 = 179.921875;
     assert!(
-        (f64::from(cap[0]) - chrome).abs() <= 0.1,
+        (f64::from(cap[0]) - chrome).abs() <= 0.12,
         "10cap {}, Chrome 159 {chrome}",
         cap[0]
     );

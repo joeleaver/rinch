@@ -71,6 +71,7 @@ fn axis_face() -> ResolvedFace {
         ],
         default,
         at: Mutex::new(Lru::new(LOCATIONS_PER_FACE)),
+        used: Mutex::new(Lru::new(USED_SIZES_PER_FACE)),
     }
 }
 
