@@ -20,12 +20,39 @@ pub(crate) fn line_ascent(m: &parley::LineMetrics) -> f32 {
 /// the strut — the block's own font — so a 16px run in a 32px block reached
 /// 8px above its line (`review_1587_tests`, `span32`).
 pub(crate) fn line_top(line: &parley::layout::Line<'_, Brush>) -> f32 {
+    line_top_over(line, &|_| None)
+}
+
+/// [`line_top`] with each run's text measured by the content area `primary`
+/// gives for its first byte: the rounded ascent and descent of the primary
+/// font of the element the text is in
+/// ([`crate::node::IfcTextRange::content_area`]), or, where it gives `None`,
+/// the run's own font. Chrome 159 highlights a glyph a fallback face drew
+/// over its element's font (#3790): at `line-height: 10px` in 20px
+/// `"Rinch Axis Test", Inter`, a `y` (Inter's) is selected 16px above the
+/// baseline, the axis face's ascent, not Inter's 19.
+pub(crate) fn line_top_over(
+    line: &parley::layout::Line<'_, Brush>,
+    primary: &dyn Fn(usize) -> Option<(f32, f32)>,
+) -> f32 {
     let m = line.metrics();
     // Rounded as parley 0.11.1 rounded them in a quantized layout (every
     // IFC's), so a highlight stays on whole pixels.
     line.runs()
-        .map(|run| m.baseline - run.font_metrics().ascent.round())
+        .map(|run| m.baseline - run_content_area(&run, primary).0)
         .fold(m.block_min_coord, f32::min)
+}
+
+/// The content area a run's text is measured by, `(ascent, descent)`:
+/// `primary`'s for its first byte, or the run's font's, rounded.
+fn run_content_area(
+    run: &parley::layout::Run<'_, Brush>,
+    primary: &dyn Fn(usize) -> Option<(f32, f32)>,
+) -> (f32, f32) {
+    primary(run.text_range().start).unwrap_or_else(|| {
+        let metrics = run.font_metrics();
+        (metrics.ascent.round(), metrics.descent.round())
+    })
 }
 
 /// The content area of the text at layout byte `byte` on `line`, as `(top,
@@ -69,9 +96,18 @@ pub(crate) fn span_baseline(
 /// [`line_top`]'s counterpart at the bottom: the line box's, or its runs'
 /// descent below the baseline.
 pub(crate) fn line_bottom(line: &parley::layout::Line<'_, Brush>) -> f32 {
+    line_bottom_over(line, &|_| None)
+}
+
+/// [`line_bottom`] with each run's text measured as [`line_top_over`]
+/// measures it.
+pub(crate) fn line_bottom_over(
+    line: &parley::layout::Line<'_, Brush>,
+    primary: &dyn Fn(usize) -> Option<(f32, f32)>,
+) -> f32 {
     let m = line.metrics();
     line.runs()
-        .map(|run| m.baseline + run.font_metrics().descent.round())
+        .map(|run| m.baseline + run_content_area(&run, primary).1)
         .fold(m.block_max_coord, f32::max)
 }
 

@@ -485,20 +485,36 @@ pub(super) fn span_fragment_rects<'a>(
             };
 
             let line_metrics = line.metrics();
-            let baseline = line_metrics.baseline as f64;
-            // The content area: the line's ascent and descent, or, for an
-            // element `vertical-align` moved, its own text's where parley put
-            // it. The line grows to hold the moved span (#1357), so its
-            // extent moved by the shift would count it twice.
-            let moved = (shift != 0.0)
-                .then(|| {
-                    let at = bg_span.start.max(line_range.start);
-                    crate::ifc::span_content_box(layout, &line, at)
-                })
-                .flatten();
-            let (top, bottom) = match moved {
-                Some((t, b)) => (t as f64, b as f64),
-                None => (
+            // The element's baseline: the line's, or, for an element
+            // `vertical-align` moved, its text's where parley put it. The
+            // line grows to hold the moved span (#1357), so the line's
+            // baseline moved by the shift would count it twice.
+            let at = bg_span.start.max(line_range.start);
+            let moved = if shift != 0.0 {
+                crate::ifc::span_baseline(layout, &line, at)
+            } else {
+                None
+            };
+            let baseline = moved.unwrap_or(line_metrics.baseline) as f64;
+            // The content area: the element's **primary** font's ascent and
+            // descent, each rounded, around that baseline, as Chrome 159
+            // draws it (#3790). Not its glyph runs' fonts: a glyph a fallback
+            // face drew (`"Rinch Axis Test", Inter` holding a `y`, which is
+            // Inter's) leaves the box the axis face's, 3px below a 24px Inter
+            // line's top and 20 tall. Not the line's extent either, which an
+            // atomic inline or a larger font elsewhere on the line grows.
+            // An element with no font's metrics read takes its text's run's
+            // font where it was moved, and the line's extent where not.
+            let primary = style.and_then(|cs| cs.content_area_px());
+            let (top, bottom) = match (primary, moved) {
+                (Some((ascent, descent)), _) => {
+                    (baseline - ascent as f64, baseline + descent as f64)
+                }
+                (None, Some(_)) => match crate::ifc::span_content_box(layout, &line, at) {
+                    Some((t, b)) => (t as f64, b as f64),
+                    None => (baseline, baseline),
+                },
+                (None, None) => (
                     baseline - crate::ifc::line_ascent(line_metrics) as f64,
                     baseline + crate::ifc::line_descent(line_metrics) as f64,
                 ),

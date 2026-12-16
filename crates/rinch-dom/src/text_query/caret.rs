@@ -101,7 +101,7 @@ pub fn caret_box_for_offset_with_affinity(
         } else {
             nodes.get(text.parent?)?
         };
-        primary_content(&element.computed_style)
+        element.computed_style.content_area_px()
     };
     let extent = match (&node.text_layout, &node.cached_text_parley) {
         // Moved as the glyphs it is measured from are (#1425): the text
@@ -125,13 +125,13 @@ pub fn caret_box_for_offset_with_affinity(
             } else {
                 Some(node)
             };
-            let primary = |_: usize| style.and_then(|n| primary_content(&n.computed_style));
+            let primary = |_: usize| style.and_then(|n| n.computed_style.content_area_px());
             caret_extent_and_source(layout, byte_offset, affinity, &primary)
                 .map(|(top, h, _)| (top, h))
         }
         (None, None) => node.children.iter().find_map(|&child| {
             let layout = nodes.get_live(child)?.cached_text_parley.as_ref()?;
-            let primary = |_: usize| primary_content(&node.computed_style);
+            let primary = |_: usize| node.computed_style.content_area_px();
             Some(
                 caret_extent_and_source(layout, byte_offset, affinity, &primary)
                     .map(|(top, h, _)| (top, h)),
@@ -146,16 +146,6 @@ pub fn caret_box_for_offset_with_affinity(
             (x, y, height)
         }
     })
-}
-
-/// A primary font's content area for a caret, `(ascent, descent)` in px and
-/// each rounded to a whole pixel, as a run's are; `None` where no font's
-/// metrics were read.
-fn primary_content(style: &crate::computed_style::ComputedStyle) -> Option<(f32, f32)> {
-    Some((
-        style.normal_ascent_px()?.round(),
-        style.normal_descent_px()?.round(),
-    ))
 }
 
 /// Get the glyph bounds for a byte offset in a specific node.

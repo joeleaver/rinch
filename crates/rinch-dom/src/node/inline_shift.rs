@@ -99,6 +99,17 @@ impl InlineLayout {
         self.relative_offset_at(byte)
     }
 
+    /// The primary font's content area of the text at layout byte `byte`
+    /// ([`super::IfcTextRange::content_area`], #3790): what a selection over
+    /// it reaches above and below its baseline. `None` for a byte no text
+    /// node or `<br>` lays out (a bidi control, an atomic inline's
+    /// placeholder) and where no font's metrics were read.
+    pub(crate) fn content_area_at(&self, byte: usize) -> Option<(f32, f32)> {
+        let i = self.text_ranges.partition_point(|r| r.flat_end <= byte);
+        let range = self.text_ranges.get(i)?;
+        (range.flat_start <= byte).then_some(range.content_area)?
+    }
+
     /// Whether any glyph of this IFC is drawn off its line: a
     /// `vertical-align` span (#724) or a relative inline element (#1425).
     pub(crate) fn shifts_glyphs(&self) -> bool {

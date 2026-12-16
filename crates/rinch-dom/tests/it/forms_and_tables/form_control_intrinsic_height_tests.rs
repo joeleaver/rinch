@@ -463,8 +463,7 @@ fn a_blockified_br_is_one_line() {
 /// their own. Chrome 153 at `line-height: 20px`: an invalid `type="foo"` is 20
 /// (HTML's invalid-value default is Text), `TEXT` is 20 (the attribute is
 /// case-insensitive), the button types and `file` are 20, and the date/time
-/// family 22 — rinch gives those the 20px line, leaving Chrome's 2px of
-/// internal padding unmodelled (PR #1152 review, F3).
+/// family 22: the line and its edit box's 1px above and below (#3791).
 #[test]
 fn every_input_type_but_six_is_a_line() {
     let mut doc = RinchDocument::new();
@@ -499,9 +498,7 @@ fn every_input_type_but_six_is_a_line() {
     for (t, i) in ids {
         let h = height(&doc, i);
         if matches!(t, "date" | "time") {
-            // Chrome 153: 22. rinch gives the one line and not Chrome's 2px of
-            // internal padding; the pin is that it is a line, not 0.
-            assert!((20.0..=22.0).contains(&h), "type={t}: one line, got {h}");
+            assert_eq!(h, 22.0, "type={t}: Chrome 153: 22");
         } else {
             assert_eq!(h, 20.0, "type={t}: Chrome 153: 20");
         }

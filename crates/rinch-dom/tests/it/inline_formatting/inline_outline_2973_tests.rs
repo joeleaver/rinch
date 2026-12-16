@@ -180,34 +180,17 @@ const CHROME_ATOMIC: &[(u32, &[(u32, u32)])] = &[
     (212, &[]),
 ];
 
-/// The image and text link as rinch draws it: a known difference, not
-/// Chrome's. rinch's text fragment is the line's content area, which takes
-/// in the image (6..30), where Chrome's is the font's own box (10..30), so
-/// the union is a rectangle, not Chrome's stepped ring (rows 186 to 189
-/// above). The same difference as a background's fragment height
-/// (`paint-and-damage.md`, "What an inline element's fragment holds").
-#[rustfmt::skip]
-const KNOWN_DIFFERENCE_IMG_TEXT: &[(u32, &[(u32, u32)])] = &[
-    (152, &[]),
-    (184, &[(8, 60)]),
-    (186, &[(8, 9), (59, 60)]),
-    (210, &[(8, 60)]),
-    (212, &[]),
-];
-
 /// **Mutant: an element's range from its text alone** (the atomic inlines
-/// left out) — the three atomic-only links draw nothing.
+/// left out) — the three atomic-only links draw nothing. **Mutant: the
+/// atomics' own boxes left out** (`atomic_border_boxes`) — each link is
+/// outlined round its font box alone, from row 8 rather than 4 (#3790).
 #[test]
 fn a_link_holding_an_image_or_an_icon_is_outlined_round_it() {
     let markup = ATOMIC_MARKUP.replace("PNG", PNG);
     let px = paint(&mut document(&markup));
     let rinch = changes(&px);
-    // Chrome's rows for the three atomic-only links (to row 152); the
-    // image and text link's rows from there are the known difference.
     let chrome: Vec<(u32, Vec<(u32, u32)>)> = CHROME_ATOMIC
         .iter()
-        .take_while(|&&(y, _)| y < 184)
-        .chain(KNOWN_DIFFERENCE_IMG_TEXT.iter().skip(1))
         .map(|&(y, r)| (y, r.to_vec()))
         .collect();
     let show = |v: &[(u32, Vec<(u32, u32)>)]| {
@@ -218,7 +201,7 @@ fn a_link_holding_an_image_or_an_icon_is_outlined_round_it() {
     };
     assert!(
         rinch == chrome,
-        "rinch:\n{}\n\nChrome 158 (and the known difference):\n{}",
+        "rinch:\n{}\n\nChrome 158:\n{}",
         show(&rinch),
         show(&chrome)
     );

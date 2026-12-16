@@ -92,6 +92,36 @@ enum LineSized {
     /// A closed `<select>`: one line of its label plus its inner box's 1px
     /// above and below (#1098, #1129; `select::SELECT_INNER_BLOCK`).
     Select,
+    /// A date/time-family `<input>`: its line inside its edit box, at least
+    /// as tall as its picker indicator ([`picker_content_height`], #3791).
+    Picker(PickerFloor),
+}
+
+/// What keeps a date/time-family `<input>` from getting shorter than its
+/// picker indicator (#3791): `em × font-size + px`.
+#[derive(Clone, Copy)]
+struct PickerFloor {
+    em: f32,
+    px: f32,
+}
+
+/// Space above and below a date/time `<input>`'s line inside its content
+/// box, CSS px: the date-time edit box's own 1px (#3791).
+const PICKER_INNER_BLOCK: f32 = 1.0;
+
+/// A date/time-family `<input>`'s content-box height (#3791): its line (the
+/// control's own `line-height`, `line`) plus [`PICKER_INNER_BLOCK`] above
+/// and below, and never less than its picker indicator (`floor`). Such a
+/// field has no inner editor, so a text field's line held at `normal`
+/// (#3779, [`line::holds_normal_line`]) does not apply to it. Chrome 159,
+/// `padding: 0; border: 0`, at 20px Inter: a date input is 24 at
+/// `line-height: 10px`, `20px`, `21px` and `0`, 26 at `24px` and at
+/// `normal` (a 24px line), 42 at `40px`; the floor is `1em + 4px` in every
+/// face (14 at 10px, 44 at 40px). A `time` input's is `1.05em + 6px` (27 at
+/// 20px, 16.5 at 10px).
+fn picker_content_height(node: &Node, line: f32, floor: PickerFloor) -> f32 {
+    let floor = floor.em * node.computed_style.font_size + floor.px;
+    (line + 2.0 * PICKER_INNER_BLOCK).max(floor)
 }
 
 /// Whether `node` is a line-sized control: one [`form_control_content_height`]
@@ -113,7 +143,9 @@ pub(crate) fn is_line_sized_control(node: &Node) -> bool {
 ///   family, the button types and `file` all lay out one line in Chrome 153
 ///   (20–22px at `line-height: 20px`). The six excluded types have intrinsic
 ///   sizes of their own (13x13, 16, 27, the image's) that this does not model.
-///   `type` is ASCII case-insensitive.
+///   The date/time family's line is 1px inside its content box above and
+///   below, and its box no shorter than its picker indicator
+///   ([`picker_content_height`], #3791). `type` is ASCII case-insensitive.
 /// - `<br>`: one line. An in-flow `<br>` is IFC content and never reaches a
 ///   Taffy measure; one that is blockified — a flex item, `display: block` — is
 ///   a line tall in Chrome 153, which the removed empty-block floor used to
@@ -122,6 +154,7 @@ pub(crate) fn form_control_content_height(node: &Node, line: f32) -> Option<f32>
     let rows = match line_sized(node)? {
         LineSized::Rows(rows) => rows,
         LineSized::Select => return Some(line + 2.0 * crate::select::SELECT_INNER_BLOCK),
+        LineSized::Picker(floor) => return Some(picker_content_height(node, line, floor)),
     };
     let (min, max) = line_bounds(node);
     Some(rinch_core::dom::line_bounds::clamp_to_lines(
@@ -147,16 +180,22 @@ fn line_sized(node: &Node) -> Option<LineSized> {
             .filter(|&r| r > 0)
             .map_or(2.0, |r| r as f32),
         "input" => {
-            let sized_otherwise = node.attributes().get("type").is_some_and(|t| {
-                matches!(
-                    t.trim().to_ascii_lowercase().as_str(),
-                    "checkbox" | "radio" | "range" | "color" | "image" | "hidden"
-                )
-            });
-            if sized_otherwise {
-                return None;
+            let kind = node
+                .attributes()
+                .get("type")
+                .map(|t| t.trim().to_ascii_lowercase());
+            match kind.as_deref() {
+                Some("checkbox" | "radio" | "range" | "color" | "image" | "hidden") => {
+                    return None;
+                }
+                Some("date" | "month" | "week" | "datetime-local") => {
+                    return Some(LineSized::Picker(PickerFloor { em: 1.0, px: 4.0 }));
+                }
+                Some("time") => {
+                    return Some(LineSized::Picker(PickerFloor { em: 1.05, px: 6.0 }));
+                }
+                _ => 1.0,
             }
-            1.0
         }
         "br" => 1.0,
         "select" => return Some(LineSized::Select),

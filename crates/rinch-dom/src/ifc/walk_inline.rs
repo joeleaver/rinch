@@ -227,6 +227,10 @@ impl RinchDocument {
                             dom_text_len,
                             offset_map,
                             color: text_color(nodes, child_id),
+                            content_area: child
+                                .parent
+                                .and_then(|p| nodes.get(p))
+                                .and_then(|p| p.computed_style.content_area_px()),
                         });
                         // Record position placeholder — actual position comes from layout
                         child_positions.push((child_id, LayoutResult::default()));
@@ -250,6 +254,7 @@ impl RinchDocument {
                         dom_text_len: 1,
                         offset_map: Vec::new(),
                         color: peniko::Color::BLACK,
+                        content_area: child.computed_style.content_area_px(),
                     });
                     child_positions.push((child_id, LayoutResult::default()));
                 }

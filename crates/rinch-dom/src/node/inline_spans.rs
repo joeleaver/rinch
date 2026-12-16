@@ -42,6 +42,14 @@ pub struct IfcTextRange {
     /// a colour written with no re-shape (a transition or animation frame)
     /// is on screen without one (#679). Unused for a `<br>`.
     pub color: peniko::Color,
+    /// The content area of the text's **primary** font, `(ascent, descent)`
+    /// in px, each rounded ([`crate::computed_style::ComputedStyle::
+    /// content_area_px`]): the font of the element the text is in (a `<br>`'s
+    /// own), whatever face a glyph of it was drawn from. A selection's
+    /// highlight reaches it above and below its baseline where it stands out
+    /// of its line box (#3790). `None` where no font's metrics were read.
+    /// Read when the layout was built: a font that changes it re-shapes.
+    pub content_area: Option<(f32, f32)>,
 }
 
 impl IfcTextRange {
