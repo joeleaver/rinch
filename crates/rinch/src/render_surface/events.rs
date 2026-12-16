@@ -26,7 +26,8 @@
 /// WebGPU device is lost for good. A surface that unmounts just stops holding it.
 ///
 /// **Pointer events are opt-in.** A surface that calls
-/// [`RenderSurfaceHandle::set_pointer_events`] hears presses, moves and
+/// [`RenderSurfaceHandle::set_pointer_events`](super::RenderSurfaceHandle::set_pointer_events)
+/// hears presses, moves and
 /// releases as [`PointerDown`](Self::PointerDown) /
 /// [`PointerMove`](Self::PointerMove) / [`PointerUp`](Self::PointerUp) /
 /// [`PointerCancel`](Self::PointerCancel), which say which device and how
@@ -120,7 +121,8 @@ pub enum SurfaceEvent {
     /// two touches are down.
     Pinch { x: f32, y: f32, scale: f32 },
     /// Raw relative pointer motion while this surface holds the pointer lock
-    /// ([`RenderSurfaceHandle::request_pointer_lock`]): one step of the
+    /// ([`RenderSurfaceHandle::request_pointer_lock`](super::RenderSurfaceHandle::request_pointer_lock)):
+    /// one step of the
     /// mouse's motion, unclamped at the window's or the screen's edge, in the
     /// platform's units — see [`on_pointer_motion`](crate::window::on_pointer_motion).
     /// Only the surface holding a granted lock hears it.
@@ -150,7 +152,7 @@ impl SurfaceMouseButton {
 // ── Pointer events (opt-in) ──────────────────────────────────────────────────
 
 /// What kind of device a pointer event came from — see
-/// [`RenderSurfaceHandle::set_pointer_events`].
+/// [`RenderSurfaceHandle::set_pointer_events`](super::RenderSurfaceHandle::set_pointer_events).
 ///
 /// `#[non_exhaustive]`: a kind can be added without breaking an app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,7 +208,8 @@ impl SurfacePointer {
     }
 }
 
-/// Where a pointer is in its press, for [`dispatch_surface_pointer`].
+/// Where a pointer is in its press, for
+/// [`dispatch_surface_pointer`](super::dispatch_surface_pointer).
 #[cfg(any(
     feature = "windowing",
     feature = "android",
