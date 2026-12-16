@@ -1959,7 +1959,7 @@ pins the port-0 behaviour end to end, offer and answer, and
 
 **Carried since 2026-12-15** (for #3485). `rinch-editor-collab` depends on yrs 0.28.2 (the
 CRDT under collaborative editing) from https://github.com/joeleaver/yrs-fork, pinned by rev
-(`2bc252ef918f9b198868df7d04f4f17598d47af0`, on `rinch-patch`, its merge of fork PR joeleaver/yrs-fork#1: `26fd9c12` and `6668d760`) in the root `Cargo.toml`'s
+(`6c272c93a8d9349d2037158dcd32b74784b3ffb7`, on `rinch-patch`, its merge of fork PR joeleaver/yrs-fork#2, after #1) in the root `Cargo.toml`'s
 `[workspace.dependencies]`. `rinch-editor-collab` and `rinch-editor-view`'s tests (which forge raw
 CRDT bytes) both name it from there, so `Cargo.lock` holds one yrs. Like the other forks it is a
 dependency, not a `[patch]` entry. Nothing is filed or pushed upstream to y-crdt/y-crdt. The fork
@@ -1990,7 +1990,27 @@ The fork's commits on top of the tag:
    code can split one differently). Visit order is not observable in encoded output (a delete
    set is sorted), so it is kept by construction, not shown by that run. Tests: the fork's `tests::deep_nesting`, and rinch's
    `depth_3475.rs` (`a_poison_from_depth_heals_when_a_peer_deletes_the_block`, 5,000 levels on a
-   1 MiB stack), which overflows on crates.io's yrs.
+   1 MiB stack), which overflows on crates.io's yrs. Fork PR #1: `26fd9c12` and `6668d760`.
+2. **A nesting limit on decoded `Any` values** (rinch #3640, fork PR #2: `9984201c`).
+   `Any::decode`, its encoding, comparison and drop recurse once per level of nested arrays
+   and maps, and a level costs a peer two bytes, so a v1 update of about 1.2 KB (600 levels)
+   overflowed a 1 MiB stack in a debug build while rinch decoded it (a release build at a few
+   thousand). Making the decode iterative alone would not help: the decoded value is then
+   dropped, re-encoded in a full-state sync and compared, all recursively, and `Any` cannot get
+   a custom `Drop` without breaking every by-value `match` on it. So `Any::decode` refuses more
+   than `yrs::any::MAX_NESTING_DEPTH` (**256**) levels, one level per array or map, with
+   `Error::Malformed(MalformedKind::NestingTooDeep)`; 256 decode, 257 do not. Every update
+   decoder reads values through it: item content and subdoc options in v1 and v2, and v2's
+   JSON content. v1 carries embed and format values as JSON, read by `Any::from_json`, which
+   refuses the same depth by scanning the text before serde_json parses it, so the bound holds
+   even if some crate in a build turns on serde_json's `unbounded_depth`. Without that feature,
+   serde_json's own limit of 128 levels applies first, as upstream: a v1 mark or embed value
+   can nest 128 deep, a v2 one 256. Encoding is unchanged, byte for byte. rinch sees the
+   refusal as any undecodable update, `CollabError::Engine("decode failed: …")`: nothing is
+   applied and the session is not poisoned. rinch's own reading of `Any` (`attr_value.rs`)
+   looks one level deep and keeps only scalars; the error that refuses a nested mark value
+   prints it with `Debug`, which recurses, but no deeper than the limit. Tests: the fork's
+   `tests::any_nesting`, and rinch's `any_depth_3640.rs`, which overflows on the earlier pin.
 
 **What still recurses.** The other walks over nested shared types are loops already (integrating
 an item, an event's `path`, `is_parent_of`, observers walking up to the root), and updates are
@@ -1998,12 +2018,15 @@ encoded and decoded block by block, flat. `call_type_observers` recurses only th
 (the `weak` feature, off in rinch). `ItemPtr::redo` redoes a deleted parent by recursing, once
 a level, so an `UndoManager` undoing the delete of a deep tree overflows; rinch does not use
 yrs's undo manager. `ToJson` on a shared type recurses, which is why rinch's read does not use
-it (`depth.rs`). Nested `Any` values (an attribute's value, say) are a different
-matter: `Any::decode`, its encoding and its drop recurse a level of nesting at a time, and about 600
-levels (a 1.2 KB update) overflow a 1 MiB stack in a debug build (#3640).
+it (`depth.rs`). Nested `Any` values still decode, encode, compare and drop by recursing, but
+only as deep as the limit in commit 2 lets a peer nest them. yrs's awareness
+(`sync::Awareness::state`) parses a peer's JSON into the app's own type, bounded by serde_json's
+128 levels; rinch does not use it.
 
-**Moving it.** yrs's maintainer is rewriting the API (y-crdt#795, rinch #3346). The patch is two
+**Moving it.** yrs's maintainer is rewriting the API (y-crdt#795, rinch #3346). Commit 1 is two
 functions (`TransactionMut::delete` with its `delete_one`, `ItemContent::gc` with its
 `push_gc_children`) and one test module, kept self-contained so it is easy to redo on the
 rewrite: a bump rebases the fork's commits onto the new tag and runs `tests::deep_nesting`. A
-release that has made both walks iterative drops the commit.
+release that has made both walks iterative drops the commit. Commit 2 is a constant, one
+`MalformedKind` variant, a depth argument through `Any::decode`, a text scan in
+`Any::from_json`, and `tests::any_nesting`; it stays until upstream bounds value nesting itself.

@@ -248,9 +248,10 @@ selectors = { version = "0.41.0", git = "https://github.com/joeleaver/stylo-fork
 # tests): yrs 0.28.2 from joeleaver/yrs-fork, branch `rinch-patch`, pinned to one
 # commit: upstream's v0.28.2 tag plus the commits listed in
 # docs/internals/dependencies.md "yrs Fork" (#3485: deleting and collecting
-# nested shared types without recursing). A dependency, not a patch; both
-# crates name it from here, so `Cargo.lock` holds one yrs.
-yrs = { version = "0.28.2", git = "https://github.com/joeleaver/yrs-fork", rev = "2bc252ef918f9b198868df7d04f4f17598d47af0" }
+# nested shared types without recursing; #3640: nested `Any` values capped at
+# 256 levels when decoded). A dependency, not a patch; both crates name it
+# from here, so `Cargo.lock` holds one yrs.
+yrs = { version = "0.28.2", git = "https://github.com/joeleaver/yrs-fork", rev = "6c272c93a8d9349d2037158dcd32b74784b3ffb7" }
 
 # Utilities
 thiserror = "1"

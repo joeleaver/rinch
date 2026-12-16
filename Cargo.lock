@@ -9605,7 +9605,7 @@ dependencies = [
 [[package]]
 name = "yrs"
 version = "0.28.2"
-source = "git+https://github.com/joeleaver/yrs-fork?rev=2bc252ef918f9b198868df7d04f4f17598d47af0#2bc252ef918f9b198868df7d04f4f17598d47af0"
+source = "git+https://github.com/joeleaver/yrs-fork?rev=6c272c93a8d9349d2037158dcd32b74784b3ffb7#6c272c93a8d9349d2037158dcd32b74784b3ffb7"
 dependencies = [
  "arc-swap",
  "async-lock",

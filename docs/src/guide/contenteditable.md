@@ -2538,7 +2538,9 @@ while stalled is lost (issue #220).
 This is not `SessionPoisoned` and needs no rejoin — see the next paragraph for that.
 
 **Errors: transient vs poisoned.** Most collaboration errors are *transient*: an
-undecodable blob from the transport, a local edit outside the staged scope, or a
+undecodable blob from the transport (including an update whose values nest arrays
+or maps more than 256 deep, which yrs refuses to decode so that nothing overflows
+the stack, #3640), a local edit outside the staged scope, or a
 rebuild still waiting on an out-of-order delta's missing dependency — the session
 keeps collaborating, and `collab_take_error()` tells you what was refused. One
 class is not: inbound bytes that, once integrated, leave the shared CRDT document
