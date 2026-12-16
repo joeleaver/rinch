@@ -2,7 +2,9 @@
 //! its content changes, as Floating UI's `autoUpdate` places it; `auto_size`
 //! caps it to the room it has (Floating UI's `size`), and
 //! `on_position_change` tells the app the side it settled on (Mantine's
-//! `onPositionChange`). Nothing of it is watched while it is closed.
+//! `onPositionChange`). Nothing of it is watched while it is closed. #3675:
+//! content that only gets wider, and a trigger that changes size, are
+//! measured again.
 //!
 //! Driven through the real event path under the real theme and component
 //! stylesheets, and read before any paint: every placement here is laid out
@@ -42,16 +44,20 @@ struct Page {
     body_h: Signal<u32>,
     /// The dropdown body's width, in px.
     body_w: Signal<u32>,
+    /// The trigger's width, in px.
+    trigger_w: Signal<u32>,
     /// What `on_position_change` was called with, in order.
     changes: Rc<RefCell<Vec<String>>>,
 }
 
 /// A 100x24 `#trigger` in a `Popover` placed as `o` says, its dropdown
-/// holding one `#body` box sized by the page's signals (100x100 at first).
+/// holding one `#body` box sized by the page's signals (100x100 at first);
+/// the trigger's width is a signal too.
 fn page(o: Opts, opened: bool) -> Page {
     let open = Signal::new(opened);
     let body_h = Signal::new(100_u32);
     let body_w = Signal::new(100_u32);
+    let trigger_w = Signal::new(100_u32);
     let changes = Rc::new(RefCell::new(Vec::new()));
     let seen = changes.clone();
     let mut app = new_app(move |s: &mut RenderScope| {
@@ -59,7 +65,13 @@ fn page(o: Opts, opened: bool) -> Page {
         wrap.set_attribute("style", o.wrap);
         let trigger = s.create_element("button");
         trigger.set_attribute("id", "trigger");
-        trigger.set_attribute("style", "display: block; width: 100px; height: 24px");
+        let t = trigger.clone();
+        rinch_core::Effect::new(move || {
+            t.set_attribute(
+                "style",
+                &format!("display: block; width: {}px; height: 24px", trigger_w.get()),
+            );
+        });
         let target = PopoverTarget.render(s, &[trigger]);
         let body = s.create_element("div");
         body.set_attribute("id", "body");
@@ -103,6 +115,7 @@ fn page(o: Opts, opened: bool) -> Page {
         open,
         body_h,
         body_w,
+        trigger_w,
         changes,
     }
 }
@@ -276,18 +289,91 @@ fn a_closed_popover_watches_nothing() {
     let watched = |_: &RinchApp| {
         (
             rinch_core::reactive::registered_bounds_nodes(key).len(),
+            rinch_core::reactive::registered_scroll_size_nodes(key).len(),
             rinch_core::reactive::has_viewport_signals(key),
         )
     };
-    assert_eq!(watched(&p.app), (0, false), "closed");
+    assert_eq!(watched(&p.app), (0, 0, false), "closed");
     p.open.set(true);
     frame(&mut p.app);
     assert_eq!(
         watched(&p.app),
-        (2, true),
-        "open: the dropdown and its root"
+        (2, 1, true),
+        "open: the dropdown and its root, the dropdown's content"
     );
     p.open.set(false);
     frame(&mut p.app);
-    assert_eq!(watched(&p.app), (0, false), "closed again");
+    assert_eq!(watched(&p.app), (0, 0, false), "closed again");
+}
+
+/// **Fails before #3675:** content that only got wider, at the same height,
+/// overflowed the width pinned at open: nothing in the dropdown's box
+/// changed, so nothing woke. Its scroll size did: it is measured again at
+/// the new width and centred on the trigger, in the frame that widened it.
+#[test]
+fn content_that_only_widens_while_open_is_measured_again() {
+    let mut p = page(
+        Opts {
+            position: "bottom",
+            ..OPTS
+        },
+        true,
+    );
+    let (x0, _, w0, h0) = dropdown(&p.app);
+    p.body_w.set(320);
+    frame(&mut p.app);
+    let (x, _, w, h) = dropdown(&p.app);
+    let (tx, _, tw, _) = painted(&p.app, "#trigger");
+    assert_eq!(h, h0, "premise: the height is the same");
+    assert!(w0 < 320.0 && w >= 320.0, "the new width: {w0} -> {w}");
+    assert!(x < x0, "moved left to stay centred");
+    assert!(
+        ((x + w / 2.0) - (tx + tw / 2.0)).abs() < 0.5,
+        "centred on the trigger: {} against {}",
+        x + w / 2.0,
+        tx + tw / 2.0
+    );
+}
+
+/// The trigger changing size while open measures the dropdown again: its
+/// natural width can follow its trigger's. A `width: 100%` dropdown is as
+/// wide as the root it hangs from (its containing block, as wide as the
+/// trigger), so a trigger that grows from 200px to 400px widens it to 400px,
+/// centred on it. Placed again from the old size instead, it would stay
+/// 200px wide.
+#[test]
+fn a_trigger_that_resizes_while_open_measures_it_again() {
+    let mut p = page(
+        Opts {
+            wrap: "padding-top: 100px; padding-left: 150px",
+            position: "bottom",
+            width: "100%",
+            ..OPTS
+        },
+        false,
+    );
+    p.trigger_w.set(200);
+    frame(&mut p.app);
+    p.open.set(true);
+    frame(&mut p.app);
+    let (_, _, w0, _) = dropdown(&p.app);
+    assert!(
+        (w0 - 200.0).abs() < 0.5,
+        "premise: as wide as the trigger ({w0})"
+    );
+    p.trigger_w.set(400);
+    frame(&mut p.app);
+    let (x, _, w, _) = dropdown(&p.app);
+    let (tx, _, tw, _) = painted(&p.app, "#trigger");
+    assert!((tw - 400.0).abs() < 0.5, "premise: the trigger grew ({tw})");
+    assert!(
+        (w - 400.0).abs() < 0.5,
+        "measured again at the new width: {w}"
+    );
+    assert!(
+        ((x + w / 2.0) - (tx + tw / 2.0)).abs() < 0.5,
+        "centred on the trigger: {} against {}",
+        x + w / 2.0,
+        tx + tw / 2.0
+    );
 }

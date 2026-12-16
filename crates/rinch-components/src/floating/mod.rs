@@ -43,13 +43,17 @@
 //! or the viewport changes size (a window resize, which can make it flip
 //! back); and it is measured again when the root changes size or the
 //! dropdown's own height changes (content that grew, shrank or re-wrapped).
-//! The three are signals made in the open's own [`Scope`] — the dropdown's
-//! and the root's [`NodeHandle::bounds_signal`] and the root's
+//! It is also measured again when its content runs further past its pinned
+//! width (content that only wants to be wider, at the same height: `nowrap`
+//! text that got longer, #3675), unless that width is a cap. These are
+//! signals made in the open's own [`Scope`] — the dropdown's and the root's
+//! [`NodeHandle::bounds_signal`], the dropdown's
+//! [`NodeHandle::scroll_size_signal`] and the root's
 //! [`NodeHandle::viewport_signal`] — disposed on close, so a closed dropdown
-//! watches nothing and costs nothing. Content that only wants to be wider,
-//! at the same height, is not seen: its width stays pinned until the next
-//! open. The viewport is the only boundary (not a clipping ancestor), and a
-//! transformed (scaled) ancestor is not accounted for.
+//! watches nothing and costs nothing. Content that gets narrower at the same
+//! height keeps the width pinned at open: nothing in its box or its overflow
+//! changes. The viewport is the only boundary (not a clipping ancestor), and
+//! a transformed (scaled) ancestor is not accounted for.
 //!
 //! **`auto_size`** ([`Collision::auto_size`], a `Popover`'s `auto_size`,
 //! Floating UI's `size` middleware applied as Mantine's `middlewares.size`
@@ -211,11 +215,14 @@ fn open_session(
     let dd_bounds = dd.bounds_signal();
     let root_bounds = f.root.bounds_signal();
     let viewport = f.root.viewport_signal();
+    // What the dropdown holds running past its pinned width (#3675).
+    let dd_scroll = dd.scroll_size_signal();
     let (f, current, state, written) = (f.clone(), current.clone(), state.clone(), written.clone());
     Effect::new(move || {
         let d = dd_bounds.get();
         let _ = root_bounds.get();
         let _ = viewport.get();
+        let _ = dd_scroll.get();
         let cx = Ctx {
             f: &f,
             dd: &dd,

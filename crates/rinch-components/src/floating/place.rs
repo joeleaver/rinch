@@ -43,6 +43,23 @@ pub(super) struct Open {
     /// placement made with no layout pending. A wake while a layout is
     /// pending sees the bounds of that layout, not of writes made since.
     laid: Expect,
+    /// How far its content ran past its width when last seen, and under
+    /// which written width and cap (#3675).
+    overflow: Option<Overflow>,
+}
+
+/// How far a dropdown's content runs past its padding box across
+/// (`scrollWidth - clientWidth`, `0` when it fits), and the `(cap, width)`
+/// written when that was seen. Content that only wants to be wider, at the
+/// same height, changes nothing else: the width is pinned.
+#[derive(Clone, Copy)]
+struct Overflow {
+    past: f32,
+    key: (Option<f32>, f32),
+}
+
+fn overflow_past(dd: &NodeHandle) -> f32 {
+    (dd.scroll_width() - dd.client_width()).max(0.0) as f32
 }
 
 /// The per-open handles every step needs.
@@ -91,6 +108,10 @@ pub(super) fn measure_and_place(cx: &Ctx) -> bool {
         };
         s.expect = natural;
         s.laid = natural;
+        s.overflow = Some(Overflow {
+            past: overflow_past(cx.dd),
+            key: (None, d.width),
+        });
     }
     place(cx, (d.width, d.height), anchor)
 }
@@ -130,6 +151,12 @@ pub(super) enum Follow {
 ///   (or of a style on it) makes: measured again. Where the last placement
 ///   wrote a new width, the height it re-wrapped to is taken as its own and
 ///   it is placed again from it.
+/// - Its content runs further past its width than it did under the same
+///   written width and cap (#3675): it wants more width at the same height,
+///   which the pinned width hides from its box. Measured again, unless the
+///   width written is a cap below its size (content past a cap scrolls).
+///   A first sight under a new placement is only recorded: a cap written
+///   can make content run past (a classic scrollbar takes room).
 /// - Its anchor **moved**, or the viewport changed size: placed again.
 pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
     let Some(now) = root_rect(&cx.f.root) else {
@@ -172,6 +199,21 @@ pub(super) fn follow(cx: &Ctx, d: ElementBounds) -> Follow {
                 s.expect.h = h;
                 s.laid.h = h;
             }
+        }
+    }
+    if !pending {
+        let key = (s.expect.cap, s.expect.w);
+        let past = overflow_past(cx.dd);
+        let was = s.overflow.replace(Overflow { past, key });
+        let capped = s.expect.w < size.0 - 0.5;
+        if let Some(was) = was
+            && was.key.0.is_some() == key.0.is_some()
+            && near(was.key.0.unwrap_or(0.0), key.0.unwrap_or(0.0))
+            && near(was.key.1, key.1)
+            && past > was.past + 0.5
+            && !capped
+        {
+            return Follow::Remeasure;
         }
     }
     let moved = !near(now.x, anchor.x) || !near(now.y, anchor.y);

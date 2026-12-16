@@ -439,14 +439,30 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   signal zeroed so the next layout wakes it); the root moved or the viewport
   changed size means place again from the measured size. A height a width
   cap re-wrapped is adopted, not measured again (that would loop).
+  Content that only wants more width at the same height (#3675) changes
+  nothing in the pinned box, so a fourth signal sees it: the dropdown's
+  `scroll_size_signal()` (`NodeHandle::scroll_size_signal`, published with
+  the bounds signals on both backends). `follow` measures again when the
+  content runs further past the width (`scrollWidth - clientWidth`) than it
+  did when last seen under the same written width and cap (`Overflow`); the
+  first sight under a new placement is only recorded, as a cap written can
+  make content run past (a classic scrollbar takes room), and a width cap
+  below the measured width is not followed (content past it scrolls).
   `Floating::on_side` reports a change of side (a `Popover`'s
   `on_position_change`).
 - **`auto_size`** (`Collision::auto_size`): the cap applies on every side
   (a left or right dropdown is capped in width, `overflow-x: auto`), and on
   the cross axis to the viewport less the padding (`Decision::width_cap`).
-- **Not done:** clipping ancestors as a boundary; content that only wants
-  more width at the same height (the width stays pinned until the next
-  open); a scaled ancestor (the shift is written in CSS px); `DropdownMenu`
+- **Viewport on the web:** a classic page scrollbar appearing or going
+  changes `clientWidth`/`clientHeight` without a window `resize`;
+  `rinch-web/src/bounds.rs` listens to `visualViewport`'s `resize` for it
+  (#3675; Chrome 159 and Firefox 160 fire it for both bars).
+- **Not done:** clipping ancestors as a boundary; content that gets
+  narrower at the same height (the width stays pinned until the next open:
+  neither its box nor its overflow changes); content that widens inside a
+  scroll container of its own within the dropdown (only the dropdown's own
+  scroll size is watched), or in the same layout as a placement that wrote a
+  new width or cap (recorded as that placement's overflow); a scaled ancestor (the shift is written in CSS px); `DropdownMenu`
   `left`/`right` positions (no rules). A host with no geometry
   (`viewport_size()` `None` and no layout pending, the mock document) places
   nothing.
@@ -455,7 +471,10 @@ Pins: `rinch/src/app/tests/dropdown_viewport_1764_tests.rs` (desktop, the issue'
 measured cases, nested menus), `rinch-web/tests/it/components/dropdown_viewport_1764.rs`
 (Chrome 155, Firefox 155), `floating::geometry::tests`, and for the switches
 `popover_light_dismiss_2168_tests::flip_is_an_option`; following while open
-and `auto_size`, `rinch/src/app/tests/popover_replace_3662_tests.rs`.
+and `auto_size`, `rinch/src/app/tests/popover_replace_3662_tests.rs` (with
+#3675's width-only growth and trigger resize), and in a browser
+`rinch-web/tests/it/components/popover_replace_3662.rs` and
+`popover_follow_3675.rs` (width-only growth, page scrollbars).
 
 ## Field labels and ids
 

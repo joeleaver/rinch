@@ -278,8 +278,8 @@ impl RinchApp {
     }
 
     /// Refresh element-bounds signals against the freshly-computed layout,
-    /// and the document's viewport signals with the size it was laid out at
-    /// (#3662).
+    /// the scroll-size signals (#3675), and the document's viewport signals
+    /// with the size it was laid out at (#3662).
     ///
     /// Measures every registered node **while holding the document borrow**,
     /// then releases it before publishing. Subscribers (e.g. timeline-style
@@ -297,7 +297,7 @@ impl RinchApp {
         let Some(doc) = &self.doc else { return };
 
         // Phase 1: measure under the read borrow.
-        let (doc_key, measured, viewport) = {
+        let (doc_key, measured, scroll_sizes, viewport) = {
             let d = doc.borrow();
             let doc_key = d.doc_key();
             // The viewport this layout used, for `NodeHandle::viewport_signal`
@@ -315,13 +315,29 @@ impl RinchApp {
                         Some((node_id, painted_element_box(&d.tree, node_id)))
                     })
                     .collect();
-            (doc_key, measured, viewport)
+            // `NodeHandle::scroll_size_signal` (#3675): content that changed
+            // extent inside a box that kept its size.
+            let scroll_sizes: std::collections::HashMap<u64, (f32, f32)> =
+                rinch_core::reactive::registered_scroll_size_nodes(doc_key)
+                    .into_iter()
+                    .filter_map(|node_id| {
+                        d.tree.nodes.get(node_id)?;
+                        let id = rinch_core::dom::NodeId(node_id);
+                        let w = rinch_core::dom::DomScroll::scroll_width(&*d, id);
+                        let h = rinch_core::dom::DomScroll::scroll_height(&*d, id);
+                        Some((node_id, (w as f32, h as f32)))
+                    })
+                    .collect();
+            (doc_key, measured, scroll_sizes, viewport)
         };
 
         // Phase 2: publish with no document borrow held, so a woken effect is
         // free to mutate the DOM.
         rinch_core::reactive::update_bounds_signals(doc_key, |node_id| {
             measured.get(&node_id).copied()
+        });
+        rinch_core::reactive::update_scroll_size_signals(doc_key, |node_id| {
+            scroll_sizes.get(&node_id).copied()
         });
         if let Some(size) = viewport {
             rinch_core::reactive::update_viewport_signals(doc_key, size);

@@ -1335,10 +1335,11 @@ positioning flips only when asked to, which is `flip: false`.
 While open it is placed again as Floating UI's `autoUpdate` does (#3662): when
 the target moves (a scroll, a card that moved), when the window changes size
 (so a dropdown that flipped up for want of room flips back once there is room
-again), and it is measured again when the target changes size or the
-dropdown's content changes height. A closed popover watches none of this and
-costs nothing. Content that only gets wider, at the same height, keeps the
-width it opened at until the next open.
+again, a page scrollbar appearing or going included), and it is measured again
+when the target changes size or the dropdown's content changes height or wants
+more width (#3675). A closed popover watches none of this and costs nothing.
+Content that only gets narrower, at the same height, keeps the width it opened
+at until the next open.
 
 ### ContextMenu
 
