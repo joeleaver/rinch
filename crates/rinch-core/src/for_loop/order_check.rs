@@ -64,9 +64,10 @@ impl Rng {
 ///
 /// One update in eight is a whole random permutation (with inserts and removes
 /// on top); the rest remove up to a third of the rows, move up to four, and
-/// insert up to three. New keys come from `fresh`, which only counts up, so a
-/// key that leaves never comes back as the same key. Lists stay at 14 rows or
-/// fewer, where every interleaving of moves and inserts is reached quickly.
+/// insert up to three. An inserted key is new (from `fresh`, which counts up)
+/// two times in three, and otherwise one that left the list earlier, coming
+/// back. Lists stay at 14 rows or fewer, where every interleaving of moves and
+/// inserts is reached quickly.
 pub fn next_list(rng: &mut Rng, old: &[u32], fresh: &mut u32) -> Vec<u32> {
     let mut list = old.to_vec();
 
@@ -94,14 +95,25 @@ pub fn next_list(rng: &mut Rng, old: &[u32], fresh: &mut u32) -> Vec<u32> {
     let room = 14usize.saturating_sub(list.len());
     for _ in 0..rng.below(4).min(room) {
         let at = rng.below(list.len() + 1);
-        list.insert(at, *fresh);
-        *fresh += 1;
+        let departed = (0..*fresh).filter(|k| !list.contains(k)).count();
+        let key = if departed > 0 && rng.below(3) == 0 {
+            let pick = rng.below(departed);
+            (0..*fresh).filter(|k| !list.contains(k)).nth(pick).unwrap()
+        } else {
+            *fresh += 1;
+            *fresh - 1
+        };
+        list.insert(at, key);
     }
     list
 }
 
 /// Run `updates` random updates from `seed` through a keyed `for` built in
 /// `parent`, checking after each one that the DOM order equals the list.
+///
+/// Each row's item is its key and a version. About one surviving row in ten
+/// gets a new version at each update, which the `for` must render again in
+/// place (its `PartialEq` re-render); every other surviving row must be kept.
 ///
 /// `dom_order` reads the keys the backend shows, in order: the
 /// [`KEY_ATTRIBUTE`] of each row, skipping anything that has none (the list's
@@ -120,16 +132,18 @@ pub fn check_random_updates(
     let mut rng = Rng::new(seed);
     let mut fresh = 0u32;
     let first = next_list(&mut rng, &[], &mut fresh);
-    let items = Signal::new(first.clone());
+    let items = Signal::new(first.iter().map(|&k| (k, 0u32)).collect::<Vec<_>>());
+    // Renders per key: what the `for` did, and what it should have done.
     let renders: Rc<RefCell<HashMap<u32, usize>>> = Rc::default();
+    let mut expected: HashMap<u32, usize> = first.iter().map(|&k| (k, 1)).collect();
 
     let counted = renders.clone();
     crate::for_loop::for_each_dom_typed(
         scope,
         parent,
         move || items.get(),
-        |key: &u32| key.to_string(),
-        move |key: u32, s: &mut RenderScope| {
+        |&(key, _): &(u32, u32)| key.to_string(),
+        move |(key, _): (u32, u32), s: &mut RenderScope| {
             *counted.borrow_mut().entry(key).or_insert(0) += 1;
             let row = s.create_element("div");
             row.set_attribute(KEY_ATTRIBUTE, &key.to_string());
@@ -137,7 +151,11 @@ pub fn check_random_updates(
         },
     );
 
-    let check = |step: usize, old: &[u32], new: &[u32]| -> Result<(), String> {
+    let check = |step: usize,
+                 old: &[u32],
+                 new: &[u32],
+                 expected: &HashMap<u32, usize>|
+     -> Result<(), String> {
         let want: Vec<String> = new.iter().map(u32::to_string).collect();
         let dom = dom_order();
         if dom != want {
@@ -146,22 +164,40 @@ pub fn check_random_updates(
                  old {old:?}\n  new {new:?}\n  dom {dom:?}"
             ));
         }
-        if let Some((key, n)) = renders.borrow().iter().find(|&(_, &n)| n != 1) {
+        if *renders.borrow() != *expected {
             return Err(format!(
-                "seed {seed}, step {step}: row {key} was rendered {n} times; a \
-                 row whose key stays in the list must be kept, not rebuilt\n  \
-                 old {old:?}\n  new {new:?}"
+                "seed {seed}, step {step}: rows rendered {:?} times, expected \
+                 {expected:?}; a row whose key stays and whose item is equal \
+                 must be kept, not rebuilt\n  old {old:?}\n  new {new:?}",
+                renders.borrow()
             ));
         }
         Ok(())
     };
 
-    check(0, &[], &first)?;
+    check(0, &[], &first, &expected)?;
     let mut old = first;
+    let mut versions: HashMap<u32, u32> = HashMap::new();
     for step in 1..=updates {
         let new = next_list(&mut rng, &old, &mut fresh);
-        items.set(new.clone());
-        check(step, &old, &new)?;
+        for key in &new {
+            let render_again = if old.contains(key) {
+                rng.below(10) == 0
+            } else {
+                // A key coming back is a fresh row, whatever its version.
+                true
+            };
+            if render_again {
+                *versions.entry(*key).or_insert(0) += 1;
+                *expected.entry(*key).or_insert(0) += 1;
+            }
+        }
+        items.set(
+            new.iter()
+                .map(|k| (*k, versions.get(k).copied().unwrap_or(0)))
+                .collect(),
+        );
+        check(step, &old, &new, &expected)?;
         old = new;
     }
     Ok(())
