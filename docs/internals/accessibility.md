@@ -181,7 +181,13 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
 
   What a node offers (`actions.rs`): nothing when it is hidden; otherwise
   every element `ScrollIntoView` and, unless disabled, `Focus` when it takes
-  focus, `Click` for the control roles or an own `data-rid`,
+  focus, `Click` for the control roles, an own `data-rid`, or a `data-rid` on
+  an ancestor with no disabled element between (#3683: Chrome's "click
+  ancestor", which it offers on everything inside a clickable element, text
+  nodes included, since AT-SPI's filter makes the generic wrapper itself
+  unreachable). Each element's `ClickGate` (handler, disabled, neither) is
+  kept as last derived (`Sent::gate`); when a write changes it, its whole
+  emitted subtree is derived again,
   `Increment`/`Decrement` for an app's own sliders and spin buttons that
   take focus (not a native range or number `<input>`, which rinch does not
   step from the keyboard),
@@ -204,8 +210,9 @@ the workspace turns `a11y` on, so no other line does.
 `aria-live="off"` silences them. `<output>` is a `status`. `aria-atomic`, or
 implicitly `status` and `alert`, sets `live_atomic`. A live `GenericContainer`
 (a bare `<div aria-live>`) is sent as `Section`, because AT-SPI's adapter
-filters generic containers and drops their change events. A region with no
-label of its own is labelled by its text (`text::subtree_text`, which records
+filters generic containers and drops their change events. A region not named
+by `aria-label` or `aria-labelledby` is labelled by its text (#3683: a `title`
+becomes its description, a `<label>` or contents name gives way) (`text::subtree_text`, which records
 the region as a dependency), since AT-SPI announces a live node whose name
 changes: one text write inside the region re-derives it and renames it.
 AccessKit 0.24 has no announcement API, so `aria-atomic="false"` still reads

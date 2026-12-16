@@ -23,8 +23,10 @@ description: >-
 # main steps, so this action, placed before rust-cache, runs its post step
 # after rust-cache's post step has saved. Its main step records which entries
 # of the family exist when the job starts (`main.js`); its post step lists
-# them again and deletes the recorded ones only if an entry that was not
-# there before now exists (`post.js`). So the old entries go only once a new
+# them again and, only if an entry that was not there before now exists,
+# deletes every entry of the family on the ref but the newest (`post.js`):
+# the recorded ones, and another run's entry too when two runs on the ref
+# overlapped and both saved (#3643). So the old entries go only once a new
 # one is stored: a save that was skipped (an exact hit, a failed job, a
 # rust-cache step that threw) or that failed leaves them all in place, and
 # there is no moment in which the ref has no entry. The version before this

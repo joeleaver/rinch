@@ -163,9 +163,8 @@ fn lh_reads_the_normal_line_height() {
 }
 
 /// A line of text at `line-height: normal` is as tall as `1lh` in its font:
-/// the unit reads the line height rinch lays the line out at. (Not yet under
-/// a `font-size-adjust`, whose text rinch lays out at the computed size,
-/// #3700: `lh_follows_font_size_adjust` has Chrome's `lh` there.)
+/// the unit reads the line height rinch lays the line out at, under a
+/// `font-size-adjust` too (#3700; `lh_follows_font_size_adjust`).
 #[test]
 fn lh_is_the_height_of_a_normal_line() {
     let _prefs = PREFS.lock().unwrap_or_else(|e| e.into_inner());
@@ -174,6 +173,8 @@ fn lh_is_the_height_of_a_normal_line() {
         (AXIS_30, 31.0),
         (INTER_20, 24.0),
         (INTER_13, 16.0),
+        (&*format!("{INTER_20}; font-size-adjust: 0.6"), 26.0),
+        (&*format!("{INTER_13}; font-size-adjust: 0.6"), 17.0),
     ] {
         let mut d = doc();
         let body = d.body();

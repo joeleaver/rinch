@@ -278,7 +278,8 @@ node (only ids it emitted; anything else is dropped) and the shell applies:
 | `ScrollIntoView` | `request_scroll_into_view` |
 | `SetTextSelection` in an editor's tree | that editor's selection, as today, for any editor, not only the focused one |
 
-`Click` goes to elements with a live `data-rid` in their ancestor chain, and to
+`Click` goes to elements (and text) with a live `data-rid` in their ancestor
+chain and no disabled element between, as Chrome's "click ancestor" does, and to
 buttons, links, checkboxes, radios, options and `<select>`s; `Increment` and
 `Decrement` to sliders and spin buttons; `SetValue` to text fields that are
 neither disabled nor read-only.
@@ -294,7 +295,8 @@ filter excludes, and it excludes `GenericContainer`, so a generic region would
 never be announced. AT-SPI announces a live
 node when it is added with a name and whenever its **name** changes
 (`accesskit_atspi_common`, `notify_property_changes`), so a region's name is
-its text (2.3, from contents), and the dependency walk re-derives it when any
+its text (2.3, from contents) unless `aria-label` or `aria-labelledby` names
+it (a `title` is then its description), and the dependency walk re-derives it when any
 text inside it changes. rinchmon writing "Moved CPU card to position 3" into a
 `role=status` element is one text write, one re-derived region, one
 announcement. The whole region's text is announced, which is

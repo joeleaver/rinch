@@ -121,6 +121,8 @@ impl RinchDocument {
         root_text_style.font_optical_sizing = root_computed.font_settings.optical_sizing();
         // `font-width` (#3687), which the face is matched on.
         root_text_style.font_width = root_computed.font_settings.width();
+        // `font-size-adjust` (#3700): the size each font is shaped at.
+        root_text_style.font_size_adjust = root_computed.font_settings.size_adjust();
 
         // The root's own `nowrap`/`pre` forbids a soft wrap in its own text,
         // while a descendant that allows wrapping still wraps (#1212). Parley

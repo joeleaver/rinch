@@ -50,7 +50,32 @@ pub(super) fn font_settings_from_stylo(
         .iter()
         .map(|v| FontVariation::new(tag(v.tag.0), v.value))
         .collect();
-    FontSettings::with_width(features, variations, optical_sizing(font), font_width(font))
+    FontSettings::with_size_adjust(
+        features,
+        variations,
+        optical_sizing(font),
+        font_width(font),
+        font_size_adjust(font),
+    )
+}
+
+/// `font-size-adjust` (#3700) as parley's, `None` for `none` or a factor that
+/// is not finite. Stylo has resolved `from-font` to the first available
+/// font's own aspect, a number.
+pub(crate) fn font_size_adjust(
+    font: &style::properties::style_structs::Font,
+) -> Option<parley::style::FontSizeAdjust> {
+    use parley::style::FontSizeAdjust as P;
+    use style::values::computed::font::FontSizeAdjust as S;
+    let adjust = match font.font_size_adjust {
+        S::None => return None,
+        S::ExHeight(f) => P::ExHeight(f.0),
+        S::CapHeight(f) => P::CapHeight(f.0),
+        S::ChWidth(f) => P::ChWidth(f.0),
+        S::IcWidth(f) => P::IcWidth(f.0),
+        S::IcHeight(f) => P::IcHeight(f.0),
+    };
+    adjust.factor().is_finite().then_some(adjust)
 }
 
 /// `font-width` (`font-stretch`, #3687) as parley's width, which fontique
@@ -91,6 +116,10 @@ fn is_all_normal(font: &style::properties::style_structs::Font) -> bool {
         && font.font_variation_settings.0.is_empty()
         && font.font_optical_sizing == font_optical_sizing::computed_value::T::Auto
         && font.font_width == style::values::computed::font::FontWidth::hundred()
+        && matches!(
+            font.font_size_adjust,
+            style::values::computed::font::FontSizeAdjust::None
+        )
 }
 
 /// A Stylo tag (four bytes packed big-endian into a `u32`) as parley's.

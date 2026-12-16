@@ -483,8 +483,11 @@ condensed face, and a variable face with a `wdth` axis is set along it. The
 font-relative units read the face the width chose. `font-size-adjust` (`0.6`,
 `ch-width 0.5`, `from-font`, …) scales the face the font-relative units read
 so that its x-height (or the metric named) is that fraction of the font size,
-as Chrome does; `em` keeps the declared size. On desktop the text itself is
-still drawn at the declared size (issue #3700).
+as Chrome does; `em` keeps the declared size. The text is drawn at the size
+the adjustment gives, each font on its own: in `font-family: A, B` the text
+`A` has no glyph for is drawn in `B` at the size that holds `B`'s x-height at
+that fraction (issue #3700). A `line-height: normal` line grows with it; a
+`line-height: 1.5` stays one and a half times the declared size.
 
 #### Scaling the whole UI with `rem`
 

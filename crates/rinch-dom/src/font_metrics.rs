@@ -136,8 +136,10 @@ impl MetricsKey {
 struct ResolvedFace {
     blob: parley::fontique::Blob<u8>,
     index: u32,
-    /// fontique's synthesis variations (its `wght` for a bold, ...).
-    synthesis: Vec<(Tag, f32)>,
+    /// fontique's synthesis (its `wght` for a bold, ...), whose variations
+    /// every location starts with ([`Self::synthesis`]); a
+    /// `font-size-adjust`'s used size is found at it ([`size_adjust`]).
+    font_synthesis: parley::fontique::Synthesis,
     /// The face's variation axes: tag, minimum and maximum. Empty for a face
     /// that is not variable.
     axes: Vec<(Tag, f32, f32)>,
@@ -156,6 +158,11 @@ struct ResolvedFace {
 const LOCATIONS_PER_FACE: usize = 64;
 
 impl ResolvedFace {
+    /// fontique's synthesis variations (its `wght` for a bold, ...).
+    fn synthesis(&self) -> &[(Tag, f32)] {
+        self.font_synthesis.variation_settings()
+    }
+
     /// The face's axis `tag`'s range, if it has one.
     fn axis(&self, tag: Tag) -> Option<(f32, f32)> {
         self.axes
@@ -192,7 +199,7 @@ impl ResolvedFace {
         if optical.is_none() && named.clone().next().is_none() {
             return None;
         }
-        let mut settings = self.synthesis.clone();
+        let mut settings = self.synthesis().to_vec();
         if let Some((tag, (min, max))) = optical {
             settings.push((tag, size.clamp(min, max)));
         }
@@ -204,7 +211,7 @@ impl ResolvedFace {
     /// apply at: `size`, or under a `font-size-adjust` the used size it
     /// gives ([`size_adjust::used_metrics`], #3687).
     fn metrics(&self, font: &StyloFont, size: f32, dpr: f32) -> (EmMetrics, f32) {
-        match size_adjust::Basis::of(font) {
+        match crate::computed_style::font_size_adjust(font) {
             Some(adjust) => size_adjust::used_metrics(self, font, size, dpr, adjust),
             None => (self.metrics_located(font, size, true), size),
         }
@@ -221,8 +228,8 @@ impl ResolvedFace {
     /// The face's metrics at `settings`, the synthesis' first
     /// ([`ResolvedFace::location`]).
     fn metrics_at(&self, settings: &[(Tag, f32)]) -> EmMetrics {
-        debug_assert!(settings.starts_with(&self.synthesis));
-        let key: Vec<(u32, u32)> = settings[self.synthesis.len()..]
+        debug_assert!(settings.starts_with(self.synthesis()));
+        let key: Vec<(u32, u32)> = settings[self.synthesis().len()..]
             .iter()
             .map(|(tag, value)| (u32::from_be_bytes(tag.to_be_bytes()), value.to_bits()))
             .collect();
@@ -456,8 +463,7 @@ fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<Arc<Re
         });
         query.first_available_font()?
     };
-    let synthesis = font.synthesis.variation_settings().to_vec();
-    let default = face_metrics(&font.blob, font.index, &synthesis)?;
+    let default = face_metrics(&font.blob, font.index, font.synthesis.variation_settings())?;
     let axes = {
         use skrifa::MetadataProvider;
         let face = skrifa::FontRef::from_index(font.blob.as_ref(), font.index).ok()?;
@@ -469,7 +475,7 @@ fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<Arc<Re
     Some(Arc::new(ResolvedFace {
         blob: font.blob,
         index: font.index,
-        synthesis,
+        font_synthesis: font.synthesis,
         axes,
         default,
         at: Mutex::new(Lru::new(LOCATIONS_PER_FACE)),

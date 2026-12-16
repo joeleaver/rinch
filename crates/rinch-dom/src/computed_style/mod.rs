@@ -15,7 +15,7 @@ pub mod font_settings;
 mod from_stylo;
 mod initial;
 mod queries;
-pub(crate) use from_stylo::font_features::font_width;
+pub(crate) use from_stylo::font_features::{font_size_adjust, font_width};
 pub(crate) use from_stylo::{
     font_family_from_stylo as font_family_css, font_style_from_stylo as font_style_css,
 };

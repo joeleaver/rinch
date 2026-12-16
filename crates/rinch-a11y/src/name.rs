@@ -10,38 +10,50 @@ use crate::derive::{Ctx, Deps, in_tree_order};
 use crate::role::{is_labelable, is_text_field, name_from_contents};
 use crate::text::subtree_text;
 
-/// The name of element `raw`, and whether it came from `title` (so the
-/// description does not repeat it).
+/// Where a name came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NameFrom {
+    /// `aria-labelledby` or `aria-label`: the author's own name, which a live
+    /// region keeps (design 4.3).
+    Aria,
+    /// `title`, which the description then does not repeat.
+    Title,
+    /// Anything else, or no name.
+    Other,
+}
+
+/// The name of element `raw`, and where it came from.
 pub(crate) fn name(
     ctx: &Ctx<'_>,
     raw: RawNodeId,
     node: &Node,
     role: Role,
     deps: &mut Deps,
-) -> (Option<String>, bool) {
+) -> (Option<String>, NameFrom) {
+    use NameFrom::{Aria, Other, Title};
     let attrs = node.attributes();
     if let Some(ids) = attrs.get("aria-labelledby")
         && let Some(text) = referenced_text(ctx, ids, deps)
     {
-        return (Some(text), false);
+        return (Some(text), Aria);
     }
     if let Some(label) = attrs
         .get("aria-label")
         .map(str::trim)
         .filter(|l| !l.is_empty())
     {
-        return (Some(label.to_string()), false);
+        return (Some(label.to_string()), Aria);
     }
     if is_labelable(node)
         && let Some(text) = label_text(ctx, raw, node, deps)
     {
-        return (Some(text), false);
+        return (Some(text), Other);
     }
     if (matches!(node.tag(), Some("img" | "area"))
         || (node.tag() == Some("input") && attrs.get("type") == Some("image")))
         && let Some(alt) = attrs.get("alt").map(str::trim).filter(|a| !a.is_empty())
     {
-        return (Some(alt.to_string()), false);
+        return (Some(alt.to_string()), Other);
     }
     if node.tag() == Some("input")
         && matches!(
@@ -50,16 +62,16 @@ pub(crate) fn name(
         )
         && let Some(v) = attrs.get("value").map(str::trim).filter(|v| !v.is_empty())
     {
-        return (Some(v.to_string()), false);
+        return (Some(v.to_string()), Other);
     }
     if name_from_contents(role) {
         let text = subtree_text(ctx, raw, None, deps);
         if !text.is_empty() {
-            return (Some(text), false);
+            return (Some(text), Other);
         }
     }
     if let Some(title) = attrs.get("title").map(str::trim).filter(|t| !t.is_empty()) {
-        return (Some(title.to_string()), true);
+        return (Some(title.to_string()), Title);
     }
     if is_text_field(role)
         && let Some(p) = attrs
@@ -67,9 +79,9 @@ pub(crate) fn name(
             .map(str::trim)
             .filter(|p| !p.is_empty())
     {
-        return (Some(p.to_string()), false);
+        return (Some(p.to_string()), Other);
     }
-    (None, false)
+    (None, Other)
 }
 
 /// The description: `aria-describedby`'s text, else a `title` the name did

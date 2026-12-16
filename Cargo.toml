@@ -230,7 +230,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 # docs/internals/dependencies.md "Parley Fork". A dependency, not a patch; its
 # workspace's `parlance` is the one `rinch` names too (crates/rinch/Cargo.toml),
 # so the two pins move together.
-parley = { version = "0.12.0", git = "https://github.com/joeleaver/parley-fork", rev = "d7aa78bbb1387b5c2e425ad2f37108e2247f7d06", features = ["complex-scripts", "bytemuck"] }
+parley = { version = "0.12.0", git = "https://github.com/joeleaver/parley-fork", rev = "b2a5386f42e7c1419d2aacea78c70b8547b5de0d", features = ["complex-scripts", "bytemuck"] }
 
 # CSS engine: Stylo 0.22.0 (selectors 0.41.0, servo_arc 0.5.0) from
 # joeleaver/stylo-fork, branch `rinch-patch`, pinned to one commit: upstream's

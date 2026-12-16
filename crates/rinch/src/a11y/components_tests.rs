@@ -1,12 +1,12 @@
 //! rinch's own components as a screen reader hears them: each one's role,
-//! name and state in the window's tree (#2737). The Slider has no ARIA of its
-//! own yet (#2185), so it is not here.
+//! name, state and actions in the window's tree (#2737).
 
-use accesskit::{Role, Toggled};
+use accesskit::{Action, Role, Toggled};
 use accesskit_consumer::Tree;
 use rinch_components::{
-    Button, Checkbox, Select, SelectOption, Switch, Tab, Tabs, TabsList, TextInput,
+    Button, Checkbox, Select, SelectOption, Slider, Switch, Tab, Tabs, TabsList, TextInput,
 };
+use rinch_core::Callback;
 use rinch_core::Component;
 use rinch_core::dom::{NodeHandle, RenderScope};
 
@@ -174,4 +174,57 @@ fn a_select_and_tabs() {
             (Some("two".to_string()), Some(true)),
         ]
     );
+}
+
+/// Every node offering `action`, anywhere a screen reader can reach.
+fn offering(tree: &Tree, action: Action) -> usize {
+    fn walk(node: accesskit_consumer::Node<'_>, action: Action) -> usize {
+        if node.is_hidden() {
+            return 0;
+        }
+        let own = usize::from(node.data().supports_action(action));
+        own + node.children().map(|c| walk(c, action)).sum::<usize>()
+    }
+    walk(tree.state().root(), action)
+}
+
+#[test]
+fn a_slider_is_a_slider_with_its_value_range_and_steps() {
+    // #2185's Slider, as Chrome exposes the WAI-ARIA slider pattern.
+    let app = mount(|scope| {
+        Slider {
+            min: Some(0.0),
+            max: Some(50.0),
+            value: Some(20.0),
+            step: Some(5.0),
+            thumb_label: "Volume".into(),
+            ..Default::default()
+        }
+        .render(scope, &[])
+    });
+    let tree = tree(&app);
+    let slider = one(&tree, Role::Slider);
+    assert_eq!(slider.label().as_deref(), Some("Volume"));
+    assert_eq!(slider.numeric_value(), Some(20.0));
+    assert_eq!(slider.min_numeric_value(), Some(0.0));
+    assert_eq!(slider.max_numeric_value(), Some(50.0));
+    for action in [Action::Focus, Action::Increment, Action::Decrement] {
+        assert!(slider.data().supports_action(action), "{action:?}");
+    }
+}
+
+#[test]
+fn a_disabled_checkbox_offers_no_click() {
+    let app = mount(|scope| {
+        Checkbox {
+            label: "Accept".into(),
+            disabled: true,
+            onchange: Some(Callback::new(|| panic!("toggled while disabled"))),
+            ..Default::default()
+        }
+        .render(scope, &[])
+    });
+    let tree = tree(&app);
+    assert!(one(&tree, Role::CheckBox).is_disabled());
+    assert_eq!(offering(&tree, Action::Click), 0);
 }

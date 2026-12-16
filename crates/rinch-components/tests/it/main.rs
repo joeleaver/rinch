@@ -10,6 +10,7 @@ mod autocomplete_prop_3028;
 mod backdrop_any_button_1093;
 mod borderless_window_2196;
 mod button_loading_1334;
+mod checkbox_disabled_3683;
 mod chrome_glyphs_2208;
 mod class_prop_717;
 mod color_input_dismiss_465;
