@@ -97,7 +97,7 @@ toplevel windows. In winit's Wayland window state the layer surface is a third
   `rinch_runtime/winit_input.rs` (702), `overlay_window.rs` (1621),
   `layer_shell.rs` (1247), `rinch_runtime.rs` (1403), `outputs.rs` (505),
   `rinch_runtime/main_window.rs` (1803), `window_geometry.rs` (1417),
-  `os_file_drag.rs` (797), and a handful of small ones.
+  `os_file_drag.rs` (385), and a handful of small ones.
 
 Android (`shell/android_runtime.rs`, about 2.7k lines) and the web already run
 without winit, so the shell has been written against a second platform model
