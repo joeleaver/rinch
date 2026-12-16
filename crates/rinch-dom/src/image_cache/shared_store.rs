@@ -489,7 +489,10 @@ pub(super) fn finish_load(
         drop(shared);
         queued
     };
-    // Dead slots (and the loaders they hold) drop outside the store's lock.
+    // Dead slots (and the loaders they hold) drop outside the store's lock,
+    // and before this load's own loader: `image_cache::tests`'s
+    // `a_finished_load_holds_nothing_once_its_answer_is_queued` probes the
+    // counts from a buried slot's loader `Drop`, while the load holds its own.
     drop(graveyard);
     drop(unheld_loader);
     queued
