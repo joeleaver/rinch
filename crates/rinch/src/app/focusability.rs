@@ -83,15 +83,10 @@ impl RinchApp {
         rinch_dom::node_is_disabled_in_tree(tree, node_id)
     }
 
-    /// A node's `tabindex` as an integer ([`rinch_dom::node_tabindex`], where
-    /// the rule and its history live, beside its other consumer, the
-    /// accessibility tree).
-    pub(crate) fn node_tabindex(node: &rinch_dom::Node) -> Option<i32> {
-        rinch_dom::node_tabindex(node)
-    }
-
     /// The `tabindex` a node behaves as, explicit or implied by its tag
-    /// ([`rinch_dom::effective_tabindex`]).
+    /// ([`rinch_dom::effective_tabindex`], where the rule and its history
+    /// live, beside its other consumer, the accessibility tree). A node's
+    /// own parsed `tabindex` is [`rinch_dom::node_tabindex`].
     pub(crate) fn effective_tabindex(node: &rinch_dom::Node) -> Option<i32> {
         rinch_dom::effective_tabindex(node)
     }

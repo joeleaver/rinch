@@ -31,7 +31,7 @@ impl RinchApp {
         node: &rinch_dom::Node,
     ) -> Option<i32> {
         let attrs = node.attributes();
-        if attrs.get("data-pm-editor") != Some("true") || Self::node_tabindex(node).is_some() {
+        if attrs.get("data-pm-editor") != Some("true") || rinch_dom::node_tabindex(node).is_some() {
             return None;
         }
         let handle = crate::editor::editor_for_doc(doc_key, node_id)?;
