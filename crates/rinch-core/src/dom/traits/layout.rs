@@ -155,6 +155,8 @@ pub trait DomLayout {
 
     /// [`NodeHandle::bounds_signal`](crate::dom::NodeHandle::bounds_signal) was called for `node` (issue #1781) —
     /// on **every** call, so a backend must ignore a node it already watches.
+    /// [`NodeHandle::scroll_size_signal`](crate::dom::NodeHandle::scroll_size_signal)
+    /// asks for its node here too (#3675): one watch refreshes both kinds.
     /// A backend that does not refresh bounds after its own layout passes — the
     /// web, where the browser lays out — starts watching the element here.
     /// Called with the document mutably borrowed: it must not run app code.

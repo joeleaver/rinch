@@ -11,13 +11,20 @@
 //!   above, a class flipped, text changed — each can move a box without
 //!   resizing it),
 //! - a scroll of anything (a capturing `scroll` listener on the document),
-//! - a window resize, an image `load` (captured), the end of a transition or an
-//!   animation, and `document.fonts` finishing a load.
+//! - a window resize, a `visualViewport` resize (a classic page scrollbar
+//!   appearing or going, which changes `clientWidth`/`clientHeight` and fires
+//!   no window `resize`, #3675), an image `load` (captured), the end of a
+//!   transition or an animation, and `document.fonts` finishing a load.
 //!
 //! The same refresh publishes the viewport size
 //! (`documentElement.clientWidth/clientHeight`) to every document with a
 //! `NodeHandle::viewport_signal()` (issue #3662), [`watch_viewport`] keeping
-//! the listeners installed for it.
+//! the listeners installed for it, and each watched element's
+//! `scrollWidth/scrollHeight` to its `NodeHandle::scroll_size_signal()`s
+//! (#3675): [`watch`] is how both kinds of signal start watching an element,
+//! and it stays watched while it has a signal of either kind. A change of
+//! scroll size alone is seen by the same observers (a DOM write, a load, a
+//! scroll): the `ResizeObserver` sees only the element's own box.
 //!
 //! Every one of those only schedules one refresh per frame. The observers and
 //! listeners exist only while something is watched: they are installed by the
@@ -180,6 +187,14 @@ fn install() -> Option<Installed> {
         (document.clone().into(), "transitionend", true),
         (document.clone().into(), "animationend", true),
     ];
+    // The visual viewport resizes when a classic page scrollbar appears or
+    // goes (#3675), which changes `clientWidth`/`clientHeight` and fires no
+    // window `resize`; read without the web-sys feature, as `fonts` is.
+    if let Ok(vv) = js_sys::Reflect::get(&window, &JsValue::from_str("visualViewport"))
+        && let Ok(vv) = vv.dyn_into::<web_sys::EventTarget>()
+    {
+        listeners.push((vv, "resize", false));
+    }
     // `document.fonts` (a `FontFaceSet`), read without the web-sys feature.
     if let Ok(fonts) = js_sys::Reflect::get(&document, &JsValue::from_str("fonts"))
         && let Ok(fonts) = fonts.dyn_into::<web_sys::EventTarget>()
@@ -236,6 +251,15 @@ fn schedule() {
 /// `(x, y, width, height)`, the shape `update_bounds_signals` reads.
 type Rect = (f32, f32, f32, f32);
 
+/// One document's measurements in a refresh.
+#[derive(Default)]
+struct Measured {
+    /// For its bounds signals.
+    rects: HashMap<u64, Rect>,
+    /// `(scrollWidth, scrollHeight)`, for its scroll-size signals (#3675).
+    scroll_sizes: HashMap<u64, (f32, f32)>,
+}
+
 /// Measure every watched element and publish, with no borrow held while the
 /// signal writes run app code.
 fn refresh() {
@@ -251,17 +275,21 @@ fn refresh() {
         // Drop the documents whose viewport signals are all gone.
         viewports.retain(|&k| rinch_core::reactive::has_viewport_signals(k));
         let viewport_docs: Vec<u64> = viewports.iter().copied().collect();
-        // Drop the elements whose signals are all gone.
-        let mut live: HashMap<u64, std::collections::HashSet<u64>> = HashMap::new();
+        // Drop the elements whose signals are all gone: bounds signals, and
+        // the scroll-size signals (#3675) the same watch refreshes.
+        let mut live: HashMap<u64, (HashSet<u64>, HashSet<u64>)> = HashMap::new();
         watched.retain(|&(doc_key, node_id), el| {
-            let keep = live
-                .entry(doc_key)
-                .or_insert_with(|| {
+            let (bounds, scroll) = live.entry(doc_key).or_insert_with(|| {
+                (
                     rinch_core::reactive::registered_bounds_nodes(doc_key)
                         .into_iter()
-                        .collect()
-                })
-                .contains(&node_id);
+                        .collect(),
+                    rinch_core::reactive::registered_scroll_size_nodes(doc_key)
+                        .into_iter()
+                        .collect(),
+                )
+            });
+            let keep = bounds.contains(&node_id) || scroll.contains(&node_id);
             if !keep && let Some(i) = installed {
                 i.resize.unobserve(el);
             }
@@ -271,25 +299,36 @@ fn refresh() {
             uninstall(installed.take());
             return (HashMap::new(), viewport_docs);
         }
-        let mut out: HashMap<u64, HashMap<u64, Rect>> = HashMap::new();
+        let mut out: HashMap<u64, Measured> = HashMap::new();
         for (&(doc_key, node_id), el) in watched.iter() {
             if !el.is_connected() {
                 continue;
             }
-            let r = el.get_bounding_client_rect();
-            let rect = (
-                r.x() as f32,
-                r.y() as f32,
-                r.width() as f32,
-                r.height() as f32,
-            );
-            out.entry(doc_key).or_default().insert(node_id, rect);
+            let m = out.entry(doc_key).or_default();
+            let (bounds, scroll) = &live[&doc_key];
+            if bounds.contains(&node_id) {
+                let r = el.get_bounding_client_rect();
+                let rect = (
+                    r.x() as f32,
+                    r.y() as f32,
+                    r.width() as f32,
+                    r.height() as f32,
+                );
+                m.rects.insert(node_id, rect);
+            }
+            if scroll.contains(&node_id) {
+                let size = (el.scroll_width() as f32, el.scroll_height() as f32);
+                m.scroll_sizes.insert(node_id, size);
+            }
         }
         (out, viewport_docs)
     });
-    for (doc_key, rects) in measured {
+    for (doc_key, m) in measured {
         rinch_core::reactive::update_bounds_signals(doc_key, |node_id| {
-            rects.get(&node_id).copied()
+            m.rects.get(&node_id).copied()
+        });
+        rinch_core::reactive::update_scroll_size_signals(doc_key, |node_id| {
+            m.scroll_sizes.get(&node_id).copied()
         });
     }
     if let Some(size) = viewport_size() {

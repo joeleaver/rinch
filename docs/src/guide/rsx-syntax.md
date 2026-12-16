@@ -1148,7 +1148,13 @@ something on screen (desktop: the last layout's; web:
 viewport does, published after each desktop layout and, in a browser, in the
 frame after a resize. It starts at `viewport_size()` (`(0, 0)` without one), is
 shared by every call in one owner, and stops being published when its owner is
-disposed.
+disposed. In a browser it follows a page scrollbar appearing or going too
+(#3675).
+`NodeHandle::scroll_size_signal()` is the reactive `(scroll_width(),
+scroll_height())` of an element (#3675), published with its bounds signals: it
+wakes when what the element holds changes extent inside a box that keeps its
+size (content running past a fixed width, or growing behind a `max-height`),
+which a `bounds_signal()` cannot see.
 `NodeHandle::layout_pending()` says whether what `bounding_rect()` answers is
 already out of date: `true` on desktop after a write the next layout has not
 seen, always `false` in a browser.
