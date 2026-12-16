@@ -10,8 +10,8 @@ use super::radii::BorderRadii;
 use crate::computed_style::BorderStyleValue;
 use crate::node::Node;
 use ring_split::side_quad;
-use rounded::paint_borders_arc_per_side;
-use straight::{ARC_SIDES, DASH_SIDES, border_ring, inner_edge_arcs, paint_straight_sides};
+use rounded::{ARC_SIDES, border_ring, inner_edge_arcs, paint_borders_arc_per_side};
+use straight::{DASH_SIDES, paint_straight_sides};
 
 /// Shading math for the four "3D" border styles (`inset`/`outset`/`groove`/
 /// `ridge`, #731).

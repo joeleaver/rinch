@@ -1,5 +1,5 @@
-//! Rounded borders: per-side arcs, the ring split by corners, and the
-//! per-side arc paths.
+//! Rounded borders: per-side arcs, the ring split by corners, the per-side
+//! arc paths, and the ring and inner-edge geometry the border paths share.
 
 use peniko::Fill;
 use peniko::color::{AlphaColor, Srgb};
@@ -9,7 +9,7 @@ use super::bevel;
 use super::outline::make_border_stroke;
 use super::punched;
 use super::ring_split::{side_quad, side_region, split_ring, stairs};
-use super::straight::{DASH_SIDES, blink_cuts, border_ring, inner_edge_arcs};
+use super::straight::{DASH_SIDES, blink_cuts};
 use crate::computed_style::BorderStyleValue;
 use crate::paint::border_dashes::{self, Dash};
 use crate::paint::painter::Painter;
@@ -490,4 +490,43 @@ fn split_cubic_half(p0: Point, p1: Point, p2: Point, p3: Point) -> (CubicPoints,
 
 fn midpt(a: Point, b: Point) -> Point {
     Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+}
+
+/// [`bevel::Side`] in `[top, right, bottom, left]` order.
+pub(super) const ARC_SIDES: [bevel::Side; 4] = [
+    bevel::Side::Top,
+    bevel::Side::Right,
+    bevel::Side::Bottom,
+    bevel::Side::Left,
+];
+
+/// Per side, top, right, bottom, left: whether the padding box is rounded at
+/// either of that side's corners (Blink's `BorderWillArcInnerEdge`). A
+/// dashed or dotted side whose inner edge has no arc is drawn straight, as
+/// Blink draws it, even when its outer corners are rounded (a radius no
+/// larger than the border width).
+pub(super) fn inner_edge_arcs(radii: BorderRadii, widths: [f64; 4]) -> [bool; 4] {
+    let [t, r, b, l] = widths;
+    let inner = radii.inner(t, r, b, l);
+    let arcs = |c: Vec2| c.x > 0.0 && c.y > 0.0;
+    let (tl, tr, br, bl) = (
+        arcs(inner.top_left),
+        arcs(inner.top_right),
+        arcs(inner.bottom_right),
+        arcs(inner.bottom_left),
+    );
+    [tl || tr, tr || br, br || bl, bl || tl]
+}
+
+/// The ring a border covers, the border box less the padding box, for a
+/// clip: `widths` top, right, bottom, left.
+pub(super) fn border_ring(outer: Rect, radii: BorderRadii, widths: [f64; 4]) -> BezPath {
+    let [t, r, b, l] = widths;
+    let ring = radii.path(outer);
+    let inner = Rect::new(outer.x0 + l, outer.y0 + t, outer.x1 - r, outer.y1 - b);
+    if inner.width() > 0.0 && inner.height() > 0.0 {
+        punched(ring, &radii.inner(t, r, b, l).path(inner))
+    } else {
+        ring
+    }
 }

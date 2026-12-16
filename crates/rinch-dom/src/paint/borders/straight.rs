@@ -3,15 +3,14 @@
 
 use peniko::Fill;
 use peniko::color::{AlphaColor, Srgb};
-use peniko::kurbo::{Affine, BezPath, Cap, Join, Rect, Stroke, Vec2};
+use peniko::kurbo::{Affine, BezPath, Cap, Join, Rect, Stroke};
 
 use super::bevel;
 use super::outline::make_border_stroke;
-use super::{punched, style_priority};
+use super::style_priority;
 use crate::computed_style::BorderStyleValue;
 use crate::paint::border_dashes::{self, Dash};
 use crate::paint::painter::{BlendMode, Painter};
-use crate::paint::radii::BorderRadii;
 
 /// The straight sides of a border whose sides differ, in Blink's order
 /// ([`style_priority`]). A dashed or dotted side is cut on a corner's
@@ -202,45 +201,6 @@ pub(super) const DASH_SIDES: [border_dashes::Side; 4] = [
     border_dashes::Side::Bottom,
     border_dashes::Side::Left,
 ];
-
-/// [`bevel::Side`] in `[top, right, bottom, left]` order.
-pub(super) const ARC_SIDES: [bevel::Side; 4] = [
-    bevel::Side::Top,
-    bevel::Side::Right,
-    bevel::Side::Bottom,
-    bevel::Side::Left,
-];
-
-/// Per side, top, right, bottom, left: whether the padding box is rounded at
-/// either of that side's corners (Blink's `BorderWillArcInnerEdge`). A
-/// dashed or dotted side whose inner edge has no arc is drawn straight, as
-/// Blink draws it, even when its outer corners are rounded (a radius no
-/// larger than the border width).
-pub(super) fn inner_edge_arcs(radii: BorderRadii, widths: [f64; 4]) -> [bool; 4] {
-    let [t, r, b, l] = widths;
-    let inner = radii.inner(t, r, b, l);
-    let arcs = |c: Vec2| c.x > 0.0 && c.y > 0.0;
-    let (tl, tr, br, bl) = (
-        arcs(inner.top_left),
-        arcs(inner.top_right),
-        arcs(inner.bottom_right),
-        arcs(inner.bottom_left),
-    );
-    [tl || tr, tr || br, br || bl, bl || tl]
-}
-
-/// The ring a border covers, the border box less the padding box, for a
-/// clip: `widths` top, right, bottom, left.
-pub(super) fn border_ring(outer: Rect, radii: BorderRadii, widths: [f64; 4]) -> BezPath {
-    let [t, r, b, l] = widths;
-    let ring = radii.path(outer);
-    let inner = Rect::new(outer.x0 + l, outer.y0 + t, outer.x1 - r, outer.y1 - b);
-    if inner.width() > 0.0 && inner.height() > 0.0 {
-        punched(ring, &radii.inner(t, r, b, l).path(inner))
-    } else {
-        ring
-    }
-}
 
 /// The straight-line path of one border side at `(x, y, w, h)`, offset
 /// `offset_from_outer` logical units in from that side's own outer edge
