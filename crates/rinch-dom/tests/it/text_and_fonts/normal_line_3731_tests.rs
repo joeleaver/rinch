@@ -208,11 +208,20 @@ fn a_marker_beside_a_flex_items_text_is_level_with_a_blocks() {
 /// A text control's caret is its font's normal line tall whatever its
 /// `line-height`: Chrome 159 draws it 24px in 20px Inter, 20 in the axis
 /// face and 26 in Space Grotesk at `line-height: 40px` and at `10px`. It
-/// was `1.2em`, 24px, in every font.
+/// was `1.2em`, 24px, in every font. Its top is the content area's, centred
+/// in the line: in Inter 0, 8 and -7px from the field's top at `normal`,
+/// `40px` and `10px`, in Space Grotesk 0, 7 and -8 (its line gap is in the
+/// content area). The axis face's top is left out: Chrome's is 2, 10 and
+/// -5, rinch's -3.5, 5 and -10 (#3755).
 #[test]
 fn a_controls_caret_is_the_fonts_normal_line() {
-    for (family, chrome) in [("InterT", 24.0), ("AxisFace", 20.0), ("Grotesk", 26.0)] {
-        for line_height in ["normal", "40px", "10px"] {
+    let cases = [
+        ("InterT", 24.0, [Some(0.0), Some(8.0), Some(-7.0)]),
+        ("AxisFace", 20.0, [None, None, None]),
+        ("Grotesk", 26.0, [Some(0.0), Some(7.0), Some(-8.0)]),
+    ];
+    for (family, chrome, tops) in cases {
+        for (line_height, top) in ["normal", "40px", "10px"].into_iter().zip(tops) {
             let mut d = doc();
             let body = d.body();
             let style = format!(
@@ -226,6 +235,10 @@ fn a_controls_caret_is_the_fonts_normal_line() {
             d.resolve_layout(800.0, 600.0);
             let caret = d.text_caret_rect(input, Some(1)).expect("a caret rect");
             assert_eq!(caret.height, chrome, "{style}");
+            if let Some(top) = top {
+                let field = d.tree.get(input.0).unwrap().layout.y;
+                assert_eq!(caret.y - field, top, "{style}: the caret's top");
+            }
         }
     }
 }
@@ -251,12 +264,73 @@ fn a_font_registered_later_gives_its_line() {
         &format!("{boxed}; vertical-align: 50%"),
     );
     let plain = element(&mut d, raised_line, "span", boxed);
+    let input = element(
+        &mut d,
+        body,
+        "input",
+        &format!("{style}; padding: 0; border: 0"),
+    );
+    d.set_attribute(input, "value", "xy");
+    d.set_attribute(input, "data-focused", "true");
+    d.set_attribute(input, "data-cursor-pos", "1");
+    // Text beside a block: its run is an anonymous block box, whose style is
+    // a copy of the container's, not a cascade.
+    let mixed = element(&mut d, body, "div", style);
+    text(&mut d, mixed, "run");
+    element(&mut d, mixed, "p", "margin: 0");
     d.resolve_layout(800.0, 600.0);
     assert_eq!(d.line_box_height(empty.0), Some(24.0), "Inter's line first");
+    let caret = |d: &mut RinchDocument| d.text_caret_rect(input, Some(1)).unwrap().height;
+    assert_eq!(caret(&mut d), 24.0, "Inter's caret first");
+    let anonymous = |d: &RinchDocument| {
+        let n = d.tree.get(mixed.0).unwrap();
+        let first = d.tree.get(n.run_boxes[0]).unwrap();
+        assert!(first.is_anonymous_block_box, "the run is boxed");
+        (
+            first.computed_style.normal_line,
+            n.computed_style.normal_line,
+        )
+    };
+    let (run, container) = anonymous(&d);
+    assert_eq!(run, container);
+    let before = container.expect("Inter's line");
     register(&mut d, &[(GROTESK, "Grotesk")]);
     d.note_fonts_registered();
     d.resolve_layout(800.0, 600.0);
     assert_eq!(d.line_box_height(empty.0), Some(26.0), "Space Grotesk's");
+    assert_eq!(caret(&mut d), 26.0, "Space Grotesk's caret");
+    let (run, container) = anonymous(&d);
+    assert_ne!(container, Some(before), "the container's line moved");
+    assert_eq!(run, container, "and the run's box with it");
     let y = |id: NodeId| d.tree.get(id.0).unwrap().layout.y;
     assert_eq!(y(plain) - y(raised), 13.0, "half of Space Grotesk's line");
+}
+
+/// An `<input>` whose width is not counted in characters (a button, a date)
+/// still stands on its font's baseline beside text, level with a text
+/// `<input>` of the same style: its line is the cascade's, but its baseline
+/// is read from the metrics of the face it draws in, read for every
+/// single-line `<input>`. Read only for the character-width ones, a button
+/// sat on its bottom edge, 5px lower in 20px Inter.
+#[test]
+fn a_button_input_stands_on_the_texts_baseline() {
+    for kind in ["submit", "date", "button"] {
+        let mut d = doc();
+        let body = d.body();
+        let line = element(&mut d, body, "div", &font("InterT", 20.0, ""));
+        // Big text, so the line's baseline is far below a control's top.
+        let big = element(&mut d, line, "span", "font-size: 80px");
+        text(&mut d, big, "X");
+        let control = "font: inherit; padding: 0; border: 0; height: 40px";
+        let field = element(&mut d, line, "input", control);
+        d.set_attribute(field, "value", "Go");
+        let other = d.create_element("input");
+        d.set_attribute(other, "type", kind);
+        d.set_attribute(other, "style", control);
+        d.set_attribute(other, "value", "Go");
+        d.append_child(line, other);
+        d.resolve_layout(800.0, 600.0);
+        let y = |id: NodeId| d.tree.get(id.0).unwrap().layout.y;
+        assert_eq!(y(other), y(field), "type={kind}: level with a text input");
+    }
 }
