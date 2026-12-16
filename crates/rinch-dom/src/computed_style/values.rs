@@ -28,7 +28,7 @@ pub use scroll_snap::{ScrollSnapAlignValue, ScrollSnapTypeValue, SnapAlign, Snap
 pub use scroll_spacing::{ScrollMarginValue, ScrollPaddingValue, ScrollSidesPx};
 pub use scrollbar::{ScrollbarColorValue, ScrollbarWidthValue};
 pub use text::{
-    FontStyleValue, LineBreakValue, LineHeightValue, OverflowWrapValue, TabSizeValue,
+    FontStyleValue, LineBreakValue, LineHeightValue, NormalLine, OverflowWrapValue, TabSizeValue,
     TextAlignValue, TextDecorationStyleValue, TextDecorationValue, TextIndentValue,
     TextOverflowValue, TextPaintValue, TextShadowValue, TextTransformValue, VerticalAlignValue,
     WhiteSpaceValue, WordBreakValue,

@@ -206,7 +206,7 @@ impl RinchDocument {
         let text = Self::extract_content_text_with_counters(&pseudo_computed, &counter_values);
 
         // Convert pseudo computed style to our ComputedStyle
-        let pseudo_style = ComputedStyle::from_stylo(&pseudo_computed);
+        let mut pseudo_style = ComputedStyle::from_stylo(&pseudo_computed);
         self.tree.note_background_image(&pseudo_style);
 
         if let Some(span_raw) = existing {
@@ -217,6 +217,8 @@ impl RinchDocument {
                 layout_parent_is_flex_or_grid,
             );
         }
+        // Its primary font's `line-height: normal` (#3731).
+        self.resolve_normal_line(&pseudo_computed, &mut pseudo_style);
 
         // Create a wrapper span element for the pseudo-element
         use rinch_core::dom::DomTree;

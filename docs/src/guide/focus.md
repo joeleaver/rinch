@@ -290,8 +290,8 @@ Firefox 155's own `caretPositionFromPoint` answer the same offset at the
 rect's centre for a textarea scrolled under its scrollbar, right-to-left
 text, line starts after a break, `wrap="off"`, a centred or horizontally
 scrolled `<input>`, a password field and a field under a `transform`. Its height is the
-text's own (the font's content area), where desktop's is the 1.2 × font-size
-caret it paints. A field that is not rendered (`display: none`) has no caret
+text's own (the font's content area), and so is desktop's: the caret it
+paints is its font's normal line tall, whatever the `line-height`. A field that is not rendered (`display: none`) has no caret
 rect. Ask after layout — from an effect or an `onkeydown` that did
 not move the caret — since desktop answers from the last layout.
 

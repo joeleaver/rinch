@@ -86,9 +86,16 @@ fn caret_rect_is_the_painted_caret() {
     assert!((head.x - at_end.0).abs() < 0.5, "{head:?} vs {at_end:?}");
     assert!((head.y - at_end.1).abs() < 0.5, "{head:?} vs {at_end:?}");
     assert_eq!(head.width, 0.0);
+    // Paint draws the caret as tall as the field's font's normal line,
+    // whatever its `line-height` (#3731): 1.2em only before #3731.
+    let painted_height = {
+        let d = f.app.doc.as_ref().unwrap().borrow();
+        d.tree.get(id).unwrap().computed_style.normal_line_px()
+    };
     assert!(
-        (head.height - 16.0 * 1.2).abs() < 0.01,
-        "paint's caret height"
+        (head.height - painted_height).abs() < 0.01,
+        "paint's caret height: {} vs {painted_height}",
+        head.height
     );
 
     // Off the line start: offset 1 is right of offset 0, on line 1; offset 3

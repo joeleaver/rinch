@@ -97,6 +97,9 @@ impl RinchDocument {
         new_style: &mut ComputedStyle,
     ) -> bool {
         self.apply_own_declarations(node_id, computed_values, new_style);
+        // Its primary font's `line-height: normal` (#3731), before the
+        // textarea's line bounds below.
+        self.resolve_normal_line(computed_values, new_style);
         // A clamp whose lines are in its block children is resolved after
         // the lines are built (`resolve_block_line_clamps`).
         if new_style.line_clamp.is_some() && !self.tree.blocks.line_clamp_roots.contains(&node_id) {
@@ -148,14 +151,7 @@ impl RinchDocument {
             textarea_overflow(new_style);
             // Its line bounds bound its box too, not only its content (#3264),
             // in its own lines (#3720: its font's at `line-height: normal`).
-            crate::form_control::apply_line_bounds(
-                node,
-                new_style,
-                &mut self.font_cx,
-                &mut self.layout_cx,
-                self.tree.font_generation,
-                &self.tree.perf,
-            );
+            crate::form_control::apply_line_bounds(node, new_style);
         }
 
         // `<body>`, the page scroller, takes what the viewport takes from
@@ -303,16 +299,10 @@ impl RinchDocument {
     ) -> ComputedStyle {
         let mut a = ComputedStyle::from_stylo(values);
         self.apply_own_declarations(node_id, values, &mut a);
+        self.resolve_normal_line(values, &mut a);
         if self.tree.nodes[node_id].tag() == Some("textarea") {
             textarea_overflow(&mut a);
-            crate::form_control::apply_line_bounds(
-                &self.tree.nodes[node_id],
-                &mut a,
-                &mut self.font_cx,
-                &mut self.layout_cx,
-                self.tree.font_generation,
-                &self.tree.perf,
-            );
+            crate::form_control::apply_line_bounds(&self.tree.nodes[node_id], &mut a);
         }
         if node_id == self.tree.body_id {
             self.apply_viewport_style(values, &mut a);

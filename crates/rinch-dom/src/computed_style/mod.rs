@@ -489,6 +489,14 @@ pub struct ComputedStyle {
     /// the lists parley takes. Inherited.
     pub font_settings: FontSettings,
     pub line_height: LineHeightValue,
+    /// The primary font's metrics `line-height: normal` resolves against
+    /// (#3731), read in the cascade from the element's first available font
+    /// (the first family of its `font-family` with a face, the generic
+    /// fallback when none has one). `None` before a cascade has read them
+    /// (a default or hand-built style), where `normal` is `1.2em`. Read it
+    /// through [`ComputedStyle::normal_line_px`] and
+    /// [`ComputedStyle::line_height_px`].
+    pub normal_line: Option<NormalLine>,
     pub letter_spacing: f32, // in pixels, 0.0 means normal
     pub word_spacing: f32,   // in pixels, 0.0 means normal
     pub text_align: TextAlignValue,

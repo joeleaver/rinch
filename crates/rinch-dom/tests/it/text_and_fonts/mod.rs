@@ -39,6 +39,7 @@ mod inkless_chars_3148_tests;
 mod late_font_registration_text_remeasure_tests;
 mod media_query_font_units_3710_tests;
 mod missing_family_fallback_tests;
+mod normal_line_3731_tests;
 mod parley_retained_bytes_tests;
 #[cfg(feature = "software-renderer")]
 mod spelling_marks_tests;

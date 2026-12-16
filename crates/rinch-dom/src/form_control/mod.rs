@@ -73,9 +73,9 @@ pub use value::*;
 pub use width::*;
 
 pub(crate) use primary_font::CharMetrics;
-use primary_font::{cached_char_metrics, cached_char_metrics_of};
+use primary_font::cached_char_metrics;
 
-pub(crate) use line::{control_line_px, control_line_px_of};
+pub(crate) use line::control_line_px;
 
 use crate::computed_style::{ComputedStyle, OverflowValue};
 use crate::node::RawNodeId;
@@ -186,21 +186,14 @@ pub(crate) fn line_bounds(node: &Node) -> (Option<u32>, Option<u32>) {
 /// agree wherever the height is the content's; this is what still bounds a
 /// height that is not — an author `height`, a flex item's stretch — as the
 /// inline `min-height`/`max-height` bound it in a browser. The lines are the
-/// control's own ([`control_line_px_of`] under `style`, #3720), so at
+/// control's own ([`control_line_px`] under `style`, #3720), so at
 /// `line-height: normal` its font's.
 ///
 /// An author value it cannot take a `max`/`min` with here — a percentage or a
 /// mixed `calc()`, whose basis is not known until layout — is left as it is,
 /// as is the box's when its vertical padding is one: the content height is
 /// still bounded by the measure.
-pub(crate) fn apply_line_bounds(
-    node: &Node,
-    style: &mut ComputedStyle,
-    font_cx: &mut parley::FontContext,
-    layout_cx: &mut parley::LayoutContext<peniko::Brush>,
-    font_generation: u64,
-    perf: &crate::perf::PerfCounters,
-) {
+pub(crate) fn apply_line_bounds(node: &Node, style: &mut ComputedStyle) {
     use crate::computed_style::{DimensionValue, LengthPercentageValue};
     let (min, max) = line_bounds(node);
     if min.is_none() && max.is_none() {
@@ -225,7 +218,7 @@ pub(crate) fn apply_line_bounds(
     } else {
         0.0
     };
-    let line = control_line_px_of(node, style, font_cx, layout_cx, font_generation, perf);
+    let line = control_line_px(style);
     let bound = |lines: u32| lines as f32 * line + frame;
     // The cap first, the floor over it: the floor wins, as `min-height` wins
     // over `max-height`.
@@ -430,7 +423,14 @@ fn control_measure(
     if !is_line_sized_control(node) {
         return None;
     }
-    let line = control_line_px(node, font_cx, layout_cx, font_generation, perf);
+    // A single-line `<input>` stands on its primary font's baseline
+    // (`input_baseline`, #663), read from these metrics: read them for every
+    // one, not only the ones whose width is counted in its characters (a
+    // date, file or button `<input>` is not).
+    if text_geometry::is_single_line(node) {
+        cached_char_metrics(node, font_cx, layout_cx, font_generation, perf);
+    }
+    let line = control_line_px(&node.computed_style);
     let height = form_control_content_height(node, line)?;
     if let Some(sizing) = content_sizing(
         nodes,
