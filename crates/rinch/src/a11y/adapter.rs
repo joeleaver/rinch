@@ -92,6 +92,10 @@ mod unix {
         pub(in crate::a11y) fn set_window_focused(&mut self, focused: bool) {
             self.0.update_window_focus_state(focused);
         }
+
+        pub(in crate::a11y) fn set_root_window_bounds(&mut self, bounds: super::WindowBounds) {
+            self.0.set_root_window_bounds(bounds.outer, bounds.inner);
+        }
     }
 }
 
@@ -114,6 +118,8 @@ mod noop {
         pub(in crate::a11y) fn update_if_active(&mut self, _update: impl FnOnce() -> TreeUpdate) {}
 
         pub(in crate::a11y) fn set_window_focused(&mut self, _focused: bool) {}
+
+        pub(in crate::a11y) fn set_root_window_bounds(&mut self, _bounds: super::WindowBounds) {}
     }
 }
 
@@ -134,6 +140,10 @@ mod fake {
         /// runs: an assistive technology that came back between the main
         /// thread's first read of `needs_full` and the adapter's lock.
         pub(in crate::a11y) reattach_in_update: bool,
+        /// The last `set_window_focused`, `None` before the first.
+        pub(in crate::a11y) window_focused: Option<bool>,
+        /// Every `set_root_window_bounds`, in order.
+        pub(in crate::a11y) bounds: Vec<super::WindowBounds>,
     }
 
     impl Adapter {
@@ -143,6 +153,8 @@ mod fake {
                 active: false,
                 sent: Vec::new(),
                 reattach_in_update: false,
+                window_focused: None,
+                bounds: Vec::new(),
             }
         }
 
@@ -162,6 +174,58 @@ mod fake {
             }
         }
 
-        pub(in crate::a11y) fn set_window_focused(&mut self, _focused: bool) {}
+        pub(in crate::a11y) fn set_window_focused(&mut self, focused: bool) {
+            self.window_focused = Some(focused);
+        }
+
+        pub(in crate::a11y) fn set_root_window_bounds(&mut self, bounds: super::WindowBounds) {
+            self.bounds.push(bounds);
+        }
+    }
+}
+
+/// Where the window is on the screen, in physical px: `outer` is the whole
+/// window with its decorations, `inner` its surface, which AT-SPI's screen
+/// coordinates are measured from (`accesskit_unix`'s
+/// `Adapter::set_root_window_bounds`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowBounds {
+    pub(crate) outer: accesskit::Rect,
+    pub(crate) inner: accesskit::Rect,
+}
+
+impl WindowBounds {
+    /// `window`'s bounds, as `accesskit_winit` reads them (winit 0.31's
+    /// `surface_position` is relative to the window, so the surface's
+    /// screen origin is the outer position plus it). Where the screen
+    /// position cannot be known, both origins are zero and only the sizes
+    /// are real, as `accesskit_winit` sends them there: screen coordinates
+    /// then equal window coordinates, and the root still has its size. That
+    /// is a Wayland toplevel or layer surface (`outer_position` is
+    /// unsupported there) and a popup, whose position is relative to its
+    /// parent (rinch makes popups only on Wayland, where the parent's
+    /// position is unknown too).
+    pub(crate) fn of(window: &dyn winit::window::Window) -> Self {
+        let rect = |(x, y): (i32, i32), size: winit::dpi::PhysicalSize<u32>| {
+            accesskit::Rect::from_origin_size(
+                (f64::from(x), f64::from(y)),
+                (f64::from(size.width), f64::from(size.height)),
+            )
+        };
+        let popup = window.window_type() == winit::window::WindowType::Popup;
+        let (outer, inner) = match window.outer_position() {
+            Ok(outer) if !popup => {
+                let surface = window.surface_position();
+                (
+                    (outer.x, outer.y),
+                    (outer.x + surface.x, outer.y + surface.y),
+                )
+            }
+            _ => ((0, 0), (0, 0)),
+        };
+        Self {
+            outer: rect(outer, window.outer_size()),
+            inner: rect(inner, window.surface_size()),
+        }
     }
 }

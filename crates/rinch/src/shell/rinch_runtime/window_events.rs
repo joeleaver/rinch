@@ -170,6 +170,9 @@ impl RinchRuntime {
             if let Some(w) = self.w(role).window.as_ref().map(|w| w.window.clone()) {
                 self.w(role).note_geometry(&*w);
             }
+            // And where a screen reader measures the window's nodes from.
+            #[cfg(feature = "a11y")]
+            self.w(role).note_a11y_bounds();
         }
 
         let platform_event = match event {

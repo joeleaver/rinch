@@ -576,11 +576,26 @@ impl ShellWindow {
             // until the window says it has it), so seed it from the app's
             // own record of the window's focus.
             a11y.set_window_focused(self.app.window_focused);
+            // Where it is on the screen; `Moved`/`SurfaceResized` keep it
+            // current (`note_a11y_bounds`).
+            if let Some(window) = self.window.as_ref() {
+                a11y.set_window_bounds(window.raw());
+            }
             self.a11y = Some(a11y);
         }
         let scale = self.scale_factor();
         if let Some(a11y) = self.a11y.as_mut() {
             a11y.sync(&self.app, &self.title, scale);
+        }
+    }
+
+    /// Tell the window's bridge where the window is now, after the OS moved
+    /// or resized it (#3677). Nothing before the bridge is made: `sync_a11y`
+    /// sends the bounds then.
+    #[cfg(feature = "a11y")]
+    pub(super) fn note_a11y_bounds(&mut self) {
+        if let (Some(a11y), Some(window)) = (self.a11y.as_mut(), self.window.as_ref()) {
+            a11y.set_window_bounds(window.raw());
         }
     }
 }
