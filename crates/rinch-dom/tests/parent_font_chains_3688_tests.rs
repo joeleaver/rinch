@@ -56,10 +56,9 @@ type ChainCase<'a> = (&'a str, &'a str, String, Widths, Widths, Option<f64>);
 /// | `--num: calc(var(--x) / 1px * 8)`, `font-size: 40px` | 107.59375, 94.984375 | 240, 297.59375 | |
 ///
 /// `ex` does not move with this face's weight (it does with its optical
-/// size, which follows the font-size), `ch` does. Without the parent's
-/// `line-height: 20px`, `lh` reads 0 against `normal` in rinch (servo's
-/// `Device::calc_line_height` leaves `normal` at 0; #3695), where Chrome reads
-/// the same 20px.
+/// size, which follows the font-size), `ch` does. The parent's `line-height:
+/// 20px` is the axis face's `normal` at 20px too, which `lh` reads since
+/// #3695 (`line_height_units_3695_3698_tests`).
 #[test]
 fn a_font_propertys_chain_reads_the_parents_font() {
     let lh_20 = format!("{AXIS_20}; line-height: 20px");

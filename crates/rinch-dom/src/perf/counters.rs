@@ -80,6 +80,9 @@ define_counters! {
     FullRestyleDpr = "full_restyle_dpr",
     /// ...because the root element's font-size (the `rem` basis) changed.
     FullRestyleRootFontSize = "full_restyle_root_font_size",
+    /// ...because the root element's line height (the `rlh` basis) changed
+    /// after some style had read it (#3695).
+    FullRestyleRootLineHeight = "full_restyle_root_line_height",
     /// Elements whose attribute or state change Stylo's invalidator examined
     /// (one per snapshotted element per resolve).
     StyleInvalidations = "style_invalidations",

@@ -17,6 +17,22 @@ fn inter_reads_its_os2_heights_and_zero_advance() {
     assert_eq!(m.ic_width, None);
 }
 
+/// `line-height: normal` rounds Inter's ascent (1984 units), descent (494)
+/// and line gap (0) each to whole pixels, as Chrome 159 and parley's
+/// quantized layout do: 19 + 5 at 20px, 13 + 3 at 13px, where the unrounded
+/// sums are 24.2 and 15.73.
+#[test]
+fn normal_line_height_rounds_each_metric() {
+    let blob = parley::fontique::Blob::new(Arc::new(INTER));
+    let m = face_metrics(&blob, 0, &[]).unwrap();
+    assert_eq!(
+        (m.ascent, m.descent, m.line_gap),
+        (1984.0 / 2048.0, 494.0 / 2048.0, 0.0)
+    );
+    assert_eq!(normal_line_height(&m, 20.0), 24.0);
+    assert_eq!(normal_line_height(&m, 13.0), 16.0);
+}
+
 const AXIS: &[u8] = include_bytes!("../../assets/fonts/axis-test/RinchAxisTest.ttf");
 
 /// The axis face under a bold's synthesis: its `wght` axis at 700, as
@@ -114,6 +130,8 @@ fn scaling_keeps_os2_heights_unrounded() {
         zero_advance: Some(0.6309),
         ic_width: None,
         ascent: 0.96,
+        descent: 0.24,
+        line_gap: 0.0,
     };
     let f = scale(&m, 16.0, 1.0, false);
     assert_eq!(f.x_height, Some(Length::new(0.546 * 16.0)));

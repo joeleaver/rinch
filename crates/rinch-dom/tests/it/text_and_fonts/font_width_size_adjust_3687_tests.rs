@@ -340,6 +340,28 @@ fn from_font_keeps_the_faces_own_size() {
     );
 }
 
+/// Under an adjusted parent too (#3701): `from-font` is the child's first
+/// available font's own aspect, not the inherited adjustment it is computed
+/// beside. Chrome 159, in a parent of Inter at 20px with
+/// `font-size-adjust: 0.6`: the axis face's (10ex, 10ch) are its own, as
+/// without the property, and Inter's are `from_font_keeps_the_faces_own_size`'s.
+/// The fork's provider query read the parent's 0.6 back: 10ex was 119.94.
+#[test]
+fn from_font_under_an_adjusted_parent_reads_the_faces_own_aspect() {
+    let parent = "font-family: InterT; font-size: 20px; font-size-adjust: 0.6";
+    for (style, chrome) in [
+        ("font-family: AxisFace", (107.59375, 94.984375)),
+        ("font-family: InterT", (109.171875, 126.171875)),
+    ] {
+        let w = units_in(
+            parent,
+            &format!("{style}; font-size-adjust: from-font"),
+            &["ex", "ch"],
+        );
+        assert_adjusted((w[0], w[1]), chrome);
+    }
+}
+
 #[test]
 fn a_spans_rect_is_its_widths_faces_box() {
     // A flowed span's rect is its font's ascent and descent around the

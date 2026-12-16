@@ -54,6 +54,7 @@ impl RinchDocument {
         use style::shared_lock::StylesheetGuards;
 
         self.viewport_units_used |= self.stylist.device().used_viewport_size();
+        self.root_line_height_used |= self.stylist.device().used_root_line_height();
         // The shared styles (`cascade_sharing`) stay: of what a new Device
         // changes, a viewport unit marks the style that read it, and such a
         // style is never shared; a flipped media query, a new device pixel
@@ -164,8 +165,11 @@ impl RinchDocument {
     /// parent's for a `font-size` in those units — is restyled with its
     /// subtree (which inherits a `font-size: 2ex` as pixels). A generated box
     /// is restyled through its element, whose pseudo pass cascades it. Nothing
-    /// to do when no metrics were measured, which is every document that uses
-    /// none of these units.
+    /// to do when no metrics were measured. The root's `normal` line height
+    /// (`sync_root_line_height`) measures its font in nearly every document,
+    /// so this scans the nodes' flags on most registrations; it restyles only
+    /// the elements that read metrics, and the whole document only when an
+    /// `rlh` read a root line height that the new fonts change.
     fn restyle_font_metric_users(&mut self) {
         use style::computed_value_flags::ComputedValueFlags as Flags;
         if !self.device_params.font_metrics.clear() {
@@ -194,6 +198,16 @@ impl RinchDocument {
             .collect();
         for id in users {
             self.invalidate_subtree_styles(id);
+        }
+        // The root's `normal` line height, which `rlh` reads (#3695), is the
+        // root font's too, though the root's own style may not have read it.
+        if let Some(root_style) = self.device_params.root_style.clone()
+            && self.sync_root_line_height(&root_style)
+            && self.root_line_height_used
+        {
+            self.tree
+                .note_full_restyle(crate::perf::FullRestyleReason::RootLineHeight);
+            self.invalidate_subtree_styles(self.tree.html_id);
         }
     }
 
@@ -433,7 +447,8 @@ impl RinchDocument {
 
 impl RinchDocument {
     /// Feed the root (`<html>`) element's computed font-size back to the
-    /// Stylo `Device` as the `rem` basis, mirroring what stylo's own
+    /// Stylo `Device` as the `rem` basis, and its line height as the `rlh`
+    /// one (`sync_root_line_height`, #3695), mirroring what stylo's own
     /// `finish_restyle` does for documents it traverses (issue #279).
     ///
     /// When the basis actually changes, every cached descendant style may
@@ -466,16 +481,22 @@ impl RinchDocument {
         let size = root_style
             .effective_zoom
             .unzoom(root_style.get_font().clone_font_size().computed_size().px());
-        if size == self.device_params.root_font_size {
+        let line_height_changed = self.sync_root_line_height(root_style);
+        if size != self.device_params.root_font_size {
+            self.device_params.root_font_size = size;
+            self.stylist.device().set_root_font_size(size);
+            self.tree
+                .note_full_restyle(crate::perf::FullRestyleReason::RootFontSize);
+        } else if line_height_changed && self.root_line_height_used {
+            self.tree
+                .note_full_restyle(crate::perf::FullRestyleReason::RootLineHeight);
+        } else {
             return;
         }
-        self.device_params.root_font_size = size;
-        device.set_root_font_size(size);
-        self.tree
-            .note_full_restyle(crate::perf::FullRestyleReason::RootFontSize);
 
-        // Descendants cached before this change resolved `rem` against the
-        // old basis — clear them so the walk we're inside recascades them.
+        // Descendants cached before this change resolved `rem` (or `rlh`)
+        // against the old basis — clear them so the walk we're inside
+        // recascades them.
         let html_id = self.tree.html_id;
         // A generated box's style goes too: its originator, cleared here,
         // refills it in place (`Node::is_generated_box`, #1023, #3433).
@@ -488,5 +509,45 @@ impl RinchDocument {
         // A recascaded `rem` length is a Taffy style change; make sure the
         // relayout isn't skipped when nothing else marked layout dirty.
         self.tree.invalidation.layout_dirty = true;
+    }
+
+    /// Hand the Device the root's line height, what a descendant's `rlh`
+    /// reads (#3695); `true` when it changed. Stylo does this in its own
+    /// traversal (`finish_restyle`), which rinch does not run, so `rlh` read
+    /// Stylo's initial 19.2px (16px × 1.2) whatever the root's line height.
+    ///
+    /// `normal` is the root's first available font's normal line height
+    /// (`Device::calc_line_height`, `crate::font_metrics`). Its face may not
+    /// be resolved yet, since the root's own cascade may not have asked for
+    /// it: it is resolved here, before any descendant reads the value.
+    ///
+    /// A change restyles every descendant only once some style has read the
+    /// value (`root_line_height_used`, sticky across Devices as Stylo's
+    /// `used_root_line_height` is not): the first cascade of a document sets
+    /// it before any descendant is cascaded, and costs nothing.
+    fn sync_root_line_height(&mut self, root_style: &ServoArc<ComputedValues>) -> bool {
+        let line_height = |doc: &Self| {
+            let lh = doc.stylist.device().calc_line_height(
+                root_style.get_font(),
+                root_style.writing_mode,
+                None,
+            );
+            root_style.effective_zoom.unzoom(lh.px())
+        };
+        let mut lh = line_height(self);
+        if self
+            .device_params
+            .font_metrics
+            .resolve_pending(&mut self.font_cx)
+        {
+            lh = line_height(self);
+        }
+        self.root_line_height_used |= self.stylist.device().used_root_line_height();
+        if lh == self.device_params.root_line_height {
+            return false;
+        }
+        self.device_params.root_line_height = lh;
+        self.stylist.device().set_root_line_height(lh);
+        true
     }
 }

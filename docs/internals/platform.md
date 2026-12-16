@@ -2574,7 +2574,9 @@ it matched Chrome 157 for Times New Roman, Arial, Georgia, Verdana, Courier New
 and DejaVu Sans/Serif/Mono at 11-24px. The unhinted top rounded to a pixel did
 not (Times New Roman 16px `10ex`: 70, Chrome 80). `ch`
 is the `0` advance and `ic` the `水` advance, unrounded, `None` when the face
-lacks the glyph. The provider is `Sync` and cannot borrow the document's
+lacks the glyph. `line-height: normal`, which `lh` and `rlh` read (#3695), is
+the face's ascent, descent and line gap at the used size, each rounded to whole
+pixels (Chrome's line, and parley's), `1.2em` before the face is resolved. The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
 of faces (`ResolvedFace`) keyed by family list, weight, width and style.
 **`font-size-adjust`** (#3687, `font_metrics/size_adjust.rs`) makes the
@@ -2595,8 +2597,10 @@ size (`out_of_flow::inline_rect::font_box`, its cache keyed on the
 adjustment and the size), as a text control's `size`/`cols` width is counted
 in the font at its used size (`form_control::char_metrics`, then read at the
 computed size rather than at 16px and scaled). A text control's height at
-`line-height: normal` is still `1.2em` whatever its font, #3720. `from-font` under an adjusted
-ancestor reads the ancestor's factor (#3701, a Stylo-side fix). A variable
+`line-height: normal` is still `1.2em` whatever its font, #3720. `from-font` reads the face
+with no adjustment, its own aspect, under an adjusted ancestor too: the Stylo fork queries the
+provider with `font-size-adjust: none` for it (#3701, `dependencies.md` "Stylo Fork" item 9).
+A variable
 face also keeps its metrics per location asked for, keyed on what the
 location adds to the face's synthesis (up to 64, the least recently used
 dropped first, #3466; `MeasuredFace`'s tops per ppem the same way); those need only the face's bytes, so the provider computes them itself
