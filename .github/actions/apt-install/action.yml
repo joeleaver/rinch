@@ -69,15 +69,14 @@ runs:
         PACKAGES: ${{ steps.key.outputs.list }}
         DIR: ${{ steps.key.outputs.dir }}
       run: |
-        # The runner image ships a Google Chrome apt source no rinch build
-        # uses. Its CDN intermittently serves a `Packages.gz` whose hash does
-        # not match the index it advertises, and `apt-get update` treats one
-        # bad repo as a fatal error — so the step fails, every step after it
-        # is **skipped**, and the job reports a red `clippy`/`test`/`build`
-        # that never ran a line of Rust. Three re-runs did not clear it.
-        # Drop the source rather than make a Rust build depend on Google's CDN.
-        sudo rm -f /etc/apt/sources.list.d/google-chrome*.list \
-                   /etc/apt/sources.list.d/google-chrome*.sources
+        # Drop the apt sources the runner image adds that no rinch job
+        # installs from (Microsoft, Google Chrome) before `apt-get update`.
+        # One of them failing made `update` exit 100 and the job went red
+        # without running any Rust (#3753, #1792). The script says which
+        # sources and why, and fails if one is still configured afterwards.
+        # Every job's apt goes through this action, so this is the only place
+        # it's needed (`test_apt_sources.py` checks that).
+        sudo bash "$GITHUB_ACTION_PATH/drop-unused-sources.sh"
 
         # Start from an empty apt download directory too (the key step
         # emptied the cache's own), so that what is saved below is this

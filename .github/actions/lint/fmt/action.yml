@@ -30,6 +30,13 @@ runs:
       shell: bash
       run: python3 .github/scripts/test_ci_caches.py
 
+    # apt depends only on the sources rinch installs from (#3753): the
+    # apt-install action drops the image's unused ones, and no other step
+    # runs apt (seconds).
+    - name: Self-test the apt sources
+      shell: bash
+      run: python3 .github/scripts/test_apt_sources.py
+
     # cargo-cache-prune's decision (#3610): the old entries go only once a
     # newer one is stored (seconds; the runner image's Node).
     - name: Self-test the cache prune
