@@ -78,6 +78,15 @@ impl ComputedStyle {
         }
     }
 
+    /// The primary font's ascent at this style's `font-size`, in px and not
+    /// rounded ([`ComputedStyle::normal_line`]); `None` where no font's
+    /// metrics were read. A text control's caret stands this far above its
+    /// baseline, rounded at the device scale, whatever font a fallback glyph
+    /// on its line comes from (#3755, `form_control::field_caret_position`).
+    pub fn normal_ascent_px(&self) -> Option<f32> {
+        self.normal_line.map(|line| line.ascent * self.font_size)
+    }
+
     /// Whether `filter` or `backdrop-filter` is not `none` (#542, #2719): a
     /// box with any filter function, an identity one such as `brightness(1)`
     /// and a `blur()` included, is a stacking context and the containing

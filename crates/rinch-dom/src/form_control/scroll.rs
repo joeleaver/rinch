@@ -342,10 +342,17 @@ pub fn painted_caret_rect(
         // a shown placeholder's start.
         (
             field_empty_caret_x(node) - field_line_offset(node, &layout, 1.0) + scroll.0,
-            field_caret_position(&layout, 0, rinch_core::dom::CaretAffinity::Downstream).1,
+            field_caret_position(
+                node,
+                &layout,
+                1.0,
+                0,
+                rinch_core::dom::CaretAffinity::Downstream,
+            )
+            .1,
         )
     } else {
-        field_caret_position(&layout, offset, affinity)
+        field_caret_position(node, &layout, 1.0, offset, affinity)
     };
     let bx = clamp_caret_x(node, ox + cx) as f64;
     let by = (oy + cy) as f64;
