@@ -1,11 +1,11 @@
-//! The byte format: the yrs index, then (from [`CollabDoc::sticky_index_with`]) a
+//! The byte format: the yrs index, then (from [`CollabDoc::sticky_index_with`](crate::CollabDoc::sticky_index_with)) a
 //! trailer of the block's entries in each parent array, checked by hand before yrs
 //! decodes any of it.
 
 use yrs::StickyIndex;
 use yrs::updates::decoder::Decode;
 
-/// The first two bytes of the trailer [`CollabDoc::sticky_index_with`] appends after
+/// The first two bytes of the trailer [`CollabDoc::sticky_index_with`](crate::CollabDoc::sticky_index_with) appends after
 /// the yrs bytes, then its version.
 pub(super) const TRAILER_MAGIC: [u8; 2] = *b"RS";
 pub(super) const TRAILER_VERSION: u8 = 1;
