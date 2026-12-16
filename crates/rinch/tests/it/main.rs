@@ -209,10 +209,23 @@ fn the_release_tier_runs_every_gpu_module() {
         "only {} gpu_ modules found",
         modules.len()
     );
-    let missing: Vec<&String> = modules
-        .iter()
-        .filter(|m| !release.contains(&format!("--ignored {m}:: ")))
+    // A module counts only on a `run` of this program (`-p rinch ... --test it
+    // --`, the line before its `--ignored <module>::`), not in a comment.
+    let lines: Vec<&str> = release
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
         .collect();
+    let runs = |m: &str| {
+        let filter = format!("--ignored {m}:: ");
+        lines.windows(2).any(|w| {
+            w[0].starts_with("run ")
+                && w[0].contains("-p rinch ")
+                && w[0].contains("--test it --")
+                && w[1].starts_with(&filter)
+        })
+    };
+    let missing: Vec<&String> = modules.iter().filter(|m| !runs(m)).collect();
     assert!(
         missing.is_empty(),
         "release.yml's test-gpu job runs no `--ignored <module>::` for {missing:?}; \
