@@ -313,6 +313,7 @@ mod node_ime_tests;
 #[cfg(feature = "windowing")]
 mod nofocus_tests;
 mod number_input_stepper_focus_1324_tests;
+mod numeric_input_3714_tests;
 mod oncontextmenu_viewport_tests;
 mod overlay_animation_audit_tests;
 mod overlay_dismiss_tests;

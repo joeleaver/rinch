@@ -308,8 +308,10 @@ question, `RinchApp::node_takes_text_focus`: the text engine
 (`FocusTarget::Input`) takes every `<textarea>` and every `<input>` whose type
 takes typed text (absent, unknown, `text`, `search`, `email`, `url`, `tel`,
 `password`, `number`, … — `menu::input_type_takes_text`) **by its element**,
-whether or not the app listens to it, plus any non-`<select>` node carrying
-`data-oninput`. Until #2585 only the attribute counted, so a bare `input { }`
+whether or not the app listens to it, plus any node carrying `data-oninput`
+that is neither a `<select>` (#424) nor an `<input>` of a non-text type
+(`node_is_non_text_input`, #3714: an `<input type=range oninput>` was a text
+field whose arrows moved a caret). Until #2585 only the attribute counted, so a bare `input { }`
 (or one from `set_inner_html`) was not editable on desktop while Chrome and
 rinch-web edited it. A field with no handler is focused with
 `focused_input_handler_id: None`: typing, selection, undo, IME and paste run
@@ -317,7 +319,10 @@ as usual and only the `oninput` dispatch is skipped; its liveness
 (`live_focused_input_handler`) is its node's — still a handler-less text
 field — where a handled field's is its handler's. `readonly` and `disabled`
 gate it as any field, and the non-text types (`checkbox`, `radio`, `range`,
-`color`, `file`, `hidden`, `image`, the buttons) still take node focus. Focusable by tag: `<button>`, `<select>`,
+`color`, `file`, `hidden`, `image`, the buttons) still take node focus. A
+focused range steps on its arrows, Page Up / Down and Home / End, and a number
+field on ArrowUp / ArrowDown, as Chrome's default actions do
+(`app/numeric_input.rs`, the numbers in `rinch_dom::form_control::step`). Focusable by tag: `<button>`, `<select>`,
 `<textarea>`, `<input>`, and `<a>` with a non-empty `href`. A registered
 rich-text editor's container (`data-pm-editor`, deliberately not
 `contenteditable`) with no `tabindex` is a Tab stop at `0` while the editor is

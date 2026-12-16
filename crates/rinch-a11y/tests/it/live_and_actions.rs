@@ -110,6 +110,9 @@ fn each_control_offers_the_actions_it_takes() {
            <div id="f" tabindex="-1">panel</div>
            <p id="p">text</p>
            <input id="n" type="number" aria-label="Count">
+           <input id="nr" type="number" aria-label="Fixed count" readonly>
+           <input id="rr" type="range" aria-label="Balance" readonly>
+           <input id="ts" role="spinbutton" aria-label="Typed">
            <div id="s" role="slider" aria-label="Untabbable">x</div>
            <button id="hb" hidden>Hidden</button>"#,
     );
@@ -118,13 +121,27 @@ fn each_control_offers_the_actions_it_takes() {
     assert_eq!(actions(&h, "#bd"), [ScrollIntoView]);
     assert_eq!(actions(&h, "#t"), [Focus, SetValue, ScrollIntoView]);
     assert_eq!(actions(&h, "#tr"), [Focus, ScrollIntoView]);
-    // rinch does not step a native range from the keyboard.
-    assert_eq!(actions(&h, "#r"), [Focus, ScrollIntoView]);
+    // A native range steps from the keyboard and is set to a value (#3714).
+    assert_eq!(
+        actions(&h, "#r"),
+        [Focus, Increment, Decrement, SetValue, ScrollIntoView]
+    );
     assert_eq!(actions(&h, "#h"), [Click, ScrollIntoView]);
     assert_eq!(actions(&h, "#f"), [Focus, ScrollIntoView]);
     assert_eq!(actions(&h, "#p"), [ScrollIntoView]);
-    // A number field is typed into.
-    assert_eq!(actions(&h, "#n"), [Focus, SetValue, ScrollIntoView]);
+    // A number field is typed into, and stepped (#3714)...
+    assert_eq!(
+        actions(&h, "#n"),
+        [Focus, Increment, Decrement, SetValue, ScrollIntoView]
+    );
+    // ...unless it is read-only, which a range never is.
+    assert_eq!(actions(&h, "#nr"), [Focus, ScrollIntoView]);
+    assert_eq!(
+        actions(&h, "#rr"),
+        [Focus, Increment, Decrement, SetValue, ScrollIntoView]
+    );
+    // Another input given a stepping role has no keys that step it.
+    assert_eq!(actions(&h, "#ts"), [Focus, SetValue, ScrollIntoView]);
     // Stepping is arrow keys on the focused control: one that takes no
     // focus is not offered it.
     assert_eq!(actions(&h, "#s"), [ScrollIntoView]);

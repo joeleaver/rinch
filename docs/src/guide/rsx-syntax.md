@@ -877,8 +877,18 @@ height would put it. ArrowUp on the first line goes to the start of the text and
 ArrowDown on the last line to its end; in a single-line `<input>` that is all
 they do (Chrome's behaviour on Linux and Windows). Shift extends the selection.
 Without Shift a selection collapses, moving from its start (up) or its end
-(down). An `<input type="number">` is not moved: a browser steps its value
-there, which desktop does not do.
+(down). In an `<input type="number">` they step its value instead, as in
+Chrome: up or down by its `step` (1 by default), kept within `min` and
+`max`, an empty field starting from 0. Each step fires `oninput` and then
+`onchange` at once; a `readonly` one does not step.
+
+An `<input type="range">` takes the keyboard focus as a control, not a text
+field. ArrowUp and ArrowRight raise it by a step and ArrowDown and ArrowLeft
+lower it (Left and Right swap when it is `dir="rtl"`), Page Up and Page Down
+move it a tenth of its range, and Home and End go to `min` and `max`. A key
+that changes the value writes it to the `value` attribute and fires `oninput`
+and then `onchange`. Its value is kept on its range and step, as a browser
+keeps it.
 
 Where a soft-wrapped line is shorter than the column aimed at, the caret goes
 to the line's wrap point — after its last character, and after the space the

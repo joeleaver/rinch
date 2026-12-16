@@ -47,9 +47,13 @@ impl RinchRuntime {
             A11yStep::Step { node, up } => {
                 // As a keyboard user steps it: focus, then an arrow key
                 // through the ordinary key path, so the control's own key
-                // handler (a slider's, a spin button's) takes it.
+                // handler (a slider's, a spin button's) takes it: a node
+                // focus, or a number input's text focus.
                 app.a11y_focus(node);
-                if app.focus_target != crate::app::FocusTarget::Node(node) {
+                if !matches!(
+                    app.focus_target,
+                    crate::app::FocusTarget::Node(n) | crate::app::FocusTarget::Input(n) if n == node
+                ) {
                     return;
                 }
                 let (key, name) = if up {

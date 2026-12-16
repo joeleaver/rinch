@@ -189,6 +189,50 @@ fn a_range_input_and_aria_values_are_numeric() {
     assert_eq!(a.value().as_deref(), Some("30 percent"));
 }
 
+/// A range or number input exposes the numbers the input itself holds
+/// (#3714): a range's value sanitized onto its range and step, as Chrome's
+/// slider reads it, so a screen reader and a step agree on where it is.
+#[test]
+fn native_numeric_inputs_expose_their_sanitized_numbers() {
+    let h = Harness::new(
+        r#"<input id="over" type="range" value="150">
+           <input id="off" type="range" min="0" max="10" step="3">
+           <input id="flip" type="range" min="10" max="5">
+           <input id="any" type="range" step="any" value="12.5">
+           <input id="n" type="number" min="1" value="7">
+           <input id="nan" type="number" value="+3">"#,
+    );
+    let over = h.node("#over");
+    assert_eq!(over.numeric_value(), Some(100.0), "clamped to the maximum");
+    assert_eq!(over.numeric_value_step(), Some(1.0));
+    assert_eq!(
+        h.node("#off").numeric_value(),
+        Some(6.0),
+        "halfway, onto the step"
+    );
+    let flip = h.node("#flip");
+    assert_eq!(
+        flip.max_numeric_value(),
+        Some(10.0),
+        "max below min reads as min"
+    );
+    assert_eq!(flip.numeric_value(), Some(10.0));
+    let any = h.node("#any");
+    assert_eq!(any.numeric_value(), Some(12.5));
+    assert_eq!(any.numeric_value_step(), None);
+    let n = h.node("#n");
+    assert_eq!(n.role(), Role::SpinButton);
+    assert_eq!(n.numeric_value(), Some(7.0));
+    assert_eq!(n.min_numeric_value(), Some(1.0));
+    assert_eq!(n.max_numeric_value(), None);
+    assert_eq!(n.numeric_value_step(), Some(1.0));
+    assert_eq!(
+        h.node("#nan").numeric_value(),
+        None,
+        "+3 is no valid number"
+    );
+}
+
 #[test]
 fn hidden_content_is_left_out_and_out_of_names() {
     let h = Harness::new(

@@ -273,16 +273,18 @@ node (only ids it emitted; anything else is dropped) and the shell applies:
 |---|---|
 | `Focus` | the script focus path, `focus_element_with_ring(node, true)` |
 | `Click` | focus it if focusable, then `activate_focused_node`: the nearest live `data-rid`, as Enter on a focused node; a `<select>` opens; a `<label>`'s control is clicked |
-| `Increment` / `Decrement` | focus, then a synthetic `ArrowUp` / `ArrowDown` key press through the ordinary key path, so a component's own `onkeydown` (a `Slider`'s, #2185) steps it as a keyboard user would |
+| `Increment` / `Decrement` | focus, then a synthetic `ArrowUp` / `ArrowDown` key press through the ordinary key path, so a component's own `onkeydown` (a `Slider`'s, #2185) steps it as a keyboard user would, and a native range or number `<input>` steps by its default action, as Chrome's (#3714) |
 | `SetValue` (text field) | focus, select all, then the text-input path (`handle_text_input`, or a delete for `""`): `oninput` fires, undo records it, as typing does |
+| `SetValue` (range `<input>`) | the value sanitized onto the input's range and step, then `oninput` and `onchange` if it changed, with no focus move, as Chrome's slider (#3714) |
 | `ScrollIntoView` | `request_scroll_into_view` |
 | `SetTextSelection` in an editor's tree | that editor's selection, as today, for any editor, not only the focused one |
 
 `Click` goes to elements (and text) with a live `data-rid` in their ancestor
 chain and no disabled element between, as Chrome's "click ancestor" does, and to
 buttons, links, checkboxes, radios, options and `<select>`s; `Increment` and
-`Decrement` to sliders and spin buttons; `SetValue` to text fields that are
-neither disabled nor read-only.
+`Decrement` to sliders and spin buttons that take focus (a read-only number
+input excepted); `SetValue` to text fields that are neither disabled nor
+read-only, and to range inputs.
 
 ### 4.3 Live regions
 

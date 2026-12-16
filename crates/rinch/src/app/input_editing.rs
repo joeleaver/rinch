@@ -368,49 +368,22 @@ impl RinchApp {
                     .map(|_| id)
             })
         });
-        // Resolve the change handler (walking up: `change` bubbles on the web,
-        // so a delegating ancestor's handler counts — the desktop matches),
-        // the commit payload, and the control's tag. `data-onsubmit` is
-        // deliberately resolved AFTER the change dispatch below: a change
-        // handler may re-render the input, freeing and re-registering the
-        // submit handler, and dispatching the stale id would silently eat
-        // Enter (#244 review).
-        let (change_handler_id, change_payload, is_textarea) = match (node_id, &self.doc) {
-            (Some(nid), Some(doc)) => {
-                let d = doc.borrow();
-                (
-                    Self::input_attr_handler_up(&d.tree, nid, "data-onchange"),
-                    rinch_dom::form_control::control_value(&d.tree.nodes, nid)
-                        .map(|v| v.into_owned()),
-                    Self::node_is_textarea(&d.tree, nid),
-                )
-            }
-            _ => (None, None, false),
-        };
+        // The change handler is resolved, and fired, before `data-onsubmit`
+        // is: a change handler may re-render the input, freeing and
+        // re-registering the submit handler, and dispatching the stale id
+        // would silently eat Enter (#244 review).
+        let is_textarea = node_id.is_some_and(|nid| {
+            self.doc
+                .as_ref()
+                .is_some_and(|doc| Self::node_is_textarea(&doc.borrow().tree, nid))
+        });
 
         // Enter is an explicit commit (issue #226) for single-line inputs: fire
         // `data-onchange` before `data-onsubmit` — HTML orders change before
         // submit — and only if the value changed since the gesture began. A
         // `<textarea>` is exempt: browsers never fire change on Enter there,
         // so its gesture (and baseline) runs until blur.
-        let mut used = false;
-        if !is_textarea
-            && self.focused_input_value != self.focused_input_baseline
-            && let Some(hid) = change_handler_id
-            && events::has_input_handler(events::EventHandlerId(hid))
-        {
-            used = true;
-            // Payload: the live `value` attribute — what the field displays and
-            // what the web backend delivers — falling back to the keystroke
-            // buffer. The buffer-vs-baseline gate above stays authoritative for
-            // "did the user change anything".
-            let payload = change_payload.unwrap_or_else(|| self.focused_input_value.clone());
-            events::dispatch_input_event(events::EventHandlerId(hid), payload);
-            // A controlled change handler may have rewritten the value (e.g. a
-            // normalize-on-commit); pull the rewrite into the editable state
-            // (a no-op when nothing was rewritten, so the caret stays put).
-            self.adopt_focused_input_value_from_dom();
-        }
+        let mut used = !is_textarea && self.fire_focused_input_change(node_id);
         // Post-change submit resolution — see the comment above. Resolved by
         // walking **up**, like `data-onchange`: the web backend's keydown
         // delegation fires the nearest ancestor's `data-onsubmit`, so a field

@@ -45,8 +45,13 @@ impl RinchApp {
     /// `SetValue` on a text field: focus it, select all, then insert the
     /// value (or delete, for `""`) through the text-input path, so `oninput`
     /// fires and undo records it, as typing does. Returns whether the field
-    /// took the focus as a text field (a disabled one does not).
+    /// took the focus as a text field (a disabled one does not). On a range
+    /// input, the value is set as Chrome's slider sets it, with no focus
+    /// move (`set_range_value`, #3714).
     pub(crate) fn a11y_set_value(&mut self, node_id: u64, value: &str) -> bool {
+        if self.set_range_value(node_id, value) {
+            return true;
+        }
         self.focus_element_with_ring(node_id, true);
         if self.focus_target != FocusTarget::Input(node_id) || self.focused_input_state.is_none() {
             return false;
