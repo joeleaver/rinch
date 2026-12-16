@@ -81,10 +81,53 @@ impl ReleaseWatch {
     }
 }
 
+/// The watch's clock: the real one, or in tests a clock the test moves, so
+/// "within the settle" and "after it" never depend on how fast a test runs.
+fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = clock::get() {
+        return now;
+    }
+    Instant::now()
+}
+
+#[cfg(test)]
+pub(super) mod clock {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    thread_local! {
+        static NOW: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn get() -> Option<Instant> {
+        NOW.with(Cell::get)
+    }
+
+    /// Stops the watch's clock on this thread until the guard drops.
+    pub(in crate::shell::rinch_runtime) fn freeze() -> Frozen {
+        NOW.with(|n| n.set(Some(Instant::now())));
+        Frozen(())
+    }
+
+    /// Moves the frozen clock on by `by`.
+    pub(in crate::shell::rinch_runtime) fn advance(by: Duration) {
+        NOW.with(|n| n.set(Some(n.get().expect("clock::freeze first") + by)));
+    }
+
+    pub(in crate::shell::rinch_runtime) struct Frozen(());
+
+    impl Drop for Frozen {
+        fn drop(&mut self) {
+            NOW.with(|n| n.set(None));
+        }
+    }
+}
+
 impl RinchRuntime {
     /// A turn of the event loop began: each window's watch starts its clock.
     pub(super) fn note_turn_started(&mut self) {
-        let now = Instant::now();
+        let now = now();
         for role in self.roles() {
             self.w(role).release_watch.new_turn(now);
         }
@@ -102,14 +145,20 @@ impl RinchRuntime {
         event_loop: &dyn ActiveEventLoop,
     ) {
         let mouse = SurfacePointer::mouse(false).id;
+        // A modal file dialog drops the window's input, the proof's move
+        // with it; the gesture is judged again once the dialog closes.
+        #[cfg(feature = "file-dialogs")]
+        let dialog_open = self.file_dialog_holds_input(role);
+        #[cfg(not(feature = "file-dialogs"))]
+        let dialog_open = false;
         let w = self.w(role);
-        if !w.pressed_pointers.is_down(mouse) || !w.app.press_holds_pointer() {
+        if dialog_open || !w.pressed_pointers.is_down(mouse) || !w.app.press_holds_pointer() {
             w.release_watch.reset();
             return;
         }
         let window = w.window.as_ref().map(|w| &*w.window);
         let held = crate::shell::held_buttons::any_mouse_button_held(window);
-        if !w.release_watch.judge(held, Instant::now()) {
+        if !w.release_watch.judge(held, now()) {
             return;
         }
         let Some((x, y, pointer)) = w.pending_pointer_move else {

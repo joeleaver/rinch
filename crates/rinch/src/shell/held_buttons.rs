@@ -10,7 +10,7 @@
 //!
 //! | Platform | Query | Answers |
 //! |---|---|---|
-//! | X11 | `QueryPointer` on the root window, over rinch's own connection: the core pointer's `Button1`–`Button3` mask | `Some` |
+//! | X11 | XInput 2 `XIQueryPointer` on each master pointer, over rinch's own connection: buttons 1–3 and 8 and up (4–7 are the wheels); without XInput 2, core `QueryPointer`'s `Button1`–`Button3` | `Some` |
 //! | Windows | `GetAsyncKeyState` on `VK_LBUTTON`, `VK_RBUTTON`, `VK_MBUTTON`, `VK_XBUTTON1`, `VK_XBUTTON2` (the physical buttons; any held counts, so a swapped mouse needs no mapping) | `Some` |
 //! | macOS | `+[NSEvent pressedMouseButtons]` | `Some` |
 //! | Wayland, everything else | — a Wayland client knows only what the compositor sends it | `None` |
@@ -79,33 +79,104 @@ mod x11 {
     use std::cell::RefCell;
 
     use x11rb::connection::Connection;
+    use x11rb::protocol::xinput::{ConnectionExt as _, Device, DeviceType};
     use x11rb::protocol::xproto::{ConnectionExt as _, KeyButMask};
     use x11rb::rust_connection::RustConnection;
 
-    thread_local! {
-        /// rinch's own connection and the root window it asks about. Kept:
-        /// the question is asked once per turn while a press is held.
-        static CONN: RefCell<Option<(RustConnection, u32)>> = const { RefCell::new(None) };
+    /// rinch's own connection: the root window it asks about, and the master
+    /// pointers' XInput 2 devices where the server has XInput 2 (empty: ask
+    /// the core pointer instead).
+    pub(crate) struct Probe<C> {
+        pub(crate) conn: C,
+        pub(crate) root: u32,
+        pub(crate) xi_pointers: Vec<u16>,
     }
 
-    /// The buttons that count as held: 4 and 5 are the wheel, and a wheel
-    /// "button" is pressed and released in the same instant.
-    pub(crate) fn held_mask() -> u16 {
+    thread_local! {
+        /// Kept: the question is asked once per turn while a press is held.
+        static CONN: RefCell<Option<Probe<RustConnection>>> = const { RefCell::new(None) };
+    }
+
+    /// The core pointer's buttons that count as held: 4 and 5 are the wheel,
+    /// and a wheel "button" is pressed and released in the same instant. The
+    /// core mask has no bit for buttons 6 and up, which is why XInput 2 is
+    /// asked first.
+    pub(crate) fn core_mask() -> u16 {
         u16::from(KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3)
     }
 
-    /// The core pointer's buttons, on a connection that failed dropped so the
-    /// next question reconnects.
+    /// Whether an XInput 2 button mask (bit `n` is button `n`) holds a button
+    /// that counts: 1–3, and 8 and up (back, forward and the rest). 4–7 are
+    /// the vertical and horizontal wheel.
+    pub(crate) fn xi_mask_holds(buttons: &[u32]) -> bool {
+        const WHEEL_AND_UNUSED: u32 = 0b1111_0001; // bit 0 (no button 0), 4–7
+        buttons.iter().enumerate().any(|(i, word)| {
+            let counted = if i == 0 { !WHEEL_AND_UNUSED } else { u32::MAX };
+            word & counted != 0
+        })
+    }
+
+    impl<C: Connection> Probe<C> {
+        /// Opens the probe on `conn`, negotiating XInput 2.0 for the master
+        /// pointers' full button masks; without it, the core mask is used.
+        /// Every master pointer is asked (there is one unless the user made
+        /// more, with `xinput create-master`), since the window's events may
+        /// come from any of them.
+        pub(crate) fn new(conn: C, screen: usize) -> Option<Self> {
+            let root = conn.setup().roots.get(screen)?.root;
+            let xi_pointers = conn
+                .xinput_xi_query_version(2, 0)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .filter(|v| v.major_version >= 2)
+                .and_then(|_| conn.xinput_xi_query_device(Device::ALL_MASTER).ok())
+                .and_then(|c| c.reply().ok())
+                .map(|reply| {
+                    reply
+                        .infos
+                        .iter()
+                        .filter(|d| d.type_ == DeviceType::MASTER_POINTER)
+                        .map(|d| d.deviceid)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(Self {
+                conn,
+                root,
+                xi_pointers,
+            })
+        }
+
+        /// Whether the server holds a button that counts.
+        pub(crate) fn any_button_held(&self) -> Option<bool> {
+            if !self.xi_pointers.is_empty() {
+                let mut held = false;
+                for &device in &self.xi_pointers {
+                    let reply = self
+                        .conn
+                        .xinput_xi_query_pointer(self.root, device)
+                        .ok()?
+                        .reply()
+                        .ok()?;
+                    held |= xi_mask_holds(&reply.buttons);
+                }
+                return Some(held);
+            }
+            let reply = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
+            Some(u16::from(reply.mask) & core_mask() != 0)
+        }
+    }
+
+    /// The pointer's buttons, on rinch's own connection; a connection that
+    /// failed is dropped so the next question reconnects.
     pub(super) fn any_button_held() -> Option<bool> {
         CONN.with(|cell| {
             let mut slot = cell.borrow_mut();
             if slot.is_none() {
                 let (conn, screen) = x11rb::connect(None).ok()?;
-                let root = conn.setup().roots.get(screen)?.root;
-                *slot = Some((conn, root));
+                *slot = Some(Probe::new(conn, screen)?);
             }
-            let (conn, root) = slot.as_ref().expect("just connected");
-            let answer = buttons_on(conn, *root);
+            let answer = slot.as_ref().expect("just connected").any_button_held();
             if answer.is_none() {
                 *slot = None;
             }
@@ -113,15 +184,28 @@ mod x11 {
         })
     }
 
-    /// Whether `conn`'s server holds any of [`held_mask`]'s buttons.
-    pub(crate) fn buttons_on<C: Connection>(conn: &C, root: u32) -> Option<bool> {
-        let reply = conn.query_pointer(root).ok()?.reply().ok()?;
-        Some(u16::from(reply.mask) & held_mask() != 0)
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        /// Bit `n` of the XInput 2 mask is button `n`: 1–3 and 8 and up count,
+        /// the wheels (4–7) and the unused bit 0 do not.
+        #[test]
+        fn the_xi_mask_counts_buttons_but_not_wheels() {
+            let one = |n: u32| {
+                let mut words = vec![0u32; n as usize / 32 + 1];
+                words[n as usize / 32] = 1 << (n % 32);
+                words
+            };
+            for n in [1, 2, 3, 8, 9, 10, 31, 32, 40] {
+                assert!(xi_mask_holds(&one(n)), "button {n} held");
+            }
+            for n in [0, 4, 5, 6, 7] {
+                assert!(!xi_mask_holds(&one(n)), "bit {n} is no held button");
+            }
+            assert!(!xi_mask_holds(&[]));
+            assert!(!xi_mask_holds(&[0, 0]));
+        }
 
         /// Live: XTEST presses and releases each button on a private X
         /// server, and the query follows the server's state — not any event
@@ -140,6 +224,17 @@ mod x11 {
 
             let (conn, screen) = RustConnection::connect(None).unwrap();
             let root = conn.setup().roots[screen].root;
+            let xi = Probe::new(RustConnection::connect(None).unwrap().0, screen).unwrap();
+            assert!(!xi.xi_pointers.is_empty(), "Xvfb has XInput 2");
+            let core = Probe {
+                xi_pointers: Vec::new(),
+                ..Probe::new(RustConnection::connect(None).unwrap().0, screen).unwrap()
+            };
+            let buttons_on = |_: &RustConnection, _: u32| {
+                let answer = xi.any_button_held();
+                assert_eq!(core.any_button_held(), answer, "core agrees on 1-5");
+                answer
+            };
             let fake = |button: u8, down: bool| {
                 let ty = if down {
                     xproto::BUTTON_PRESS_EVENT
@@ -172,6 +267,25 @@ mod x11 {
                 "the wheel holds nothing"
             );
             fake(4, false);
+            // Back and forward (8, 9): only XInput 2 has a bit for them.
+            for button in [8, 9] {
+                fake(button, true);
+                assert_eq!(xi.any_button_held(), Some(true), "button {button} held");
+                fake(button, false);
+                assert_eq!(
+                    xi.any_button_held(),
+                    Some(false),
+                    "button {button} released"
+                );
+            }
+            // A horizontal wheel notch (6) holds nothing either.
+            fake(6, true);
+            assert_eq!(
+                xi.any_button_held(),
+                Some(false),
+                "the side wheel holds nothing"
+            );
+            fake(6, false);
             // A chord: one button still held after the other's release.
             fake(1, true);
             fake(3, true);
@@ -197,7 +311,9 @@ mod windows {
 
     /// Whether any physical mouse button is down. `GetAsyncKeyState` reads the
     /// physical buttons (a swapped mouse's left is `VK_RBUTTON`), so asking
-    /// about every button needs no mapping.
+    /// about every button needs no mapping. It answers "up" for every button
+    /// while another desktop is active (a UAC secure desktop); that desktop
+    /// takes focus as well, and the blur heal ends the gesture first.
     pub(super) fn any_button_held() -> bool {
         [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
             .into_iter()

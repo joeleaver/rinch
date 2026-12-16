@@ -473,7 +473,9 @@ stranded drag keeps following the pointer. Each of these ends also ends a
 stranded element drag (cancelled: `ondragend`, no `ondrop`), a scrollbar-thumb
 drag, a text-selection drag and a render surface's press. The OS is asked only
 about a press the mouse made: a touch or pen gesture is left to the press and
-blur rules.
+blur rules. On Windows, the query cannot see the buttons while a secure desktop
+(a UAC prompt) is in front; that prompt also takes focus, and the blur ends the
+drag first.
 
 Three consequences on desktop. A window blur mid-drag cancels the drag even
 when its release would still have arrived (on X11 and Wayland a global hotkey

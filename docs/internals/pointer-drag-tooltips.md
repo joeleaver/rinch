@@ -390,8 +390,10 @@ strands the drag is the same event that would have cleared the flag. Nothing is
 ever ended on a guess: `Unknown` behaves exactly like `Down`.
 
 **Desktop asks the OS whether a mouse button is held** (#381,
-`shell/held_buttons.rs`): X11 `QueryPointer` on the root window over rinch's
-own connection (buttons 1–3; 4 and 5 are the wheel), Windows `GetAsyncKeyState`
+`shell/held_buttons.rs`): X11 XInput 2 `XIQueryPointer` on each master
+pointer over rinch's own connection (buttons 1–3 and 8 up — back and forward
+count; 4–7 are the wheels), falling back to core `QueryPointer` (buttons 1–3
+only; the core mask has no bit past 5) without XInput 2, Windows `GetAsyncKeyState`
 on every mouse button (physical, so a swapped mouse needs no mapping), macOS
 `+[NSEvent pressedMouseButtons]`; Wayland has no such query and answers `None`,
 which heals nothing. Any button held counts as held. The answer is the state
@@ -403,9 +405,11 @@ turn's last move is handed over), while the shell believes the mouse is pressed
 (`RinchApp::press_holds_pointer`, scoped to its document), it asks. The first
 "nothing held" only *suspects*. A later "nothing held" confirms only at the end
 of a turn that **began** (`new_events`) at least `SETTLE` (50 ms) after the
-suspicion: by then every event the OS generated before its answer has been read
-and dispatched, so a release that was merely in flight has ended the gesture
-the ordinary way. Any press or release resets the watch, and so does a "held"
+suspicion. The bet is that by then every event the OS generated before its
+answer has reached the window and been dispatched, so a release that was
+merely in flight has ended the gesture the ordinary way; 50 ms is a judgement,
+not a bound any of the three platforms promises (a stalled compositor or window
+server could exceed it, and that release then commits nothing). Any press or release resets the watch, and so does a "held"
 or `None`. The judgement is made only at the end of a turn, never at a mid-turn
 flush: the move queued before an in-flight release is flushed when the next
 event arrives, and it must not be the one that cancels. A confirmed verdict
@@ -415,15 +419,21 @@ lifts the mouse from `pressed_pointers` and hands the move over under
 `app::released_buttons::report()`, and `handle_event_inner` takes that proof
 before the preamble and calls `heal_missed_release` with the mouse's pointer id
 — the same ending as a press or a blur, for every gesture below — then treats
-the move as an ordinary hover move. A gesture no winit mouse press made (an
-injected debug press, a timer, a touch or pen) is never judged by the mouse's
-buttons. So a stranded gesture follows the pointer for at most about 50 ms
+the move as an ordinary hover move. Nothing is judged while no winit mouse
+press is held in that window, so a gesture armed otherwise (an injected debug
+press, a timer, a touch or pen) is left alone unless the real mouse is also
+pressed there; nor while a file dialog the window parented holds its input
+(the dialog would drop the proof's move). The tests run the watch on a frozen
+clock (`release_watch::clock`), so "within the settle" never depends on how
+fast CI is. So a stranded gesture follows the pointer for at most about 50 ms
 after its next move. Pins: `shell/rinch_runtime/release_watch_381_tests.rs`
 (the card-move and card-resize shapes, the in-flight release committing, the
 settle, `None`/held ending nothing), `release_watch.rs`'s unit tests,
-`app/tests/missed_release_os_381_tests.rs`, and the ignored live
-`held_buttons::x11::tests::xtest_buttons_are_seen_held_and_released` (a
-private `Xvfb`; a rootless Xwayland's XTEST does not move its button state).
+`app/tests/missed_release_os_381_tests.rs`, `held_buttons`'s XInput 2 mask
+test, and the ignored live
+`held_buttons::x11::tests::xtest_buttons_are_seen_held_and_released` (buttons
+1–3, 8 and 9 and the wheels, on a private `Xvfb`; a rootless Xwayland's XTEST
+does not move its button state).
 
 **Desktop heals on the next event that proves the release was missed** (issue
 #381), through `rinch_core::heal_missed_release` — the same `on_cancel` ending,
