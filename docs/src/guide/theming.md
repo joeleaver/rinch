@@ -476,6 +476,16 @@ variable face draws its caption or display cut at the size it is used at;
 units (`ex`, `ch`, `cap`, `ic`) are read from the face at that same optical
 size and variation settings, as Chrome reads them.
 
+`font-stretch` (or its newer name `font-width`) picks among a family's faces
+by width, as in a browser (issue #3687): with a family registered at `100%`
+and a condensed cut at `75%`, `font-stretch: condensed` draws the text in the
+condensed face, and a variable face with a `wdth` axis is set along it. The
+font-relative units read the face the width chose. `font-size-adjust` (`0.6`,
+`ch-width 0.5`, `from-font`, …) scales the face the font-relative units read
+so that its x-height (or the metric named) is that fraction of the font size,
+as Chrome does; `em` keeps the declared size. On desktop the text itself is
+still drawn at the declared size (issue #3700).
+
 #### Scaling the whole UI with `rem`
 
 `rem` lengths resolve against the computed font-size of the root (`<html>`)

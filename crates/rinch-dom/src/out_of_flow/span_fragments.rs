@@ -538,6 +538,7 @@ impl RinchDocument {
                 style.font_size.to_bits().hash(&mut h);
                 style.font_weight.to_bits().hash(&mut h);
                 (style.font_style as u8).hash(&mut h);
+                style.font_settings.width().ratio().to_bits().hash(&mut h);
                 let key = h.finish();
                 if let Some(&(_, m)) = styles.iter().find(|(k, _)| *k == key) {
                     return m;

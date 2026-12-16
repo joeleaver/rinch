@@ -1,5 +1,5 @@
-//! The computed font feature and variation properties as one
-//! [`FontSettings`] (#3305).
+//! The computed font feature and variation properties, and `font-width`
+//! (#3687), as one [`FontSettings`] (#3305).
 //!
 //! The `font-variant-*` longhands map to OpenType features as CSS Fonts 4
 //! §6 tabulates them, `font-kerning` to `kern`, and `font-feature-settings`
@@ -50,7 +50,15 @@ pub(super) fn font_settings_from_stylo(
         .iter()
         .map(|v| FontVariation::new(tag(v.tag.0), v.value))
         .collect();
-    FontSettings::with_optical_sizing(features, variations, optical_sizing(font))
+    FontSettings::with_width(features, variations, optical_sizing(font), font_width(font))
+}
+
+/// `font-width` (`font-stretch`, #3687) as parley's width, which fontique
+/// matches a family's faces against and sets a variable face's `wdth` to.
+pub(crate) fn font_width(
+    font: &style::properties::style_structs::Font,
+) -> parley::style::FontWidth {
+    parley::style::FontWidth::from_ratio(font.font_width.to_percentage().0)
 }
 
 /// `font-optical-sizing` (#3380): parley sets a face's `opsz` axis to the font
@@ -82,6 +90,7 @@ fn is_all_normal(font: &style::properties::style_structs::Font) -> bool {
         && font.font_feature_settings.0.is_empty()
         && font.font_variation_settings.0.is_empty()
         && font.font_optical_sizing == font_optical_sizing::computed_value::T::Auto
+        && font.font_width == style::values::computed::font::FontWidth::hundred()
 }
 
 /// A Stylo tag (four bytes packed big-endian into a `u32`) as parley's.

@@ -18,8 +18,10 @@
 //!
 //! The face is fontique's first available font for the element's computed
 //! `font-family` (rewritten by [`fonts::parley_font_family`] exactly as for its
-//! text), weight and style: the first family in the stack with a face, which is
-//! what CSS and Chrome use. From it, as Chrome 157 on Linux (Skia over
+//! text), weight, width (`font-stretch`, #3687) and style: the first family in
+//! the stack with a face, which is what CSS and Chrome use. Under a
+//! `font-size-adjust` it is read at the used size the adjustment gives
+//! ([`size_adjust`], #3687), not the computed one. From it, as Chrome 157 on Linux (Skia over
 //! FreeType) reads them:
 //!
 //! - **x-height and cap height** from the OS/2 table (`sxHeight`,
@@ -61,7 +63,8 @@
 //! provider must be `Sync`; the font collection is the document's
 //! `font_cx`, borrowed mutably everywhere else and never shared. So the
 //! provider does not resolve anything itself. It answers from a cache of
-//! faces keyed by the computed `font-family`, `font-weight` and `font-style`
+//! faces keyed by the computed `font-family`, `font-weight`, `font-width` and
+//! `font-style`
 //! ([`FontMetricsCache`], one per document, carried across Device rebuilds in
 //! `DeviceParams`), each with its per-em metrics at the synthesis' location.
 //! A face with variation axes also keeps its metrics at each other location
@@ -97,15 +100,19 @@ use style::values::specified::font::QueryFontMetricsFlags;
 use skrifa::raw::types::Tag;
 
 mod lru;
+mod size_adjust;
 use lru::Lru;
 
-/// What a face's metrics depend on in a computed style: the family list, the
-/// weight and the style (rinch hands parley no `font-width`).
+/// What a face's choice depends on in a computed style: the family list, the
+/// weight, the width and the style, which fontique matches a family's faces
+/// on as it does for the element's text.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct MetricsKey {
     family: FontFamily,
     /// `font-weight`'s number, as bits (`FontWeight` is not `Eq`).
     weight: u32,
+    /// `font-width`'s ratio (`0.75` for `75%`), as bits (#3687).
+    width: u32,
     style: FontStyle,
 }
 
@@ -114,6 +121,7 @@ impl MetricsKey {
         Self {
             family: font.font_family.clone(),
             weight: font.font_weight.value().to_bits(),
+            width: crate::computed_style::font_width(font).ratio().to_bits(),
             style: font.font_style,
         }
     }
@@ -155,7 +163,9 @@ impl ResolvedFace {
     /// The variation settings `font`'s text at `size` CSS px is shaped with,
     /// in the order they apply (a later setting for an axis wins), each
     /// clamped to its axis; `None` when they are only the synthesis'.
-    fn location(&self, font: &StyloFont, size: f32) -> Option<Vec<(Tag, f32)>> {
+    /// Without `variations`, `font-variation-settings` is left out: the
+    /// location a `font-size-adjust` reads at ([`size_adjust`]).
+    fn location(&self, font: &StyloFont, size: f32, variations: bool) -> Option<Vec<(Tag, f32)>> {
         use style::properties::longhands::font_optical_sizing::computed_value::T;
         if self.axes.is_empty() {
             return None;
@@ -173,7 +183,8 @@ impl ResolvedFace {
                 let tag = Tag::from_be_bytes(v.tag.0.to_be_bytes());
                 Some((tag, v.value, self.axis(tag)?))
             })
-            .filter(|(_, value, _)| value.is_finite());
+            .filter(|(_, value, _)| value.is_finite())
+            .filter(|_| variations);
         if optical.is_none() && named.clone().next().is_none() {
             return None;
         }
@@ -185,9 +196,19 @@ impl ResolvedFace {
         Some(settings)
     }
 
-    /// The face's metrics for `font` at `size` CSS px.
-    fn metrics(&self, font: &StyloFont, size: f32) -> EmMetrics {
-        match self.location(font, size) {
+    /// The face's metrics for `font` at `size` CSS px, and the size they
+    /// apply at: `size`, or under a `font-size-adjust` the used size it
+    /// gives ([`size_adjust::used_metrics`], #3687).
+    fn metrics(&self, font: &StyloFont, size: f32, dpr: f32) -> (EmMetrics, f32) {
+        match size_adjust::Basis::of(font) {
+            Some(adjust) => size_adjust::used_metrics(self, font, size, dpr, adjust),
+            None => (self.metrics_located(font, size, true), size),
+        }
+    }
+
+    /// The face's metrics at [`ResolvedFace::location`].
+    fn metrics_located(&self, font: &StyloFont, size: f32, variations: bool) -> EmMetrics {
+        match self.location(font, size, variations) {
             Some(settings) => self.metrics_at(&settings),
             None => self.default.clone(),
         }
@@ -250,9 +271,10 @@ pub(crate) struct FontMetricsCache {
 }
 
 impl FontMetricsCache {
-    /// `font`'s metrics at `size` CSS px; `None` when its key is not
-    /// resolved yet (it is recorded) or found no face.
-    fn lookup(&self, font: &StyloFont, size: f32) -> Option<EmMetrics> {
+    /// `font`'s metrics at `size` CSS px, and the size they apply at
+    /// ([`ResolvedFace::metrics`]); `None` when its key is not resolved yet
+    /// (it is recorded) or found no face.
+    fn lookup(&self, font: &StyloFont, size: f32, dpr: f32) -> Option<(EmMetrics, f32)> {
         let key = MetricsKey::of(font);
         let face = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -266,7 +288,7 @@ impl FontMetricsCache {
                 }
             }
         };
-        Some(face.metrics(font, size))
+        Some(face.metrics(font, size, dpr))
     }
 
     /// Resolve every key queried since the last call against `font_cx`.
@@ -321,10 +343,11 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
         base_size: CSSPixelLength,
         _flags: QueryFontMetricsFlags,
     ) -> FontMetrics {
-        let Some(m) = self.cache.lookup(font, base_size.px()) else {
+        let dpr = self.device_pixel_ratio;
+        let Some((m, size)) = self.cache.lookup(font, base_size.px(), dpr) else {
             return FontMetrics::default();
         };
-        scale(&m, base_size.px(), self.device_pixel_ratio, vertical)
+        scale(&m, size, dpr, vertical)
     }
 
     fn base_size_for_generic(&self, _generic: GenericFontFamily) -> Length {
@@ -387,8 +410,8 @@ fn resolve(font_cx: &mut parley::FontContext, key: &MetricsKey) -> Option<Arc<Re
         }));
         query.set_attributes(Attributes {
             weight: parley::style::FontWeight::new(f32::from_bits(key.weight)),
+            width: parley::style::FontWidth::from_ratio(f32::from_bits(key.width)),
             style,
-            ..Default::default()
         });
         query.first_available_font()?
     };

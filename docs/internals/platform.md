@@ -2547,7 +2547,9 @@ is not found. The fixtures use bundled stand-ins, not the host's emoji face.
 Stylo Device's provider used to answer `FontMetrics::default()`, so `ex` and
 `ch` were `0.5em` and `cap` was 0. Now the face is fontique's first available
 font for the computed `font-family` (through `parley_font_family`, as for the
-element's text), weight and style, read at the variation location its text is
+element's text), weight, width (`font-stretch`, #3687: a family's condensed
+face at `75%`, as for the element's text, which `FontSettings` carries the
+width to) and style, read at the variation location its text is
 shaped at (#3449): fontique's synthesis, then `opsz` = the size in CSS px
 (clamped to the axis) under `font-optical-sizing: auto`, then
 `font-variation-settings`. rinch's Stylo fork makes those two prioritary
@@ -2574,7 +2576,14 @@ not (Times New Roman 16px `10ex`: 70, Chrome 80). `ch`
 is the `0` advance and `ic` the `水` advance, unrounded, `None` when the face
 lacks the glyph. The provider is `Sync` and cannot borrow the document's
 `font_cx`, so it answers from a per-document cache (`DeviceParams::font_metrics`)
-of faces (`ResolvedFace`) keyed by family list, weight and style. A variable
+of faces (`ResolvedFace`) keyed by family list, weight, width and style.
+**`font-size-adjust`** (#3687, `font_metrics/size_adjust.rs`) makes the
+provider read the face at the used size the adjustment gives, the fixed point
+of `factor * size / aspect(used)` with the aspect at the used size's own
+optical size and without `font-variation-settings`, rounded down to 1/64 px,
+as Chrome 159 measures; `em` keeps the computed size. The text itself is
+still shaped at the computed size (#3700), and `from-font` under an adjusted
+ancestor reads the ancestor's factor (#3701, a Stylo-side fix). A variable
 face also keeps its metrics per location asked for, keyed on what the
 location adds to the face's synthesis (up to 64, the least recently used
 dropped first, #3466; `MeasuredFace`'s tops per ppem the same way); those need only the face's bytes, so the provider computes them itself
