@@ -85,7 +85,7 @@ container's.
 `crates/rinch/src/a11y/` (the `a11y` feature). Each `ShellWindow` makes a
 `WindowA11y` on the first turn it has an OS window (`sync_a11y`,
 `shell/rinch_runtime/actions.rs`); the
-DevTools window (handle 0) and popups have none. `adapter.rs` holds the
+DevTools window (handle 0) has none; every other window, popups included, gets its own (#3677). `adapter.rs` holds the
 platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
 `cfg(test)`).
 
