@@ -55,6 +55,10 @@ pub(super) const SETTLE: Duration = Duration::from_millis(50);
 /// SETTLE` (100 ms), and each held press costs at most 20 questions a second.
 pub(super) const ASK_INTERVAL: Duration = SETTLE;
 
+// Shorter than the settle, the interval would ask questions that cannot
+// confirm; the runtime tests rely on the two agreeing.
+const _: () = assert!(ASK_INTERVAL.as_nanos() >= SETTLE.as_nanos());
+
 /// One window's judgement of whether its held mouse press was released
 /// without the release reaching it.
 #[derive(Debug, Default)]

@@ -114,7 +114,9 @@ impl<C: Connection> Probe<C> {
                     mask: vec![XIEventMask::HIERARCHY],
                 }],
             );
-            master_pointers(&conn).unwrap_or_default()
+            // XInput 2 without its device list would fall back to the core
+            // mask for the connection's life: fail, and let the link retry.
+            master_pointers(&conn)?
         } else {
             Vec::new()
         };

@@ -6,6 +6,8 @@
 //! Without Xvfb on `PATH` (or at `$RINCH_XVFB`) a live test says so and
 //! passes, unless `RINCH_REQUIRE_XVFB` is set and not empty — CI's `unit`
 //! shards set it and install `xvfb`, so the query itself cannot pass unrun.
+//! An Xvfb that is there but does not start (no display number) fails the
+//! test either way.
 
 use std::cell::Cell;
 use std::io::{BufRead, BufReader};
