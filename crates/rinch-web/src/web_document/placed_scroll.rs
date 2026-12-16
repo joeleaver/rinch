@@ -41,7 +41,11 @@
 //!
 //! The clips count an `overflow: hidden` box as the browser does, a scroll
 //! container; desktop's walk skips one (#2013). `<html>`, and a `<body>` whose
-//! `overflow` goes to the viewport, are the page, never the placed scroller.
+//! `overflow` goes to the viewport, are the page, never the placed scroller's
+//! box. With no other scroller to place it in, the page is the placed
+//! scroller: step 1 runs with every box below the page inside it (an
+//! `overflow-x`-only box around the target is scrolled to it and clips it
+//! before the page measures, as on desktop; #3652), and there is no step 2.
 //!
 //! The scrollers outside the placed one move and are put back in step 1, so
 //! the browser may fire `scroll` at one whose offset ends where it began; the
@@ -131,16 +135,9 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
         .iter()
         .take_while(|(a, _)| !is_page(a))
         .position(|(a, _)| matches!(style(a, "overflow-y").as_str(), "auto" | "scroll"));
-    let Some(placed) = placed else {
-        // The page is the placed scroller, and there is nothing further out.
-        if let Some(page) = document.scrolling_element() {
-            let rect = Edges::of(&el.get_bounding_client_rect());
-            let top = placement(rect, &page, 0.0, fraction, margin);
-            page.set_scroll_top(super::scroll_px(top));
-        }
-        return;
-    };
-    let scroller = chain[placed].0.clone();
+    // The scrollers inside the placed one: every ancestor below the page when
+    // the page is the placed scroller.
+    let inside = placed.unwrap_or_else(|| chain.iter().take_while(|(a, _)| !is_page(a)).count());
 
     // 1. Inside: the target's `nearest` call settles the scrollers inside the
     // placed one and its horizontal axis, and the placement is then measured
@@ -152,9 +149,20 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
     opts.set_behavior(web_sys::ScrollBehavior::Instant);
     el.scroll_into_view_with_scroll_into_view_options(&opts);
     let mut rect = Edges::of(&el.get_bounding_client_rect());
-    for (inner, _) in chain[..placed].iter().filter(|(e, _)| scroll_container(e)) {
+    for (inner, _) in chain[..inside].iter().filter(|(e, _)| scroll_container(e)) {
         rect = rect.intersect(scrollport(inner));
     }
+    let Some(placed) = placed else {
+        // The page is the placed scroller, its visible area the viewport's,
+        // and there is nothing further out.
+        if let Some(page) = document.scrolling_element() {
+            let top = placement(rect, &page, 0.0, fraction, margin);
+            jump(&page, None, Some(top));
+        }
+        glide_smooth(&chain, &style);
+        return;
+    };
+    let scroller = chain[placed].0.clone();
     // The top of the scroller's visible area in client px: its padding box's.
     let view_top = scroller.get_bounding_client_rect().top() + f64::from(scroller.client_top());
     let top = placement(rect, &scroller, view_top, fraction, margin);
@@ -174,8 +182,17 @@ pub(super) fn place(el: &web_sys::Element, fraction: f64, margin: f64) {
     }
     bring_outer(&scroller, area, &opts, &style);
 
-    // Smooth scrollers animate from where they were to where they now are.
-    for (e, was) in &chain {
+    glide_smooth(&chain, &style);
+}
+
+/// Each scroller in `chain` (with where it was) that moved and whose
+/// `scroll-behavior` is `smooth` goes back to where it was and animates to
+/// where it now is.
+fn glide_smooth(
+    chain: &[(web_sys::Element, (f64, f64))],
+    style: &dyn Fn(&web_sys::Element, &str) -> String,
+) {
+    for (e, was) in chain {
         let now = scroll_pos(e);
         if now != *was && style(e, "scroll-behavior") == "smooth" {
             jump(e, Some(was.0), Some(was.1));

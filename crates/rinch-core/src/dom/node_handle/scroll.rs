@@ -173,7 +173,9 @@ impl NodeHandle {
     /// The place is in the nearest **vertical** scroll container (the page's, when
     /// no ancestor scrolls); every scroller further out, and the other axis, then
     /// bring the element into view the way [`Self::scroll_into_view`] does.
-    /// The place itself reads neither the container's `scroll-padding` nor the
+    /// The place is measured where the sideways scrollers inside that
+    /// container have brought the element, clipped to their scrollports
+    /// (#3652). The place itself reads neither the container's `scroll-padding` nor the
     /// element's `scroll-margin`; the `nearest` scrolls read both.
     /// - **desktop** (`rinch-dom`) defers it until after the next layout pass.
     /// - **web** (`rinch-web`) sets that scroller's `scrollTop` at once, then
