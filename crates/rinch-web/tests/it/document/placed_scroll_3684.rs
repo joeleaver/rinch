@@ -56,16 +56,25 @@ async fn sleep_ms(ms: i32) {
     wasm_bindgen_futures::JsFuture::from(promise).await.unwrap();
 }
 
-/// Wait (at most 5 s) until `read` answers `want`, and answer what it last
-/// read.
+/// Wait until `read` answers `want`, or stops moving (the same answer for
+/// `SETTLED` reads 50 ms apart: a glide that ends off `want`, a fractional
+/// end among them, or one that never started), at most 5 s; answer what it
+/// last read, for the caller's assertion to name. Waiting for `want` alone
+/// spent the whole 5 s on an end a fraction off it (#3788).
 async fn glide_to(read: impl Fn() -> f64, want: f64) -> f64 {
+    const SETTLED: u32 = 6;
+    let mut last = read();
+    let mut same = 0;
     for _ in 0..100 {
-        if read() == want {
+        if last == want || same >= SETTLED {
             break;
         }
         sleep_ms(50).await;
+        let now = read();
+        same = if now == last { same + 1 } else { 0 };
+        last = now;
     }
-    read()
+    last
 }
 
 struct Fixture {
