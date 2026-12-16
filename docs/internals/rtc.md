@@ -8,8 +8,12 @@ guide is `docs/src/guide/rtc.md`.
 
 ## Shape
 
-- `src/lib.rs`: the public types, `Peer` and `Channel`. Every method works
-  on the main-thread registry, then posts to the backend.
+- The public types, re-exported from `src/lib.rs`: `src/config.rs`
+  (`RtcConfig`, `IceServer`, and the URL check `Peer::new` makes),
+  `src/signalling.rs` (`Description`, `IceCandidate`, the peer and channel
+  states), `src/peer.rs` (`Peer`, `WeakPeer`, `shutdown`) and
+  `src/channel.rs` (`Channel`, `ChannelOptions`). Every method works on the
+  main-thread registry, then posts to the backend.
 - `src/registry.rs`: the main-thread half both backends share. It holds each
   peer's and channel's state, the callback slots, and the replies the async
   signalling calls wait for. A backend reports an `Event` for a peer id, and
