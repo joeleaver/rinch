@@ -717,7 +717,12 @@ Each `cargo test` in the job states the **exact** number of tests it passes,
 and the job fails on any other number: a filter that matches nothing, or a
 fixture whose `cfg` went false, prints `0 passed` and exits 0. **A PR that adds
 or removes a GPU fixture changes the count in `release.yml`** (or the next release run goes
-red saying so). To run the job's tests locally on lavapipe:
+red saying so). **A new `gpu_*` module of `crates/rinch/tests/it/` needs its
+own `run` line there**: the job names each module, and nothing else runs an
+`#[ignore]`d test, so until #3625 five modules ran nowhere. rinch's
+`the_release_tier_runs_every_gpu_module` (an ordinary test, in the per-PR and
+landing tiers) fails on a module `release.yml` does not name. To run the job's
+tests locally on lavapipe:
 
 ```bash
 export WGPU_BACKEND=vulkan VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json

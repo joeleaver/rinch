@@ -3554,6 +3554,20 @@ a 90° sweep. On a 1024px `linear-gradient(to right, red 0%, red 100%, blue
   `gpu_gradient_hard_stops_3613` holds three 1024px boxes (a linear gradient
   ending on a hard stop, one with a hard stop at 30%, and a conic with one at
   25%) to Chrome 159's pixels on both painters, exactly.
+  `gpu_gradient_extend_3625` (#3625) holds the rest of the shader's paths to
+  Chrome 159: hard stops under `repeat` (CSS repeating linear and radial
+  gradients, both painters) and `reflect` (linear and concentric radial Vello
+  scenes), and in two-point radials, one ending on a point (`RAD_GRAD_SWAPPED`,
+  read as `1 - t`), one between two circles, and one from a focal point. Each
+  is a 2048x128 strip, red and blue between four hard stops, compared exactly
+  except within 0.02px of a stop, where Chrome's own two-point radials stray
+  by up to 0.0117px. Each strip has at least 150 pixels (and 150 in a
+  repeated or mirrored period) that the nearest sample draws the other
+  colour, and with `ramp_texel`'s marks turned off every GPU case failed.
+  Chrome's page is `gpu_gradient_extend_3625.html` beside the test. Both
+  modules run in `test-gpu (lavapipe)`; until #3625 neither did, and
+  `the_release_tier_runs_every_gpu_module` (`tests/it/main.rs`) now fails on
+  a `gpu_*` module `release.yml` does not name.
 
 **Porter-Duff composites held to Chrome (#3600).** `ink/colr.rs` vouches for
 `src`, `dest`, `src_atop`, `dest_atop`, `plus`, `dest_over` and `clear`

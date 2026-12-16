@@ -87,6 +87,8 @@ mod gpu_fixed_escape_549;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_glyph_atlas_2286;
 #[cfg(feature = "gpu-renderer")]
+mod gpu_gradient_extend_3625;
+#[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_hard_stops_3613;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_mask_1798;
@@ -182,4 +184,52 @@ mod ui_clock_2842;
 #[test]
 fn every_file_is_a_module() {
     rinch_core::test_program::assert_every_file_is_a_module(env!("CARGO_MANIFEST_DIR"), 61);
+}
+
+/// Every `gpu_*` module here is named by the release tier's `test-gpu
+/// (lavapipe)` job (`.github/workflows/release.yml`). Their tests are
+/// `#[ignore]`d, as they need an adapter, and that job runs each module by
+/// name, so no other job would notice a module it leaves out: until #3625
+/// five were never run anywhere. On the host only, as above.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn the_release_tier_runs_every_gpu_module() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let release = std::fs::read_to_string(root.join("../../.github/workflows/release.yml"))
+        .expect("the release workflow");
+    let modules: Vec<String> = std::fs::read_dir(root.join("tests/it"))
+        .expect("tests/it")
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter_map(|f| Some(f.strip_suffix(".rs")?.to_string()))
+        .filter(|m| m.starts_with("gpu_"))
+        .collect();
+    // The positive control: the walk sees the modules (30 on 2026-12-16).
+    assert!(
+        modules.len() >= 30,
+        "only {} gpu_ modules found",
+        modules.len()
+    );
+    // A module counts only on a `run` of this program (`-p rinch ... --test it
+    // --`, the line before its `--ignored <module>::`), not in a comment.
+    let lines: Vec<&str> = release
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .collect();
+    let runs = |m: &str| {
+        let filter = format!("--ignored {m}:: ");
+        lines.windows(2).any(|w| {
+            w[0].starts_with("run ")
+                && w[0].contains("-p rinch ")
+                && w[0].contains("--test it --")
+                && w[1].starts_with(&filter)
+        })
+    };
+    let missing: Vec<&String> = modules.iter().filter(|m| !runs(m)).collect();
+    assert!(
+        missing.is_empty(),
+        "release.yml's test-gpu job runs no `--ignored <module>::` for {missing:?}; \
+         add a `run <count> -p rinch --features gpu,video --test it -- --ignored <module>:: \
+         --test-threads=1` line"
+    );
 }
