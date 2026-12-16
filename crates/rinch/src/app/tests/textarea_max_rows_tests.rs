@@ -14,9 +14,15 @@ use rinch_core::Component;
 
 const VIEWPORT: (f32, f32) = (800.0, 600.0);
 
-/// Mount `build`'s tree under the real theme **and** component stylesheets.
+const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+
+/// Mount `build`'s tree under the real theme **and** component stylesheets,
+/// its text set in the bundled Inter (registered as `sans-serif`, the
+/// theme's stack set to that): the control's lines are its font's at
+/// `line-height: normal` (#3720), so a host font would move every number.
 fn mount(build: impl FnOnce(&mut RenderScope) -> NodeHandle + 'static) -> RinchApp {
     let mut app = RinchApp::new(build);
+    app.register_app_font(AppFont::sans_serif(INTER));
     app.mount_component(VIEWPORT.0, VIEWPORT.1);
     restyle(&app);
     app.resolve_and_repaint(VIEWPORT.0, VIEWPORT.1);
@@ -27,9 +33,10 @@ fn mount(build: impl FnOnce(&mut RenderScope) -> NodeHandle + 'static) -> RinchA
 fn restyle(app: &RinchApp) {
     let doc = app.doc.as_ref().expect("a mounted document");
     let mut d = doc.borrow_mut();
-    d.load_css(&rinch_theme::generate_theme_css(
-        &rinch_theme::Theme::default(),
-    ));
+    d.load_css(&rinch_theme::generate_theme_css(&rinch_theme::Theme {
+        font_family: "sans-serif".into(),
+        ..Default::default()
+    }));
     d.load_css(&rinch_components::generate_component_css());
     d.recompute_all_styles_full();
 }
@@ -133,7 +140,8 @@ fn a_max_rows_cap_below_the_size_floor_loses_to_the_floor() {
 
 /// Exact px, pinning the formula's coefficients
 /// (not just "cuts to under 70%"). Default size (sm font 14px, spacing-sm
-/// 12px), max_rows=4. Hand calc: round(1.2*14*4 + 2*12 + 2) = round(93.2) = 93.
+/// 12px), max_rows=4. Hand calc: Inter's normal line at 14px is 14 + 3 (its
+/// rounded ascent and descent, #3720), so 4*17 + 2*12 + 2 = 94.
 #[test]
 fn exact_px_default_size_max_rows_4() {
     let capped = mount(|scope| {
@@ -145,11 +153,12 @@ fn exact_px_default_size_max_rows_4() {
         .render(scope, &[])
     });
     let h = input_height(&capped);
-    assert_eq!(h, 93.0, "got {h}");
+    assert_eq!(h, 94.0, "got {h}");
 }
 
-/// xl size (font-size-md=16px), max_rows=8: cap = round(1.2*16*8 + 24 + 2)
-/// = round(179.6) = 180, above the 120px floor, so the cap genuinely binds.
+/// xl size (font-size-md=16px), max_rows=8: Inter's line at 16px is 16 + 4,
+/// so the cap is 8*20 + 24 + 2 = 186, above the 120px floor, so the cap
+/// genuinely binds.
 #[test]
 fn exact_px_xl_size_max_rows_8() {
     let capped = mount(|scope| {
@@ -162,7 +171,7 @@ fn exact_px_xl_size_max_rows_8() {
         .render(scope, &[])
     });
     let h = input_height(&capped);
-    assert_eq!(h, 180.0, "got {h}");
+    assert_eq!(h, 186.0, "got {h}");
 }
 
 /// `min_rows > max_rows` with `autosize` on. `rows_for`'s
@@ -189,17 +198,14 @@ fn min_rows_above_max_rows_autosize_height_follows_max_rows() {
         .render(scope, &[])
     });
     let h = input_height(&mounted);
-    // xl: font-size-md=16px, floor=120px. max_rows=6 cap: round(1.2*16*6 +
-    // 24 + 2) = round(141.2) = 141 (above the 120px floor, so it binds for
+    // xl: font-size-md=16px, floor=120px. max_rows=6 cap: 6*20 + 24 + 2 =
+    // 146 (Inter's 20px line; above the 120px floor, so it binds for
     // real). A genuine 20-row floor would need >= ~410px.
     assert!(
         h < 200.0,
         "min_rows=20 should mean >= ~410px if it were a real floor under \
          autosize — got {h}, i.e. the control is sized by max_rows=6 \
-         (~141px) despite min_rows=20"
+         (146px) despite min_rows=20"
     );
-    assert!(
-        (135.0..=147.0).contains(&h),
-        "expected roughly the max_rows=6 cap (~141px), got {h}"
-    );
+    assert_eq!(h, 146.0, "the max_rows=6 cap, got {h}");
 }

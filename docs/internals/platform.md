@@ -2608,7 +2608,8 @@ size (`out_of_flow::inline_rect::font_box`, its cache keyed on the
 adjustment and the size), as a text control's `size`/`cols` width is counted
 in the font at its used size (`form_control::char_metrics`, then read at the
 computed size rather than at 16px and scaled). A text control's height at
-`line-height: normal` is still `1.2em` whatever its font, #3720. `from-font` reads the face
+`line-height: normal` is its font's line at the used size too (#3720, see
+`common-issues.md`, "A text control at `line-height: normal`"). `from-font` reads the face
 with no adjustment, its own aspect, under an adjusted ancestor too: the Stylo fork queries the
 provider with `font-size-adjust: none` for it (#3701, `dependencies.md` "Stylo Fork" item 9).
 A variable

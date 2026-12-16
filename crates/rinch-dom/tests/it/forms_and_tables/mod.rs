@@ -10,6 +10,7 @@ mod compressible_replaced_min_content_tests;
 mod compressible_shrink_to_fit_tests;
 #[cfg(feature = "software-renderer")]
 mod control_element_children_tests;
+mod control_normal_line_3720_tests;
 mod form_control_intrinsic_height_tests;
 mod form_control_intrinsic_width_tests;
 #[cfg(feature = "software-renderer")]

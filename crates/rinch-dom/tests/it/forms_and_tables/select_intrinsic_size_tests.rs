@@ -30,12 +30,9 @@
 //! | `abc` | `width: 90px` | 90 x 24 |
 //! | `abc` | `height: 40px` | 50 x 40 |
 //!
-//! Every width is matched exactly. The heights are not quite: Chrome's
-//! `normal` is the face's rounded ascent plus descent (20px for Inter at
-//! 16px), rinch's is `1.2em` everywhere (19.2px), so a height here is
-//! `1.2em + 2 + padding + border`, rounded to the pixel grid like every laid
-//! out box, and within a pixel of Chrome's. Both are asserted: the rinch
-//! formula exactly, Chrome within `1.0`.
+//! Every width and height is matched exactly. The line is the face's
+//! normal line, its rounded ascent plus descent plus line gap (20px for
+//! Inter at 16px), since #3720; it was `1.2em` (19.2px), within a pixel.
 //!
 //! Before #1098 an unstyled select was `max(60, 8 + 0.62em per char + 24)` wide
 //! (the UA `min-width: 60px` beside an estimated label width) and `8px` tall —
@@ -92,36 +89,18 @@ fn size(select_css: &str, options: &[&str]) -> (f32, f32) {
     (l.width, l.height)
 }
 
-/// Asserts the width exactly against Chrome, and the height exactly against
-/// rinch's formula and within a pixel of Chrome's.
-fn check(case: &str, got: (f32, f32), chrome: (f32, f32), rinch_height: f32) {
-    assert_eq!(
-        got.0, chrome.0,
-        "{case}: width {} where Chrome 153 gives {}",
-        got.0, chrome.0
-    );
-    assert!(
-        got.1 == rinch_height.round(),
-        "{case}: height {} where 1.2em + 2 + padding + border is {rinch_height}, \
-         which rounds to {}",
-        got.1,
-        rinch_height.round()
-    );
-    assert!(
-        (got.1 - chrome.1).abs() <= 1.0,
-        "{case}: height {} is more than a pixel off Chrome's {}",
-        got.1,
-        chrome.1
-    );
+/// Asserts the size exactly against Chrome's.
+fn check(case: &str, got: (f32, f32), chrome: (f32, f32)) {
+    assert_eq!(got, chrome, "{case}: Chrome 153 gives {chrome:?}");
 }
 
-/// 16px: one line of `normal` is 19.2, plus the 2px inner box and the 1px
-/// UA border top and bottom.
-const H16: f32 = 19.2 + 2.0 + 2.0;
+/// 16px: one line of `normal` is Inter's 20 (#3720), plus the 2px inner box
+/// and the 1px UA border top and bottom.
+const H16: f32 = 20.0 + 2.0 + 2.0;
 
 #[test]
 fn a_one_letter_select_is_sized_from_its_label_not_its_padding() {
-    check("a", size("", &["a"]), (31.0, 24.0), H16);
+    check("a", size("", &["a"]), (31.0, 24.0));
 }
 
 #[test]
@@ -130,13 +109,11 @@ fn the_widest_option_sizes_the_control_whichever_is_selected() {
         "a / Hello world option",
         size("", &["a", "Hello world option"]),
         (160.0, 24.0),
-        H16,
     );
     check(
         "Medium / Small",
         size("", &["Medium", "Small"]),
         (83.0, 24.0),
-        H16,
     );
 }
 
@@ -144,7 +121,7 @@ fn the_widest_option_sizes_the_control_whichever_is_selected() {
 /// 60px` used to hold it open.
 #[test]
 fn an_empty_select_is_its_arrow_box_wide() {
-    check("empty", size("", &[]), (22.0, 24.0), H16);
+    check("empty", size("", &[]), (22.0, 24.0));
 }
 
 /// The author's padding and border add to the inner box rather than replace
@@ -155,7 +132,6 @@ fn author_padding_and_border_add_to_the_inner_box() {
         "padding + 2px border",
         size("padding: 4px 10px; border: 2px solid", &["abc"]),
         (72.0, 34.0),
-        19.2 + 2.0 + 8.0 + 4.0,
     );
 }
 
@@ -163,12 +139,7 @@ fn author_padding_and_border_add_to_the_inner_box() {
 /// arrow box does not.
 #[test]
 fn a_larger_font_widens_the_label_but_not_the_arrow_box() {
-    check(
-        "20px",
-        size("font-size: 20px", &["Twenty"]),
-        (92.0, 28.0),
-        24.0 + 2.0 + 2.0,
-    );
+    check("20px", size("font-size: 20px", &["Twenty"]), (92.0, 28.0));
 }
 
 /// Chrome forces a closed select's `line-height` to `normal`, so a declared
@@ -179,24 +150,13 @@ fn a_declared_line_height_does_not_change_the_height() {
         "line-height: 40px",
         size("line-height: 40px", &["abc"]),
         (50.0, 24.0),
-        H16,
     );
 }
 
 #[test]
 fn an_author_width_or_height_wins() {
-    check(
-        "width: 90px",
-        size("width: 90px", &["abc"]),
-        (90.0, 24.0),
-        H16,
-    );
-    check(
-        "height: 40px",
-        size("height: 40px", &["abc"]),
-        (50.0, 40.0),
-        40.0,
-    );
+    check("width: 90px", size("width: 90px", &["abc"]), (90.0, 24.0));
+    check("height: 40px", size("height: 40px", &["abc"]), (50.0, 40.0));
 }
 
 /// The issue's own case: no author CSS on the select at all. Chrome gives a
@@ -217,7 +177,7 @@ fn an_unstyled_select_is_not_its_padding() {
     doc.append_child(o, t);
     doc.resolve_layout(800.0, 600.0);
     let l = doc.tree.get(sel.0).unwrap().layout;
-    assert_eq!((l.width, l.height), (31.0, H16.round()));
+    assert_eq!((l.width, l.height), (31.0, H16));
 }
 
 /// A font change on an auto-width select re-sizes it: the cached label width

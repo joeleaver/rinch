@@ -154,9 +154,13 @@ impl ComputedStyle {
         let mut layout = builder.build(text);
         layout.break_all_lines(max_width);
 
-        // Debug-only verification: catch layout drift
+        // Debug-only verification: catch layout drift. Under
+        // `font-size-adjust` each font is drawn at its own adjusted size
+        // (#3700), which is not the computed one, so there is no single
+        // size to check the runs against (#3720: a text control holding a
+        // value under an adjustment tripped this).
         #[cfg(debug_assertions)]
-        {
+        if self.font_settings.size_adjust().is_none() {
             // Verify layout was built with expected parameters
             if let Some(line) = layout.lines().next() {
                 for item in line.items() {

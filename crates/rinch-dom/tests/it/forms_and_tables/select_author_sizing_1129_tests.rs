@@ -159,7 +159,9 @@ fn a_percentage_min_or_max_height_resolves() {
 /// again against the clamped width). Chrome 155: 50 wide.
 #[test]
 fn an_inline_selects_percentage_max_width_resolves_2140() {
-    assert_eq!(size("width: 100px", "max-width: 50%").0, 50.0);
+    // 24 tall, Chrome 155's 50 x 24, since its line is its font's (#3720;
+    // it was 23, `1.2em` lines).
+    assert_eq!(size("width: 100px", "max-width: 50%"), (50.0, 24.0));
 }
 
 /// An inline select's percentage `min-height` resolves against its
@@ -168,14 +170,6 @@ fn an_inline_selects_percentage_max_width_resolves_2140() {
 #[test]
 fn an_inline_selects_percentage_min_height_resolves_1738() {
     assert_eq!(size("height: 300px", "min-height: 50%"), (160.0, 150.0));
-}
-
-/// Not Chrome's: the capped inline select of `..._max_width_resolves_2140` is
-/// 23 tall where Chrome 155's is 24 (50 x 24). When this fails because rinch
-/// got Chrome's answer, move the row into the test above.
-#[test]
-fn known_difference_an_inline_selects_percentage_max_width_height() {
-    assert_eq!(size("width: 100px", "max-width: 50%"), (50.0, 23.0));
 }
 
 #[test]

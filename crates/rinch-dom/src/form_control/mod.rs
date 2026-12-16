@@ -54,6 +54,8 @@
 //! intrinsic sizes (13x13, 16, 27, the image's) stay unmodelled.
 
 mod content_sizing;
+mod line;
+mod primary_font;
 mod scroll;
 pub mod step;
 mod text_geometry;
@@ -65,13 +67,34 @@ pub use text_geometry::*;
 pub use value::*;
 pub use width::*;
 
+pub(crate) use primary_font::CharMetrics;
+use primary_font::{cached_char_metrics, cached_char_metrics_of};
+
+pub(crate) use line::{control_line_px, control_line_px_of};
+
 use crate::computed_style::{ComputedStyle, OverflowValue};
 use crate::node::RawNodeId;
 use crate::node::{ContentSizing, FormControlMeasure, Node, NodeContext, NodeTree};
 use content_sizing::{content_sized_measure, content_sizing};
 
-/// The content-box height the control at `node` is owed, or `None` when it is
-/// not a line-sized control.
+/// How many lines a line-sized control's content box holds.
+enum LineSized {
+    /// `rows` lines (a `<textarea>`; 1 for an `<input>` or a `<br>`).
+    Rows(f32),
+    /// A closed `<select>`: one line of its label plus its inner box's 1px
+    /// above and below (#1098, #1129; `select::SELECT_INNER_BLOCK`).
+    Select,
+}
+
+/// Whether `node` is a line-sized control: one [`form_control_content_height`]
+/// answers for.
+pub(crate) fn is_line_sized_control(node: &Node) -> bool {
+    line_sized(node).is_some()
+}
+
+/// The content-box height the control at `node` is owed, its lines `line`
+/// tall ([`control_line_px`], #3720), or `None` when it is not a line-sized
+/// control.
 ///
 /// - `<textarea>`: `rows` lines, 2 when `rows` is absent or below 1. (`rows` is
 ///   read by HTML's rules for parsing non-negative integers — #1153.) Then
@@ -87,7 +110,23 @@ use content_sizing::{content_sized_measure, content_sizing};
 ///   Taffy measure; one that is blockified — a flex item, `display: block` — is
 ///   a line tall in Chrome 153, which the removed empty-block floor used to
 ///   give it (#296).
-pub(crate) fn form_control_content_height(node: &Node) -> Option<f32> {
+pub(crate) fn form_control_content_height(node: &Node, line: f32) -> Option<f32> {
+    let rows = match line_sized(node)? {
+        LineSized::Rows(rows) => rows,
+        LineSized::Select => return Some(line + 2.0 * crate::select::SELECT_INNER_BLOCK),
+    };
+    let (min, max) = line_bounds(node);
+    Some(rinch_core::dom::line_bounds::clamp_to_lines(
+        rows * line,
+        line,
+        min,
+        max,
+    ))
+}
+
+/// What sizes `node` in lines, or `None` when it is not a line-sized control
+/// (see [`form_control_content_height`]).
+fn line_sized(node: &Node) -> Option<LineSized> {
     let rows = match node.tag()? {
         // HTML's rules for parsing non-negative integers, and 2 unless that
         // gives more than zero (#1153). A float parse took `"1e1"` as 10 rows
@@ -112,23 +151,10 @@ pub(crate) fn form_control_content_height(node: &Node) -> Option<f32> {
             1.0
         }
         "br" => 1.0,
-        // A closed `<select>`: one line of its label plus its inner box's 1px
-        // above and below (#1098, #1129; `select::SELECT_INNER_BLOCK`).
-        "select" => {
-            return Some(
-                node.computed_style.line_height_px() + 2.0 * crate::select::SELECT_INNER_BLOCK,
-            );
-        }
+        "select" => return Some(LineSized::Select),
         _ => return None,
     };
-    let line = node.computed_style.line_height_px();
-    let (min, max) = line_bounds(node);
-    Some(rinch_core::dom::line_bounds::clamp_to_lines(
-        rows * line,
-        line,
-        min,
-        max,
-    ))
+    Some(LineSized::Rows(rows))
 }
 
 /// A `<textarea>`'s floor and cap in lines (#3264,
@@ -154,13 +180,22 @@ pub(crate) fn line_bounds(node: &Node) -> (Option<u32>, Option<u32>) {
 /// clamps the content height to the same lines ([`line_bounds`]), so the two
 /// agree wherever the height is the content's; this is what still bounds a
 /// height that is not — an author `height`, a flex item's stretch — as the
-/// inline `min-height`/`max-height` bound it in a browser.
+/// inline `min-height`/`max-height` bound it in a browser. The lines are the
+/// control's own ([`control_line_px_of`] under `style`, #3720), so at
+/// `line-height: normal` its font's.
 ///
 /// An author value it cannot take a `max`/`min` with here — a percentage or a
 /// mixed `calc()`, whose basis is not known until layout — is left as it is,
 /// as is the box's when its vertical padding is one: the content height is
 /// still bounded by the measure.
-pub(crate) fn apply_line_bounds(node: &Node, style: &mut ComputedStyle) {
+pub(crate) fn apply_line_bounds(
+    node: &Node,
+    style: &mut ComputedStyle,
+    font_cx: &mut parley::FontContext,
+    layout_cx: &mut parley::LayoutContext<peniko::Brush>,
+    font_generation: u64,
+    perf: &crate::perf::PerfCounters,
+) {
     use crate::computed_style::{DimensionValue, LengthPercentageValue};
     let (min, max) = line_bounds(node);
     if min.is_none() && max.is_none() {
@@ -185,7 +220,7 @@ pub(crate) fn apply_line_bounds(node: &Node, style: &mut ComputedStyle) {
     } else {
         0.0
     };
-    let line = style.line_height_px();
+    let line = control_line_px_of(node, style, font_cx, layout_cx, font_generation, perf);
     let bound = |lines: u32| lines as f32 * line + frame;
     // The cap first, the floor over it: the floor wins, as `min-height` wins
     // over `max-height`.
@@ -295,7 +330,15 @@ pub(crate) fn measure(
 ) -> taffy::Size<f32> {
     if let Some(sizing) = &m.content_sizing {
         return content_sized_measure(
-            nodes, m.node, sizing, known, available, font_cx, layout_cx, perf,
+            nodes,
+            m.node,
+            sizing,
+            m.content_height,
+            known,
+            available,
+            font_cx,
+            layout_cx,
+            perf,
         );
     }
     taffy::Size {
@@ -369,7 +412,11 @@ fn control_measure(
     perf: &crate::perf::PerfCounters,
 ) -> Option<FormControlMeasure> {
     let node = nodes.get(node_id)?;
-    let height = form_control_content_height(node)?;
+    if !is_line_sized_control(node) {
+        return None;
+    }
+    let line = control_line_px(node, font_cx, layout_cx, font_generation, perf);
+    let height = form_control_content_height(node, line)?;
     if let Some(sizing) = content_sizing(
         nodes,
         node_id,
@@ -385,7 +432,7 @@ fn control_measure(
         return Some(FormControlMeasure {
             node: node_id,
             content_width: sizing.max_width,
-            content_height: node.computed_style.line_height_px(),
+            content_height: line,
             content_sizing: Some(sizing),
         });
     }
