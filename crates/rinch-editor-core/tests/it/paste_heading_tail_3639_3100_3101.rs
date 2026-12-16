@@ -318,13 +318,16 @@ fn a_quote_pasted_into_a_quoted_heading_stays_in_the_quote() {
     }
 }
 
-/// A paragraph whose marks a code block does not take stays a paragraph, and
-/// the code after the caret stays code (the join is refused).
+/// Paragraphs pasted into a code block's middle are lines of its text
+/// (#3651), and the marks a code block does not take are dropped. Chrome's
+/// `insertHTML` keeps the bold and writes a `<br>`:
+/// `<pre>ab1<br><strong>2</strong>cd</pre>` (Chrome 159); a code block here
+/// holds plain text, its line ends `\n`.
 #[test]
 fn a_paragraph_a_code_block_cannot_take_leaves_its_tail_code() {
     assert_eq!(
         pasted("<pre>abcd</pre>", 3, 3, "<p>1</p><p><strong>2</strong></p>"),
-        "<pre>ab1</pre><p><strong>2</strong></p><pre>cd</pre>"
+        "<pre>ab1\n2cd</pre>"
     );
 }
 

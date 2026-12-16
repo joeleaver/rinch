@@ -44,6 +44,20 @@
 //! slice's last paragraph is lifted out of the quotes it ends in first
 //! (`lift::lift_end_textblock`), as Chrome does, so it is the one joined.
 //!
+//! [`prepare`] reshapes the slice before any candidate, as Chrome's
+//! `insertHTML` keeps a paste (#3650, #3651): wrappers that line up with no
+//! node around the paste keep their place, with the first textblock lifted
+//! out of them to continue the text before the caret
+//! (`lift::lift_start_textblock`) and the last to join the text after it;
+//! a slice whose end would close the user's quote moves into it
+//! (`lift::sink_short_end`); paragraphs in a code block's middle are lines
+//! of its text (`code::textblocks_as_code_text`). A slice starting in a
+//! defining node that does not line up with the heading the caret is in
+//! goes after the heading's first half, closed (`range::starts_apart_from`),
+//! and a range from a defining textblock's start into a later one is
+//! deleted first and pasted at its start ([`fit_after_delete`]), still as
+//! one step.
+//!
 //! Nothing here can produce an invalid document: the result is a step, and
 //! applying it validates every node it rebuilds
 //! ([`replace::close`](super::replace)).
@@ -170,89 +184,122 @@ fn add_to_fragment(fragment: &Fragment, depth: usize, content: &Fragment) -> Fra
     )
 }
 
-/// `slice` with the code block open at its start turned into a line of text
-/// for each of its lines, when `from` is in a textblock that is not code and
-/// `from..to` is not exactly that textblock's whole content. `None` when it
-/// is not, or when the lines are not valid where the block was.
-///
-/// Code text keeps its line ends in the text; a paragraph that took that text
-/// as it is would hold them too, as one line that only looks like several,
-/// and a line whose own text was taken into the code block (the fit at a
-/// line's start) would be code. So the first line continues the textblock at
-/// `from`, each further line is a textblock of its own (a `paragraph`, or
-/// the type of the one at `from` in a schema with no paragraph), and what
-/// follows the range joins the last. Decided once for the range, before any
-/// candidate: a range that is exactly the whole content of one textblock (a
-/// caret in an empty one) takes the code block as a block, and so does a
-/// slice that is closed at its start; a target that is code takes the text.
-/// A range that starts at a textblock's start and ends in a later one is
-/// unfolded like any other (what it keeps of the later textblock joins the
-/// last line), and a block of one line is unfolded too: its text continues
-/// the textblock at `from`.
-pub(crate) fn code_lines_as_blocks(
+/// `slice` as the fit takes it over `from..to`: code unfolded into lines of
+/// text, or text folded into lines of code, and the textblocks at its edges
+/// lifted out of the wrappers that line up with nothing (`lift`).
+pub(crate) fn prepare(
+    schema: &crate::schema::Schema,
+    doc: &Node,
+    from: usize,
+    to: usize,
+    slice: Slice,
+) -> Slice {
+    let slice = code_lines_as_blocks(schema, doc, from, to, &slice).unwrap_or(slice);
+    let slice = textblocks_as_code_text(schema, doc, from, to, &slice).unwrap_or(slice);
+    let slice = lift_start_textblock(doc, from, &slice).unwrap_or(slice);
+    let slice = sink_short_end(doc, from, to, &slice).unwrap_or(slice);
+    lift_end_textblock(doc, from, to, &slice).unwrap_or(slice)
+}
+
+/// A range from the start of a [defining](crate::schema::NodeSpec::defining)
+/// textblock (a heading) into a later textblock with text after it is
+/// deleted first, and the slice then pasted at the heading's start, as
+/// Chrome's `insertHTML` does (#3651): over `<h2>|abc</h2><p>c|d</p>`,
+/// deleting leaves `<h2>d</h2>`, so `<p>1</p><p>2</p><p>3</p>` is
+/// `<p>1</p><p>2</p><h2>3d</h2>` and `<p>1</p>` is `<h2>1d</h2>`. The fit
+/// is still one step: the deletion and the paste's fit are found one after
+/// the other, and the step replaces what the two changed, from before the
+/// nodes it changed to after them, with what they made of it. `None` when
+/// either does not apply.
+pub(crate) fn fit_after_delete(
     schema: &crate::schema::Schema,
     doc: &Node,
     from: usize,
     to: usize,
     slice: &Slice,
-) -> Option<Slice> {
-    if slice.open_start == 0 {
+) -> Option<Fit> {
+    let (r_from, r_to) = (doc.resolve(Pos(from)).ok()?, doc.resolve(Pos(to)).ok()?);
+    let (depth, block) = (r_from.depth(), r_from.parent());
+    if depth == 0
+        || !block.is_textblock()
+        || !block.node_type().spec().defining
+        || r_from.parent_offset() != 0
+        || r_to.depth() == 0
+        || !r_to.parent().is_textblock()
+        || r_to.start(r_to.depth()) == r_from.start(depth)
+        || r_to.parent_offset() >= r_to.parent().content_size()
+    {
         return None;
     }
-    let r = doc.resolve(Pos(from)).ok()?;
-    let target = r.parent();
-    if !target.is_textblock() || target.node_type().spec().code {
+    let plain: Box<dyn Step> = Box::new(ReplaceStep::new(from, to, Slice::empty()));
+    let delete = match plain.apply(doc) {
+        Ok(_) => plain,
+        Err(_) => fit_step(doc, from, to, &Slice::empty())?.step,
+    };
+    let deleted = applied(doc, delete.as_ref())?;
+    // The heading is still there, holding what followed the range.
+    let r = deleted.resolve(Pos(from)).ok()?;
+    if r.depth() != depth || r.parent_offset() != 0 || !same_markup_but_data(r.parent(), block) {
         return None;
     }
-    if r.parent_offset() == 0 && to == from + target.content_size() {
-        return None;
-    }
-    let line = schema
-        .node_type("paragraph")
-        .filter(|t| t.is_textblock() && !t.spec().code)
-        .map_or(target.type_name(), NodeType::name);
-    let content = unfold_first(schema, &slice.content, slice.open_start, line)?;
-    Some(Slice::new(content, slice.open_start, slice.open_end))
+    let slice = prepare(schema, &deleted, from, from, slice.clone());
+    let found = range_candidates(&deleted, from, from, &slice)
+        .into_iter()
+        .find_map(|(a, b, candidate)| {
+            let found = fit_step(&deleted, a, b, &candidate)?;
+            applied(&deleted, found.step.as_ref()).map(|done| (found, done))
+        })?;
+    let (found, done) = found;
+    one_step(doc, &done, delete.as_ref(), found.step.as_ref(), from, to).map(|step| Fit {
+        step,
+        end: found.end,
+    })
 }
 
-/// [`code_lines_as_blocks`] for the node `levels` deep along the first
-/// children of `content`.
-fn unfold_first(
-    schema: &crate::schema::Schema,
-    content: &Fragment,
-    levels: usize,
-    line: &str,
-) -> Option<Fragment> {
-    let (first, rest) = content.children().split_first()?;
-    let mut nodes = Vec::new();
-    if levels > 1 {
-        let inner = unfold_first(schema, first.content(), levels - 1, line)?;
-        let node = first.copy_with_content(inner);
-        if !content_valid(&node) {
-            return None;
-        }
-        nodes.push(node);
+/// The one step that takes `doc` to `done`, which `first` then `second` took
+/// it to, `first` having changed `from..to`: a replacement of the children
+/// of the deepest node holding all they changed, from the first changed to
+/// the last. `None` when that step does not make `done` exactly.
+fn one_step(
+    doc: &Node,
+    done: &Node,
+    first: &dyn Step,
+    second: &dyn Step,
+    from: usize,
+    to: usize,
+) -> Option<Box<dyn Step>> {
+    let map = second.get_map();
+    let ranges = map.ranges();
+    let (triples, _) = ranges.as_chunks::<3>();
+    // What the second step changed, in the document between the two; its
+    // start comes before `from`, where the two documents agree.
+    let lo = triples.iter().map(|r| r[0]).min()?.min(from);
+    let hi = triples.iter().map(|r| r[0] + r[1]).max()?;
+    let hi = first.get_map().invert().map(hi, 1).max(to);
+    let (r_lo, r_hi) = (doc.resolve(Pos(lo)).ok()?, doc.resolve(Pos(hi)).ok()?);
+    let depth = r_lo.shared_depth(Pos(hi));
+    let a = if r_lo.depth() > depth {
+        r_lo.before(depth + 1)?
     } else {
-        if !first.is_textblock() || !first.node_type().spec().code {
-            return None;
-        }
-        let mut text = String::new();
-        for child in first.content().children() {
-            // A code block holds text; anything else is not unfolded.
-            text.push_str(child.text()?);
-        }
-        for l in text.split('\n') {
-            let l = l.strip_suffix('\r').unwrap_or(l);
-            let inline = if l.is_empty() {
-                Fragment::empty()
-            } else {
-                Fragment::from_node(schema.text(l).ok()?)
-            };
-            nodes.push(schema.branch(line, inline).ok()?);
-        }
-    }
-    nodes.extend(rest.iter().cloned());
-    Some(Fragment::from_children(nodes))
+        lo
+    };
+    let b = if r_hi.depth() > depth {
+        r_hi.after(depth + 1)?
+    } else {
+        hi
+    };
+    let b_done = (b + done.content_size()).checked_sub(doc.content_size())?;
+    let slice = done.slice(a, b_done).ok()?;
+    let step: Box<dyn Step> = Box::new(ReplaceStep::new(a, b, slice));
+    (applied(doc, step.as_ref())? == *done).then_some(step)
+}
+
+/// `doc` after `step`, when [`Transform::step`](crate::transform::Transform::step)
+/// would take it (the depth limit included).
+fn applied(doc: &Node, step: &dyn Step) -> Option<Node> {
+    let new = step.apply(doc).ok()?;
+    crate::transform::depth::check_step(doc, &new, &step.get_map()).ok()?;
+    Some(new)
 }
 
 /// The step that fits `slice` into `from..to` of `doc`, when there is one.
@@ -298,10 +345,12 @@ fn fits_trivially(from: &ResolvedPos, to: &ResolvedPos, slice: &Slice) -> bool {
             .all(|n| n.marks().iter().all(|m| marks.allows(m.type_name())))
 }
 
+mod code;
 mod fitter;
 mod lift;
 mod range;
 
+pub(crate) use code::{code_lines_as_blocks, textblocks_as_code_text};
 use fitter::Fitter;
-pub(crate) use lift::lift_end_textblock;
+pub(crate) use lift::{lift_end_textblock, lift_start_textblock, sink_short_end};
 pub(crate) use range::range_candidates;

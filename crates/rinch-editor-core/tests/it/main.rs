@@ -92,6 +92,7 @@ mod markdown_write_depth;
 mod paste_heading_start_3102;
 mod paste_heading_tail_3639_3100_3101;
 mod paste_hook;
+mod paste_quote_heading_3650_3651;
 mod replace_range;
 mod replace_range_fuzz;
 mod review_1422;

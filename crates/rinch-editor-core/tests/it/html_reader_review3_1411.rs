@@ -77,7 +77,10 @@ fn defect_one_line_of_code_at_the_start_of_a_line_does_not_make_the_line_code() 
 /// a later line: "the range covers its textblock" is tested with `to >=`, so
 /// the code block lands whole and the text kept from the later line joins the
 /// code. In a heading the code is one heading holding line ends. Main gives a
-/// line each, with the kept text after the last.
+/// line each, with the kept text after the last. From a heading's start the
+/// range is deleted first (#3651), so the kept text stays a heading and the
+/// last line joins it, as in Chrome (`<h2>[abc</h2><p>c]d</p>` + three
+/// paragraphs is `<p>l1</p><p>l2</p><h2>l3d</h2>`, Chrome 159).
 #[test]
 fn defect_code_over_a_selection_ending_in_a_later_line_keeps_that_line_out_of_the_code() {
     for (target, from, to, want) in [
@@ -103,7 +106,7 @@ fn defect_code_over_a_selection_ending_in_a_later_line_keeps_that_line_out_of_th
             "<h2>ab</h2><p>cd</p>",
             1,
             6,
-            "<h2>fn main() {</h2><p>    let</p><p>}d</p>",
+            "<p>fn main() {</p><p>    let</p><h2>}d</h2>",
         ),
         (
             "<ul><li><p>ab</p></li><li><p>cd</p></li></ul>",
