@@ -18,15 +18,16 @@ use yrs::encoding::write::Write;
 use yrs::types::Attrs;
 use yrs::types::text::YChange;
 use yrs::updates::decoder::Decode;
-use yrs::{Any, Array, Doc, Map, MapRef, Out, ReadTxn, Text, TextRef, Transact, Update};
+use yrs::{Any, Array, ArrayRef, Doc, Map, MapRef, Out, ReadTxn, Text, TextRef, Transact, Update};
 
 const STACK: usize = 1 << 20;
 
 /// The deepest a value may nest: yrs's `any::MAX_NESTING_DEPTH`.
 const LIMIT: usize = 256;
 
-/// How deep serde_json, which reads a v1 update's JSON content, lets JSON nest.
-const SERDE_JSON_LIMIT: usize = 128;
+/// How deep serde_json, which reads a v1 update's JSON content, lets arrays
+/// nest: its recursion limit of 128 refuses the 128th.
+const SERDE_JSON_LIMIT: usize = 127;
 
 /// The issue's update: about 1.2 KB of nested arrays, which overflowed
 /// [`STACK`] while being decoded in a debug build.
@@ -99,8 +100,10 @@ enum Place {
     MarkValue,
 }
 
-fn first_block<T: ReadTxn>(doc: &Doc, txn: &T) -> MapRef {
-    let content = doc.get_or_insert_array("content");
+/// The first top-level block. The root array is fetched before `txn` is
+/// opened: `get_or_insert_array` waits for the document's lock, which an open
+/// transaction holds.
+fn first_block<T: ReadTxn>(content: &ArrayRef, txn: &T) -> MapRef {
     content.get(txn, 0).unwrap().cast::<MapRef>().unwrap()
 }
 
@@ -112,9 +115,10 @@ fn hostile_update(host: &CollabSession, place: Place, levels: usize) -> Vec<u8> 
         .apply_update(Update::decode_v1(&host.snapshot()).unwrap())
         .unwrap();
     let sent = peer.transact().state_vector();
+    let content = peer.get_or_insert_array("content");
     {
         let mut txn = peer.transact_mut();
-        let block = first_block(&peer, &txn);
+        let block = first_block(&content, &txn);
         match place {
             Place::BlockAttr => {
                 let attrs = block.get(&txn, "attrs").unwrap().cast::<MapRef>().unwrap();
@@ -187,7 +191,7 @@ fn a_small_update_nesting_values_too_deep_is_refused() {
 /// attributes, and refuses a mark value that is not `true` or a map of
 /// scalars), sent on in a full-state sync, and dropped, all on a small stack;
 /// one level past the fork's limit is refused. A mark's value travels in a v1
-/// update as JSON, which serde_json reads no deeper than 128 levels, so 128 is
+/// update as JSON, which serde_json reads no deeper than 127 levels, so 127 is
 /// the most a mark reaches through v1; the fork's check refuses 257 before
 /// serde_json parses anything.
 #[test]
@@ -215,8 +219,9 @@ fn values_at_the_limit_integrate_and_one_level_more_does_not() {
                 .transact_mut()
                 .apply_update(Update::decode_v1(&snapshot).unwrap())
                 .unwrap();
+            let content = replica.get_or_insert_array("content");
             let txn = replica.transact();
-            let block = first_block(&replica, &txn);
+            let block = first_block(&content, &txn);
             let value = match place {
                 Place::BlockAttr => {
                     let attrs = block.get(&txn, "attrs").unwrap().cast::<MapRef>().unwrap();

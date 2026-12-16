@@ -2004,8 +2004,8 @@ The fork's commits on top of the tag:
    JSON content. v1 carries embed and format values as JSON, read by `Any::from_json`, which
    refuses the same depth by scanning the text before serde_json parses it, so the bound holds
    even if some crate in a build turns on serde_json's `unbounded_depth`. Without that feature,
-   serde_json's own limit of 128 levels applies first, as upstream: a v1 mark or embed value
-   can nest 128 deep, a v2 one 256. Encoding is unchanged, byte for byte. rinch sees the
+   serde_json's own recursion limit applies first (127 levels), as upstream: a v1 mark or embed value
+   can nest 127 deep, a v2 one 256. Encoding is unchanged, byte for byte. rinch sees the
    refusal as any undecodable update, `CollabError::Engine("decode failed: …")`: nothing is
    applied and the session is not poisoned. rinch's own reading of `Any` (`attr_value.rs`)
    looks one level deep and keeps only scalars; the error that refuses a nested mark value
@@ -2021,7 +2021,7 @@ yrs's undo manager. `ToJson` on a shared type recurses, which is why rinch's rea
 it (`depth.rs`). Nested `Any` values still decode, encode, compare and drop by recursing, but
 only as deep as the limit in commit 2 lets a peer nest them. yrs's awareness
 (`sync::Awareness::state`) parses a peer's JSON into the app's own type, bounded by serde_json's
-128 levels; rinch does not use it.
+127 levels; rinch does not use it.
 
 **Moving it.** yrs's maintainer is rewriting the API (y-crdt#795, rinch #3346). Commit 1 is two
 functions (`TransactionMut::delete` with its `delete_one`, `ItemContent::gc` with its
