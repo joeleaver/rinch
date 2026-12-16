@@ -1397,6 +1397,14 @@ fallback for a drag over no text) is not drawn to them.
   smaller than its font can leave a sliver of stale wash on a partial frame.
 - The highlight of a scrolled root is moved by its `scroll_offset`, as its
   text is (#1707), in paint and in `read_only_selection_outsets`.
+- The highlight covers a root's selected text and no inline box between
+  it (#3839): an element's padding, border and margin, and every atomic
+  inline but an `<img>`, are gaps in it, as Chrome 159 paints them
+  (`text_query::selection::Boxes::Text`; the image's column is the line box
+  tall, `InlineLayout::image_boxes`). An inline-block's own text is its own
+  root's highlight. The editor's selection names the boxes it selected
+  (#1120) and leaves edges out too (`Boxes::Selected`). Pins:
+  `text_and_fonts/selection_gaps_3839_tests.rs`.
 - Generated content (`::before`/`::after`, list markers) is neither copied
   nor highlighted (`left_out` reads `is_pseudo_element`; #2040 pins it,
   `text_selection_leaf_tests.rs`).
