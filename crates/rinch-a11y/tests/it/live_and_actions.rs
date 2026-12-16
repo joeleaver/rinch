@@ -108,7 +108,10 @@ fn each_control_offers_the_actions_it_takes() {
            <input id="r" type="range" aria-label="Volume">
            <div id="h" data-rid="7">card</div>
            <div id="f" tabindex="-1">panel</div>
-           <p id="p">text</p>"#,
+           <p id="p">text</p>
+           <input id="n" type="number" aria-label="Count">
+           <div id="s" role="slider" aria-label="Untabbable">x</div>
+           <button id="hb" hidden>Hidden</button>"#,
     );
     use Action::*;
     assert_eq!(actions(&h, "#b"), [Focus, Click, ScrollIntoView]);
@@ -122,6 +125,16 @@ fn each_control_offers_the_actions_it_takes() {
     assert_eq!(actions(&h, "#h"), [Click, ScrollIntoView]);
     assert_eq!(actions(&h, "#f"), [Focus, ScrollIntoView]);
     assert_eq!(actions(&h, "#p"), [ScrollIntoView]);
+    // A number field is stepped and typed into.
+    assert_eq!(
+        actions(&h, "#n"),
+        [Focus, Increment, Decrement, SetValue, ScrollIntoView]
+    );
+    // Stepping is arrow keys on the focused control: one that takes no
+    // focus is not offered it.
+    assert_eq!(actions(&h, "#s"), [ScrollIntoView]);
+    // A hidden control offers nothing.
+    assert_eq!(actions(&h, "#hb"), []);
 }
 
 #[test]

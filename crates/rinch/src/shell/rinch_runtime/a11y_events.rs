@@ -25,6 +25,17 @@ impl RinchRuntime {
         let scale = self.w(role).scale_factor();
         let viewport = RinchApp::layout_viewport(size, scale);
         let app = &mut self.w(role).app;
+        let target = match &step {
+            A11yStep::Done => None,
+            A11yStep::Focus(n)
+            | A11yStep::Click(n)
+            | A11yStep::Step { node: n, .. }
+            | A11yStep::SetValue(n, _)
+            | A11yStep::ScrollIntoView(n) => Some(*n),
+        };
+        if target.is_some_and(|n| !app.a11y_target_live(n)) {
+            return;
+        }
         match step {
             A11yStep::Done => {}
             A11yStep::Focus(node) => app.a11y_focus(node),
@@ -38,6 +49,9 @@ impl RinchRuntime {
                 // through the ordinary key path, so the control's own key
                 // handler (a slider's, a spin button's) takes it.
                 app.a11y_focus(node);
+                if app.focus_target != crate::app::FocusTarget::Node(node) {
+                    return;
+                }
                 let (key, name) = if up {
                     (KeyCode::ArrowUp, "ArrowUp")
                 } else {

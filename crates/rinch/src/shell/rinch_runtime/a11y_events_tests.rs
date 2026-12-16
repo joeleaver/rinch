@@ -158,3 +158,22 @@ fn an_action_a_node_does_not_offer_is_dropped() {
     assert!(heard.keys.borrow().is_empty());
     assert_eq!(runtime.main.app.focus_target, FocusTarget::None);
 }
+
+#[test]
+fn a_control_disabled_since_the_tree_was_sent_is_not_clicked() {
+    let (mut runtime, [button, _, _, _], heard) = runtime();
+    // Its handler (or anything else) disabled it before the next sync.
+    {
+        let doc = runtime.main.app.doc.clone().unwrap();
+        let mut d = doc.borrow_mut();
+        rinch_core::dom::DomContent::set_attribute(
+            &mut *d,
+            rinch_core::dom::NodeId(button),
+            "disabled",
+            "",
+        );
+    }
+    act(&mut runtime, request(Action::Click, button, None));
+    assert_eq!(heard.clicks.get(), 0);
+    assert_eq!(runtime.main.app.focus_target, FocusTarget::None);
+}

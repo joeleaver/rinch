@@ -10,6 +10,16 @@ use rinch_editable::EditCommand;
 use super::*;
 
 impl RinchApp {
+    /// Whether `node_id` is still in the document and enabled. The bridge
+    /// checked the node as it last sent it; a handler run since (a submit
+    /// button disabling itself) may have changed that.
+    pub(crate) fn a11y_target_live(&self, node_id: u64) -> bool {
+        self.doc.as_ref().is_some_and(|doc| {
+            let d = doc.borrow();
+            d.tree.get(node_id).is_some() && !Self::node_is_disabled_in_tree(&d.tree, node_id)
+        })
+    }
+
     /// `Focus`: the script focus path, with the focus ring, since the user
     /// moved the focus from their keyboard.
     pub(crate) fn a11y_focus(&mut self, node_id: u64) {

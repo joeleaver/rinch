@@ -28,23 +28,31 @@ fn is_clickable(role: Role) -> bool {
 }
 
 /// Add the actions element `node` (sent as `role`, with its states already
-/// on `ak`) offers.
-pub(crate) fn add_actions(node: &Node, role: Role, ak: &mut AkNode) {
+/// on `ak`) offers. A `hidden` node offers nothing.
+pub(crate) fn add_actions(node: &Node, role: Role, ak: &mut AkNode, hidden: bool) {
+    if hidden {
+        return;
+    }
     ak.add_action(Action::ScrollIntoView);
     if ak.is_disabled() {
         return;
     }
-    if rinch_dom::effective_tabindex(node).is_some() {
+    let focusable = rinch_dom::effective_tabindex(node).is_some();
+    if focusable {
         ak.add_action(Action::Focus);
     }
     if is_clickable(role) || node.attributes().contains_key("data-rid") {
         ak.add_action(Action::Click);
     }
-    if matches!(role, Role::Slider | Role::SpinButton) {
+    // Stepped by arrow keys on the focused control, so only one that takes
+    // focus.
+    if focusable && matches!(role, Role::Slider | Role::SpinButton) {
         ak.add_action(Action::Increment);
         ak.add_action(Action::Decrement);
     }
-    if is_text_field(role) && !ak.is_read_only() {
+    // A number field (`input type=number`, a spin button) takes typed text.
+    let typed = is_text_field(role) || (role == Role::SpinButton && node.tag() == Some("input"));
+    if typed && !ak.is_read_only() {
         ak.add_action(Action::SetValue);
     }
 }

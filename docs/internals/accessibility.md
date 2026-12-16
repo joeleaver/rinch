@@ -124,10 +124,14 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   - `SetTextSelection` in an editor: the editor's own ids, recovered by
     `A11yTree::editor_selection`.
 
-  What a node offers (`actions.rs`): every element `ScrollIntoView`; unless
-  disabled, `Focus` when it takes focus, `Click` for the control roles or an
-  own `data-rid`, `Increment`/`Decrement` for sliders and spin buttons,
-  `SetValue` for text fields that are not read-only.
+  What a node offers (`actions.rs`): nothing when it is hidden; otherwise
+  every element `ScrollIntoView` and, unless disabled, `Focus` when it takes
+  focus, `Click` for the control roles or an own `data-rid`,
+  `Increment`/`Decrement` for sliders and spin buttons that take focus,
+  `SetValue` for text and number fields that are not read-only. The runtime
+  checks again before acting that the node is still there and enabled (a
+  handler may have disabled it since the tree was sent), and steps only a
+  control that took the focus.
 
 The bridge's tests (`a11y/tests.rs`, `a11y/components_tests.rs` for the
 components, `shell/rinch_runtime/a11y_events_tests.rs` for the actions) run on

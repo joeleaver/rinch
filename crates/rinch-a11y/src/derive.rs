@@ -199,13 +199,16 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
                 ak.set_description(d);
             }
             apply_states(ctx, raw, node, role, &mut ak, deps);
-            crate::actions::add_actions(node, role, &mut ak);
-            if is_hidden(node) {
+            let hidden = is_hidden(node);
+            let under = under_hidden(ctx.tree, raw);
+            // Only its own hiding: a hidden ancestor's subtree is not
+            // re-derived when it flips (design 3.2), and an adapter drops
+            // a hidden subtree's nodes whatever they offer.
+            crate::actions::add_actions(node, role, &mut ak, hidden);
+            if hidden {
                 ak.set_hidden();
             }
-            if !under_hidden(ctx.tree, raw)
-                && let Some(b) = bounds(ctx.tree, raw)
-            {
+            if !under && let Some(b) = bounds(ctx.tree, raw) {
                 ak.set_bounds(b);
             }
             if let Some(tag) = node.tag() {

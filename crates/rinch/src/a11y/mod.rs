@@ -27,7 +27,6 @@ use rinch_dom::NodeTree;
 
 use crate::app::{FocusTarget, RinchApp};
 
-/// The window's adapter, and its tree while an assistive technology listens.
 /// What an assistive technology's action asks the shell to do, to one DOM
 /// node (design 4.2). Each is the path the same action takes from the
 /// keyboard: `crate::app::a11y_actions` and the shell's key path.
@@ -47,6 +46,7 @@ pub(crate) enum A11yStep {
     ScrollIntoView(u64),
 }
 
+/// The window's adapter, and its tree while an assistive technology listens.
 pub(crate) struct WindowA11y {
     adapter: adapter::Adapter,
     /// Set by the adapter's activation (on its thread): the next update must
