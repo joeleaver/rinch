@@ -7,12 +7,9 @@
 //! reach past the [`DomDocument`](rinch_core::dom::DomDocument) seam into the
 //! `rinch-dom` renderer or a native platform adapter:
 //!
-//! - block `virtualization` (Parley `estimated_height` over the concrete layout tree),
-//! - AccessKit `a11y` (the AT-SPI adapter; the derivation itself is portable), and
+//! - block `virtualization` (Parley `estimated_height` over the concrete layout tree), and
 //! - the thread-safe collaboration inbound entry point `post_remote_delta`.
 
-#[cfg(feature = "a11y")]
-pub(crate) mod a11y;
 mod virtual_window;
 mod virtualization;
 

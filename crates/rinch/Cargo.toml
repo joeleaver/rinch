@@ -88,9 +88,14 @@ memory-stats = { version = "1.2", optional = true }
 # Accessibility (M7b) — `accesskit` core types are platform-neutral; the per-platform
 # adapter (`accesskit_unix` etc.) lives in the target tables below. Gated by `a11y`.
 accesskit = { version = "0.24", optional = true }
+# The window's accessibility tree from its DOM (#2737).
+rinch-a11y = { workspace = true, optional = true }
 softbuffer = { git = "https://github.com/rust-windowing/softbuffer", rev = "672d180", optional = true }
 
 [dev-dependencies]
+# Test-only: `a11y::tests` applies the window's updates to a consumer tree, as a
+# platform adapter does (the version accesskit_unix builds on).
+accesskit_consumer = "0.37"
 # Test-only: the headless DomDocument double, used by the new editor view's tests.
 rinch-core = { workspace = true, features = ["test-util"] }
 # Test-only: direct tree/text queries against RinchDocument (tests/main_thread/multi_context.rs).
@@ -486,11 +491,13 @@ video = ["dep:rinch-video"]
 # Node-and-wire editors: the graph model and canvas (docs/design/node-graph.md).
 graph = ["dep:rinch-graph-view"]
 image-network = ["dep:rinch-http"]
-# Editor accessibility (M7b): derive an accesskit TreeUpdate from EditorState and
-# push it through a per-platform adapter. Linux uses accesskit_unix (AT-SPI); other
-# desktop platforms fall back to a no-op bridge until their adapters land. Implies
+# Accessibility (#2737, the editor's since M7b): each window's AccessKit tree, from
+# its DOM (rinch-a11y) with the editors' trees merged in, through a per-platform
+# adapter, built only while an assistive technology listens. Linux uses
+# accesskit_unix (AT-SPI); other desktop platforms get a no-op adapter until theirs
+# land. Implies
 # `windowing`, not `desktop`: nothing of it needs the native menus (#2435).
-a11y = ["windowing", "rinch-editor-core/a11y", "dep:accesskit", "dep:accesskit_unix"]
+a11y = ["windowing", "rinch-editor-core/a11y", "dep:accesskit", "dep:accesskit_unix", "dep:rinch-a11y"]
 # Derive serde on the editor's durable wire shape (DocNode / BlockData).
 serde = ["rinch-editor-core/serde"]
 # Collaborative editing (M9): the Step↔CRDT adapter (yrs), wired into `EditorHandle`

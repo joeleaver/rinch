@@ -26,6 +26,7 @@
 - [Windows](./guide/windows.md)
 - [Menus](./guide/menus.md)
 - [Platform Features](./guide/platform.md)
+- [Accessibility](./guide/accessibility.md)
 - [Spellcheck](./guide/spellcheck.md)
 - [Video](./guide/video.md)
 - [WebRTC: Data Channels, Audio and Video](./guide/rtc.md)

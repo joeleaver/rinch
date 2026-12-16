@@ -260,6 +260,11 @@ jobs:
               # `file-dialogs` (the lines above have no shell), and `testing`
               # for TestApp (`testing::file_dialog_tests`).
               cargo test -p rinch --no-default-features --features windowing,file-dialogs,testing --lib -- dialogs:: file_dialog
+              # #2737: the windows' accessibility bridge and rinch's components
+              # as a screen reader hears them (`a11y::tests`,
+              # `a11y::components_tests`). Nothing in the workspace turns `a11y`
+              # on, so this line is where they run.
+              cargo test -p rinch --no-default-features --features a11y,components,theme --lib a11y::
           - shard: feature-gated-2
             run: |
               cargo test -p rinch-editor-core --features serde,markdown

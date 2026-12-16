@@ -468,7 +468,24 @@ impl RinchRuntime {
             RinchNativeEvent::ShowFileDialog(_) => return,
             #[cfg(feature = "a11y")]
             RinchNativeEvent::A11yAction(req) => {
-                self.main.apply_a11y_action(req);
+                self.w(role).apply_a11y_action(req);
+                return;
+            }
+            #[cfg(feature = "a11y")]
+            RinchNativeEvent::A11yActivate => {
+                // This turn's `about_to_wait` sends the whole tree.
+                let w = self.w(role);
+                if let Some(a11y) = w.a11y.as_mut() {
+                    a11y.activate(&w.app);
+                }
+                return;
+            }
+            #[cfg(feature = "a11y")]
+            RinchNativeEvent::A11yDeactivate => {
+                let w = self.w(role);
+                if let Some(a11y) = w.a11y.as_mut() {
+                    a11y.deactivate(&w.app);
+                }
                 return;
             }
         };

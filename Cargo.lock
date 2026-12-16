@@ -5487,6 +5487,7 @@ name = "rinch"
 version = "0.1.0"
 dependencies = [
  "accesskit",
+ "accesskit_consumer",
  "accesskit_unix",
  "android-activity",
  "android_logger",
@@ -5516,6 +5517,7 @@ dependencies = [
  "raw-window-handle",
  "rfd",
  "rinch",
+ "rinch-a11y",
  "rinch-android",
  "rinch-clipboard",
  "rinch-components",

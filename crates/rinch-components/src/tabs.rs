@@ -312,7 +312,10 @@ impl Component for Tabs {
 
             __scope.create_effect(move || {
                 let is_active = active.get() == val;
-                btn.set_attribute("data-active", if is_active { "true" } else { "false" });
+                let active_value = if is_active { "true" } else { "false" };
+                btn.set_attribute("data-active", active_value);
+                // The selected tab, for a screen reader.
+                btn.set_attribute("aria-selected", active_value);
                 // Add/remove the one class; never rewrite `class` (issue #717).
                 if is_active {
                     btn.add_class(ACTIVE_CLASS);

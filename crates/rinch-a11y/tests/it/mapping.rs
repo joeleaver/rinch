@@ -233,3 +233,15 @@ fn elements_have_bounds_in_logical_pixels() {
     let b = h.node("#b").data().bounds().expect("bounds");
     assert_eq!((b.x0, b.y0, b.x1, b.y1), (10.0, 20.0, 110.0, 50.0));
 }
+
+#[test]
+fn a_select_only_combobox_shows_its_choice_as_its_value() {
+    let h = Harness::new(
+        r#"<span id="l">Fruit</span>
+           <div id="c" role="combobox" aria-labelledby="l" aria-expanded="false"><span>Pear</span></div>"#,
+    );
+    let c = h.node("#c");
+    assert_eq!(c.role(), Role::ComboBox);
+    assert_eq!(c.label().as_deref(), Some("Fruit"));
+    assert_eq!(c.value().as_deref(), Some("Pear"));
+}

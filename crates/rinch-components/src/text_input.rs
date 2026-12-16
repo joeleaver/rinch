@@ -180,6 +180,9 @@ impl Component for TextInput {
             if self.required {
                 let required_span =
                     rinch_macros::rsx! { span { class: "rinch-text-input__required", "*" } };
+                // The asterisk is drawn for the eye; the field says it is required
+                // itself (`required`), so a screen reader does not read "star".
+                required_span.set_attribute("aria-hidden", "true");
                 label.append_child(&required_span);
             }
 

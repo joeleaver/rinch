@@ -391,10 +391,16 @@ pub enum RinchNativeEvent {
     SetWindowTitle(String),
     /// End the event loop after this turn (`rinch::exit`, #2416).
     Exit,
-    /// An accessibility action requested by the AT (delivered from the adapter's
-    /// thread; applied to the focused editor on the main thread).
+    /// An accessibility action the AT asked for, from the adapter's thread,
+    /// applied by the window's bridge on the main thread (`crate::a11y`).
     #[cfg(feature = "a11y")]
     A11yAction(accesskit::ActionRequest),
+    /// An assistive technology attached to the window: build its tree.
+    #[cfg(feature = "a11y")]
+    A11yActivate,
+    /// The assistive technology left the window: drop its tree.
+    #[cfg(feature = "a11y")]
+    A11yDeactivate,
     /// Show a file dialog parented to the sending document's window, which
     /// ignores input until it closes (#3146, `dialogs::pending`). The
     /// runtime's own: its ticket is made only by `rinch::dialogs` and

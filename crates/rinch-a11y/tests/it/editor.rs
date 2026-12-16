@@ -72,6 +72,28 @@ fn the_container_becomes_the_editors_root_and_its_dom_is_not_exposed() {
         h.a11y.editor_target(h.local(&run)),
         Some((ed, NodeId(RUN | 1)))
     );
+    // A selection a screen reader asks for comes back in the editor's ids.
+    let second = paragraphs[1].children().next().unwrap();
+    let asked = accesskit::TextSelection {
+        anchor: accesskit::TextPosition {
+            node: h.local(&run),
+            character_index: 1,
+        },
+        focus: accesskit::TextPosition {
+            node: h.local(&second),
+            character_index: 3,
+        },
+    };
+    let (container, local) = h.a11y.editor_selection(&asked).unwrap();
+    assert_eq!(container, ed);
+    assert_eq!(
+        (local.anchor.node, local.anchor.character_index),
+        (NodeId(RUN | 1), 1)
+    );
+    assert_eq!(
+        (local.focus.node, local.focus.character_index),
+        (NodeId(RUN | 8), 3)
+    );
     // The rendered paragraphs are not in the tree twice.
     assert!(h.with_role(Role::Paragraph).len() == 2);
 }

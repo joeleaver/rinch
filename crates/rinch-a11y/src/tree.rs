@@ -165,6 +165,30 @@ impl A11yTree {
             .then_some((container, local))
     }
 
+    /// A text selection an assistive technology asked for, in the editor's
+    /// own ids, with the container of the editor it is in. `None` when its
+    /// ends are not both in one editor this tree sent.
+    pub fn editor_selection(
+        &self,
+        selection: &accesskit::TextSelection,
+    ) -> Option<(RawNodeId, accesskit::TextSelection)> {
+        let (container, anchor) = self.editor_target(selection.anchor.node)?;
+        let (focus_container, focus) = self.editor_target(selection.focus.node)?;
+        (container == focus_container).then_some((
+            container,
+            accesskit::TextSelection {
+                anchor: accesskit::TextPosition {
+                    node: anchor,
+                    character_index: selection.anchor.character_index,
+                },
+                focus: accesskit::TextPosition {
+                    node: focus,
+                    character_index: selection.focus.character_index,
+                },
+            },
+        ))
+    }
+
     /// The update for this turn: the full tree the first time, then what
     /// changed since. `focus` is the DOM node holding the keyboard (an
     /// editor's container for an editor), mapped to its nearest emitted
