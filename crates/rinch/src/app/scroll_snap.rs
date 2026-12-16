@@ -407,6 +407,8 @@ impl RinchApp {
     /// (a delta kind rinch does not read), or dropped the wheel it sent (a
     /// file dialog of the window's is open): the source its `ScrollGesture`
     /// named belongs to no wheel, and must not be read as a later one's.
+    /// Desktop only: the shell's wheel conversion and its dialogs ask it.
+    #[cfg(feature = "windowing")]
     pub(crate) fn scroll_gesture_had_no_wheel(&mut self) {
         self.snap_gestures.next_wheel = None;
     }
