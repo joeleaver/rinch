@@ -200,3 +200,49 @@ fn an_inputs_caret_is_cut_at_the_field() {
         );
     }
 }
+
+/// #3816. A textarea exactly as wide as its first line's text breaks where
+/// it does at 1x at every device scale. Chrome 159, 15px Inter under
+/// `font-size-adjust: 0.55` at `line-height: 22.5px`, the width the span
+/// width of `Wxe hEn mno` (98.28125px) or `Wxe hEn` (62.8125px): three lines
+/// on 24 59 92 at 1.5 and 32 78 122 at 2, or four on 24 59 92 126 and 32 78
+/// 122 168, as at 1x. The widths here are rinch's own widths of that text
+/// (98.26996, 62.79834), where the device-scale layout broke a word early
+/// at 1.5: its first two lines then stood on the 1x first line, drawn over
+/// each other, and the last line was empty (`[24, 59]` and `[24, 59, 92]`).
+#[test]
+fn a_textarea_breaks_its_device_lines_where_its_1x_lines_break() {
+    let cases: [(&str, f64, &[i64]); 4] = [
+        ("98.26996px", 1.5, &[24, 59, 92]),
+        ("98.26996px", 2.0, &[32, 78, 122]),
+        ("62.79834px", 1.5, &[24, 59, 92, 126]),
+        ("62.79834px", 2.0, &[32, 78, 122, 168]),
+    ];
+    for (width, scale, chrome) in cases {
+        let mut d = doc();
+        let body = d.body();
+        let ta = element(
+            &mut d,
+            body,
+            "textarea",
+            &format!(
+                "display: block; margin: {TOP}px 0 0 0; padding: 0; border: 0; width: {width}; \
+                 height: 120px; font: 15px InterT; font-size-adjust: 0.55; \
+                 line-height: 22.5px; color: black; background: white"
+            ),
+        );
+        d.set_attribute(ta, "value", "Wxe hEn mno Eat rst uvz AB HRS");
+        let rows = ink_rows_across(&mut d, scale);
+        assert_eq!(baselines(&rows), chrome, "width {width} @{scale}");
+    }
+}
+
+/// [`ink_rows`] across the field's whole width (CSS px `0..100`).
+fn ink_rows_across(d: &mut RinchDocument, scale: f64) -> Vec<i64> {
+    let (lum, w) = paint_doc(d, scale);
+    lum.chunks(w)
+        .enumerate()
+        .filter(|(_, row)| row[..(100.0 * scale) as usize].iter().any(|&l| l < 250))
+        .map(|(row, _)| row as i64 - (TOP * scale) as i64)
+        .collect()
+}

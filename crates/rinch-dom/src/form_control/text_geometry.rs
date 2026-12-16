@@ -333,38 +333,6 @@ pub(super) fn origin_at(
     (left + offset - scroll.0, y)
 }
 
-/// The text a control paints and the byte its caret stands at in it: the
-/// value with an IME composition spliced in at the caret, password bullets,
-/// or the placeholder (`None` for the caret: a placeholder never scrolls).
-/// Paint's own rule ([`crate::paint`]'s `paint_input_value`), for
-/// [`input_scroll_x`] and a textarea's caret reveal.
-pub(super) fn displayed_text(node: &Node, value: &str) -> (String, Option<usize>) {
-    let attr = |k: &str| node.attributes().get(k);
-    let focused = attr("data-focused") == Some("true");
-    let is_password = attr("type") == Some("password");
-    let mut cursor = attr("data-cursor-pos")
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(value.len());
-    while !value.is_char_boundary(cursor) {
-        cursor -= 1;
-    }
-    let preedit = attr("data-preedit").unwrap_or("");
-    if focused && !preedit.is_empty() && !is_password {
-        let text = format!("{}{}{}", &value[..cursor], preedit, &value[cursor..]);
-        return (text, Some(cursor + preedit.len()));
-    }
-    if value.is_empty() {
-        return (String::new(), None);
-    }
-    if is_password {
-        const BULLET: &str = "\u{2022}";
-        let caret = value[..cursor].chars().count() * BULLET.len();
-        return (BULLET.repeat(value.chars().count()), Some(caret));
-    }
-    (value.to_string(), Some(cursor))
-}
-
 /// A text control's displayed text, `(caret x, caret y, full width,
 /// height)` in logical px: `text` shaped at scale 1 by [`field_text_layout`]
 /// (one unwrapped line for an `<input>`, wrapped at the column for a
