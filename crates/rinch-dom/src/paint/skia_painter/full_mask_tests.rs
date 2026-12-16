@@ -66,15 +66,16 @@ fn whole_pixels_through_the_transform_count_and_the_surface_cuts() {
     let m = p.clip_mask.as_ref().unwrap();
     assert!(!m.mask.is_full());
     p.pop_layer();
-    // A rotation by a right angle keeps it a rect, but not one tiny-skia's
-    // transform maps exactly: bytes.
+    // A skew keeps its edges on whole pixels at the corners it starts from,
+    // but is no rect: bytes. (Right-angle turns and flips are full masks,
+    // `full_mask_shapes_tests`.)
     rect_clip(
         &mut p,
-        Affine::rotate(std::f64::consts::FRAC_PI_2),
+        Affine::new([1.0, 0.0, 1.0, 1.0, 0.0, 0.0]),
         10.0,
-        -50.0,
+        10.0,
         50.0,
-        -10.0,
+        50.0,
     );
     assert!(!p.clip_mask.as_ref().unwrap().mask.is_full());
     p.pop_layer();

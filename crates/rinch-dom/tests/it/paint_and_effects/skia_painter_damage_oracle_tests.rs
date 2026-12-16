@@ -228,13 +228,15 @@ fn a_partial_repaint_inside_a_clip_fills_only_the_damage_mask() {
     // filled over the damage (15 x 40, 600), and not intersected, since the
     // damage is 255 all over its own rect (#3660), twice; the box's clip,
     // crossing the damage at its right edge, filled and intersected over
-    // `300..311 x 100..140` (440), twice; the small clip over
-    // `300..303 x 118..140` (66), filled once and not intersected, as it
-    // lies where the box's mask is 255. Before #3314 each was filled over its
-    // own padded bounds and intersected over them: more than 10 000.
+    // `300..311 x 100..140` (440), twice; the small clip, a whole-pixel
+    // rect whose part inside the box's mask (`300..303 x 118..140`) lies
+    // where that mask is 255, is a full mask (#3737; filled once over those
+    // 66 px before, as the whole rect does not lie there). Before #3314 each
+    // was filled over its own padded bounds and intersected over them: more
+    // than 10 000.
     assert_eq!(
         across.clip_mask_px,
-        2 * 600 + 2 * (2 * 440) + 66,
+        2 * 600 + 2 * (2 * 440),
         "the inner clips are filled and intersected: {across:?}"
     );
 

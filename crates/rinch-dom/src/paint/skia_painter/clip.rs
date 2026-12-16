@@ -12,9 +12,8 @@ use super::TinySkiaPainter;
 use super::convert::{affine_to_transform, shape_to_path, to_fill_rule};
 #[cfg(debug_assertions)]
 use super::device_rect::debug_assert_full;
-use super::device_rect::{
-    DEVICE_PAD, DeviceRect, device_rect_within, full_coverage_rect, whole_pixel_rect,
-};
+use super::device_rect::{DEVICE_PAD, DeviceRect, device_rect_within, full_coverage_rect};
+use super::exact_rect::whole_pixel_rect;
 use super::layers::LayerState;
 use super::mask_view::{MaskView, mask_rect};
 
@@ -273,27 +272,38 @@ impl TinySkiaPainter {
 
         // A whole-pixel rect clip needs no bytes (#3660): its coverage is
         // 255 on its rect and 0 outside, and so is its product with an
-        // enclosing clip that is itself such a rect, or that is 255 all over
-        // it. A full mask holds exactly that without a byte: no buffer,
-        // nothing filled or multiplied, nothing pooled. A scroll container's
-        // clip at scale 1 is this, and so is a one-rect damage clip; before,
-        // each was a buffer of its area (a page-sized scroller, a window's
-        // worth of 255s) for as long as it was open.
+        // enclosing clip that is 255 wherever the two overlap. A full mask
+        // holds exactly that without a byte: no buffer, nothing filled or
+        // multiplied, nothing pooled. A scroll container's clip at scale 1 is
+        // this, and so is a one-rect damage clip; before, each was a buffer
+        // of its area (a page-sized scroller, a window's worth of 255s) for
+        // as long as it was open. Whatever shape traced the rect counts, and
+        // so does a turn by a right angle or a flip (#3737).
         let exact = (!self.reference_mode)
-            .then(|| whole_pixel_rect(shape, &path, ts, w, h))
+            .then(|| whole_pixel_rect(&path, ts, w, h))
             .flatten();
         if let Some(exact) = exact {
+            // The enclosing mask is 0 outside its bounds, so the product is
+            // at most the rect's part inside them; where that part lies in
+            // the enclosing mask's fully covered rect (all of a full mask's
+            // bounds), the product is 255 on it (#3737: before, the whole
+            // rect had to lie there). Otherwise the enclosing mask's partial
+            // bytes reach into the rect, and the product is bytes.
             let within = match &previous_mask {
                 None => Some(exact),
-                Some(prev) if prev.mask.is_full() => Some(exact.intersect(prev.bounds)),
-                Some(prev) if device_rect_within(exact, prev.full) => Some(exact),
-                // An enclosing mask of partial bytes over the rect: their
-                // product is bytes.
-                Some(_) => None,
+                Some(prev) => {
+                    let cut = exact.intersect(prev.bounds);
+                    device_rect_within(cut, prev.full).then_some(cut)
+                }
             };
             if let Some(rect) = within {
                 #[cfg(debug_assertions)]
-                super::device_rect::debug_assert_exact(&path, fill_rule, ts, exact, w, h);
+                {
+                    super::exact_rect::debug_assert_exact(&path, fill_rule, ts, exact, w, h);
+                    if let Some(prev) = previous_mask.as_ref().filter(|p| !p.mask.is_full()) {
+                        debug_assert_full(&prev.mask, rect, "a full clip's enclosing mask");
+                    }
+                }
                 let (mask, bounds) = if rect.is_empty() {
                     // The enclosing full clip lets nothing of it through.
                     (self.acquire_mask(DeviceRect::EMPTY), DeviceRect::EMPTY)

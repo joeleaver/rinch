@@ -1321,6 +1321,29 @@ the overview, fitting and overflowing, `auto`, `hidden` and `clip`, a frame
 that changes every row pushes the scroller's clip and fills no mask pixel
 (`clip_mask_px` 0, 142,020 and 207,665 before) and allocates no mask buffer.
 
+**Any shape, any right-angle turn (#3737).** The test was on the shape and the
+transform: a `Rect`, under a transform with no rotation terms. A `RoundedRect`
+with no radius, a `BezPath` tracing four corners, and a rect turned by a right
+angle all cover exactly the same whole pixels, and `rotate()`'s sine and cosine
+are never exactly 0, so a `rotate(180deg)` or `rotate(90deg)` scroller still
+filled its area. The test is now on the path tiny-skia rasterises: transformed,
+it must be one contour visiting the four corners of its bounds along their
+sides, every corner on whole pixels (`skia_painter/exact_rect.rs`). Under a mask
+of bytes, the rect is a full mask when the part of it the enclosing mask lets
+through (within its bounds) lies in its fully covered rect, not only when all
+of it does. `mem-probe --overflow auto --transform CSS`, release, KiB live /
+peak (`none` is 10,227 / 10,250 under each transform):
+
+| transform | before | after |
+|---|---|---|
+| `rotate(180deg)` | 10,429 / 11,634 | 10,397 / 10,420 |
+| `rotate(90deg)` | 10,429 / 11,634 | 10,397 / 10,420 |
+| `scaleX(-1)` (no rotation terms; already full) | 10,397 / 10,420 | 10,397 / 10,420 |
+
+`scroller_clip_memory_3660_tests` pins the turned and flipped scrollers by
+counter, and `skia_painter::full_mask_shapes_tests` the shapes, the turns and
+the nesting, each against reference mode's pixels.
+
 ## Fixes, ranked by memory saved against risk
 
 | # | fix | saves | risk | status |
@@ -1348,4 +1371,4 @@ that changes every row pushes the scroller's clip and fills no mask pixel
 | 13 | a component's sheet is parsed when an element first carries one of its classes, not with the theme (see "Component sheets on demand") | 1,746 KB on a small app (7 of 59 sheets in use); 719 KB with ui-zoo's 49 | low: a test parses every sheet and holds its trigger classes to its selectors; cascade order and theme switches compared node by node against the whole sheet | #3315 |
 | 14 | replaced declaration blocks, the dead rule nodes and cascade-sharing styles that hold them are let go once enough new block text has been parsed: 64 bytes per entry kept at the last release, within 4–256 KiB since #3351 (see "Replaced declaration blocks, within a budget") | rinchmon (charts whose `d` changes every sample): peak 24.3–26.9 → 17.4–17.8 MiB | low: only frees what no element holds; below the budget nothing changes | #3343 |
 | 15 | free Vello's shader naga IR once the pipelines are built (see "The GPU renderer in an app open all day") | ~2 MB of a GPU app's live heap (2.05 MB of rinchmon's 25.3 MB peak) | low in itself, but needs a wgpu fork (wgpu-hal) | waits on the next wgpu fork (#3368, route A) |
-| 16 | a whole-pixel rect clip is a full mask that holds no bytes (see "A scroller's clip holds no mask") | a scroller's or damage clip's area in bytes, a frame: rinchmon's overview peak 11,632 → 10,418 KiB | low: needs the tiny-skia fork's full masks; pixels pinned against reference mode by the clip differential and the oracles | #3660 |
+| 16 | a whole-pixel rect clip is a full mask that holds no bytes (see "A scroller's clip holds no mask"), whatever shape traced it and under right-angle turns (#3737) | a scroller's or damage clip's area in bytes, a frame: rinchmon's overview peak 11,632 → 10,418 KiB; turned by 90° or 180°, 11,634 → 10,420 KiB | low: needs the tiny-skia fork's full masks; pixels pinned against reference mode by the clip differential and the oracles | #3660, #3737 |

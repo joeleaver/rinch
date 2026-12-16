@@ -21,6 +21,7 @@ pub fn main() {
     let mut scrolls = 0usize;
     let mut overflow = None;
     let mut rows = 300usize;
+    let mut transform: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let value = args
@@ -54,6 +55,7 @@ pub fn main() {
                     .parse()
                     .unwrap_or_else(|_| usage("--rows takes a row count"))
             }
+            "--transform" => transform = Some(value),
             "--theme-sheets" => theme_sheets = Some(value),
             "--install" => install = Some(value),
             "--scrolls" => {
@@ -80,6 +82,9 @@ pub fn main() {
             "--nodes, --high-water, --text-residency, --theme-sheets and --overflow are separate runs",
         );
     }
+    if transform.is_some() && overflow.is_none() {
+        usage("--transform is for --overflow");
+    }
     if scrolls > 0 && residency.is_none() {
         usage("--scrolls is for --text-residency");
     }
@@ -89,7 +94,7 @@ pub fn main() {
         return;
     }
     if let Some(mode) = overflow {
-        crate::overflow::run(&mode, rows).unwrap_or_else(|e| usage(&e));
+        crate::overflow::run(&mode, rows, transform.as_deref()).unwrap_or_else(|e| usage(&e));
         heap::finish();
         return;
     }
@@ -189,7 +194,7 @@ fn drive(scene: Scene, renderer: String, period: u32) {
 fn usage(msg: &str) -> ! {
     eprintln!("mem-probe: {msg}");
     eprintln!(
-        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes|photos|monitor|keyframes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]\n       mem-probe --theme-sheets small|zoo --install whole|on-demand\n       mem-probe --overflow none|auto|hidden|clip [--rows N]"
+        "usage: mem-probe [--scene text|markup|images|editor|zoo|resize|gallery|notes|photos|monitor|keyframes] [--period MS]\n       mem-probe --nodes ROWS\n       mem-probe --high-water ROWS\n       mem-probe --text-residency text|markup|zoo [--scrolls N]\n       mem-probe --theme-sheets small|zoo --install whole|on-demand\n       mem-probe --overflow none|auto|hidden|clip [--rows N] [--transform CSS]"
     );
     std::process::exit(2);
 }
