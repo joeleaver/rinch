@@ -20,6 +20,33 @@ use crate::node::{Node, NodeTree};
 /// The side of a range input's thumb, in CSS px (Chrome's default thumb).
 pub const RANGE_THUMB_SIZE: f32 = 16.0;
 
+/// The content-box width of a range input with an `auto` width: Chrome 159's
+/// default track length (#3738).
+pub const RANGE_DEFAULT_WIDTH: f32 = 129.0;
+
+/// The content-box height of a range input with an `auto` height: its
+/// thumb's (#3738).
+pub const RANGE_DEFAULT_HEIGHT: f32 = RANGE_THUMB_SIZE;
+
+/// A range input's intrinsic content size, `(width, height)`, or `None` for
+/// any other element (#3738). Measured in Chrome 159: an unsized
+/// `<input type=range>` has a 129x16 content box (with the UA sheet's 2px
+/// margin, a 133x20 margin box), whatever its font, `direction` or
+/// `appearance` (`none` too), and whether it is inline, `display: block`, a
+/// flex or grid item or a float. An author `width` or `height` replaces one
+/// axis and leaves the other (`width: 300px` is 300x16, no aspect ratio),
+/// padding and border go outside it under `content-box`, and the box never
+/// shrinks below it unless sized: 129 in a 50px container, 16 in a 5px flex
+/// column, 129 as a `min-content` grid track.
+///
+/// Not modelled: a vertical `writing-mode`, under which Chrome swaps the
+/// axes (16x129) and runs the track top to bottom (bottom to top in `rtl`).
+/// rinch's Stylo build leaves `writing-mode` unparsed
+/// (`layout.writing-mode.enabled` is off), so every range is horizontal here.
+pub fn range_content_size(node: &Node) -> Option<(f32, f32)> {
+    super::step::is_range_input(node).then_some((RANGE_DEFAULT_WIDTH, RANGE_DEFAULT_HEIGHT))
+}
+
 /// A range input's track: its content box, in the input's own border-box
 /// space (the space `point_in_painted_box` maps a pointer into), and its
 /// direction.

@@ -127,11 +127,12 @@ fn an_author_width_on_a_block_control_still_wins() {
     assert_eq!(width(&doc, c), 300.0);
 }
 
-/// A `display: block` control whose checkbox/radio/range/color/image/hidden
-/// type this crate does not size is unaffected by #1195 — `is_unstretched_replaced`
-/// only answers `true` through `form_control_content_height`, which already
-/// excludes them, so a `<input type=checkbox style="display:block">` keeps
-/// whatever (unrelated, pre-existing) behaviour it had.
+/// A `display: block` control whose checkbox/radio/color/image/hidden type
+/// this crate does not size is unaffected by #1195 — `is_unstretched_replaced`
+/// answers `true` through `form_control_content_height`, which excludes them
+/// (and for a range, sized since #3738), so a `<input type=checkbox
+/// style="display:block">` keeps whatever (unrelated, pre-existing)
+/// behaviour it had.
 #[test]
 fn a_block_checkbox_is_untouched_by_the_replaced_flag() {
     let before = block_control("input", 16.0, &[("type", "text")]);

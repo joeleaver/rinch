@@ -640,7 +640,7 @@ slider at all, so check with a script):
   differs from the press's start, so a drag back to the start fires none. A
   key that steps the range mid-drag fires its own `onchange` and moves the
   start to its value (`write_range_value`), so Chrome's one `change` stays one.
-- The track is the content box; the thumb is a 16px square
+- The track is the content box (129x16 when unsized, #3738); the thumb is a 16px square
   (`RANGE_THUMB_SIZE`) on its middle line, its left edge at
   `fraction × (width − 16)` (mirrored for `dir=rtl`). The value is
   `(x − 8) / (width − 16)` of the range, clamped onto the step; an input no
