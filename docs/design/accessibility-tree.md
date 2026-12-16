@@ -207,6 +207,14 @@ Once per turn, after layout (where `sync_a11y` sits today), the shell calls
 5. `focus` (from the shell's focus arbiter, 4.1) and the window title complete
    the update; `None` when nothing changed and focus did not move.
 
+**Only emitted ids are ever sent.** The consumer panics on an update naming
+a node it does not have (a focus, a child, a node no parent reaches). So the
+tree keeps the set of ids it has emitted, reachable from the root, and every
+update is checked against it: a recorded node the tree never emitted (under
+an editor's container, under `<head>`) is skipped in step 4; editor nodes are
+held until their container is emitted (5); the focus maps to the nearest
+emitted ancestor-or-self of the focused node (4.1).
+
 The first update after activation is the full tree (`tree: Some`), built by
 the same derivation from the root.
 
@@ -234,7 +242,9 @@ what 3.2 says.
 
 The update's `focus` is the node the focus arbiter gives the keyboard:
 `FocusTarget::Node`/`Input`/`Select` map to their element, `Editor(c)` to the
-editor's root node at `c` (section 5), a surface to its element, nothing to the root. A focus move is one update with
+editor's root node at `c` (section 5), a surface to its element, nothing to the root;
+then to its nearest emitted ancestor-or-self (3.2), so a `<button>` drawn in an
+editor embed, whose DOM is not emitted, gives the focus to the editor. A focus move is one update with
 no nodes. Window focus is the adapter's `update_window_focus_state`, as today.
 Every element the focus rule counts focusable gets `Action::Focus`; that rule
 is the shell's (`app/focusability.rs`), so the shell hands the derivation a
@@ -298,14 +308,20 @@ each), kept across activations, and the merge has none.
 - **Ids.** An editor node's local id (a document position, or a text run's
   `TEXT_RUN_BIT | position`) is re-encoded as `EDITOR_SPACE | container << 40
   | run << 39 | position`, which no DOM id reaches (`EDITOR_SPACE` is bit 63;
-  a DOM id is a slab index far under 2^23). The remap rewrites the ids an
+  a DOM id is a slab index far under 2^23; a container id or position past its
+  field is refused, with a debug assertion, and that editor exposed as its
+  DOM instead). The remap rewrites the ids an
   editor node holds: its children and its root's text selection.
 - **Shape.** The container element's node *is* the editor's root (its role,
   children and selection), so the rendered DOM under it is not exposed
   twice, and its DOM children are never emitted.
 - **Updates.** Each turn, for every editor registered in the document (a new
   registry query, `rinch_editor_view::editors_in_doc`) whose `(doc,
-  selection)` moved, the shell hands `A11yTree` the editor's new nodes; the
+  selection)` moved since this `A11yTree` last received it (a new tree, after
+  activation, has received none), the shell hands `A11yTree` the editor's new
+  nodes. They are held for the container and sent only while the container is
+  emitted: an editor nested in another's embed, or one whose container was
+  `remove`d but is still registered, sends nothing. The
   tree diffs them against what it last sent for that container (dropping
   equal nodes, forgetting nodes that left) and sends the rest **in the same
   `TreeUpdate`** as the DOM's changes. A container that leaves the document
