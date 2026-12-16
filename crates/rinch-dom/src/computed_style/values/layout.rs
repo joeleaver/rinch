@@ -201,8 +201,8 @@ impl PositionValue {
 
 /// A CSS **intrinsic sizing keyword** (css-sizing-3 §5, css-sizing-4 §4).
 ///
-/// They lay out on `width`, `height` and `flex-basis` (#691) and not on
-/// `min-*`/`max-*` (#1275) — see [`DimensionValue::Intrinsic`]. The keyword is
+/// They lay out on `width`, `height`, `flex-basis` (#691) and `min-*`/`max-*`
+/// (#1275) — see [`DimensionValue::Intrinsic`]. The keyword is
 /// carried this far rather than folded into `Auto` at style conversion so that
 /// a consumer can tell a declared `max-content` from an undeclared size
 /// (#626): `Auto` means the author wrote `auto` (or nothing).
@@ -260,26 +260,23 @@ pub enum DimensionValue {
     },
     /// An intrinsic sizing keyword.
     ///
-    /// **On `width`, `height` and `flex-basis` it lays out** (#691):
-    /// [`DimensionValue::to_taffy`] hands Taffy 0.14 the keyword itself, which
-    /// lays it out on any box it computes as a child. Two kinds of box are not
-    /// that, and rinch resolves the keyword itself for them:
+    /// **It lays out wherever it is written** (#691 on `width`, `height` and
+    /// `flex-basis`; #1275 on `min-*`/`max-*`): [`DimensionValue::to_taffy`]
+    /// hands rinch's Taffy fork the keyword itself, which its block, flex and
+    /// grid algorithms resolve where they size the box, and `compute_root_layout`
+    /// for a root's `min-*`/`max-*`. Two kinds of box are sized by no Taffy
+    /// parent, and rinch resolves their `width`/`height` keyword itself:
     ///
     /// - an **atomic inline** is computed as a Taffy *root*, and a root
     ///   ignores its own size keyword — `ifc/inline_block_measure.rs::resolve_root_width_keyword`
     ///   measures the width keywords there, and
-    ///   `ifc/percentages.rs::pin_containing_block_sizes` resolves `height: stretch`
-    ///   against a definite containing-block height (#1277);
+    ///   `ifc/percentages.rs::pin_containing_block_sizes` resolves a `stretch`
+    ///   `height`, `min-height` or `max-height` against a definite
+    ///   containing-block height (#1277, #1275); the fork's `compute_root_layout`
+    ///   resolves the root's other `min-*`/`max-*` keywords;
     /// - an out-of-flow box whose containing block is the **viewport** would
     ///   take `stretch` from its Taffy parent — `out_of_flow/size.rs` bakes it from
     ///   the viewport.
-    ///
-    /// **On `min-*`/`max-*` it still lays out as `auto`** (#1275): Taffy 0.14
-    /// stores those as `LengthPercentageAuto`, which has no keyword, so
-    /// [`DimensionValue::to_taffy_lpa`] answers `auto`. The declaration is at
-    /// least inspectable — the MCP's `GetComputedStyles` serializes this enum
-    /// (`{"Intrinsic": "MaxContent"}`) — and `from_stylo` prints one line per
-    /// such property and keyword per process.
     ///
     /// All four keywords reach this variant, `-webkit-fill-available` folding
     /// into `Stretch`. `fit-content(<length-percentage>)` does not — it is
@@ -314,20 +311,6 @@ impl DimensionValue {
             Self::Percent(v) => taffy::Dimension::percent(*v),
             Self::Calc { px, .. } => taffy::Dimension::length(px.max(0.0)),
             Self::Intrinsic(k) => k.to_taffy(),
-        }
-    }
-
-    /// Convert to the `LengthPercentageAuto` Taffy 0.14 stores `min_size` and
-    /// `max_size` as. Same mapping as [`Self::to_taffy`]; an
-    /// [`Intrinsic`](Self::Intrinsic) keyword goes in as `auto`, since Taffy's
-    /// min/max sizes have no keyword representation at all (#1275).
-    pub fn to_taffy_lpa(&self) -> taffy::LengthPercentageAuto {
-        match self {
-            Self::Auto => taffy::LengthPercentageAuto::auto(),
-            Self::Length(v) => taffy::LengthPercentageAuto::length(*v),
-            Self::Percent(v) => taffy::LengthPercentageAuto::percent(*v),
-            Self::Calc { px, .. } => taffy::LengthPercentageAuto::length(px.max(0.0)),
-            Self::Intrinsic(_) => taffy::LengthPercentageAuto::auto(),
         }
     }
 

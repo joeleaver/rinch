@@ -302,7 +302,7 @@ impl RinchDocument {
                 + px(cs.border_top_width)
                 + px(cs.border_bottom_width);
         }
-        style.min_size.height = taffy::LengthPercentageAuto::length(floor.max(declared));
+        style.min_size.height = taffy::Dimension::length(floor.max(declared));
     }
 
     /// A cell whose `height` became or stopped being a fixed length, or a box
@@ -359,10 +359,10 @@ impl RinchDocument {
             style.size.height = taffy::Dimension::auto();
         }
         if percent(style.min_size.height.into_raw()) {
-            style.min_size.height = taffy::LengthPercentageAuto::auto();
+            style.min_size.height = taffy::Dimension::auto();
         }
         if percent(style.max_size.height.into_raw()) {
-            style.max_size.height = taffy::LengthPercentageAuto::auto();
+            style.max_size.height = taffy::Dimension::auto();
         }
     }
 

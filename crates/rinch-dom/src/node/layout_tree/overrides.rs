@@ -70,9 +70,9 @@ pub struct FieldOverrides {
     /// `size`.
     pub size: taffy::Size<Option<taffy::Dimension>>,
     /// `min_size`.
-    pub min_size: taffy::Size<Option<taffy::LengthPercentageAuto>>,
+    pub min_size: taffy::Size<Option<taffy::Dimension>>,
     /// `max_size`.
-    pub max_size: taffy::Size<Option<taffy::LengthPercentageAuto>>,
+    pub max_size: taffy::Size<Option<taffy::Dimension>>,
     /// `flex_basis`.
     pub flex_basis: Option<taffy::Dimension>,
     /// `padding`.

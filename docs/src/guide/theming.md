@@ -1179,22 +1179,28 @@ Until joeleaver/rinch#1278, `box-sizing` was ignored and every box was sized as 
 
 For `width`, `height`, `min-width`/`min-height`, `max-width`/`max-height` and
 `flex-basis`, rinch supports lengths, percentages, `calc()` mixing the two,
-`auto` and `none`. The intrinsic sizing keywords are supported on **`width`,
-`height` and `flex-basis`** (#691), and parse but lay out as `auto` on
-**`min-*`/`max-*`** (#1275).
+`auto` and `none`, and the intrinsic sizing keywords: on **`width`, `height`
+and `flex-basis`** since #691, on **`min-*`/`max-*`** since #1275.
 
 | Value | `width` / `height` / `flex-basis` | `min-*` / `max-*` |
 |---|---|---|
 | `<length>`, `<percentage>`, `calc()` of the two | Supported | Supported |
 | `auto`, `none` | Supported | Supported |
-| `max-content` | Supported | Laid out as `auto` |
-| `min-content` | Supported | Laid out as `auto` |
-| `fit-content` | Supported | Laid out as `auto` |
-| `stretch`, `-webkit-fill-available` | Supported | Laid out as `auto` |
-| `fit-content(<length-percentage>)` | `auto` — Chrome 153 does not accept it on these properties either | Laid out as `auto` |
+| `max-content` | Supported | Supported |
+| `min-content` | Supported | Supported |
+| `fit-content` | Supported | Supported |
+| `stretch`, `-webkit-fill-available` | Supported | Supported |
+| `fit-content(<length-percentage>)` | `auto` — Chrome 153 does not accept it on these properties either | `auto` (Chrome 159 does not accept it either) |
 | `anchor-size(…)` | Laid out as `auto` | Laid out as `auto` |
 
-They are checked against Chrome 153 in block, flex (both axes, and
+A `min-height` keyword on a grid item that spans flexible (`1fr`) rows holds
+the item at its content's height, but does not grow the rows: the item
+overflows its area, as in Chrome 159. A length `min-height`, or
+`grid-template-rows: minmax(min-content, 1fr)`, grows them. The
+`min-*`/`max-*` numbers are pinned against Chrome 159 in
+`crates/rinch-dom/tests/it/block_flex_and_grid/min_max_sizing_keywords_tests.rs`.
+
+The `width`/`height`/`flex-basis` keywords are checked against Chrome 153 in block, flex (both axes, and
 `flex-basis`), grid, `inline-block`/`inline-flex`, `absolute` and `fixed`
 contexts (`crates/rinch-dom/tests/it/block_flex_and_grid/intrinsic_sizing_twin_tests.rs`). What still
 differs, each with its issue:
@@ -1224,35 +1230,7 @@ differs, each with its issue:
   A box that fits within a pixel of its containing block is left unwrapped
   (a 380.9px line in a 380px block overflows by that pixel).
 
-For `min-*`/`max-*` rinch prints one line on stderr per property and keyword
-per process, so the substitution is visible rather than silent:
-
-```text
-[rinch] `min-width: max-content` is not implemented; it lays out as `auto`,
-which matches a browser only where `auto` already gives the same used size
-(issues #626, #1275). Reported once per property and value per process.
-```
-
 **Grid tracks** take the keywords too: `grid-template-columns: max-content`
 and `min-content` size a column the way a browser does, and
 `fit-content(<length-percentage>)` is converted for tracks.
 
-### When `auto` is the right answer for `min-*`/`max-*`
-
-On `min-*`/`max-*`, where every keyword is still laid out as `auto`, whether
-that changes anything depends on the box. Measured against
-Chrome 150, for a box whose content is 300px wide inside an 800px containing
-block:
-
-| The box | `auto` gives | `max-content`/`min-content`/`fit-content` | `stretch` |
-|---|---|---|---|
-| `min-width` / `max-width` | no constraint | **wrong** — should constrain to 300 | correct |
-| `min-height` | none | correct | **wrong** — should fill the containing block |
-| `max-height` | none | correct | correct |
-
-A float shrink-wraps too, as in a browser: `float: left` on the same box gives
-300.
-
-Where a `min-*`/`max-*` keyword is wrong, a declared length or percentage is
-the workaround: `min-height: 100%` gives `min-height: stretch`'s used size as
-long as the box has no margin, border or padding on that axis.

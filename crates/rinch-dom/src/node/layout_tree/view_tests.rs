@@ -68,9 +68,9 @@ fn random_style(next: Next<'_>) -> Style {
     s.size.width = dim(next);
     s.size.height = dim(next);
     s.max_size.width = if next(6) == 0 {
-        LengthPercentageAuto::length(40.5)
+        Dimension::length(40.5)
     } else {
-        LengthPercentageAuto::auto()
+        Dimension::auto()
     };
     s.padding = taffy::Rect {
         left: lp(next),

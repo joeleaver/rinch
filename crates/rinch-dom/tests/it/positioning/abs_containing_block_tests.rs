@@ -1149,7 +1149,7 @@ fn a_bake_is_undone_when_the_box_between_stops_generating_a_box() {
         (ts.size.width, ts.min_size.height, ts.padding.left),
         (
             taffy::Dimension::percent(0.5),
-            taffy::LengthPercentageAuto::percent(0.5),
+            taffy::Dimension::percent(0.5),
             taffy::LengthPercentage::percent(0.05)
         ),
         "the Taffy style is the computed style's own again"

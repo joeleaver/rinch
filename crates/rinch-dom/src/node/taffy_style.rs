@@ -151,19 +151,12 @@ fn body_fills_with_its_border_box(style: &mut taffy::Style) {
             px(d.into_raw()).map(|v| taffy::Dimension::length(v + by))
         }
     };
-    let grown_limit = |d: taffy::LengthPercentageAuto, by: f32| {
-        if d.is_auto() {
-            Some(d)
-        } else {
-            px(d.into_raw()).map(|v| taffy::LengthPercentageAuto::length(v + by))
-        }
-    };
     let (Some(min_w), Some(max_w), Some(h), Some(min_h), Some(max_h)) = (
-        grown_limit(style.min_size.width, l + r),
-        grown_limit(style.max_size.width, l + r),
+        grown(style.min_size.width, l + r),
+        grown(style.max_size.width, l + r),
         grown(style.size.height, t + b),
-        grown_limit(style.min_size.height, t + b),
-        grown_limit(style.max_size.height, t + b),
+        grown(style.min_size.height, t + b),
+        grown(style.max_size.height, t + b),
     ) else {
         return;
     };

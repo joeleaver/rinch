@@ -176,8 +176,11 @@ fn taffy_baseline(
         // line).
         let same_width = (entry.0 - width).abs() <= 0.5;
         let content_sized = taffy.style(taffy_id).is_ok_and(|s| {
+            // A content keyword floor is the content's height: still content-sized
+            let min = s.min_size.height;
             s.size.height == taffy::Dimension::auto()
-                && s.min_size.height == taffy::LengthPercentageAuto::auto()
+                && (min == taffy::Dimension::auto()
+                    || (min.is_sizing_keyword() && !min.is_stretch()))
         });
         return if first {
             entry.2

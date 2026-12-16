@@ -1,7 +1,8 @@
 //! #626 / #691 — `max-content`, `min-content`, `fit-content` and `stretch`.
 //!
 //! All four parse (#626). Since #691 they **lay out** on `width`, `height` and
-//! `flex-basis`: `DimensionValue::to_taffy` hands Taffy 0.14 its own keyword,
+//! `flex-basis`, and since #1275 on `min-*`/`max-*`: `DimensionValue::to_taffy`
+//! hands rinch's Taffy fork its own keyword,
 //! and rinch resolves the keyword itself on the two kinds of box Taffy cannot
 //! see it on — an atomic inline, which rinch computes as a Taffy *root*
 //! (`ifc/inline_block_measure.rs`, `resolve_root_width_keyword`), and an out-of-flow box whose
@@ -12,15 +13,15 @@
 //!
 //! - the **computed-style** fixtures — the keyword survives conversion, the two
 //!   function/alias spellings land where they should;
-//! - the **`min-*`/`max-*`** half, which still lays out as `auto`: Taffy 0.14
-//!   stores `min_size`/`max_size` as `LengthPercentageAuto`, which has no
-//!   keyword at all (`min_and_max_keywords_still_lay_out_exactly_like_auto`
-//!   is the deviation record, with Chrome's numbers in the table below);
+//! - the **`min-*`/`max-*`** rows of the table below, which lay out since
+//!   #1275, when the fork's `min_size`/`max_size` became `Dimension`s that its
+//!   layout algorithms resolve (`min_max_sizing_keywords_tests.rs` has the
+//!   Chrome 159 cases in grid, flex, block and floats);
 //! - the used-size gate that must treat a keyword as "no declared length"
 //!   (the `<textarea rows>` floor; the IFC wrap width, which had a second
 //!   such gate until #3202, is `content_sized_wrap_width_tests.rs`);
 //! - the oracle table for the eleven #626 contexts, Chrome 150, now asserted
-//!   for every keyword row rinch implements (`width_and_height_rows_match_the_oracle`).
+//!   for every row (`every_row_matches_the_oracle`).
 //!
 //! # All four spellings really do parse
 //!
@@ -64,9 +65,8 @@
 //! Bold is where Chrome and `auto` disagree. The two halves are **mirror
 //! images**: the three content keywords agree with `auto` wherever `auto` is
 //! content-sized, and `stretch` wherever `auto` fills. Since #691 rinch gives
-//! the bold numbers on every `width`/`height` row; on the `min-*`/`max-*` rows
-//! it still gives `auto`'s, and that is what the diagnostic `from_stylo` prints
-//! for those properties is about.
+//! the bold numbers on every `width`/`height` row, and since #1275 on the
+//! `min-*`/`max-*` rows too.
 //!
 //! `min-content` and `max-content` coincide in this table because a single
 //! declared block offers no break opportunity. A second Chrome run with two
@@ -201,9 +201,9 @@ const CASES: &[(&str, &str, &str, &str)] = &[
 /// exists for: the same keyword on the box Taffy computes as a root is
 /// ignored, and the root fills its definite available space as `auto` does.
 ///
-/// The last half is rinch's mapping: `to_taffy` (`size`, `flex_basis`) hands
-/// over the keyword, `to_taffy_lpa` (`min_size`, `max_size`) cannot — Taffy's
-/// `LengthPercentageAuto` has no keyword at all.
+/// The last half is rinch's mapping: `to_taffy` hands over the keyword, for
+/// `size` and `flex_basis` and, since rinch's Taffy fork made them `Dimension`s
+/// (#1275), `min_size` and `max_size` too.
 #[test]
 fn taffy_lays_out_a_keyword_on_a_child_not_a_root_and_rinch_hands_it_over() {
     use taffy::prelude::*;
@@ -322,10 +322,6 @@ fn taffy_lays_out_a_keyword_on_a_child_not_a_root_and_rinch_hands_it_over() {
             "{k:?}: rinch hands Taffy the keyword itself"
         );
         assert!(v.to_taffy().is_sizing_keyword(), "{k:?}");
-        assert!(
-            v.to_taffy_lpa().is_auto(),
-            "{k:?}: a min/max size has no keyword representation in Taffy 0.14"
-        );
     }
 }
 
@@ -550,52 +546,20 @@ const ORACLE: [[(f32, f32); 5]; 11] = [
     ],
 ];
 
-/// Every `width`/`height` row of the table, every keyword, Chrome's number.
-/// The 15 bold cells among these 35 were `auto`'s number before #691.
+/// Every row of the table, every keyword, Chrome's number. The 15 bold
+/// cells of the seven `width`/`height` rows were `auto`'s number before #691,
+/// and the 7 of the four `min-*`/`max-*` rows before #1275.
 #[test]
-fn width_and_height_rows_match_the_oracle() {
+fn every_row_matches_the_oracle() {
     let mut checked = 0;
     for ((label, cb, ts, prop), want) in CASES.iter().zip(ORACLE) {
-        if prop.starts_with("min-") || prop.starts_with("max-") {
-            continue;
-        }
         for (k, want) in KEYWORDS.iter().zip(want) {
             let (doc, t) = build(cb, ts, prop, k);
             assert_eq!(size(&doc, t), want, "{label}, `{prop}: {k}`");
             checked += 1;
         }
     }
-    assert_eq!(checked, 7 * 5, "seven width/height rows, five values each");
-}
-
-/// The half #691 could not implement through Taffy: on `min-*`/`max-*` every
-/// keyword still lays out **exactly like `auto`**, because Taffy 0.14 stores
-/// `min_size`/`max_size` as `LengthPercentageAuto`, which has no keyword.
-/// A deviation record: three of these four rows disagree with Chrome (bold in
-/// the module doc's table), and this is the test that flips when they are
-/// implemented — a rinch-side measurement pass, #1275.
-#[test]
-fn min_and_max_keywords_still_lay_out_exactly_like_auto() {
-    let mut same = 0;
-    for (label, cb, ts, prop) in CASES {
-        if !(prop.starts_with("min-") || prop.starts_with("max-")) {
-            continue;
-        }
-        let (doc, t) = build(cb, ts, prop, "auto");
-        let control = size(&doc, t);
-        for k in &KEYWORDS[1..] {
-            let (doc, t) = build(cb, ts, prop, k);
-            assert_eq!(
-                size(&doc, t),
-                control,
-                "{label}, `{prop}: {k}`: a min/max keyword reaches Taffy as `auto`. If this \
-                 now differs, the min/max half is being implemented — flip this against the \
-                 oracle table."
-            );
-            same += 1;
-        }
-    }
-    assert_eq!(same, 4 * 4, "four min/max rows, four keywords each");
+    assert_eq!(checked, 11 * 5, "eleven rows, five values each");
 }
 
 /// rinch's `auto` agrees with Chrome's `auto` in **all eleven** contexts.

@@ -34,8 +34,8 @@ pub(super) enum OwnPercentageBasis {
 /// as it is. See `RinchDocument::own_percentage_widths`.
 pub(super) struct OwnPercentageWidths {
     pub(super) width: Option<taffy::Dimension>,
-    pub(super) min: Option<taffy::LengthPercentageAuto>,
-    pub(super) max: Option<taffy::LengthPercentageAuto>,
+    pub(super) min: Option<taffy::Dimension>,
+    pub(super) max: Option<taffy::Dimension>,
 }
 
 /// Whether an atomic inline's width is the plain shrink-to-fit of its
