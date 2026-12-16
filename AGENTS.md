@@ -36,7 +36,7 @@ list if something looks off.
 
 | Crate | Role |
 |---|---|
-| `rinch` | Facade + desktop runtime. `app/` (platform-agnostic app logic), `shell/` (winit + renderer), `menu/`, `editor/` (desktop editor wiring), `embed.rs`, `render_surface/`. |
+| `rinch` | Facade + desktop runtime. `app/` (platform-agnostic app logic), `shell/` (winit + renderer), `menu/`, `editor/` (desktop editor wiring), `embed.rs` + `embed/`, `render_surface/`. |
 | `rinch-core` | The reactive kernel and the DOM abstraction. `reactive/` (Signal, Effect, Memo, Scope), `dom/` (NodeHandle, RenderScope, `DomDocument`), `events/`, control flow (`show.rs`, `for_loop.rs`, `match_dom.rs`), `context.rs`, `timer.rs`. Almost no external deps. |
 | `rinch-macros` | `rsx!` and `#[component]`. |
 | `rinch-platform` | Platform abstraction traits: `PlatformWindow`, `PlatformRenderer`, `PlatformEventLoop`, `PlatformMenu`, plus `PlatformEvent` / `AppAction`. |
@@ -246,7 +246,7 @@ functions `show_dom()` / `for_each_dom_typed()` / `match_dom()`).
 `reactive/scope.rs` (ownership, disposal, the dispose fixpoint) and `reactive/mod.rs`
 (the runtime, subscriber sets, flush) are the most dangerous files in the workspace: a
 bug there breaks every app. `reactive/signal.rs`, `effect.rs`, `memo.rs` sit on top.
-`dom/traits/` (`DomDocument` and its supertraits), `dom/mod.rs` (`NodeHandle`) and `dom/render_scope.rs`
+`dom/traits/` (`DomDocument` and its supertraits), `dom/mod.rs` (`NodeHandle`) and `dom/render_scope.rs` + `dom/render_scope/`
 (`RenderScope`) are the contract between the reactive layer and every renderer, so a
 signature change there ripples into `rinch-dom`, `rinch-web`, `rinch-editor-view` and
 `rinch` at once.
@@ -285,7 +285,7 @@ modules beside it) are the highest-coupling code — event
 processing, hit testing, focus, the render loop. `shell/rinch_runtime.rs` owns the
 winit event loop and window creation. Also here: `shell/desktop.rs` (wgpu / GPU device
 injection), `shell/softbuffer_renderer.rs`, `shell/devtools_panel.rs`,
-`render_surface/`, `embed.rs`, `menu/`, `editor/`.
+`render_surface/`, `embed.rs` + `embed/`, `menu/`, `editor/`.
 
 The `prelude` re-exports everything downstream users need; feature flags gate the heavy
 dependencies.
