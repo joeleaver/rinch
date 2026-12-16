@@ -84,7 +84,7 @@ Every one of these props is `Option<TablerIcon>`. The `rsx!` macro adds the `Som
 | `NavLink` | `left_section`, `right_section`, `chevron_icon` | `navlink.rs` |
 | `Breadcrumbs` | `separator_icon` | `breadcrumbs.rs` |
 | `Pagination` | `first_icon`, `previous_icon`, `next_icon`, `last_icon` | `pagination.rs` |
-| `DropdownMenuItem` | `left_section`, `right_section` | `dropdown_menu.rs:483`, `:485` |
+| `DropdownMenuItem` | `left_section`, `right_section` | `dropdown_menu/parts.rs:123`, `:138` |
 | `Tab` | `left_section`, `right_section` | `tabs.rs:397`, `:399` |
 
 The `Tree` component takes its icons through data rather than a prop: `TreeNodeData::icon` (`tree/mod.rs`), set with the `with_icon(TablerIcon)` builder.

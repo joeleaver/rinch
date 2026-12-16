@@ -28,7 +28,7 @@ pub fn parse_color(s: &str) -> Option<Hsva> {
 /// the parser itself accepts finer channels. A consumer judging whether an
 /// inbound string denotes a colour compares at that grid, in the inbound
 /// string's own notation (GH #242): see [`denotes_emitted`](super::denotes_emitted) and the
-/// `value_fn` gate in `color_picker.rs`.
+/// `value_fn` gate in `color_picker/mod.rs`.
 ///
 /// `parse_color` is defined *through* this function, so the two dispatch
 /// identically by construction: there is one classifier, and the notation
