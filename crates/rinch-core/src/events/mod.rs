@@ -4,6 +4,7 @@
 //! to Rust callbacks, enabling reactive event handling in the UI.
 
 mod app_key;
+mod callbacks;
 mod configuration;
 mod context_menu;
 mod dismiss;
@@ -22,6 +23,7 @@ mod selection;
 
 // Re-export all public items so external code continues to work.
 pub use app_key::*;
+pub use callbacks::*;
 pub use configuration::*;
 pub use context_menu::*;
 pub use dismiss::*;
