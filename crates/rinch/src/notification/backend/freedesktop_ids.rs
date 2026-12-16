@@ -19,7 +19,9 @@
 //! ended even when it is recorded after the departure was handled
 //! ([`Ids::insert`]), and a reply from after the same name came back is not.
 //! Positions and unique names hold for one connection to one bus, so a new
-//! connection starts from nothing ([`Ids::reset`]).
+//! connection starts from nothing ([`Ids::reset`]). The bus task ends a
+//! connection's notifications when that connection ends, after handling what
+//! it delivered ([`Ids::lost`], #3645).
 
 use std::collections::HashMap;
 
@@ -59,6 +61,10 @@ pub(super) struct Ids<S = Sequence> {
     /// Unique names that lost the service's name, with the bus position of
     /// the `NameOwnerChanged` that said so (the latest, if one left twice).
     departed: Vec<(String, S)>,
+    /// The connection these were read from is gone ([`Ids::lost`]): a
+    /// `Notify` reply it delivered and that is recorded only now names a
+    /// notification nobody can reach any more.
+    lost: bool,
 }
 
 impl<S> Default for Ids<S> {
@@ -69,6 +75,7 @@ impl<S> Default for Ids<S> {
             early: Vec::new(),
             tokens: ServerTokens::default(),
             departed: Vec::new(),
+            lost: false,
         }
     }
 }
@@ -109,7 +116,7 @@ impl<S: Ord + Copy> Ids<S> {
         if let Some(i) = self.early.iter().position(|(k, _)| *k == key) {
             return Some(self.early.remove(i).1);
         }
-        if self.left_after(sender, at) {
+        if self.lost || self.left_after(sender, at) {
             return Some(Event::Dismissed(DismissReason::Unknown));
         }
         if let Some((old, _)) = self.by_server.insert(key.clone(), (local, at)) {
@@ -157,6 +164,21 @@ impl<S: Ord + Copy> Ids<S> {
         }
         self.tokens.owner_left(old);
         ended
+    }
+
+    /// The connection was lost, and every signal it delivered has been
+    /// handled (#3645): end every mapping and answer them, drop the tokens,
+    /// and answer any reply recorded from now on `Dismissed(Unknown)`
+    /// ([`Ids::insert`]). The early signals stay, as across a departure: a
+    /// click read before its reply is recorded is still the click.
+    pub(super) fn lost(&mut self) -> Vec<u64> {
+        let gone = self.by_local.keys().copied().collect();
+        self.by_server.clear();
+        self.by_local.clear();
+        self.tokens = ServerTokens::default();
+        self.departed.clear();
+        self.lost = true;
+        gone
     }
 
     /// Forget everything: the connection it was read from is gone. Bus

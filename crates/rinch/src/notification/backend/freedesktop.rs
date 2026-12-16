@@ -82,16 +82,44 @@ pub(crate) fn notify_actions(req: &Request) -> Vec<String> {
 
 struct Live {
     proxy: Proxy<'static>,
-    /// The task reading this connection's signals and owner changes.
-    bus: tokio::task::JoinHandle<()>,
+    /// The task reading this connection's signals and owner changes. It
+    /// ends when the connection does, after handling everything the
+    /// connection had read, and then ends the connection's notifications
+    /// ([`Ids::lost`], #3645). `None` once [`Live::retire`] has waited for it.
+    bus: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Live {
+    /// Whether the bus task has ended: the connection is gone, and what it
+    /// mapped has been ended.
+    fn is_dead(&self) -> bool {
+        self.bus.as_ref().is_none_or(|bus| bus.is_finished())
+    }
+
+    /// Give up on this connection, which failed (#3645). Its socket is shut,
+    /// so the bus task's stream ends once it has read what the socket still
+    /// held, and the task is waited for: a click or a close the bus had
+    /// delivered is still reported as such, and every other notification of
+    /// the connection is ended by the time this returns. Aborting the task
+    /// instead lost what it had not handled yet, and left the rest to the
+    /// next `show`.
+    async fn retire(mut self) {
+        // Shutting a socket the peer already closed fails; the stream ends
+        // either way. What the kernel still buffers is read before the end.
+        let _ = self.proxy.connection().clone().close().await;
+        if let Some(bus) = self.bus.take() {
+            let _ = bus.await;
+        }
+    }
 }
 
 impl Drop for Live {
-    /// A connection given up on takes its bus task with it, so nothing it
-    /// had queued reaches [`Ids`] after [`Ids::reset`] (the runtime is
-    /// current-thread: an aborted task is never polled again).
+    /// A connection dropped without [`Live::retire`] (the backend is gone)
+    /// takes its bus task with it: nobody is left to report to.
     fn drop(&mut self) {
-        self.bus.abort();
+        if let Some(bus) = &self.bus {
+            bus.abort();
+        }
     }
 }
 
@@ -155,8 +183,18 @@ async fn open(
                 }
             }
         }
+        // The connection is gone (the bus died, or it was shut), and
+        // everything it read has been handled above: what it still maps
+        // can no longer be reached (#3645).
+        let gone = ids.lock().unwrap_or_else(|p| p.into_inner()).lost();
+        for local in gone {
+            sink(local, Event::Dismissed(DismissReason::Unknown));
+        }
     });
-    Ok(Live { proxy, bus })
+    Ok(Live {
+        proxy,
+        bus: Some(bus),
+    })
 }
 
 /// What the bus task reads: one of the service's signals, or a change of its
@@ -214,13 +252,30 @@ fn read_signal(msg: &zbus::Message, ids: &Mutex<Ids>) -> Option<(u64, Event)> {
     Some((local, ev))
 }
 
-/// The unique name that owns the notification service now.
-async fn current_owner(live: &Live) -> Option<String> {
-    let dbus = zbus::fdo::DBusProxy::new(live.proxy.connection())
-        .await
-        .ok()?;
-    let name = zbus::names::BusName::try_from(DEST).ok()?;
-    dbus.get_name_owner(name).await.ok().map(|o| o.to_string())
+/// The unique name that owns the notification service now (`None`: nobody
+/// does, or the bus refused to say), or an error that means the connection
+/// is gone. A proxy that cannot be made counts as gone: that fails only on a
+/// broken connection.
+async fn current_owner(live: &Live) -> zbus::Result<Option<String>> {
+    let dbus = zbus::fdo::DBusProxy::new(live.proxy.connection()).await?;
+    let name = zbus::names::BusName::try_from(DEST)?;
+    match dbus.get_name_owner(name).await {
+        Ok(owner) => Ok(Some(owner.to_string())),
+        Err(zbus::fdo::Error::ZBus(e)) if is_gone(&e) => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Whether `e` says the connection is gone.
+fn is_gone(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::InputOutput(_))
+}
+
+/// Retire the connection in `live`, if there is one (see [`Live::retire`]).
+async fn retire(live: &mut Option<Live>) {
+    if let Some(l) = live.take() {
+        l.retire().await;
+    }
 }
 
 fn sender_of(msg: &zbus::Message) -> Option<String> {
@@ -318,6 +373,11 @@ async fn ensure_live<'a>(
     ids: &Arc<Mutex<Ids>>,
     sink: &Sink,
 ) -> Result<&'a Live, NotificationError> {
+    if live.as_ref().is_some_and(Live::is_dead) {
+        // The bus task saw the connection end and ended its notifications;
+        // wait for it, then make a new one rather than fail this command.
+        retire(live).await;
+    }
     if live.is_none() {
         // A new connection, perhaps to a new bus: what the last one mapped
         // can no longer be reached, and its bus positions and unique names
@@ -365,8 +425,8 @@ pub(super) async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>,
                 match get_capabilities(l).await {
                     Ok(caps) => reply.send(Ok(caps)),
                     Err(e) => {
-                        if matches!(e, zbus::Error::InputOutput(_)) {
-                            live = None;
+                        if is_gone(&e) {
+                            retire(&mut live).await;
                         }
                         reply.send(Err(method_error(e)));
                     }
@@ -396,8 +456,8 @@ pub(super) async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>,
                     }
                     Err(e) => {
                         // A dead connection is made again on the next show.
-                        if matches!(e, zbus::Error::InputOutput(_)) {
-                            live = None;
+                        if is_gone(&e) {
+                            retire(&mut live).await;
                         }
                         sink(req.id, Event::Failed(method_error(e)));
                     }
@@ -418,7 +478,15 @@ pub(super) async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>,
                 // that no longer owns the name took the notification with
                 // it; only this one is ended here, the rest of that server's
                 // are the bus task's, in the bus's order (#3635).
-                let now = current_owner(l).await;
+                let now = match current_owner(l).await {
+                    Ok(now) => now,
+                    // The bus task ends this one with the rest, after
+                    // anything about it the bus had delivered.
+                    Err(_) => {
+                        retire(&mut live).await;
+                        continue;
+                    }
+                };
                 if now.as_deref() != Some(owner.as_str()) {
                     let ended = ids.lock().unwrap_or_else(|p| p.into_inner()).end(local);
                     if ended {
@@ -427,11 +495,18 @@ pub(super) async fn run(address: Option<String>, mut rx: UnboundedReceiver<Cmd>,
                     continue;
                 }
                 // The server answers with NotificationClosed(reason 3).
-                let _ = l
+                let sent = l
                     .proxy
                     .call::<_, _, ()>("CloseNotification", &(server,))
                     .await;
+                if sent.as_ref().is_err_and(is_gone) {
+                    retire(&mut live).await;
+                }
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "freedesktop_tests.rs"]
+mod tests;
