@@ -1512,7 +1512,7 @@ the `viewBox` before (#1990). Pins:
   beneath any CSS value but `1`, so a rule's `opacity: 1` lost to it); the
   `<svg>`'s own `opacity` attribute is still the painter's.
 - **`transform-origin`** is `0 0` on SVG content: a UA-sheet rule naming the
-  SVG elements a transform applies to (`ua_stylesheet.rs`; rinch has no
+  SVG elements a transform applies to (`ua_stylesheet.css`; rinch has no
   namespaces, so it names tags, and a nested `<svg>` is left out).
 - **`transform-box`** is Gecko-only in Stylo's servo build, so it is carried
   through the cascade as the custom property `--rinch-transform-box`

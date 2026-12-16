@@ -1882,9 +1882,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`b40f2568c3f3b808a92a584a867f10de8dd59f3c`,
-the head of fork PR joeleaver/stylo-fork#12, merged into `rinch-patch` by `7456f6cb`, which
-also carries #11 for rinch#3768: that one moves the pin with its own rinch PR) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`7456f6cbb3141d8c5c0e019a765eb800c1f23a77`,
+the merge of fork PR joeleaver/stylo-fork#12 into `rinch-patch`, after #11's `d30c31a7`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -2059,7 +2058,17 @@ The fork's commits on top of the tag:
     order), so it reads the element's own adjustment, not the parent's; Chrome agrees
     (`lh_beside_a_postponed_size_adjust_reads_the_elements_own`).
 
-11. **Media queries say when they read the initial font's face; `from-font` with no x-height is
+11. **`-webkit-user-modify` in the servo build** (fork PR #11, `249fb262`, merged as
+    `d30c31a7`, rinch #3768; not upstream). A servo-only inherited longhand in `longhands.toml`
+    (`inherited_ui`, keywords `read-only | read-write | read-write-plaintext-only`, initial
+    `read-only`), the three Chrome 159 parses. rinch reads its computed value to decide whether a
+    focused element is editable for `:focus-visible` (`focus-and-keyboard.md`, #3758's
+    paragraph), and its UA sheet maps `contenteditable` onto it. `data.py` drops a name the
+    engine declares as a longhand from the counted unknown properties: Gecko counts
+    `-webkit-user-modify` there, and the servo build put both lists in one phf map, a duplicate
+    key. Tests in `focus_visible_user_modify_3768_tests.rs`; they fail without the property.
+
+12. **Media queries say when they read the initial font's face; `from-font` with no x-height is
     `1`** (fork PR #12, rinch #3746 and #3717). `Device::used_media_query_font` is set when a
     media query resolves a length in `ex`, `ch`, `cap`, `ic`, `lh` or a root form (`em` and `rem`
     read only the initial size; `NoCalcLength::reference_font_size_and_length`). rinch resolves

@@ -1054,7 +1054,11 @@ before any key.
 > A clicked native `<select>` and a clicked focusable element of editable
 > content (a `contenteditable` with a `tabindex`, or a `tabindex` element
 > inside one), which match `:focus-visible` on any focus as in Chrome
-> (#3758), answer `true` too: keys go to them there.
+> (#3758), answer `true` too: keys go to them there. "Editable" is the computed
+> `-webkit-user-modify` (#3768), so a `tabindex` element styled `read-write`
+> counts. A `focus_with(FocusOptions::new().focus_visible(b))` (#3767) moves
+> only the ring: `wants_keyboard()` answers as a plain `focus()` would, so a
+> `<select>` focused without its ring still takes its arrow keys.
 
 > **A viewport hole must stay hittable — that is what routes the mouse.**
 > `wants_mouse` only reports "the game wants this" when the hit-tested node has a

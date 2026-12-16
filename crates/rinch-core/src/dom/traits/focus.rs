@@ -5,7 +5,7 @@
 //! writes that revoke focus.
 
 use super::content::DomContent;
-use super::types::{FocusIntoPolicy, SelectionDirection};
+use super::types::{FocusIntoPolicy, FocusOptions, SelectionDirection};
 use crate::dom::NodeId;
 
 /// Keyboard focus and text-control selection.
@@ -27,6 +27,18 @@ pub trait DomFocus: DomContent {
     /// runs it once its borrow is released. A direct caller must run
     /// [`take_after_borrow`](Self::take_after_borrow) after releasing its own.
     fn focus_element(&mut self, node_id: NodeId);
+
+    /// [`focus_element`](Self::focus_element) with [`FocusOptions`]: HTML's
+    /// `el.focus(options)` (#3767). The desktop backend carries them on its
+    /// focus request; `rinch-web` passes them to the browser's `focus()`.
+    /// Queued on the web as `focus_element` is.
+    ///
+    /// Defaulted to `focus_element`, dropping the options, for a backend with
+    /// no `:focus-visible` to steer (`MockDomDocument`).
+    fn focus_element_with(&mut self, node_id: NodeId, options: FocusOptions) {
+        let _ = options;
+        self.focus_element(node_id);
+    }
 
     /// Select a `[start, end)` range of a text control's text, in **UTF-16
     /// code units** — matching the DOM's `HTMLInputElement.setSelectionRange`

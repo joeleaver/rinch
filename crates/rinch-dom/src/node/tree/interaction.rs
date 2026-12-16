@@ -13,6 +13,18 @@ pub struct Interaction {
     pub hovered_node: Option<RawNodeId>,
     /// Currently focused node ID (for CSS :focus).
     pub focused_node: Option<RawNodeId>,
+    /// Whether [`Self::focused_node`] is editable by its computed
+    /// `-webkit-user-modify`, as `:focus-visible` last read it (#3768,
+    /// `node::focus_ring`). A copy, because the element's own style is
+    /// borrowed while Stylo matches it: set when the focus moves, and brought
+    /// up to date after each style resolve (`sync_focused_editable`), so
+    /// between a style write and the next resolve it holds the old answer.
+    pub focused_editable: bool,
+    /// The `focusVisible` the focus of [`Self::focused_node`] asked for
+    /// (`FocusOptions::focus_visible`, #3767): `Some` decides
+    /// `:focus-visible` outright while the node keeps the focus. A focus
+    /// move clears it. Here, not on `Node`, as only one node has the focus.
+    pub focus_visible_forced: Option<bool>,
     /// The container of the rich-text editor holding the keyboard, when one
     /// does (issue #1126). Kept by the runtime's focus arbiter; an editor takes
     /// no CSS `:focus`, so it is not [`Self::focused_node`]. What
@@ -66,6 +78,8 @@ impl Interaction {
         Self {
             hovered_node: None,
             focused_node: None,
+            focused_editable: false,
+            focus_visible_forced: None,
             keyboard_editor: None,
             active_node: None,
             select_value_fresh: HashSet::new(),

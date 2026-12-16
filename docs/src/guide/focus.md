@@ -149,7 +149,11 @@ Focus arrives three ways, and all three go through the same arbiter:
   **A text field, a `<select>` and editable content match `:focus-visible` on
   every focus**, a click included, as in Chrome (#3758): a text `<input>` of
   any text or date/time type (`readonly` too), a `<textarea>`, a `<select>`,
-  a `contenteditable` element and a focusable element inside one. So the
+  a `contenteditable` element and a focusable element inside one. Editable
+  means the computed `-webkit-user-modify` is not `read-only` (#3768), which
+  `contenteditable` sets: a `tabindex` element styled `read-write` rings on a
+  click too, a `contenteditable` styled `read-only` does not, and a style
+  change on the focused element or its ancestors moves the ring at once. So the
   theme's ring is drawn round a clicked plain `<input>`; the text-entry
   components (`TextInput`, `Textarea`, `NumberInput`, `PasswordInput`,
   `ColorInput`, `ColorPicker`'s hex field) style their focused field on
@@ -209,6 +213,25 @@ Focus arrives three ways, and all three go through the same arbiter:
   focus (a click on something focusable, or Tab), a programmatic focus then
   shows the ring only after a key press. (An embedder calls `RinchApp::set_startup_focus_ring(false)`
   through `app_mut()`; on `rinch-web` the browser decides.)
+- **`node.focus_with(FocusOptions::new().focus_visible(false))`** — a
+  programmatic focus that says whether the ring shows, HTML's
+  `focus({focusVisible})` (#3767). `false` keeps it off whatever the rules
+  above would answer, a text field included, and `true` puts it on, a button
+  focused after a click included. The answer holds until the element loses
+  the focus: a key press, a click on it or a `type` change does not move it,
+  and the next focus of any element follows the rules above again. A focus
+  of the element that already has it changes nothing, as in Chrome.
+  `FocusOptions::new()` alone is a plain `focus()`. On `rinch-web` the option
+  goes to the browser's `focus({focusVisible})`; a browser without it does a
+  plain focus.
+
+  ```rust
+  // Give the search field the focus without its ring.
+  search.focus_with(FocusOptions::new().focus_visible(false));
+  ```
+
+  `DomFocus::focus_element_with` is the same call by node id, and
+  `TestApp::focus_with` drives it in a test.
 
 ### Selecting a text control's text programmatically
 

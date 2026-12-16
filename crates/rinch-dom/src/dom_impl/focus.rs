@@ -13,6 +13,12 @@ impl DomFocus for RinchDocument {
         rinch_core::request_focus(self.doc_key, node_id.0);
     }
 
+    /// The same request, carrying the options for the runtime to apply once
+    /// the focus has moved (#3767).
+    fn focus_element_with(&mut self, node_id: NodeId, options: rinch_core::dom::FocusOptions) {
+        rinch_core::request_focus_with(self.doc_key, node_id.0, options);
+    }
+
     /// Posts the request via the same kind of channel `focus_element`
     /// uses, keyed by this document (issue #134) — but a **separate** one
     /// from [`FocusRequest`](rinch_core::FocusRequest), so a `focus()` and a

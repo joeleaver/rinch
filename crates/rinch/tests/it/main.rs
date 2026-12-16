@@ -59,6 +59,8 @@ mod focus_modality_click_3429;
 #[cfg(all(feature = "windowing", target_os = "linux"))]
 mod focus_race_2731;
 #[cfg(all(feature = "testing", feature = "windowing"))]
+mod focus_visible_option_3767;
+#[cfg(all(feature = "testing", feature = "windowing"))]
 mod focus_visible_script_3440;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_absolute_escape_2815;

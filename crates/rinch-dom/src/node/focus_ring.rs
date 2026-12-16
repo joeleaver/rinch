@@ -13,7 +13,8 @@
 //! match: a focused text field whose `type` becomes `checkbox` stops
 //! matching. It is folded into the element state Stylo sees
 //! (`stylo_impl::element_state`), so the snapshots taken before a focus move
-//! or a write of `type` or `contenteditable` see it change.
+//! or a write of `type` see it change, and so does the one taken after a
+//! resolve that changed the focused element's editability.
 //!
 //! Measured in Chrome 159 on Linux with trusted mouse input (a click on each
 //! element, nothing else focused, no key pressed), and with a script
@@ -32,14 +33,21 @@
 //!   inside an element with an invalid value, which inherits. One inside a
 //!   `contenteditable="false"` island does not, nor an element whose only
 //!   `contenteditable` is invalid.
+//! - Editability is the computed `-webkit-user-modify` (#3768), which
+//!   `contenteditable` sets through the UA sheet: a `tabindex` element
+//!   styled `read-write` or `read-write-plaintext-only` matches, and so does
+//!   a focusable element inside one; a `contenteditable` styled `read-only`
+//!   does not. A style change on the focused element, or an inherited one,
+//!   moves the match without a focus move (`el.matches(':focus-visible')`).
+//!   Chrome's rendered `:focus-visible` style lags one style update behind
+//!   that answer there; rinch restyles at once (`sync_focused_editable`).
 //! - The other form controls, `<button>`, `<fieldset>` and `<output>`, do not
 //!   match inside a `contenteditable` either (Blink's
 //!   `HTMLFormControlElement` answers for them, not their editability).
 //!
-//! Not modelled: CSS `-webkit-user-modify: read-write`, which makes an
-//! element editable in Chrome (rinch has no such property), and Chrome's
-//! `focus({ focusVisible: false })`, which turns this off for one focus
-//! (rinch's `focus()` has no options).
+//! A focus made with a `focusVisible` option (`NodeHandle::focus_with`,
+//! #3767) overrides all of this until the element loses the focus:
+//! `focus({ focusVisible: false })` leaves even a text field unringed.
 
 use super::{NodeTree, RawNodeId};
 
@@ -70,26 +78,36 @@ pub fn rings_on_any_focus(tree: &NodeTree, id: RawNodeId) -> bool {
     }
 }
 
-/// Whether `id` is editable content: its nearest ancestor-or-self with a
-/// valid `contenteditable` value (`""`, `true` or `plaintext-only`, ASCII
-/// case-insensitive) makes it editable, `false` makes it not, and an invalid
-/// value is skipped, as the HTML spec's inherit state.
+/// Whether `id` is editable: Blink's `IsEditable`, which reads the used
+/// `-webkit-user-modify` of the element's style (#3768). The UA sheet maps
+/// `contenteditable` onto it (`""`, `true`: `read-write`; `plaintext-only`:
+/// `read-write-plaintext-only`; `false`: `read-only`, all ASCII
+/// case-insensitive), and the property is inherited, so an invalid value
+/// takes the parent's. An author rule outranks the attribute both ways.
+///
+/// For the focused element this is the copy kept on the tree
+/// (`Interaction::focused_editable`): Stylo asks for the element's state
+/// while its own style is borrowed for the cascade.
 fn is_editable(tree: &NodeTree, id: RawNodeId) -> bool {
+    if tree.interaction.focused_node == Some(id) {
+        return tree.interaction.focused_editable;
+    }
+    editable_by_style(tree, id)
+}
+
+/// Whether `id`'s computed `-webkit-user-modify` is not `read-only`, from its
+/// nearest ancestor-or-self that has a style, as Blink reads it from the
+/// nearest one with a layout object; `false` when none has.
+pub(crate) fn editable_by_style(tree: &NodeTree, id: RawNodeId) -> bool {
+    use style::computed_values::_webkit_user_modify::T as UserModify;
     let mut cur = Some(id);
     while let Some(nid) = cur {
         let Some(node) = tree.get(nid) else {
             return false;
         };
-        if let Some(value) = node.attributes().get("contenteditable") {
-            if value.is_empty()
-                || value.eq_ignore_ascii_case("true")
-                || value.eq_ignore_ascii_case("plaintext-only")
-            {
-                return true;
-            }
-            if value.eq_ignore_ascii_case("false") {
-                return false;
-            }
+        let data = node.stylo_element_data.borrow();
+        if let Some(style) = data.as_ref().and_then(|d| d.styles.primary.as_ref()) {
+            return style.get_inherited_ui().clone__webkit_user_modify() != UserModify::ReadOnly;
         }
         cur = node.parent;
     }
@@ -99,8 +117,25 @@ fn is_editable(tree: &NodeTree, id: RawNodeId) -> bool {
 /// Whether `id` matches `:focus-visible`: the ring the runtime set
 /// ([`Node::is_focus_visible`](super::Node::is_focus_visible): Tab, a key, a
 /// script focus), or a focus on an element that
-/// [rings on any focus](rings_on_any_focus).
+/// [rings on any focus](rings_on_any_focus). A focus made with a
+/// `focusVisible` option ([`Interaction::focus_visible_forced`](super::Interaction::focus_visible_forced),
+/// #3767) decides alone, as Blink's forced focus-visible state does.
 pub fn matches_focus_visible(tree: &NodeTree, id: RawNodeId) -> bool {
+    let forced = tree.interaction.focus_visible_forced;
+    match forced.filter(|_| tree.interaction.focused_node == Some(id)) {
+        Some(forced) => forced,
+        None => rings_unforced(tree, id),
+    }
+}
+
+/// [`matches_focus_visible`] without a `focusVisible` option's answer: what
+/// the input modality and the element say. HTML's option changes only the
+/// focus indicator, so what reads this to decide where keys go
+/// (`RinchApp::has_focused_key_consumer`, `wants_keyboard`) is not moved by
+/// it: a `<select>` focused with `focusVisible: false` still takes its
+/// arrows, and a button focused with `true` after a click is still a
+/// clicked button (#3767).
+pub fn rings_unforced(tree: &NodeTree, id: RawNodeId) -> bool {
     tree.get(id)
         .is_some_and(|n| n.is_focus_visible || (n.is_focused && rings_on_any_focus(tree, id)))
 }

@@ -1858,14 +1858,32 @@ so nothing in the runtime sets a ring for these. The term is: an `<input>`
 whose `type` (ASCII case-insensitive, untrimmed) is not `range`, `checkbox`,
 `radio`, `button`, `submit`, `reset`, `image`, `color`, `file` or `hidden`;
 `<textarea>` and `<select>`; never `<button>`, `<fieldset>` or `<output>`;
-any other element when editable: its nearest ancestor-or-self with a valid
-`contenteditable` (`""`, `true`, `plaintext-only`) makes it editable, `false`
-does not, an invalid value is skipped. Live, as Blink: a focused field whose
-`type` becomes `checkbox` stops matching. `type` and `contenteditable` are
-`STATE_ATTRIBUTES`, so their writes snapshot the element's state, and a
-`contenteditable` write also snapshots the focused element when it is a
-descendant (`snapshot_focused_descendant`), whose own attributes did not
-move. A focus change costs nothing new: the `FOCUS` bit moves on the same
+any other element when editable: its computed `-webkit-user-modify` is not
+`read-only` (#3768; `editable_by_style`, from the nearest styled
+ancestor-or-self). The property is a servo-only longhand in the Stylo fork
+(`dependencies.md` "Stylo Fork"), inherited; the UA sheet maps
+`contenteditable` onto it as Blink does (`""`/`true`: `read-write`,
+`plaintext-only`: `read-write-plaintext-only`, `false`: `read-only`), so an
+invalid value inherits and an author rule outranks the attribute either way.
+Live, as Blink: a focused field whose `type` becomes `checkbox` stops
+matching. `type` is a `STATE_ATTRIBUTES` entry, so its write snapshots the
+element's state. Editability cannot be: Stylo asks for the element's state
+while the element's own style is borrowed for its cascade, so the focused
+element's answer is a copy, `Interaction::focused_editable`, set by
+`update_focus` and re-read after each resolve (`sync_focused_editable`, in
+`resolve_styles`). When it moved and a rule depends on the element's focus
+state, the element is snapshotted with the old copy, the copy moves and the
+resolve runs once more. Once only: a rule that keys the property on
+`:focus-visible` itself would flip it back, and is left as the second pass
+computes it (Chrome 159 leaves such a div unringed and `read-only` too),
+and with such a rule each later resolve pays the second pass again. Cost
+otherwise: nothing in the perf baselines moves (none focuses editable
+content), and a `contenteditable` write now re-cascades the subtree, as any
+inherited property's change does.
+Chrome's `el.matches(':focus-visible')` moves at once on a class change;
+its rendered style lags one style update behind (an outline of `0px` after
+adding `read-write`, `5px` after removing it). rinch renders the `matches()`
+answer. A focus change costs nothing new: the `FOCUS` bit moves on the same
 node in the same snapshot. Measured in Chrome 159 with trusted clicks and,
 for elements a click does not focus, a script `focus()` after a click on a
 button: every text and date/time type, a missing or unknown type, `readonly`
@@ -1875,8 +1893,12 @@ fields, `<textarea>`, `<select>` (`multiple` too), a `contenteditable` root
 `radio`, `button`, `submit`, `reset`, `image`, `color`, `file`, a button or
 a checkbox or `<fieldset>` or `<output>` inside a `contenteditable`, a
 `contenteditable="false"` island and an element whose only `contenteditable`
-is invalid do not. Not modelled: `-webkit-user-modify: read-write` (Chrome
-counts it as editable) and `focus({ focusVisible: false })`. The text-entry
+is invalid do not. For `-webkit-user-modify`, measured the same way: a
+`tabindex` div styled `read-write`, `READ-WRITE` or
+`read-write-plaintext-only` matches, and a span inside one; `write-only` does
+not parse; a `contenteditable` styled `read-only` (inline or by an author
+`[contenteditable]` rule) and a `read-only` span inside one do not match; a
+`contenteditable="false"` styled `read-write` does. The text-entry
 components keep drawing no outline (their field's `:focus { outline: none }`
 outranks the theme's ring); `wants_keyboard()` reads the same predicate, so a
 clicked closed `<select>` and a clicked focusable element of editable content
@@ -1884,7 +1906,31 @@ clicked closed `<select>` and a clicked focusable element of editable content
 rich-text editor's container takes no `:focus` (#1126) and so no ring, as on
 the web, where Chrome's focus is on the hidden capture `<textarea>`. Pinned by
 `rinch-dom/tests/it/style_and_selectors/focus_visible_text_fields_3758_tests.rs`
-and `rinch/src/app/tests/focus_visible_text_fields_3758_tests.rs`.
+and `rinch/src/app/tests/focus_visible_text_fields_3758_tests.rs`;
+`-webkit-user-modify` by `focus_visible_user_modify_3768_tests.rs` beside the
+first.
+
+**`focus_with(FocusOptions)`: HTML's `focusVisible` option** (#3767).
+`NodeHandle::focus_with` / `DomFocus::focus_element_with` take a
+`FocusOptions` (`rinch-core/src/dom/traits/types.rs`, `#[non_exhaustive]`,
+built by `FocusOptions::new().focus_visible(b)`). On desktop the request is
+`FocusRequest::NodeWith` (`request_focus_with`; default options post a plain
+`Node`), applied like a `Node` request, then `apply_focus_options`
+(`app/focus_modality.rs`) forces the answer on the newly focused node with
+`RinchDocument::force_focus_visible` (`Interaction::focus_visible_forced`, which
+`matches_focus_visible` reads before anything else). Chrome's rules, measured
+in Chrome 159 with trusted input: the forced answer holds through a key
+press, a click on the element and a `type` change, ends when the element
+loses the focus (`update_focus` clears it), and does not touch the modality,
+so the next plain focus of any element follows the usual rules; a focus of
+the element that already has it changes nothing (`before == Some(node)`);
+`{}` or an unset option is a plain focus. `wants_keyboard()` does not follow
+the forced answer: it reads `rings_unforced`, the predicate without it, since
+the option is about the indicator and a `<select>` focused with
+`focusVisible: false` still takes its arrows. On `rinch-web` the options go to
+`HTMLElement.focus({focusVisible})` (`web_document/focus.rs`), set only when
+the caller set them. Pinned by `rinch/tests/it/focus_visible_option_3767.rs`
+and `rinch-web/tests/it/focus/focus_options_3767.rs`.
 
 ## Keyboard scrolling (#2977)
 

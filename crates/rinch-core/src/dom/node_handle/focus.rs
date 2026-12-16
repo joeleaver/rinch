@@ -22,6 +22,16 @@ impl NodeHandle {
         self.focus_op(|doc, id| doc.focus_element(id));
     }
 
+    /// [`focus`](Self::focus) with options: HTML's `el.focus(options)`
+    /// (#3767). `FocusOptions::new().focus_visible(false)` focuses a text
+    /// field without its `:focus-visible` ring; `focus_visible(true)` rings
+    /// an element a click would leave unringed. See [`FocusOptions`] for the
+    /// rules, measured in Chrome. With no options set it is exactly
+    /// [`focus`](Self::focus).
+    pub fn focus_with(&self, options: FocusOptions) {
+        self.focus_op(|doc, id| doc.focus_element_with(id, options));
+    }
+
     /// Run a focus-moving backend call, then whatever it left to run once the
     /// document is no longer borrowed ([`DomFocus::take_after_borrow`]).
     ///

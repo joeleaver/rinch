@@ -96,6 +96,63 @@ pub enum FocusIntoPolicy {
     AutofocusOnly,
 }
 
+/// Options for [`NodeHandle::focus_with`](crate::dom::NodeHandle::focus_with):
+/// HTML's `FocusOptions` dictionary, for the members rinch models (#3767).
+///
+/// [`FocusOptions::default()`] asks for nothing, and a focus made with it is
+/// exactly [`NodeHandle::focus`](crate::dom::NodeHandle::focus).
+///
+/// ```
+/// use rinch_core::dom::FocusOptions;
+///
+/// // `el.focus({ focusVisible: false })`
+/// let quiet = FocusOptions::new().focus_visible(false);
+/// assert_eq!(quiet.focus_visible_override(), Some(false));
+/// assert_eq!(FocusOptions::new().focus_visible_override(), None);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct FocusOptions {
+    focus_visible: Option<bool>,
+}
+
+impl FocusOptions {
+    /// No options: the focus behaves as [`NodeHandle::focus`](crate::dom::NodeHandle::focus).
+    pub const fn new() -> Self {
+        Self {
+            focus_visible: None,
+        }
+    }
+
+    /// HTML's `focusVisible`: `true` makes the element match `:focus-visible`
+    /// for this focus, `false` makes it not match, whatever moved the focus
+    /// before and whatever kind of element it is (a text field too). Left
+    /// unset, the usual rule decides. Measured in Chrome 159, which rinch's
+    /// desktop backend follows:
+    ///
+    /// - The choice lasts until the element loses the focus. A key press, or
+    ///   a click on the element itself, does not change it, and the next
+    ///   focus of the element follows the usual rule again.
+    /// - It is ignored when the element already has the focus, and when the
+    ///   focus lands on another element (a node that cannot take it).
+    /// - It moves the ring only: where keys go (`wants_keyboard`) is decided
+    ///   as for a plain focus.
+    /// - It applies to this element only: it does not change whether a later
+    ///   [`focus`](crate::dom::NodeHandle::focus) of another element rings.
+    ///
+    /// `rinch-web` passes it to the browser's `focus()`.
+    pub const fn focus_visible(mut self, visible: bool) -> Self {
+        self.focus_visible = Some(visible);
+        self
+    }
+
+    /// The `focusVisible` member: `Some` when [`focus_visible`](Self::focus_visible)
+    /// was called.
+    pub const fn focus_visible_override(&self) -> Option<bool> {
+        self.focus_visible
+    }
+}
+
 /// The direction a text selection extends in — [`DomFocus::set_selection_range`](super::DomFocus::set_selection_range)'s
 /// fourth argument, matching the DOM's `HTMLInputElement.setSelectionRange(start,
 /// end, direction)` exactly (issue #552): `"forward"`, `"backward"` and

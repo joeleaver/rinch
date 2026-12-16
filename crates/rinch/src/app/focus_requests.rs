@@ -19,14 +19,22 @@ impl RinchApp {
         // the request moves is not (#3429).
         self.settle_pointer_focus();
         let before = self.focused_node();
+        let mut options = None;
         match request {
             rinch_core::FocusRequest::Node(node_id) => self.try_focus_input(node_id),
+            rinch_core::FocusRequest::NodeWith(node_id, opts) => {
+                self.try_focus_input(node_id);
+                options = Some((node_id, opts));
+            }
             rinch_core::FocusRequest::Into(root, policy) => self.focus_into_subtree(root, policy),
             rinch_core::FocusRequest::Restore { opener, root } => {
                 self.apply_focus_restore(opener, root)
             }
         }
         self.show_ring_after_script_focus(before);
+        if let Some((node_id, opts)) = options {
+            self.apply_focus_options(before, node_id, opts);
+        }
         self.remark_pointer_focus();
     }
 
