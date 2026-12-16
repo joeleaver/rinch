@@ -356,11 +356,13 @@ impl DomLayout for RinchDocument {
             (None, None) => return Vec::new(),
         };
         let (ox, oy) = self.text_layout_origin(node_id);
+        // A text leaf's text is measured by its element's font (#3829).
+        let area = crate::text_query::leaf_content_area(node, |id| self.tree.nodes.get(id));
         // An IFC root's pieces are where its text is drawn: moved by a
         // relative inline element (#1425).
         let rects_of = |s: usize, e: usize| match &node.text_layout {
             Some(inline) => crate::text_query::selection_rects_for_inline(inline, s, e),
-            None => crate::text_query::selection_rects_for_layout(layout, s, e),
+            None => crate::text_query::selection_rects_for_leaf(layout, s, e, area),
         };
         let rects = rects_of(byte_a, byte_b);
         self.cut_generated(node_id, byte_a, byte_b, rects, rects_of)
@@ -386,6 +388,8 @@ impl DomLayout for RinchDocument {
             (None, None) => return Vec::new(),
         };
         let (ox, oy) = self.text_layout_origin(node_id);
+        // A text leaf's text is measured by its element's font (#3829).
+        let area = crate::text_query::leaf_content_area(node, |id| self.tree.nodes.get(id));
         // Where the text and the boxes are drawn: moved by a relative inline
         // element (#1425).
         let get = |id| self.tree.nodes.get(id);
@@ -397,16 +401,17 @@ impl DomLayout for RinchDocument {
                 selected_boxes,
                 get,
             ),
-            None => crate::text_query::selection_rects_with_boxes(
+            None => crate::text_query::selection_rects_with_boxes_for_leaf(
                 layout,
                 byte_a,
                 byte_b,
                 selected_boxes,
+                area,
             ),
         };
         let rects_of = |s: usize, e: usize| match &node.text_layout {
             Some(inline) => crate::text_query::selection_rects_for_inline(inline, s, e),
-            None => crate::text_query::selection_rects_for_layout(layout, s, e),
+            None => crate::text_query::selection_rects_for_leaf(layout, s, e, area),
         };
         self.cut_generated(node_id, byte_a, byte_b, rects, rects_of)
             .into_iter()

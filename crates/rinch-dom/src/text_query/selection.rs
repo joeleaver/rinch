@@ -17,6 +17,46 @@ pub fn selection_rects_for_layout(
     selection_rects_impl(layout, a, b, None, &|_| None)
 }
 
+/// [`selection_rects_for_layout`] over a text leaf's own layout
+/// (`Node::cached_text_parley`, a text node laid out on its own), its text
+/// measured by `content_area`: the primary font of the element the text is
+/// in ([`leaf_content_area`]), as the caret on it is (#3829). `None` measures
+/// each run by its own font.
+pub(crate) fn selection_rects_for_leaf(
+    layout: &parley::layout::Layout<Brush>,
+    a: usize,
+    b: usize,
+    content_area: Option<(f32, f32)>,
+) -> Vec<(f32, f32, f32, f32)> {
+    selection_rects_impl(layout, a, b, None, &|_| content_area)
+}
+
+/// [`selection_rects_with_boxes`] over a text leaf's own layout, measured as
+/// [`selection_rects_for_leaf`] measures it.
+pub(crate) fn selection_rects_with_boxes_for_leaf(
+    layout: &parley::layout::Layout<Brush>,
+    a: usize,
+    b: usize,
+    selected: &[u64],
+    content_area: Option<(f32, f32)>,
+) -> Vec<(f32, f32, f32, f32)> {
+    selection_rects_impl(layout, a, b, Some(selected), &|_| content_area)
+}
+
+/// The content area of the primary font a text leaf's text is in
+/// (`ComputedStyle::content_area_px`): its parent element's for a text node,
+/// its own for an element. `get` looks a node up.
+pub(crate) fn leaf_content_area<'a>(
+    node: &crate::node::Node,
+    get: impl Fn(crate::node::RawNodeId) -> Option<&'a crate::node::Node>,
+) -> Option<(f32, f32)> {
+    if node.is_text() {
+        get(node.parent?)?.computed_style.content_area_px()
+    } else {
+        node.computed_style.content_area_px()
+    }
+}
+
 /// [`selection_rects_for_layout`] over an IFC root's lines, each piece moved
 /// where its text is drawn by the relative inline elements around it (#1425):
 /// the range is cut at every relative span's edge inside it and each part is
@@ -189,17 +229,20 @@ pub(super) fn selection_rects_impl(
         let metrics = line.metrics();
         // The line box, `block_min_coord..block_max_coord` — the box Parley's
         // caret (`Cursor::geometry`) stands in and a browser paints a selection
-        // over. (It is the content area when the line-height is smaller than
-        // that: Parley clamps the leading at 0, so the rect is taller than the
-        // line box and overlaps its neighbours, and Chrome paints that too.)
-        // `baseline - ascent` is the top plus the half-leading, which put the
-        // highlight half a leading below its line and into the next (#1008).
+        // over. `baseline - ascent` is the top plus the half-leading, which put
+        // the highlight half a leading below its line and into the next
+        // (#1008).
         //
-        // Where the text's content area stands out of the line box, the
-        // primary font's of the element each run's text is in, not the
-        // run's own: Chrome 159 selects a glyph a fallback face drew over
-        // its element's font (#3790).
-        let top = crate::ifc::line_top_over(&line, primary);
+        // Where a piece of text's content area stands out of the line box (a
+        // line-height smaller than the font: Parley clamps the leading at 0,
+        // so the rect is taller than the line box and overlaps its
+        // neighbours, and Chrome paints that too), the piece reaches it:
+        // each piece its own, so a line mixing fonts is cut where its text's
+        // content area changes (#3826; `line_pieces`). The content area is
+        // the primary font's of the element the text is in, not the run's
+        // own: Chrome 159 selects a glyph a fallback face drew over its
+        // element's font (#3790).
+        let top = metrics.block_min_coord;
         // The bottom is where the next line's box begins (#1024). Parley
         // quantizes each line's coords on its own — the top is the line's
         // rounded `y`, the bottom the rounded ascent, descent and leading added
@@ -217,9 +260,10 @@ pub(super) fn selection_rects_impl(
             {
                 crate::ifc::line_top_over(next, primary)
             }
-            _ => crate::ifc::line_bottom_over(&line, primary),
+            _ => metrics.block_max_coord,
         };
-        let height = bottom - top;
+        let extents = crate::ifc::line_text_extents(&line, primary);
+        let mut push = |l: f32, r: f32| line_pieces(&extents, l, r, top, bottom, &mut rects);
         // A line holding a right-to-left run is walked in visual order: a
         // logical range there is as many pieces as it has contiguous visual
         // stretches, and its logical end can stand left of its start (#1114).
@@ -230,9 +274,7 @@ pub(super) fn selection_rects_impl(
                 Some(s) => s.contains(&id),
                 None => (start..end).contains(&index),
             };
-            bidi_line_pieces(layout, &line, start, end, box_selected, |l, r| {
-                rects.push((l, top, (r - l).max(1.0), height))
-            });
+            bidi_line_pieces(layout, &line, start, end, box_selected, &mut push);
             continue;
         }
         if start >= end {
@@ -248,7 +290,7 @@ pub(super) fn selection_rects_impl(
                 .filter(|bx| is_selected(bx.0))
                 .map(|bx| bx.3)
                 .fold(f32::NEG_INFINITY, f32::max);
-            rects.push((l, top, (r - l).max(1.0), height));
+            push(l, r);
             continue;
         }
         let left = caret_x(layout, start, Affinity::Downstream);
@@ -320,9 +362,68 @@ pub(super) fn selection_rects_impl(
                 }
             }
         }
-        rects.push((left, top, (right - left).max(1.0), height));
+        push(left, right);
     }
     rects
+}
+
+/// `(left, right, content area)`: a stretch of a line whose text has one
+/// content area, `None` where it holds no text ([`line_pieces`]).
+type Stretch = (f32, f32, Option<(f32, f32)>);
+
+/// The highlight of `l..r` on a line whose box is `top..bottom`, pushed onto
+/// `rects` as `(x, y, width, height)`: one rect per stretch whose text has
+/// one content area, each reaching that area where it stands out of the line
+/// box, neighbours of the same height joined (#3826). `extents` is the
+/// line's text ([`crate::ifc::line_text_extents`]). Chrome 159, `font:
+/// 20px/10px Inter` holding `aaa` then `yyy` in Space Grotesk, the whole
+/// text selected: `-7..17` over `aaa` (Inter's 19 + 5 around the baseline,
+/// 12 down), `-8..18` over `yyy` (Space Grotesk's 20 + 6). A stretch holding
+/// no text (an inline box selected alone) is the line box; what lies between
+/// two pieces of text (an inline element's padding, an atomic inline) goes
+/// with the text before it (Chrome leaves a gap there, #3839). At least 1px
+/// wide, as a collapsed piece is drawn.
+fn line_pieces(
+    extents: &[(f32, f32, f32, f32)],
+    l: f32,
+    r: f32,
+    top: f32,
+    bottom: f32,
+    rects: &mut Vec<(f32, f32, f32, f32)>,
+) {
+    const EPS: f32 = 0.01;
+    let mut stretches: Vec<Stretch> = Vec::new();
+    let mut start = l;
+    let mut area: Option<(f32, f32)> = None;
+    for &(x0, x1, t, b) in extents {
+        if x1 <= l + EPS || x0 >= r - EPS {
+            continue;
+        }
+        match area {
+            None => area = Some((t, b)),
+            Some(open) if open != (t, b) => {
+                let cut = x0.clamp(start, r);
+                stretches.push((start, cut, area));
+                (start, area) = (cut, Some((t, b)));
+            }
+            Some(_) => {}
+        }
+    }
+    stretches.push((start, r, area));
+    let mut out: Vec<(f32, f32, f32, f32)> = Vec::with_capacity(stretches.len());
+    for (x0, x1, area) in stretches {
+        let (t, b) = area.map_or((top, bottom), |(t, b)| (top.min(t), bottom.max(b)));
+        match out.last_mut() {
+            Some(last) if last.2 == t && last.3 == b => last.1 = x1,
+            // A stretch of no width beside another adds nothing.
+            Some(_) if x1 <= x0 => {}
+            _ => out.push((x0, x1, t, b)),
+        }
+    }
+    rects.extend(
+        out.into_iter()
+            .map(|(x0, x1, t, b)| (x0, t, (x1 - x0).max(1.0), b - t)),
+    );
 }
 
 /// The visual pieces `(left, right)` of the byte range `[a, b)` on `line`,
@@ -343,7 +444,7 @@ fn bidi_line_pieces(
     a: usize,
     b: usize,
     box_selected: impl Fn(u64, usize) -> bool,
-    mut emit: impl FnMut(f32, f32),
+    emit: &mut impl FnMut(f32, f32),
 ) {
     let mut pieces: Vec<(f32, f32)> = Vec::new();
     let mut open: Option<(f32, f32)> = None;
