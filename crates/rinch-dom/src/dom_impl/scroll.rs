@@ -45,6 +45,17 @@ impl DomScroll for RinchDocument {
         let mut wrote = false;
         let before = self.tree.nodes[node.0].scroll_offset;
         let now = self.animation_now_ms();
+        // A snap container's scroll ends at a snap position, chosen now from
+        // where it was written to (`crate::scroll_snap`, design §3); with a
+        // layout owed, the re-snap after it chooses.
+        let (mut left, mut top) = (left, top);
+        let intended = (left.unwrap_or(before.0), top.unwrap_or(before.1));
+        let choice = self.snap_programmatic(node.0, intended, (left.is_some(), top.is_some()));
+        let snapped = choice.is_some();
+        if let Some(choice) = choice {
+            left = left.map(|_| choice.offset.0);
+            top = top.map(|_| choice.offset.1);
+        }
         for (vertical, value) in [(false, left), (true, top)] {
             let Some(value) = value else { continue };
             if smooth {
@@ -76,6 +87,11 @@ impl DomScroll for RinchDocument {
             // fires nothing and cannot loop.
             if self.tree.nodes[node.0].scroll_offset != before {
                 self.tree.queue_scroll_event(node.0);
+            }
+            // A snapped write is where the container rests: a later layout
+            // follows the areas it chose.
+            if snapped {
+                self.snap_gesture_ended(node.0);
             }
         }
     }

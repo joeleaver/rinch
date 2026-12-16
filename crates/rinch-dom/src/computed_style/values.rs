@@ -2,8 +2,10 @@
 
 use serde::Serialize;
 
+mod scroll_snap;
 mod scroll_spacing;
 mod scrollbar;
+pub use scroll_snap::{ScrollSnapAlignValue, ScrollSnapTypeValue, SnapAlign, SnapStrictness};
 pub use scroll_spacing::{ScrollMarginValue, ScrollPaddingValue, ScrollSidesPx};
 pub use scrollbar::{ScrollbarColorValue, ScrollbarWidthValue};
 

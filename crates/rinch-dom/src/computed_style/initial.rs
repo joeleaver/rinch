@@ -41,6 +41,9 @@ impl Default for ComputedStyle {
             scrollbar_width: ScrollbarWidthValue::default(),
             scroll_padding: ScrollPaddingValue::default(),
             scroll_margin: ScrollMarginValue::default(),
+            scroll_snap_type: None,
+            scroll_snap_align: ScrollSnapAlignValue::default(),
+            scroll_snap_stop_always: false,
 
             width: DimensionValue::Auto,
             height: DimensionValue::Auto,

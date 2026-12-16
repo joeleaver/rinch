@@ -189,6 +189,13 @@ impl RinchDocument {
             .style_sharing
             .share(&self.tree.nodes[node_id].computed_style, style);
         self.tree.nodes[node_id].computed_style = shared;
+        if self.tree.nodes[node_id]
+            .computed_style
+            .scroll_snap_type
+            .is_some()
+        {
+            self.tree.note_snap_container(node_id);
+        }
     }
 
     /// How many distinct computed-style allocations the document's nodes

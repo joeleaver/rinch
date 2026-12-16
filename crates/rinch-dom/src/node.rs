@@ -85,7 +85,7 @@ pub(crate) use tree::DeclarationBlocks;
 pub use tree::{
     Animations, AtomicInlineCaches, BlockStructure, ElementCounts, IfcState, Interaction,
     Invalidation, NodeTree, OutOfFlowState, PaintDamage, PaintFeatures, PendingImages,
-    RootScrollStyle, ScrollState,
+    RootScrollStyle, ScrollState, SnapRecord,
 };
 pub use tree_scroll::SmoothScrollRequest;
 

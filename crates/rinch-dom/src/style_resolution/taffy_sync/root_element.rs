@@ -112,6 +112,7 @@ impl RinchDocument {
             scrollbar_width,
             scrollbar_color,
             scroll_padding: style.scroll_padding,
+            scroll_snap_type: style.scroll_snap_type,
         };
         let scroll_style_moved =
             std::mem::replace(&mut self.tree.scroll.root_scroll_style, scroll_style)
@@ -129,8 +130,9 @@ impl RinchDocument {
     /// Give `<body>`'s `style` (converted from `computed_values`) what the
     /// viewport takes from `<html>`, as the page scroller: its overflow
     /// ([`Self::apply_viewport_overflow`]), and its `scroll-behavior`,
-    /// `scrollbar-width` and `scrollbar-color` (#3512) and `scroll-padding`.
-    /// `<body>`'s own values of those four never reach the viewport in
+    /// `scrollbar-width` and `scrollbar-color` (#3512), `scroll-padding` and
+    /// `scroll-snap-type` (#3630).
+    /// `<body>`'s own values of those never reach the viewport in
     /// Chrome, so they are
     /// replaced, unless `<body>` keeps its own vertical overflow: then it is,
     /// in Chrome, a scroll container of its own whose bar and programmatic
@@ -155,6 +157,7 @@ impl RinchDocument {
         let root = self.tree.scroll.root_scroll_style;
         style.scroll_behavior_smooth = root.scroll_behavior_smooth;
         style.scroll_padding = root.scroll_padding;
+        style.scroll_snap_type = root.scroll_snap_type;
         (style.scrollbar_width, style.scrollbar_color) = combine_scrollbar(
             (root.scrollbar_width, root.scrollbar_color),
             computed_values,

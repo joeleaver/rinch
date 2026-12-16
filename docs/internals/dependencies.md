@@ -1850,7 +1850,7 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`6feb94d743e7cdae446f5f299188dcc67852fa74`,
+https://github.com/joeleaver/stylo-fork, pinned by rev (`ca61438106062054f3216945e34496c0372f2557`,
 the merge of fork PR joeleaver/stylo-fork#4 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
