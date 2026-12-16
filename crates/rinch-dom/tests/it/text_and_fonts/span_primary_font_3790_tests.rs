@@ -170,7 +170,9 @@ fn a_span_background_is_its_primary_fonts_content_area() {
 /// line it is the line box (the last two cases).
 #[test]
 fn a_selection_beside_a_fallback_glyph_is_its_primary_fonts_content_area() {
-    let cases: &[(&str, &str, &str, usize, (f32, f32))] = &[
+    // `(name, the div's style, its HTML, bytes selected, Chrome's rows)`.
+    type Case = (&'static str, &'static str, &'static str, usize, (f32, f32));
+    let cases: &[Case] = &[
         // Inter's own `y`: 19 + 5 around the baseline, 12 down.
         (
             "Inter",
