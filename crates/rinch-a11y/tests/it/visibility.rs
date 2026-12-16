@@ -119,6 +119,10 @@ fn hiding_and_visibility_flipping_in_one_turn_stay_in_step() {
     h.set_attr("#p", "style", "");
     h.sync();
     assert!(texts(&h).contains(&"Hi".to_string()));
+}
+
+#[test]
+fn a_class_and_aria_hidden_cleared_in_one_turn_stay_in_step() {
     let mut h = Harness::new(
         r#"<style>.x { visibility: hidden }</style><div id="d" class="x" aria-hidden="true">Hi</div>"#,
     );
