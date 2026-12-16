@@ -1,7 +1,7 @@
 //! The default features build on the BSDs (#3716), and each tray backend is
 //! built only where rinch's code uses it.
 //!
-//! muda had no BSD backend before 0.17 (`E0432: could not find platform` in
+//! muda had no BSD backend before 0.17.2 (`E0432: could not find platform` in
 //! its `platform_impl`), so with muda 0.15 `desktop`, rinch's default, did not
 //! compile on FreeBSD, DragonFly, NetBSD or OpenBSD. Those desktops show the
 //! tray through ksni, the StatusNotifierItem service Linux uses
@@ -19,18 +19,23 @@ const TRAY_ICON_TABLE: &str = "[target.'cfg(not(any(target_os = \"linux\", \
      target_os = \"freebsd\", target_os = \"dragonfly\", target_os = \"netbsd\", \
      target_os = \"openbsd\")))'.dependencies]";
 
-/// The first muda with a backend on the BSDs.
-const FIRST_BSD_MUDA: (u32, u32) = (0, 17);
+/// The first muda with a backend on the BSDs (0.17.0 and 0.17.1 had none).
+const FIRST_BSD_MUDA: (u32, u32, u32) = (0, 17, 2);
 
-/// The `(major, minor)` of the workspace's `muda = "…"` requirement.
-fn workspace_muda(manifest: &str) -> Option<(u32, u32)> {
+/// The lowest version the workspace's `muda = "…"` requirement accepts, as
+/// `(major, minor, patch)`: a missing patch is 0, which is what a caret
+/// requirement such as `"0.17"` allows.
+fn workspace_muda(manifest: &str) -> Option<(u32, u32, u32)> {
     let line = manifest
         .lines()
         .map(str::trim)
         .find(|line| line.starts_with("muda ="))?;
     let version = line.split('"').nth(1)?;
     let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
-    Some((parts.next()??, parts.next()??))
+    let major = parts.next()??;
+    let minor = parts.next()??;
+    let patch = parts.next().unwrap_or(Some(0))?;
+    Some((major, minor, patch))
 }
 
 #[test]
@@ -40,7 +45,7 @@ fn the_workspace_muda_has_a_bsd_backend() {
     assert!(
         muda >= FIRST_BSD_MUDA,
         "muda {muda:?} has no BSD backend, so the default features do not build on \
-         the BSDs (#3716); 0.17 is the first that has one"
+         the BSDs (#3716); 0.17.2 is the first that has one"
     );
 }
 
@@ -63,8 +68,11 @@ fn each_tray_backend_is_built_only_where_it_runs() {
 /// Positive control: the manifests as they were before #3716 are rejected.
 #[test]
 fn the_checks_reject_the_manifests_before_3716() {
-    assert_eq!(workspace_muda("muda = \"0.15\"\n"), Some((0, 15)));
+    assert_eq!(workspace_muda("muda = \"0.15\"\n"), Some((0, 15, 0)));
     assert!(workspace_muda("muda = \"0.15\"\n").unwrap() < FIRST_BSD_MUDA);
+    // "0.17" accepts 0.17.0, which has no BSD backend either.
+    assert!(workspace_muda("muda = \"0.17\"\n").unwrap() < FIRST_BSD_MUDA);
+    assert!(workspace_muda("muda = \"0.17.2\"\n").unwrap() >= FIRST_BSD_MUDA);
 
     let before = "\
 [dependencies]

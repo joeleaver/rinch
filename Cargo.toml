@@ -201,7 +201,7 @@ wgpu = "30"
 # still gets titled ones. Keep the four flags in step with winit's `default`.
 winit = { git = "https://github.com/joeleaver/winit-fork", rev = "f18ecc97926cd1b9280391b4dd74b8bca08cceb8", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-skrifa"] }
 
-# Menus. 0.17 is the first with a backend on the BSDs (GTK 3, as on Linux;
+# Menus. 0.17.2 is the first with a backend on the BSDs (GTK 3, as on Linux;
 # #3716). Since 0.21 it links no libxdo.
 muda = "0.22"
 

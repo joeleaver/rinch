@@ -303,9 +303,10 @@ pollster = "0.4"
 # to announce over a tokio channel.
 tokio = { workspace = true, features = ["sync"] }
 
-# The tray on Windows and macOS (Linux and the BSDs use ksni, above): its
-# default `libappindicator` backend is never built, as this table leaves out
-# the five targets where it would be.
+# The tray on Windows and macOS (Linux and the BSDs use ksni, above). This
+# table leaves out the five targets its `libappindicator` backend is for;
+# it also admits Android, iOS and the browser, where `system-tray` builds it
+# for nothing, as before.
 [target.'cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd")))'.dependencies]
 tray-icon = { workspace = true, optional = true }
 
@@ -399,7 +400,7 @@ windowing = [
 ]
 # The native menus, through muda: the menu bar a window wears on Windows and
 # macOS, and the menus a tray shows. On Linux and the BSDs muda links GTK 3
-# (its backend there since muda 0.17, #3716), and a window's menu is the DOM
+# (its backend there since muda 0.17.2, #3716), and a window's menu is the DOM
 # bar either way. Without this a `Menu` set on a
 # window is the DOM bar on every platform, with the same shortcuts and
 # callbacks (#2435).

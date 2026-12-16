@@ -35,7 +35,7 @@ description: >-
 # native menus and the GPU renderer, which is what an app gets), and the bare
 # `windowing` (software renderer, no native menus), where a helper only an
 # optional feature calls goes unused. The default `desktop` brings the
-# native menus: muda's GTK 3 backend, there since muda 0.17 (#3716), so the
+# native menus: muda's GTK 3 backend, there since muda 0.17.2 (#3716), so the
 # GTK development packages are installed below for the gtk-rs build
 # scripts, which ask pkg-config as fontconfig's does. The tray is ksni's
 # StatusNotifierItem, as on Linux. `notifications` and `global-hotkeys`

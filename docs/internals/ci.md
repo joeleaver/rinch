@@ -344,7 +344,7 @@ DragonFly's are tier 3) one target is enough to catch a Linux-only API. It check
 there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html`), the bare default
 features, and the bare `windowing` (`--no-default-features`), where a helper only an optional
 feature calls goes unused. The default `desktop` builds there since muda 0.22 (#3716; muda has
-had a GTK 3 backend on the BSDs since 0.17). Left out until they get a BSD backend (#3723):
+had a GTK 3 backend on the BSDs since 0.17.2). Left out until they get a BSD backend (#3723):
 `notifications` and `global-hotkeys`, which compile but report `Unsupported`, so their plumbing
 is dead code under `-D warnings`. Some build scripts ask pkg-config even for a check: fontique's
 `yeslogic-fontconfig-sys` and the gtk-rs `-sys` crates under muda. They refuse a cross target

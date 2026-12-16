@@ -165,13 +165,14 @@ runs:
     # #2435: a build without the native menus links no GTK 3 on Linux,
     # which is the point of `windowing`. muda is where it comes from, and
     # with it the rest of the gtk-rs stack: GLib, GIO, GObject, ATK, Cairo,
-    # Pango, gdk-pixbuf. (muda linked libxdo too until 0.21, #3716.) `stack` names every crate of it the
-    # `desktop` tree lists (read from `cargo tree`, not from memory). Fails if
-    # a `windowing` tree lists one, and so do the trees of `a11y`,
-    # `collaboration` and `global-hotkeys`, which imply `windowing`, not
-    # `desktop`. The `desktop` tree must list every one of them, so a
-    # `cargo tree` that printed nothing (a renamed feature, a failed resolve)
-    # fails too instead of passing, and so does a name that went stale.
+    # Pango, gdk-pixbuf. (muda linked libxdo too until 0.21, #3716.) `stack`
+    # names every crate of it the `desktop` tree lists (read from `cargo
+    # tree`, not from memory). Fails if a `windowing` tree lists one, and so
+    # do the trees of `a11y`, `collaboration` and `global-hotkeys`, which
+    # imply `windowing`, not `desktop`. The `desktop` tree must list every one
+    # of them, so a `cargo tree` that printed nothing (a renamed feature, a
+    # failed resolve) fails too instead of passing, and so does a name that
+    # went stale.
     - name: A build without native menus links no GTK
       shell: bash
       run: |

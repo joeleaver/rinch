@@ -1459,8 +1459,8 @@ availability check included (#3716 brought the BSDs to it; KDE, Xfce,
 LXQt and waybar run the same hosts there). Their code is under the
 `freedesktop` cfg alias (`crates/rinch/build.rs`), not
 `target_os = "linux"`, so a tray cfg cannot leave a BSD out. "Linux" in the
-bullets below means both. Windows and macOS use `tray-icon`, which is built
-nowhere else. A BSD build is cross-checked in CI (`check-freebsd`, with
+bullets below means both. Windows and macOS use `tray-icon`, which is not built
+on Linux or the BSDs. A BSD build is cross-checked in CI (`check-freebsd`, with
 `system-tray`); nothing runs it there, so a BSD host's SNI behaviour is
 unproven beyond being the code Linux runs.
 

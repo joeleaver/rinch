@@ -89,7 +89,7 @@ values a desktop build hands `App::menu` — see `docs/src/guide/wasm.md`. CI's
 decoupling gate; the tests it runs also run under `--workspace`.
 
 **Linux and the BSDs** (#3716): muda's backend on both is GTK 3 (muda
-0.17 added the BSDs; rinch was on 0.15 and its default features did not
+0.17.2 added the BSDs; rinch was on 0.15 and its default features did not
 build there). A window on either wears the DOM bar, the native bar being
 built only to fill the registry, so every cfg that says "the DOM bar, not
 a native one" names the `freedesktop` alias (`crates/rinch/build.rs`:
