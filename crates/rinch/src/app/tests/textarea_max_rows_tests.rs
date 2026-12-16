@@ -14,12 +14,15 @@ use rinch_core::Component;
 
 const VIEWPORT: (f32, f32) = (800.0, 600.0);
 
+const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+
 /// Mount `build`'s tree under the real theme **and** component stylesheets,
-/// its text set in the bundled Inter (`perf_expect::new_app`, the theme's
-/// stack set to `sans-serif`): the control's lines are its font's at
+/// its text set in the bundled Inter (registered as `sans-serif`, the
+/// theme's stack set to that): the control's lines are its font's at
 /// `line-height: normal` (#3720), so a host font would move every number.
 fn mount(build: impl FnOnce(&mut RenderScope) -> NodeHandle + 'static) -> RinchApp {
-    let mut app = super::perf_expect::new_app(build);
+    let mut app = RinchApp::new(build);
+    app.register_app_font(AppFont::sans_serif(INTER));
     app.mount_component(VIEWPORT.0, VIEWPORT.1);
     restyle(&app);
     app.resolve_and_repaint(VIEWPORT.0, VIEWPORT.1);
