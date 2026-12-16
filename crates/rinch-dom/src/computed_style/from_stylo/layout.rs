@@ -152,7 +152,7 @@ pub(crate) fn note_unsupported_size(prop: &'static str, value: &str) -> bool {
     eprintln!(
         "[rinch] `{prop}: {value}` is not implemented; it lays out as `auto`, which \
          matches a browser only where `auto` already gives the same used size \
-         (issues #626, #1275). Reported once per property and value per process."
+         (issue #626). Reported once per property and value per process."
     );
     true
 }
@@ -161,24 +161,15 @@ pub(crate) fn note_unsupported_size(prop: &'static str, value: &str) -> bool {
 /// [`flex_basis_from_stylo`].
 ///
 /// The four intrinsic keywords survive as [`DimensionValue::Intrinsic`] rather
-/// than collapsing into `Auto`. On `width`/`height`/`flex-basis` they lay out
-/// (#691); on `min-width`/`min-height` they still reach Taffy as `auto` (see
-/// that variant, #1275), and the diagnostic above fires for those once
-/// instead of on every style resolution.
+/// than collapsing into `Auto`, and lay out on every one of these properties
+/// (#691, and #1275 for `min-*`). Only `fit-content(<length-percentage>)` and
+/// the values rinch does not implement reach the diagnostic above.
 pub(super) fn size_from_stylo(
     prop: &'static str,
     size: &style::values::computed::Size,
 ) -> DimensionValue {
     use style::values::computed::Size;
-    // `width`/`height`/`flex-basis` lay the keywords out (#691); `min-*`
-    // cannot — Taffy's `min_size` has no keyword (#1275) — so only that
-    // property is reported.
-    let keyword = |k: IntrinsicSize| {
-        if prop.starts_with("min-") {
-            note_unsupported_size(prop, k.css_name());
-        }
-        DimensionValue::Intrinsic(k)
-    };
+    let keyword = DimensionValue::Intrinsic;
     match size {
         Size::Auto => DimensionValue::Auto,
         Size::LengthPercentage(lp) => dimension_from_lp(&lp.0),
@@ -188,7 +179,10 @@ pub(super) fn size_from_stylo(
         Size::Stretch | Size::WebkitFillAvailable => keyword(IntrinsicSize::Stretch),
         // `fit-content(<length-percentage>)` clamps between min-content and
         // max-content, so it is not the bare `fit-content` keyword and cannot
-        // borrow its variant. It parses: `stylo_static_prefs`' compile-time
+        // borrow its variant. Chrome 159 does not parse it on any sizing
+        // property (`CSS.supports('min-width', 'fit-content(120px)')` is
+        // false), so a page that writes it gets the cascaded value there. It
+        // parses in Stylo: `stylo_static_prefs`' compile-time
         // `pref!` hard-codes `layout.css.fit-content-function.enabled` to
         // `true`, as it does the `stretch` and `-webkit-fill-available` keys
         // above. `anchor-size()` is CSS anchor positioning, which rinch does not
@@ -214,10 +208,7 @@ pub(super) fn max_size_from_stylo(
     size: &style::values::computed::MaxSize,
 ) -> DimensionValue {
     use style::values::computed::MaxSize;
-    let keyword = |k: IntrinsicSize| {
-        note_unsupported_size(prop, k.css_name());
-        DimensionValue::Intrinsic(k)
-    };
+    let keyword = DimensionValue::Intrinsic;
     match size {
         MaxSize::None => DimensionValue::Auto,
         MaxSize::LengthPercentage(lp) => dimension_from_lp(&lp.0),

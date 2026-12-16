@@ -104,7 +104,7 @@ slab = "0.4"
 # dev-dependency below must carry the same list plus `taffy_tree`, or `cargo
 # test` unifies the defaults back in and the suite runs a different Taffy than
 # the build; `taffy_tree` gates only the `TaffyTree` type, not the algorithms.
-taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "ffec95f15c43d1ea833cdc6d902f619ae83a1df2", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout"] }
+taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "c178ffdf36759de59b05507378ea683e3d1ddded", default-features = false, features = ["std", "flexbox", "grid", "block_layout", "float_layout"] }
 bitflags = "2"
 # Monotonic/wall clock usable on wasm32-unknown-unknown (layout perf timers + CSS
 # transition/animation clocks). Re-exports std::time on native — zero cost off web.
@@ -226,7 +226,7 @@ pollster = "0.4"
 # check the layout tree's edits and layouts against a `TaffyTree` built beside
 # it (`node/layout_tree/oracle.rs`), and two intrinsic-sizing tests lay out a
 # `TaffyTree` of their own.
-taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "ffec95f15c43d1ea833cdc6d902f619ae83a1df2", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
+taffy = { version = "0.14", git = "https://github.com/joeleaver/taffy-fork", rev = "c178ffdf36759de59b05507378ea683e3d1ddded", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout"] }
 
 # What this package's sources read beyond its own directory, so that a pull
 # request changing those files runs this package's tests (`test-changed`,

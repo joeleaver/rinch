@@ -259,9 +259,9 @@ pub(super) fn apply_out_of_flow_size_overrides(
     // A percentage `min-`/`max-` size is of the containing block — for a
     // fixed box the viewport, which a fixed box sized from its content needs
     // to be capped by it (#893).
-    let limit = |slot: &mut taffy::LengthPercentageAuto, v: DimensionValue, basis: f32| {
+    let limit = |slot: &mut taffy::Dimension, v: DimensionValue, basis: f32| {
         if let DimensionValue::Percent(p) = v {
-            *slot = taffy::LengthPercentageAuto::length((basis * p).max(0.0));
+            *slot = taffy::Dimension::length((basis * p).max(0.0));
         }
     };
     limit(&mut taffy_style.min_size.width, cs.min_width, cw);
@@ -458,9 +458,9 @@ pub(super) fn unbake(cs: &ComputedStyle, all: bool, taffy_style: &mut taffy::Sty
     if !all {
         return;
     }
-    let limit = |slot: &mut taffy::LengthPercentageAuto, v: DimensionValue| {
+    let limit = |slot: &mut taffy::Dimension, v: DimensionValue| {
         if matches!(v, DimensionValue::Percent(_)) {
-            *slot = v.to_taffy_lpa();
+            *slot = v.to_taffy();
         }
     };
     limit(&mut taffy_style.min_size.width, cs.min_width);

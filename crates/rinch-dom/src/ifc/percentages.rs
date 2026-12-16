@@ -139,12 +139,12 @@ impl RinchDocument {
                 None => taffy::Dimension::auto(),
             }),
             min: resolve(style.min_width).map(|w| match w {
-                Some(w) => taffy::LengthPercentageAuto::length(w),
-                None => taffy::LengthPercentageAuto::auto(),
+                Some(w) => taffy::Dimension::length(w),
+                None => taffy::Dimension::auto(),
             }),
             max: resolve(style.max_width).map(|w| match w {
-                Some(w) => taffy::LengthPercentageAuto::length(w),
-                None => taffy::LengthPercentageAuto::auto(),
+                Some(w) => taffy::Dimension::length(w),
+                None => taffy::Dimension::auto(),
             }),
         };
         (own.width.is_some() || own.min.is_some() || own.max.is_some()).then_some(own)
@@ -152,8 +152,8 @@ impl RinchDocument {
 
     /// Pin into `style` (the Taffy style of atomic inline `nid`) the values
     /// of the box's own that an in-flow child resolves against its parent
-    /// and a detached root cannot: a percentage or `calc()` `height`,
-    /// `min-height` or `max-height` and a `height: stretch`, against the
+    /// and a detached root cannot: a percentage, `calc()` or `stretch`
+    /// `height`, `min-height` or `max-height`, against the
     /// containing block's content height `cb_height` (`Some` only where it
     /// is definite), and a percentage or `calc()` padding against its width
     /// `cb_width`. Returns whether it changed anything.
@@ -194,42 +194,41 @@ impl RinchDocument {
                 _ => None,
             }
         };
-        let height = match (cs.height, cb_height) {
-            (D::Intrinsic(Stretch), Some(h)) => {
-                // The margin box fills the containing block (css-sizing-4
-                // §3.1); a vertical margin's percentage is of its width.
-                let m = cs.margin_top.resolve(cb_width).unwrap_or(0.0)
-                    + cs.margin_bottom.resolve(cb_width).unwrap_or(0.0);
-                let mut border_box = (h - m).max(0.0);
-                if style.box_sizing == taffy::BoxSizing::ContentBox {
-                    let pad = |p: P| p.resolve(cb_width).max(0.0);
-                    border_box = (border_box
-                        - pad(cs.padding_top)
-                        - pad(cs.padding_bottom)
-                        - cs.border_top_width.to_px()
-                        - cs.border_bottom_width.to_px())
-                    .max(0.0);
-                }
-                Some(Some(border_box))
+        // `stretch` (on `height`, and on `min-height`/`max-height` since
+        // #1275): the margin box fills the containing block (css-sizing-4
+        // §3.1); a vertical margin's percentage is of its width. With no
+        // definite height it is `auto` (`none` for `max-height`).
+        let stretch = |h: Option<f32>| -> Option<f32> {
+            let h = h?;
+            let m = cs.margin_top.resolve(cb_width).unwrap_or(0.0)
+                + cs.margin_bottom.resolve(cb_width).unwrap_or(0.0);
+            let mut border_box = (h - m).max(0.0);
+            if style.box_sizing == taffy::BoxSizing::ContentBox {
+                let pad = |p: P| p.resolve(cb_width).max(0.0);
+                border_box = (border_box
+                    - pad(cs.padding_top)
+                    - pad(cs.padding_bottom)
+                    - cs.border_top_width.to_px()
+                    - cs.border_bottom_width.to_px())
+                .max(0.0);
             }
-            (D::Intrinsic(Stretch), None) => Some(None),
-            (v, _) => block(v),
+            Some(border_box)
         };
-        if let Some(h) = height {
-            style.size.height = h.map_or(taffy::Dimension::auto(), taffy::Dimension::length);
+        let block_or_stretch = |v: D| match v {
+            D::Intrinsic(Stretch) => Some(stretch(cb_height)),
+            v => block(v),
+        };
+        let length = |h: Option<f32>| h.map_or(taffy::Dimension::auto(), taffy::Dimension::length);
+        if let Some(h) = block_or_stretch(cs.height) {
+            style.size.height = length(h);
             changed = true;
         }
-        let lpa = |h: Option<f32>| {
-            h.map_or(taffy::LengthPercentageAuto::auto(), |h| {
-                taffy::LengthPercentageAuto::length(h)
-            })
-        };
-        if let Some(h) = block(cs.min_height) {
-            style.min_size.height = lpa(h);
+        if let Some(h) = block_or_stretch(cs.min_height) {
+            style.min_size.height = length(h);
             changed = true;
         }
-        if let Some(h) = block(cs.max_height) {
-            style.max_size.height = lpa(h);
+        if let Some(h) = block_or_stretch(cs.max_height) {
+            style.max_size.height = length(h);
             changed = true;
         }
         let pad = |p: P, slot: &mut taffy::LengthPercentage| {
@@ -249,16 +248,15 @@ impl RinchDocument {
 
     /// Whether any of this style's block-axis sizes resolves against the
     /// containing block's height: a percentage or `calc()` `height`,
-    /// `min-height` or `max-height`, or `height: stretch`
+    /// `min-height` or `max-height`, or a `stretch` one
     /// ([`Self::pin_containing_block_sizes`]).
     pub(super) fn needs_containing_block_height(
         style: &crate::computed_style::ComputedStyle,
     ) -> bool {
         use crate::computed_style::DimensionValue::{Calc, Intrinsic, Percent};
         use crate::computed_style::IntrinsicSize::Stretch;
-        matches!(style.height, Percent(_) | Calc { .. } | Intrinsic(Stretch))
-            || matches!(style.min_height, Percent(_) | Calc { .. })
-            || matches!(style.max_height, Percent(_) | Calc { .. })
+        let of_block = |v| matches!(v, Percent(_) | Calc { .. } | Intrinsic(Stretch));
+        of_block(style.height) || of_block(style.min_height) || of_block(style.max_height)
     }
 
     /// Whether any of this style's own values is resolved against its

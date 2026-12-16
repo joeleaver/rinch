@@ -201,7 +201,7 @@ pub(crate) fn min_content_style(
     match inputs.available_space.width {
         taffy::AvailableSpace::MinContent => {
             compressed.size.width = taffy::Dimension::auto();
-            compressed.max_size.width = taffy::LengthPercentageAuto::length(0.0);
+            compressed.max_size.width = taffy::Dimension::length(0.0);
         }
         taffy::AvailableSpace::Definite(room) if inputs.parent_size.width.is_none() => {
             let calc = |_: *const (), _: f32| 0.0;
@@ -219,7 +219,7 @@ pub(crate) fn min_content_style(
                 .width
                 .maybe_resolve(None, calc)
                 .map_or(room, |max: f32| max.min(room));
-            compressed.max_size.width = taffy::LengthPercentageAuto::length(max);
+            compressed.max_size.width = taffy::Dimension::length(max);
         }
         _ => return None,
     }

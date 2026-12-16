@@ -7209,7 +7209,7 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.14.0"
-source = "git+https://github.com/joeleaver/taffy-fork?rev=ffec95f15c43d1ea833cdc6d902f619ae83a1df2#ffec95f15c43d1ea833cdc6d902f619ae83a1df2"
+source = "git+https://github.com/joeleaver/taffy-fork?rev=c178ffdf36759de59b05507378ea683e3d1ddded#c178ffdf36759de59b05507378ea683e3d1ddded"
 dependencies = [
  "arrayvec",
  "serde",

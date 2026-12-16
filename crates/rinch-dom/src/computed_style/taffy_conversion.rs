@@ -82,12 +82,12 @@ impl ComputedStyle {
                 height: self.height.to_taffy(),
             },
             min_size: Size {
-                width: self.min_width.to_taffy_lpa(),
-                height: self.min_height.to_taffy_lpa(),
+                width: self.min_width.to_taffy(),
+                height: self.min_height.to_taffy(),
             },
             max_size: Size {
-                width: self.max_width.to_taffy_lpa(),
-                height: self.max_height.to_taffy_lpa(),
+                width: self.max_width.to_taffy(),
+                height: self.max_height.to_taffy(),
             },
 
             flex_direction,
@@ -254,6 +254,6 @@ pub(crate) fn legacy_item_taffy_style(style: &mut taffy::Style, flex: f32, verti
     style.flex_shrink = flex;
     style.flex_basis = taffy::Dimension::auto();
     if !vertical && style.size.width.is_auto() && style.max_size.width.is_auto() {
-        style.max_size.width = taffy::LengthPercentageAuto::percent(1.0);
+        style.max_size.width = taffy::Dimension::percent(1.0);
     }
 }
