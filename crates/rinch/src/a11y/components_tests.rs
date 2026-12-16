@@ -34,7 +34,7 @@ fn mount(build: impl FnOnce(&mut RenderScope) -> NodeHandle + 'static) -> RinchA
 fn tree(app: &RinchApp) -> Tree {
     let mut a11y = WindowA11y::new(1);
     a11y.adapter.attach();
-    a11y.activate(app);
+    a11y.activate(app, None);
     a11y.sync(app, "Window", 1.0);
     Tree::new(a11y.adapter.sent.remove(0), true)
 }

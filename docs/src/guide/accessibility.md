@@ -25,6 +25,12 @@ When it leaves, the window goes back to costing nothing.
   `h1`–`h6`, `ul`/`li`, `nav`, `main`, `dialog`, tables, ...) or from an
   explicit `role` attribute. If `role` lists several tokens, the first one rinch
   knows is used. Plain `div`s and `span`s add nothing.
+- **Landmarks** are as in Chrome: a `header` or `footer` is the page's banner
+  or content info unless it sits inside an `article`, `aside`, `main`, `nav`
+  or `section`, or an element whose role is `article`, `complementary`,
+  `main` or `navigation`. A `region` (a `<section>`, or `role="region"`) is
+  one only when it has a name (`aria-label`, `aria-labelledby` or `title`);
+  without one it is a plain container.
 - **Names** are looked for in this order: `aria-labelledby`, `aria-label`, a
   `<label>` (by `for` or by wrapping), `alt`, a button's text, `title`, then
   `placeholder`. Write `aria-label` on an icon-only button.

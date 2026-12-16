@@ -41,6 +41,14 @@ pub(crate) enum ClickGate {
     /// It is disabled (`disabled` or `aria-disabled="true"`, as the states
     /// say): nothing inside it is clicked through it.
     Stops,
+    /// A `<fieldset>` disabled by `disabled` (or rinch's `data-disabled`)
+    /// and not by `aria-disabled`: it stops the click of what is inside it
+    /// except for its first `<legend>` child's subtree, which HTML exempts
+    /// from the fieldset's disabling (`rinch_dom::node_is_disabled_in_tree`,
+    /// whose answer the shell checks before it clicks). Which legend is
+    /// first can change with the fieldset's children, so the tree derives
+    /// its whole subtree again when they change (#3715).
+    StopsBesideLegend,
 }
 
 /// `node`'s [`ClickGate`]. The tree keeps each element's as last derived,
@@ -48,13 +56,18 @@ pub(crate) enum ClickGate {
 pub(crate) fn click_gate(node: &Node) -> ClickGate {
     if !node.is_element() {
         ClickGate::Through
-    } else if rinch_dom::node::node_is_disabled(node)
-        || node
-            .attributes()
-            .get("aria-disabled")
-            .is_some_and(|v| v.trim() == "true")
+    } else if node
+        .attributes()
+        .get("aria-disabled")
+        .is_some_and(|v| v.trim() == "true")
     {
         ClickGate::Stops
+    } else if rinch_dom::node::node_is_disabled(node) {
+        if node.tag() == Some("fieldset") {
+            ClickGate::StopsBesideLegend
+        } else {
+            ClickGate::Stops
+        }
     } else if node.attributes().contains_key("data-rid") {
         ClickGate::Handler
     } else {
@@ -64,15 +77,26 @@ pub(crate) fn click_gate(node: &Node) -> ClickGate {
 
 /// Whether an ancestor of `node` has a click handler, with no disabled
 /// element between: Chrome's "click ancestor" action, which it offers on
-/// everything inside a clickable element, text included.
+/// everything inside a clickable element, text included. A disabled
+/// fieldset's first legend is not behind its fieldset
+/// ([`ClickGate::StopsBesideLegend`]).
 pub(crate) fn inherits_click(tree: &NodeTree, node: &Node) -> bool {
+    let mut child = node.id;
     let mut cur = node.parent;
     while let Some(p) = cur {
         let Some(n) = tree.get(p) else { return false };
         match click_gate(n) {
             ClickGate::Handler => return true,
             ClickGate::Stops => return false,
-            ClickGate::Through => cur = n.parent,
+            ClickGate::StopsBesideLegend
+                if rinch_dom::first_legend_child(tree, n) != Some(child) =>
+            {
+                return false;
+            }
+            ClickGate::StopsBesideLegend | ClickGate::Through => {
+                child = p;
+                cur = n.parent;
+            }
         }
     }
     false

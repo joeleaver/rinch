@@ -6,6 +6,7 @@ mod editor;
 mod generated;
 mod incremental;
 mod inherited_click;
+mod landmark_scope;
 mod live_and_actions;
 mod mapping;
 mod moved;

@@ -306,17 +306,16 @@ fn row_group_headers_and_a_form_named_by_its_title() {
 
 #[test]
 fn a_header_inside_a_landmark_role_is_not_the_pages_banner() {
-    // HTML-AAM scopes a header or footer to the page only outside sectioning
-    // content and outside elements with these roles.
+    // A header or footer is the page's only outside elements with these
+    // roles (a `region` is not one of them: `landmark_scope.rs`).
     let h = Harness::new(
         r#"<div role="main"><header id="m"></header></div>
            <div role="navigation"><footer id="n"></footer></div>
-           <div role="region" aria-label="R"><header id="r"></header></div>
            <div role="complementary"><header id="c"></header></div>
            <div role="article"><footer id="a"></footer></div>
            <div role="button"><header id="other"></header></div>"#,
     );
-    for sel in ["#m", "#n", "#r", "#c", "#a"] {
+    for sel in ["#m", "#n", "#c", "#a"] {
         assert_eq!(h.node(sel).role(), Role::GenericContainer, "{sel}");
     }
     assert_eq!(h.node("#other").role(), Role::Banner);

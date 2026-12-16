@@ -476,7 +476,7 @@ impl RinchRuntime {
                 // This turn's `about_to_wait` sends the whole tree.
                 let w = self.w(role);
                 if let Some(a11y) = w.a11y.as_mut() {
-                    a11y.activate(&w.app);
+                    a11y.activate(&w.app, w.window.as_ref().map(|win| win.raw()));
                 }
                 return;
             }

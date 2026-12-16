@@ -1,7 +1,8 @@
 //! The bridge as each window's shell half drives it (#3677): the window's
-//! focus seeded when the bridge is made, its screen bounds sent then and on
-//! every `Moved`/`SurfaceResized`, and an action on a second window's node
-//! rendered in that window.
+//! focus seeded when the bridge is made, its screen bounds sent when an
+//! assistive technology attaches and on every `Moved`/`SurfaceResized` while
+//! one listens (#3706), and an action on a second window's node rendered in
+//! that window.
 
 use std::sync::{Arc, Mutex};
 
@@ -69,10 +70,43 @@ fn the_bridge_is_seeded_with_the_windows_focus_when_it_is_made() {
     }
 }
 
+/// An assistive technology attaching to the main window, as the adapter's
+/// thread and the event it queues do it.
+fn at_attaches(rt: &mut RinchRuntime) {
+    rt.main
+        .a11y
+        .as_mut()
+        .expect("a bridge")
+        .set_listening_for_tests(true);
+    let to = EventFor::Window(rt.main.handle);
+    rt.run_native_events(vec![(to, RinchNativeEvent::A11yActivate)], &NoOsLoop);
+}
+
+/// It leaving again.
+fn at_leaves(rt: &mut RinchRuntime) {
+    rt.main
+        .a11y
+        .as_mut()
+        .expect("a bridge")
+        .set_listening_for_tests(false);
+    let to = EventFor::Window(rt.main.handle);
+    rt.run_native_events(vec![(to, RinchNativeEvent::A11yDeactivate)], &NoOsLoop);
+}
+
+fn moved_to(rt: &mut RinchRuntime, place: &Mutex<FakePlace>, at: (i32, i32)) {
+    place.lock().unwrap().outer = Some(at);
+    rt.window_event_for(
+        WindowRole::Main,
+        &NoOsLoop,
+        WindowEvent::Moved(PhysicalPosition::new(at.0, at.1)),
+    );
+}
+
 #[test]
-fn the_bridge_is_sent_the_windows_screen_bounds_when_made_and_when_it_moves() {
+fn the_screen_bounds_are_sent_when_an_assistive_technology_attaches_and_as_it_moves() {
     let (mut rt, place) = runtime_at(decorated());
     rt.main.sync_a11y();
+    at_attaches(&mut rt);
     let first = bounds((100.0, 50.0, 920.0, 690.0), (110.0, 80.0, 910.0, 680.0));
     assert_eq!(
         record(&rt).1,
@@ -81,12 +115,7 @@ fn the_bridge_is_sent_the_windows_screen_bounds_when_made_and_when_it_moves() {
     );
 
     // The window manager moves it: `Moved` carries the frame's new corner.
-    place.lock().unwrap().outer = Some((300, 200));
-    rt.window_event_for(
-        WindowRole::Main,
-        &NoOsLoop,
-        WindowEvent::Moved(PhysicalPosition::new(300, 200)),
-    );
+    moved_to(&mut rt, &place, (300, 200));
     let moved = bounds((300.0, 200.0, 1120.0, 840.0), (310.0, 230.0, 1110.0, 830.0));
     assert_eq!(record(&rt).1, [first, moved]);
 
@@ -95,10 +124,42 @@ fn the_bridge_is_sent_the_windows_screen_bounds_when_made_and_when_it_moves() {
     assert_eq!(record(&rt).1.len(), 2);
 }
 
+/// With no assistive technology listening, a window's bounds are not read
+/// at all (#3706): neither when its bridge is made nor as it moves. The
+/// activation sends where it is then, once; after the assistive technology
+/// leaves, moves send nothing again, and the next activation sends the
+/// bounds the window has by then.
+#[test]
+fn no_bounds_are_sent_while_no_assistive_technology_listens() {
+    let (mut rt, place) = runtime_at(decorated());
+    rt.main.sync_a11y();
+    moved_to(&mut rt, &place, (300, 200));
+    moved_to(&mut rt, &place, (400, 250));
+    assert_eq!(record(&rt).1, [], "nobody to send them to");
+
+    at_attaches(&mut rt);
+    let there = bounds((400.0, 250.0, 1220.0, 890.0), (410.0, 280.0, 1210.0, 880.0));
+    assert_eq!(record(&rt).1, [there], "where it is when it attaches");
+
+    at_leaves(&mut rt);
+    moved_to(&mut rt, &place, (500, 260));
+    assert_eq!(record(&rt).1, [there], "none after it left");
+
+    at_attaches(&mut rt);
+    let back = bounds((500.0, 260.0, 1320.0, 900.0), (510.0, 290.0, 1310.0, 890.0));
+    assert_eq!(record(&rt).1, [there, back]);
+
+    // An activation with the bounds already current sends none again.
+    at_leaves(&mut rt);
+    at_attaches(&mut rt);
+    assert_eq!(record(&rt).1, [there, back]);
+}
+
 #[test]
 fn a_resize_sends_the_new_size() {
     let (mut rt, place) = runtime_at(decorated());
     rt.main.sync_a11y();
+    at_attaches(&mut rt);
     {
         let mut place = place.lock().unwrap();
         place.outer_size = (1020, 790);
@@ -138,6 +199,7 @@ fn a_zero_origin_is_sent_where_the_screen_position_is_unknown() {
     for place in [wayland, popup] {
         let (mut rt, _) = runtime_at(place);
         rt.main.sync_a11y();
+        at_attaches(&mut rt);
         rt.window_event_for(
             WindowRole::Main,
             &NoOsLoop,

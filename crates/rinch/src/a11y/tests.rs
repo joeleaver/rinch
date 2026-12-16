@@ -68,7 +68,7 @@ fn page() -> (RinchApp, Page) {
 fn attached(app: &RinchApp) -> (WindowA11y, Tree) {
     let mut a11y = WindowA11y::new(1);
     a11y.adapter.attach();
-    a11y.activate(app);
+    a11y.activate(app, None);
     a11y.sync(app, "Window", 1.0);
     assert_eq!(a11y.adapter.sent.len(), 1);
     let first = a11y.adapter.sent.remove(0);
