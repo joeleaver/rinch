@@ -161,10 +161,11 @@ pub(crate) fn normal_aligns_as_start(tree: &NodeTree, node: &Node) -> bool {
 /// fits content" even at `display: block`.
 /// `crate::form_control::is_line_sized_control` answers `true` for
 /// those controls: not `checkbox`/`radio`/`range`/`color`/`image`/`hidden`.
-/// A `range` is one too (#3738): Chrome 159 keeps a `display: block` range at
-/// its 129px track. The other five's own intrinsic sizes this crate does not
-/// model, and their block-stretch behaviour is out of scope for #1195. Read
-/// into Taffy's `item_is_replaced`.
+/// A range is not line-sized but is unstretched too, through its own clause
+/// (#3738): Chrome 159 keeps a `display: block` range at its 129px track. The
+/// other five's own intrinsic sizes this crate does not model, and their
+/// block-stretch behaviour is out of scope for #1195. Read into Taffy's
+/// `item_is_replaced`.
 pub fn is_unstretched_replaced(node: &Node) -> bool {
     node.tag()
         .is_some_and(|tag| tag == "img" || tag == "svg" || has_default_object_size(tag))

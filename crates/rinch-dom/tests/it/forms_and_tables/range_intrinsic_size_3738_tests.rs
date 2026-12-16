@@ -66,7 +66,8 @@ fn an_unsized_range_is_129_by_16_with_a_2px_margin() {
 /// An author `width` or `height` replaces one axis and leaves the other
 /// (no aspect ratio: `width: 300px` stays 16 tall), and padding and border go
 /// outside the 129x16 content box. Chrome 159: 300x16, 129x40, and 145x32
-/// for `padding: 5px; border: 3px solid`.
+/// for `padding: 5px; border: 3px solid`. The box has no ratio of its own,
+/// but an author `aspect-ratio` sizes it as any box's.
 #[test]
 fn author_sizes_and_padding_apply_to_its_content_box() {
     let mut doc = RinchDocument::new();
@@ -75,11 +76,21 @@ fn author_sizes_and_padding_apply_to_its_content_box() {
     let tall = range(&mut doc, body, "height: 40px");
     let padded = range(&mut doc, body, "padding: 5px; border: 3px solid");
     let zero = range(&mut doc, body, "width: 0; min-width: 0");
+    let ratio = range(&mut doc, body, "width: 300px; aspect-ratio: 2");
+    let ratio_unsized = range(&mut doc, body, "aspect-ratio: 2");
     doc.resolve_layout(800.0, 600.0);
     assert_eq!(size(&doc, wide), (300.0, 16.0), "Chrome 159: 300x16");
     assert_eq!(size(&doc, tall), (129.0, 40.0), "Chrome 159: 129x40");
     assert_eq!(size(&doc, padded), (145.0, 32.0), "Chrome 159: 145x32");
     assert_eq!(size(&doc, zero), (0.0, 16.0), "Chrome 159: 0x16");
+    // An author `aspect-ratio` does apply: Chrome 159 300x150, and 129x64.5
+    // from the track's width (65 in rinch's layout, rounded to the pixel).
+    assert_eq!(size(&doc, ratio), (300.0, 150.0), "Chrome 159: 300x150");
+    assert_eq!(
+        size(&doc, ratio_unsized),
+        (129.0, 65.0),
+        "Chrome 159: 129x64.5"
+    );
 }
 
 /// The track is its size wherever it is laid out, and an unsized range does
