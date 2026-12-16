@@ -390,7 +390,7 @@ impl Component for ColorInput {
         // The binding closes a loop; what keeps it from turning is the
         // picker's own apply gate folding its echo, which depends on the
         // picker registering its coordinating effect before its `value_fn`
-        // effect — stated at that effect in `color_picker.rs`, pinned by
+        // effect — stated at that effect in `color_picker/mod.rs`, pinned by
         // `tests/it/color_input_dropdown_sync.rs`. The wrapper's part of the
         // contract is that `onchange` below writes the emission verbatim, so
         // the echo comes back in the picker's own notation.
