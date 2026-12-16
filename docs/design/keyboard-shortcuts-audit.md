@@ -385,7 +385,7 @@ Excluded: `rinch::hotkey::HotkeyCapture` (`rinch/src/hotkey/capture.rs:74`,
 Escape cancels a capture). It is a state machine the app feeds from its own
 key handler while capturing; rinch binds no key there.
 
-### Graph view (`rinch-graph-view/src/canvas.rs`, both platforms)
+### Graph view (`rinch-graph-view/src/canvas/`, both platforms)
 
 All of these are `canvas_key` (`:474`–`:520`), an element `data-onkeydown` on
 the canvas root (`:187`). They apply only while the canvas has focus. "Mod" is
@@ -397,7 +397,7 @@ proposals; see [section 6](#6-proposed-not-yet-decided-the-graph-view-k12k18).
 
 | ID | Key | What it does | File:line | Chrome / platform | Off switch | Class |
 |---|---|---|---|---|---|---|
-| K12 | Delete, Backspace | Deletes the selection. Consumed even when nothing is selected | `canvas.rs:477` | No browser equivalent; the convention of canvas editors | none | **C**: always consumed |
+| K12 | Delete, Backspace | Deletes the selection. Consumed even when nothing is selected | `canvas/keys.rs:16` | No browser equivalent; the convention of canvas editors | none | **C**: always consumed |
 | K13 | Mod+Z, Mod+Shift+Z | Undo, redo | `:481`–`:482` | A control's own undo, like a field's | none | A |
 | K14 | Mod+Y | Redo, Cmd+Y included on macOS | `:483` | Redo on Windows and Linux; **on macOS, Cmd+Y opens History** (as R11) | none | **C**: as R11 |
 | K15 | Mod+A | Selects every node | `:484` | A control's select-all | none | A |
