@@ -74,6 +74,13 @@ pub(crate) struct FormCaches {
     /// when the control is shaped unfocused, so only the field being edited
     /// keeps one.
     pub(crate) input_text_layout: RefCell<Option<(u64, parley::layout::Layout<Brush>)>>,
+    /// A text control's text as shaped at 1x, its lines' starts, baselines
+    /// and boxes (`form_control::FieldLines`), under the hash of what it was
+    /// shaped from: where paint puts each device-scale line off scale 1
+    /// (#3800). Kept whenever the text is shaped at 1x — by
+    /// `displayed_metrics` and by paint at scale 1 — so a repaint at another
+    /// scale shapes nothing at 1x (#3801).
+    pub(crate) field_lines: RefCell<Option<(u64, std::rc::Rc<crate::form_control::FieldLines>)>>,
     /// A `field-sizing: content` `<textarea>`'s text height at each width
     /// it was measured at, under the hash of what its text is shaped from
     /// (`ContentSizing::key`, #3203), so a layout's repeated measures at one

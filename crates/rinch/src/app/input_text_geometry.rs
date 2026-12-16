@@ -178,7 +178,10 @@ impl RinchApp {
         } else {
             offset.min(it.value.len())
         };
-        // Topped at the glyphs, as paint's caret is (#320).
+        // Topped at the glyphs, as paint's caret is (#320), and as tall as
+        // the primary font's content area, as paint draws it and the DOM's
+        // caret rect reads it (`field_caret_height`, #3731), not the line box
+        // (#3796: 48 tall at `line-height: 48px` in a 16px field).
         let node = tree.get(node_id)?;
         let (lx, ly) = rinch_dom::form_control::field_caret_position(
             node,
@@ -187,17 +190,7 @@ impl RinchApp {
             display_offset,
             affinity,
         );
-        // The line box's height, from the same cursor geometry.
-        let geometry = parley::layout::Cursor::from_byte_index(
-            &it.layout,
-            display_offset,
-            match affinity {
-                rinch_core::dom::CaretAffinity::Downstream => parley::layout::Affinity::Downstream,
-                rinch_core::dom::CaretAffinity::Upstream => parley::layout::Affinity::Upstream,
-            },
-        )
-        .geometry(&it.layout, 0.0);
-        let line_h = (geometry.y1 - geometry.y0).max(1.0) as f32;
+        let line_h = rinch_dom::form_control::field_caret_height(node, 1.0);
         // Into the border box (the text origin, scroll included), then
         // forward through the composed transform to the painted box (#203).
         let bx = (it.origin_x + lx) as f64;

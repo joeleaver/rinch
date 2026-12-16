@@ -18,10 +18,10 @@ use super::caret_primary_font_tests::field;
 use rinch_core::dom::DomContent;
 use rinch_dom::paint::skia_painter::TinySkiaPainter;
 
-const VIEW: (f64, f64) = (200.0, 100.0);
+pub(super) const VIEW: (f64, f64) = (200.0, 160.0);
 
 /// The field's top on the page, CSS px.
-const TOP: f64 = 10.0;
+pub(super) const TOP: f64 = 10.0;
 
 /// The page `field` builds with `style`, its caret shown or not and with the
 /// composition `preedit` (empty for none), painted at `scale`: each pixel's
@@ -39,6 +39,12 @@ fn paint(style: &str, scale: f64, caret: bool, preedit: &str) -> (Vec<u8>, usize
     if !preedit.is_empty() {
         d.set_attribute(input, "data-preedit", preedit);
     }
+    paint_doc(&mut d, scale)
+}
+
+/// `d` laid out in [`VIEW`] and painted at `scale`: each pixel's luminance
+/// over white, and the row width.
+pub(super) fn paint_doc(d: &mut rinch_dom::RinchDocument, scale: f64) -> (Vec<u8>, usize) {
     d.resolve_layout(VIEW.0 as f32, VIEW.1 as f32);
     let (w, h) = ((VIEW.0 * scale) as u32, (VIEW.1 * scale) as u32);
     let mut painter = TinySkiaPainter::new(w, h);

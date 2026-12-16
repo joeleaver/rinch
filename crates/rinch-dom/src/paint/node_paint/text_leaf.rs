@@ -74,6 +74,7 @@ pub(super) fn paint_text_leaf(
         render_painted_text_with_shadow(
             painter,
             cached_layout,
+            None,
             x,
             y,
             text_shadows,

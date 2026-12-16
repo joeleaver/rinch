@@ -315,34 +315,6 @@ pub fn field_text_origin(
     )
 }
 
-/// The y, in logical px from the border box's top, that paint places a
-/// single-line field's `layout` (a [`field_text_layout`] built at `scale`)
-/// at, so that its baseline lands where `css` (the same text built at 1x)
-/// puts it, times `scale` (#3789). Chrome 159 lays a field out in CSS px and
-/// scales it: at device scale 2 a 20px `"Rinch Axis Test", Inter` `<input>`
-/// holding `xy` (a 24px line in a 20px field) has its baseline on device
-/// row 34, 17 × 2. Centring the device-scale line ([`field_text_origin`] at
-/// `scale`) split the half pixel in device px and put it on 35, a device px
-/// off the caret rect, the press map and the IME area, which are all at 1x.
-/// The caret paint draws then stands at the 1x caret's place, times `scale`.
-pub fn field_device_origin_y(
-    node: &Node,
-    layout: &parley::layout::Layout<peniko::Brush>,
-    css: &parley::layout::Layout<peniko::Brush>,
-    scale: f32,
-    scroll: (f32, f32),
-) -> f32 {
-    let baseline = |l: &parley::layout::Layout<peniko::Brush>| {
-        l.lines().next().map(|line| line.metrics().baseline)
-    };
-    match (baseline(css), baseline(layout)) {
-        (Some(css_baseline), Some(device_baseline)) => {
-            field_text_origin(node, css, 1.0, scroll).1 + css_baseline - device_baseline / scale
-        }
-        _ => field_text_origin(node, layout, scale, scroll).1,
-    }
-}
-
 /// [`field_text_origin`] for a line at `offset` in the column, `text_height`
 /// tall (logical px).
 pub(super) fn origin_at(
@@ -418,7 +390,6 @@ pub(super) fn displayed_metrics(
 ) -> crate::node::InputLineMetrics {
     use std::hash::{Hash, Hasher};
     let style = &node.computed_style;
-    let wrap = wrap_width(node, 1.0);
     let composing = node
         .attributes()
         .get("data-preedit")
@@ -429,19 +400,9 @@ pub(super) fn displayed_metrics(
         caret_affinity(node)
     };
     // What the text is shaped from, and then the caret on it.
+    let text_key = super::field_text_key(node, text, tree);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    tree.font_generation.hash(&mut h);
-    text.hash(&mut h);
-    wrap.map(f32::to_bits).hash(&mut h);
-    // Everything `field_text_layout` reads (#320), and what places its line
-    // (#2939).
-    style.hash_text_layout_inputs(&mut h);
-    (field_base_direction(node) as u8).hash(&mut h);
-    (style.text_align as u8).hash(&mut h);
-    // Whether the line is held at `normal` (#3779) turns on the type too.
-    node.attributes().get("type").hash(&mut h);
-    text_column(node).1.to_bits().hash(&mut h);
-    let text_key = h.finish();
+    text_key.hash(&mut h);
     caret.hash(&mut h);
     // Where the caret's top stands on its line (#3755).
     style.normal_ascent_px().map(f32::to_bits).hash(&mut h);
@@ -459,10 +420,10 @@ pub(super) fn displayed_metrics(
     let mut kept = caches.input_text_layout.borrow_mut();
     if !matches!(&*kept, Some((k, _)) if *k == text_key) {
         tree.perf.bump(crate::perf::Counter::ShapeInputScroll);
-        *kept = Some((
-            text_key,
-            field_text_layout(node, text, 1.0, None, font_cx, layout_cx),
-        ));
+        let layout = field_text_layout(node, text, 1.0, None, font_cx, layout_cx);
+        // Its lines, where paint puts the device-scale ones (#3800, #3801).
+        super::keep_field_lines(node, text_key, &layout);
+        *kept = Some((text_key, layout));
     }
     let layout = &kept.as_ref().expect("shaped above").1;
     let (caret_x, caret_y) =

@@ -275,7 +275,7 @@ Marks reach the DOM as `rinch_dom::SpellingMarks { text, ranges }` on the
 node (`RinchDocument::set_spelling_marks`): a node field, not an attribute,
 so no style invalidation; an unchanged write does nothing; a changed one is a
 paint-dirty mark (`spelling_mark_writes` counts it). Paint
-(`paint/contenteditable.rs` `paint_input_value`) draws them only while the
+(`paint/field_value.rs` `paint_input_value`) draws them only while the
 control shows exactly `text` (so an app's `value` write never shows a mark
 under the wrong letters before the next check), never on the placeholder or
 a password, only while focused for an `<input>`, and shifted past an IME

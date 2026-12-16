@@ -62,6 +62,14 @@ pub(in crate::paint) fn draw_text(
     let mut segments = super::reuse::take(&super::reuse::STRETCH_SEGMENTS);
     let mut glyphs = super::reuse::take(&super::reuse::STRETCH_GLYPHS);
     text.for_each_line(mask, |line| {
+        // A line moved off the layout's place for it (#3800): its glyphs,
+        // decorations and cull all move with it.
+        let dy = text.line_dy(line.index);
+        let transform = if dy == 0.0 {
+            transform
+        } else {
+            transform * Affine::translate((0.0, dy * scale))
+        };
         if let Some(cull) = cull
             && !line_ink_reaches(line, transform, sf, moved_by, cull)
         {

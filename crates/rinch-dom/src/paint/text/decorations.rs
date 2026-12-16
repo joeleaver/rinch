@@ -119,7 +119,9 @@ pub(crate) enum MarkLine {
 /// control's [`crate::form_control::field_text_layout`], whose geometry is
 /// already device px), its origin at `(x, y)`: the wave
 /// [`paint_wavy_decorations`] draws for `text-decoration-style: wavy`, at the
-/// same place under each line, or a straight line of its thickness.
+/// same place under each line, or a straight line of its thickness. Line `i`
+/// is drawn `line_dy[i]` device px below where the layout puts it, where
+/// paint moved the control's lines (#3800).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_layout_mark(
     painter: &mut dyn Painter,
@@ -132,10 +134,11 @@ pub(crate) fn paint_layout_mark(
     brush: &Brush,
     scale: f64,
     line_kind: MarkLine,
+    line_dy: Option<&[f64]>,
 ) {
     use peniko::kurbo::BezPath;
     let transform = transform * Affine::translate((x, y));
-    for line in layout.lines() {
+    for (index, line) in layout.lines().enumerate() {
         let line_range = line.text_range();
         if line_range.end <= start || line_range.start >= end {
             continue;
@@ -152,6 +155,8 @@ pub(crate) fn paint_layout_mark(
         // The layout is device px already: its metrics take no scale, the
         // wave's size does.
         let (mid, amp) = wavy_wave_in(&line, 1.0, scale);
+        // A text control's line drawn off the layout's place (#3800).
+        let mid = mid + line_dy.and_then(|d| d.get(index)).copied().unwrap_or(0.0);
         let mut path = BezPath::new();
         for (x0, x1) in segments {
             let (x0, x1) = (x0 as f64, x1 as f64);

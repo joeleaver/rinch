@@ -131,6 +131,7 @@ pub(in crate::paint) fn render_text_with_shadow(
     render_painted_text_with_shadow(
         painter,
         layout,
+        None,
         x,
         y,
         text_shadows,
@@ -145,11 +146,14 @@ pub(in crate::paint) fn render_text_with_shadow(
 }
 
 /// [`render_text_with_shadow`] for text filled and outlined as `paint` says
-/// (#2719): a text leaf's, in its parent's style.
+/// (#2719): a text leaf's, in its parent's style. `line_dy` moves each line
+/// that far below where the layout puts it, in layout units
+/// ([`PaintText::set_line_dy`]): a text control's (#3800).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::paint) fn render_painted_text_with_shadow(
     painter: &mut dyn Painter,
     layout: &parley::layout::Layout<Brush>,
+    line_dy: Option<&[f64]>,
     x: f64,
     y: f64,
     text_shadows: &[TextShadowValue],
@@ -162,6 +166,7 @@ pub(in crate::paint) fn render_painted_text_with_shadow(
     paint: TextPaintValue,
 ) {
     let mut text = PaintText::new(layout);
+    text.set_line_dy(line_dy);
     text.set_weight_synthesis_off(WeightSynthesisOff::uniform(weight_synthesis));
     text.set_effects(TextEffects::uniform(paint));
     let (under, main) = text_passes(&text);
