@@ -332,25 +332,74 @@ Nothing for a document with no snap container:
   gone or no longer snaps are dropped on the next pass.
 - Gestures test the container's `scroll_snap_type`, a field read, before
   doing anything; the settle list is empty and costs one `is_empty` a frame.
+- The snap events (§5) queue in `ScrollState::snap_events`, which the shell
+  drains with the `onscroll` queue: one `is_empty` per drain. An event is
+  queued only for a container with its handler (`data-onscrollsnapchange`,
+  `data-onscrollsnapchanging`), so snap containers without handlers queue
+  nothing and owe no layout for it; their records still follow. A gesture's
+  heading is worked out only for a container with an `onscrollsnapchanging`
+  handler; a rest names its areas already.
 - No perf counter baseline moves.
 
 Inside a snap container a choice walks the container's subtree once (areas
 are not cached): a carousel or a paged list of tens or hundreds of areas, done
 at the end of a gesture or after a layout, not each frame.
 
-## 5. Not done
+## 5. Events: `scrollsnapchanging` and `scrollsnapchange` (#3694)
+
+css-scroll-snap-2's events, as Chrome 159 fires them (measured on this
+note's fixture through Playwright): `onscrollsnapchanging` /
+`onscrollsnapchange` in rsx, each with a `SnapEvent` whose
+`snap_target_block` / `snap_target_inline` are the areas on the y and x axes
+(`None` where nothing is snapped). Both fire at the snap container and do not
+bubble; the page's fire at `document` in a browser, and at `<body>`, rinch's
+page scroller, on both backends.
+
+Each container's `SnapRecord` keeps what it last **reported** (the last
+`change`), what it is **heading** for (the last `changing`, or the rest it
+came to), and whether it is **fresh** (never snapped). rinch-dom
+(`scroll_snap/events.rs`) queues the events; the shell
+(`app/scroll_snap_events.rs`) fires them after layout, every `changing`, then
+the `onscroll`s, then every `change`, Chrome's order for a write.
+
+- **A rest** (a snapped write, a gesture's end, a re-snap after layout) names
+  the areas the container is now snapped to: `changing` if they are not its
+  heading, then `change` if they are not what it reported. So a write that
+  snaps back to the same area (110 from 100) fires nothing, a covering area is
+  named once however far it is scrolled inside, a layout that moves the area
+  it rests on fires nothing, and one that removes or replaces it fires both.
+- **A heading** is noted where a scroll's target is chosen up front, named by
+  the End snap from that target, which is the target's own area when it is a
+  snap position (a notch's or a key's glide, a fling, a settle, a smooth
+  `scroll_to`), on the axes the scroll moves, and, for a gesture that moves the offset itself (a pixel
+  wheel, a scrollbar drag, a drag's auto-scroll, paging), after each move,
+  named by the End choice from where it is (Chrome: at 79 the heading is the
+  area at 100, at 198 the one at 250). A pixel scroll there and back fires a
+  `changing` each way and no `change`.
+- **A first snap** (mount, `scroll-snap-type` turned on, shown after
+  `display: none` on it or an ancestor, overflow back) fires `change` alone. `scroll-snap-type:
+  none` on a box that still scrolls fires a `change` naming nothing (if it had
+  reported anything); `display: none` or `overflow: visible` fires nothing,
+  and the next snap is a first snap again.
+- **`proximity`** out of reach of every area names `None` (Chrome: 210 in a
+  300 px port with 400 px areas).
+
+The web backend fires neither: the browser does, and `rinch-web`
+(`event_delegation/scroll_snap.rs`) hands them to the handlers, mapping each
+target to its rinch node (the nearest one rinch made). Firefox 160 has
+neither event.
+
+## 6. Not done
 
 - **Scroll anchoring** (`overflow-anchor`) is a separate feature rinch lacks;
   the re-snap rule above is Chrome's with anchoring off.
 - **Touch gestures** (a touchscreen, Android's fling) reach rinch as pixel
   wheels with no momentum source and snap at their end like one; a touchpad
   fling with a momentum cycle snaps where it is headed (§3).
-- **`scrollsnapchange` / `scrollsnapchanging` events** (css-scroll-snap-2)
-  are not fired.
 - **Writing modes**: `block` and `inline` map to `y` and `x`, rinch's only
   writing mode.
 
-## 6. Web backend
+## 7. Web backend
 
 `rinch-web` uses the browser's DOM, which snaps every scroll natively, the
 programmatic ones included: no code. `NodeHandle::scroll_to_fraction` there

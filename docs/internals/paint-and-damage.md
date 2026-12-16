@@ -1254,13 +1254,28 @@ the browser.
   Windows). `animation_deadline` includes the next settle, so
   the loop wakes for it. A scroll into view aligns the target, then snaps with
   `End`.
-- **Not done**: scroll anchoring, touchscreen flings,
-  `scrollsnapchange`/`scrollsnapchanging`, writing modes (design §5).
+- **Events** (#3694, design §5). `SnapRecord` keeps `reported`, `heading`
+  and `fresh`; `scroll_snap/events.rs` queues `SnapEventRecord`s in
+  `ScrollState::snap_events` as a rest names its areas (`rest`, from
+  `snap_gesture_ended` and `resnap_one`) and as a gesture heads somewhere new
+  (`snap_heading_to` where the target is chosen, `snap_track` after a pixel
+  move; both only for a container with `data-onscrollsnapchanging`). An event
+  is queued only for a container with its handler's attribute (`snap_hears`);
+  the record follows either way. The re-snap reports `scroll-snap-type: none`
+  as a change naming nothing and drops a container without a box (its own or
+  an ancestor's `display: none`, `lacks_box`) silently. The shell drains the queue with the
+  `onscroll` clamps (`dispatch_scroll_clamp_events`): `changing`s, then
+  `onscroll`s, then `change`s (`app/scroll_snap_events.rs`); a non-empty queue
+  is owed work (`has_owed_scroll`). The web hands the browser's own events to
+  the handlers (`rinch-web/src/event_delegation/scroll_snap.rs`).
+- **Not done**: scroll anchoring, touchscreen flings, writing modes (design
+  §6).
 
 Pins: `rinch-dom/src/scroll_snap/choose_tests.rs`,
-`rinch-dom/tests/it/scroll_and_transforms/scroll_snap_tests.rs`, and
-`rinch/src/app/tests/scroll_snap_{wheel,keys,gesture_end}_tests.rs` on the shared fixture
-`scroll_snap_fixture.rs`.
+`rinch-dom/tests/it/scroll_and_transforms/scroll_snap_{,events_}tests.rs`, and
+`rinch/src/app/tests/scroll_snap_{wheel,keys,gesture_end,events}_tests.rs` on the
+shared fixture `scroll_snap_fixture.rs`; the web's in
+`rinch-web/tests/it/document/scroll_snap_events_3694.rs`.
 
 The `auto` default is **not a fixed colour**: the thumb is 40% black or 40%
 white, chosen by the luminance of the container's computed `color`. A light

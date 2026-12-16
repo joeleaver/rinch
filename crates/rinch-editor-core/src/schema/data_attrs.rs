@@ -206,6 +206,9 @@ pub const RESERVED_DATA_ATTRS: &[&str] = &[
     "data-oninput",
     "data-onchange",
     "data-onscroll",
+    // Scroll snap events (#3694).
+    "data-onscrollsnapchange",
+    "data-onscrollsnapchanging",
     "data-onwheel",
     "data-onsubmit",
     "data-onfiledrop",

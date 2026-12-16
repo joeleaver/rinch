@@ -212,6 +212,9 @@ impl RinchApp {
                     d.tree.mark_scrolled(node_id);
                 }
                 d.tree.invalidation.dirty_nodes.insert(node_id);
+                // A snap container is headed for the snap the release will
+                // make from here (#3694).
+                d.snap_track(node_id);
                 if let Some(hid) = handler_id {
                     scroll_handler_to_fire = Some(hid);
                 }

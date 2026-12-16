@@ -371,6 +371,8 @@ impl RinchApp {
             return;
         }
         let mut d = doc.borrow_mut();
+        // Where each snap container is headed, both axes at once (#3694).
+        let mut headings: Vec<(u64, [Option<f64>; 2])> = Vec::new();
         for r in requests {
             let axis = if r.vertical {
                 WheelAxis::Vertical
@@ -389,6 +391,17 @@ impl RinchApp {
             // settles from where the glide ends (`scroll_snap`): the choice
             // waits for it when the write came with a layout owed.
             self.snap_owe_settle(&mut d, r.node, super::scroll_snap::Wait::SETTLE);
+            let i = headings
+                .iter()
+                .position(|(n, _)| *n == r.node)
+                .unwrap_or_else(|| {
+                    headings.push((r.node, [None, None]));
+                    headings.len() - 1
+                });
+            headings[i].1[usize::from(r.vertical)] = Some(r.target);
+        }
+        for (node, to) in headings {
+            Self::snap_note_heading(&mut d, node, to);
         }
     }
 

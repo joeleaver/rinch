@@ -23,7 +23,15 @@ impl RinchDocument {
         let records = std::mem::take(&mut self.tree.scroll.snap);
         let mut kept = Vec::with_capacity(records.len());
         for mut record in records {
-            let Some(geometry) = self.snap_geometry(record.node) else {
+            // A container that lost its box, its own `display: none` or an
+            // ancestor's, starts afresh when it is shown again, as Chrome's
+            // first snap of it reports its area (#3694).
+            let hidden = self.tree.lacks_box(record.node);
+            let geometry = (!hidden).then(|| self.snap_geometry(record.node)).flatten();
+            let Some(geometry) = geometry else {
+                if !record.fresh {
+                    self.tree.note_snap_stopped(record.node, record.reported);
+                }
                 continue;
             };
             if !record.busy {
@@ -90,6 +98,8 @@ impl RinchDocument {
         }
         record.rest = Some(self.tree.nodes[node].scroll_offset);
         record.areas = areas;
+        let hears = self.tree.snap_hears(node);
+        super::events::rest(record, areas, hears, &mut self.tree.scroll.snap_events);
     }
 }
 
@@ -102,4 +112,22 @@ fn follow(g: &super::geometry::AxisGeometry, area: RawNodeId, current: f64) -> O
         Some((lo, hi)) => current.clamp(lo.min(hi), hi.max(lo)),
         None => c.pos,
     })
+}
+
+impl crate::node::NodeTree {
+    /// Whether `node` is gone or has no box: it or an ancestor is
+    /// `display: none`.
+    fn lacks_box(&self, node: RawNodeId) -> bool {
+        let mut current = Some(node);
+        while let Some(id) = current {
+            let Some(n) = self.get(id) else {
+                return true;
+            };
+            if n.computed_style.display == crate::computed_style::DisplayValue::None {
+                return true;
+            }
+            current = n.parent;
+        }
+        false
+    }
 }

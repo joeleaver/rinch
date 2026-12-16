@@ -270,6 +270,7 @@ impl RinchApp {
             to[usize::from(vertical(axis))] = Some(target);
             self.snap_gestures
                 .set(node, Wait::Glide { settle: false, to });
+            Self::snap_note_heading(d, node, to);
             return None;
         }
         let delta = target - precise(d, node, axis);
@@ -316,6 +317,8 @@ impl RinchApp {
             self.snap_gestures.end_finger_waits(now + WHEEL_SETTLE_MS);
         }
         let Some(node) = node else { return };
+        // Headed for the snap its end would make from here (#3694).
+        d.snap_track(node);
         let wait = match source {
             Some(ScrollGestureSource::Finger) => Wait::Finger(now + LOST_END_MS),
             Some(ScrollGestureSource::Momentum) => Wait::Momentum(now + LOST_END_MS),
@@ -483,7 +486,7 @@ impl RinchApp {
                 kept.push(b);
                 continue;
             };
-            if settle && self.snap_settle_glide(&d, b.node, now) {
+            if settle && self.snap_settle_glide(&mut d, b.node, now) {
                 kept.push(Busy {
                     node: b.node,
                     wait: Wait::SETTLE,
@@ -499,7 +502,7 @@ impl RinchApp {
 
     /// Start the glide to `node`'s End choice from where it is; whether one
     /// started (`false`: it is there already, or nothing is in reach).
-    fn snap_settle_glide(&mut self, d: &RinchDocument, node: u64, now: f64) -> bool {
+    fn snap_settle_glide(&mut self, d: &mut RinchDocument, node: u64, now: f64) -> bool {
         let Some(n) = d.tree.get(node) else {
             return false;
         };
@@ -525,6 +528,9 @@ impl RinchApp {
                 self.smooth_wheel.mark_settle(node, axis);
                 started |= self.smooth_wheel.heading_to(d, node, axis).is_some();
             }
+        }
+        if started {
+            Self::snap_note_heading(d, node, [Some(target.0), Some(target.1)]);
         }
         started
     }

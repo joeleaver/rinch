@@ -101,6 +101,32 @@ pub struct ScrollState {
     /// `resolve_layout` re-snaps even when it moves no box, as such a change
     /// moves none.
     pub snap_owed: bool,
+    /// The scroll snap events owed to the app (#3694), in the order they
+    /// happened: drained with [`crate::RinchDocument::drain_snap_events`]
+    /// after the layout, beside the `onscroll`s. Empty in a document with
+    /// no snap container.
+    pub snap_events: Vec<SnapEventRecord>,
+}
+
+/// Which scroll snap event a [`SnapEventRecord`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapEventKind {
+    /// `scrollsnapchanging`: the targets a scroll is headed for changed.
+    Changing,
+    /// `scrollsnapchange`: a scroll came to rest on new targets.
+    Change,
+}
+
+/// One scroll snap event owed to a snap container (#3694).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SnapEventRecord {
+    /// The snap container it fires at.
+    pub node: RawNodeId,
+    /// Which event.
+    pub kind: SnapEventKind,
+    /// The areas it names, `[x, y]` (inline, block): `None` on an axis where
+    /// nothing is snapped.
+    pub areas: [Option<RawNodeId>; 2],
 }
 
 /// What a snap container was last snapped to (`crate::scroll_snap`).
@@ -116,6 +142,15 @@ pub struct SnapRecord {
     /// A gesture or glide is moving it, which snaps it when it ends; the
     /// re-snap after layout leaves it alone until then.
     pub busy: bool,
+    /// The areas its last `scrollsnapchange` named (#3694), `[x, y]`; `None`
+    /// on both until its first snap, which reports what it found.
+    pub reported: [Option<RawNodeId>; 2],
+    /// The areas its last `scrollsnapchanging` named, or its last snap rested
+    /// on: what a scroll is headed for, compared with each new heading.
+    pub heading: [Option<RawNodeId>; 2],
+    /// Not snapped yet: its first snap fires `scrollsnapchange` alone, as
+    /// Chrome's first snap of a container does.
+    pub fresh: bool,
 }
 
 /// The properties besides `overflow` that CSS applies to the viewport from
@@ -153,6 +188,7 @@ impl ScrollState {
             root_scroll_style: RootScrollStyle::default(),
             snap: Vec::new(),
             snap_owed: false,
+            snap_events: Vec::new(),
         }
     }
 }

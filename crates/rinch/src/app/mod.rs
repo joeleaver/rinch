@@ -154,6 +154,7 @@ mod perf_frame;
 mod render_surfaces;
 mod rinch_app;
 mod scene_build;
+mod scroll_snap_events;
 mod scrollbar_drag;
 mod tab_navigation;
 mod text_selection_state;

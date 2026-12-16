@@ -97,6 +97,7 @@ impl RinchApp {
                         container,
                         super::scroll_snap::Wait::AutoScroll,
                     );
+                    doc_mut.snap_track(container);
                 }
                 if let Some(handler) = handler {
                     scrolled.push((container, handler));
@@ -112,6 +113,7 @@ impl RinchApp {
                         container,
                         super::scroll_snap::Wait::AutoScroll,
                     );
+                    doc_mut.snap_track(container);
                 }
                 if let Some(handler) = handler
                     && !scrolled.iter().any(|(c, _)| *c == container)

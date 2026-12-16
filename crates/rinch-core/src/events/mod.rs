@@ -16,6 +16,7 @@ mod keyboard;
 mod modifier;
 mod outside_press;
 mod paste;
+mod scroll_handlers;
 mod selection;
 
 // Re-export all public items so external code continues to work.
@@ -32,6 +33,7 @@ pub use keyboard::*;
 pub use modifier::*;
 pub use outside_press::*;
 pub use paste::*;
+pub use scroll_handlers::*;
 pub use selection::*;
 
 /// Marks a `data-rid` element as an **outside-press backdrop** (issue #1093).

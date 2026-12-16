@@ -34,6 +34,7 @@ mod rsx_reactive_icon_718;
 mod rsx_reactive_icon_718_shapes;
 mod rsx_rerender_bindings_in_branch;
 mod rsx_rerender_caller_bindings;
+mod rsx_scroll_snap_events_3694;
 mod rsx_style_prop;
 mod rsx_svg_children_3274;
 mod rsx_unused_bindings;

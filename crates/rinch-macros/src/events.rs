@@ -13,8 +13,8 @@
 
 /// Every supported event, with the attribute its handler id is written to.
 ///
-/// The first nine take handlers of their own shape (`Fn(String)`,
-/// `Fn(ScrollEvent)`, `Fn(Vec<PathBuf>)`, `Fn(Vec<LocalFile>)` (issue #1771),
+/// The first eleven take handlers of their own shape (`Fn(String)`,
+/// `Fn(ScrollEvent)`, `Fn(SnapEvent)` for the two scroll snap events, `Fn(Vec<PathBuf>)`, `Fn(Vec<LocalFile>)` (issue #1771),
 /// `Fn(&KeyEventData) -> bool` for the two key events, issue #1678, and
 /// `Fn(&WheelEvent) -> bool` for `onwheel`) and have their own arms in the
 /// codegen;
@@ -26,6 +26,10 @@ pub const HTML_EVENTS: &[(&str, &str)] = &[
     ("oninput", "data-oninput"),
     ("onchange", "data-onchange"),
     ("onscroll", "data-onscroll"),
+    // Scroll snapping (css-scroll-snap-2, issue #3694): `Fn(SnapEvent)`, at
+    // the snap container; neither bubbles.
+    ("onscrollsnapchange", "data-onscrollsnapchange"),
+    ("onscrollsnapchanging", "data-onscrollsnapchanging"),
     ("onfiledrop", "data-onfiledrop"),
     ("ondropfiles", "data-ondropfiles"),
     ("onkeydown", "data-onkeydown"),
