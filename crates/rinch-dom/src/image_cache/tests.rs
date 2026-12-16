@@ -127,3 +127,89 @@ fn purge_pending_removes_only_own_entries() {
     assert!(cache1.drain_pending(doc1).is_empty());
     assert_eq!(cache2.drain_pending(doc2), vec!["doc2.png".to_string()]);
 }
+
+/// A load lets go of its picture and its loader before anyone can reach the
+/// answer (#3836): a document that drains it, shows it and lets go of it frees
+/// it then, whatever the load's thread is doing. Before, the load's thread
+/// kept an `Arc` of the picture (and its loader) until it returned, and a
+/// sweep that dropped the picture could find it still alive.
+///
+/// The probe is a dead slot of the same source, which the finish buries: its
+/// loader's `Drop` runs inside `finish_load`, after the store's lock is let
+/// go, which is the window the load's thread used to hold the picture in.
+#[test]
+fn a_finished_load_holds_nothing_once_its_answer_is_queued() {
+    /// What the probe saw: the strong counts of the queued picture and of the
+    /// load's loader.
+    type Seen = Arc<Mutex<Option<(Option<usize>, usize)>>>;
+    struct Probe {
+        doc_key: u64,
+        src: &'static str,
+        loader: Weak<dyn ImageLoader>,
+        seen: Seen,
+    }
+    impl ImageLoader for Probe {
+        fn load(&self, _src: &str) -> ImageLoadResult {
+            ImageLoadResult::Failed("a probe".into())
+        }
+    }
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            let picture = PENDING_IMAGES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .find(|item| item.doc_key == self.doc_key && item.src == self.src)
+                .and_then(|item| item.result.as_ref().ok().map(Arc::strong_count));
+            *self.seen.lock().unwrap() = Some((picture, self.loader.strong_count()));
+        }
+    }
+
+    let src = "finish-load-3836.png";
+    let doc_key = rinch_core::dom::next_doc_key();
+    register_document(doc_key);
+    let loader: Arc<dyn ImageLoader> = Arc::new(|_: &str| ImageLoadResult::Failed("x".into()));
+    let seen: Seen = Arc::default();
+    let probe: Arc<dyn ImageLoader> = Arc::new(Probe {
+        doc_key,
+        src,
+        loader: Arc::downgrade(&loader),
+        seen: seen.clone(),
+    });
+    let flight = {
+        let mut shared = shared_images();
+        let flight = shared.next_flight;
+        shared.next_flight += 1;
+        shared.by_src.insert(
+            src.to_string(),
+            vec![
+                Slot {
+                    loader: probe,
+                    state: SlotState::Ready(Weak::new()),
+                    levels: Vec::new(),
+                },
+                Slot {
+                    loader: loader.clone(),
+                    state: SlotState::Loading {
+                        flight,
+                        waiters: vec![doc_key],
+                    },
+                    levels: Vec::new(),
+                },
+            ],
+        );
+        flight
+    };
+
+    // The load's own loader, as its thread holds it.
+    let picture = DecodedImage::new(vec![0; 4], 1, 1);
+    assert!(finish_load(flight, src, loader.clone(), Ok(picture)));
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some((Some(1), 2)),
+        "while the load had not returned, the queued answer was the picture's \
+         only holder, and the loader's were this test and the slot"
+    );
+    purge_pending(doc_key);
+}
