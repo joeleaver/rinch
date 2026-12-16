@@ -208,9 +208,12 @@ fn a_contextmenu_handler_above_a_backdrop_takes_the_right_press() {
                 events::unregister_handler(ctx);
             }
             wrap.set_attribute("data-oncontextmenu", &ctx.0.to_string());
+            // The backdrop mode (#2168): a light-dismiss popover has no
+            // backdrop for the handler to sit above.
             let pop = Popover {
                 opened_fn: Some(Rc::new(|| true)),
                 onclose: Some(cb.clone()),
+                outside_press_passthrough: false,
                 ..Default::default()
             }
             .render(s, &[]);

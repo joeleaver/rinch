@@ -528,6 +528,27 @@ puts them on top. Pins: `dismiss::tests` (`an_entry_anchored_inside_…`,
 `dom_order_…`) and `app/tests/overlay_dismiss_tests.rs`
 `a_popover_written_inside_a_modal_or_drawer_takes_escape_before_it_803`.
 
+**Light dismiss: an outside press that is not swallowed** (#2168).
+`rinch_core::events::push_outside_press_handler(&root, f)` registers an
+overlay's root; each backend calls `dispatch_outside_press(doc_key, target)`
+once per pointer press of any button, with the node it landed on, **before**
+delivering it, and every live entry of that document whose root does not
+contain the target runs `f` (batched, untracked, in its owner's scope; a dead
+owner's entry is dropped). Nothing is consumed and nothing covers the page, so
+the press reaches its target. Desktop calls it at the end of
+`event_preamble` (after the `<select>` popup and the text menu, which consume
+their own presses), with `shared_target`; when an entry was told it then
+drains the parked focus work (`drain_focus_before_input`), so a restore from
+the close applies before the press moves the focus, the order a browser's
+popover hide and its `mousedown` focus run in. `rinch-web` listens for
+`pointerdown` in the capture phase on `window`, ahead of every `document`
+listener, once per page, with the nearest `__nid` ancestor (doc key `0`).
+"Inside" is the DOM's: an overlay written inside another one's root, with its
+own fixed backdrop or not, is inside the outer one. `Popover` uses it by
+default (`outside_press_passthrough`); `false` keeps its backdrop. Pins:
+`outside_press::tests`, `app/tests/popover_light_dismiss_2168_tests.rs`,
+`rinch-web/tests/it/components/popover_light_dismiss_2168.rs`.
+
 **The inline popovers are not modal** (#799, decided per row). `ColorInput`,
 `Select`'s option list and `DropdownMenu` take Escape at open (the dismiss
 stack), close when the focus leaves them (a key entry's `on_focus_leave`:
@@ -570,8 +591,14 @@ since the focusable set is a tree walk on one backend and a CSS selector on the
 other.
 
 **`trap_focus` also moves focus in and gives it back** (issue #695) — the half
-#474 deferred, and the same prop, because `trap_focus` is rinch's spelling of
-"this overlay is modal". Opening remembers whatever holds the keyboard and
+#474 deferred, and the same prop on `Modal` and `Drawer`, because `trap_focus`
+is rinch's spelling of "this overlay is modal". `Popover` has both halves on
+their own props since #2168 (`initial_focus`, `return_focus`), on by default
+with no trap, as a browser's `popover="auto"` focuses an `autofocus` child on
+show and returns the focus on hide; it arms `overlay_focus::arm_focus_move`,
+the switch-per-half function `arm_overlay_focus` now calls, and moves the
+keyboard into its **dropdown** while counting focus anywhere in its root
+(trigger included) as inside for the restore. Opening remembers whatever holds the keyboard and
 focuses inside: an `autofocus` descendant wherever it sits, else the first
 focusable (`Modal`/`Drawer`) or nothing at all (`Popover`, matching the HTML
 popover API rather than the dialog). Closing — and unmounting while still open,

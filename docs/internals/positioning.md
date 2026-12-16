@@ -646,7 +646,7 @@ stacking context that paints it, `paint::absolute_containing_block_above`,
 `app/fixed_in_transform_1372_tests.rs` in `rinch` (clips, stacking, scale,
 rotate, a transformed scroller: hit testing against software paint). Components must keep their dismiss backdrops out of
 transformed boxes: an open `Drawer` panel is `transform: none` and a centred
-`Popover` dropdown is centred by `floating.rs` (`app/tests/component_backdrop_in_transform_1372_tests.rs`).
+`Popover` dropdown is centred by `floating/` (`app/tests/component_backdrop_in_transform_1372_tests.rs`).
 
 **A fixed box is shrunk to fit too** (#893): the same bake, against the
 viewport (`ContainingBox::viewport`). An `auto` or `fit-content` width with

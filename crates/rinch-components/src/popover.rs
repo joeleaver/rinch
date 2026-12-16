@@ -113,16 +113,53 @@ pub struct Popover {
     pub arrow_size: Option<f32>,
     /// Arrow offset from edge.
     pub arrow_offset: Option<f32>,
-    /// Whether clicking outside closes popover.
+    /// Whether a press outside the popover (its target and dropdown) closes
+    /// it.
     pub close_on_click_outside: bool,
+    /// Whether that outside press still reaches what it landed on (#2168).
+    /// `true` (the default) is a browser's `popover="auto"` light dismiss and
+    /// Mantine's `Popover`: the popover closes on the press, and the press,
+    /// its focus change and its click go on to the element under the pointer;
+    /// nothing covers the page, so hover keeps working too. `false` puts an
+    /// invisible backdrop over the page while open, which takes the press:
+    /// the first click outside only closes the popover.
+    pub outside_press_passthrough: bool,
     /// Whether pressing Escape closes popover.
     pub close_on_escape: bool,
     /// Width of the dropdown.
     pub width: String,
     /// Z-index for the popover.
     pub z_index: Option<i32>,
-    /// Whether to trap focus.
+    /// Whether to trap focus: Tab circles inside the popover's root (its
+    /// target and dropdown) while it is open. The keyboard then always goes
+    /// back on close, whatever `return_focus` says.
     pub trap_focus: bool,
+    /// Where the keyboard goes when the popover opens (#2168):
+    /// - `"auto"` (or empty, the default): to the dropdown's first
+    ///   `autofocus` element, and nowhere when it has none, as a browser's
+    ///   `popover` does;
+    /// - `"first"`: as a dialog does — to the first `autofocus` element, else
+    ///   the dropdown's first focusable one;
+    /// - `"none"`: it stays where it is.
+    pub initial_focus: String,
+    /// Whether the keyboard goes back to what had it before the popover
+    /// opened when it closes (#2168), as a browser's popover returns it: only
+    /// while the focus is inside the popover, or nowhere, so a close by a
+    /// press on another field leaves the focus there. Default `true`.
+    pub return_focus: bool,
+    /// Whether the dropdown opens on the opposite side when it does not fit
+    /// on its own and fits there. Default `true`, as Chrome's own popups and
+    /// Mantine's `Popover` do; `false` keeps it on `position`'s side (CSS
+    /// anchor positioning's default), capped to the room there when it is a
+    /// top or bottom one.
+    pub flip: bool,
+    /// Whether the dropdown is moved back inside the window along its
+    /// target's edge when it runs past the window's edge. Default `true`;
+    /// `false` keeps it aligned with the target as `position` says.
+    pub shift: bool,
+    /// The space a shift or a cap keeps from the window's edge, in px.
+    /// Default 8.
+    pub collision_padding: Option<f32>,
     /// Callback when the popover should close.
     ///
     /// Both dismissal props need somewhere to send the request: a `Popover`
@@ -144,10 +181,16 @@ impl std::fmt::Debug for Popover {
             .field("arrow_size", &self.arrow_size)
             .field("arrow_offset", &self.arrow_offset)
             .field("close_on_click_outside", &self.close_on_click_outside)
+            .field("outside_press_passthrough", &self.outside_press_passthrough)
             .field("close_on_escape", &self.close_on_escape)
             .field("width", &self.width)
             .field("z_index", &self.z_index)
             .field("trap_focus", &self.trap_focus)
+            .field("initial_focus", &self.initial_focus)
+            .field("return_focus", &self.return_focus)
+            .field("flip", &self.flip)
+            .field("shift", &self.shift)
+            .field("collision_padding", &self.collision_padding)
             .field("onclose", &self.onclose.as_ref().map(|_| "<callback>"))
             .finish()
     }
@@ -166,10 +209,16 @@ impl Default for Popover {
             arrow_size: None,
             arrow_offset: None,
             close_on_click_outside: true,
+            outside_press_passthrough: true,
             close_on_escape: true,
             width: String::new(),
             z_index: None,
             trap_focus: false,
+            initial_focus: String::new(),
+            return_focus: true,
+            flip: true,
+            shift: true,
+            collision_padding: None,
             onclose: None,
         }
     }
@@ -296,13 +345,7 @@ impl Component for Popover {
         };
         if let Some(pos) = pos {
             let (side, align) = floating_side(pos);
-            let opened: Rc<dyn Fn() -> bool> = match &self.opened_fn {
-                Some(f) => f.clone(),
-                None => {
-                    let opened = self.opened;
-                    Rc::new(move || opened)
-                }
-            };
+            let opened = is_opened_fn(self);
             crate::floating::arm(
                 crate::floating::Floating {
                     root: root.clone(),
@@ -311,6 +354,13 @@ impl Component for Popover {
                     side,
                     align,
                     offset: self.offset.unwrap_or(DEFAULT_OFFSET) as f32,
+                    collision: crate::floating::Collision {
+                        flip: self.flip,
+                        shift: self.shift,
+                        padding: self
+                            .collision_padding
+                            .unwrap_or(crate::floating::Collision::default().padding),
+                    },
                     class_for: Rc::new(move |s| {
                         if s == side {
                             pos.class_name()
@@ -323,45 +373,20 @@ impl Component for Popover {
             );
         }
 
-        // close_on_click_outside (#474): an invisible full-viewport backdrop
-        // that fires `onclose` when clicked, one z-level under the dropdown so
-        // a click *inside* the popover still reaches its own content. Copied
-        // from `DropdownMenu`, whose stylesheet note explains why `fixed` is
-        // load-bearing rather than incidental — an `absolute` box is clipped by
-        // an `overflow` ancestor, so "outside" would stop at whatever panel the
-        // popover lives in.
+        // close_on_click_outside (#474, #2168): light dismiss by default — a
+        // press outside the root closes the popover and goes on to its
+        // target. With `outside_press_passthrough: false`, the backdrop below.
         if self.close_on_click_outside && self.onclose.is_some() {
-            let backdrop = rinch_macros::rsx! { div { class: "rinch-popover__backdrop" } };
-            backdrop.set_attribute(
-                "style",
-                if is_opened {
-                    "display: block"
-                } else {
-                    "display: none"
-                },
-            );
-
-            if let Some(opened_fn) = self.opened_fn.clone() {
-                let backdrop_c = backdrop.clone();
-                Effect::new(move || {
-                    backdrop_c.set_attribute(
-                        "style",
-                        if opened_fn() {
-                            "display: block"
-                        } else {
-                            "display: none"
-                        },
-                    );
-                });
+            if self.outside_press_passthrough {
+                arm_light_dismiss(
+                    __scope,
+                    &root,
+                    is_opened_fn(self),
+                    self.onclose.clone().unwrap(),
+                );
+            } else {
+                root.append_child(&self.backdrop(__scope, is_opened));
             }
-
-            let cb = self.onclose.clone().unwrap();
-            let handler_id = __scope.register_handler(move || cb.invoke());
-            backdrop.set_attribute("data-rid", &handler_id.0.to_string());
-            // A press of any button outside dismisses, not only a left one (#1093).
-            backdrop.set_attribute(rinch_core::events::BACKDROP_ATTRIBUTE, "");
-
-            root.append_child(&backdrop);
         }
 
         // close_on_escape (#474). See `overlay_dismiss` for why the open check
@@ -388,23 +413,103 @@ impl Component for Popover {
             self.opened_fn.as_ref(),
         );
 
-        // Overlay focus (#695): move the keyboard in on open and give it back
-        // on close — `AutofocusOnly`, because a popover is not a
-        // dialog: the HTML popover API moves focus into an `auto` popover only
-        // when something inside asks for it with `autofocus`. The restore on
-        // close still applies — a popover that did take focus must give it
-        // back.
-        crate::overlay_focus::arm_overlay_focus(
+        // Overlay focus (#695, #2168): the move in and the restore, each on
+        // its own prop and not tied to `trap_focus`, as a browser's popover
+        // focuses an `autofocus` descendant on show and returns the focus on
+        // hide without a trap. In through the dropdown — the root holds the
+        // target too, which "first" must not land on — and back when the
+        // focus is anywhere in the root. Looked up once, here: a dropdown
+        // that is not a direct child at render time (behind a reactive `if`)
+        // is not found, and the move goes into the whole root instead.
+        let into =
+            crate::floating::find_dropdown(&root, "rinch-popover", "rinch-popover__dropdown")
+                .unwrap_or_else(|| root.clone());
+        crate::overlay_focus::arm_focus_move(
             __scope,
             &root,
-            self.trap_focus,
+            &into,
+            self.initial_focus_policy(),
+            self.return_focus || self.trap_focus,
             self.opened,
             self.opened_fn.as_ref(),
-            rinch_core::dom::FocusIntoPolicy::AutofocusOnly,
         );
 
         root
     }
+}
+
+impl Popover {
+    /// Where the keyboard goes on open: `initial_focus` read as a policy,
+    /// `None` for `"none"`. An unknown value reads as the default.
+    fn initial_focus_policy(&self) -> Option<rinch_core::dom::FocusIntoPolicy> {
+        use rinch_core::dom::FocusIntoPolicy as P;
+        match self.initial_focus.trim().to_ascii_lowercase().as_str() {
+            "none" => None,
+            "first" => Some(P::FirstFocusable),
+            _ => Some(P::AutofocusOnly),
+        }
+    }
+
+    /// The invisible full-window backdrop of `outside_press_passthrough:
+    /// false`: one z-level under the dropdown, so a press inside the popover
+    /// still reaches its own content, and `fixed`, so "outside" does not stop
+    /// at an `overflow` ancestor (copied from `DropdownMenu`, whose stylesheet
+    /// note explains why). It takes the press: what was under it never sees
+    /// it.
+    fn backdrop(&self, __scope: &mut RenderScope, is_opened: bool) -> NodeHandle {
+        let backdrop = rinch_macros::rsx! { div { class: "rinch-popover__backdrop" } };
+        let display = |open: bool| {
+            if open {
+                "display: block"
+            } else {
+                "display: none"
+            }
+        };
+        backdrop.set_attribute("style", display(is_opened));
+        if let Some(opened_fn) = self.opened_fn.clone() {
+            let backdrop_c = backdrop.clone();
+            Effect::new(move || backdrop_c.set_attribute("style", display(opened_fn())));
+        }
+        let cb = self.onclose.clone().unwrap();
+        let handler_id = __scope.register_handler(move || cb.invoke());
+        backdrop.set_attribute("data-rid", &handler_id.0.to_string());
+        // A press of any button outside dismisses, not only a left one (#1093).
+        backdrop.set_attribute(rinch_core::events::BACKDROP_ATTRIBUTE, "");
+        backdrop
+    }
+}
+
+/// The popover's open state as a getter: `opened_fn`, else the static prop.
+fn is_opened_fn(p: &Popover) -> ReactiveBool {
+    match &p.opened_fn {
+        Some(f) => f.clone(),
+        None => {
+            let opened = p.opened;
+            Rc::new(move || opened)
+        }
+    }
+}
+
+/// Close on a press outside `root`, of any button, letting the press through
+/// (`rinch_core::events::push_outside_press_handler`, #2168). Checked at the
+/// press, not here: a closed popover stays mounted. A press on the target is
+/// inside, so a toggling trigger is left to toggle; a press on an overlay
+/// written inside the dropdown (a `Select`'s list or backdrop, a nested
+/// popover) is inside too, and closes only that one.
+fn arm_light_dismiss(
+    __scope: &mut RenderScope,
+    root: &NodeHandle,
+    opened: ReactiveBool,
+    onclose: rinch_core::Callback,
+) {
+    let handle = rinch_core::events::push_outside_press_handler(root, move || {
+        let open = opened();
+        if open {
+            onclose.invoke();
+        }
+        open
+    });
+    __scope.on_cleanup(move || drop(handle));
 }
 
 /// The dropdown's gap from its target when `offset` is not set: the fallback

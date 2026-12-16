@@ -116,7 +116,7 @@ pub fn styles() -> String {
 
    The gap from the target is a margin on the side facing it, not a
    `translate` (#1764): the dropdown is flipped to the opposite side by
-   swapping this class when it does not fit (`floating.rs`), and a transform
+   swapping this class when it does not fit (`floating/`), and a transform
    that changed with the side would run the dropdown's `transform` transition
    on every flip — a 16px slide as it opens.
 
@@ -124,7 +124,7 @@ pub fn styles() -> String {
    dropdown the containing block of the `position: fixed` dismiss backdrop of
    any `Select`, `DropdownMenu`, `ColorInput` or nested `Popover` inside it, in
    a browser as in rinch, so a tap outside the inner menu closed this popover.
-   A centred dropdown starts at `50%` here and `floating.rs` centres it from
+   A centred dropdown starts at `50%` here and `floating/` centres it from
    its measured size on every open, before the frame is painted. */
 .rinch-popover--bottom .rinch-popover__dropdown {
     top: 100%;

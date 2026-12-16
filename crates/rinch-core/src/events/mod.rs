@@ -14,6 +14,7 @@ mod drag_context;
 mod handlers;
 mod keyboard;
 mod modifier;
+mod outside_press;
 mod paste;
 mod selection;
 
@@ -29,6 +30,7 @@ pub use drag_context::*;
 pub use handlers::*;
 pub use keyboard::*;
 pub use modifier::*;
+pub use outside_press::*;
 pub use paste::*;
 pub use selection::*;
 

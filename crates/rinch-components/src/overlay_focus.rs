@@ -97,12 +97,12 @@ pub fn arm_trap_focus(
 /// Move focus **into** an overlay when it opens and give it **back** when it
 /// closes (issue #695) — the half of `showModal()`/`close()` that #474 left out.
 ///
-/// A no-op when `trap_focus` is false. That tie is deliberate and it is the
-/// prop's whole meaning here: `trap_focus` is rinch's spelling of "this overlay
-/// is modal", and a browser moves focus for `showModal()` and not for `show()`.
-/// An overlay that wants containment without the move, or the move without
-/// containment, has no way to ask for it — say so rather than invent a second
-/// prop.
+/// A no-op when `trap_focus` is false: for `Modal` and `Drawer`, `trap_focus`
+/// is rinch's spelling of "this overlay is modal", and a browser moves focus
+/// for `showModal()` and not for `show()`. An overlay whose move and restore
+/// are not tied to containment — a `Popover`, which a browser's
+/// `popover="auto"` gives both without a trap (#2168) — arms
+/// [`arm_focus_move`] itself.
 ///
 /// # What happens, and in what order
 ///
@@ -148,6 +148,33 @@ pub fn arm_overlay_focus(
     if !trap_focus {
         return;
     }
+    arm_focus_move(scope, root, root, Some(policy), true, opened, opened_fn);
+}
+
+/// The move in and the restore of [`arm_overlay_focus`], each on its own
+/// switch and not tied to `trap_focus` (#2168): on open, remember who holds
+/// the keyboard and, when `initial` is set,
+/// [`focus_into`](NodeHandle::focus_into) `into` under it; on close (and on
+/// unmount while open), when `return_focus`, hand the keyboard back to the
+/// remembered node — which the backend does only while the focus is inside
+/// `root` or nowhere, as a browser's popover returns focus only when it was
+/// inside ([`DomFocus::restore_focus`](rinch_core::dom::DomFocus::restore_focus)).
+///
+/// `into` is where focus goes in, `root` the subtree the focus counts as
+/// inside of: a `Popover` moves the keyboard into its dropdown, but its root
+/// holds its trigger too. With neither switch on this arms nothing.
+pub fn arm_focus_move(
+    scope: &mut RenderScope,
+    root: &NodeHandle,
+    into: &NodeHandle,
+    initial: Option<FocusIntoPolicy>,
+    return_focus: bool,
+    opened: bool,
+    opened_fn: Option<&ReactiveBool>,
+) {
+    if initial.is_none() && !return_focus {
+        return;
+    }
     // Without an `opened_fn` the static prop is the only truth there is, and it
     // cannot change — the effect runs once and the edge it sees is the right
     // one.
@@ -163,6 +190,7 @@ pub fn arm_overlay_focus(
     let held: Rc<RefCell<Option<Capture>>> = Rc::new(RefCell::new(None));
 
     let effect_root = root.clone();
+    let effect_into = into.clone();
     let effect_held = held.clone();
     scope.create_effect(move || {
         let open = is_open();
@@ -174,10 +202,14 @@ pub fn arm_overlay_focus(
             *effect_held.borrow_mut() = Some(Capture {
                 opener: effect_root.active_element(),
             });
-            effect_root.focus_into(policy);
+            if let Some(policy) = initial {
+                effect_into.focus_into(policy);
+            }
         } else if !open && currently_held {
             let captured = effect_held.borrow_mut().take();
-            if let Some(captured) = captured {
+            if let Some(captured) = captured
+                && return_focus
+            {
                 restore(&effect_root, captured);
             }
         }
@@ -191,7 +223,9 @@ pub fn arm_overlay_focus(
         // claimed by a node that no longer exists: state armed by one event and
         // cleared only by a second that may never arrive.
         let captured = held.borrow_mut().take();
-        if let Some(captured) = captured {
+        if let Some(captured) = captured
+            && return_focus
+        {
             restore(&cleanup_root, captured);
         }
     });
@@ -202,7 +236,7 @@ struct Capture {
     opener: Option<NodeHandle>,
 }
 
-/// Give the keyboard back, or let it go — see [`arm_overlay_focus`].
+/// Give the keyboard back, or let it go — see [`arm_focus_move`].
 ///
 /// One call, and the backend decides. It has to: whether the opener can still
 /// take the keyboard, and whether the keyboard is even this overlay's to return,

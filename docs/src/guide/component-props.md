@@ -208,6 +208,7 @@ The rich-text `Editor`'s props (`editor`, `content`, `read_only`, `spellcheck`) 
 | `error` | `String` | `""` | Error message; shows error styling |
 | `size` | `String` | `""` | xs, sm, md, lg, xl |
 | `disabled` | `bool` | `false` | |
+| `autofocus` | `bool` | `false` | The field's `autofocus` attribute (#2168): an opening `Popover`, `Modal` or `Drawer` moves the keyboard to it, and so does the page's first mount, as a browser does for `autofocus` |
 | `required` | `bool` | `false` | |
 | `radius` | `String` | `""` | One of `xs sm md lg xl`, rounding the field. Empty keeps the theme's default radius |
 | `input_type` | `String` | `""` | HTML input type ("text", "email", etc.) |
@@ -1051,11 +1052,16 @@ to join it is a real choice and these three overlays make the opposite one from
 at their root, so one written inside another still answers Escape first, #803); see
 [Register at mount, or at open](./focus.md#the-dismiss-stack).
 
-*Outside clicks* are caught by an invisible full-viewport backdrop the component
-renders while it is open, one stacking level under its own panel, so a click on
-the overlay's own content still reaches the content. `Modal` and `Drawer` use
-their dimming overlay for this and always have; `Popover` gained one with the
-same PR. Each such backdrop carries `data-backdrop`
+*Outside clicks* on a `Popover` are a browser's light dismiss by default
+(#2168): a press outside it, of any button, closes it, and the press, its focus
+change and its click still reach what is under the pointer; nothing covers the
+page, so hover keeps working. That is what `popover="auto"` and Mantine's
+`Popover` do. The components that are modal, or that have no browser
+equivalent of that, catch the outside click with an invisible full-viewport
+backdrop rendered while open, one stacking level under their own panel, so a
+click on the overlay's own content still reaches the content; `Modal` and
+`Drawer` use their dimming overlay for this, and a `Popover` with
+`outside_press_passthrough: false` gets one. Each such backdrop carries `data-backdrop`
 (`rinch_core::events::BACKDROP_ATTRIBUTE`), so a press of **any** button outside
 dismisses, not only a left one. A custom overlay's own backdrop needs it too, or
 a right or middle press outside it is swallowed by the backdrop and does nothing
@@ -1071,11 +1077,13 @@ component stamps `data-trap-focus` on its root, and both backends cycle Tab and
 Shift+Tab within that element instead of walking the page. A *click* outside is
 untouched — the pointer is not trapped, as a *non-modal* dialog's is not.
 
-It also **moves focus into the overlay when it opens and gives it back when it
-closes**, because it is the prop that says the overlay is modal. `Modal` and
-`Drawer` focus their first control (or an `autofocus` one); `Popover` moves
-focus only for an `autofocus` child, which is the HTML popover API's rule rather
-than the dialog's. Closing restores the element that held the keyboard when the
+On `Modal` and `Drawer` it also **moves focus into the overlay when it opens
+and gives it back when it closes**, because it is the prop that says the
+overlay is modal: they focus their first control (or an `autofocus` one).
+`Popover` does both without a trap (#2168), as a browser's popover does: by
+default it moves focus only for an `autofocus` child (`initial_focus`), the
+HTML popover API's rule rather than the dialog's, and gives it back on close
+(`return_focus`). Closing restores the element that held the keyboard when the
 overlay opened, provided that element can still take focus, and unmounting while
 open does the same. A claim the user had already moved outside the overlay is
 left alone. Details, the nesting rule and the backend timing are in the
@@ -1245,7 +1253,8 @@ Custom Default: `with_close_button` defaults to `true`.
 
 ### Popover
 
-Custom Default: `close_on_click_outside` and `close_on_escape` default to `true`.
+Custom Default: `close_on_click_outside`, `outside_press_passthrough`,
+`close_on_escape`, `return_focus`, `flip` and `shift` default to `true`.
 
 `Popover` had **no close callback and no reactive open state** until #474, so
 neither dismissal prop had anywhere to send a request. Both `onclose` and
@@ -1256,21 +1265,52 @@ neither dismissal prop had anywhere to send a request. Both `onclose` and
 |------|------|---------|-------------|
 | `opened` | `bool` | `false` | |
 | `opened_fn` | `Option<ReactiveBool>` | `None` | Reactive open state (auto-wrapped) |
-| `position` | `String` | `""` | |
-| `offset` | `Option<i32>` | `None` | |
+| `position` | `String` | `""` | The side and alignment of the dropdown: `top`, `bottom` (the default), `left`, `right`, each with `-start` or `-end` |
+| `offset` | `Option<i32>` | `None` | The gap between target and dropdown, in px (8) |
 | `radius` | `String` | `""` | |
 | `shadow` | `String` | `""` | |
 | `with_arrow` | `bool` | `false` | |
 | `arrow_size` | `Option<f32>` | `None` | |
 | `arrow_offset` | `Option<f32>` | `None` | |
-| `close_on_click_outside` | `bool` | **`true`** | Renders a dismiss backdrop while open; a click on it invokes `onclose` |
+| `close_on_click_outside` | `bool` | **`true`** | A press outside the popover (its target and its dropdown), of any button, invokes `onclose` |
+| `outside_press_passthrough` | `bool` | **`true`** | That press still reaches what it landed on, as a browser's light dismiss does (#2168). `false` renders an invisible backdrop while open that takes it: the first click outside only closes the popover |
 | `close_on_escape` | `bool` | **`true`** | Escape invokes `onclose` while this is the innermost open overlay |
 | `width` | `String` | `""` | |
-| `z_index` | `Option<i32>` | `None` | Stacking level of the dropdown; its click-catching backdrop stays one below (defaults 100 / 99) |
-| `trap_focus` | `bool` | `false` | Tab cycles inside the popover (target + dropdown) while it is open (#474) |
+| `z_index` | `Option<i32>` | `None` | Stacking level of the dropdown; the backdrop of `outside_press_passthrough: false` stays one below (defaults 100 / 99) |
+| `trap_focus` | `bool` | `false` | Tab cycles inside the popover (target + dropdown) while it is open (#474); the focus then always goes back on close |
+| `initial_focus` | `String` | `""` | Where the keyboard goes on open (#2168): `"auto"` (or empty) to the dropdown's first `autofocus` element, and nowhere without one, as a browser's popover; `"first"` as a dialog, the `autofocus` element else the first focusable one; `"none"` leaves it where it is |
+| `return_focus` | `bool` | **`true`** | On close, the keyboard goes back to what had it when the popover opened, only while the focus is inside the popover or nowhere (#2168) |
+| `flip` | `bool` | **`true`** | Open on the opposite side when the dropdown does not fit on its own and fits there. `false` keeps `position`'s side, capping a top or bottom dropdown to the room there (it scrolls) |
+| `shift` | `bool` | **`true`** | Move the dropdown back inside the window along the target's edge when it runs past the window's edge. `false` keeps it aligned as `position` says |
+| `collision_padding` | `Option<f32>` | `None` | The space a shift or a cap keeps from the window's edge, in px (8) |
 | `onclose` | `Option<Callback>` | `None` | Invoked when the popover asks to close |
 
 Sub-components: **PopoverTarget** (no props), **PopoverDropdown** (no props).
+
+**Light dismiss** (#2168). With the defaults, a press outside an open popover
+closes it and goes on: on another button it clicks that button, on a field it
+focuses the field, on another popover's trigger it opens that popover. "Outside"
+is the DOM's outside: the target is inside (so a toggling trigger toggles once),
+and so is anything written inside the dropdown, a `Select`'s list, a menu, a
+nested popover and their own backdrops included. A press on a `Select`'s
+backdrop inside the dropdown closes the list, not the popover. A press outside
+two unrelated open popovers closes both. Desktop and web judge the press the
+same way, before it is delivered. An app that opens the popover from a control
+outside `PopoverTarget` should move that control into it: from outside, the
+opening control's press is an outside press that closes the popover before its
+click toggles it open again.
+
+**Focus** (#2168). The keyboard moves on open and goes back on close without
+`trap_focus`, as a browser's `popover` does, so a settings popover can put the
+caret in its first field with `TextInput { autofocus: true, … }`. A close made
+by a press elsewhere gives the focus back first, then the press moves it, so
+the field the user clicked keeps it. `initial_focus` and `return_focus` turn
+each half off.
+
+**Placement.** The dropdown is placed on each open and follows its target
+while open; `flip` and `shift` are Floating UI's middlewares of those names,
+both on as in Mantine's `Popover` and Chrome's own popups. CSS anchor
+positioning flips only when asked to, which is `flip: false`.
 
 ### ContextMenu
 

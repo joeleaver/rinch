@@ -338,6 +338,10 @@ mod placed_scroll_3631_tests;
 mod pointer_cancel_tests;
 mod pointer_lock_2092_tests;
 mod popover_dropdown_transform_hit_test_tests;
+#[cfg(software_shell)]
+mod popover_light_dismiss_2168_tests;
+#[cfg(software_shell)]
+mod popover_select_2149_tests;
 mod popup_backdrop_hit_tests;
 #[cfg(all(software_shell, feature = "windowing"))]
 mod rehover_2766_tests;

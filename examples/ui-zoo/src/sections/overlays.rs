@@ -12,6 +12,10 @@ pub struct OverlaysSectionState {
     pub dropdown_opened: Signal<bool>,
     pub notification_visible: Signal<bool>,
     pub dropdown_selection: Signal<String>,
+    pub popover_opened: Signal<bool>,
+    pub popover_range: Signal<String>,
+    pub popover_title: Signal<String>,
+    pub outside_clicks: Signal<u32>,
 }
 
 /// Initialize the Overlays section state. Call this from the main app function.
@@ -24,6 +28,10 @@ pub fn init_overlays_state() {
         dropdown_opened: Signal::new(false),
         notification_visible: Signal::new(false),
         dropdown_selection: Signal::new("None".to_string()),
+        popover_opened: Signal::new(false),
+        popover_range: Signal::new("7d".to_string()),
+        popover_title: Signal::new("CPU".to_string()),
+        outside_clicks: Signal::new(0),
     });
 }
 
@@ -39,6 +47,10 @@ pub fn overlays_section() -> NodeHandle {
         dropdown_opened,
         notification_visible,
         dropdown_selection,
+        popover_opened,
+        popover_range,
+        popover_title,
+        outside_clicks,
     ) = (
         state.modal_opened,
         state.modal_lg_opened,
@@ -47,6 +59,10 @@ pub fn overlays_section() -> NodeHandle {
         state.dropdown_opened,
         state.notification_visible,
         state.dropdown_selection,
+        state.popover_opened,
+        state.popover_range,
+        state.popover_title,
+        state.outside_clicks,
     );
 
     rsx! {
@@ -238,6 +254,55 @@ pub fn overlays_section() -> NodeHandle {
                                 Badge { size: "lg", "Badge" }
                             }
                         }
+                    }
+                }
+            }
+
+            Space { h: "xl" }
+
+            // ============================================
+            // POPOVER
+            // ============================================
+            Title { order: 3, "Popover" }
+            Space { h: "sm" }
+            Text { color: "dimmed", size: "sm", "Settings beside a widget: a Select inside a popover, autofocus on open, focus back on close." }
+            Space { h: "md" }
+
+            Paper { p: "xl", radius: "md", with_border: true,
+                Group { gap: "md",
+                    Popover {
+                        opened_fn: move || popover_opened.get(),
+                        onclose: move || popover_opened.set(false),
+                        position: "bottom-start",
+                        width: "280px",
+                        PopoverTarget {
+                            Button { onclick: move || popover_opened.update(|v| *v = !*v), "Widget settings" }
+                        }
+                        PopoverDropdown {
+                            Stack { gap: "sm",
+                                TextInput {
+                                    label: "Title",
+                                    autofocus: true,
+                                    value_fn: move || popover_title.get(),
+                                    oninput: move |v: String| popover_title.set(v),
+                                }
+                                Select {
+                                    label: "Range",
+                                    data: vec![
+                                        SelectOption::new("1h", "Past hour"),
+                                        SelectOption::new("24h", "Past day"),
+                                        SelectOption::new("7d", "Past week"),
+                                        SelectOption::new("30d", "Past month"),
+                                    ],
+                                    value_fn: move || popover_range.get(),
+                                    onchange: move |v: String| popover_range.set(v),
+                                }
+                            }
+                        }
+                    }
+                    Button { variant: "outline", onclick: move || outside_clicks.update(|n| *n += 1), "Outside button" }
+                    Text { size: "sm", color: "dimmed",
+                        {|| format!("{} · {} · outside clicks: {}", popover_title.get(), popover_range.get(), outside_clicks.get())}
                     }
                 }
             }

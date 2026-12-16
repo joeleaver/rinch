@@ -23,6 +23,7 @@ mod checkable;
 mod context_menu;
 mod dblclick;
 mod keys;
+mod outside_press;
 mod press_focus;
 mod repeat_press;
 mod tab_containment;
@@ -3486,6 +3487,8 @@ pub fn setup_event_delegation(doc: &WebDocument) {
 
     // Contextmenu delegation: `event_delegation/context_menu.rs`.
     context_menu::install(&browser_doc);
+    // Light dismiss (#2168): `event_delegation/outside_press.rs`.
+    outside_press::install();
 
     // ── Clipboard delegation (issue #150) ────────────────────────────────────
     //

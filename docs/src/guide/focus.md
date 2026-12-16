@@ -448,10 +448,13 @@ The rules:
 ### Moving focus in, and giving it back
 
 Containment is half of what a dialog does. The other half is that opening one
-*takes* the keyboard and closing it *gives it back* (issue #695), and both are
-tied to the same `trap_focus` prop — `trap_focus` is rinch's spelling of "this
-overlay is modal", and a browser moves focus for `showModal()` and not for
-`show()`. An overlay that wants one without the other cannot ask for it.
+*takes* the keyboard and closing it *gives it back* (issue #695). On `Modal`
+and `Drawer` both are tied to the same `trap_focus` prop — `trap_focus` is
+rinch's spelling of "this overlay is modal", and a browser moves focus for
+`showModal()` and not for `show()`. A `Popover` does both **without** a trap
+(#2168), as a browser's `popover` focuses an `autofocus` child on show and
+gives the focus back on hide; its `initial_focus` (`"auto"`, `"first"`,
+`"none"`) and `return_focus` props turn each half on or off.
 
 **On open**, the overlay remembers whatever holds the keyboard — usually the
 button that was clicked — and then focuses inside itself:
@@ -459,7 +462,7 @@ button that was clicked — and then focuses inside itself:
 | Component | What it focuses |
 |---|---|
 | `Modal`, `Drawer` | the `autofocus` descendant, else the **first** focusable |
-| `Popover` | the `autofocus` descendant, and **nothing** without one |
+| `Popover` | the `autofocus` descendant in its dropdown, and **nothing** without one (`initial_focus: "first"` takes the dialog's rule, `"none"` moves nothing) |
 
 `Popover`'s rule is the HTML popover API's, not the dialog's: an `auto` popover
 runs its focusing steps only for an element that asked. A popover that grabbed
@@ -471,6 +474,10 @@ element, provided it can still *take* it (see below). If it cannot, the claim is
 released rather than left inside the overlay that has just gone. Focus the user
 moved out of the overlay before it closed is left alone entirely: neither
 released nor restored over, which is HTML's own dialog rule.
+
+A `Popover` closed by a press outside it (light dismiss) gives the focus back
+first and lets the press move it after: a press on a field leaves the focus in
+that field, a press on blank page leaves nothing focused, as in a browser.
 
 Nesting needs no special case: an inner overlay remembers whatever the outer one
 focused, so closing the inner restores into the outer and closing the outer

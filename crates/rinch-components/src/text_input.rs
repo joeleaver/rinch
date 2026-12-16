@@ -105,6 +105,10 @@ pub struct TextInput {
     /// no attribute, the browser's default. On desktop the attribute is kept
     /// on the element for the DOM; it changes nothing there.
     pub inputmode: String,
+    /// The field's `autofocus` attribute: the field an opening `Popover`,
+    /// `Modal` or `Drawer` moves the keyboard to (#2168), as `autofocus` does
+    /// for a browser's `popover` and `<dialog>`. Mantine's `data-autofocus`.
+    pub autofocus: bool,
 }
 
 impl std::fmt::Debug for TextInput {
@@ -127,6 +131,7 @@ impl std::fmt::Debug for TextInput {
             .field("spellcheck", &self.spellcheck)
             .field("autocomplete", &self.autocomplete)
             .field("inputmode", &self.inputmode)
+            .field("autofocus", &self.autofocus)
             .field("onsubmit", &self.onsubmit.as_ref().map(|_| "<callback>"))
             .finish()
     }
@@ -210,6 +215,9 @@ impl Component for TextInput {
 
         if self.disabled {
             input.set_attribute("disabled", "");
+        }
+        if self.autofocus {
+            input.set_attribute("autofocus", "");
         }
         if self.required {
             input.set_attribute("required", "");
