@@ -1246,14 +1246,14 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`89b7d177dc811c52cdee9919eeff0366da2004d2`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#26, item 30).
+(`a47151f2987d1fb508f3c8881ddb1ac410520a0d`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#27, item 31).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
 (item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157), #24 (item
-28, rinch #3700), #25 (item 29, rinch #3717) and #26 (item 30, rinch #3782 and #3781) merged. All
+28, rinch #3700), #25 (item 29, rinch #3717), #26 (item 30, rinch #3782 and #3781) and #27 (item 31, rinch #3831) merged. All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1872,6 +1872,17 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     `size_adjust_searches`). Pinned by the fork's `the_used_size_is_three_steps_from_the_computed_size`
     and `layouts_of_one_context_search_once`, and rinch's `an_adjusted_size_is_chromes_three_steps`
     and `font_size_adjust_searches_3781_tests.rs`.
+31. **A line can be aligned to a width it overflows by drift alone** (`370850c1`, merged as
+    `a47151f2`; fork PR joeleaver/parley-fork#27, rinch #3831).
+    `BreakLines::set_prior_line_fit_width` sets the last committed line's width, as
+    `set_prior_line_width` does, and marks it to be aligned as a line that fits: end and centre
+    alignment apply where its content is wider, and justification shrinks its gaps to the width
+    (`amount_per_opportunity` negative). Every other line keeps `AlignmentOptions`' overflow rule,
+    start-aligned. rinch's textarea paint commits a device line re-broken past the wrap with it
+    (`form_control::break_line_at`): the line fits its 1x column, and Chrome 159 puts each line of
+    a right-, centre- or justify-aligned box at the same CSS px at device scale 1, 1.5 and 2.
+    Pinned by the fork's `tests/test_fit_width.rs` and rinch's
+    `form_control::device_lines::tests::a_line_rebroken_past_the_wrap_keeps_its_alignment`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

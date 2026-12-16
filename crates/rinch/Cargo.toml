@@ -25,7 +25,7 @@ log = "0.4"
 # named here directly so `rinch::font` builds without the desktop text stack —
 # on wasm32 too. Already in Cargo.lock through parley; no dependencies of its own.
 # From parley's fork at parley's rev (the workspace Cargo.toml), or it is a second copy.
-parlance = { version = "0.1", git = "https://github.com/joeleaver/parley-fork", rev = "370850c122d104720083e70e3f4f2e2820cb5440", default-features = false }
+parlance = { version = "0.1", git = "https://github.com/joeleaver/parley-fork", rev = "a47151f2987d1fb508f3c8881ddb1ac410520a0d", default-features = false }
 
 # Spellchecking (#2862): the configuration `App::spellcheck` takes on every
 # target, and on the desktop the engine that marks text fields. Pure Rust; a

@@ -57,12 +57,12 @@ async fn sleep_ms(ms: i32) {
 }
 
 /// Wait until `read` answers `want`, or stops moving (the same answer for
-/// `SETTLED` reads 50 ms apart: a glide that ends off `want`, a fractional
+/// `SETTLED` reads 50 ms apart, half a second: a glide that ends off `want`, a fractional
 /// end among them, or one that never started), at most 5 s; answer what it
 /// last read, for the caller's assertion to name. Waiting for `want` alone
 /// spent the whole 5 s on an end a fraction off it (#3788).
 async fn glide_to(read: impl Fn() -> f64, want: f64) -> f64 {
-    const SETTLED: u32 = 6;
+    const SETTLED: u32 = 10;
     let mut last = read();
     let mut same = 0;
     for _ in 0..100 {
