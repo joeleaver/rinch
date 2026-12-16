@@ -637,7 +637,9 @@ slider at all, so check with a script):
   input gone, disabled or no longer a range ends the drag silently.
 - The primary release, and `release_press_gestures` (a cancel, a healed
   missed release), call `release_range_drag`: `onchange` when the value
-  differs from the press's start, so a drag back to the start fires none.
+  differs from the press's start, so a drag back to the start fires none. A
+  key that steps the range mid-drag fires its own `onchange` and moves the
+  start to its value (`write_range_value`), so Chrome's one `change` stays one.
 - The track is the content box; the thumb is a 16px square
   (`RANGE_THUMB_SIZE`) on its middle line, its left edge at
   `fraction × (width − 16)` (mirrored for `dir=rtl`). The value is

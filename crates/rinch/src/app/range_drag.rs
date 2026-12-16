@@ -12,8 +12,9 @@
 //!   follows it, a grab's offset is not kept) and fires `oninput` when that
 //!   changes the value.
 //! - The **release** fires `onchange` once, when the value differs from the
-//!   one before the press: a drag that comes back to where it started fires
-//!   none.
+//!   one before the press, or from the one a key committed during the drag
+//!   (a step's own `onchange` moves the baseline): a drag that comes back to
+//!   where it started fires none.
 //! - Any button's press focuses the range (`resolve_click_focus`); only the
 //!   primary one moves it. A disabled range takes neither.
 //!
