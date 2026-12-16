@@ -89,10 +89,11 @@ const RAMP_LAST: f64 = 511.0;
 
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
+const WHITE: [u8; 3] = [255, 255, 255];
 
 /// A strip's colour line.
 #[derive(Clone, Copy)]
-enum Line {
+pub(super) enum Line {
     /// Along x, from 0 to [`PERIOD`].
     Linear,
     /// From the circle about `c0` of radius `r0` (`t = 0`) to the one about
@@ -115,7 +116,8 @@ const CONCENTRIC: Line = Line::Radial {
 /// The place on `line` of the point (x, y), as Skia and the canvas spec
 /// define a two-point gradient's: the largest `t` whose circle passes
 /// through the point with a radius of at least 0. `None` where no circle
-/// does (no strip here has such a point).
+/// does: outside the cone of a radial whose focal point is on or outside
+/// its end circle (#3748), which paints nothing there.
 fn place(line: Line, x: f64, y: f64) -> Option<f64> {
     let Line::Radial { c0, r0, c1, r1 } = line else {
         return Some(x / PERIOD);
@@ -192,23 +194,73 @@ fn distance_to_a_stop(line: Line, extend: Extend, x: f64, y: f64) -> f64 {
     dt / gx.hypot(gy)
 }
 
+/// How far (in px) the point (x, y) is from the edge of what `line`
+/// paints. A two-point radial whose focal point (where its circles' radius
+/// is 0) is outside its end circle paints only the cone from that point
+/// between the circles' two common tangents, and one whose focal point is
+/// on the end circle the half-plane beyond the tangent there (#3748).
+/// Infinite for any other line, which paints the whole plane.
+fn distance_to_the_edge(line: Line, x: f64, y: f64) -> f64 {
+    let Line::Radial { c0, r0, c1, r1 } = line else {
+        return f64::INFINITY;
+    };
+    let (dx, dy, dr) = (c1.0 - c0.0, c1.1 - c0.1, r1 - r0);
+    let d = dx.hypot(dy);
+    assert!(dr != 0.0, "no strip (two equal radii) here");
+    if dr.abs() > d {
+        return f64::INFINITY;
+    }
+    // The focal point, and the axis the way the radius grows from it.
+    let k = -r0 / dr;
+    let (ax, ay) = (c0.0 + k * dx, c0.1 + k * dy);
+    let (ux, uy) = (dx / d * dr.signum(), dy / d * dr.signum());
+    // Each tangent leaves the focal point at the angle whose sine is
+    // |dr| / d to the axis.
+    let sin = dr.abs() / d;
+    let cos = (1.0 - sin * sin).sqrt();
+    let (qx, qy) = (x - ax, y - ay);
+    [1.0, -1.0]
+        .map(|s| {
+            let (vx, vy) = (ux * cos - s * uy * sin, uy * cos + s * ux * sin);
+            if qx * vx + qy * vy < 0.0 {
+                qx.hypot(qy)
+            } else {
+                (qx * vy - qy * vx).abs()
+            }
+        })
+        .into_iter()
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// Checks `px` (`W` x `H`, from `painter`) against the colour line, as the
-/// module docs say. `telling` asks for the nearest-sample count as well
-/// (the software painter's pixels prove nothing about Vello's ramp, so its
-/// call skips it).
-fn check(painter: &str, line: Line, extend: Extend, px: &[[u8; 4]], telling: bool) {
+/// module docs say, and returns how many pixels it compared outside what
+/// the line paints (white there, the page's colour). `telling` asks for the
+/// nearest-sample count as well (the software painter's pixels prove
+/// nothing about Vello's ramp, so its call skips it).
+fn check(painter: &str, line: Line, extend: Extend, px: &[[u8; 4]], telling: bool) -> usize {
     let (mut bad, mut skipped, mut tells, mut tells_extended) = (Vec::new(), 0, 0, 0);
+    let mut outside = 0;
     for y in 0..H {
         for x in 0..W {
             let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+            if distance_to_the_edge(line, cx, cy) < BAND {
+                skipped += 1;
+                continue;
+            }
+            let got: [u8; 3] = px[(y * W + x) as usize][..3].try_into().unwrap();
+            let Some(t) = place(line, cx, cy) else {
+                outside += 1;
+                if got != WHITE {
+                    bad.push(((x, y), got, WHITE));
+                }
+                continue;
+            };
             if distance_to_a_stop(line, extend, cx, cy) < BAND {
                 skipped += 1;
                 continue;
             }
-            let t = place(line, cx, cy).unwrap();
             let u = extended(t, extend);
             let want = colour(u);
-            let got: [u8; 3] = px[(y * W + x) as usize][..3].try_into().unwrap();
             if got != want {
                 bad.push(((x, y), got, want));
             }
@@ -226,10 +278,10 @@ fn check(painter: &str, line: Line, extend: Extend, px: &[[u8; 4]], telling: boo
         bad.len(),
         &bad[..bad.len().min(8)]
     );
-    // The band skips only the pixels at the stops, not the strip.
+    // The band skips only the pixels at the stops and edges, not the strip.
     assert!(
         skipped < 400,
-        "{painter}: {skipped} pixels within {BAND}px of a stop"
+        "{painter}: {skipped} pixels within {BAND}px of a stop or an edge"
     );
     if telling {
         assert!(
@@ -238,6 +290,7 @@ fn check(painter: &str, line: Line, extend: Extend, px: &[[u8; 4]], telling: boo
              the nearest sample is the wrong colour: the strip no longer tests the marks"
         );
     }
+    outside
 }
 
 /// The CSS stops: [`HARD_STOPS`] over a 700px period.
@@ -298,8 +351,9 @@ fn css_case(image: &str, line: Line) {
     }
 }
 
-/// `line` under `extend`, drawn into a Vello scene over the strip.
-fn scene_case(line: Line, extend: Extend) {
+/// `line` under `extend`, drawn into a Vello scene over the strip, checked;
+/// returns how many pixels outside what it paints were compared ([`check`]).
+pub(super) fn scene_case(line: Line, extend: Extend) -> usize {
     let gradient = match line {
         Line::Linear => Gradient::new_linear((0.0, 0.0), (PERIOD, 0.0)),
         Line::Radial { c0, r0, c1, r1 } => Gradient::new_two_point_radial(
@@ -325,7 +379,7 @@ fn scene_case(line: Line, extend: Extend) {
         None,
         &Rect::new(0.0, 0.0, W as f64, H as f64),
     );
-    check("GPU", line, extend, &pixels::render(&scene, W, H), true);
+    check("GPU", line, extend, &pixels::render(&scene, W, H), true)
 }
 
 #[test]

@@ -91,6 +91,8 @@ mod gpu_glyph_atlas_2286;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_extend_3625;
 #[cfg(feature = "gpu-renderer")]
+mod gpu_gradient_focal_outside_3748;
+#[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_hard_stops_3613;
 #[cfg(feature = "gpu-renderer")]
 mod gpu_gradient_mask_1798;
