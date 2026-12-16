@@ -70,6 +70,34 @@ impl ComputedStyle {
         max_width: Option<f32>,
         base_direction: Option<parley::BaseDirection>,
     ) -> parley::layout::Layout<peniko::Brush> {
+        self.build_parley_layout_in_line(
+            text,
+            scale,
+            brush,
+            font_cx,
+            layout_cx,
+            max_width,
+            base_direction,
+            self.line_height,
+        )
+    }
+
+    /// [`Self::build_parley_layout_directed`] at `line_height` in place of
+    /// this style's own: a single-line text field whose `line-height` its
+    /// inner editor holds at `normal` (`form_control::field_line_height`,
+    /// #3779).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_parley_layout_in_line(
+        &self,
+        text: &str,
+        scale: f32,
+        brush: Option<peniko::Brush>,
+        font_cx: &mut parley::FontContext,
+        layout_cx: &mut parley::LayoutContext<peniko::Brush>,
+        max_width: Option<f32>,
+        base_direction: Option<parley::BaseDirection>,
+        line_height: super::values::LineHeightValue,
+    ) -> parley::layout::Layout<peniko::Brush> {
         use parley::style::{FontWeight as ParleyFontWeight, StyleProperty};
 
         let font_family = crate::fonts::parley_text_family(font_cx, &self.font_family, text);
@@ -108,7 +136,7 @@ impl ComputedStyle {
         }
 
         // Set line height if not normal (parley scales an absolute one).
-        if let Some(line_height) = self.line_height.to_parley() {
+        if let Some(line_height) = line_height.to_parley() {
             builder.push_default(StyleProperty::LineHeight(line_height));
         }
 

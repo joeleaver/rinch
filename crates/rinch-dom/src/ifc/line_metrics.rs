@@ -42,13 +42,25 @@ pub(crate) fn span_content_box(
     byte: usize,
 ) -> Option<(f32, f32)> {
     let cluster = parley::layout::Cluster::from_byte_index(layout, byte)?;
-    let style = cluster.style_index();
     let run = cluster.run();
     let metrics = run.font_metrics();
     let (ascent, descent) = (metrics.ascent.round(), metrics.descent.round());
+    let baseline = span_baseline(layout, line, byte)?;
+    Some((baseline - ascent, baseline + descent))
+}
+
+/// The baseline parley placed the span holding layout byte `byte` on, on
+/// `line`: the line's, moved by any `vertical-align` (#1357). `None` when no
+/// glyph run on the line holds the byte's span.
+pub(crate) fn span_baseline(
+    layout: &parley::Layout<Brush>,
+    line: &parley::layout::Line<'_, Brush>,
+    byte: usize,
+) -> Option<f32> {
+    let style = parley::layout::Cluster::from_byte_index(layout, byte)?.style_index();
     line.items().find_map(|item| match item {
         parley::layout::PositionedLayoutItem::GlyphRun(run) if run.style_index() == style => {
-            Some((run.baseline() - ascent, run.baseline() + descent))
+            Some(run.baseline())
         }
         _ => None,
     })

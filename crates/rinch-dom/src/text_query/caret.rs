@@ -71,9 +71,19 @@ pub fn caret_position_for_offset_with_affinity(
 /// The caret a text editor draws at `byte_offset` with `affinity`, as `(x,
 /// top, height)` in the node's text coordinates: at
 /// [`caret_position_for_offset_with_affinity`]'s x, over the content area of
-/// the text beside it ([`caret_extent_for_offset_layout`]), moved as that
-/// text's glyphs are. Where no text is beside it, the caret's line top, as
-/// tall as [`glyph_bounds_for_offset`] there.
+/// the text beside it, moved as that text's glyphs are. Where no text is
+/// beside it, the caret's line top, as tall as [`glyph_bounds_for_offset`]
+/// there.
+///
+/// The content area is the **primary** font's of the element the text is
+/// in (#3780): its ascent above the baseline parley placed the text's run
+/// on, to its descent below, each rounded (`ComputedStyle::
+/// normal_ascent_px`, `normal_descent_px`). Chrome 159 draws it so beside a glyph a fallback
+/// face drew: in a 20px `<div>` of `"Rinch Axis Test", Inter`, `xy` (the
+/// face has no `y`, so the `y` is Inter's) has its caret 3px below the line
+/// top and 20 tall at every offset, where the `y` run's own font put it at
+/// 0, 24 tall. Text with no element's metrics read (a pseudo-element's)
+/// takes its run's font ([`caret_extent_for_offset_layout`]).
 pub fn caret_box_for_offset_with_affinity(
     doc: &crate::dom_impl::RinchDocument,
     node_id: u64,
@@ -81,26 +91,51 @@ pub fn caret_box_for_offset_with_affinity(
     affinity: CaretAffinity,
 ) -> Option<(f32, f32, f32)> {
     let (x, y) = caret_position_for_offset_with_affinity(doc, node_id, byte_offset, affinity)?;
-    let node = doc.tree.nodes.get(node_id)?;
+    let nodes = &doc.tree.nodes;
+    let node = nodes.get(node_id)?;
+    // The primary font of the element `text` (a text node or a `<br>`) is in.
+    let primary_of = |text: RawNodeId, is_br: bool| {
+        let text = nodes.get(text)?;
+        let element = if is_br {
+            text
+        } else {
+            nodes.get(text.parent?)?
+        };
+        primary_content(&element.computed_style)
+    };
     let extent = match (&node.text_layout, &node.cached_text_parley) {
         // Moved as the glyphs it is measured from are (#1425): the text
         // before the caret, which a relative span may hold when the text
         // after it is not in it, or the reverse.
-        (Some(inline), _) => caret_extent_and_source(&inline.layout, byte_offset, affinity)
-            .map(|(top, h, source)| (top + inline.glyph_offset_at(source).1, h)),
-        (None, Some(layout)) => caret_extent_for_offset_layout(layout, byte_offset, affinity),
+        (Some(inline), _) => {
+            let primary = |byte: usize| {
+                let range = inline
+                    .text_ranges
+                    .iter()
+                    .find(|r| (r.flat_start..r.flat_end).contains(&byte))?;
+                primary_of(range.node_id, range.is_br)
+            };
+            caret_extent_and_source(&inline.layout, byte_offset, affinity, &primary)
+                .map(|(top, h, source)| (top + inline.glyph_offset_at(source).1, h))
+        }
+        // A text leaf's own layout: a text node's is its parent's text.
+        (None, Some(layout)) => {
+            let style = if node.is_text() {
+                node.parent.and_then(|p| nodes.get(p))
+            } else {
+                Some(node)
+            };
+            let primary = |_: usize| style.and_then(|n| primary_content(&n.computed_style));
+            caret_extent_and_source(layout, byte_offset, affinity, &primary)
+                .map(|(top, h, _)| (top, h))
+        }
         (None, None) => node.children.iter().find_map(|&child| {
-            let layout = doc
-                .tree
-                .nodes
-                .get_live(child)?
-                .cached_text_parley
-                .as_ref()?;
-            Some(caret_extent_for_offset_layout(
-                layout,
-                byte_offset,
-                affinity,
-            ))
+            let layout = nodes.get_live(child)?.cached_text_parley.as_ref()?;
+            let primary = |_: usize| primary_content(&node.computed_style);
+            Some(
+                caret_extent_and_source(layout, byte_offset, affinity, &primary)
+                    .map(|(top, h, _)| (top, h)),
+            )
         })?,
     };
     Some(match extent {
@@ -111,6 +146,16 @@ pub fn caret_box_for_offset_with_affinity(
             (x, y, height)
         }
     })
+}
+
+/// A primary font's content area for a caret, `(ascent, descent)` in px and
+/// each rounded to a whole pixel, as a run's are; `None` where no font's
+/// metrics were read.
+fn primary_content(style: &crate::computed_style::ComputedStyle) -> Option<(f32, f32)> {
+    Some((
+        style.normal_ascent_px()?.round(),
+        style.normal_descent_px()?.round(),
+    ))
 }
 
 /// Get the glyph bounds for a byte offset in a specific node.
@@ -240,16 +285,20 @@ pub fn caret_extent_for_offset_layout(
     byte_offset: usize,
     affinity: CaretAffinity,
 ) -> Option<(f32, f32)> {
-    caret_extent_and_source(layout, byte_offset, affinity).map(|(top, h, _)| (top, h))
+    caret_extent_and_source(layout, byte_offset, affinity, &|_| None).map(|(top, h, _)| (top, h))
 }
 
 /// [`caret_extent_for_offset_layout`], with the layout byte of the text the
 /// extent is measured from: what moves the caret with that text's glyphs (a
-/// relative span, #1425).
+/// relative span, #1425). `primary` gives the rounded `(ascent, descent)` of
+/// the primary font of the element holding a layout byte, which the caret
+/// covers around its text's baseline in place of the run's font (#3780);
+/// `None` takes the run's.
 fn caret_extent_and_source(
     layout: &parley::layout::Layout<Brush>,
     byte_offset: usize,
     affinity: CaretAffinity,
+    primary: &dyn Fn(usize) -> Option<(f32, f32)>,
 ) -> Option<(f32, f32, usize)> {
     let index = caret_line_index(layout, byte_offset, affinity)?;
     let line = layout.get(index)?;
@@ -264,17 +313,26 @@ fn caret_extent_and_source(
         .or_else(|| text(byte_offset))
     {
         let start = cluster.text_range().start;
-        let (top, bottom) = crate::ifc::span_content_box(layout, &line, start)?;
+        let (top, bottom) = match primary(start) {
+            Some((ascent, descent)) => {
+                let baseline = crate::ifc::span_baseline(layout, &line, start)?;
+                (baseline - ascent, baseline + descent)
+            }
+            None => crate::ifc::span_content_box(layout, &line, start)?,
+        };
         return Some((top, bottom - top, start));
     }
     // An empty line: the break's font around the line's baseline, as the
     // lines of text around it have theirs.
     let brk = on_line(byte_offset)?;
+    let start = brk.text_range().start;
     let run = brk.run();
-    let m = run.font_metrics();
+    let (ascent, descent) = primary(start).unwrap_or_else(|| {
+        let m = run.font_metrics();
+        (m.ascent.round(), m.descent.round())
+    });
     let baseline = line.metrics().baseline;
-    let (ascent, descent) = (m.ascent.round(), m.descent.round());
-    Some((baseline - ascent, ascent + descent, brk.text_range().start))
+    Some((baseline - ascent, ascent + descent, start))
 }
 
 /// The caret's x at `byte` with `affinity`, as

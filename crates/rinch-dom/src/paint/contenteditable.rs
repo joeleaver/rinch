@@ -319,8 +319,22 @@ pub(super) fn paint_input_value(
         font_cx,
         layout_cx,
     );
-    let (origin_x, origin_y) =
+    let (origin_x, mut origin_y) =
         crate::form_control::field_text_origin(node, &text_layout, scale as f32, scroll);
+    // Off scale 1, a single line's baseline goes where its 1x layout puts
+    // it, scaled, as Chrome draws it and as every 1x reader of the field's
+    // geometry places it (#3789).
+    if scale != 1.0 && crate::form_control::is_single_line(node) {
+        perf.bump(crate::perf::Counter::ShapePaint);
+        let css = crate::form_control::field_text_layout(node, text, 1.0, None, font_cx, layout_cx);
+        origin_y = crate::form_control::field_device_origin_y(
+            node,
+            &text_layout,
+            &css,
+            scale as f32,
+            scroll,
+        );
+    }
     let text_x = x + origin_x as f64 * scale;
     let text_y = y + origin_y as f64 * scale;
 
@@ -479,9 +493,9 @@ pub(super) fn paint_input_value(
             .min(x + column_left + column_width - crate::form_control::CARET_WIDTH as f64 * scale);
         let caret_y = text_y + caret_offset_y as f64;
 
-        // The primary font's normal line, as the caret rect's
-        // (`form_control::caret_height`, #3731).
-        let caret_height = node.computed_style.normal_line_px() as f64 * scale;
+        // The primary font's content area, rounded at the device scale as
+        // its top is (#3731, #3784).
+        let caret_height = crate::form_control::field_caret_height(node, scale as f32) as f64;
 
         // Draw caret line
         let caret_color = base_color;
@@ -507,8 +521,8 @@ pub(super) fn paint_input_value(
             rinch_core::dom::CaretAffinity::Downstream,
         );
         let (end_x, _end_y) = crate::text_query::caret_position_for_offset_layout(&text_layout, b);
-        // At the caret's bottom (#3731).
-        let line_height = node.computed_style.normal_line_px() as f64 * scale;
+        // At the caret's bottom (#3731, #3784).
+        let line_height = crate::form_control::field_caret_height(node, scale as f32) as f64;
         let underline_y = text_y + start_y as f64 + line_height - scale;
         let ul_rect = Rect::new(
             text_x + start_x as f64,

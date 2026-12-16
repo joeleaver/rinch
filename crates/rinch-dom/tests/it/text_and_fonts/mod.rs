@@ -6,6 +6,9 @@
 //! until 2026-12-03.
 
 #[cfg(feature = "software-renderer")]
+mod caret_device_scale_tests;
+mod caret_primary_font_tests;
+#[cfg(feature = "software-renderer")]
 mod color_bitmap_glyph_804_tests;
 #[cfg(feature = "software-renderer")]
 mod colr_glyph_3151_tests;
