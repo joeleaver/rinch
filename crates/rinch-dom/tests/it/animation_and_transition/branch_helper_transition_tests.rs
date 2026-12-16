@@ -66,7 +66,7 @@
 //! re-inserted branch does not animate in from a style the user never saw, and
 //! that it can still animate afterwards.
 //!
-//! `reclaim_displaced` (`for_loop.rs`) is the one of the five call sites with no
+//! `reclaim_displaced` (`for_loop/rows.rs`) is the one of the five call sites with no
 //! fixture here, and it is unreachable rather than untested: it runs only when
 //! `prepare_keys` has already let a duplicate key through, which is guarded by a
 //! `debug_assert!(clobbered.is_none())` one line above the call, so a debug test
