@@ -404,3 +404,115 @@ fn inverted_fills_from_the_thumb_to_the_end() {
     assert_eq!(style_of(&bar, "transform").as_deref(), Some("scaleX(0.75)"));
     assert!(has_class(&f.root, "rinch-slider--inverted"));
 }
+
+// ── Right to left (#3666) ──────────────────────────────────────────────
+//
+// The mock has no styles: its direction is the nearest `dir` attribute, so
+// these set `dir="rtl"` on the slider's root.
+
+/// The bar's transform-origin rule for a right-to-left slider (and inverted).
+fn bar_origin_rule(selector: &str) -> Option<String> {
+    let css = strip_comments(&sheet());
+    css.split('}').find_map(|rule| {
+        let (prelude, body) = rule.split_once('{')?;
+        (prelude.trim() == selector).then(|| body.trim().to_string())
+    })
+}
+
+/// In a right-to-left slider Left steps up and Right steps down (Chrome's
+/// range input, Mantine's Slider), Up and Down do not flip, and the thumb is
+/// drawn from the right: at 45 of 0..100 it is 45% in from the right edge.
+#[test]
+fn right_to_left_flips_the_horizontal_arrows_and_the_thumb() {
+    let signal = Signal::new(40.0);
+    let f = Fixture::controlled(signal);
+    f.root.set_attribute("dir", "rtl");
+    assert!(f.key("ArrowLeft"));
+    assert_eq!(signal.get(), 41.0, "Left steps up");
+    assert!(f.key("ArrowRight"));
+    assert!(f.key("ArrowRight"));
+    assert_eq!(signal.get(), 39.0, "Right steps down");
+    assert!(f.key("ArrowUp"));
+    assert_eq!(signal.get(), 40.0, "Up is not flipped");
+    assert!(has_class(&f.root, "rinch-slider--rtl"));
+    assert_eq!(f.thumb_transform().as_deref(), Some("translateX(-40%)"));
+    assert_eq!(
+        f.take_log(),
+        [
+            "change:41",
+            "end:41",
+            "change:40",
+            "end:40",
+            "change:39",
+            "end:39",
+            "change:40",
+            "end:40"
+        ]
+    );
+
+    // Back to left to right: the next key reads the direction again.
+    f.root.set_attribute("dir", "ltr");
+    assert!(f.key("ArrowRight"));
+    assert_eq!(signal.get(), 41.0);
+    assert!(!has_class(&f.root, "rinch-slider--rtl"));
+    assert_eq!(f.thumb_transform().as_deref(), Some("translateX(41%)"));
+}
+
+/// A press reads the track from the right: 50 px in from the left of a
+/// 200 px track is three quarters of the way from `min`, and a drag frame
+/// the same.
+#[test]
+fn right_to_left_reads_a_press_and_a_drag_from_the_right() {
+    let signal = Signal::new(10.0);
+    let f = Fixture::controlled(signal);
+    f.root.set_attribute("dir", "rtl");
+    f.press_at(50.0);
+    update_drag(160.0, 100.0);
+    finish_drag(160.0, 100.0);
+    assert_eq!(f.take_log(), ["change:75", "change:20", "end:20"]);
+}
+
+/// A change of direction between inputs shows when the thumb's anchor moves
+/// on screen (a flip moves it to the other end of the track): the root gets
+/// the class the bar's origin rule reads, the thumb is drawn from the right
+/// and the marks are placed from the right.
+#[test]
+fn a_direction_change_is_drawn_after_the_layout_that_moves_the_anchor() {
+    let signal = Signal::new(30.0);
+    let f = Fixture::mount(|| Slider {
+        value_signal: Some(signal),
+        marks: vec![SliderMark::new(20.0, "")],
+        ..Default::default()
+    });
+    let wrapper = find_by_class(&f.root, "rinch-slider__mark-wrapper").unwrap();
+    assert_eq!(style_of(&wrapper, "left").as_deref(), Some("20%"));
+    assert_eq!(f.thumb_transform().as_deref(), Some("translateX(30%)"));
+
+    f.root.set_attribute("dir", "rtl");
+    assert!(
+        !has_class(&f.root, "rinch-slider--rtl"),
+        "nothing read it yet"
+    );
+    let anchor = find_by_class(&f.root, "rinch-slider__thumb-anchor").unwrap();
+    rinch_core::reactive::update_bounds_signals(f.root.doc_key(), |id| {
+        (id == anchor.node_id().0).then_some((200.0, 0.0, 0.0, 16.0))
+    });
+    assert!(has_class(&f.root, "rinch-slider--rtl"));
+    assert_eq!(f.thumb_transform().as_deref(), Some("translateX(-30%)"));
+    assert_eq!(style_of(&wrapper, "left").as_deref(), Some("80%"));
+    assert_eq!(f.take_log(), Vec::<String>::new(), "no value changed");
+}
+
+/// The sheet grows a right-to-left bar from the right, and an inverted one
+/// from the left.
+#[test]
+fn the_sheet_grows_a_right_to_left_bar_from_the_right() {
+    assert_eq!(
+        bar_origin_rule(".rinch-slider--rtl .rinch-slider__bar").as_deref(),
+        Some("transform-origin: right;")
+    );
+    assert_eq!(
+        bar_origin_rule(".rinch-slider--rtl.rinch-slider--inverted .rinch-slider__bar").as_deref(),
+        Some("transform-origin: left;")
+    );
+}

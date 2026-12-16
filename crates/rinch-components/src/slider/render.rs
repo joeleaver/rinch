@@ -7,7 +7,7 @@ use std::rc::Rc;
 use rinch_core::{
     Component, Drag, Signal, ValueCallback,
     dom::{NodeHandle, RenderScope},
-    get_click_context,
+    get_click_context, untracked,
 };
 
 use super::value::{SliderRange, format_value};
@@ -16,6 +16,47 @@ use super::{Slider, SliderMark};
 /// Class on the root while a pointer drag runs, so the label stays up when
 /// the pointer leaves the slider mid-drag (Mantine shows it while dragging).
 const DRAGGING: &str = "rinch-slider--dragging";
+
+/// Class on the root of a right-to-left slider (#3666): its bar grows from
+/// the right (`styles/slider.rs`).
+const RTL: &str = "rinch-slider--rtl";
+
+/// The slider's computed direction (#3666). A right-to-left slider runs from
+/// `max` on the left to `min` on the right, as Chrome draws a range input
+/// under `direction: rtl`: the thumb, the bar, the marks, a press on the track
+/// and the horizontal arrows all read the track that way.
+///
+/// The direction is the root's computed `direction`, read where it is known:
+/// at each key and press (so an input always acts in the direction the slider
+/// has then), and each time the thumb's anchor moves on screen, which is how a
+/// change of direction shows up between inputs (the anchor sits at the
+/// track's inline start, so a flip moves it from one end to the other). The
+/// first frame, before the first style pass, is drawn left to right.
+#[derive(Clone, Copy)]
+struct Direction {
+    /// The direction the slider is drawn in.
+    rtl: Signal<bool>,
+}
+
+impl Direction {
+    /// The direction now, from `root`'s computed style if it is known (and
+    /// kept for the drawing), else the last one known.
+    fn read(&self, root: &NodeHandle) -> bool {
+        match root.computed_rtl() {
+            Some(rtl) => {
+                self.rtl.set_if_changed(rtl);
+                rtl
+            }
+            None => untracked(|| self.rtl.get()),
+        }
+    }
+
+    /// A pointer's fraction of the track's width, from its left edge, as the
+    /// fraction of the range from `min`.
+    fn along(&self, root: &NodeHandle, px: f64) -> f64 {
+        if self.read(root) { 1.0 - px } else { px }
+    }
+}
 
 /// Reports value changes to the app, at most once per distinct value.
 #[derive(Clone)]
@@ -115,7 +156,7 @@ impl Component for Slider {
         container.append_child(&track);
         // Beside the track, not in it: the track clips, and mark labels hang
         // below it.
-        let marks = self.render_marks(__scope, &container, &range);
+        let marks = self.render_marks(__scope, &container);
         container.append_child(&thumb_wrapper);
         container.append_child(&overlay);
 
@@ -126,20 +167,54 @@ impl Component for Slider {
             onchange: self.onchange.clone(),
             onchange_end: self.onchange_end.clone(),
         };
+        let direction = Direction {
+            rtl: Signal::new(false),
+        };
+        {
+            let (root, anchor_bounds) = (container.clone(), thumb_anchor.bounds_signal());
+            __scope.create_effect(move || {
+                anchor_bounds.get();
+                direction.read(&root);
+            });
+        }
         if !self.disabled {
-            wire_pointer(__scope, &container, &overlay, range, emitter.clone());
-            wire_keys(__scope, &container, range, emitter);
+            wire_pointer(
+                __scope,
+                &container,
+                &overlay,
+                range,
+                emitter.clone(),
+                direction,
+            );
+            wire_keys(__scope, &container, range, emitter, direction);
         }
 
         let inverted = self.inverted;
         let announce_text = !self.label.is_empty() || self.label_fn.is_some();
         let root = container.clone();
+        let drawn_rtl: Cell<Option<bool>> = Cell::new(None);
         __scope.create_effect(move || {
             let current = value.get();
+            let rtl = direction.rtl.get();
+            if drawn_rtl.replace(Some(rtl)) != Some(rtl) {
+                if rtl {
+                    root.add_class(RTL);
+                } else {
+                    root.remove_class(RTL);
+                }
+                for (wrapper, _, at) in &marks {
+                    let from_left = range.fraction(*at);
+                    let from_left = if rtl { 1.0 - from_left } else { from_left };
+                    wrapper.set_style("left", &format!("{}%", from_left * 100.0));
+                }
+            }
             let f = range.fraction(current);
             let fill = if inverted { 1.0 - f } else { f };
             bar.set_style("transform", &format!("scaleX({fill})"));
-            thumb_wrapper.set_style("transform", &format!("translateX({}%)", f * 100.0));
+            // The anchor sits at the wrapper's inline start: the left edge,
+            // or the right one in a right-to-left slider.
+            let shift = if rtl { -f } else { f };
+            thumb_wrapper.set_style("transform", &format!("translateX({}%)", shift * 100.0));
             root.set_attribute("aria-valuenow", &format_value(current));
             if label_text.is_some() || announce_text {
                 let text = format(current);
@@ -150,7 +225,7 @@ impl Component for Slider {
                     root.set_attribute("aria-valuetext", &text);
                 }
             }
-            for (node, at) in &marks {
+            for (_, node, at) in &marks {
                 let filled = if inverted {
                     *at >= current
                 } else {
@@ -185,14 +260,14 @@ impl Slider {
         }
     }
 
-    /// The marks, in a layer appended to `root`; each dot with the value it
-    /// marks, for the fill effect.
+    /// The marks, in a layer appended to `root`; each wrapper and dot with
+    /// the value it marks, for the render effect to place (by direction) and
+    /// fill.
     fn render_marks(
         &self,
         __scope: &mut RenderScope,
         root: &NodeHandle,
-        range: &SliderRange,
-    ) -> Vec<(NodeHandle, f64)> {
+    ) -> Vec<(NodeHandle, NodeHandle, f64)> {
         if self.marks.is_empty() {
             return Vec::new();
         }
@@ -200,7 +275,6 @@ impl Slider {
         let mut out = Vec::with_capacity(self.marks.len());
         for SliderMark { value, label } in &self.marks {
             let wrapper = rinch_macros::rsx! { div { class: "rinch-slider__mark-wrapper" } };
-            wrapper.set_style("left", &format!("{}%", range.fraction(*value) * 100.0));
             let dot = rinch_macros::rsx! { div { class: "rinch-slider__mark" } };
             wrapper.append_child(&dot);
             if !label.is_empty() {
@@ -210,7 +284,7 @@ impl Slider {
                 wrapper.append_child(&label);
             }
             layer.append_child(&wrapper);
-            out.push((dot, *value));
+            out.push((wrapper, dot, *value));
         }
         root.append_child(&layer);
         out
@@ -225,19 +299,21 @@ fn wire_pointer(
     overlay: &NodeHandle,
     range: SliderRange,
     emitter: Emitter,
+    direction: Direction,
 ) {
     let root = root.clone();
     let handler_id = __scope.register_handler(move || {
         emitter.begin();
-        emitter.change(range.at_fraction(get_click_context().percent_x() as f64));
+        let px = get_click_context().percent_x() as f64;
+        emitter.change(range.at_fraction(direction.along(&root, px)));
         root.add_class(DRAGGING);
 
         let moving = emitter.clone();
         let (ended, cancelled) = (emitter.clone(), emitter.clone());
-        let (end_root, cancel_root) = (root.clone(), root.clone());
+        let (move_root, end_root, cancel_root) = (root.clone(), root.clone(), root.clone());
         Drag::percent()
             .on_move(move |px, _py| {
-                moving.change(range.at_fraction(px as f64));
+                moving.change(range.at_fraction(direction.along(&move_root, px as f64)));
             })
             .on_end(move |_, _| {
                 end_root.remove_class(DRAGGING);
@@ -257,16 +333,25 @@ fn wire_pointer(
     overlay.set_attribute("data-rid", &handler_id.to_string());
 }
 
-/// The WAI-ARIA slider keys on the focused slider. A key the slider binds is
-/// consumed even at the end of the range (so an arrow does not scroll the
-/// page), and reports only when it moved the value.
-fn wire_keys(__scope: &mut RenderScope, root: &NodeHandle, range: SliderRange, emitter: Emitter) {
+/// The WAI-ARIA slider keys on the focused slider, Left and Right read in its
+/// direction. A key the slider binds is consumed even at the end of the range
+/// (so an arrow does not scroll the page), and reports only when it moved the
+/// value.
+fn wire_keys(
+    __scope: &mut RenderScope,
+    root: &NodeHandle,
+    range: SliderRange,
+    emitter: Emitter,
+    direction: Direction,
+) {
+    let handle = root.clone();
     let keys = __scope.register_key_handler(move |ev| {
         if ev.ctrl || ev.alt || ev.meta {
             return false;
         }
         emitter.begin();
-        let Some(next) = range.keyed(emitter.last.get(), &ev.key) else {
+        let rtl = direction.read(&handle);
+        let Some(next) = range.keyed_in(emitter.last.get(), &ev.key, rtl) else {
             return false;
         };
         if emitter.change(next) {

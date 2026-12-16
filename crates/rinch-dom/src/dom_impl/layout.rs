@@ -524,6 +524,17 @@ impl DomLayout for RinchDocument {
             .then(|| node.computed_style.font_family.clone())
     }
 
+    /// The element's computed `direction` (`ComputedStyle::direction_rtl`),
+    /// as of the last style pass; a text node answers its parent's.
+    fn computed_rtl(&self, node_id: u64) -> Option<bool> {
+        let mut node = self.tree.nodes.get(node_id)?;
+        if !node.is_element() {
+            node = self.tree.nodes.get(node.parent?)?;
+        }
+        node.has_been_styled
+            .then_some(node.computed_style.direction_rtl)
+    }
+
     /// The computed `line-height` against the node's `font-size` (`normal`
     /// is rinch's 1.2, `ComputedStyle::line_height_px`).
     fn line_box_height(&self, node_id: u64) -> Option<f32> {

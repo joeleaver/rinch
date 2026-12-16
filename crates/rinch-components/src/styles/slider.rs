@@ -100,6 +100,16 @@ pub fn styles() -> String {
     transform-origin: right;
 }
 
+/* Right to left (#3666): the track runs from max on the left to min on the
+   right, so the bar grows from the right (from the left when inverted). */
+.rinch-slider--rtl .rinch-slider__bar {
+    transform-origin: right;
+}
+
+.rinch-slider--rtl.rinch-slider--inverted .rinch-slider__bar {
+    transform-origin: left;
+}
+
 /* Marks: a layer the track's width, each mark a zero-width box at its value
    centring its dot and label. */
 .rinch-slider__marks {
