@@ -1,0 +1,492 @@
+use super::*;
+use crate::reactive::{Scope, unowned};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+#[derive(Clone, Debug, PartialEq)]
+struct S(&'static str);
+#[derive(Clone, Debug, PartialEq)]
+struct T2(&'static str);
+
+/// The core of PR3: an entry created under a scope dies with it.
+#[test]
+fn a_store_created_under_a_scope_dies_with_it() {
+    let scope = Scope::new();
+    scope.run(|| create_store(S("owned")));
+    assert_eq!(try_use_store::<S>(), Some(S("owned")));
+
+    scope.dispose();
+    assert_eq!(
+        try_use_store::<S>(),
+        None,
+        "the entry must not outlive the scope that created it"
+    );
+}
+
+/// The other direction, and the reason this is non-breaking: with no ambient
+/// owner an entry keeps app lifetime. This is what keeps the DevTools store
+/// alive across F12 open/close cycles.
+#[test]
+fn a_store_created_with_no_owner_survives_a_scope_dispose() {
+    clear_context();
+    create_store(S("global"));
+
+    let scope = Scope::new();
+    scope.run(|| create_store(T2("scoped")));
+    scope.dispose();
+
+    assert_eq!(
+        try_use_store::<S>(),
+        Some(S("global")),
+        "an unowned entry must survive an unrelated scope's disposal"
+    );
+    assert_eq!(try_use_store::<T2>(), None, "the scoped one is reclaimed");
+    clear_context();
+}
+
+/// The ABA case the epoch exists for: two sibling scopes create the same
+/// type, then the *earlier* one dies. It must not delete the live entry.
+///
+/// Reachable for real — two `for` items rendering the same component. The
+/// self-replacement case (one component re-rendering) is safe without an
+/// epoch, because every re-render site disposes the old scope before
+/// building the new one; siblings have no such ordering.
+#[test]
+fn a_later_scopes_entry_survives_the_earlier_scopes_dispose() {
+    clear_context();
+    let a = Scope::new();
+    let b = Scope::new();
+
+    a.run(|| create_store(S("a")));
+    b.run(|| create_store(S("b")));
+    assert_eq!(try_use_store::<S>(), Some(S("b")), "last write wins");
+
+    a.dispose();
+    assert_eq!(
+        try_use_store::<S>(),
+        Some(S("b")),
+        "a stale cleanup must not remove an entry it no longer owns"
+    );
+
+    b.dispose();
+    assert_eq!(try_use_store::<S>(), None, "the live owner still reclaims");
+    clear_context();
+}
+
+/// Creating the same type twice in one scope leaves two cleanups; the epoch
+/// makes the stale one inert, so no de-duplication is needed.
+#[test]
+fn duplicate_creates_in_one_scope_remove_exactly_the_live_entry() {
+    clear_context();
+    let a = Scope::new();
+    let b = Scope::new();
+
+    a.run(|| {
+        create_store(S("first"));
+        create_store(S("second"));
+    });
+    b.run(|| create_store(S("third")));
+
+    a.dispose();
+    assert_eq!(
+        try_use_store::<S>(),
+        Some(S("third")),
+        "both of A's cleanups must no-op against B's entry"
+    );
+
+    b.dispose();
+    assert_eq!(try_use_store::<S>(), None);
+    clear_context();
+}
+
+/// The cleanup must target the root that was current at *creation*. At
+/// dispose time no root guard is pushed, so reading it back would resolve
+/// the thread-global root 0 and delete the wrong namespace.
+#[test]
+fn a_cleanup_removes_only_its_creation_root() {
+    clear_context();
+    create_store(S("root-zero"));
+
+    let scope = Scope::new();
+    {
+        let _root = push_context_root(7);
+        scope.run(|| create_store(S("root-seven")));
+    }
+
+    // Dispose with the ambient root back at 0.
+    scope.dispose();
+
+    assert_eq!(
+        try_use_store::<S>(),
+        Some(S("root-zero")),
+        "the root-0 entry belongs to nobody and must be untouched"
+    );
+    {
+        let _root = push_context_root(7);
+        assert_eq!(
+            try_use_store::<S>(),
+            Some(S("root-zero")),
+            "root 7's own entry is gone, so the lookup falls back to root 0"
+        );
+    }
+    clear_context();
+}
+
+/// A scope cleanup and `clear_context_for_root` can both target one entry,
+/// in either order, without panicking or removing a later re-creation.
+#[test]
+fn clear_context_for_root_then_dispose_is_idempotent() {
+    clear_context();
+    let a = Scope::new();
+    {
+        let _root = push_context_root(9);
+        a.run(|| create_store(S("first")));
+    }
+
+    clear_context_for_root(9);
+    {
+        let _root = push_context_root(9);
+        unowned(|| create_store(S("recreated")));
+    }
+
+    a.dispose(); // A's cleanup is now stale
+    {
+        let _root = push_context_root(9);
+        assert_eq!(
+            try_use_store::<S>(),
+            Some(S("recreated")),
+            "a cleanup whose entry was already cleared must not remove its successor"
+        );
+    }
+    clear_context_for_root(9);
+    clear_context();
+}
+
+/// A store value whose `Drop` re-enters the context store must not
+/// `BorrowMutError`. Pins that removed values are dropped outside the borrow.
+#[test]
+fn a_store_drop_that_re_enters_the_context_store_does_not_panic() {
+    clear_context();
+    #[derive(Clone)]
+    struct Probe(Rc<RefCell<Vec<&'static str>>>);
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            // Re-entrant read while the store is being mutated elsewhere.
+            let _ = try_use_context::<S>();
+            self.0.borrow_mut().push("dropped");
+        }
+    }
+
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let scope = Scope::new();
+    scope.run(|| drop(create_context(Probe(log.clone()))));
+
+    scope.dispose();
+    assert!(
+        log.borrow().contains(&"dropped"),
+        "the removed value's Drop must have run"
+    );
+    assert!(
+        try_use_context::<Probe>().is_none(),
+        "and the entry must be gone"
+    );
+    clear_context();
+}
+
+/// Replacing an entry drops the displaced value outside the store borrow.
+/// Pre-PR3 this panicked: `insert` dropped it while the `RefMut` was live.
+#[test]
+fn replacing_an_entry_drops_the_old_value_outside_the_borrow() {
+    clear_context();
+    #[derive(Clone)]
+    struct Probe;
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            // Would panic "already mutably borrowed" if this ran under the
+            // insert's borrow.
+            let _ = try_use_context::<S>();
+        }
+    }
+
+    unowned(|| {
+        drop(create_context(Probe));
+        drop(create_context(Probe)); // displaces the first
+    });
+    clear_context();
+}
+
+/// `clear_context_for_root` drops removed values outside the borrow too.
+/// This is the path `RinchContext::drop` takes on every embed teardown.
+#[test]
+fn clear_context_for_root_drops_values_outside_the_borrow() {
+    clear_context();
+    #[derive(Clone)]
+    struct Probe;
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            let _ = try_use_context::<S>();
+        }
+    }
+
+    {
+        let _root = push_context_root(5);
+        unowned(|| drop(create_context(Probe)));
+    }
+    clear_context_for_root(5); // must not panic
+    clear_context();
+}
+
+/// A `create_store` whose ambient owner is a **disposed** scope gets app
+/// lifetime rather than attaching its cleanup to a corpse — where it would
+/// silently never run.
+///
+/// This is reachable in production even though `dispose` pushes no owner of
+/// its own. `record_effect` declines to record against a disposed ambient
+/// owner while `Owner::current` still captures it, so such an effect is
+/// disposed by nobody, and every later run re-pushes that dead owner —
+/// which is exactly the stack `run_effect` installs here.
+#[test]
+fn a_store_created_under_a_disposed_owner_gets_app_lifetime() {
+    use crate::reactive::{Effect, Signal};
+
+    clear_context();
+    let scope = Scope::new();
+    scope.run(|| create_store(S("doomed")));
+
+    let trigger = Signal::new(0).leak();
+    let effect = {
+        // Create the effect while the (already disposed) scope is ambient,
+        // reproducing the record/capture asymmetry described above.
+        let _owner = scope.push_owner();
+        scope.dispose();
+        Effect::new(move || {
+            if trigger.get() > 0 {
+                create_store(T2("born-under-a-corpse"));
+            }
+        })
+    };
+
+    assert_eq!(try_use_store::<S>(), None, "the owned entry is reclaimed");
+
+    trigger.set(1); // re-runs the effect with the dead owner ambient
+
+    assert_eq!(
+        try_use_store::<T2>(),
+        Some(T2("born-under-a-corpse")),
+        "a store whose only candidate owner is disposed falls back to app \
+         lifetime instead of attaching to a corpse"
+    );
+
+    drop(effect);
+    clear_context();
+}
+
+// ── the dispatching-document marker (issue #139) ─────────────────────────
+
+/// The marker restores whatever it displaced, so nested dispatches — a
+/// document driven from inside another's handler — unwind correctly.
+#[test]
+fn the_dispatching_marker_nests_and_restores() {
+    assert_eq!(current_dispatching_doc(), None, "nothing dispatching yet");
+
+    let outer = push_dispatching_doc(7);
+    assert_eq!(current_dispatching_doc(), Some(7));
+    {
+        let _inner = push_dispatching_doc(9);
+        assert_eq!(current_dispatching_doc(), Some(9));
+    }
+    assert_eq!(current_dispatching_doc(), Some(7), "restored on drop");
+
+    drop(outer);
+    assert_eq!(current_dispatching_doc(), None);
+}
+
+/// A guard, not a set/clear pair: dispatch runs handlers, effect flushes and
+/// layout, any of which may unwind. A leaked marker would mis-attribute
+/// every later event on the thread.
+#[test]
+fn the_dispatching_marker_unwinds_with_a_panic() {
+    let caught = std::panic::catch_unwind(|| {
+        let _guard = push_dispatching_doc(5);
+        panic!("a handler blew up mid-dispatch");
+    });
+    assert!(caught.is_err());
+    assert_eq!(
+        current_dispatching_doc(),
+        None,
+        "a panic in dispatch must not strand the marker"
+    );
+}
+
+/// `doc_key` 0 is the "no document yet" sentinel — `RinchApp::doc_key`
+/// answers 0 before its document is assigned, and `next_doc_key` starts at 1.
+/// Pushing `Some(0)` would make every pre-mount dispatch look like one
+/// shared document (the mistake that made #134's first caret pass a silent
+/// no-op).
+#[test]
+fn doc_key_zero_pushes_no_document_at_all() {
+    let _guard = push_dispatching_doc(0);
+    assert_eq!(current_dispatching_doc(), None);
+}
+
+/// The marker is deliberately *not* the context root: desktop shells leave
+/// `scope_context_to_doc` off, so every window reports root 0 and the root
+/// cannot tell two windows apart.
+#[test]
+fn the_dispatching_marker_is_independent_of_the_context_root() {
+    // The desktop shape the fix turns on: every window reports root 0 while
+    // the documents differ, so the root cannot stand in for the marker.
+    {
+        let _root = push_context_root(0);
+        let _doc = push_dispatching_doc(42);
+        assert_eq!(current_context_root(), 0);
+        assert_eq!(current_dispatching_doc(), Some(42));
+    }
+    // And the converse, so the test cannot pass by the two simply agreeing:
+    // a non-zero root does not become the marker, and pushing one does not
+    // disturb it.
+    let _root = push_context_root(7);
+    assert_eq!(current_dispatching_doc(), None, "a root is not a document");
+    let _doc = push_dispatching_doc(42);
+    assert_eq!(current_context_root(), 7, "…and a document is not a root");
+    assert_eq!(current_dispatching_doc(), Some(42));
+}
+
+/// `doc_identity` and `doc_matches` are the one home for the two rules the
+/// drag, the drag-select anchor and `RinchApp::input_doc` all apply.
+#[test]
+fn the_document_scoping_rules_are_permissive_and_reject_the_zero_sentinel() {
+    assert_eq!(doc_identity(0), None, "0 is 'no document yet', not a key");
+    assert_eq!(doc_identity(1), Some(1));
+
+    assert!(doc_matches(None, None), "nobody's, driven by nobody");
+    assert!(
+        doc_matches(Some(1), None),
+        "a timer/menu caller is permitted"
+    );
+    assert!(doc_matches(None, Some(1)), "unowned state is drivable");
+    assert!(doc_matches(Some(1), Some(1)), "its own document drives it");
+    assert!(
+        !doc_matches(Some(1), Some(2)),
+        "only two known-and-different keys are refused"
+    );
+}
+
+// ── effects run under the document that created them (issue #295) ────────
+
+/// An effect created while document 1 was the current document re-runs
+/// under document 1, whichever document happens to be dispatching when the
+/// thread-global effect queue drains. Before #295 it ran under the flusher's
+/// marker, so a `Drag::start()` or an interceptor registration made from it
+/// was attributed to the wrong document.
+#[test]
+fn an_effect_reruns_under_the_document_it_was_created_in() {
+    use crate::reactive::{Effect, Signal};
+    let go = Signal::new(0u32);
+    let seen: Rc<RefCell<Vec<Option<u64>>>> = Rc::default();
+    let effect = {
+        let _creator = push_dispatching_doc(1);
+        let seen = seen.clone();
+        Effect::new(move || {
+            go.get();
+            seen.borrow_mut().push(current_dispatching_doc());
+        })
+    };
+    {
+        // Document 2 writes the signal; the effect flushes inside its
+        // dispatch.
+        let _flusher = push_dispatching_doc(2);
+        go.set(1);
+        assert_eq!(
+            current_dispatching_doc(),
+            Some(2),
+            "the flusher's own marker is restored after the effect ran"
+        );
+    }
+    // …and once more with nobody dispatching.
+    go.set(2);
+    assert_eq!(*seen.borrow(), vec![Some(1), Some(1), Some(1)]);
+    effect.dispose();
+}
+
+/// An effect created outside any document belongs to none, and says so
+/// even when it is flushed inside some document's dispatch — "nobody's" is
+/// permissive everywhere, where a borrowed document is a wrong answer.
+#[test]
+fn an_effect_created_outside_any_document_reruns_under_none() {
+    use crate::reactive::{Effect, Signal};
+    let go = Signal::new(0u32);
+    let seen: Rc<RefCell<Vec<Option<u64>>>> = Rc::default();
+    let effect = {
+        let seen = seen.clone();
+        Effect::new(move || {
+            go.get();
+            seen.borrow_mut().push(current_dispatching_doc());
+        })
+    };
+    {
+        let _flusher = push_dispatching_doc(3);
+        go.set(1);
+    }
+    assert_eq!(*seen.borrow(), vec![None, None]);
+    effect.dispose();
+}
+
+/// A memo's computation runs in its *reader's* frame, so it re-enters its
+/// creation document there, as it re-enters its creation root (#136).
+#[test]
+fn a_memo_recomputes_under_the_document_it_was_created_in() {
+    use crate::reactive::{Memo, Signal};
+    let src = Signal::new(0u32);
+    let seen: Rc<RefCell<Vec<Option<u64>>>> = Rc::default();
+    let memo = {
+        let _creator = push_dispatching_doc(4);
+        let seen = seen.clone();
+        Memo::new(move || {
+            seen.borrow_mut().push(current_dispatching_doc());
+            src.get()
+        })
+    };
+    {
+        let _reader = push_dispatching_doc(5);
+        assert_eq!(memo.get(), 0);
+        src.set(1);
+        assert_eq!(memo.get(), 1);
+    }
+    assert_eq!(*seen.borrow(), vec![Some(4), Some(4)]);
+}
+
+#[test]
+fn rv960_nested_and_panic_restore() {
+    use crate::reactive::{Effect, Signal};
+    let go = Signal::new(0u32);
+    let seen: Rc<RefCell<Vec<Option<u64>>>> = Rc::default();
+    let effect = {
+        let _creator = push_dispatching_doc(11);
+        let seen = seen.clone();
+        Effect::new(move || {
+            let v = go.get();
+            if v == 1 {
+                // nested dispatch into another doc inside B's effect
+                let _n = push_dispatching_doc(12);
+                seen.borrow_mut().push(current_dispatching_doc());
+            }
+            seen.borrow_mut().push(current_dispatching_doc());
+            if v == 2 {
+                panic!("boom");
+            }
+        })
+    };
+    {
+        let _a = push_dispatching_doc(10);
+        go.set(1);
+        assert_eq!(current_dispatching_doc(), Some(10));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| go.set(2)));
+        assert!(r.is_err());
+        assert_eq!(current_dispatching_doc(), Some(10), "restored after panic");
+        assert_eq!(current_context_root(), 0);
+    }
+    assert_eq!(current_dispatching_doc(), None);
+    assert_eq!(*seen.borrow(), vec![Some(11), Some(12), Some(11), Some(11)]);
+    effect.dispose();
+}
