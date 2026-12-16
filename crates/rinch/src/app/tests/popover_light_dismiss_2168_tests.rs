@@ -371,9 +371,12 @@ struct Place {
     padding: Option<f32>,
 }
 
-/// The painted `(x, y, w, h)` boxes of the open dropdown and of its trigger
-/// for a Popover placed as `p` says, its dropdown 200px tall.
-fn placed(p: Place) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
+/// A painted `(x, y, w, h)` box.
+type Box4 = (f32, f32, f32, f32);
+
+/// The painted boxes of the open dropdown and of its trigger for a Popover
+/// placed as `p` says, its dropdown 200px tall.
+fn placed(p: Place) -> (Box4, Box4) {
     let open = Signal::new(true);
     let mut app = new_app(move |s: &mut RenderScope| {
         let wrap = s.create_element("div");
