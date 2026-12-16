@@ -240,6 +240,11 @@ pub(super) fn follow(cx: &Ctx, d: ElementBounds, viewport: (f32, f32)) -> Follow
         // shrink-to-fit width given more room where it is now, as Floating
         // UI's unpinned element does (#3743). The same: its width now, and
         // placed again from it.
+        // This cannot oscillate: a wider box placed from its start edge
+        // keeps its `left`, and a shift or centring for a wider box only
+        // lowers it, which gives a shrink-to-fit width more room, never
+        // less. So successive widths move one way, and stop at the width
+        // measured (the `max-width`) or the content's.
         let wider = d.width > size.0 + 0.5;
         let new_w = narrower || wider;
         // At its cap, with content that was already taller than it: what a
@@ -323,7 +328,9 @@ pub(super) fn replace(cx: &Ctx) {
 /// place is decided in the page its placement leaves, as Floating UI's
 /// `computePosition` reads the clipping rect with the element where it was
 /// put. Once only: the second placement is inside that viewport, and a
-/// change it still makes is published, and wakes [`follow`].
+/// change it still makes is published, and wakes [`follow`]. The read is
+/// one synchronous reflow per placement in the browser, while a dropdown is
+/// open; desktop's writes leave a layout pending, so it reads nothing.
 pub(super) fn place(cx: &Ctx, size: (f32, f32), anchor: Rect) -> bool {
     let Some(viewport) = cx.f.root.viewport_size() else {
         return false;

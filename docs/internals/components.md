@@ -489,8 +489,8 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   bounds and viewport registries are `doc_keyed!` and `forget_doc` sweeps
   them (#3744, `reactive/doc_nodes.rs`). An entry that leaves before its
   owner (swept, or reaped once its signal is gone) takes its cleanup back
-  (`on_cleanup_removable`), so a long-lived owner keeps nothing of it. `follow` measures again when the
-  content runs further past the width (`scrollWidth - clientWidth`) than it
+  (`on_cleanup_removable`), so a long-lived owner keeps nothing of it.
+  `follow` measures again when the content runs further past the width (`scrollWidth - clientWidth`) than it
   did when last seen under the same written width and cap (`Overflow`). The
   measurement records the first sight, at the measuring position, which the
   first wake after a placement of the same width and no cap is compared
