@@ -133,6 +133,7 @@ impl RinchApp {
             inspect_highlight: None,
             title_tooltip: Default::default(),
             smooth_wheel: Default::default(),
+            snap_gestures: Default::default(),
             animation_clock: Default::default(),
             devtools_keys: Default::default(),
             key_down_unused: false,

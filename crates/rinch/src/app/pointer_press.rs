@@ -158,7 +158,7 @@ impl RinchApp {
                 track,
             } = hit;
             let mut scroll_handler_to_fire: Option<usize> = None;
-            if let Some(doc) = &self.doc {
+            if let Some(doc) = self.doc.clone() {
                 let mut d = doc.borrow_mut();
                 // Jump-to-click: a position along the track maps
                 // linearly onto the scroll range, on either axis, read
@@ -238,6 +238,9 @@ impl RinchApp {
                     start_scroll: new_scroll,
                     track,
                 });
+                // A snap container settles once the scrollbar lets go
+                // (`scroll_snap`).
+                self.snap_owe_settle(&mut d, node_id, super::scroll_snap::Wait::Scrollbar);
             }
             let to_fire = scroll_handler_to_fire.and_then(|hid| {
                 self.doc

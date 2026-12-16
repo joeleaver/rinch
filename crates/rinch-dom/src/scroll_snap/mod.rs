@@ -176,10 +176,17 @@ impl RinchDocument {
     }
 
     /// Whether the boxes are laid out as the document now says: nothing owes
-    /// a style or a layout.
+    /// a restyle, a layout or a text re-layout (the markers
+    /// `resolve_layout` acts on). `dirty_nodes` is not one: it holds paint's
+    /// list until the app takes it, after layout as well as before.
     pub(crate) fn layout_is_current(&self) -> bool {
         let inv = &self.tree.invalidation;
-        inv.dirty_nodes.is_empty() && !inv.styles_dirty && !inv.layout_dirty
+        !inv.styles_dirty
+            && !inv.layout_dirty
+            && inv.text_checks.is_empty()
+            && inv.relative_offset_roots.is_empty()
+            && self.tree.ifc.dirty_ifc_text_roots.is_empty()
+            && self.tree.animations.animated_recascade.is_empty()
     }
 
     /// Snap a programmatic scroll of `node` to `intended` (design §3): the

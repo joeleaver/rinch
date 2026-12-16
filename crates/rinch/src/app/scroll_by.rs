@@ -115,6 +115,10 @@ impl RinchApp {
             let (moved, handler) = Self::scroll_vertically_by(&mut d, s, dy);
             if moved {
                 self.scene_dirty = true;
+                // A snap container settles from where the page left it
+                // (`scroll_snap`), on the next frame.
+                let now = d.animation_now_ms();
+                self.snap_owe_settle(&mut d, s, super::scroll_snap::Wait::At(now));
             }
             (
                 d.scroll_top(NodeId(s)) - before,

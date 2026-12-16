@@ -424,6 +424,9 @@ pub struct RinchApp {
     /// Smooth wheel scrolling (#2287): whether it is on, and the scrollers
     /// gliding now.
     pub(crate) smooth_wheel: smooth_wheel::SmoothWheelState,
+    /// Scroll snapping's gestures (#3630): the snap containers a gesture is
+    /// moving, and what each waits for before it rests.
+    pub(crate) snap_gestures: scroll_snap::SnapGestures,
     /// Whether the window can be seen, and when an animation tick last drew
     /// (#3328, #3329): see `animation_clock`.
     pub(crate) animation_clock: animation_clock::AnimationClockState,

@@ -148,7 +148,20 @@ impl RinchApp {
     /// A shell wakes at this time even when nothing else happens: the tick
     /// then draws the animation's next visible change, or writes the fill and
     /// hands back the cascaded values at its end, on time.
+    ///
+    /// A scroll-snap settle that is due (a pixel wheel's pause, a finger's
+    /// lift, #3630) counts as well, hidden window or not: it is a scroll, not
+    /// a CSS animation.
     pub fn animation_deadline(&self) -> Option<rinch_core::timer::Instant> {
+        let css = self.css_animation_deadline();
+        match (css, self.snap_deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// [`Self::animation_deadline`] for the CSS animations and transitions.
+    fn css_animation_deadline(&self) -> Option<rinch_core::timer::Instant> {
         if self.animations_held_hidden() {
             return None;
         }

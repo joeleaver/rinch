@@ -89,6 +89,15 @@ impl RinchApp {
                 let dy = f64::from(velocity * step);
                 let (moved, handler) = Self::scroll_vertically_by(&mut doc_mut, container, dy);
                 any_moved |= moved;
+                // A snap container settles once the auto-scroll stops
+                // (`scroll_snap`).
+                if moved {
+                    self.snap_owe_settle(
+                        &mut doc_mut,
+                        container,
+                        super::scroll_snap::Wait::AutoScroll,
+                    );
+                }
                 if let Some(handler) = handler {
                     scrolled.push((container, handler));
                 }
@@ -97,6 +106,13 @@ impl RinchApp {
                 let dx = f64::from(velocity * step);
                 let (moved, handler) = Self::scroll_horizontally_by(&mut doc_mut, container, dx);
                 any_moved |= moved;
+                if moved {
+                    self.snap_owe_settle(
+                        &mut doc_mut,
+                        container,
+                        super::scroll_snap::Wait::AutoScroll,
+                    );
+                }
                 if let Some(handler) = handler
                     && !scrolled.iter().any(|(c, _)| *c == container)
                 {

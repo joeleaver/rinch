@@ -326,6 +326,12 @@ impl RinchApp {
         window_size: (u32, u32),
         scale_factor: f64,
     ) -> Vec<AppAction> {
+        // Where a pixel wheel's gesture is (#3630): it tells scroll snapping
+        // when the gesture ends, and does nothing else.
+        if let PlatformEvent::ScrollGesture { source, phase, .. } = event {
+            self.on_scroll_gesture(source, phase);
+            return Vec::new();
+        }
         // A line wheel (#2287) is the `MouseWheel` of its pixel distance in
         // every respect — `onwheel`, surfaces, the menus and tooltips a wheel
         // closes, which container scrolls — except that its default scroll
@@ -407,8 +413,12 @@ impl RinchApp {
                 x,
                 y,
                 button: MouseButton::Left,
-            } => self.on_primary_press(x, y, cx, &mut actions),
+            } => {
+                self.snap_on_press();
+                self.on_primary_press(x, y, cx, &mut actions);
+            }
             PlatformEvent::MouseDown { x, y, button } => {
+                self.snap_on_press();
                 self.on_other_press(x, y, button, cx, &mut actions);
             }
             PlatformEvent::MouseUp { x, y, button } => {
