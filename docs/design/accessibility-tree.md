@@ -30,7 +30,7 @@ DOM, and the browser builds the platform tree from the same tags and ARIA
   and no perf counter moves until AccessKit activates the window; the
   `perf_*` baselines (which run without the feature, and with it inactive)
   stay exact.
-- **The editor's tree is kept**, grafted into the window's tree at the
+- **The editor's tree is kept**, merged into the window's tree at the
   editor's container rather than replaced.
 - AccessKit **0.24** and `accesskit_unix` **0.22**, the versions rinch already
   uses (recorded in `docs/internals/dependencies.md` with the implementation).
@@ -48,7 +48,7 @@ selection exposure (section 4.4).
 |---|---|---|
 | Change recorder | `rinch-dom` (`a11y_changes.rs`), no AccessKit types | The mutations happen there; an `Option` that is `None` until activation |
 | DOM → AccessKit derivation, incremental state, action targets | new crate **`rinch-a11y`** (depends on `rinch-dom`, `accesskit`) | Pure: document in, `TreeUpdate` out. Its tests run in every `cargo test --workspace` (a feature of `rinch-dom` would leave them unrun: nothing in the workspace turns `a11y` on) |
-| Adapter, activation, actions, editor grafts | `rinch` (`a11y/` module, `a11y` feature) | The platform and the event loop are the shell's |
+| Adapter, activation, actions, the editors' content | `rinch` (`a11y/` module, `a11y` feature) | The platform and the event loop are the shell's |
 
 `rinch-a11y` is a dependency of `rinch` only under `a11y`, so an app without
 the feature compiles none of it.
@@ -234,19 +234,12 @@ what 3.2 says.
 
 The update's `focus` is the node the focus arbiter gives the keyboard:
 `FocusTarget::Node`/`Input`/`Select` map to their element, `Editor(c)` to the
-graft node at `c` (AccessKit follows a graft into its subtree's own focus), a
-surface to its element, nothing to the root. A focus move is one update with
+editor's root node at `c` (section 5), a surface to its element, nothing to the root. A focus move is one update with
 no nodes. Window focus is the adapter's `update_window_focus_state`, as today.
 Every element the focus rule counts focusable gets `Action::Focus`; that rule
 is the shell's (`app/focusability.rs`), so the shell hands the derivation a
 predicate rather than `rinch-a11y` keeping a second copy.
 
-**Focus on a graft.** AccessKit's consumer panics when the focus is on a graft
-node whose subtree it does not have (`compute_effective_focus`). So a turn
-sends, in order: the window's update with its focus on the graft only when
-that subtree is already pushed (else on the root), then the editor subtrees
-(5), then, when the focus belongs on a graft that just got its subtree, one
-more update that moves it there.
 
 ### 4.2 Actions
 
@@ -295,17 +288,33 @@ exposing it means a run per line kept in step with editing.
 
 ## 5. The editor
 
-The editor's derivation stays as it is, given its own `TreeId` (a UUID from
-the document key and container id) instead of `TreeId::ROOT`:
-`build_tree_update_in(state, tree_id)`. In the window's tree, the editor's
-container element is a **graft node** (`set_tree_id`) with no children, so its
-rendered DOM is not exposed twice. Each turn, for every editor registered in
-the document (a new registry query, `rinch_editor_view::editors_in_doc`), the
-shell pushes its subtree after the window's update that creates the graft,
-when its `(doc, selection)` moved since the last push **or** its graft node is
-new to the adapter (the window's update reports the grafts it emitted, and a
-re-emitted graft drops its subtree in the consumer). Deactivation forgets
-every editor's last push, so re-activation pushes them all. The old bridge (`editor/a11y.rs`,
+The editor's derivation (`rinch_editor_core::a11y`) stays as it is. Its nodes
+are **merged into the window's tree**, in one id space, rather than pushed as
+an AccessKit subtree: AccessKit 0.24's grafts would work, but each graft is an
+ordering contract (the graft before its subtree, no focus on a graft whose
+subtree is missing, no subtree for a graft that left; the consumer panics on
+each), kept across activations, and the merge has none.
+
+- **Ids.** An editor node's local id (a document position, or a text run's
+  `TEXT_RUN_BIT | position`) is re-encoded as `EDITOR_SPACE | container << 40
+  | run << 39 | position`, which no DOM id reaches (`EDITOR_SPACE` is bit 63;
+  a DOM id is a slab index far under 2^23). The remap rewrites the ids an
+  editor node holds: its children and its root's text selection.
+- **Shape.** The container element's node *is* the editor's root (its role,
+  children and selection), so the rendered DOM under it is not exposed
+  twice, and its DOM children are never emitted.
+- **Updates.** Each turn, for every editor registered in the document (a new
+  registry query, `rinch_editor_view::editors_in_doc`) whose `(doc,
+  selection)` moved, the shell hands `A11yTree` the editor's new nodes; the
+  tree diffs them against what it last sent for that container (dropping
+  equal nodes, forgetting nodes that left) and sends the rest **in the same
+  `TreeUpdate`** as the DOM's changes. A container that leaves the document
+  takes its editor's nodes with it, as any subtree does.
+- **Activation.** The full tree is built from the DOM and the editors'
+  latest nodes the tree holds, so re-activation needs no replay.
+- **Actions** whose target is in an editor's space (`SetTextSelection`) are
+  decoded back to the editor's local ids and applied to that editor, focused
+  or not. The old bridge (`editor/a11y.rs`,
 pushed only for the focused editor, on the main window only, and holding a
 snapshot even with no AT) is replaced by the per-window bridge.
 
@@ -343,6 +352,6 @@ which is why the components write `disabled`.
 
 1. This note.
 2. The recorder, `rinch-a11y` (roles, names, states, bounds, hidden,
-   incremental), the per-window bridge with activation, the editor graft.
+   incremental), the per-window bridge with activation, the editors merged in.
 3. Focus and actions.
 4. Live regions.
