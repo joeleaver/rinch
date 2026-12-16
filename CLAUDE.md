@@ -170,7 +170,7 @@ crates/
 │   └── src/discovery.rs      # ~/.rinch/debug/{pid}.json discovery files
 ├── rinch-mcp-server/         # Standalone MCP server binary for Claude
 │   ├── src/main.rs           # Entry point: MCP on stdio, connects to apps via TCP
-│   ├── src/mcp_server.rs     # MCP tools: list_apps, connect, screenshot, dom_tree, etc.
+│   ├── src/mcp_server.rs     # MCP tools: list_apps, connect, screenshot, dom_tree, etc. (rest in mcp_server/)
 │   ├── src/client.rs         # TCP client for rinch-debug protocol
 │   └── src/discovery.rs      # Scans ~/.rinch/debug/*.json, validates PIDs
 └── rinch-renderer/           # (placeholder for custom rendering)

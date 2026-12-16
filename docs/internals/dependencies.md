@@ -2123,7 +2123,7 @@ are within about `1e13`. The fork's `tests/integration/huge_coords.rs` and rinch
 
 **Two copies of tiny-skia.** `resvg` (SVG images, `svg_image.rs`) and `sctk-adwaita` (winit's
 Wayland decorations) still depend on crates.io's `tiny-skia` 0.12.0, so the build has both. No type
-crosses between them: `svg_image.rs` uses `resvg::tiny_skia` throughout and hands rinch plain
+crosses between them: `svg_image` (`svg_image.rs` and `svg_image/`) uses `resvg::tiny_skia` throughout and hands rinch plain
 RGBA bytes, and the painter's own pixmaps and masks are the fork's. Do not pass a `Pixmap`,
 `Mask` or `Transform` from one to the other; it would not compile, and converting by hand would
 copy the pixels. The second copy, with this change's painter code, added 397,656 bytes to a release `hello-rinch-dom` (45,482,032 → 45,879,688, 0.9%; measured 2026-12-11). Moving `resvg` onto the fork would need a
