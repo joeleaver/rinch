@@ -180,7 +180,7 @@ fn an_edit_in_the_editor_is_sent_and_a_screen_readers_selection_moves_its_caret(
             },
         })),
     };
-    assert!(a11y.action(&app, &request));
+    assert_eq!(a11y.action(&app, &request), Some(super::A11yStep::Done));
     let selection = page.handle.selection();
     // The run's text starts at position 1, inside the paragraph.
     assert_eq!((selection.from().0, selection.to().0), (2, 5));

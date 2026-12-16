@@ -209,3 +209,62 @@ pub fn node_is_placeholder_shown(node: &Node) -> bool {
     };
     value.is_none_or(|v| v.is_empty())
 }
+
+/// A node's `tabindex` as an integer, if it carries a parseable one.
+///
+/// The single spelling of "does this node opt into focus", shared by the
+/// Tab collector, the mousedown claim, the programmatic-focus path, the
+/// arbiter's liveness probe and the accessibility tree's `Focus` action
+/// (`rinch-a11y`) — they must agree, and four hand-rolled copies
+/// of `get("tabindex").and_then(parse)` could not be relied on to.
+///
+/// Read by HTML's rules for parsing integers (#1138), as a browser reads
+/// it: `" 3"`, `"2.5"` and `"3abc"` are 3, 2 and 3, and a value past `i32`
+/// is not a `tabindex` at all. `i32::from_str` rejected the first three.
+pub fn node_tabindex(node: &Node) -> Option<i32> {
+    node.attributes()
+        .get("tabindex")
+        .and_then(rinch_core::dom::parse_html_integer)
+}
+
+/// The `tabindex` a node **behaves as** — explicit, or implied by its tag
+/// (issue #252).
+///
+/// An explicit parseable `tabindex` always wins. That is the browser rule,
+/// and it is what keeps the `tabindex="-1"` opt-outs on `NumberInput`'s and
+/// `PasswordInput`'s stepper buttons working unchanged now that a
+/// `<button>` is focusable by tag.
+///
+/// Otherwise the **implicitly focusable** tags answer `0`: `<button>`,
+/// `<select>`, `<textarea>`, `<input>`, and `<a>` **with a non-empty
+/// `href`** (a bare `<a>` is not a link and is not focusable, in a browser
+/// either). Before this, the desktop Tab order was text fields and `Tree`
+/// nodes and *nothing else* — `Button`, `ActionIcon`, `CloseButton`, `Tab`,
+/// `AccordionControl`, `Pagination`, `DropdownMenuItem`, `NavLink`, every
+/// Modal/Drawer/Alert/Notification closer and the `BorderlessWindow`
+/// controls were all unreachable by keyboard, while the same components are
+/// ordinary Tab stops on `rinch-web`.
+///
+/// `<summary>` is deliberately **not** in the set: rinch has no `<details>`
+/// disclosure behaviour, so a focusable `<summary>` would be a Tab stop
+/// that does nothing.
+pub fn effective_tabindex(node: &Node) -> Option<i32> {
+    if let Some(explicit) = node_tabindex(node) {
+        return Some(explicit);
+    }
+    tag_is_focusable(node).then_some(0)
+}
+
+/// Whether this node's **tag** makes it focusable without a `tabindex`.
+pub fn tag_is_focusable(node: &Node) -> bool {
+    match node.tag() {
+        Some("button" | "select" | "textarea" | "input") => true,
+        // A link is focusable because it navigates; one with no href does
+        // not, and a browser does not focus it either.
+        Some("a") => node
+            .attributes()
+            .get("href")
+            .is_some_and(|h| !h.trim().is_empty()),
+        _ => false,
+    }
+}
