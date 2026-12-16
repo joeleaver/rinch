@@ -26,7 +26,9 @@
 //!
 //! Asked only while the shell believes the mouse is pressed **and** the app
 //! says a press holds the pointer: a touch or pen gesture, or one an injected
-//! debug press made, is never judged by the mouse's buttons.
+//! debug press made, is never judged by the mouse's buttons. And only on a
+//! turn with a mouse move, at most once per [`ASK_INTERVAL`] (#3661): on X11
+//! each question is a round trip to the server.
 
 use std::time::{Duration, Instant};
 
@@ -39,6 +41,24 @@ use super::*;
 /// and is the longest a stranded gesture still follows the pointer.
 pub(super) const SETTLE: Duration = Duration::from_millis(50);
 
+/// The shortest time between two questions to the OS about one held press
+/// (#3661). On X11 each question is a synchronous round trip to the X server:
+/// about 4–5 µs on a local server, one network round trip on a remote display,
+/// spent on the event loop's thread. Asked at the end of every turn, a drag
+/// paid it on every pointer move (a 1000 Hz mouse is up to 1000 turns a
+/// second). An answer sooner than this adds nothing a later one would not:
+/// "nothing held" is confirmed only by a turn begun [`SETTLE`] after the
+/// first such answer, so the question that confirms is the first one this
+/// interval allows. A "held" answer is trusted for the interval too, so a
+/// release missed just after it is suspected up to one interval later: a
+/// stranded gesture follows the pointer for at most about `ASK_INTERVAL +
+/// SETTLE` (100 ms), and each held press costs at most 20 questions a second.
+pub(super) const ASK_INTERVAL: Duration = SETTLE;
+
+// Shorter than the settle, the interval would ask questions that cannot
+// confirm; the runtime tests rely on the two agreeing.
+const _: () = assert!(ASK_INTERVAL.as_nanos() >= SETTLE.as_nanos());
+
 /// One window's judgement of whether its held mouse press was released
 /// without the release reaching it.
 #[derive(Debug, Default)]
@@ -47,6 +67,9 @@ pub(super) struct ReleaseWatch {
     turn_started: Option<Instant>,
     /// When the OS first said no button is held, while the press still was.
     suspected_at: Option<Instant>,
+    /// When the OS was last asked about this press: it is asked again only
+    /// at the end of a turn that began [`ASK_INTERVAL`] or more after it.
+    asked_at: Option<Instant>,
 }
 
 impl ReleaseWatch {
@@ -55,9 +78,21 @@ impl ReleaseWatch {
         self.turn_started = Some(now);
     }
 
-    /// Forget any suspicion: a press or release arrived, or no press is held.
+    /// Forget any suspicion, and ask afresh: a press or release arrived, or
+    /// no press is held.
     pub(super) fn reset(&mut self) {
         self.suspected_at = None;
+        self.asked_at = None;
+    }
+
+    /// Whether this turn's end may ask the OS: the first time for this press,
+    /// or in a turn begun [`ASK_INTERVAL`] after the last question.
+    pub(super) fn wants_answer(&self) -> bool {
+        match (self.asked_at, self.turn_started) {
+            (None, _) => true,
+            (Some(at), Some(turn)) => turn >= at + ASK_INTERVAL,
+            (Some(_), None) => false,
+        }
     }
 
     /// The OS's answer `held` at `now`, at the end of a turn: whether the
@@ -65,9 +100,10 @@ impl ReleaseWatch {
     /// confirmed is kept; a confirmed one is kept too, until the caller acts
     /// on it and [`reset`](Self::reset)s.
     pub(super) fn judge(&mut self, held: Option<bool>, now: Instant) -> bool {
+        self.asked_at = Some(now);
         if held != Some(false) {
             // Held, or the OS cannot tell: nothing is ended on a guess.
-            self.reset();
+            self.suspected_at = None;
             return false;
         }
         match (self.suspected_at, self.turn_started) {
@@ -136,9 +172,13 @@ impl RinchRuntime {
     /// At the end of a turn, before `role`'s last pointer move is handed
     /// over: ask the OS whether the mouse press this window holds was
     /// released. When the release is confirmed missed, the move goes to the
-    /// app carrying that proof, and the app ends the press gestures. A turn
-    /// with no mouse move keeps the verdict for the next one that has one: a
-    /// stranded gesture only shows when the pointer moves.
+    /// app carrying that proof, and the app ends the press gestures.
+    ///
+    /// The OS is asked only when the answer can matter (#3661): while a press
+    /// holds the pointer, in a turn with a mouse move (a stranded gesture
+    /// only shows when the pointer moves, and the verdict rides on that
+    /// move), and no sooner than [`ASK_INTERVAL`] after the last question. A
+    /// turn that does not ask keeps the watch as it is.
     pub(super) fn judge_missed_release(
         &mut self,
         role: WindowRole,
@@ -156,15 +196,15 @@ impl RinchRuntime {
             w.release_watch.reset();
             return;
         }
-        let window = w.window.as_ref().map(|w| &*w.window);
-        let held = crate::shell::held_buttons::any_mouse_button_held(window);
-        if !w.release_watch.judge(held, now()) {
-            return;
-        }
         let Some((x, y, pointer)) = w.pending_pointer_move else {
             return;
         };
-        if pointer.kind != SurfacePointerKind::Mouse {
+        if pointer.kind != SurfacePointerKind::Mouse || !w.release_watch.wants_answer() {
+            return;
+        }
+        let window = w.window.as_ref().map(|w| &*w.window);
+        let held = crate::shell::held_buttons::any_mouse_button_held(window);
+        if !w.release_watch.judge(held, now()) {
             return;
         }
         w.release_watch.reset();
@@ -247,6 +287,27 @@ mod tests {
             );
             watch.new_turn(t0 + ms(161) + SETTLE + ms(2));
             assert!(watch.judge(Some(false), t0 + ms(400)));
+        }
+    }
+
+    /// The OS is asked again only in a turn begun [`ASK_INTERVAL`] after the
+    /// last question, whatever it answered; a reset asks afresh (#3661).
+    #[test]
+    fn the_os_is_asked_again_only_after_the_interval() {
+        for answer in [Some(true), Some(false), None] {
+            let t0 = Instant::now();
+            let mut watch = ReleaseWatch::default();
+            watch.new_turn(t0);
+            assert!(watch.wants_answer(), "the first question");
+            watch.judge(answer, t0 + ms(1));
+            watch.new_turn(t0 + ms(1) + ASK_INTERVAL - ms(2));
+            assert!(!watch.wants_answer(), "{answer:?}: too soon");
+            watch.new_turn(t0 + ms(1) + ASK_INTERVAL + ms(2));
+            assert!(watch.wants_answer(), "{answer:?}: after the interval");
+            watch.judge(answer, t0 + ms(1) + ASK_INTERVAL + ms(3));
+            assert!(!watch.wants_answer(), "{answer:?}: asked again");
+            watch.reset();
+            assert!(watch.wants_answer(), "{answer:?}: a reset asks afresh");
         }
     }
 

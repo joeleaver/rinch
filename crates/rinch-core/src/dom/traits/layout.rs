@@ -162,6 +162,16 @@ pub trait DomLayout {
     /// layout).
     fn watch_bounds(&mut self, _node: NodeId) {}
 
+    /// [`NodeHandle::viewport_signal`](crate::dom::NodeHandle::viewport_signal)
+    /// was called for this document (issue #3662) — on every call, so a
+    /// backend must ignore a repeat. A backend that does not publish the
+    /// viewport after its own layout passes (the web) starts watching window
+    /// resizes here, and publishes with
+    /// [`update_viewport_signals`](crate::reactive::update_viewport_signals).
+    /// Called with the document mutably borrowed: it must not run app code.
+    /// Default: nothing (rinch's runtime publishes after each layout).
+    fn watch_viewport(&mut self) {}
+
     /// The `(left, top)` inset from a node's box origin (the origin
     /// [`query_node_layout`](Self::query_node_layout) reports against) to the origin an
     /// absolutely-positioned child anchors to. On the web that is the node's border

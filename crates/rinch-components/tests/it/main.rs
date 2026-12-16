@@ -34,6 +34,7 @@ mod prop_wiring_474;
 mod prop_wiring_707;
 mod select_empty_value_3132;
 mod select_keyboard_434;
+mod slider_2185;
 mod sortable_2093;
 mod sortable_keyboard_3062;
 mod spellcheck_prop_2862;

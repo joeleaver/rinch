@@ -1,6 +1,6 @@
 # Components: icons and container defaults
 
-Read this page when your task touches: icons, List/Stepper/RadioGroup defaults, child insertion/removal observers, DropdownMenu/Popover placement, field labels and ids.
+Read this page when your task touches: icons, List/Stepper/RadioGroup defaults, child insertion/removal observers, DropdownMenu/Popover placement, field labels and ids, the Slider (keys, ARIA, callbacks).
 
 Moved verbatim from `CLAUDE.md` on 2026-10-22 (the index there points here). New mechanism notes for this area go on this page, not in `CLAUDE.md`. A code comment that cites a `CLAUDE.md` section by name means a section now on one of these pages: `grep -rn '<name>' docs/internals/`.
 
@@ -423,20 +423,39 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   `layout_pending()` is true right after the open's class write; the dropdown
   is then measured from its `bounds_signal()` after the next layout, and
   `RinchApp::settle_bounds_writes` lays the placement out before the frame is
-  painted. Both signals (dropdown and root) are owned by that open's effect
-  run, so they are watched only while open; the root's re-places the dropdown
-  when the root moves, from the size measured at open.
-- **Not done:** clipping ancestors as a boundary; a window resize that does not
-  move the root; content changes while open (the width is pinned); a scaled
-  ancestor (the shift is written in CSS px); `DropdownMenu` `left`/`right`
-  positions (no rules); capping a `left`/`right` popover. A host with no
-  geometry (`viewport_size()` `None` and no layout pending, the mock document)
-  places nothing.
+  painted.
+- **Following while open (#3662):** each open runs in its own `Scope`
+  (`floating::open_session`), disposed on close, which owns three signals:
+  the dropdown's and the root's `bounds_signal()` and the root's
+  `viewport_signal()` (`NodeHandle::viewport_signal`, published after each
+  layout on desktop by `refresh_bounds_signals` and from the rAF refresh in
+  `rinch-web/src/bounds.rs`). An effect run used to own them, but an
+  effect's run is not a scope (what it makes belongs to the component), so
+  until #3662 they outlived the close and every closed popover stayed
+  registered. `floating::place::follow` decides what a wake means: the root
+  resized, or the dropdown's height is not the one its last placement
+  expects (`Expect`, as of the last layout when one is pending), means
+  measure again (`remeasure`: placement cleared, the dropdown's bounds
+  signal zeroed so the next layout wakes it); the root moved or the viewport
+  changed size means place again from the measured size. A height a width
+  cap re-wrapped is adopted, not measured again (that would loop).
+  `Floating::on_side` reports a change of side (a `Popover`'s
+  `on_position_change`).
+- **`auto_size`** (`Collision::auto_size`): the cap applies on every side
+  (a left or right dropdown is capped in width, `overflow-x: auto`), and on
+  the cross axis to the viewport less the padding (`Decision::width_cap`).
+- **Not done:** clipping ancestors as a boundary; content that only wants
+  more width at the same height (the width stays pinned until the next
+  open); a scaled ancestor (the shift is written in CSS px); `DropdownMenu`
+  `left`/`right` positions (no rules). A host with no geometry
+  (`viewport_size()` `None` and no layout pending, the mock document) places
+  nothing.
 
 Pins: `rinch/src/app/tests/dropdown_viewport_1764_tests.rs` (desktop, the issue's
 measured cases, nested menus), `rinch-web/tests/it/components/dropdown_viewport_1764.rs`
 (Chrome 155, Firefox 155), `floating::geometry::tests`, and for the switches
-`popover_light_dismiss_2168_tests::flip_is_an_option`.
+`popover_light_dismiss_2168_tests::flip_is_an_option`; following while open
+and `auto_size`, `rinch/src/app/tests/popover_replace_3662_tests.rs`.
 
 ## Field labels and ids
 
@@ -692,3 +711,41 @@ from 4,031 to 156 (`crates/rinch-components/tests/it/tree_virtual.rs`).
   `row_height` below 1px or not finite is taken as the default
   (`window::usable_row_height`): rows of no height would all sit at the top
   and every row would count as in view.
+
+## The Slider (#2185)
+
+`crates/rinch-components/src/slider/`: `mod.rs` (props, classes, the label
+formatter), `value.rs` (`SliderRange`: clamping, snapping, the key map; pure),
+`render.rs` (the tree, the drag, the keys, the one effect).
+
+- **The root is the Tab stop and the `role="slider"`**, not the thumb (Mantine
+  puts it on the thumb). The press lands on `.rinch-slider__overlay`, a child
+  of the root, so the press-focus rule (`focus-and-keyboard.md`, "Keyboard
+  Focus") focuses the slider as Chrome focuses a range input on press. The
+  focus ring is drawn on the thumb (`.rinch-slider:focus-visible
+  .rinch-slider__thumb`).
+- **One value signal.** `value_signal` when the app gives one (controlled: the
+  slider never writes it), otherwise an internal `Signal` seeded from `value`.
+  One effect writes the bar, the thumb, the label text, `aria-valuenow` /
+  `aria-valuetext` and the marks' fill from it. The label used to be written
+  once at render.
+- **`onchange` reports changes, not frames.** `Emitter::change` compares with
+  the value last reported (reset to the value on screen at each press and key),
+  so a drag frame on the same step reports nothing. `onchange_end` fires from
+  the drag's `on_end` **and** its `on_cancel`: a cancelled slider drag (a
+  missed release the runtime heals, rinchmon #381; a pointer cancel) has
+  already moved and reported the value, so not committing it would leave an
+  app that persists on `onchange_end` out of step with the screen. The drag
+  machinery itself is untouched.
+- **Keys** are an element `onkeydown` on the root (step 3 of "The key handler
+  order"), so the app's interceptor still hears them first. A bound key is
+  consumed at the range's ends too (no page scroll), reporting nothing.
+- **The label's visibility** is three classes: `--label-on-hover` gates the
+  `:hover`, `:focus-visible` and `--dragging` rules, `--label-always-on`
+  shows it always. The node exists only when one of the two props is on.
+  Before #2185 the hover rule applied to every slider that had a label node.
+- Not modelled: RTL (Chrome flips the horizontal arrows), vertical sliders,
+  `restrict_to_marks`, range (two-thumb) sliders.
+
+Pins: `rinch-components/tests/it/slider_2185.rs`, the unit tests in
+`slider/value.rs`.

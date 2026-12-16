@@ -34,6 +34,14 @@ pub enum PopoverPosition {
 }
 
 impl PopoverPosition {
+    /// The position as the `position` prop spells it (`"bottom-start"`), and
+    /// as `on_position_change` reports it.
+    pub fn name(&self) -> &'static str {
+        self.class_name()
+            .strip_prefix("rinch-popover--")
+            .unwrap_or_default()
+    }
+
     pub fn class_name(&self) -> &'static str {
         match self {
             PopoverPosition::Top => "rinch-popover--top",
@@ -160,6 +168,20 @@ pub struct Popover {
     /// The space a shift or a cap keeps from the window's edge, in px.
     /// Default 8.
     pub collision_padding: Option<f32>,
+    /// Whether the dropdown is capped to the room it has on both axes
+    /// (#3662), as Floating UI's `size` middleware caps it: in width on a
+    /// left or right side as a top or bottom one is in height, and on the
+    /// cross axis to the window less `collision_padding` at both ends. What
+    /// no longer fits scrolls. Default `false`: only a top or bottom
+    /// dropdown that fits on neither side is capped, in height.
+    pub auto_size: bool,
+    /// Called with the position the dropdown is placed at whenever it is
+    /// not the one it was last placed at, `position` before the first
+    /// (#3662): `"top-start"` after a `"bottom-start"` dropdown flips up, and
+    /// `"bottom-start"` again when it flips back. Mantine's
+    /// `onPositionChange`. Spelled as `position` is, with the alignment
+    /// kept.
+    pub on_position_change: Option<rinch_core::ValueCallback<String>>,
     /// Callback when the popover should close.
     ///
     /// Both dismissal props need somewhere to send the request: a `Popover`
@@ -191,6 +213,11 @@ impl std::fmt::Debug for Popover {
             .field("flip", &self.flip)
             .field("shift", &self.shift)
             .field("collision_padding", &self.collision_padding)
+            .field("auto_size", &self.auto_size)
+            .field(
+                "on_position_change",
+                &self.on_position_change.as_ref().map(|_| "<callback>"),
+            )
             .field("onclose", &self.onclose.as_ref().map(|_| "<callback>"))
             .finish()
     }
@@ -219,6 +246,8 @@ impl Default for Popover {
             flip: true,
             shift: true,
             collision_padding: None,
+            auto_size: false,
+            on_position_change: None,
             onclose: None,
         }
     }
@@ -360,6 +389,7 @@ impl Component for Popover {
                         padding: self
                             .collision_padding
                             .unwrap_or(crate::floating::Collision::default().padding),
+                        auto_size: self.auto_size,
                     },
                     class_for: Rc::new(move |s| {
                         if s == side {
@@ -367,6 +397,12 @@ impl Component for Popover {
                         } else {
                             flip(pos).class_name()
                         }
+                    }),
+                    on_side: self.on_position_change.clone().map(|cb| {
+                        Rc::new(move |s| {
+                            let used = if s == side { pos } else { flip(pos) };
+                            cb.invoke(used.name().to_string());
+                        }) as Rc<dyn Fn(crate::floating::Side)>
                     }),
                 },
                 opened,

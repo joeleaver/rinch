@@ -30,7 +30,7 @@ Load-bearing dependency facts (detail and history in `docs/internals/dependencie
 | Page (`docs/internals/`) | Read it when your task touches |
 |---|---|
 | `dependencies.md` | Taffy/Parley/skrifa/yrs pins and traps, line breaking, white space, tabs, NBSP, justify, text-overflow |
-| `components.md` | the Tabler icon system, components' icon props, `List`/`Stepper`/`RadioGroup` container defaults, `on_child_inserted`/`on_child_removed` |
+| `components.md` | the Tabler icon system, components' icon props, `List`/`Stepper`/`RadioGroup` container defaults, `on_child_inserted`/`on_child_removed`, the `Slider` |
 | `app-and-windows.md` | the `App` builder, app-bundled fonts, Wayland `app_id`, transparent/borderless windows, resize handles, `BorderlessWindow`, window control, hide/show geometry, activation tokens, overlay windows, window levels, layer shell, the winit fork, the Vello fork (and the removed wgpu fork) |
 | `state-and-threading.md` | Signal/Memo/stores/context, memo equality cut-off, event handlers as batches, effect flushing, `note_host_change`, cross-thread `send`, the main-callback queue |
 | `menus.md` | `Menu`/`MenuItem`, checkbox/radio items, callback lifetime, shortcut parsing and layout matching, the DOM menu bar, built-in shortcuts |

@@ -457,15 +457,16 @@ A drag whose release never arrives is ended the same way, through
 `on_cancel` at the last position `on_move` saw, exactly once; the release, if
 it turns up later, commits nothing. On rinch-web that happens on the first move
 that reports the button up. A desktop move carries no button state, so desktop
-asks the operating system instead: while a press gesture is live, at the end of
-each turn of the event loop, the shell asks whether any mouse button is
-physically held (X11, Windows and macOS can answer; Wayland cannot). When the
-OS says none is, and still says so on a move that comes at least 50 ms later,
-the drag is ended on that move. The wait is there because the OS can be ahead
-of the events: a release it has already processed may still be on its way to
-the window, and that release must commit the drag rather than find it
-cancelled. So a stranded drag stops following the pointer within about 50 ms
-of its next move. Desktop also ends it on the next event that proves the
+asks the operating system instead: while a press gesture is live, on a turn of
+the event loop that moved the pointer and at most every 50 ms, the shell asks
+whether any mouse button is physically held (X11 on Linux and the BSDs,
+Windows and macOS can answer; Wayland cannot). When the OS says none is, and
+still says so on a move that comes at least 50 ms later, the drag is ended on
+that move. The wait is there because the OS can be ahead of the events: a
+release it has already processed may still be on its way to the window, and
+that release must commit the drag rather than find it cancelled. So a stranded
+drag stops following the pointer within about 100 ms of the missed release,
+counted in moves: it ends on the first move after that. Desktop also ends it on the next event that proves the
 release was missed: a **left press** (handled before the press reaches any
 handler, so nothing it dispatches sees the old drag) or the window **losing
 focus**. On Wayland, those two are the only signals, and until one arrives the
@@ -1142,6 +1143,12 @@ anything that can move the element.
 the box a `position: fixed; inset: 0` element fills — for code that keeps
 something on screen (desktop: the last layout's; web:
 `documentElement.clientWidth/clientHeight`; `None` before a first layout).
+`NodeHandle::viewport_signal()` is its reactive twin, as `bounds_signal()` is
+`bounding_rect()`'s (#3662): a `Signal<(f32, f32)>` that changes when the
+viewport does, published after each desktop layout and, in a browser, in the
+frame after a resize. It starts at `viewport_size()` (`(0, 0)` without one), is
+shared by every call in one owner, and stops being published when its owner is
+disposed.
 `NodeHandle::layout_pending()` says whether what `bounding_rect()` answers is
 already out of date: `true` on desktop after a write the next layout has not
 seen, always `false` in a browser.

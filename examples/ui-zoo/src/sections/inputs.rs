@@ -189,6 +189,9 @@ pub fn inputs_section() -> NodeHandle {
     );
 
     let toggle = |sig: Signal<bool>| move || sig.update(|v| *v = !*v);
+    // What the Volume slider's `onchange_end` committed, and how often.
+    let volume_saved = Signal::new(volume.get());
+    let volume_commits = Signal::new(0u32);
 
     rsx! {
         Fragment {
@@ -548,11 +551,22 @@ pub fn inputs_section() -> NodeHandle {
                     Stack { gap: "md",
                         Group { justify: "between",
                             Text { weight: "600", "Volume" }
-                            Badge { color: "blue", {|| format!("{:.0}%", volume.get())} }
+                            Group { gap: "xs",
+                                Badge { color: "blue", {|| format!("{:.0}%", volume.get())} }
+                                Badge { color: "gray", class: "zoo-slider-commits",
+                                    {move || format!("saved {:.0}% ({} commits)", volume_saved.get(), volume_commits.get())}
+                                }
+                            }
                         }
                         Slider {
+                            label: "{value}%",
+                            thumb_label: "Volume",
                             value_signal: Some(volume),
-                            onchange: move |v| volume.set(v)
+                            onchange: move |v| volume.set(v),
+                            onchange_end: move |v| {
+                                volume_saved.set(v);
+                                volume_commits.update(|n| *n += 1);
+                            }
                         }
                     }
                 }
@@ -565,6 +579,14 @@ pub fn inputs_section() -> NodeHandle {
                         }
                         Slider {
                             color: "orange",
+                            step: 5.0,
+                            label_always_on: true,
+                            label_fn: move |v: f64| format!("{v:.0} lx"),
+                            marks: vec![
+                                SliderMark::new(0.0, "0"),
+                                SliderMark::new(50.0, "50"),
+                                SliderMark::new(100.0, "100"),
+                            ],
                             value_signal: Some(brightness),
                             onchange: move |v| brightness.set(v)
                         }
