@@ -84,7 +84,6 @@
 use crate::dom_impl::RinchDocument;
 use crate::ifc::AlignWidth;
 use crate::node::{InlineLayout, NodeTree, RawNodeId};
-use crate::node_slab::NodeSlab;
 use crate::perf::Counter;
 use crate::shaped_text::{Evicted, LinesSummary, fingerprint};
 use peniko::Brush;
@@ -356,7 +355,7 @@ fn read(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn>) -> bool {
     let Some(evicted) = inline.layout.evicted() else {
         return false;
     };
-    let layout = shape_again(&tree.nodes, root, inline, evicted);
+    let layout = shape_again(tree, root, inline, evicted);
     let same = LinesSummary::of(
         &layout,
         measured_width_of(inline, &layout),
@@ -375,9 +374,10 @@ fn read(tree: &NodeTree, root: RawNodeId, drawn: Option<Drawn>) -> bool {
 }
 
 /// Shape `root` again as `shape_ifc_root_paint_layout` did, with the fonts
-/// it was shaped with.
+/// it was shaped with. The searches its context makes for a
+/// `font-size-adjust` are counted in this frame (#3835).
 fn shape_again(
-    nodes: &NodeSlab,
+    tree: &NodeTree,
     root: RawNodeId,
     inline: &InlineLayout,
     evicted: &Evicted,
@@ -389,7 +389,7 @@ fn shape_again(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (font_cx, layout_cx) = &mut *cx;
     let (rebuilt, _) = RinchDocument::build_inline_layout(
-        nodes,
+        &tree.nodes,
         root,
         Some(inline.max_width),
         Some(AlignWidth {
@@ -403,6 +403,7 @@ fn shape_again(
         inline.float_bands.as_ref(),
         None,
     );
+    tree.perf.count_size_adjust_searches(layout_cx);
     rebuilt.layout.into_resident()
 }
 

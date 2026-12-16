@@ -253,6 +253,23 @@ impl PerfCounters {
         cell.set(cell.get().wrapping_add(n));
     }
 
+    /// Add the `font-size-adjust` used sizes `layout_cx` searched for since
+    /// it was last asked to the current frame (`Counter::SizeAdjustSearches`,
+    /// #3781). Each layout context that can shape adjusted text reports
+    /// through this when the work it was given ends, so a search is counted
+    /// in the frame it happened in (#3835): `resolve_layout`, paint
+    /// (`paint::paint_document`, `paint_subtree_at`), a restored text root
+    /// (`text_residency`), and the app's frame end for the rest.
+    pub fn count_size_adjust_searches<B: parley::Brush>(
+        &self,
+        layout_cx: &mut parley::LayoutContext<B>,
+    ) {
+        self.add(
+            Counter::SizeAdjustSearches,
+            layout_cx.take_size_adjust_searches(),
+        );
+    }
+
     /// Count one full-document restyle under `reason`.
     #[inline]
     pub fn full_restyle(&self, reason: FullRestyleReason) {

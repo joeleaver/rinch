@@ -137,6 +137,14 @@ impl RinchApp {
         let seen = std::mem::replace(&mut self.perf_reactive_seen, reactive);
         let rerender_seen = std::mem::replace(&mut self.perf_rerender_seen, rerender);
         let mut d = doc.borrow_mut();
+        // The `font-size-adjust` searches made since layout and paint last
+        // counted theirs, by the document's contexts and by the field text
+        // the app shapes for hit testing, in the frame they were made in
+        // (#3835).
+        d.count_size_adjust_searches();
+        d.tree
+            .perf
+            .count_size_adjust_searches(&mut self.hit_test_layout_cx);
         let perf = &mut d.tree.perf;
         perf.add(
             Counter::EffectRuns,

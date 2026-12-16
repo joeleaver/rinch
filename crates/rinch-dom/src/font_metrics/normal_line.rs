@@ -60,7 +60,7 @@ impl FontMetricsCache {
             state.clears
         };
         let (m, used) = self.lookup(font, size, dpr)?;
-        let per_em = used / size;
+        let per_em = used.drawn() / size;
         let line = NormalLine {
             ascent: m.ascent * per_em,
             descent: m.descent * per_em,

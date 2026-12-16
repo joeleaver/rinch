@@ -1246,14 +1246,15 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`89b7d177dc811c52cdee9919eeff0366da2004d2`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#26, item 30).
+(`894251a1281523f7c6c751e7104dc4c46f91e4f4`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#28, item 31).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
 (item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157), #24 (item
-28, rinch #3700), #25 (item 29, rinch #3717) and #26 (item 30, rinch #3782 and #3781) merged. All
+28, rinch #3700), #25 (item 29, rinch #3717), #26 (item 30, rinch #3782 and #3781) and #28 (item
+31, rinch #3833 and #3834) merged. All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1872,6 +1873,28 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     `size_adjust_searches`). Pinned by the fork's `the_used_size_is_three_steps_from_the_computed_size`
     and `layouts_of_one_context_search_once`, and rinch's `an_adjusted_size_is_chromes_three_steps`
     and `font_size_adjust_searches_3781_tests.rs`.
+31. **`font-size-adjust` finds fonts as Chrome's caches do, and gives three sizes** (`f92abf71` and
+    `35a80875`, merged as `894251a1`; fork PR joeleaver/parley-fork#28, rinch #3833 and #3834).
+    Chrome's search is two cache lookups, `lookup(adjust(lookup(size)))`, each making a font and
+    adjusting once; both caches key a font by its effective size in hundredths, truncated, so a
+    step whose key an earlier font holds gets that font, its effective size and the optical size
+    of the size that made it. Under `none` this is the difference: 20px `ch-width 0.64375` is
+    drawn at 32.171875px, not 32.1875. An advance aspect is `FreeType`'s linear advance at the
+    effective size in whole 1/64 px (`freetype_advance`: the scale and the advance rounded as
+    `FT_DivFix` and `FT_MulDiv` round them), not the hmtx fraction times the size; a height is
+    its fraction of the effective size. `FontSizeAdjust::used_size` returns a `UsedSize`: the
+    drawn `size` (whole 1/64 px), the `effective` size its heights are read at, and the
+    `optical_size` `font_at` sets. rinch's provider reads `ex`/`cap` at `effective` and
+    `ch`/`ic` through `freetype_advance` (#3833). Measured in Chrome 159 on the axis face with
+    one `FontFace` per case (item 30's 1764 cases): the drawn size is exact in 441, 441, 441 and
+    440 (was 423, 441, 266 and 440; the miss is 16px `ex-height 0.49375` under `none`, 1/64 px
+    over), and 5289 of the 5292 `10ch`/`10ex`/`10cap` widths (was 1960). Chrome's caches also
+    outlive the element, so a page's history can move a case (7 of 1764 measured differently
+    on one page); a search here starts with no fonts. Pinned by the fork's
+    `an_advance_is_freetypes_linear_advance`, `a_font_found_again_is_the_one_made_first` and
+    `the_used_size_carries_the_effective_and_optical_sizes`, and rinch's
+    `font_size_adjust_chrome_matrix_3833_tests.rs` (Chrome's answers in
+    `font_size_adjust_chrome_3833/chrome_159.txt`).
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

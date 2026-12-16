@@ -22,7 +22,9 @@
 //! text), weight, width (`font-stretch`, #3687) and style: the first family in
 //! the stack with a face, which is what CSS and Chrome use. Under a
 //! `font-size-adjust` it is read at the used size the adjustment gives
-//! ([`size_adjust`], #3687), not the computed one. From it, as Chrome 157 on Linux (Skia over
+//! ([`size_adjust`], #3687), not the computed one: its heights at the
+//! effective size, its advances as FreeType's linear advances at the drawn
+//! one (#3833, [`scale`]). From it, as Chrome 157 on Linux (Skia over
 //! FreeType) reads them:
 //!
 //! - **x-height and cap height** from the OS/2 table (`sxHeight`,
@@ -165,7 +167,7 @@ struct ResolvedFace {
     /// ([`size_adjust::UsedKey`], #3781): each search reads the face's
     /// metrics three times, and every element of a page in one font at one
     /// size asks the same question.
-    used: Mutex<Lru<size_adjust::UsedKey, f32>>,
+    used: Mutex<Lru<size_adjust::UsedKey, parley::style::UsedSize>>,
 }
 
 /// Locations one face keeps.
@@ -230,10 +232,13 @@ impl ResolvedFace {
         size: f32,
         dpr: f32,
         searches: &AtomicU64,
-    ) -> (EmMetrics, f32) {
+    ) -> (EmMetrics, size_adjust::Used) {
         match crate::computed_style::font_size_adjust(font) {
             Some(adjust) => size_adjust::used_metrics(self, font, size, dpr, adjust, searches),
-            None => (self.metrics_located(font, size), size),
+            None => (
+                self.metrics_located(font, size),
+                size_adjust::Used::Computed(size),
+            ),
         }
     }
 
@@ -285,6 +290,9 @@ pub(crate) struct EmMetrics {
     ic_width: Option<f32>,
     /// Ascent (Stylo always wants one).
     ascent: f32,
+    /// Units per em, which an advance under a `font-size-adjust` is read
+    /// in (`scale`).
+    units_per_em: u16,
     /// Descent, positive below the baseline, and line gap: with the ascent,
     /// what `line-height: normal` is (`FontMetricsCache::normal_line`).
     descent: f32,
@@ -321,7 +329,12 @@ impl FontMetricsCache {
     /// `font`'s metrics at `size` CSS px, and the size they apply at
     /// ([`ResolvedFace::metrics`]); `None` when its key is not resolved yet
     /// (it is recorded) or found no face.
-    fn lookup(&self, font: &StyloFont, size: f32, dpr: f32) -> Option<(EmMetrics, f32)> {
+    fn lookup(
+        &self,
+        font: &StyloFont,
+        size: f32,
+        dpr: f32,
+    ) -> Option<(EmMetrics, size_adjust::Used)> {
         let key = MetricsKey::of(font);
         let face = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -428,10 +441,10 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
         _flags: QueryFontMetricsFlags,
     ) -> FontMetrics {
         let dpr = self.device_pixel_ratio;
-        let Some((m, size)) = self.cache.lookup(font, base_size.px(), dpr) else {
+        let Some((m, used)) = self.cache.lookup(font, base_size.px(), dpr) else {
             return FontMetrics::default();
         };
-        scale(&m, size, dpr, vertical)
+        scale(&m, used, dpr, vertical)
     }
 
     fn base_size_for_generic(&self, _generic: GenericFontFamily) -> Length {
@@ -457,19 +470,44 @@ impl style::device::servo::FontMetricsProvider for RinchFontMetricsProvider {
     }
 }
 
-/// `m` at `size` CSS px.
-fn scale(m: &EmMetrics, size: f32, dpr: f32, vertical: bool) -> FontMetrics {
+/// `m` at the size it is used at.
+///
+/// Under a `font-size-adjust`, as Chrome 159 reads its font there (#3833,
+/// Parley Fork item 31): the heights (and the ascent `cap` falls back to)
+/// at the effective size, whole hundredths of a CSS px, each its font units
+/// times Skia's scale (the size over the units per em, in `f32`: the axis
+/// face's `10cap` is Chrome's in 1763 of 1764 cases so, 1744 as the em
+/// fraction times the size); the `0` and `水` advances as `FreeType`'s
+/// linear advances at the size it is set to, the effective size in whole
+/// 1/64 px; a measured glyph hinted at that size. Unadjusted, every metric
+/// is `m`'s fraction of the computed size.
+fn scale(m: &EmMetrics, used: size_adjust::Used, dpr: f32, vertical: bool) -> FontMetrics {
     let dpr = if dpr.is_finite() && dpr > 0.0 {
         dpr
     } else {
         1.0
+    };
+    let upem = f32::from(m.units_per_em);
+    let size = used.drawn();
+    // A height in ems, at the size heights are read at.
+    let at = |em: f32| match used {
+        size_adjust::Used::Computed(size) => em * size,
+        // Whole font units: an OS/2 height and an ascent are (`MVAR`'s
+        // deltas are rounded, module docs).
+        size_adjust::Used::Adjusted(used) => (em * upem).round() * (used.effective / upem),
+    };
+    let advance = |em: f32| match used {
+        size_adjust::Used::Computed(size) => em * size,
+        size_adjust::Used::Adjusted(used) => {
+            parley::style::freetype_advance(em * upem, m.units_per_em, used.effective)
+        }
     };
     let tops = match &m.measured {
         Some(face) if m.x_height.is_none() || m.cap_height.is_none() => face.tops(size * dpr),
         _ => (None, None),
     };
     let height = |os2: Option<f32>, top: Option<f32>| match os2 {
-        Some(em) => Some(Length::new(em * size)),
+        Some(em) => Some(Length::new(at(em))),
         None => top.map(|device_px| Length::new(device_px / dpr)),
     };
     // Chrome 159's fallbacks (#3717): a face with no `x` reads the ascent
@@ -478,7 +516,7 @@ fn scale(m: &EmMetrics, size: f32, dpr: f32, vertical: bool) -> FontMetrics {
     // with no `0` is half an em of the size it is used at, where Stylo's
     // default would read the computed size.
     let x_height = match height(m.x_height, tops.0) {
-        None if !m.has_x => Some(Length::new(m.ascent * size)),
+        None if !m.has_x => Some(Length::new(at(m.ascent))),
         found => found,
     };
     FontMetrics {
@@ -487,14 +525,14 @@ fn scale(m: &EmMetrics, size: f32, dpr: f32, vertical: bool) -> FontMetrics {
         zero_advance_measure: if vertical {
             None
         } else {
-            Some(Length::new(m.zero_advance.unwrap_or(0.5) * size))
+            Some(Length::new(m.zero_advance.map_or(0.5 * size, advance)))
         },
         ic_width: if vertical {
             None
         } else {
-            m.ic_width.map(|em| Length::new(em * size))
+            m.ic_width.map(|em| Length::new(advance(em)))
         },
-        ascent: Length::new(m.ascent * size),
+        ascent: Length::new(at(m.ascent)),
         script_percent_scale_down: None,
         script_script_percent_scale_down: None,
     }
@@ -589,6 +627,7 @@ pub(crate) fn face_metrics(
         zero_advance: advance('0'),
         ic_width: advance('\u{6C34}'),
         ascent: metrics.ascent / upem,
+        units_per_em: metrics.units_per_em,
         descent: -metrics.descent / upem,
         line_gap: metrics.leading / upem,
     })

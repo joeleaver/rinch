@@ -127,3 +127,71 @@ fn each_size_is_searched_for_once() {
         .set_attribute(page.paragraphs[0], "style", "font-size: 24px");
     assert_eq!(page.frame(), 2);
 }
+
+// #3835: every layout context that shapes adjusted text counts its searches,
+// in the frame it made them in.
+
+/// Paint the page, as a frame does after its layout.
+fn paint(page: &mut Page) {
+    let mut painter = rinch_dom::paint::skia_painter::TinySkiaPainter::new(800, 600);
+    let doc = &mut page.doc;
+    rinch_dom::paint::paint_document(
+        &doc.tree,
+        &mut painter,
+        1.0,
+        (800.0, 600.0),
+        &mut doc.font_cx,
+        &mut doc.layout_cx,
+    );
+}
+
+/// A search made through the context paint is given (paint shapes some
+/// text itself: an image's alt text, a list marker) is counted when paint
+/// ends, in its frame, not at the next layout.
+#[test]
+fn paints_searches_are_counted_in_its_frame() {
+    use parley::style::{FontSizeAdjust, StyleProperty};
+    let mut page = page();
+    page.frame();
+    let doc = &mut page.doc;
+    let mut builder = doc
+        .layout_cx
+        .ranged_builder(&mut doc.font_cx, "000", 1.0, true);
+    builder.push_default(StyleProperty::FontFamily("AxisFace".into()));
+    builder.push_default(StyleProperty::FontSize(27.0));
+    builder.push_default(StyleProperty::FontSizeAdjust(Some(
+        FontSizeAdjust::ChWidth(0.659),
+    )));
+    builder.build("000").break_all_lines(None);
+    paint(&mut page);
+    assert_eq!(
+        page.doc
+            .tree
+            .perf
+            .end_frame()
+            .get(Counter::SizeAdjustSearches),
+        1
+    );
+    assert_eq!(page.frame(), 0, "not counted again by the next layout");
+}
+
+/// A text root shaped again after its lines were dropped
+/// (`rinch_dom::text_residency`) is shaped in a layout context of its own,
+/// which knows no used size yet: its search is counted.
+#[test]
+fn a_restored_roots_search_is_counted() {
+    let mut page = page();
+    page.frame();
+    paint(&mut page);
+    page.doc.tree.text_residency.set_evict_everything(true);
+    page.doc.settle_text_residency();
+    page.doc.tree.perf.end_frame();
+    let root = page.paragraphs[0].0;
+    assert!(rinch_dom::text_residency::ensure_shaped(
+        &page.doc.tree,
+        root
+    ));
+    let stats = page.doc.tree.perf.end_frame();
+    assert_eq!(stats.get(Counter::TextLayoutsRestored), 1);
+    assert_eq!(stats.get(Counter::SizeAdjustSearches), 1);
+}
