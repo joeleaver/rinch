@@ -315,6 +315,34 @@ pub fn field_text_origin(
     )
 }
 
+/// The y, in logical px from the border box's top, that paint places a
+/// single-line field's `layout` (a [`field_text_layout`] built at `scale`)
+/// at, so that its baseline lands where `css` (the same text built at 1x)
+/// puts it, times `scale` (#3789). Chrome 159 lays a field out in CSS px and
+/// scales it: at device scale 2 a 20px `"Rinch Axis Test", Inter` `<input>`
+/// holding `xy` (a 24px line in a 20px field) has its baseline on device
+/// row 34, 17 × 2. Centring the device-scale line ([`field_text_origin`] at
+/// `scale`) split the half pixel in device px and put it on 35, a device px
+/// off the caret rect, the press map and the IME area, which are all at 1x.
+/// The caret paint draws then stands at the 1x caret's place, times `scale`.
+pub fn field_device_origin_y(
+    node: &Node,
+    layout: &parley::layout::Layout<peniko::Brush>,
+    css: &parley::layout::Layout<peniko::Brush>,
+    scale: f32,
+    scroll: (f32, f32),
+) -> f32 {
+    let baseline = |l: &parley::layout::Layout<peniko::Brush>| {
+        l.lines().next().map(|line| line.metrics().baseline)
+    };
+    match (baseline(css), baseline(layout)) {
+        (Some(css_baseline), Some(device_baseline)) => {
+            field_text_origin(node, css, 1.0, scroll).1 + css_baseline - device_baseline / scale
+        }
+        _ => field_text_origin(node, layout, scale, scroll).1,
+    }
+}
+
 /// [`field_text_origin`] for a line at `offset` in the column, `text_height`
 /// tall (logical px).
 pub(super) fn origin_at(

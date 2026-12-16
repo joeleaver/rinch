@@ -117,6 +117,23 @@ fn a_fields_caret_at_scale_2_is_its_1x_rect_doubled() {
     assert_eq!(caret_rows(INTER_15, 2.0), (0.0, 38.0), "{INTER_15}");
 }
 
+/// At scale 2 a field's line stands where its 1x line does, doubled (#3789),
+/// even where the line is taller than the field: 20px `"Rinch Axis Test",
+/// Inter` at `normal` holds a 24px line (Inter's `y`) in a 20px field.
+/// Chrome puts the baseline on device row 34 (17 × 2) and the caret's top
+/// on 2; centring the device-scale line put the baseline on 35 and the
+/// caret's top half a device px lower. And a 15px Space Grotesk caret is
+/// 0..38 (Chrome's), where it started half a device px above the field.
+#[test]
+fn a_fields_line_at_scale_2_is_its_1x_line_doubled() {
+    const AXIS: &str = "font-family: AxisFace, InterT; font-size: 20px";
+    let x = dark_rows(AXIS, 2.0, "", (1.0, 7.0));
+    assert_eq!(x.last(), Some(&33), "the x's box ends on the baseline");
+    assert_eq!(caret_rows(AXIS, 2.0).0, 2.0, "{AXIS}");
+    const GROTESK: &str = "font-family: Grotesk; font-size: 15px";
+    assert_eq!(caret_rows(GROTESK, 2.0), (0.0, 38.0), "{GROTESK}");
+}
+
 /// At scale 1.5 the caret is the 1x rect times 1.5: 15..45 beside the axis
 /// face's `x` (on device row 39, as in Chrome), and a 15px Inter caret 28.5
 /// device px tall, its last row half covered (Chrome: 0..28.5). Its top and

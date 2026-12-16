@@ -319,8 +319,22 @@ pub(super) fn paint_input_value(
         font_cx,
         layout_cx,
     );
-    let (origin_x, origin_y) =
+    let (origin_x, mut origin_y) =
         crate::form_control::field_text_origin(node, &text_layout, scale as f32, scroll);
+    // Off scale 1, a single line's baseline goes where its 1x layout puts
+    // it, scaled, as Chrome draws it and as every 1x reader of the field's
+    // geometry places it (#3789).
+    if scale != 1.0 && crate::form_control::is_single_line(node) {
+        perf.bump(crate::perf::Counter::ShapePaint);
+        let css = crate::form_control::field_text_layout(node, text, 1.0, None, font_cx, layout_cx);
+        origin_y = crate::form_control::field_device_origin_y(
+            node,
+            &text_layout,
+            &css,
+            scale as f32,
+            scroll,
+        );
+    }
     let text_x = x + origin_x as f64 * scale;
     let text_y = y + origin_y as f64 * scale;
 
