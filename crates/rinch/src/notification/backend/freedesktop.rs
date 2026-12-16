@@ -253,7 +253,9 @@ fn read_signal(msg: &zbus::Message, ids: &Mutex<Ids>) -> Option<(u64, Event)> {
 }
 
 /// The unique name that owns the notification service now (`None`: nobody
-/// does), or the failure of a connection that went away.
+/// does, or the bus refused to say), or an error that means the connection
+/// is gone. A proxy that cannot be made counts as gone: that fails only on a
+/// broken connection.
 async fn current_owner(live: &Live) -> zbus::Result<Option<String>> {
     let dbus = zbus::fdo::DBusProxy::new(live.proxy.connection()).await?;
     let name = zbus::names::BusName::try_from(DEST)?;

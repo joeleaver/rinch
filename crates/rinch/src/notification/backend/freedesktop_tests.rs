@@ -64,13 +64,17 @@ async fn a_position(live: &Live) -> Sequence {
         .recv_position()
 }
 
-/// The bus delivers a click and then dies before the bus task has read it
-/// (the test holds the runtime still, so neither zbus's reader nor the bus
-/// task runs until the daemon is gone). The command loop gives up on the
-/// connection the way it does after an `InputOutput` error ([`Live::retire`]):
-/// the click is still the click, and nothing else is reported for it. When
-/// the loop aborted the bus task instead, the click was lost and the
-/// notification was later reported `Dismissed(Unknown)`.
+/// The bus delivers a click and then dies before the bus task has handled
+/// it (the test holds the runtime still, so the bus task does not run until
+/// the daemon is gone). The command loop gives up on the connection the way
+/// it does after an `InputOutput` error ([`Live::retire`]): the click is
+/// still the click, and nothing else is reported for it. When the loop
+/// aborted the bus task instead, the click was lost and the notification was
+/// later reported `Dismissed(Unknown)`. Where zbus's socket reader runs
+/// depends on its mode: in `async-io` mode (this build) on zbus's own thread,
+/// which queues the click and the end for the task meanwhile; in tokio mode
+/// (another crate may switch it) on this runtime, so both wait in the socket
+/// and `retire`'s shut must not drop them.
 #[test]
 fn a_click_the_bus_delivered_before_it_died_is_the_click_3645() {
     let mut bus = PrivateBus::start("deadclick");
@@ -91,8 +95,7 @@ fn a_click_the_bus_delivered_before_it_died_is_the_click_3645() {
         let mut stale = Vec::new();
         let early = ids.lock().unwrap().insert(&server, 41, 7, at, &mut stale);
         assert_eq!((early, stale.len()), (None, 0));
-        // From here to `retire` nothing yields: the click and the end of the
-        // stream wait in the socket.
+        // From here to `retire` nothing yields: the bus task cannot run.
         go.send(41).unwrap();
         done.recv_timeout(WAIT).expect("the click was sent");
         // Time for the daemon to pass the signal on before it is killed.
