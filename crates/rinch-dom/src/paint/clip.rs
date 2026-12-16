@@ -236,7 +236,7 @@ pub fn border_radii(node: &Node, scale: f64) -> BorderRadii {
 /// is scaled back proportionally-by-side as a hard clamp (right/bottom give
 /// up whatever left/top already claimed) rather than left to produce a
 /// negative-size padding box. `border-width` takes no percentage in CSS, so
-/// `to_px()` — the same resolution `paint/borders.rs` uses for the border
+/// `to_px()` — the same resolution `paint/borders/` uses for the border
 /// stroke itself — needs no basis.
 ///
 /// Logical units so a caller already working in CSS px (hit testing, and

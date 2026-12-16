@@ -100,7 +100,7 @@
 //!   covers it.
 //! - **Anything on the GPU path.** Vello rasterises glyphs itself in float and
 //!   has no `u8` premultiply to get wrong; rinch hands it the brush and the
-//!   font. There is no cast of this shape in `vello_painter.rs` — but a
+//!   font. There is no cast of this shape in `vello_painter/` — but a
 //!   software-only test could not have told you that either way, and this one
 //!   does not try.
 //! - **Sub-level colour error from anything upstream of the painter.** The

@@ -2759,7 +2759,7 @@ mod software_video_inline {
 //   * `paint/skia_painter/layers.rs` names that parameter `_bounds` and never reads
 //     it. Its layer is a full-surface pixmap and `pop_layer` composites the
 //     whole thing back, so nothing is clipped, ever.
-//   * `paint/vello_painter.rs` hands it to `vello::Scene::push_layer`, whose
+//   * `paint/vello_painter/` hands it to `vello::Scene::push_layer`, whose
 //     documentation is unambiguous: "Every drawing command after this call
 //     will be clipped by the shape until the layer is popped."
 //
