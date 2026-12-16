@@ -114,6 +114,48 @@ fn a_heading_pasted_into_from_its_start_keeps_its_data_attributes() {
     ]);
 }
 
+/// A block the paste continues over a range into a container the text
+/// after the range stays in keeps its own data attributes, and that text
+/// keeps its block's. Chrome keeps the first block's on it, emptied or
+/// holding the text before the range.
+#[test]
+fn the_first_block_keeps_its_data_attributes_when_the_end_stays_apart() {
+    const CELL: &str = "<table><tr><td><p data-id=\"m\">d</p></td></tr></table>";
+    const T: &str =
+        "<p data-id=\"k\">[ab</p><table><tr><td><p data-id=\"m\">c]d</p></td></tr></table>";
+    let k1 = format!("<p data-id=\"k\">1</p>{CELL}");
+    let k13 = format!("<p data-id=\"k\">1</p><p>3</p>{CELL}");
+    let x1 = format!("<p data-id=\"k\">x1</p>{CELL}");
+    check(&[
+        // chrome: <p data-id="k"></p><p>1</p>, the table.
+        (T, "<p>1</p>", &k1),
+        // chrome: <p data-id="k"></p><p>1</p><p>3</p>, the table.
+        (T, "<p>1</p><p>3</p>", &k13),
+        // chrome: the same.
+        (
+            "<p data-id=\"k\">x[ab</p><table><tr><td><p data-id=\"m\">c]d</p></td></tr></table>",
+            "<p>1</p>",
+            &x1,
+        ),
+        // chrome: <blockquote><p>1</p><p data-id="m">3d</p></blockquote>.
+        // From a paragraph's start Chrome deletes first, which moves `1`
+        // into the quote and drops `k`; here the paste goes before the
+        // quote, and its first block is still the user's.
+        (
+            "<p data-id=\"k\">[ab</p><blockquote><p data-id=\"m\">c]d</p></blockquote>",
+            "<p>1</p><p>3</p>",
+            "<p data-id=\"k\">1</p><blockquote><p data-id=\"m\">3d</p></blockquote>",
+        ),
+    ]);
+    // Typing, as the handle types over a range: chrome (insertText):
+    // <p data-id="k"></p>1, the table (the `1` outside any paragraph).
+    let s = selected(T);
+    let mut tr = s.tr();
+    tr.delete_selection().unwrap();
+    tr.insert_text("1").unwrap();
+    assert_eq!(html(&s.apply(tr)), k1);
+}
+
 /// #3680: a range that ends in a table cell keeps the cell, and the text
 /// after the range in it. Rows before the cell's go, and the cells before
 /// it in its row are emptied, as in Chrome. The fit moved the text into
@@ -153,6 +195,14 @@ fn a_range_into_a_table_cell_keeps_the_cell() {
             "<p>x[ab</p><table><tr><td><p>e</p><p>c]d</p></td></tr></table>",
             "<p>1</p><p>2</p>",
             "<p>x1</p><p>2</p><table><tr><td><p>d</p></td></tr></table>",
+        ),
+        // A cell spanning both rows goes with the first row. chrome: the
+        // same.
+        (
+            "<p>x[ab</p><table><tr><td rowspan=\"2\"><p>e</p></td><td><p>f</p></td></tr>\
+             <tr><td><p>c]d</p></td></tr></table>",
+            "<p>1</p>",
+            "<p>x1</p><table><tr><td><p>d</p></td></tr></table>",
         ),
         // A range over all of the table takes it. chrome: the same.
         (
