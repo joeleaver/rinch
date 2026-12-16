@@ -51,6 +51,7 @@ mod parley_retained_bytes_tests;
 #[cfg(feature = "software-renderer")]
 mod primary_font_paths_3829_tests;
 mod selection_pieces_3826_tests;
+#[cfg(feature = "software-renderer")]
 mod span_primary_font_3790_tests;
 #[cfg(feature = "software-renderer")]
 mod spelling_marks_tests;

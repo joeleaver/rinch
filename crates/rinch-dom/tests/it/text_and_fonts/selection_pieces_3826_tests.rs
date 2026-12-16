@@ -174,3 +174,26 @@ fn a_part_of_a_line_is_cut_inside_the_selection() {
         "ends before the last y: {part:?}"
     );
 }
+
+/// A bare layout, asked with no element's primary font, cannot tell a
+/// fallback face from a styled one, so it is not cut by its runs' fonts:
+/// its line is one rect, the union of their content areas (the line of the
+/// issue's case, -8..18). A fallback face taller than the line cut a
+/// right-to-left line into five pieces where the host's Hebrew face was
+/// 1px taller than Inter (`inline_edge_room_1426_tests`).
+#[test]
+fn a_bare_layout_is_not_cut_by_its_runs_fonts() {
+    let (d, root) = scene(
+        "font: 20px/10px InterT",
+        "aaa<span style=\"font-family: Grotesk\">yyy</span>",
+    );
+    let n = d.tree.get(root.0).unwrap();
+    let il = n.text_layout.as_ref().unwrap();
+    for rects in [
+        rinch_dom::text_query::selection_rects_for_layout(&il.layout, 0, 6),
+        rinch_dom::text_query::selection_rects_with_boxes(&il.layout, 0, 6, &[]),
+    ] {
+        let rows: Vec<(f32, f32)> = rects.iter().map(|&(_, y, _, h)| (y, y + h)).collect();
+        assert_eq!(rows, [(-8.0, 18.0)], "{rects:?}");
+    }
+}

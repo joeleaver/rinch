@@ -68,7 +68,8 @@ fn content_area_of(
 /// The content area of each stretch of text on `line`, left to right, as
 /// `(left, right, top, bottom)`, layout-local: one per glyph run (one
 /// style's stretch of a shaped run), its text's content area as
-/// [`line_top_over`] measures it (`primary`'s, else the run's font's)
+/// [`line_top_over`] measures it (`primary`'s; text it does not know is
+/// one area, the union of its runs' fonts')
 /// around the baseline parley put that stretch on, which `vertical-align`
 /// moved (#1357). What a selection over a line that mixes fonts is cut by
 /// (#3826): Chrome 159 highlights each piece of text down to its own
@@ -77,7 +78,8 @@ pub(crate) fn line_text_extents(
     line: &parley::layout::Line<'_, Brush>,
     primary: &dyn Fn(usize) -> Option<(f32, f32)>,
 ) -> Vec<(f32, f32, f32, f32)> {
-    let mut out: Vec<(f32, f32, f32, f32)> = line
+    // `(left, right, top, bottom, whether `primary` knew its content area)`.
+    let mut runs: Vec<(f32, f32, f32, f32, bool)> = line
         .items()
         .filter_map(|item| match item {
             parley::layout::PositionedLayoutItem::GlyphRun(g) => {
@@ -88,6 +90,7 @@ pub(crate) fn line_text_extents(
                     .clusters()
                     .find(|c| c.style_index() == g.style_index())
                     .map_or(run.text_range().start, |c| c.text_range().start);
+                let known = primary(byte);
                 let (ascent, descent) = content_area_of(run, byte, primary);
                 let (left, baseline) = (g.offset(), g.baseline());
                 Some((
@@ -95,9 +98,29 @@ pub(crate) fn line_text_extents(
                     left + g.advance(),
                     baseline - ascent,
                     baseline + descent,
+                    known.is_some(),
                 ))
             }
             parley::layout::PositionedLayoutItem::InlineBox(_) => None,
+        })
+        .collect();
+    // Text whose element's primary font is unknown (a bare layout, no IFC)
+    // is measured by its runs' fonts, which cannot tell a fallback face from
+    // a styled one: Chrome cuts at neither a fallback glyph nor anything
+    // this cannot see, so that text is one content area, the union of its
+    // runs' (a Hebrew fallback face 1px taller than the line's Inter
+    // spaces cut a right-to-left line into five pieces).
+    let unknown = runs
+        .iter()
+        .filter(|r| !r.4)
+        .fold(None, |acc: Option<(f32, f32)>, r| {
+            Some(acc.map_or((r.2, r.3), |(t, b)| (t.min(r.2), b.max(r.3))))
+        });
+    let mut out: Vec<(f32, f32, f32, f32)> = runs
+        .drain(..)
+        .map(|(l, r, t, b, known)| match unknown {
+            Some((ut, ub)) if !known => (l, r, ut, ub),
+            _ => (l, r, t, b),
         })
         .collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
