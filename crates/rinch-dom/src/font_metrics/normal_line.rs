@@ -19,6 +19,20 @@ use crate::computed_style::NormalLine;
 /// sizes a line by where it has no font metrics.
 pub(super) const FALLBACK: f32 = 1.2;
 
+/// The last line [`FontMetricsCache::normal_line`] found, and what it was
+/// asked: the cascade asks for every element, and an element's font is
+/// nearly always its parent's or its sibling's, so the next question is
+/// usually this one. It saves building the key and reading the face's
+/// location for it. Forgotten with the resolved faces
+/// ([`FontMetricsCache::clear`]), as the answer may then be another face's.
+#[derive(Debug)]
+pub(super) struct LastLine {
+    font: StyloFont,
+    size: u32,
+    dpr: u32,
+    line: NormalLine,
+}
+
 impl FontMetricsCache {
     /// `font`'s normal line at `size` CSS px, per em of `size`
     /// ([`NormalLine`]); `None` when its key is not resolved yet (it is
@@ -33,12 +47,27 @@ impl FontMetricsCache {
         if !(size.is_finite() && size > 0.0) {
             return None;
         }
+        let asked = |last: &LastLine| {
+            last.size == size.to_bits() && last.dpr == dpr.to_bits() && last.font == *font
+        };
+        if let Some(last) = &*self.last_line.lock().unwrap_or_else(|e| e.into_inner())
+            && asked(last)
+        {
+            return Some(last.line);
+        }
         let (m, used) = self.lookup(font, size, dpr)?;
         let per_em = used / size;
-        Some(NormalLine {
+        let line = NormalLine {
             ascent: m.ascent * per_em,
             descent: m.descent * per_em,
             line_gap: m.line_gap * per_em,
-        })
+        };
+        *self.last_line.lock().unwrap_or_else(|e| e.into_inner()) = Some(LastLine {
+            font: font.clone(),
+            size: size.to_bits(),
+            dpr: dpr.to_bits(),
+            line,
+        });
+        Some(line)
     }
 }
