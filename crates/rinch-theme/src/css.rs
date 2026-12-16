@@ -60,7 +60,9 @@ fn push_border_box(css: &mut String, selectors: &str) {
 fn push_focus_rules(css: &mut String, theme: &Theme, scope: &str) {
     let ring = |css: &mut String| {
         css.push_str(&format!("{scope}:focus-visible {{\n"));
-        css.push_str("  outline: 2px solid var(--rinch-primary-color);\n");
+        css.push_str(
+            "  outline: var(--rinch-focus-ring-width) solid var(--rinch-primary-color);\n",
+        );
         css.push_str("  outline-offset: 2px;\n");
         css.push_str("}\n\n");
     };
@@ -333,6 +335,18 @@ fn write_custom_properties(theme: &Theme, scheme_on_root: bool) -> String {
         css.push_str("  --rinch-titlebar-active: rgba(255, 255, 255, 0.3);\n");
     }
 
+    // The width of every keyboard focus ring rinch draws (#3751): the
+    // theme's own outline below and the components' rings (the Checkbox,
+    // Radio and Switch box-shadows, the Slider thumb's, a Stepper step's and
+    // a Tree row's outline). `FocusRing::Never` makes it `0px`, which draws
+    // none of them, so the components follow `Theme::focus_ring` without
+    // knowing it.
+    let ring_width = match theme.focus_ring {
+        crate::theme::FocusRing::Never => "0px",
+        crate::theme::FocusRing::Auto | crate::theme::FocusRing::Always => "2px",
+    };
+    css.push_str(&format!("  --rinch-focus-ring-width: {ring_width};\n"));
+
     // Variant tokens (#2879), Mantine's `light` variant family, for every
     // palette colour and the primary. Light scheme: the palette's light shades,
     // the values these components always used. Dark scheme: the colour as a
@@ -563,7 +577,7 @@ mod tests {
                      {RINCH_MARKUP_SELECTOR}, {RINCH_ROOT_SELECTOR} {{\n  color-scheme: {scheme};\n}}\n\n\
                      {own}, {own}::before, {own}::after {{\n  box-sizing: border-box;\n}}\n\n\
                      {own}:focus:not(:focus-visible) {{\n  outline: none;\n}}\n\n\
-                     {own}:focus-visible {{\n  outline: 2px solid var(--rinch-primary-color);\n  \
+                     {own}:focus-visible {{\n  outline: var(--rinch-focus-ring-width) solid var(--rinch-primary-color);\n  \
                      outline-offset: 2px;\n}}\n\n\
                      @media (prefers-reduced-motion: reduce) {{\n  \
                      {own}, {own}::before, {own}::after {{\n    \

@@ -81,6 +81,13 @@ var(--rinch-color-option-selected) /* The selected list item: primary tint (prim
 var(--rinch-color-option-selected-hover) /* The selected item under the pointer (primary-1 light, primary at 25% dark) */
 ```
 
+`--rinch-focus-ring-width` is the width of the theme's `:focus-visible`
+outline and of the components' own rings (the Checkbox, Radio and Switch
+shadows, the Slider thumb's, a clickable Stepper step's and a Tree row's
+outline). `Theme::focus_ring(FocusRing::Never)` sets it to `0px`, so no
+component draws a ring then; `Auto` and `Always` set `2px`. An app can set it
+on `:root` to draw thicker or thinner rings everywhere.
+
 `option-hover` and `option-selected` are what `Select` paints its hovered and
 selected options with, and `Tree` its hovered and selected rows (a hovered
 selected row is `option-selected-hover`); use them for any list with both states (a taskbar, a
@@ -88,6 +95,7 @@ sidebar) and the two stay distinguishable in both schemes.
 
 ```css
 var(--rinch-color-focus-ring) /* Keyboard focus ring of Checkbox, Radio, Switch (primary-2 light, primary at 50% dark) */
+var(--rinch-focus-ring-width) /* Width of every keyboard focus ring: 2px, 0px under FocusRing::Never */
 var(--rinch-color-mark)       /* Mark and Highlight background (yellow-2 light, yellow-6 at 35% dark) */
 ```
 

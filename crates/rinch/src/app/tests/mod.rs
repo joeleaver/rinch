@@ -202,6 +202,7 @@ mod files_drop_1771_tests;
 mod focus_events_2731_tests;
 mod focus_lifecycle_tests;
 mod focus_registry_reissued_id_1490_tests;
+mod focus_visible_live_3749_3750_tests;
 mod font_scan_2467_tests;
 mod font_tests;
 mod form_text_click_320_tests;

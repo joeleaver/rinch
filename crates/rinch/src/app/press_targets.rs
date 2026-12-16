@@ -4,8 +4,8 @@
 use super::*;
 
 impl RinchApp {
-    /// The focus half of a pointer press, for **every** button: drop the
-    /// keyboard focus ring, move `:focus`, and move or release the arbiter's
+    /// The focus half of a pointer press, for **every** button: move
+    /// `:focus` (and with it the keyboard focus ring), and move or release the arbiter's
     /// generic-node claim — the answer [`Self::resolve_click_focus`] gives.
     /// `primary` also sets `:active`, which is the primary button's alone.
     ///
@@ -59,16 +59,20 @@ impl RinchApp {
             FocusTarget::Node(fid) => Some(fid),
             _ => None,
         };
-        // Any mousedown drops the keyboard focus ring wherever it
-        // is (it only ever lives on the focused node): pointer
-        // interaction never shows :focus-visible, and `update_focus`
-        // below is a no-op when the hit node already holds
-        // (Tab-driven) focus.
+        // The keyboard focus ring drops only with the focus (#3750):
+        // `update_focus` clears it on the node it leaves. A press on the
+        // node that already has the focus (or inside it), or one that
+        // moves no focus (`data-nofocus`), keeps the ring, as Chrome
+        // 159 does: Blink's `:focus-visible` is live,
+        // `!last_focus_from_mouse || had_keyboard_event`, and only a
+        // focus change of type `kMouse` touches either (see
+        // `focus_modality.rs`). Measured with trusted input: Tab to a
+        // button, then a left, right or middle press on it or on a span
+        // inside it, keeps the ring; a press on a prevented `<div>`
+        // keeps it; a press on a focused checkbox's label drops it (the
+        // press moves the focus off the input first).
         {
             let mut d = doc.borrow_mut();
-            if let Some(prev) = d.tree.interaction.focused_node {
-                d.set_focus_visible(prev, false);
-            }
             // :active applies while the primary button is pressed —
             // and only that button, as in a browser.
             if primary {

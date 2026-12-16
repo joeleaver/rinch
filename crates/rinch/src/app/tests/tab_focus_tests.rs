@@ -244,19 +244,17 @@ fn node_without_handler_neither_panics_nor_swallows_tab() {
     );
 }
 
-/// Pointer interaction drops the keyboard focus ring; a click inside the
-/// focused node keeps its focus (and still dispatches the click handler).
+/// A click inside the focused node keeps its focus (and still dispatches
+/// the click handler), and keeps its keyboard focus ring (#3750).
 ///
-/// RE-RATIFIED for #147 (maintainer decision 2, 2026-08-27). The
-/// assertions are unchanged but their reason is not: this row was the
-/// other half of #239's "a pointer press only ever *releases* a Node
-/// claim" split — a press inside the focused node was the one case that
-/// kept it. Now a press claims the nearest focusable ancestor outright, so
-/// "keeps focus" here is a re-press onto the node that already owns the
-/// claim rather than an exemption from a release. `:focus-visible` still
-/// drops, because that is about the input modality, not the claim.
+/// Since #147 decision 2 a press claims the nearest focusable ancestor
+/// outright, so "keeps focus" here is a re-press onto the node that already
+/// owns the claim. The ring used to drop on every press; Chrome 159 keeps it
+/// when the press moves no focus (measured with trusted input: Tab to a
+/// button, then a click on it, keeps `:focus-visible`), because Blink's
+/// predicate changes only with a focus move of type `kMouse`.
 #[test]
-fn pointer_click_clears_the_ring_but_keeps_focus() {
+fn pointer_click_on_the_focused_node_keeps_the_ring_and_the_focus() {
     let (mut app, _input_id, div_id, clicks) = mount_input_and_div();
     key(&mut app, KeyCode::Tab, None, false);
     key(&mut app, KeyCode::Tab, None, false);
@@ -271,8 +269,8 @@ fn pointer_click_clears_the_ring_but_keeps_focus() {
     );
     assert_eq!(
         focus_bits(&app, div_id),
-        (true, false),
-        "pointer interaction clears :focus-visible but not :focus"
+        (true, true),
+        "a press that moves no focus keeps :focus-visible"
     );
     assert_eq!(clicks.get(), 1, "the click itself still dispatches");
 }

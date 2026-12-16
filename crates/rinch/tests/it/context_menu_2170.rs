@@ -554,7 +554,7 @@ fn a_script_focus_shows_the_ring_only_after_a_key() {
 
 /// What counts as the keyboard for a script's focus ring, as in Chromium: a
 /// Ctrl/Alt/Meta chord does not, and a `focus()` on the element that already
-/// holds the focus changes nothing. (Which keys alone count, which `TestApp`
+/// holds the focus changes nothing (the key itself has rung it, #3749). (Which keys alone count, which `TestApp`
 /// cannot press, is pinned in `app::focus_modality`'s unit tests, #3388.)
 #[test]
 fn chords_and_refocus_light_no_ring() {
@@ -593,12 +593,16 @@ fn chords_and_refocus_light_no_ring() {
     assert_eq!(ring_id(&t), None, "a Ctrl chord is not the keyboard");
     t.click_on("#one");
 
+    // A key rings the element that has the focus (#3749; Chrome 159: a
+    // clicked `tabindex` div matches `:focus-visible` after `x`), and a
+    // `focus()` where the focus is leaves it as it is.
     t.press_key("x");
+    assert_eq!(ring_id(&t).as_deref(), Some("one"), "a key rings the focus");
     one.focus();
     t.settle();
     assert_eq!(
-        ring_id(&t),
-        None,
+        ring_id(&t).as_deref(),
+        Some("one"),
         "a focus() where the focus is changes nothing"
     );
     two.focus();

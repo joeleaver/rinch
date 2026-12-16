@@ -118,7 +118,7 @@ pub fn styles() -> String {
 
 /* Focus styles */
 .rinch-tree__node-content:focus-visible {
-    outline: 2px solid var(--rinch-primary-color);
+    outline: var(--rinch-focus-ring-width, 2px) solid var(--rinch-primary-color);
     outline-offset: 2px;
 }
 

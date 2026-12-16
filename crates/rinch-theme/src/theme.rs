@@ -12,6 +12,11 @@ use crate::typography::{
 };
 
 /// Focus ring style configuration.
+///
+/// It governs the theme's own `:focus-visible` outline and, through
+/// `--rinch-focus-ring-width` (`2px`, or `0px` under [`FocusRing::Never`]),
+/// the rings the components draw themselves: the Checkbox, Radio and Switch
+/// shadows and the Slider, Stepper and Tree outlines (#3751).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FocusRing {
     /// Always show focus ring.
@@ -19,7 +24,7 @@ pub enum FocusRing {
     /// Show focus ring only on keyboard focus (not mouse).
     #[default]
     Auto,
-    /// Never show focus ring.
+    /// Never show focus ring, the components' included.
     Never,
 }
 

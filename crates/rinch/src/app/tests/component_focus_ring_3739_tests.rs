@@ -76,8 +76,14 @@ const CASES: [Case; 3] = [
     },
 ];
 
-/// The component alone, with the theme and the component sheets loaded.
+/// The component alone, with the default theme and the component sheets
+/// loaded.
 fn mount(render: Render) -> RinchApp {
+    mount_themed(render, rinch_theme::Theme::default())
+}
+
+/// The component alone, with `theme` and the component sheets loaded.
+fn mount_themed(render: Render, theme: rinch_theme::Theme) -> RinchApp {
     let mut app = RinchApp::new(move |scope: &mut RenderScope| {
         let root = scope.create_element("div");
         root.set_attribute("style", "width: 400px; font-size: 16px; line-height: 20px");
@@ -89,9 +95,7 @@ fn mount(render: Render) -> RinchApp {
     {
         let doc = app.doc.as_ref().unwrap();
         let mut d = doc.borrow_mut();
-        d.load_css(&rinch_theme::generate_theme_css(
-            &rinch_theme::Theme::default(),
-        ));
+        d.load_css(&rinch_theme::generate_theme_css(&theme));
         d.load_css(&rinch_components::generate_component_css());
         d.recompute_all_styles_full();
     }
@@ -156,19 +160,21 @@ fn centre(app: &RinchApp, class: &str) -> (f32, f32) {
 }
 
 /// Whether the case's hidden input has the DOM focus, and whether its
-/// visible sibling draws the ring.
+/// visible sibling draws the ring: a shadow spread past its box (a `0px`
+/// spread, `FocusRing::Never`'s, draws nothing).
 fn focused_and_ringed(app: &RinchApp, case: &Case) -> (bool, bool) {
     let input = by_class(app, case.input);
     let ringed = by_class(app, case.ringed);
     let d = app.doc.as_ref().unwrap().borrow();
     (
         d.tree.interaction.focused_node == Some(input),
-        !d.tree
+        d.tree
             .get(ringed)
             .unwrap()
             .computed_style
             .box_shadow
-            .is_empty(),
+            .iter()
+            .any(|shadow| shadow.spread_radius > 0.0),
     )
 }
 
@@ -243,5 +249,88 @@ fn a_press_on_the_label_text_after_tab_drops_the_ring() {
             "{}",
             case.name
         );
+    }
+}
+
+/// #3749 on the components: a click focuses the hidden input unringed, and
+/// the Space that toggles it rings it, as Chrome 159 rings a clicked
+/// checkbox after Space.
+#[test]
+fn space_after_a_press_on_the_control_draws_the_ring() {
+    for case in &CASES {
+        let mut app = mount(case.render);
+        let at = centre(&app, case.ringed);
+        press(&mut app, at);
+        assert_eq!(
+            focused_and_ringed(&app, case),
+            (true, false),
+            "{}",
+            case.name
+        );
+        for event_ in [
+            PlatformEvent::KeyDown {
+                key: KeyCode::Space,
+                logical_key: Some(" ".into()),
+                text: Some(" ".into()),
+                modifiers: Modifiers::default(),
+                repeat: KeyRepeat::Fresh,
+            },
+            PlatformEvent::KeyUp {
+                key: KeyCode::Space,
+                logical_key: Some(" ".into()),
+                modifiers: Modifiers::default(),
+            },
+        ] {
+            event(&mut app, event_);
+        }
+        assert_eq!(
+            focused_and_ringed(&app, case),
+            (true, true),
+            "{}",
+            case.name
+        );
+    }
+}
+
+/// #3751: the rings follow `Theme::focus_ring`. `Never` draws none after
+/// Tab; `Always` draws them as `Auto` does (the theme's `Always` keys on
+/// `:focus-visible` too).
+#[test]
+fn the_rings_follow_the_themes_focus_ring_mode() {
+    use rinch_theme::{FocusRing, Theme};
+    for (mode, ringed) in [
+        (FocusRing::Never, false),
+        (FocusRing::Auto, true),
+        (FocusRing::Always, true),
+    ] {
+        for case in &CASES {
+            let theme = Theme::builder().focus_ring(mode).build();
+            let mut app = mount_themed(case.render, theme);
+            tab(&mut app);
+            assert_eq!(
+                focused_and_ringed(&app, case),
+                (true, ringed),
+                "{} under {mode:?}",
+                case.name
+            );
+        }
+    }
+}
+
+/// #3751 for the Slider, whose ring is an outline on its thumb.
+#[test]
+fn the_slider_thumbs_ring_follows_the_themes_focus_ring_mode() {
+    use rinch_components::Slider;
+    use rinch_theme::{FocusRing, Theme};
+    let render: Render = |s, _| Slider::default().render(s, &[]);
+    for (mode, width) in [(FocusRing::Never, 0.0), (FocusRing::Auto, 2.0)] {
+        let mut app = mount_themed(render, Theme::builder().focus_ring(mode).build());
+        tab(&mut app);
+        let slider = by_class(&app, "rinch-slider");
+        let thumb = by_class(&app, "rinch-slider__thumb");
+        let d = app.doc.as_ref().unwrap().borrow();
+        assert!(d.tree.get(slider).unwrap().is_focus_visible, "{mode:?}");
+        let style = &d.tree.get(thumb).unwrap().computed_style;
+        assert_eq!(style.outline_width, width, "{mode:?}");
     }
 }

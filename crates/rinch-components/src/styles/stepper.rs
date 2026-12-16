@@ -209,7 +209,7 @@ pub fn styles() -> String {
 }
 
 .rinch-stepper__step--clickable:focus-visible {
-    outline: 2px solid var(--rinch-stepper-color, var(--rinch-primary-color));
+    outline: var(--rinch-focus-ring-width, 2px) solid var(--rinch-stepper-color, var(--rinch-primary-color));
     outline-offset: 2px;
 }
 

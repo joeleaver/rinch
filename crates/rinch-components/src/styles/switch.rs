@@ -57,7 +57,7 @@ pub fn styles() -> String {
    focuses the hidden input (Chrome's mousedown does, and so does desktop
    since #3730), and `:focus` drew the ring on every click (#3739). */
 .rinch-switch__input:focus-visible + .rinch-switch__track {
-    box-shadow: 0 0 0 2px var(--rinch-color-focus-ring);
+    box-shadow: 0 0 0 var(--rinch-focus-ring-width, 2px) var(--rinch-color-focus-ring);
 }
 
 /* Switch thumb */

@@ -4,8 +4,12 @@
 //! has pressed a key since the pointer last moved the focus, or when the last
 //! focus the user moved was not the pointer's (below). So a menu whose arrow
 //! keys move the focus from item to item shows the selection, and a button's
-//! click handler that focuses something shows no ring. Tab and the pointer
-//! path set the ring their own way (`focus_element`, `PressFocus`); this
+//! click handler that focuses something shows no ring. A key that counts
+//! also rings the element that already has the focus
+//! (`ring_focus_after_key`, #3749), since Blink evaluates the predicate below
+//! live. Tab and the pointer path set the ring their own way
+//! (`focus_element`, `PressFocus`; a press drops it only by moving the
+//! focus, #3750); this
 //! covers the requests a handler parks (`NodeHandle::focus`, `focus_into`, a
 //! restore), applied by `apply_focus_request`, and the moves the runtime makes
 //! for the app's code (`focus_element_by_script`: `focus_into`, `autofocus`,
@@ -102,9 +106,10 @@ pub(super) fn startup_focus_ring_default() -> bool {
 }
 
 impl RinchApp {
-    /// Record a key press that counts as the keyboard. The pointer ends the
-    /// keyboard modality only by moving the focus, which the press's
-    /// dispatch settles (`begin_pointer_press` and the rest below).
+    /// Record a key press that counts as the keyboard, and ring the element
+    /// that has the focus. The pointer ends the keyboard modality only by
+    /// moving the focus, which the press's dispatch settles
+    /// (`begin_pointer_press` and the rest below).
     pub(super) fn note_input_modality(&mut self, event: &PlatformEvent) {
         if let PlatformEvent::KeyDown {
             logical_key,
@@ -114,6 +119,34 @@ impl RinchApp {
             && counts_as_keyboard(logical_key.as_deref(), *modifiers)
         {
             self.keyboard_modality = true;
+            self.ring_focus_after_key();
+        }
+    }
+
+    /// A key that counts as the keyboard rings the element that already has
+    /// the focus (#3749). Blink evaluates `:focus-visible` live, and with
+    /// `had_keyboard_event` set the focused element matches however it got
+    /// the focus. Measured in Chrome 159 with trusted input: a clicked
+    /// checkbox matches after Shift (its keydown alone), Space, an arrow, a
+    /// letter, Escape or CapsLock, and not after Control, Alt or Meta alone
+    /// or a chord with one; a clicked button matches after Shift, and keeps
+    /// it through another press on it.
+    ///
+    /// Only an element the arbiter holds as a generic node or a `<select>`
+    /// (`FocusTarget::Node` / `Select`) is ringed, and only while it is the
+    /// DOM's focused node too. A text field or the editor is not: Chrome
+    /// matches those on any focus (`MayTriggerVirtualKeyboard`), which
+    /// rinch's ring does not model, and a press with nothing focusable on its
+    /// chain leaves `:focus` on the plain node it hit, which takes no ring.
+    fn ring_focus_after_key(&mut self) {
+        let id = match self.focus_target {
+            FocusTarget::Node(id) | FocusTarget::Select(id) => id,
+            _ => return,
+        };
+        let Some(doc) = &self.doc else { return };
+        let mut d = doc.borrow_mut();
+        if d.tree.interaction.focused_node == Some(id) && d.set_focus_visible(id, true) {
+            self.scene_dirty = true;
         }
     }
 
