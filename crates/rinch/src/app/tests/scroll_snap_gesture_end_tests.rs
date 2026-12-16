@@ -229,3 +229,25 @@ fn a_proximity_fling_with_nothing_in_reach_coasts_on() {
     }
     assert_eq!(f.top(), 177.0, "the coast was dropped");
 }
+
+#[test]
+fn a_proximity_fling_headed_past_the_end_with_nothing_in_reach_coasts_on() {
+    // Snap positions at 0 and 100; the range ends at 400, out of reach of
+    // both. The chooser clamps the predicted end into the range, so a coast
+    // headed past it must still read as "nothing in reach" and run on.
+    let mut f = mount_blocks(
+        "scroll-snap-type: y proximity",
+        vec![(100, String::new()), (500, String::new())],
+    );
+    f.set_top(380.0);
+    assert_eq!(f.top(), 380.0);
+    f.gesture(Source::Momentum, Phase::Started);
+    f.pixels(0.0);
+    // 10 then 9 px: a decay of 0.9 predicts 90 px more, past the end.
+    for px in [10.0, 9.0] {
+        f.gesture(Source::Momentum, Phase::Moved);
+        f.pixels(px);
+        f.frame();
+    }
+    assert_eq!(f.top(), 399.0, "the coast was taken for a snap to the end");
+}
