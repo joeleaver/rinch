@@ -4,13 +4,13 @@
 //!
 //! An element's painted border box is read from its own layout and from what
 //! each box-tree ancestor hands its children: an origin, a composed transform
-//! and a scroll offset ([`Frame`]). Its `hidden` is read from its own style
+//! and a scroll offset ([`Frame`](crate::place::Frame)). Its `hidden` is read from its own style
 //! and attributes. So an element's bounds or `hidden` can change only when
 //!
 //! - it was laid out, restyled, animated or had an attribute written, which
 //!   pushes it onto the damage
 //!   path's paint-dirty list for the paint (`NodeTree::take_a11y_moves`);
-//! - an ancestor's [`Frame`] changed (a move, a scroll, a transform). That
+//! - an ancestor's frame changed (a move, a scroll, a transform). That
 //!   ancestor was pushed, or moved by one of its own, so the walk reaches it,
 //!   finds its frame differs from the one it last recorded, and goes on into
 //!   its children;
@@ -38,37 +38,13 @@ use rinch_dom::node::RawNodeId;
 use rinch_dom::perf::Counter;
 
 use super::{A11yTree, Changes};
-use crate::derive::{bounds, under_hidden};
 use crate::text::{is_hidden, is_invisible};
-
-/// What an element hands its children's painted boxes: its own painted
-/// origin and composed transform, and its scroll offset. Equal frames mean
-/// nothing above a child moved it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Frame {
-    x: f64,
-    y: f64,
-    transform: [f64; 6],
-    scroll: (f64, f64),
-}
-
-/// `raw`'s frame now; `None` for a node that is not a live element.
-pub(super) fn frame_of(tree: &NodeTree, raw: RawNodeId) -> Option<Frame> {
-    let node = tree.get(raw).filter(|n| n.is_element())?;
-    let (x, y, t) = rinch_dom::paint::compute_absolute_position_and_transform(tree, raw, 1.0);
-    Some(Frame {
-        x,
-        y,
-        transform: t.as_coeffs(),
-        scroll: node.scroll_offset,
-    })
-}
 
 impl A11yTree {
     /// Add the nodes whose `hidden` or bounds no longer match what was sent
     /// to `changes`, walking from the roots in `moved` (emptied), or from the
     /// root when `everything`. A hidden node's subtree is not visited: it
-    /// carries no bounds (`derive::under_hidden`), and when it shows again
+    /// carries no bounds (`Placement::under_hidden`), and when it shows again
     /// the walk goes on below it.
     pub(super) fn restyled(
         &mut self,
@@ -91,9 +67,12 @@ impl A11yTree {
         if stack.is_empty() {
             return;
         }
+        // The turn's places: each frame, box and hidden ancestor is read from
+        // its parent's (`place.rs`, #3693).
+        let placement = self.placement.get_mut();
         // A root under a hidden ancestor has nothing to compare, and nothing
         // below it either.
-        stack.retain(|&(raw, _)| raw == self.root || !under_hidden(tree, raw));
+        stack.retain(|&(raw, _)| raw == self.root || !placement.under_hidden(tree, raw));
         // Whether each node was visited with its whole subtree: a node first
         // reached without is reached again with.
         let mut visited = std::mem::take(&mut self.visited);
@@ -119,7 +98,7 @@ impl A11yTree {
                 if hidden != was_hidden {
                     changes.attrs.insert(raw);
                     changes.hidden_flips.insert(raw);
-                } else if !flipped_visibility && bounds(tree, raw) != sent.node.bounds() {
+                } else if !flipped_visibility && placement.bounds(tree, raw) != sent.node.bounds() {
                     // A hidden node keeps its own bounds; only its subtree
                     // has none.
                     changes.attrs.insert(raw);
@@ -137,7 +116,7 @@ impl A11yTree {
                             .filter(|&c| tree.get(c).is_some_and(|n| n.is_text())),
                     );
                 }
-                let frame = frame_of(tree, raw);
+                let frame = placement.frame(tree, raw);
                 let frame_moved = frame != sent.frame;
                 sent.frame = frame;
                 if hidden {

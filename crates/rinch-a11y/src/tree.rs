@@ -1,6 +1,7 @@
 //! [`A11yTree`]: the window's AccessKit tree, kept in step with its document
 //! (design 3.2).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use accesskit::{Affine, Node as AkNode, NodeId, Role, Tree, TreeId, TreeUpdate};
@@ -10,6 +11,7 @@ use rinch_dom::node::RawNodeId;
 use crate::derive::{Ctx, Deps, Index, derive_node, index_keys};
 use crate::editor::EditorNodes;
 use crate::ids::{ROOT, dom_id, dom_node};
+use crate::place::Placement;
 use crate::role::is_emitted;
 
 mod moved;
@@ -31,8 +33,8 @@ struct Sent {
     /// (`actions::click_gate`): a change re-derives its subtree.
     gate: crate::actions::ClickGate,
     /// What it handed its children's boxes when the walk last looked
-    /// (`moved::Frame`); `None` for a text node.
-    frame: Option<moved::Frame>,
+    /// (`place::Frame`); `None` for a text node.
+    frame: Option<crate::place::Frame>,
 }
 
 /// One window's accessibility tree. Made when assistive technology activates
@@ -65,6 +67,9 @@ pub struct A11yTree {
     /// set (`moved.rs`), kept for their room.
     moved: Vec<RawNodeId>,
     visited: HashMap<RawNodeId, bool>,
+    /// The turn's places and hidden ancestors (`place.rs`), emptied at the
+    /// end of each update and kept for their room.
+    placement: RefCell<Placement>,
 }
 
 impl A11yTree {
@@ -91,6 +96,7 @@ impl A11yTree {
             sent_full: false,
             moved: Vec::new(),
             visited: HashMap::new(),
+            placement: RefCell::default(),
         }
     }
 
@@ -224,6 +230,10 @@ impl A11yTree {
     /// ancestor; `None` is the window itself. `None` back when nothing
     /// changed and the focus did not move.
     pub fn update(&mut self, tree: &mut NodeTree, focus: Option<RawNodeId>) -> Option<TreeUpdate> {
+        debug_assert!(
+            self.placement.get_mut().is_empty(),
+            "the last update kept its places"
+        );
         let mut changes = Changes::default();
         if let Some(c) = tree.a11y_changes.as_deref_mut() {
             changes.attrs.extend(c.attrs.drain());
@@ -242,6 +252,7 @@ impl A11yTree {
         self.moved = moved;
         let mut out = Vec::new();
         self.apply(tree, changes, &mut out);
+        self.placement.get_mut().finish(tree);
         let focus = self.focus_id(tree, focus);
         if out.is_empty() && focus == self.focus {
             return None;
@@ -272,6 +283,7 @@ impl A11yTree {
         self.emit_subtree(tree, self.root, &mut derive, &mut touched);
         let mut out = Vec::new();
         self.derive_all(tree, derive, &mut out);
+        self.placement.get_mut().finish(tree);
         self.sent_full = true;
         self.focus = self.focus_id(tree, focus);
         let mut root = Tree::new(ROOT);
@@ -408,6 +420,7 @@ impl A11yTree {
                 let ctx = Ctx {
                     tree,
                     index: &self.index,
+                    placement: &self.placement,
                 };
                 derive_node(&ctx, raw, &mut deps)
             };
@@ -510,7 +523,7 @@ impl A11yTree {
                     keys,
                     invisible: false,
                     gate: Default::default(),
-                    frame: moved::frame_of(tree, n),
+                    frame: self.placement.get_mut().frame(tree, n),
                 },
             );
             derive.insert(n);

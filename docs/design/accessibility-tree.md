@@ -210,7 +210,10 @@ Once per turn, after layout (where `sync_a11y` sits today), the shell calls
    painted origin, composed transform and scroll offset) changed since the
    walk last looked, into its inline content always, and into a subtree that
    showed again whole. A scroll visits the scroller's content, a restyle the
-   restyled box; only a whole-document restyle walks every node (#3672);
+   restyled box; only a whole-document restyle walks every node (#3672).
+   Each place and hidden ancestor is read from its parent's answer, kept for
+   the turn, so the walk and the derivations cost one step per node they
+   reach, not one per ancestor of each (#3693);
 3. extend `attrs` by the dependents of `attrs`, `children` and the hidden
    flips (2.3);
 4. re-derive `children` parents (forget, then emit, 2.1), then each `attrs`

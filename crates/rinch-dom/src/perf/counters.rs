@@ -640,6 +640,12 @@ define_counters! {
     /// update, and below them what moved. `0` while no assistive technology
     /// listens.
     A11yBoundsVisits = "a11y_bounds_visits",
+    /// Ancestor answers an accessibility tree computed (#3693): each node
+    /// placed (its painted origin and transform) or checked for a hidden
+    /// ancestor, once per update, from its parent's answer. A turn costs one
+    /// per distinct node its derivations and walk reach, and their
+    /// ancestors. `0` while no assistive technology listens.
+    A11yAncestorSteps = "a11y_ancestor_steps",
 
     // ── Reactive (folded in by the shell from rinch-core's counters) ───
     /// Effect bodies run. A memo's invalidation marker runs through the same

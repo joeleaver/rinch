@@ -8,6 +8,7 @@ use rinch_a11y::A11yTree;
 use rinch_core::dom::{DomContent, DomTree, NodeId as DomId};
 use rinch_dom::RinchDocument;
 use rinch_dom::node::RawNodeId;
+use rinch_dom::perf::Counter;
 
 pub const W: f32 = 800.0;
 pub const H: f32 = 600.0;
@@ -59,8 +60,22 @@ impl Harness {
     /// with a tree built from nothing, and answer how many nodes it sent
     /// (`None`: no update).
     pub fn sync(&mut self) -> Option<usize> {
+        self.sync_counting(None).0
+    }
+
+    /// [`Self::sync`], and how much `counter` grew in the update itself (not
+    /// in the layout before it or the rebuild that checks it).
+    pub fn sync_counting(&mut self, counter: Option<Counter>) -> (Option<usize>, u64) {
         self.doc.resolve_layout(W, H);
-        let Some(update) = self.a11y.update(&mut self.doc.tree, self.focus) else {
+        let count = |h: &Self| counter.map_or(0, |c| h.doc.tree.perf.get(c));
+        let before = count(self);
+        let update = self.a11y.update(&mut self.doc.tree, self.focus);
+        let grew = count(self) - before;
+        (self.take(update), grew)
+    }
+
+    fn take(&mut self, update: Option<TreeUpdate>) -> Option<usize> {
+        let Some(update) = update else {
             // Nothing sent: what was sent before must still be right.
             self.assert_matches_full_rebuild();
             return None;

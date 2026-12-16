@@ -24,6 +24,7 @@ mod editor;
 mod ids;
 mod live;
 mod name;
+mod place;
 mod role;
 mod states;
 mod text;
