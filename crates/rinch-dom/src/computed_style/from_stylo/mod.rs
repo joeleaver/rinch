@@ -6,7 +6,7 @@ mod box_model;
 mod calc;
 pub(crate) mod color;
 mod custom_props;
-mod font_features;
+pub(crate) mod font_features;
 mod grid;
 mod layout;
 mod scroll_snap;

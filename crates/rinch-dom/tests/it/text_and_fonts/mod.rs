@@ -22,6 +22,7 @@ mod font_metric_units_2422_tests;
 mod font_metric_units_opsz_3449_tests;
 mod font_optical_sizing_3380_tests;
 mod font_weight_normal_tests;
+mod font_width_size_adjust_3687_tests;
 #[cfg(feature = "glyph-atlas")]
 mod glyph_atlas_2286_tests;
 #[cfg(feature = "glyph-atlas")]

@@ -3,7 +3,8 @@
 //! [`FontSettings`] is the computed `font-feature-settings`, the
 //! `font-variant-*` longhands and `font-kerning` folded into one list of
 //! OpenType features, plus the computed `font-variation-settings` and
-//! `font-optical-sizing` (#3380), in the form parley's shaper takes them. `ComputedStyle::from_stylo` builds it
+//! `font-optical-sizing` (#3380), and the computed `font-width` (`font-stretch`,
+//! #3687), which picks the face, in the form parley takes them. `ComputedStyle::from_stylo` builds it
 //! (`from_stylo/font_features.rs`); every Parley builder that shapes an
 //! element's text pushes it ([`FontSettings::push_to`], or the span and
 //! root-style forms), and the text caches compare it like any other shaping
@@ -12,7 +13,7 @@
 use std::rc::Rc;
 
 use parley::setting::{FontFeature, FontVariation, Tag};
-use parley::style::FontOpticalSizing;
+use parley::style::{FontOpticalSizing, FontWidth};
 
 /// The OpenType features and variation-axis values an element's text is
 /// shaped with. Inherited, as the properties it is computed from are.
@@ -27,7 +28,10 @@ use parley::style::FontOpticalSizing;
 /// `font-optical-sizing` rides along: `auto`, its initial value, is part of
 /// `normal`, and parley applies it itself (the face's `opsz` axis set to the
 /// font size, where the face has one); `none` is the rare value that needs
-/// the allocation.
+/// the allocation. So does `font-width` (#3687): `100%`, its initial value, is
+/// part of `normal`; another width chooses among a family's faces (a
+/// condensed face for `75%`) and sets a variable face's `wdth` axis, as
+/// fontique's matching and synthesis do for a weight.
 ///
 /// One thin pointer, `None` for `normal`: a `ComputedStyle` is cloned and
 /// compared whole on every restyle (`StyleSharingCache::share`), so the
@@ -40,12 +44,13 @@ use parley::style::FontOpticalSizing;
 pub struct FontSettings(Option<Rc<Lists>>);
 
 /// What a [`FontSettings`] that is not `normal` holds: a list is non-empty,
-/// or the optical sizing is `none`.
+/// the optical sizing is `none` or the width is not `100%`.
 #[derive(Debug, PartialEq)]
 struct Lists {
     features: Box<[FontFeature]>,
     variations: Box<[FontVariation]>,
     optical_sizing: FontOpticalSizing,
+    width: FontWidth,
 }
 
 impl PartialEq for FontSettings {
@@ -76,7 +81,20 @@ impl FontSettings {
         variations: Vec<FontVariation>,
         optical_sizing: FontOpticalSizing,
     ) -> Self {
-        if features.is_empty() && variations.is_empty() && optical_sizing == FontOpticalSizing::Auto
+        Self::with_width(features, variations, optical_sizing, FontWidth::NORMAL)
+    }
+
+    /// [`Self::with_optical_sizing`] with a `font-width` (#3687).
+    pub fn with_width(
+        features: Vec<FontFeature>,
+        variations: Vec<FontVariation>,
+        optical_sizing: FontOpticalSizing,
+        width: FontWidth,
+    ) -> Self {
+        if features.is_empty()
+            && variations.is_empty()
+            && optical_sizing == FontOpticalSizing::Auto
+            && width == FontWidth::NORMAL
         {
             return Self::NORMAL;
         }
@@ -84,6 +102,7 @@ impl FontSettings {
             features: features.into(),
             variations: variations.into(),
             optical_sizing,
+            width,
         })))
     }
 
@@ -104,6 +123,11 @@ impl FontSettings {
             .map_or(FontOpticalSizing::Auto, |l| l.optical_sizing)
     }
 
+    /// The computed `font-width` (#3687).
+    pub fn width(&self) -> FontWidth {
+        self.0.as_deref().map_or(FontWidth::NORMAL, |l| l.width)
+    }
+
     /// Whether every property is at its initial value.
     pub fn is_normal(&self) -> bool {
         self.0.is_none()
@@ -119,8 +143,8 @@ impl FontSettings {
         parley::style::FontVariations::List(std::borrow::Cow::Borrowed(self.variations()))
     }
 
-    /// Push both lists and the optical sizing onto a ranged builder, as its
-    /// defaults.
+    /// Push both lists, the optical sizing and the width onto a ranged
+    /// builder, as its defaults.
     ///
     /// Unconditional: the empty lists are parley's own defaults, borrowed
     /// from a static, so pushing `normal` costs nothing and there is no guard
@@ -135,10 +159,11 @@ impl FontSettings {
         builder.push_default(parley::style::StyleProperty::FontOpticalSizing(
             self.optical_sizing(),
         ));
+        builder.push_default(parley::style::StyleProperty::FontWidth(self.width()));
     }
 
-    /// Both lists and the optical sizing as the properties of an inline
-    /// style span, borrowing
+    /// Both lists, the optical sizing and the width as the properties of an
+    /// inline style span, borrowing
     /// this list (#3382): the span lives in an `IfcText` no longer than the
     /// node slab the computed style is in, so no span copies the list.
     ///
@@ -147,16 +172,17 @@ impl FontSettings {
     /// pushing it changes nothing, while a span that declares
     /// `font-feature-settings: normal` there carries an empty one and must
     /// push it to turn the feature back off.
-    pub fn span_props<B: parley::style::Brush>(&self) -> [parley::style::StyleProperty<'_, B>; 3] {
+    pub fn span_props<B: parley::style::Brush>(&self) -> [parley::style::StyleProperty<'_, B>; 4] {
         [
             parley::style::StyleProperty::FontFeatures(self.parley_features()),
             parley::style::StyleProperty::FontVariations(self.parley_variations()),
             parley::style::StyleProperty::FontOpticalSizing(self.optical_sizing()),
+            parley::style::StyleProperty::FontWidth(self.width()),
         ]
     }
 
-    /// Hash both lists and the optical sizing, for a cache keyed on what
-    /// shaped a layout.
+    /// Hash both lists, the optical sizing and the width, for a cache keyed on
+    /// what shaped a layout.
     pub fn hash_into<H: std::hash::Hasher>(&self, h: &mut H) {
         use std::hash::Hash;
         self.features().len().hash(h);
@@ -168,6 +194,7 @@ impl FontSettings {
             (v.tag.to_bytes(), v.value.to_bits()).hash(h);
         }
         matches!(self.optical_sizing(), FontOpticalSizing::None).hash(h);
+        self.width().ratio().to_bits().hash(h);
     }
 
     /// The features as a `font-feature-settings` value (`"tnum" 1, "zero"

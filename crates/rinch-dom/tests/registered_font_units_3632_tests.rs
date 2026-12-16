@@ -146,14 +146,18 @@ fn font_size_referencing_the_property_is_a_cycle() {
 // | `--ops2: none; --ops: var(--ops2); font-optical-sizing: var(--ops)` (AxisFace) | 100 | 80 |
 // | `--num: 900; font-weight: var(--num, calc(var(--x) / 1px * 8))` | 107.59375 | 135 |
 // | `--num: calc(var(--x) / 1px * 8); font-weight: 900`, class `low` | 107.59375 | 135 |
+// | `--num2: 75; --num: var(--num2); font-stretch: calc(var(--num) * 1%)` (Wide) | 109.171875 | 126.171875 |
+// | `--num2: 0.6; --num: var(--num2); font-size-adjust: var(--num)` (AxisFace) | 119.9375 | 107.578125 |
+//
+// `Wide` is `@font-face` rules for the axis face at `font-stretch: 100%` and
+// Inter at `75%` (#3687). Without the references, `font-stretch: 75%` and
+// `font-size-adjust: 0.6` give the same widths, and a child's `width: 10ex`
+// (`10ch`) the same as the block's.
 //
 // Not here, because nothing a registered `ex`/`ch` reads in rinch moves with
-// them: `font-stretch` and `font-size-adjust`, which rinch's font metrics do
-// not read (#3687; Chrome: 109.171875 and 126.171875 at `75%` with Inter as
-// the condensed face, 119.9375 and 107.578125 at `0.6`), and `writing-mode`
-// and `text-orientation`, as Stylo's servo build never makes text upright and
-// rinch has no vertical metrics (Chrome: `10ch` is 200, `1em`, in upright
-// vertical text).
+// them: `writing-mode` and `text-orientation`, as Stylo's servo build never
+// makes text upright and rinch has no vertical metrics (Chrome: `10ch` is
+// 200, `1em`, in upright vertical text).
 
 const PAIR_20: &str = "font-family: Pair; font-size: 20px";
 
@@ -199,6 +203,42 @@ fn a_font_property_referencing_a_second_registered_property_is_applied_first() {
         "--ops2: none; --ops: var(--ops2); font-optical-sizing: var(--ops)",
         None,
         (100.0, 80.0),
+    );
+}
+
+/// `font-stretch` and `font-size-adjust` (#3687), which rinch's font metrics
+/// read since #3687, in both orders, plain and through a second registered
+/// property.
+#[test]
+fn font_width_and_size_adjust_are_applied_first() {
+    const WIDE_20: &str = "font-family: Wide; font-size: 20px";
+    both_orders(
+        "font-stretch",
+        WIDE_20,
+        "font-stretch: 75%",
+        None,
+        (109.171875, 126.171875),
+    );
+    both_orders(
+        "font-stretch chain",
+        WIDE_20,
+        "--num2: 75; --num: var(--num2); font-stretch: calc(var(--num) * 1%)",
+        None,
+        (109.171875, 126.171875),
+    );
+    both_orders(
+        "font-size-adjust",
+        AXIS_20,
+        "font-size-adjust: 0.6",
+        None,
+        (119.9375, 107.578125),
+    );
+    both_orders(
+        "font-size-adjust chain",
+        AXIS_20,
+        "--num2: 0.6; --num: var(--num2); font-size-adjust: var(--num)",
+        None,
+        (119.9375, 107.578125),
     );
 }
 
