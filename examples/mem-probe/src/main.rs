@@ -21,9 +21,9 @@
 //! `--high-water ROWS` measures what a document keeps of nodes it freed,
 //! headless (`high_water.rs`, issue #3231).
 //!
-//! `--overflow none|auto|hidden|clip [--rows N]` measures what making a
-//! window-sized grid an overflow container costs the heap, headless
-//! (`overflow.rs`, issue #3660).
+//! `--overflow none|auto|hidden|clip [--rows N] [--transform CSS]` measures
+//! what making a window-sized grid an overflow container costs the heap,
+//! headless (`overflow.rs`, issues #3660 and #3737).
 //!
 //! `--text-residency text|markup|zoo [--scrolls N]` measures the shaped
 //! text a document holds, by why it is unseen, headless (`residency.rs`).

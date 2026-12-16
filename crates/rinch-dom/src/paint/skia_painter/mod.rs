@@ -30,6 +30,7 @@ mod clip;
 mod convert;
 mod device_rect;
 mod draw;
+mod exact_rect;
 mod glyph_blit;
 mod image;
 mod layers;
@@ -41,6 +42,8 @@ mod try_new;
 
 #[cfg(test)]
 mod bounded_mask_tests;
+#[cfg(test)]
+mod full_mask_shapes_tests;
 #[cfg(test)]
 mod full_mask_tests;
 #[cfg(test)]

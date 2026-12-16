@@ -14,6 +14,10 @@
 //! test is about it), and no mask pixel is filled and no mask buffer
 //! allocated, whether its content fits or scrolls, on the frames after a
 //! sample changes every row.
+//!
+//! The same holds for a container turned by a right angle or flipped
+//! (#3737): its clip still covers whole pixels exactly, though the transform
+//! is no longer free of rotation terms.
 
 use rinch_core::Signal;
 use rinch_core::dom::RenderScope;
@@ -24,9 +28,13 @@ use super::TestApp;
 const CARDS: usize = 10;
 
 /// The overview at rinchmon's window size, `rows` rows in all, its grid
-/// given `overflow-y: overflow`. Every row shows a figure the returned
-/// signal sets.
-fn overview(rows: usize, overflow: &'static str) -> (TestApp, Signal<u32>) {
+/// given `overflow-y: overflow` and `transform: transform`. Every row shows
+/// a figure the returned signal sets.
+fn overview(
+    rows: usize,
+    overflow: &'static str,
+    transform: &'static str,
+) -> (TestApp, Signal<u32>) {
     let tick = std::rc::Rc::new(std::cell::Cell::new(None));
     let t = tick.clone();
     let mut app = TestApp::builder(move |scope: &mut RenderScope| {
@@ -42,7 +50,7 @@ fn overview(rows: usize, overflow: &'static str) -> (TestApp, Signal<u32>) {
             &format!(
                 "display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; \
                  padding: 8px; box-sizing: border-box; height: calc(100vh - 40px); \
-                 font: 9px sans-serif; overflow-y: {overflow}"
+                 font: 9px sans-serif; overflow-y: {overflow}; transform: {transform}"
             ),
         );
         root.append_child(&grid);
@@ -119,20 +127,40 @@ fn every_row_changes(app: &mut TestApp, sample: Signal<u32>) {
 
 #[test]
 fn a_scroller_whose_rows_fit_holds_no_mask() {
-    let (mut app, sample) = overview(300, "auto");
+    let (mut app, sample) = overview(300, "auto", "none");
     every_row_changes(&mut app, sample);
 }
 
 #[test]
 fn a_scroller_whose_rows_overflow_holds_no_mask() {
-    let (mut app, sample) = overview(3000, "auto");
+    let (mut app, sample) = overview(3000, "auto", "none");
     every_row_changes(&mut app, sample);
 }
 
 #[test]
 fn a_clipping_container_holds_no_mask() {
     for overflow in ["hidden", "clip"] {
-        let (mut app, sample) = overview(300, overflow);
+        let (mut app, sample) = overview(300, overflow, "none");
         every_row_changes(&mut app, sample);
+    }
+}
+
+#[test]
+fn a_scroller_turned_by_a_right_angle_or_flipped_holds_no_mask() {
+    // Before #3737 the two rotations filled a mask of the scroller's area
+    // (`rotate()`'s sine and cosine are never exactly 0, so the transform
+    // was not axis-aligned to the old test); the flip already held none.
+    for transform in [
+        "rotate(180deg)",
+        "rotate(90deg)",
+        "rotate(-90deg)",
+        "scaleX(-1)",
+    ] {
+        let (mut app, sample) = overview(300, "auto", transform);
+        let frames = painted(&mut app, |app| {
+            sample.set(1);
+            app.settle();
+        });
+        expect_no_mask_bytes(transform, &frames);
     }
 }

@@ -15,7 +15,10 @@
 //! reads the clip's bytes; the rest `draw_pixmap`), and the outer damage
 //! clip is sometimes flush with the surface's edges. Rect clips whose device
 //! edges are whole pixels are full masks that hold no bytes (#3660), so the
-//! transforms are sometimes whole-pixel translations.
+//! transforms are sometimes whole-pixel translations; and so are a rect
+//! traced by a path, a rounded rect with no radius, and a rect turned by a
+//! right angle onto whole pixels (#3737), so the shapes include rect paths
+//! and the transforms half and quarter turns.
 //!
 //! In a release build this kills the "fully covered rect's margin moved one
 //! pixel outward" mutant by pixels, which `skia_painter_oracle_tests` kills
@@ -23,7 +26,7 @@
 //! (the assertions re-rasterise every skipped clip); `CLIP_DIFF_CASES=n`
 //! overrides the count.
 
-use peniko::kurbo::{Affine, Rect, RoundedRect, RoundedRectRadii};
+use peniko::kurbo::{Affine, Rect, RoundedRect, RoundedRectRadii, Shape};
 use peniko::{Brush, Color, Fill};
 use rinch_dom::paint::painter::BlendMode;
 use rinch_dom::paint::painter::{PaintImage, PaintShape, Painter};
@@ -100,8 +103,12 @@ fn shape(r: &mut Rng) -> PaintShape {
     let (a, b) = (coord(r, W as f64), coord(r, W as f64));
     let (c, d) = (coord(r, H as f64), coord(r, H as f64));
     let rect = Rect::new(a.min(b), c.min(d), a.max(b), c.max(d));
-    if r.pick(2) == 0 {
+    let kind = r.pick(5);
+    if kind < 2 {
         PaintShape::Rect(rect)
+    } else if kind == 2 {
+        // The rect as a path (a full mask on whole pixels, #3737).
+        PaintShape::BezPath(rect.to_path(0.1))
     } else {
         let rad = |r: &mut Rng| [0.0, 0.5, 3.0, 7.3, 20.0, 200.0][r.pick(6) as usize];
         PaintShape::RoundedRect(RoundedRect::from_rect(
@@ -126,11 +133,15 @@ fn transform(r: &mut Rng) -> Affine {
     } else {
         Affine::translate((r.f(-10.0, 10.0), r.f(-10.0, 10.0)))
     };
-    let base = match r.pick(8) {
+    // The right-angle turns are moved back over the surface by whole pixels.
+    let (w, h) = (W as f64, H as f64);
+    let base = match r.pick(10) {
         0 => Affine::IDENTITY,
         1 => Affine::rotate(r.f(-0.3, 0.3)),
-        2 => Affine::rotate(std::f64::consts::FRAC_PI_2),
+        2 => Affine::translate((h, 0.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
         3 => Affine::new([1.0, 0.0, 0.2, 1.0, 0.0, 0.0]),
+        4 => Affine::translate((w, h)) * Affine::rotate(std::f64::consts::PI),
+        5 => Affine::translate((0.0, w)) * Affine::rotate(-std::f64::consts::FRAC_PI_2),
         _ => Affine::scale_non_uniform(s, sy),
     };
     if s < 0.0 || sy < 0.0 {
