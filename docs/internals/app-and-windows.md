@@ -242,20 +242,6 @@ Wayland one, which X11 discards, so an explicit `app_id` never reached
 `RESOURCE_NAME` for the instance), which can differ from the executable name
 the Wayland `app_id` is derived from — deliberately unchanged.
 
-**Linux and the BSDs alike (#3723).** winit's X11 and Wayland backends run on
-FreeBSD, DragonFly, NetBSD and OpenBSD, so the whole winit X11/Wayland shell —
-`overlay_window::Backend::of`, the platform attributes (`app_id`, `WM_CLASS`,
-layer shell, initial scale, activation token), the X11 overlay hints and input
-shape, layer surfaces, popups, outputs, the icon's desktop entry, the
-colour-scheme portal — is under the `freedesktop` cfg alias
-(`crates/rinch/build.rs`), not `target_os = "linux"`. Until #3723 `Backend::of`
-answered `Other` there, so a BSD window had no `app_id` or `WM_CLASS` from
-`WindowProps::app_id`. Still Linux-only, for want of the API on a BSD: the
-system font watch (inotify), `malloc_trim` and the startup pages' release
-(glibc); and the AT-SPI adapter, whose `accesskit_unix` table is Linux's
-still. A BSD build is only cross-checked
-(`check-freebsd`); nothing runs it.
-
 It used to default to the constant `"rinch-app"` for every app that did not set
 one. That is not merely a label: `install_wayland_icon` writes
 `~/.local/share/applications/{app_id}.desktop` carrying `Name={app_id}`, so

@@ -35,7 +35,11 @@ pub struct Capabilities {
 impl Capabilities {
     /// A platform that shows no action buttons.
     #[cfg_attr(
-        not(any(freedesktop, all(target_arch = "wasm32", target_os = "unknown"), test)),
+        not(any(
+            target_os = "linux",
+            all(target_arch = "wasm32", target_os = "unknown"),
+            test
+        )),
         allow(dead_code)
     )]
     pub(crate) const NO_ACTIONS: Capabilities = Capabilities {
@@ -46,7 +50,7 @@ impl Capabilities {
     /// A platform that shows up to `max` action buttons (`None`: no fixed limit).
     #[cfg_attr(
         not(any(
-            freedesktop,
+            target_os = "linux",
             windows,
             target_os = "macos",
             all(target_arch = "wasm32", target_os = "unknown"),

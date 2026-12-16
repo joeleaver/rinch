@@ -77,7 +77,7 @@
 //! sets one, else the executable's file name (without `.exe` on Windows) — the
 //! Wayland `app_id` derivation. [`set_app_id`] overrides it.
 //!
-//! - **Linux and the BSDs:** sent as the `desktop-entry` hint, so the server can show the
+//! - **Linux:** sent as the `desktop-entry` hint, so the server can show the
 //!   app's icon and name from `<app id>.desktop`, and as `app_name` (the
 //!   [`set_app_name`] display name, else the app id). No file is written.
 //!   Through the portal neither is sent: the portal names the app by its
@@ -457,7 +457,10 @@ pub(crate) struct Request {
     /// Whether anyone listens for a click (Linux asks for the default action
     /// only then; the browser then brings the page's tab forward on a click).
     #[cfg_attr(
-        not(any(freedesktop, all(target_arch = "wasm32", target_os = "unknown"))),
+        not(any(
+            target_os = "linux",
+            all(target_arch = "wasm32", target_os = "unknown")
+        )),
         allow(dead_code)
     )]
     pub(crate) wants_click: bool,
@@ -497,7 +500,7 @@ pub(crate) enum Event {
     /// `event` (a click or an action) came with the xdg-activation token of
     /// the click (Linux, #3115): the main thread runs its callback with the
     /// token as the input's (`input_activation_token`).
-    #[cfg_attr(not(freedesktop), allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Activated {
         token: String,
         event: Box<Event>,

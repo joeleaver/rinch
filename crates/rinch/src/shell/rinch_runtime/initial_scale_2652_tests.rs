@@ -103,7 +103,7 @@ fn with_no_outputs_listed_it_starts_at_its_documents_scale() {
 
 /// The guess reaches winit on Wayland, in the window's Wayland attributes,
 /// and is not set anywhere else.
-#[cfg(freedesktop)]
+#[cfg(target_os = "linux")]
 #[test]
 fn the_wayland_attributes_carry_the_initial_scale() {
     use super::overlay_window::Backend;

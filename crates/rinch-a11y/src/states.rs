@@ -54,7 +54,10 @@ pub(crate) fn apply_states(
         }
     }
 
-    if rinch_dom::node_is_disabled(node) || aria_true("aria-disabled") {
+    // Its own markers, its fieldset's or select's, and an `aria-disabled`
+    // around a focusable one (`disabled.rs`, #3762). What it read above
+    // itself is in its ancestors' `ClickGate`s, whose change re-derives it.
+    if crate::disabled::is_disabled(ctx.tree, node) {
         ak.set_disabled();
     }
     if attrs.contains_key("readonly") || aria_true("aria-readonly") {

@@ -225,7 +225,7 @@ where
 
     // A stub entry rinch wrote earlier must not hide the app's packaged
     // launcher once one is installed (#3412).
-    #[cfg(freedesktop)]
+    #[cfg(target_os = "linux")]
     retire_shadowing_stub(&resolved_app_id(props.app_id.as_deref()));
     #[cfg(all(freedesktop, feature = "system-tray"))]
     if let Some(id) = props.app_id.as_deref() {

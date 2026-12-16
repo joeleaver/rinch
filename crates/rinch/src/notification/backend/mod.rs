@@ -14,17 +14,17 @@ pub(crate) mod apple_actions;
     all(test, not(all(target_arch = "wasm32", target_os = "unknown")))
 ))]
 pub(crate) mod apple_pending;
-#[cfg(freedesktop)]
+#[cfg(target_os = "linux")]
 pub(crate) mod click_tokens;
-#[cfg(freedesktop)]
+#[cfg(target_os = "linux")]
 pub(crate) mod freedesktop;
-#[cfg(freedesktop)]
+#[cfg(target_os = "linux")]
 mod freedesktop_ids;
-#[cfg(freedesktop)]
+#[cfg(target_os = "linux")]
 pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(freedesktop)]
+#[cfg(target_os = "linux")]
 pub(crate) mod portal;
 #[cfg(any(
     windows,
@@ -41,7 +41,7 @@ mod windows;
 static BACKEND: OnceLock<Result<Box<dyn Backend>, NotificationError>> = OnceLock::new();
 
 fn start() -> Result<Box<dyn Backend>, NotificationError> {
-    #[cfg(freedesktop)]
+    #[cfg(target_os = "linux")]
     {
         Ok(Box::new(linux::LinuxBackend::start(
             None,
@@ -66,7 +66,7 @@ fn start() -> Result<Box<dyn Backend>, NotificationError> {
         Ok(Box::new(web::WebBackend))
     }
     #[cfg(not(any(
-        freedesktop,
+        target_os = "linux",
         windows,
         target_os = "macos",
         all(target_arch = "wasm32", target_os = "unknown")

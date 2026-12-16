@@ -570,7 +570,7 @@ fn request_attention(window: &dyn winit::window::Window) {
 /// `WindowExtWayland::activate_with_token`). False when it could not be
 /// sent: not a Wayland window, or a compositor without `xdg_activation_v1`.
 fn activate_with_token(window: &dyn winit::window::Window, token: &str) -> bool {
-    #[cfg(freedesktop)]
+    #[cfg(target_os = "linux")]
     {
         use winit::platform::wayland::WindowExtWayland;
         match window

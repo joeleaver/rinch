@@ -22,8 +22,6 @@ wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 mod activation_token_2501;
 #[cfg(all(feature = "testing", feature = "windowing", feature = "components"))]
 mod base_styles_off_3194;
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-mod bsd_backends_3723;
 #[cfg(feature = "clipboard")]
 mod clipboard_copy_then;
 #[cfg(feature = "windowing")]

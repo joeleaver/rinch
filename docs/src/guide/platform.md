@@ -2138,7 +2138,7 @@ The portal files shortcuts under an **app id**, and it accepts only an app id th
 
 In an X11 session (no `WAYLAND_DISPLAY`) rinch uses X11. `RINCH_HOTKEY_BACKEND=x11` or `=portal` overrides the choice; X11 in a Wayland session sees only keys typed into XWayland windows.
 
-The feature adds no crate to `Cargo.lock`. On Windows and macOS it builds no tokio: rinch declares tokio for Linux and the BSDs only (#3395). On Linux and the BSDs it builds the D-Bus stack (zbus) and tokio, which the portal thread runs in; with `file-dialogs` already on it adds no more, since that feature builds tokio too (#1526).
+The feature adds no crate to `Cargo.lock`. On Windows and macOS it builds no tokio: rinch declares tokio for Linux and the BSDs only (#3395). On Linux it builds the D-Bus stack (zbus) and tokio, which the portal thread runs in; with `file-dialogs` already on it adds no more, since that feature builds tokio too (#1526).
 
 ---
 
@@ -2322,8 +2322,6 @@ AppIndicator extension (see [No tray host yet](#system-tray)).
 **The BSDs** (FreeBSD, DragonFly, NetBSD, OpenBSD) build the default features,
 with the tray, file dialogs and clipboard, through the code Linux runs: the
 native menus are muda's GTK 3 backend (a window wears the in-document bar, as
-on Linux) and the tray the same StatusNotifierItem service. Notifications go
-to the freedesktop notification service (or its portal), global hotkeys to X11
-grabs or the GlobalShortcuts portal, and a window carries its app id as its
-Wayland `app_id` and X11 `WM_CLASS`, all as on Linux (#3723). rinch's CI
-type-checks a FreeBSD build of these; it does not run one.
+on Linux) and the tray the same StatusNotifierItem service. Notifications and
+global hotkeys report `Unsupported` there for now (#3723), and a window sets no
+app id. rinch's CI type-checks a FreeBSD build of these; it does not run one.
