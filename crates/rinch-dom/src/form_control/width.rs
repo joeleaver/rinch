@@ -472,6 +472,12 @@ pub(super) fn cached_char_metrics(
     style.font_weight.to_bits().hash(&mut h);
     (style.font_style as u8).hash(&mut h);
     style.font_settings.width().ratio().to_bits().hash(&mut h);
+    // Under a `font-size-adjust` the metrics hold at this font size only
+    // (#3700, [`char_metrics`]).
+    if style.font_settings.size_adjust().is_some() {
+        style.font_settings.hash_into(&mut h);
+        style.font_size.to_bits().hash(&mut h);
+    }
     let key = h.finish();
     let caches = node.form_caches_or_init();
     if let Some((k, m)) = caches.form_char_metrics.get()
@@ -487,6 +493,14 @@ pub(super) fn cached_char_metrics(
 
 /// The text-control metrics of `style`'s **primary font**: the face its stack
 /// resolves a Latin `x` to, at its weight and style.
+///
+/// Under a `font-size-adjust` (#3700) they are the font's at the size the
+/// adjustment gives it, per em of the computed size, as Chrome 159 sizes a
+/// control from the font it draws the text in: `<input size=10>` at 20px in
+/// Inter is 200px wide at `font-size-adjust: 0.6` (183 without), the
+/// formula of [`form_control_content_width`] at the used 21.96875px. The used
+/// size is not proportional to the computed one, so the font is read at the
+/// computed size then; without an adjustment, at 16px and scaled.
 ///
 /// An `x`, not the `0` a control's width is about: parley sends a digit (it
 /// has the Unicode `Emoji` property) to the `emoji` generic whenever nothing
@@ -509,9 +523,18 @@ pub(crate) fn char_metrics(
         ascent_em: 0.0,
         descent_em: 0.0,
     };
+    let adjust = style
+        .font_settings
+        .size_adjust()
+        .filter(|_| style.font_size.is_finite() && style.font_size > 0.0);
+    let probe_size = if adjust.is_some() {
+        style.font_size
+    } else {
+        16.0
+    };
     let family = crate::fonts::parley_text_family(font_cx, &style.font_family, PROBE);
     let mut builder = layout_cx.ranged_builder(font_cx, PROBE, 1.0, true);
-    builder.push_default(parley::style::StyleProperty::FontSize(16.0));
+    builder.push_default(parley::style::StyleProperty::FontSize(probe_size));
     family.push_to(&mut builder);
     if (style.font_weight - 400.0).abs() > 1.0 {
         builder.push_default(parley::style::StyleProperty::FontWeight(
@@ -528,6 +551,17 @@ pub(crate) fn char_metrics(
     builder.push_default(parley::style::StyleProperty::FontWidth(
         style.font_settings.width(),
     ));
+    // The font is drawn where its text is: at the optical sizing and the
+    // variations the adjusted size is found at.
+    if adjust.is_some() {
+        builder.push_default(parley::style::StyleProperty::FontSizeAdjust(adjust));
+        builder.push_default(parley::style::StyleProperty::FontOpticalSizing(
+            style.font_settings.optical_sizing(),
+        ));
+        builder.push_default(parley::style::StyleProperty::FontVariations(
+            style.font_settings.parley_variations(),
+        ));
+    }
     let mut layout = builder.build(PROBE);
     layout.break_all_lines(None);
     let run = layout.lines().next().and_then(|line| {
@@ -541,8 +575,10 @@ pub(crate) fn char_metrics(
     };
     let (ascent_em, descent_em) = {
         let m = run.run().font_metrics();
-        (m.ascent / 16.0, m.descent / 16.0)
+        (m.ascent / probe_size, m.descent / probe_size)
     };
+    // The font's em over the computed size's: 1 without an adjustment.
+    let used_per_em = run.run().font_size() / probe_size;
     let font = run.run().font();
     let Ok(face) = skrifa::FontRef::from_index(font.data.as_ref(), font.index) else {
         return UNKNOWN;
@@ -563,7 +599,7 @@ pub(crate) fn char_metrics(
         })
         .unwrap_or(0.0);
     let zero_fallback = CharMetrics {
-        avg_em: zero / upem,
+        avg_em: zero / upem * used_per_em,
         max_em: 0.0,
         from_os2: false,
         ascent_em,
@@ -574,8 +610,8 @@ pub(crate) fn char_metrics(
         return zero_fallback;
     }
     CharMetrics {
-        avg_em: avg / upem,
-        max_em: (f32::from(head.x_max()) - f32::from(head.x_min())).max(0.0) / upem,
+        avg_em: avg / upem * used_per_em,
+        max_em: (f32::from(head.x_max()) - f32::from(head.x_min())).max(0.0) / upem * used_per_em,
         from_os2: true,
         ascent_em,
         descent_em,

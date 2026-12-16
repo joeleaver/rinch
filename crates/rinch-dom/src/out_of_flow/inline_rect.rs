@@ -121,9 +121,12 @@ pub(crate) struct InlineFontBoxes {
     state: std::cell::RefCell<InlineFontBoxesState>,
 }
 
-type FontBoxKey = (u32, crate::computed_style::FontStyleValue, u32);
+/// Weight, style, width, and the `font-size-adjust` with the font size it
+/// applies to (`0` without one; [`InlineFontBoxes::key`]).
+type FontBoxKey = (u32, crate::computed_style::FontStyleValue, u32, u64);
 
-/// One family's recorded fonts: `(weight, style, width)` and its box per em.
+/// One family's recorded fonts: `(weight, style, width, adjustment)` and its
+/// box per em.
 type FamilyFontBoxes = Vec<(FontBoxKey, (f32, f32))>;
 
 #[derive(Debug, Default)]
@@ -139,7 +142,24 @@ impl InlineFontBoxes {
             style.font_weight.to_bits(),
             style.font_style,
             style.font_settings.width().ratio().to_bits(),
+            Self::adjust_key(style),
         )
+    }
+
+    /// `0` without a `font-size-adjust`. With one, a hash of it, the
+    /// optical sizing and variations it reads the aspect at, and the font
+    /// size: the used size is not proportional to the computed one (the
+    /// aspect is read at the used size's optical size, and the used size is
+    /// rounded), so a box per em holds at that size only (#3700).
+    fn adjust_key(style: &ComputedStyle) -> u64 {
+        use std::hash::{Hash, Hasher};
+        if style.font_settings.size_adjust().is_none() {
+            return 0;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        style.font_settings.hash_into(&mut h);
+        style.font_size.to_bits().hash(&mut h);
+        h.finish() | 1
     }
 
     /// The font box of `style`'s font, if recorded in `generation`: the
@@ -190,7 +210,8 @@ impl InlineFontBoxes {
     }
 }
 
-/// The ascent and descent of `style`'s **primary font** at its size: the
+/// The ascent and descent of `style`'s **primary font** at its size (the
+/// size its `font-size-adjust` gives it, #3700): the
 /// face its stack resolves a Latin `x` to (as a text control's metrics are
 /// read, `form_control::char_metrics`). `(0, 0)` when no face answers.
 pub(super) fn font_box(
@@ -217,6 +238,17 @@ pub(super) fn font_box(
     builder.push_default(parley::style::StyleProperty::FontWidth(
         style.font_settings.width(),
     ));
+    // At the size the adjustment sets (#3700), which is found at the
+    // optical sizing and the variations the text is drawn with.
+    if let Some(adjust) = style.font_settings.size_adjust() {
+        builder.push_default(parley::style::StyleProperty::FontSizeAdjust(Some(adjust)));
+        builder.push_default(parley::style::StyleProperty::FontOpticalSizing(
+            style.font_settings.optical_sizing(),
+        ));
+        builder.push_default(parley::style::StyleProperty::FontVariations(
+            style.font_settings.parley_variations(),
+        ));
+    }
     let mut layout = builder.build(PROBE);
     layout.break_all_lines(None);
     layout

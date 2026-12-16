@@ -1227,13 +1227,14 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`d7aa78bbb1387b5c2e425ad2f37108e2247f7d06`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#23, item 27).
+(`b2a5386f42e7c1419d2aacea78c70b8547b5de0d`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#24, item 28).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
-(item 25, rinch #3380), #22 (item 26, rinch #3450) and #23 (item 27, rinch #3157) merged. All
+(item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157) and #24 (item
+28, rinch #3700) merged. All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1801,6 +1802,28 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     harfrust guess from the run's own characters, which gives no script for a run of digits at
     their own bidi level after Arabic (`platform.md`). Pinned by the fork's
     `test_run_script.rs` and rinch's `a_run_is_shaped_again_with_parleys_script`.
+28. **`font-size-adjust`: each font shaped at its own adjusted size** (`1ecdddeb`, `df4a5d98`,
+    `4576b3c2`, `9b8649cb`, merged as `b2a5386f`; fork PR joeleaver/parley-fork#24, rinch #3700).
+    `StyleProperty::FontSizeAdjust(Option<FontSizeAdjust>)` (`TextStyle::font_size_adjust`,
+    `None` by default). `parley_engine::FontSizeAdjust::used_size` is the size a font is used
+    at: the fixed point of `factor * size / aspect(used)`, the aspect (x-height, cap height, or
+    the advance of `0` or `水`, over the size) read at the font's synthesis, the used size's own
+    optical size under `font-optical-sizing: auto` and the variations the caller passes, in
+    whole 1/64 px rounded down; a missing OS/2 height is measured from its glyph hinted at the
+    used size, and a missing metric takes Stylo's `from-font` fallbacks. The font selector
+    records each adjusted font's size (`AdjustedFont`, one per font, size, adjustment, optical
+    sizing and variations) and the engine asks it per run (`parley_engine::FontSelector::
+    font_size`, by default the item's size), so text in `A, B` that `A` lacks is drawn in `B`
+    at `B`'s own size, as Chrome 159 draws it. Items split where the adjustment changes. The
+    style metrics read the first available font at its adjusted size, so `line-height: normal`
+    grows with it; a `FontSizeRelative` line height becomes absolute at the style's computed
+    size in `as_layout_style`, so a number stays relative to the computed size whatever size
+    the runs are at. The text's aspect is read at the author's `font-variation-settings`
+    (Chrome's `"opsz" 72` on the axis face: 17.140625px at `0.6`); rinch's `ex`/`ch` units
+    pass none, as Chrome reads those without them (`font_metrics/size_adjust.rs`). Without an
+    adjustment nothing moves but a `None` test per font selection and per run. Pinned by the
+    fork's `test_font_size_adjust.rs` and rinch's `font_size_adjust_text_3700_tests.rs`. The
+    fork's test copy of the Rinch Axis Test face is rinch's current one (#3449's MVAR x-height).
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has

@@ -19,15 +19,31 @@ fn inter_reads_its_os2_heights_and_zero_advance() {
 
 const AXIS: &[u8] = include_bytes!("../../assets/fonts/axis-test/RinchAxisTest.ttf");
 
-/// The axis face under a bold's synthesis: its `wght` axis at 700.
+/// The axis face under a bold's synthesis: its `wght` axis at 700, as
+/// fontique synthesizes it for a bold query.
 fn axis_face() -> ResolvedFace {
+    use parley::fontique::{Attributes, QueryFamily};
     let blob = parley::fontique::Blob::new(Arc::new(AXIS));
-    let synthesis = vec![(Tag::new(b"wght"), 700.0)];
-    let default = face_metrics(&blob, 0, &synthesis).unwrap();
+    let mut font_cx = parley::FontContext::new();
+    let family = font_cx.collection.register_fonts(blob.clone(), None)[0].0;
+    let font_synthesis = {
+        let mut query = font_cx.collection.query(&mut font_cx.source_cache);
+        query.set_families([QueryFamily::Id(family)]);
+        query.set_attributes(Attributes {
+            weight: parley::style::FontWeight::BOLD,
+            ..Attributes::default()
+        });
+        query.first_available_font().unwrap().synthesis
+    };
+    assert_eq!(
+        font_synthesis.variation_settings(),
+        [(Tag::new(b"wght"), 700.0)]
+    );
+    let default = face_metrics(&blob, 0, font_synthesis.variation_settings()).unwrap();
     ResolvedFace {
         blob,
         index: 0,
-        synthesis,
+        font_synthesis,
         axes: vec![
             (Tag::new(b"wght"), 100.0, 900.0),
             (Tag::new(b"opsz"), 8.0, 72.0),
@@ -39,7 +55,7 @@ fn axis_face() -> ResolvedFace {
 
 /// `opsz` at `size` after the synthesis, as `location` builds it.
 fn at_size(face: &ResolvedFace, size: f32) -> Vec<(Tag, f32)> {
-    let mut settings = face.synthesis.clone();
+    let mut settings = face.synthesis().to_vec();
     settings.push((Tag::new(b"opsz"), size));
     settings
 }
