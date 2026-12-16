@@ -3,9 +3,9 @@
 //! "Scroll snapping").
 //!
 //! A snap container is a scroll container whose `scroll-snap-type` is not
-//! `none`. This module measures its areas ([`geometry`]), chooses where a
-//! scroll ends ([`choose`]), snaps a programmatic scroll as it is written
-//! (`dom_impl::scroll`), and re-snaps after a layout ([`resnap`]). The app
+//! `none`. This module measures its areas (`geometry.rs`), chooses where a
+//! scroll ends (`choose.rs`), snaps a programmatic scroll as it is written
+//! (`dom_impl::scroll`), and re-snaps after a layout (`resnap.rs`). The app
 //! (`rinch/src/app/scroll_snap.rs`) snaps gestures: it chooses a wheel notch's
 //! or a key's target up front, and settles a pixel wheel or a scrollbar drag
 //! once it ends, marking the container busy meanwhile.
