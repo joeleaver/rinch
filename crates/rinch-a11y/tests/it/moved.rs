@@ -25,6 +25,12 @@ fn list_page() -> String {
     html
 }
 
+/// Whether the first child of `sel`, its text, is hidden: what
+/// `visibility: hidden` on it or an ancestor does.
+fn own_text_hidden(h: &Harness, sel: &str) -> bool {
+    h.node(sel).children().next().expect("its text").is_hidden()
+}
+
 /// How many nodes the walk visited in one turn, and how many nodes it sent.
 fn turn(h: &mut Harness) -> (u64, Option<usize>) {
     let before = h.doc.tree.perf.get(Counter::A11yBoundsVisits);
@@ -135,11 +141,12 @@ fn visibility_inherited_from_an_ancestor_flips_the_descendants() {
     );
     h.set_attr("#a", "class", "off");
     turn(&mut h);
-    assert!(h.node("#a").is_hidden());
+    // `visibility` hides an element's own text, not its subtree (#3671).
+    assert!(!h.node("#a").is_hidden());
+    assert!(own_text_hidden(&h, "#s"));
     h.set_attr("#a", "class", "");
     turn(&mut h);
-    assert!(!h.node("#a").is_hidden());
-    assert!(!h.node("#s").is_hidden());
+    assert!(!own_text_hidden(&h, "#s"));
 }
 
 #[test]
@@ -179,14 +186,14 @@ fn a_whole_document_restyle_walks_everything() {
     let (visits, _) = turn(&mut h);
     // Every element and the document: 55 (`<style>` is not exposed).
     assert_eq!(visits, 55);
-    assert!(h.node("#p3").is_hidden());
+    assert!(own_text_hidden(&h, "#p3"));
     // Painted before the tree took it: the paint hands it over.
     h.doc.set_prefers_dark_color_scheme(false);
     h.doc.resolve_layout(crate::support::W, crate::support::H);
     h.doc.tree.consume_paint_dirty();
     let (visits, _) = turn(&mut h);
     assert_eq!(visits, 55);
-    assert!(!h.node("#p3").is_hidden());
+    assert!(!own_text_hidden(&h, "#p3"));
 }
 
 #[test]

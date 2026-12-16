@@ -7,12 +7,14 @@ use rinch_dom::{Node, NodeKind};
 use crate::derive::{Ctx, Deps};
 use crate::role::{input_type, is_emitted};
 
-/// Whether `node` is hidden from assistive technology: `hidden`,
-/// `aria-hidden="true"`, `display: none` or `visibility: hidden` on the node
-/// itself. AccessKit leaves a hidden node's whole subtree out, so a node under
-/// a hidden ancestor needs no flag of its own.
+/// Whether `node` is hidden from assistive technology with its whole
+/// subtree: `hidden`, `aria-hidden="true"` or `display: none` on the node
+/// itself, or a white-space-only text node. AccessKit leaves a hidden node's
+/// whole subtree out, so a node under a hidden ancestor needs no flag of its
+/// own. `visibility` is not among them: a descendant can make itself visible
+/// again ([`is_invisible`]).
 pub(crate) fn is_hidden(node: &Node) -> bool {
-    use rinch_dom::computed_style::{DisplayValue, VisibilityValue};
+    use rinch_dom::computed_style::DisplayValue;
     match &node.kind {
         NodeKind::Text(t) => t.content.chars().all(char::is_whitespace),
         NodeKind::Element(_) => {
@@ -20,10 +22,19 @@ pub(crate) fn is_hidden(node: &Node) -> bool {
             attrs.contains_key("hidden")
                 || attrs.get("aria-hidden") == Some("true")
                 || node.computed_style.display == DisplayValue::None
-                || node.computed_style.visibility != VisibilityValue::Visible
         }
         _ => false,
     }
+}
+
+/// Whether element `node` is `visibility: hidden` or `collapse`: left out of
+/// the tree itself, with its own text, while a descendant that is
+/// `visibility: visible` again is exposed, as Chrome exposes it (#3671).
+/// The value is inherited, so a descendant that does not reset it is
+/// invisible too.
+pub(crate) fn is_invisible(node: &Node) -> bool {
+    use rinch_dom::computed_style::VisibilityValue;
+    node.is_element() && node.computed_style.visibility != VisibilityValue::Visible
 }
 
 /// Append `text` to `out` with its white space collapsed to single spaces.
@@ -76,12 +87,17 @@ fn collect(ctx: &Ctx<'_>, node: &Node, skip: Option<RawNodeId>, out: &mut String
             continue;
         };
         match &child.kind {
-            NodeKind::Text(t) => push_collapsed(out, &t.content),
+            // Text takes its parent's visibility.
+            NodeKind::Text(t) if !is_invisible(node) => push_collapsed(out, &t.content),
             NodeKind::Element(_) => {
                 if !is_emitted(child) || is_hidden(child) {
                     continue;
                 }
-                if let Some(text) = embedded_text(ctx, child_id, child) {
+                // An invisible element contributes only what is visible
+                // again inside it.
+                if !is_invisible(child)
+                    && let Some(text) = embedded_text(ctx, child_id, child)
+                {
                     push_collapsed(out, &text);
                     push_collapsed(out, " ");
                 } else {
@@ -102,6 +118,8 @@ fn embedded_text(ctx: &Ctx<'_>, id: RawNodeId, node: &Node) -> Option<String> {
     }
     match node.tag()? {
         "img" => Some(attrs.get("alt").unwrap_or("").to_string()),
+        // Its children are presentational (`tree.rs` sends none of them).
+        "svg" => Some(String::new()),
         "input" => match input_type(node).as_str() {
             "checkbox" | "radio" | "hidden" | "file" => Some(String::new()),
             "button" | "submit" | "reset" => Some(attrs.get("value").unwrap_or("").to_string()),

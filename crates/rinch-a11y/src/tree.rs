@@ -24,6 +24,9 @@ struct Sent {
     children: Vec<RawNodeId>,
     deps: Deps,
     keys: Keys,
+    /// Whether it was `visibility: hidden` when last derived
+    /// (`text::is_invisible`): its text children's hiding follows it.
+    invisible: bool,
     /// What it handed its children's boxes when the walk last looked
     /// (`moved::Frame`); `None` for a text node.
     frame: Option<moved::Frame>,
@@ -40,6 +43,8 @@ pub struct A11yTree {
     index: Index,
     /// Who read each node's subtree (design 2.3).
     watch_nodes: HashMap<RawNodeId, HashSet<RawNodeId>>,
+    /// Who read each node's own attributes (`Deps::attrs`).
+    watch_attrs: HashMap<RawNodeId, HashSet<RawNodeId>>,
     /// Who looked up each id.
     watch_ids: HashMap<String, HashSet<RawNodeId>>,
     editors: HashMap<RawNodeId, EditorNodes>,
@@ -71,6 +76,7 @@ impl A11yTree {
             nodes: HashMap::new(),
             index: Index::default(),
             watch_nodes: HashMap::new(),
+            watch_attrs: HashMap::new(),
             watch_ids: HashMap::new(),
             editors: HashMap::new(),
             editor_numbers: HashMap::new(),
@@ -251,6 +257,7 @@ impl A11yTree {
         self.nodes.clear();
         self.index = Index::default();
         self.watch_nodes.clear();
+        self.watch_attrs.clear();
         self.watch_ids.clear();
         self.pending_attrs.clear();
         self.pending_children.clear();
@@ -336,6 +343,9 @@ impl A11yTree {
             .chain(&changes.hidden_flips)
         {
             derive.insert(n);
+            if let Some(w) = self.watch_attrs.get(&n) {
+                derive.extend(w.iter().copied());
+            }
             let mut cur = Some(n);
             while let Some(a) = cur {
                 if !seen.insert(a) {
@@ -396,6 +406,7 @@ impl A11yTree {
             }
             let sent = self.nodes.get_mut(&raw).expect("filtered");
             sent.deps = deps;
+            sent.invisible = tree.get(raw).is_some_and(crate::text::is_invisible);
             if sent.node != node {
                 out.push((dom_id(raw, self.root), node.clone()));
                 sent.node = node;
@@ -424,8 +435,13 @@ impl A11yTree {
     fn emitted_children(&self, tree: &NodeTree, raw: RawNodeId) -> Vec<RawNodeId> {
         // An editor's container shows the editor's own tree, and a
         // textarea's text is its value: neither exposes its DOM children.
+        // An `svg`'s children are presentational (HTML-AAM): unlabelled it
+        // is itself presentational, and labelled it is an image, whose
+        // children ARIA makes presentational (#3671).
         if self.editors.contains_key(&raw)
-            || tree.get(raw).is_some_and(|n| n.tag() == Some("textarea"))
+            || tree
+                .get(raw)
+                .is_some_and(|n| matches!(n.tag(), Some("textarea" | "svg")))
         {
             return Vec::new();
         }
@@ -467,6 +483,7 @@ impl A11yTree {
                     children,
                     deps: Deps::default(),
                     keys,
+                    invisible: false,
                     frame: moved::frame_of(tree, n),
                 },
             );
@@ -493,6 +510,9 @@ impl A11yTree {
             if let Some(w) = self.watch_nodes.remove(&n) {
                 derive.extend(w);
             }
+            if let Some(w) = self.watch_attrs.remove(&n) {
+                derive.extend(w);
+            }
             if let Some(e) = self.editors.get_mut(&n) {
                 e.sent.clear();
             }
@@ -504,17 +524,25 @@ impl A11yTree {
         for &n in &deps.nodes {
             self.watch_nodes.entry(n).or_default().insert(raw);
         }
+        for &n in &deps.attrs {
+            self.watch_attrs.entry(n).or_default().insert(raw);
+        }
         for id in &deps.ids {
             self.watch_ids.entry(id.clone()).or_default().insert(raw);
         }
     }
 
     fn unwatch(&mut self, raw: RawNodeId, deps: &Deps) {
-        for n in &deps.nodes {
-            if let Some(w) = self.watch_nodes.get_mut(n) {
-                w.remove(&raw);
-                if w.is_empty() {
-                    self.watch_nodes.remove(n);
+        for (list, map) in [
+            (&deps.nodes, &mut self.watch_nodes),
+            (&deps.attrs, &mut self.watch_attrs),
+        ] {
+            for n in list {
+                if let Some(w) = map.get_mut(n) {
+                    w.remove(&raw);
+                    if w.is_empty() {
+                        map.remove(n);
+                    }
                 }
             }
         }

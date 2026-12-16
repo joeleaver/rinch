@@ -19,7 +19,8 @@
 //!   content box): a visited box's inline children are visited too, since
 //!   the root that re-laid them out is what was pushed;
 //! - or an ancestor showed again, after moves under it that no walk
-//!   compared (a root under a hidden node is not walked): its whole subtree
+//!   compared (a root under a hidden node is not walked), or its
+//!   `visibility` flipped, which its descendants inherit: its whole subtree
 //!   is.
 //!
 //! An attribute write pushes its node too (`set_attribute` and
@@ -38,7 +39,7 @@ use rinch_dom::perf::Counter;
 
 use super::{A11yTree, Changes};
 use crate::derive::{bounds, under_hidden};
-use crate::text::is_hidden;
+use crate::text::{is_hidden, is_invisible};
 
 /// What an element hands its children's painted boxes: its own painted
 /// origin and composed transform, and its scroll offset. Equal frames mean
@@ -114,9 +115,21 @@ impl A11yTree {
             if raw != self.root && node.is_element() {
                 let hidden = is_hidden(node);
                 let was_hidden = sent.node.is_hidden();
+                let flipped_visibility = is_invisible(node) != sent.invisible;
                 if hidden != was_hidden {
                     changes.attrs.insert(raw);
                     changes.hidden_flips.insert(raw);
+                } else if flipped_visibility {
+                    // Its own text shows or hides with it, and so does
+                    // every descendant that inherits it: walked whole.
+                    changes.attrs.insert(raw);
+                    changes.hidden_flips.insert(raw);
+                    changes.attrs.extend(
+                        sent.children
+                            .iter()
+                            .copied()
+                            .filter(|&c| tree.get(c).is_some_and(|n| n.is_text())),
+                    );
                 } else if bounds(tree, raw) != sent.node.bounds() {
                     // A hidden node keeps its own bounds; only its subtree
                     // has none.
@@ -128,8 +141,8 @@ impl A11yTree {
                 if hidden {
                     continue;
                 }
-                all_below |= was_hidden;
-                every_child |= was_hidden || frame_moved;
+                all_below |= was_hidden || flipped_visibility;
+                every_child |= was_hidden || flipped_visibility || frame_moved;
             }
             for &c in &sent.children {
                 // Text carries no bounds of its own.
