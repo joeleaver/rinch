@@ -19,7 +19,7 @@
 //! | `line-height` | 1x | 1.5 | 2 |
 //! |---|---|---|---|
 //! | `22.5px` | 16 39 61 84 106 | 24 59 92 126 159 | 32 78 122 168 212 |
-//! | `normal` (19) | 15 34 53 72 | 23 51 80 108 | 30 68 106 144 |
+//! | `normal` (19) | 15 34 53 72 91 | 23 51 80 108 137 | 30 68 106 144 182 |
 //!
 //! The device-scale layout put them on 25 59 93 126 160 and 22 49 76 103
 //! 130 at 1.5. So paint draws each device-scale line with its baseline on
