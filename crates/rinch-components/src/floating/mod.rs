@@ -19,8 +19,11 @@
 //!
 //! The decision is [`geometry::decide`], a pure function. It is written as inline insets
 //! on the dropdown element (the side's `top`/`bottom` or `left`/`right` at
-//! `100%`, and the cross axis in px) with its measured width pinned, since an
-//! absolute box's shrink-to-fit width depends on its `left`. The root's
+//! `100%`, and the cross axis in px) with its measured width as its
+//! `max-width`. An absolute box's shrink-to-fit width depends on its `left`,
+//! so a dropdown sized by its content is laid out at `max-content` while
+//! placed (the custom property [`place::AUTO_WIDTH`] its component rule falls
+//! back to), which keeps the measured width wherever it goes. The root's
 //! position class is swapped to the side used, as `DropdownMenu`'s old flip
 //! did, so a `Popover`'s arrow points the right way. Never a `transform` on a
 //! `DropdownMenu` panel or a `Popover` dropdown — a centred one is centred
@@ -39,20 +42,22 @@
 //!
 //! **While open** (#3662) the dropdown follows its anchor, the way Floating
 //! UI's `autoUpdate` does: it is placed again, from the size it was measured
-//! at, when its root moves (a page scroll, an outer menu or a card moving)
-//! or the viewport changes size (a window resize, which can make it flip
-//! back); and it is measured again when the root changes size or the
-//! dropdown's own height changes (content that grew, shrank or re-wrapped).
-//! It is also measured again when its content runs further past its pinned
+//! at, when its root moves (a page scroll, an outer menu or a card
+//! moving); and it is measured again when the root or the viewport changes
+//! size (a window resize, which can make it flip back, and can move a
+//! caller's `max-width` in viewport units that the `max-width` written
+//! hides) or the dropdown's own height changes (content that grew, shrank
+//! or re-wrapped).
+//! It is also measured again when its content runs further past its written
 //! width (content that only wants to be wider, at the same height: `nowrap`
-//! text that got longer, #3675), unless that width is a cap. These are
+//! text that got longer, #3675), unless that width is a cap; and placed
+//! again when its content gets narrower, which a dropdown sized by its
+//! content now does with it (#3690, #3696). These are
 //! signals made in the open's own [`Scope`] — the dropdown's and the root's
 //! [`NodeHandle::bounds_signal`], the dropdown's
 //! [`NodeHandle::scroll_size_signal`] and the root's
 //! [`NodeHandle::viewport_signal`] — disposed on close, so a closed dropdown
-//! watches nothing and costs nothing. Content that gets narrower at the same
-//! height keeps the width pinned at open: nothing in its box or its overflow
-//! changes. The viewport is the only boundary (not a clipping ancestor), and
+//! watches nothing and costs nothing. The viewport is the only boundary (not a clipping ancestor), and
 //! a transformed (scaled) ancestor is not accounted for.
 //!
 //! **`auto_size`** ([`Collision::auto_size`], a `Popover`'s `auto_size`,
@@ -77,7 +82,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rinch_core::dom::NodeHandle;
-use rinch_core::reactive::{Effect, Scope};
+use rinch_core::reactive::{Effect, Scope, untracked};
 
 pub(crate) use geometry::{Align, Collision, Side};
 use place::{Ctx, Follow, Open, follow, measure_and_place, remeasure, replace};
@@ -206,7 +211,12 @@ fn open_session(
                 };
                 let waiting = state.borrow().waiting.is_some();
                 if waiting && opened() && measure_and_place(&cx) {
-                    state.borrow_mut().waiting = None;
+                    let mut s = state.borrow_mut();
+                    s.waiting = None;
+                    // The page's size with the tree attached and the
+                    // dropdown placed, which the next publish carries: the
+                    // one recorded below was asked before the mount.
+                    s.viewport = f.root.viewport_size();
                 }
             });
         }
@@ -215,13 +225,16 @@ fn open_session(
     let dd_bounds = dd.bounds_signal();
     let root_bounds = f.root.bounds_signal();
     let viewport = f.root.viewport_signal();
-    // What the dropdown holds running past its pinned width (#3675).
+    // Measured in the viewport it starts at (the size it was measured in, in
+    // a browser, where the measurement above settled synchronously).
+    state.borrow_mut().viewport = Some(untracked(|| viewport.get()));
+    // What the dropdown holds running past its written width (#3675).
     let dd_scroll = dd.scroll_size_signal();
     let (f, current, state, written) = (f.clone(), current.clone(), state.clone(), written.clone());
     Effect::new(move || {
         let d = dd_bounds.get();
         let _ = root_bounds.get();
-        let _ = viewport.get();
+        let vp = viewport.get();
         let _ = dd_scroll.get();
         let cx = Ctx {
             f: &f,
@@ -239,13 +252,18 @@ fn open_session(
             if (d.width <= 0.0 && d.height <= 0.0) || !measure_and_place(&cx) {
                 return;
             }
-            state.borrow_mut().waiting = None;
+            let mut s = state.borrow_mut();
+            s.waiting = None;
+            s.viewport = Some(vp);
             return;
         }
-        match follow(&cx, d) {
+        match follow(&cx, d, vp) {
             Follow::Stay => {}
             Follow::Place => replace(&cx),
-            Follow::Remeasure => remeasure(&cx, dd_bounds),
+            Follow::Remeasure => {
+                remeasure(&cx, dd_bounds);
+                state.borrow_mut().viewport = Some(vp);
+            }
         }
     });
 }

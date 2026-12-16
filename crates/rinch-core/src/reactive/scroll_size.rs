@@ -10,14 +10,17 @@
 //! is what changes then. It is what an anchored dropdown (`rinch-components`'
 //! `floating`) reads to be measured again when its content wants more width.
 //!
-//! The registry works as the bounds one does: keyed by document and node, one
-//! signal per owner, freed with the owner, and an entry whose signal is gone
-//! is dropped at the next refresh.
+//! The registry is keyed by document and node, one signal per owner, as the
+//! bounds one is. An owned entry leaves the registry when its owner is
+//! disposed (a cleanup on the owner), so a refresh walks and reaps only its
+//! own document's entries: no other document's are touched, and none is
+//! stranded when its document stops refreshing (#3696). An app-lifetime one
+//! (no owner) stays until its signal is freed and its document's next refresh.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use super::{Owner, Signal, current_owner};
+use super::{Owner, Signal, current_owner, on_cleanup};
 
 /// One registration: its signal and the owner it was made under (`None`:
 /// app lifetime), as [`super::bounds`] keeps them.
@@ -59,20 +62,44 @@ pub fn register_scroll_size_signal(
     initial: (f32, f32),
 ) -> Signal<(f32, f32)> {
     let owner = current_owner();
-    SCROLL_SIZE_REGISTRY.with(|reg| {
+    let (signal, made) = SCROLL_SIZE_REGISTRY.with(|reg| {
         let mut reg = reg.borrow_mut();
         let entries = reg.entry((doc_key, node_id)).or_default();
         if let Some(e) = entries
             .iter()
             .find(|e| e.owner == owner && e.signal.is_alive())
         {
-            return e.signal;
+            return (e.signal, false);
         }
         // `Signal::new` runs no app code, so allocating under the borrow is safe.
         let signal = Signal::new(initial);
-        entries.push(ScrollSizeEntry { signal, owner });
-        signal
-    })
+        entries.push(ScrollSizeEntry {
+            signal,
+            owner: owner.clone(),
+        });
+        (signal, true)
+    });
+    if made && owner.is_some() {
+        // The entry goes with its owner (cleanups run before the owner's
+        // signals are freed), whether or not its document refreshes again.
+        // An owner that cannot take a cleanup leaves it to that refresh.
+        on_cleanup(move || forget(doc_key, node_id, signal));
+    }
+    signal
+}
+
+/// Drop the entry of `signal` for node `node_id` of `doc_key`.
+fn forget(doc_key: u64, node_id: u64, signal: Signal<(f32, f32)>) {
+    // `try_with`: an owner disposed as the thread exits may outlive the registry.
+    let _ = SCROLL_SIZE_REGISTRY.try_with(|reg| {
+        let mut reg = reg.borrow_mut();
+        if let Some(entries) = reg.get_mut(&(doc_key, node_id)) {
+            entries.retain(|e| e.signal.identity() != signal.identity());
+            if entries.is_empty() {
+                reg.remove(&(doc_key, node_id));
+            }
+        }
+    });
 }
 
 /// The node ids of `doc_key` with a live scroll-size signal: what a runtime
@@ -96,7 +123,9 @@ pub fn registered_scroll_size_nodes(doc_key: u64) -> Vec<u64> {
 /// The lookup and the writes run with no registry borrow held, and the
 /// writes flush effects synchronously, so a caller must hold no document
 /// borrow (the rule of [`update_bounds_signals`](super::update_bounds_signals)).
-/// Entries whose signal is gone are reaped, on any document's refresh.
+/// Only `doc_key`'s entries are walked: those whose signal is gone are
+/// reaped here, and other documents' are left alone (an owned entry has
+/// already left with its owner).
 pub fn update_scroll_size_signals<F>(doc_key: u64, mut size: F)
 where
     F: FnMut(u64) -> Option<(f32, f32)>,
@@ -120,10 +149,17 @@ where
         }
     }
     SCROLL_SIZE_REGISTRY.with(|reg| {
-        reg.borrow_mut().retain(|_, es| {
+        let mut reg = reg.borrow_mut();
+        let mut emptied = Vec::new();
+        for (&key, es) in reg.range_mut(doc_range(doc_key)) {
             es.retain(|e| e.signal.is_alive());
-            !es.is_empty()
-        })
+            if es.is_empty() {
+                emptied.push(key);
+            }
+        }
+        for key in emptied {
+            reg.remove(&key);
+        }
     });
 }
 
@@ -172,13 +208,35 @@ mod tests {
         assert_eq!(registered_scroll_size_nodes(8_004), vec![9]);
         drop(scope);
         assert!(!inner.is_alive());
+        // **Fails before #3696:** the entry waited for a refresh to reap it,
+        // and with refreshes scoped to their document, one whose document
+        // never refreshes again would stay.
         assert!(
-            registered_scroll_size_nodes(8_004).is_empty(),
-            "freed with its owner"
+            !has_key(8_004, 9),
+            "it leaves with its owner, with no refresh"
         );
-        update_scroll_size_signals(8_004, |_| Some((4.0, 4.0)));
-        SCROLL_SIZE_REGISTRY.with(|reg| {
-            assert!(!reg.borrow().contains_key(&(8_004, 9)), "and reaped");
-        });
+    }
+
+    fn has_key(doc_key: u64, node_id: u64) -> bool {
+        SCROLL_SIZE_REGISTRY.with(|reg| reg.borrow().contains_key(&(doc_key, node_id)))
+    }
+
+    /// **Fails before #3696:** each refresh swept every document's entries.
+    /// A refresh walks only its own document's.
+    #[test]
+    fn a_refresh_reaps_only_its_own_documents_entries() {
+        // App lifetime (no owner): freed by hand, so only a refresh reaps it.
+        let other = register_scroll_size_signal(8_005, 1, (1.0, 1.0));
+        let mine = register_scroll_size_signal(8_006, 1, (1.0, 1.0));
+        let gone = register_scroll_size_signal(8_006, 2, (1.0, 1.0));
+        other.free_for_tests();
+        gone.free_for_tests();
+        update_scroll_size_signals(8_006, |_| Some((2.0, 2.0)));
+        assert!(!has_key(8_006, 2), "its own dead entry is reaped");
+        assert!(has_key(8_006, 1), "its own live one is kept");
+        assert_eq!(mine.get(), (2.0, 2.0));
+        assert!(has_key(8_005, 1), "another document's is not touched");
+        update_scroll_size_signals(8_005, |_| None);
+        assert!(!has_key(8_005, 1), "until that document's own refresh");
     }
 }

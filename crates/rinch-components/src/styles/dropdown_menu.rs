@@ -32,7 +32,12 @@ pub fn styles() -> String {
     border-radius: var(--rinch-radius-md);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
     padding: var(--rinch-spacing-xs);
-    width: var(--rinch-dropdown-menu-width, auto);
+    /* `floating/` sets --rinch-floating-auto-width to `max-content` on a
+       placed dropdown whose width is its content's (#3690): it then keeps
+       its measured width as its `max-width` and narrows with its content.
+       Reset here so a dropdown nested inside does not inherit it. */
+    width: var(--rinch-dropdown-menu-width, var(--rinch-floating-auto-width, auto));
+    --rinch-floating-auto-width: initial;
     min-width: 160px;
     /* #474: `DropdownMenu { z_index }` publishes --rinch-dropdown-menu-z-index
        on the root; the backdrop below derives its level from the same number,
