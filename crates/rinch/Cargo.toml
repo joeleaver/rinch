@@ -647,6 +647,8 @@ required-features = ["windowing"]
 "tests/it/focus_race_2731/mod.rs" = ["target/"]
 "tests/it/input_region_2741/mod.rs" = ["target/"]
 "tests/it/support/layer_probe.rs" = ["target/"]
+# The workspace manifest's muda requirement (#3716).
+"tests/it/tray_backends_3716.rs" = ["Cargo.toml"]
 # rinch-dom's shared test tables and fonts, run here on the GPU.
 "tests/it/gpu_backdrop_2719.rs" = ["crates/rinch-dom/tests/support/backdrop_2719_chrome.rs"]
 "tests/it/gpu_border_dashes_2371.rs" = ["crates/rinch-dom/tests/support/border_dashes_2371.rs"]
