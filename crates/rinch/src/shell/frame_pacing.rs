@@ -130,8 +130,8 @@ fn wayland_frame_pacing() -> WaylandFramePacing {
 }
 
 /// Whether a registry advertising `interfaces` offers `wp_fifo_v1`.
-// Only the Wayland check (Linux) and the tests ask it.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+// Only the Wayland check (Linux and the BSDs) and the tests ask it.
+#[cfg_attr(not(freedesktop), allow(dead_code))]
 pub(crate) fn offers_fifo_v1<'a>(interfaces: impl IntoIterator<Item = &'a str>) -> bool {
     interfaces.into_iter().any(|i| i == "wp_fifo_manager_v1")
 }
@@ -140,7 +140,7 @@ pub(crate) fn offers_fifo_v1<'a>(interfaces: impl IntoIterator<Item = &'a str>) 
 /// winit fork's registry holds. Called when the event loop can create
 /// surfaces, before any window presents; nothing off Wayland.
 pub(crate) fn note_compositor(event_loop: &dyn winit::event_loop::ActiveEventLoop) {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     if super::overlay_window::Backend::of(event_loop) == super::overlay_window::Backend::Wayland {
         use winit::platform::wayland::ActiveEventLoopExtWayland;
         let globals = event_loop.wayland_globals();

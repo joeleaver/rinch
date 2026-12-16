@@ -577,9 +577,9 @@ impl RinchRuntime {
                 return;
             }
             // The system's colour scheme changed (#3277). rinch sets no
-            // window theme, so a window's theme is the system's. Linux reads
-            // the desktop portal instead (`color_scheme::portal`).
-            #[cfg(not(target_os = "linux"))]
+            // window theme, so a window's theme is the system's. Linux and
+            // the BSDs read the desktop portal instead (`color_scheme::portal`).
+            #[cfg(not(freedesktop))]
             WindowEvent::ThemeChanged(theme) => {
                 crate::color_scheme::set_system_color_scheme_here(Some(
                     crate::color_scheme::from_winit(theme),

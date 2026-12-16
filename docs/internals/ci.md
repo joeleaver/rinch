@@ -337,16 +337,17 @@ check (and a landing lint again), with its steps in `.github/actions/lint/<name>
 OpenBSD, and rinch has code for them under `cfg(any(target_os = "linux", target_os = "freebsd",
 …))` or the `freedesktop` alias (`crates/rinch/build.rs`, the same five): the X11 held-buttons
 query (`shell/held_buttons`, #3661), rfd's portal runtime, the tray and the DOM menu bar (#3716),
-the tokio, ksni and x11rb dependency tables. FreeBSD stands for the four: every BSD cfg in the
+notifications, global hotkeys and the winit X11/Wayland shell (a window's app id, layer shell,
+overlays, the colour-scheme portal; #3723), the tokio, ksni and x11rb dependency tables. FreeBSD stands for the four: every BSD cfg in the
 tree names them together, and of the two with a prebuilt standard library (OpenBSD's and
 DragonFly's are tier 3) one target is enough to catch a Linux-only API. It checks `rinch --lib
 --tests` in three feature sets: the default features with every optional one rinch supports
-there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html`), the bare default
+there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys`), the bare default
 features, and the bare `windowing` (`--no-default-features`), where a helper only an optional
 feature calls goes unused. The default `desktop` builds there since muda 0.22 (#3716; muda has
-had a GTK 3 backend on the BSDs since 0.17.2). Left out until they get a BSD backend (#3723):
-`notifications` and `global-hotkeys`, which compile but report `Unsupported`, so their plumbing
-is dead code under `-D warnings`. Some build scripts ask pkg-config even for a check: fontique's
+had a GTK 3 backend on the BSDs since 0.17.2). `notifications` and `global-hotkeys` run Linux's
+backends there (#3723); before, they reported `Unsupported` and their plumbing failed the check as
+dead code under `-D warnings`. Some build scripts ask pkg-config even for a check: fontique's
 `yeslogic-fontconfig-sys` and the gtk-rs `-sys` crates under muda. They refuse a cross target
 unless `PKG_CONFIG_ALLOW_CROSS=1`; the job installs `libfontconfig-dev` and the GTK 3 development
 packages for them to find, and only link flags (unused by a check) come from the host's copies.
@@ -357,7 +358,7 @@ installed):
 rustup target add x86_64-unknown-freebsd
 export PKG_CONFIG_ALLOW_CROSS=1
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd \
-  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html \
+  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
   -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd --no-default-features \

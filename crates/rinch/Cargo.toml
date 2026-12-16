@@ -140,17 +140,6 @@ rinch = { path = ".", default-features = false, features = ["testing"] }
 vello = { workspace = true, optional = true, features = ["naga_ir"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Their `log` feature (#2531): without it both print their errors with
-# `eprintln!`, which panics when stderr is a closed pipe (a session that
-# ended), and a second panic while winit's Wayland state drops aborts the app.
-# With it the errors go through `log` to rinch's subscriber, which drops a
-# failed write. Already in Cargo.lock (winit's Wayland backend).
-wayland-backend = { version = "0.3", features = ["log"], optional = true }
-calloop-wayland-source = { version = "0.4", features = ["log"], optional = true }
-# Reading why the event loop could not be built (#2761, `shell/run_error.rs`):
-# its `ConnectError` (no compositor) and `WaylandError` (a connection that
-# broke). Already in Cargo.lock (winit's Wayland backend).
-wayland-client = { version = "0.31", optional = true }
 # `malloc_trim` after a GPU renderer compiles its shaders (#2468,
 # `gpu_init.rs`), and the startup pages' release (#3295,
 # `startup_pages.rs`). Already in Cargo.lock.
@@ -174,10 +163,6 @@ rustix = { version = "1.1", features = ["fs", "event", "time", "use-libc-auxv"],
 # AT-SPI (D-Bus) accessibility adapter for Linux. Pulls zbus/atspi/async-io; only
 # compiled when the `a11y` feature is on. Windows/macOS adapters are a follow-up.
 accesskit_unix = { version = "0.22", optional = true }
-# The freedesktop notification backend joins the server's signals and its
-# owner changes into one stream in the bus's order (#3635), as zbus does inside
-# its own signal streams. zbus's own dependency: adds nothing to Cargo.lock.
-ordered-stream = { version = "0.2", optional = true }
 
 # Native file and message dialogs. The browser's message dialogs need no crate
 # and no feature (`dialogs::web`, #1821), and a browser file picker gives no
@@ -186,8 +171,8 @@ ordered-stream = { version = "0.2", optional = true }
 rfd = { workspace = true, optional = true }
 
 # tokio, only where rinch's code runs a runtime: the freedesktop D-Bus clients
-# on Linux (the colour-scheme portal reader of `windowing` #3277, the
-# notification, hotkey and tray-availability backends), and the runtime rfd's
+# on Linux and the BSDs (the colour-scheme portal reader of `windowing` #3277,
+# the notification, hotkey and tray-availability backends; #3723), and the runtime rfd's
 # portal dialogs run inside on Linux and the BSDs (`dialogs::portal_runtime`,
 # #1526). A feature's `dep:tokio` cannot be limited to a target, so the
 # dependency itself is: on macOS, Windows, Android and the browser no feature
@@ -199,15 +184,33 @@ tokio = { workspace = true, optional = true }
 # The tray on Linux and the BSDs: the StatusNotifierItem service over D-Bus
 # (#3716 brought the BSDs to it; their desktops run the same SNI hosts).
 ksni = { workspace = true, optional = true }
+# Their `log` feature (#2531): without it both print their errors with
+# `eprintln!`, which panics when stderr is a closed pipe (a session that
+# ended), and a second panic while winit's Wayland state drops aborts the app.
+# With it the errors go through `log` to rinch's subscriber, which drops a
+# failed write. Already in Cargo.lock (winit's Wayland backend, which runs on
+# the BSDs as on Linux, #3723).
+wayland-backend = { version = "0.3", features = ["log"], optional = true }
+calloop-wayland-source = { version = "0.4", features = ["log"], optional = true }
+# Reading why the event loop could not be built (#2761, `shell/run_error.rs`):
+# its `ConnectError` (no compositor) and `WaylandError` (a connection that
+# broke), on Linux and the BSDs alike (#3723). Already in Cargo.lock
+# (winit's Wayland backend).
+wayland-client = { version = "0.31", optional = true }
+# The freedesktop notification backend joins the server's signals and its
+# owner changes into one stream in the bus's order (#3635), as zbus does
+# inside its own signal streams; the BSDs run the same service (#3723).
+# zbus's own dependency: adds nothing to Cargo.lock.
+ordered-stream = { version = "0.2", optional = true }
 # zbus for the Wayland GlobalShortcuts portal (`global-hotkeys`, #1521, see
 # hotkey/backend/portal.rs) and the freedesktop notification service or, in a
 # Flatpak, its portal (`notifications`, #1522/#3373, see
 # notification/backend/linux.rs), each run inside a current-thread tokio
 # runtime on its own thread (right whether zbus ends up in async-io or tokio
-# mode), and the colour-scheme portal reader (`windowing`, #3277): Linux-only
-# code. In this table because the tray's availability check (`system-tray`,
-# #3114, `tray::availability`) runs on the BSDs too (#3716). None adds a
-# package to Cargo.lock.
+# mode), the colour-scheme portal reader (`windowing`, #3277), and the tray's
+# availability check (`system-tray`, #3114, `tray::availability`): all of it
+# on Linux and the BSDs, whose desktops run the same D-Bus services (#3716,
+# #3723). None adds a package to Cargo.lock.
 zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
 futures-lite = { version = "2", optional = true }
 # X11 overlay hints (`WM_HINTS.input`, `_NET_WM_STATE_SKIP_TASKBAR`, #1519) that
@@ -215,9 +218,8 @@ futures-lite = { version = "2", optional = true }
 # (`global-hotkeys`, #1521). Already in the graph through winit-x11.
 # RandR: a monitor's CRTC rectangle, which winit's video mode gives unrotated
 # (a portrait monitor reads as landscape, #1884). The held-buttons query of a
-# drag's missed release (#381, `shell/held_buttons/x11.rs`), which is why this
-# table includes the BSDs, where winit's X11 backend runs as well (#3661); the
-# other users are Linux-only code.
+# drag's missed release (#381, `shell/held_buttons/x11.rs`, #3661). All of
+# it on Linux and the BSDs, where winit's X11 backend runs as well (#3723).
 x11rb = { version = "0.13", default-features = false, features = ["xfixes", "shape", "xinput", "xkb", "randr"], optional = true }
 
 # The browser: `wasm32-unknown-unknown`, not every `wasm32`. A WASI guest
@@ -274,6 +276,10 @@ wasm-bindgen-futures = "0.4"
 # Linux and the BSDs).
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xinput", "xtest"] }
+# Test-only: the colour-scheme portal reader's fake portal (#3277) is told what
+# to announce over a tokio channel. The reader runs on the BSDs too (#3723).
+tokio = { workspace = true, features = ["sync"] }
+
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Test-only: the live activation-token test (`tests/it/activation_token_2501/`)
@@ -299,9 +305,6 @@ libloading = "0.8"
 # already in Cargo.lock.
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 pollster = "0.4"
-# Test-only: the colour-scheme portal reader's fake portal (#3277) is told what
-# to announce over a tokio channel.
-tokio = { workspace = true, features = ["sync"] }
 
 # The tray on Windows and macOS (Linux and the BSDs use ksni, above). This
 # table leaves out the five targets its `libappindicator` backend is for;
@@ -370,7 +373,7 @@ windowing = [
     "dep:x11rb", "dep:objc2", "dep:rustix",
     # Windows: a precision touchpad through DirectManipulation (#3658).
     "dep:windows", "dep:windows-core",
-    # The desktop's colour scheme on Linux, from the XDG desktop portal over
+    # The desktop's colour scheme on Linux and the BSDs, from the XDG desktop portal over
     # zbus in a current-thread tokio runtime of its own (#3277,
     # `color_scheme::portal`). zbus is built on Linux and the BSDs only; all three are
     # already in Cargo.lock.

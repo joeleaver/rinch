@@ -270,7 +270,9 @@ fn r4_the_bus_dying_is_reported_and_recovered_from() {
     assert!(s3.is_ok() || s4.is_ok(), "never reconnected");
 }
 
-/// R5: dropping a backend ends its thread.
+/// R5: dropping a backend ends its thread. Linux only: it counts the
+/// threads in `/proc/self/task`, which the BSDs do not have (#3723).
+#[cfg(target_os = "linux")]
 #[test]
 fn r5_dropping_the_backend_ends_its_thread() {
     let bus = PrivateBus::start("r5");
