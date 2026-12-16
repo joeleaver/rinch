@@ -2008,10 +2008,10 @@ The fork's commits on top of the tag:
 
 **Carried since #3314 (clip masks the size of their clips).** `rinch-dom`'s software painter
 depends on `tiny-skia` 0.12.0 from https://github.com/joeleaver/tiny-skia-fork, pinned by rev
-(`7c7cace0d291ee3bdbcd2148ac996d0f0d24f18b`, on `rinch-patch`, its merge of fork PR
-joeleaver/tiny-skia-fork#1: `ec91150`, masks of any size with an origin, and `a65ee0c`, the
-review's fixes: a faster load of a full-size mask, `MaskCtx::load`, and origins far from the
-surface). The line is in one place, `crates/rinch-dom/Cargo.toml`. Like the Taffy, parley and
+(`189106191ad7cdea804349122aae4d54601f144a`, on `rinch-patch`, its merge of fork PR
+joeleaver/tiny-skia-fork#2, full masks, for #3660; before it `7c7cace`, the merge of #1:
+`ec91150`, masks of any size with an origin, and `a65ee0c`, the review's fixes: a faster load of
+a full-size mask, `MaskCtx::load`, and origins far from the surface). The line is in one place, `crates/rinch-dom/Cargo.toml`. Like the Taffy, parley and
 Vello forks it is a dependency, not a `[patch]` entry; nothing is filed upstream.
 
 **What it changes.** A `Mask` may be smaller than the pixmap it is drawn through and sit at an
@@ -2021,6 +2021,15 @@ rect and zeros elsewhere. `set_pixmap_size(Some(size))` names the pixmap a mask 
 `fill_path` and `intersect_path` accept a mask of another size only when it is set, so the painter
 sets it on every mask it makes (`skia_painter/mask_pool.rs`, `wrap_mask`). A mask with no origin
 and no pixmap size behaves as upstream's.
+
+**Full masks (#3660).** `Mask::new_full_at(x, y, w, h)` is a mask of coverage 255 over its rect
+(0 outside, as for any mask at an origin) that holds no bytes; `is_full()` says so and `data()` is
+empty. `MaskCtx::load` fills 255 for the lanes inside it, so a draw through it is byte-identical
+to one through a mask of 255 bytes. Anything that writes or hands out its bytes (`data_mut`,
+`take`, `fill_path`, `subpixmap`) gives it its 255s first; `intersect_path` takes the path's
+coverage as its bytes; `invert` and `clear` leave zeros. Equality is by coverage. The painter makes
+one for every whole-pixel rect clip (`paint-and-damage.md`, "The software painter's caches"); the
+fork's `tests/integration/mask_full.rs` holds it to a mask of 255s through every draw.
 
 **Two copies of tiny-skia.** `resvg` (SVG images, `svg_image.rs`) and `sctk-adwaita` (winit's
 Wayland decorations) still depend on crates.io's `tiny-skia` 0.12.0, so the build has both. No type

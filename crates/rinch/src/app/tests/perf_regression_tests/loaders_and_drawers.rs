@@ -105,6 +105,7 @@ fn a_running_loader_costs_the_same_bounded_frame_every_turn() {
                 (PaintNodesVisited, 4),
                 (StackingOrderBuilds, 1),
                 (ClipMasks, 1),
+                (ClipMaskPx, 0),
                 (PaintSurfaceTrims, trims),
             ],
         );

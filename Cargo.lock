@@ -5709,7 +5709,7 @@ dependencies = [
  "svgtypes",
  "swash",
  "taffy",
- "tiny-skia 0.12.0 (git+https://github.com/joeleaver/tiny-skia-fork?rev=3a2c015682c99524e4b9e35f8ce410cabb41871b)",
+ "tiny-skia 0.12.0 (git+https://github.com/joeleaver/tiny-skia-fork?rev=189106191ad7cdea804349122aae4d54601f144a)",
  "tracing",
  "url",
  "vello",
@@ -7604,7 +7604,7 @@ dependencies = [
 [[package]]
 name = "tiny-skia"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/tiny-skia-fork?rev=3a2c015682c99524e4b9e35f8ce410cabb41871b#3a2c015682c99524e4b9e35f8ce410cabb41871b"
+source = "git+https://github.com/joeleaver/tiny-skia-fork?rev=189106191ad7cdea804349122aae4d54601f144a#189106191ad7cdea804349122aae4d54601f144a"
 dependencies = [
  "arrayref",
  "arrayvec",
@@ -7612,7 +7612,7 @@ dependencies = [
  "cfg-if 1.0.4",
  "log",
  "png 0.18.1",
- "tiny-skia-path 0.12.0 (git+https://github.com/joeleaver/tiny-skia-fork?rev=3a2c015682c99524e4b9e35f8ce410cabb41871b)",
+ "tiny-skia-path 0.12.0 (git+https://github.com/joeleaver/tiny-skia-fork?rev=189106191ad7cdea804349122aae4d54601f144a)",
 ]
 
 [[package]]
@@ -7629,7 +7629,7 @@ dependencies = [
 [[package]]
 name = "tiny-skia-path"
 version = "0.12.0"
-source = "git+https://github.com/joeleaver/tiny-skia-fork?rev=3a2c015682c99524e4b9e35f8ce410cabb41871b#3a2c015682c99524e4b9e35f8ce410cabb41871b"
+source = "git+https://github.com/joeleaver/tiny-skia-fork?rev=189106191ad7cdea804349122aae4d54601f144a#189106191ad7cdea804349122aae4d54601f144a"
 dependencies = [
  "arrayref",
  "bytemuck",
