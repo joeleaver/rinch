@@ -59,6 +59,7 @@
 
 mod content_sizing;
 mod device_lines;
+mod displayed;
 mod line;
 mod primary_font;
 pub mod range_track;
@@ -69,7 +70,10 @@ mod value;
 mod width;
 
 pub use device_lines::{DeviceLines, line_index_at};
-pub(crate) use device_lines::{FieldLines, field_lines, field_text_key, keep_field_lines};
+pub(crate) use device_lines::{
+    FieldLines, break_at_field_lines, field_lines, field_text_key, keep_field_lines,
+};
+pub(crate) use displayed::{Displayed, displayed};
 pub use scroll::*;
 pub use text_geometry::*;
 pub use value::*;

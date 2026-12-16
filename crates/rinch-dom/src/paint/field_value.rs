@@ -1,6 +1,6 @@
-//! An `<input>`'s or `<textarea>`'s value as paint draws it: the text (or
-//! its placeholder, or password bullets, with an IME composition spliced
-//! in), its selection, spelling marks, caret and composition underline.
+//! An `<input>`'s or `<textarea>`'s value as paint draws it: the text it
+//! shows (`form_control::displayed`, the rule the 1x readers share, #3817),
+//! its selection, spelling marks, caret and composition underline.
 //!
 //! The text is shaped at the device scale for its glyphs, and each line is
 //! drawn where the text shaped at 1x puts it, scaled
@@ -18,86 +18,6 @@ use super::painter::Painter;
 use super::text::render_painted_text_with_shadow;
 use crate::form_control::{self as fc, DeviceLines};
 use crate::node::{Node, NodeTree};
-
-/// What [`paint_input_value`] draws, after the composition, placeholder
-/// and password rules: the text, whether it is the placeholder, the caret
-/// and selection anchor bytes in it, and the composition's byte range.
-struct Shown<'a> {
-    text: std::borrow::Cow<'a, str>,
-    is_placeholder: bool,
-    cursor: usize,
-    anchor: usize,
-    preedit: Option<(usize, usize)>,
-    composing: bool,
-}
-
-/// The text `node` shows for `value` (paint's rule, which
-/// `form_control::displayed_text` mirrors for the 1x readers).
-fn shown<'a>(node: &'a Node, value: &'a str) -> Shown<'a> {
-    let attr = |k: &str| node.attributes().get(k);
-    let focused = attr("data-focused") == Some("true");
-    let cursor = attr("data-cursor-pos")
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(0);
-    let anchor = attr("data-selection-start")
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(cursor);
-    let is_password = attr("type") == Some("password");
-    let placeholder = attr("placeholder").unwrap_or("");
-    // IME composition (preedit): the in-progress composition string lives
-    // only in `data-preedit` (written by the runtime during composition) —
-    // never in the field's `value`. Spliced into the displayed text at the
-    // caret so it flows inline, its run underlined, the caret at its end.
-    // Composition takes precedence over the placeholder.
-    let preedit = attr("data-preedit").unwrap_or("");
-    let composing = focused && !preedit.is_empty() && !is_password;
-    if composing {
-        let mut c = cursor.min(value.len());
-        while !value.is_char_boundary(c) {
-            c -= 1;
-        }
-        let end = c + preedit.len();
-        return Shown {
-            text: format!("{}{}{}", &value[..c], preedit, &value[c..]).into(),
-            is_placeholder: false,
-            cursor: end,
-            anchor: end,
-            preedit: Some((c, end)),
-            composing,
-        };
-    }
-    if value.is_empty() && !placeholder.is_empty() {
-        return Shown {
-            text: placeholder.into(),
-            is_placeholder: true,
-            cursor,
-            anchor,
-            preedit: None,
-            composing,
-        };
-    }
-    if is_password && !value.is_empty() {
-        // Masked: one bullet per character, the bytes moved onto them.
-        const BULLET: &str = "\u{2022}";
-        let chars = |b: usize| value[..b.min(value.len())].chars().count() * BULLET.len();
-        return Shown {
-            text: BULLET.repeat(value.chars().count()).into(),
-            is_placeholder: false,
-            cursor: chars(cursor),
-            anchor: chars(anchor),
-            preedit: None,
-            composing,
-        };
-    }
-    Shown {
-        text: value.into(),
-        is_placeholder: false,
-        cursor,
-        anchor,
-        preedit: None,
-        composing,
-    }
-}
 
 /// Paint text control `node`'s value `value` (`form_control::control_value`:
 /// the `value` attribute, else a textarea's text children, #1159) in its box
@@ -118,7 +38,7 @@ pub(super) fn paint_input_value(
     let attr = |k: &str| node.attributes().get(k);
     let is_focused = attr("data-focused") == Some("true");
     let cursor_visible = attr("data-cursor-visible").is_none_or(|s| s == "true");
-    let shown = shown(node, value);
+    let shown = fc::displayed(node, value);
     let text: &str = &shown.text;
 
     let base_color = node
@@ -136,7 +56,7 @@ pub(super) fn paint_input_value(
     // paths use (`form_control::field_text_layout` / `field_text_origin`,
     // #827): built at the scaled font size, so its geometry is device px.
     tree.perf.bump(crate::perf::Counter::ShapePaint);
-    let text_layout = fc::field_text_layout(
+    let mut text_layout = fc::field_text_layout(
         node,
         text,
         scale as f32,
@@ -144,16 +64,19 @@ pub(super) fn paint_input_value(
         font_cx,
         layout_cx,
     );
-    let (origin_x, _) = fc::field_text_origin(node, &text_layout, scale as f32, scroll);
     // Each line where the 1x text puts it, scaled (#3789, #3800): at scale
     // 1 the layout is the 1x one, and its lines are kept for a later scale
     // (#3801); off it, the kept 1x lines are read, or the text is shaped at
-    // 1x once.
+    // 1x once, and a textarea's device lines are broken where they break
+    // (#3816).
     let css = if scale == 1.0 {
         fc::keep_field_lines(node, fc::field_text_key(node, text, tree), &text_layout)
     } else {
-        fc::field_lines(node, text, font_cx, layout_cx, tree)
+        let css = fc::field_lines(node, text, font_cx, layout_cx, tree);
+        fc::break_at_field_lines(node, &mut text_layout, &css, text, scale as f32);
+        css
     };
+    let (origin_x, _) = fc::field_text_origin(node, &text_layout, scale as f32, scroll);
     let lines = DeviceLines::place(node, &text_layout, &css, scale, scroll);
     let dys = lines.line_dys();
     let text_x = x + origin_x as f64 * scale;
@@ -338,7 +261,7 @@ pub(super) fn paint_input_value(
 /// box's left and the text's origin.
 fn caret_rect(
     node: &Node,
-    shown: &Shown<'_>,
+    shown: &fc::Displayed<'_>,
     layout: &parley::layout::Layout<Brush>,
     lines: &DeviceLines,
     scale: f64,

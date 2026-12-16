@@ -46,9 +46,8 @@ pub(super) fn textarea_text_height(
         return 0.0;
     };
     let value = control_value(&tree.nodes, node_id).unwrap_or_default();
-    let (text, caret) = displayed_text(node, &value);
-    match caret {
-        Some(caret) => displayed_metrics(node, &text, caret, font_cx, layout_cx, tree).3,
+    match displayed(node, &value).measured() {
+        Some((text, caret)) => displayed_metrics(node, text, caret, font_cx, layout_cx, tree).3,
         None => {
             if let Some(caches) = node.form_caches() {
                 caches.input_line_metrics.set(None);
@@ -110,12 +109,11 @@ pub fn input_displayed_caret_rect(
     }
     let scroll = field_scroll(tree, font_cx, layout_cx, node_id);
     let value = control_value(&tree.nodes, node_id).unwrap_or_default();
-    let (text, caret) = displayed_text(node, &value);
     let caret_h = caret_height(node);
-    let (caret_x, caret_y, text_h, offset) = match caret {
-        Some(caret) => {
+    let (caret_x, caret_y, text_h, offset) = match displayed(node, &value).measured() {
+        Some((text, caret)) => {
             let (x, y, _, height, offset) =
-                displayed_metrics(node, &text, caret, font_cx, layout_cx, tree);
+                displayed_metrics(node, text, caret, font_cx, layout_cx, tree);
             (x, y, height, offset)
         }
         // An empty field: the caret where its alignment puts an empty line
@@ -171,13 +169,13 @@ pub fn input_scroll_x(
         return 0.0;
     }
     let value = control_value(&tree.nodes, node_id).unwrap_or_default();
-    let (text, caret) = displayed_text(node, &value);
-    let Some(caret) = caret else {
+    let shown = displayed(node, &value);
+    let Some((text, caret)) = shown.measured() else {
         node.input_scroll_x.set(0.0);
         return 0.0;
     };
     let (caret_x, _, full_width, _, offset) =
-        displayed_metrics(node, &text, caret, font_cx, layout_cx, tree);
+        displayed_metrics(node, text, caret, font_cx, layout_cx, tree);
     let (_, visible) = text_column(node);
     // The caret in the column before any scroll: its line starts at its
     // alignment's offset (#2939), which an rtl value wider than the column
@@ -246,11 +244,10 @@ pub fn reveal_caret(
         return false;
     }
     let value = control_value(&tree.nodes, node_id).unwrap_or_default();
-    let (text, caret) = displayed_text(node, &value);
-    let (caret_y, height) = match caret {
-        Some(caret) => {
+    let (caret_y, height) = match displayed(node, &value).measured() {
+        Some((text, caret)) => {
             let (_, y, _, height, _) =
-                displayed_metrics(node, &text, caret, font_cx, layout_cx, tree);
+                displayed_metrics(node, text, caret, font_cx, layout_cx, tree);
             (y, height)
         }
         None => (0.0, 0.0),

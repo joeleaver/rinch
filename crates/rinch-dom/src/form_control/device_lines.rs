@@ -29,6 +29,11 @@
 //! hash `displayed_metrics` keys its 1x shape by, which records them when it
 //! shapes, so a repaint off scale 1 (a caret blink on a HiDPI display)
 //! shapes the text once, at the device scale (#3801).
+//!
+//! The lines are the 1x lines too: Chrome breaks the text once, in CSS px,
+//! and the device-scale layout is broken again where its own breaking
+//! disagrees ([`break_at_field_lines`], #3816), so device line `i` stands
+//! on 1x line `i`.
 
 use std::rc::Rc;
 
@@ -65,11 +70,20 @@ impl FieldLines {
         }
     }
 
-    /// The 1x line the byte `start` is on: the last one starting at or
-    /// before it.
-    fn line_of(&self, start: usize) -> Option<&(usize, f32, f32, f32)> {
-        let i = self.lines.partition_point(|l| l.0 <= start);
-        self.lines.get(i.checked_sub(1)?)
+    /// Whether `layout`'s lines start where these do: the same lines, so
+    /// device line `i` is 1x line `i`.
+    fn agree(&self, layout: &parley::layout::Layout<peniko::Brush>) -> bool {
+        layout.len() == self.lines.len()
+            && layout
+                .lines()
+                .zip(&self.lines)
+                .all(|(line, css)| line.text_range().start == css.0)
+    }
+
+    /// Where 1x line `i` ends: where the next one starts, or the text's end
+    /// (`len` bytes).
+    fn end_of(&self, i: usize, len: usize) -> usize {
+        self.lines.get(i + 1).map_or(len, |l| l.0)
     }
 }
 
@@ -166,11 +180,17 @@ impl DeviceLines {
         scroll: (f32, f32),
     ) -> Self {
         let origin_y = origin_at(node, 0.0, css.height, scroll).1 as f64 * scale;
+        // Line by line when the two layouts hold the same lines, which
+        // `break_at_field_lines` sees to. Were they still to differ, two
+        // device lines could stand on one 1x line and be drawn over each
+        // other (#3816), so the device layout keeps its own lines.
+        let agree = css.agree(layout);
         let lines = layout
             .lines()
-            .map(|line| {
+            .enumerate()
+            .map(|(i, line)| {
                 let m = line.metrics();
-                match css.line_of(line.text_range().start) {
+                match css.lines.get(i).filter(|_| agree) {
                     Some(&(_, baseline, top, bottom)) => (
                         baseline as f64 * scale - m.baseline as f64,
                         top as f64 * scale,
@@ -197,6 +217,134 @@ impl DeviceLines {
     /// its 1x line's, scaled, so neighbouring lines' boxes meet as at 1x.
     pub fn line_box(&self, index: usize) -> Option<(f64, f64)> {
         self.lines.get(index).map(|l| (l.1, l.2))
+    }
+}
+
+/// Break `layout`, a `<textarea>`'s `text` shaped at `scale` by
+/// [`field_text_layout`], where `css`, the same text's lines at 1x, break,
+/// and align it again (#3816).
+///
+/// Chrome 159 breaks a control's lines once, in CSS px, and scales them: a
+/// textarea exactly as wide as its first line's text (15px Inter under
+/// `font-size-adjust: 0.55`, its width the text's own, 98.28125px) holds
+/// the same three lines at device scale 1, 1.5 and 2, on baselines 16 39
+/// 61, 24 59 92 and 32 78 122. parley's device-scale layout breaks at the
+/// wrap width scaled, and a line whose slack is within the two layouts'
+/// drift of it (float error, or the adjustment's 1/64 px floor flipping
+/// between the scales, `text_layout_drift`) broke a word early or late: its
+/// two device lines then stood on one 1x line, drawn over each other, and
+/// the last 1x line was left empty.
+///
+/// So where the device layout's lines start elsewhere than the 1x ones, it
+/// is broken again, each line at the max advance nearest the wrap at which
+/// it ends where its 1x line does (the breaker's decisions only move later
+/// as the max advance grows), with the line's alignment width put back to
+/// the wrap. A line no such advance ends there, and every line after it,
+/// is broken at the wrap.
+pub(crate) fn break_at_field_lines(
+    node: &Node,
+    layout: &mut parley::layout::Layout<peniko::Brush>,
+    css: &FieldLines,
+    text: &str,
+    scale: f32,
+) {
+    let Some(wrap) = wrap_width(node, scale) else {
+        return;
+    };
+    if css.agree(layout) {
+        return;
+    }
+    let mut breaker = layout.break_lines();
+    for i in 0..css.lines.len() {
+        if !break_line_at(&mut breaker, css.end_of(i, text.len()), wrap) {
+            break;
+        }
+    }
+    breaker.break_remaining(wrap);
+    layout.align(
+        node.computed_style.text_align.to_parley(),
+        parley::layout::AlignmentOptions::default(),
+    );
+}
+
+/// How far from the wrap [`break_line_at`] looks for a max advance, in
+/// device px: past the drift between two scales' layouts of one line, a
+/// small fraction of it.
+fn reach(wrap: f32) -> f32 {
+    1.0 + wrap / 64.0
+}
+
+/// Commit `breaker`'s next line ending at byte `end`: broken at `wrap`, or
+/// else at the max advance nearest it that ends the line there. `false`,
+/// with nothing committed, when none does.
+fn break_line_at(
+    breaker: &mut parley::layout::BreakLines<'_, peniko::Brush>,
+    end: usize,
+    wrap: f32,
+) -> bool {
+    let saved = breaker.state().clone();
+    // `f(max)`: where the line ends broken at `max`, the breaker left with
+    // it committed. It never falls as `max` grows.
+    let mut f = |max: f32| end_at(breaker, &saved, max);
+    let found = match f(wrap) {
+        Some(at) if at == end => true,
+        None => false,
+        // Too early: the least advance past the wrap at which it reaches
+        // `end`, `f(lo) < end <= f(hi)`.
+        Some(at) if at < end => {
+            let (mut lo, mut hi) = (wrap, wrap + reach(wrap));
+            f(hi).is_some_and(|at| at >= end) && {
+                bisect(&mut lo, &mut hi, |m| f(m).is_some_and(|at| at < end));
+                f(hi) == Some(end)
+            }
+        }
+        // Too late: the greatest advance short of it at which it stops
+        // there, `f(lo) <= end < f(hi)`.
+        Some(_) => {
+            let (mut lo, mut hi) = ((wrap - reach(wrap)).max(0.0), wrap);
+            f(lo).is_some_and(|at| at <= end) && {
+                bisect(&mut lo, &mut hi, |m| f(m).is_some_and(|at| at <= end));
+                f(lo) == Some(end)
+            }
+        }
+    };
+    if found {
+        // Aligned within the wrap, as its 1x line is within the column.
+        breaker.set_prior_line_width(wrap);
+    } else {
+        breaker.revert_to(saved);
+    }
+    found
+}
+
+/// Break `breaker`'s next line from `saved` at `max`, and say where it
+/// ends.
+fn end_at(
+    breaker: &mut parley::layout::BreakLines<'_, peniko::Brush>,
+    saved: &parley::layout::BreakerState,
+    max: f32,
+) -> Option<usize> {
+    breaker.revert_to(saved.clone());
+    let state = breaker.state_mut();
+    state.set_layout_max_advance(max);
+    state.set_line_max_advance(max);
+    breaker.break_next()?;
+    breaker.prior_line_text_range().map(|r| r.end)
+}
+
+/// Narrow `lo..hi` to adjacent `f32`s, `below(lo)` true and `below(hi)`
+/// false throughout.
+fn bisect(lo: &mut f32, hi: &mut f32, mut below: impl FnMut(f32) -> bool) {
+    loop {
+        let mid = *lo + (*hi - *lo) / 2.0;
+        if mid <= *lo || mid >= *hi {
+            return;
+        }
+        if below(mid) {
+            *lo = mid;
+        } else {
+            *hi = mid;
+        }
     }
 }
 
