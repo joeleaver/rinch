@@ -41,8 +41,8 @@ type ChainCase<'a> = (&'a str, &'a str, String, Widths, Widths, Option<f64>);
 /// declaration order or both, and `--x` itself, in the chain, read the
 /// element's own font-size (240, 240).
 ///
-/// Chrome 159 (`--y`'s height where the case reads it), the parent
-/// `line-height: 20px` unless noted:
+/// Chrome 159 (`--y` as `getComputedStyle` gives it; the test reads it as the
+/// block's height), the parent `line-height: 20px` unless noted:
 ///
 /// | own style (`--x` and `width` aside) | `--x` `10ex`, `10ch` | child | `--y` |
 /// |---|---|---|---|
@@ -51,8 +51,8 @@ type ChainCase<'a> = (&'a str, &'a str, String, Widths, Widths, Option<f64>);
 /// | `2lh` without the line-height, `font-size: 40px`, parent `line-height: 24px` | 240, 320 | 240, 319.984375 | 48px |
 /// | `--y: calc(1lh + 1ex)` (`* 20`), `line-height: 30px` | 107.59375, 112.1875 | the same | 30.76px |
 /// | `--y: 1em; --num: calc(var(--y) / 1px * 40)`, `font-size: 40px` | 240, 304 | 240, 303.984375 | 20px |
-/// | `--y: 1ex` (`* 80`), `font-size: 40px` | 240, 313.59375 | the same | 10.75 |
-/// | the same in `font-variation-settings: "wght" var(--num)` | 240, 313.59375 | the same | 10.75 |
+/// | `--y: 1ex` (`* 80`), `font-size: 40px` | 240, 313.59375 | the same | 10.76px |
+/// | the same in `font-variation-settings: "wght" var(--num)` | 240, 313.59375 | the same | 10.76px |
 /// | `--num: calc(var(--x) / 1px * 8)`, `font-size: 40px` | 107.59375, 94.984375 | 240, 297.59375 | |
 ///
 /// `ex` does not move with this face's weight (it does with its optical
@@ -100,7 +100,7 @@ fn a_font_propertys_chain_reads_the_parents_font() {
                 .to_owned(),
             (107.59375, 112.1875),
             (107.59375, 112.1875),
-            Some(30.759375),
+            Some(30.76),
         ),
         (
             "em",
@@ -118,7 +118,7 @@ fn a_font_propertys_chain_reads_the_parents_font() {
             format!("{ex}; font-weight: var(--num)"),
             (240.0, 313.59375),
             (240.0, 313.59375),
-            Some(10.759375),
+            Some(10.76),
         ),
         (
             "ex, axes",
@@ -126,7 +126,7 @@ fn a_font_propertys_chain_reads_the_parents_font() {
             format!("{ex}; font-variation-settings: 'wght' var(--num)"),
             (240.0, 313.59375),
             (240.0, 313.59375),
-            Some(10.759375),
+            Some(10.76),
         ),
         (
             "--x in the chain",
