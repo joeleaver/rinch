@@ -2581,8 +2581,21 @@ of faces (`ResolvedFace`) keyed by family list, weight, width and style.
 provider read the face at the used size the adjustment gives, the fixed point
 of `factor * size / aspect(used)` with the aspect at the used size's own
 optical size and without `font-variation-settings`, rounded down to 1/64 px,
-as Chrome 159 measures; `em` keeps the computed size. The text itself is
-still shaped at the computed size (#3700), and `from-font` under an adjusted
+as Chrome 159 measures; `em` keeps the computed size. parley finds that size
+(`parley::style::FontSizeAdjust::used_size`, Parley Fork item 28). The text
+is drawn at it too (#3700): `FontSettings` carries the computed value
+(`from_stylo::font_features::font_size_adjust`) and every builder pushes it
+with the rest (`push_to`, `span_props`, the IFC root), and parley sizes each
+font of a run on its own aspect, fallback fonts included; for the text the
+aspect is read at the author's `font-variation-settings` as well, as Chrome
+draws it (`"opsz" 72` moves it, where it does not move the units). A
+`line-height: normal` line grows with the used size, a number stays relative
+to the computed size, and a flowed span's rect is its font's box at the used
+size (`out_of_flow::inline_rect::font_box`, its cache keyed on the
+adjustment and the size), as a text control's `size`/`cols` width is counted
+in the font at its used size (`form_control::char_metrics`, then read at the
+computed size rather than at 16px and scaled). A text control's height at
+`line-height: normal` is still `1.2em` whatever its font, #3720. `from-font` under an adjusted
 ancestor reads the ancestor's factor (#3701, a Stylo-side fix). A variable
 face also keeps its metrics per location asked for, keyed on what the
 location adds to the face's synthesis (up to 64, the least recently used
