@@ -1875,7 +1875,8 @@ is invalid do not. Not modelled: `-webkit-user-modify: read-write` (Chrome
 counts it as editable) and `focus({ focusVisible: false })`. The text-entry
 components keep drawing no outline (their field's `:focus { outline: none }`
 outranks the theme's ring); `wants_keyboard()` reads the same predicate, so a
-clicked closed `<select>` (a `FocusTarget::Node`) answers `true`. The
+clicked closed `<select>` and a clicked focusable element of editable content
+(both `FocusTarget::Node`) answer `true`. The
 rich-text editor's container takes no `:focus` (#1126) and so no ring, as on
 the web, where Chrome's focus is on the hidden capture `<textarea>`. Pinned by
 `rinch-dom/tests/it/style_and_selectors/focus_visible_text_fields_3758_tests.rs`

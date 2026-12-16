@@ -161,6 +161,13 @@ fn a_contenteditable_change_moves_the_focused_elements_ring() {
         assert!(!ringed(&mut doc, span), "the host turned off ({sheet})");
         doc.set_attribute(host, "contenteditable", "");
         assert!(ringed(&mut doc, span), "the host back on ({sheet})");
+        doc.remove_attribute(host, "contenteditable");
+        assert!(
+            !ringed(&mut doc, span),
+            "the host's attribute gone ({sheet})"
+        );
+        doc.set_attribute(host, "contenteditable", "true");
+        assert!(ringed(&mut doc, span), "the host editable again ({sheet})");
         doc.set_attribute(span, "contenteditable", "false");
         assert!(!ringed(&mut doc, span), "an island of its own ({sheet})");
         doc.remove_attribute(span, "contenteditable");
