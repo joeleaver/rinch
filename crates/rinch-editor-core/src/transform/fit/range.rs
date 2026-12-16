@@ -148,6 +148,60 @@ fn defining_start_kind(
     first.then_some(DefiningStart::First)
 }
 
+/// Whether `slice` starts in a [defining](crate::schema::NodeSpec::defining)
+/// node that does not continue the defining textblock `from` is in, past
+/// its start: a list item, or a textblock of other markup (an `<h3>` in an
+/// `<h2>`, a heading in a code block), at any of the slice's open levels
+/// that does not line up with a node of its own type around `from`. Such
+/// a slice goes after the text before `from`, closed at its start, and the
+/// textblock is split around it, as in Chrome (#3651):
+/// `<ul><li>1</li><li>2</li></ul>` in `<h2>ab|cd</h2>` is `<h2>ab</h2>`,
+/// the list, `<h2>cd</h2>`, where ProseMirror put `1` in the heading.
+fn starts_apart_from(r_from: &ResolvedPos, slice: &Slice) -> bool {
+    let depth = r_from.depth();
+    let target = r_from.parent();
+    if depth == 0
+        || !target.is_textblock()
+        || !target.node_type().spec().defining
+        || r_from.parent_offset() == 0
+        || slice.open_start == 0
+    {
+        return false;
+    }
+    // The slice's open start lines up with the levels around `from` only
+    // when it is open down to a textblock (a read paste always is).
+    let mut path = Vec::with_capacity(slice.open_start);
+    let mut content = &slice.content;
+    for _ in 0..slice.open_start {
+        let Some(node) = content.children().first() else {
+            return false;
+        };
+        path.push(node);
+        content = node.content();
+    }
+    if !path.last().is_some_and(|n| n.is_textblock()) {
+        return false;
+    }
+    for (i, node) in path.into_iter().enumerate() {
+        // The node around `from` this one lines up with, if any.
+        let counterpart = (depth + 1 + i)
+            .checked_sub(slice.open_start)
+            .filter(|d| *d > 0)
+            .map(|d| r_from.node(d));
+        let lines_up = counterpart.is_some_and(|c| {
+            if node.is_textblock() {
+                same_markup_but_data(node, c)
+            } else {
+                c.node_type() == node.node_type()
+            }
+        });
+        if node.node_type().spec().defining && !lines_up {
+            return true;
+        }
+    }
+    false
+}
+
 /// The candidate replacements for `slice` over `from..to`, best first. Port of
 /// ProseMirror's `replaceRange`; see the module doc. Each candidate is
 /// `(from, to, slice)` for [`fit_step`]; the caller takes the first whose step
@@ -172,6 +226,16 @@ pub(crate) fn range_candidates(
     // Positive: replace the whole node at that depth. Negative `-d`: replace
     // from before the node at depth `d` (which `from` is at the start of) to
     // `to`.
+    // A slice that starts in a defining node of its own goes after the text
+    // before the caret, closed at its start, before any other candidate.
+    if starts_apart_from(&r_from, slice) && start_closes(slice.content.child(0), slice.open_start) {
+        out.push((
+            from,
+            to,
+            Slice::new(slice.content.clone(), 0, slice.open_end),
+        ));
+    }
+
     let mut targets: Vec<isize> = covered_depths(&r_from, &r_to)
         .into_iter()
         .map(|d| d as isize)

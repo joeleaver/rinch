@@ -483,9 +483,12 @@ fn code_lines_that_continue_a_line_of_text_are_a_line_each() {
     let closed = Slice::new(slice_from_html(&schema, code).unwrap().content, 0, 0);
     tf.replace_range(3, 3, closed).unwrap();
     assert_eq!(node_to_html(&tf.doc), format!("<p>ab</p>{code}<p>cd</p>"));
-    // Code in a quote lands where the same lines as quoted paragraphs do.
+    // Code in a quote lands where the same lines as quoted paragraphs do:
+    // the first continues the line, the rest stay quoted (#3650), as in
+    // Chrome (`<p>ab|</p>` + a quote of `1` and `2` is `<p>ab1</p>` then a
+    // quote of `2`, Chrome 159).
     let quoted = out("<p>ab</p>", 3, "<blockquote><pre>1\n2</pre></blockquote>");
-    assert_eq!(quoted, "<p>ab1</p><p>2</p>");
+    assert_eq!(quoted, "<p>ab1</p><blockquote><p>2</p></blockquote>");
     assert_eq!(
         quoted,
         out("<p>ab</p>", 3, "<blockquote><p>1</p><p>2</p></blockquote>")

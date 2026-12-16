@@ -38,7 +38,17 @@ impl Transform<'_> {
     /// - at the start of a heading or code block with text, the slice's
     ///   blocks go before it and it keeps its type, attributes and text; a
     ///   paragraph the slice ends in joins it as a block of its type (#3102,
-    ///   Chrome's paste).
+    ///   Chrome's paste);
+    /// - pasted wrappers that line up with no node around the range (a quote
+    ///   pasted in a paragraph) stay around what is between the slice's first
+    ///   and last textblocks, which continue and end the text around the
+    ///   range; a slice whose end would close the quote the range is in stays
+    ///   in it (#3650);
+    /// - in a heading's middle, a slice starting in a list or another
+    ///   heading splits the heading; textblocks in a code block's middle are
+    ///   lines of its text; a range from a heading's start into a later
+    ///   textblock is deleted first and the slice pasted at the heading's
+    ///   start (#3651).
     ///
     /// The fit is one step, followed by one for each app data attribute a
     /// block changes ([the rules](crate::schema::data_attrs); the attributes
@@ -87,9 +97,12 @@ impl Transform<'_> {
         if !fit::slice_is_sound(&slice) {
             return Err(StepError::new("the slice holds an invalid node"));
         }
-        let slice =
-            fit::code_lines_as_blocks(self.schema, &self.doc, from, to, &slice).unwrap_or(slice);
-        let slice = fit::lift_end_textblock(&self.doc, from, to, &slice).unwrap_or(slice);
+        if let Some(found) = fit::fit_after_delete(self.schema, &self.doc, from, to, &slice)
+            && self.step(found.step).is_ok()
+        {
+            return Ok(found.end);
+        }
+        let slice = fit::prepare(self.schema, &self.doc, from, to, slice);
         for (a, b, candidate) in fit::range_candidates(&self.doc, from, to, &slice) {
             if let Some(found) = fit::fit_step(&self.doc, a, b, &candidate)
                 && self.step(found.step).is_ok()
