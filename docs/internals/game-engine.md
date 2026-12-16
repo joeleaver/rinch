@@ -513,8 +513,8 @@ counter `split_frame_uploads`). **Memory cap (PR 5, D6):** a window's split
 memory (the scratch target at the size its kept slices need, each slice's
 masks and above slices; not the window's own textures, a `RenderSurface`'s,
 or the uploaded video frames, which in the scene sit in Vello's atlas:
-`split_frame::COUNT_UPLOADS`) may be `SPLIT_MEMORY_CAP_WINDOWS` (4) times
-the window's texture bytes (`split_frame::split_bytes`, `over_cap`). After
+`split_frame::cost::COUNT_UPLOADS`) may be `SPLIT_MEMORY_CAP_WINDOWS` (4) times
+the window's texture bytes (`split_frame::cost::split_bytes`, `over_cap`). After
 paint, `RinchApp::gpu_frame_kind` adds this frame's slices in paint order to
 what stays split from earlier frames; the first that passes the cap and every
 one after it are refused (`VelloPainter::refuse_split`,

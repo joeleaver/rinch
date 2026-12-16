@@ -388,7 +388,7 @@ fn calc_non_affine_min_linearizes() {
 }
 
 // ---------------------------------------------------------------------------
-// Paint-side consumers — visual.rs (#404) and border-radius
+// Paint-side consumers — visual/ (#404) and border-radius
 // ---------------------------------------------------------------------------
 
 /// #404's exact fixture: `translateX(calc(50% - 10px))` used to resolve to no

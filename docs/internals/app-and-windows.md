@@ -1362,8 +1362,10 @@ wl_output named …".
 
 ### Pointer lock and raw motion (#2092)
 
-State and API: `crates/rinch/src/pointer_lock.rs` (private module, re-exported
-through `rinch::window`), per thread. `HELD` is the lock asked for or held (its
+State and API: `crates/rinch/src/pointer_lock/` (private module, re-exported
+through `rinch::window`), per thread: the lock state in `mod.rs`, motion
+delivery and `on_pointer_motion` in `motion.rs`, the tests' `FakeHost` in
+`test_host.rs`. `HELD` is the lock asked for or held (its
 `PointerLockTarget` — `Window` or `Element(NodeHandle)` —, the
 `RenderSurface` id that asked, if one did, and the asking app's `doc`: the
 element's `doc_key`, else `current_dispatching_doc`, `None` from outside any

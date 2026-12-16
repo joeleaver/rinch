@@ -38,24 +38,13 @@ use vello::Scene;
 
 use super::painter::{BlendMode, PaintShape, Refusal, SplitVerdict, SurfaceSplit};
 
-/// The coverage of `shape` (drawn with `transform`) over R: a rect when the
-/// shape is a rect on whole device pixels, else a mask scene with the shape
-/// filled white.
-fn shape_coverage(transform: Affine, shape: &PaintShape, r: Rect) -> SliceCoverage {
-    let rect = match shape {
-        PaintShape::Rect(rect) => whole_pixel_rect(transform, *rect),
-        _ => None,
-    };
-    match rect {
-        Some(a) => SliceCoverage::Rect(rect_u32(a.intersect(r))),
-        None => {
-            let mut mask = Scene::new();
-            let white = peniko::Brush::Solid(Color::WHITE);
-            super::vello_painter::fill_into(&mut mask, Fill::NonZero, transform, &white, shape);
-            SliceCoverage::Mask(Box::new(mask))
-        }
-    }
-}
+mod geometry;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use geometry::push_open;
+use geometry::*;
+
 use super::vello_painter::{centre_sampling, shape_bounds, tile_cost};
 
 /// A surface the painter left in the scene because its region overlapped an
@@ -221,116 +210,6 @@ pub(crate) struct Slicing {
     /// Tiles of the inverse clip each time it opened, and of the mask scenes:
     /// see [`Self::kept_tiles`].
     tiles: u64,
-}
-
-/// Whether two rects share any area.
-fn overlaps(a: Rect, b: Rect) -> bool {
-    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
-}
-
-fn contains(outer: Rect, inner: Rect) -> bool {
-    inner.x0 >= outer.x0 && inner.y0 >= outer.y0 && inner.x1 <= outer.x1 && inner.y1 <= outer.y1
-}
-
-/// Rotation- and skew-free, with positive scales.
-fn axis_aligned(t: Affine) -> bool {
-    let [a, b, c, d, e, f] = t.as_coeffs();
-    b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0 && e.is_finite() && f.is_finite()
-}
-
-fn rect_u32(r: Rect) -> [u32; 4] {
-    if r.width() > 0.0 && r.height() > 0.0 {
-        [r.x0 as u32, r.y0 as u32, r.x1 as u32, r.y1 as u32]
-    } else {
-        [0; 4]
-    }
-}
-
-/// A clip that is a rect on whole pixels: its device rect.
-fn whole_pixel_clip_rect(o: &Open) -> Option<Rect> {
-    match o {
-        Open::Clip {
-            transform,
-            shape: PaintShape::Rect(rect),
-            ..
-        } => whole_pixel_rect(*transform, *rect),
-        _ => None,
-    }
-}
-
-/// An open entry whose coverage is 0 or 1 everywhere: a whole-pixel rect
-/// clip, or a layer that is not a clip at all (a normal layer at opacity 1,
-/// the only kind a split allows open).
-fn whole_pixel_clip(o: &Open) -> bool {
-    match o {
-        Open::Clip { .. } => whole_pixel_clip_rect(o).is_some(),
-        _ => true,
-    }
-}
-
-fn whole(v: f64) -> bool {
-    v.fract() == 0.0
-}
-
-/// `r` under an axis-aligned `t`, if all four edges land on whole pixels.
-fn whole_pixel_rect(t: Affine, r: Rect) -> Option<Rect> {
-    if !axis_aligned(t) {
-        return None;
-    }
-    let m = t.transform_rect_bbox(r);
-    (whole(m.x0) && whole(m.y0) && whole(m.x1) && whole(m.y1)).then_some(m)
-}
-
-/// `b` grown one pixel left when its left edge is fractional: Vello's
-/// antialiasing of such an edge may reach the pixel left of the shape's
-/// bounds (#1894 review), so routing treats that pixel as touched. A
-/// whole-pixel left edge is not grown: two surfaces side by side at whole
-/// pixels then touch without overlapping (#1899 review: the growth refused
-/// the second and made every frame a partial repaint).
-fn spill(b: Rect) -> Rect {
-    if b.x0.fract() == 0.0 {
-        b
-    } else {
-        Rect::new(b.x0 - 1.0, b.y0, b.x1, b.y1)
-    }
-}
-
-/// The device bounds of an open entry.
-fn open_bounds(entry: &Open) -> Rect {
-    match entry {
-        Open::Clip {
-            transform, shape, ..
-        } => shape_bounds(*transform, shape),
-        Open::Layer {
-            transform, bounds, ..
-        }
-        | Open::Isolated {
-            transform, bounds, ..
-        } => shape_bounds(*transform, bounds),
-    }
-}
-
-pub(crate) fn push_open(scene: &mut Scene, entry: &Open) {
-    use super::vello_painter::{push_clip_into, push_layer_into};
-    match entry {
-        Open::Clip {
-            fill,
-            transform,
-            shape,
-            ..
-        } => push_clip_into(scene, *fill, *transform, shape),
-        Open::Layer {
-            blend,
-            opacity,
-            transform,
-            bounds,
-        } => push_layer_into(scene, *blend, *opacity, *transform, bounds),
-        Open::Isolated {
-            opacity,
-            transform,
-            bounds,
-        } => push_layer_into(scene, BlendMode::Normal, *opacity, *transform, bounds),
-    }
 }
 
 impl Slicing {
@@ -735,100 +614,5 @@ impl Slicing {
                 out
             })
             .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use peniko::kurbo::{ParamCurveArea, PathEl};
-
-    fn split_at(slicing: &mut Slicing, below: &mut Scene, id: usize, content: Rect) {
-        let verdict = slicing.split(
-            below,
-            &SurfaceSplit {
-                surface_id: id,
-                content,
-                node_transform: Affine::IDENTITY,
-                inner: None,
-                clip_to_content: false,
-                image_transform: Affine::translate((content.x0, content.y0)),
-                extents: (content.width() as u32, content.height() as u32),
-                straight_alpha: false,
-                ink: content,
-                base: None,
-            },
-        );
-        assert_eq!(verdict, SplitVerdict::Split);
-    }
-
-    /// Each subpath's signed area.
-    fn areas(path: &BezPath) -> Vec<f64> {
-        let mut out = Vec::new();
-        let mut sub = BezPath::new();
-        for el in path.elements() {
-            if matches!(el, PathEl::MoveTo(_)) && !sub.elements().is_empty() {
-                out.push(sub.segments().map(|s| s.signed_area()).sum());
-                sub = BezPath::new();
-            }
-            sub.push(*el);
-        }
-        if !sub.elements().is_empty() {
-            out.push(sub.segments().map(|s| s.signed_area()).sum());
-        }
-        out
-    }
-
-    /// The inverse clip, filled non-zero: the window wound one way and every
-    /// region's hole the other, so the holes are holes (#1894 review: wound
-    /// the same way, a region kept its after-content beneath the surface,
-    /// 47 levels). Even-odd would not need it, and misrenders on lavapipe.
-    #[test]
-    fn the_inverse_clip_winds_each_hole_against_the_window() {
-        let mut slicing = Slicing::new(Rect::new(0.0, 0.0, 200.0, 120.0));
-        let mut below = Scene::new();
-        split_at(
-            &mut slicing,
-            &mut below,
-            1,
-            Rect::new(20.0, 12.0, 60.0, 38.0),
-        );
-        split_at(
-            &mut slicing,
-            &mut below,
-            2,
-            Rect::new(100.0, 60.0, 140.0, 86.0),
-        );
-        let a = areas(&slicing.inverse_path());
-        assert_eq!(a.len(), 3, "the window and two holes");
-        assert!(a[0].abs() > 0.0);
-        for hole in &a[1..] {
-            assert!(
-                hole.signum() == -a[0].signum(),
-                "a hole wound as the window is: {a:?}"
-            );
-        }
-    }
-
-    /// A second split closes below's inverse clip, so the next draw across a
-    /// region opens one cut for every region so far.
-    #[test]
-    fn a_split_closes_the_inverse_clip() {
-        let mut slicing = Slicing::new(Rect::new(0.0, 0.0, 200.0, 120.0));
-        let mut below = Scene::new();
-        split_at(
-            &mut slicing,
-            &mut below,
-            1,
-            Rect::new(20.0, 12.0, 60.0, 38.0),
-        );
-        slicing.open_inverse(&mut below);
-        split_at(
-            &mut slicing,
-            &mut below,
-            2,
-            Rect::new(100.0, 60.0, 140.0, 86.0),
-        );
-        assert!(!slicing.inverse_open);
     }
 }

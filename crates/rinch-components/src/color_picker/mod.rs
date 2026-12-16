@@ -11,83 +11,20 @@ use rinch_core::{Component, Drag, InputCallback, Signal, batch, get_click_contex
 
 use crate::color_swatch::ColorSwatch;
 use crate::color_utils::{
-    ColorFormat, Hsva, Notation, denotes_emitted, format_color, hsv_to_rgb, hue_to_rgb_hex,
-    parse_color, parse_color_with_notation, respells_emitted, rgb_to_hex, text_denotes,
+    ColorFormat, Hsva, denotes_emitted, format_color, hsv_to_rgb, hue_to_rgb_hex, parse_color,
+    parse_color_with_notation, respells_emitted, rgb_to_hex, text_denotes,
 };
 
 /// Reactive callback type for string state.
 pub type ReactiveString = Rc<dyn Fn() -> String>;
 
-/// Raises one of the picker's window flags for as long as it lives: "an
-/// external value is being applied", or "the coordinating effect is inside
-/// its `onchange` call" (GH #283).
-///
-/// RAII rather than a set/clear pair because the batched writes it spans
-/// normally flush effects before the batch returns: arbitrary subscriber code
-/// runs inside the guarded window, and a panic anywhere in there would leave
-/// the flag up — muting the picker's `onchange` for the rest of the session,
-/// which is a worse failure than the one being prevented.
-///
-/// The window is not always enough on its own: when the apply runs while an
-/// ambient `batch()` is open (rinch-core batches nest), the flush is deferred
-/// past this guard's drop, so the picker also records the applied colour in a
-/// `last_external_apply` marker for the coordinating effect to recognise.
-struct ApplyGuard<'a>(&'a Cell<bool>);
+mod apply;
+#[cfg(test)]
+mod apply_guard_tests;
+#[cfg(test)]
+mod merge_tests;
 
-impl<'a> ApplyGuard<'a> {
-    fn raise(flag: &'a Cell<bool>) -> Self {
-        flag.set(true);
-        ApplyGuard(flag)
-    }
-}
-
-impl Drop for ApplyGuard<'_> {
-    fn drop(&mut self) {
-        self.0.set(false);
-    }
-}
-
-/// Merge a genuinely-foreign parsed colour into the picker's current state,
-/// keeping the degrees of freedom the value cannot carry (GH #227 part B):
-/// a grey keeps the current hue, a black keeps hue and saturation, so
-/// dragging back out of grey resumes the colour the author was working from.
-///
-/// Carryability is judged at 8-bit precision: a value whose *rendering* is
-/// grey carries no usable hue — an `rgb()` written with fractional
-/// near-equal channels parses to a microscopic saturation whose derived hue
-/// is quantization noise, not intent — and a rendered black carries neither
-/// hue nor saturation. One exception adopts instead of keeping: an `hsl()`
-/// string *states* its hue outright, whatever its chroma, so a rendered grey
-/// written in the hsl notation carries the hue it names — `hsl(240, 0%, 50%)`,
-/// the sub-percent `hsl(205, 0.3%, 49%)` (GH #242), and `hsl(0, 0%, 50%)`
-/// alike. The notation is the tell, not the parse: RGB-family greys parse to
-/// hue exactly 0.0 by convention (`rgb_to_hsv`'s `delta == 0` arm) and never
-/// reach this exception, so hue 0 needs no carve-out. One used to keep
-/// `hsl(0, 0%, l)` reading as the convention; it only ever bit genuine hsl
-/// emissions, putting a 1°-wide dead band at red on an hsl wire (a peer's
-/// move to 0° at grey was kept out, then reverted by the next local act —
-/// the #242 shape) and making the apply non-idempotent (the kept hue
-/// re-formats as `hsl(267, 0%, l)`, which never echoes the store's
-/// `hsl(0, 0%, l)`, so every effect run re-applied). The cost is disclosed:
-/// a store that re-spells an RGB grey as hsl writes hue 0, and the picker
-/// adopts it.
-fn merge_unrepresentable(parsed: Hsva, notation: Notation, current: Hsva) -> Hsva {
-    let rendered = hsv_to_rgb(parsed);
-    let level = |c: f64| (c * 255.0).round() as u8;
-    let (r, g, b) = (level(rendered.r), level(rendered.g), level(rendered.b));
-    let grey = r == g && g == b;
-    let black = grey && r == 0;
-    let hue_stated = notation == Notation::Hsl;
-    Hsva {
-        h: if grey && !hue_stated {
-            current.h
-        } else {
-            parsed.h
-        },
-        s: if black { current.s } else { parsed.s },
-        ..parsed
-    }
-}
+use apply::{ApplyGuard, merge_unrepresentable};
 
 /// An interactive color picker with saturation panel, hue/alpha sliders, hex input, and swatches.
 #[derive(Default)]
@@ -719,81 +656,5 @@ impl Component for ColorPicker {
         }
 
         root
-    }
-}
-
-#[cfg(test)]
-mod apply_guard_tests {
-    use super::*;
-
-    /// The flag falls even when the apply unwinds.
-    ///
-    /// The batched writes an `ApplyGuard` spans flush effects before the batch
-    /// returns, so a panic in any subscriber lands inside the guarded window.
-    /// A flag left up there would mute `onchange` permanently. The panic this
-    /// test provokes is deliberate — its message on stderr is expected output.
-    #[test]
-    fn the_flag_falls_when_an_apply_panics() {
-        let flag = Rc::new(Cell::new(false));
-
-        let raised = flag.clone();
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _applying = ApplyGuard::raise(&raised);
-            assert!(raised.get(), "raised for the duration of the apply");
-            panic!("a subscriber blew up mid-apply");
-        }));
-
-        assert!(outcome.is_err(), "the panic was not swallowed");
-        assert!(!flag.get(), "and the picker is not left muted");
-    }
-}
-
-#[cfg(test)]
-mod merge_tests {
-    use super::*;
-
-    /// What the merge writes is a fixed point of the gate: applied once, the
-    /// store's text reads as self on the next run of the `value_fn` effect.
-    /// The hue-0 carve-out broke this for `hsl(0, 0%, l)` — the kept hue
-    /// re-formatted as `hsl(267, 0%, 50%)`, never the store's spelling, so
-    /// every run re-applied.
-    #[test]
-    fn an_applied_hsl_grey_echoes_on_the_next_run() {
-        let current = parse_color("#8844dd").expect("a colour"); // h ≈ 266.7
-        for external in [
-            "hsl(0, 0%, 50%)",
-            "hsl(240, 0%, 50%)",
-            "hsl(205, 0.3%, 49%)",
-        ] {
-            let (parsed, notation) = parse_color_with_notation(external).expect("a colour");
-            assert!(!text_denotes(external, current), "{external} is foreign");
-            let applied = merge_unrepresentable(parsed, notation, current);
-            assert_eq!(applied.h, parsed.h, "{external} states its hue");
-            assert!(
-                text_denotes(external, applied),
-                "{external} is self once applied — the apply does not repeat"
-            );
-        }
-    }
-
-    /// The RGB-family arms never state a hue: a grey keeps the current one,
-    /// a black keeps saturation too, whatever the parse's noise says.
-    #[test]
-    fn rgb_family_greys_keep_the_current_hue() {
-        let current = parse_color("#8844dd").expect("a colour");
-        for external in [
-            "#808080",
-            "gray",
-            "rgb(127.9999999999, 128, 128)",
-            "#000000",
-        ] {
-            let (parsed, notation) = parse_color_with_notation(external).expect("a colour");
-            let applied = merge_unrepresentable(parsed, notation, current);
-            assert_eq!(applied.h, current.h, "{external} carries no hue");
-            assert!(
-                text_denotes(external, applied),
-                "{external} is self once applied"
-            );
-        }
     }
 }
