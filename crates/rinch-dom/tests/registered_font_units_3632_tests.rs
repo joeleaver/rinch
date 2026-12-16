@@ -351,3 +351,98 @@ fn an_overridden_declaration_does_not_postpone_the_winning_one() {
         (107.59375, 135.0),
     );
 }
+
+/// The weight of [`a_second_property_depending_on_the_first_postpones_the_font_property`]
+/// with `font-size-adjust: ch-width from-font` beside it (#3745). `from-font`
+/// reads the element's first available font, so `font-size-adjust` waits for
+/// the weight (stylo-fork#10, `ensure_first_available_font_property`) and is
+/// postponed with it, then reads the face at the final weight. A child styled
+/// `font-weight: 400; font-optical-sizing: none; width: 10ch` shows the factor:
+/// Chrome 159 gives `ch-width 0.659` (the `0` at weight 860.75) and the child
+/// 131.796875, or with `--x: 10ch` `0.618999` (weight 759.75) and 123.8125,
+/// in either declaration order. Without the adjustment the child is 80; with
+/// `from-font` read at the inherited weight it would be 95. Within 0.1px, as
+/// every unit under an adjustment (`font_width_size_adjust_3687_tests`'
+/// `assert_adjusted`): rinch reads `ch` at the used size in whole 1/64 px
+/// (131.75), Chrome here at the unrounded one.
+#[test]
+fn from_font_waits_for_a_postponed_font_property() {
+    let _prefs = PREFS.lock().unwrap_or_else(|e| e.into_inner());
+    let cycle = "--num: calc(var(--x) / 1px * 8); font-weight: var(--num); \
+                 font-size-adjust: ch-width from-font";
+    for (unit, chrome) in [("ex", 131.796875), ("ch", 123.8125)] {
+        for order in [Declared::XFirst, Declared::XLast] {
+            let x = format!("--x: 10{unit}; width: var(--x)");
+            let style = match order {
+                Declared::XFirst => format!("{x}; {cycle}"),
+                Declared::XLast => format!("{cycle}; {x}"),
+            };
+            let mut d = doc();
+            let body = d.body();
+            let p = div(
+                &mut d,
+                body,
+                "height: auto; font-family: AxisFace; font-size: 20px",
+            );
+            let b = div(&mut d, p, &style);
+            let child = div(
+                &mut d,
+                b,
+                "font-weight: 400; font-optical-sizing: none; width: 10ch",
+            );
+            d.resolve_layout(800.0, 600.0);
+            let got = width(&d, child);
+            assert!(
+                (f64::from(got) - chrome).abs() <= 0.1,
+                "--x: 10{unit}, {order:?}: child 10ch {got}, Chrome 159 {chrome}"
+            );
+        }
+    }
+}
+
+/// While `font-size-adjust` waits for a postponed weight (#3745), a registered
+/// `--y: 1lh` beside it still reads the line of the element's own adjustment,
+/// not the parent's: line-height is applied after the postponed properties
+/// (fork item 7). Chrome 159, a parent styled `font-family: <face>; font-size:
+/// 20px; <parent>` and a block styled `--x: 10ex; width: var(--x); <the weight
+/// cycle>; <own>; --y: 1lh; height: var(--y)`: the block's height.
+#[test]
+fn lh_beside_a_postponed_size_adjust_reads_the_elements_own() {
+    let _prefs = PREFS.lock().unwrap_or_else(|e| e.into_inner());
+    let cycle = "--num: calc(var(--x) / 1px * 8); font-weight: var(--num)";
+    let adjusted = "font-size-adjust: 0.6";
+    let none = "font-size-adjust: none";
+    for (face, parent, own, chrome) in [
+        ("AxisFace", adjusted, none, 20.0),
+        ("AxisFace", "", adjusted, 22.0),
+        ("AxisFace", adjusted, "", 22.0),
+        ("InterT", adjusted, none, 24.0),
+        ("InterT", "", adjusted, 26.0),
+    ] {
+        for order in [Declared::XFirst, Declared::XLast] {
+            let x = "--x: 10ex; width: var(--x)";
+            let rest = format!("{cycle}; {own}; --y: 1lh; height: var(--y)");
+            let style = match order {
+                Declared::XFirst => format!("{x}; {rest}"),
+                Declared::XLast => format!("{rest}; {x}"),
+            };
+            let mut d = doc();
+            let body = d.body();
+            let p = div(
+                &mut d,
+                body,
+                &format!("height: auto; font-family: {face}; font-size: 20px; {parent}"),
+            );
+            let b = div(&mut d, p, &style);
+            d.resolve_layout(800.0, 600.0);
+            let got = match d.tree.get(b.0).unwrap().computed_style.height {
+                DimensionValue::Length(px) => px,
+                other => panic!("height computed to {other:?}"),
+            };
+            assert_eq!(
+                got, chrome,
+                "{face}, parent `{parent}`, own `{own}`, {order:?}"
+            );
+        }
+    }
+}

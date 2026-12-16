@@ -1227,14 +1227,14 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`b2a5386f42e7c1419d2aacea78c70b8547b5de0d`, on `rinch-patch`, its merge of fork PR
-joeleaver/parley-fork#24, item 28).
+(`31d117cd308d466420636b931e429453e1a8df9b`, on `rinch-patch`, its merge of fork PR
+joeleaver/parley-fork#25, item 29).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
 (items 16 and 17), #15 (item 18), #16 (items 19 and 20, rinch #2940 and #2950), #17 (item 22,
 rinch #2962), #18 (item 21, rinch #2944), #19 (item 23), #20 (item 24, rinch #3249), #21
-(item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157) and #24 (item
-28, rinch #3700) merged. All
+(item 25, rinch #3380), #22 (item 26, rinch #3450), #23 (item 27, rinch #3157), #24 (item
+28, rinch #3700) and #25 (item 29, rinch #3717) merged. All
 of them are commits on parley's `v0.12.0` tag. Like the Taffy and Vello forks it is a
 dependency, not a `[patch]` entry. The git dependency brings the fork's whole workspace (`parley_engine`, `parley_data`, `parley_emoji`,
 `fontique`, `parlance`), so `rinch`'s own `parlance` line names the same repository and rev:
@@ -1824,6 +1824,15 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     adjustment nothing moves but a `None` test per font selection and per run. Pinned by the
     fork's `test_font_size_adjust.rs` and rinch's `font_size_adjust_text_3700_tests.rs`. The
     fork's test copy of the Rinch Axis Test face is rinch's current one (#3449's MVAR x-height).
+29. **`font-size-adjust`'s x-height fallbacks are Chrome's** (`31d117cd`, fork PR
+    joeleaver/parley-fork#25, rinch #3717). A face with no `x` glyph and no OS/2 x-height is
+    sized at its ascent as the aspect, and one whose `x` has no ink at `1`, as Chrome 159 sizes
+    them (Skia reads a missing glyph's height as the ascent): at 20px, `0.6` is 15px and 12px on
+    rinch's two ink test faces (no `x`, an empty `x`), where both took Stylo's `0.5` (24px). The
+    cap height already fell back to the ascent, the `0` advance to `0.5` and the ideographic
+    advance to `1`, which Chrome agrees with. Pinned by the fork's
+    `a_missing_metric_takes_chromes_fallback` (the ink faces are copied into its test assets) and
+    rinch's `font_size_adjust_fallbacks_3717_tests.rs`.
 
 **Hebrew and hyphens** (#2622): the UAX #14 data and rules ICU4X carries allow no break after a
 hyphen or a soft hyphen between Hebrew letters (the old LB21a, `HL (HY | BA) ×`); Unicode 15.1 has
@@ -1873,8 +1882,8 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`01f42cb33f129d170177fe6b20c568267cc3db8e`,
-the merge of fork PR joeleaver/stylo-fork#10 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`27612f95047cab76e0c52963e34bff43ba1176ee`,
+the merge of fork PR joeleaver/stylo-fork#12 into `rinch-patch`) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and
@@ -2040,6 +2049,27 @@ The fork's commits on top of the tag:
     (`ensure_first_available_font_property`, postponing it while one of them waits on an
     unresolved reference, as before). Tests in `from_font_own_font_3719_tests.rs`, against
     Chrome 159; they fail on `ee1c2646`.
+
+    The postponed path is pinned too (#3745, `registered_font_units_3632_tests.rs`'
+    `from_font_waits_for_a_postponed_font_property`): a `font-weight` waiting on a registered
+    `--x: 10ex` holds `font-size-adjust: ch-width from-font` back with it, which then reads the
+    face at the final weight, as Chrome 159 does in either declaration order. A `line-height` in
+    `lh` met while `font-size-adjust` waits is applied after the postponed properties (item 7's
+    order), so it reads the element's own adjustment, not the parent's; Chrome agrees
+    (`lh_beside_a_postponed_size_adjust_reads_the_elements_own`).
+
+11. **Media queries say when they read the initial font's face; `from-font` with no x-height is
+    `1`** (fork PR #12, rinch #3746 and #3717). `Device::used_media_query_font` is set when a
+    media query resolves a length in `ex`, `ch`, `cap`, `ic`, `lh` or a root form (`em` and `rem`
+    read only the initial size; `NoCalcLength::reference_font_size_and_length`). rinch resolves
+    the initial font's face before evaluating media queries only once one has
+    (`style_resolution/media_font.rs`): before, every document resolved it on each flush and
+    Device install, and a font registration re-evaluated every media query. In the servo build
+    `font-size-adjust: from-font` takes an aspect of `1` for a face with no x-height (rinch's
+    provider answers none only for an `x` glyph with no ink), as Chrome 159 leaves such a face's
+    size alone though its `ex` is half an em; gecko keeps `0.5`. Tests in
+    `style_resolution/media_font_tests.rs` and `font_size_adjust_fallbacks_3717_tests.rs`; they
+    fail on `01f42cb3`.
 
 ## tiny-skia Fork
 

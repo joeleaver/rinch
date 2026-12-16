@@ -55,6 +55,7 @@ impl RinchDocument {
 
         self.viewport_units_used |= self.stylist.device().used_viewport_size();
         self.root_line_height_used |= self.stylist.device().used_root_line_height();
+        self.media_font_used |= self.stylist.device().used_media_query_font();
         // The shared styles (`cascade_sharing`) stay: of what a new Device
         // changes, a viewport unit marks the style that read it, and such a
         // style is never shared; a flipped media query, a new device pixel
@@ -63,11 +64,16 @@ impl RinchDocument {
         self.tree.viewport = crate::layout::Viewport { width, height };
         let device = crate::dom_impl::build_device(width, height, &self.device_params);
         // The new Device's default font, before `set_device` evaluates the
-        // media queries against it.
-        self.resolve_media_font_of(&device);
-        let guard = self.tree.guard.read();
-        let guards = StylesheetGuards::same(&guard);
-        self.stylist.set_device(device, &guards)
+        // media queries against it, once one has read it (#3746).
+        if self.media_font_used {
+            self.resolve_media_font_of(&device);
+        }
+        let changed = {
+            let guard = self.tree.guard.read();
+            let guards = StylesheetGuards::same(&guard);
+            self.stylist.set_device(device, &guards)
+        };
+        changed | self.settle_media_font()
     }
 
     /// Restyle for a viewport resize: only what the new size can change.
@@ -151,7 +157,7 @@ impl RinchDocument {
     /// Restyle the whole document for media queries whose answers flipped
     /// in the `affected` origins (`Stylist::media_features_change_changed_style`):
     /// a rule appearing or disappearing can reach any element.
-    fn restyle_for_media_flip(
+    pub(super) fn restyle_for_media_flip(
         &mut self,
         affected: style::stylesheets::OriginSet,
         reason: crate::perf::FullRestyleReason,
@@ -169,30 +175,6 @@ impl RinchDocument {
         crate::node::invalidate_sibling_marks();
         self.tree.invalidation.full_style_walk = true;
         self.tree.invalidation.styles_dirty = true;
-    }
-
-    /// Resolve the face of the Device's default font, the one a media query's
-    /// `em`, `ex`, `ch`, `cap`, `ic`, `lh` and `rlh` read (Stylo evaluates
-    /// media queries against the initial style), before any media query is
-    /// evaluated (#3710). A cascade that meets a font with no face yet records
-    /// it and runs again once it is resolved (`crate::font_metrics`), but
-    /// nothing re-evaluates a media query, so `lh` kept the `1.2em` fallback
-    /// and `ex`/`ch` theirs. `true` when it was not resolved yet. The root
-    /// uses the same font unless a sheet sets one, so this is usually the
-    /// face `sync_root_line_height` resolves anyway.
-    pub(crate) fn resolve_media_font(&mut self) -> bool {
-        let font = self.stylist.device().default_computed_values().get_font();
-        self.device_params
-            .font_metrics
-            .resolve_font(font, &mut self.font_cx)
-    }
-
-    /// [`Self::resolve_media_font`] for a Device not installed yet.
-    fn resolve_media_font_of(&mut self, device: &style::device::Device) -> bool {
-        let font = device.default_computed_values().get_font();
-        self.device_params
-            .font_metrics
-            .resolve_font(font, &mut self.font_cx)
     }
 
     /// Fonts were registered: a stack's first available font may be another
@@ -238,17 +220,14 @@ impl RinchDocument {
         }
         // A media query in font-relative units read the default font's face,
         // which may be another now (#3710): resolve it again and ask Stylo
-        // whether any answer flipped.
-        self.resolve_media_font();
-        let affected = {
-            use style::shared_lock::StylesheetGuards;
-            let guard = self.tree.guard.read();
-            let guards = StylesheetGuards::same(&guard);
-            self.stylist
-                .media_features_change_changed_style(&guards, self.stylist.device())
-        };
-        if !affected.is_empty() {
-            self.restyle_for_media_flip(affected, crate::perf::FullRestyleReason::MediaFonts);
+        // whether any answer flipped. Nothing to ask when no media query has
+        // read it (#3746).
+        if self.media_font_used() {
+            self.resolve_media_font();
+            let affected = self.media_queries_changed();
+            if !affected.is_empty() {
+                self.restyle_for_media_flip(affected, crate::perf::FullRestyleReason::MediaFonts);
+            }
         }
         // The root's `normal` line height, which `rlh` reads (#3695), is the
         // root font's too, though the root's own style may not have read it.

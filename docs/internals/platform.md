@@ -2614,7 +2614,11 @@ computed size rather than at 16px and scaled). A text control's height at
 with no adjustment, its own aspect, under an adjusted ancestor too: the Stylo fork queries the
 provider with `font-size-adjust: none` for it (#3701, `dependencies.md` "Stylo Fork" item 9),
 at the element's own weight, width, style, optical sizing and variations, which the fork
-cascades before `font-size-adjust` (#3719, item 10).
+cascades before `font-size-adjust` (#3719, item 10). A face that lacks the metric is
+sized and measured as Chrome 159 does (#3717, `font_metrics/size_adjust.rs`): no `x`
+glyph reads the ascent as the x-height, an `x` with no ink sizes at an aspect of `1`
+(its `ex` is half a computed em), `ch` with no `0` is half an em of the used size.
+The used size is whole 1/64 CSS px at every device pixel ratio.
 A variable
 face also keeps its metrics per location asked for, keyed on what the
 location adds to the face's synthesis (up to 64, the least recently used
@@ -2631,10 +2635,17 @@ whose style carries Stylo's `DEPENDS_ON_SELF_FONT_METRICS` /
 these units read the initial font at `medium` (Stylo's `default_computed_values`,
 the `serif` generic), as Chrome's do (18px a line in Chrome 159 on Linux, the
 Times New Roman `font: initial` line). No cascade asks for that face when the root
-has another font, so `RinchDocument::resolve_media_font` resolves it whenever a
-Device is installed and before each stylist flush (#3710); `note_fonts_registered`
-resolves it again and, when a query's answer flipped, restyles the whole document
-(`full_restyle_media_fonts`). A vertical writing mode's `ch` (rinch lays none out)
+has another font, so `RinchDocument::resolve_media_font` resolves it before a
+Device is installed and before a stylist flush (#3710), once a media query has
+read it (`style_resolution/media_font.rs`, #3746: the Stylo fork's
+`Device::used_media_query_font`, set by a media query in `ex`, `ch`, `cap`, `ic`,
+`lh` or a root form, folded into `media_font_used` across Devices). The first
+evaluation that reads it may read the fallback, so it is resolved right after and
+the media queries asked again (`settle_media_font`), restyling the document when
+an answer flipped; a flush rebuilds the flipped origins before anything is
+styled. `note_fonts_registered` resolves it again and, when a query's answer
+flipped, restyles the whole document (`full_restyle_media_fonts`); a document
+whose media queries read no face skips both. A vertical writing mode's `ch` (rinch lays none out)
 still gets the fallback. rinch-web is unaffected: the browser resolves the units.
 
 **Window chrome inset (not ThemeProvider-generated).** `--rinch-window-top-inset`

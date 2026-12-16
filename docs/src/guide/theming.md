@@ -497,7 +497,9 @@ as Chrome does; `em` keeps the declared size. The text is drawn at the size
 the adjustment gives, each font on its own: in `font-family: A, B` the text
 `A` has no glyph for is drawn in `B` at the size that holds `B`'s x-height at
 that fraction (issue #3700). A `line-height: normal` line grows with it; a
-`line-height: 1.5` stays one and a half times the declared size.
+`line-height: 1.5` stays one and a half times the declared size. A face that
+lacks the metric falls back as Chrome's does (issue #3717): with no `x` its
+ascent stands for the x-height, with no `0` half an em.
 
 #### Scaling the whole UI with `rem`
 
