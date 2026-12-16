@@ -205,11 +205,7 @@ pub fn render_menu_bar_standalone(
 /// crate-internal.
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 pub(crate) fn render_menu_items_inline(
     scope: &mut RenderScope,
@@ -243,11 +239,7 @@ pub(crate) fn render_menu_items_inline(
 /// Uses a shared `active_menu` signal so clicking the overlay closes menus.
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 pub(crate) fn render_inline_overlay(
     scope: &mut RenderScope,
@@ -668,7 +660,7 @@ fn build_menu_entries_with_flyouts(
     feature = "windowing",
     feature = "components",
     feature = "theme",
-    target_os = "linux"
+    freedesktop
 ))]
 mod tests {
     use super::{MENU_BAR_HEIGHT, render_inline_overlay, render_menu_items_inline};

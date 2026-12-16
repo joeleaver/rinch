@@ -8,7 +8,8 @@ description: >-
 # Wayland backends run on FreeBSD, DragonFly, NetBSD and OpenBSD, and rinch
 # has code under `cfg(any(target_os = "linux", target_os = "freebsd", …))`
 # for them: the X11 held-buttons query (`shell/held_buttons`, #3661), rfd's
-# portal runtime (`dialogs::portal_runtime`), the tokio and x11rb dependency
+# portal runtime (`dialogs::portal_runtime`), the tray and the DOM menu bar
+# (the `freedesktop` cfg alias, #3716), the tokio, ksni and x11rb dependency
 # tables. Nothing else builds that cfg on a BSD, so a Linux-only API (a
 # `libc` call, a `/proc` path, a Linux-only crate) slipping into it would go
 # unseen. `x86_64-unknown-freebsd` stands for the four: every BSD cfg in
@@ -17,24 +18,29 @@ description: >-
 # target is enough to catch a Linux-only API.
 #
 # `cargo clippy` type-checks without linking, so no FreeBSD sysroot is
-# needed. One `-sys` build script asks pkg-config even so: fontique's
-# `yeslogic-fontconfig-sys`, which refuses a cross target unless
-# `PKG_CONFIG_ALLOW_CROSS` is set. With it, it finds the runner's own
-# fontconfig (installed below) and prints link flags that a check never
+# needed. Some `-sys` build scripts ask pkg-config even so: fontique's
+# `yeslogic-fontconfig-sys`, and the gtk-rs crates under muda (`gtk-sys`,
+# `glib-sys`, …), which refuse a cross target unless
+# `PKG_CONFIG_ALLOW_CROSS` is set. With it, they find the runner's own
+# libraries (installed below) and print link flags that a check never
 # uses; the code compiled is what a FreeBSD build compiles. (Its other mode,
 # `RUST_FONTCONFIG_DLOPEN`, changes the sys crate's API without fontique's
 # `fontconfig-dlopen` feature, and fails.)
 #
 # Warnings are denied, as in `check-macos`, for the same reason (a helper
 # only one platform calls). `--tests` as well: test code under the BSD cfg
-# (the held-buttons tests) is compiled nowhere else. Two feature sets: every
-# feature rinch supports on the BSDs, and the bare `windowing` (software
-# renderer, nothing optional), where a helper only an optional feature calls
-# goes unused. `--no-default-features` in both: the default `desktop` brings
-# the native menus, and muda 0.15 has no BSD backend (it does not compile
-# there), nor has the tray. `notifications` and `global-hotkeys` compile but
-# have no BSD backend, so their plumbing is dead code there; they are left
-# out until they get one (#3716).
+# (the held-buttons tests, the tray's) is compiled nowhere else. Three
+# feature sets: the default features with every optional one rinch supports
+# on the BSDs (`system-tray` among them), the bare default features (the
+# native menus and the GPU renderer, which is what an app gets), and the bare
+# `windowing` (software renderer, no native menus), where a helper only an
+# optional feature calls goes unused. The default `desktop` brings the
+# native menus: muda's GTK 3 backend, there since muda 0.17 (#3716), so the
+# GTK development packages are installed below for the gtk-rs build
+# scripts, which ask pkg-config as fontconfig's does. The tray is ksni's
+# StatusNotifierItem, as on Linux. `notifications` and `global-hotkeys`
+# compile but have no BSD backend, so their plumbing is dead code there;
+# they are left out until they get one (#3723).
 #
 # No cargo cache (docs/internals/ci.md, "The cargo caches"): the
 # repository's 10 GB was already full when this job was added, and one
@@ -48,8 +54,11 @@ runs:
     - name: Install system dependencies
       uses: ./.github/actions/apt-install
       with:
-        # yeslogic-fontconfig-sys's build script (above).
-        packages: libfontconfig-dev
+        # The build scripts that ask pkg-config (above): fontconfig's, and
+        # the gtk-rs stack's under muda.
+        packages: >-
+          libfontconfig-dev libgtk-3-dev libglib2.0-dev libatk1.0-dev
+          libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev
 
     - name: Install Rust toolchain
       id: rust
@@ -64,8 +73,9 @@ runs:
         PKG_CONFIG_ALLOW_CROSS: '1'
       run: |
         target=x86_64-unknown-freebsd
-        cargo clippy -p rinch --lib --tests --target "$target" --no-default-features \
-          --features windowing,gpu-renderer,components,theme,file-dialogs,clipboard,a11y,video,html \
+        cargo clippy -p rinch --lib --tests --target "$target" \
+          --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html \
           -- -D warnings
+        cargo clippy -p rinch --lib --tests --target "$target" -- -D warnings
         cargo clippy -p rinch --lib --tests --target "$target" --no-default-features \
           --features windowing -- -D warnings

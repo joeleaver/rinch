@@ -282,11 +282,7 @@ where
 mod launch;
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 pub(crate) mod menu_bar;
 mod render_options;
@@ -295,11 +291,7 @@ mod window_options;
 #[cfg(all(
     test,
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 mod menu_bar_2435_tests;
 

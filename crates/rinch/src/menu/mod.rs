@@ -20,8 +20,8 @@
 //! Behind `#[cfg(feature = "native-menus")]` sit only the pieces that need a
 //! native toolkit: the `muda` builders (`build_native_menu_bar`,
 //! `build_muda_menu`), the accelerator conversion, the muda event handler and
-//! window attachment. On Linux muda links GTK 3 and libxdo, so a build without
-//! `native-menus` (`windowing` alone, #2435) links neither; its window's
+//! window attachment. On Linux and the BSDs muda links GTK 3, so a build
+//! without `native-menus` (`windowing` alone, #2435) does not; its window's
 //! [`Menu`](crate::menu::Menu) is the DOM bar on every platform, with its
 //! chords armed through
 //! [`register_menu_shortcuts`](crate::menu::register_menu_shortcuts) as on
@@ -408,7 +408,7 @@ impl Default for Menu {
 }
 
 /// Decomposed menu entry for consumption by platform backends (e.g., ksni on Linux).
-#[cfg(all(feature = "system-tray", target_os = "linux"))]
+#[cfg(all(feature = "system-tray", freedesktop))]
 pub(crate) enum MenuEntryKind {
     Item {
         label: String,
@@ -429,7 +429,7 @@ pub(crate) enum MenuEntryKind {
     },
 }
 
-#[cfg(all(feature = "system-tray", target_os = "linux"))]
+#[cfg(all(feature = "system-tray", freedesktop))]
 impl Menu {
     /// Consume the menu and return its entries for platform-specific conversion.
     pub(crate) fn take_entries(self) -> Vec<MenuEntryKind> {
@@ -1558,10 +1558,7 @@ pub(crate) fn build_native_menu_bar(menus: Vec<(&str, Menu)>) -> muda::Menu {
 #[cfg(feature = "native-menus")]
 // Its callers are the tray (`system-tray`, not on Linux, which uses ksni) and
 // the tests.
-#[cfg_attr(
-    any(target_os = "linux", not(feature = "system-tray")),
-    allow(dead_code)
-)]
+#[cfg_attr(any(freedesktop, not(feature = "system-tray")), allow(dead_code))]
 pub(crate) fn build_muda_menu(menu: Menu) -> (muda::Menu, MenuRegistration) {
     let mut registration = MenuRegistration::default();
     let muda_menu = muda::Menu::new();
@@ -1765,15 +1762,15 @@ fn skips_rinch_chord(native_bar: bool, accelerator_attached: bool) -> bool {
 /// Set up the global muda event handler. Call once during app init.
 ///
 /// This single handler covers both native menu events and tray context
-/// menu events (same muda static after tray-icon 0.19 + muda 0.15).
+/// menu events (tray-icon re-exports this muda, so they share one static).
 #[cfg(feature = "native-menus")]
 pub(crate) fn install_menu_event_handler() {
-    muda::MenuEvent::set_event_handler(Some(|event: muda::MenuEvent| {
+    muda::MenuEvent::set_event_handler(Some(std::sync::Arc::new(|event: muda::MenuEvent| {
         let id = event.id().0.clone();
         crate::shell::rinch_runtime::run_on_main_thread(move || {
             dispatch_menu_event(&id);
         });
-    }));
+    })));
 }
 
 // ── Platform-specific menu attachment ───────────────────────────────────────
@@ -1823,11 +1820,8 @@ pub(crate) fn detach_menu_from_window(menu: &muda::Menu, window: &dyn winit::win
 }
 
 /// Nothing to take off: on macOS the bar belongs to the application, and on
-/// Linux nothing was attached.
-#[cfg(all(
-    feature = "native-menus",
-    any(target_os = "macos", target_os = "linux")
-))]
+/// Linux and the BSDs nothing was attached.
+#[cfg(all(feature = "native-menus", any(target_os = "macos", freedesktop)))]
 pub(crate) fn detach_menu_from_window(_menu: &muda::Menu, _window: &dyn winit::window::Window) {}
 
 /// Attach a native menu bar to the application (macOS).
@@ -1842,11 +1836,10 @@ pub(crate) fn attach_menu_to_window(menu: &muda::Menu, _window: &dyn winit::wind
     mark_native_accelerator_attached();
 }
 
-/// Attach a native menu bar to a window (Linux — not yet supported).
-#[cfg(all(feature = "native-menus", target_os = "linux"))]
-pub(crate) fn attach_menu_to_window(_menu: &muda::Menu, _window: &dyn winit::window::Window) {
-    // Linux GTK menu integration not yet implemented.
-}
+/// Attach a native menu bar to a window (Linux and the BSDs: nothing to
+/// attach, every window there wears the DOM bar, `with_menu_bar_in_document`).
+#[cfg(all(feature = "native-menus", freedesktop))]
+pub(crate) fn attach_menu_to_window(_menu: &muda::Menu, _window: &dyn winit::window::Window) {}
 
 /// The native menu bar a window wears: muda's, with `native-menus`.
 ///
@@ -1911,11 +1904,8 @@ fn parse_shortcut(shortcut: &str) -> Option<Accelerator> {
     let parsed = parse_shortcut_or_warn(shortcut)?;
     let mut mods = Modifiers::empty();
     if parsed.ctrl_or_cmd {
-        mods |= if cfg!(target_os = "macos") {
-            Modifiers::SUPER
-        } else {
-            Modifiers::CONTROL
-        };
+        // Cmd on macOS, Ctrl elsewhere.
+        mods |= muda::accelerator::CMD_OR_CTRL;
     }
     if parsed.alt {
         mods |= Modifiers::ALT;
@@ -1927,7 +1917,7 @@ fn parse_shortcut(shortcut: &str) -> Option<Accelerator> {
     // `Code`'s `FromStr` reads; `the_native_accelerator_names_the_key_the_chord_matches`
     // walks all of them.
     let key = Code::from_str(parsed.code).ok()?;
-    Some(Accelerator::new(Some(mods), key))
+    Some(Accelerator::new(mods, key))
 }
 
 thread_local! {
@@ -3327,8 +3317,10 @@ mod tests {
     #[test]
     fn the_native_accelerator_names_the_key_the_chord_matches() {
         use muda::accelerator::{Code, Modifiers};
+        // Cmd is `META` since muda 0.22 deprecated `SUPER` for it; macOS
+        // reads either as Cmd, so this pins the modifier, not a spelling.
         let ctrl = if cfg!(target_os = "macos") {
-            Modifiers::SUPER
+            Modifiers::META
         } else {
             Modifiers::CONTROL
         };
@@ -3339,7 +3331,7 @@ mod tests {
                 .or_else(|| code.strip_prefix("Digit"))
                 .unwrap_or(code);
             let expected = Accelerator::new(
-                Some(ctrl | Modifiers::SHIFT),
+                ctrl | Modifiers::SHIFT,
                 Code::from_str(code).expect("a W3C code muda knows"),
             );
             assert_eq!(
@@ -3352,7 +3344,7 @@ mod tests {
             assert_eq!(
                 parse_shortcut(&format!("Alt+{ch}")),
                 Some(Accelerator::new(
-                    Some(Modifiers::ALT),
+                    Modifiers::ALT,
                     Code::from_str(code).unwrap()
                 )),
                 "{ch}"
@@ -3365,7 +3357,7 @@ mod tests {
         ] {
             assert_eq!(
                 parse_shortcut(&format!("Ctrl+{alias}")),
-                Some(Accelerator::new(Some(ctrl), code)),
+                Some(Accelerator::new(ctrl, code)),
                 "{alias} arms a chord, so it must label one"
             );
         }
@@ -3393,7 +3385,7 @@ mod tests {
         ] {
             assert_eq!(
                 parse_shortcut(&format!("{spelling}+N")),
-                Some(Accelerator::new(Some(ctrl), Code::KeyN)),
+                Some(Accelerator::new(ctrl, Code::KeyN)),
                 "{spelling}+N"
             );
         }

@@ -1,7 +1,7 @@
 //! Whether a tray's icon has somewhere to be shown, told on every change
 //! (issue #3114).
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 pub(super) mod linux;
 #[cfg(target_os = "windows")]
 pub(super) mod windows;
@@ -15,7 +15,7 @@ use rinch_core::{Scope, Signal};
 pub(super) struct Availability {
     signal: Signal<bool>,
     /// What writes the signal. Stopped before the signal goes.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     _watch: Option<linux::Watch>,
     #[cfg(target_os = "windows")]
     _watch: Option<windows::Watch>,
@@ -31,14 +31,14 @@ impl Availability {
         let signal = scope.run(|| Signal::new(available));
         Self {
             signal,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            #[cfg(any(freedesktop, target_os = "windows"))]
             _watch: None,
             _scope: scope,
         }
     }
 
     /// What `watch` reads, now and from now on.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     pub(super) fn watched(watch: linux::Watch) -> Self {
         let mut this = Self::fixed(false);
         let signal = this.signal;

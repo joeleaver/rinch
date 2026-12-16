@@ -60,7 +60,6 @@ url = { version = "2", optional = true }
 
 # Optional features
 rinch-clipboard = { workspace = true, optional = true }
-tray-icon = { workspace = true, optional = true }
 
 # Platform-independent optional deps
 rinch-theme = { workspace = true, optional = true }
@@ -172,21 +171,9 @@ libc = { version = "0.2", optional = true }
 # this covers every rustix 1.x user linked with rinch (calloop, polling,
 # wayland-backend, …).
 rustix = { version = "1.1", features = ["fs", "event", "time", "use-libc-auxv"], optional = true }
-gtk = { version = "0.18", optional = true }
-ksni = { workspace = true, optional = true }
 # AT-SPI (D-Bus) accessibility adapter for Linux. Pulls zbus/atspi/async-io; only
 # compiled when the `a11y` feature is on. Windows/macOS adapters are a follow-up.
 accesskit_unix = { version = "0.22", optional = true }
-# zbus for the Wayland GlobalShortcuts portal (`global-hotkeys`, #1521, see
-# hotkey/backend/portal.rs) and the freedesktop notification service or, in a
-# Flatpak, its portal (`notifications`, #1522/#3373, see
-# notification/backend/linux.rs), each run
-# inside a current-thread tokio runtime on its own thread (right whether zbus
-# ends up in async-io or tokio mode), and the colour-scheme portal reader
-# (`windowing`, #3277). None adds a package to Cargo.lock. (tokio is declared in
-# the Linux-and-BSD table below, so these features build it nowhere else, #3395.)
-zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
-futures-lite = { version = "2", optional = true }
 # The freedesktop notification backend joins the server's signals and its
 # owner changes into one stream in the bus's order (#3635), as zbus does inside
 # its own signal streams. zbus's own dependency: adds nothing to Cargo.lock.
@@ -209,6 +196,20 @@ rfd = { workspace = true, optional = true }
 # optional declaration would be enabled by the same `dep:tokio` everywhere.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 tokio = { workspace = true, optional = true }
+# The tray on Linux and the BSDs: the StatusNotifierItem service over D-Bus
+# (#3716 brought the BSDs to it; their desktops run the same SNI hosts).
+ksni = { workspace = true, optional = true }
+# zbus for the Wayland GlobalShortcuts portal (`global-hotkeys`, #1521, see
+# hotkey/backend/portal.rs) and the freedesktop notification service or, in a
+# Flatpak, its portal (`notifications`, #1522/#3373, see
+# notification/backend/linux.rs), each run inside a current-thread tokio
+# runtime on its own thread (right whether zbus ends up in async-io or tokio
+# mode), and the colour-scheme portal reader (`windowing`, #3277): Linux-only
+# code. In this table because the tray's availability check (`system-tray`,
+# #3114, `tray::availability`) runs on the BSDs too (#3716). None adds a
+# package to Cargo.lock.
+zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
+futures-lite = { version = "2", optional = true }
 # X11 overlay hints (`WM_HINTS.input`, `_NET_WM_STATE_SKIP_TASKBAR`, #1519) that
 # winit has no API for, and global hotkeys' X11 grabs + XInput2 raw key events
 # (`global-hotkeys`, #1521). Already in the graph through winit-x11.
@@ -302,6 +303,12 @@ pollster = "0.4"
 # to announce over a tokio channel.
 tokio = { workspace = true, features = ["sync"] }
 
+# The tray on Windows and macOS (Linux and the BSDs use ksni, above): its
+# default `libappindicator` backend is never built, as this table leaves out
+# the five targets where it would be.
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd")))'.dependencies]
+tray-icon = { workspace = true, optional = true }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Gdi", "Win32_Foundation", "Win32_UI_WindowsAndMessaging",
@@ -354,7 +361,7 @@ default = ["desktop", "gpu"]
 # Windows, input, the software and DOM renderers, the DOM menu bar: everything
 # a window needs, without the native menus. A layer-shell surface, a borderless
 # overlay or a game takes this one (with `gpu-renderer` for the GPU renderer),
-# and links no GTK and no libxdo on Linux (#2435).
+# and links no GTK on Linux and the BSDs (#2435).
 windowing = [
     "dep:rinch-dom", "dep:rinch-editable", "dep:parley",
     "dep:peniko", "dep:serde_json",
@@ -364,7 +371,7 @@ windowing = [
     "dep:windows", "dep:windows-core",
     # The desktop's colour scheme on Linux, from the XDG desktop portal over
     # zbus in a current-thread tokio runtime of its own (#3277,
-    # `color_scheme::portal`). zbus is a Linux-only dependency; all three are
+    # `color_scheme::portal`). zbus is built on Linux and the BSDs only; all three are
     # already in Cargo.lock.
     "dep:zbus", "dep:futures-lite", "dep:tokio", "tokio/rt",
     # The startup pages' release (#3295): dl_iterate_phdr, dlopen, madvise.
@@ -391,8 +398,9 @@ windowing = [
     "dep:rinch-words", "rinch-editable/word-dictionary",
 ]
 # The native menus, through muda: the menu bar a window wears on Windows and
-# macOS, and the menus a tray shows. On Linux muda links GTK 3 and libxdo, and
-# a window's menu is the DOM bar either way. Without this a `Menu` set on a
+# macOS, and the menus a tray shows. On Linux and the BSDs muda links GTK 3
+# (its backend there since muda 0.17, #3716), and a window's menu is the DOM
+# bar either way. Without this a `Menu` set on a
 # window is the DOM bar on every platform, with the same shortcuts and
 # callbacks (#2435).
 native-menus = ["windowing", "dep:muda"]
@@ -475,10 +483,11 @@ embed = [
 file-dialogs = ["rfd", "dep:tokio", "tokio/rt-multi-thread", "dep:pollster"]
 clipboard = ["dep:rinch-clipboard"]
 # The tray's menus are muda's, so the tray brings the native menus with it.
-# zbus, tokio and futures-lite follow the tray's names on Linux (#3114,
-# `tray::availability`); ksni already brings zbus and tokio there.
+# zbus, tokio and futures-lite follow the tray's names on Linux and the BSDs
+# (#3114, `tray::availability`); ksni already brings zbus and tokio there.
+# tray-icon is built on Windows and macOS only (its target table).
 system-tray = [
-    "native-menus", "tray-icon", "gtk", "ksni",
+    "native-menus", "tray-icon", "ksni",
     "dep:zbus", "dep:futures-lite", "dep:tokio", "tokio/rt", "tokio/sync",
     # The ksni services' runtime (`tray::runtime`, #3115).
     "tokio/rt-multi-thread",

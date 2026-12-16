@@ -1606,7 +1606,7 @@ the volume keys were dead while it had the focus.
 
 Enable with: `features = ["system-tray"]`
 
-System tray icon with menu support. Uses the same unified `Menu`/`MenuItem` types as native window menus.
+System tray icon with menu support. Uses the same unified `Menu`/`MenuItem` types as native window menus. Windows and macOS show it through `tray-icon`; Linux and the BSDs as a StatusNotifierItem over D-Bus, wherever this page says "Linux".
 
 ### Basic Tray Icon
 
@@ -2315,4 +2315,13 @@ rinch = { version = "0.1", features = ["file-dialogs", "clipboard", "system-tray
 
 \* Linux image clipboard requires X11 or Wayland clipboard support.
 
-\** Linux system tray requires a system tray implementation (e.g., libappindicator).
+\** The Linux tray is a StatusNotifierItem, so the desktop needs a host for
+one: KDE Plasma, waybar, Xfce's and LXQt's panels, or GNOME with the
+AppIndicator extension (see [No tray host yet](#system-tray)).
+
+**The BSDs** (FreeBSD, DragonFly, NetBSD, OpenBSD) build the default features,
+with the tray, file dialogs and clipboard, through the code Linux runs: the
+native menus are muda's GTK 3 backend (a window wears the in-document bar, as
+on Linux) and the tray the same StatusNotifierItem service. Notifications and
+global hotkeys report `Unsupported` there for now (#3723), and a window sets no
+app id. rinch's CI type-checks a FreeBSD build of these; it does not run one.

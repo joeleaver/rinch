@@ -21,7 +21,7 @@ impl ApplicationHandler for RinchRuntime {
         // Popup windows: on Wayland (#2552).
         crate::popup::set_supported(on_wayland);
         // Whether a tray click waits for its activation token (#3626).
-        #[cfg(all(feature = "system-tray", target_os = "linux"))]
+        #[cfg(all(feature = "system-tray", freedesktop))]
         crate::tray::set_event_loop_on_wayland(on_wayland);
         // Whether the compositor paces Fifo itself (`wp_fifo_v1`), before
         // any window presents (#2669).

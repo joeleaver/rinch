@@ -19,11 +19,7 @@ use rinch_core::element::WindowProps;
 /// is 2 UTF-8 bytes for one visual character).
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 fn char_width_units(c: char) -> u32 {
     let cp = c as u32;
@@ -53,11 +49,7 @@ fn char_width_units(c: char) -> u32 {
 /// label (`~8px` per narrow-unit + `16px` padding) + `10px` padding-right.
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 pub(crate) fn inline_spacer_width(labels: &[&str]) -> u32 {
     let labels_width: u32 = labels
@@ -80,11 +72,7 @@ pub(crate) fn inline_spacer_width(labels: &[&str]) -> u32 {
 /// second entry point.
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 pub(super) fn run_desktop_in_app_bar<F>(
     component: F,
@@ -113,11 +101,7 @@ where
 /// hands the shell.
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 pub(crate) type RootComponent = Box<dyn FnOnce(&mut RenderScope) -> NodeHandle>;
 
@@ -139,11 +123,7 @@ pub(crate) type RootComponent = Box<dyn FnOnce(&mut RenderScope) -> NodeHandle>;
 /// [`run_desktop_in_app_bar`], so it is what the tests run.
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 pub(crate) fn with_menu_bar_in_document<F>(
     component: F,
@@ -284,11 +264,7 @@ mod tests {
     /// `chars().count()` (chars) agree — the issue's own warning that such a
     /// fixture "cannot see this bug". Kept as a sanity check that the new
     /// formula still matches the documented base case, not as the bug's pin.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    ))]
+    #[cfg(any(freedesktop, target_os = "windows", not(feature = "native-menus")))]
     #[test]
     fn an_ascii_label_reserves_the_documented_width() {
         // "File": 4 narrow units * 8 + 16 + 2 = 50, plus the 10+36+10 frame.
@@ -303,11 +279,7 @@ mod tests {
     /// back to `l.len() as u32` reserves 82, not 50 — confirmed by hand
     /// (temporarily restoring the byte-based line) before writing this
     /// comment, then reverted.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    ))]
+    #[cfg(any(freedesktop, target_os = "windows", not(feature = "native-menus")))]
     #[test]
     fn a_cyrillic_label_is_sized_by_characters_not_bytes() {
         assert_eq!(inline_spacer_width(&["Файл"]), 10 + 36 + 50 + 10);
@@ -318,11 +290,7 @@ mod tests {
     /// and reserved (8*8+16+2)=82; the character-based one counts 7 narrow
     /// units and reserves (7*8+16+2)=74. Mutant this kills: the same
     /// byte-count reversion as above, which would assert 82 here instead.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    ))]
+    #[cfg(any(freedesktop, target_os = "windows", not(feature = "native-menus")))]
     #[test]
     fn an_accented_label_is_sized_by_characters_not_bytes() {
         assert_eq!(inline_spacer_width(&["Édition"]), 10 + 36 + 74 + 10);
@@ -338,11 +306,7 @@ mod tests {
     /// `char_width_units` (always returning 1) would assert 50 here instead
     /// of 82 — confirmed by hand (temporarily hard-coding `1`) before
     /// writing this comment, then reverted.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    ))]
+    #[cfg(any(freedesktop, target_os = "windows", not(feature = "native-menus")))]
     #[test]
     fn a_cjk_label_reserves_double_width_per_character() {
         assert_eq!(inline_spacer_width(&["ファイル"]), 10 + 36 + 82 + 10);
@@ -351,11 +315,7 @@ mod tests {
     /// Several labels compose additively, confirming the per-label formula
     /// (not just a single-label fixed point) and that one wide label does
     /// not affect a sibling narrow one's own contribution.
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    ))]
+    #[cfg(any(freedesktop, target_os = "windows", not(feature = "native-menus")))]
     #[test]
     fn multiple_labels_sum_their_own_widths() {
         // "File" -> 50, "ファイル" -> 82.

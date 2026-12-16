@@ -201,11 +201,15 @@ wgpu = "30"
 # still gets titled ones. Keep the four flags in step with winit's `default`.
 winit = { git = "https://github.com/joeleaver/winit-fork", rev = "f18ecc97926cd1b9280391b4dd74b8bca08cceb8", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-skrifa"] }
 
-# Menus
-muda = "0.15"
+# Menus. 0.17 is the first with a backend on the BSDs (GTK 3, as on Linux;
+# #3716). Since 0.21 it links no libxdo.
+muda = "0.22"
 
-# System tray
-tray-icon = "0.19"
+# System tray on Windows and macOS (Linux and the BSDs use ksni, below). Its
+# one default feature is the `libappindicator` backend for Linux and the BSDs,
+# where rinch does not build it, so it is off. tray-icon's menus are muda's
+# types: move the two together.
+tray-icon = { version = "0.28", default-features = false }
 # 0.3.7 is the first with `current_xdg_activation_token` (#3115). The async
 # API, on a runtime of rinch's own (`tray::runtime`), not `blocking`: a click
 # waiting for its token must leave a thread free to read it.

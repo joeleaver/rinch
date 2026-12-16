@@ -88,8 +88,17 @@ values a desktop build hands `App::menu` — see `docs/src/guide/wasm.md`. CI's
 `cargo test -p rinch --no-default-features --features components,theme` is the
 decoupling gate; the tests it runs also run under `--workspace`.
 
-**Without `native-menus`** (#2435; `windowing` alone, no muda, so on Linux no
-GTK 3 and no libxdo): every window's `Menu` takes the in-document path,
+**Linux and the BSDs** (#3716): muda's backend on both is GTK 3 (muda
+0.17 added the BSDs; rinch was on 0.15 and its default features did not
+build there). A window on either wears the DOM bar, the native bar being
+built only to fill the registry, so every cfg that says "the DOM bar, not
+a native one" names the `freedesktop` alias (`crates/rinch/build.rs`:
+Linux, FreeBSD, DragonFly, NetBSD, OpenBSD), never `target_os = "linux"`.
+CI's `check-freebsd` lints the default features for FreeBSD; no BSD
+runs them.
+
+**Without `native-menus`** (#2435; `windowing` alone, no muda, so on Linux and
+the BSDs no GTK 3): every window's `Menu` takes the in-document path,
 `app_builder::with_menu_bar_in_document`, which every Linux window and a
 borderless Windows window take with them too. With `native-menus` that path
 still builds the native bar it never shows (`build_native_menu_bar`), because

@@ -61,7 +61,7 @@ impl TrayIconImage {
     }
 
     /// The pixels in the network-order ARGB32 a StatusNotifierItem carries.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     pub(super) fn to_ksni(&self) -> Vec<ksni::Icon> {
         let mut argb = Vec::with_capacity(self.rgba.len());
         for pixel in self.rgba.as_chunks::<4>().0 {
@@ -77,7 +77,7 @@ impl TrayIconImage {
         }]
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(freedesktop))]
     pub(super) fn to_tray_icon(&self) -> TrayResult<tray_icon::Icon> {
         tray_icon::Icon::from_rgba(self.rgba.to_vec(), self.width, self.height)
             .map_err(|e| TrayError::IconLoadFailed(e.to_string()))

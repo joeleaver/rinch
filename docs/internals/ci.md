@@ -335,27 +335,31 @@ check (and a landing lint again), with its steps in `.github/actions/lint/<name>
 
 **`check-freebsd`.** winit's X11 and Wayland backends run on FreeBSD, DragonFly, NetBSD and
 OpenBSD, and rinch has code for them under `cfg(any(target_os = "linux", target_os = "freebsd",
-…))`: the X11 held-buttons query (`shell/held_buttons`, #3661), rfd's portal runtime, the tokio
-and x11rb dependency tables. FreeBSD stands for the four: every BSD cfg in the tree names them
-together, and of the two with a prebuilt standard library (OpenBSD's and DragonFly's are tier 3)
-one target is enough to catch a Linux-only API. It checks `rinch --lib --tests`,
-`--no-default-features`, in two feature sets: every feature rinch supports there
-(`windowing,gpu-renderer,components,theme,file-dialogs,clipboard,a11y,video,html`), and the bare
-`windowing`, where a helper only an optional feature calls goes unused. Left out until they get
-a BSD backend (#3716): `native-menus` (so the default `desktop`) and `system-tray`, which do not
-compile there (muda 0.15 has no BSD backend), and `notifications` and `global-hotkeys`, which
-compile but report `Unsupported`, so their plumbing is dead code under `-D warnings`. fontique's
-`yeslogic-fontconfig-sys` build script asks pkg-config even for a check, and refuses a cross
-target unless `PKG_CONFIG_ALLOW_CROSS=1`; the job installs `libfontconfig-dev` for it to find,
-and only link flags (unused by a check) come from the host's copy. No cargo cache ("The cargo
-caches"); the `.deb` entry of that one package is small. Locally, the job's two lines:
+…))` or the `freedesktop` alias (`crates/rinch/build.rs`, the same five): the X11 held-buttons
+query (`shell/held_buttons`, #3661), rfd's portal runtime, the tray and the DOM menu bar (#3716),
+the tokio, ksni and x11rb dependency tables. FreeBSD stands for the four: every BSD cfg in the
+tree names them together, and of the two with a prebuilt standard library (OpenBSD's and
+DragonFly's are tier 3) one target is enough to catch a Linux-only API. It checks `rinch --lib
+--tests` in three feature sets: the default features with every optional one rinch supports
+there (`system-tray,components,theme,file-dialogs,clipboard,a11y,video,html`), the bare default
+features, and the bare `windowing` (`--no-default-features`), where a helper only an optional
+feature calls goes unused. The default `desktop` builds there since muda 0.22 (#3716; muda has
+had a GTK 3 backend on the BSDs since 0.17). Left out until they get a BSD backend (#3723):
+`notifications` and `global-hotkeys`, which compile but report `Unsupported`, so their plumbing
+is dead code under `-D warnings`. Some build scripts ask pkg-config even for a check: fontique's
+`yeslogic-fontconfig-sys` and the gtk-rs `-sys` crates under muda. They refuse a cross target
+unless `PKG_CONFIG_ALLOW_CROSS=1`; the job installs `libfontconfig-dev` and the GTK 3 development
+packages for them to find, and only link flags (unused by a check) come from the host's copies.
+No cargo cache ("The cargo caches"). Locally, the job's three lines (with those packages
+installed):
 
 ```bash
 rustup target add x86_64-unknown-freebsd
 export PKG_CONFIG_ALLOW_CROSS=1
-cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd --no-default-features \
-  --features windowing,gpu-renderer,components,theme,file-dialogs,clipboard,a11y,video,html \
+cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd \
+  --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html \
   -- -D warnings
+cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd -- -D warnings
 cargo clippy -p rinch --lib --tests --target x86_64-unknown-freebsd --no-default-features \
   --features windowing -- -D warnings
 ```

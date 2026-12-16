@@ -56,19 +56,19 @@ pub(super) fn run_activate(id: Option<String>, token: Option<String>) {
 /// tray-icon id. `tray-icon`'s click handler is one global, `Send` function, so
 /// it carries only the id strings across; the callback itself stays in the
 /// main thread's registry. A tray with no `on_activate` maps to `None`.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(freedesktop))]
 pub(super) static ACTIVATE_IDS: std::sync::Mutex<
     Option<std::collections::HashMap<String, Option<String>>>,
 > = std::sync::Mutex::new(None);
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(freedesktop))]
 pub(super) fn remember_activate(tray_id: String, activate_id: Option<String>) {
     let mut ids = ACTIVATE_IDS.lock().unwrap_or_else(|p| p.into_inner());
     ids.get_or_insert_with(Default::default)
         .insert(tray_id, activate_id);
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(freedesktop))]
 pub(super) fn forget_activate(tray_id: &str) {
     let mut ids = ACTIVATE_IDS.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(ids) = ids.as_mut() {
@@ -78,14 +78,14 @@ pub(super) fn forget_activate(tray_id: &str) {
 
 /// The activate id for a click on `tray_id`; `None` when the tray has no
 /// `on_activate`, or is not ours (then the click shows the window, as before).
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(freedesktop))]
 pub(super) fn activate_for(tray_id: &str) -> Option<String> {
     let ids = ACTIVATE_IDS.lock().unwrap_or_else(|p| p.into_inner());
     ids.as_ref()
         .and_then(|ids| ids.get(tray_id).cloned().flatten())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(freedesktop))]
 pub(super) fn install_tray_click_handler() {
     use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
     tray_icon::TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {

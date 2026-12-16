@@ -78,7 +78,9 @@ pub(crate) fn current_app_id() -> String {
 ///
 /// Falls back to `"rinch-app"` only when the executable path is unavailable,
 /// which is where the old behaviour came from.
-#[cfg(target_os = "linux")]
+/// Linux names its windows by it; on the BSDs only the tray reads it (its
+/// item id, #1529, #3716), as their windows get no app id yet.
+#[cfg(any(target_os = "linux", all(freedesktop, feature = "system-tray")))]
 pub(crate) fn resolved_app_id(explicit: Option<&str>) -> String {
     if let Some(id) = explicit {
         return id.to_string();
@@ -95,11 +97,11 @@ pub(crate) fn resolved_app_id(explicit: Option<&str>) -> String {
 /// after that point reports the same identity as the window; a tray built
 /// earlier (the usual order: in `main`, before `App::run`) cannot see it and
 /// takes `TrayIconBuilder::with_id` or the executable name instead.
-#[cfg(all(target_os = "linux", feature = "system-tray"))]
+#[cfg(all(freedesktop, feature = "system-tray"))]
 pub(super) static DECLARED_APP_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// See [`DECLARED_APP_ID`].
-#[cfg(all(target_os = "linux", feature = "system-tray"))]
+#[cfg(all(freedesktop, feature = "system-tray"))]
 pub(crate) fn declared_app_id() -> Option<&'static str> {
     DECLARED_APP_ID.get().map(String::as_str)
 }
@@ -110,9 +112,9 @@ pub(crate) fn declared_app_id() -> Option<&'static str> {
 /// binary names this convention is built for — `com.example.notes` — would
 /// register as `com.example` and collide with every sibling in that namespace,
 /// which is the exact failure the derivation exists to prevent. Linux
-/// executables carry no extension for a stem to usefully strip, and this
-/// function is Linux-only.
-#[cfg(target_os = "linux")]
+/// executables carry no extension for a stem to usefully strip, nor do the
+/// BSDs', the only other systems this is built for.
+#[cfg(any(target_os = "linux", all(freedesktop, feature = "system-tray")))]
 fn app_id_from_exe_path(path: &std::path::Path) -> Option<String> {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())

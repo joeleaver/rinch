@@ -1,11 +1,11 @@
 //! The tray builder.
 
 use super::activate::{ActivateCallback, register_activate};
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(freedesktop))]
 use super::activate::{install_tray_click_handler, remember_activate};
 use super::availability::Availability;
 use super::{TrayError, TrayIcon, TrayIconImage, TrayResult};
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 use super::{
     availability::linux::Watch,
     bounded::{BUILD_WAIT, BoundedError, spawn_bounded},
@@ -23,12 +23,12 @@ use std::rc::Rc;
 pub struct TrayIconBuilder {
     pub(super) id: Option<String>,
     pub(super) tooltip: Option<String>,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(freedesktop), allow(dead_code))]
     pub(super) title: Option<String>,
     pub(super) icon: Option<TrayIconImage>,
     pub(super) menu: Option<Menu>,
     pub(super) activate: Option<ActivateCallback>,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(freedesktop), allow(dead_code))]
     pub(super) wait_for_host: bool,
 }
 
@@ -86,7 +86,7 @@ impl TrayIconBuilder {
     }
 
     /// The id this builder's tray item reports (see [`with_id`](Self::with_id)).
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     pub(super) fn item_id(&self) -> String {
         tray_item_id(self.id.as_deref())
     }
@@ -106,7 +106,7 @@ impl TrayIconBuilder {
 
     /// The `Title` this builder's tray item reports: [`with_title`](Self::with_title),
     /// else the item's id.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     pub(super) fn item_title(&self) -> String {
         self.title.clone().unwrap_or_else(|| self.item_id())
     }
@@ -196,15 +196,15 @@ impl TrayIconBuilder {
     /// and a D-Bus connection waiting on it. Do not retry `build()` in a tight
     /// loop while it keeps failing this way.
     pub fn build(self) -> TrayResult<TrayIcon> {
-        #[cfg(target_os = "linux")]
+        #[cfg(freedesktop)]
         return self.build_ksni();
 
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(freedesktop))]
         return self.build_tray_icon();
     }
 
     /// Non-Linux: create tray icon on main thread with push-based events.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(freedesktop))]
     pub(super) fn build_tray_icon(self) -> TrayResult<TrayIcon> {
         use tray_icon::TrayIconBuilder as TrayIconBuilderInner;
 
@@ -264,7 +264,7 @@ impl TrayIconBuilder {
     }
 
     /// Linux: use ksni (StatusNotifierItem) with a background thread.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     pub(super) fn build_ksni(self) -> TrayResult<TrayIcon> {
         use ksni::TrayMethods;
 
