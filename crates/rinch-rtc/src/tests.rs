@@ -6,6 +6,8 @@ use std::rc::Rc;
 
 use rinch_core::reactive::Scope;
 
+use super::config::validate;
+use super::peer::advertised_max_message_size;
 use super::registry::{ChannelEntry, Event, dispatch, insert_peer, remove_peer, with_peer};
 use super::*;
 
@@ -375,6 +377,7 @@ fn signaling_state_follows_the_exchange_and_counts_an_offer_in_flight() {
 mod media_events {
     use super::*;
     use crate::media::{MediaEvent, MediaKind, RemoteTrack};
+    use crate::peer::PeerInner;
 
     fn fake_peer() -> Peer {
         let id = next_id();
