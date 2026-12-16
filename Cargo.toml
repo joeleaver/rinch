@@ -230,11 +230,11 @@ rinch-clipboard = { path = "crates/rinch-clipboard" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 # Text layout. parley 0.12.0 from joeleaver/parley-fork, branch
-# `rinch-patch` (fork PRs #6 to #23), pinned to one commit: v0.12.0 plus the commits listed in
+# `rinch-patch` (fork PRs #6 to #27), pinned to one commit: v0.12.0 plus the commits listed in
 # docs/internals/dependencies.md "Parley Fork". A dependency, not a patch; its
 # workspace's `parlance` is the one `rinch` names too (crates/rinch/Cargo.toml),
 # so the two pins move together.
-parley = { version = "0.12.0", git = "https://github.com/joeleaver/parley-fork", rev = "89b7d177dc811c52cdee9919eeff0366da2004d2", features = ["complex-scripts", "bytemuck"] }
+parley = { version = "0.12.0", git = "https://github.com/joeleaver/parley-fork", rev = "a47151f2987d1fb508f3c8881ddb1ac410520a0d", features = ["complex-scripts", "bytemuck"] }
 
 # CSS engine: Stylo 0.22.0 (selectors 0.41.0, servo_arc 0.5.0) from
 # joeleaver/stylo-fork, branch `rinch-patch`, pinned to one commit: upstream's
