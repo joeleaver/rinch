@@ -86,7 +86,8 @@ outline and of the components' own rings (the Checkbox, Radio and Switch
 shadows, the Slider thumb's, a clickable Stepper step's and a Tree row's
 outline). `Theme::focus_ring(FocusRing::Never)` sets it to `0px`, so no
 component draws a ring then; `Auto` and `Always` set `2px`. An app can set it
-on `:root` to draw thicker or thinner rings everywhere.
+on `:root` to draw thicker or thinner rings everywhere. Isolated content
+(`HtmlView`) is not themed and keeps its browser-like ring.
 
 `option-hover` and `option-selected` are what `Select` paints its hovered and
 selected options with, and `Tree` its hovered and selected rows (a hovered
@@ -95,7 +96,7 @@ sidebar) and the two stay distinguishable in both schemes.
 
 ```css
 var(--rinch-color-focus-ring) /* Keyboard focus ring of Checkbox, Radio, Switch (primary-2 light, primary at 50% dark) */
-var(--rinch-focus-ring-width) /* Width of every keyboard focus ring: 2px, 0px under FocusRing::Never */
+var(--rinch-focus-ring-width) /* Width of the theme's and the components' focus rings: 2px, 0px under FocusRing::Never */
 var(--rinch-color-mark)       /* Mark and Highlight background (yellow-2 light, yellow-6 at 35% dark) */
 ```
 

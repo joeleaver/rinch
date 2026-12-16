@@ -900,7 +900,10 @@ impl RinchContext {
     /// rinch instead of handling them as game input.
     ///
     /// **A plain `<button>` or `<a href>` the user just clicked does *not*
-    /// count** (issue #548). Such a tag is focusable with no `tabindex`
+    /// count** (issue #548), until a key reaches rinch while it has the
+    /// focus: that key gives it the `:focus-visible` ring, as in Chrome, and
+    /// from then on it counts as a Tab-focused one does (#3749). A host that
+    /// asks this before handing rinch a key never gives it that key. Such a tag is focusable with no `tabindex`
     /// needed (issue #252), so a mouse click alone claims rinch's keyboard
     /// focus — but with no registered [`on_key`][k], the button only ever
     /// consumes Enter/Space through the runtime's own activation path, and
