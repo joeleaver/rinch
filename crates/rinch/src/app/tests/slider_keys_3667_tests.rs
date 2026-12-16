@@ -99,23 +99,30 @@ impl Fixture {
         d.tree.get(body).unwrap().scroll_offset
     }
 
-    /// Where the thumb's centre is drawn, in px from the slider's left edge.
-    fn thumb_center(&self) -> f32 {
+    /// The painted `(left, right)` of the first `.class` box, in px from the
+    /// slider's left edge.
+    fn span_of(&self, class: &str) -> (f32, f32) {
         let d = self.app.doc.as_ref().unwrap().borrow();
-        let thumb = d
+        let node = d
             .tree
             .nodes
             .iter()
             .find(|(_, n)| {
                 n.attributes()
                     .get("class")
-                    .is_some_and(|c| c.split_whitespace().any(|c| c == "rinch-slider__thumb"))
+                    .is_some_and(|c| c.split_whitespace().any(|c| c == class))
             })
             .map(|(id, _)| id)
-            .expect("the thumb");
+            .unwrap_or_else(|| panic!(".{class}"));
         let (sx, _, _, _) = painted_element_box(&d.tree, self.slider.node_id().0);
-        let (x, _, w, _) = painted_element_box(&d.tree, thumb);
-        x + w / 2.0 - sx
+        let (x, _, w, _) = painted_element_box(&d.tree, node);
+        (x - sx, x + w - sx)
+    }
+
+    /// Where the thumb's centre is drawn, in px from the slider's left edge.
+    fn thumb_center(&self) -> f32 {
+        let (l, r) = self.span_of("rinch-slider__thumb");
+        (l + r) / 2.0
     }
 }
 
@@ -166,6 +173,11 @@ fn a_right_to_left_slider_is_drawn_and_keyed_from_the_right() {
         (center - 150.0).abs() < 1.0,
         "the thumb is drawn at {center} px from the left"
     );
+    let (l, r) = f.span_of("rinch-slider__bar");
+    assert!(
+        (l - 150.0).abs() < 1.0 && (r - 200.0).abs() < 1.0,
+        "the bar fills from the right: {l}..{r}"
+    );
     f.press(KeyCode::Tab);
     assert_eq!(f.app.focus_target, FocusTarget::Node(f.slider.node_id().0));
     f.press(KeyCode::ArrowRight);
@@ -182,4 +194,9 @@ fn a_right_to_left_slider_is_drawn_and_keyed_from_the_right() {
     let ltr = mount("ltr", "", 25.0);
     let center = ltr.thumb_center();
     assert!((center - 50.0).abs() < 1.0, "left to right: {center}");
+    let (l, r) = ltr.span_of("rinch-slider__bar");
+    assert!(
+        l.abs() < 1.0 && (r - 50.0).abs() < 1.0,
+        "left to right, from the left: {l}..{r}"
+    );
 }
