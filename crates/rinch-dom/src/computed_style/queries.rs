@@ -96,6 +96,19 @@ impl ComputedStyle {
         self.normal_line.map(|line| line.descent * self.font_size)
     }
 
+    /// The primary font's content area, `(ascent, descent)` in px, each
+    /// rounded to a whole px as a glyph run's are; `None` where no font's
+    /// metrics were read. Chrome 159 draws an inline element's background
+    /// and its text's selection over this box around the element's
+    /// baseline, beside a glyph a fallback face drew too (#3790), and an
+    /// editor's caret as tall as it (#3780).
+    pub fn content_area_px(&self) -> Option<(f32, f32)> {
+        Some((
+            self.normal_ascent_px()?.round(),
+            self.normal_descent_px()?.round(),
+        ))
+    }
+
     /// Whether `filter` or `backdrop-filter` is not `none` (#542, #2719): a
     /// box with any filter function, an identity one such as `brightness(1)`
     /// and a `blur()` included, is a stacking context and the containing

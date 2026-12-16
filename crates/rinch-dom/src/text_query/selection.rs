@@ -14,7 +14,7 @@ pub fn selection_rects_for_layout(
     a: usize,
     b: usize,
 ) -> Vec<(f32, f32, f32, f32)> {
-    selection_rects_impl(layout, a, b, None)
+    selection_rects_impl(layout, a, b, None, &|_| None)
 }
 
 /// [`selection_rects_for_layout`] over an IFC root's lines, each piece moved
@@ -29,8 +29,9 @@ pub fn selection_rects_for_inline(
     b: usize,
 ) -> Vec<(f32, f32, f32, f32)> {
     let (a, b) = (a.min(b), a.max(b));
+    let primary = |byte| inline.content_area_at(byte);
     if inline.relative_spans.is_empty() {
-        return selection_rects_impl(&inline.layout, a, b, None);
+        return selection_rects_impl(&inline.layout, a, b, None, &primary);
     }
     let mut cuts: Vec<usize> = inline
         .relative_spans
@@ -46,7 +47,7 @@ pub fn selection_rects_for_inline(
     for w in cuts.windows(2) {
         let (dx, dy) = inline.relative_offset_at(w[0]);
         out.extend(
-            selection_rects_impl(&inline.layout, w[0], w[1], None)
+            selection_rects_impl(&inline.layout, w[0], w[1], None, &primary)
                 .into_iter()
                 .map(|(x, y, width, height)| (x + dx, y + dy, width, height)),
         );
@@ -67,8 +68,9 @@ pub fn selection_rects_with_boxes_for_inline<'a>(
     get: impl Fn(crate::node::RawNodeId) -> Option<&'a crate::node::Node> + Copy,
 ) -> Vec<(f32, f32, f32, f32)> {
     let (a, b) = (a.min(b), a.max(b));
+    let primary = |byte| inline.content_area_at(byte);
     if inline.relative_spans.is_empty() {
-        return selection_rects_impl(&inline.layout, a, b, Some(selected));
+        return selection_rects_impl(&inline.layout, a, b, Some(selected), &primary);
     }
     let mut cuts: Vec<usize> = inline
         .relative_spans
@@ -110,7 +112,7 @@ pub fn selection_rects_with_boxes_for_inline<'a>(
             .collect();
         let (dx, dy) = offset;
         out.extend(
-            selection_rects_impl(&inline.layout, w[0], w[1], Some(&mine))
+            selection_rects_impl(&inline.layout, w[0], w[1], Some(&mine), &primary)
                 .into_iter()
                 .map(|(x, y, width, height)| (x + dx, y + dy, width, height)),
         );
@@ -137,7 +139,7 @@ pub fn selection_rects_with_boxes(
     b: usize,
     selected: &[u64],
 ) -> Vec<(f32, f32, f32, f32)> {
-    selection_rects_impl(layout, a, b, Some(selected))
+    selection_rects_impl(layout, a, b, Some(selected), &|_| None)
 }
 
 /// The inline boxes on `line`, as `(id, index, left, right)`, layout-local.
@@ -164,6 +166,7 @@ pub(super) fn selection_rects_impl(
     a: usize,
     b: usize,
     selected: Option<&[u64]>,
+    primary: &dyn Fn(usize) -> Option<(f32, f32)>,
 ) -> Vec<(f32, f32, f32, f32)> {
     let (a, b) = if a <= b { (a, b) } else { (b, a) };
     let mut rects = Vec::new();
@@ -191,7 +194,12 @@ pub(super) fn selection_rects_impl(
         // line box and overlaps its neighbours, and Chrome paints that too.)
         // `baseline - ascent` is the top plus the half-leading, which put the
         // highlight half a leading below its line and into the next (#1008).
-        let top = crate::ifc::line_top(&line);
+        //
+        // Where the text's content area stands out of the line box, the
+        // primary font's of the element each run's text is in, not the
+        // run's own: Chrome 159 selects a glyph a fallback face drew over
+        // its element's font (#3790).
+        let top = crate::ifc::line_top_over(&line, primary);
         // The bottom is where the next line's box begins (#1024). Parley
         // quantizes each line's coords on its own — the top is the line's
         // rounded `y`, the bottom the rounded ascent, descent and leading added
@@ -207,9 +215,9 @@ pub(super) fn selection_rects_impl(
                 if metrics.line_height
                     >= crate::ifc::line_ascent(metrics) + crate::ifc::line_descent(metrics) =>
             {
-                crate::ifc::line_top(next)
+                crate::ifc::line_top_over(next, primary)
             }
-            _ => crate::ifc::line_bottom(&line),
+            _ => crate::ifc::line_bottom_over(&line, primary),
         };
         let height = bottom - top;
         // A line holding a right-to-left run is walked in visual order: a

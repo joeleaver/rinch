@@ -21,6 +21,7 @@ mod inline_table_cell_tests;
 mod inline_table_cell_vertical_align_2514_tests;
 mod input_value_sanitization_1554_tests;
 mod legacy_attribute_values_tests;
+mod picker_and_select_height_3791_tests;
 mod presentational_size_hints_review_tests;
 mod presentational_size_hints_tests;
 mod range_intrinsic_size_3738_tests;

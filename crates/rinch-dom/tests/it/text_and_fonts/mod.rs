@@ -48,6 +48,8 @@ mod missing_family_fallback_tests;
 mod normal_line_3731_tests;
 mod parley_retained_bytes_tests;
 #[cfg(feature = "software-renderer")]
+mod span_primary_font_3790_tests;
+#[cfg(feature = "software-renderer")]
 mod spelling_marks_tests;
 #[cfg(feature = "software-renderer")]
 mod stem_darkening_2286_tests;

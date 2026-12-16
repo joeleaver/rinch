@@ -28,11 +28,13 @@ pub fn unmoved_point(inline: &crate::node::InlineLayout, x: f32, y: f32) -> (f32
             .iter()
             .filter(|t| t.start <= s.start && s.end <= t.end)
             .fold((0.0, 0.0), |(a, b), t| (a + t.dx, b + t.dy));
-        let holds = selection_rects_impl(&inline.layout, s.start, s.end, None)
-            .into_iter()
-            .any(|(rx, ry, w, h)| {
-                (rx + dx..rx + dx + w).contains(&x) && (ry + dy..ry + dy + h).contains(&y)
-            });
+        let holds = selection_rects_impl(&inline.layout, s.start, s.end, None, &|b| {
+            inline.content_area_at(b)
+        })
+        .into_iter()
+        .any(|(rx, ry, w, h)| {
+            (rx + dx..rx + dx + w).contains(&x) && (ry + dy..ry + dy + h).contains(&y)
+        });
         if holds {
             best = Some((len, (dx, dy)));
         }
@@ -75,10 +77,12 @@ pub fn layered_span_at(
     let (ox, oy) = crate::paint::ifc_root_content_origin(root);
     let (dx, dy) = inline.relative_offset_at(range.start);
     let (lx, ly) = (x - offset_x - ox - dx, y - offset_y - oy - dy);
-    selection_rects_impl(&inline.layout, range.start, range.end, None)
-        .into_iter()
-        .any(|(rx, ry, w, h)| (rx..rx + w).contains(&lx) && (ry..ry + h).contains(&ly))
-        .then_some(true)
+    selection_rects_impl(&inline.layout, range.start, range.end, None, &|b| {
+        inline.content_area_at(b)
+    })
+    .into_iter()
+    .any(|(rx, ry, w, h)| (rx..rx + w).contains(&lx) && (ry..ry + h).contains(&ly))
+    .then_some(true)
 }
 
 /// The atomic inlines (`inline-block`s, images) that `span`'s entry paints
