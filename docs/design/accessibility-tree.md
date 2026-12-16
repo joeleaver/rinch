@@ -33,8 +33,9 @@ DOM, and the browser builds the platform tree from the same tags and ARIA
 - **The editor's tree is kept**, grafted into the window's tree at the
   editor's container rather than replaced.
 - AccessKit **0.24** and `accesskit_unix` **0.22**, the versions rinch already
-  uses (`docs/internals/dependencies.md`, "AccessKit"). `accesskit_consumer`
-  0.37 (already in the lock file, under `accesskit_unix`) is the test oracle.
+  uses (recorded in `docs/internals/dependencies.md` with the implementation).
+  `accesskit_consumer` 0.37 (already in the lock file, under `accesskit_unix`)
+  is the test oracle.
 
 Not in this design: the Windows and macOS adapters (the bridge stays a no-op
 there, as today; their hand-written adapters are #2737's follow-up, since the
@@ -126,15 +127,20 @@ The name, first that answers (the accname order, cut to what rinch has):
 6. `title`, then `placeholder` for a text field.
 
 The description is `aria-describedby`'s text, else `title` when the name did
-not use it. The text of a subtree is its non-hidden text nodes, white space
+not use it. Names are computed into `label` strings; `labelled_by` is not set
+(AccessKit's consumer unwraps each `labelled_by` target, so a dangling id
+would panic it). The text of a subtree is its non-hidden text nodes, white space
 collapsed, plus the `alt` of its images and the name of nested controls.
 
 A name reads other nodes, so it has **dependencies**: a node's derivation
 records every node whose subtree it read (its own, for name-from-contents;
 each label; each referenced element) and every id it looked up. When a node
-changes, its ancestors are walked (depth, not size), and each dependent of
-an ancestor is re-derived; a change to an `id` re-derives the nodes watching
-the old and the new value. So a button's label text edited three levels down
+changes (its attributes or text, its child list, or its hidden state), its
+ancestors are walked (depth, not size), and each dependent of an ancestor is
+re-derived. A change to an `id` re-derives the nodes watching the old and the
+new value, and so does a subtree that arrives or leaves carrying ids (an `if`
+dropping `<span id=lbl>` writes no `id` attribute): the forget and emit steps
+of 2.1 report the ids they pass. So a button's label text edited three levels down
 renames the button, and an `aria-labelledby` target created after its
 referrer names it when it arrives.
 
@@ -193,7 +199,8 @@ Once per turn, after layout (where `sync_a11y` sits today), the shell calls
    `hidden` and `bounds` with what it last sent: changed nodes join `attrs`.
    This is the one walk proportional to the tree, and it happens only on a
    frame that restyled or moved something while an AT listens;
-3. extend `attrs` by the dependents (2.3);
+3. extend `attrs` by the dependents of `attrs`, `children` and the hidden
+   flips (2.3);
 4. re-derive `children` parents (forget, then emit, 2.1), then each `attrs`
    node; a derived node equal to the one last sent is dropped (`accesskit::Node`
    is `PartialEq`), so a hover's attribute write sends nothing;
@@ -207,9 +214,15 @@ the same derivation from the root.
 
 AccessKit's activation is the gate. Each `ShellWindow` makes its bridge when
 its OS window is made. The adapter's `ActivationHandler` runs on the
-adapter's thread: it returns `None` (AccessKit then waits for the first
-`update_if_active`) and sends `A11yActivate` to that window
-(`EventFor::Sender(doc_key)`). On the main thread the window installs the
+adapter's thread: it sets a shared `needs_full` flag, returns `None`
+(AccessKit then waits for the first `update_if_active`, and its first tree
+must be a full one) and sends `A11yActivate` to that window
+(`EventFor::Sender(Some(doc_key))`). The update is built **inside** the
+`update_if_active` closure, which the adapter runs under the lock its
+activation takes: the closure reads `needs_full` there and builds the full
+tree when it is set, so an AT that deactivates and re-activates before the
+main thread hears of it still gets a full tree first (an increment into a
+`Pending` adapter panics in `accesskit_consumer::Tree::new`). On the main thread the window installs the
 recorder and an `A11yTree`, and the next sync sends the full tree.
 `DeactivationHandler` sends `A11yDeactivate`: both are dropped, and the window
 is back to costing nothing. Between activation and deactivation the cost is
@@ -223,9 +236,17 @@ The update's `focus` is the node the focus arbiter gives the keyboard:
 `FocusTarget::Node`/`Input`/`Select` map to their element, `Editor(c)` to the
 graft node at `c` (AccessKit follows a graft into its subtree's own focus), a
 surface to its element, nothing to the root. A focus move is one update with
-no nodes. Window focus is `update_window_focus_state`, as today. Every element
-`rinch_dom` counts focusable (`tabindex`, controls, links; the rule Tab uses)
-gets `Action::Focus`.
+no nodes. Window focus is the adapter's `update_window_focus_state`, as today.
+Every element the focus rule counts focusable gets `Action::Focus`; that rule
+is the shell's (`app/focusability.rs`), so the shell hands the derivation a
+predicate rather than `rinch-a11y` keeping a second copy.
+
+**Focus on a graft.** AccessKit's consumer panics when the focus is on a graft
+node whose subtree it does not have (`compute_effective_focus`). So a turn
+sends, in order: the window's update with its focus on the graft only when
+that subtree is already pushed (else on the root), then the editor subtrees
+(5), then, when the focus belongs on a graft that just got its subtree, one
+more update that moves it there.
 
 ### 4.2 Actions
 
@@ -251,7 +272,11 @@ neither disabled nor read-only.
 
 `aria-live="polite"`/`"assertive"` (`"off"` clears it), and the implicit
 regions `role=status`/`log` (polite) and `alert` (assertive), set `live` on
-the region's node, and `aria-atomic`, `live_atomic`. AT-SPI announces a live
+the region's node, and `aria-atomic`, `live_atomic`. A live region with no
+role of its own (a bare `<div aria-live>`) is `Role::Section`, not
+`GenericContainer`: AT-SPI's adapter drops the change events of nodes its
+filter excludes, and it excludes `GenericContainer`, so a generic region would
+never be announced. AT-SPI announces a live
 node when it is added with a name and whenever its **name** changes
 (`accesskit_atspi_common`, `notify_property_changes`), so a region's name is
 its text (2.3, from contents), and the dependency walk re-derives it when any
@@ -275,9 +300,12 @@ the document key and container id) instead of `TreeId::ROOT`:
 `build_tree_update_in(state, tree_id)`. In the window's tree, the editor's
 container element is a **graft node** (`set_tree_id`) with no children, so its
 rendered DOM is not exposed twice. Each turn, for every editor registered in
-the document (`rinch_editor_view::editors_in_doc`), the shell pushes its
-subtree when its `(doc, selection)` moved since the last push, after the
-window's update that creates the graft. The old bridge (`editor/a11y.rs`,
+the document (a new registry query, `rinch_editor_view::editors_in_doc`), the
+shell pushes its subtree after the window's update that creates the graft,
+when its `(doc, selection)` moved since the last push **or** its graft node is
+new to the adapter (the window's update reports the grafts it emitted, and a
+re-emitted graft drops its subtree in the consumer). Deactivation forgets
+every editor's last push, so re-activation pushes them all. The old bridge (`editor/a11y.rs`,
 pushed only for the focused editor, on the main window only, and holding a
 snapshot even with no AT) is replaced by the per-window bridge.
 
