@@ -6,7 +6,8 @@ use super::*;
 
 impl RinchApp {
     /// Tell every overlay registered for an outside press whether the press
-    /// at `(x, y)` landed outside its root; answers whether any was told.
+    /// at `(x, y)` landed outside its root; answers whether any acted on it
+    /// (closed).
     ///
     /// An overlay that closes here gives the keyboard back to its opener on
     /// the way (`restore_focus`), which waits for a layout. That is applied
@@ -23,11 +24,11 @@ impl RinchApp {
             let d = doc.borrow();
             self.shared_target(&d, x, y)
         });
-        let told = rinch_core::events::dispatch_outside_press(
+        let acted = rinch_core::events::dispatch_outside_press(
             self.doc_key(),
             target.map(rinch_core::dom::NodeId),
         );
-        if told == 0 {
+        if acted == 0 {
             return false;
         }
         self.drain_focus_before_input(vp_w, vp_h);

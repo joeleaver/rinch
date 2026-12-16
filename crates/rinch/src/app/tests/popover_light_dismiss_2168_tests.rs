@@ -360,52 +360,117 @@ fn initial_focus_and_return_focus_are_options() {
     );
 }
 
+/// The placement knobs a fixture turns.
+#[derive(Clone, Copy)]
+struct Place {
+    wrap: &'static str,
+    position: &'static str,
+    width: &'static str,
+    flip: bool,
+    shift: bool,
+    padding: Option<f32>,
+}
+
+/// The painted `(x, y, w, h)` boxes of the open dropdown and of its trigger
+/// for a Popover placed as `p` says, its dropdown 200px tall.
+fn placed(p: Place) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
+    let open = Signal::new(true);
+    let mut app = new_app(move |s: &mut RenderScope| {
+        let wrap = s.create_element("div");
+        wrap.set_attribute("style", p.wrap);
+        let trigger = button(s, "trigger");
+        let target = PopoverTarget.render(s, &[trigger]);
+        let body = s.create_element("div");
+        body.set_attribute("style", "height: 200px");
+        let dropdown = PopoverDropdown.render(s, &[body]);
+        let popover = Popover {
+            opened_fn: Some(Rc::new(move || open.get())),
+            position: p.position.into(),
+            width: p.width.into(),
+            flip: p.flip,
+            shift: p.shift,
+            collision_padding: p.padding,
+            ..Default::default()
+        }
+        .render(s, &[target, dropdown]);
+        wrap.append_child(&popover);
+        wrap
+    });
+    app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
+    {
+        let doc = app.doc.as_ref().unwrap();
+        let mut d = doc.borrow_mut();
+        d.load_css(&rinch_theme::generate_theme_css(
+            &rinch_theme::Theme::default(),
+        ));
+        d.load_css(&rinch_components::generate_component_css());
+        d.recompute_all_styles_full();
+    }
+    settle(&mut app);
+    settle(&mut app);
+    let d = app.doc.as_ref().unwrap().borrow();
+    let tree = &d.tree;
+    let dd = rinch_dom::testing::query_selector(tree, ".rinch-popover__dropdown")[0];
+    let tr = rinch_dom::testing::query_selector(tree, "#trigger")[0];
+    (
+        crate::app::hit_testing::painted_element_box(tree, dd as u64),
+        crate::app::hit_testing::painted_element_box(tree, tr as u64),
+    )
+}
+
+const BOTTOM_EDGE: Place = Place {
+    wrap: "padding-top: 540px; padding-left: 40px",
+    position: "bottom",
+    width: "",
+    flip: true,
+    shift: true,
+    padding: None,
+};
+
 /// `flip: false` keeps a bottom dropdown below a trigger at the window's
 /// bottom edge, where the default flips it above.
 #[test]
 fn flip_is_an_option() {
     for flip in [true, false] {
-        let open = Signal::new(true);
-        let mut app = new_app(move |s: &mut RenderScope| {
-            let wrap = s.create_element("div");
-            wrap.set_attribute("style", "padding-top: 540px; padding-left: 40px");
-            let trigger = button(s, "trigger");
-            let target = PopoverTarget.render(s, &[trigger]);
-            let body = s.create_element("div");
-            body.set_attribute("style", "height: 200px");
-            let dropdown = PopoverDropdown.render(s, &[body]);
-            let popover = Popover {
-                opened_fn: Some(Rc::new(move || open.get())),
-                position: "bottom".into(),
-                flip,
-                ..Default::default()
-            }
-            .render(s, &[target, dropdown]);
-            wrap.append_child(&popover);
-            wrap
+        let ((_, dy, _, _), (_, ty, _, _)) = placed(Place {
+            flip,
+            ..BOTTOM_EDGE
         });
-        app.mount_component(SIZE.0 as f32, SIZE.1 as f32);
-        {
-            let doc = app.doc.as_ref().unwrap();
-            let mut d = doc.borrow_mut();
-            d.load_css(&rinch_theme::generate_theme_css(
-                &rinch_theme::Theme::default(),
-            ));
-            d.load_css(&rinch_components::generate_component_css());
-            d.recompute_all_styles_full();
-        }
-        settle(&mut app);
-        settle(&mut app);
-        let d = app.doc.as_ref().unwrap().borrow();
-        let tree = &d.tree;
-        let dd = rinch_dom::testing::query_selector(tree, ".rinch-popover__dropdown")[0];
-        let tr = rinch_dom::testing::query_selector(tree, "#trigger")[0];
-        let (_, dy, _, _) = crate::app::hit_testing::painted_element_box(tree, dd as u64);
-        let (_, ty, _, _) = crate::app::hit_testing::painted_element_box(tree, tr as u64);
         assert_eq!(
             dy > ty,
             !flip,
             "flip: {flip} — below the trigger only without flip"
         );
     }
+}
+
+/// A 300px dropdown starting at a trigger near the right edge: shifted in to
+/// `collision_padding` (8px by default) from the edge, or, with
+/// `shift: false`, left running past it.
+#[test]
+fn shift_and_collision_padding_are_options() {
+    let vw = SIZE.0 as f32;
+    let right = |p: Place| {
+        let ((x, _, w, _), _) = placed(p);
+        x + w
+    };
+    let base = Place {
+        wrap: "padding-top: 40px; padding-left: 700px",
+        position: "bottom-start",
+        width: "300px",
+        ..BOTTOM_EDGE
+    };
+    assert!(
+        right(Place {
+            shift: false,
+            ..base
+        }) > vw,
+        "positive control: unshifted, it runs past the edge"
+    );
+    assert!((right(base) - (vw - 8.0)).abs() < 0.5, "{}", right(base));
+    let padded = right(Place {
+        padding: Some(30.0),
+        ..base
+    });
+    assert!((padded - (vw - 30.0)).abs() < 0.5, "{padded}");
 }

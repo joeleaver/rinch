@@ -418,7 +418,9 @@ impl Component for Popover {
         // focuses an `autofocus` descendant on show and returns the focus on
         // hide without a trap. In through the dropdown — the root holds the
         // target too, which "first" must not land on — and back when the
-        // focus is anywhere in the root.
+        // focus is anywhere in the root. Looked up once, here: a dropdown
+        // that is not a direct child at render time (behind a reactive `if`)
+        // is not found, and the move goes into the whole root instead.
         let into =
             crate::floating::find_dropdown(&root, "rinch-popover", "rinch-popover__dropdown")
                 .unwrap_or_else(|| root.clone());
@@ -501,9 +503,11 @@ fn arm_light_dismiss(
     onclose: rinch_core::Callback,
 ) {
     let handle = rinch_core::events::push_outside_press_handler(root, move || {
-        if opened() {
+        let open = opened();
+        if open {
             onclose.invoke();
         }
+        open
     });
     __scope.on_cleanup(move || drop(handle));
 }

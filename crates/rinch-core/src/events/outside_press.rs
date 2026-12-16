@@ -30,8 +30,9 @@
 //! an ancestor of the target. Nothing is consumed.
 //!
 //! **When.** On the press, as Mantine does; Chrome decides at the release of
-//! a press that started outside, which differs only for a drag that starts
-//! outside and ends inside. Either way the close comes before the target's
+//! a press that started outside, which differs for a drag that starts
+//! outside and ends inside, and for a touch that becomes a scroll (Chrome's
+//! `pointercancel` keeps the popover; here the press already closed it). Either way the close comes before the target's
 //! `click`, so a press on another popover's trigger closes this one and opens
 //! that one.
 //!
@@ -51,7 +52,7 @@ struct Entry {
     doc: Option<u64>,
     owner: Option<Owner>,
     root: NodeHandle,
-    on_outside: Rc<dyn Fn()>,
+    on_outside: Rc<dyn Fn() -> bool>,
 }
 
 crate::doc_keyed! {
@@ -96,10 +97,12 @@ impl Drop for OutsidePressHandle {
 /// `on_outside` runs untracked and batched, inside the scope that was
 /// rendering when this was called, and it is not offered a press once that
 /// scope is disposed. It is called whether or not the overlay is open: check
-/// there.
+/// there, and answer whether the press did anything (closed it) — a backend
+/// does the work a close needs (a parked focus restore, a frame) only when
+/// one did.
 pub fn push_outside_press_handler(
     root: &NodeHandle,
-    on_outside: impl Fn() + 'static,
+    on_outside: impl Fn() -> bool + 'static,
 ) -> OutsidePressHandle {
     let id = NEXT_ID.with(|n| {
         let id = n.get();
@@ -118,7 +121,7 @@ pub fn push_outside_press_handler(
 }
 
 /// An entry's owner and callback, as a press runs it.
-type Told = (Option<Owner>, Rc<dyn Fn()>);
+type Told = (Option<Owner>, Rc<dyn Fn() -> bool>);
 
 /// Whether the node `target` names is `root` or inside it, in `root`'s
 /// document. A target no node of that document has is outside.
@@ -137,7 +140,7 @@ fn contains(root: &NodeHandle, target: NodeId) -> bool {
 /// root does not contain `target` that a pointer press landed outside it.
 /// `target` is the node the press landed on, `None` for a press on nothing
 /// rinch knows (the page around a `rinch-web` island). Returns how many
-/// overlays were told.
+/// overlays answered that the press did something (closed them).
 ///
 /// A backend calls this once per press, of any button, before it delivers
 /// the press.
@@ -166,20 +169,20 @@ pub fn dispatch_outside_press(doc_key: u64, target: Option<NodeId>) -> usize {
         .filter(|(root, _)| target.is_none_or(|t| !contains(root, t)))
         .map(|(_, told)| told)
         .collect();
-    let mut told = 0;
+    let mut acted = 0;
     for (owner, f) in outside {
         // An earlier callback of this press may have disposed this one's
         // owner.
         if owner.as_ref().is_some_and(|o| !o.is_alive()) {
             continue;
         }
-        told += 1;
-        crate::reactive::batch(|| {
+        let did = crate::reactive::batch(|| {
             crate::reactive::untracked_handler(|| match &owner {
                 Some(o) => o.run(|| f()),
                 None => f(),
             })
         });
+        acted += usize::from(did);
     }
     if !dead.is_empty() {
         // Moved out under the borrow, dropped after it.
@@ -192,7 +195,7 @@ pub fn dispatch_outside_press(doc_key: u64, target: Option<NodeId>) -> usize {
         });
         drop(reaped);
     }
-    told
+    acted
 }
 
 /// How many outside-press handlers are registered on this thread.

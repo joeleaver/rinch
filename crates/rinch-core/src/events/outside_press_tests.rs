@@ -50,10 +50,14 @@ fn doc() -> Doc {
     }
 }
 
-fn counter() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
+/// A callback that counts its calls and answers that it acted.
+fn counter() -> (Rc<Cell<u32>>, impl Fn() -> bool + 'static) {
     let n = Rc::new(Cell::new(0));
     let c = n.clone();
-    (n, move || c.set(c.get() + 1))
+    (n, move || {
+        c.set(c.get() + 1);
+        true
+    })
 }
 
 #[test]
@@ -132,8 +136,8 @@ fn a_callback_that_unregisters_itself_does_not_disturb_the_press() {
     let (n, f) = counter();
     let s = slot.clone();
     let h = push_outside_press_handler(&d.root, move || {
-        f();
         drop(s.borrow_mut().take());
+        f()
     });
     *slot.borrow_mut() = Some(h);
     let (m, g) = counter();
@@ -141,4 +145,24 @@ fn a_callback_that_unregisters_itself_does_not_disturb_the_press() {
     dispatch_outside_press(0, Some(d.outside.node_id()));
     assert_eq!((n.get(), m.get()), (1, 1));
     assert_eq!(outside_press_handler_count(), 1);
+}
+
+/// The count is of the entries that acted, not of those told: a closed
+/// overlay that ignores the press costs its backend nothing.
+#[test]
+fn the_count_is_of_the_entries_that_acted() {
+    clear();
+    let d = doc();
+    let (n, f) = counter();
+    let told = Rc::new(Cell::new(0));
+    let t = told.clone();
+    let _closed = push_outside_press_handler(&d.root, move || {
+        t.set(t.get() + 1);
+        false
+    });
+    assert_eq!(dispatch_outside_press(0, Some(d.outside.node_id())), 0);
+    assert_eq!(told.get(), 1, "positive control: the closed one was told");
+    let _open = push_outside_press_handler(&d.item, f);
+    assert_eq!(dispatch_outside_press(0, Some(d.outside.node_id())), 1);
+    assert_eq!((told.get(), n.get()), (2, 1));
 }
