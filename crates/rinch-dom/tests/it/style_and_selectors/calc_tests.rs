@@ -452,7 +452,7 @@ fn calc_transform_origin() {
 /// explicit 200px basis (10%·200 + 5 = 25). Broken: Zero. Paint itself
 /// resolves radii against `min(width, height)` — 100 here, painting 15 — a
 /// pre-existing per-axis approximation independent of calc
-/// (`paint/mod.rs`, `paint/borders.rs`).
+/// (`paint/mod.rs`, `paint/borders/`).
 #[test]
 fn calc_border_radius() {
     let mut doc = RinchDocument::new();
