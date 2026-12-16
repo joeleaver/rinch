@@ -174,9 +174,7 @@ impl ResolvedFace {
     /// The variation settings `font`'s text at `size` CSS px is shaped with,
     /// in the order they apply (a later setting for an axis wins), each
     /// clamped to its axis; `None` when they are only the synthesis'.
-    /// Without `variations`, `font-variation-settings` is left out: the
-    /// location a `font-size-adjust` reads at ([`size_adjust`]).
-    fn location(&self, font: &StyloFont, size: f32, variations: bool) -> Option<Vec<(Tag, f32)>> {
+    fn location(&self, font: &StyloFont, size: f32) -> Option<Vec<(Tag, f32)>> {
         use style::properties::longhands::font_optical_sizing::computed_value::T;
         if self.axes.is_empty() {
             return None;
@@ -194,8 +192,7 @@ impl ResolvedFace {
                 let tag = Tag::from_be_bytes(v.tag.0.to_be_bytes());
                 Some((tag, v.value, self.axis(tag)?))
             })
-            .filter(|(_, value, _)| value.is_finite())
-            .filter(|_| variations);
+            .filter(|(_, value, _)| value.is_finite());
         if optical.is_none() && named.clone().next().is_none() {
             return None;
         }
@@ -213,13 +210,13 @@ impl ResolvedFace {
     fn metrics(&self, font: &StyloFont, size: f32, dpr: f32) -> (EmMetrics, f32) {
         match crate::computed_style::font_size_adjust(font) {
             Some(adjust) => size_adjust::used_metrics(self, font, size, dpr, adjust),
-            None => (self.metrics_located(font, size, true), size),
+            None => (self.metrics_located(font, size), size),
         }
     }
 
     /// The face's metrics at [`ResolvedFace::location`].
-    fn metrics_located(&self, font: &StyloFont, size: f32, variations: bool) -> EmMetrics {
-        match self.location(font, size, variations) {
+    fn metrics_located(&self, font: &StyloFont, size: f32) -> EmMetrics {
+        match self.location(font, size) {
             Some(settings) => self.metrics_at(&settings),
             None => self.default.clone(),
         }
@@ -326,6 +323,28 @@ impl FontMetricsCache {
             .collect();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.resolved.extend(resolved);
+        true
+    }
+
+    /// Resolve `font`'s key now if it is not yet; `true` when it was not.
+    /// For the Device's default font, which media queries resolve their
+    /// font-relative units against (#3710): no cascade follows a media
+    /// evaluation to resolve what it recorded.
+    pub(crate) fn resolve_font(&self, font: &StyloFont, font_cx: &mut parley::FontContext) -> bool {
+        let key = MetricsKey::of(font);
+        if self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .resolved
+            .contains_key(&key)
+        {
+            return false;
+        }
+        let face = resolve(font_cx, &key);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.pending.retain(|k| *k != key);
+        state.resolved.insert(key, face);
         true
     }
 

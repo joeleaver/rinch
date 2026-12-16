@@ -16,12 +16,13 @@
 //!   (`parley::style::FontSizeAdjust::used_size`, Parley Fork item 28, #3700),
 //!   the same function that sizes each font of the element's text, so the
 //!   units and the text cannot disagree on it.
-//! - The aspect, and the units read under the adjustment, ignore
-//!   `font-variation-settings`: at 20px with `"wght" 900` (whose `0` is half
-//!   as wide again) `ch-width 0.5` gives the same used size as without, and
-//!   `10ch` is `100px`; the weight's synthesis (`font-weight: 900`) does move
-//!   both. With `"opsz" 72` the used size of `font-size-adjust: 0.6` is the
-//!   `auto` one too.
+//! - The aspect, and the units read under the adjustment, are read at the
+//!   author's `font-variation-settings` too, as the text is drawn (#3700):
+//!   at 20px with `"wght" 900` (whose `0` is 675 units, not 475)
+//!   `ch-width 0.5` gives a used size of 15.45px, as `font-weight: 900`
+//!   does, so `10ex` is 80.84 (112.47 without the setting); with `"opsz"
+//!   72`, `font-size-adjust: 0.6` reads the x-height at `opsz` 72 (#3719;
+//!   #3687's table had these rows as if the setting were not there).
 //! - The used size is **whole 1/64 px, rounded down**: Inter's x-height is
 //!   0.545898 em, so `0.6` at 20px is 21.98 and Chrome's is 21.96875 (a run
 //!   of a thousand `x`s is 11992.72px, a thousand of Inter's `x` advances at
@@ -36,6 +37,7 @@
 //! so a `width: 10ex` under `font-size-adjust: 0.6` at 20px is `120px`
 //! (Chrome: 119.9375).
 
+use parley::setting::{FontVariation, Tag};
 use style::properties::style_structs::Font as StyloFont;
 
 use super::{EmMetrics, ResolvedFace};
@@ -52,9 +54,14 @@ pub(super) fn used_metrics(
     use style::properties::longhands::font_optical_sizing::computed_value::T;
     let optical = matches!(font.font_optical_sizing, T::Auto);
     let data = parley::FontData::new(face.blob.clone(), face.index);
-    // Without the author's variations: Chrome 159 reads its units' used
-    // size at the synthesis and the optical size only (its text, at the
-    // variations too).
-    let used = adjust.used_size(&data, face.font_synthesis, &[], size, dpr, optical);
-    (face.metrics_located(font, used, false), used)
+    // The author's variations, which parley applies after the synthesis and
+    // the optical size, as `ResolvedFace::location` does.
+    let variations: Vec<FontVariation> = font
+        .font_variation_settings
+        .0
+        .iter()
+        .map(|v| FontVariation::new(Tag::from_bytes(v.tag.0.to_be_bytes()), v.value))
+        .collect();
+    let used = adjust.used_size(&data, face.font_synthesis, &variations, size, dpr, optical);
+    (face.metrics_located(font, used), used)
 }

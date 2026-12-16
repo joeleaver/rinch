@@ -62,6 +62,7 @@ impl RinchDocument {
         // them (`NodeTree::note_full_restyle`).
         self.tree.viewport = crate::layout::Viewport { width, height };
         let device = crate::dom_impl::build_device(width, height, &self.device_params);
+        self.resolve_media_font();
         let guard = self.tree.guard.read();
         let guards = StylesheetGuards::same(&guard);
         self.stylist.set_device(device, &guards)
@@ -98,20 +99,7 @@ impl RinchDocument {
     pub(crate) fn restyle_for_viewport_change(&mut self, width: f32, height: f32) {
         let affected = self.install_device(width, height);
         if !affected.is_empty() {
-            // A media flip can reorder the cascade layers with no sheet
-            // change; this restyle covers the flip itself, and the next sheet
-            // change compares against the order it left (review of #2699).
-            self.refresh_author_layer_order();
-            self.stylist.force_stylesheet_origins_dirty(affected);
-            self.tree
-                .note_full_restyle(crate::perf::FullRestyleReason::Viewport);
-            for (node_id, _) in self.tree.nodes.iter() {
-                self.tree.nodes[node_id].stylo_element_data.clear();
-            }
-            self.tree.invalidation.style_roots.clear(); // Force full tree walk
-            crate::node::invalidate_sibling_marks();
-            self.tree.invalidation.full_style_walk = true;
-            self.tree.invalidation.styles_dirty = true;
+            self.restyle_for_media_flip(affected, crate::perf::FullRestyleReason::Viewport);
         } else if self.viewport_units_used {
             let users: Vec<RawNodeId> = self
                 .tree
@@ -158,6 +146,45 @@ impl RinchDocument {
         self.tree.invalidation.layout_dirty = true;
     }
 
+    /// Restyle the whole document for media queries whose answers flipped
+    /// in the `affected` origins (`Stylist::media_features_change_changed_style`):
+    /// a rule appearing or disappearing can reach any element.
+    fn restyle_for_media_flip(
+        &mut self,
+        affected: style::stylesheets::OriginSet,
+        reason: crate::perf::FullRestyleReason,
+    ) {
+        // A media flip can reorder the cascade layers with no sheet
+        // change; this restyle covers the flip itself, and the next sheet
+        // change compares against the order it left (review of #2699).
+        self.refresh_author_layer_order();
+        self.stylist.force_stylesheet_origins_dirty(affected);
+        self.tree.note_full_restyle(reason);
+        for (node_id, _) in self.tree.nodes.iter() {
+            self.tree.nodes[node_id].stylo_element_data.clear();
+        }
+        self.tree.invalidation.style_roots.clear(); // Force full tree walk
+        crate::node::invalidate_sibling_marks();
+        self.tree.invalidation.full_style_walk = true;
+        self.tree.invalidation.styles_dirty = true;
+    }
+
+    /// Resolve the face of the Device's default font, the one a media query's
+    /// `em`, `ex`, `ch`, `cap`, `ic`, `lh` and `rlh` read (Stylo evaluates
+    /// media queries against the initial style), before any media query is
+    /// evaluated (#3710). A cascade that meets a font with no face yet records
+    /// it and runs again once it is resolved (`crate::font_metrics`), but
+    /// nothing re-evaluates a media query, so `lh` kept the `1.2em` fallback
+    /// and `ex`/`ch` theirs. `true` when it was not resolved yet. The root
+    /// uses the same font unless a sheet sets one, so this is usually the
+    /// face `sync_root_line_height` resolves anyway.
+    pub(crate) fn resolve_media_font(&mut self) -> bool {
+        let font = self.stylist.device().default_computed_values().get_font();
+        self.device_params
+            .font_metrics
+            .resolve_font(font, &mut self.font_cx)
+    }
+
     /// Fonts were registered: a stack's first available font may be another
     /// face now, so the `ex`/`ch`/`cap`/`ic` metrics measured so far are
     /// dropped (#2422, `crate::font_metrics`), and every element whose style
@@ -198,6 +225,20 @@ impl RinchDocument {
             .collect();
         for id in users {
             self.invalidate_subtree_styles(id);
+        }
+        // A media query in font-relative units read the default font's face,
+        // which may be another now (#3710): resolve it again and ask Stylo
+        // whether any answer flipped.
+        self.resolve_media_font();
+        let affected = {
+            use style::shared_lock::StylesheetGuards;
+            let guard = self.tree.guard.read();
+            let guards = StylesheetGuards::same(&guard);
+            self.stylist
+                .media_features_change_changed_style(&guards, self.stylist.device())
+        };
+        if !affected.is_empty() {
+            self.restyle_for_media_flip(affected, crate::perf::FullRestyleReason::MediaFonts);
         }
         // The root's `normal` line height, which `rlh` reads (#3695), is the
         // root font's too, though the root's own style may not have read it.

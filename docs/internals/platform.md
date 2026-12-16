@@ -2593,15 +2593,16 @@ of faces (`ResolvedFace`) keyed by family list, weight, width and style.
 **`font-size-adjust`** (#3687, `font_metrics/size_adjust.rs`) makes the
 provider read the face at the used size the adjustment gives, the fixed point
 of `factor * size / aspect(used)` with the aspect at the used size's own
-optical size and without `font-variation-settings`, rounded down to 1/64 px,
+optical size and at the author's `font-variation-settings` (#3719: `"wght" 900`
+under `ch-width 0.5` reads the 675-unit `0`), rounded down to 1/64 px,
 as Chrome 159 measures; `em` keeps the computed size. parley finds that size
 (`parley::style::FontSizeAdjust::used_size`, Parley Fork item 28). The text
 is drawn at it too (#3700): `FontSettings` carries the computed value
 (`from_stylo::font_features::font_size_adjust`) and every builder pushes it
 with the rest (`push_to`, `span_props`, the IFC root), and parley sizes each
-font of a run on its own aspect, fallback fonts included; for the text the
-aspect is read at the author's `font-variation-settings` as well, as Chrome
-draws it (`"opsz" 72` moves it, where it does not move the units). A
+font of a run on its own aspect, fallback fonts included, at the same
+variations, so the units and the text agree (#3687's table first had the
+units ignore them; Chrome 159 re-measured for #3719 does not). A
 `line-height: normal` line grows with the used size, a number stays relative
 to the computed size, and a flowed span's rect is its font's box at the used
 size (`out_of_flow::inline_rect::font_box`, its cache keyed on the
@@ -2611,7 +2612,9 @@ computed size rather than at 16px and scaled). A text control's height at
 `line-height: normal` is its font's line at the used size too (#3720, see
 `common-issues.md`, "A text control at `line-height: normal`"). `from-font` reads the face
 with no adjustment, its own aspect, under an adjusted ancestor too: the Stylo fork queries the
-provider with `font-size-adjust: none` for it (#3701, `dependencies.md` "Stylo Fork" item 9).
+provider with `font-size-adjust: none` for it (#3701, `dependencies.md` "Stylo Fork" item 9),
+at the element's own weight, width, style, optical sizing and variations, which the fork
+cascades before `font-size-adjust` (#3719, item 10).
 A variable
 face also keeps its metrics per location asked for, keyed on what the
 location adds to the face's synthesis (up to 64, the least recently used
@@ -2624,9 +2627,15 @@ A page that uses none of these units never queries the provider. A new cascade
 site has to loop the same way, or it keeps the fallbacks until a later cascade
 of that font. `note_fonts_registered` drops the cache and restyles the elements
 whose style carries Stylo's `DEPENDS_ON_SELF_FONT_METRICS` /
-`DEPENDS_ON_INHERITED_FONT_METRICS`, each with its subtree. Media queries in
-these units, and a vertical writing mode's `ch` (rinch lays none out), still
-get the fallbacks. rinch-web is unaffected: the browser resolves the units.
+`DEPENDS_ON_INHERITED_FONT_METRICS`, each with its subtree. **Media queries** in
+these units read the initial font at `medium` (Stylo's `default_computed_values`,
+the `serif` generic), as Chrome's do (18px a line in Chrome 159 on Linux, the
+Times New Roman `font: initial` line). No cascade asks for that face when the root
+has another font, so `RinchDocument::resolve_media_font` resolves it whenever a
+Device is installed and before each stylist flush (#3710); `note_fonts_registered`
+resolves it again and, when a query's answer flipped, restyles the whole document
+(`full_restyle_media_fonts`). A vertical writing mode's `ch` (rinch lays none out)
+still gets the fallback. rinch-web is unaffected: the browser resolves the units.
 
 **Window chrome inset (not ThemeProvider-generated).** `--rinch-window-top-inset`
 is published at runtime by whatever chrome rinch draws above your content — the

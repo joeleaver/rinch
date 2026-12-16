@@ -79,6 +79,7 @@ pub enum FullRestyleReason {
     Dpr,
     RootFontSize,
     RootLineHeight,
+    MediaFonts,
 }
 
 impl FullRestyleReason {
@@ -91,6 +92,7 @@ impl FullRestyleReason {
             Self::Dpr => Counter::FullRestyleDpr,
             Self::RootFontSize => Counter::FullRestyleRootFontSize,
             Self::RootLineHeight => Counter::FullRestyleRootLineHeight,
+            Self::MediaFonts => Counter::FullRestyleMediaFonts,
         }
     }
 }

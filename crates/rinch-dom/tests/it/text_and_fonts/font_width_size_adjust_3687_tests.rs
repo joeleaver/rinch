@@ -25,13 +25,13 @@
 //! | AxisFace | `font-size-adjust: 0.6` | 119.9375 | 107.578125 |
 //! | InterT | `font-size-adjust: 0.6` | 119.984375 | 138.578125 |
 //! | AxisFace | the same, `font-optical-sizing: none` | 120 | 95.984375 |
-//! | AxisFace | the same, `font-variation-settings: "opsz" 72` | 119.9375 | 107.578125 |
+//! | AxisFace | the same, `font-variation-settings: "opsz" 72` | 119.96875 | 136.984375 |
 //! | InterT | `font-size-adjust: from-font` | 109.171875 | 126.171875 |
 //! | InterT | `font-size-adjust: ch-width 0.6` | 103.828125 | 119.953125 |
 //! | InterT | `font-size-adjust: cap-height 0.6` | 90.015625 | 103.984375 |
 //! | AxisFace | `font-size-adjust: ch-width 0.5` | 112.46875 | 99.96875 |
 //! | AxisFace | the same, `font-weight: 900` | 80.84375 | 99.96875 |
-//! | AxisFace | the same, `font-variation-settings: "wght" 900` | 112.46875 | 99.96875 |
+//! | AxisFace | the same, `font-variation-settings: "wght" 900` | 80.84375 | 99.96875 |
 //! | AxisFace | `font-size-adjust: ic-width 0.9` | 95.578125 | 83.328125 |
 //! | AxisFace | `font-size-adjust: cap-height 0.9` | 118.859375 | 106.515625 |
 //!
@@ -259,23 +259,31 @@ fn the_aspect_is_read_at_the_used_optical_size() {
     );
 }
 
+/// The author's variations move the used size and the units as they move
+/// the text (`font_size_adjust_text_3700_tests.rs`): `"opsz" 72` reads the
+/// x-height at 700 units (the text is drawn at 17.140625px), `"wght" 900`
+/// the `0` at 675 (#3719). Re-measured in Chrome 159 for #3719; the rows
+/// first recorded for #3687 were the face without the setting.
 #[test]
-fn font_variation_settings_do_not_move_an_adjusted_size() {
-    assert_adjusted(
-        ex_ch(
-            "font-family: AxisFace; font-size-adjust: 0.6; \
-             font-variation-settings: \"opsz\" 72",
-        ),
-        (119.9375, 107.578125),
+fn font_variation_settings_move_an_adjusted_size() {
+    // rinch reads both at the text's 17.140625px: 10ex 119.984, 10ch
+    // 137.125. Chrome's 10ch is 0.14px under that (8 x 17.123px), its 10ex
+    // 0.016px (7 x 17.138px): as for Inter's `10ex` (module docs), Chrome
+    // reads the units at a size that is not quite its text's.
+    let (ex, ch) = ex_ch(
+        "font-family: AxisFace; font-size-adjust: 0.6; \
+         font-variation-settings: \"opsz\" 72",
     );
+    assert!((f64::from(ex) - 119.96875).abs() <= 0.1, "10ex {ex}");
+    assert!((f64::from(ch) - 136.984375).abs() <= 0.15, "10ch {ch}");
     assert_adjusted(
         ex_ch(
             "font-family: AxisFace; font-size-adjust: ch-width 0.5; \
              font-variation-settings: \"wght\" 900",
         ),
-        (112.46875, 99.96875),
+        (80.84375, 99.96875),
     );
-    // The weight's synthesis does.
+    // As the weight's synthesis does.
     assert_adjusted(
         ex_ch("font-family: AxisFace; font-size-adjust: ch-width 0.5; font-weight: 900"),
         (80.84375, 99.96875),

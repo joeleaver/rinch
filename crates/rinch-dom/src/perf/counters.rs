@@ -83,6 +83,10 @@ define_counters! {
     /// ...because the root element's line height (the `rlh` basis) changed
     /// after some style had read it (#3695).
     FullRestyleRootLineHeight = "full_restyle_root_line_height",
+    /// ...because fonts registered after a layout changed the face of the
+    /// default font, and with it the answer of a media query in
+    /// font-relative units (`lh`, `ex`, ...; #3710).
+    FullRestyleMediaFonts = "full_restyle_media_fonts",
     /// Elements whose attribute or state change Stylo's invalidator examined
     /// (one per snapshotted element per resolve).
     StyleInvalidations = "style_invalidations",
