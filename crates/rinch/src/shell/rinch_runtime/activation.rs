@@ -29,9 +29,9 @@ impl RinchRuntime {
     }
 }
 
-/// Ask winit for the token, on Wayland (Linux; winit's startup-notify
-/// extension exists only there).
-#[cfg(target_os = "linux")]
+/// Ask winit for the token, on Wayland (Linux and the BSDs; winit's
+/// startup-notify extension exists only there).
+#[cfg(freedesktop)]
 fn ask_compositor(
     window: &WinitWindow,
     facts_key: Option<u64>,
@@ -48,9 +48,9 @@ fn ask_compositor(
     }
 }
 
-/// No platform but Linux has a Wayland backend: never reached past the
-/// backend check above, and `Unsupported` if it were.
-#[cfg(not(target_os = "linux"))]
+/// No other platform has a Wayland backend: never reached past the backend
+/// check above, and `Unsupported` if it were.
+#[cfg(not(freedesktop))]
 fn ask_compositor(
     _window: &WinitWindow,
     _facts_key: Option<u64>,

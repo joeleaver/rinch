@@ -45,7 +45,7 @@ pub enum RunError {
     /// reports every failed connect as "no compositor", so a compositor
     /// restart can answer this as well as [`DisplayLost`](RunError::DisplayLost));
     /// a `DISPLAY` that names no X server that would take the connection. With [`App::prefer_x11`](crate::App::prefer_x11) it means
-    /// neither backend had one. Only on Linux; elsewhere a loop that cannot be
+    /// neither backend had one. Only on Linux and the BSDs; elsewhere a loop that cannot be
     /// built is [`EventLoop`](RunError::EventLoop). The text is what the
     /// windowing system said.
     NoDisplay(String),
@@ -72,7 +72,7 @@ impl RunError {
     /// (`WAYLAND_DISPLAY`, `WAYLAND_SOCKET` or `DISPLAY`, not empty), read by
     /// [`display_named`] where the loop is built.
     ///
-    /// On Linux, walking the error's sources:
+    /// On Linux and the BSDs, walking the error's sources:
     /// - winit's "not supported" with no display named: winit found nothing
     ///   to connect to ([`NoDisplay`](Self::NoDisplay)). With one named it is
     ///   something else (an X server without an extension winit needs).
@@ -85,9 +85,9 @@ impl RunError {
     ///   aborted, end of file), bare or inside Wayland's error, so after a
     ///   connection was made: [`DisplayLost`](Self::DisplayLost).
     /// - Anything else: [`EventLoop`](Self::EventLoop).
-    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+    #[cfg_attr(not(freedesktop), allow(unused_variables))]
     pub(crate) fn from_event_loop_start(error: EventLoopError, display_named: bool) -> Self {
-        #[cfg(target_os = "linux")]
+        #[cfg(freedesktop)]
         if let Some(classified) = linux_start::classify(&error, display_named) {
             return classified;
         }
@@ -97,12 +97,13 @@ impl RunError {
     /// The error the event loop ended with, as rinch reads it. winit's
     /// Wayland and X11 backends end the loop with an exit failure in one
     /// case only: the connection's flush or its dispatch failed (a broken
-    /// pipe once the compositor is gone, a protocol error), so on Linux that
+    /// pipe once the compositor is gone, a protocol error), so on Linux and
+    /// the BSDs that
     /// is the display going away. Elsewhere rinch sets no failure code of its
     /// own, so one is reported as it is.
     pub(crate) fn from_event_loop(error: EventLoopError) -> Self {
         match error {
-            #[cfg(target_os = "linux")]
+            #[cfg(freedesktop)]
             EventLoopError::ExitFailure(code) => Self::DisplayLost(format!(
                 "the event loop's connection failed (exit code {code})"
             )),
@@ -165,8 +166,9 @@ pub(crate) fn display_named() -> bool {
         .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
 }
 
-/// [`RunError::from_event_loop_start`]'s reading of winit's Linux backends.
-#[cfg(target_os = "linux")]
+/// [`RunError::from_event_loop_start`]'s reading of winit's X11 and Wayland backends (Linux and
+/// the BSDs).
+#[cfg(freedesktop)]
 mod linux_start {
     use super::RunError;
     use std::error::Error;
@@ -237,7 +239,7 @@ mod tests {
     /// What winit's Wayland backend returns when the compositor goes away:
     /// `ExitFailure(1)` from the failed flush, or the dispatch error's errno
     /// (`EPIPE`, 32). Both are the display going away, and neither panics.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn a_failed_connection_is_the_display_going_away() {
         for code in [1, 32] {
@@ -272,7 +274,7 @@ mod tests {
 
     /// Nothing named, or a compositor or X server that is not there: there
     /// was no display (#2761).
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn nothing_to_connect_to_is_no_display() {
         for (error, why) in [
@@ -301,7 +303,7 @@ mod tests {
     /// display going away, as it is once the loop runs: winit's registry
     /// roundtrip failing with `ECONNRESET` (what the issue saw) or a broken
     /// pipe, inside Wayland's error or bare.
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     #[test]
     fn a_connection_that_broke_at_startup_is_display_lost() {
         use std::io::{Error, ErrorKind};

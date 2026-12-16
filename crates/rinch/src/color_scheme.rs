@@ -16,7 +16,7 @@
 //!
 //! The system's setting, read at start and followed while the app runs:
 //!
-//! - **Linux**: the XDG desktop portal's `org.freedesktop.appearance`
+//! - **Linux and the BSDs**: the XDG desktop portal's `org.freedesktop.appearance`
 //!   `color-scheme` (`org.freedesktop.portal.Settings`, its `ReadOne` or `Read`
 //!   and the `SettingChanged` signal), which GNOME and KDE Plasma publish. A
 //!   thread of its own listens for the life of the process; the first answer
@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use rinch_core::Signal;
 
-#[cfg(all(feature = "windowing", target_os = "linux"))]
+#[cfg(all(feature = "windowing", freedesktop))]
 pub(crate) mod portal;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod web;
@@ -208,10 +208,10 @@ fn changed_on_main_thread() {
 }
 
 /// Start reading the system's scheme, and following it, where rinch reads it
-/// off the main loop (Linux's portal). Called when the app starts.
+/// off the main loop (the desktop portal on Linux and the BSDs). Called when the app starts.
 #[cfg(feature = "windowing")]
 pub(crate) fn start_following_os() {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     portal::start();
 }
 

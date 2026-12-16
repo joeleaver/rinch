@@ -8,7 +8,7 @@ use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 use super::overlay_window;
 use super::overlay_window::Backend;
 use super::window_geometry::MonitorRect;
@@ -205,7 +205,7 @@ fn wayland_logical_rect(
     m: &MonitorHandle,
     backend: Backend,
 ) -> Option<(LogicalPosition<i32>, LogicalSize<i32>)> {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     if backend == Backend::Wayland {
         use winit::platform::wayland::MonitorHandleExtWayland;
         return Some((m.logical_position()?, m.logical_size()?));
@@ -222,7 +222,7 @@ fn native_monitor_rect(
     m: &MonitorHandle,
     backend: Backend,
 ) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
-    #[cfg(target_os = "linux")]
+    #[cfg(freedesktop)]
     if backend == Backend::X11 {
         let (x, y, w, h) = overlay_window::x11_crtc_rect(m.native_id() as u32)?;
         return Some((PhysicalPosition::new(x, y), PhysicalSize::new(w, h)));
@@ -478,7 +478,7 @@ mod tests {
             assert_eq!(placed.monitor.as_deref(), name);
         }
 
-        #[cfg(target_os = "linux")]
+        #[cfg(freedesktop)]
         {
             use crate::shell::layer_shell::LayerSpec;
             use rinch_core::element::{LayerSurface, WindowProps};
@@ -524,7 +524,7 @@ mod tests {
             (OutputId::from_raw(42), None)
         );
 
-        #[cfg(target_os = "linux")]
+        #[cfg(freedesktop)]
         {
             use crate::shell::layer_shell::LayerSpec;
             use rinch_core::element::{LayerSurface, WindowProps};

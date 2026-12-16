@@ -399,7 +399,7 @@ fn an_ordinary_window_takes_the_old_path() {
 /// #2821: the main window's layer surface is named by its own namespace,
 /// else the window's app id, which without `WindowProps::app_id` is the
 /// one derived from the executable.
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 #[test]
 fn the_main_window_names_its_layer_surface() {
     let props = |namespace: Option<&str>, app_id: Option<&str>| rinch_core::element::WindowProps {

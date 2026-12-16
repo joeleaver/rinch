@@ -1301,7 +1301,7 @@ fn what_a_closing_windows_cleanup_leaves_belongs_to_no_document() {
 /// #2821: a window opened with `open_window` (as a `Window` element is) is
 /// made with its own surface's namespace, through the same path as the
 /// main window.
-#[cfg(target_os = "linux")]
+#[cfg(freedesktop)]
 #[test]
 fn a_second_window_names_its_layer_surface() {
     let mut runtime = runtime(crate::ExitWhen::MainWindowCloses);
