@@ -121,10 +121,11 @@ fn a_resize_sends_the_new_size() {
 }
 
 /// Wayland reports no position for a toplevel, and a popup's is relative to
-/// its parent: neither is a screen position, so none is sent and the adapter
-/// keeps its zero origin.
+/// its parent: neither is a screen position, so the origin sent is zero
+/// (screen coordinates equal window coordinates) and only the sizes are
+/// real, as `accesskit_winit` sends them.
 #[test]
-fn no_bounds_are_sent_where_the_screen_position_is_unknown() {
+fn a_zero_origin_is_sent_where_the_screen_position_is_unknown() {
     let wayland = FakePlace {
         outer: None,
         ..decorated()
@@ -133,6 +134,7 @@ fn no_bounds_are_sent_where_the_screen_position_is_unknown() {
         window_type: WindowType::Popup,
         ..decorated()
     };
+    let unplaced = bounds((0.0, 0.0, 820.0, 640.0), (0.0, 0.0, 800.0, 600.0));
     for place in [wayland, popup] {
         let (mut rt, _) = runtime_at(place);
         rt.main.sync_a11y();
@@ -141,7 +143,7 @@ fn no_bounds_are_sent_where_the_screen_position_is_unknown() {
             &NoOsLoop,
             WindowEvent::Moved(PhysicalPosition::new(100, 50)),
         );
-        assert_eq!(record(&rt).1, [], "{place:?}");
+        assert_eq!(record(&rt).1, [unplaced, unplaced], "{place:?}");
     }
 }
 
@@ -149,12 +151,21 @@ fn no_bounds_are_sent_where_the_screen_position_is_unknown() {
 
 thread_local! {
     static BUTTON: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static CLICKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// A button that changes the text beside it.
 fn second(__scope: &mut RenderScope) -> NodeHandle {
     let count = Signal::new(0);
-    let button = rsx! { button { onclick: move || count.update(|n| *n += 1), "More" } };
+    let button = rsx! {
+        button {
+            onclick: move || {
+                CLICKS.with(|c| c.set(c.get() + 1));
+                count.update(|n| *n += 1);
+            },
+            "More"
+        }
+    };
     BUTTON.with(|b| b.set(button.node_id().0));
     let root = rsx! { div { p { {|| format!("Clicked {}", count.get())} } } };
     root.append_child(&button);
@@ -199,6 +210,7 @@ fn an_action_in_a_second_window_renders_that_window() {
         data: None,
     };
     rt.apply_a11y_action(other, click, &NoOsLoop);
+    assert_eq!(CLICKS.with(|c| c.get()), 1, "the click reached the button");
     assert!(
         !rt.w(other).app.has_pending_layout(),
         "the click's change was laid out in the window it was for"

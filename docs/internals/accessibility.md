@@ -134,8 +134,9 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   `surface_position` + `surface_size`, physical px) are sent when it is made
   and on each `Moved`, `SurfaceResized` and `ScaleFactorChanged`
   (`ShellWindow::note_a11y_bounds`), never per frame. AT-SPI measures screen
-  coordinates from the inner origin. Where no screen position exists nothing
-  is sent, and screen coordinates equal window coordinates: a Wayland
+  coordinates from the inner origin. Where no screen position exists both
+  origins are sent as zero with the real sizes (what `accesskit_winit` does
+  there), so screen coordinates equal window coordinates: a Wayland
   toplevel or layer surface (`outer_position` is unsupported there), and a
   popup, whose position is relative to its parent (rinch makes popups only on
   Wayland, where the parent's position is unknown too).

@@ -197,29 +197,35 @@ pub(crate) struct WindowBounds {
 impl WindowBounds {
     /// `window`'s bounds, as `accesskit_winit` reads them (winit 0.31's
     /// `surface_position` is relative to the window, so the surface's
-    /// screen origin is the outer position plus it). `None` where the
-    /// screen position cannot be known: a Wayland toplevel or layer surface
-    /// (`outer_position` is unsupported there), and a popup, whose position
-    /// is relative to its parent (rinch makes popups only on Wayland, where
-    /// the parent's position is unknown too). The adapter then keeps its
-    /// zero origin, so screen coordinates equal window coordinates.
-    pub(crate) fn of(window: &dyn winit::window::Window) -> Option<Self> {
-        if window.window_type() == winit::window::WindowType::Popup {
-            return None;
-        }
-        let outer = window.outer_position().ok()?;
-        let outer_size = window.outer_size();
-        let surface = window.surface_position();
-        let inner_size = window.surface_size();
-        let rect = |x: i32, y: i32, size: winit::dpi::PhysicalSize<u32>| {
+    /// screen origin is the outer position plus it). Where the screen
+    /// position cannot be known, both origins are zero and only the sizes
+    /// are real, as `accesskit_winit` sends them there: screen coordinates
+    /// then equal window coordinates, and the root still has its size. That
+    /// is a Wayland toplevel or layer surface (`outer_position` is
+    /// unsupported there) and a popup, whose position is relative to its
+    /// parent (rinch makes popups only on Wayland, where the parent's
+    /// position is unknown too).
+    pub(crate) fn of(window: &dyn winit::window::Window) -> Self {
+        let rect = |(x, y): (i32, i32), size: winit::dpi::PhysicalSize<u32>| {
             accesskit::Rect::from_origin_size(
                 (f64::from(x), f64::from(y)),
                 (f64::from(size.width), f64::from(size.height)),
             )
         };
-        Some(Self {
-            outer: rect(outer.x, outer.y, outer_size),
-            inner: rect(outer.x + surface.x, outer.y + surface.y, inner_size),
-        })
+        let popup = window.window_type() == winit::window::WindowType::Popup;
+        let (outer, inner) = match window.outer_position() {
+            Ok(outer) if !popup => {
+                let surface = window.surface_position();
+                (
+                    (outer.x, outer.y),
+                    (outer.x + surface.x, outer.y + surface.y),
+                )
+            }
+            _ => ((0, 0), (0, 0)),
+        };
+        Self {
+            outer: rect(outer, window.outer_size()),
+            inner: rect(inner, window.surface_size()),
+        }
     }
 }

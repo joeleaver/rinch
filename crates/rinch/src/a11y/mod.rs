@@ -121,11 +121,10 @@ impl WindowA11y {
     /// coordinates are the page's plus the surface's origin. Called when the
     /// bridge is made and on each `Moved`/`SurfaceResized`, never per frame.
     /// Where the position cannot be known ([`adapter::WindowBounds::of`]:
-    /// Wayland, popups) nothing is sent.
+    /// Wayland, popups) the origin sent is zero, with the real sizes.
     pub(crate) fn set_window_bounds(&mut self, window: &dyn winit::window::Window) {
-        if let Some(bounds) = adapter::WindowBounds::of(window) {
-            self.adapter.set_root_window_bounds(bounds);
-        }
+        self.adapter
+            .set_root_window_bounds(adapter::WindowBounds::of(window));
     }
 
     /// The fake adapter's record, for the shell's tests: the last window
