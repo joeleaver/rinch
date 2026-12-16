@@ -1227,7 +1227,7 @@ passed with the defaults, 6,412 with all features, `tests/deep_nesting_stack.rs`
 
 **Carried since the parley 0.12 upgrade.** The workspace depends on `parley` from
 https://github.com/joeleaver/parley-fork, pinned by rev
-(`31d117cd308d466420636b931e429453e1a8df9b`, on `rinch-patch`, its merge of fork PR
+(`66eb8248a4767a4ecfe8757f2ec75d4b36c2bbec`, on `rinch-patch`, its merge of fork PR
 joeleaver/parley-fork#25, item 29).
 `rinch-patch` has fork PRs joeleaver/parley-fork#6 and #8 (items 7 and 8), #7 (item 9), #9 (item
 10), #10 (items 11 and 12), #12 (`BreakLines::line_indent`, #2628), #13 (items 14 and 15), #14
@@ -1824,7 +1824,7 @@ commit here; a parley bump rebases these commits onto the new tag. Nothing is fi
     adjustment nothing moves but a `None` test per font selection and per run. Pinned by the
     fork's `test_font_size_adjust.rs` and rinch's `font_size_adjust_text_3700_tests.rs`. The
     fork's test copy of the Rinch Axis Test face is rinch's current one (#3449's MVAR x-height).
-29. **`font-size-adjust`'s x-height fallbacks are Chrome's** (`31d117cd`, fork PR
+29. **`font-size-adjust`'s x-height fallbacks are Chrome's** (`66eb8248`, fork PR
     joeleaver/parley-fork#25, rinch #3717). A face with no `x` glyph and no OS/2 x-height is
     sized at its ascent as the aspect, and one whose `x` has no ink at `1`, as Chrome 159 sizes
     them (Skia reads a missing glyph's height as the ascent): at 20px, `0.6` is 15px and 12px on
@@ -1882,8 +1882,9 @@ Three more such breaks, all Chrome 156's (`tests/it/line_breaking/nowrap_seam_br
 ## Stylo Fork
 
 **Carried since 2026-12-15** (for #3604). rinch depends on Stylo from
-https://github.com/joeleaver/stylo-fork, pinned by rev (`27612f95047cab76e0c52963e34bff43ba1176ee`,
-the merge of fork PR joeleaver/stylo-fork#12 into `rinch-patch`) in the root `Cargo.toml`'s
+https://github.com/joeleaver/stylo-fork, pinned by rev (`b40f2568c3f3b808a92a584a867f10de8dd59f3c`,
+the head of fork PR joeleaver/stylo-fork#12, merged into `rinch-patch` by `7456f6cb`, which
+also carries #11 for rinch#3768: that one moves the pin with its own rinch PR) in the root `Cargo.toml`'s
 `[workspace.dependencies]`: `stylo`, `stylo_traits`, `stylo_dom`, `stylo_atoms`,
 `stylo_static_prefs`, `servo_arc` and `selectors` all name the same repository and rev, so every
 Stylo-family crate (with `stylo_derive`, `stylo_malloc_size_of`, `to_shmem` and

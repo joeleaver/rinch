@@ -71,7 +71,7 @@ rinch's root `Cargo.toml`:
 
 ```toml
 [patch.crates-io]
-selectors = { git = "https://github.com/joeleaver/stylo-fork", rev = "27612f95047cab76e0c52963e34bff43ba1176ee" }
+selectors = { git = "https://github.com/joeleaver/stylo-fork", rev = "b40f2568c3f3b808a92a584a867f10de8dd59f3c" }
 ```
 
 Delete any other old `[patch.crates-io]` lines: those for winit (`winit`, `winit-core`, `winit-common`, `winit-wayland`,

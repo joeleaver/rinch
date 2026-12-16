@@ -54,7 +54,10 @@ impl ComputedStyle {
                         run.font(),
                         run.synthesis(),
                         self.font_settings.variations(),
-                        self.font_size,
+                        // As parley has it: the size scaled, then unscaled
+                        // (`ResolvedStyle::font_at`), which can be an ulp
+                        // off the CSS size and flip the 1/64 px floor.
+                        self.font_size * scale / scale,
                         scale,
                         optical,
                     ) * scale
