@@ -580,7 +580,7 @@ nothing.
   - `binding.rs` — bound elements (#2219); `component.rs` — the `RenderSurface` component
   - `web.rs` (`WebSurfaceCleanup`, the rAF loop, canvas renewal, the blit) and `web_events.rs` (`setup_canvas_events`, `setup_resize_observer`) — the wasm32 canvas path
   - tests: `compositor_routing_tests.rs` (and its GPU helpers), `gpu_element_tests.rs`, `gpu_atlas_tests.rs`, `pacing_tests_1768.rs`, `device_loss_1788_tests.rs`, `frame_release_tests.rs`, `video_surface_lifetime_tests.rs`, `focused_surface_per_document_tests.rs`; `crates/rinch/src/split_runtime_1865_tests.rs` is a child module too, kept beside the directory
-- `crates/rinch-web/src/event_delegation.rs` — document-level keyboard/focus routing into the surface (`KeyDown`/`KeyUp`/`TextInput`, focus-clear on outside click)
+- `crates/rinch-web/src/event_delegation/` (`keys.rs`, `pointer_down.rs`) — document-level keyboard/focus routing into the surface (`KeyDown`/`KeyUp`/`TextInput`, focus-clear on outside click)
 - `crates/rinch/src/shell/desktop.rs` — `GpuHandle`, `WgpuRenderer::new` device injection
 - `crates/rinch/src/gpu_device.rs` — `RinchGpuConfig`, `ExternalGpu`, `device_features` (desktop and web)
 - `crates/rinch/src/web_gpu.rs` — the web's device (`set_gpu_config`, `set_external_gpu`, loss) and a canvas's GPU frame

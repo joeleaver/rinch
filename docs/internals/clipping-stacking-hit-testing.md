@@ -936,7 +936,7 @@ comments' mechanism wrong.
 - `crates/rinch-dom/src/stacking/` — the paint sequence and the clip chain
 - `crates/rinch-dom/src/paint/clip.rs` — the clip predicate and shape
 - `crates/rinch-dom/src/paint/painter.rs` — Abstract `Painter` trait
-- `crates/rinch-dom/src/paint/vello_painter.rs` — GPU backend
+- `crates/rinch-dom/src/paint/vello_painter/` — GPU backend
 - `crates/rinch-dom/src/paint/skia_painter/` — Software backend
 - `crates/rinch-dom/src/paint/document.rs` — `paint_document()`; `paint/mod.rs` — `paint_node`
 - `crates/rinch-dom/src/paint/dirty_region.rs`, `damage_walk.rs`, `damage_reach.rs` — dirty region computation

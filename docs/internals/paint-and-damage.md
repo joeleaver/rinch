@@ -364,7 +364,7 @@ called by `App::run`/`run_android`, resolves the app's choice against
 resolved against nothing (grayscale, hinted, darkening 0.10 px). Tests override
 it per thread with `set_thread_policy`/`reset_thread_policy`, so parallel
 tests do not see each other's. Both leaf painters read it in their glyph draw —
-`vello_painter::encode_glyphs` and `TinySkiaPainter::draw_glyphs` — so every
+`vello_painter::glyphs::encode_glyphs` and `TinySkiaPainter::draw_glyphs` — so every
 caller of `draw_text` (text, shadows, tooltips, the editor) gets it without a
 parameter:
 - **hinting**: the run's `hint` is ANDed with `policy.hint()` (off only for
@@ -1414,7 +1414,7 @@ out of where the hole lies inside the outline — a rounded solid border, an ell
 solid outline, an outer shadow's layers when the border box fits inside them and the
 clip round the border box when it does not, an unblurred inset shadow — is one path
 filled `Fill::NonZero`, the hole's contours appended wound against the outline
-(`punched` in `paint/borders.rs`). They used to be `Fill::EvenOdd` with both contours
+(`punched` in `paint/borders/mod.rs`). They used to be `Fill::EvenOdd` with both contours
 wound the same way. Vello 0.7's MSAA even-odd fill (`fill_path_ms_evenodd`,
 `vello_shaders/shader/fine.wgsl`, unchanged on upstream `main` as of 2026-10-23) clears
 its workgroup winding words before its first barrier, and nothing orders that after the
@@ -2129,7 +2129,7 @@ chord lies inside a convex arc, so a rounded corner covered less than its
 area: a corner pixel up to 52 levels short at 1x (a 5px radius gets about
 three chords), and every level of nesting multiplied the shortfall (clip
 coverages multiply, in Chrome and tiny-skia too). **`VelloPainter` now hands
-Vello its curves already flattened** (`vello_painter::fine`, applied in the
+Vello its curves already flattened** (`vello_painter::flatten::fine`, applied in the
 `dispatch_fill`, `dispatch_stroke`, `dispatch_clip` and `dispatch_push_layer`
 macros, so the sliced and routed paths get it as well), at most
 `CURVE_TOLERANCE` (0.03) device px from the curve, in the shape's own space
@@ -2217,7 +2217,7 @@ is passed as it was.
   25, a 3px rounded border in one colour (a filled ring) and in four (the
   ring filled per side, #2375, the corner diagonals included), and a radius-3 clip under
   `transform: scale(3)`; `the_area_oracle_is_exact` checks the oracle with no
-  GPU) and `vello_painter::flattened_tests` (the tolerance, the stretch, what
+  GPU) and `vello_painter::flatten::flattened_tests` (the tolerance, the stretch, what
   it leaves alone, kurbo's start point and dash phase, a path's starts and
   winding, a ring's arcs drawn as circular polygons).
 
