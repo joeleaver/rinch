@@ -173,7 +173,7 @@ jobs:
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev
             libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
             dbus-daemon xvfb
 

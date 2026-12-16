@@ -101,8 +101,8 @@ rinch (facade)
   ├── rinch-core, rinch-macros, rinch-platform   (always)
   ├── rinch-dom, rinch-editable, rinch-editor-core, rinch-editor-view,
   │   winit, parley, softbuffer                  (windowing feature)
-  ├── muda (on Linux: GTK 3 with GLib, GIO,      (native-menus → implies windowing)
-  │   ATK, Cairo, Pango, gdk-pixbuf, + libxdo)   (desktop = windowing + native-menus)
+  ├── muda (on Linux, BSDs: GTK 3 with GLib,     (native-menus → implies windowing)
+  │   GIO, ATK, Cairo, Pango, gdk-pixbuf)        (desktop = windowing + native-menus)
   │                                              (a11y, collaboration, global-hotkeys
   │                                               → imply windowing, not desktop)
   ├── vello, wgpu, rinch-renderer                (gpu-renderer → implies windowing;
@@ -356,9 +356,10 @@ gated test, add its feature combination to the "Run feature-gated tests" step; d
 assume the workspace run covers it. (`--all-features` is not an option — it pulls a
 transitive `ashpd` that fails to build.)
 
-**System deps (Linux):** GTK3, GLib, ATK, Cairo, Pango, gdk-pixbuf, libxdo
+**System deps (Linux):** GTK3, GLib, ATK, Cairo, Pango, gdk-pixbuf
 development packages. They come with muda (`native-menus`, in `desktop`):
-GTK 3 brings GLib, ATK, Cairo, Pango and gdk-pixbuf with it, and muda adds libxdo. A
+GTK 3 brings GLib, ATK, Cairo, Pango and gdk-pixbuf with it (muda 0.21 dropped
+libxdo, #3716). A
 `windowing` build without the native menus needs none of them (#2435). The whole
 workspace also needs ALSA (`rinch-av`) and PipeWire (`rinch-screen-capture`).
 rinch-video loads libmpv at run time and needs nothing of it to build (#3116); its

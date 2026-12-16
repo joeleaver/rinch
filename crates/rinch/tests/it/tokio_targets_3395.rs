@@ -13,24 +13,34 @@
 
 /// The one table that may declare rinch's normal `tokio` dependency: the
 /// union of the cfgs of rinch's code that names `tokio`.
-const TOKIO_TABLE: &str = "[target.'cfg(any(target_os = \"linux\", target_os = \"freebsd\", \
+pub(super) const TOKIO_TABLE: &str = "[target.'cfg(any(target_os = \"linux\", target_os = \"freebsd\", \
      target_os = \"dragonfly\", target_os = \"netbsd\", target_os = \"openbsd\"))'.dependencies]";
 
 /// The header of every table in `manifest` that declares a `tokio` key.
 /// Dev-dependency tables are left out: a test's tokio reaches no consumer.
 fn tables_declaring_tokio(manifest: &str) -> Vec<String> {
+    tables_declaring(manifest, "tokio")
+}
+
+/// The header of every table in `manifest` that declares the dependency
+/// `key`, dev-dependency tables left out. Shared with
+/// `tray_backends_3716.rs`.
+pub(super) fn tables_declaring(manifest: &str, key: &str) -> Vec<String> {
     let mut table = String::new();
     let mut found = Vec::new();
+    let own_table = format!(".{key}]");
+    let inline = format!("{key} =");
+    let dotted = format!("{key}.");
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
             table = line.to_string();
             // A table of its own: `[target.'cfg(unix)'.dependencies.tokio]`.
-            if let Some(parent) = line.strip_suffix(".tokio]")
+            if let Some(parent) = line.strip_suffix(own_table.as_str())
                 && (parent.ends_with(".dependencies") || parent == "[dependencies")
             {
                 found.push(format!("{parent}]"));
             }
-        } else if (line.starts_with("tokio =") || line.starts_with("tokio."))
+        } else if (line.starts_with(inline.as_str()) || line.starts_with(dotted.as_str()))
             && !table.ends_with("dev-dependencies]")
         {
             found.push(table.clone());

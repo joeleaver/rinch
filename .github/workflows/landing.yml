@@ -203,7 +203,7 @@ jobs:
           # below (with native menus) and the `windowing` one (without). The GPU
           # half of the same shell runs under `--workspace` and in `test-gpu`.
           # `desktop` is named on those lines rather than inherited, so the
-          # #183 menu pins (menu/mod.rs's muda half is cfg(feature =
+          # #183 menu pins (the menu module's muda half is cfg(feature =
           # "native-menus"), its winit half cfg(feature = "windowing")) cannot
           # die silently with a change of defaults.
           #
@@ -309,7 +309,7 @@ jobs:
       # `test-changed`'s entry unsaved on `develop`, so each PR saved a
       # 116 MB entry of its own, readable by that PR alone
       # (`test_ci_caches.py` fails on a PR list no push saves, #3609). Each package:
-      # - the GTK stack, libxdo and ALSA: the desktop crates' build
+      # - the GTK stack and ALSA: the desktop crates' build
       #   (.github/actions/apt-install explains the cache, #1792).
       # - dbus-daemon: the D-Bus client tests' private bus, which fails them
       #   when it is missing rather than skipping them (#3393; the image
@@ -347,7 +347,7 @@ jobs:
         with:
           packages: >-
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev
             libasound2-dev libpipewire-0.3-0t64 libmpv2 nasm valgrind
             dbus-daemon xvfb
 

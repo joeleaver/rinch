@@ -372,8 +372,8 @@ relied on that asymmetry needs a real `z-index` now.
 ### Without native menus
 
 The native menus are the `native-menus` feature, which `desktop` turns on. On
-Linux muda links GTK 3 and libxdo, though a Linux window never shows a native
-menu, so an app that shows no OS menu bar (a layer-shell panel or dock, a
+Linux and the BSDs muda links GTK 3, though a window there never shows a
+native menu, so an app that shows no OS menu bar (a layer-shell panel or dock, a
 borderless overlay, a game) can leave it out (#2435):
 
 ```toml
@@ -382,8 +382,8 @@ rinch = { version = "…", default-features = false, features = ["windowing", "g
 
 `windowing` is `desktop` without `native-menus`, and `gpu-renderer` is the GPU
 renderer on it (`gpu` is `desktop` plus `gpu-renderer`). Such a build links no
-muda, and on Linux no GTK 3 and no libxdo; it needs neither `libgtk-3-dev` nor
-`libxdo-dev` to build.
+muda, and on Linux and the BSDs no GTK 3; it needs no `libgtk-3-dev` to
+build.
 
 The whole menu API stays: `Menu`, `MenuItem`, `App::menu`, shortcuts,
 callbacks, checkbox and radio items, `render_with_menu_bar` and

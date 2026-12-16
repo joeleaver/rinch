@@ -3,11 +3,7 @@
 
 #[cfg(all(
     feature = "windowing",
-    any(
-        target_os = "linux",
-        target_os = "windows",
-        not(feature = "native-menus")
-    )
+    any(freedesktop, target_os = "windows", not(feature = "native-menus"))
 ))]
 use super::menu_bar::run_desktop_in_app_bar;
 use super::*;
@@ -278,9 +274,9 @@ where
 
         // Every Linux window draws its menu bar in the document, and so does
         // every window of a build without the native menus (#2435).
-        #[cfg(any(target_os = "linux", not(feature = "native-menus")))]
+        #[cfg(any(freedesktop, not(feature = "native-menus")))]
         {
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(freedesktop))]
             if menus.is_some() {
                 tracing::debug!(
                     "rinch was built without `native-menus`: the menu bar is drawn in \
@@ -299,7 +295,7 @@ where
             return run_desktop_in_app_bar(component, props, menus, &fonts);
         }
 
-        #[cfg(all(not(target_os = "linux"), feature = "native-menus"))]
+        #[cfg(all(not(freedesktop), feature = "native-menus"))]
         {
             let native_menu = menus.map(|menus| {
                 let refs: Vec<(&str, crate::menu::Menu)> = menus

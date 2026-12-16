@@ -88,8 +88,17 @@ values a desktop build hands `App::menu` — see `docs/src/guide/wasm.md`. CI's
 `cargo test -p rinch --no-default-features --features components,theme` is the
 decoupling gate; the tests it runs also run under `--workspace`.
 
-**Without `native-menus`** (#2435; `windowing` alone, no muda, so on Linux no
-GTK 3 and no libxdo): every window's `Menu` takes the in-document path,
+**Linux and the BSDs** (#3716): muda's backend on both is GTK 3 (muda
+0.17.2 added the BSDs; rinch was on 0.15 and its default features did not
+build there). A window on either wears the DOM bar, the native bar being
+built only to fill the registry, so every cfg that says "the DOM bar, not
+a native one" names the `freedesktop` alias (`crates/rinch/build.rs`:
+Linux, FreeBSD, DragonFly, NetBSD, OpenBSD), never `target_os = "linux"`.
+CI's `check-freebsd` lints the default features for FreeBSD; no BSD
+runs them.
+
+**Without `native-menus`** (#2435; `windowing` alone, no muda, so on Linux and
+the BSDs no GTK 3): every window's `Menu` takes the in-document path,
 `app_builder::with_menu_bar_in_document`, which every Linux window and a
 borderless Windows window take with them too. With `native-menus` that path
 still builds the native bar it never shows (`build_native_menu_bar`), because
@@ -275,7 +284,7 @@ attaches. On Windows the label gets `"\t<shortcut>"` (the Win32 accelerator
 column); macOS shows no key. Unmeasured on real macOS/Windows: whether AppKit
 offers bare key equivalents ahead of `keyDown:` (assumed yes), and the Windows
 label rendering. Pins: `app/tests/menu_chord_text_focus_1169_tests.rs`,
-`app/tests/menu_chord_owner_tests.rs`, `menu/mod.rs`'s
+`app/tests/menu_chord_owner_tests.rs`, `menu/tests/modifier_spelling_tests.rs`'s
 `each_owner_keeps_its_own_bare_keys_…` and
 `native_accelerators_are_withheld_…`, `rinch-web/tests/it/components/menu_bar_bare_chord.rs`.
 

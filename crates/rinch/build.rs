@@ -22,16 +22,30 @@
 //! with the `web-gpu` feature (`wasm32-unknown-unknown`; the feature does
 //! nothing elsewhere), and `surface_gpu` is either half of the API, desktop
 //! (`gpu-renderer`) or web (`web_gpu`), for the types and methods both share.
+//!
+//! `freedesktop` (#3716) is Linux and the four BSDs: the desktops whose tray
+//! is the StatusNotifierItem service over D-Bus (ksni) and whose windows wear
+//! the DOM menu bar, the native one (muda's GTK 3) being built only to fill
+//! the shortcut registry. One alias, so a tray or menu cfg cannot name Linux
+//! and forget a BSD. The dependency tables in `Cargo.toml` cannot read a cfg
+//! set here, so they spell the same five out.
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(software_shell)");
     println!("cargo::rustc-check-cfg=cfg(web_gpu)");
     println!("cargo::rustc-check-cfg=cfg(surface_gpu)");
+    println!("cargo::rustc-check-cfg=cfg(freedesktop)");
 
     let feature = |name: &str| std::env::var(format!("CARGO_FEATURE_{name}")).is_ok();
     let target = |key: &str| std::env::var(format!("CARGO_CFG_TARGET_{key}")).unwrap_or_default();
     if feature("WINDOWING") || (feature("ANDROID") && !feature("ANDROID_GPU")) {
         println!("cargo::rustc-cfg=software_shell");
+    }
+    if matches!(
+        target("OS").as_str(),
+        "linux" | "freebsd" | "dragonfly" | "netbsd" | "openbsd"
+    ) {
+        println!("cargo::rustc-cfg=freedesktop");
     }
     let web_gpu = feature("WEB_GPU") && target("ARCH") == "wasm32" && target("OS") == "unknown";
     if web_gpu {

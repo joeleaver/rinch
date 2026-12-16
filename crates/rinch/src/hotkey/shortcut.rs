@@ -435,12 +435,12 @@ mod tests {
     #[test]
     fn every_menu_key_spelling_names_the_same_key_here() {
         let mut checked = 0;
-        let source = include_str!("../menu/mod.rs");
+        let source = include_str!("../menu/shortcut.rs");
         let body = source
             .split("pub(crate) fn key_spelling_code")
             .nth(1)
             .and_then(|rest| rest.split("_ => return None").next())
-            .expect("key_spelling_code in menu/mod.rs");
+            .expect("key_spelling_code in menu/shortcut.rs");
         let spellings = body
             .lines()
             .filter_map(|line| line.split_once(" => "))
