@@ -63,10 +63,35 @@ pub(crate) fn subtree_text(
     skip: Option<RawNodeId>,
     deps: &mut Deps,
 ) -> String {
+    subtree_text_as(ctx, root, skip, false, deps)
+}
+
+/// The text of an `aria-labelledby` or `aria-describedby` target. accname
+/// reads a target that is itself hidden, so when `root` is
+/// `visibility: hidden` its invisible text counts, as it does in Chrome
+/// (`display: none` on the target is already not looked at: only its
+/// descendants are tested).
+pub(crate) fn referenced_subtree_text(ctx: &Ctx<'_>, root: RawNodeId, deps: &mut Deps) -> String {
+    let invisible = ctx.tree.get(root).is_some_and(is_invisible);
+    subtree_text_as(ctx, root, None, invisible, deps)
+}
+
+fn subtree_text_as(
+    ctx: &Ctx<'_>,
+    root: RawNodeId,
+    skip: Option<RawNodeId>,
+    with_invisible: bool,
+    deps: &mut Deps,
+) -> String {
     deps.nodes.push(root);
     let mut out = String::new();
     if let Some(node) = ctx.tree.get(root) {
-        collect(ctx, node, skip, &mut out, 0);
+        let walk = Walk {
+            ctx,
+            skip,
+            with_invisible,
+        };
+        walk.collect(node, &mut out, 0);
     }
     out.trim().to_string()
 }
@@ -75,36 +100,51 @@ pub(crate) fn subtree_text(
 /// limit anyone meets.
 const MAX_DEPTH: usize = 256;
 
-fn collect(ctx: &Ctx<'_>, node: &Node, skip: Option<RawNodeId>, out: &mut String, depth: usize) {
-    if depth > MAX_DEPTH {
-        return;
+/// One subtree's text gathering: what to leave out, and whether
+/// `visibility: hidden` text counts (inside a hidden referenced target).
+struct Walk<'a, 'b> {
+    ctx: &'a Ctx<'b>,
+    skip: Option<RawNodeId>,
+    with_invisible: bool,
+}
+
+impl Walk<'_, '_> {
+    fn invisible(&self, node: &Node) -> bool {
+        !self.with_invisible && is_invisible(node)
     }
-    for &child_id in &node.children {
-        if Some(child_id) == skip {
-            continue;
+
+    fn collect(&self, node: &Node, out: &mut String, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
         }
-        let Some(child) = ctx.tree.get(child_id) else {
-            continue;
-        };
-        match &child.kind {
-            // Text takes its parent's visibility.
-            NodeKind::Text(t) if !is_invisible(node) => push_collapsed(out, &t.content),
-            NodeKind::Element(_) => {
-                if !is_emitted(child) || is_hidden(child) {
-                    continue;
-                }
-                // An invisible element contributes only what is visible
-                // again inside it.
-                if !is_invisible(child)
-                    && let Some(text) = embedded_text(ctx, child_id, child)
-                {
-                    push_collapsed(out, &text);
-                    push_collapsed(out, " ");
-                } else {
-                    collect(ctx, child, skip, out, depth + 1);
-                }
+        let ctx = self.ctx;
+        for &child_id in &node.children {
+            if Some(child_id) == self.skip {
+                continue;
             }
-            _ => {}
+            let Some(child) = ctx.tree.get(child_id) else {
+                continue;
+            };
+            match &child.kind {
+                // Text takes its parent's visibility.
+                NodeKind::Text(t) if !self.invisible(node) => push_collapsed(out, &t.content),
+                NodeKind::Element(_) => {
+                    if !is_emitted(child) || is_hidden(child) {
+                        continue;
+                    }
+                    // An invisible element contributes only what is visible
+                    // again inside it.
+                    if !self.invisible(child)
+                        && let Some(text) = embedded_text(ctx, child_id, child)
+                    {
+                        push_collapsed(out, &text);
+                        push_collapsed(out, " ");
+                    } else {
+                        self.collect(child, out, depth + 1);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }

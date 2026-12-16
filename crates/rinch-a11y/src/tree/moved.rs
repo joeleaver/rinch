@@ -119,9 +119,15 @@ impl A11yTree {
                 if hidden != was_hidden {
                     changes.attrs.insert(raw);
                     changes.hidden_flips.insert(raw);
-                } else if flipped_visibility {
-                    // Its own text shows or hides with it, and so does
-                    // every descendant that inherits it: walked whole.
+                } else if !flipped_visibility && bounds(tree, raw) != sent.node.bounds() {
+                    // A hidden node keeps its own bounds; only its subtree
+                    // has none.
+                    changes.attrs.insert(raw);
+                }
+                if flipped_visibility {
+                    // Its own text shows or hides with it (whether or not
+                    // `hidden` flipped in the same turn), and so does every
+                    // descendant that inherits it: walked whole.
                     changes.attrs.insert(raw);
                     changes.hidden_flips.insert(raw);
                     changes.attrs.extend(
@@ -130,10 +136,6 @@ impl A11yTree {
                             .copied()
                             .filter(|&c| tree.get(c).is_some_and(|n| n.is_text())),
                     );
-                } else if bounds(tree, raw) != sent.node.bounds() {
-                    // A hidden node keeps its own bounds; only its subtree
-                    // has none.
-                    changes.attrs.insert(raw);
                 }
                 let frame = frame_of(tree, raw);
                 let frame_moved = frame != sent.frame;

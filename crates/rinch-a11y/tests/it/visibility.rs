@@ -2,6 +2,7 @@
 //! (#3671): what Chrome's accessibility tree leaves out, and what it keeps.
 
 use accesskit::Role;
+use rinch_core::dom::DomContent;
 
 use crate::support::Harness;
 
@@ -110,4 +111,33 @@ fn an_svg_exposes_none_of_its_own_children() {
         "{t:?}"
     );
     assert_eq!(h.node("#b").label().as_deref(), Some("Save"));
+}
+
+#[test]
+fn hiding_and_visibility_flipping_in_one_turn_stay_in_step() {
+    let mut h = Harness::new(r#"<p id="p" style="display:none;visibility:hidden">Hi</p>"#);
+    h.set_attr("#p", "style", "");
+    h.sync();
+    assert!(texts(&h).contains(&"Hi".to_string()));
+    let mut h = Harness::new(
+        r#"<style>.x { visibility: hidden }</style><div id="d" class="x" aria-hidden="true">Hi</div>"#,
+    );
+    h.set_attr("#d", "class", "");
+    let d = h.dom("#d");
+    h.doc.remove_attribute(d, "aria-hidden");
+    h.sync();
+    assert!(texts(&h).contains(&"Hi".to_string()));
+}
+
+#[test]
+fn a_visibility_hidden_label_still_names_its_referrer() {
+    // accname reads a directly referenced target even when it is hidden.
+    let h = Harness::new(
+        r#"<span id="l" style="visibility:hidden">Label</span>
+           <span id="d" style="visibility:hidden">More <b>words</b></span>
+           <button id="b" aria-labelledby="l" aria-describedby="d">x</button>"#,
+    );
+    let b = h.node("#b");
+    assert_eq!(b.label().as_deref(), Some("Label"));
+    assert_eq!(b.description().as_deref(), Some("More words"));
 }
