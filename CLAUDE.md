@@ -575,7 +575,7 @@ about 0.03%. Counts are comparable only between runs on one machine.
 
 Branch from `develop` and open every PR into it (`git switch -c <branch>
 origin/develop`, `gh pr create --base develop`). A PR runs the **per-PR tier**:
-`fmt`, the `clippy` jobs, `check-android`, `check-macos`, `check-freebsd`, `docs (rustdoc)`
+`fmt`, the `clippy` jobs, `check-android`, `check-macos`, `check-freebsd`, `check-windows`, `docs (rustdoc)`
 and `test-changed (…)`, the tests of the packages its diff touches and their
 dependents, in the landing's five shards (the feature-gated ones run
 `landing.yml`'s own lines for those packages). Merged (merge commit) once

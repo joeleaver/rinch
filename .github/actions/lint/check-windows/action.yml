@@ -1,0 +1,50 @@
+name: Lint (check-windows)
+description: >-
+  The steps of the `check-windows` check, after the checkout. ci.yml (per PR)
+  and landing.yml (per landing) each run them in a job of that name
+  (docs/internals/ci.md, "One landing run").
+
+# Lint the Windows desktop shell from Linux (#3686). rinch has code under
+# `cfg(target_os = "windows")` that nothing else builds: the precision
+# touchpad through DirectManipulation (`shell/rinch_runtime/windows_touchpad`,
+# #3658), the native menus and the menu bar a borderless window draws, the
+# tray, notifications, global hotkeys, overlay windows, the held-buttons
+# query, reduced motion and text rasterization, and the `windows` and
+# `windows-sys` dependency tables. A winit or `windows` API it calls could go
+# away, or a Linux-only one slip in, and only a Windows build would say so.
+# `x86_64-pc-windows-msvc` is the target: `cargo clippy` type-checks without
+# linking, so no MSVC tools or Windows SDK are needed, and no build script in
+# the tree asks for them in a check.
+#
+# Warnings are denied, as in `check-macos`, for the same reason (a helper
+# only one platform calls). `--tests` as well: test code under the Windows
+# cfg is compiled nowhere else. Three feature sets, as in `check-freebsd`:
+# the default features with every optional one rinch supports on Windows,
+# the bare default features (the native menus and the GPU renderer, which is
+# what an app gets), and the bare `windowing` (software renderer, no native
+# menus), where a helper only an optional feature calls goes unused.
+#
+# No cargo cache (docs/internals/ci.md, "The cargo caches"): the
+# repository's 10 GB is shared, and one more entry would evict another
+# job's, as for `check-freebsd`.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      id: rust
+      uses: ./.github/actions/rust-toolchain
+      with:
+        components: clippy
+        targets: x86_64-pc-windows-msvc
+
+    - name: Lint the Windows desktop shell
+      shell: bash
+      run: |
+        target=x86_64-pc-windows-msvc
+        cargo clippy -p rinch --lib --tests --target "$target" \
+          --features system-tray,components,theme,file-dialogs,clipboard,a11y,video,html,notifications,global-hotkeys \
+          -- -D warnings
+        cargo clippy -p rinch --lib --tests --target "$target" -- -D warnings
+        cargo clippy -p rinch --lib --tests --target "$target" --no-default-features \
+          --features windowing -- -D warnings
