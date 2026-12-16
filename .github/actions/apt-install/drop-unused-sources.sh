@@ -17,9 +17,10 @@
 #
 # A source is matched by the host it points to, not its file name, since the
 # image has changed file names (`.list` to deb822 `.sources`). The script only
-# deletes whole files under sources.list.d. If a matched host is still listed
-# anywhere after that (in the main sources.list, say), it fails rather than
-# letting `apt-get update` fail later on a server nobody needs.
+# deletes whole files under sources.list.d, and only those that list nothing
+# but unused hosts. If a matched host is still listed after that (in the main
+# sources.list, or in a file shared with a source that's needed), it fails
+# rather than letting `apt-get update` fail later on a server nobody needs.
 #
 # Every other source, the Ubuntu archive among them, is left alone, and its
 # failures stay fatal: there's no `|| true` here or in the action, and no retry.
@@ -30,27 +31,48 @@ apt_dir=${1:-/etc/apt}
 # rather than in a workflow.
 unused='packages\.microsoft\.com|dl\.google\.com'
 
+# The lines of file $2 that match $1. Nothing printed when there are none;
+# a failure when grep fails (status 2, an unreadable file), not a silent pass.
+matching() { grep -hE "$1" "$2" || [ $? -eq 1 ]; }
+enabled="^[^#]*($unused)"
+source_line='^[[:space:]]*(deb(-src)?[[:space:]]|URIs:)'
+
+# The files apt reads sources from. It skips other names in sources.list.d
+# (`*.save` backups and so on), and so does this script.
 shopt -s nullglob
-for f in "$apt_dir"/sources.list.d/*.list "$apt_dir"/sources.list.d/*.sources; do
-  if grep -qE "$unused" "$f"; then
-    echo "dropping unused apt source $f"
-    rm -f -- "$f"
+files=()
+[ -e "$apt_dir/sources.list" ] && files+=("$apt_dir/sources.list")
+files+=("$apt_dir"/sources.list.d/*.list "$apt_dir"/sources.list.d/*.sources)
+
+for f in "${files[@]}"; do
+  [ "$f" = "$apt_dir/sources.list" ] && continue  # never deleted
+  mine=$(matching "$enabled" "$f")
+  [ -n "$mine" ] || continue
+  # A file that lists another host as well (a deb822 file with several
+  # stanzas, say) is kept, so that source isn't lost along with it. The
+  # check below then fails and names the line.
+  others=$(matching "$source_line" "$f" | { grep -vE "$unused" || [ $? -eq 1 ]; })
+  if [ -n "$others" ]; then
+    echo "keeping $f: it also lists $others"
+    continue
   fi
+  echo "dropping unused apt source $f"
+  rm -f -- "$f"
 done
 
-# Where apt reads sources. The main file is a stub on 24.04 and may go.
-lists=()
-[ -e "$apt_dir/sources.list" ] && lists+=("$apt_dir/sources.list")
-[ -d "$apt_dir/sources.list.d" ] && lists+=("$apt_dir/sources.list.d")
-if [ ${#lists[@]} -eq 0 ]; then
-  echo "::error::no apt source list in $apt_dir"
+# Read the list again: what was dropped is gone.
+files=()
+[ -e "$apt_dir/sources.list" ] && files+=("$apt_dir/sources.list")
+files+=("$apt_dir"/sources.list.d/*.list "$apt_dir"/sources.list.d/*.sources)
+if [ ${#files[@]} -eq 0 ]; then
+  echo "::error::no apt source is left in $apt_dir"
   exit 1
 fi
 
 # What's still enabled. A commented-out line doesn't count. grep exits 1 for
-# no match; any other status (2, an unreadable file) is an error, not a pass.
+# no match. Any other status (2, an unreadable file) is an error, not a pass.
 status=0
-left=$(grep -rHnE "^[^#]*($unused)" "${lists[@]}") || status=$?
+left=$(grep -HnE "$enabled" "${files[@]}") || status=$?
 if [ "$status" -eq 0 ]; then
   echo "::error::an unused apt source is still configured; apt-get update would depend on it:"
   echo "$left"
@@ -61,7 +83,7 @@ fi
 
 # And what's left, for the log. None left means the image changed under us
 # (the Ubuntu archive is always needed), so that's an error too.
-kept=$(grep -rhE '^[[:space:]]*(deb|URIs:)' "${lists[@]}") || {
+kept=$(grep -hE "$source_line" "${files[@]}") || {
   echo "::error::no apt source is left in $apt_dir"
   exit 1
 }
