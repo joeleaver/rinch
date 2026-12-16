@@ -1259,6 +1259,18 @@ impl RenderScope {
         crate::events::register_scroll_handler(crate::events::ScrollCallback::new(callback))
     }
 
+    /// Register an `onscrollsnapchange` or `onscrollsnapchanging` handler
+    /// (issue #3694) and return its ID, for the element's
+    /// `data-onscrollsnapchange` / `data-onscrollsnapchanging` attribute. The
+    /// handler receives the [`SnapEvent`](crate::events::SnapEvent).
+    #[doc(hidden)]
+    pub fn register_snap_handler<F: Fn(crate::events::SnapEvent) + 'static>(
+        &mut self,
+        callback: F,
+    ) -> crate::events::EventHandlerId {
+        crate::events::register_snap_handler(crate::events::SnapCallback::new(callback))
+    }
+
     /// Register an element key handler (`onkeydown` / `onkeyup`, issue
     /// #1678) and return its ID. The callback answers whether it consumed the
     /// key — see [`KeyCallback`](crate::events::KeyCallback).

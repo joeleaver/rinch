@@ -26,6 +26,7 @@ mod keys;
 mod outside_press;
 mod press_focus;
 mod repeat_press;
+mod scroll_snap;
 mod tab_containment;
 use crate::web_document::{COMPOSING_PROP, WebDocument, flush_deferred_value};
 pub(crate) use checkable::mark_checked_owned;
@@ -3593,6 +3594,9 @@ pub fn setup_event_delegation(doc: &WebDocument) {
         )
         .unwrap();
     scroll_closure.forget();
+
+    // `onscrollsnapchange` / `onscrollsnapchanging` (#3694), the browser's own.
+    scroll_snap::install(&browser_doc);
 
     // `onerror` (`data-onerror`, issues #2202/#2203): a picture that failed
     // to load. The browser's `error` event fires at the `<img>` and does not

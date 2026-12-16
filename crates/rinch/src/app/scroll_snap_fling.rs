@@ -150,6 +150,11 @@ impl RinchApp {
             }
         }
         d.snap_gesture_began(node);
+        Self::snap_note_heading(
+            d,
+            node,
+            [axes.0.then_some(target.0), axes.1.then_some(target.1)],
+        );
         // It settles from where the glide ends: there, unless something
         // stopped it short.
         self.snap_gestures.set(node, Wait::SETTLE);

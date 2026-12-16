@@ -23,7 +23,16 @@ impl RinchDocument {
         let records = std::mem::take(&mut self.tree.scroll.snap);
         let mut kept = Vec::with_capacity(records.len());
         for mut record in records {
-            let Some(geometry) = self.snap_geometry(record.node) else {
+            // A container that lost its box starts afresh when it is shown
+            // again, as Chrome's first snap of it reports its area (#3694).
+            let hidden = self.tree.get(record.node).is_none_or(|n| {
+                n.computed_style.display == crate::computed_style::DisplayValue::None
+            });
+            let geometry = (!hidden).then(|| self.snap_geometry(record.node)).flatten();
+            let Some(geometry) = geometry else {
+                if !record.fresh {
+                    self.tree.note_snap_stopped(record.node, record.reported);
+                }
                 continue;
             };
             if !record.busy {
@@ -90,6 +99,7 @@ impl RinchDocument {
         }
         record.rest = Some(self.tree.nodes[node].scroll_offset);
         record.areas = areas;
+        super::events::rest(record, areas, &mut self.tree.scroll.snap_events);
     }
 }
 

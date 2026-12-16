@@ -151,7 +151,7 @@ pub use events::{
     DragContext, EventCallback, EventHandlerId, FileDropCallback, FocusRequest, FocusStep,
     InputCallback, InputContext, KeyCallback, KeyEventData, KeyEventKind, ModifierState,
     MouseButton, PasteEventData, PasteInterceptor, PrimaryButton, ScrollEvent, SelectionAction,
-    TextHitInfo, WheelCallback, WheelEvent, cancel_pending_text_selection_request,
+    SnapEvent, TextHitInfo, WheelCallback, WheelEvent, cancel_pending_text_selection_request,
     check_and_clear_input_handled, clear_configuration_change_handler, clear_handlers,
     clear_keyboard_interceptor, clear_paste_interceptor, clear_selection_callback,
     clear_selection_snapshot, clear_selection_sync_callback, click_ancestors, click_link,

@@ -78,7 +78,7 @@ pub use node::{
     IfcTextRange, ImageMeasure, InlineFlowRole, InlineLayout, Interaction, Invalidation,
     LayoutBoxId, LayoutBoxKind, LayoutResult, LayoutTree, Node, NodeContext, NodeKind, NodeTree,
     OutOfFlowState, PaintDamage, PaintFeatures, PendingImages, ReplacedMeasure, RootScrollStyle,
-    ScrollState, SnapRecord, SpellingMarks, TextData, TextMeasure, first_legend_child,
-    node_is_disabled, node_is_disabled_in_tree, tag_is_disableable,
+    ScrollState, SnapEventKind, SnapEventRecord, SnapRecord, SpellingMarks, TextData, TextMeasure,
+    first_legend_child, node_is_disabled, node_is_disabled_in_tree, tag_is_disableable,
 };
 pub use style_resolution::{ComputedStyleSharing, StyloStyleSharing};

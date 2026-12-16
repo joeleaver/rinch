@@ -29,7 +29,7 @@ pub use interaction::Interaction;
 pub use invalidation::Invalidation;
 pub use out_of_flow::OutOfFlowState;
 pub use paint_features::PaintFeatures;
-pub use scroll::{RootScrollStyle, ScrollState, SnapRecord};
+pub use scroll::{RootScrollStyle, ScrollState, SnapEventKind, SnapEventRecord, SnapRecord};
 
 use std::collections::HashMap;
 use std::sync::Arc;

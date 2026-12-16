@@ -119,6 +119,7 @@ impl RinchApp {
                 // (`scroll_snap`), on the next frame.
                 let now = d.animation_now_ms();
                 self.snap_owe_settle(&mut d, s, super::scroll_snap::Wait::At(now));
+                d.snap_track(s);
             }
             (
                 d.scroll_top(NodeId(s)) - before,

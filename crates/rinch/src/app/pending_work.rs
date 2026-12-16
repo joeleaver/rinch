@@ -45,6 +45,8 @@ impl RinchApp {
     pub(super) fn has_owed_scroll(d: &RinchDocument) -> bool {
         !d.tree.scroll.scroll_into_view_requests.is_empty()
             || !d.tree.scroll.scroll_to_fraction_requests.is_empty()
+            // A gesture's snap that rested with nothing left to move (#3694).
+            || !d.tree.scroll.snap_events.is_empty()
     }
 
     /// Whether an editor in this document is owed an overlay pass

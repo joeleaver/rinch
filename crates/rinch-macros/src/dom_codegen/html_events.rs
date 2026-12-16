@@ -104,6 +104,17 @@ pub(super) fn generate_event_code(
                         #elem_var.set_attribute("data-onscroll", &__handler_id.0.to_string());
                     }
                 }
+            } else if event_name == "onscrollsnapchange" || event_name == "onscrollsnapchanging" {
+                // Scroll snap events (issue #3694) take `Fn(SnapEvent)`.
+                let data_attr = crate::events::event_attribute(&event_name)
+                    .expect("both snap events are in HTML_EVENTS");
+                quote! {
+                    {
+                        #handler_shadows
+                        let __handler_id = __scope.register_snap_handler(#owned);
+                        #elem_var.set_attribute(#data_attr, &__handler_id.0.to_string());
+                    }
+                }
             } else if event_name == "onkeydown" || event_name == "onkeyup" {
                 // Key events (issue #1678) take `Fn(&KeyEventData) -> bool`:
                 // `true` consumes the key — its default handling (a line
@@ -175,6 +186,7 @@ fn owned_handler(ctx: &DomCodegenContext, event_name: &str, handler: &syn::Expr)
     let method = match event_name {
         "oninput" | "onchange" => "input",
         "onscroll" => "scroll",
+        "onscrollsnapchange" | "onscrollsnapchanging" => "snap",
         "onkeydown" | "onkeyup" => "key",
         "onwheel" => "wheel",
         "onfiledrop" => "file_drop",

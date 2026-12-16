@@ -227,6 +227,8 @@ Supported HTML-element event attributes:
 | `oninput` | `<input>`/`<textarea>` value change, per keystroke | `Fn(String)` |
 | `onchange` | Commit boundary: the gesture ends (blur after a modification, Enter, a `<select>` pick) — fires with the final value | `Fn(String)` |
 | `onscroll` | Scroll container scrolls, on either axis | `Fn(ScrollEvent)` — `ev.scroll_top` and `ev.scroll_left`. In a `direction: rtl` container `scroll_left` is the browser's: 0 at the start (the right end shown) and negative toward the left, on both backends |
+| `onscrollsnapchanging` | A snap container's scroll is headed for different snap targets, as it starts or as a gesture moves | `Fn(SnapEvent)` — `ev.snap_target_block` and `ev.snap_target_inline`, each `Option<NodeId>`. On the snap container; does not bubble. See "Scroll snapping" below |
+| `onscrollsnapchange` | A snap container came to rest on snap targets other than the ones it last reported | `Fn(SnapEvent)`, as `onscrollsnapchanging` |
 | `ondragstart` … `ondrop`, `ondragend` | Element drag-and-drop. A cancelled drag (Escape; on desktop also a left press or a window blur while it is live, which prove its release went missing) fires `ondragend` (and `ondragleave` on the target, if it is over one), never `ondrop`. A drag whose pointer rests within 32px of the top or bottom of a scroll container under it scrolls that container (not one a `lock_scroll` overlay locks out), and the drop target scrolled under the still pointer hears `ondragenter` / `ondragover` | `Fn()` |
 | `onfiledrop`, `onfiledragenter`/`onfiledragleave` | OS → app file drop (desktop only: the browser build dispatches none of the three). `onfiledrop` reads the drop point and its own element's box through `get_click_context()` (`mouse_x`/`mouse_y`, `element_*`), in the same frame as a click's, so dropped files can be placed where they were dropped; it did not until issue #1650 | `Fn(Vec<PathBuf>)` / `Fn()` |
 | `ondropfiles` | OS → app file drop on the desktop **and** the web (issue #1771): the files as `LocalFile`s (name, size, path where there is one, bytes read on demand). See [Files From the User](./platform.md#files-from-the-user-web-and-desktop) | `Fn(Vec<LocalFile>)` |
@@ -593,8 +595,43 @@ its coast is headed, as Chrome does.
 `set_scroll_top`, `scroll_to`, `scroll_into_view()` and `scroll_to_fraction()`
 land on the snapped position (`scroll-behavior: smooth` glides to it). After a
 layout a scroller stays on the child it was snapped to, as Chrome does. Not
-done: the `scrollsnapchange` events and touchscreen flings. On the web
-the browser snaps.
+done: touchscreen flings. On the web the browser snaps.
+
+`onscrollsnapchanging` and `onscrollsnapchange` (issue #3694) tell a snap
+container which children it snaps to, as Chrome's `scrollsnapchanging` and
+`scrollsnapchange` do. Each gets a `SnapEvent`: `snap_target_block` is the child
+it snaps to vertically and `snap_target_inline` the one horizontally, `None` on
+an axis it does not snap (or, for `proximity`, where no child is in reach).
+Turn an id into a handle with `NodeHandle::handle_for`.
+
+- `onscrollsnapchanging` fires as soon as the child a scroll is headed for
+  changes: at the start of a wheel notch, a key, a fling or a smooth
+  `scroll_to`, naming where it will stop, and as a touchpad, scrollbar drag or
+  auto-scroll moves, naming where it would snap if it stopped there.
+- `onscrollsnapchange` fires once the scroll has come to rest on children other
+  than the ones it last reported. A scroll that ends where it started fires
+  neither, and a write the snap sends back to the same child fires nothing.
+- A programmatic write fires `onscrollsnapchanging`, then `onscroll`, then
+  `onscrollsnapchange`. So does a layout that takes away (or replaces) the
+  child a scroller rests on; one that only moves it fires nothing.
+- A scroller's first snap (on mount, or when it starts snapping or scrolling
+  again) fires `onscrollsnapchange` alone. `scroll-snap-type: none` fires one
+  naming no children; losing its box or its overflow fires nothing.
+- The page's own snapping fires at `<body>`, on both backends.
+
+```rust
+let current = Signal::new(None::<NodeId>);
+rsx! {
+    div {
+        style: "height: 300px; overflow-y: auto; scroll-snap-type: y mandatory",
+        onscrollsnapchange: move |ev: SnapEvent| current.set(ev.snap_target_block),
+        // … children with `scroll-snap-align`
+    }
+}
+```
+
+On the web the browser fires both, and rinch hands them to the same handlers;
+Firefox has neither event yet, so there they never fire.
 
 `scrollbar-gutter` reserves no room, since rinch's scrollbars are overlays that
 take none.

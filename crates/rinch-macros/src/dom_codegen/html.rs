@@ -528,6 +528,8 @@ mod event_and_fn_prop_tests {
             ("onchange", "data-onchange"),
             ("onsubmit", "data-onsubmit"),
             ("onscroll", "data-onscroll"),
+            ("onscrollsnapchange", "data-onscrollsnapchange"),
+            ("onscrollsnapchanging", "data-onscrollsnapchanging"),
             ("onfiledrop", "data-onfiledrop"),
             ("ondropfiles", "data-ondropfiles"),
             ("onfiledragenter", "data-onfiledragenter"),

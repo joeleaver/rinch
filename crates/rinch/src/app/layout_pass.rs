@@ -348,12 +348,21 @@ impl RinchApp {
     /// that queued the event (a later wheel step in the same frame) is what
     /// the handler must see. A handler that scrolls again queues its own
     /// event, which the next drain fires; this one does not loop.
+    ///
+    /// The scroll snap events queued since the last drain go with them, in
+    /// Chrome's order (#3694): every `onscrollsnapchanging` first, then the
+    /// `onscroll`s, then every `onscrollsnapchange`.
     pub(super) fn dispatch_scroll_clamp_events(&mut self) {
         let Some(doc) = self.doc.clone() else { return };
-        let clamps = doc.borrow_mut().drain_scroll_clamps();
-        if clamps.is_empty() {
+        let (clamps, snaps) = {
+            let mut d = doc.borrow_mut();
+            (d.drain_scroll_clamps(), d.drain_snap_events())
+        };
+        if clamps.is_empty() && snaps.is_empty() {
             return;
         }
+        let (changing, change) = Self::snap_event_handlers(&doc.borrow(), snaps);
+        Self::fire_snap_events(changing);
         // Resolve handler ids under a read borrow, then drop it before
         // dispatching — handlers are user code and may call back into the
         // document.
@@ -376,6 +385,7 @@ impl RinchApp {
             use rinch_core::events::{EventHandlerId, dispatch_scroll_event};
             dispatch_scroll_event(EventHandlerId(handler_id), event);
         }
+        Self::fire_snap_events(change);
     }
 
     /// Fire `onerror` (`data-onerror`) on each `<img>` whose picture failed
