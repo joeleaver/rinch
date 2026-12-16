@@ -159,7 +159,7 @@ pub(crate) fn normal_aligns_as_start(tree: &NodeTree, node: &Node) -> bool {
 /// [`is_replaced_without_content`]'s three, and a line-sized `<input>` /
 /// `<textarea>` (#1195) — Chrome treats a text-entry control as "auto width
 /// fits content" even at `display: block`.
-/// `crate::form_control::form_control_content_height` answers `Some` for
+/// `crate::form_control::is_line_sized_control` answers `true` for
 /// exactly the controls this applies to: not `checkbox`/`radio`/`range`/
 /// `color`/`image`/`hidden`, whose own intrinsic sizes this crate does not
 /// model and whose block-stretch behaviour is out of scope for #1195. Read
@@ -167,7 +167,7 @@ pub(crate) fn normal_aligns_as_start(tree: &NodeTree, node: &Node) -> bool {
 pub fn is_unstretched_replaced(node: &Node) -> bool {
     node.tag()
         .is_some_and(|tag| tag == "img" || tag == "svg" || has_default_object_size(tag))
-        || crate::form_control::form_control_content_height(node).is_some()
+        || crate::form_control::is_line_sized_control(node)
 }
 
 /// Whether HTML maps the `width` and `height` attributes of `tag` to the

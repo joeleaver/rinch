@@ -131,18 +131,20 @@ pub(super) fn content_sizing(
 }
 
 /// The content-box height of content-sized `node` whose text is broken at
-/// `width`: its lines' height, at least one line. Kept on the node per width
+/// `width`: its lines' height, at least one `line` ([`super::control_line_px`],
+/// #3720). Kept on the node per width
 /// under `sizing.key`, so a layout's repeated measures shape once.
+#[allow(clippy::too_many_arguments)] // The measure closure's inputs, passed through.
 fn content_sized_height(
     node: &Node,
     sizing: &ContentSizing,
     width: f32,
+    line: f32,
     nodes: &NodeSlab,
     font_cx: &mut parley::FontContext,
     layout_cx: &mut parley::LayoutContext<peniko::Brush>,
     perf: &crate::perf::PerfCounters,
 ) -> f32 {
-    let line = node.computed_style.line_height_px();
     let text = sizing_text(nodes, node.id);
     if text.is_empty() {
         return line;
@@ -178,11 +180,14 @@ fn content_sized_height(
 /// is known — the column it is drawn in — never at the known width itself,
 /// which would be the padding and border too wide and wrap too few lines.
 /// A known size is answered as is: Taffy uses it and ignores the measure.
+/// `line` is the control's line ([`super::control_line_px`], #3720), which
+/// the measure context carries as its content height.
 #[allow(clippy::too_many_arguments)] // The measure closure's inputs, passed through.
 pub(super) fn content_sized_measure(
     nodes: &NodeSlab,
     node_id: RawNodeId,
     sizing: &ContentSizing,
+    line: f32,
     known: taffy::Size<Option<f32>>,
     available: taffy::Size<taffy::AvailableSpace>,
     font_cx: &mut parley::FontContext,
@@ -200,8 +205,8 @@ pub(super) fn content_sized_measure(
     let height = match (known.height, nodes.get(node_id)) {
         (Some(h), _) => h,
         (None, Some(node)) => rinch_core::dom::line_bounds::clamp_to_lines(
-            content_sized_height(node, sizing, column, nodes, font_cx, layout_cx, perf),
-            node.computed_style.line_height_px(),
+            content_sized_height(node, sizing, column, line, nodes, font_cx, layout_cx, perf),
+            line,
             sizing.min_lines,
             sizing.max_lines,
         ),

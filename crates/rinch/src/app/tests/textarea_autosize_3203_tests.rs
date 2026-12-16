@@ -121,6 +121,7 @@ fn it_follows_the_value_and_scrolls_past_max_rows() {
         autosized(move || value.get()).render(scope, &[])
     });
     let (one_h, one_client, _) = metrics(&app);
+    let one_line = text_height(&app);
 
     value.set(draft());
     app.resolve_and_repaint(400.0, 600.0);
@@ -131,12 +132,13 @@ fn it_follows_the_value_and_scrolls_past_max_rows() {
     value.set(draft().repeat(4));
     app.resolve_and_repaint(400.0, 600.0);
     let (_, client, scroll) = metrics(&app);
-    // `max_rows`' cap is 10 lines of `1.2em` (16.8px at the `sm` font
-    // size), the component's own terms; a laid-out line is 17. The client
-    // box adds the padding around them.
+    // `max_rows`' cap is 10 of the control's own lines, its font's at
+    // `line-height: normal` (#3720), the lines its text is laid out in; it
+    // was 10 lines of `1.2em`, 168 where ten laid-out lines were 170. The
+    // client box adds the padding around them.
     assert_eq!(
         text_height(&app),
-        168.0,
+        10.0 * one_line,
         "capped at max_rows (client {client}, one line {one_client})"
     );
     assert!(scroll > client + one_client, "the rest scrolls: {scroll}");
