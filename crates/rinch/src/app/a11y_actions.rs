@@ -20,6 +20,18 @@ impl RinchApp {
         })
     }
 
+    /// [`Self::a11y_target_live`] for a `Click`, by the rules the tree
+    /// offered it by (`rinch_a11y::click_is_live`): Chrome's disabled state,
+    /// and no disabled control between the node and the handler. Not rinch's
+    /// focus rule, which also holds disabled the text and plain elements
+    /// inside a disabled fieldset, where a mouse click reaches an
+    /// ancestor's handler (#3762).
+    pub(crate) fn a11y_click_live(&self, node_id: u64) -> bool {
+        self.doc
+            .as_ref()
+            .is_some_and(|doc| rinch_a11y::click_is_live(&doc.borrow().tree, node_id))
+    }
+
     /// `Focus`: the script focus path, with the focus ring, since the user
     /// moved the focus from their keyboard.
     pub(crate) fn a11y_focus(&mut self, node_id: u64) {

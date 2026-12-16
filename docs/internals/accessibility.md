@@ -16,6 +16,7 @@ the code does it, and where it differs from the design.
 | Roles, what is emitted | `crates/rinch-a11y/src/role.rs` |
 | Names and descriptions (accname order) | `crates/rinch-a11y/src/name.rs`, text gathering in `text.rs` |
 | States and values | `crates/rinch-a11y/src/states.rs` |
+| Disabled, through ancestors | `crates/rinch-a11y/src/disabled.rs` |
 | Live regions | `crates/rinch-a11y/src/live.rs` |
 | The actions a node offers | `crates/rinch-a11y/src/actions.rs` |
 | Carrying actions out | `crates/rinch/src/shell/rinch_runtime/a11y_events.rs`, `crates/rinch/src/app/a11y_actions.rs` |
@@ -157,6 +158,39 @@ reader's `Deps::ids`, so a label target that arrives later makes the region
 one and re-derives a header under it. Chrome's own `sectionheader` and
 `sectionfooter` roles are rinch's `GenericContainer`.
 
+**Presentational roles** (`role.rs` `explicit_role`, #3763, measured in
+Chrome 159). A first known token `none` or `presentation` is ignored when
+the element is focusable (`effective_tabindex`, and not a natively disabled
+control, which takes no focus) or carries one of Chrome's conflicting
+global attributes, by presence whatever the value (`CONFLICTING_GLOBALS`:
+`aria-atomic`, `-braillelabel`, `-brailleroledescription`, `-busy`,
+`-controls`, `-current`, `-describedby`, `-description`, `-details`,
+`-flowto`, `-keyshortcuts`, `-label`, `-labelledby`, `-live`, `-owns`,
+`-relevant`, `-roledescription`; not `aria-disabled`, `-errormessage`,
+`-haspopup`, `-invalid`, `-hidden`, `-dropeffect`, `-grabbed`, nor
+`title`). The element then takes its tag's role, not the next token:
+`<h2 role="none button" aria-label="q">` is a heading. A named `<section
+role="none">` is a region again, and scopes a header inside it.
+
+**Disabled through ancestors** (`disabled.rs`, #3762, measured in Chrome
+159). A `<button>`, `<input>`, `<select>` or `<textarea>` is disabled as
+`rinch_dom::node_is_disabled_in_tree` says (its own `disabled` or
+`data-disabled`, or a disabled fieldset's outside its first legend); an
+`<option>` by its own, its parent `<optgroup>`'s or its `<select>`'s. A
+`<fieldset>` or `<optgroup>` is never disabled itself. Any other element
+is disabled by its own marker (rinch reads a `<div disabled>` as disabled,
+though Chrome does not, because rinch's focus machinery does). Then
+`aria-disabled` (trimmed, any case): `true` disables the element, and a
+focusable element inside it, the nearest `true` or `false` above deciding;
+it never enables a natively disabled control. Nothing else inside a
+disabled fieldset is disabled (a link, a `tabindex` div, text), as in
+Chrome; rinch's runtime still refuses to focus those
+(`node_is_disabled_in_tree` holds every node inside disabled), so they
+offer no `Focus`, `SetValue` or stepping. What a node read above itself is
+in its ancestors' `ClickGate` (below): a fieldset's, select's or
+optgroup's disabling, and every `aria-disabled`, so a change re-derives the
+subtree.
+
 ## The shell: one bridge per window
 
 `crates/rinch/src/a11y/` (the `a11y` feature). Each `ShellWindow` makes a
@@ -230,20 +264,27 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
 
   What a node offers (`actions.rs`): nothing when it is hidden; otherwise
   every element `ScrollIntoView` and, unless disabled, `Focus` when it takes
-  focus, `Click` for the control roles, an own `data-rid`, or a `data-rid` on
-  an ancestor with no disabled element between (#3683: Chrome's "click
-  ancestor", which it offers on everything inside a clickable element, text
-  nodes included, since AT-SPI's filter makes the generic wrapper itself
-  unreachable). A `<fieldset>` disabled by `disabled` (not `aria-disabled`)
-  stops it except for its first `<legend>` child's subtree, which HTML
-  exempts from the disabling, as `rinch_dom::node_is_disabled_in_tree` (the
-  shell's check before it clicks) does (#3715). Editor content inside a
+  focus (and rinch's runtime does not hold it disabled), `Click` for the
+  control roles, an own `data-rid`, or a `data-rid` on an ancestor with no
+  natively disabled element between (#3683: Chrome's "click ancestor", which
+  it offers on everything inside a clickable element, text nodes included,
+  since AT-SPI's filter makes the generic wrapper itself unreachable).
+  `aria-disabled` and a disabled fieldset stop nothing (#3762): Chrome
+  offers click-ancestor through them and a mouse click there reaches the
+  handler. A disabled control does stop it, the one place rinch differs from
+  Chrome's tree: Chrome offers click-ancestor on the text inside a disabled
+  button and carries it out as a scripted `click()`, which runs the disabled
+  button's own `onclick`, while a mouse click there dispatches nothing. The
+  shell checks a `Click` again by the same rules before it clicks
+  (`rinch_a11y::click_is_live`), and every other action by
+  `node_is_disabled_in_tree`. Editor content inside a
   `data-rid` container never inherits `Click`: the editor supplies its own
   nodes (`editor.rs`), and they offer what the editor's tree gives them.
-  Each element's `ClickGate` (handler, disabled, disabled fieldset, neither)
-  is kept as last derived (`Sent::gate`); when a write changes it, its whole
-  emitted subtree is derived again, as is a disabled fieldset's when its
-  children change (its first legend may be another one now),
+  Each element's `ClickGate` (a handler, natively disabled, a disabled
+  fieldset or optgroup, its `aria-disabled`) is kept as last derived
+  (`Sent::gate`); when a write changes it, its whole emitted subtree is
+  derived again, as is a disabled fieldset's when its children change (its
+  first legend may be another one now),
   `Increment`/`Decrement` for sliders and spin buttons that take focus: a
   native range `<input>`, a number one that is not read-only, or an app's own
   control (another `<input>` given one of those roles has no stepping keys),

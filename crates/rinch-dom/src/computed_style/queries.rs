@@ -54,14 +54,27 @@ impl ComputedStyle {
 
     /// Resolve `line-height` to pixels against this style's `font-size`.
     ///
-    /// `normal` is the 1.2 factor rinch uses where a line box has to be
-    /// sized without the font's metrics. A line-sized form control reads its
-    /// font's normal line instead (`form_control::control_line_px`, #3720).
+    /// `normal` is the primary font's normal line ([`Self::normal_line_px`],
+    /// #3731): what a `vertical-align` percentage, a list marker's leading
+    /// and an empty line box are sized by, as Chrome 159 sizes them.
     pub fn line_height_px(&self) -> f32 {
         match self.line_height {
-            LineHeightValue::Normal => self.font_size * 1.2,
+            LineHeightValue::Normal => self.normal_line_px(),
             LineHeightValue::Relative(r) => self.font_size * r,
             LineHeightValue::Absolute(px) => px,
+        }
+    }
+
+    /// The used `line-height: normal` of this style's primary font at its
+    /// `font-size` ([`NormalLine::line_px`], #3731), whatever its declared
+    /// `line-height`: the height of its text's content area, which is the
+    /// height Chrome 159 draws a caret (24px in 20px Inter, 26 in Space
+    /// Grotesk, at `line-height: 40px` as at `normal`). `1.2em` where no
+    /// font's metrics were read ([`ComputedStyle::normal_line`]).
+    pub fn normal_line_px(&self) -> f32 {
+        match self.normal_line {
+            Some(line) => line.line_px(self.font_size),
+            None => self.font_size * 1.2,
         }
     }
 

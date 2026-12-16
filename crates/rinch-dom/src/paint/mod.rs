@@ -35,6 +35,7 @@ mod img_element;
 mod img_placeholder;
 mod ink_outsets;
 mod layer_bounds;
+mod spelling_marks;
 use children::paint_children_with_stacking;
 mod node_paint;
 use node_paint::{paint_masked, paint_node_unmasked};

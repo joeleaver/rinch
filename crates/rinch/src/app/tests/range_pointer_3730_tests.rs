@@ -18,6 +18,14 @@ struct Page {
 /// A page with one `<input>` carrying `attrs`, 200x16 at (50, 50), with an
 /// `oninput` and `onchange` that log `input:<v>` and `change:<v>`.
 fn page(attrs: &'static [(&'static str, &'static str)]) -> Page {
+    page_styled(
+        "position: absolute; left: 50px; top: 50px; width: 200px; height: 16px; margin: 0",
+        attrs,
+    )
+}
+
+/// [`page`] with the input's `style` written as `style`.
+fn page_styled(style: &'static str, attrs: &'static [(&'static str, &'static str)]) -> Page {
     let heard: Rc<RefCell<Vec<String>>> = Rc::default();
     let (hi, hc) = (heard.clone(), heard.clone());
     let oninput = register_input_handler(InputCallback::new(move |v: String| {
@@ -32,10 +40,7 @@ fn page(attrs: &'static [(&'static str, &'static str)]) -> Page {
         let root = scope.create_element("div");
         root.set_attribute("style", "width: 800px; height: 600px");
         let input = scope.create_element("input");
-        input.set_attribute(
-            "style",
-            "position: absolute; left: 50px; top: 50px; width: 200px; height: 16px; margin: 0",
-        );
+        input.set_attribute("style", style);
         for (name, value) in attrs {
             input.set_attribute(name, value);
         }
@@ -255,4 +260,23 @@ fn a_key_during_a_drag_commits_its_own_change() {
     });
     p.up(100.0, 58.0);
     assert_eq!(p.take(), ["input:23", "input:24", "change:24"]);
+}
+
+/// An unsized range can be pressed (#3738): it was 0x0, so no press reached
+/// it. Chrome 159, a bare range at (50, 50) from 0 to 100: its 2px margin
+/// puts the 129x16 box at (52, 52), and a press at x 100 sets 35, at 150 sets
+/// 80, at 175 sets 100.
+#[test]
+fn an_unsized_range_takes_a_press_on_its_default_track() {
+    for (x, v) in [(100.0, "35"), (150.0, "80"), (175.0, "100")] {
+        let mut p = page_styled(
+            "position: absolute; left: 50px; top: 50px",
+            &[("type", "range"), ("value", "0")],
+        );
+        p.down(x, 60.0);
+        assert!(p.focused(), "the press at {x} reached the range");
+        assert_eq!(p.value().as_deref(), Some(v), "Chrome 159 at x {x}");
+        p.up(x, 60.0);
+        assert_eq!(p.take(), [format!("input:{v}"), format!("change:{v}")]);
+    }
 }

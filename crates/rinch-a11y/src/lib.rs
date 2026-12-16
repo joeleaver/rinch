@@ -20,6 +20,7 @@
 
 mod actions;
 mod derive;
+mod disabled;
 mod editor;
 mod ids;
 mod live;
@@ -30,5 +31,6 @@ mod states;
 mod text;
 mod tree;
 
+pub use actions::click_is_live;
 pub use ids::{ROOT, dom_node};
 pub use tree::A11yTree;

@@ -507,10 +507,12 @@ fn every_input_type_but_six_is_a_line() {
         }
     }
     // Chrome sizes these itself (13, 16, 27, the image's; `hidden` is
-    // `display: none` there); rinch models none of it, and must not hand them a
-    // text line instead — `hidden` here is forced to `display: block`.
+    // `display: none` there). rinch must not hand them a text line instead —
+    // `hidden` here is forced to `display: block`. It models only the range's
+    // own size, a 16px track (#3738); the rest are 0.
     for (t, i) in none {
-        assert_eq!(height(&doc, i), 0.0, "type={t}: not a text line");
+        let want = if t == "range" { 16.0 } else { 0.0 };
+        assert_eq!(height(&doc, i), want, "type={t}: not a text line");
     }
 }
 

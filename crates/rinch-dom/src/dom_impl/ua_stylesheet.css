@@ -315,6 +315,13 @@ input:not([type=checkbox i], [type=radio i], [type=range i]) {
     overflow: clip !important;
 }
 
+/* Chrome 159's range margin and cursor (#3738); its 129x16 box is
+   `form_control::range_track::range_content_size`. */
+input[type=range i] {
+    margin: 2px;
+    cursor: default;
+}
+
 textarea {
     font-family: monospace;
     padding: 2px;

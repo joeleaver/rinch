@@ -8,7 +8,6 @@ use accesskit::{Affine, Node as AkNode, NodeId, Role, Tree, TreeId, TreeUpdate};
 use rinch_dom::NodeTree;
 use rinch_dom::node::RawNodeId;
 
-use crate::actions::ClickGate;
 use crate::derive::{Ctx, Deps, Index, derive_node, index_keys};
 use crate::editor::EditorNodes;
 use crate::ids::{ROOT, dom_id, dom_node};
@@ -334,18 +333,19 @@ impl A11yTree {
             self.nodes.get_mut(&p).expect("checked").children = new;
             derive.insert(p);
             // A disabled fieldset's first legend may be another child now,
-            // and only what is inside that one is clicked through it.
+            // and only the controls inside that one are enabled.
             if tree
                 .get(p)
-                .is_some_and(|n| crate::actions::click_gate(n) == ClickGate::StopsBesideLegend)
+                .is_some_and(|n| crate::actions::click_gate(tree, n).disables_inside())
             {
                 legend_moved.push(p);
             }
         }
 
-        // Ids that moved, before anything reads them; and a click handler
-        // or a `disabled` that came or went, which everything below it reads
-        // (`actions::inherits_click`).
+        // Ids that moved, before anything reads them; and a click handler,
+        // a `disabled` or an `aria-disabled` that came or went, which
+        // everything below it reads (`actions::inherits_click`,
+        // `disabled::is_disabled`).
         let mut regated = legend_moved;
         for &a in &changes.attrs {
             let Some(sent) = self.nodes.get_mut(&a) else {
@@ -353,7 +353,7 @@ impl A11yTree {
             };
             if tree
                 .get(a)
-                .is_some_and(|n| crate::actions::click_gate(n) != sent.gate)
+                .is_some_and(|n| crate::actions::click_gate(tree, n) != sent.gate)
             {
                 regated.push(a);
             }
@@ -453,7 +453,7 @@ impl A11yTree {
             sent.deps = deps;
             if let Some(n) = tree.get(raw) {
                 sent.invisible = crate::text::is_invisible(n);
-                sent.gate = crate::actions::click_gate(n);
+                sent.gate = crate::actions::click_gate(tree, n);
             }
             if sent.node != node {
                 out.push((dom_id(raw, self.root), node.clone()));

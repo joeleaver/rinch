@@ -80,6 +80,38 @@ impl LineHeightValue {
     }
 }
 
+/// The primary font's vertical metrics that `line-height: normal` is made
+/// of (#3731): its ascent, descent and line gap, **per em of the computed
+/// `font-size`**. Under a `font-size-adjust` they are the font's at the
+/// size the adjustment gives, so they are per em of the computed size, not
+/// of the size the font is drawn at; for a variable face, at the optical
+/// size and variations its text is read at (`crate::font_metrics`).
+///
+/// Per em rather than in px so a `font-size` written after the cascade (a
+/// transition sample) still reads the font's line at that size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct NormalLine {
+    pub ascent: f32,
+    /// Positive below the baseline.
+    pub descent: f32,
+    pub line_gap: f32,
+}
+
+impl NormalLine {
+    /// The used `line-height: normal` at `font_size` px: the ascent,
+    /// descent and line gap, each rounded to whole pixels, then summed.
+    /// Chrome 159's `SimpleFontData::LineSpacing`, and the line parley gives
+    /// a line of the font in rinch's quantized layout (`LineHeight::
+    /// MetricsRelative`): Inter's 1984 and 494 units of 2048 are 24px at
+    /// 20px and 16px at 13px, Space Grotesk 26px at 20px, the axis face's
+    /// `opsz`-moved metrics 40px at 37.5px.
+    pub fn line_px(&self, font_size: f32) -> f32 {
+        (self.ascent * font_size).round()
+            + (self.descent * font_size).round()
+            + (self.line_gap * font_size).round()
+    }
+}
+
 /// CSS text-align property values.
 ///
 /// `left` and `right` are their own values, not `start` and `end`: they are

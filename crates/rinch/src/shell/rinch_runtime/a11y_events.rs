@@ -25,15 +25,15 @@ impl RinchRuntime {
         let scale = self.w(role).scale_factor();
         let viewport = RinchApp::layout_viewport(size, scale);
         let app = &mut self.w(role).app;
-        let target = match &step {
-            A11yStep::Done => None,
+        let live = match &step {
+            A11yStep::Done => true,
+            A11yStep::Click(n) => app.a11y_click_live(*n),
             A11yStep::Focus(n)
-            | A11yStep::Click(n)
             | A11yStep::Step { node: n, .. }
             | A11yStep::SetValue(n, _)
-            | A11yStep::ScrollIntoView(n) => Some(*n),
+            | A11yStep::ScrollIntoView(n) => app.a11y_target_live(*n),
         };
-        if target.is_some_and(|n| !app.a11y_target_live(n)) {
+        if !live {
             return;
         }
         match step {

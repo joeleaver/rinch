@@ -23,6 +23,7 @@ mod input_value_sanitization_1554_tests;
 mod legacy_attribute_values_tests;
 mod presentational_size_hints_review_tests;
 mod presentational_size_hints_tests;
+mod range_intrinsic_size_3738_tests;
 mod regress_017_table_columns_tests;
 mod select_author_sizing_1129_tests;
 #[cfg(feature = "software-renderer")]

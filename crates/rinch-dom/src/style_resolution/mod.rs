@@ -32,6 +32,7 @@ mod component_sheets;
 mod device;
 mod invalidation;
 mod list_markers;
+mod normal_line;
 mod nth_of_invalidation;
 mod pseudo;
 mod recompute;

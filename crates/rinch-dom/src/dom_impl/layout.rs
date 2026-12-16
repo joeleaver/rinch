@@ -535,8 +535,9 @@ impl DomLayout for RinchDocument {
             .then_some(node.computed_style.direction_rtl)
     }
 
-    /// The computed `line-height` against the node's `font-size` (`normal`
-    /// is rinch's 1.2, `ComputedStyle::line_height_px`).
+    /// The computed `line-height` against the node's `font-size`; `normal`
+    /// is its primary font's normal line (`ComputedStyle::line_height_px`,
+    /// #3731), the height of an empty line in Chrome 159.
     fn line_box_height(&self, node_id: u64) -> Option<f32> {
         let node = self.tree.nodes.get(node_id)?;
         Some(node.computed_style.line_height_px())

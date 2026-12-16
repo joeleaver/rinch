@@ -423,7 +423,11 @@ pub(super) fn displayed_metrics(
     m
 }
 
-/// The height paint draws a text control's caret, in logical px.
+/// The height paint draws a text control's caret, in logical px: its
+/// primary font's normal line, whatever its `line-height` (#3731,
+/// [`ComputedStyle::normal_line_px`]). Chrome 159's caret is its text's
+/// content area: 24px in 20px Inter, 20 in the axis face and 26 in Space
+/// Grotesk, at `line-height: 40px` and `10px` as at `normal`.
 pub(super) fn caret_height(node: &Node) -> f32 {
-    node.computed_style.font_size * 1.2
+    node.computed_style.normal_line_px()
 }

@@ -46,7 +46,9 @@ pub(crate) fn last_line_baseline(layout: &parley::layout::Layout<Brush>) -> Opti
 ///   line box's, found through its last in-flow block child that has one, or
 ///   none — lined up by its bottom edge — when it has no line box or its
 ///   `overflow` is neither `visible` nor `clip` (CSS 2.1 §10.8.1);
-/// - a replaced element and a form control with no line of its own, none.
+/// - a range input its border-box bottom (#3738);
+/// - a replaced element and any other form control with no line of its own,
+///   none.
 pub(crate) fn atomic_inline_baseline(tree: &crate::node::NodeTree, id: RawNodeId) -> Option<f32> {
     use crate::computed_style::{DisplayValue, OverflowValue};
     let node = tree.nodes.get(id)?;
@@ -59,6 +61,11 @@ pub(crate) fn atomic_inline_baseline(tree: &crate::node::NodeTree, id: RawNodeId
     let clips = |o: OverflowValue| !matches!(o, OverflowValue::Visible | OverflowValue::Clip);
     if let Some(NodeContext::FormControl(_)) = tree.taffy.get_node_context(taffy_id) {
         let height = tree.taffy.unrounded_layout(taffy_id).size.height;
+        // A range input stands on its border-box bottom, its bottom margin
+        // below the baseline (Chrome 159, padded and bordered alike; #3738).
+        if crate::form_control::step::is_range_input(node) {
+            return Some(height);
+        }
         return crate::form_control::input_baseline(node, height);
     }
     // An inline alt placeholder (#2309) is an inline-block of its text, on

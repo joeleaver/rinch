@@ -198,3 +198,51 @@ fn a_click_on_text_inside_a_clickable_card_runs_the_cards_handler() {
     act(&mut runtime, request(Action::Click, text, None));
     assert_eq!(heard.card_clicks.get(), 1);
 }
+
+thread_local! {
+    static FIELDSET_CLICKS: Rc<Cell<u32>> = Rc::new(Cell::new(0));
+    static FIELDSET_NODES: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+}
+
+/// A clickable card holding a disabled fieldset: a span in its body, and a
+/// button with text inside.
+fn fieldset_card(__scope: &mut RenderScope) -> NodeHandle {
+    let clicks = FIELDSET_CLICKS.with(Rc::clone);
+    let span = rsx! { span { "In the body" } };
+    let button = rsx! { button { "Off" } };
+    let fieldset = rsx! { fieldset { disabled: true } };
+    fieldset.append_child(&span);
+    fieldset.append_child(&button);
+    let card = rsx! { div { onclick: move || clicks.set(clicks.get() + 1) } };
+    card.append_child(&fieldset);
+    FIELDSET_NODES.with(|n| n.set((span.node_id().0, button.node_id().0)));
+    card
+}
+
+/// A disabled fieldset disables its controls only: a click on the text in
+/// its body reaches the card's handler, as a mouse click does in Chrome
+/// (#3762), and one on the text inside its disabled button does not.
+#[test]
+fn a_click_inside_a_disabled_fieldset_reaches_the_cards_handler_except_through_its_controls() {
+    let mut runtime = RinchRuntime::new("t", 640, 480, fieldset_card, &[]);
+    runtime.main.app.mount_component(640.0, 480.0);
+    runtime.main.app.resolve_and_repaint(640.0, 480.0);
+    runtime.main.a11y = Some(crate::a11y::WindowA11y::attached_for_tests(
+        1,
+        &runtime.main.app,
+    ));
+    let (span, button) = FIELDSET_NODES.with(Cell::get);
+    let first_text = |runtime: &RinchRuntime, n: u64| {
+        let doc = runtime.main.app.doc.clone().unwrap();
+        let d = doc.borrow();
+        d.tree.nodes[n].children[0]
+    };
+    let clicks = FIELDSET_CLICKS.with(Rc::clone);
+    let in_body = first_text(&runtime, span);
+    act(&mut runtime, request(Action::Click, in_body, None));
+    assert_eq!(clicks.get(), 1);
+    let in_button = first_text(&runtime, button);
+    act(&mut runtime, request(Action::Click, in_button, None));
+    act(&mut runtime, request(Action::Click, button, None));
+    assert_eq!(clicks.get(), 1);
+}
