@@ -63,7 +63,7 @@ fn paint(doc: &mut RinchDocument) {
 #[test]
 fn a_span_around_many_pills_reads_each_held_box_once_per_walk() {
     // `culled`: the 80-pill paragraph runs past the window (#2314).
-    for (pills, line_visits, held_visits, culled) in [(40, 39, 3120, 0), (80, 81, 12960, 6)] {
+    for (pills, line_visits, held_visits, culled) in [(40, 39, 39, 0), (80, 81, 81, 6)] {
         let mut doc = wrapped_pills(pills);
         paint(&mut doc);
         let s = doc.tree.perf.end_frame();

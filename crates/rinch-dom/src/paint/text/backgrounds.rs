@@ -408,8 +408,9 @@ pub(super) fn span_box_rects<'a>(
 /// element's padding or border finds
 /// ([`inline_element_at`](super::hit_test::inline_element_at), #2618). `owner`
 /// is the element (`None` once it is gone), `span` its bytes and padding,
-/// `boxes` the atomic inlines and inner edge boxes it holds by line
-/// ([`boxes_held`]), `on` the lines it may be on.
+/// `boxes` the atomic inlines and inner edge boxes it holds, one entry per line
+/// in line order ([`boxes_held`]), `on` the lines it may be on. Answers how
+/// many of `boxes` it read.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn span_fragment_rects<'a>(
     get: &impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
@@ -423,6 +424,10 @@ pub(super) fn span_fragment_rects<'a>(
 ) -> usize {
     let layout = &inline_layout.layout;
     let mut read = 0;
+    // The boxes from the first line it may be on.
+    let mut held = boxes[boxes.partition_point(|b| b.0 < on.start)..]
+        .iter()
+        .peekable();
     {
         let style = owner.map(|o| &*o.computed_style);
         let ltr = owner.is_none_or(crate::ifc::element_is_ltr);
@@ -458,11 +463,15 @@ pub(super) fn span_fragment_rects<'a>(
             // The element's content on this line: its glyphs' extent, less
             // the white space the line hangs at its end (#2607), and the
             // atomic inlines and inner elements' edge boxes it holds (#2597,
-            // #3838).
+            // #3838). `boxes` is in line order, one per line, so the lines
+            // walk it once (#3850): the lines before this one are passed.
             let mut text_extent = content.extent(bg_span.start, bg_span.end);
             let holds_text = text_extent.is_some();
-            read += boxes.len();
-            for &(_, x0, x1) in boxes.iter().filter(|b| b.0 == i) {
+            while held.next_if(|b| b.0 < i).is_some() {
+                read += 1;
+            }
+            if let Some(&(_, x0, x1)) = held.next_if(|b| b.0 == i) {
+                read += 1;
                 text_extent = Some(text_extent.map_or((x0, x1), |(a, b)| (a.min(x0), b.max(x1))));
             }
             if start_box.is_none() && end_box.is_none() && text_extent.is_none() {
@@ -618,6 +627,10 @@ impl FragmentLines {
 /// content (Chrome 159 rings `<span>a<span style="padding: 8px">b</span>
 /// </span>` out to the inner one's end padding, #3838, where the glyphs end
 /// 10px before it).
+///
+/// Each element's list is in line order with one entry per line, the union
+/// of what it holds there: a fragment takes in only that extent, so a line
+/// reads one entry, not the element's every box (#3850).
 pub(super) fn boxes_held<'a>(
     get: &impl Fn(crate::node::RawNodeId) -> Option<&'a Node>,
     spans: &[crate::node::InlineBackgroundSpan],
@@ -652,7 +665,14 @@ pub(super) fn boxes_held<'a>(
                     break;
                 }
                 if owners.contains(&node.id) {
-                    held.entry(node.id).or_default().push((i, x0, x1));
+                    let boxes = held.entry(node.id).or_default();
+                    match boxes.last_mut() {
+                        Some(last) if last.0 == i => {
+                            last.1 = last.1.min(x0);
+                            last.2 = last.2.max(x1);
+                        }
+                        _ => boxes.push((i, x0, x1)),
+                    }
                 }
                 at = node.parent;
             }
