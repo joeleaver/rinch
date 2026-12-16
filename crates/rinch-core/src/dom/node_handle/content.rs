@@ -248,7 +248,9 @@ impl NodeHandle {
     /// Desktop refreshes it after each layout pass, a window resize's
     /// included; the browser refreshes it from
     /// `documentElement.clientWidth/clientHeight` in the animation frame
-    /// after a window `resize` event. Subscribers wake only when the size
+    /// after a window `resize` event, or a `visualViewport` one (a classic
+    /// page scrollbar appearing or going, which fires no window `resize`,
+    /// #3675). Subscribers wake only when the size
     /// changed. It starts at the size [`Self::viewport_size`] answers now,
     /// `(0, 0)` before the first layout or on a host with no geometry.
     ///

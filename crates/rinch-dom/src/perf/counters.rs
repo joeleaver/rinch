@@ -634,6 +634,12 @@ define_counters! {
     /// Input regions handed to the windowing system: only a region that
     /// differs from the one the window has.
     InputRegionSends = "input_region_sends",
+    /// Elements (and the document node) an accessibility tree's
+    /// hidden-and-bounds walk visited (`rinch_a11y::A11yTree::update`,
+    /// #3672): the nodes the damage path marked paint-dirty since the last
+    /// update, and below them what moved. `0` while no assistive technology
+    /// listens.
+    A11yBoundsVisits = "a11y_bounds_visits",
 
     // ── Reactive (folded in by the shell from rinch-core's counters) ───
     /// Effect bodies run. A memo's invalidation marker runs through the same

@@ -98,6 +98,7 @@ pub(crate) use scope::disposal_available;
 #[cfg(test)]
 mod scope_tests;
 mod scoped;
+mod scroll_size;
 mod signal;
 mod store;
 mod tracking;
@@ -123,6 +124,9 @@ pub(crate) use scope::{on_cleanup_for_ambient_owner, record_handler};
 pub use scoped::{
     DocScopedSlotMap, clear_doc_scoped_slot, clear_scoped_slot, install_doc_scoped_slot,
     install_scoped_slot, read_doc_scoped_slot, read_scoped_slot,
+};
+pub use scroll_size::{
+    register_scroll_size_signal, registered_scroll_size_nodes, update_scroll_size_signals,
 };
 pub use signal::Signal;
 pub use tracking::{TrackingSuspended, suspend_tracking, untracked, untracked_handler};

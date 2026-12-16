@@ -38,6 +38,28 @@ When it leaves, the window goes back to costing nothing.
 - **Hidden content** is left out: `display: none`, `visibility: hidden`, the
   `hidden` attribute and `aria-hidden="true"`.
 - **Focus** follows the keyboard: the focused field, control or editor.
+- **Actions:** a screen reader can focus a control, click it, step a slider
+  or spin button (rinch presses the arrow keys, so your `onkeydown` handles
+  it), set a text field's value (your `oninput` fires, as for typing) and
+  scroll something into view. A disabled control offers none of these.
+
+## Announcements
+
+To have a screen reader announce something, write it into a live region:
+
+```rust
+let status = Signal::new(String::new());
+rsx! {
+    div { role: "status", {|| status.get()} }
+}
+// Later: status.set("Moved CPU card to position 3".into());
+```
+
+`role: "status"` (and `<output>`) is polite: it waits until the user stops
+being read to. `role: "alert"` or `aria-live: "assertive"` interrupts. Keep
+the region in the page from the start and change its text; a region that is
+added already holding text may not be announced. The whole region is read
+out each time.
 
 rinch's components set these for you. Button, TextInput, Checkbox, Switch
 (heard as a switch), Select (a combobox showing its choice) and Tabs (the

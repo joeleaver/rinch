@@ -16,6 +16,9 @@ the code does it, and where it differs from the design.
 | Roles, what is emitted | `crates/rinch-a11y/src/role.rs` |
 | Names and descriptions (accname order) | `crates/rinch-a11y/src/name.rs`, text gathering in `text.rs` |
 | States and values | `crates/rinch-a11y/src/states.rs` |
+| Live regions | `crates/rinch-a11y/src/live.rs` |
+| The actions a node offers | `crates/rinch-a11y/src/actions.rs` |
+| Carrying actions out | `crates/rinch/src/shell/rinch_runtime/a11y_events.rs`, `crates/rinch/src/app/a11y_actions.rs` |
 | One node's derivation, the id index, bounds | `crates/rinch-a11y/src/derive.rs` |
 | The incremental tree (`A11yTree`) | `crates/rinch-a11y/src/tree.rs` |
 | Editors merged in | `crates/rinch-a11y/src/editor.rs` |
@@ -39,11 +42,30 @@ that exercises it.
 
 Two things the design recorded are not recorded:
 
-- **Restyles and moved boxes.** `tree.hit_cache.generation()` already moves on
-  every style resolution, layout, scroll and box-moving mutation, so
-  `A11yTree` compares it with the one it last saw and runs its hidden/bounds
-  walk only when it moved. The walk skips a hidden node's subtree, whose nodes
-  carry no bounds (`derive::under_hidden`).
+- **Restyles and moved boxes.** The damage path already lists them: every
+  layout that moves or resizes a box, restyle, animation tick, scroll and
+  attribute write pushes the node onto `damage.paint_dirty_nodes` for the
+  paint, and a whole-document restyle (theme, stylesheet, viewport media flip)
+  calls `note_full_restyle`. `NodeTree::take_a11y_moves` hands `A11yTree` the
+  entries pushed since it last took them (#3672). The paint drains that list
+  on its own schedule, so the recorder keeps a watermark into it, and
+  `consume_paint_dirty` copies the entries past it into the recorder before
+  draining (`note_a11y_paint_consumed`, one branch while off);
+  `note_full_restyle` sets the recorder's `everything`.
+  The hidden/bounds walk (`rinch-a11y/src/tree/moved.rs`) starts at those
+  nodes, not at the root. Each sent element keeps the `Frame` it handed its
+  children when the walk last looked (painted origin, composed transform,
+  scroll offset); the walk goes into a node's children only when that frame
+  changed, and otherwise only into its inline content (`ifc_root` set), which
+  a re-laid-out root places without pushing. An anonymous block box, in no
+  node's `children`, stands for its run's members. A node shown again has its
+  whole subtree walked, since roots under a hidden node are dropped. Text
+  nodes are not visited (they carry no bounds). `everything` walks the whole
+  tree. The `a11y_bounds_visits` counter counts the nodes visited;
+  `crates/rinch-a11y/tests/it/moved.rs` pins it: a scroll visits the
+  scroller and its rows (31 of a 105-node page that the old
+  generation-gated walk visited whole on every such turn), a restyle of one
+  box visits 1.
 - **Created nodes and `id` writes.** A raw id carries its slot's generation, so
   a reused slot is a new AccessKit id. A node whose `id` or `for` changed is in
   `attrs`; the tree re-indexes those before deriving.
@@ -103,13 +125,53 @@ platform adapter (`accesskit_unix` on Linux, a no-op elsewhere, a fake under
   (an AT that left and came back), the whole tree is sent instead of the
   increment. If the window's document is replaced, the tree starts again on
   the new one.
-- **Actions:** `SetTextSelection` in an editor (the editor's own ids recovered
-  by `A11yTree::editor_selection`). Focus, click, increment and set value are
-  the next PR's.
+- **Actions** reach only a node this tree sent whose node, as last sent,
+  offers the action (`A11yTree::action_target`), so a disabled control's
+  click or a stale id is dropped. `WindowA11y::action` turns the request into
+  an `A11yStep`; `RinchRuntime::apply_a11y_action` (`a11y_events.rs`) runs it
+  on the window it came for, then sends that window a `ReRender`:
+  - `Focus`: the script focus path with the ring (`RinchApp::a11y_focus`).
+  - `Click`: focus it if it takes focus (`rinch_dom::effective_tabindex`,
+    the rule the Tab order uses, moved into `rinch-dom` for this), then
+    `activate_focused_node`, Enter's path.
+  - `Increment`/`Decrement`: focus, then `ArrowUp`/`ArrowDown` key down and
+    up through `dispatch_to_app`, so the control's own `onkeydown` steps it.
+  - `SetValue`: focus; only if the field took text focus, `SelectAll` then
+    `InsertText` (or `DeleteBackward` for `""`) through
+    `handle_input_edit_command`, so `oninput` fires and undo records it.
+  - `ScrollIntoView`: `request_scroll_into_view`.
+  - `SetTextSelection` in an editor: the editor's own ids, recovered by
+    `A11yTree::editor_selection`.
 
-The bridge's tests (`a11y/tests.rs`, and `a11y/components_tests.rs` for the
-components) run on one landing line, `--features a11y,components,theme --lib
-a11y::`. Nothing in the workspace turns `a11y` on, so no other line does.
+  What a node offers (`actions.rs`): nothing when it is hidden; otherwise
+  every element `ScrollIntoView` and, unless disabled, `Focus` when it takes
+  focus, `Click` for the control roles or an own `data-rid`,
+  `Increment`/`Decrement` for an app's own sliders and spin buttons that
+  take focus (not a native range or number `<input>`, which rinch does not
+  step from the keyboard),
+  `SetValue` for text and number fields that are not read-only. The runtime
+  checks again before acting that the node is still there and enabled (a
+  handler may have disabled it since the tree was sent), and steps only a
+  control that took the focus.
+
+The bridge's tests (`a11y/tests.rs`, `a11y/components_tests.rs` for the
+components, `shell/rinch_runtime/a11y_events_tests.rs` for the actions) run on
+one landing line, `--features a11y,components,theme --lib a11y`. Nothing in
+the workspace turns `a11y` on, so no other line does.
+
+## Live regions
+
+`live.rs`. `aria-live="polite"`/`"assertive"` sets `live`; without it,
+`status`, `log` (polite) and `alert` (assertive) are live, and
+`aria-live="off"` silences them. `<output>` is a `status`. `aria-atomic`, or
+implicitly `status` and `alert`, sets `live_atomic`. A live `GenericContainer`
+(a bare `<div aria-live>`) is sent as `Section`, because AT-SPI's adapter
+filters generic containers and drops their change events. A region with no
+label of its own is labelled by its text (`text::subtree_text`, which records
+the region as a dependency), since AT-SPI announces a live node whose name
+changes: one text write inside the region re-derives it and renames it.
+AccessKit 0.24 has no announcement API, so `aria-atomic="false"` still reads
+the whole region.
 
 ## Tests
 

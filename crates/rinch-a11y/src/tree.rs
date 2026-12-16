@@ -11,7 +11,8 @@ use crate::derive::{Ctx, Deps, Index, derive_node, index_keys};
 use crate::editor::EditorNodes;
 use crate::ids::{ROOT, dom_id, dom_node};
 use crate::role::is_emitted;
-use crate::text::is_hidden;
+
+mod moved;
 
 type Keys = (Option<String>, Option<String>);
 
@@ -23,6 +24,9 @@ struct Sent {
     children: Vec<RawNodeId>,
     deps: Deps,
     keys: Keys,
+    /// What it handed its children's boxes when the walk last looked
+    /// (`moved::Frame`); `None` for a text node.
+    frame: Option<moved::Frame>,
 }
 
 /// One window's accessibility tree. Made when assistive technology activates
@@ -48,8 +52,11 @@ pub struct A11yTree {
     pending_children: HashSet<RawNodeId>,
     pending_attrs: HashSet<RawNodeId>,
     focus: NodeId,
-    generation: u64,
     sent_full: bool,
+    /// The damage path's moved roots for this turn, and the walk's visited
+    /// set (`moved.rs`), kept for their room.
+    moved: Vec<RawNodeId>,
+    visited: HashMap<RawNodeId, bool>,
 }
 
 impl A11yTree {
@@ -72,8 +79,9 @@ impl A11yTree {
             pending_children: HashSet::new(),
             pending_attrs: HashSet::new(),
             focus: ROOT,
-            generation: 0,
             sent_full: false,
+            moved: Vec::new(),
+            visited: HashMap::new(),
         }
     }
 
@@ -150,6 +158,18 @@ impl A11yTree {
         dom_node(id, self.root).filter(|n| self.nodes.contains_key(n))
     }
 
+    /// The DOM node an `action` request may reach: one this tree sent,
+    /// whose node as last sent offers that action (`actions.rs`). A request
+    /// for anything else (a disabled control's click, a stale id) is
+    /// dropped.
+    pub fn action_target(&self, id: NodeId, action: accesskit::Action) -> Option<RawNodeId> {
+        let raw = self.dom_target(id)?;
+        self.nodes
+            .get(&raw)
+            .is_some_and(|sent| sent.node.supports_action(action))
+            .then_some(raw)
+    }
+
     /// The editor and the editor's own id an AccessKit id names, if this tree
     /// sent it: the editor's root is its container's id (local id `0`).
     /// Turns an action's target, or a text position, back into the editor's
@@ -200,17 +220,17 @@ impl A11yTree {
             changes.attrs.extend(c.attrs.drain());
             changes.children.extend(c.children.drain());
         }
+        let mut moved = std::mem::take(&mut self.moved);
+        let everything = tree.take_a11y_moves(&mut moved);
         let tree: &NodeTree = tree;
         if !self.sent_full {
+            self.moved = moved;
             return Some(self.full_update(tree, focus));
         }
         changes.attrs.extend(self.pending_attrs.drain());
         changes.children.extend(self.pending_children.drain());
-        let generation = tree.hit_cache.generation();
-        if generation != self.generation {
-            self.generation = generation;
-            self.restyled(tree, &mut changes);
-        }
+        self.restyled(tree, &mut moved, everything, &mut changes);
+        self.moved = moved;
         let mut out = Vec::new();
         self.apply(tree, changes, &mut out);
         let focus = self.focus_id(tree, focus);
@@ -242,7 +262,6 @@ impl A11yTree {
         self.emit_subtree(tree, self.root, &mut derive, &mut touched);
         let mut out = Vec::new();
         self.derive_all(tree, derive, &mut out);
-        self.generation = tree.hit_cache.generation();
         self.sent_full = true;
         self.focus = self.focus_id(tree, focus);
         let mut root = Tree::new(ROOT);
@@ -253,33 +272,6 @@ impl A11yTree {
             tree: Some(root),
             tree_id: TreeId::ROOT,
             focus: self.focus,
-        }
-    }
-
-    /// A frame that restyled or moved something: the nodes whose `hidden` or
-    /// bounds no longer match what was sent. A hidden node's subtree is not
-    /// visited: it carries no bounds (`derive::under_hidden`), and when it
-    /// shows again this walk reaches it.
-    fn restyled(&self, tree: &NodeTree, changes: &mut Changes) {
-        let mut stack = vec![self.root];
-        while let Some(raw) = stack.pop() {
-            let Some(sent) = self.nodes.get(&raw) else {
-                continue;
-            };
-            let Some(node) = tree.get(raw) else { continue };
-            if raw != self.root && node.is_element() {
-                let hidden = is_hidden(node);
-                if hidden != sent.node.is_hidden() {
-                    changes.attrs.insert(raw);
-                    changes.hidden_flips.insert(raw);
-                } else if !hidden && crate::derive::bounds(tree, raw) != sent.node.bounds() {
-                    changes.attrs.insert(raw);
-                }
-                if hidden {
-                    continue;
-                }
-            }
-            stack.extend(sent.children.iter().copied());
         }
     }
 
@@ -475,6 +467,7 @@ impl A11yTree {
                     children,
                     deps: Deps::default(),
                     keys,
+                    frame: moved::frame_of(tree, n),
                 },
             );
             derive.insert(n);

@@ -171,9 +171,27 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             ak
         }
         _ => {
-            let role = element_role(ctx.tree, node);
+            let mut role = element_role(ctx.tree, node);
+            let live = crate::live::live(node, role);
+            if live.is_some() {
+                role = crate::live::region_role(role);
+            }
             let mut ak = AkNode::new(role);
-            let (label, used_title) = name(ctx, raw, node, role, deps);
+            let (mut label, used_title) = name(ctx, raw, node, role, deps);
+            if let Some((politeness, atomic)) = live {
+                ak.set_live(politeness);
+                if atomic {
+                    ak.set_live_atomic();
+                }
+                // AT-SPI announces a live node when its name changes, so a
+                // region with no label of its own is named by its text, and
+                // the dependency walk re-derives it when any text inside
+                // changes (design 4.3).
+                if label.is_none() {
+                    let text = crate::text::subtree_text(ctx, raw, None, deps);
+                    label = (!text.is_empty()).then_some(text);
+                }
+            }
             if let Some(label) = label {
                 ak.set_label(label);
             }
@@ -181,12 +199,16 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
                 ak.set_description(d);
             }
             apply_states(ctx, raw, node, role, &mut ak, deps);
-            if is_hidden(node) {
+            let hidden = is_hidden(node);
+            let under = under_hidden(ctx.tree, raw);
+            // Only its own hiding: a hidden ancestor's subtree is not
+            // re-derived when it flips (design 3.2), and an adapter drops
+            // a hidden subtree's nodes whatever they offer.
+            crate::actions::add_actions(node, role, &mut ak, hidden);
+            if hidden {
                 ak.set_hidden();
             }
-            if !under_hidden(ctx.tree, raw)
-                && let Some(b) = bounds(ctx.tree, raw)
-            {
+            if !under && let Some(b) = bounds(ctx.tree, raw) {
                 ak.set_bounds(b);
             }
             if let Some(tag) = node.tag() {

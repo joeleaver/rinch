@@ -24,6 +24,9 @@ impl NodeTree {
     /// [`Node::painted`](super::Node::painted) — own ink reach and own transform — which is O(1) per
     /// node: nothing here walks a subtree.
     pub fn consume_paint_dirty(&mut self) {
+        // What the accessibility tree has not taken yet stays with it
+        // (#3672). One branch while no assistive technology listens.
+        self.note_a11y_paint_consumed();
         // The kept filter and backdrop rasters these changes made stale,
         // before the lists they are read from are drained (#2719): every
         // shell path drains them before it paints.

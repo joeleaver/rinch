@@ -468,7 +468,7 @@ impl RinchRuntime {
             RinchNativeEvent::ShowFileDialog(_) => return,
             #[cfg(feature = "a11y")]
             RinchNativeEvent::A11yAction(req) => {
-                self.w(role).apply_a11y_action(req);
+                self.apply_a11y_action(role, req, event_loop);
                 return;
             }
             #[cfg(feature = "a11y")]
@@ -511,7 +511,7 @@ impl RinchRuntime {
         }
     }
 
-    fn dispatch_to_app(
+    pub(super) fn dispatch_to_app(
         &mut self,
         role: WindowRole,
         event: PlatformEvent,

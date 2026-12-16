@@ -73,6 +73,35 @@ impl NodeHandle {
             .unwrap_or(0.0)
     }
 
+    /// Reactive `(`[`Self::scroll_width`]`, `[`Self::scroll_height`]`)` of
+    /// this element, in logical pixels (issue #3675), refreshed when its
+    /// [`Self::bounds_signal`]s are: after each layout pass on desktop, and in
+    /// the browser's bounds refresh on the web (the element resizing, any DOM
+    /// write, a scroll, a window resize, an image or font load, the end of a
+    /// transition or animation).
+    ///
+    /// A bounds signal wakes only when the element's box changes; this one
+    /// wakes when what it holds changes extent inside a box that keeps its
+    /// size: content that overflows a fixed width, or grows behind a
+    /// `max-height`. Subscribers wake only when the size changed. It starts at
+    /// the size the element has now. Calls from the same owner return the
+    /// same signal, as [`Self::bounds_signal`]'s do; another owner gets its
+    /// own, freed with its scope.
+    pub fn scroll_size_signal(&self) -> crate::reactive::Signal<(f32, f32)> {
+        let now = (self.scroll_width() as f32, self.scroll_height() as f32);
+        let signal =
+            crate::reactive::register_scroll_size_signal(self.doc_key(), self.node_id.0, now);
+        // Watched as a bounds signal's node is (the browser refreshes both
+        // from one set of observers); asked on every call, as
+        // `bounds_signal` asks.
+        if let Some(doc) = self.doc.upgrade()
+            && let Ok(mut doc) = doc.try_borrow_mut()
+        {
+            doc.watch_bounds(self.node_id);
+        }
+        signal
+    }
+
     /// `element.clientHeight`: the height of this element's **padding box**
     /// (its border box less the top and bottom borders) less a horizontal
     /// scrollbar that takes room. It is the height a scroll container shows
