@@ -6,7 +6,7 @@
 //! Vello's MSAA even-odd fill races on its workgroup memory (the comment on
 //! `punched` in `paint/borders.rs` has the detail): on lavapipe a rounded
 //! border's corner came out as a 1/8-coverage wash, which the GPU fixture
-//! `render_surface::compositor_routing_tests::
+//! `render_surface::gpu_element_tests::
 //! gpu_render_callback_frames_sit_in_the_content_box` caught once CI ran it
 //! there. That fixture needs an adapter; this one pins, on any host, what the
 //! painters are handed:

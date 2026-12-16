@@ -5,7 +5,7 @@
 //! chosen over OPFS: its `web-sys` bindings are **stable**, whereas OPFS write
 //! handles (`FileSystemFileHandle` / `FileSystemWritableFileStream`) sit behind
 //! the `web_sys_unstable_apis` cfg — and enabling that cfg globally fails to
-//! compile rinch (`rinch/src/render_surface.rs`'s `put_image_data` takes `f64`
+//! compile rinch (`rinch/src/render_surface/web.rs`'s `put_image_data` takes `f64`
 //! where the unstable signature wants `i32`). IndexedDB ships this crate today
 //! with no change to rinch's render path.
 //!
@@ -14,7 +14,7 @@
 //! The higher-performance backend — OPFS with `createSyncAccessHandle` in a
 //! dedicated Worker (synchronous, LSM-friendly reads/writes) — is a future
 //! optimization, not this crate. It needs the `web_sys_unstable_apis` cfg to
-//! compile (so the one-line `render_surface.rs` fix must land first) plus a wasm
+//! compile (so the one-line `render_surface/web.rs` fix must land first) plus a wasm
 //! worker/threading setup. IndexedDB is production-viable for the keyed-blob
 //! workload here (per-doc snapshots + change logs), so OPFS is intentionally out
 //! of scope.

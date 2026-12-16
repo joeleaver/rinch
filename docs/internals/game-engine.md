@@ -287,7 +287,7 @@ device and its `RinchOverlayRenderer`; nothing there changed. Pins:
 `shell/gpu_device_1788_tests.rs` (on slots of their own: a real loss through `Device::destroy`
 is due once, a retired device's loss is ignored, a retire then a publish is announced with the
 new device, an external replacement is due and presented with; listeners), and
-`render_surface_device_loss_1788_tests.rs` (a surface's target and registered texture are
+`render_surface/device_loss_1788_tests.rs` (a surface's target and registered texture are
 dropped, and the next paint draws a frame unasked), and
 `gpu_device_errors_on_a_lost_device_do_not_panic_1788`. The runtime glue needs windows and has
 no test; it was checked live (Wayland, a Radeon 890M) by destroying the device from another
@@ -350,7 +350,7 @@ and on test-gpu
 (every window hidden, so only the parked renderer can carry the preparation). **External devices:**
 `note_external_gpu_lost()` marks the published generation lost (not due: the replacement is the
 app's), so `paint_frame` stops presenting; `poll_published` no longer polls an app's device. Pins:
-`render_surface_device_loss_1788_tests.rs` (the replacement done on the test device itself: retired,
+`render_surface/device_loss_1788_tests.rs` (the replacement done on the test device itself: retired,
 forgotten, published again, generation +2; an unmounted surface remounts with a fresh target; a
 late stale registration is refused, and one slipped in is dropped at use), `device_loss.rs`'s tests
 (an injected first failure retries and succeeds; a device that never comes ends with the startup
@@ -569,7 +569,17 @@ nothing.
 - Example: `examples/webgpu-surface-web` (rinch DOM chrome + a WebGPU triangle drawn with `set_gpu_render_callback`, the same code as `examples/gpu-surface`; `trunk serve` over localhost so `navigator.gpu` is available).
 
 **Source files:**
-- `crates/rinch/src/render_surface.rs` — All RenderSurface types and registry (incl. the wasm32 canvas path: `canvas_element`, `set_resize_callback`, `setup_canvas_events`, `setup_resize_observer`, `WebSurfaceCleanup`)
+- `crates/rinch/src/render_surface/` — all RenderSurface types and the registry, one module per responsibility (#3052); every item is re-exported at `rinch::render_surface::*`:
+  - `mod.rs` — the surface id counter and the thread-local registry (`SURFACE_REGISTRY`, `FOCUSED_SURFACE`)
+  - `handle.rs` — `RenderSurfaceHandle` and its methods (incl. the wasm32 `canvas_element` and `set_resize_callback`), the pacing rule (`draws_this_frame`, `wants_next_frame`)
+  - `registry.rs` — `create_render_surface*`, video surfaces and frame sinks, `mount_render_surface`, `unregister_render_surface`, the registry queries
+  - `writer.rs` — `SurfaceBuffer`, `SurfaceWriter`; `events.rs` — `SurfaceEvent`, pointers, `PinchTracker`, key data
+  - `gpu_types.rs` — `TextureSource`, `GpuSurfaceFrame`, `GpuTextureRegistrar`; `gpu_frames.rs` — texture readback, `collect_texture_sources`, the atlas budget, `draw_gpu_frame`, `GpuTarget`, `forget_gpu_device`
+  - `frames.rs` — `surface_route`/`SurfaceRoute`, inline-surface and compositor frame collection; `layout.rs` — layout sizes and positions
+  - `callbacks.rs` — `invoke_render_callbacks*`; `dispatch.rs` — event, pointer, pinch, key dispatch and the focused surface; `redraw.rs` — the direct window redraws
+  - `binding.rs` — bound elements (#2219); `component.rs` — the `RenderSurface` component
+  - `web.rs` (`WebSurfaceCleanup`, the rAF loop, canvas renewal, the blit) and `web_events.rs` (`setup_canvas_events`, `setup_resize_observer`) — the wasm32 canvas path
+  - tests: `compositor_routing_tests.rs` (and its GPU helpers), `gpu_element_tests.rs`, `gpu_atlas_tests.rs`, `pacing_tests_1768.rs`, `device_loss_1788_tests.rs`, `frame_release_tests.rs`, `video_surface_lifetime_tests.rs`, `focused_surface_per_document_tests.rs`; `crates/rinch/src/split_runtime_1865_tests.rs` is a child module too, kept beside the directory
 - `crates/rinch-web/src/event_delegation.rs` — document-level keyboard/focus routing into the surface (`KeyDown`/`KeyUp`/`TextInput`, focus-clear on outside click)
 - `crates/rinch/src/shell/desktop.rs` — `GpuHandle`, `WgpuRenderer::new` device injection
 - `crates/rinch/src/gpu_device.rs` — `RinchGpuConfig`, `ExternalGpu`, `device_features` (desktop and web)
