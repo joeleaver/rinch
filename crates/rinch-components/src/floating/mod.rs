@@ -211,7 +211,12 @@ fn open_session(
                 };
                 let waiting = state.borrow().waiting.is_some();
                 if waiting && opened() && measure_and_place(&cx) {
-                    state.borrow_mut().waiting = None;
+                    let mut s = state.borrow_mut();
+                    s.waiting = None;
+                    // The page's size with the tree attached and the
+                    // dropdown placed, which the next publish carries: the
+                    // one recorded below was asked before the mount.
+                    s.viewport = f.root.viewport_size();
                 }
             });
         }

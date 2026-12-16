@@ -456,8 +456,8 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   `max-width` in `vw` (review of #3690's fix). The size compared is the
   published one (the viewport signal's value), never one asked of the page
   during a measurement: in a browser that lays the dropdown out unplaced,
-  and a page scrollbar it shows there is gone once it is placed; the root moved means place
-  again from the measured size. A height a width cap re-wrapped is
+  and a page scrollbar it shows there is gone once it is placed. The root
+  moved means place again from the measured size. A height a width cap re-wrapped is
   adopted, not measured again (that would loop). A dropdown narrower than
   its written width is placed again from its new width and the height it
   wraps to there (#3690/#3696): its content narrowed, or a caller's
