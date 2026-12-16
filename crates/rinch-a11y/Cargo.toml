@@ -1,0 +1,18 @@
+[package]
+name = "rinch-a11y"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The desktop accessibility tree for Rinch (#2737): derives an AccessKit tree from a rinch-dom document (roles, names, states, bounds, live regions) and keeps it in step incrementally from the document's change recorder. Pure: document in, TreeUpdate out; the platform adapter is the rinch shell's."
+
+[dependencies]
+rinch-dom = { workspace = true }
+# The version rinch-editor-core and the rinch shell already use
+# (docs/internals/dependencies.md, "AccessKit").
+accesskit = "0.24"
+
+[dev-dependencies]
+rinch-core = { workspace = true }
+# The tree model the platform adapters read: every test feeds its updates
+# through it, so an update the adapters would reject fails the test.
+accesskit_consumer = "0.37"

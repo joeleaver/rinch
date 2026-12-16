@@ -56,6 +56,7 @@ impl DomContent for RinchDocument {
         }
         // A write whose box can be checked marks nothing in Taffy: the next
         // resolve lays out above it only if its sizes changed (#3313).
+        self.tree.note_a11y_attrs(n);
         if self.write_text_checked(n, text) {
             return;
         }
@@ -148,6 +149,7 @@ impl DomContent for RinchDocument {
                 // gives it a leaf only if Taffy may lay it out (`text_leaf.rs`).
                 self.tree.nodes.insert(text_node);
                 self.tree.nodes[n].children.insert(lo, text_id);
+                self.tree.note_a11y_children(n);
                 self.tree.seed_ifc(n, IfcSeed::Children);
             }
         }
@@ -205,6 +207,7 @@ impl DomContent for RinchDocument {
         }
         // Past the no-op return, like `set_text_content`'s.
         self.tree.hit_cache.invalidate();
+        self.tree.note_a11y_attrs(node.0);
 
         // An `<option>`'s selectedness moves on the *transition* into the
         // `selected` attribute, never on a re-write of one already there — the
@@ -358,6 +361,7 @@ impl DomContent for RinchDocument {
             && self.tree.nodes[node.0].tag() == Some("textarea")
         {
             self.tree.nodes[node.0].value_dirty = true;
+            self.tree.note_a11y_attrs(node.0);
             if !self.tree.nodes[node.0].attributes().contains_key(name) {
                 // What the field shows went from its children to `""`; no
                 // attribute changed, so no selector can see it.
@@ -371,6 +375,7 @@ impl DomContent for RinchDocument {
         }
         // Past the no-op return, like `set_attribute`'s.
         self.tree.hit_cache.invalidate();
+        self.tree.note_a11y_attrs(node.0);
         // The option is losing a `selected` it really carries (#692). The early
         // return above already guarantees the attribute is present, so this
         // clause only has to decide that the node is an `<option>`.

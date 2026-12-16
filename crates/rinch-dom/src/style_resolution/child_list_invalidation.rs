@@ -286,6 +286,7 @@ impl RinchDocument {
         if self.tree.nodes[child].parent == Some(parent) {
             self.note_relative_removal(child);
         }
+        self.tree.note_a11y_children(parent);
         let children = &mut self.tree.nodes[parent].children;
         match children.iter().position(|&c| c == child) {
             Some(i) => {

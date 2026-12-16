@@ -1,0 +1,322 @@
+//! Roles (design 2.2): which DOM nodes are emitted, and what each one is.
+
+use accesskit::Role;
+use rinch_dom::{Node, NodeTree};
+
+/// Whether an ancestor of `node` is sectioning content or `main`, which
+/// takes the landmark from a `header` or `footer` inside it.
+fn in_sectioning(tree: &NodeTree, node: &Node) -> bool {
+    let mut cur = node.parent;
+    while let Some(p) = cur {
+        let Some(n) = tree.get(p) else { return false };
+        if matches!(
+            n.tag(),
+            Some("article" | "aside" | "main" | "nav" | "section")
+        ) {
+            return true;
+        }
+        cur = n.parent;
+    }
+    false
+}
+
+/// Whether `node` gets an AccessKit node at all. Comments and the document's
+/// metadata and scripts are never in a parent's child list. CSS-generated
+/// boxes (`::before`, `::after`, list markers) are, as a browser exposes
+/// generated content.
+pub(crate) fn is_emitted(node: &Node) -> bool {
+    if node.is_comment() {
+        return false;
+    }
+    !matches!(
+        node.tag(),
+        Some(
+            "head"
+                | "script"
+                | "style"
+                | "template"
+                | "title"
+                | "meta"
+                | "link"
+                | "base"
+                | "noscript"
+        )
+    )
+}
+
+/// The value of `node`'s `type` attribute, lowercased, for an `<input>`.
+pub(crate) fn input_type(node: &Node) -> String {
+    node.attributes()
+        .get("type")
+        .map(|t| t.trim().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+/// The role of an element. A text node is a [`Role::Label`] and the document
+/// a [`Role::Window`]; both are decided by the caller.
+pub(crate) fn element_role(tree: &NodeTree, node: &Node) -> Role {
+    let attrs = node.attributes();
+    if let Some(list) = attrs.get("role") {
+        // ARIA: the first token AccessKit knows wins.
+        if let Some(role) = list
+            .split_ascii_whitespace()
+            .find_map(|t| aria_role(&t.to_ascii_lowercase(), node))
+        {
+            return role;
+        }
+    }
+    let has = |name: &str| attrs.contains_key(name);
+    match node.tag().unwrap_or("") {
+        "button" => Role::Button,
+        "a" | "area" if has("href") => Role::Link,
+        "input" => input_role(node),
+        "textarea" => Role::MultilineTextInput,
+        "select" => {
+            let size = attrs
+                .get("size")
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .unwrap_or(0);
+            if has("multiple") || size > 1 {
+                Role::ListBox
+            } else {
+                Role::ComboBox
+            }
+        }
+        "option" => Role::ListBoxOption,
+        "optgroup" | "fieldset" | "details" => Role::Group,
+        "summary" => Role::DisclosureTriangle,
+        "legend" => Role::Legend,
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => Role::Heading,
+        "p" => Role::Paragraph,
+        "ul" | "ol" | "menu" => Role::List,
+        "li" => Role::ListItem,
+        "dl" => Role::DescriptionList,
+        "dt" => Role::Term,
+        "dd" => Role::Definition,
+        "img" => match attrs.get("alt") {
+            // `alt=""` marks an image as decoration.
+            Some("") => Role::GenericContainer,
+            _ => Role::Image,
+        },
+        "svg" if has("aria-label") || has("aria-labelledby") => Role::Image,
+        "svg" => Role::GenericContainer,
+        "table" => Role::Table,
+        "thead" | "tbody" | "tfoot" => Role::RowGroup,
+        "tr" => Role::Row,
+        "td" => Role::Cell,
+        "th" => match attrs.get("scope").map(str::to_ascii_lowercase).as_deref() {
+            Some("row" | "rowgroup") => Role::RowHeader,
+            _ => Role::ColumnHeader,
+        },
+        "caption" => Role::Caption,
+        "nav" => Role::Navigation,
+        "main" => Role::Main,
+        // A landmark only at the page's level (HTML-AAM): inside sectioning
+        // content or `main`, a card's header is a plain container.
+        "header" if !in_sectioning(tree, node) => Role::Banner,
+        "footer" if !in_sectioning(tree, node) => Role::ContentInfo,
+        "aside" => Role::Complementary,
+        "section" if has("aria-label") || has("aria-labelledby") => Role::Region,
+        "article" => Role::Article,
+        // A form is a landmark only when it has a name (HTML-AAM).
+        "form" if has("aria-label") || has("aria-labelledby") || has("title") => Role::Form,
+        "search" => Role::Search,
+        "dialog" => Role::Dialog,
+        "hr" => Role::Splitter,
+        "progress" => Role::ProgressIndicator,
+        "meter" => Role::Meter,
+        "blockquote" => Role::Blockquote,
+        "code" => Role::Code,
+        "figure" => Role::Figure,
+        "figcaption" => Role::FigureCaption,
+        "strong" | "b" => Role::Strong,
+        "em" | "i" => Role::Emphasis,
+        "mark" => Role::Mark,
+        "time" => Role::Time,
+        "br" => Role::LineBreak,
+        "canvas" => Role::Canvas,
+        "video" => Role::Video,
+        "audio" => Role::Audio,
+        // rinch's own `::marker` box (`style_resolution/list_markers.rs`).
+        "rinch-marker" if node.is_pseudo_element => Role::ListMarker,
+        _ => Role::GenericContainer,
+    }
+}
+
+fn input_role(node: &Node) -> Role {
+    let switch = node
+        .attributes()
+        .get("role")
+        .is_some_and(|r| r.split_ascii_whitespace().any(|t| t == "switch"));
+    match input_type(node).as_str() {
+        "button" | "submit" | "reset" | "image" => Role::Button,
+        "checkbox" if switch => Role::Switch,
+        "checkbox" => Role::CheckBox,
+        "radio" => Role::RadioButton,
+        "range" => Role::Slider,
+        "number" => Role::SpinButton,
+        "search" => Role::SearchInput,
+        "email" => Role::EmailInput,
+        "tel" => Role::PhoneNumberInput,
+        "url" => Role::UrlInput,
+        "password" => Role::PasswordInput,
+        "date" => Role::DateInput,
+        "datetime-local" => Role::DateTimeInput,
+        "month" => Role::MonthInput,
+        "week" => Role::WeekInput,
+        "time" => Role::TimeInput,
+        "color" => Role::ColorWell,
+        "hidden" => Role::GenericContainer,
+        _ => Role::TextInput,
+    }
+}
+
+/// An ARIA role token, as AccessKit models it.
+fn aria_role(token: &str, node: &Node) -> Option<Role> {
+    Some(match token {
+        "alert" => Role::Alert,
+        "alertdialog" => Role::AlertDialog,
+        "application" => Role::Application,
+        "article" => Role::Article,
+        "banner" => Role::Banner,
+        "blockquote" => Role::Blockquote,
+        "button" => Role::Button,
+        "caption" => Role::Caption,
+        "cell" => Role::Cell,
+        "checkbox" => Role::CheckBox,
+        "code" => Role::Code,
+        "columnheader" => Role::ColumnHeader,
+        "combobox" => Role::ComboBox,
+        "complementary" => Role::Complementary,
+        "contentinfo" => Role::ContentInfo,
+        "definition" => Role::Definition,
+        "dialog" => Role::Dialog,
+        "directory" | "list" => Role::List,
+        "document" => Role::Document,
+        "emphasis" => Role::Emphasis,
+        "feed" => Role::Feed,
+        "figure" => Role::Figure,
+        "form" => Role::Form,
+        "generic" | "none" | "presentation" => Role::GenericContainer,
+        "grid" => Role::Grid,
+        "gridcell" => Role::GridCell,
+        "group" => Role::Group,
+        "heading" => Role::Heading,
+        "img" | "image" => Role::Image,
+        "link" => Role::Link,
+        "listbox" => Role::ListBox,
+        "listitem" => Role::ListItem,
+        "log" => Role::Log,
+        "main" => Role::Main,
+        "mark" => Role::Mark,
+        "marquee" => Role::Marquee,
+        "math" => Role::Math,
+        "menu" => Role::Menu,
+        "menubar" => Role::MenuBar,
+        "menuitem" => Role::MenuItem,
+        "menuitemcheckbox" => Role::MenuItemCheckBox,
+        "menuitemradio" => Role::MenuItemRadio,
+        "meter" => Role::Meter,
+        "navigation" => Role::Navigation,
+        "note" => Role::Note,
+        "option" => Role::ListBoxOption,
+        "paragraph" => Role::Paragraph,
+        "progressbar" => Role::ProgressIndicator,
+        "radio" => Role::RadioButton,
+        "radiogroup" => Role::RadioGroup,
+        "region" => Role::Region,
+        "row" => Role::Row,
+        "rowgroup" => Role::RowGroup,
+        "rowheader" => Role::RowHeader,
+        "scrollbar" => Role::ScrollBar,
+        "search" => Role::Search,
+        "searchbox" => Role::SearchInput,
+        "separator" => Role::Splitter,
+        "slider" => Role::Slider,
+        "spinbutton" => Role::SpinButton,
+        "status" => Role::Status,
+        "strong" => Role::Strong,
+        "switch" => Role::Switch,
+        "tab" => Role::Tab,
+        "table" => Role::Table,
+        "tablist" => Role::TabList,
+        "tabpanel" => Role::TabPanel,
+        "term" => Role::Term,
+        "textbox" => {
+            let multi = node.attributes().get("aria-multiline") == Some("true");
+            if multi {
+                Role::MultilineTextInput
+            } else {
+                Role::TextInput
+            }
+        }
+        "time" => Role::Time,
+        "timer" => Role::Timer,
+        "toolbar" => Role::Toolbar,
+        "tooltip" => Role::Tooltip,
+        "tree" => Role::Tree,
+        "treegrid" => Role::TreeGrid,
+        "treeitem" => Role::TreeItem,
+        _ => return None,
+    })
+}
+
+/// The roles whose name, with no label of their own, is the text inside them
+/// (ARIA's "name from contents").
+pub(crate) fn name_from_contents(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Button
+            | Role::Link
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::Switch
+            | Role::Tab
+            | Role::ListBoxOption
+            | Role::MenuItem
+            | Role::MenuItemCheckBox
+            | Role::MenuItemRadio
+            | Role::MenuListOption
+            | Role::TreeItem
+            | Role::Heading
+            | Role::Cell
+            | Role::GridCell
+            | Role::ColumnHeader
+            | Role::RowHeader
+            | Role::Row
+            | Role::Tooltip
+            | Role::Caption
+            | Role::Legend
+            | Role::DisclosureTriangle
+            | Role::FigureCaption
+    )
+}
+
+/// The form controls a `<label>` can name (HTML's labelable elements).
+pub(crate) fn is_labelable(node: &Node) -> bool {
+    match node.tag() {
+        Some("button" | "meter" | "output" | "progress" | "select" | "textarea") => true,
+        Some("input") => input_type(node) != "hidden",
+        _ => false,
+    }
+}
+
+/// The text-entry roles, whose value is the field's text.
+pub(crate) fn is_text_field(role: Role) -> bool {
+    matches!(
+        role,
+        Role::TextInput
+            | Role::MultilineTextInput
+            | Role::SearchInput
+            | Role::EmailInput
+            | Role::PhoneNumberInput
+            | Role::UrlInput
+            | Role::PasswordInput
+            | Role::NumberInput
+            | Role::DateInput
+            | Role::DateTimeInput
+            | Role::MonthInput
+            | Role::WeekInput
+            | Role::TimeInput
+    )
+}

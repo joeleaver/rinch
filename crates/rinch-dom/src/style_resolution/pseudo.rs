@@ -285,6 +285,7 @@ impl RinchDocument {
             if is_before {
                 // Insert at beginning of parent's children
                 self.tree.nodes[parent_id].children.insert(0, span_raw);
+                self.tree.note_a11y_children(parent_id);
                 // Sync taffy: insert at index 0
                 if let (Some(parent_taffy), Some(child_taffy)) = (
                     self.tree.taffy.taffy_of_node(parent_id),
@@ -298,6 +299,7 @@ impl RinchDocument {
             } else {
                 // Append at end of parent's children
                 self.tree.nodes[parent_id].children.push(span_raw);
+                self.tree.note_a11y_children(parent_id);
                 if let (Some(parent_taffy), Some(child_taffy)) = (
                     self.tree.taffy.taffy_of_node(parent_id),
                     self.tree.taffy.taffy_of_node(span_raw),
@@ -347,6 +349,7 @@ impl RinchDocument {
         if same {
             return false;
         }
+        self.tree.note_a11y_children(span_raw);
         if let Some(t) = old_text {
             if let Some(span_taffy) = self.tree.taffy.taffy_of_node(span_raw) {
                 self.taffy_detach_contribution(span_taffy, t);
@@ -400,6 +403,7 @@ impl RinchDocument {
         self.mark_subtree_paint_dirty(cid);
         self.free_subtree(cid);
         self.tree.nodes[parent_id].children.retain(|&c| c != cid);
+        self.tree.note_a11y_children(parent_id);
         true
     }
 

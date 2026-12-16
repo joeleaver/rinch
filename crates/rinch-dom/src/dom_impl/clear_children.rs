@@ -61,6 +61,7 @@ impl RinchDocument {
                 self.taffy_detach_contribution(parent_taffy, child);
             }
             self.tree.nodes[parent].children.remove(at);
+            self.tree.note_a11y_children(parent);
             self.tree.nodes[child].parent = None;
             match then {
                 Cleared::Freed => self.free_subtree(child),

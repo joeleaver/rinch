@@ -180,10 +180,16 @@ branch, no counter, no allocation. Active, it records
 
 - `attrs`: nodes whose attributes or text changed;
 - `children`: parents whose child list changed;
-- `id_changed`: whether an `id` was written or removed (names may move);
-- `restyled`: set by the style pass when it resolved any node, and by layout
-  and scrolling when a box moved, so the hidden and bounds walk (3.2) runs
-  only on frames that can have changed them.
+
+A node whose `id` or `for` changed is among `attrs`, and the tree re-indexes
+those before it derives anything, so a name that moves with an id needs no
+flag of its own. Whether a frame restyled or moved a box is not recorded
+either: `NodeTree::hit_cache`'s generation already says so (style
+resolution, layout, scrolling and every mutation that can move a box bump
+it), so the tree compares it with the one it last saw, and the hidden and
+bounds walk (3.2) runs only on frames that moved it. A slab id carries its
+slot's generation, so an id freed and its slot reused is a different id and
+needs no record of creations.
 
 Attribute writes the shell makes for its own bookkeeping (`data-hovered`,
 `data-focused`, …) are recorded too, cheaply; the derivation finds the node
@@ -195,7 +201,7 @@ Once per turn, after layout (where `sync_a11y` sits today), the shell calls
 `A11yTree::update(&doc, focus) -> Option<TreeUpdate>`:
 
 1. take the recorder's sets (leaving it empty and allocated);
-2. a `restyled` frame walks the emitted nodes once and compares each one's
+2. a frame that moved the hit-cache generation walks the emitted nodes once and compares each one's
    `hidden` and `bounds` with what it last sent: changed nodes join `attrs`.
    This is the one walk proportional to the tree, and it happens only on a
    frame that restyled or moved something while an AT listens;
@@ -306,11 +312,13 @@ subtree is missing, no subtree for a graft that left; the consumer panics on
 each), kept across activations, and the merge has none.
 
 - **Ids.** An editor node's local id (a document position, or a text run's
-  `TEXT_RUN_BIT | position`) is re-encoded as `EDITOR_SPACE | container << 40
+  `TEXT_RUN_BIT | position`) is re-encoded as `EDITOR_SPACE | editor << 40
   | run << 39 | position`, which no DOM id reaches (`EDITOR_SPACE` is bit 63;
-  a DOM id is a slab index far under 2^23; a container id or position past its
-  field is refused, with a debug assertion, and that editor exposed as its
-  DOM instead). The remap rewrites the ids an
+  a DOM id, generation included, is under 2^53). `editor` is the number this
+  `A11yTree` gave the editor when it first received it, not the container's
+  id, which no longer fits once its generation is counted. A position past
+  its field is refused, and that editor exposed as its DOM instead. The
+  editor's own root id maps to the container's. The remap rewrites the ids an
   editor node holds: its children and its root's text selection.
 - **Shape.** The container element's node *is* the editor's root (its role,
   children and selection), so the rendered DOM under it is not exposed
@@ -367,7 +375,9 @@ which is why the components write `disabled`.
 ## 8. The PR stack
 
 1. This note.
-2. The recorder, `rinch-a11y` (roles, names, states, bounds, hidden,
-   incremental), the per-window bridge with activation, the editors merged in.
-3. Focus and actions.
-4. Live regions.
+2. The recorder and `rinch-a11y` (roles, names, states, bounds, hidden,
+   incremental, focus mapping, the editors merged in), tested through
+   `accesskit_consumer`.
+3. The per-window bridge in `rinch`: activation, focus from the arbiter, the
+   editors handed over.
+4. Actions and live regions.

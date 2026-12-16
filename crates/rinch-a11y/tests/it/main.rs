@@ -1,0 +1,7 @@
+//! `rinch-a11y`'s tests: every update goes through `accesskit_consumer`, the
+//! tree model the platform adapters read (design 7).
+
+mod editor;
+mod incremental;
+mod mapping;
+mod support;
