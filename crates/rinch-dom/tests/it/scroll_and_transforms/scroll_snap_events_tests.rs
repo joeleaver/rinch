@@ -34,13 +34,21 @@ fn block(doc: &mut RinchDocument, height: u32) -> NodeId {
     b
 }
 
-/// The fixture, `snap` added to the scroller's style, laid out, with the
-/// events of that first layout left queued.
+/// What rinch-dom reads of a handler: that its attribute is there.
+fn hear(doc: &mut RinchDocument, node: NodeId) {
+    for attribute in ["data-onscrollsnapchange", "data-onscrollsnapchanging"] {
+        doc.set_attribute(node, attribute, "1");
+    }
+}
+
+/// The fixture, `snap` added to the scroller's style, both handlers on it,
+/// laid out, with the events of that first layout left queued.
 fn fixture_with(snap: &str, heights: &[u32]) -> Fixture {
     let mut doc = RinchDocument::new();
     let body = doc.body();
     let scroller = doc.create_element("div");
     doc.set_attribute(scroller, "style", &format!("{STYLE}; {snap}"));
+    hear(&mut doc, scroller);
     doc.append_child(body, scroller);
     let blocks = heights
         .iter()
@@ -246,6 +254,7 @@ fn an_inline_axis_container_names_its_inline_target() {
         "display: flex; width: 300px; height: 100px; overflow: auto; \
          scroll-snap-type: x mandatory",
     );
+    hear(&mut doc, s);
     doc.append_child(body, s);
     let cells: Vec<NodeId> = (0..5)
         .map(|_| {
@@ -277,18 +286,67 @@ fn an_inline_axis_container_names_its_inline_target() {
 fn a_heading_is_worked_out_only_for_an_onscrollsnapchanging_handler() {
     let mut f = fixture();
     let s = f.scroller.0;
-    f.doc.snap_heading_to(s, (0.0, 250.0));
+    f.doc
+        .remove_attribute(f.scroller, "data-onscrollsnapchanging");
+    f.doc.snap_heading_to(s, (0.0, 250.0), (false, true));
+    f.doc.set_scroll_top(f.scroller, 200.0);
     f.doc.snap_track(s);
-    assert_eq!(f.events(), [], "no handler, yet a heading was noted");
+    assert_eq!(
+        f.events(),
+        [(Change, None, Some(2))],
+        "no heading noted, only the rest"
+    );
+    f.write(0.0);
     f.doc
         .set_attribute(f.scroller, "data-onscrollsnapchanging", "1");
-    f.doc.snap_heading_to(s, (0.0, 250.0));
+    f.doc.snap_heading_to(s, (0.0, 250.0), (false, true));
     assert_eq!(f.events(), [(Changing, None, Some(2))]);
     // The same heading again: nothing.
-    f.doc.snap_heading_to(s, (0.0, 250.0));
+    f.doc.snap_heading_to(s, (0.0, 250.0), (false, true));
     assert_eq!(f.events(), []);
+    // A target between positions is headed for the snap it rests on.
+    f.doc.snap_heading_to(s, (0.0, 140.0), (false, true));
+    assert_eq!(f.events(), [(Changing, None, Some(1))]);
     // Resting where it is headed: the change alone.
-    assert_eq!(f.write(250.0), [(Change, None, Some(2))]);
+    assert_eq!(f.write(100.0), [(Change, None, Some(1))]);
+}
+
+#[test]
+fn a_container_with_no_handler_queues_nothing() {
+    let mut f = fixture();
+    for attribute in ["data-onscrollsnapchange", "data-onscrollsnapchanging"] {
+        f.doc.remove_attribute(f.scroller, attribute);
+    }
+    f.write(60.0);
+    f.restyle("");
+    assert_eq!(f.events(), []);
+    // Its record went on following: a handler added later hears only what
+    // changes from there.
+    f.restyle("scroll-snap-type: y mandatory");
+    hear(&mut f.doc, f.scroller);
+    f.layout();
+    f.events();
+    assert_eq!(f.write(110.0), [], "it rests on the area at 100 already");
+}
+
+#[test]
+fn a_container_whose_ancestor_loses_its_box_starts_afresh() {
+    let mut f = fixture();
+    f.write(100.0);
+    let body = f.doc.body();
+    let wrapper = f.doc.create_element("div");
+    f.doc.append_child(body, wrapper);
+    f.doc.append_child(wrapper, f.scroller);
+    f.layout();
+    f.events();
+    f.doc.set_attribute(wrapper, "style", "display: none");
+    f.layout();
+    assert_eq!(f.events(), []);
+    f.doc.set_attribute(wrapper, "style", "");
+    f.layout();
+    let ev = f.events();
+    assert_eq!(ev.len(), 1, "{ev:?}");
+    assert_eq!(ev[0].0, Change, "a first snap: the change alone");
 }
 
 #[test]

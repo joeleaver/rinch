@@ -1259,9 +1259,11 @@ the browser.
   `ScrollState::snap_events` as a rest names its areas (`rest`, from
   `snap_gesture_ended` and `resnap_one`) and as a gesture heads somewhere new
   (`snap_heading_to` where the target is chosen, `snap_track` after a pixel
-  move; both only for a container with `data-onscrollsnapchanging`). The
-  re-snap reports `scroll-snap-type: none` as a change naming nothing and
-  drops a hidden container silently. The shell drains the queue with the
+  move; both only for a container with `data-onscrollsnapchanging`). An event
+  is queued only for a container with its handler's attribute (`snap_hears`);
+  the record follows either way. The re-snap reports `scroll-snap-type: none`
+  as a change naming nothing and drops a container without a box (its own or
+  an ancestor's `display: none`, `lacks_box`) silently. The shell drains the queue with the
   `onscroll` clamps (`dispatch_scroll_clamp_events`): `changing`s, then
   `onscroll`s, then `change`s (`app/scroll_snap_events.rs`); a non-empty queue
   is owed work (`has_owed_scroll`). The web hands the browser's own events to

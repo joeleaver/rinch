@@ -333,10 +333,12 @@ Nothing for a document with no snap container:
 - Gestures test the container's `scroll_snap_type`, a field read, before
   doing anything; the settle list is empty and costs one `is_empty` a frame.
 - The snap events (§5) queue in `ScrollState::snap_events`, which the shell
-  drains with the `onscroll` queue: one `is_empty` per drain. A gesture's
-  heading is worked out only for a container with an
-  `onscrollsnapchanging` handler (`data-onscrollsnapchanging`); a rest names
-  its areas already.
+  drains with the `onscroll` queue: one `is_empty` per drain. An event is
+  queued only for a container with its handler (`data-onscrollsnapchange`,
+  `data-onscrollsnapchanging`), so snap containers without handlers queue
+  nothing and owe no layout for it; their records still follow. A gesture's
+  heading is worked out only for a container with an `onscrollsnapchanging`
+  handler; a rest names its areas already.
 - No perf counter baseline moves.
 
 Inside a snap container a choice walks the container's subtree once (areas
@@ -367,14 +369,15 @@ the `onscroll`s, then every `change`, Chrome's order for a write.
   named once however far it is scrolled inside, a layout that moves the area
   it rests on fires nothing, and one that removes or replaces it fires both.
 - **A heading** is noted where a scroll's target is chosen up front, named by
-  that target (a notch's or a key's glide, a fling, a settle, a smooth
-  `scroll_to`), and, for a gesture that moves the offset itself (a pixel
+  the End snap from that target, which is the target's own area when it is a
+  snap position (a notch's or a key's glide, a fling, a settle, a smooth
+  `scroll_to`), on the axes the scroll moves, and, for a gesture that moves the offset itself (a pixel
   wheel, a scrollbar drag, a drag's auto-scroll, paging), after each move,
   named by the End choice from where it is (Chrome: at 79 the heading is the
   area at 100, at 198 the one at 250). A pixel scroll there and back fires a
   `changing` each way and no `change`.
 - **A first snap** (mount, `scroll-snap-type` turned on, shown after
-  `display: none`, overflow back) fires `change` alone. `scroll-snap-type:
+  `display: none` on it or an ancestor, overflow back) fires `change` alone. `scroll-snap-type:
   none` on a box that still scrolls fires a `change` naming nothing (if it had
   reported anything); `display: none` or `overflow: visible` fires nothing,
   and the next snap is a first snap again.

@@ -55,6 +55,7 @@ impl RinchApp {
         let Some(offset) = d.tree.get(node).map(|n| n.scroll_offset) else {
             return;
         };
-        d.snap_heading_to(node, (to[0].unwrap_or(offset.0), to[1].unwrap_or(offset.1)));
+        let target = (to[0].unwrap_or(offset.0), to[1].unwrap_or(offset.1));
+        d.snap_heading_to(node, target, (to[0].is_some(), to[1].is_some()));
     }
 }

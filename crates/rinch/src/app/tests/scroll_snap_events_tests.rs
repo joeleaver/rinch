@@ -103,11 +103,14 @@ fn a_notch_names_its_target_as_it_starts_and_changes_at_the_end() {
     let log = listen(&mut f);
     f.lines(1.0);
     f.frame();
+    // At the notch, before the glide's first `onscroll`.
+    let seen = take(&log);
     assert_eq!(
-        snaps(&log),
-        ["changing i1"],
-        "at the notch, before the glide ends"
+        seen.first().map(String::as_str),
+        Some("changing i1"),
+        "{seen:?}"
     );
+    assert!(seen.iter().skip(1).all(|e| e == "scroll"), "{seen:?}");
     assert_eq!(f.settle(), 100.0);
     assert_eq!(snaps(&log), ["change i1"]);
 }
@@ -179,7 +182,14 @@ fn a_smooth_write_names_its_target_as_it_starts() {
         ScrollBehavior::Smooth,
     );
     f.frame();
-    assert_eq!(snaps(&log), ["changing i2"]);
+    // Before the glide's first `onscroll`, as in Chrome.
+    let seen = take(&log);
+    assert_eq!(
+        seen.first().map(String::as_str),
+        Some("changing i2"),
+        "{seen:?}"
+    );
+    assert!(seen.iter().skip(1).all(|e| e == "scroll"), "{seen:?}");
     assert_eq!(f.settle(), 250.0);
     assert_eq!(snaps(&log), ["change i2"]);
 }
@@ -203,4 +213,35 @@ fn the_events_name_the_areas_as_rinch_nodes() {
     let i3 = NodeId(by_id(&f.app, "i3"));
     assert_eq!(*seen.borrow(), [(Some(i3), None)]);
     assert_eq!(name(&f, Some(i3)), "i3");
+}
+
+#[test]
+fn a_glide_ticking_with_no_layout_between_still_names_its_target_first() {
+    // A window that is not drawn (hidden, occluded) runs the glide's ticks
+    // with no redraw between them. `onscrollsnapchanging` still comes before
+    // the first `onscroll`: a queued snap event is owed work
+    // (`has_owed_scroll`), so the turn's own layout fires it, and a glide's
+    // first tick only starts it.
+    let mut f = mandatory();
+    let log = listen(&mut f);
+    f.lines(1.0);
+    for _ in 0..5 {
+        f.app
+            .doc
+            .as_ref()
+            .unwrap()
+            .borrow_mut()
+            .advance_animation_clock_ms(FRAME_MS);
+        f.app.handle_event(PlatformEvent::AboutToWait, VP, 1.0);
+    }
+    let seen = take(&log);
+    assert!(
+        seen.contains(&"scroll".to_string()),
+        "the glide moved: {seen:?}"
+    );
+    assert_eq!(
+        seen.first().map(String::as_str),
+        Some("changing i1"),
+        "{seen:?}"
+    );
 }
