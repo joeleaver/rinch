@@ -471,6 +471,7 @@ pub(super) fn cached_char_metrics(
     style.font_family.hash(&mut h);
     style.font_weight.to_bits().hash(&mut h);
     (style.font_style as u8).hash(&mut h);
+    style.font_settings.width().ratio().to_bits().hash(&mut h);
     let key = h.finish();
     let caches = node.form_caches_or_init();
     if let Some((k, m)) = caches.form_char_metrics.get()
@@ -522,6 +523,11 @@ pub(crate) fn char_metrics(
             style.font_style.to_parley(),
         ));
     }
+    // The face is matched on the width too (#3687): `font-stretch: 75%`
+    // picks a family's condensed face.
+    builder.push_default(parley::style::StyleProperty::FontWidth(
+        style.font_settings.width(),
+    ));
     let mut layout = builder.build(PROBE);
     layout.break_all_lines(None);
     let run = layout.lines().next().and_then(|line| {

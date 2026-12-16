@@ -121,21 +121,25 @@ pub(crate) struct InlineFontBoxes {
     state: std::cell::RefCell<InlineFontBoxesState>,
 }
 
-type FontBoxKey = (u32, crate::computed_style::FontStyleValue);
+type FontBoxKey = (u32, crate::computed_style::FontStyleValue, u32);
 
-/// One family's recorded fonts: `(weight, style)` and its box per em.
+/// One family's recorded fonts: `(weight, style, width)` and its box per em.
 type FamilyFontBoxes = Vec<(FontBoxKey, (f32, f32))>;
 
 #[derive(Debug, Default)]
 struct InlineFontBoxesState {
     generation: u64,
-    /// By family, then by size, weight and style.
+    /// By family, then by weight, style and width.
     by_family: HashMap<String, FamilyFontBoxes>,
 }
 
 impl InlineFontBoxes {
     fn key(style: &ComputedStyle) -> FontBoxKey {
-        (style.font_weight.to_bits(), style.font_style)
+        (
+            style.font_weight.to_bits(),
+            style.font_style,
+            style.font_settings.width().ratio().to_bits(),
+        )
     }
 
     /// The font box of `style`'s font, if recorded in `generation`: the
@@ -157,7 +161,7 @@ impl InlineFontBoxes {
 
     /// The font box of `style`'s font, measured with `measure` and recorded
     /// (per em) when it is not recorded in `generation`. At most one entry
-    /// per family, weight and style.
+    /// per family, weight, style and width.
     fn get_or_measure(
         &self,
         generation: u64,
@@ -209,6 +213,10 @@ pub(super) fn font_box(
             style.font_style.to_parley(),
         ));
     }
+    // Matched on the width too (#3687).
+    builder.push_default(parley::style::StyleProperty::FontWidth(
+        style.font_settings.width(),
+    ));
     let mut layout = builder.build(PROBE);
     layout.break_all_lines(None);
     layout

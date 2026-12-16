@@ -4,7 +4,7 @@
 //! and `ch`. Each test binary turns Stylo's process-global preferences on for
 //! itself (`doc`), under `PREFS`.
 
-use parley::fontique::{Blob, FontInfoOverride, FontStyle};
+use parley::fontique::{Blob, FontInfoOverride, FontStyle, FontWidth};
 use rinch_core::dom::{DomContent, DomTree, NodeId};
 use rinch_dom::RinchDocument;
 use rinch_dom::computed_style::DimensionValue;
@@ -61,6 +61,18 @@ pub fn doc() -> RinchDocument {
             Some(FontInfoOverride {
                 family_name: Some("Pair"),
                 style: Some(style),
+                ..Default::default()
+            }),
+        );
+    }
+    // "Wide": the axis face at `100%`, and Inter as its condensed face, so
+    // `font-stretch` picks a face with other metrics (#3687).
+    for (bytes, width) in [(AXIS, FontWidth::NORMAL), (INTER, FontWidth::CONDENSED)] {
+        d.font_cx.collection.register_fonts(
+            Blob::new(std::sync::Arc::new(bytes)),
+            Some(FontInfoOverride {
+                family_name: Some("Wide"),
+                width: Some(width),
                 ..Default::default()
             }),
         );

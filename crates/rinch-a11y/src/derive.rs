@@ -10,7 +10,7 @@ use rinch_dom::{NodeKind, NodeTree};
 use crate::name::{description, name};
 use crate::role::element_role;
 use crate::states::apply_states;
-use crate::text::{is_hidden, push_collapsed};
+use crate::text::{is_hidden, is_invisible, push_collapsed};
 
 /// What a derivation reads besides the node itself.
 pub(crate) struct Ctx<'a> {
@@ -20,11 +20,13 @@ pub(crate) struct Ctx<'a> {
 }
 
 /// What a node's derivation read: the subtrees (a change inside any of them
-/// re-derives it) and the ids it looked up (an element arriving with one, or
-/// leaving, re-derives it).
+/// re-derives it), the elements whose own attributes it read (a write to one
+/// re-derives it: a `header`'s ancestors, for their `role`), and the ids it
+/// looked up (an element arriving with one, or leaving, re-derives it).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Deps {
     pub nodes: Vec<RawNodeId>,
+    pub attrs: Vec<RawNodeId>,
     pub ids: Vec<String>,
 }
 
@@ -163,15 +165,17 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             let mut text = String::new();
             push_collapsed(&mut text, &t.content);
             let text = text.trim();
-            if text.is_empty() {
+            let parent = node.parent.and_then(|p| ctx.tree.get(p));
+            if text.is_empty() || parent.is_some_and(is_invisible) {
                 ak.set_hidden();
             } else {
                 ak.set_value(text);
             }
             ak
         }
+        _ if is_invisible(node) && !is_hidden(node) => invisible_node(ctx.tree, raw, node),
         _ => {
-            let mut role = element_role(ctx.tree, node);
+            let mut role = element_role(ctx.tree, node, &mut deps.attrs);
             let live = crate::live::live(node, role);
             if live.is_some() {
                 role = crate::live::region_role(role);
@@ -200,7 +204,6 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             }
             apply_states(ctx, raw, node, role, &mut ak, deps);
             let hidden = is_hidden(node);
-            let under = under_hidden(ctx.tree, raw);
             // Only its own hiding: a hidden ancestor's subtree is not
             // re-derived when it flips (design 3.2), and an adapter drops
             // a hidden subtree's nodes whatever they offer.
@@ -208,14 +211,33 @@ pub(crate) fn derive_node(ctx: &Ctx<'_>, raw: RawNodeId, deps: &mut Deps) -> AkN
             if hidden {
                 ak.set_hidden();
             }
-            if !under && let Some(b) = bounds(ctx.tree, raw) {
-                ak.set_bounds(b);
-            }
-            if let Some(tag) = node.tag() {
-                ak.set_html_tag(tag);
-            }
+            place(ctx.tree, raw, node, &mut ak);
             ak
         }
+    }
+}
+
+/// An element `visibility: hidden` (or `collapse`) leaves unpainted. Chrome
+/// leaves it out of the tree but keeps the descendants that are visible
+/// again (`visibility: visible` undoes an ancestor's), so it is sent as a
+/// generic container (transparent to AT-SPI's filter) with no name, states
+/// or actions, and its own text hidden, rather than as a hidden node, which
+/// would take its whole subtree with it (#3671).
+fn invisible_node(tree: &NodeTree, raw: RawNodeId, node: &rinch_dom::Node) -> AkNode {
+    let mut ak = AkNode::new(Role::GenericContainer);
+    place(tree, raw, node, &mut ak);
+    ak
+}
+
+/// An element's bounds (none under a hidden ancestor) and its tag.
+fn place(tree: &NodeTree, raw: RawNodeId, node: &rinch_dom::Node, ak: &mut AkNode) {
+    if !under_hidden(tree, raw)
+        && let Some(b) = bounds(tree, raw)
+    {
+        ak.set_bounds(b);
+    }
+    if let Some(tag) = node.tag() {
+        ak.set_html_tag(tag);
     }
 }
 

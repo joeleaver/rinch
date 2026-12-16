@@ -303,6 +303,7 @@ fn no_bus_is_a_no_service_error() {
 
 mod actions;
 mod click_tokens;
+mod dead_bus;
 mod portal;
 mod portal_fake;
 mod portal_icon;
