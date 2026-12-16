@@ -348,6 +348,8 @@ mod popover_light_dismiss_2168_tests;
 mod popover_replace_3662_tests;
 #[cfg(software_shell)]
 mod popover_select_2149_tests;
+#[cfg(software_shell)]
+mod popover_widen_3743_tests;
 mod popup_backdrop_hit_tests;
 mod range_pointer_3730_tests;
 #[cfg(all(software_shell, feature = "windowing"))]

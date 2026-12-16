@@ -11,12 +11,11 @@
 //!
 //! The registry works as the bounds one does: one signal per document and
 //! owner, freed with the owner, and an entry whose signal is gone is dropped
-//! at the next refresh.
-
-use std::cell::RefCell;
-use std::collections::BTreeMap;
+//! at the next refresh. What is left when the document dies goes with it
+//! ([`crate::forget_doc`], #3744).
 
 use super::{Owner, Signal, current_owner};
+use crate::doc_keyed::DocMap;
 
 /// One registration: its signal and the owner it was made under (`None`:
 /// app lifetime), as [`super::bounds`] keeps them.
@@ -26,9 +25,11 @@ struct ViewportEntry {
     owner: Option<Owner>,
 }
 
-thread_local! {
-    static VIEWPORT_REGISTRY: RefCell<BTreeMap<u64, Vec<ViewportEntry>>> =
-        const { RefCell::new(BTreeMap::new()) };
+crate::doc_keyed! {
+    /// Each document's entries, forgotten with the document
+    /// ([`crate::forget_doc`], #3744): one with no owner would otherwise
+    /// stay after its window closed, as nothing refreshes it again.
+    static VIEWPORT_REGISTRY: DocMap<Vec<ViewportEntry>> = DocMap::new();
 }
 
 /// A signal carrying the viewport size of the document `doc_key`, in logical
@@ -46,9 +47,8 @@ thread_local! {
 /// [`NodeHandle::viewport_size`]: crate::dom::NodeHandle::viewport_size
 pub fn register_viewport_signal(doc_key: u64, initial: (f32, f32)) -> Signal<(f32, f32)> {
     let owner = current_owner();
-    VIEWPORT_REGISTRY.with(|reg| {
-        let mut reg = reg.borrow_mut();
-        let entries = reg.entry(doc_key).or_default();
+    VIEWPORT_REGISTRY.with_mut(|reg| {
+        let entries = reg.get_or_insert_with(doc_key, Vec::new);
         if let Some(e) = entries
             .iter()
             .find(|e| e.owner == owner && e.signal.is_alive())
@@ -71,15 +71,17 @@ pub fn register_viewport_signal(doc_key: u64, initial: (f32, f32)) -> Signal<(f3
 /// [`update_bounds_signals`](super::update_bounds_signals)). Costs one map
 /// lookup when the document has no viewport signal.
 pub fn update_viewport_signals(doc_key: u64, size: (f32, f32)) {
-    let signals: Vec<Signal<(f32, f32)>> = VIEWPORT_REGISTRY.with(|reg| {
-        let mut reg = reg.borrow_mut();
-        let Some(entries) = reg.get_mut(&doc_key) else {
+    if VIEWPORT_REGISTRY.with(|reg| !reg.contains(doc_key)) {
+        return;
+    }
+    let signals: Vec<Signal<(f32, f32)>> = VIEWPORT_REGISTRY.with_mut(|reg| {
+        let Some(entries) = reg.get_mut(doc_key) else {
             return Vec::new();
         };
         entries.retain(|e| e.signal.is_alive());
         let signals = entries.iter().map(|e| e.signal).collect::<Vec<_>>();
         if entries.is_empty() {
-            reg.remove(&doc_key);
+            reg.remove(doc_key);
         }
         signals
     });
@@ -94,8 +96,7 @@ pub fn update_viewport_signals(doc_key: u64, size: (f32, f32)) {
 /// backend keeps its resize listener only while one does).
 pub fn has_viewport_signals(doc_key: u64) -> bool {
     VIEWPORT_REGISTRY.with(|reg| {
-        reg.borrow()
-            .get(&doc_key)
+        reg.get(doc_key)
             .is_some_and(|es| es.iter().any(|e| e.signal.is_alive()))
     })
 }
@@ -150,7 +151,7 @@ mod tests {
         assert!(!has_viewport_signals(7_005), "freed with its owner");
         update_viewport_signals(7_005, (4.0, 4.0));
         VIEWPORT_REGISTRY.with(|reg| {
-            assert!(!reg.borrow().contains_key(&7_005), "and reaped");
+            assert!(!reg.contains(7_005), "and reaped");
         });
     }
 }

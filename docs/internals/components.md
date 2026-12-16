@@ -456,13 +456,26 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   `max-width` in `vw` (review of #3690's fix). The size compared is the
   published one (the viewport signal's value), never one asked of the page
   during a measurement: in a browser that lays the dropdown out unplaced,
-  and a page scrollbar it shows there is gone once it is placed. The root
+  and a page scrollbar it shows there is gone once it is placed. For the
+  same reason the placement itself reads the viewport again once written
+  where the geometry is current (the browser) and, when it differs, places
+  the dropdown once more in it (#3742): its place is decided in the page
+  its placement leaves, as Floating UI's `computePosition` reads the
+  clipping rect with the element where it was put; without this it sat a
+  scrollbar's width too far in, or flipped early. A side change across the
+  two is reported once. The root
   moved means place again from the measured size. A height a width cap re-wrapped is
   adopted, not measured again (that would loop). A dropdown narrower than
   its written width is placed again from its new width and the height it
   wraps to there (#3690/#3696): its content narrowed, or a caller's
   shrink-to-fit `width: auto` has less room where it was placed (measured
-  again, it would loop).
+  again, it would loop). The `max-width` written stays the measured width
+  (`Open::measured_w`, or the cap below it), not that narrower one, so a
+  dropdown wider than the width it last took, up to the measured width, is
+  placed again from that (#3743): content that widens back, or a
+  shrink-to-fit width given room again where it is now, widens it again as
+  Floating UI's unpinned element would. The width taken is the laid-out
+  one, so a placement from it re-wraps nothing.
   Content that only wants more width at the same height (#3675) changes
   nothing under the written `max-width`, so a fourth signal sees it: the dropdown's
   `scroll_size_signal()` (`NodeHandle::scroll_size_signal`, published with
@@ -471,7 +484,12 @@ the `--opened` CSS hooks and scrolling with the page are unchanged.
   time: an owned entry leaves with its owner (a cleanup on it), so a
   refresh reaps only its own document's dead entries and none is stranded
   by a document that stops refreshing (#3696; it used to sweep every
-  document's on each refresh). `follow` measures again when the
+  document's on each refresh). What is left when a document dies, an
+  ownerless (app-lifetime) entry above all, goes with it: the scroll-size,
+  bounds and viewport registries are `doc_keyed!` and `forget_doc` sweeps
+  them (#3744, `reactive/doc_nodes.rs`). An entry that leaves before its
+  owner (swept, or reaped once its signal is gone) takes its cleanup back
+  (`on_cleanup_removable`), so a long-lived owner keeps nothing of it. `follow` measures again when the
   content runs further past the width (`scrollWidth - clientWidth`) than it
   did when last seen under the same written width and cap (`Overflow`). The
   measurement records the first sight, at the measuring position, which the
@@ -510,7 +528,9 @@ and `auto_size`, `rinch/src/app/tests/popover_replace_3662_tests.rs` (with
 `popover_follow_3675.rs` (width-only growth, page scrollbars) and
 `popover_follow_3690.rs` (narrowing content; no measurement for a move with
 fractional overflow, with a positive control; none for a page scrollbar
-only a measurement shows), with #3690/#3696's narrowing, caller-width,
+only a measurement shows), `popover_follow_3742.rs` (placed in the page a
+measurement's scrollbar left; a shrink-to-fit dropdown widening back, with
+its desktop twin `popover_widen_3743_tests.rs`), with #3690/#3696's narrowing, caller-width,
 shrink-to-fit `width: auto`, viewport `max-width` and nested-dropdown cases
 on desktop.
 

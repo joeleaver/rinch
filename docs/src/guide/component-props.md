@@ -1345,8 +1345,9 @@ the target moves (a scroll, a card that moved), when the window changes size
 again, a page scrollbar appearing or going included), and it is measured again
 when the target changes size or the dropdown's content changes height or wants
 more width (#3675). A closed popover watches none of this and costs nothing.
-Content that only gets narrower, at the same height, keeps the width it opened
-at until the next open.
+Content that gets narrower narrows the dropdown with it (#3690), and it widens
+back, up to the width it opened at, when its content widens again or a
+shrink-to-fit width (`width: "auto"`) has more room where it now is (#3743).
 
 ### ContextMenu
 
