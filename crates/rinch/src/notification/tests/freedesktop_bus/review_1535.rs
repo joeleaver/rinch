@@ -228,8 +228,9 @@ fn r3_many_concurrent_notifications_map_one_to_one() {
     assert!(events.recv_timeout(Duration::from_millis(300)).is_err());
 }
 
-/// R4: the bus dies; the next show reports an error (not a hang), and
-/// after the bus is back at the same address a show works again.
+/// R4: the bus dies; the notification it showed is ended then (#3645), the
+/// next show reports an error (not a hang), and after the bus is back at the
+/// same address a show works again.
 #[test]
 fn r4_the_bus_dying_is_reported_and_recovered_from() {
     let mut bus = PrivateBus::start("r4");
@@ -241,7 +242,10 @@ fn r4_the_bus_dying_is_reported_and_recovered_from() {
     notified(&seen);
     std::thread::sleep(Duration::from_millis(500));
     bus.stop();
-    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        events.recv_timeout(Duration::from_secs(5)).ok(),
+        Some((1, Event::Dismissed(DismissReason::Unknown)))
+    );
     backend.show(rq(2)).unwrap();
     let got = events.recv_timeout(Duration::from_secs(5));
     eprintln!("R4 after bus death: {got:?}");

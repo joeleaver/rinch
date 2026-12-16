@@ -172,3 +172,33 @@ fn a_reset_forgets_the_last_connections_departures_and_mappings() {
     assert_eq!(ids.insert(":1.3", 42, 9, 6, &mut stale), None, "no early");
     assert!(stale.is_empty());
 }
+
+/// The connection is lost once the bus task has handled all it delivered
+/// (#3645): every mapping ends, its tokens go, and a reply recorded later
+/// (its `Notify` answered just before the bus died) is ended at once rather
+/// than left mapped until the next connection. A click the bus delivered
+/// before that reply was recorded is still the click.
+#[test]
+fn a_lost_connection_ends_its_mappings_and_later_replies_3645() {
+    let mut ids = TestIds::default();
+    let mut stale = Vec::new();
+    ids.insert(":1.5", 41, 7, 1, &mut stale);
+    ids.insert(":1.9", 41, 8, 2, &mut stale);
+    ids.tokens.insert(":1.5", 42, "t".into());
+    assert_eq!(ids.take(":1.5", 43, Event::Clicked), None, "kept as early");
+    let mut gone = ids.lost();
+    gone.sort();
+    assert_eq!(gone, vec![7, 8]);
+    assert!(ids.by_local.is_empty() && ids.by_server.is_empty());
+    assert_eq!(ids.tokens.len(), 0);
+    assert_eq!(ids.insert(":1.5", 44, 9, 3, &mut stale), Some(UNKNOWN));
+    assert!(ids.by_local.is_empty(), "nothing maps on a lost connection");
+    assert_eq!(
+        ids.insert(":1.5", 43, 10, 4, &mut stale),
+        Some(Event::Clicked)
+    );
+    // A new connection is live again.
+    assert_eq!(ids.reset(), Vec::<u64>::new());
+    assert_eq!(ids.insert(":1.5", 41, 11, 1, &mut stale), None);
+    assert!(stale.is_empty());
+}
